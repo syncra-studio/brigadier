@@ -51,7 +51,7 @@ function stageOf(status: Status | null, wanted: boolean | null): Stage {
   const grantsKnown = PERMISSIONS.every((each) => status[each] !== "unknown");
   if (status.helper !== "ready" && !(status.helper === "starting" && grantsKnown)) return status.helper === "off" ? "starting" : status.helper;
   if (!grantsKnown) return "starting";
-  return PERMISSIONS.find((each) => status[each] === "notGranted") ?? "ready";
+  return PERMISSIONS.find((each) => status[each] === "notGranted") ?? (status.helper === "ready" ? "ready" : "starting");
 }
 
 /**
@@ -85,7 +85,7 @@ export function ComputerUsePage() {
     );
   const status = read.status ?? null;
   const stage = stageOf(status, wanted);
-  const pending = wanted !== null || stage === "downloading" || stage === "starting" || (waiting && stage !== "ready");
+  const pending = wanted !== null || stage === "downloading" || stage === "starting" || (waiting && (stage === "accessibility" || stage === "screenRecording"));
   const pendingNow = useRef(pending);
   pendingNow.current = pending;
   useEffect(() => {
@@ -113,15 +113,20 @@ export function ComputerUsePage() {
       window.removeEventListener("focus", tick);
     };
   }, []);
+  const turns = useRef({ last: 0, done: Promise.resolve() as Promise<unknown> });
   const toggle = (next: boolean) => {
     setWanted(next);
-    save.run(() => run(["computer", next ? "on" : "off"]).then(load).finally(() => setWanted(null)));
+    // One write at a time, in the order clicked; only the last click's read lets the switch go.
+    const mine = ++turns.current.last;
+    const write = turns.current.done.then(() => run(["computer", next ? "on" : "off"]));
+    turns.current.done = write.catch(() => {});
+    save.run(() => write.then(load).finally(() => mine === turns.current.last && setWanted(null)));
   };
-  const ask = (permission: Permission) => {
-    const now = [...new Set([...asked, permission])];
+  const ask = (permission: Permission, yes: boolean) => {
+    const now = yes ? [...new Set([...askedOnce(), permission])] : askedOnce().filter((each) => each !== permission);
     localStorage.setItem(ASKED, JSON.stringify(now));
     setAsked(now);
-    setWaiting(true);
+    if (yes) setWaiting(true);
   };
   const row = COMPUTER_USE_ROWS.enable;
   const cursor = COMPUTER_USE_ROWS.cursor;
@@ -160,8 +165,7 @@ export function ComputerUsePage() {
             )}
             <Switch aria-label={row.label} checked={stage !== "off"} onCheckedChange={toggle} />
           </SettingsRow>
-          {stage !== "absent" &&
-            PERMISSIONS.map((permission) => (
+          {PERMISSIONS.map((permission) => (
               <PermissionRow
                 key={permission}
                 permission={permission}
@@ -169,7 +173,7 @@ export function ComputerUsePage() {
                 live={live}
                 next={stage === permission}
                 asked={asked.includes(permission)}
-                onAsk={() => ask(permission)}
+                onAsk={(yes) => ask(permission, yes)}
               />
             ))}
         </SettingsCard>
@@ -207,7 +211,8 @@ function PermissionRow({
   live: boolean;
   next: boolean;
   asked: boolean;
-  onAsk: () => void;
+  /** Asked (at the click, so the step moves at once), or not after all: the request failed. */
+  onAsk: (yes: boolean) => void;
 }) {
   const act = useSave();
   const test = useSave();
@@ -218,8 +223,14 @@ function PermissionRow({
   // Only once Screen Recording reads granted; its words go with the button.
   const testable = permission === "screenRecording" && state === "granted" && live;
   const allow = () => {
-    onAsk();
-    act.run(() => (asked ? window.brigadier?.openPrivacySettings(permission) : run(["computer", "grant", permission])));
+    onAsk(true);
+    if (asked) return act.run(() => window.brigadier?.openPrivacySettings(permission));
+    act.run(() =>
+      run(["computer", "grant", permission]).catch((cause: unknown) => {
+        onAsk(false);
+        throw cause;
+      }),
+    );
   };
   // One throwaway capture of this window on the user's click, so macOS's capture alert comes while they're here [C91, D2032].
   const capture = async () => {
