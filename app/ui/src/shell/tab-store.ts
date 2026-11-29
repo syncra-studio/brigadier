@@ -165,6 +165,11 @@ export function useTabsFromRust(owner: string): void {
 }
 
 export const tabsOf = (owner: string): Tabs => slotOf(own(owner)).shown;
+/** The tabs of `key` (a session's id, or a draft's key, never Home's alias) once Rust has answered; null before. */
+export const readTabsOf = (key: string): Tabs | null => {
+  const slot = slots.get(key);
+  return slot && slot.rev !== null ? slot.shown : null;
+};
 
 /** `owner`'s tabs, asked of Rust first if nothing has yet: an agent's browser call on a session not on screen. */
 export function tabsRead(owner: string): Promise<Tabs> {

@@ -22,7 +22,7 @@ const TALLY = `(() => {
     return false;
   };
   addEventListener("wheel", (event) => {
-    if (swipe.ours !== null && event.timeStamp - swipe.at > 500) swipe.ours = null;
+    if (swipe.ours !== null && event.timeStamp - swipe.at > (swipe.ours && swipe.events > 0 ? 10000 : 500)) swipe.ours = null;
     if (swipe.ours === null) Object.assign(swipe, { dx: 0, events: 0, ours: Math.abs(event.deltaX) > Math.abs(event.deltaY) && !event.defaultPrevented && !scrollsSideways(event.target, event.deltaX) });
     swipe.at = event.timeStamp;
     if (!swipe.ours) return;
