@@ -66,7 +66,8 @@ export function useNotices(open: string | null): void {
   const settings = useSettings().value;
   const rows = all?.filter((row) => !row.noteChat);
   useEffect(() => {
-    if (!rows) return;
+    // Waits for the settings once started: a notice marked seen before they load was never sent.
+    if (!rows || (started && !settings)) return;
     for (const row of rows) {
       const notice = (row as Row & { notice?: Notice | null }).notice;
       if (!notice) continue;
@@ -79,7 +80,7 @@ export function useNotices(open: string | null): void {
       if (started) deliver(row, notice, open);
     }
     started = true;
-  }, [rows, open]);
+  }, [rows, open, settings]);
   // The one told is kept across launches: Rust says it only while it's true, so one the app was shut for still goes.
   useEffect(() => {
     if (!warned || !settings || localStorage.getItem("lidWarned") === String(warned.at)) return;
