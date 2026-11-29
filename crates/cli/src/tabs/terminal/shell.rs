@@ -13,6 +13,7 @@ use super::{lock_sweep, tail};
 use crate::{arg, owner};
 use brigadier_core::{self as core, Spec, TERM, adapters, session};
 use brigadier_frames::log::{self, Reader};
+use brigadier_frames::procs;
 use serde_json::{Value, json};
 use std::fs;
 use std::io;
@@ -86,6 +87,36 @@ pub(crate) fn start(data: &Path, sid: &str, cmd: &str, line: &str) -> io::Result
     let (data, sid, cmd) = (data.to_path_buf(), sid.to_string(), cmd.to_string());
     thread::spawn(move || wait(&data, &sid, &cmd, failed));
     Ok(())
+}
+
+/// Its `!` commands sent to the background (no longer in the queue's `holding`) that still run:
+/// the card's Background lists them with its turns' jobs, each under its command's id so its Stop
+/// ends the command as the row's does [D105, D320].
+pub(crate) fn backgrounded(
+    data: &Path,
+    sid: &str,
+    holding: &Value,
+    all: &[procs::Proc],
+) -> Vec<Value> {
+    let marks = fs::read_dir(core::session_dir(data, sid).join("commands"));
+    (marks.into_iter().flatten().flatten())
+        .filter_map(|entry| {
+            let cmd = entry.file_name().to_string_lossy().to_string();
+            let line = fs::read_to_string(entry.path()).ok()?.strip_prefix('!')?.to_string();
+            if holding.as_array().is_some_and(|h| h.iter().any(|c| *c == *cmd)) {
+                return None;
+            }
+            let f = core::fold(&core::session_dir(data, &format!("{TERM}{cmd}")), true).ok()?;
+            let child = f.fold.child.filter(|c| !c.exited)?;
+            let top = procs::same_in(all, child.pid, child.start_us)?;
+            let mut tree = procs::descendants(all, top.pid);
+            tree.push(top);
+            let ports: std::collections::BTreeSet<u16> =
+                tree.iter().flat_map(|p| procs::listening(p.pid)).collect();
+            Some(json!({"pid": top.pid, "start_us": top.start_us, "started": procs::wall_us(top.start_us) / 1000,
+                "label": line, "ports": ports, "apps": [], "command": cmd}))
+        })
+        .collect()
 }
 
 /// Marks and notes the command, then starts it on its host: the start's own failure is its row's.

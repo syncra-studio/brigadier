@@ -34,7 +34,7 @@ const ranFor = (job: Job, now: number) => duration(now - startedAt(job));
 
 /**
  * The card's Background processes [D145, D73, D105]: the servers, each with the ports
- * it listens on, and the open apps that the ended turns of the session and its workers left running, with their owner,
+ * it listens on, and the open apps that the ended turns of the session and its workers left running, and the `!` commands sent to the background, with their owner,
  * and on hover how long each has run and Stop; all that outlived its worker comes apart, with Stop always there and Stop
  * all. Stopped, a row goes at once; Rust's row confirms it, and a failed stop brings it back with a toast. No section
  * until something has run; once one has, the session's or a worker's, its title keeps the clock that opens their
@@ -49,7 +49,7 @@ export function BackgroundCard({ owner }: { owner: string }) {
     ...family.flatMap(({ worker, row }) => (row.background ?? []).map((job) => ({ ...job, session: row.id, owner: worker }))),
   ]
     .flatMap(rowsOf)
-    .filter((job) => !stopping.has(keyOf(job)) && (left(job) || job.apps.length || job.ports.length));
+    .filter((job) => !stopping.has(keyOf(job)) && (left(job) || job.apps.length || job.ports.length || job.command));
   const now = useSecond(jobs.length > 0);
   const ran = row?.background_ran || family.some((each) => each.row.background_ran);
   if (jobs.length === 0 && !ran) return null;
@@ -57,7 +57,7 @@ export function BackgroundCard({ owner }: { owner: string }) {
   const stop = (job: Process) => {
     const key = keyOf(job);
     setStopping((was) => new Set(was).add(key));
-    run(["jobs", job.session, "stop", String(job.pid), String(job.start_us)]).catch((cause: unknown) => {
+    run(job.command ? ["shell", job.session, "stop", job.command] : ["jobs", job.session, "stop", String(job.pid), String(job.start_us)]).catch((cause: unknown) => {
       setStopping((was) => new Set([...was].filter((each) => each !== key)));
       showToast(`Couldn't stop ${nameOf(job)}: ${errorText(cause)}`, { tone: "error" });
     });

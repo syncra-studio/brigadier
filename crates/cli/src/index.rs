@@ -302,6 +302,14 @@ impl Index {
             row["unchecked"] = json!(f.fold.unchecked()); // its check gave no verdict: it asks, then back [D455]
             row["child"] = live.child.is_some().into(); // its agent's process is up: a finished worker's idle one is closed
             fold::background_row(&mut row, &dir, &live);
+            if let Some(jobs) = row["background"].as_array_mut() {
+                jobs.extend(crate::tabs::terminal::shell::backgrounded(
+                    &self.data,
+                    id,
+                    &e.marks.queue["running"],
+                    &all,
+                ));
+            }
             crate::overnight::row(&self.data, &mut row, &e.marks.overnight, f.fold.finished);
             // It holds its project's own folder: Local checkout can't start there again [D306].
             row["local"] = json!(core::share::holds_local(e.spec.as_ref(), &projects));

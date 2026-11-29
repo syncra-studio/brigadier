@@ -5,10 +5,10 @@ import type { PermissionLevel } from "../components/composer/pickers";
 import { Button } from "../components/button";
 import { ErrorLine } from "../components/error-line";
 import { UserBubble } from "../components/thread/message";
-import { SetupRow } from "../components/thread/setup";
+import { SetupRow, launching } from "../components/thread/setup";
 import { WorkHeader, WorkingLine } from "../components/thread/work";
 import { threadSource, useDaemon } from "../daemon";
-import { errorText, run, useProfile } from "../onboarding/api";
+import { errorText, run, useAgents, useProfile } from "../onboarding/api";
 import { useProjects } from "../projects/projects";
 import { showToast } from "../components/toast";
 import { openAddProject } from "../projects/store";
@@ -264,41 +264,45 @@ export function StartingBubble({ id }: { id: string }) {
 export function StartingSetup({ id }: { id: string }) {
   const entry = useStarting().get(id);
   const session = useSyncExternalStore(threadSource.subscribe, threadSource.get);
+  const backend = entry?.args[entry.args.indexOf("--backend") + 1];
+  const cli = useAgents().list?.find((each) => each.name === backend)?.label ?? null;
   if (!entry || entry.fork) return null;
   // Rust sends the setup's place with the message's row, so the thread takes it over in the same frame.
   const mine = session?.id === id;
   if (mine && session.turns.some((turn) => turn.id === entry.cid)) return null;
   // Until Rust's first word on it, the worktree being made is the one asked for, as the card shows with the message.
-  const setup = (mine && session.setup) || (entry.worktree && !entry.error && !entry.outcome ? { state: "running" as const, after: null, steps: [{ kind: "worktree" as const, state: "running" as const, branch: null, base: entry.worktree.base, error: null }] } : null);
+  // Its agent's step under the worktree's while the start is out, as the thread draws it once it has the turn.
+  const going = !entry.error && !entry.unknown && entry.outcome !== "logged";
+  const setup = (mine && session.setup && (going ? launching(session.setup, cli) : session.setup)) || (entry.worktree && !entry.error && !entry.outcome ? { state: "running" as const, after: null, steps: [{ kind: "worktree" as const, state: "running" as const, branch: null, base: entry.worktree.base, error: null }] } : null);
   if (!setup) return null;
   // Its turn's header is there from the start, as the thread draws it, so nothing moves when the turn comes [D85]; its clock starts with Rust's turn.
   // A start that failed or can't be confirmed has no turn coming: no "Working" over it.
   return (
     <>
+      {/* The thread's gaps (rows.tsx): its turn's header 12 under the message, the setup 12 under that. */}
       {!entry.error && !entry.unknown && (
-        <div className="pt-6">
+        <div className="pt-3">
           <WorkHeader turn={{ id: entry.cid, status: "running", startedAt: Infinity, endedAt: null }} work={undefined} open={null} onToggle={() => {}} />
         </div>
       )}
-      <div className="pt-4">
-        <SetupRow keep={`${id}:setup`} setup={setup} />
+      <div className="pt-3">
+        <SetupRow keep={`${id}:setup`} setup={setup} whole />
       </div>
     </>
   );
 }
 
-/** While its start is out and nothing's gone wrong, a shimmering line under the message (D487), and under its worktree once made [D77]. */
+/** While its start is out and nothing's gone wrong, a shimmering line under the message (D487); one with a worktree has its agent's step in its setup row instead [D77]. */
 export function StartingLine({ id }: { id: string }) {
   const entry = useStarting().get(id);
   const session = useSyncExternalStore(threadSource.subscribe, threadSource.get);
   // Kept until the thread has its turn, which draws Thinking in the same frame, so nothing blank comes between.
   if (!entry || entry.fork || entry.error || entry.unknown || entry.outcome === "logged") return null;
   if (session?.id === id && session.turns.some((turn) => turn.id === entry.cid)) return null;
-  const setup = session?.id === id ? session.setup : null;
-  if (setup ? setup.state !== "done" : entry.worktree) return null;
+  if (entry.worktree || (session?.id === id && session.setup)) return null;
   // Straight under the message, where Thinking takes its place: 12 under its actions, as in the thread.
   return (
-    <div className={setup ? "pt-4" : "pt-3"}>
+    <div className="pt-3">
       <WorkingLine state="live">Starting the conversation</WorkingLine>
     </div>
   );
