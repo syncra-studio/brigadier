@@ -60,13 +60,12 @@ pub(super) fn open(
             "Name the app: brigadier computer open TextEdit (or open Safari https://example.com).",
         ));
     }
-    blocked(&name, "")?;
     for path in [Some(name.as_str()), target.as_deref()]
         .into_iter()
         .flatten()
     {
         if path.starts_with('/') {
-            blocked_path(Path::new(path))?;
+            blocked_path(data, Path::new(path))?;
         }
     }
     // Through LaunchServices in the background, a cold start too: Cua's launch_app brought a cold
@@ -75,7 +74,11 @@ pub(super) fn open(
     let installed = call(data, "list_apps", json!({}), here)?;
     let listed = named(installed["apps"].as_array().map_or(&[][..], |a| a), &name);
     let bundle = listed.and_then(|a| a["bundle_id"].as_str()).unwrap_or("");
-    blocked(&name, bundle)?;
+    // Brigadier only as a running test copy: a launch would be on the user's own data folder.
+    let pid = listed
+        .filter(|a| a["running"] == true)
+        .and_then(|a| a["pid"].as_i64());
+    blocked(data, &name, bundle, pid)?;
     let page = target.as_ref().is_some_and(|t| t.starts_with("http"));
     let app_name = listed.and_then(|a| a["name"].as_str()).unwrap_or(&name);
     if let Some(no) = page
