@@ -158,9 +158,9 @@ export function startModel(picked: ModelChoice | null | undefined, last: Pick<Mo
   const has = (choice: ModelChoice | null | undefined): choice is ModelChoice =>
     Boolean(choice && groups?.some((group) => !group.unavailable && group.provider === choice.provider && group.models.some((each) => each.id === choice.model)));
   const lastChoice = last?.model ? { provider: last.backend, model: last.model, effort: last.effort ?? null } : null;
-  // Older models last, so none is a new chat's first.
+  // Older models last, so none is a new chat's first while a newer one is listed.
   const offered = groups?.filter((group) => !group.unavailable).flatMap((group) => group.models.map((each) => ({ group, each }))).toSorted((a, b) => Number(a.each.legacy ?? false) - Number(b.each.legacy ?? false));
-  const first = offered?.find(({ each }) => (each as { local?: boolean }).local) ?? offered?.[0];
+  const first = offered?.find(({ each }) => (each as { local?: boolean }).local && !each.legacy) ?? offered?.[0];
   const firstChoice = first && { provider: first.group.provider, model: first.each.id, effort: first.each.defaultEffort ?? null };
   return fresh ? ([picked, lastChoice, firstChoice].find(has) ?? null) : (picked ?? lastChoice ?? firstChoice ?? null);
 }

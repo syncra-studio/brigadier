@@ -113,7 +113,8 @@ fn group(check: &Value, held: bool, chosen: &str, hidden: &[Value], older: &[Val
 /// check in that folder, at once; `--fresh` checks again first, for the page to ask after the first
 /// answer. Each carries its levels and the one a new session there starts on. Agents turned off
 /// and models hidden are left out, and those a rule bars unless `--all`; `--older` keeps the older
-/// ones hidden only for being older, for the composer's picker to fold under Older models.
+/// ones hidden only for being older (not those the user turned off), for the composer's picker
+/// to fold under Older models.
 pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
     if args[0] == "set" {
         return set(data, args);
@@ -158,13 +159,13 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
         .cloned()
         .unwrap_or_default();
     hidden.retain(|h| !on.iter().any(|m| h == m));
-    // shortcut: one the user turned back on and off again counts as older still; a kept list of
-    // those the user hid would tell them apart.
     let older = match args.iter().any(|a| a == "--older") {
-        true => crate::settings::read(data)["older_seen"]
-            .as_array()
-            .cloned()
-            .unwrap_or_default(),
+        true => {
+            let saved = crate::settings::read(data);
+            let hid = saved["models_hid"].as_array().cloned().unwrap_or_default();
+            let seen = saved["older_seen"].as_array().into_iter().flatten();
+            seen.filter(|m| !hid.contains(m)).cloned().collect()
+        }
         false => vec![],
     };
     let mut groups: Vec<Value> = reply["agents"]

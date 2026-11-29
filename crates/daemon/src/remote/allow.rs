@@ -379,7 +379,12 @@ fn run(
         "models" => {
             let f = Flags::parse(
                 rest(1),
-                &[("--session", true), ("--project", true), ("--fresh", false)],
+                &[
+                    ("--session", true),
+                    ("--project", true),
+                    ("--fresh", false),
+                    ("--older", false),
+                ],
             )?;
             match (f.get("--session"), f.get("--project")) {
                 (Some(s), None) => {
