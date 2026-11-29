@@ -18,7 +18,7 @@ const SWITCH: &[&str] = &["true", "false"];
 const SWITCH_OFF: &[&str] = &["false", "true"];
 
 /// Each setting: its key, its choices and its default, the first.
-const KEYS: [(&str, &[&str]); 20] = [
+const KEYS: [(&str, &[&str]); 21] = [
     // What a message sent while a turn runs does [D188].
     ("follow_up", &["queue", "steer"]),
     // The level a new session starts on where its project is trusted [D187].
@@ -26,8 +26,30 @@ const KEYS: [(&str, &[&str]); 20] = [
     // When a finished session sends a notice [D200, D2022].
     ("notify_finished", &["background", "always", "never"]),
     ("notify_needs_you", SWITCH),
-    // macOS's own notification sound with each notice [D2012, D2020].
+    // A sound with each notice [D2012, D2020].
     ("sound", SWITCH),
+    // Which: one of macOS's own alert sounds, Glass first, or the file the user chose, kept in
+    // ~/Library/Sounds as "Brigadier notice.caf" (app/main/notices.ts); none of them ships.
+    (
+        "notice_sound",
+        &[
+            "Glass",
+            "Basso",
+            "Blow",
+            "Bottle",
+            "Frog",
+            "Funk",
+            "Hero",
+            "Morse",
+            "Ping",
+            "Pop",
+            "Purr",
+            "Sosumi",
+            "Submarine",
+            "Tink",
+            "file",
+        ],
+    ),
     // What the last notice did: none sent yet, shown, or refused by macOS [D2024].
     ("notices", &["unasked", "sent", "blocked"]),
     // How many workers a session and all its workers may run at once [D3001, D3007]; its place in

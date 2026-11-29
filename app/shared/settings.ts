@@ -8,6 +8,8 @@ export type Settings = {
   notify_finished: "background" | "always" | "never";
   notify_needs_you: boolean;
   sound: boolean;
+  /** Which sound: one of macOS's own, or the file the user chose (`file`) [D2020]. */
+  notice_sound: (typeof NOTICE_SOUNDS)[number] | "file";
   /** What the last notice did: none sent yet, went through, or macOS refused it [D2024]. */
   notices: "unasked" | "sent" | "blocked";
   awake: "off" | "work" | "always";
@@ -58,6 +60,9 @@ export const KEEP_AWAKE: readonly { value: Settings["awake"]; label: string; hin
   { value: "work", label: "While agents work", hint: "The screen stays on and the computer doesn't sleep while an agent is working" },
   { value: "always", label: "Always", hint: "The screen stays on and the computer doesn't sleep until you turn this off" },
 ];
+
+/** macOS's own alert sounds, in /System/Library/Sounds, Glass the default: a notice plays one by its name. */
+export const NOTICE_SOUNDS = ["Glass", "Basso", "Blow", "Bottle", "Frog", "Funk", "Hero", "Morse", "Ping", "Pop", "Purr", "Sosumi", "Submarine", "Tink"] as const;
 
 export const NOTIFY_FINISHED: readonly { value: Settings["notify_finished"]; label: string; hint: string }[] = [
   { value: "background", label: "In the background", hint: "Only while Brigadier isn't the app in front" },

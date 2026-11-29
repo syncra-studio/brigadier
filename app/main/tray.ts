@@ -4,6 +4,7 @@
 // closing hides there as well; on Linux closing quits, since a desktop without a tray host (GNOME without AppIndicator)
 // would leave no way back, and the work runs on in the daemon either way.
 // While an agent uses the computer, the icon wears a dot and the menu says who, with Stop and Open chat [D957].
+// While sessions need you, it wears the dot and their count, the Dock badge's (notices.ts).
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
@@ -39,6 +40,7 @@ let quitting = false;
 let icons: { idle: Electron.NativeImage; using: Electron.NativeImage } | null = null;
 let running: { id: string; title: string }[] = [];
 let using: { id: string; chat: string; title: string } | null = null;
+let needs = 0;
 
 const cut = (text: string) => {
   const characters = [...text];
@@ -59,7 +61,8 @@ function openSession(id: string): void {
 }
 
 function setMenu(): void {
-  if (icons) tray?.setImage(using ? icons.using : icons.idle);
+  if (icons) tray?.setImage(using || needs > 0 ? icons.using : icons.idle);
+  if (process.platform === "darwin") tray?.setTitle(needs > 0 ? String(needs) : "", { fontType: "monospacedDigit" });
   const computer = using;
   tray?.setContextMenu(
     Menu.buildFromTemplate([
@@ -96,6 +99,7 @@ export function serveTray(): void {
   app.on("second-instance", showMain);
   ipcMain.on("running", (_event, sessions: typeof running) => ((running = sessions), setMenu()));
   ipcMain.on("using-computer", (_event, holder: typeof using) => ((using = holder), setMenu()));
+  ipcMain.on("badge", (_event, count: number) => ((needs = count), setMenu()));
   try {
     const icon = (name: string) => {
       const png = readFileSync(path.join(__dirname, `../icons/${name}`));
