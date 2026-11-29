@@ -40,7 +40,7 @@ export function NotesPage({ open: asked }: { open: OpenNote | null }) {
             note={open.note}
             tabId=""
             active
-            page={{ open: (note) => openNote({ project: open.project, note }), gone: () => (deletedNotes.add(open.note), openNote()), hold: holdLeave }}
+            page={{ open: (note) => openNote({ project: open.project, note }), gone: () => openNote(), hold: holdLeave }}
           />
         </NotesProject.Provider>
       ) : (

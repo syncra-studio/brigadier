@@ -14,6 +14,7 @@ import { NoteOfEditor, noteDrop } from "../note/image";
 import { EmojiButton, NoteTopBar } from "../note/top-bar";
 import { headOf, NOTE_WORDS, splitHead, UNTITLED_NOTE } from "../../../shared/notes";
 import "../note/page.css";
+import { deletedNotes } from "../notes/route";
 import { CHAT, closeTab, openTab, replaceTab, selectTab } from "./tab-store";
 import { quoted } from "../note/tools";
 import { putBack } from "../session/side";
@@ -173,6 +174,8 @@ export function NoteTab({ owner, note, tabId, active, page }: { owner: string; n
     run(["delete", note]).then((reply) => {
       if (!reply.ok) return failure(reply);
       pending.current = null;
+      // Gone from any place it's open, so Back never brings it back blank.
+      deletedNotes.add(note);
       if (page) page.gone();
       else closeTab(owner, tabId);
       return null;
