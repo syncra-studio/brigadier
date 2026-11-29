@@ -9,7 +9,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { ChevronDown, ChevronRight, DotsHorizontal, Eye, EyeOff, Plus, Spinner } from "../icons";
 import type { useAgentSetup } from "../onboarding/agents";
 import type { Agent } from "../onboarding/api";
-import { type Account, type SwitchAgent, addAccount, closeSignIn, loadAccounts, removeAccount, renameAccount, signIn, signInRun, startOn } from "./api";
+import { type Account, type SwitchAgent, addAccount, closeSignIn, loadAccounts, readAccounts, removeAccount, renameAccount, signIn, signInRun, signedIn, startOn } from "./api";
 import { ROW_LINE, ROW_TITLE, SetupLine, hasEmail, maskEmails, planName, useFailed } from "./parts";
 import { LimitLine, TightestUsage, tightest } from "./usage";
 import { OWN_LOGIN } from "../../../shared/accounts";
@@ -41,6 +41,8 @@ export function AccountRows({
   // The account being signed in to here; `fresh`: just added, so it goes again if its sign-in never finishes.
   const [signing, setSigning] = useState<{ id: string; fresh: boolean } | null>(null);
   const [starting, setStarting] = useState(false);
+  // A new account whose sign-in just ended, hidden until it is known signed in or gone.
+  const [leaving, setLeaving] = useState<string | null>(null);
   // The rows showing their email: the page's own, so leaving it hides them again.
   const [revealed, setRevealed] = useState<ReadonlySet<string>>(new Set());
   // The rows opened or closed here; the first starts open, the old app's [D7].
@@ -50,14 +52,15 @@ export function AccountRows({
   const oneHome = accounts !== undefined && !accounts.accounts;
   const ownSigning = oneHome && agent.setup?.action === "sign-in";
 
-  // Read again while a sign-in runs, and once more when it ends, so the login it made shows.
+  // The sign-in's run read again while it runs (Rust probes nothing for it), and the agent's accounts checked once it
+  // ends, so the login it made shows.
   const watching = signing !== null || (agent.setup?.action === "sign-in" && agent.setup.running);
   useEffect(() => {
     if (!watching || !online) return;
-    const timer = window.setInterval(() => void loadAccounts(), RECHECK_MS);
+    const timer = window.setInterval(() => void readAccounts(), RECHECK_MS);
     return () => {
       clearInterval(timer);
-      void loadAccounts();
+      void loadAccounts(agent.name);
     };
   }, [watching, online]);
   const account = signing ? list?.find((each) => each.id === signing.id) : undefined;
@@ -69,12 +72,17 @@ export function AccountRows({
     if (endedWell && signing) void finish(signing);
   }, [endedWell]);
 
-  /** Ends the sign-in run; a new account that never signed in goes again. */
+  /** Ends the sign-in run; a new account that didn't sign in goes again, its agent's accounts checked first and it hidden meanwhile. */
   const finish = (ending: { id: string; fresh: boolean }) =>
     act(ending.id, async () => {
+      setLeaving(ending.fresh ? ending.id : null);
       setSigning(null);
-      await closeSignIn(agent.name, ending.id);
-      if (ending.fresh && account?.check.signed_in !== true) await removeAccount(ending.id);
+      try {
+        await closeSignIn(agent.name, ending.id);
+        if (ending.fresh && !(await signedIn(agent.name, ending.id))) await removeAccount(ending.id);
+      } finally {
+        setLeaving(null);
+      }
     });
   const signInAgain = (id: string) => act(id, () => signIn(agent.name, id));
   const add = () =>
@@ -98,7 +106,7 @@ export function AccountRows({
   });
   const rows: Account[] = (
     list ?? (agent.logins?.length ? agent.logins.map((login) => own(login, true)) : [own("", agent.signed_in, agent.how ?? undefined)])
-  ).filter((each) => (each.id !== "" || each.check.signed_in === true) && !(signing?.fresh && each.id === signing.id && each.check.signed_in !== true));
+  ).filter((each) => (each.id !== "" || each.check.signed_in === true) && !(((signing?.fresh && each.id === signing.id) || each.id === leaving) && each.check.signed_in !== true));
   const anySignedIn = rows.some((each) => each.check.signed_in === true);
   const addLabel = anySignedIn ? `Add another ${agent.label} account` : `Add ${/^[aeiou]/i.test(agent.label) ? "an" : "a"} ${agent.label} account`;
   return (

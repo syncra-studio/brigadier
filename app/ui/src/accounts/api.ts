@@ -20,32 +20,58 @@ const subscribe = (listener: () => void) => {
 };
 export const useAccounts = () => useSyncExternalStore(subscribe, () => state);
 
-// The newest reply wins: an older one never lands over a newer one, and slow checks that overlap
-// still land in turn.
+// The newest reply wins: a read of the last checks lands over what was asked before it; a probe over any read asked
+// before it ends, since it checked later than they read. A change shown at once counts as asked when shown.
 let asked = 0;
 let landed = 0;
+let probed = 0;
+let probing = 0;
 
-/** Every agent's accounts, each checked in its own home. The last list stays while it loads. */
-export function loadAccounts(): Promise<void> {
+function ask(args: string[], probe: boolean): Promise<void> {
   const mine = ++asked;
-  set({ loading: true });
+  if (probe) probing++;
+  set({ loading: probing > 0 });
   const land = (next: Partial<State>) => {
-    if (mine <= landed) return;
-    landed = mine;
-    set({ ...next, loading: mine < asked });
+    if (probe) probing--;
+    const shows = mine > (probe ? probed : landed);
+    if (shows) {
+      landed = Math.max(landed, mine);
+      if (probe) probed = mine;
+    }
+    set({ ...(shows ? next : {}), loading: probing > 0 });
   };
-  return run(["accounts"]).then(
+  return run(args).then(
     (reply) => land({ agents: reply.agents, switchAgents: reply.switch_agents, error: undefined }),
     (cause) => land({ error: errorText(cause) }),
   );
 }
 
-// One automatic read at a time, and one more after it when a turn ended meanwhile: a read probes every account.
+/** Each account's last check, at once: Rust probes nothing, and its usage is what was last reported [D30]. */
+export const readAccounts = () => ask(["accounts", "--cached"], false);
+
+/**
+ * The last checks at once, then every agent's accounts (or only `agent`'s) checked again, each in its own home.
+ * The last list stays while it loads.
+ */
+export function loadAccounts(agent?: string): Promise<void> {
+  void readAccounts();
+  return ask(["accounts", ...(agent ? ["--agent", agent] : [])], true);
+}
+
+/** A change shown at once: no reply asked before it lands over it. */
+function show(next: Partial<State>) {
+  landed = probed = ++asked;
+  set(next);
+}
+
+// One automatic probe at a time, and one more after it when a turn ended meanwhile: a probe checks every account. What
+// the run reported shows at once all the same.
 let reading = false;
 let again = false;
 function refresh(): void {
   if (reading) {
     again = true;
+    void readAccounts();
     return;
   }
   reading = true;
@@ -88,14 +114,14 @@ export function useFreshAccounts(rows: Row[] | undefined): void {
 /** A setting of the accounts: shown at once, then the list again; on failure it goes back and throws [D30]. */
 async function setAccounts(args: string[], shown: (agents: SwitchAgent[]) => Partial<State>): Promise<void> {
   const before = state;
-  if (state.agents) set(shown(state.agents));
+  if (state.agents) show(shown(state.agents));
   try {
     await run(args);
   } catch (cause) {
-    set({ agents: before.agents, switchAgents: before.switchAgents });
+    show({ agents: before.agents, switchAgents: before.switchAgents });
     throw cause;
   }
-  void loadAccounts();
+  void readAccounts();
 }
 
 /** Turns an agent's account switching on or off, shown at once. */
@@ -130,25 +156,42 @@ const SIZE = ["--cols", "500", "--rows", "10"];
 /** Adds an account and opens its sign-in, the setup's own; returns the new account's id. */
 export async function addAccount(agent: string): Promise<string> {
   const reply = await run(["accounts", "add", agent, ...SIZE]);
-  void loadAccounts();
+  void readAccounts();
   return reply.account as string;
 }
 
 /** Signs an added account in again, with the setup's own sign-in in its folder [D29]. */
 export async function signIn(agent: string, id: string): Promise<void> {
   await run(["setup", agent, "sign-in", "--account", id, ...SIZE]);
-  void loadAccounts();
+  void readAccounts();
 }
 
-export const closeSignIn = (agent: string, id: string) => run(["setup", agent, "close", "--account", id]).then(() => loadAccounts());
+export const closeSignIn = (agent: string, id: string) => run(["setup", agent, "close", "--account", id]).then(() => readAccounts());
+
+/** Whether an account is signed in, its agent's accounts checked again first. */
+export async function signedIn(agent: string, id: string): Promise<boolean> {
+  await loadAccounts(agent);
+  return state.agents?.find((each) => each.name === agent)?.accounts?.list.find((account) => account.id === id)?.check.signed_in === true;
+}
 
 /** How many chats ran on an account, which go on with this computer's login once it's removed [C40]. */
 export const accountChats = (id: string) => run(["accounts", "remove", id, "--check"]).then((reply) => (reply.chats as number) ?? 0);
 
-/** Removes an account; Rust refuses while a chat on it is working and says why. */
+/** Removes an account, gone at once; Rust refuses while a chat on it is working and says why, and it comes back. */
 export async function removeAccount(id: string): Promise<void> {
-  await run(["accounts", "remove", id]);
-  await loadAccounts();
+  const before = state.agents;
+  if (before) {
+    show({
+      agents: before.map((agent) => (!agent.accounts ? agent : { ...agent, accounts: { ...agent.accounts, list: agent.accounts.list.filter((account) => account.id !== id) } })),
+    });
+  }
+  try {
+    await run(["accounts", "remove", id]);
+  } catch (cause) {
+    show({ agents: before });
+    throw cause;
+  }
+  void readAccounts();
 }
 
 /**

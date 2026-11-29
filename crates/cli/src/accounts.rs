@@ -115,20 +115,21 @@ pub(crate) fn check(a: &dyn Adapter, data: &Path, id: &str, cwd: &str) -> Value 
         return json!({"installed": false});
     };
     let spec = on_account(a, data, id, cwd);
-    match a.check(&spec, &exe, Path::new(cwd)) {
+    let checked = match a.check(&spec, &exe, Path::new(cwd)) {
         Ok(c) => {
             usage::checked(data, a.name(), id, &c);
-            // Only the windows known now: an unknown one draws as not read yet.
-            let known: Vec<_> = (usage::of(data, a.name(), id).into_iter())
-                .filter(|w| w.used.is_some())
-                .collect();
             json!({"installed": true, "signed_in": c.signed_in, "how": c.how,
-                "email": c.who.email, "plan": c.who.plan, "org": c.who.org, "usage": usage::limits(&known),
+                "email": c.who.email, "plan": c.who.plan, "org": c.who.org,
                 "kept_apart": kept_apart(a, id, &c.how),
                 "models": c.models.iter().map(|m| m.id.clone()).collect::<Vec<_>>()})
         }
         Err(e) => json!({"installed": true, "error": e.trim()}),
+    };
+    if let Err(e) = usage::keep_check(data, a.name(), id, &checked) {
+        eprintln!("brigadier: check of {}/{id} not kept: {e}", a.name());
     }
+    // Only the windows known now: an unknown one draws as not read yet.
+    usage::last_check(data, a.name(), id)
 }
 
 /// Whether an account's login kind is one its own home keeps apart; the computer's login always is.
@@ -143,7 +144,14 @@ pub(crate) fn sign_in_id(agent: &str, id: &str) -> String {
 pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
     let size = |name: &str| flag(args, name).and_then(|n| n.parse::<u16>().ok());
     match (args[0].as_str(), args.get(1).map(String::as_str)) {
-        ("accounts", None) => Ok(list(data)),
+        // `--cached`: each account's last check, at once; `--agent A`: only A's accounts checked
+        // again, the rest as last checked.
+        ("accounts", None) | ("accounts", Some("--cached" | "--agent")) => {
+            let cached = args.iter().any(|a| a == "--cached");
+            Ok(list(data, |a| {
+                !cached && flag(args, "--agent").is_none_or(|n| n == a.name())
+            }))
+        }
         ("accounts", Some("add")) => {
             let a = agent(args.get(2).map_or("", String::as_str))?;
             add(
@@ -183,22 +191,30 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
     }
 }
 
-/// Every agent with its settings and accounts, each checked in its own home, side by side.
-fn list(data: &Path) -> Value {
+/// Every agent with its settings and accounts, each checked in its own home, all side by side;
+/// those `fresh` doesn't take, as last checked.
+fn list(data: &Path, fresh: impl Fn(&dyn Adapter) -> bool + Sync) -> Value {
     let v = load(data);
     let home = adapters::home_path("").display().to_string();
     let out: Vec<Value> = thread::scope(|s| {
         let jobs: Vec<_> = agents()
             .map(|a| {
-                let (v, home) = (&v, &home);
+                let (v, home, fresh) = (&v, &home, &fresh);
                 s.spawn(move || {
                     let rows = a.accounts().map(|acc| {
-                        let checks: Vec<_> = accounts_of(v, a.name())
-                            .into_iter()
-                            .map(|(id, name)| {
-                                (id.clone(), name, check(a, data, &id, home))
-                            })
-                            .collect();
+                        let checks: Vec<_> = thread::scope(|s| {
+                            let jobs: Vec<_> = accounts_of(v, a.name())
+                                .into_iter()
+                                .map(|(id, name)| {
+                                    s.spawn(move || match (fresh(a), a.exe()) {
+                                        (_, None) => (id, name, json!({"installed": false})),
+                                        (true, _) => (id.clone(), name, check(a, data, &id, home)),
+                                        (false, _) => (id.clone(), name, usage::last_check(data, a.name(), &id)),
+                                    })
+                                })
+                                .collect();
+                            jobs.into_iter().filter_map(|j| j.join().ok()).collect()
+                        });
                         let mut rows: Vec<Value> = checks
                             .into_iter()
                             .map(|(id, name, c)| {

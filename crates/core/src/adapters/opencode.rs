@@ -180,7 +180,16 @@ impl Adapter for OpenCode {
                 false => Err(said + &String::from_utf8_lossy(&out.stderr)),
             }
         };
-        let auth = text(&["auth", "list", "--format", "json", "--standalone"])?;
+        // Each takes a second or two: asked side by side.
+        let local = |id: &str| LOCAL.iter().any(|p| id.starts_with(&format!("{p}/")));
+        let (auth, models) = std::thread::scope(|s| {
+            let models = s.spawn(|| models::list(exe, cwd, &self.keys(), &local));
+            (
+                text(&["auth", "list", "--format", "json", "--standalone"]),
+                models.join(),
+            )
+        });
+        let auth = auth?;
         let auth: Value =
             serde_json::from_str(&auth[auth.find('[').unwrap_or(0)..]).unwrap_or_default();
         let saved: Vec<&str> = auth
@@ -195,8 +204,7 @@ impl Adapter for OpenCode {
             })
             .map(|p| s(p, &["name"]))
             .collect();
-        let local = |id: &str| LOCAL.iter().any(|p| id.starts_with(&format!("{p}/")));
-        let models = models::list(exe, cwd, &self.keys(), &local)?;
+        let models = models.map_err(|_| "model list panicked")??;
         Ok(Check {
             version,
             signed_in: Some(!saved.is_empty()),
