@@ -107,7 +107,7 @@ EOF
 done
 node --input-type=module <<'EOF'
 import { build, Arch, Platform } from "electron-builder";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -213,11 +213,13 @@ await build({
       if (hardenedRuntime) await packager.helper.notarizeIfProvided(helper);
       const { version } = packager.appInfo;
       const zip = `Brigadier-Computer-Use-${version}-${Arch[arch]}.zip`;
+      // The helper is one arch, so one cdhash names all its code; the daemon checks it at each launch of its cached copy.
+      const cdhash = /^CDHash=([0-9a-f]{40})$/m.exec(spawnSync("codesign", ["-dvvv", helper], { encoding: "utf8" }).stderr)[1];
       execFileSync("ditto", ["-c", "-k", "--keepParent", helper, path.join("out", zip)]);
       const bytes = readFileSync(path.join("out", zip));
       const base = process.env.COMPUTER_USE_URL || `https://github.com/syncra-studio/brigadier/releases/download/v${version}`;
       writeFileSync(path.join(resources, "bin/computer-use.json"),
-        JSON.stringify({ url: `${base.replace(/\/$/, "")}/${zip}`, sha256: createHash("sha256").update(bytes).digest("hex"), size: bytes.length }) + "\n");
+        JSON.stringify({ url: `${base.replace(/\/$/, "")}/${zip}`, sha256: createHash("sha256").update(bytes).digest("hex"), cdhash, size: bytes.length }) + "\n");
     },
     publish: [{ provider: "github", owner: "syncra-studio", repo: "brigadier" }],
     mac: {

@@ -1,7 +1,8 @@
 //! Brigadier Computer Use isn't in the package: it downloads on first use, pinned by the sha256 in
 //! the build's computer-use.json (scripts/package). That sits beside this daemon in its build
 //! folder, so it's trusted as the daemon is. One download at a time, to `<data>/computer/<sha256>/`,
-//! which only appears whole; no other copy is ever used in its place.
+//! which only appears whole; no other copy is ever used in its place: the json pins the helper's
+//! cdhash too, checked at every launch, since that folder is the user's to write.
 
 use super::start::{launch, open_helper, start_guard};
 use super::{lock, on};
@@ -30,6 +31,7 @@ const FIRST: Duration = Duration::from_secs(90);
 struct Manifest {
     url: String,
     sha256: String,
+    cdhash: String,
     size: u64,
 }
 
@@ -45,10 +47,16 @@ fn manifest() -> Option<Manifest> {
     if sha256.len() != 64 || !sha256.bytes().all(|b| b.is_ascii_hexdigit()) {
         return None;
     }
+    // It goes into a code requirement.
+    let cdhash = m["cdhash"].as_str()?.to_ascii_lowercase();
+    if cdhash.len() != 40 || !cdhash.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
     let size = m["size"].as_u64().filter(|s| *s > 0)?;
     Some(Manifest {
         url: m["url"].as_str()?.into(),
         sha256,
+        cdhash,
         size,
     })
 }
@@ -133,7 +141,7 @@ pub(super) fn helper(data: &Path, retry: Option<Duration>, ask: Option<&str>) ->
     let (data, size) = (data.to_path_buf(), m.size);
     thread::spawn(move || {
         // Its final signature check under no lock, so status and Off never wait on it.
-        let done = download(&data, &m).and_then(|()| verify(&app));
+        let done = download(&data, &m).and_then(|()| verify(&app, &m.cdhash));
         // One that fails it goes, so it reads as failed and not as a helper to launch.
         if done.is_err() {
             let _ = app.parent().map(fs::remove_dir_all);
@@ -298,7 +306,7 @@ fn unpacked(dir: &Path, part: &Path, stage: &Path, m: &Manifest) -> Result<(), S
         Ok(o) if String::from_utf8_lossy(&o.stderr).contains("space") => return Err(no_space),
         _ => return Err("Couldn't unpack Brigadier Computer Use. Try again.".into()),
     }
-    verify(&stage.join(APP))?;
+    verify(&stage.join(APP), &m.cdhash)?;
     let dest = dir.join(&m.sha256);
     // One there without its app is broken (emptied by hand, a removal cut off): this one takes its
     // place, or every launch would find none and download again.
@@ -309,10 +317,15 @@ fn unpacked(dir: &Path, part: &Path, stage: &Path, m: &Manifest) -> Result<(), S
     Ok(())
 }
 
-/// The app is whole and signed as this daemon is: the same Developer ID team when it has one,
-/// else only the sha256 pin vouches for it.
-pub(super) fn verify(app: &Path) -> Result<(), String> {
-    let mut req = format!("identifier \"{ID}\"");
+/// The cached helper is still the one this build pins.
+pub(super) fn cached(app: &Path) -> Result<(), String> {
+    verify(app, &manifest().ok_or(MISMATCH)?.cdhash)
+}
+
+/// The app is whole, the very code the build pinned by its cdhash, and signed as this daemon is:
+/// the same Developer ID team when it has one.
+fn verify(app: &Path, cdhash: &str) -> Result<(), String> {
+    let mut req = format!("identifier \"{ID}\" and cdhash H\"{cdhash}\"");
     if let Some(team) = TEAM.as_ref() {
         req += &format!(
             " and anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] exists and certificate leaf[field.1.2.840.113635.100.6.1.13] exists and certificate leaf[subject.OU] = \"{team}\""

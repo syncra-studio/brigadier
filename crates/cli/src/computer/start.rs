@@ -43,7 +43,7 @@ fn start_checked(data: &Path, ask: Option<&str>, seen: Option<Option<Instant>>) 
         return Err(io::Error::other(verbs::OFF));
     }
     let app = fetch::need(data, &|| false).map_err(io::Error::other)?;
-    if fetch::verify(&app).is_err() {
+    if fetch::cached(&app).is_err() {
         let _ = app.parent().map(std::fs::remove_dir_all);
         fetch::helper(data, Some(Duration::ZERO), ask);
         return Ok(());
