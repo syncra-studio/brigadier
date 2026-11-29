@@ -262,6 +262,7 @@ fn checked(
     if !super::on(data) {
         return Err(refuse(OFF));
     }
+    super::fetch::need(data).map_err(|e| refuse(&e))?; // first: a failed call never holds it
     take(me, rows)?;
     need(data, w.verb == "screenshot" || w.verb == "drag")?;
     let mut s = lock(&SESSIONS).get(me).cloned().unwrap_or_default();

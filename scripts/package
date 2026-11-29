@@ -10,6 +10,9 @@
 # Apple Team ID (a Developer ID) keeps the keychain's Always Allow across builds: the keychain ties code
 # without a team to each build's cdhash, so a self-signed certificate asks again every build [D492, D493].
 # PREPACKAGED=<folder> builds the Windows installer from an already built, signed app folder (release.yml).
+# Computer use's helper isn't in the app: each arch's is out/Brigadier-Computer-Use-<version>-<arch>.zip, signed (and notarized) on its
+# own, which the daemon downloads on first use from the release, pinned by the sha256 in Resources/bin/computer-use.json;
+# COMPUTER_USE_URL replaces the release's address in it, to test one served locally.
 # A Developer ID build, its app and its dmgs, is notarized and stapled when APPLE_API_KEY (the .p8 file's path; release.yml writes the
 # APPLE_API_KEY secret's contents to a file and passes that path instead), APPLE_API_KEY_ID and APPLE_API_ISSUER are set.
 set -eu
@@ -41,7 +44,7 @@ EOF
   rm -rf target/cua/src
   mkdir target/cua/src
   tar -xzf "target/cua/$CUA_SRC" -C target/cua/src
-  export CUA_RUST=target/cua/src/cua-cua-driver-rs-v0.54.0/libs/cua-driver/rust
+  CUA_RUST=target/cua/src/cua-cua-driver-rs-v0.54.0/libs/cua-driver/rust
 fi
 for ARCH in $([ -n "${PREPACKAGED:-}" ] || echo $ARCHS); do
   case $OS-$ARCH in
@@ -74,12 +77,15 @@ for ARCH in $([ -n "${PREPACKAGED:-}" ] || echo $ARCHS); do
   plutil -replace LSUIElement -bool true "$LAUNCHER/Info.plist"
   # Computer use's helper is its own app, launched through LaunchServices, so macOS charges the
   # Accessibility and Screen Recording grants to it, not to Brigadier or an agent's shell [D908, D913].
-  # It hosts Cua Driver as released; osx-sign re-signs it, inside out, with the app.
+  # It hosts Cua Driver as released, thinned to the package's arch, and its own licences; it's signed on its own (afterPack below).
   HELPER="$PKG/Brigadier Computer Use.app/Contents"
   mkdir -p "$HELPER/MacOS" "$HELPER/Resources"
   cp "$RELEASE/brigadier-computer" "$HELPER/MacOS/"
-  tar -xzf "target/cua/$CUA" -C "$HELPER/Resources" cua-driver
-  cp app/main/icons/icon.icns "$HELPER/Resources/"
+  tar -xzf "target/cua/$CUA" -C "$PKG" cua-driver
+  lipo "$PKG/cua-driver" -thin "$([ $ARCH = x64 ] && echo x86_64 || echo arm64)" -output "$HELPER/Resources/cua-driver"
+  rm "$PKG/cua-driver"
+  cp app/main/icons/icon.icns LICENSE "$HELPER/Resources/"
+  node scripts/notices $TRIPLE --computer-use "$HELPER/Resources/THIRD_PARTY_LICENSES.txt" "$CUA_RUST"
   cat >"$HELPER/Info.plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -102,7 +108,8 @@ done
 node --input-type=module <<'EOF'
 import { build, Arch, Platform } from "electron-builder";
 import { execFileSync } from "node:child_process";
-import { readdirSync, readFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 // electron-builder's own osx-sign, reached through it: the custom sign below keeps our per-file options.
@@ -117,7 +124,7 @@ DmgTarget.prototype.signDmg = async function (file) {
   await signDmg.call(this, file);
   await this.packager.helper.notarizeIfProvided(file);
 };
-const { OS, ARCHS, CUA_RUST } = process.env;
+const { OS, ARCHS } = process.env;
 const identity = process.env.BRIGADIER_SIGN_IDENTITY || "-";
 // osx-sign 2's defaults for an Electron app, as @electron/packager signed with; electron-builder's osx-sign 1 drops photos.
 // Its GPU and Renderer helpers get only allow-jit.
@@ -184,10 +191,10 @@ await build({
     npmRebuild: false,
     // CFBundleVersion stays the version, as before, not CI's run number.
     buildVersion: JSON.parse(readFileSync("package.json", "utf8")).version,
-    extraResources: [{ from: "target/pkg/${arch}/bin", to: "bin" }, "THIRD_PARTY_NOTICES.md", "LICENSE",
-      ...(OS === "mac" ? [{ from: "target/pkg/${arch}/Brigadier Computer Use.app", to: "Brigadier Computer Use.app" }] : [])],
-    // Each package's licences, checked before it's signed [D34].
-    afterPack: ({ appOutDir, arch, packager }) => {
+    extraResources: [{ from: "target/pkg/${arch}/bin", to: "bin" }, "THIRD_PARTY_NOTICES.md", "LICENSE"],
+    // Each package's licences, checked before it's signed [D34]. On macOS, computer use's helper too: signed, and notarized
+    // with the app, zipped for the release, and named by the app's own computer-use.json, which the app's signature seals.
+    afterPack: async ({ appOutDir, arch, packager }) => {
       const contents = path.join(appOutDir, `${packager.appInfo.productFilename}.app/Contents`);
       const resources = OS === "mac" ? path.join(contents, "Resources") : path.join(appOutDir, "resources");
       // Electron's helpers keep their names and version as @electron/packager wrote them.
@@ -198,7 +205,19 @@ await build({
         execFileSync("plutil", ["-replace", "CFBundleShortVersionString", "-string", packager.appInfo.version, plist]);
       }
       execFileSync("node", ["scripts/notices", triple(Arch[arch]), path.join(OS === "mac" ? resources : appOutDir, "LICENSES.chromium.html"),
-        path.join(resources, "THIRD_PARTY_LICENSES.txt"), ...(CUA_RUST ? [CUA_RUST] : [])], { stdio: "inherit" });
+        path.join(resources, "THIRD_PARTY_LICENSES.txt")], { stdio: "inherit" });
+      if (OS !== "mac") return;
+      const helper = path.resolve(`target/pkg/${Arch[arch]}/Brigadier Computer Use.app`);
+      const keychain = process.env.BRIGADIER_SIGN_KEYCHAIN || (await packager.codeSigningInfo.value)?.keychainFile || undefined;
+      await signAsync({ app: helper, platform: "darwin", identity, identityValidation: false, keychain, optionsForFile, preAutoEntitlements: false });
+      if (hardenedRuntime) await packager.helper.notarizeIfProvided(helper);
+      const { version } = packager.appInfo;
+      const zip = `Brigadier-Computer-Use-${version}-${Arch[arch]}.zip`;
+      execFileSync("ditto", ["-c", "-k", "--keepParent", helper, path.join("out", zip)]);
+      const bytes = readFileSync(path.join("out", zip));
+      const base = process.env.COMPUTER_USE_URL || `https://github.com/syncra-studio/brigadier/releases/download/v${version}`;
+      writeFileSync(path.join(resources, "bin/computer-use.json"),
+        JSON.stringify({ url: `${base.replace(/\/$/, "")}/${zip}`, sha256: createHash("sha256").update(bytes).digest("hex"), size: bytes.length }) + "\n");
     },
     publish: [{ provider: "github", owner: "syncra-studio", repo: "brigadier" }],
     mac: {

@@ -1,12 +1,16 @@
 //! Computer use [D2032]: the agents' `brigadier computer …` (verbs.rs) and the app's
 //! `computer status|on|off|grant`. The grants sit on "Brigadier Computer Use", a helper app of
 //! its own that LaunchServices starts, so they're charged to it and never to Brigadier or an
-//! agent's shell [D908, D913]. It runs the pinned Cua Driver over its own pipes and connects out to
-//! this daemon, which sends it each call: no other process can reach the driver. Everything else
-//! lives here: the one-at-a-time lock [D907], the block list [D903] and the pause [D910].
+//! agent's shell [D908, D913]. It isn't in the package: it downloads on first use (fetch.rs). It
+//! runs the pinned Cua Driver over its own pipes and connects out to this daemon, which sends it
+//! each call: no other process can reach the driver. Everything else lives here: the
+//! one-at-a-time lock [D907], the block list [D903] and the pause [D910].
 
+mod fetch;
 mod status;
 mod verbs;
+
+pub use fetch::started;
 
 pub(crate) use verbs::asks::answered;
 pub use verbs::{ANY, idle, turn_ended};
@@ -14,12 +18,12 @@ pub(crate) use verbs::{HELP, VERBS};
 
 use serde_json::{Value, json};
 use std::collections::HashMap;
+use std::io;
 use std::path::Path;
 use std::process::Command;
 use std::sync::mpsc::{self, Sender};
 use std::sync::{Condvar, LazyLock, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
-use std::{fs, io};
 
 /// The longest the helper may take from launch to its driver answering.
 const START_WAIT: Duration = Duration::from_secs(10);
@@ -33,8 +37,6 @@ pub const SETTING: &str = "computer_use";
 /// The agent cursor's setting, on unless the user turns it off [D956].
 pub const CURSOR: &str = "computer_cursor";
 pub const WEB: &str = "computer_web";
-/// Where `brigadierd --install` writes the path of the bundle's helper (install.rs).
-pub const HELPER_FILE: &str = "computer-helper";
 
 /// The helper's connection: where calls go, its pid, and the calls waiting on an answer.
 #[derive(Default)]
@@ -287,25 +289,23 @@ fn ready(data: &Path) -> Result<(), Fail> {
     }
 }
 
-/// The helper app in this build, if it has one.
-fn helper_app(data: &Path) -> Option<String> {
-    let path = fs::read_to_string(data.join(HELPER_FILE)).ok()?;
-    Path::new(path.trim())
-        .is_dir()
-        .then(|| path.trim().to_string())
-}
-
 /// Starts the helper through LaunchServices, behind the user's apps, so macOS charges the grants
-/// to it [D913]; `ask` has it ask macOS for a grant first. The one running goes.
+/// to it [D913]; `ask` has it ask macOS for a grant first. The one running goes. Its signature is
+/// checked again each time.
 fn launch(data: &Path, ask: Option<&str>) -> io::Result<()> {
-    let app = helper_app(data).ok_or_else(|| {
-        io::Error::other("This build of Brigadier has no Brigadier Computer Use.")
-    })?;
+    let app = fetch::need(data).map_err(io::Error::other)?;
+    if let Err(why) = fetch::verify(&app) {
+        // Changed since it was checked: it goes, so trying again downloads it afresh.
+        let _ = app.parent().map(std::fs::remove_dir_all);
+        return Err(io::Error::other(why));
+    }
     stop_helper();
     *lock(&HUB.launched) = Some(Instant::now());
     let mut open = Command::new("/usr/bin/open");
     open.stderr(std::process::Stdio::null());
-    open.args(["-g", "-j", "-n", "-a", &app, "--args", "--data"])
+    open.args(["-g", "-j", "-n", "-a"])
+        .arg(&app)
+        .args(["--args", "--data"])
         .arg(data);
     if let Some(ask) = ask {
         open.args(["--ask", ask]);
@@ -440,8 +440,8 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
                 .map(String::from)
                 .into();
             crate::settings::run(data, &set)?;
-            // Turning it on raises macOS's own prompts for what's missing [D911].
-            if on && helper_app(data).is_some() {
+            // Turning it on raises macOS's own prompts for what's missing [D911], once it's downloaded.
+            if on && let fetch::Helper::Ready(_) = fetch::helper(data, true, Some("all")) {
                 launch(data, Some("all"))?;
             }
             Ok(json!({"ok": true}))
