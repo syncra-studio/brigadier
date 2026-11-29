@@ -46,6 +46,9 @@ fn working(data: &Path, wid: &str) -> bool {
 /// The mockup as its tabs and row draw it (`app/shared/mockup.ts`): each variant drawing while its
 /// worker works, the pick building while its worker does.
 fn shown(data: &Path, wid: &str) -> io::Result<Value> {
+    // A worker its start named, whose own thread hasn't written its `mockup.json` yet, is drawing.
+    let _one = WRITING.lock().unwrap();
+    let state = |data, w| state(data, w).or_else(|| super::start::early(w));
     let me = state(data, wid).ok_or_else(none)?;
     let all = members(data, wid);
     let mut variants = Vec::new();
@@ -180,6 +183,14 @@ pub(super) fn pick(data: &Path, wid: &str, note: &str) -> io::Result<Value> {
     else {
         return no("missing", &format!("{letter} isn't drawn yet."));
     };
+    // A redraw not in yet isn't the user's to pick; a stopped worker's last drawn round is.
+    let stop = stopped(data, wid);
+    if !super::all_in(&m) && !stop {
+        return no(
+            "missing",
+            &format!("{letter} is still redrawing: use it once it's in."),
+        );
+    }
     let mut link = workers::link(data, wid).ok_or_else(none)?;
     let dir = core::session_dir(data, wid);
     let branch = core::worktrees::branch(&dir)?;
@@ -187,10 +198,12 @@ pub(super) fn pick(data: &Path, wid: &str, note: &str) -> io::Result<Value> {
         "" => String::new(),
         n => format!("\n\nThe user's note with it:\n{n}"),
     };
-    let round = m["round"].as_u64().unwrap_or(1);
+    let round = (m["round"].as_u64().unwrap_or(1))
+        .saturating_sub(u64::from(!super::all_in(&m)))
+        .max(1);
     let picked = format!("The user picked variant {letter} ({name}), round {round}, of the mockup");
     let keep = "its fixture code into the app's real screen as it is, without redrawing it";
-    let (to, text) = if stopped(data, wid) {
+    let (to, text) = if stop {
         let title = m["title"].as_str().unwrap_or("");
         let from = branch
             .as_deref()
