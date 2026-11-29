@@ -197,8 +197,9 @@ const L = String.raw`\wÀ-ÖØ-öø-ɏḀ-ỿ̀-ͯ`;
 // The letters of the scripts it leaves out (Greek to Hangul), not their punctuation or a dash or curly quote.
 const OTHER = String.raw`\u0370-\u1DFF\u2E80-\u2FFF\u3040-\uA7FF\uAC00-\uD7FF\uF900-\uFAFF`;
 const SEG = String.raw`\.?[${L}@-]+(?:\.[${L}@-]+)*`;
-// A folder isn't linked when a name it can't read follows its `/`: never a file's parent for the file.
-const END = String.raw`(?![${OTHER}])`;
+// A folder isn't linked when a name it can't read follows its `/` (those letters, an emoji, a symbol): never a
+// file's parent for the file.
+const END = String.raw`(?![${OTHER}\uD800-\uDFFF\u2190-\u2BFF])`;
 // Nor is a path that goes on in such letters to a `.png` or a `/` of its own (`abc中.png`), or one that begins right
 // after them (`项目/tmp/a.png`): never a file's neighbour `abc`, or `/tmp/a.png`, for the file. Prose that only
 // follows it (`src/a.ts文件。`) still leaves it a link.
@@ -242,11 +243,11 @@ export const remarkRefs = () => (tree: MdNode) => {
 type MdNode = { type: string; value?: string; position?: { start: { offset?: number }; end: { offset?: number } }; children?: MdNode[]; data?: object };
 const SKIP = new Set(["link", "linkReference", "inlineCode", "code", "html"]);
 
-/** A link's target as a path: `file:///a%20b.png` is `/a b.png`, a `file:` one whole (`%23` is `#`, `//localhost` dropped). */
+/** A link's target as a path: `file:///a%20b.png` is `/a b.png`, a `file:` one whole (`//localhost` dropped); `%23` is the name's `#` in both. */
 export const linkPath = (href: string) => {
   if (/^file:/i.test(href)) return pathOf(href);
   try {
-    return decodeURI(href);
+    return decodeURIComponent(href);
   } catch {
     return href;
   }
@@ -262,18 +263,22 @@ const pathish = (word: string) => !word.startsWith("#") && (word.includes(".") |
  */
 function linkTargets(text: string): string[] {
   const found: string[] = [];
+  const add = (target: string) => target && !target.startsWith("//") && found.push(linkPath(target));
   for (let at = text.indexOf("]("); at >= 0; at = text.indexOf("](", at + 2)) {
-    const from = at + 2;
+    let from = at + 2;
+    while (text[from] === " " || text[from] === "\n") from++;
     const angled = text[from] === "<" ? /^<([^>\n]+)>/.exec(text.slice(from, from + 4096)) : null;
     let end = from;
-    for (let depth = 0; !angled && end < text.length && !/\s/.test(text[end]!); end++) {
+    // 32 pairs deep and 2048 long at most: a reply of `](` alone isn't walked to its end at each one.
+    for (let depth = 0; !angled && end < Math.min(text.length, from + 2048) && text.charCodeAt(end) > 32; end++) {
       if (text[end] === "\\") end++;
-      else if (text[end] === "(") depth++;
+      else if (text[end] === "(" && ++depth > 32) break;
       else if (text[end] === ")" && depth-- === 0) break;
     }
-    const target = angled ? angled[1]! : text.slice(from, end).replace(/\\([!-/:-@\[-`{-~])/g, "$1");
-    if (target && !target.startsWith("//")) found.push(linkPath(target));
+    add(angled ? angled[1]! : text.slice(from, end).replace(/\\([!-/:-@\[-`{-~])/g, "$1"));
   }
+  // A reference's own line, `[1]: <file:///tmp/my photo.png>`.
+  for (const match of text.matchAll(/^ {0,3}\[[^\]\n]+\]:[ \t]*(?:<([^>\n]+)>|(\S+))/gm)) add(match[1] ?? match[2]!);
   return found;
 }
 
@@ -281,14 +286,16 @@ function linkTargets(text: string): string[] {
 export const codeWord = (text: string) => text.trim();
 // shortcut: single backticks only, a ``double`` span's path isn't asked whole; upgrade if agents write them.
 const CODE = /`([^`\n]+)`/g;
+// A bare file name with spaces, `my photo.png`: WORD would ask only its last word.
+const spaced = (code: string) => /\s/.test(code) && /\.[A-Za-z\d]{1,8}$/.test(code);
 
 /**
  * What a whole answer asks Rust's `paths` about: its path-like words, links' targets and whole inline codes that hold
- * a `/` (`/Users/me/Application Support/a.png`), each once, without a line [D251]. Links and codes first: past the
+ * a `/` (`/Users/me/Application Support/a.png`) or are a spaced file name (`my photo.png`), each once, without a line [D251]. Links and codes first: past the
  * limit it's a long answer's plain words that go unasked.
  */
 export function refPaths(text: string): string[] {
-  const codes = [...text.matchAll(CODE)].map((match) => codeWord(match[1]!)).filter((code) => code.includes("/"));
+  const codes = [...text.matchAll(CODE)].map((match) => codeWord(match[1]!)).filter((code) => code.includes("/") || spaced(code));
   return [...new Set([...linkTargets(text), ...codes, ...[...text.matchAll(WORD)].map((match) => match[0])].map((word) => word.replace(LINE, "")).filter(pathish))].slice(0, 200);
 }
 

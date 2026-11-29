@@ -3,12 +3,12 @@ import { useEffect, useSyncExternalStore } from "react";
 import { sends, sendState } from "../../../shared/session/sent";
 import { type Draft, plainText } from "../components/composer/draft";
 import { ThinkingLine, UserBubble, datedAfter } from "../components/thread/message";
-import { threadSource, view } from "../daemon";
+import { threadSource, useDaemon, view } from "../daemon";
 import { sendFailed } from "../thread/follow";
 import type { Source } from "../thread/thread";
 import { daemonRun, type Runner } from "./composer";
 import { drafts } from "./draft";
-import { inThread } from "./queued";
+import { type ComposerRow, inThread } from "./queued";
 import { flagOf, forget, type Going, uncertain, useGoingOf } from "./uncertain";
 
 export { addArgs, chipArgs, draftArgs, sendOp } from "../../../shared/session/sent";
@@ -37,7 +37,9 @@ export function SentBubbles({ id, source = threadSource, run = daemonRun, hover 
   useEffect(() => {
     for (const each of list.filter(done)) forget(id, each.cid);
   });
-  const shown = list.filter((each) => !done(each));
+  // Rust's queue may show a send it queued instead before its answer comes: the queue's row, never both [D30].
+  const queued = (useDaemon().rows?.find((row) => row.id === id) as ComposerRow | undefined)?.queue?.items;
+  const shown = list.filter((each) => !done(each) && !queued?.some((item) => item.id === each.cid));
   if (shown.length === 0) return null;
   // Dated as their rows will be (after the thread's last message, or the bubble before), so a row takes its place without a shift.
   let previous: { sentAt?: number } | undefined = session?.items.findLast((item) => item.kind === "message");

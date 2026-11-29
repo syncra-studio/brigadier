@@ -236,6 +236,9 @@ pub fn paths_in(
             let mut hit = json!({"path": path, "at": at, "folder": folder, "image": image});
             if phone {
                 hit["opens"] = opens.into();
+            } else if checkout.is_some_and(|c| git::inside(c, &path).is_err()) {
+                // A tracked link that leads out of the checkout: no tab reads it, so it shows in Finder.
+                hit["outside"] = true.into();
             }
             found.insert(asked.into(), hit);
         }
