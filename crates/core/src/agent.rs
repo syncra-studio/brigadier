@@ -52,14 +52,14 @@ const LEAD: &str = include_str!("standing/lead.txt");
 const ASK: &str = include_str!("standing/ask.txt");
 const VOICE: &str = include_str!("standing/voice.txt");
 
-/// The standing text an adapter passes at launch: the commit style, the line, a session's lead
+/// The standing text an adapter passes at launch: the commit style (as Settings › Git has it), the line, a session's lead
 /// rule and the user's jobs [D387], a folder chat's repos [D494], then the ask rule [D484] and
 /// the voice.
 pub fn standing(spec: &Spec) -> String {
     // A run with no tools (the message writer, the queue's judge) gets the commit style alone: the
     // rest is about tools it hasn't, and would only end it (proposed) [D771].
     if spec.opts.contains_key("no_tools") {
-        return COMMITS.trim().to_string();
+        return crate::writer::style(COMMITS);
     }
     let repos = crate::folder::standing(spec).map_or(String::new(), |r| format!("{r}\n\n"));
     let lead = match (spec.naked, &spec.jobs) {
@@ -69,7 +69,7 @@ pub fn standing(spec: &Spec) -> String {
     };
     format!(
         "{} {}\n\n{lead}{repos}{ASK}\n\n{VOICE}",
-        COMMITS,
+        crate::writer::style(COMMITS),
         LINE.trim()
     )
 }

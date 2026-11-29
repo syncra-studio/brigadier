@@ -31,7 +31,18 @@ export type Settings = {
   message_layout: "bubbles" | "stacked";
   /** The models starred in the model picker, as `<agent>/<id>`. */
   models_starred: string[];
+  /** Settings › Git, the old app's: how commit messages and pull requests are written, by Brigadier and its agents; Custom's instructions. */
+  commit_style: GitStyle;
+  commit_instructions: string;
+  pr_style: GitStyle;
+  pr_instructions: string;
+  /** AI co-author lines left out of Brigadier's messages and the agents' commits; on unless turned off. */
+  omit_ai_coauthors: boolean;
+  /** Starts new branch names, a project's own prefix winning; "" for none. */
+  branch_prefix: string;
 };
+
+export type GitStyle = "repository" | "conventional" | "custom";
 
 /** General's rows both apps show (the old app's words). */
 export const GENERAL_WORDS = {
@@ -92,8 +103,21 @@ export function lidHint(settings: Settings, state: { state?: LidState; settingUp
 
 /** Git's rows, for the page and for Settings search. */
 export const GIT_ROWS = {
-  writer: { label: "Write with", description: "The model that writes a pull request’s title and message, and its commit’s, when you leave them empty" },
+  writer: { label: "Write with", description: "The model that writes a pull request’s title and message, and its commit’s, when you leave them empty", section: "Writing" },
+  commitStyle: { label: "Commit messages", description: "How commit messages are written: the ones Brigadier writes for you and the agents’ own commits", section: "Writing" },
+  commitInstructions: { label: "Commit instructions", description: "Your own guidance for commit messages, with Custom instructions", section: "Writing" },
+  omitAiCoauthors: { label: "Leave out AI co-author lines", description: "Brigadier’s messages and the agents’ commits leave out Co-authored-by and generated-with lines that name an AI", section: "Writing" },
+  prStyle: { label: "Pull requests", description: "How an agent writes a pull request’s title and description when you ask it to open one", section: "Writing" },
+  prInstructions: { label: "Pull request instructions", description: "Your own guidance for pull requests, with Custom instructions", section: "Writing" },
+  branchPrefix: { label: "Branch prefix", description: "Starts the names of new branches Brigadier makes; a project’s own prefix wins", section: "Branches" },
 } as const;
+
+/** The styles Commit messages and Pull requests offer (the old app's words); `what` is "commits" or "pull requests". */
+export const GIT_STYLES = (what: string): readonly { value: GitStyle; label: string; hint: string }[] => [
+  { value: "repository", label: "Follow this repository", hint: `Written like the repository’s recent ${what}.` },
+  { value: "conventional", label: "Conventional Commits", hint: "A type and a short summary, like “fix: keep the session after a restart”." },
+  { value: "custom", label: "Custom instructions", hint: "Your own guidance, written here." },
+];
 
 /** The Browser page's rows, for the page and for Settings search (the old app's words). */
 export const BROWSER_ROWS = {

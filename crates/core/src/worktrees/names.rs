@@ -86,7 +86,9 @@ pub fn choose(
     title: &str,
     old: Option<&str>,
 ) -> io::Result<String> {
-    let prefix = prefix.unwrap_or(PREFIX);
+    // The project's own prefix, else Settings › Git's, else ours.
+    let global = crate::writer::git_setting("branch_prefix");
+    let prefix = prefix.or(global.as_deref()).unwrap_or(PREFIX);
     check_prefix(prefix)?;
     let stem = format!("{prefix}{}", slug(title));
     let branches = branches(repo)?;
