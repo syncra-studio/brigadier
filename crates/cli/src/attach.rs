@@ -133,7 +133,9 @@ pub fn run(data: &Path, args: &[String], device: Option<&str>) -> io::Result<Val
         }
         // An image a thread's link or reply names, anywhere on disk, copied under the session's own `viewed/` for
         // the page to show from there, so it goes with the session [D35, D290]. `at` is its file, or the copy once that's gone.
-        "view" => {
+        // `peek` is the same for a link's hover card, under `peeked/`, which only this Mac's page reads: a hover
+        // hands no file outside the project to a phone.
+        verb @ ("view" | "peek") => {
             let asked = arg(args, 3)?;
             if owner == HOME_DRAFT {
                 return Err(io::Error::other("This isn't an image to show."));
@@ -147,13 +149,17 @@ pub fn run(data: &Path, args: &[String], device: Option<&str>) -> io::Result<Val
                 return Ok(json!({"ok": false, "error": "This isn't an image to show.", "at": at}));
             };
             // By the path as asked, so a copy is found with its checkout gone too.
-            let id = format!("v{:016x}", {
+            let peek = verb == "peek";
+            let id = format!("{}{:016x}", if peek { 'p' } else { 'v' }, {
                 use std::hash::{Hash, Hasher};
                 let mut h = std::collections::hash_map::DefaultHasher::new();
                 Path::new(asked).hash(&mut h);
                 h.finish()
             });
-            let viewed = core::session_dir(data, owner).join("viewed");
+            let viewed =
+                core::session_dir(data, owner).join(if peek { "peeked" } else { "viewed" });
+            // Shown from this Mac's own disk, a screenshot may be larger than what's sent to an agent or a phone.
+            let most = if device.is_some() { MAX_BYTES } else { VIEW_MAX };
             let file = viewed.join(&id).join(name);
             // Opened without waiting: a pipe named as an image would hold the read.
             let open = |p| {
@@ -165,10 +171,9 @@ pub fn run(data: &Path, args: &[String], device: Option<&str>) -> io::Result<Val
                 Ok((from.metadata()?, from))
             };
             match path.as_ref().map(open) {
-                Some(Ok((meta, _))) if meta.is_file() && meta.len() > MAX_BYTES => {
-                    let mut reply = too_large();
-                    reply["at"] = json!(at);
-                    return Ok(reply);
+                Some(Ok((meta, _))) if meta.is_file() && meta.len() > most => {
+                    let error = format!("This image is too large to show (maximum {} MB)", most >> 20);
+                    return Ok(json!({"ok": false, "error": error, "at": at}));
                 }
                 // Copied again on each open, the agent may have changed it since; whole before it takes the old one's place.
                 Some(Ok((meta, mut from))) if meta.is_file() => {
@@ -339,6 +344,9 @@ pub(crate) fn copy_whole(file: &Path, to: &Path) -> io::Result<()> {
     }
     fs::rename(&part, to)
 }
+
+/// The largest image the Mac's own page shows from a path (`view`, `peek`).
+const VIEW_MAX: u64 = 64 << 20;
 
 /// The old app's words for a file over the app's ceiling [D2022 #14].
 fn too_large() -> Value {

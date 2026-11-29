@@ -194,10 +194,10 @@ export const wroteWords = (from: string) => `${from} wrote`;
 const SEG = String.raw`\.?[\w@-]+(?:\.[\w@-]+)*`;
 /**
  * A word an answer may name, in its text or as a whole inline code: a PR (#12), a session's id, a path (`/abs/a.ts`,
- * `src/a.ts:12`, `docs/`), a `/` command or skill, a file's bare name (README.md).
+ * `~/a.png`, `src/a.ts:12`, `docs/`), a `/` command or skill, a file's bare name (README.md).
  */
 export const WORD = new RegExp(
-  String.raw`(?<![\w/#.:@-])(#\d+|s(?:-[a-z0-9]+){2}|\/?(?:${SEG}\/)+(?:${SEG})?(?::\d+){0,2}|\/\w[\w:-]*(?:\.[\w-]+)*|[\w@-]+(?:\.[\w@-]+)+(?::\d+){0,2})(?![\w/@-])`,
+  String.raw`(?<![\w/#.:@~-])(#\d+|s(?:-[a-z0-9]+){2}|~\/(?:${SEG}\/)*${SEG}\/?(?::\d+){0,2}|\/?(?:${SEG}\/)+(?:${SEG})?(?::\d+){0,2}|\/\w[\w:-]*(?:\.[\w-]+)*|[\w@-]+(?:\.[\w@-]+)+(?::\d+){0,2})(?![\w/@-])`,
   "g",
 );
 
@@ -247,10 +247,19 @@ const pathish = (word: string) => !word.startsWith("#") && (word.includes(".") |
 /** Markdown links' targets, which may be paths WORD can't take whole (`~/a.png`, spaces): `<…>` whole, else to a space. */
 const LINK = /\]\((?:<([^>\n]+)>|([^)\s]+))/g;
 
-/** What a whole answer asks Rust's `paths` about: its path-like words and links' targets, each once, without a line [D251]. */
+/** An inline code's text as its ref's word: a path with spaces is asked, and looked up, whole and trimmed. */
+export const codeWord = (text: string) => text.trim();
+// shortcut: single backticks only, a ``double`` span's path isn't asked whole; upgrade if agents write them.
+const CODE = /`([^`\n]+)`/g;
+
+/**
+ * What a whole answer asks Rust's `paths` about: its path-like words, links' targets and whole inline codes that hold
+ * a `/` (`/Users/me/Application Support/a.png`), each once, without a line [D251].
+ */
 export function refPaths(text: string): string[] {
   const links = [...text.matchAll(LINK)].map((match) => linkPath((match[1] ?? match[2])!));
-  return [...new Set([...[...text.matchAll(WORD)].map((match) => match[0]), ...links].map((word) => word.replace(LINE, "")).filter(pathish))].slice(0, 200);
+  const codes = [...text.matchAll(CODE)].map((match) => codeWord(match[1]!)).filter((code) => code.includes("/"));
+  return [...new Set([...[...text.matchAll(WORD)].map((match) => match[0]), ...links, ...codes].map((word) => word.replace(LINE, "")).filter(pathish))].slice(0, 200);
 }
 
 /**

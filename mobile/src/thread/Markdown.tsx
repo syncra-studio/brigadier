@@ -5,7 +5,7 @@ import { Linking, ScrollView, StyleSheet, Text, type TextStyle, View } from "rea
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkBreaks from "remark-breaks";
 import remarkGfm from "remark-gfm";
-import { calloutLabel, callouts, calloutWarns, fenceOf, fenceWalk, linkPath, nestUnderItems, type Node, pathOf, remarkRefs, textOf } from "../../../app/shared/markdown";
+import { calloutLabel, callouts, calloutWarns, codeWord, fenceOf, fenceWalk, linkPath, nestUnderItems, type Node, pathOf, remarkRefs, textOf } from "../../../app/shared/markdown";
 import { Check, Eye, Info, Warning } from "../../../app/ui/src/icons";
 import { color, fontWeight, leading, mono, radius, space, text as type } from "../theme";
 import { CodeBlock } from "./Code";
@@ -289,7 +289,7 @@ const components: Components = {
   },
   code: ({ node }) => {
     const text = textOf(node as Node | undefined);
-    return <RefWord word={text} plain={<Code text={text} />} />;
+    return <RefWord word={codeWord(text)} plain={<Code text={text} />} />;
   },
   // A link to a session the Mac lists is its ref, as the desktop's; a web, mail or anchor link stays a link.
   a: ({ href, children }) => {
