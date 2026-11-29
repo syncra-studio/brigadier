@@ -55,6 +55,8 @@ export function storageOf(counted: Counted, acts: { free: (groups: readonly Grou
   /** What Free up space takes of one chat or worker. */
   const freeableOf = (holder: Holder, group?: Group) => sum(PER_CHAT.map((kind) => (holder.goes[kind] && (!group || holder.goes[kind] === group) ? sizeOf(holder, kind) : 0)));
   const freeableIn = (chat: Chat, group?: Group) => sum(holdersOf(chat).map((holder) => freeableOf(holder, group)));
+  /** What archiving a live chat would let go, as Rust says. */
+  const archiveFrees = (chat: Chat) => sum(holdersOf(chat).flatMap((holder) => (holder.archives ?? []).map((kind) => sizeOf(holder, kind))));
   return {
     counting: !counted.error && (!counted.chats || KINDS.some(({ kind }) => !ready(kind))),
     error: counted.error,
@@ -68,6 +70,7 @@ export function storageOf(counted: Counted, acts: { free: (groups: readonly Grou
     chatSize,
     holderSize,
     freeableIn,
+    archiveFrees,
     freeable: (group?: Group) => sum(all.map((chat) => freeableIn(chat, group))),
     freeing,
     disk: counted.free,
