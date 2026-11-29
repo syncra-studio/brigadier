@@ -10,7 +10,7 @@ import * as ImagePicker from "expo-image-picker";
 import { KeyboardAvoidingView, Pressable, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useHeaderHeight } from "@react-navigation/elements";
-import { type Draft, EMPTY_DRAFT, isEmpty, plainText, swapWords } from "../../../app/shared/draft";
+import { type Draft, EMPTY_DRAFT, isEmpty, plainText } from "../../../app/shared/draft";
 import { inThread, JUDGED_HOLD_MS, judgedGone, liveOps, queueShown } from "../../../app/shared/session/queued";
 import { turnState } from "../../../app/shared/session/turn";
 import { sends } from "../../../app/shared/session/sent";
@@ -37,7 +37,7 @@ import { Pill, PillDivider } from "./Pill";
 import { QueueCard } from "./Queue";
 import { ChipTile, type ComposerRow, Field, Link, type Named, named, NightSky, OnItsWay, type Op, partsOf, type Pulled, st, Tile, tilesOf, type To, useLatest, Viewer } from "./parts";
 import { sendActions } from "./send";
-import { type Attachment, chipInto, forMac, type Picked, wordsInto } from "./state";
+import { type Attachment, chipInto, forMac, type Picked, withWords, wordsInto } from "./state";
 import { sheet } from "../sheets/Sheets";
 import { isMac } from "../pair/pair";
 import { macWord } from "../../../app/shared/files";
@@ -309,11 +309,8 @@ export function Composer({ id }: { id: string }) {
   useEffect(() => {
     if (given?.id !== id) return;
     wordsInto.set(null);
-    const typed = partsNow();
-    if (given.take) {
-      const swapped = swapWords(typed, given.take, "");
-      if (swapped) setField(swapped);
-    } else if (given.put) setField(isEmpty({ parts: typed, attachmentIds: [] }) ? [given.put] : [given.put, "\n\n", ...typed]);
+    const next = withWords(partsNow(), given);
+    if (next) setField(next);
   }, [given]);
 
   const waits = waitsFor();
