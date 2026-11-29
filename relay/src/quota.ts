@@ -1,7 +1,7 @@
 import { DurableObject } from "cloudflare:workers";
 import type { Env } from "./wire";
 
-const ROOMS_A_DAY = 5;
+const ROOMS_A_DAY = 20;
 const DAY = 86_400_000;
 
 // New rooms one address may make in a day. Counted here, because the rate-limit binding is per location

@@ -1,4 +1,5 @@
-import { createContext, type ReactNode, useContext, useEffect, useMemo, useState } from "react";
+import { PreviewCard } from "@base-ui/react/preview-card";
+import { type ComponentProps, createContext, type ReactElement, type ReactNode, useContext, useEffect, useMemo, useState } from "react";
 
 import { SessionOfThread } from "../accounts/limit";
 import { ChipContext, ComposerChip, type OpenKind } from "../components/composer/chip";
@@ -13,11 +14,17 @@ import { openChip, useListedCommands } from "../session/commands";
 import { daemonRun } from "../session/composer";
 import { openFile } from "../shell/tab-store";
 import { File, PR_LOOK } from "../icons";
+import { cx } from "../components/cx";
 import { viewImage } from "../components/image-viewer";
+import { drawable } from "../components/thread/image";
+import { menuSurface } from "../components/menu";
+import { Skeleton } from "../components/skeleton";
 import { showToast } from "../components/toast";
 import { urlOf } from "../session/files";
 import { LINE, refPaths } from "../../../shared/markdown";
 
+// Each read of an image's copy gets its own address: the copy's may hold a newer picture.
+let peeks = 0;
 type Hit = { path: string; at: string; folder: boolean; image: boolean; outside?: boolean };
 type Found = Record<string, Hit>;
 const RefsContext = createContext<((word: string, label?: ReactNode) => ReactNode) | null>(null);
@@ -28,12 +35,17 @@ const RefsContext = createContext<((word: string, label?: ReactNode) => ReactNod
  */
 function openHit(owner: string, hit: Hit, line?: string) {
   const failed = (reply: Record<string, any>) => !reply.ok && showToast(String(reply.error ?? `Couldn't open ${hit.path}`), { tone: "error" });
+  const reveal = () => void daemonRun(["attach", owner, "reveal", hit.at]).then(failed);
   if (hit.image) {
-    return void daemonRun(["attach", owner, "view", hit.at]).then((reply) =>
-      reply.ok ? viewImage([{ name: hit.at.split("/").pop() ?? "Image", url: urlOf(owner, reply.id) }], 0) : failed(reply),
-    );
+    // Its copy is this Mac's page's alone (`peek`), read anew each time. One the viewer can't draw (too large, unreadable,
+    // not a picture after all) is still there: it shows in Finder, to open on the Mac.
+    return void daemonRun(["attach", owner, "peek", hit.at]).then(async (reply) => {
+      const url = reply.ok ? `${urlOf(owner, reply.id)}?peek${++peeks}` : "";
+      if (url && (await drawable(url))) viewImage([{ name: hit.at.split("/").pop() ?? "Image", url, reveal }], 0);
+      else reveal();
+    }, reveal);
   }
-  if (hit.outside) return void daemonRun(["attach", owner, "reveal", hit.at]).then(failed);
+  if (hit.outside) return reveal();
   openFile(owner, hit.path, { line: line ? Number(line) : undefined, preview: true });
 }
 
@@ -78,9 +90,13 @@ export function AnswerRefs({ text, done, children }: { text: string; done: boole
       const row = word !== owner && rows?.find((each) => each.id === word);
       if (row) return chip({ kind: "mention", id: row.id, type: row.worker ? "worker" : "chat", label: row.title || "New session" });
       const line = LINE.exec(word)?.[1]?.split(":")[1];
-      const hit = found[word.replace(LINE, "")];
+      // Its own entries only: `constructor` isn't a file.
+      const asked = word.replace(LINE, "");
+      const hit = Object.hasOwn(found, asked) ? found[asked] : undefined;
       if (hit?.folder && !hit.outside) return chip({ kind: "mention", id: hit.path, type: "folder", label: hit.path });
-      if (hit) return <FileRef word={label ?? word} open={() => openHit(owner, hit, line)} />;
+      const file = hit && <FileRef word={label ?? word} open={() => openHit(owner, hit, line)} />;
+      if (hit?.image) return <ImageHoverCard owner={owner} at={hit.at}>{file as ReactElement}</ImageHoverCard>;
+      if (file) return file;
       return null;
     };
   }, [owner, rows, prs, listed, found]);
@@ -92,13 +108,59 @@ export function RefWord({ word, label, plain }: { word: string; label?: ReactNod
   return useContext(RefsContext)?.(word, label) ?? plain;
 }
 
-/** A file the answer names: a blue link with a file icon, opening it in a preview tab [D113]. */
-export function FileRef({ word, open }: { word: ReactNode; open: () => void }) {
+/** A file the answer names: a blue link with a file icon, opening it in a preview tab [D113]. `hover`: what a card around it gives its trigger. */
+export function FileRef({ word, open, ...hover }: { word: ReactNode; open: () => void } & Omit<ComponentProps<"button">, "type" | "className" | "children">) {
   return (
-    <button type="button" onClick={open} className="inline cursor-pointer rounded-xs text-chat-link focus-visible:focus-ring">
+    <button
+      type="button"
+      {...hover}
+      onClick={(event) => {
+        hover.onClick?.(event);
+        open();
+      }}
+      className="inline cursor-pointer rounded-xs text-chat-link focus-visible:focus-ring"
+    >
       <File className="me-0.5 inline-block size-icon-sm align-icon" />
       {word}
     </button>
+  );
+}
+
+/**
+ * An image link's hover card: the picture, small, as the PR link's card shows its PR. Asked for when the card opens,
+ * from a copy only this Mac's page reads (`attach peek`), and again each time, as the agent may have changed it.
+ */
+function ImageHoverCard({ owner, at, children }: { owner: string; at: string; children: ReactElement }) {
+  const [open, setOpen] = useState(false);
+  const [shown, setShown] = useState<{ url?: string; error?: string }>({});
+  useEffect(() => {
+    if (!open) return;
+    let live = true;
+    // The last one shown may be old by now.
+    setShown({});
+    void daemonRun(["attach", owner, "hover", at]).then(
+      (reply) => live && setShown(reply.ok ? { url: `${urlOf(owner, reply.id)}?peek${++peeks}` } : { error: String(reply.error ?? "Unable to load this image") }),
+      () => live && setShown({ error: "Unable to load this image" }),
+    );
+    return () => void (live = false);
+  }, [open, owner, at]);
+  return (
+    <PreviewCard.Root open={open} onOpenChange={setOpen}>
+      <PreviewCard.Trigger render={children} />
+      <PreviewCard.Portal>
+        <PreviewCard.Positioner side="top" sideOffset={6} className="z-popup">
+          <PreviewCard.Popup className={cx(menuSurface, "p-1")}>
+            {shown.url ? (
+              <img src={shown.url} alt={at.split("/").pop()} onError={() => setShown({ error: "Unable to load this image" })} className="block max-h-64 max-w-80 rounded-control object-contain" />
+            ) : shown.error ? (
+              <span className="block px-2 py-1 text-sm text-muted-foreground">{shown.error}</span>
+            ) : (
+              <Skeleton className="size-40" />
+            )}
+          </PreviewCard.Popup>
+        </PreviewCard.Positioner>
+      </PreviewCard.Portal>
+    </PreviewCard.Root>
   );
 }
 

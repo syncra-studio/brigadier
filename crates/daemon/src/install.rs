@@ -9,7 +9,7 @@
 //! That path outlives the daemon in the hosts it started, so the bundle's never moves with a build
 //! and is never swept. If launchd refuses it, or elsewhere, the daemon is exec'd as before.
 //!
-//! A build folder is never written once it is in place: a busy host keeps running its old build's
+//! A build folder is never written once it is in place, but for its computer-use.json: a busy host keeps running its old build's
 //! files, while an idle one sees `current/brigadier-host` change and re-execs onto the new build
 //! [D60, D82]. Folders appear whole (staged, then renamed) and `current` moves by one rename, so an
 //! install cut off at any point leaves the previous build running.
@@ -49,24 +49,34 @@ pub fn install_and_exec(data: &Path) -> io::Result<()> {
     let bin = data.join("bin");
     fs::create_dir_all(&bin)?;
     let mine = wire::build();
-    // The bundle's computer-use helper, which the daemon launches [D913]: Resources/bin/.. here.
-    let helper = (std::env::current_exe()?.parent().and_then(Path::parent))
-        .map(|resources| resources.join("Brigadier Computer Use.app"))
-        .filter(|app| app.is_dir());
-    let file = data.join(brigadier::computer::HELPER_FILE);
-    match helper {
-        Some(app) => fs::write(&file, app.as_os_str().as_encoded_bytes())?,
-        None => drop(fs::remove_file(&file)),
-    }
+    // Computer use's helper downloads on first use, from the computer-use.json that rides in bin
+    // (computer/fetch.rs): an older build's pointer to its bundled helper goes.
+    let _ = fs::remove_file(data.join("computer-helper"));
     {
         let _lock = wait_lock(&bin.join("install.lock"))?;
         let current = build_of(&bin.join("current"));
         // Never replace a newer build: an older app copy runs the newer daemon instead [D82].
         let intel = current == Some(mine) && swaps(arch_of(&bin.join("current/brigadierd")));
+        let exe = std::env::current_exe()?;
+        let here = exe.parent().unwrap_or(Path::new("."));
         if current.is_none_or(|c| c < mine) || intel {
-            let here = std::env::current_exe()?;
-            put(&bin, here.parent().unwrap_or(Path::new(".")), mine)?;
+            put(&bin, here, mine)?;
             sweep(data, &bin, mine, current);
+        }
+        // The same build from another package (a local test, a re-run release) pins another helper
+        // zip: its computer-use.json replaces the one in place, by one rename (computer/fetch.rs).
+        let (pin, installed) = (
+            here.join("computer-use.json"),
+            bin.join("current/computer-use.json"),
+        );
+        if build_of(&bin.join("current")) == Some(mine)
+            && arch_of(&bin.join("current/brigadierd")) == arch_of(&exe)
+            && pin.is_file()
+            && fs::read(&pin).ok() != fs::read(&installed).ok()
+        {
+            let stage = bin.join(format!(".stage-{}", process::id()));
+            copy_file(&pin, &stage)?;
+            fs::rename(&stage, &installed)?;
         }
         #[cfg(target_os = "macos")]
         if start_job(data, &bin)? {

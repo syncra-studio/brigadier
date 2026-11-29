@@ -4,14 +4,14 @@
 // or while a turn runs Queue or Steer as the Mac is set (held, Send does the other, where the agent can steer); Stop and Resume; messages on their way with Try
 // again and Discard, nothing sent again by itself; this phone's own draft kept on the Mac; `/`, `@` and +; `!` commands,
 // Run in background, the level pill, Overnight and /new, each signed with Face ID [D57].
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import * as DocumentPicker from "expo-document-picker";
 import * as ImagePicker from "expo-image-picker";
 import { KeyboardAvoidingView, Pressable, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useHeaderHeight } from "@react-navigation/elements";
 import { type Draft, EMPTY_DRAFT, isEmpty, plainText } from "../../../app/shared/draft";
-import { inThread, queueShown } from "../../../app/shared/session/queued";
+import { inThread, JUDGED_HOLD_MS, judgedGone, liveOps, queueShown } from "../../../app/shared/session/queued";
 import { turnState } from "../../../app/shared/session/turn";
 import { sends } from "../../../app/shared/session/sent";
 import type { Frame } from "../../../app/shared/client";
@@ -37,7 +37,7 @@ import { Pill, PillDivider } from "./Pill";
 import { QueueCard } from "./Queue";
 import { ChipTile, type ComposerRow, Field, Link, type Named, named, NightSky, OnItsWay, type Op, partsOf, type Pulled, st, Tile, tilesOf, type To, useLatest, Viewer } from "./parts";
 import { sendActions } from "./send";
-import { type Attachment, chipInto, forMac, type Picked } from "./state";
+import { type Attachment, chipInto, forMac, type Picked, withWords, wordsInto } from "./state";
 import { sheet } from "../sheets/Sheets";
 import { isMac } from "../pair/pair";
 import { macWord } from "../../../app/shared/files";
@@ -190,8 +190,7 @@ export function Composer({ id }: { id: string }) {
   const extra: Command[] = worker ? [] : [...(inProject ? [NEW_SESSION] : []), OVERNIGHT];
 
   // Rust's queue, with this phone's actions on it shown at once and its adds Rust may not hold.
-  const touched = row?.touched ?? 0;
-  const live = ops.filter((op) => op.at === undefined || touched < op.at);
+  const live = liveOps(ops, row, session);
   useEffect(() => {
     if (live.length === ops.length) return;
     ops.filter((op) => !live.includes(op)).forEach((op) => op.done?.());
@@ -200,6 +199,16 @@ export function Composer({ id }: { id: string }) {
   const queueGoing = going.filter((each) => each.kind === "queue" && !each.removing);
   const lost = (qid: string) => queueGoing.find((each) => each.cid === qid);
   const { items, paused } = queueShown(row, lists.get().rows, delivered, live, queueGoing);
+  // One the judge steered may leave Rust's queue before the thread has it: held in its place, before the paint.
+  const shownLast = useRef(items);
+  useLayoutEffect(() => {
+    const gone = judgedGone(shownLast.current, row, session, live);
+    shownLast.current = items;
+    if (gone.length === 0) return;
+    setOps((now) => [...now, ...gone]);
+    // One that never reaches the thread was deleted from another client: its row isn't left for the turn.
+    setTimeout(() => setOps((now) => now.filter((op) => !gone.some((each) => each.key === op.key))), JUDGED_HOLD_MS);
+  });
   const textOf = (qid: string) => row?.queue?.items.find((each) => each.id === qid)?.text ?? live.find((op) => op.qid === qid)?.text ?? "";
   const commands = (row?.queue?.running?.length ?? 0) > 0;
   const runningCommands = (row?.queue?.running ?? []).map((cmd) => {
@@ -217,7 +226,7 @@ export function Composer({ id }: { id: string }) {
     if (tiles.some((each) => each.state === "ready" && each.mime.startsWith("image/")) && !mac.models.takesImages(((toRow as typeof row) ?? row)?.backend, ((toRow as typeof row) ?? row)?.model)) return W.noImages;
     return undefined;
   };
-  const { act, steerQueued, edit, submit, toAgain, toEdit, toDiscard, stop, resume, move } = sendActions({ id, mac, row, connected, worker, to, toWorker, toSending, toGone, inProject, running, canSteer, commands, paused, items, editing, lost, textOf, readyNow, tilesNow, partsNow, fieldParts, setField, waitsFor, words$, setOps, setError, setPowerError, setPower, setToSending, setTo, setStopping });
+  const { act, steerQueued, edit, submit, toAgain, toEdit, toDiscard, stop, resume, move } = sendActions({ id, mac, row, live, connected, worker, to, toWorker, toSending, toGone, inProject, running, canSteer, commands, paused, items, editing, lost, textOf, readyNow, tilesNow, partsNow, fieldParts, setField, waitsFor, words$, setOps, setError, setPowerError, setPower, setToSending, setTo, setStopping });
   const resuming = live.some((op) => op.kind === "resume");
   const stuck = row?.queue?.items.find((each) => each.error);
 
@@ -295,6 +304,15 @@ export function Composer({ id }: { id: string }) {
     insert(into.chip);
   }, [into]);
 
+  // Words a card put in or took out: put above what's typed, taken out only where they still are.
+  const given = useSyncExternalStore(wordsInto.subscribe, wordsInto.get);
+  useEffect(() => {
+    if (given?.id !== id) return;
+    wordsInto.set(null);
+    const next = withWords(partsNow(), given);
+    if (next) setField(next);
+  }, [given]);
+
   const waits = waitsFor();
   const add = (picked: Picked[]) => picked.forEach((each) => fileStore.attach(id, each, row?.backend));
   const photos = () => {
@@ -322,7 +340,8 @@ export function Composer({ id }: { id: string }) {
   const runs = state === "send" && shell;
   const tip = state === "stop" ? W.stop : state === "resume" ? W.resume : (blocked ?? (runs ? (running || commands ? W.runAfter : W.runNow) : toWorker ? sendTo(toWorker.name) : verb));
   const off = (state === "send" && (blank || blocked !== undefined)) || (state === "stop" && stopping) || (state === "resume" && (resuming || !connected));
-  const shownSends = sends(going).filter((each) => !delivered.has(each.cid));
+  // Rust's queue may show a send it queued instead before its answer comes: the queue's row, never both [D30].
+  const shownSends = sends(going).filter((each) => !delivered.has(each.cid) && !row?.queue?.items.some((item) => item.id === each.cid));
   const pulled = foreign && !live.some((op) => op.qid === foreign.id) ? { text: foreign.parts ? plainText(foreign.parts.parts) : foreign.text, onPutBack: () => act({ kind: "add", qid: foreign.id, text: foreign.text, slot: foreign.slot }, ["restore"]) } : null;
   // The rail's items, in the desktop's order; each after the first ruled off from the one above.
   const rail = [

@@ -1,91 +1,93 @@
-import { type ReactNode, useContext, useState } from "react";
+import { type ReactNode, useContext, useSyncExternalStore } from "react";
 
 import { SessionOfThread } from "../accounts/limit";
+import { Badge } from "../components/badge";
 import { Button } from "../components/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "../components/collapsible";
 import { cx } from "../components/cx";
-import { RowText, SettingsCard } from "../components/settings-card";
-import { Chevron } from "../components/thread/activity-row";
+import { SettingsCard } from "../components/settings-card";
 import { ThreadLine } from "../components/thread/line";
-import { Check, Moon, Shuffle, Sun, XCircleFilled } from "../icons";
+import { Check, ChevronRightAlt, Moon, Shuffle, Sun, XCircleFilled } from "../icons";
 import { openReview } from "../panel/open";
+import { draftOf, onDraft } from "../session/draft";
 import { putBack } from "../session/side";
 import type { Item } from "../thread/item";
+import { useKept } from "../thread/kept";
 import { Markdown } from "../thread/markdown";
 import { duration, hhmm } from "../thread/words";
-import { MORNING_WORDS } from "../../../shared/thread";
+import { plainText } from "../../../shared/draft";
+import { changeWords, MORNING_WORDS, morningOutcome, nextWords } from "../../../shared/thread";
 
 type OvernightItem = Extract<Item, { kind: "overnight" }>;
 type Report = Extract<OvernightItem, { moment: "report" }>;
 
 const MARK = "mt-0.5 size-icon-md shrink-0";
 
-/** A part of a card: its mark, its words, opening to its proof. */
-function Part({ mark, title, line, more, keep }: { mark: ReactNode; title: string; line?: string; more?: string | null; keep: string }) {
-  const body = (
-    <>
-      {mark}
-      <RowText title={title} line={line} />
-    </>
-  );
-  if (!more) return <div className="flex items-start gap-3 px-4 py-3">{body}</div>;
+/**
+ * A part of the card in one line: its mark, its title cut to one line, opening to the whole title and its proof.
+ * `end` is a few words after the title, never a sentence; `flush` leaves the opened part its own padding.
+ */
+function Row({ keep, mark, title, end, flush, children }: { keep: string; mark?: ReactNode; title: ReactNode; end?: ReactNode; flush?: boolean; children: ReactNode }) {
+  const [open, setOpen] = useKept(keep);
   return (
-    <Collapsible>
-      <CollapsibleTrigger className="group flex w-full cursor-pointer items-start gap-3 px-4 py-3 text-start focus-visible:focus-ring">
-        {body}
-        <Chevron always />
+    <Collapsible open={open} onOpenChange={setOpen}>
+      <CollapsibleTrigger className="group flex w-full cursor-pointer items-start gap-3 px-4 py-2.5 text-start hover:bg-fill-subtle focus-visible:focus-ring">
+        {mark}
+        <span className={cx("min-w-0 flex-1 text-label", open ? "font-medium wrap-anywhere" : "truncate")}>{title}</span>
+        {end}
+        <ChevronRightAlt className="mt-0.5 size-icon-sm shrink-0 text-muted-foreground chevron-motion group-hover:text-foreground group-aria-expanded:rotate-90" />
       </CollapsibleTrigger>
       <CollapsibleContent>
-        <div className="px-4 ps-11 pb-3 text-label text-muted-foreground">
-          <Markdown text={more} keep={keep} />
-        </div>
+        <div className={cx("flex min-w-0 flex-col text-label text-muted-foreground wrap-anywhere", flush ? "pb-2" : cx("gap-3 pe-4 pb-3", mark ? "ps-11" : "ps-4"))}>{children}</div>
       </CollapsibleContent>
     </Collapsible>
   );
 }
 
-/** A part with what can be done about it at its end. */
-function ActionPart({ action, onAction, ...part }: Parameters<typeof Part>[0] & { action?: string | null; onAction?: () => void }) {
-  if (!action || !onAction) return <Part {...part} />;
+/** A list's heading in the card: its words and count. */
+function Heading({ children, count }: { children: ReactNode; count?: number }) {
   return (
-    <div className="flex items-center gap-3 pe-4">
-      <div className="min-w-0 flex-1">
-        <Part {...part} />
-      </div>
-      <Button size="sm" variant="soft" onClick={onAction}>
-        {action}
-      </Button>
+    <p className="px-4 pt-4 pb-1.5 text-xs font-medium text-muted-foreground">
+      {children} {count !== undefined && <span className="tabular-nums">{count}</span>}
+    </p>
+  );
+}
+
+/** What could be done about a part, labelled, with its button under it. */
+function Then({ label, words, children }: { label: string; words: string; children?: ReactNode }) {
+  return (
+    <div className="flex flex-col gap-2 rounded-row bg-fill-subtle p-3">
+      <p className="text-xs font-medium text-foreground">{label}</p>
+      <p>{words}</p>
+      {children && <div>{children}</div>}
     </div>
   );
 }
 
-function List({ title, count, children }: { title: string; count?: number; children: ReactNode }) {
-  return (
-    <div>
-      <p className="px-4 pt-3 pb-2 text-label text-muted-foreground">
-        {title} <span className="tabular-nums">{count}</span>
-      </p>
-      <div className="settings-rows">{children}</div>
-    </div>
-  );
-}
-
-/** The morning: what is done and how it's known, what isn't, and each decision taken for the user, to follow up on. */
+/**
+ * The morning: the outcome in a sentence, then what isn't done, the night's decisions folded into one row, and what's
+ * done, each part one line opening to its proof; a decision opens to what it could be instead and Change to this.
+ */
 function Morning({ item, session }: { item: Report; session: string | undefined }) {
-  // Into the composer, never sent: the user says more or sends it. A change of mind takes the place of the words it had put there.
-  const follow = (words: string, swap?: { was: string; now: string }) => session && putBack(session, words, true, null, swap);
-  // shortcut: changes of mind show while the card is mounted; keep them on the item once Rust acts on one.
-  const [changed, setChanged] = useState<readonly number[]>([]);
+  // Into the composer, never sent: the user says more or sends it. Taken out, its words leave the composer.
+  const put = (words: string) => session && putBack(session, words, true);
+  const take = (words: string) => session && putBack(session, "", true, null, { was: words, now: "" });
+  // What's asked for and changed is what the composer holds now: edited, sent or cleared, it's no longer.
+  const draft = useSyncExternalStore(onDraft, () => (session ? draftOf(session) : undefined));
+  const typed = draft ? plainText(draft.parts) : "";
+  const holds = (words: string) => typed.includes(words);
+  const flip = (words: string) => (holds(words) ? take(words) : put(words));
+  const changed = item.decided.filter((each) => holds(changeWords(each))).length;
   return (
     <>
       <ThreadLine icon={Sun}>
         {item.back === false ? "Ended" : "Back"} at {hhmm(item.at)}, after {duration(item.ms)}
       </ThreadLine>
-      <SettingsCard className="mt-5 rounded-overlay">
-        <div className="sunrise flex flex-col gap-3 px-4 pt-6 pb-5">
+      <SettingsCard split={false} className="mt-5 rounded-overlay pb-2">
+        <div className="sunrise flex flex-col gap-3 px-4 pt-6 pb-4">
           <div className="flex flex-col gap-1">
             <p className="font-display text-2xl">Good morning</p>
-            <p className="text-sm text-timeline-title">{item.summary}</p>
+            <p className="text-sm text-timeline-title">{morningOutcome(item.summary)}</p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             {session && <Button size="sm" onClick={() => openReview(session, undefined, `night:${item.at - item.ms}-${item.at}`)}>Review changes</Button>}
@@ -94,33 +96,76 @@ function Morning({ item, session }: { item: Report; session: string | undefined 
                 Try it
               </Button>
             )}
-            <span className="text-xs text-muted-foreground">{item.facts.join(" · ")}</span>
           </div>
+          {item.facts.length > 0 && <p className="text-xs text-muted-foreground">{item.facts.join(" · ")}</p>}
         </div>
-        {item.done.length > 0 && (
-          <List title={MORNING_WORDS.done} count={item.done.length}>
-            {item.done.map((each, at) => <Part key={at} keep={`${item.id}:done:${at}`} mark={<Check className={cx(MARK, "text-success")} />} title={each.title} line={each.proof} more={each.more} />)}
-          </List>
-        )}
         {item.left.length > 0 && (
-          <List title={MORNING_WORDS.left} count={item.left.length}>
-            {item.left.map((each, at) => <ActionPart key={at} keep={`${item.id}:left:${at}`} mark={<XCircleFilled className={cx(MARK, "text-warning")} />} title={each.title} line={each.why} action={each.next} onAction={() => follow(`${each.title}: ${each.next}`)} />)}
-          </List>
+          <>
+            <Heading count={item.left.length}>{MORNING_WORDS.left}</Heading>
+            {item.left.map((each, at) => (
+              <Row key={at} keep={`${item.id}:left:${at}`} mark={<XCircleFilled className={cx(MARK, "text-warning")} />} title={each.title}>
+                <p>{each.why}</p>
+                {each.next && (
+                  <Then label={MORNING_WORDS.next} words={each.next}>
+                    {session && (
+                      <Button size="sm" variant={holds(nextWords(each)) ? "ghost" : "soft"} onClick={() => flip(nextWords(each))}>
+                        {holds(nextWords(each)) ? (
+                          <>
+                            <Check /> {MORNING_WORDS.asked}
+                          </>
+                        ) : (
+                          MORNING_WORDS.ask
+                        )}
+                      </Button>
+                    )}
+                  </Then>
+                )}
+              </Row>
+            ))}
+          </>
         )}
         {item.decided.length > 0 && (
-          <List title={MORNING_WORDS.decided} count={item.decided.length}>
-            {item.decided.map((each, at) => {
-              const other = changed.includes(at);
-              const toggle = () => {
-                setChanged(other ? changed.filter((one) => one !== at) : [...changed, at]);
-                const change = `You decided “${each.title}”. Change it to: ${each.other}`;
-                const keep = `Keep “${each.title}” as you decided it.`;
-                if (other) follow(keep, { was: change, now: "" });
-                else follow(change, { was: keep, now: change });
-              };
-              return <ActionPart key={at} keep={`${item.id}:decided:${at}`} mark={<Shuffle className={cx(MARK, "text-muted-foreground")} />} title={each.title} line={other ? `Changing to: ${each.other}` : each.why} action={each.other && (other ? "Keep" : each.other)} onAction={toggle} />;
-            })}
-          </List>
+          <>
+            <Heading>{MORNING_WORDS.decided}</Heading>
+            <Row
+              flush
+              keep={`${item.id}:decided`}
+              mark={<Shuffle className={cx(MARK, "text-muted-foreground")} />}
+              title={MORNING_WORDS.decisions(item.decided.length)}
+              end={changed > 0 && <Badge variant="warning">{MORNING_WORDS.changingCount(changed)}</Badge>}
+            >
+              <div className="mx-4 mt-1 rounded-row border border-divider settings-rows">
+                {item.decided.map((each, at) => {
+                  const on = holds(changeWords(each));
+                  return (
+                    <Row key={at} keep={`${item.id}:decided:${at}`} title={<span className="text-foreground">{each.title}</span>} end={on && <Badge variant="warning">{MORNING_WORDS.changing}</Badge>}>
+                      <p>{each.why}</p>
+                      {each.other && (
+                        <Then label={MORNING_WORDS.instead} words={each.other}>
+                          {session && (
+                            <Button size="sm" variant={on ? "ghost" : "soft"} onClick={() => flip(changeWords(each))}>
+                              {on ? MORNING_WORDS.keep : MORNING_WORDS.change}
+                            </Button>
+                          )}
+                        </Then>
+                      )}
+                    </Row>
+                  );
+                })}
+              </div>
+            </Row>
+          </>
+        )}
+        {item.done.length > 0 && (
+          <>
+            <Heading count={item.done.length}>{MORNING_WORDS.done}</Heading>
+            {item.done.map((each, at) => (
+              <Row key={at} keep={`${item.id}:done:${at}`} mark={<Check className={cx(MARK, "text-success")} />} title={each.title}>
+                <p>{each.proof}</p>
+                {each.more && <Markdown text={each.more} keep={`${item.id}:done:${at}:more`} />}
+              </Row>
+            ))}
+          </>
         )}
       </SettingsCard>
     </>

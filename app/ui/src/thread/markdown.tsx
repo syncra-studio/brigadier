@@ -4,7 +4,7 @@ import remarkBreaks from "remark-breaks";
 import remarkGfm from "remark-gfm";
 import { marked } from "marked";
 
-import { calloutLabel, callouts, calloutWarns, fenceOf, fenceWalk, nestUnderItems, type Node, remarkRefs, textOf } from "../../../shared/markdown";
+import { calloutLabel, callouts, calloutWarns, codeWord, fenceOf, fenceWalk, nestUnderItems, type Node, remarkRefs, textOf } from "../../../shared/markdown";
 import { SessionOfThread } from "../accounts/limit";
 import { drawable, ImageWords, InLink, ReplyImage, Streaming } from "../components/thread/image";
 import { Code, Eye, FENCE_ICONS, Info, Warning } from "../icons";
@@ -135,8 +135,9 @@ function Anchor({ href, chip, ...link }: { href?: string; chip?: (n: number) => 
     );
   const pr = href && pastedRef(href);
   if (pr) return <PrHoverCard refName={pr}><a href={href} target="_blank" rel="noreferrer" {...link} /></PrHoverCard>;
-  if (!href || /^(https?:|mailto:|#)/i.test(href)) return <a href={href} target="_blank" rel="noreferrer" {...link} />;
-  return <RefWord word={linkPath(href)} label={link.children} plain={<a href={href} {...link} />} />;
+  if (!href || /^(https?:|mailto:|#|\/\/)/i.test(href)) return <a href={href} target="_blank" rel="noreferrer" {...link} />;
+  // A link to a file the session doesn't know is its words, not a link's blue: nothing here navigates to one.
+  return <RefWord word={linkPath(href)} label={link.children} plain={<>{link.children}</>} />;
 }
 
 /**
@@ -185,7 +186,8 @@ function openFence(raw: string): boolean {
   return raw.trimEnd().split("\n").map(codeAt).at(-1) !== null;
 }
 
-const imageFiles = (url: string, key: string) => (key === "src" && /^file:/i.test(url) ? url : defaultUrlTransform(url));
+// A `file:` address is kept for an image and for a link, which draws as the file's ref (Anchor), never as a place to go.
+const imageFiles = (url: string, key: string) => ((key === "src" || key === "href") && /^file:/i.test(url) ? url : defaultUrlTransform(url));
 const keepChips = (url: string, key: string) => (url.startsWith("chip:") ? url : imageFiles(url, key));
 
 /** Text that arrived from offset `from` to `to` at `at` (ms since the epoch). */
@@ -265,6 +267,11 @@ const Block = memo(function Block({ text, keep, chip, open, chunks }: { text: st
   );
 });
 
+/** An inline code as its ref; inside a link it's the link's words, whose click is the link's alone. */
+function CodeRef({ word, plain }: { word: string; plain: ReactNode }) {
+  return useContext(InLink) ? plain : <RefWord word={word} plain={plain} />;
+}
+
 /**
  * Fenced code becomes a code block; inline code stays react-markdown's. A chip's link becomes its chip. A word or
  * inline code an answer's refs know becomes the composer's chip (refs.tsx); a web link opens in the browser [D251, D252].
@@ -283,7 +290,7 @@ const fences = (keep: string, chip?: (n: number) => ReactNode, openEnd = -1): Co
   ),
   img: ({ node: _, src, alt, title }) => <Img src={src as string | undefined} alt={alt} title={title} keep={keep} />,
   // Its words from the tree, as a chunk still fading splits them.
-  code: ({ node, children, ...rest }) => <RefWord word={textOf(node as Node | undefined)} plain={<code {...rest}>{children}</code>} />,
+  code: ({ node, children, ...rest }) => <CodeRef word={codeWord(textOf(node as Node | undefined))} plain={<code {...rest}>{children}</code>} />,
   ...(chip && {
     // A chip typed between backticks still shows as itself, as the old app lifted it out of the code.
     // shortcut: one inside a fenced block shows its placeholder, until a user's code block draws chips.

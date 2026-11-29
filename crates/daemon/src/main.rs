@@ -169,6 +169,7 @@ fn main() -> io::Result<()> {
     brigadier_core::git::recover::sweep(&data);
     brigadier_core::worktrees::sweep(&data);
     brigadier::rewind::sweep(&data);
+    brigadier::computer::started(&data);
     // Terminals nothing holds any more, from a cleanup cut short [repo D35].
     let _ = brigadier::run(&data, &["terminal".into(), "sweep".into()]);
     let _ = brigadier::run(&data, &["shell".into(), "settle".into()]);

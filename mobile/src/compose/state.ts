@@ -3,7 +3,7 @@
 import { File, Paths } from "expo-file-system";
 import { uuid } from "expo-modules-core";
 import { chipsBack, chipWrites, type CommentRange, type Chip as PanelChip } from "../../../app/shared/chips";
-import type { Draft } from "../../../app/shared/draft";
+import { type Draft, isEmpty, swapWords } from "../../../app/shared/draft";
 import { draftState } from "../../../app/shared/session/draft";
 import { modelState } from "../../../app/shared/session/model";
 import type { Runner } from "../../../app/shared/session/run";
@@ -37,6 +37,11 @@ const NO_LOST: readonly ToLost[] = [];
 /** A `brigadier` command on the connected Mac, answered with its reply, a refusal included; with no stream, refused with why. */
 /** The sample screens' replies, set by mac/sample.ts: no Mac there. */
 export const canned: { reply?: (args: string[]) => Record<string, any> | undefined } = {};
+/** Words a card puts in a session's composer, or takes back out of it (the morning card's Change to this). */
+export const wordsInto = store<{ id: string; put?: string; take?: string } | null>(null);
+/** The field once a card's words are put above what's typed, or taken out where they still are; null when nothing changes. */
+export const withWords = (typed: Draft["parts"], given: { put?: string; take?: string }): Draft["parts"] | null =>
+  given.take ? swapWords(typed, given.take, "") : given.put ? (isEmpty({ parts: typed, attachmentIds: [] }) ? [given.put] : [given.put, "\n\n", ...typed]) : null;
 /** A chip picked elsewhere (the Mac browser) for session `id`'s composer, which puts it in where the caret was. */
 export const chipInto = store<{ id: string; chip: Extract<Draft["parts"][number], { kind: "mention" }> } | null>(null);
 

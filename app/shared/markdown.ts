@@ -132,9 +132,9 @@ export function tidy(text: string): string {
     .join("\n");
 }
 
-/** A link's or image's target as a path: `file:///a%20b.png` is `/a b.png`. */
+/** A link's or image's target as a path: `file:///a%20b.png` is `/a b.png`, a `file:` URL's `#part` and `?query` left off. */
 export function pathOf(url: string): string {
-  const path = url.replace(/^file:(\/\/(localhost)?)?(?=\/)/i, "");
+  const path = (/^file:/i.test(url) ? url.replace(/[?#].*$/s, "") : url).replace(/^file:(\/\/(localhost)?)?(?=\/)/i, "");
   try {
     return decodeURIComponent(path);
   } catch {
@@ -191,13 +191,31 @@ export const peek = (text: string) =>
 /** Over the words a message card's message answers. */
 export const wroteWords = (from: string) => `${from} wrote`;
 
-const SEG = String.raw`\.?[\w@-]+(?:\.[\w@-]+)*`;
+// A name's letters: ASCII and accented Latin (`é.png`, composed or not). Other scripts are left out, so prose written
+// without spaces around a path still links it; a path in them links as a whole inline code or a link.
+const L = String.raw`\wÀ-ÖØ-öø-ɏḀ-ỿ̀-ͯ`;
+// The letters of the scripts it leaves out (Greek to Hangul), not their punctuation or a dash or curly quote.
+const OTHER = String.raw`\u0370-\u1DFF\u2E80-\u2FFF\u3040-\uA7FF\uAC00-\uD7FF\uF900-\uFAFF`;
+const SEG = String.raw`\.?[${L}@-]+(?:\.[${L}@-]+)*`;
+// What else a name may hold that WORD can't read: an emoji (half of its pair), a symbol.
+const ODD = String.raw`${OTHER}\uD800-\uDFFF\u2190-\u2BFF`;
+// A folder isn't linked when such a name follows its `/`: never a file's parent for the file.
+const END = String.raw`(?![${ODD}])`;
+// Nor is a path that goes on in such letters, or `#`, `%` or a bracket, to a `.png` or a `/` of its own (`abc中.png`,
+// `a😀.png`, `x#test.png`, `a(b).png`, `a[b.png].png`), or one that begins right after them (`项目/tmp/a.png`): never a file's
+// neighbour `abc`, or `/tmp/a.png`, for the file. What only follows it (`src/a.ts文件。`, `a.ts#L12`) leaves it a link.
+const ON = String.raw`[${ODD}#%()\[\]][${ODD}\w@#%()\[\]-]*(?:\.|\/)[\w@-]`;
+// A bare name isn't linked one space after a path's last part with no ending (`images/blue sky.png`): it is that
+// path's own name going on, never the file `sky.png`. A `/command` before it is no path.
+const SPACED = String.raw`(?<![${L}.@~-]\/[${L}@-]+ )`;
+// A folder on the way: a name, `..` or `.`.
+const DIR = String.raw`(?:${SEG}|\.\.?)`;
 /**
  * A word an answer may name, in its text or as a whole inline code: a PR (#12), a session's id, a path (`/abs/a.ts`,
- * `src/a.ts:12`, `docs/`), a `/` command or skill, a file's bare name (README.md).
+ * `~/a.png`, `src/a.ts:12`, `../a.png`, `sub/..`, `docs/`), a `/` command or skill, a file's bare name (README.md).
  */
 export const WORD = new RegExp(
-  String.raw`(?<![\w/#.:@-])(#\d+|s(?:-[a-z0-9]+){2}|\/?(?:${SEG}\/)+(?:${SEG})?(?::\d+){0,2}|\/\w[\w:-]*(?:\.[\w-]+)*|[\w@-]+(?:\.[\w@-]+)+(?::\d+){0,2})(?![\w/@-])`,
+  String.raw`(?<![${L}/#.:@~%-])(#\d+|s(?:-[a-z0-9]+){2}|~\/(?:${DIR}\/)*(?:${SEG}|\.\.(?![\w./-])|${SEG}\/${END})(?::\d+){0,2}|(?:(?<![${OTHER}])\/)?(?:${DIR}\/)+(?:${SEG}|\.\.(?![\w./-])|${END})(?::\d+){0,2}|(?<![${OTHER}])\/\w[\w:-]*(?:\.[\w-]+)*|${SPACED}[${L}@-]+(?:\.[${L}@-]+)+(?::\d+){0,2})(?![${L}/@-]|${ON})`,
   "g",
 );
 
@@ -231,26 +249,80 @@ export const remarkRefs = () => (tree: MdNode) => {
 type MdNode = { type: string; value?: string; position?: { start: { offset?: number }; end: { offset?: number } }; children?: MdNode[]; data?: object };
 const SKIP = new Set(["link", "linkReference", "inlineCode", "code", "html"]);
 
-/** A link's target as a path: `file:///a%20b.png` is `/a b.png`. */
+/** A link's target as a path: `file:///a%20b.png` is `/a b.png`, a `file:` one whole (`//localhost` dropped); `%23` is the name's `#` in both. */
 export const linkPath = (href: string) => {
-  const path = href.replace(/^file:\/\//i, "");
+  if (/^file:/i.test(href)) return pathOf(href);
   try {
-    return decodeURI(path);
+    return decodeURIComponent(href);
   } catch {
-    return path;
+    return href;
   }
 };
 
 /** A ref's line, and column, at its end: `src/a.ts:12`. */
 export const LINE = /((?::\d+){1,2})$/;
 const pathish = (word: string) => !word.startsWith("#") && (word.includes(".") || word.slice(1).includes("/"));
-/** Markdown links' targets, which may be paths WORD can't take whole (`~/a.png`, spaces): `<…>` whole, else to a space. */
-const LINK = /\]\((?:<([^>\n]+)>|([^)\s]+))/g;
+/**
+ * Markdown links' targets, which may be paths WORD can't take whole (spaces, `a(b(c)).png`): `<…>` whole, else to a
+ * space or the bracket that closes the link, the target's own pairs kept, as Markdown reads it. A `//host/…` one is a
+ * web address, never a path.
+ */
+const ENTITY: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: "\u00a0" };
+// A `<…>` target, a `\>` inside it its own.
+const ANGLED = /^<((?:\\.|[^>\n\\])+)>/;
+function linkTargets(text: string): string[] {
+  const found: string[] = [];
+  // As Markdown reads a target: `&amp;` and `&#38;` are `&`, a backslash before punctuation is dropped.
+  // shortcut: of the named ones these five only; upgrade if agents write others.
+  const point = (n: number) => (n > 0 && n <= 1114111 ? String.fromCodePoint(n) : "\uFFFD");
+  const read = (target: string) =>
+    // In one pass: an escaped `\&amp;` is `&amp;` as written.
+    target.replace(/\\([!-/:-@\[-`{-~])|&(?:(amp|lt|gt|quot|apos|nbsp)|#x([\da-f]{1,6})|#(\d{1,7}));/gi, (whole, escaped?: string, name?: string, hex?: string, dec?: string) =>
+      escaped !== undefined ? escaped : name ? (ENTITY[name.toLowerCase()] ?? whole) : point(hex ? parseInt(hex, 16) : Number(dec)),
+    );
+  // `file://host/a.png` is another machine's, as `//host/a.png` is.
+  const add = (target: string) => {
+    const path = target && !target.startsWith("//") ? linkPath(read(target)) : "";
+    if (path && !path.startsWith("//")) found.push(path);
+  };
+  for (let at = text.indexOf("]("); at >= 0; at = text.indexOf("](", at + 2)) {
+    let from = at + 2;
+    while (text.charCodeAt(from) <= 32) from++;
+    const angled = text[from] === "<" ? ANGLED.exec(text.slice(from, from + 4096)) : null;
+    let end = from;
+    // 32 pairs deep and 2048 long at most: a reply of `](` alone isn't walked to its end at each one.
+    for (let depth = 0; !angled && end < Math.min(text.length, from + 2048) && text.charCodeAt(end) > 32; end++) {
+      if (text[end] === "\\") end++;
+      else if (text[end] === "(" && ++depth > 32) break;
+      else if (text[end] === ")" && depth-- === 0) break;
+    }
+    add(angled ? angled[1]! : text.slice(from, end));
+  }
+  // A reference's own line, `[1]: <file:///tmp/my photo.png>`, in a quote or a list item too, its target on that line
+  // or the next. A line that only looks like one asks about a path that isn't there.
+  for (const match of text.matchAll(/^(?:[ \t]*(?:>|[-*+]|\d{1,9}[.)]))*[ \t]*\[[^\]\n]+\]:[ \t]*(?:\n[ \t>]*)?(?:<((?:\\.|[^>\n\\])+)>|(\S+))/gm)) add(match[1] ?? match[2]!);
+  return found;
+}
 
-/** What a whole answer asks Rust's `paths` about: its path-like words and links' targets, each once, without a line [D251]. */
+/** An inline code's text as its ref's word: a path with spaces is asked, and looked up, whole and trimmed. */
+export const codeWord = (text: string) => text.trim();
+// A span in a run of backticks, closed by a run as long: ``a ` b.png`` too.
+const CODE = /(?<!`)(`+)(?!`)([^\n]+?)(?<!`)\1(?!`)/g;
+// A bare file name WORD can't read whole: `my photo.png`, `语言.png`, `a(b).png`.
+const NAMED = /\.[A-Za-z\d]{1,8}$/;
+
+/**
+ * What a whole answer asks Rust's `paths` about: its path-like words, links' targets (any but a `#part`: `[Read](README)`)
+ * and whole inline codes that hold a `/` (`/Users/me/Application Support/a.png`) or end as a file's name does
+ * (`my photo.png`, `语言.png`), each once, without a line [D251]. A bare name with no ending is asked only as a link's
+ * target: `build` and `main` are words first. Links and codes first: past the limit it's a long answer's plain words
+ * that go unasked.
+ */
 export function refPaths(text: string): string[] {
-  const links = [...text.matchAll(LINK)].map((match) => linkPath((match[1] ?? match[2])!));
-  return [...new Set([...[...text.matchAll(WORD)].map((match) => match[0]), ...links].map((word) => word.replace(LINE, "")).filter(pathish))].slice(0, 200);
+  const codes = [...text.matchAll(CODE)].map((match) => codeWord(match[2]!)).filter((code) => code.includes("/") || NAMED.test(code));
+  const words = [...codes, ...[...text.matchAll(WORD)].map((match) => match[0])].map((word) => word.replace(LINE, "")).filter(pathish);
+  const targets = linkTargets(text).map((target) => target.replace(LINE, "")).filter((target) => !target.startsWith("#"));
+  return [...new Set([...targets, ...words])].slice(0, 200);
 }
 
 /**

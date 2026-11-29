@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { Badge } from "../components/badge";
 import { Button } from "../components/button";
+import { ProgressLine } from "../components/progress-line";
 import { SettingsCard } from "../components/settings-card";
 import { SettingsRow } from "../components/settings-row";
 import { Switch } from "../components/switch";
@@ -9,38 +10,66 @@ import { errorText, run } from "../onboarding/api";
 import { setSetting, useSettings } from "./api";
 import { useSave } from "./general";
 import { SettingsPage, SettingsSection } from "./parts";
-import { COMPUTER_USE_ROWS } from "../../../shared/settings";
+import { COMPUTER_USE_ROWS, COMPUTER_USE_WORDS } from "../../../shared/settings";
 
 export { COMPUTER_USE_ROWS };
 
 type Permission = "accessibility" | "screenRecording";
 type PermissionState = "granted" | "notGranted" | "unknown";
 /** `brigadier computer status`, as Rust says it. */
-type Status = { on: boolean; helper: "off" | "absent" | "starting" | "ready" | "failed"; error?: string; noCursor?: string | null } & Record<Permission, PermissionState>;
+type Status = {
+  on: boolean;
+  helper: "off" | "absent" | "downloading" | "starting" | "ready" | "failed";
+  /** While downloading: bytes so far, of `size`. */
+  done?: number;
+  size?: number;
+  error?: string;
+  noCursor?: string | null;
+  /** The grants a helper was launched to ask macOS for: their steps open System Settings. */
+  asked?: Permission[];
+} & Record<Permission, PermissionState>;
+/** Where setup stands: the one line at the top says it, and the step it names is the next thing to do. */
+type Stage = "off" | "absent" | "downloading" | "starting" | "failed" | Permission | "ready";
 
 const PERMISSIONS: readonly Permission[] = ["accessibility", "screenRecording"];
+const WORDS = COMPUTER_USE_WORDS;
+// Read again this often when settled, and this often while something is pending (a switch, a download, a start, a grant asked).
 const STATUS_MS = 2000;
+const PENDING_MS = 500;
 // The last status read, kept across launches: the page paints it at once and reads again quietly [D322].
 const KEPT = "computerUse.status";
 const keptStatus = (): Status | undefined => JSON.parse(localStorage.getItem(KEPT) ?? "null") ?? undefined;
 /** The status with each grant Rust can't say now as it was last known. */
 const known = (next: Status, last: Status | undefined): Status =>
   last ? { ...next, ...Object.fromEntries(PERMISSIONS.map((each) => [each, next[each] === "unknown" ? last[each] : next[each]])) } : next;
+// The grants macOS was asked for once: it doesn't ask again, so their step opens System Settings instead.
+const ASKED = "computerUse.asked";
+const askedOnce = (): Permission[] => JSON.parse(localStorage.getItem(ASKED) ?? "[]");
 
-const STATE_LABEL: Record<PermissionState, string> = {
-  granted: "Granted",
-  notGranted: "Not granted",
-  unknown: "Unknown",
-};
+/** Where setup stands, the switch's move shown at once. A helper restarting to read grants again keeps the grants it had. */
+function stageOf(status: Status | null, wanted: boolean | null): Stage {
+  if (wanted === false || (wanted === null && !status?.on)) return "off";
+  if (!status || (wanted === true && (status.helper === "off" || status.helper === "failed"))) return "starting";
+  const grantsKnown = PERMISSIONS.every((each) => status[each] !== "unknown");
+  if (status.helper !== "ready" && !(status.helper === "starting" && grantsKnown)) return status.helper === "off" ? "starting" : status.helper;
+  if (!grantsKnown) return "starting";
+  return PERMISSIONS.find((each) => status[each] === "notGranted") ?? (status.helper === "ready" ? "ready" : "starting");
+}
 
 /**
- * Settings › Computer use, the old page cut to its switch, Show cursor [D956], Web pages in Brigadier's browser [D2032] and the two macOS permissions [D911, D912]: Rust's status,
- * read again every 2 s while the page shows, the last one kept painting at once. The switch moves at once and holds until a status after the change.
+ * Settings › Computer use: one line saying where setup stands and what to do next, the two macOS grants as steps that
+ * tick off [D911, D912], then the options, Show cursor [D956] and Web pages in Brigadier's browser [D2032]. Rust's
+ * status is read at once on opening and on the window coming back (from System Settings), then every 2 s, every
+ * 0.5 s while something is pending; the last one kept paints first. The switch moves at once and holds until a status
+ * after the change.
  */
 export function ComputerUsePage() {
   const last = useRef(keptStatus());
-  const [read, setRead] = useState<{ status?: Status; error?: string; fresh?: boolean }>({ status: last.current });
+  const [read, setRead] = useState<{ status?: Status; error?: string }>({ status: last.current });
   const [wanted, setWanted] = useState<boolean | null>(null);
+  const [asked, setAsked] = useState(askedOnce);
+  // A grant asked for on this visit: read quickly until it shows.
+  const [waiting, setWaiting] = useState(false);
   const save = useSave();
   const cursorSave = useSave();
   const webSave = useSave();
@@ -52,77 +81,156 @@ export function ComputerUsePage() {
         last.current = known(next, last.current);
         localStorage.setItem(KEPT, JSON.stringify({ ...last.current, error: undefined }));
         // Rust says "unknown" while its helper starts, or when it didn't before ever answering: the last known grant stands, as Rust's own does.
-        setRead({ status: next.helper === "starting" || next.helper === "failed" ? last.current : next, fresh: true });
+        setRead({ status: next.helper === "starting" || next.helper === "failed" ? last.current : next });
       },
       (cause: unknown) => setRead((last) => ({ ...last, error: errorText(cause) })),
     );
-  useEffect(() => {
-    void load();
-    const timer = window.setInterval(() => void load(), STATUS_MS);
-    return () => clearInterval(timer);
-  }, []);
   const status = read.status ?? null;
-  const on = wanted ?? status?.on ?? false;
-  // The first status after turning on hasn't come back.
-  const checking = wanted === true;
-  // Nothing read this visit yet, or the helper still starting: an unknown grant is being checked, never shown as Unknown.
-  const starting = !read.fresh || status?.helper === "starting";
+  const stage = stageOf(status, wanted);
+  const pending = wanted !== null || stage === "downloading" || stage === "starting" || (waiting && (stage === "accessibility" || stage === "screenRecording"));
+  const pendingNow = useRef(pending);
+  pendingNow.current = pending;
+  useEffect(() => {
+    let timer = 0;
+    let reading = false;
+    let again = false;
+    let gone = false;
+    // One read at a time; one asked meanwhile (the window back in front) follows it at once.
+    const tick = () => {
+      clearTimeout(timer);
+      if (reading) return void (again = true);
+      reading = true;
+      void load().finally(() => {
+        reading = false;
+        if (gone) return;
+        if (again) return void ((again = false), tick());
+        timer = window.setTimeout(tick, pendingNow.current ? PENDING_MS : STATUS_MS);
+      });
+    };
+    tick();
+    window.addEventListener("focus", tick);
+    return () => {
+      gone = true;
+      clearTimeout(timer);
+      window.removeEventListener("focus", tick);
+    };
+  }, []);
+  const turns = useRef({ last: 0, done: Promise.resolve() as Promise<unknown> });
   const toggle = (next: boolean) => {
     setWanted(next);
-    save.run(() => run(["computer", next ? "on" : "off"]).then(load).finally(() => setWanted(null)));
+    // One write at a time, in the order clicked; only the last click's read lets the switch go.
+    const mine = ++turns.current.last;
+    const write = turns.current.done.then(() => run(["computer", next ? "on" : "off"]));
+    turns.current.done = write.catch(() => {});
+    save.run(() => write.then(load).finally(() => mine === turns.current.last && setWanted(null)));
+  };
+  const ask = (permission: Permission, yes: boolean) => {
+    const now = yes ? [...new Set([...askedOnce(), permission])] : askedOnce().filter((each) => each !== permission);
+    localStorage.setItem(ASKED, JSON.stringify(now));
+    setAsked(now);
+    if (yes) setWaiting(true);
   };
   const row = COMPUTER_USE_ROWS.enable;
   const cursor = COMPUTER_USE_ROWS.cursor;
   const web = COMPUTER_USE_ROWS.web;
   const noCursor = status?.noCursor ? `The cursor can't show in this build: ${status.noCursor}` : null;
+  // Where setup stands, in words. A failure's words are the row's error, an alert of its own.
+  const said = stage === "failed" ? null : stage === "accessibility" || stage === "screenRecording" ? WORDS.next[stage] : WORDS[stage];
+  const bar = stage === "downloading" && !!status?.size;
+  // The steps' buttons work once the helper runs; before, each step shows only what's known.
+  const live = stage === "accessibility" || stage === "screenRecording" || stage === "ready";
+  // Asked by a helper's launch, as Rust says (the switch turned on [D911], here or not), or by a click here.
+  const askedNow = [...new Set([...asked, ...(status?.asked ?? [])])];
   return (
     <SettingsPage title="Computer use">
-      <SettingsSection title="Enable">
+      <SettingsSection title="Setup">
         <SettingsCard>
-          <SettingsRow label={row.label} description={row.description} error={save.error ?? status?.error ?? read.error}>
-            <Switch aria-label={row.label} checked={on} onCheckedChange={toggle} />
+          <SettingsRow
+            label={row.label}
+            description={
+              <>
+                {/* The one line saying where setup stands, read out as it changes: a download's title once, its percent never. */}
+                <div role="status" className={bar ? "sr-only" : undefined}>
+                  {said}
+                </div>
+                {bar && <ProgressLine title={WORDS.downloading} done={status.done ?? 0} total={status.size!} meta={`${Math.floor(((status.done ?? 0) * 100) / status.size!)}%`} />}
+              </>
+            }
+            error={save.error ?? (stage === "failed" ? status?.error : null) ?? read.error}
+          >
+            {stage === "failed" && (
+              <Button variant="soft" size="sm" onClick={() => toggle(true)}>
+                {WORDS.retry}
+              </Button>
+            )}
+            <Switch aria-label={row.label} checked={stage !== "off"} onCheckedChange={toggle} />
           </SettingsRow>
-          {settings && (
+          {PERMISSIONS.map((permission) => (
+              <PermissionRow
+                key={permission}
+                permission={permission}
+                state={status?.[permission] ?? "unknown"}
+                live={live}
+                next={stage === permission}
+                asked={askedNow.includes(permission)}
+                onAsk={(yes) => ask(permission, yes)}
+              />
+            ))}
+        </SettingsCard>
+      </SettingsSection>
+      {settings && (
+        <SettingsSection title="Options">
+          <SettingsCard>
             <SettingsRow label={cursor.label} description={cursor.description} error={cursorSave.error ?? noCursor}>
               <Switch aria-label={cursor.label} checked={settings.computer_cursor} onCheckedChange={(next) => cursorSave.run(() => setSetting("computer_cursor", next))} />
             </SettingsRow>
-          )}
-          {settings && (
             <SettingsRow label={web.label} description={web.description} error={webSave.error}>
               <Switch aria-label={web.label} checked={settings.computer_web} onCheckedChange={(next) => webSave.run(() => setSetting("computer_web", next))} />
             </SettingsRow>
-          )}
-        </SettingsCard>
-      </SettingsSection>
-      <SettingsSection title="Permissions">
-        <SettingsCard>
-          {PERMISSIONS.map((permission) => (
-            <PermissionRow key={permission} permission={permission} status={status} checking={checking} starting={starting} enabled={on} />
-          ))}
-        </SettingsCard>
-      </SettingsSection>
+          </SettingsCard>
+        </SettingsSection>
+      )}
     </SettingsPage>
   );
 }
 
-/** Test screen access's words (proposed) [C91]. */
-const TEST = { label: "Test screen access", busy: "Testing…", done: "Done. macOS may ask you to allow it: choose Allow.", noWindow: "Couldn't find Brigadier's window." } as const;
-
-function PermissionRow({ permission, status, checking: switching, starting, enabled }: { permission: Permission; status: Status | null; checking: boolean; starting: boolean; enabled: boolean }) {
-  const grant = useSave();
-  const open = useSave();
+/**
+ * One grant as a step: Allowed once macOS says so, else one button, the next step's in front. The first ask raises
+ * macOS's own prompt; after it macOS won't ask again, so the step opens System Settings and says what to turn on.
+ */
+function PermissionRow({
+  permission,
+  state,
+  live,
+  next,
+  asked,
+  onAsk,
+}: {
+  permission: Permission;
+  state: PermissionState;
+  live: boolean;
+  next: boolean;
+  asked: boolean;
+  /** Asked (at the click, so the step moves at once), or not after all: the request failed. */
+  onAsk: (yes: boolean) => void;
+}) {
+  const act = useSave();
   const test = useSave();
-  const [busy, setBusy] = useState(false);
   const [testing, setTesting] = useState(false);
   const [tested, setTested] = useState(false);
   const row = COMPUTER_USE_ROWS[permission];
-  const state = status ? status[permission] : "unknown";
-  const checking = switching || (starting && state === "unknown");
+  const missing = live && state === "notGranted";
   // Only once Screen Recording reads granted; its words go with the button.
-  const testable = permission === "screenRecording" && state === "granted" && !checking && enabled;
-  const ask = () => {
-    setBusy(true);
-    return run(["computer", "grant", permission]).finally(() => setBusy(false));
+  const testable = permission === "screenRecording" && state === "granted" && live;
+  const allow = () => {
+    onAsk(true);
+    if (asked) return act.run(() => window.brigadier?.openPrivacySettings(permission));
+    act.run(() =>
+      run(["computer", "grant", permission]).catch((cause: unknown) => {
+        onAsk(false);
+        throw cause;
+      }),
+    );
   };
   // One throwaway capture of this window on the user's click, so macOS's capture alert comes while they're here [C91, D2032].
   const capture = async () => {
@@ -130,7 +238,7 @@ function PermissionRow({ permission, status, checking: switching, starting, enab
     setTesting(true);
     try {
       const own = await window.brigadier?.ownWindow();
-      if (!own) throw new Error(TEST.noWindow);
+      if (!own) throw new Error(WORDS.test.noWindow);
       await run(["computer", "test", String(own.pid), String(own.window)]);
       setTested(true);
     } finally {
@@ -138,23 +246,26 @@ function PermissionRow({ permission, status, checking: switching, starting, enab
     }
   };
   return (
-    <SettingsRow label={row.label} description={testable && tested ? TEST.done : row.description} error={grant.error ?? open.error ?? (testable ? test.error : null)}>
-      <Badge data-slot="permission-state" variant={state === "granted" ? "success" : state === "notGranted" ? "warning" : "secondary"}>
-        {checking ? "Checking…" : STATE_LABEL[state]}
-      </Badge>
-      {state !== "granted" && !checking && (
-        <Button variant="soft" size="sm" disabled={!enabled || busy} onClick={() => grant.run(ask)}>
-          Grant…
-        </Button>
-      )}
+    <SettingsRow
+      label={row.label}
+      description={testable && tested ? WORDS.test.done : missing && asked ? WORDS.asked : row.description}
+      error={act.error ?? (testable ? test.error : null)}
+    >
       {testable && (
         <Button variant="soft" size="sm" disabled={testing} onClick={() => test.run(capture)}>
-          {testing ? TEST.busy : TEST.label}
+          {testing ? WORDS.test.busy : WORDS.test.label}
         </Button>
       )}
-      <Button variant="soft" size="sm" aria-label={`Open System Settings for ${row.label}`} onClick={() => open.run(() => window.brigadier?.openPrivacySettings(permission))}>
-        Open System Settings
-      </Button>
+      {state === "granted" && (
+        <Badge data-slot="permission-state" variant="success">
+          {WORDS.allowed}
+        </Badge>
+      )}
+      {missing && (
+        <Button variant={next ? "default" : "soft"} size="sm" aria-label={asked ? `${WORDS.openSettings} for ${row.label}` : `Allow ${row.label}`} onClick={allow}>
+          {asked ? WORDS.openSettings : WORDS.allow}
+        </Button>
+      )}
     </SettingsRow>
   );
 }

@@ -28,7 +28,7 @@ FITS when it changes, corrects, answers, adds to or asks about that very work, o
 skip, wait or go on; and when it answers what the agent said or asks last, even in a word, a link or \
 a file.
 WAITS when it is a new task, bug or idea, even on the same app, screen, file or project; or a \
-question or note about something else, or about earlier work or other workers' work. That both are \
+question or note about something else, or about earlier work or work not named above. That both are \
 bugs, UI changes, tickets or requests does not make it fit. With several parts, it fits only if it \
 mainly changes the work running now.
 Judge by what it means, not by how long it is. The test: would the work running now be done wrong \
@@ -36,6 +36,12 @@ without it, or does it only make sense as a reply to that work? If neither, or w
 
 Reply in two lines. First, in at most 14 words: what the running work is on, and what the new \
 message is on. Then one word alone: FITS or WAITS.";
+
+/// A block its workers hold open: the turn that started them may have begun with something else (a
+/// worker's result), and summed in a line the judge dropped the one worker a message asked about.
+const HELD: &str = "Each worker named above is part of the work running now, whatever the agent's \
+last turn began with: a message that asks about, asks to see, changes or stops the work of any one \
+of them is about that very work. In your first line, name the worker it is about, or say none.";
 
 #[derive(Default)]
 pub struct Reads {
@@ -151,7 +157,13 @@ impl Reads {
             (now.take(STEPS)).map(|s| format!("- {}", line(s["text"].as_str().unwrap_or(""), 160)));
         let asks: Vec<_> = self.asks.iter().map(|(_, q)| q.as_str()).collect();
         let parts = [
-            ("The work running now began with ", self.began.clone()),
+            (
+                match self.working.is_empty() {
+                    true => "The work running now began with ",
+                    false => "The agent's last turn began with ",
+                },
+                self.began.clone(),
+            ),
             (
                 "Said to it since, oldest first:\n",
                 Vec::from(self.asked.clone()).join("\n"),
@@ -165,7 +177,7 @@ impl Reads {
                 },
             ),
             (
-                "The agent's turn is over, and the work goes on in the workers it started:\n",
+                "The agent's turn is over. The work running now is the workers it started:\n",
                 (self.working.iter().map(|t| format!("- {}", line(t, 160))))
                     .collect::<Vec<_>>()
                     .join("\n"),
@@ -180,7 +192,11 @@ impl Reads {
             true => line(message, WORDS),
             false => message.into(),
         };
-        all + &format!("New message from the user:\n{message}\n\n{ANSWER}")
+        let held = match self.working.is_empty() {
+            true => String::new(),
+            false => format!("{HELD}\n\n"),
+        };
+        all + &format!("New message from the user:\n{message}\n\n{held}{ANSWER}")
     }
 }
 

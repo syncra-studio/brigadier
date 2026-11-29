@@ -35,6 +35,9 @@ export function draftState(uncertain: Uncertain) {
   const { keptOf, forget, fromBook, tellDrops, keptChipsBack } = uncertain;
 
   const draftOf = (id: string) => drafts.get(id);
+  /** Called as a composer's words change, for what shows them elsewhere (the morning card's Changing). */
+  const watchers = new Set<() => void>();
+  const onDraft = (watch: () => void) => (watchers.add(watch), () => void watchers.delete(watch));
   /** The revision of session `id`'s draft this view last saw: a message sent now carries it. */
   const revOf = (id: string) => revs.get(id) ?? 0;
   /** The last message given back refused to a session that wasn't open, once. */
@@ -124,6 +127,7 @@ export function draftState(uncertain: Uncertain) {
   /** Keeps what the composer holds now, its files' ids too; an emptied one (a sent message) drops the draft at once. */
   function keepDraft(run: Runner, id: string, draft: Draft): void {
     drafts.set(id, draft);
+    for (const watch of watchers) watch();
     clearTimeout(timers.get(id));
     timers.set(id, setTimeout(() => void write(run, id), isEmpty(draft) ? 0 : SAVE_MS));
   }
@@ -183,7 +187,7 @@ export function draftState(uncertain: Uncertain) {
     drafts.set(id, draft);
     return isEmpty(draft) ? null : draft;
   }
-  return { draftOf, revOf, givenRefused, givenError, onGiven, resyncDraft, takeBack, keepDraft, moveDraft, oldProject, loadDraft };
+  return { draftOf, onDraft, revOf, givenRefused, givenError, onGiven, resyncDraft, takeBack, keepDraft, moveDraft, oldProject, loadDraft };
 }
 
 export type Drafts = ReturnType<typeof draftState>;

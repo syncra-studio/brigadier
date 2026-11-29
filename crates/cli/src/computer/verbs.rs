@@ -35,7 +35,6 @@ use shot::{drag, screenshot};
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::sync::{LazyLock, Mutex};
-use std::time::Duration;
 use web::web_page;
 use window::{ours, read};
 
@@ -84,7 +83,7 @@ const ROWS: (u64, u64) = (300, 12);
 const FULL: (u64, u64) = (2000, 25);
 /// The user is in the app when its window is in front and they gave input this recently [D910].
 const BUSY: f64 = 2.0;
-const PAUSE_WAIT: Duration = Duration::from_secs(50);
+const PAUSE_WAIT: std::time::Duration = std::time::Duration::from_secs(50);
 const SECURE: &str = "AXSecureTextField";
 
 /// A session's window: the app, the read the numbers belong to and which rows are password fields.
@@ -263,6 +262,7 @@ fn checked(
     if !super::on(data) {
         return Err(refuse(OFF));
     }
+    super::fetch::need(data, here).map_err(|e| refuse(&e))?; // first: a failed call never holds it
     take(me, rows)?;
     need(data, w.verb == "screenshot" || w.verb == "drag")?;
     let mut s = lock(&SESSIONS).get(me).cloned().unwrap_or_default();

@@ -290,12 +290,15 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
                 return Err(io::Error::other(format!("{key} can't be {value:?}")));
             }
             saved[key.as_str()] = value.as_str().into();
+            // Computer use's switch never lands between a launch's check of it and its open.
+            let start = (key == crate::computer::SETTING).then(crate::computer::start_guard);
             save(data, saved)?;
+            drop(start);
             if key == crate::computer::CURSOR {
                 crate::computer::cursor_switched(data);
             }
             if key == crate::computer::SETTING && value == "false" {
-                crate::computer::turned_off();
+                crate::computer::turned_off(data);
             }
         }
         [_, agent, name, on] if agent == "agent" && adapters::get(name).is_some() => {

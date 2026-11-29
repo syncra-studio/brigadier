@@ -1,12 +1,19 @@
 //! Computer use [D2032]: the agents' `brigadier computer …` (verbs.rs) and the app's
 //! `computer status|on|off|grant`. The grants sit on "Brigadier Computer Use", a helper app of
 //! its own that LaunchServices starts, so they're charged to it and never to Brigadier or an
-//! agent's shell [D908, D913]. It runs the pinned Cua Driver over its own pipes and connects out to
-//! this daemon, which sends it each call: no other process can reach the driver. Everything else
-//! lives here: the one-at-a-time lock [D907], the block list [D903] and the pause [D910].
+//! agent's shell [D908, D913]. It isn't in the package: it downloads on first use (fetch.rs). It
+//! runs the pinned Cua Driver over its own pipes and connects out to this daemon, which sends it
+//! each call: no other process can reach the driver. Everything else lives here: the
+//! one-at-a-time lock [D907], the block list [D903] and the pause [D910].
 
+mod fetch;
+mod start;
 mod status;
 mod verbs;
+
+pub use fetch::started;
+pub(crate) use start::start_guard;
+use start::{launch, relaunch};
 
 pub(crate) use verbs::asks::answered;
 pub use verbs::{ANY, idle, turn_ended};
@@ -14,12 +21,11 @@ pub(crate) use verbs::{HELP, VERBS};
 
 use serde_json::{Value, json};
 use std::collections::HashMap;
+use std::io;
 use std::path::Path;
-use std::process::Command;
 use std::sync::mpsc::{self, Sender};
 use std::sync::{Condvar, LazyLock, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
-use std::{fs, io};
 
 /// The longest the helper may take from launch to its driver answering.
 const START_WAIT: Duration = Duration::from_secs(10);
@@ -33,8 +39,6 @@ pub const SETTING: &str = "computer_use";
 /// The agent cursor's setting, on unless the user turns it off [D956].
 pub const CURSOR: &str = "computer_cursor";
 pub const WEB: &str = "computer_web";
-/// Where `brigadierd --install` writes the path of the bundle's helper (install.rs).
-pub const HELPER_FILE: &str = "computer-helper";
 
 /// The helper's connection: where calls go, its pid, and the calls waiting on an answer.
 #[derive(Default)]
@@ -54,7 +58,7 @@ struct Link {
 struct Hub {
     link: Mutex<Link>,
     changed: Condvar,
-    /// When the helper was last launched, and with what it asked macOS for.
+    /// When the helper was last launched.
     launched: Mutex<Option<Instant>>,
     /// The grants as the driver last said: Accessibility, Screen Recording.
     grants: Mutex<Option<(bool, bool)>>,
@@ -77,8 +81,18 @@ pub(crate) enum Fail {
 }
 
 /// The helper connected on `conn` (ops.rs): calls go to it from now on, and an older one goes.
-pub fn helper(conn: u64, out: Sender<String>, pid: i32) {
+/// One that connects after Off goes, as off ends any other [D46]; under START, so Off can't land
+/// between this check and its taking the link.
+pub fn helper(data: &Path, conn: u64, out: Sender<String>, pid: i32) {
     {
+        let _start = start_guard();
+        if !on(data) {
+            #[cfg(unix)]
+            unsafe {
+                libc::kill(pid, libc::SIGTERM)
+            };
+            return;
+        }
         let mut link = lock(&HUB.link);
         if link.pid > 0 && link.pid != pid {
             #[cfg(unix)]
@@ -133,10 +147,10 @@ pub fn leave(data: &Path, conn: u64) {
         HUB.changed.notify_all();
         drop(link);
         // One that dies as it starts waits for the next call, so a crash can't loop.
-        let old = lock(&HUB.launched).is_none_or(|at| at.elapsed() > RECHECK);
-        if old && on(data) {
+        let launched = *lock(&HUB.launched);
+        if launched.is_none_or(|at| at.elapsed() > RECHECK) && on(data) {
             let data = data.to_path_buf();
-            std::thread::spawn(move || launch(&data, None));
+            std::thread::spawn(move || relaunch(&data, launched));
         }
     }
 }
@@ -199,7 +213,7 @@ fn waited(
     wait: Duration,
     cancel: &dyn Fn() -> bool,
 ) -> Result<Result<Value, String>, Fail> {
-    ready(data)?;
+    ready(data, cancel)?;
     if let Some(session) = args.get("session").filter(|_| name != SHOW_CURSOR) {
         sync_cursor(data, session, cancel);
         // The caller went while it waited: the action isn't sent.
@@ -244,7 +258,7 @@ pub(crate) fn own(
     params: Value,
     cancel: &dyn Fn() -> bool,
 ) -> Result<Result<Value, String>, Fail> {
-    ready(data)?;
+    ready(data, cancel)?;
     if let Some(why) = verbs::still::closed(method, &params) {
         return Err(Fail::NotSent(why));
     }
@@ -255,13 +269,14 @@ pub(crate) fn own(
     })
 }
 
-/// The helper is up and its driver answers, launched if it isn't; else why not.
-fn ready(data: &Path) -> Result<(), Fail> {
+/// The helper is up and its driver answers, launched if it isn't; else why not. One that has to
+/// download afresh (its cached copy failed its check) is waited on as a first call's is.
+fn ready(data: &Path, cancel: &dyn Fn() -> bool) -> Result<(), Fail> {
     // Turned off while a call waited: nothing more is sent [D912].
     if !on(data) {
         return Err(Fail::NotSent(verbs::OFF.into()));
     }
-    let started = Instant::now();
+    let mut started = Instant::now();
     let mut link = lock(&HUB.link);
     loop {
         if link.ready {
@@ -270,7 +285,9 @@ fn ready(data: &Path) -> Result<(), Fail> {
         let launched = *lock(&HUB.launched);
         if launched.is_none_or(|at| at.elapsed() > START_WAIT) {
             drop(link);
-            launch(data, None).map_err(|e| Fail::NotSent(e.to_string()))?;
+            relaunch(data, launched).map_err(|e| Fail::NotSent(e.to_string()))?;
+            fetch::need(data, &|| !cancel()).map_err(Fail::NotSent)?;
+            started = Instant::now();
             link = lock(&HUB.link);
             continue;
         }
@@ -284,37 +301,6 @@ fn ready(data: &Path) -> Result<(), Fail> {
             .wait_timeout(link, Duration::from_millis(250))
             .unwrap_or_else(|e| e.into_inner())
             .0;
-    }
-}
-
-/// The helper app in this build, if it has one.
-fn helper_app(data: &Path) -> Option<String> {
-    let path = fs::read_to_string(data.join(HELPER_FILE)).ok()?;
-    Path::new(path.trim())
-        .is_dir()
-        .then(|| path.trim().to_string())
-}
-
-/// Starts the helper through LaunchServices, behind the user's apps, so macOS charges the grants
-/// to it [D913]; `ask` has it ask macOS for a grant first. The one running goes.
-fn launch(data: &Path, ask: Option<&str>) -> io::Result<()> {
-    let app = helper_app(data).ok_or_else(|| {
-        io::Error::other("This build of Brigadier has no Brigadier Computer Use.")
-    })?;
-    stop_helper();
-    *lock(&HUB.launched) = Some(Instant::now());
-    let mut open = Command::new("/usr/bin/open");
-    open.stderr(std::process::Stdio::null());
-    open.args(["-g", "-j", "-n", "-a", &app, "--args", "--data"])
-        .arg(data);
-    if let Some(ask) = ask {
-        open.args(["--ask", ask]);
-    }
-    match open.status()?.success() {
-        true => Ok(()),
-        false => Err(io::Error::other(
-            "macOS couldn't open Brigadier Computer Use.",
-        )),
     }
 }
 
@@ -390,10 +376,13 @@ pub(crate) fn grants(data: &Path) -> Result<(bool, bool), Fail> {
         found["screen_recording"] == true,
     );
     *lock(&HUB.grants) = Some(both);
-    let stale = lock(&HUB.launched).is_none_or(|at| at.elapsed() > RECHECK);
+    let launched = *lock(&HUB.launched);
+    let stale = launched.is_none_or(|at| at.elapsed() > RECHECK);
     // A restart drops the driver's reads, so never under a session or a test that holds the computer.
     if !(both.0 && both.1) && stale && verbs::holder().is_none() && !verbs::testing() {
-        let _ = launch(data, None);
+        // Behind, so the read (and status behind it) never waits on the signature check.
+        let data = data.to_path_buf();
+        std::thread::spawn(move || relaunch(&data, launched));
     }
     Ok(both)
 }
@@ -417,9 +406,12 @@ pub fn agent(
     }
 }
 
-/// Off by any path ends the helper, the holder and every yes [D46].
-pub fn turned_off() {
-    stop_helper();
+/// Off by any path ends the helper, also one just opened that hasn't connected, the holder and
+/// every yes [D46].
+pub fn turned_off(data: &Path) {
+    start::end_helpers(data);
+    // Stopped on purpose: its next start isn't one that failed to come up.
+    *lock(&HUB.launched) = None;
     verbs::release_all();
     verbs::asks::forget();
 }
@@ -440,9 +432,12 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
                 .map(String::from)
                 .into();
             crate::settings::run(data, &set)?;
-            // Turning it on raises macOS's own prompts for what's missing [D911].
-            if on && helper_app(data).is_some() {
-                launch(data, Some("all"))?;
+            // Turning it on raises macOS's own prompts for what's missing [D911], once it's downloaded.
+            if on
+                && let fetch::Helper::Ready(_) =
+                    fetch::helper(data, Some(Duration::ZERO), Some("all"))
+            {
+                launch(data, "all")?;
             }
             Ok(json!({"ok": true}))
         }
@@ -458,7 +453,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
             if !on(data) {
                 return Err(io::Error::other("Turn computer use on first."));
             }
-            launch(data, Some(ask))?;
+            launch(data, ask)?;
             Ok(json!({"ok": true}))
         }
         _ => Err(io::Error::other(

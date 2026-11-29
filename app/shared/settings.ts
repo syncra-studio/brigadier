@@ -140,9 +140,26 @@ export const LINK_TARGETS = [
 
 /** The Computer use page's rows, for the page and for Settings search (the old app's words, macOS's) [D911, D912]. */
 export const COMPUTER_USE_ROWS = {
-  enable: { label: "Let sessions use apps on this Mac", description: "Sessions, Chats and their workers can see and control apps in the background.", section: "Enable" },
-  cursor: { label: "Show cursor", description: "A cursor shows where an agent clicks, types and scrolls. Your own pointer stays yours.", section: "Enable" },
-  web: { label: "Web pages in Brigadier's browser", description: "Agents open web pages in Brigadier's browser, not in yours, unless you name your browser in the chat.", section: "Enable" },
-  accessibility: { label: "Accessibility", description: "Read what's in app windows and use their controls", section: "Permissions" },
-  screenRecording: { label: "Screen Recording", description: "See app windows, to check what happened", section: "Permissions" },
+  enable: { label: "Let sessions use apps on this Mac", description: "Sessions, Chats and their workers can see and control apps in the background.", section: "Setup" },
+  accessibility: { label: "Accessibility", description: "Read what's in app windows and use their controls", section: "Setup" },
+  screenRecording: { label: "Screen Recording", description: "See app windows, to check what happened", section: "Setup" },
+  cursor: { label: "Show cursor", description: "A cursor shows where an agent clicks, types and scrolls. Your own pointer stays yours.", section: "Options" },
+  web: { label: "Web pages in Brigadier's browser", description: "Agents open web pages in Brigadier's browser, not in yours, unless you name your browser in the chat.", section: "Options" },
+} as const;
+
+/** The Computer use page's other words: its one state line, its steps' and Test screen access's [C91] (proposed). */
+export const COMPUTER_USE_WORDS = {
+  off: "Computer use is off.",
+  downloading: "Downloading Brigadier Computer Use…",
+  starting: "Starting Brigadier Computer Use…",
+  absent: "This build of Brigadier has no Brigadier Computer Use, so sessions can't use apps here.",
+  next: { accessibility: "Next: allow Accessibility below.", screenRecording: "Next: allow Screen Recording below." },
+  ready: "Ready. Sessions can see and control apps on this Mac.",
+  retry: "Try again",
+  allowed: "Allowed",
+  allow: "Allow…",
+  openSettings: "Open System Settings",
+  /** A step asked once: macOS doesn't ask again, so the step says where to turn it on. */
+  asked: "In System Settings, turn on Brigadier Computer Use, then come back here.",
+  test: { label: "Test screen access", busy: "Testing…", done: "Done. macOS may ask you to allow it: choose Allow.", noWindow: "Couldn't find Brigadier's window." },
 } as const;

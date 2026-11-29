@@ -179,19 +179,32 @@ pub fn paths_in(
     let opens = phone
         && checkout
             .is_some_and(|c| git::checkout(data, &target).is_ok_and(|own| own.root == c.root));
-    // A plain folder has no listing: a path in it counts when it's there [D388].
-    let plain = checkout.filter(|_| listed.is_none() && !only);
+    // A plain folder has no listing: a path in it counts when it's there [D388]. So does one a checkout's listing
+    // leaves out, a file Git ignores (`dist/chart.png`): agents save pictures there.
+    let plain = checkout.filter(|_| !only);
     let all = listed.unwrap_or_default();
     let root = checkout.map_or_else(String::new, |c| format!("{}/", c.root.display()));
     let home = std::env::home_dir()
         .unwrap_or_default()
         .display()
         .to_string();
+    // An SVG is a picture to the Mac's page, which draws it locked; a phone's viewer takes only what agents do.
+    let shown = |p: &Path| is_image(p) || (!phone && crate::attach::svg(p));
     let mut found = serde_json::Map::new();
     for asked in (req["paths"].as_array().into_iter().flatten()).filter_map(Value::as_str) {
         let whole = asked
             .strip_prefix("~/")
             .map_or_else(|| asked.to_string(), |rest| format!("{home}/{rest}"));
+        // `../a.png` and `sub/./a.png` are from the checkout's root, as the agent's own folder: outside it, a path
+        // like any other.
+        let up =
+            (whole.trim_start_matches("./").split('/')).any(|part| part == ".." || part == ".");
+        // `a.txt/` and `a.txt/.` name no file.
+        let folder_only = ["/", "/.", "/.."].iter().any(|end| asked.ends_with(end));
+        let whole = match up && !whole.starts_with('/') && !root.is_empty() {
+            true => format!("{root}{whole}"),
+            false => whole,
+        };
         if only && whole.starts_with('/') {
             continue;
         }
@@ -201,22 +214,39 @@ pub fn paths_in(
         let real = (path.parent().zip(path.file_name()))
             .filter(|_| whole.starts_with('/'))
             .and_then(|(up, name)| Some(brigadier_frames::canonical(up).ok()?.join(name)))
+            // `sub/..` has no name of its own: the folder it reads as.
+            .or_else(|| {
+                brigadier_frames::canonical(path)
+                    .ok()
+                    .filter(|_| up && whole.starts_with('/'))
+            })
             .map_or_else(|| whole.clone(), |p| p.display().to_string());
+        // Its `..` as the disk reads them, a link on the way followed first.
+        let whole = if up { real.clone() } else { whole };
         if whole.starts_with('/') && (root.is_empty() || !real.starts_with(&root)) {
-            if let Ok(meta) = std::fs::metadata(&whole) {
-                let image = !meta.is_dir() && is_image(Path::new(&whole));
+            if let Some(meta) = std::fs::metadata(&whole)
+                .ok()
+                .filter(|m| m.is_dir() || !folder_only)
+            {
+                let image = !meta.is_dir() && shown(Path::new(&whole));
                 found.insert(asked.into(), json!({"path": whole, "at": whole, "folder": meta.is_dir(), "image": image, "outside": true}));
             }
             continue;
         }
+        // `./a.txt` is `a.txt`.
         let want = real
             .strip_prefix(&root)
             .unwrap_or(&real)
+            .trim_start_matches("./")
             .trim_end_matches('/');
         let mut named = all
             .iter()
             .filter(|f| !f.2 && f.1.rsplit('/').next() == Some(want));
-        let alone = named.next().filter(|_| named.next().is_none());
+        // A bare name only: `./a.txt` and `/root/a.txt` name the root's, never another folder's; nor does a name
+        // the root holds unlisted (an ignored `output.png`) mean another folder's.
+        let alone = (named.next())
+            .filter(|_| named.next().is_none() && !asked.contains('/'))
+            .filter(|_| only || !Path::new(&format!("{root}{want}")).exists());
         let there = || {
             let at = git::inside(plain?, want).ok()?;
             // Only a file or folder: a pipe's read would never end.
@@ -227,16 +257,106 @@ pub fn paths_in(
         };
         let hit = (all.iter().find(|f| f.1 == want).or(alone))
             .map(|(_, path, folder)| (path.clone(), *folder))
-            .or_else(there);
+            .or_else(there)
+            // As the disk has it now: a tracked file since deleted is no link, a tracked link to a folder is one.
+            .and_then(|(path, folder)| {
+                let at = format!("{root}{path}");
+                let folder = folder || (!only && std::fs::metadata(&at).is_ok_and(|m| m.is_dir()));
+                (only || std::fs::symlink_metadata(&at).is_ok()).then_some((path, folder))
+            })
+            .filter(|(_, folder)| *folder || !folder_only);
         if let Some((path, folder)) = hit {
             let at = format!("{root}{path}");
-            let image = !folder && is_image(Path::new(&path));
+            let image = !folder && shown(Path::new(&path));
             let mut hit = json!({"path": path, "at": at, "folder": folder, "image": image});
             if phone {
                 hit["opens"] = opens.into();
+            } else if checkout.is_some_and(|c| git::inside(c, &path).is_err()) {
+                // A tracked link that leads out of the checkout: no tab reads it, so it shows in Finder.
+                hit["outside"] = true.into();
             }
             found.insert(asked.into(), hit);
         }
     }
     json!({"ok": true, "found": found})
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    #[cfg(unix)]
+    fn dots_after_a_link_read_as_the_disk_and_a_dotted_name_is_the_roots_own() {
+        let top = std::env::temp_dir().join(format!("brigadier-paths-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&top);
+        for dir in ["far/child", "root/nested", "root/sub"] {
+            std::fs::create_dir_all(top.join(dir)).unwrap();
+        }
+        for file in [
+            "far/wrong.png",
+            "root/wrong.png",
+            "root/nested/ghost.txt",
+            "root/a.txt",
+            "outside.png",
+            "root/output.png",
+            "root/nested/output.png",
+        ] {
+            std::fs::write(top.join(file), "").unwrap();
+        }
+        std::os::unix::fs::symlink("../far/child", top.join("root/jump")).unwrap();
+        std::os::unix::fs::symlink("sub", top.join("root/link-sub")).unwrap();
+        let top = brigadier_frames::canonical(&top).unwrap();
+        let checkout = Checkout {
+            root: top.join("root"),
+            git_dir: top.join("root/.git"),
+            worktree: false,
+        };
+        let listed = [
+            "wrong.png",
+            "nested/ghost.txt",
+            "a.txt",
+            "removed.png",
+            "nested/output.png",
+            "link-sub",
+        ]
+        .map(|f| (0, f.to_string(), false));
+        let root = top.join("root").display().to_string();
+        let asked = [
+            "jump/../wrong.png",
+            "./ghost.txt",
+            "ghost.txt",
+            "sub/../a.txt",
+            "../outside.png",
+            "nested/./ghost.txt",
+            "sub/..",
+            "a.txt/",
+            "a.txt/.",
+            "removed.png",
+            "output.png",
+            "link-sub",
+            "link-sub/",
+            "a.txt",
+        ];
+        let req = json!({"owner": "", "paths": asked.into_iter().chain([&*format!("{root}/ghost.txt")]).collect::<Vec<_>>()});
+        let found = &paths_in(&top, &req, Some(&checkout), Some(&listed), false)["found"];
+        assert_eq!(
+            found["jump/../wrong.png"]["at"],
+            top.join("far/wrong.png").display().to_string()
+        );
+        assert_eq!(found["ghost.txt"]["path"], "nested/ghost.txt");
+        assert!(found["./ghost.txt"].is_null() && found[format!("{root}/ghost.txt")].is_null());
+        assert_eq!(found["sub/../a.txt"]["path"], "a.txt");
+        assert_eq!(found["../outside.png"]["outside"], true);
+        assert_eq!(found["nested/./ghost.txt"]["path"], "nested/ghost.txt");
+        assert_eq!(found["sub/.."]["folder"], true);
+        assert!(
+            found["a.txt/"].is_null()
+                && found["a.txt/."].is_null()
+                && found["a.txt"]["path"] == "a.txt"
+        );
+        assert!(found["removed.png"].is_null() && found["output.png"]["path"] == "output.png");
+        assert!(found["link-sub"]["folder"] == true && found["link-sub/"]["folder"] == true);
+        std::fs::remove_dir_all(&top).unwrap();
+    }
 }
