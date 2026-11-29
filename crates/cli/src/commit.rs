@@ -7,6 +7,7 @@ use brigadier_core::fold::Fold;
 use brigadier_core::{self as core, Spec, writer};
 use serde_json::Value;
 use std::fs;
+use std::io;
 use std::path::Path;
 
 /// Each model an agent's last check listed, in any folder, the first folder's list that has any.
@@ -180,3 +181,63 @@ pub(crate) fn written_for(
     }
     Err(failure.why)
 }
+
+/// A PR's title and description, by the message writer from what the branch changes [D1029];
+/// with `commit`, while Settings › Git gives commits or PRs a style, the commit's own message too.
+pub(crate) fn written(
+    data: &Path,
+    id: &str,
+    changes: &str,
+    commit: bool,
+) -> io::Result<(String, String, Option<String>)> {
+    let spec = core::load(data, id)?;
+    let mut f = core::fold(&spec.dir, true)?.fold;
+    // One gone, off, hidden or barred leaves it to the session's own agent [D1224].
+    let chosen = chosen(data);
+    if let Some(c) = &chosen
+        && !f.accounts.contains_key(&c.backend)
+    {
+        let backend = c.backend.clone();
+        let on = crate::accounts::starting(
+            data,
+            core::Spec {
+                backend,
+                ..spec.clone()
+            },
+        );
+        f.accounts
+            .extend(on.starts_on.map(|id| (c.backend.clone(), id)));
+    }
+    let active = core::writer::writing(&spec.dir)?;
+    active.lock_shared()?;
+    let (prs, commits) = (core::writer::pr_rules(), core::writer::commit_rules());
+    let own = commit && (prs.is_some() || commits.is_some());
+    let rule = |r: Option<String>| r.map_or(String::new(), |r| format!(" {r}"));
+    let then = match own {
+        true => format!(
+            " Then a line {COMMIT_LINE}, then the message of the commit that holds these changes.{}",
+            rule(commits)
+        ),
+        false => String::new(),
+    };
+    let prompt = format!(
+        "Write a pull request title on the first line (under 72 characters), then a blank line, \
+         then a short description of what changed and why.{}{then} Reply with only that. You have \
+         no tools: everything you need is below.\n\n{changes}",
+        rule(prs)
+    );
+    let (reply, _) = written_for(data, &spec, &f, &active, chosen.as_ref(), |_| {
+        prompt.clone()
+    })
+    .map_err(|why| io::Error::other(format!("Couldn't write the title: {why}")))?;
+    let (reply, message) = match reply.split_once(COMMIT_LINE) {
+        Some((pr, message)) if own && !message.trim().is_empty() => (pr, Some(message.trim())),
+        _ => (reply.as_str(), None),
+    };
+    let (title, body) = reply.trim().split_once('\n').unwrap_or((reply.trim(), ""));
+    let message = message.map(String::from);
+    Ok((title.trim().to_string(), body.trim().to_string(), message))
+}
+
+/// Between a PR's text and its commit's message in a writer's reply.
+const COMMIT_LINE: &str = "---commit---";

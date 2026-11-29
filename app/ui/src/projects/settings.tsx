@@ -19,6 +19,7 @@ import { Copy, Folder, FolderOpen, Plus, Trash } from "../icons";
 import { Avatar } from "../landing/pr-parts";
 import { errorText, run } from "../onboarding/api";
 import { HERE } from "../onboarding/parts";
+import { useSettings } from "../settings/api";
 import { shortPath } from "./add-project";
 import { IconPicker } from "./icon-picker";
 import { type Project, setProject, useProjects } from "./projects";
@@ -137,6 +138,8 @@ const Profile = ({ name, hue }: { name: string; hue: number }) => (
 );
 
 function ProjectSettings({ project, source }: { project: Project; source: SettingsSource }) {
+  // With none of its own, a project's branches start with Settings › Git's prefix.
+  const inherited = useSettings().value?.branch_prefix ?? PROJECT_WORDS.branchPrefix.default;
   const [errors, setErrors] = useState<Record<string, string | null>>({});
   const [checking, setChecking] = useState(true);
   const [repos, setRepos] = useState<string[] | null>(null);
@@ -280,7 +283,7 @@ function ProjectSettings({ project, source }: { project: Project; source: Settin
           <Switch aria-label={PROJECT_WORDS.trust.label} checked={project.trusted === true} onCheckedChange={(on) => save("trusted", { trusted: on }, ["--trusted", String(on)])} />
         </Row>
         <Row label={PROJECT_WORDS.branchPrefix.label} line={PROJECT_WORDS.branchPrefix.line} error={errors.branch_prefix}>
-          <SavedInput aria-label={PROJECT_WORDS.branchPrefix.label} className="font-mono" placeholder={PROJECT_WORDS.branchPrefix.none} value={project.branch_prefix ?? PROJECT_WORDS.branchPrefix.default} onSave={(prefix) => save("branch_prefix", { branch_prefix: prefix }, ["--branch-prefix", prefix])} onBack={() => clear("branch_prefix")} />
+          <SavedInput aria-label={PROJECT_WORDS.branchPrefix.label} className="font-mono" placeholder={PROJECT_WORDS.branchPrefix.none} value={project.branch_prefix ?? inherited} onSave={(prefix) => save("branch_prefix", { branch_prefix: prefix }, ["--branch-prefix", prefix])} onBack={() => clear("branch_prefix")} />
         </Row>
         <Row wide label="Secret files" line="Git-ignored files, such as .env.local, copied into every new session's worktree and never shown" error={errors.include}>
           <div className="flex w-full flex-col gap-1.5">

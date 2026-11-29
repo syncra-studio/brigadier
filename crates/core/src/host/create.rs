@@ -328,6 +328,33 @@ impl Pr {
         format!("{note}{log}\n{}\n{patch}", diff(true))
     }
 
+    /// What "Follow this repository" writes like, for a writer with no tools: the recent commit
+    /// subjects while commits follow it, and the repository's PR template while PRs do.
+    pub fn house(&self, base: &str) -> String {
+        let never = AtomicBool::new(false);
+        let mut house = String::new();
+        if crate::writer::commit_rules().is_none() {
+            let at = self.since(base).unwrap_or_else(|| "HEAD".into());
+            let args = ["log", "-10", "--no-merges", "--format=%s", &at];
+            let log = crate::git::read(&self.checkout.root, &args, &never).unwrap_or_default();
+            let log = String::from_utf8_lossy(&log);
+            if !log.trim().is_empty() {
+                house += &format!(
+                    "This repository's recent commit subjects:\n{}\n\n",
+                    log.trim()
+                );
+            }
+        }
+        let names = ["pull_request_template.md", "PULL_REQUEST_TEMPLATE.md"];
+        let template = (["", ".github", "docs"].iter())
+            .flat_map(|dir| names.map(|n| self.checkout.root.join(dir).join(n)))
+            .find_map(|path| std::fs::read_to_string(path).ok());
+        if let Some(t) = template.filter(|_| crate::writer::pr_rules().is_none()) {
+            house += &format!("Its pull request template, to fill in:\n{}\n\n", t.trim());
+        }
+        house
+    }
+
     /// What Create PR's fields get when the writer fails, as `gh pr create --fill` [D1164, D1222]:
     /// one commit's subject and body, else the branch's name (`branch`, a new one asked for) and
     /// its commits' subjects.

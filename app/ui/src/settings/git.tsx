@@ -35,15 +35,21 @@ export function GitPage() {
           <>
             <SettingsCard>
               <StyleRow setting="commit_style" row={GIT_ROWS.commitStyle} value={settings.commit_style} what="commits" />
-              {settings.commit_style === "custom" && (
+              {settings.commit_style === "custom" ? (
                 <InstructionsBox setting="commit_instructions" label={GIT_ROWS.commitInstructions.label} saved={settings.commit_instructions} placeholder="Add commit message guidance…" />
+              ) : (
+                // Search finds the instructions here, by the style that shows them.
+                <div data-setting={GIT_ROWS.commitInstructions.label} />
               )}
               <SwitchRow row={GIT_ROWS.omitAiCoauthors} checked={settings.omit_ai_coauthors} save={omit} onChange={(on) => setSetting("omit_ai_coauthors", on)} />
             </SettingsCard>
             <SettingsCard>
               <StyleRow setting="pr_style" row={GIT_ROWS.prStyle} value={settings.pr_style} what="pull requests" />
-              {settings.pr_style === "custom" && (
+              {settings.pr_style === "custom" ? (
                 <InstructionsBox setting="pr_instructions" label={GIT_ROWS.prInstructions.label} saved={settings.pr_instructions} placeholder="Add pull request guidance…" />
+              ) : (
+                // Search finds the instructions here, by the style that shows them.
+                <div data-setting={GIT_ROWS.prInstructions.label} />
               )}
             </SettingsCard>
           </>
@@ -109,7 +115,8 @@ function BranchPrefixRow({ saved }: { saved: string }) {
   const commit = () => {
     if (typed === null) return;
     if (typed === saved) return setTyped(null);
-    save.run(() => setSetting("branch_prefix", typed).then(() => setTyped(null)));
+    // Typing on while it saves keeps what's typed since.
+    save.run(() => setSetting("branch_prefix", typed).then(() => setTyped((now) => (now === typed ? null : now))));
   };
   return (
     <SettingsRow label={GIT_ROWS.branchPrefix.label} description={GIT_ROWS.branchPrefix.description} error={save.error}>
