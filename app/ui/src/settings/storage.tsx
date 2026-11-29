@@ -1,30 +1,28 @@
-import { useState } from "react";
-
 import { Button } from "../components/button";
-import { Checkbox } from "../components/checkbox";
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "../components/collapsible";
 import { cx } from "../components/cx";
 import { ErrorLine } from "../components/error-line";
 import { ProgressLine } from "../components/progress-line";
 import { SettingsCard } from "../components/settings-card";
 import { useDaemon } from "../daemon";
-import { CheckCircle, ChevronRight } from "../icons";
+import { Archive } from "../icons";
+import { archiveRows } from "../sessions/archive";
+import type { SessionRow } from "../sidebar/words";
 import { SettingsPage, SettingsSection } from "./parts";
-import { GROUPS, type Group, KINDS, SOME, type Storage, gb, useStorage } from "./storage-data";
+import { openSettings } from "./shell";
+import { type Chat, type Kind, KINDS, SOME, type Storage, gb, useStorage } from "./storage-data";
 import { STORAGE_ROWS } from "../../../shared/storage";
-import { ChatList, CountingRows, Recount, Size, Stays, TotalBar, titleOf } from "./storage-parts";
+import { Recount, Size, Stays, TotalBar, titleOf } from "./storage-parts";
 
 export { STORAGE_ROWS } from "../../../shared/storage";
 
-/** How much disk Brigadier takes, as Rust measures it, and Free up space; what can go comes first. */
+/** How much disk Brigadier takes, as Rust measures it, kind by kind, and Free up space; mockup round 1's C. */
 export function StoragePage() {
-  const online = Boolean(useDaemon().daemon);
-  return <StorageView storage={useStorage()} online={online} />;
+  const { daemon, rows } = useDaemon();
+  return <StorageView storage={useStorage()} online={Boolean(daemon)} rows={rows as SessionRow[] | undefined} />;
 }
 
-/** The list of what goes is the confirm, so no dialog. */
-export function StorageView({ storage, online = true }: { storage: Storage; online?: boolean }) {
-  const [picked, setPicked] = useState<readonly Group[]>(["build", "left"]);
+/** The kinds' rows say what goes, so Free up space asks no confirm. */
+export function StorageView({ storage, online = true, rows }: { storage: Storage; online?: boolean; rows?: SessionRow[] }) {
   if (storage.error)
     return (
       <SettingsPage title="Storage">
@@ -43,96 +41,93 @@ export function StorageView({ storage, online = true }: { storage: Storage; onli
       </SettingsPage>
     );
   const can = storage.freeable();
-  const going = picked.reduce((sum, group) => sum + storage.freeable(group), 0);
   const line = [`Brigadier uses ${gb(storage.total)}.`, typeof storage.disk === "number" && `${Math.round(storage.disk / 1e9)} GB is free on this computer.`].filter(Boolean).join(" ");
+  const archivable = storage.counting ? [] : archivableOf(storage, rows);
   return (
     <SettingsPage title="Storage" description={storage.counting ? <span className="shimmer">Counting…</span> : line} actions={<Recount storage={storage} online={online} />}>
-      <SettingsSection title={STORAGE_ROWS.free.label} setting={STORAGE_ROWS.free.label}>
-        {storage.counting ? (
-          <CountingRows />
-        ) : storage.freeing ? (
-          <SettingsCard padded>
-            <ProgressLine title="Freeing up space" done={storage.freeing.done} total={storage.freeing.total} meta={`${gb(storage.freeing.done)} of ${gb(storage.freeing.total)}`} />
-          </SettingsCard>
-        ) : can < SOME ? (
-          <SettingsCard>
-            <div className="flex items-center gap-3 px-4 py-4">
-              <CheckCircle className="size-icon-md shrink-0 text-success" />
-              <span className="flex flex-col gap-0.5">
-                <span className="text-label font-medium">Nothing to free up</span>
-                <Stays />
+      <SettingsSection title={STORAGE_ROWS.kinds.label} setting={STORAGE_ROWS.kinds.label}>
+        <SettingsCard>
+          <div className="px-4 py-3.5">
+            <TotalBar storage={storage} />
+          </div>
+          {KINDS.map(({ kind, label, what, fill }) => (
+            <div key={kind} className="flex items-center gap-3 px-4 py-3">
+              <span aria-hidden className={cx("size-3 shrink-0 rounded-sm", fill)} />
+              <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+                <span className="text-label font-medium">{label}</span>
+                <span className="truncate text-xs text-quiet-foreground">{what}</span>
               </span>
+              <span className="w-28 shrink-0 text-end">{storage.ready(kind) && <Action kind={kind} storage={storage} />}</span>
+              <Size value={storage.kindSize(kind)} ready={storage.ready(kind)} className="w-16 text-end" />
             </div>
-          </SettingsCard>
-        ) : (
-          <SettingsCard>
-            {GROUPS.map((each) => (
-              <GroupRow key={each.group} {...each} storage={storage} checked={picked.includes(each.group)} onChange={(on) => setPicked(on ? [...picked, each.group] : picked.filter((group) => group !== each.group))} />
-            ))}
-            <div className="flex items-center gap-6 px-4 py-3">
+          ))}
+          {storage.freeing ? (
+            <div className="px-4 py-3">
+              <ProgressLine title="Freeing up space" done={storage.freeing.done} total={storage.freeing.total} meta={`${gb(storage.freeing.done)} of ${gb(storage.freeing.total)}`} />
+            </div>
+          ) : (
+            <div data-setting={STORAGE_ROWS.free.label} className="flex items-center gap-6 px-4 py-3">
               <span className="min-w-0 flex-1">
                 <Stays />
               </span>
-              <Button size="sm" disabled={going === 0 || !online} onClick={() => storage.free(picked)}>
-                {going === 0 ? "Free up space" : `Free up ${gb(going)}`}
+              <Button size="sm" disabled={storage.counting || can < SOME || !online} onClick={() => storage.free(["build", "left"])}>
+                {storage.counting || can < SOME ? "Free up space" : `Free up ${gb(can)}`}
               </Button>
             </div>
-          </SettingsCard>
-        )}
-      </SettingsSection>
-      <SettingsSection title={STORAGE_ROWS.everything.label} setting={STORAGE_ROWS.everything.label}>
-        <SettingsCard padded>
-          <TotalBar storage={storage} />
-          <ul className="flex flex-wrap gap-x-6 gap-y-2">
-            {KINDS.map(({ kind, label, fill }) => (
-              <li key={kind} className="flex items-center gap-2">
-                <span aria-hidden className={cx("size-2 shrink-0 rounded-capsule", fill)} />
-                <span className="text-label text-quiet-foreground">{label}</span>
-                <Size value={storage.kindSize(kind)} ready={storage.ready(kind)} />
-              </li>
-            ))}
-          </ul>
+          )}
         </SettingsCard>
       </SettingsSection>
-      <SettingsSection title={STORAGE_ROWS.chats.label} setting={STORAGE_ROWS.chats.label}>
-        <ChatList storage={storage} />
-      </SettingsSection>
+      {archivable.length > 0 && (
+        <SettingsSection
+          title={STORAGE_ROWS.archive.label}
+          setting={STORAGE_ROWS.archive.label}
+          description="Chats nothing is working in. Archiving lets their worktree and build files go; unarchive brings them back."
+        >
+          <SettingsCard>
+            {archivable.map(({ chat, row, size }) => (
+              <div key={chat.id} className="flex items-center gap-3 px-4 py-3">
+                <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+                  <span className="truncate text-label font-medium">{titleOf(chat)}</span>
+                  <span className="text-xs text-quiet-foreground">{chat.project ?? "Chats"}</span>
+                </span>
+                <span className="text-xs text-quiet-foreground">{gb(size)} would go</span>
+                <Button variant="soft" size="sm" disabled={!online} onClick={() => archiveRows([row])}>
+                  <Archive aria-hidden />
+                  Archive
+                </Button>
+              </div>
+            ))}
+          </SettingsCard>
+        </SettingsSection>
+      )}
     </SettingsPage>
   );
 }
 
-/** One thing that can go: its tick, what it is, and opened, the chats it's in with how much goes from each. */
-function GroupRow({ group, label, line, storage, checked, onChange }: (typeof GROUPS)[number] & { storage: Storage; checked: boolean; onChange: (on: boolean) => void }) {
-  const [open, setOpen] = useState(group === "left");
-  const size = storage.freeable(group);
-  const named = storage.chats.map((chat) => ({ id: chat.id, title: titleOf(chat), size: storage.freeableIn(chat, group) })).filter((each) => each.size > 0);
-  named.sort((a, b) => b.size - a.size);
-  const rest = storage.smaller.map((chat) => storage.freeableIn(chat, group)).filter((part) => part > 0);
-  const inside = [...named, ...(rest.length > 0 ? [{ id: "rest", title: `${rest.length} smaller ${rest.length === 1 ? "chat" : "chats"}`, size: rest.reduce((sum, part) => sum + part, 0) }] : [])];
-  if (size === 0) return null;
-  return (
-    <Collapsible open={open} onOpenChange={setOpen}>
-      <div className="flex items-center gap-3 px-4 py-3">
-        <Checkbox aria-label={label} checked={checked} onCheckedChange={onChange} />
-        <CollapsibleTrigger className="flex min-w-0 flex-1 cursor-pointer items-center gap-3 rounded-control text-start focus-visible:focus-ring">
-          <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-            <span className="text-label font-medium">{label}</span>
-            <span className="text-xs text-quiet-foreground">{line}</span>
-          </span>
-          <Size value={size} />
-          <ChevronRight className={cx("size-icon-sm shrink-0 text-quiet-foreground transition-transform motion-reduce:transition-none", open && "rotate-90")} />
-        </CollapsibleTrigger>
-      </div>
-      <CollapsibleContent>
-        <ul className="flex flex-col pb-3 ps-11 pe-11">
-          {inside.map(({ id, title, size: part }) => (
-            <li key={id} className="flex items-center gap-3 py-1 text-quiet-foreground">
-              <span className="min-w-0 flex-1 truncate text-label">{title}</span>
-              <Size value={part} />
-            </li>
-          ))}
-        </ul>
-      </CollapsibleContent>
-    </Collapsible>
-  );
+/** A kind's row end: how much of it Free up space takes, or where it's cleared, or that it stays. */
+function Action({ kind, storage }: { kind: Kind; storage: Storage }) {
+  if (kind === "browser")
+    return (
+      <Button variant="link-blue" size="inline" onClick={() => openSettings("browser")}>
+        Clear in Browser
+      </Button>
+    );
+  const can = storage.kindFreeable(kind);
+  return <span className={cx("text-xs", can >= SOME ? "text-foreground" : "text-quiet-foreground")}>{can >= SOME ? `${gb(can)} can go` : "Kept"}</span>;
+}
+
+/**
+ * The three live chats archiving would free most, none with work going or unmerged.
+ * shortcut: "would go" is their build, temp and worktree files, Rust's archive may keep some; ask Rust for it if it misleads.
+ */
+function archivableOf(storage: Storage, rows: SessionRow[] | undefined): { chat: Chat; row: SessionRow; size: number }[] {
+  return [...storage.chats, ...storage.smaller]
+    .filter((chat) => !chat.archived && ![chat, ...chat.workers].some((each) => each.working || each.unmerged))
+    .flatMap((chat) => {
+      const row = rows?.find((each) => each.id === chat.id);
+      const size = storage.chatSize(chat) - storage.chatSize(chat, "history");
+      return row && size >= SOME ? [{ chat, row, size }] : [];
+    })
+    .sort((a, b) => b.size - a.size)
+    .slice(0, 3);
 }
