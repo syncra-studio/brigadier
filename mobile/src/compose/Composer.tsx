@@ -226,7 +226,7 @@ export function Composer({ id }: { id: string }) {
     if (tiles.some((each) => each.state === "ready" && each.mime.startsWith("image/")) && !mac.models.takesImages(((toRow as typeof row) ?? row)?.backend, ((toRow as typeof row) ?? row)?.model)) return W.noImages;
     return undefined;
   };
-  const { act, steerQueued, edit, submit, toAgain, toEdit, toDiscard, stop, resume, move } = sendActions({ id, mac, row, connected, worker, to, toWorker, toSending, toGone, inProject, running, canSteer, commands, paused, items, editing, lost, textOf, readyNow, tilesNow, partsNow, fieldParts, setField, waitsFor, words$, setOps, setError, setPowerError, setPower, setToSending, setTo, setStopping });
+  const { act, steerQueued, edit, submit, toAgain, toEdit, toDiscard, stop, resume, move } = sendActions({ id, mac, row, live, connected, worker, to, toWorker, toSending, toGone, inProject, running, canSteer, commands, paused, items, editing, lost, textOf, readyNow, tilesNow, partsNow, fieldParts, setField, waitsFor, words$, setOps, setError, setPowerError, setPower, setToSending, setTo, setStopping });
   const resuming = live.some((op) => op.kind === "resume");
   const stuck = row?.queue?.items.find((each) => each.error);
 
@@ -331,7 +331,8 @@ export function Composer({ id }: { id: string }) {
   const runs = state === "send" && shell;
   const tip = state === "stop" ? W.stop : state === "resume" ? W.resume : (blocked ?? (runs ? (running || commands ? W.runAfter : W.runNow) : toWorker ? sendTo(toWorker.name) : verb));
   const off = (state === "send" && (blank || blocked !== undefined)) || (state === "stop" && stopping) || (state === "resume" && (resuming || !connected));
-  const shownSends = sends(going).filter((each) => !delivered.has(each.cid));
+  // Rust's queue may show a send it queued instead before its answer comes: the queue's row, never both [D30].
+  const shownSends = sends(going).filter((each) => !delivered.has(each.cid) && !row?.queue?.items.some((item) => item.id === each.cid));
   const pulled = foreign && !live.some((op) => op.qid === foreign.id) ? { text: foreign.parts ? plainText(foreign.parts.parts) : foreign.text, onPutBack: () => act({ kind: "add", qid: foreign.id, text: foreign.text, slot: foreign.slot }, ["restore"]) } : null;
   // The rail's items, in the desktop's order; each after the first ruled off from the one above.
   const rail = [

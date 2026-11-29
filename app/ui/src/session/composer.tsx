@@ -27,7 +27,7 @@ import { useComposerCommands } from "./commands";
 import { payload, useComposerFiles } from "./files";
 import { NEW_SESSION, sendAsNew, usePutBack } from "./side";
 import { newId } from "./store";
-import { type ComposerRow, editedParts, inThread, JUDGED_HOLD_MS, judgedGone, liveOps, type Op, queueShown, steerOp, type Sub, toArgs } from "./queued";
+import { type ComposerRow, editedParts, inThread, JUDGED_HOLD_MS, judgedGone, liveOps, moveSlot, type Op, queueShown, steerOp, type Sub, toArgs } from "./queued";
 export type { ComposerRow };
 import { addArgs, again, answered, discard, draftArgs, go, keep, sendOp, useHanding, useOnItsWay } from "./sent";
 import { useGoingOf } from "./uncertain";
@@ -348,7 +348,7 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
   };
   const resume = () => act({ kind: "resume", qid: "" }, ["resume"]);
   const resuming = live.some((op) => op.kind === "resume");
-  const move = (qid: string, to: number) => new Promise<void>((resolve, reject) => act({ kind: "move", qid, done: resolve }, ["move", qid, String(to)], reject));
+  const move = (qid: string, to: number) => new Promise<void>((resolve, reject) => act({ kind: "move", qid, done: resolve }, ["move", qid, String(moveSlot(items, live, qid, to))], reject));
 
   return (
     <SharedComposer

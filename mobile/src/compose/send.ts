@@ -5,7 +5,7 @@ import type { Chip as PanelChip } from "../../../app/shared/chips";
 import { body, type Draft, isEmpty, payload, plainText, sendMode } from "../../../app/shared/draft";
 import { withChips } from "../../../app/shared/chips";
 import { sessionId, sideArgs } from "../../../app/shared/session/side";
-import { editedParts, type QueuedMessage, steerOp, toArgs } from "../../../app/shared/session/queued";
+import { editedParts, moveSlot, type QueuedMessage, steerOp, toArgs } from "../../../app/shared/session/queued";
 import { pausedWords } from "../../../app/shared/session/composer";
 import { failure } from "../../../app/shared/session/run";
 import { addArgs, draftArgs, sendOp } from "../../../app/shared/session/sent";
@@ -26,6 +26,7 @@ type Scope = {
   id: string;
   mac: ReturnType<typeof forMac>;
   row: ComposerRow | undefined;
+  live: readonly Op[];
   connected: boolean;
   worker: boolean;
   to: To | null;
@@ -58,7 +59,7 @@ type Scope = {
   setStopping: Dispatch<SetStateAction<boolean>>;
 };
 
-export function sendActions({ id, mac, row, connected, worker, to, toWorker, toSending, toGone, inProject, running, canSteer, commands, paused, items, editing, lost, textOf, readyNow, tilesNow, partsNow, fieldParts, setField, waitsFor, words$, setOps, setError, setPowerError, setPower, setToSending, setTo, setStopping }: Scope) {
+export function sendActions({ id, mac, row, live, connected, worker, to, toWorker, toSending, toGone, inProject, running, canSteer, commands, paused, items, editing, lost, textOf, readyNow, tilesNow, partsNow, fieldParts, setField, waitsFor, words$, setOps, setError, setPowerError, setPower, setToSending, setTo, setStopping }: Scope) {
   const { run, drafts, sends: sending, chips: waitingChips, files: fileStore } = mac;
   const act = (op: Omit<Op, "key">, args: string[], fail?: (reply: Record<string, any>) => void, then?: (reply: Record<string, any>) => void) => {
     const key = newId();
@@ -330,6 +331,6 @@ export function sendActions({ id, mac, row, connected, worker, to, toWorker, toS
     });
   };
   const resume = () => act({ kind: "resume", qid: "" }, ["resume"]);
-  const move = (qid: string, to: number) => new Promise<void>((resolve, reject) => act({ kind: "move", qid, done: resolve }, ["move", qid, String(to)], reject));
+  const move = (qid: string, to: number) => new Promise<void>((resolve, reject) => act({ kind: "move", qid, done: resolve }, ["move", qid, String(moveSlot(items, live, qid, to))], reject));
   return { act, steerQueued, edit, submit, toAgain, toEdit, toDiscard, stop, resume, move };
 }

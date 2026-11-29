@@ -127,6 +127,11 @@ export function steerOp(items: readonly QueuedMessage[], qid: string): Omit<Op, 
   return items[at]?.to ? { kind: "remove", qid } : { kind: "steer", qid, draft: items[at]?.draft, ...around(items, at) };
 }
 
+/** A move's slot in Rust's queue, from its place among the card's rows: a row held for the thread has left Rust's
+ * queue, so it isn't counted, and a row moved past it keeps its place among the rest. */
+export const moveSlot = (items: readonly QueuedMessage[], live: readonly Op[], qid: string, to: number): number =>
+  to - items.filter((each) => each.id !== qid).slice(0, to).filter((each) => live.some((op) => op.kind === "steer" && op.qid === each.id)).length;
+
 const around = (items: readonly QueuedMessage[], at: number) => ({ ahead: items.slice(0, at).map((each) => each.id), behind: items.slice(at + 1).map((each) => each.id) });
 
 /** How long a judged message gone from Rust's queue is held for the thread: the thread has a steered one within a
