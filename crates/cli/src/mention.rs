@@ -211,9 +211,11 @@ pub fn paths_in(
             }
             continue;
         }
+        // `./a.txt` is `a.txt`.
         let want = real
             .strip_prefix(&root)
             .unwrap_or(&real)
+            .trim_start_matches("./")
             .trim_end_matches('/');
         let mut named = all
             .iter()

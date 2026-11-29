@@ -90,7 +90,9 @@ export function AnswerRefs({ text, done, children }: { text: string; done: boole
       const row = word !== owner && rows?.find((each) => each.id === word);
       if (row) return chip({ kind: "mention", id: row.id, type: row.worker ? "worker" : "chat", label: row.title || "New session" });
       const line = LINE.exec(word)?.[1]?.split(":")[1];
-      const hit = found[word.replace(LINE, "")];
+      // Its own entries only: `constructor` isn't a file.
+      const asked = word.replace(LINE, "");
+      const hit = Object.hasOwn(found, asked) ? found[asked] : undefined;
       if (hit?.folder && !hit.outside) return chip({ kind: "mention", id: hit.path, type: "folder", label: hit.path });
       const file = hit && <FileRef word={label ?? word} open={() => openHit(owner, hit, line)} />;
       if (hit?.image) return <ImageHoverCard owner={owner} at={hit.at}>{file as ReactElement}</ImageHoverCard>;
