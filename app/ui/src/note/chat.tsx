@@ -6,11 +6,11 @@ import { TooltipIconButton } from "../components/icon-button";
 import { ErrorLine } from "../components/error-line";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "../components/menu";
 import { ask, useDaemon } from "../daemon";
-import { useHomeDraft, useHomeProject } from "../home/start";
+import { useHomeDraft } from "../home/start";
 import { History, MinimizeRight } from "../icons/note";
 import { ago } from "../panel/words";
 import { HOME } from "../shell/tab-store";
-import { useNoteRun } from "./run";
+import { useNoteRun, useNotesProject } from "./run";
 import { NOTE_WORDS } from "../../../shared/notes";
 import { Chat } from "../icons/thread";
 import { ChatCompose } from "../icons/tab";
@@ -62,8 +62,8 @@ export function NoteWithChat({ owner, note, offline, onChat, children }: { owner
   const [chat, setChat] = useState<{ id: string } | { error: string } | null>(null);
   // Home's chat runs on what the new chat has picked [D287].
   const { model } = useHomeDraft();
-  const project = useHomeProject();
-  const pick = owner !== HOME ? [] : model ? ["--backend", model.provider, "--model", model.model, ...(model.effort ? ["--effort", model.effort] : []), ...(project ? ["--project", project.id] : [])] : null;
+  const project = useNotesProject(owner);
+  const pick = owner !== HOME ? [] : model ? ["--backend", model.provider, "--model", model.model, ...(model.effort ? ["--effort", model.effort] : []), ...(project ? ["--project", project] : [])] : null;
   // `how`: a new chat, or an earlier one of the session's reopened here [D288]; `then`: given the chat's id once it's in.
   const open = (how?: "--new" | { reopen: string }, then?: (chat: string) => void) => {
     set({ view: "split" });

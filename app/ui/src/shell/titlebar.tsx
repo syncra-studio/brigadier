@@ -8,6 +8,7 @@ import { ArrowLeft, ArrowRight, ChevronLeft, ChevronRight, MagnifyingGlassSearch
 import { store } from "../onboarding/api";
 import { openSearch } from "../palette/palette";
 import { prPageOf } from "../pull-requests/route";
+import { notesPageOf } from "../notes/route";
 import { settingsPageOf } from "../settings/shell";
 import { keysOf, matches } from "../shortcuts";
 import type { SessionRow } from "../sidebar/words";
@@ -17,9 +18,9 @@ import type { SessionRow } from "../sidebar/words";
 const ahead = store<string | null>(null);
 // Settings and Pull Requests, each with its own sidebar, walk their own pages since they opened, Back off the first going
 // where they were opened from [D927 D296].
-type Section = "settings" | "prs";
+type Section = "settings" | "prs" | "notes";
 type Trail = { pages: string[]; at: number; from: string };
-const sectionOf = (hash: string): Section | null => (settingsPageOf(hash) !== null ? "settings" : prPageOf(hash) !== null ? "prs" : null);
+const sectionOf = (hash: string): Section | null => (settingsPageOf(hash) !== null ? "settings" : prPageOf(hash) !== null ? "prs" : notesPageOf(hash) !== null ? "notes" : null);
 const walks = store<Partial<Record<Section, Trail>>>({});
 const setWalk = (section: Section, walk: Trail) => walks.set({ ...walks.get(), [section]: walk });
 let stepping: string | null = null;
