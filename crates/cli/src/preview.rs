@@ -1,33 +1,32 @@
-//! `brigadier preview`: one dev server or test app per session's worktree and name. A start of one
-//! that runs hands it back; a restart ends the old one first. It runs here, in the agent's own shell
-//! and at its level, never in the daemon, so it isn't on `brigadier`'s grant [D3023]. Started with
-//! the session's mark under its agent, it's the session's: a worker's end ends it [D105].
+//! `brigadier preview`: one dev server or test app per worktree and name. A start of one that runs
+//! hands it back; a restart ends the old one first. It runs here, in the agent's own shell and at
+//! its level, never in the daemon, so it isn't on `brigadier`'s grant [D3023]. Started with the
+//! session's mark under its agent, it's the session's; it ends as its worker's task does.
 
 use crate::sessions::servers;
 use brigadier_core::{self as core, agent::SESSION};
-use brigadier_frames::{procs, spawn};
+use brigadier_frames::{procs, spawn, take_lock};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::fs::{self, File, OpenOptions};
 use std::io;
 use std::net::TcpListener;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 pub const HELP: &str = "brigadier preview <name> -- <command> [--json]
-brigadier preview <name> --restart -- <command>
+brigadier preview <name> --restart [-- <command>]
 brigadier preview <name> [--stop]
 
 Runs a dev server or test app as your worktree's one <name> (web, app, api…), in the background.
 If it already runs, you get that one back: its URL, log and owner, never a second copy. --restart
-stops it, waits till it's gone, then starts <command>; --stop stops it; with neither and no
-command, it says how it is. It gets a free port of its own in $PORT; quote the command so its
-$PORT is the preview's: brigadier preview web -- 'pnpm dev --port $PORT'. Its output goes to its
-log. It stops when your task ends, as the rest you leave running does.";
+stops it, waits till it's gone, then starts <command>, else its last; --stop stops it; with
+neither and no command, it says how it is. It gets a free port of its own in $PORT, and its own
+BRIGADIER_DATA; quote the command so its $PORT is the preview's:
+brigadier preview web -- 'pnpm dev --port $PORT'. Its output goes to its log. It stops when your
+task ends.";
 
-/// A start this young that doesn't answer yet is still starting, so it's handed back.
-const STARTING: Duration = Duration::from_secs(60);
 /// TERM, then this long before the KILL.
 const GRACE: Duration = Duration::from_secs(5);
 /// How long a start waits for its server to answer or print its address.
@@ -84,7 +83,8 @@ fn go(args: &[String]) -> io::Result<Value> {
             "`brigadier preview` runs only in a session's shell.",
         ));
     };
-    let at = core::background::tmp(&dir).join("previews");
+    // The short link: no space for a build or a socket path to break on.
+    let at = core::background::temp(&dir).join("previews");
     fs::create_dir_all(&at)?;
     // One start of a name at a time: a second waits, then finds the first.
     let lock = OpenOptions::new()
@@ -93,23 +93,29 @@ fn go(args: &[String]) -> io::Result<Value> {
         .write(true)
         .open(at.join(format!("{name}.lock")))?;
     lock.lock()?;
+    let json = has("--json");
+    if let Some((other, p)) = sibling(&dir, name) {
+        if has("--restart") || has("--stop") {
+            return Err(io::Error::other(format!(
+                "{name} in this worktree is {other}'s; ask it to restart or stop it."
+            )));
+        }
+        return Ok(answer(
+            name,
+            &p,
+            "already running, so you have that one",
+            &other,
+            json,
+        ));
+    }
     let path = at.join(format!("{name}.json"));
-    let was: Option<Preview> = fs::read(&path)
-        .ok()
-        .and_then(|b| serde_json::from_slice(&b).ok());
+    let was = read(&path);
     let live = was.as_ref().filter(|p| !group(p).is_empty());
-    let owner = dir
-        .file_name()
-        .map_or(String::new(), |n| n.to_string_lossy().into_owned());
-    let reply = |p: &Preview, how: &str| answer(name, p, how, &owner, has("--json"));
+    let owner = id(&dir);
+    let reply = |p: &Preview, how: &str| answer(name, p, how, &owner, json);
+    // Alive is handed back: a test app may answer on no port at all.
     if let Some(p) = live.filter(|_| !has("--restart") && !has("--stop")) {
-        let young = procs::age_us(p.start_us) < STARTING.as_micros() as u64;
-        if young || url(p).is_some() {
-            return Ok(reply(p, "already running, so you have that one"));
-        }
-        if command.is_empty() {
-            return Ok(reply(p, "running, not answering; --restart replaces it"));
-        }
+        return Ok(reply(p, "already running, so you have that one"));
     }
     // A restart with no command runs the last one again.
     let command = match (command.is_empty(), &was) {
@@ -142,7 +148,10 @@ fn go(args: &[String]) -> io::Result<Value> {
         ("/bin/sh", "-c")
     };
     let mut cmd = Command::new(shell);
-    cmd.args([flag, &command]).env("PORT", port.to_string());
+    // Its own data folder: an app it runs never shares the session's, nor another preview's.
+    cmd.args([flag, &command])
+        .env("PORT", port.to_string())
+        .env("BRIGADIER_DATA", at.join(format!("{name}.data")));
     cmd.stdin(Stdio::null())
         .stdout(out.try_clone()?)
         .stderr(out);
@@ -158,13 +167,12 @@ fn go(args: &[String]) -> io::Result<Value> {
     };
     core::write_atomic(&path, &serde_json::to_vec(&p)?)?;
     let until = Instant::now() + UP;
-    let ended = |child: &mut std::process::Child| {
-        child.try_wait().is_ok_and(|w| w.is_some()) && group(&p).is_empty()
-    };
-    while url(&p).is_none() && !ended(&mut child) && Instant::now() < until {
+    let mut ended =
+        |p: &Preview| child.try_wait().is_ok_and(|w| w.is_some()) && group(p).is_empty();
+    while url(&p).is_none() && !ended(&p) && Instant::now() < until {
         std::thread::sleep(Duration::from_millis(200));
     }
-    if ended(&mut child) {
+    if ended(&p) {
         let _ = fs::remove_file(&path);
         return Err(io::Error::other(format!(
             "{name} ended as it started; its log: {}",
@@ -179,6 +187,30 @@ fn go(args: &[String]) -> io::Result<Value> {
             "started"
         },
     ))
+}
+
+fn read(path: &Path) -> Option<Preview> {
+    serde_json::from_slice(&fs::read(path).ok()?).ok()
+}
+
+fn id(dir: &Path) -> String {
+    (dir.file_name()).map_or(String::new(), |n| n.to_string_lossy().into_owned())
+}
+
+/// Another session's live `name` in this session's worktree ("Existing worktree").
+// shortcut: two sessions of one worktree starting one name at the same moment may both start it; a
+// lock in the worktree's own folder would close that, if it's ever seen.
+fn sibling(dir: &Path, name: &str) -> Option<(String, Preview)> {
+    let sessions = dir.parent()?;
+    let cwd = |d: &Path| core::load(sessions.parent()?, &id(d)).ok().map(|s| s.cwd);
+    let mine = cwd(dir)?;
+    (fs::read_dir(sessions).ok()?.flatten())
+        .map(|e| e.path())
+        .filter(|d| d != dir && cwd(d).is_some_and(|c| c == mine))
+        .find_map(|d| {
+            let p = read(&core::background::tmp(&d).join(format!("previews/{name}.json")))?;
+            (!group(&p).is_empty()).then(|| (id(&d), p))
+        })
 }
 
 /// Its group's members still alive, the leader the one it was if it's there.
@@ -204,12 +236,62 @@ fn stop(p: &Preview) -> io::Result<()> {
     Ok(())
 }
 
-/// Where it answers: the first local address its log printed that does, else its port's.
+/// Ends the session's previews as its task ends, each one not being started or stopped now.
+pub(crate) fn end_all(dir: &Path) {
+    let at = core::background::tmp(dir).join("previews");
+    let Ok(all) = fs::read_dir(&at) else {
+        return;
+    };
+    for path in all.flatten().map(|e| e.path()) {
+        let Some(name) = (path.extension().is_some_and(|x| x == "json"))
+            .then(|| path.file_stem())
+            .flatten()
+        else {
+            continue;
+        };
+        let lock = at.join(name).with_extension("lock");
+        let Ok(Some(_held)) = take_lock(&lock) else {
+            continue;
+        };
+        if let Some(p) = read(&path)
+            && let Err(e) = stop(&p)
+        {
+            eprintln!("brigadierd: a preview of {}: {e}", dir.display());
+            continue;
+        }
+        let _ = fs::remove_file(&path);
+    }
+}
+
+/// Where it answers: its port, else the first local address its log printed, either only while a
+/// process of its own listens there.
 fn url(p: &Preview) -> Option<String> {
     let log = fs::read(&p.log).unwrap_or_default();
     let printed = servers::addresses(&String::from_utf8_lossy(&log));
     let own = format!("http://localhost:{}", p.port);
-    (printed.into_iter().chain([own])).find(|u| servers::answers(servers::origin(u)))
+    ([own].into_iter().chain(printed)).find(|u| {
+        let origin = servers::origin(u);
+        servers::answers(origin) && listens(p, origin)
+    })
+}
+
+/// Whether one of its group listens on the origin's port.
+fn listens(p: &Preview, origin: &str) -> bool {
+    let port = (origin.rsplit_once(':'))
+        .and_then(|(_, n)| n.parse::<u16>().ok())
+        .unwrap_or(if origin.starts_with("https") { 443 } else { 80 });
+    // shortcut: Windows has no lsof; there its own port alone is trusted.
+    if cfg!(windows) {
+        return port == p.port;
+    }
+    let tcp = format!("-iTCP:{port}");
+    let out = Command::new("lsof")
+        .args(["-nP", "-t", "-a", &tcp, "-sTCP:LISTEN"])
+        .output();
+    let text = out.map_or(String::new(), |o| String::from_utf8_lossy(&o.stdout).into());
+    let group = group(p);
+    (text.lines().filter_map(|l| l.trim().parse::<i32>().ok()))
+        .any(|pid| group.iter().any(|g| g.pid == pid))
 }
 
 fn answer(name: &str, p: &Preview, how: &str, owner: &str, json: bool) -> Value {
@@ -217,8 +299,17 @@ fn answer(name: &str, p: &Preview, how: &str, owner: &str, json: bool) -> Value 
     let mut v = json!({"ok": true, "name": name, "state": how, "url": url, "port": p.port,
         "pid": p.pid, "log": p.log, "owner": owner, "command": p.command});
     if !json {
-        let at = url.unwrap_or(format!("not answering yet on port {}", p.port));
-        v["text"] = format!("{name}: {how}. {at}\npid {}, `{}`\nlog: {}\nowner: {owner}; it stops when this task ends.", p.pid, p.command, p.log.display()).into();
+        let at = url.unwrap_or(format!(
+            "Nothing of its own answers on port {} yet.",
+            p.port
+        ));
+        v["text"] = format!(
+            "{name}: {how}. {at}\npid {}, `{}`\nlog: {}\nowner: {owner}; it stops when its task ends.",
+            p.pid,
+            p.command,
+            p.log.display()
+        )
+        .into();
     }
     v
 }

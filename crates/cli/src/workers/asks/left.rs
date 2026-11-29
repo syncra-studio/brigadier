@@ -53,6 +53,16 @@ pub(super) fn pass(data: &Path, wid: &str, row: &Value) {
         row["worker"]["kind"].as_str(),
         Some("done" | "doneNotMerged" | "merged" | "failed" | "stopped")
     ) && row["running"] != true;
+    // Its previews end with its task, not after its parent takes the result.
+    let previews = core::background::tmp(&core::session_dir(data, wid)).join("previews");
+    let started = |d: fs::ReadDir| {
+        d.flatten()
+            .any(|e| e.path().extension().is_some_and(|x| x == "json"))
+    };
+    if finished && fs::read_dir(&previews).is_ok_and(started) {
+        let dir = core::session_dir(data, wid);
+        std::thread::spawn(move || crate::preview::end_all(&dir));
+    }
     let mut jobs = (row["background"].as_array().into_iter().flatten())
         .filter_map(|j| Some((j["pid"].as_i64()? as i32, j["start_us"].as_u64()?)));
     if finished && !jobs.all(|j| left.leaves(j)) {
