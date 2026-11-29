@@ -1,7 +1,7 @@
 // A mockup's tab, the old app's redesigned as w13's direction 1 [D2055, D2066]: a header with the title,
 // round pills, the variants' names (All · A · B · C), Point · Try and Fit; the named variants side by side, live; the
 // notes tray; Use with its confirm; and Mockup · Compare · Real once the pick is built [D2069].
-import { type PointerEvent as ReactPointerEvent, useEffect, useEffectEvent, useState } from "react";
+import { type PointerEvent as ReactPointerEvent, type ReactNode, useEffect, useEffectEvent, useState } from "react";
 
 import { ZOOM_LEAST, ZOOM_MOST } from "../browser/keys";
 import { Button } from "../components/button";
@@ -61,6 +61,7 @@ export function MockupView({
   send,
   active,
   page,
+  workerPage,
   actions,
   loads = {},
 }: {
@@ -71,6 +72,8 @@ export function MockupView({
   /** The tab is in front: only then do its keys work. */
   active: boolean;
   page: PageOf;
+  /** Its worker's own browser page, live: the frame it draws now shows it. */
+  workerPage?: ReactNode;
   actions: MockupActions;
   loads?: Record<string, Load>;
 }) {
@@ -295,6 +298,7 @@ export function MockupView({
             label={label}
             why={why}
             drawing={Boolean(round?.drawing) && variant.letter === firstWaiting}
+            workerPage={shownRound === newest && !mockup.stopped ? workerPage : null}
             load={loads[variant.letter]}
             zoom={zoom}
             page={page}

@@ -419,7 +419,7 @@ export const IMAGE_WORDS = {
 
 /** One moment of a mockup, as its chat row tells it [D2055, D560]. */
 export type MockupMoment =
-  | { kind: "drawing"; count: number }
+  | { kind: "drawing"; count: number; doing?: string | null }
   | { kind: "ready"; round: number | null; open: boolean }
   | { kind: "waiting" }
   | { kind: "notes"; count: number; on: string[]; round: number }
@@ -439,6 +439,8 @@ export const mockupName = (title?: string) => (!title ? "Mockup" : /\bmockup$/i.
 export function mockupWords(moment: MockupMoment, name: string): [string, string] {
   switch (moment.kind) {
     case "drawing":
+      // What its worker said it's on, else how many it draws.
+      if (moment.doing) return [name, moment.doing.charAt(0).toLowerCase() + moment.doing.slice(1).replace(/[.…]+$/, "")];
       return [name, moment.count === 1 ? "drawing 1 variant" : `drawing ${moment.count} variants`];
     case "ready":
       // Still the newest round, nothing picked: the user's move.

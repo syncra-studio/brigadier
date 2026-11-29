@@ -273,11 +273,11 @@ fn start(data: &Path, me: &str, what: &str, title: &str, count: usize) -> String
     )
 }
 
-/// Worker `wid`'s mockup in a tab of its own, behind the one in front [D2066], and its row in the
-/// chat, "Plan card mockup · drawing 3 variants · Open" [D2055, D560].
+/// Worker `wid`'s mockup in a tab of its own, in front: the user's Yes asked to watch it drawn
+/// there [D2066]. And its row in the chat, "Plan card mockup · drawing 3 variants · Open" [D2055, D560].
 fn open(data: &Path, me: &str, wid: &str, count: usize) {
     let tab = format!("t-{}", crate::control::new_cid());
-    let args = ["tabs", me, "open", &tab, "mockup", wid, "--behind"];
+    let args = ["tabs", me, "open", &tab, "mockup", wid];
     let _ = crate::tabs::run(data, &args.map(String::from));
     let note = json!({"event": "mockup", "phase": "started", "id": wid, "count": count});
     let _ = owner::call(data, me, json!({"op": "note", "data": note}));

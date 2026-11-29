@@ -40,7 +40,9 @@ export type TabKind = keyof typeof TAB_KINDS;
  * `target`: a file tab's path, a PR tab's number [D1014], the worker or subagent a Workers or Subagents tab shows (none: their list) [D80], the worker whose mockup it is, an attachment's `<id>/<name>` [D2104], a note's id [D244], a browser tab's page. A file tab also has the line last asked for, and whether it's
  * the preview the next file takes; a browser tab its profile, none for the default one.
  */
-export type Tab = { id: string; kind: TabKind; opener: string; target?: string; line?: number; preview?: boolean; scope?: string; profile?: string; driver?: string; given?: boolean };
+export type Tab = { id: string; kind: TabKind; opener: string; target?: string; line?: number; preview?: boolean; scope?: string; profile?: string; driver?: string; given?: boolean; mockup?: boolean };
+/** The tabs the strip shows: a mockup worker's own pages are drawn inside its Mockup tab instead. */
+export const stripOf = (tabs: readonly Tab[]): Tab[] => tabs.filter((tab) => !tab.mockup);
 /** A PR named in full, the same from any project. */
 export const isRef = (target?: string) => /^[^/#]+\/[^/#]+\/[^/#]+#\d+$/.test(target ?? "");
 export type Tabs = { tabs: Tab[]; active: string };
@@ -197,7 +199,7 @@ export function takeTabs(from: string, to: string, ids: readonly string[]): void
   draw(left);
 }
 /** Chat first, then the rest. */
-export const tabOrder = ({ tabs }: Tabs): string[] => [CHAT, ...tabs.map((tab) => tab.id)];
+export const tabOrder = ({ tabs }: Tabs): string[] => [CHAT, ...stripOf(tabs).map((tab) => tab.id)];
 /** True once, for a tab just opened: it grows into its slot; one already open at a switch doesn't. */
 export const justOpened = (id: string): boolean => opened.delete(id);
 
@@ -310,7 +312,9 @@ export function driveTab(owner: string, id: string, url: string, driver: string)
       if (was && [now.tabs[at - 1], now.tabs[at + 1]].some((tab) => tab?.driver === driver)) return { ...now, tabs: now.tabs.map((tab) => (tab.id === id ? { ...tab, driver, given: tab.given || !tab.driver } : tab)) };
       const rest = was ? now.tabs.toSpliced(at, 1) : now.tabs;
       const last = rest.findLastIndex((tab) => tab.driver === driver);
-      const made: Tab = was ? { ...was, driver, given: was.given || !was.driver } : { id, kind: "browser", opener: now.active, target: url, driver };
+      // A mockup worker's own page goes in its Mockup tab, as Rust has it.
+      const mockup = now.tabs.some((tab) => tab.kind === "mockup" && tab.target === driver);
+      const made: Tab = was ? { ...was, driver, given: was.given || !was.driver } : { id, kind: "browser", opener: now.active, target: url, driver, ...(mockup ? { mockup } : {}) };
       return { ...now, tabs: rest.toSpliced(last < 0 ? (was ? at : rest.length) : last + 1, 0, made) };
     },
   });
@@ -372,7 +376,11 @@ export function closeRight(owner: string, id: string): void {
   });
 }
 
-export function moveTab(owner: string, id: string, to: number): void {
+/** `to`: its place in the strip, which a mockup worker's pages aren't in. */
+export function moveTab(owner: string, id: string, strip: number): void {
+  const { tabs } = tabsOf(owner);
+  const at = stripOf(tabs)[strip];
+  const to = at ? tabs.indexOf(at) : tabs.length;
   act(owner, {
     args: ["move", id, String(to)],
     change: (now) => {

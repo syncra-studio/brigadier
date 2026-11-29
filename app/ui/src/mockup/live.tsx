@@ -10,7 +10,8 @@ import { type BrowserBounds, placePage } from "../browser/layer";
 import { closeBrowserPage, openPage, useBrowserPage, zoomPage } from "../browser/pages";
 import { daemonRun, failure } from "../session/composer";
 import { openReview } from "../panel/open";
-import { CHAT, openTab, selectTab, type Tab } from "../shell/tab-store";
+import { useAgentTab } from "../browser/agent";
+import { CHAT, openTab, selectTab, type Tab, useTabs } from "../shell/tab-store";
 import type { Zoom } from "./frame";
 import { type MockupActions, MockupView } from "./mockup";
 import { ready as allIn, busy, type Load, type Mockup } from "../../../shared/mockup";
@@ -71,7 +72,7 @@ function momentOf(mockup: Mockup | null, count: number, ready?: number | null): 
   const open = mockup.rounds.length === (ready ?? mockup.rounds.length);
   if (ready) return { kind: "ready", round: ready, open };
   if (allIn(mockup)) return { kind: "ready", round: null, open: true };
-  return busy(mockup) ? { kind: "drawing", count: mockup.count } : { kind: "waiting" };
+  return busy(mockup) ? { kind: "drawing", count: mockup.count, doing: mockup.doing?.text } : { kind: "waiting" };
 }
 
 /**
@@ -136,29 +137,38 @@ function LivePage({ owner, tab, url, zoom, active, onLoad }: { owner: string; ta
   useEffect(() => {
     if (page?.ready) zoomPage(id, zoom === "fit" ? 1 : zoom / 100);
   }, [id, zoom, page?.ready]);
-  useEffect(() => {
-    const element = box.current;
-    if (!page?.ready || !element || !active) return;
-    let placed = "";
-    const place = () => {
-      const rect = boundsOf(element);
-      const bounds = !element.closest("[inert]") && rect.width > 0 && rect.height > 0 ? rect : null;
-      // The page is placed whole on the canvas, and shows only where the stage does.
-      const stage = element.closest("[data-slot=mockup-stage]");
-      const shown = bounds && stage ? clip(bounds, boundsOf(stage as HTMLElement)) : bounds;
-      const key = JSON.stringify([bounds, shown]);
-      if (key === placed) return;
-      placed = key;
-      placePage(id, bounds);
-      showPage(id, shown);
-    };
-    const stop = followLayout(() => [element], place);
-    return () => {
-      stop();
-      placePage(id, null);
-      showPage(id, null);
-    };
-  }, [id, page?.ready, active]);
+  useEffect(() => (page?.ready && active && box.current ? placeIn(id, box.current) : undefined), [id, page?.ready, active]);
+  return <div ref={box} className="size-full" />;
+}
+
+/** Shows page `id` over `element`, as it moves, till the returned stop. */
+function placeIn(id: string, element: HTMLElement): () => void {
+  let placed = "";
+  const place = () => {
+    const rect = boundsOf(element);
+    const bounds = !element.closest("[inert]") && rect.width > 0 && rect.height > 0 ? rect : null;
+    // The page is placed whole on the canvas, and shows only where the stage does.
+    const stage = element.closest("[data-slot=mockup-stage]");
+    const shown = bounds && stage ? clip(bounds, boundsOf(stage as HTMLElement)) : bounds;
+    const key = JSON.stringify([bounds, shown]);
+    if (key === placed) return;
+    placed = key;
+    placePage(id, bounds);
+    showPage(id, shown);
+  };
+  const stop = followLayout(() => [element], place);
+  return () => {
+    stop();
+    placePage(id, null);
+    showPage(id, null);
+  };
+}
+
+/** The mockup worker's own page as it draws, in the frame it draws: its cursor and steps come with it. */
+function WorkerPage({ id, active }: { id: string; active: boolean }) {
+  const box = useRef<HTMLDivElement>(null);
+  const ready = useBrowserPage(id)?.ready;
+  useEffect(() => (ready && active && box.current ? placeIn(id, box.current) : undefined), [id, ready, active]);
   return <div ref={box} className="size-full" />;
 }
 
@@ -166,6 +176,10 @@ function LivePage({ owner, tab, url, zoom, active, onLoad }: { owner: string; ta
 export function MockupTab({ owner, tab, active }: { owner: string; tab: Tab; active: boolean }) {
   const worker = tab.target ?? "";
   const mockup = useMockup(worker);
+  // Its worker's browser works here, not in a tab of its own: the page it worked in last, else its newest.
+  const mine = useTabs(owner).tabs.filter((each) => each.mockup && each.driver === worker);
+  const last = useAgentTab(worker);
+  const working = mine.find((each) => each.id === last)?.id ?? mine.at(-1)?.id;
   // The notes as Rust keeps them till changed here; each change goes back, so they survive closing the tab [D2055].
   const [changed, setChanged] = useState<Notes | null>(null);
   const notes = changed ?? mockup?.draft ?? NO_NOTES;
@@ -250,6 +264,7 @@ export function MockupTab({ owner, tab, active }: { owner: string; tab: Tab; act
       active={active}
       loads={loads}
       actions={actions}
+      workerPage={working && <WorkerPage key={working} id={working} active={active} />}
       page={(key, url, zoom) => (
         <LivePage key={`${key}-${url}-${tries[key] ?? 0}`} owner={owner} tab={tab.id} url={url} zoom={zoom} active={active} onLoad={loaded(key)} />
       )}

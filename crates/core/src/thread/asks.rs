@@ -98,6 +98,9 @@ impl Thread {
         // from the mockup [D560]. And each send of the user's notes: "You → mockup · 3 notes on A
         // and B · round 2 drawing". And each round's every variant in: "Mockup · round 1 ready".
         if matches!(item["phase"].as_str(), Some("started" | "notes" | "ready")) {
+            if item["phase"] == "started" {
+                self.unlisted(&item["id"]);
+            }
             self.kept_row(
                 json!({"kind": "mockup", "worker": item["id"], "count": item["count"],
                 "on": item["on"], "round": item["round"], "ready": item["ready"]}),

@@ -258,6 +258,7 @@ fn delete_one(data: &Path, id: &str, drop: &Chosen, by: &str) -> io::Result<Valu
     let reply = session::delete(&spec, &f.fold, drop);
     if let Some(lead) = lead.filter(|_| reply["ok"] == true) {
         crate::relay::mockup::deleted(data, &lead, id);
+        let _ = crate::tabs::mockup_gone(data, &lead, id);
     }
     Ok(reply)
 }
