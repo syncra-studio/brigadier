@@ -11,7 +11,7 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::{LazyLock, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use std::{fs, process, thread};
 
 const APP: &str = "Brigadier Computer Use.app";
@@ -20,6 +20,10 @@ const OFFLINE: &str =
     "Couldn't download Brigadier Computer Use. Check that this Mac is online, then try again.";
 const MISMATCH: &str = "The download of Brigadier Computer Use didn't match the one this Brigadier expects, so it wasn't used. Try again.";
 
+/// How long after a failed download an agent's call may start another; the user's Try again
+/// starts one at once.
+pub(super) const AGAIN: Duration = Duration::from_secs(60);
+
 struct Manifest {
     url: String,
     sha256: String,
@@ -27,8 +31,9 @@ struct Manifest {
 }
 
 /// This build's helper as computer-use.json says, read from the daemon's real build folder, not
-/// through `bin/current`, which a newer build may move. None in a build without one.
-static MANIFEST: LazyLock<Option<Manifest>> = LazyLock::new(|| {
+/// through `bin/current`, which a newer build may move. Read each time: a reinstall of the same
+/// build from another package pins another zip (install.rs). None in a build without one.
+fn manifest() -> Option<Manifest> {
     let me = fs::canonicalize(std::env::current_exe().ok()?).ok()?;
     let m: Value =
         serde_json::from_slice(&fs::read(me.with_file_name("computer-use.json")).ok()?).ok()?;
@@ -43,7 +48,7 @@ static MANIFEST: LazyLock<Option<Manifest>> = LazyLock::new(|| {
         sha256,
         size,
     })
-});
+}
 
 /// The daemon's own Team ID when it's Developer ID signed; ad hoc and dev builds have none.
 static TEAM: LazyLock<Option<String>> = LazyLock::new(|| {
@@ -67,7 +72,7 @@ enum State {
         done: u64,
         ask: Option<String>,
     },
-    Failed(String),
+    Failed(String, Instant),
 }
 
 static FETCH: Mutex<State> = Mutex::new(State::Idle);
@@ -84,9 +89,10 @@ pub(super) enum Helper {
 }
 
 /// The helper as it is now. Missing, it starts downloading, carrying `ask` to its launch; after a
-/// failure only when `retry`: an agent's call, a launch, the switch turned on.
-pub(super) fn helper(data: &Path, retry: bool, ask: Option<&str>) -> Helper {
-    let Some(m) = MANIFEST.as_ref() else {
+/// failure only once it failed `retry` ago: at once for the switch turned on, `AGAIN` for an
+/// agent's call or a launch, never for a status read.
+pub(super) fn helper(data: &Path, retry: Option<Duration>, ask: Option<&str>) -> Helper {
+    let Some(m) = manifest() else {
         return Helper::Absent;
     };
     let app = data.join("computer").join(&m.sha256).join(APP);
@@ -104,7 +110,9 @@ pub(super) fn helper(data: &Path, retry: bool, ask: Option<&str>) -> Helper {
                 size: m.size,
             };
         }
-        State::Failed(why) if !retry => return Helper::Failed(why.clone()),
+        State::Failed(why, at) if retry.is_none_or(|r| at.elapsed() < r) => {
+            return Helper::Failed(why.clone());
+        }
         _ => {}
     }
     *state = State::Running {
@@ -112,9 +120,9 @@ pub(super) fn helper(data: &Path, retry: bool, ask: Option<&str>) -> Helper {
         ask: ask.map(String::from),
     };
     drop(state);
-    let data = data.to_path_buf();
+    let (data, size) = (data.to_path_buf(), m.size);
     thread::spawn(move || {
-        let done = download(&data, m);
+        let done = download(&data, &m);
         let mut state = lock(&FETCH);
         let State::Running { ask, .. } = std::mem::replace(&mut *state, State::Idle) else {
             return;
@@ -122,7 +130,7 @@ pub(super) fn helper(data: &Path, retry: bool, ask: Option<&str>) -> Helper {
         match done {
             Err(why) => {
                 eprintln!("brigadierd: computer use's download: {why}");
-                *state = State::Failed(why);
+                *state = State::Failed(why, Instant::now());
             }
             Ok(()) if on(&data) => {
                 drop(state);
@@ -131,15 +139,12 @@ pub(super) fn helper(data: &Path, retry: bool, ask: Option<&str>) -> Helper {
             Ok(()) => {}
         }
     });
-    Helper::Downloading {
-        done: 0,
-        size: m.size,
-    }
+    Helper::Downloading { done: 0, size }
 }
 
 /// The helper to launch, or the words for an agent's call that finds none yet.
 pub(super) fn need(data: &Path) -> Result<PathBuf, String> {
-    match helper(data, true, None) {
+    match helper(data, Some(AGAIN), None) {
         Helper::Ready(app) => Ok(app),
         Helper::Absent => Err("This build of Brigadier has no Brigadier Computer Use.".into()),
         Helper::Downloading { done, size } => Err(format!(
@@ -153,10 +158,10 @@ pub(super) fn need(data: &Path) -> Result<PathBuf, String> {
 /// At the daemon's start: what a cut-off download left and builds' helpers nothing runs go, and
 /// one already on gets this build's helper now.
 pub fn started(data: &Path) {
-    let Some(m) = MANIFEST.as_ref() else { return };
+    let Some(m) = manifest() else { return };
     sweep(&data.join("computer"), &m.sha256);
     if on(data) {
-        helper(data, false, None);
+        helper(data, Some(Duration::ZERO), None);
     }
 }
 
