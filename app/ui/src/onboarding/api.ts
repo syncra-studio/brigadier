@@ -12,6 +12,18 @@ export function run(args: string[]): Promise<Record<string, any>> {
 }
 
 export type AppUpdate = { current: string; version: string; waiting: boolean } | null;
+/** Settings › Updates: why updates are off, or the last check's progress (app/main/update.ts). */
+export type UpdateStatus = {
+  status:
+    | { state: "off"; why: string }
+    | { state: "idle" | "checking" | "latest" }
+    | { state: "downloading"; version: string; percent: number }
+    | { state: "ready"; version: string }
+    | { state: "error"; message: string };
+  channel: string;
+  /** The restart waits for computer use to end. */
+  waiting: boolean;
+};
 
 declare global {
   interface Window {
@@ -49,6 +61,9 @@ declare global {
       appUpdate(): Promise<AppUpdate>;
       onAppUpdate(listener: (update: AppUpdate) => void): () => void;
       restartToUpdate(): void;
+      updateStatus(): Promise<UpdateStatus>;
+      onUpdateStatus(listener: (update: UpdateStatus) => void): () => void;
+      checkForUpdates(): void;
       /** A click on a notice, with its session. */
       onNoticeClick(listener: (session: string) => void): () => void;
       /** What macOS lets notices do now: not asked yet, off, allowed but on neither the desktop nor in Notification Center, or on; null where it can't be asked. */

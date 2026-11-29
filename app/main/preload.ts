@@ -64,6 +64,14 @@ contextBridge.exposeInMainWorld("brigadier", {
     return () => void ipcRenderer.off("app-update", heard);
   },
   restartToUpdate: () => ipcRenderer.send("restart-to-update"),
+  /** Settings › Updates: the last check's progress, and Check now (update.ts). */
+  updateStatus: () => ipcRenderer.invoke("update-status"),
+  onUpdateStatus: (listener: (update: unknown) => void) => {
+    const heard = (_event: unknown, update: unknown) => listener(update);
+    ipcRenderer.on("update-status", heard);
+    return () => void ipcRenderer.off("update-status", heard);
+  },
+  checkForUpdates: () => ipcRenderer.send("check-for-updates"),
   notificationState: () => ipcRenderer.invoke("notification-state"),
   openNotificationSettings: () => ipcRenderer.send("open-notification-settings"),
   openPrivacySettings: (pane: "accessibility" | "screenRecording") => ipcRenderer.send("open-privacy-settings", pane),
