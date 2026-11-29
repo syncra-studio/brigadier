@@ -1,3 +1,5 @@
+import { useEffect } from "react";
+
 import { Button } from "../components/button";
 import { cx } from "../components/cx";
 import { ErrorLine } from "../components/error-line";
@@ -18,7 +20,14 @@ export { STORAGE_ROWS } from "../../../shared/storage";
 /** How much disk Brigadier takes, as Rust measures it, kind by kind, and Free up space; mockup round 1's C. */
 export function StoragePage() {
   const { daemon, rows } = useDaemon();
-  return <StorageView storage={useStorage()} online={Boolean(daemon)} rows={rows as SessionRow[] | undefined} />;
+  const storage = useStorage();
+  // A chat counted live that Rust has since archived, here or anywhere, left less on disk: counted again.
+  const counted = new Set([...storage.chats, ...storage.smaller].filter((chat) => !chat.archived).map((chat) => chat.id));
+  const archived = (rows ?? []).filter((row) => row.archived && !row.lifecycle && counted.has(row.id)).map((row) => row.id).join(" ");
+  useEffect(() => {
+    if (archived) storage.recount();
+  }, [archived]);
+  return <StorageView storage={storage} online={Boolean(daemon)} rows={rows as SessionRow[] | undefined} />;
 }
 
 /** The kinds' rows say what goes, so Free up space asks no confirm. */
@@ -77,29 +86,28 @@ export function StorageView({ storage, online = true, rows }: { storage: Storage
           )}
         </SettingsCard>
       </SettingsSection>
-      {archivable.length > 0 && (
-        <SettingsSection
-          title={STORAGE_ROWS.archive.label}
-          setting={STORAGE_ROWS.archive.label}
-          description="Chats nothing is working in. Archiving lets their worktree and build files go; unarchive brings them back."
-        >
-          <SettingsCard>
-            {archivable.map(({ chat, row, size }) => (
-              <div key={chat.id} className="flex items-center gap-3 px-4 py-3">
-                <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-                  <span className="truncate text-label font-medium">{titleOf(chat)}</span>
-                  <span className="text-xs text-quiet-foreground">{chat.project ?? "Chats"}</span>
-                </span>
-                <span className="text-xs text-quiet-foreground">{gb(size)} would go</span>
-                <Button variant="soft" size="sm" disabled={!online} onClick={() => archiveRows([row])}>
-                  <Archive aria-hidden />
-                  Archive
-                </Button>
-              </div>
-            ))}
-          </SettingsCard>
-        </SettingsSection>
-      )}
+      <SettingsSection
+        title={STORAGE_ROWS.archive.label}
+        setting={STORAGE_ROWS.archive.label}
+        description="Chats nothing is working in. Archiving lets their worktree and build files go; unarchive brings them back."
+      >
+        <SettingsCard>
+          {archivable.length === 0 && <p className="px-4 py-3 text-label text-quiet-foreground">{storage.counting ? "Counting…" : "No chat at rest would free space."}</p>}
+          {archivable.map(({ chat, row, size }) => (
+            <div key={chat.id} className="flex items-center gap-3 px-4 py-3">
+              <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+                <span className="truncate text-label font-medium">{titleOf(chat)}</span>
+                <span className="text-xs text-quiet-foreground">{chat.project ?? "Chats"}</span>
+              </span>
+              <span className="text-xs text-quiet-foreground">{gb(size)} would go</span>
+              <Button variant="soft" size="sm" disabled={!online} onClick={() => archiveRows([row])}>
+                <Archive aria-hidden />
+                Archive
+              </Button>
+            </div>
+          ))}
+        </SettingsCard>
+      </SettingsSection>
     </SettingsPage>
   );
 }
@@ -113,20 +121,17 @@ function Action({ kind, storage }: { kind: Kind; storage: Storage }) {
       </Button>
     );
   const can = storage.kindFreeable(kind);
-  return <span className={cx("text-xs", can >= SOME ? "text-foreground" : "text-quiet-foreground")}>{can >= SOME ? `${gb(can)} can go` : "Kept"}</span>;
+  return <span className={cx("text-xs", can > 0 ? "text-foreground" : "text-quiet-foreground")}>{can > 0 ? `${gb(can)} can go` : "Kept"}</span>;
 }
 
-/**
- * The three live chats archiving would free most, none with work going or unmerged.
- * shortcut: "would go" is their build, temp and worktree files, Rust's archive may keep some; ask Rust for it if it misleads.
- */
+/** The three live chats archiving would free most, none with work going or unmerged, nor archived since the count. */
 function archivableOf(storage: Storage, rows: SessionRow[] | undefined): { chat: Chat; row: SessionRow; size: number }[] {
   return [...storage.chats, ...storage.smaller]
     .filter((chat) => !chat.archived && ![chat, ...chat.workers].some((each) => each.working || each.unmerged))
     .flatMap((chat) => {
       const row = rows?.find((each) => each.id === chat.id);
-      const size = storage.chatSize(chat) - storage.chatSize(chat, "history");
-      return row && size >= SOME ? [{ chat, row, size }] : [];
+      const size = storage.archiveFrees(chat);
+      return row && !row.archived && !row.lifecycle && size >= SOME ? [{ chat, row, size }] : [];
     })
     .sort((a, b) => b.size - a.size)
     .slice(0, 3);

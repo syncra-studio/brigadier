@@ -198,6 +198,8 @@ struct State {
     working: bool,
     unmerged: bool,
     goes: BTreeMap<&'static str, &'static str>,
+    /// Of a live one at rest, the kinds that would go with its archive's leftovers.
+    archives: Vec<&'static str>,
 }
 
 fn state(data: &Path, spec: &Spec, all: &[procs::Proc]) -> State {
@@ -212,35 +214,46 @@ fn state(data: &Path, spec: &Spec, all: &[procs::Proc]) -> State {
     let unmerged = !made.is_empty() && !matches!(worktrees::unlanded(&spec.dir), Ok(None));
     // Another session working in one of its folders keeps them all.
     let alone = || session::own(data, spec).len() == made.len();
+    let whole = || alone() && session::may_take(data, spec);
+    // What an archive leaves that can go, `whole` when all of it is archived.
+    let leftovers = |whole: bool| {
+        let mut kinds = vec![];
+        // A repository in there may hold work of its own.
+        if !worktrees::lost::repo_inside(&background::tmp(&spec.dir), &[]) {
+            kinds.push("temp");
+        }
+        if !made.is_empty() && alone() {
+            kinds.push("build");
+        }
+        if !made.is_empty() && whole {
+            kinds.push("worktrees");
+        }
+        kinds
+    };
     let mut goes = BTreeMap::new();
+    let mut archives = vec![];
     match (working || moving, archived) {
         (true, _) => {}
         (_, true) => {
-            let whole = alone() && session::may_take(data, spec);
+            let whole = whole();
             // One its chat's archive left is archived as a whole, or not at all.
             if whole || lives[0].0.is_some() {
-                // A repository in there may hold work of its own.
-                if !worktrees::lost::repo_inside(&background::tmp(&spec.dir), &[]) {
-                    goes.insert("temp", LEFT);
-                }
-                if !made.is_empty() && alone() {
-                    goes.insert("build", LEFT);
-                }
-                if !made.is_empty() && whole {
-                    goes.insert("worktrees", LEFT);
-                }
+                goes.extend(leftovers(whole).into_iter().map(|kind| (kind, LEFT)));
             }
         }
-        _ if !made.is_empty() && alone() && workers::built_goes(data, id) => {
-            goes.insert("build", BUILD);
+        _ => {
+            archives = leftovers(whole());
+            if !made.is_empty() && alone() && workers::built_goes(data, id) {
+                goes.insert("build", BUILD);
+            }
         }
-        _ => {}
     }
     State {
         archived,
         working,
         unmerged,
         goes,
+        archives,
     }
 }
 
@@ -273,7 +286,8 @@ fn list(data: &Path) -> io::Result<Value> {
         };
         let project = spec.project.as_deref().and_then(|p| names.get(p));
         let row = json!({"id": spec.id, "title": title, "project": project, "worker": worker,
-            "archived": s.archived, "working": s.working, "unmerged": s.unmerged, "goes": s.goes});
+            "archived": s.archived, "working": s.working, "unmerged": s.unmerged, "goes": s.goes,
+            "archives": s.archives});
         match worker {
             true => under.entry(root).or_default().push(row),
             false => drop(chats.insert(spec.id.clone(), row)),

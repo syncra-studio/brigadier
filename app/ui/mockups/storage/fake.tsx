@@ -9,7 +9,7 @@ import { type Chat, type Holder, storageOf } from "../../src/settings/storage-da
 const G = 1e9;
 const M = 1e6;
 let n = 0;
-const holder = (title: string, more: Partial<Holder> = {}): Holder => ({ id: `h${n++}`, title, archived: false, worker: false, working: false, unmerged: false, goes: {}, ...more });
+const holder = (title: string, more: Partial<Holder> = {}): Holder => ({ id: `h${n++}`, title, archived: false, worker: false, working: false, unmerged: false, goes: {}, archives: more.archived ? [] : ["build", "temp", "worktrees"], ...more });
 const chat = (title: string, project: string | null, more: Partial<Holder> = {}, workers: Holder[] = []): Chat => ({ ...holder(title, more), project, workers });
 const worker = (title: string, more: Partial<Holder> = {}) => holder(title, { worker: true, ...more });
 

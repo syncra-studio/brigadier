@@ -8,8 +8,8 @@ export type Whole = "browser" | "programs";
 export type Own = Exclude<Kind, Whole>;
 /** The two things Free up space takes: live chats' finished workers' build files, and archived chats' leftovers. */
 export type Group = "build" | "left";
-/** A chat's own files, or one of its workers'. `goes`: the kinds Rust says can go now, each with its group. */
-export type Holder = { id: string; title: string; archived: boolean; worker: boolean; working: boolean; unmerged: boolean; goes: Partial<Record<Own, Group>> };
+/** A chat's own files, or one of its workers'. `goes`: the kinds Rust says can go now, each with its group; `archives`: those its archive would let go. */
+export type Holder = { id: string; title: string; archived: boolean; worker: boolean; working: boolean; unmerged: boolean; goes: Partial<Record<Own, Group>>; archives?: Own[] };
 export type Chat = Holder & { project: string | null; workers: Holder[] };
 
 /** The Storage page's rows, for Settings search. */
