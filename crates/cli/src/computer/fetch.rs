@@ -3,7 +3,7 @@
 //! folder, so it's trusted as the daemon is. One download at a time, to `<data>/computer/<sha256>/`,
 //! which only appears whole; no other copy is ever used in its place.
 
-use super::start::{open_helper, start_guard};
+use super::start::{launch, open_helper, start_guard};
 use super::{lock, on};
 use brigadier_core::adapters::setup;
 use serde_json::Value;
@@ -24,6 +24,8 @@ const MISMATCH: &str = "The download of Brigadier Computer Use didn't match the 
 /// How long after a failed download an agent's call may start another; the user's Try again
 /// starts one at once.
 pub(super) const AGAIN: Duration = Duration::from_secs(60);
+/// How long an agent's first call waits on the download; it's ~12 MB.
+const FIRST: Duration = Duration::from_secs(90);
 
 struct Manifest {
     url: String,
@@ -130,38 +132,55 @@ pub(super) fn helper(data: &Path, retry: Option<Duration>, ask: Option<&str>) ->
     drop(state);
     let (data, size) = (data.to_path_buf(), m.size);
     thread::spawn(move || {
-        let done = download(&data, &m);
-        // From taking its ask to its open, so Off, an ask or another start can't land between;
-        // the state shows Idle only once it has launched, so none sees its helper Ready before.
+        // Its final signature check under no lock, so status and Off never wait on it.
+        let done = download(&data, &m).and_then(|()| verify(&app));
+        // Running until it has launched the one it pinned, but FETCH held only for moments: an
+        // ask that lands meanwhile is carried, and one after it took its own is launched after.
         let start = start_guard();
-        let mut state = lock(&FETCH);
-        let State::Running { ask, .. } = std::mem::replace(&mut *state, State::Idle) else {
-            return;
+        let ask = match &mut *lock(&FETCH) {
+            State::Running { ask, .. } => ask.take(),
+            _ => None,
         };
-        match done {
+        if done.is_ok() {
+            let _ = open_helper(&start, &data, &app, ask.as_deref());
+        }
+        drop(start);
+        let after = match &done {
             Err(why) => {
                 eprintln!("brigadierd: computer use's download: {why}");
-                *state = State::Failed(why, Instant::now());
+                State::Failed(why.clone(), Instant::now())
             }
-            Ok(()) if on(&data) => {
-                let _ = open_helper(&start, &data, &app, ask.as_deref());
-            }
-            Ok(()) => {}
+            Ok(()) => State::Idle,
+        };
+        let late = match std::mem::replace(&mut *lock(&FETCH), after) {
+            State::Running { ask, .. } => ask.filter(|_| done.is_ok()),
+            _ => None,
+        };
+        if let Some(ask) = late {
+            let _ = launch(&data, &ask);
         }
     });
     Helper::Downloading { done: 0, size }
 }
 
-/// The helper to launch, or the words for an agent's call that finds none yet.
-pub(super) fn need(data: &Path) -> Result<PathBuf, String> {
-    match helper(data, Some(AGAIN), None) {
-        Helper::Ready(app) => Ok(app),
-        Helper::Absent => Err("This build of Brigadier has no Brigadier Computer Use.".into()),
-        Helper::Downloading { done, size } => Err(format!(
-            "Brigadier Computer Use is still downloading ({}%). Try again in a moment.",
-            done * 100 / size
-        )),
-        Helper::Failed(why) => Err(why),
+/// The helper to launch, or the words for a call that finds none yet. An agent's call waits on a
+/// download under way, and its launch, up to FIRST while `here` says it still waits.
+pub(super) fn need(data: &Path, here: &dyn Fn() -> bool) -> Result<PathBuf, String> {
+    let until = Instant::now() + FIRST;
+    loop {
+        return match helper(data, Some(AGAIN), None) {
+            Helper::Ready(app) => Ok(app),
+            Helper::Absent => Err("This build of Brigadier has no Brigadier Computer Use.".into()),
+            Helper::Downloading { .. } if Instant::now() < until && here() && on(data) => {
+                thread::sleep(Duration::from_millis(250));
+                continue;
+            }
+            Helper::Downloading { done, size } => Err(format!(
+                "Brigadier Computer Use is still downloading ({}%). Try again in a moment.",
+                done * 100 / size
+            )),
+            Helper::Failed(why) => Err(why),
+        };
     }
 }
 

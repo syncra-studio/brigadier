@@ -120,6 +120,7 @@ export const COMPUTER_USE_ROWS = {
 
 /** The Computer use page's other words: its one state line, its steps' and Test screen access's [C91] (proposed). */
 export const COMPUTER_USE_WORDS = {
+  off: "Computer use is off.",
   downloading: "Downloading Brigadier Computer Use…",
   starting: "Starting Brigadier Computer Use…",
   absent: "This build of Brigadier has no Brigadier Computer Use, so sessions can't use apps here.",

@@ -58,8 +58,11 @@ struct Link {
 struct Hub {
     link: Mutex<Link>,
     changed: Condvar,
-    /// When the helper was last launched, and with what it asked macOS for.
+    /// When the helper was last launched.
     launched: Mutex<Option<Instant>>,
+    /// The grants a helper was launched to ask macOS for, in this daemon's life: Accessibility,
+    /// Screen Recording. macOS asks once, so the page's step opens System Settings after.
+    asked: Mutex<(bool, bool)>,
     /// The grants as the driver last said: Accessibility, Screen Recording.
     grants: Mutex<Option<(bool, bool)>>,
     /// The sessions whose agent cursor was last told to hide [D956].
@@ -401,9 +404,10 @@ pub fn agent(
     }
 }
 
-/// Off by any path ends the helper, the holder and every yes [D46].
-pub fn turned_off() {
-    stop_helper();
+/// Off by any path ends the helper, also one just opened that hasn't connected, the holder and
+/// every yes [D46].
+pub fn turned_off(data: &Path) {
+    start::end_helpers(data);
     // Stopped on purpose: its next start isn't one that failed to come up.
     *lock(&HUB.launched) = None;
     verbs::release_all();

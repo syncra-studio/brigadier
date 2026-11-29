@@ -245,7 +245,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
                 crate::computer::cursor_switched(data);
             }
             if key == crate::computer::SETTING && value == "false" {
-                crate::computer::turned_off();
+                crate::computer::turned_off(data);
             }
         }
         [_, agent, name, on] if agent == "agent" && adapters::get(name).is_some() => {
