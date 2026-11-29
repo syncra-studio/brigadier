@@ -32,7 +32,7 @@ export const sendOp = (id: string, text: string, cid: string, how: { parts?: str
 
 /**
  * One Mac's sends [D58]. `connection`: the connection now, the one a message goes on (only a later one hands it to Rust
- * again); `sendFailed`: a send refused, so the thread gives up the space it kept for it.
+ * again); `sendFailed`: a send refused, or queued by Rust, so the thread gives up the space it kept for it.
  */
 export function sendState(uncertain: Uncertain, drafts: Drafts, { connection, sendFailed }: { connection: () => unknown; sendFailed: (cid: string) => void }) {
   const { forget, keepGoing, markGoing, tellDrops, keptChipsBack } = uncertain;
@@ -67,6 +67,12 @@ export function sendState(uncertain: Uncertain, drafts: Drafts, { connection, se
     // Logged: the thread shows the turn and how it ended; a queue add that went is Rust's queue's row.
     const went = reply.ok || reply.logged === true || reply.result === "logged";
     if (went && entry.kind === "queue") return void forget(id, entry.cid);
+    // A send Rust queued instead (a turn began, or workers hold the block, before the app's row said so): the queue's
+    // row from now on, so its bubble and the thread's space for it go, never both shown [D30].
+    if (entry.kind === "send" && reply.ok && reply.result === "queued") {
+      sendFailed(entry.cid);
+      return void forget(id, entry.cid);
+    }
     markGoing(id, entry.cid, { booked: entry.booked || went || reply.unsettled === true, reached: reply.unsettled ? true : entry.reached, stuck: went ? undefined : failure(reply) });
   }
 
