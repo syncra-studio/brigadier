@@ -205,6 +205,9 @@ const END = String.raw`(?![${ODD}])`;
 // `a😀.png`, `x#test.png`, `a(b).png`, `a[b.png].png`), or one that begins right after them (`项目/tmp/a.png`): never a file's
 // neighbour `abc`, or `/tmp/a.png`, for the file. What only follows it (`src/a.ts文件。`, `a.ts#L12`) leaves it a link.
 const ON = String.raw`[${ODD}#%()\[\]][${ODD}\w@#%()\[\]-]*(?:\.|\/)[\w@-]`;
+// A bare name isn't linked one space after a path's last part with no ending (`images/blue sky.png`): it is that
+// path's own name going on, never the file `sky.png`. A `/command` before it is no path.
+const SPACED = String.raw`(?<![${L}.@~-]\/[${L}@-]+ )`;
 // A folder on the way: a name, `..` or `.`.
 const DIR = String.raw`(?:${SEG}|\.\.?)`;
 /**
@@ -212,7 +215,7 @@ const DIR = String.raw`(?:${SEG}|\.\.?)`;
  * `~/a.png`, `src/a.ts:12`, `../a.png`, `sub/..`, `docs/`), a `/` command or skill, a file's bare name (README.md).
  */
 export const WORD = new RegExp(
-  String.raw`(?<![${L}/#.:@~%-])(#\d+|s(?:-[a-z0-9]+){2}|~\/(?:${DIR}\/)*(?:${SEG}|${SEG}\/${END})(?::\d+){0,2}|(?:(?<![${OTHER}])\/)?(?:${DIR}\/)+(?:${SEG}|\.\.(?![\w./-])|${END})(?::\d+){0,2}|(?<![${OTHER}])\/\w[\w:-]*(?:\.[\w-]+)*|[${L}@-]+(?:\.[${L}@-]+)+(?::\d+){0,2})(?![${L}/@-]|${ON})`,
+  String.raw`(?<![${L}/#.:@~%-])(#\d+|s(?:-[a-z0-9]+){2}|~\/(?:${DIR}\/)*(?:${SEG}|\.\.(?![\w./-])|${SEG}\/${END})(?::\d+){0,2}|(?:(?<![${OTHER}])\/)?(?:${DIR}\/)+(?:${SEG}|\.\.(?![\w./-])|${END})(?::\d+){0,2}|(?<![${OTHER}])\/\w[\w:-]*(?:\.[\w-]+)*|${SPACED}[${L}@-]+(?:\.[${L}@-]+)+(?::\d+){0,2})(?![${L}/@-]|${ON})`,
   "g",
 );
 

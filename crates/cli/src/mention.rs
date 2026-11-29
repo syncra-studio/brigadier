@@ -241,8 +241,11 @@ pub fn paths_in(
         let mut named = all
             .iter()
             .filter(|f| !f.2 && f.1.rsplit('/').next() == Some(want));
-        // A bare name only: `./a.txt` and `/root/a.txt` name the root's, never another folder's.
-        let alone = (named.next()).filter(|_| named.next().is_none() && !asked.contains('/'));
+        // A bare name only: `./a.txt` and `/root/a.txt` name the root's, never another folder's; nor does a name
+        // the root holds unlisted (an ignored `output.png`) mean another folder's.
+        let alone = (named.next())
+            .filter(|_| named.next().is_none() && !asked.contains('/'))
+            .filter(|_| only || !Path::new(&format!("{root}{want}")).exists());
         let there = || {
             let at = git::inside(plain?, want).ok()?;
             // Only a file or folder: a pipe's read would never end.
@@ -254,6 +257,12 @@ pub fn paths_in(
         let hit = (all.iter().find(|f| f.1 == want).or(alone))
             .map(|(_, path, folder)| (path.clone(), *folder))
             .or_else(there)
+            // As the disk has it now: a tracked file since deleted is no link, a tracked link to a folder is one.
+            .and_then(|(path, folder)| {
+                let at = format!("{root}{path}");
+                let folder = folder || (!only && std::fs::metadata(&at).is_ok_and(|m| m.is_dir()));
+                (only || std::fs::symlink_metadata(&at).is_ok()).then_some((path, folder))
+            })
             .filter(|(_, folder)| *folder || !folder_only);
         if let Some((path, folder)) = hit {
             let at = format!("{root}{path}");
@@ -289,17 +298,28 @@ mod tests {
             "root/nested/ghost.txt",
             "root/a.txt",
             "outside.png",
+            "root/output.png",
+            "root/nested/output.png",
         ] {
             std::fs::write(top.join(file), "").unwrap();
         }
         std::os::unix::fs::symlink("../far/child", top.join("root/jump")).unwrap();
+        std::os::unix::fs::symlink("sub", top.join("root/link-sub")).unwrap();
         let top = brigadier_frames::canonical(&top).unwrap();
         let checkout = Checkout {
             root: top.join("root"),
             git_dir: top.join("root/.git"),
             worktree: false,
         };
-        let listed = ["wrong.png", "nested/ghost.txt", "a.txt"].map(|f| (0, f.to_string(), false));
+        let listed = [
+            "wrong.png",
+            "nested/ghost.txt",
+            "a.txt",
+            "removed.png",
+            "nested/output.png",
+            "link-sub",
+        ]
+        .map(|f| (0, f.to_string(), false));
         let root = top.join("root").display().to_string();
         let asked = [
             "jump/../wrong.png",
@@ -311,6 +331,10 @@ mod tests {
             "sub/..",
             "a.txt/",
             "a.txt/.",
+            "removed.png",
+            "output.png",
+            "link-sub",
+            "link-sub/",
             "a.txt",
         ];
         let req = json!({"owner": "", "paths": asked.into_iter().chain([&*format!("{root}/ghost.txt")]).collect::<Vec<_>>()});
@@ -330,6 +354,8 @@ mod tests {
                 && found["a.txt/."].is_null()
                 && found["a.txt"]["path"] == "a.txt"
         );
+        assert!(found["removed.png"].is_null() && found["output.png"].is_null());
+        assert!(found["link-sub"]["folder"] == true && found["link-sub/"]["folder"] == true);
         std::fs::remove_dir_all(&top).unwrap();
     }
 }
