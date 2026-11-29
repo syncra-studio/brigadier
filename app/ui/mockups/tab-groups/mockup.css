@@ -148,6 +148,9 @@
   border-radius: 999px;
   background: var(--color-warning);
   box-shadow: 0 0 0 2px var(--color-background);
+  &[data-failed] {
+    background: var(--color-destructive);
+  }
 }
 
 /* A group's agents' dot in its colour: none when done, steady while one waits, breathing while one works (B, C). */
@@ -167,47 +170,21 @@
   [data-activity="waiting"] & {
     background: var(--color-warning);
   }
+  [data-activity="failed"] & {
+    background: var(--color-destructive);
+  }
 }
 
-/* B's card: a tab as the others, its border and fill in its group's colour, stronger in front or open. */
-.tg-stack {
-  flex-basis: 11rem;
-  &::after {
-    opacity: 1;
-    background-color: color-mix(in oklab, var(--group) 16%, transparent);
-    box-shadow: inset 0 0 0 1px var(--group);
-    transition: background-color var(--duration-session-tab) var(--ease-session-tab);
-  }
-  &:hover::after {
-    background-color: color-mix(in oklab, var(--group) 22%, transparent);
-  }
-  &:is([data-active], [data-open])::after {
-    background-color: color-mix(in oklab, var(--group) 28%, transparent);
-  }
-  &::before {
-    opacity: 0;
-  }
+/* B's group tab: a tab as the others, only its fill in its group's colour, faint in back and plain in front. */
+.tg-stack::after {
+  opacity: 1;
+  background-color: color-mix(in oklab, var(--group) 9%, transparent);
 }
-.tg-stack-count {
-  flex: none;
-  min-width: 18px;
-  height: 16px;
-  padding-inline: 4px;
-  border-radius: 5px;
-  background: var(--group);
-  color: #1f1f1f;
-  font-size: 11px;
-  font-weight: 600;
-  line-height: 16px;
-  text-align: center;
-  animation: tg-pop 260ms var(--ease-session-tab);
+.tg-stack:hover:not([data-active])::after {
+  background-color: color-mix(in oklab, var(--group) 14%, transparent);
 }
-.tg-stack-chevron {
-  opacity: 0.6;
-  transition: rotate var(--duration-session-tab) var(--ease-session-tab);
-  [data-open] & {
-    rotate: 180deg;
-  }
+.tg-stack[data-active]::after {
+  background-color: color-mix(in oklab, var(--group) 30%, transparent);
 }
 
 /* B's second row: slides down from the bar (its height 0 to its own), a tint of its group along it. */
@@ -261,7 +238,6 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .tg-dot,
-  .tg-stack-count,
   .tg-row-tab > .session-tab {
     animation: none !important;
   }
@@ -315,4 +291,11 @@
   .tg-rail-count {
     animation: none;
   }
+}
+
+/* Failed: the dot is red on A's chip and C's swatch too. */
+[data-activity="failed"] > .tg-chip-face > .tg-chip-dot,
+[data-activity="failed"] .tg-rail-swatch .tg-dot {
+  background: var(--color-destructive);
+  box-shadow: 0 0 0 1.5px #1f1f1f;
 }

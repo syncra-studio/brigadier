@@ -13,14 +13,15 @@ import { BUTTON, CLOSE, LOOK, TAB, TITLE, TITLE_CLOSABLE } from "../../src/shell
 import { ArrowLeft, ArrowRight, Chat, ComposeEditSquare, FileCode, Globe, Plus, PullRequestOpen, Sidebar, X } from "../../src/icons";
 import { StickyNote } from "../../src/icons/tab";
 
-/** What a group's agent is doing on a tab: working it (the agent's cursor), waiting on the user, or done. */
-export type Activity = "working" | "waiting" | "done";
+/** What a group's agent is doing on a tab: working it (the agent's cursor), waiting on the user, failed, or done. */
+export type Activity = "working" | "waiting" | "failed" | "done";
 export type Tab = { id: string; title: string; site: string; group?: string; who?: string; activity?: Activity; kind?: "file" | "pr" };
 export type Group = { id: string; name: string; color: string };
 
 const GROUPS: Group[] = [
   { id: "mockup", name: "Tab groups mockup", color: "var(--color-tile-violet)" },
   { id: "brigadier", name: "Brigadier", color: "var(--color-tile-tangerine)" },
+  { id: "relay", name: "Relay fix", color: "var(--color-tile-mint)" },
 ];
 const TABS: Tab[] = [
   { id: "pr", title: "#412 Tab groups", site: "github.com", kind: "pr" },
@@ -29,6 +30,7 @@ const TABS: Tab[] = [
   { id: "c", title: "C · Side rail", site: "localhost:5391", group: "mockup", who: "Variant C", activity: "done" },
   { id: "chrome", title: "Organize tabs with tab groups", site: "support.google.com", group: "brigadier", who: "Brigadier", activity: "done" },
   { id: "firefox", title: "Use tab groups in Firefox", site: "support.mozilla.org", group: "brigadier", who: "Brigadier", activity: "working" },
+  { id: "relay", title: "Relay status", site: "status.brigadier.sh", group: "relay", who: "Relay worker", activity: "failed" },
   { id: "file", title: "tab-bar.tsx", site: "", kind: "file" },
 ];
 const SITES = ["vivaldi.com", "arc.net", "developer.apple.com"];
@@ -92,8 +94,8 @@ export function useStrip() {
 }
 export type Strip = ReturnType<typeof useStrip>;
 
-/** A group's activity at a glance: working if any tab is, else waiting if any waits, else none. */
-export const activityOf = (tabs: readonly Tab[]): Activity | undefined => (tabs.some((tab) => tab.activity === "working") ? "working" : tabs.some((tab) => tab.activity === "waiting") ? "waiting" : undefined);
+/** A group's activity at a glance, what needs the user first: failed, else waiting, else working, else none. */
+export const activityOf = (tabs: readonly Tab[]): Activity | undefined => (["failed", "waiting", "working"] as const).find((each) => tabs.some((tab) => tab.activity === each));
 export const countOf = (n: number) => `${n} ${n === 1 ? "tab" : "tabs"}`;
 
 /** The agent's orange cursor, as the app's tab icon while an agent holds it (browser-tab-icon[data-agent]). */
@@ -133,9 +135,9 @@ export function TabView({ strip, tab, color, separator, folded = false }: { stri
     >
       <button type="button" role="tab" aria-selected={selected} title={tab.title} onClick={() => strip.select(tab.id)} className={BUTTON}>
         {/* Waiting on the user: an amber dot on its icon, the tab's title kept whole. */}
-        <span className="relative flex shrink-0" title={tab.activity === "waiting" ? "Your turn" : undefined}>
+        <span className="relative flex shrink-0" title={tab.activity === "waiting" ? "Your turn" : tab.activity === "failed" ? "Failed" : undefined}>
           <TabIcon tab={tab} />
-          {tab.activity === "waiting" && <span aria-label="Your turn" className="tg-waiting" />}
+          {(tab.activity === "waiting" || tab.activity === "failed") && <span aria-label={tab.activity === "waiting" ? "Your turn" : "Failed"} data-failed={tab.activity === "failed" || undefined} className="tg-waiting" />}
         </span>
         <span className={cx(TITLE, TITLE_CLOSABLE)}>{tab.title}</span>
       </button>
@@ -162,7 +164,7 @@ export function ChatTabView({ strip }: { strip: Strip }) {
 function Page({ strip, tips }: { strip: Strip; tips: string[] }) {
   const tab = strip.tabs.find((each) => each.id === strip.active);
   const group = strip.groupOf(strip.active);
-  const play = (id: string) => strip.newTab(id, id === "mockup" ? "Variant A" : "Brigadier");
+  const play = (id: string) => strip.newTab(id, strip.members(id)[0]?.who ?? "Brigadier");
   return (
     <div className="m-auto flex max-w-120 flex-col items-center gap-2 text-center">
       <div className="text-lg font-medium">{tab?.title ?? "We have a few issues"}</div>

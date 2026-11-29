@@ -1,19 +1,15 @@
-// Mockup B, "Compact stack": each group one tab in the strip, Vivaldi's stack, its border and fill in its colour, its
-// name, count and its agents' dot. Clicked, its tabs slide down in a second row under the bar, one after another; again,
-// the row slides up. The tab in front stays in front either way; nothing new opens.
+// Mockup B, "Compact stack": each group one tab in the strip, Vivaldi's stack, as the strip's other tabs in every way
+// but its fill in its colour (no two alike in a session) and its agents' state where the icon goes: a spinner while one
+// works, a dot when one needs the user, a red one when one failed. In front, its tabs slide down in a second row.
 import { type CSSProperties, type ReactNode, useState } from "react";
 
 import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from "../../src/components/context-menu";
 import { cx } from "../../src/components/cx";
 import { TooltipIconButton } from "../../src/components/icon-button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "../../src/components/menu";
-import { store } from "../../src/onboarding/api";
-import { BUTTON, LOOK, TAB } from "../../src/shell/chat-tab";
-import { ChevronDown, DotsHorizontal, Plus, X } from "../../src/icons";
-import { activityOf, countOf, type Group, show, type Strip, TabView } from "./fake";
-
-/** The one group whose row is open; the group in front's to start. */
-const opened = store<string | null>("mockup");
+import { BUTTON, CLOSE, LOOK, TAB, TITLE, TITLE_CLOSABLE } from "../../src/shell/chat-tab";
+import { DotsHorizontal, Plus, Spinner, X } from "../../src/icons";
+import { activityOf, countOf, type Group, show, type Strip, TabIcon, TabView } from "./fake";
 
 function GroupItems({ strip, group }: { strip: Strip; group: Group }) {
   return (
@@ -34,22 +30,26 @@ function GroupItems({ strip, group }: { strip: Strip; group: Group }) {
   );
 }
 
-function Stack({ strip, group }: { strip: Strip; group: Group }) {
+/** A group as one tab, as the strip's others in every way (width, front and back, ×, its rule), only its fill in its
+ *  colour, faint in back and plain in front, and its agents' state where the icon goes. */
+function Stack({ strip, group, separator }: { strip: Strip; group: Group; separator: boolean }) {
   const tabs = strip.members(group.id);
-  const front = tabs.some((tab) => tab.id === strip.active);
-  const open = opened.use() === group.id;
+  const selected = tabs.some((tab) => tab.id === strip.active);
+  // Picked, it brings back the tab of it last in front, else its first.
+  const [last, setLast] = useState(tabs[0]?.id);
+  if (selected && strip.active !== last) setLast(strip.active);
+  const activity = activityOf(tabs);
   return (
     <ContextMenu>
       <ContextMenuTrigger
-        render={<div data-session-tab data-active={front || undefined} data-open={open || undefined} data-activity={activityOf(tabs)} className={cx(TAB, LOOK(front || open), "tg-stack")} style={{ "--group": group.color } as CSSProperties} />}
+        render={<div data-session-tab data-active={selected || undefined} data-separator={(separator && !selected) || undefined} data-closing={tabs.every((tab) => strip.closing.has(tab.id)) || undefined} className={cx(TAB, LOOK(selected), "tg-stack")} style={{ "--group": group.color } as CSSProperties} />}
       >
-        <button type="button" aria-expanded={open} aria-label={`${group.name}, ${countOf(tabs.length)}`} title={tabs.map((tab) => tab.title).join("\n")} onClick={() => opened.set(open ? null : group.id)} className={BUTTON}>
-          <span aria-hidden className="tg-dot" />
-          <span className="tab-title min-w-0 flex-1 text-start">{group.name}</span>
-          <span key={tabs.length} className="tg-stack-count">
-            {tabs.length}
-          </span>
-          <ChevronDown className="tg-stack-chevron size-icon-sm shrink-0" />
+        <button type="button" role="tab" aria-selected={selected} aria-label={`${group.name}, ${countOf(tabs.length)}`} title={tabs.map((tab) => tab.title).join("\n")} onClick={() => strip.select(tabs.find((tab) => tab.id === last)?.id ?? tabs[0]!.id)} className={BUTTON}>
+          {activity === "working" ? <Spinner className="size-icon-md shrink-0" /> : <span className="relative flex shrink-0"><TabIcon tab={{ ...(tabs.find((tab) => tab.id === last) ?? tabs[0]!), activity: undefined }} />{activity && <span aria-label={activity === "failed" ? "Failed" : "Needs you"} data-failed={activity === "failed" || undefined} className="tg-waiting" />}</span>}
+          <span className={cx(TITLE, TITLE_CLOSABLE)}>{group.name}</span>
+        </button>
+        <button type="button" aria-label={`Close ${group.name}`} onClick={() => strip.closeGroup(group.id)} className={CLOSE}>
+          <X className="size-icon-sm" />
         </button>
       </ContextMenuTrigger>
       <ContextMenuContent>
@@ -63,14 +63,16 @@ function Tabs({ strip }: { strip: Strip }) {
   return strip.tabs.map((tab, at): ReactNode => {
     const group = strip.groupOf(tab.id);
     if (!group) return <TabView key={tab.id} strip={strip} tab={tab} separator={strip.tabs[at + 1]?.id !== strip.active} />;
-    return strip.tabs[at - 1]?.group !== group.id ? <Stack key={group.id} strip={strip} group={group} /> : null;
+    if (strip.tabs[at - 1]?.group === group.id) return null;
+    const next = strip.tabs.slice(at).find((each) => each.group !== group.id);
+    return <Stack key={group.id} strip={strip} group={group} separator={!next || (next.id !== strip.active && strip.groupOf(next.id)?.id !== strip.groupOf(strip.active)?.id)} />;
   });
 }
 
-/** The open group's tabs: a row under the bar that slides down, its tabs coming in one after another. It keeps the last
- *  group it showed while it slides up. */
+/** The group in front's tabs: a row under the bar that slides down, its tabs coming in one after another. It keeps the
+ *  last group it showed while it slides up. */
 function Under({ strip }: { strip: Strip }) {
-  const id = opened.use();
+  const id = strip.groupOf(strip.active)?.id ?? null;
   const [last, setLast] = useState(id);
   if (id && id !== last) setLast(id);
   const group = strip.groups.find((each) => each.id === (id ?? last));
@@ -111,8 +113,8 @@ show({
   Under,
   count: (strip) => strip.tabs.filter((tab) => !tab.group && !strip.closing.has(tab.id)).length + strip.groups.length,
   tips: [
-    "Each group is one tab in the strip, its border and fill in its colour: its name, its count, a dot that breathes while its agents work.",
-    "Click a card: its tabs slide down in a row under the bar. Click it again and the row slides up; the tab in front stays in front.",
-    "Click the other card and the row swaps to its tabs. The row's + and menu: New tab in group, Ungroup, Close group.",
+    "Each group is one tab, as the others: same width, front and back, × and rule. Only its fill is its colour, faint in back, plain in front.",
+    "A spinner while its agents work, an amber dot when one needs you, a red dot when one failed. No two groups in a session share a colour.",
+    "Click it as any tab: its tabs slide down in a row under the bar, the one last in front picked. Pick a tab outside it and the row slides up.",
   ],
 });

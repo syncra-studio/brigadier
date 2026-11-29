@@ -68,6 +68,7 @@ function Chip({ strip, group }: { strip: Strip; group: Group }) {
                 <span className="min-w-0 flex-1 truncate">{tab.title}</span>
                 {tab.activity === "working" && <span className="text-foreground">{tab.who} working</span>}
                 {tab.activity === "waiting" && <span className="text-warning">Your turn</span>}
+                {tab.activity === "failed" && <span className="text-destructive">Failed</span>}
               </span>
             ))}
           </TooltipContent>
