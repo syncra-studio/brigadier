@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 
 import { guestPage } from "../browser/layer";
+import { useDaemon } from "../daemon";
 import { TooltipIconButton } from "../components/icon-button";
 import { useSidebar } from "../components/sidebar";
 import { TitlebarTips } from "../components/tooltip";
@@ -16,12 +17,15 @@ import { CHAT, HOME, readTabsOf, selectTab, useTabs, useTabsRead } from "./tab-s
 // A browser's history [D170 replaced]: Back and Forward walk every page, chat and tab as they were visited, in order,
 // the tab that had focus coming back with its page; any other move clears what's ahead. A place gone since (a chat
 // deleted, a tab closed, a note deleted) and one the same as where you are are passed over, so no press is dead.
-/** A page, Home's draft on Home, and the tab that had focus where there's a tab bar (none until its tabs are read). */
-type Place = { hash: string; project?: string | null; review?: string; tab?: string };
+/**
+ * A page, Home's draft on Home, and the tab that had focus where there's a tab bar (none until its tabs are read); a file
+ * tab's file too, as a preview tab takes the next file in place.
+ */
+type Place = { hash: string; project?: string | null; review?: string; tab?: string; file?: string };
 const homeKey = (place: Place) => (place.hash === "" ? draftKey({ project: place.project ?? null, review: place.review }) : "");
 const ownerOf = (place: Place): string | null => (place.hash.startsWith("#thread/") ? decodeURIComponent(place.hash.slice("#thread/".length)) : place.hash === "" ? homeKey(place) : null);
 // A tab not known yet is the same as any: the place is the page until its tabs are read.
-const same = (a: Place, b: Place) => a.hash === b.hash && homeKey(a) === homeKey(b) && (a.tab === undefined || b.tab === undefined || a.tab === b.tab);
+const same = (a: Place, b: Place) => a.hash === b.hash && homeKey(a) === homeKey(b) && (a.tab === undefined || b.tab === undefined || (a.tab === b.tab && a.file === b.file));
 // Long enough to forget a lost one, never so many a long day grows it without end.
 const KEPT = 200;
 const history = store<{ places: Place[]; at: number }>({ places: [], at: 0 });
@@ -42,19 +46,20 @@ function record(place: Place): void {
   history.set({ places: kept, at: kept.length - 1 });
 }
 
-function reachable(place: Place, rows: SessionRow[] | undefined): boolean {
+function reachable(place: Place, rows: SessionRow[] | undefined, projects: readonly { id: string }[] | undefined): boolean {
   const owner = ownerOf(place);
   if (place.hash.startsWith("#thread/") && rows && !rows.some((row) => row.id === owner)) return false;
+  if (place.project && projects && !projects.some((project) => project.id === place.project)) return false;
   const note = notesPageOf(place.hash);
   if (note && deletedNotes.has(note.note)) return false;
   const tabs = owner === null ? null : readTabsOf(owner);
-  return !place.tab || place.tab === CHAT || !tabs || tabs.tabs.some((tab) => tab.id === place.tab);
+  return !place.tab || place.tab === CHAT || !tabs || tabs.tabs.some((tab) => tab.id === place.tab && (tab.kind !== "file" || tab.target === place.file));
 }
 
 /** The nearest place on `side` that's still there and isn't where you are. */
-function nextOf(side: -1 | 1, here: Place, rows: SessionRow[] | undefined): number | null {
+function nextOf(side: -1 | 1, here: Place, rows: SessionRow[] | undefined, projects: readonly { id: string }[] | undefined): number | null {
   const { places, at } = history.get();
-  for (let each = at + side; each >= 0 && each < places.length; each += side) if (reachable(places[each]!, rows) && !same(places[each]!, here)) return each;
+  for (let each = at + side; each >= 0 && each < places.length; each += side) if (reachable(places[each]!, rows, projects) && !same(places[each]!, here)) return each;
   return null;
 }
 
@@ -113,15 +118,17 @@ export function TitlebarNav({ hash, rows }: { hash: string; rows: SessionRow[] |
   const draft = useHomeDraft();
   const onHome = hash === "";
   const owner = hash.startsWith("#thread/") ? decodeURIComponent(hash.slice("#thread/".length)) : onHome ? HOME : "";
-  const { active } = useTabs(owner);
+  const { active, tabs } = useTabs(owner);
   const read = useTabsRead(owner) && owner !== "";
-  const here: Place = { hash, ...(onHome && { project: draft.project, review: draft.review }), ...(read && { tab: active }) };
+  const file = tabs.find((tab) => tab.id === active && tab.kind === "file")?.target;
+  const here: Place = { hash, ...(onHome && { project: draft.project, review: draft.review }), ...(read && { tab: active }), ...(read && file !== undefined && { file }) };
   const hereKey = JSON.stringify(here);
   useEffect(() => record(here), [hereKey]);
   // A step moves the cursor without a new place: drawn again so the arrows know.
   history.use();
-  const up = nextOf(-1, here, rows);
-  const forward = nextOf(1, here, rows);
+  const projects = useDaemon().projects;
+  const up = nextOf(-1, here, rows, projects);
+  const forward = nextOf(1, here, rows, projects);
   const stepBack = () => {
     if (up !== null) land(history.get().places[up]!, up);
   };
