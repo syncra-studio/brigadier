@@ -104,7 +104,13 @@ pub fn read(data: &Path) -> Value {
         all.insert(key.into(), saved[key].as_str().unwrap_or(default).into());
     }
     all.insert("awake".into(), core::awake_mode(data).into());
-    for key in ["agents_off", "models_off", "models_starred", "older_seen"] {
+    for key in [
+        "agents_off",
+        "models_off",
+        "models_hid",
+        "models_starred",
+        "older_seen",
+    ] {
         let off = saved[key].as_array().cloned().unwrap_or_default();
         all.insert(key.into(), off.into());
     }
@@ -302,7 +308,15 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
             let list = saved[key].as_array_mut().unwrap();
             list.retain(|m| *m != model);
             if on == listed {
-                list.push(model.into());
+                list.push(model.as_str().into());
+            }
+            // The ones the user turned off, so an older one stays out of the picker's fold.
+            if key == "models_off" {
+                let hid = saved["models_hid"].as_array_mut().unwrap();
+                hid.retain(|m| *m != model);
+                if on == "off" {
+                    hid.push(model.into());
+                }
             }
             save(data, saved)?;
         }

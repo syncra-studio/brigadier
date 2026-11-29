@@ -29,7 +29,7 @@ function useColumns({ groups, value, onChange, close, asksSwitch = true }: Colum
   // A value no agent lists (Add model's nothing yet) browses the first agent.
   const [tab, setTab] = useState(() => (all.some((row) => stars.includes(keyOf(row))) ? FAVORITES : (groups.find((each) => each.provider === value.provider) ?? groups[0])?.provider));
   const [query, setQuery] = useState("");
-  const [older, setOlder] = useState(false);
+  const [opened, setOpened] = useState<readonly string[]>([]);
   const [switching, setSwitching] = useState<PickerProps["value"] | null>(null);
   const [cursor, setCursor] = useState<string | null>(inUseKey);
   const field = useRef<HTMLInputElement>(null);
@@ -44,6 +44,9 @@ function useColumns({ groups, value, onChange, close, asksSwitch = true }: Colum
       : all.filter((row) => row.group.provider === tab).toSorted((a, b) => Number(a.model.legacy ?? false) - Number(b.model.legacy ?? false));
   const isOld = (row: Row) => !needle && tab !== FAVORITES && old(row.model, keyOf(row) === inUseKey, stars.includes(keyOf(row)));
   const hidden = rows.filter(isOld).length;
+  // Each agent's fold opens on its own, as the old app's did.
+  const older = Boolean(tab && opened.includes(tab));
+  const setOlder = (open: boolean) => setOpened((now) => (open ? [...now, tab!] : now.filter((each) => each !== tab)));
   const shown = older ? rows : rows.filter((row) => !isOld(row));
   const found = shown.findIndex((row) => keyOf(row) === cursor);
   const at = found < 0 && needle ? 0 : found;
