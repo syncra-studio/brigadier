@@ -136,8 +136,8 @@ function Anchor({ href, chip, ...link }: { href?: string; chip?: (n: number) => 
   const pr = href && pastedRef(href);
   if (pr) return <PrHoverCard refName={pr}><a href={href} target="_blank" rel="noreferrer" {...link} /></PrHoverCard>;
   if (!href || /^(https?:|mailto:|#|\/\/)/i.test(href)) return <a href={href} target="_blank" rel="noreferrer" {...link} />;
-  // A `file:` link the session doesn't know is its words: nothing here navigates to a file.
-  return <RefWord word={linkPath(href)} label={link.children} plain={/^file:/i.test(href) ? <a {...link} /> : <a href={href} {...link} />} />;
+  // A link to a file the session doesn't know is its words: nothing here navigates to one.
+  return <RefWord word={linkPath(href)} label={link.children} plain={<a {...link} />} />;
 }
 
 /**

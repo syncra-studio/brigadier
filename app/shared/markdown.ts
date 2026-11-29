@@ -209,10 +209,10 @@ const ON = String.raw`[${ODD}#%()\[\]][${ODD}\w@#%()\[\]-]*(?:\.|\/)[\w@-]`;
 const DIR = String.raw`(?:${SEG}|\.\.?)`;
 /**
  * A word an answer may name, in its text or as a whole inline code: a PR (#12), a session's id, a path (`/abs/a.ts`,
- * `~/a.png`, `src/a.ts:12`, `../a.png`, `docs/`), a `/` command or skill, a file's bare name (README.md).
+ * `~/a.png`, `src/a.ts:12`, `../a.png`, `sub/..`, `docs/`), a `/` command or skill, a file's bare name (README.md).
  */
 export const WORD = new RegExp(
-  String.raw`(?<![${L}/#.:@~%-])(#\d+|s(?:-[a-z0-9]+){2}|~\/(?:${SEG}\/)*(?:${SEG}|${SEG}\/${END})(?::\d+){0,2}|(?:(?<![${OTHER}])\/)?(?:${DIR}\/)+(?:${SEG}|${END})(?::\d+){0,2}|(?<![${OTHER}])\/\w[\w:-]*(?:\.[\w-]+)*|[${L}@-]+(?:\.[${L}@-]+)+(?::\d+){0,2})(?![${L}/@-]|${ON})`,
+  String.raw`(?<![${L}/#.:@~%-])(#\d+|s(?:-[a-z0-9]+){2}|~\/(?:${DIR}\/)*(?:${SEG}|${SEG}\/${END})(?::\d+){0,2}|(?:(?<![${OTHER}])\/)?(?:${DIR}\/)+(?:${SEG}|\.\.(?![\w./-])|${END})(?::\d+){0,2}|(?<![${OTHER}])\/\w[\w:-]*(?:\.[\w-]+)*|[${L}@-]+(?:\.[${L}@-]+)+(?::\d+){0,2})(?![${L}/@-]|${ON})`,
   "g",
 );
 
@@ -273,9 +273,10 @@ function linkTargets(text: string): string[] {
   // shortcut: of the named ones these five only; upgrade if agents write others.
   const point = (n: number) => (n > 0 && n <= 1114111 ? String.fromCodePoint(n) : "\uFFFD");
   const read = (target: string) =>
-    target
-      .replace(/\\([!-/:-@\[-`{-~])/g, "$1")
-      .replace(/&(?:(amp|lt|gt|quot|apos|nbsp)|#x([\da-f]{1,6})|#(\d{1,7}));/gi, (whole, name?: string, hex?: string, dec?: string) => (name ? (ENTITY[name] ?? whole) : point(hex ? parseInt(hex, 16) : Number(dec))));
+    // In one pass: an escaped `\&amp;` is `&amp;` as written.
+    target.replace(/\\([!-/:-@\[-`{-~])|&(?:(amp|lt|gt|quot|apos|nbsp)|#x([\da-f]{1,6})|#(\d{1,7}));/gi, (whole, escaped?: string, name?: string, hex?: string, dec?: string) =>
+      escaped !== undefined ? escaped : name ? (ENTITY[name.toLowerCase()] ?? whole) : point(hex ? parseInt(hex, 16) : Number(dec)),
+    );
   // `file://host/a.png` is another machine's, as `//host/a.png` is.
   const add = (target: string) => {
     const path = target && !target.startsWith("//") ? linkPath(read(target)) : "";
@@ -294,15 +295,16 @@ function linkTargets(text: string): string[] {
     }
     add(angled ? angled[1]! : text.slice(from, end));
   }
-  // A reference's own line, `[1]: <file:///tmp/my photo.png>`, in a quote too, its target on that line or the next.
-  for (const match of text.matchAll(/^(?: {0,3}>)* {0,3}\[[^\]\n]+\]:[ \t]*\n?[ \t]*(?:<((?:\\.|[^>\n\\])+)>|(\S+))/gm)) add(match[1] ?? match[2]!);
+  // A reference's own line, `[1]: <file:///tmp/my photo.png>`, in a quote or a list item too, its target on that line
+  // or the next. A line that only looks like one asks about a path that isn't there.
+  for (const match of text.matchAll(/^(?:[ \t]*(?:>|[-*+]|\d{1,9}[.)]))*[ \t]*\[[^\]\n]+\]:[ \t]*(?:\n[ \t>]*)?(?:<((?:\\.|[^>\n\\])+)>|(\S+))/gm)) add(match[1] ?? match[2]!);
   return found;
 }
 
 /** An inline code's text as its ref's word: a path with spaces is asked, and looked up, whole and trimmed. */
 export const codeWord = (text: string) => text.trim();
-// shortcut: single backticks only, a ``double`` span's path isn't asked whole; upgrade if agents write them.
-const CODE = /`([^`\n]+)`/g;
+// A span in a run of backticks, closed by a run as long: ``a ` b.png`` too.
+const CODE = /(?<!`)(`+)(?!`)([^\n]+?)(?<!`)\1(?!`)/g;
 // A bare file name WORD can't read whole: `my photo.png`, `语言.png`, `a(b).png`.
 const NAMED = /\.[A-Za-z\d]{1,8}$/;
 
@@ -314,7 +316,7 @@ const NAMED = /\.[A-Za-z\d]{1,8}$/;
  * that go unasked.
  */
 export function refPaths(text: string): string[] {
-  const codes = [...text.matchAll(CODE)].map((match) => codeWord(match[1]!)).filter((code) => code.includes("/") || NAMED.test(code));
+  const codes = [...text.matchAll(CODE)].map((match) => codeWord(match[2]!)).filter((code) => code.includes("/") || NAMED.test(code));
   const words = [...codes, ...[...text.matchAll(WORD)].map((match) => match[0])].map((word) => word.replace(LINE, "")).filter(pathish);
   const targets = linkTargets(text).map((target) => target.replace(LINE, "")).filter((target) => !target.startsWith("#"));
   return [...new Set([...targets, ...words])].slice(0, 200);
