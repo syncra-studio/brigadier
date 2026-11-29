@@ -138,7 +138,7 @@ function ImageHoverCard({ owner, at, children }: { owner: string; at: string; ch
     let live = true;
     // The last one shown may be old by now.
     setShown({});
-    void daemonRun(["attach", owner, "peek", at]).then(
+    void daemonRun(["attach", owner, "hover", at]).then(
       (reply) => live && setShown(reply.ok ? { url: `${urlOf(owner, reply.id)}?peek${++peeks}` } : { error: String(reply.error ?? "Unable to load this image") }),
       () => live && setShown({ error: "Unable to load this image" }),
     );

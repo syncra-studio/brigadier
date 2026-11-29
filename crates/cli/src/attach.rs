@@ -133,9 +133,9 @@ pub fn run(data: &Path, args: &[String], device: Option<&str>) -> io::Result<Val
         }
         // An image a thread's link or reply names, anywhere on disk, copied under the session's own `viewed/` for
         // the page to show from there, so it goes with the session [D35, D290]. `at` is its file, or the copy once that's gone.
-        // `peek` is the same for a link's hover card, under `peeked/`, which only this Mac's page reads: a hover
-        // hands no file outside the project to a phone.
-        verb @ ("view" | "peek") => {
+        // `peek` is the same for a link's click on this Mac, under `peeked/`, which only this Mac's page reads: no
+        // file outside the project is handed to a phone. `hover` is its hover card's: what is there now, kept ten minutes.
+        verb @ ("view" | "peek" | "hover") => {
             let asked = arg(args, 3)?;
             if owner == HOME_DRAFT {
                 return Err(io::Error::other("This isn't an image to show."));
@@ -149,13 +149,23 @@ pub fn run(data: &Path, args: &[String], device: Option<&str>) -> io::Result<Val
                 return Ok(json!({"ok": false, "error": "This isn't an image to show.", "at": at}));
             };
             // By the path as asked, so a copy is found with its checkout gone too.
-            let peek = verb == "peek";
-            let id = format!("{}{:016x}", if peek { 'p' } else { 'v' }, {
-                use std::hash::{Hash, Hasher};
-                let mut h = std::collections::hash_map::DefaultHasher::new();
-                Path::new(asked).hash(&mut h);
-                h.finish()
-            });
+            let (peek, hover) = (verb != "view", verb == "hover");
+            let id = format!(
+                "{}{:016x}",
+                if hover {
+                    'h'
+                } else if peek {
+                    'p'
+                } else {
+                    'v'
+                },
+                {
+                    use std::hash::{Hash, Hasher};
+                    let mut h = std::collections::hash_map::DefaultHasher::new();
+                    Path::new(asked).hash(&mut h);
+                    h.finish()
+                }
+            );
             let viewed =
                 core::session_dir(data, owner).join(if peek { "peeked" } else { "viewed" });
             // Shown from this Mac's own disk, a screenshot may be larger than what's sent to an agent or a phone.
@@ -170,11 +180,25 @@ pub fn run(data: &Path, args: &[String], device: Option<&str>) -> io::Result<Val
                 let from = options.open(p)?;
                 Ok((from.metadata()?, from))
             };
+            // A hover's copy is for the card now showing: each, and a copy cut short, goes once ten minutes old,
+            // whatever this hover finds. A click's (`p…`) stays for its viewer.
+            for old in (fs::read_dir(&viewed).into_iter().flatten().flatten()).filter(|_| hover) {
+                let stale = (old.metadata().and_then(|m| m.modified()).ok())
+                    .and_then(|at| at.elapsed().ok())
+                    .is_some_and(|age| age > std::time::Duration::from_secs(600));
+                if stale && !old.file_name().to_string_lossy().starts_with('p') {
+                    let _ = fs::remove_dir_all(old.path()).or_else(|_| fs::remove_file(old.path()));
+                }
+            }
             match path.as_ref().map(open) {
                 Some(Ok((meta, _))) if meta.is_file() && meta.len() > most => {
                     let mut reply = too_large();
                     if peek {
-                        reply["error"] = format!("This image is too large to show (maximum {} MB)", most >> 20).into();
+                        reply["error"] = format!(
+                            "This image is too large to show (maximum {} MB)",
+                            most >> 20
+                        )
+                        .into();
                     }
                     reply["at"] = json!(at);
                     return Ok(reply);
@@ -182,26 +206,20 @@ pub fn run(data: &Path, args: &[String], device: Option<&str>) -> io::Result<Val
                 // Copied again on each open, the agent may have changed it since; whole before it takes the old one's place.
                 Some(Ok((meta, mut from))) if meta.is_file() => {
                     fs::create_dir_all(viewed.join(&id))?;
+                    // Its folder is new again, so another hover meanwhile leaves it.
+                    let _ = fs::File::open(viewed.join(&id))
+                        .and_then(|dir| dir.set_modified(std::time::SystemTime::now()));
                     let tmp = viewed.join(adapters::uuid());
                     fs::File::create(&tmp)
                         .and_then(|mut to| io::copy(&mut from, &mut to))
                         .and_then(|_| fs::rename(&tmp, &file))
                         .inspect_err(|_| drop(fs::remove_file(&tmp)))?;
-                    // A hover's copy is for the card now showing: the others go once ten minutes old.
-                    for old in fs::read_dir(&viewed).into_iter().flatten().flatten().filter(|_| peek) {
-                        let stale = (old.metadata().and_then(|m| m.modified()).ok())
-                            .and_then(|at| at.elapsed().ok())
-                            .is_some_and(|age| age > std::time::Duration::from_secs(600));
-                        if stale && old.file_name().to_string_lossy() != id {
-                            let _ = fs::remove_dir_all(old.path()).or_else(|_| fs::remove_file(old.path()));
-                        }
-                    }
                 }
                 // One there that can't be read now isn't shown from an older copy; nor is a pipe or a folder.
                 Some(Err(e)) if e.kind() != io::ErrorKind::NotFound => return Err(e),
                 Some(Ok(_)) => return Err(io::Error::other("This isn't an image to show.")),
                 // Its file gone (a worker's folder goes with it), its copy shows; a hover shows only what is there now.
-                _ if file.exists() && !peek => {}
+                _ if file.exists() && !hover => {}
                 Some(Err(e)) => return Err(e),
                 _ => return Err(io::ErrorKind::NotFound.into()),
             }
