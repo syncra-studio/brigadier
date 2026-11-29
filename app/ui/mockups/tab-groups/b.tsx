@@ -1,4 +1,4 @@
-// Mockup B, "Compact stack": each group one tab-wide card in the strip, Vivaldi's stack, sheets peeking behind it, its
+// Mockup B, "Compact stack": each group one tab in the strip, Vivaldi's stack, its border and fill in its colour, its
 // name, count and its agents' dot. Clicked, its tabs slide down in a second row under the bar, one after another; again,
 // the row slides up. The tab in front stays in front either way; nothing new opens.
 import { type CSSProperties, type ReactNode, useState } from "react";
@@ -43,7 +43,6 @@ function Stack({ strip, group }: { strip: Strip; group: Group }) {
       <ContextMenuTrigger
         render={<div data-session-tab data-active={front || undefined} data-open={open || undefined} data-activity={activityOf(tabs)} className={cx(TAB, LOOK(front || open), "tg-stack")} style={{ "--group": group.color } as CSSProperties} />}
       >
-        <span aria-hidden className="tg-stack-sheets" />
         <button type="button" aria-expanded={open} aria-label={`${group.name}, ${countOf(tabs.length)}`} title={tabs.map((tab) => tab.title).join("\n")} onClick={() => opened.set(open ? null : group.id)} className={BUTTON}>
           <span aria-hidden className="tg-dot" />
           <span className="tab-title min-w-0 flex-1 text-start">{group.name}</span>
@@ -112,7 +111,7 @@ show({
   Under,
   count: (strip) => strip.tabs.filter((tab) => !tab.group && !strip.closing.has(tab.id)).length + strip.groups.length,
   tips: [
-    "Each group is one card in the strip, sheets behind it: its name, its count, a dot that breathes while its agents work.",
+    "Each group is one tab in the strip, its border and fill in its colour: its name, its count, a dot that breathes while its agents work.",
     "Click a card: its tabs slide down in a row under the bar. Click it again and the row slides up; the tab in front stays in front.",
     "Click the other card and the row swaps to its tabs. The row's + and menu: New tab in group, Ungroup, Close group.",
   ],

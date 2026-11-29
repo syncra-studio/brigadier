@@ -169,50 +169,23 @@
   }
 }
 
-/* B's card: a tab with two sheets of its group peeking above it, its fill a tint of its colour. */
+/* B's card: a tab as the others, its border and fill in its group's colour, stronger in front or open. */
 .tg-stack {
   flex-basis: 11rem;
   &::after {
     opacity: 1;
-    background-color: color-mix(in oklab, var(--group) 9%, transparent);
-    box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--group) 22%, transparent);
-    transition:
-      background-color var(--duration-session-tab) var(--ease-session-tab),
-      box-shadow var(--duration-session-tab) var(--ease-session-tab);
+    background-color: color-mix(in oklab, var(--group) 16%, transparent);
+    box-shadow: inset 0 0 0 1px var(--group);
+    transition: background-color var(--duration-session-tab) var(--ease-session-tab);
   }
   &:hover::after {
-    background-color: color-mix(in oklab, var(--group) 14%, transparent);
+    background-color: color-mix(in oklab, var(--group) 22%, transparent);
   }
   &:is([data-active], [data-open])::after {
-    background-color: color-mix(in oklab, var(--group) 20%, var(--color-fill));
-    box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--group) 40%, transparent);
+    background-color: color-mix(in oklab, var(--group) 28%, transparent);
   }
-  & .tab-title {
-    font-weight: 520;
-  }
-}
-.tg-stack-sheets {
-  position: absolute;
-  inset-inline: 7px;
-  top: 2px;
-  height: 4px;
-  z-index: -2;
-  border-radius: 6px 6px 0 0;
-  background: color-mix(in oklab, var(--group) 30%, transparent);
-  pointer-events: none;
-  transition: translate var(--duration-session-tab) var(--ease-session-tab);
   &::before {
-    content: "";
-    position: absolute;
-    inset-inline: 6px;
-    top: -2px;
-    height: 4px;
-    border-radius: inherit;
-    background: color-mix(in oklab, var(--group) 16%, transparent);
-  }
-  /* Open, the sheets have gone down into the row. */
-  [data-open] > & {
-    translate: 0 3px;
+    opacity: 0;
   }
 }
 .tg-stack-count {
