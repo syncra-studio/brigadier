@@ -27,7 +27,7 @@ import { useComposerCommands } from "./commands";
 import { payload, useComposerFiles } from "./files";
 import { NEW_SESSION, sendAsNew, usePutBack } from "./side";
 import { newId } from "./store";
-import { type ComposerRow, editedParts, inThread, JUDGED_HOLD_MS, judgedGone, liveOps, moveSlot, type Op, queueShown, steerOp, type Sub, toArgs } from "./queued";
+import { type ComposerRow, editedParts, inThread, JUDGED_HOLD_MS, judgedGone, liveOps, movedOps, moveSlot, type Op, queueShown, steerOp, type Sub, toArgs } from "./queued";
 export type { ComposerRow };
 import { addArgs, again, answered, discard, draftArgs, go, keep, sendOp, useHanding, useOnItsWay } from "./sent";
 import { useGoingOf } from "./uncertain";
@@ -145,7 +145,7 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
     if (gone.length === 0) return;
     setOps((now) => [...now, ...gone]);
     // One that never reaches the thread was deleted from another client: its row isn't left for the turn.
-    setTimeout(() => setOps((now) => now.filter((op) => !gone.includes(op))), JUDGED_HOLD_MS);
+    setTimeout(() => setOps((now) => now.filter((op) => !gone.some((each) => each.key === op.key))), JUDGED_HOLD_MS);
   });
   const text = (qid: string) => row?.queue?.items.find((each) => each.id === qid)?.text ?? live.find((op) => op.qid === qid)?.text ?? "";
 
@@ -348,7 +348,11 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
   };
   const resume = () => act({ kind: "resume", qid: "" }, ["resume"]);
   const resuming = live.some((op) => op.kind === "resume");
-  const move = (qid: string, to: number) => new Promise<void>((resolve, reject) => act({ kind: "move", qid, done: resolve }, ["move", qid, String(moveSlot(items, live, qid, to))], reject));
+  const move = (qid: string, to: number) => {
+    const slot = String(moveSlot(items, live, qid, to));
+    setOps((now) => movedOps(now, items, qid, to));
+    return new Promise<void>((resolve, reject) => act({ kind: "move", qid, done: resolve }, ["move", qid, slot], reject));
+  };
 
   return (
     <SharedComposer

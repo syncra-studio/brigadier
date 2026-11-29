@@ -132,6 +132,15 @@ export function steerOp(items: readonly QueuedMessage[], qid: string): Omit<Op, 
 export const moveSlot = (items: readonly QueuedMessage[], live: readonly Op[], qid: string, to: number): number =>
   to - items.filter((each) => each.id !== qid).slice(0, to).filter((each) => live.some((op) => op.kind === "steer" && op.qid === each.id)).length;
 
+/** The actions once the card's row `qid` is moved to `to`: a held steer's row keeps the rows now before and after it,
+ * so one moved past it stays past it. */
+export function movedOps(ops: readonly Op[], items: readonly QueuedMessage[], qid: string, to: number): Op[] {
+  const order = items.filter((each) => each.id !== qid);
+  const moved = items.find((each) => each.id === qid);
+  if (moved) order.splice(to, 0, moved);
+  return ops.map((op) => (op.kind === "steer" && op.qid !== qid && order.some((each) => each.id === op.qid) ? { ...op, ...around(order, order.findIndex((each) => each.id === op.qid)) } : op));
+}
+
 const around = (items: readonly QueuedMessage[], at: number) => ({ ahead: items.slice(0, at).map((each) => each.id), behind: items.slice(at + 1).map((each) => each.id) });
 
 /** How long a judged message gone from Rust's queue is held for the thread: the thread has a steered one within a

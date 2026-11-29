@@ -207,7 +207,7 @@ export function Composer({ id }: { id: string }) {
     if (gone.length === 0) return;
     setOps((now) => [...now, ...gone]);
     // One that never reaches the thread was deleted from another client: its row isn't left for the turn.
-    setTimeout(() => setOps((now) => now.filter((op) => !gone.includes(op))), JUDGED_HOLD_MS);
+    setTimeout(() => setOps((now) => now.filter((op) => !gone.some((each) => each.key === op.key))), JUDGED_HOLD_MS);
   });
   const textOf = (qid: string) => row?.queue?.items.find((each) => each.id === qid)?.text ?? live.find((op) => op.qid === qid)?.text ?? "";
   const commands = (row?.queue?.running?.length ?? 0) > 0;

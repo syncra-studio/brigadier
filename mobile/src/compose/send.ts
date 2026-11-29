@@ -5,7 +5,7 @@ import type { Chip as PanelChip } from "../../../app/shared/chips";
 import { body, type Draft, isEmpty, payload, plainText, sendMode } from "../../../app/shared/draft";
 import { withChips } from "../../../app/shared/chips";
 import { sessionId, sideArgs } from "../../../app/shared/session/side";
-import { editedParts, moveSlot, type QueuedMessage, steerOp, toArgs } from "../../../app/shared/session/queued";
+import { editedParts, movedOps, moveSlot, type QueuedMessage, steerOp, toArgs } from "../../../app/shared/session/queued";
 import { pausedWords } from "../../../app/shared/session/composer";
 import { failure } from "../../../app/shared/session/run";
 import { addArgs, draftArgs, sendOp } from "../../../app/shared/session/sent";
@@ -331,6 +331,10 @@ export function sendActions({ id, mac, row, live, connected, worker, to, toWorke
     });
   };
   const resume = () => act({ kind: "resume", qid: "" }, ["resume"]);
-  const move = (qid: string, to: number) => new Promise<void>((resolve, reject) => act({ kind: "move", qid, done: resolve }, ["move", qid, String(moveSlot(items, live, qid, to))], reject));
+  const move = (qid: string, to: number) => {
+    const slot = String(moveSlot(items, live, qid, to));
+    setOps((now) => movedOps(now, items, qid, to));
+    return new Promise<void>((resolve, reject) => act({ kind: "move", qid, done: resolve }, ["move", qid, slot], reject));
+  };
   return { act, steerQueued, edit, submit, toAgain, toEdit, toDiscard, stop, resume, move };
 }
