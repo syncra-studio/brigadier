@@ -7,10 +7,13 @@
 //! one-at-a-time lock [D907], the block list [D903] and the pause [D910].
 
 mod fetch;
+mod start;
 mod status;
 mod verbs;
 
 pub use fetch::started;
+pub(crate) use start::start_guard;
+use start::{launch, relaunch};
 
 pub(crate) use verbs::asks::answered;
 pub use verbs::{ANY, idle, turn_ended};
@@ -20,7 +23,6 @@ use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::io;
 use std::path::Path;
-use std::process::Command;
 use std::sync::mpsc::{self, Sender};
 use std::sync::{Condvar, LazyLock, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
@@ -79,8 +81,18 @@ pub(crate) enum Fail {
 }
 
 /// The helper connected on `conn` (ops.rs): calls go to it from now on, and an older one goes.
-pub fn helper(conn: u64, out: Sender<String>, pid: i32) {
+/// One that connects after Off goes, as off ends any other [D46]; under START, so Off can't land
+/// between this check and its taking the link.
+pub fn helper(data: &Path, conn: u64, out: Sender<String>, pid: i32) {
     {
+        let _start = start_guard();
+        if !on(data) {
+            #[cfg(unix)]
+            unsafe {
+                libc::kill(pid, libc::SIGTERM)
+            };
+            return;
+        }
         let mut link = lock(&HUB.link);
         if link.pid > 0 && link.pid != pid {
             #[cfg(unix)]
@@ -135,10 +147,10 @@ pub fn leave(data: &Path, conn: u64) {
         HUB.changed.notify_all();
         drop(link);
         // One that dies as it starts waits for the next call, so a crash can't loop.
-        let old = lock(&HUB.launched).is_none_or(|at| at.elapsed() > RECHECK);
-        if old && on(data) {
+        let launched = *lock(&HUB.launched);
+        if launched.is_none_or(|at| at.elapsed() > RECHECK) && on(data) {
             let data = data.to_path_buf();
-            std::thread::spawn(move || launch(&data, None));
+            std::thread::spawn(move || relaunch(&data, launched));
         }
     }
 }
@@ -272,7 +284,7 @@ fn ready(data: &Path) -> Result<(), Fail> {
         let launched = *lock(&HUB.launched);
         if launched.is_none_or(|at| at.elapsed() > START_WAIT) {
             drop(link);
-            launch(data, None).map_err(|e| Fail::NotSent(e.to_string()))?;
+            relaunch(data, launched).map_err(|e| Fail::NotSent(e.to_string()))?;
             link = lock(&HUB.link);
             continue;
         }
@@ -286,61 +298,6 @@ fn ready(data: &Path) -> Result<(), Fail> {
             .wait_timeout(link, Duration::from_millis(250))
             .unwrap_or_else(|e| e.into_inner())
             .0;
-    }
-}
-
-/// One start of the helper at a time, from its check of the switch to its open: every launch and
-/// the download's own take it, and so does the switch's write, so Off never lands between them.
-static START: Mutex<()> = Mutex::new(());
-
-pub(crate) fn start_guard() -> MutexGuard<'static, ()> {
-    lock(&START)
-}
-
-/// Starts the helper while computer use is on; `ask` has it ask macOS for a grant first.
-fn launch(data: &Path, ask: Option<&str>) -> io::Result<()> {
-    let _start = start_guard();
-    if !on(data) {
-        return Err(io::Error::other(verbs::OFF));
-    }
-    // One started while this waited stands, unless this one asks for a grant: every caller without
-    // an ask starts only a helper launched longer ago than this.
-    if ask.is_none() && lock(&HUB.launched).is_some_and(|at| at.elapsed() <= RECHECK) {
-        return Ok(());
-    }
-    let app = fetch::need(data).map_err(io::Error::other)?;
-    open_helper(data, &app, ask)
-}
-
-/// Starts `app` through LaunchServices, behind the user's apps, so macOS charges the grants to it
-/// [D913]. The one running goes. Its signature is checked again each time. Under START, with the
-/// switch checked.
-fn open_helper(data: &Path, app: &Path, ask: Option<&str>) -> io::Result<()> {
-    debug_assert!(
-        START.try_lock().is_err(),
-        "a launch outside the start guard"
-    );
-    if let Err(why) = fetch::verify(app) {
-        // Changed since it was checked: it goes, so trying again downloads it afresh.
-        let _ = app.parent().map(std::fs::remove_dir_all);
-        return Err(io::Error::other(why));
-    }
-    stop_helper();
-    *lock(&HUB.launched) = Some(Instant::now());
-    let mut open = Command::new("/usr/bin/open");
-    open.stderr(std::process::Stdio::null());
-    open.args(["-g", "-j", "-n", "-a"])
-        .arg(app)
-        .args(["--args", "--data"])
-        .arg(data);
-    if let Some(ask) = ask {
-        open.args(["--ask", ask]);
-    }
-    match open.status()?.success() {
-        true => Ok(()),
-        false => Err(io::Error::other(
-            "macOS couldn't open Brigadier Computer Use.",
-        )),
     }
 }
 
@@ -416,10 +373,11 @@ pub(crate) fn grants(data: &Path) -> Result<(bool, bool), Fail> {
         found["screen_recording"] == true,
     );
     *lock(&HUB.grants) = Some(both);
-    let stale = lock(&HUB.launched).is_none_or(|at| at.elapsed() > RECHECK);
+    let launched = *lock(&HUB.launched);
+    let stale = launched.is_none_or(|at| at.elapsed() > RECHECK);
     // A restart drops the driver's reads, so never under a session or a test that holds the computer.
     if !(both.0 && both.1) && stale && verbs::holder().is_none() && !verbs::testing() {
-        let _ = launch(data, None);
+        let _ = relaunch(data, launched);
     }
     Ok(both)
 }
@@ -471,7 +429,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
                 && let fetch::Helper::Ready(_) =
                     fetch::helper(data, Some(Duration::ZERO), Some("all"))
             {
-                launch(data, Some("all"))?;
+                launch(data, "all")?;
             }
             Ok(json!({"ok": true}))
         }
@@ -487,7 +445,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
             if !on(data) {
                 return Err(io::Error::other("Turn computer use on first."));
             }
-            launch(data, Some(ask))?;
+            launch(data, ask)?;
             Ok(json!({"ok": true}))
         }
         _ => Err(io::Error::other(

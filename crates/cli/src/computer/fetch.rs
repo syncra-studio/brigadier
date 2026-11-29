@@ -3,7 +3,8 @@
 //! folder, so it's trusted as the daemon is. One download at a time, to `<data>/computer/<sha256>/`,
 //! which only appears whole; no other copy is ever used in its place.
 
-use super::{lock, on, open_helper, start_guard};
+use super::start::{open_helper, start_guard};
+use super::{lock, on};
 use brigadier_core::adapters::setup;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -130,8 +131,9 @@ pub(super) fn helper(data: &Path, retry: Option<Duration>, ask: Option<&str>) ->
     let (data, size) = (data.to_path_buf(), m.size);
     thread::spawn(move || {
         let done = download(&data, &m);
-        // From taking its ask to its open, so Off, an ask or another start can't land between.
-        let _start = start_guard();
+        // From taking its ask to its open, so Off, an ask or another start can't land between;
+        // the state shows Idle only once it has launched, so none sees its helper Ready before.
+        let start = start_guard();
         let mut state = lock(&FETCH);
         let State::Running { ask, .. } = std::mem::replace(&mut *state, State::Idle) else {
             return;
@@ -142,8 +144,7 @@ pub(super) fn helper(data: &Path, retry: Option<Duration>, ask: Option<&str>) ->
                 *state = State::Failed(why, Instant::now());
             }
             Ok(()) if on(&data) => {
-                drop(state);
-                let _ = open_helper(&data, &app, ask.as_deref());
+                let _ = open_helper(&start, &data, &app, ask.as_deref());
             }
             Ok(()) => {}
         }

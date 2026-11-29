@@ -1,7 +1,7 @@
 //! The app's live read of computer use, and its Test screen access [D911, D912, C91].
 
 use super::{
-    CALL_WAIT, Fail, HUB, START_WAIT, fetch, grants, launch, lock, on, stop_helper, verbs, waited,
+    CALL_WAIT, Fail, HUB, START_WAIT, fetch, grants, lock, on, relaunch, stop_helper, verbs, waited,
 };
 use serde_json::{Value, json};
 use std::path::Path;
@@ -39,17 +39,7 @@ fn behind<T: Send + 'static>(
     let (to, got) = mpsc::channel();
     let data = data.to_path_buf();
     thread::spawn(move || {
-        let launched = *lock(&HUB.launched);
         let done = work(&data);
-        // Turned off while it launched the helper: that helper goes as it connects, as off ends any other [D46].
-        let gone = (*lock(&HUB.launched) != launched).then(Instant::now);
-        while gone.is_some_and(|at| at.elapsed() < START_WAIT) && !on(&data) {
-            if lock(&HUB.link).pid > 0 {
-                stop_helper();
-                break;
-            }
-            thread::sleep(Duration::from_millis(100));
-        }
         *lock(&FAILED) = done.as_ref().err().map(|why| (why.clone(), Instant::now()));
         BUSY.store(false, Ordering::SeqCst);
         let _ = to.send(done);
@@ -85,8 +75,9 @@ pub(super) fn status(data: &Path) -> Value {
         let launched = *lock(&HUB.launched);
         if launched.is_none_or(|at| at.elapsed() > START_WAIT) {
             let failed = launched.is_some();
-            if let Some(Err(e)) = behind(data, |data| launch(data, None).map_err(|e| e.to_string()))
-            {
+            if let Some(Err(e)) = behind(data, move |data| {
+                relaunch(data, launched).map_err(|e| e.to_string())
+            }) {
                 return reply("failed", last, Some(e));
             }
             if failed {
