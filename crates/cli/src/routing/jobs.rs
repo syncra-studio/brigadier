@@ -244,9 +244,9 @@ pub(crate) fn lead(jobs: &[Value]) -> String {
     text
 }
 
-/// The Images job's seed [D298, D337]: the user's old Images model first, then the models that make
-/// images of the agent whose adapter asks to go first, then the others', in the pickers' order,
-/// each at its own default effort.
+/// The Images job's seed [D298, D337]: the user's old Images model first, then each agent's first
+/// model that makes images, the agent whose adapter asks to go first leading, then the others in
+/// the pickers' order, each at its own default effort. The rest are added from Add model.
 fn drawing(groups: &[Value], first: &Value) -> Vec<Value> {
     let all = groups.iter().flat_map(|g| {
         (g["models"].as_array().into_iter().flatten())
@@ -257,10 +257,14 @@ fn drawing(groups: &[Value], first: &Value) -> Vec<Value> {
     let mut list: Vec<Value> = all.collect();
     let leads = |e: &Value| adapters::get(str_of(e, "agent")).is_some_and(|a| a.draws_first());
     list.sort_by_key(|e| !leads(e));
-    match list.iter().position(|e| *e == first) {
-        Some(at) => list[..=at].rotate_right(1),
-        None if first["model"].as_str().is_some_and(|m| !m.is_empty()) => list.insert(0, first),
-        None => {}
+    let mut agents = vec![];
+    list.retain(|e| {
+        let new = !agents.contains(&e["agent"]);
+        agents.push(e["agent"].clone());
+        new && *e != first
+    });
+    if first["model"].as_str().is_some_and(|m| !m.is_empty()) {
+        list.insert(0, first);
     }
     list
 }
