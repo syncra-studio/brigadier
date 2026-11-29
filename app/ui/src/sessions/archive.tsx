@@ -65,6 +65,7 @@ const asking = store<Asking | null>(null);
 /** Rows Rust checks or the confirm asks about: hidden at once [D198], back on Cancel or a failed check. */
 const pending = new Set<string>();
 function hold(rows: SessionRow[], on: boolean) {
+  if (on) leaveIfOpen(rows.map((row) => row.id));
   for (const row of rows) {
     if (on) pending.add(row.id);
     else pending.delete(row.id);
@@ -110,6 +111,7 @@ function archiveNow(rows: SessionRow[], focus: Element | null, named: string[]) 
   clearPicked();
   for (const row of rows) archive(row, named);
   if (rows.some((row) => row.id === active)) onHome();
+  left = null;
   const back = () => {
     undo = null;
     toastManager.close(id);
@@ -178,8 +180,13 @@ export function ArchiveAsk() {
     if (now) hold(now.rows, false);
     asking.set(null);
   };
+  const cancel = () => {
+    if (left && now?.rows.some((row) => row.id === left)) window.location.hash = `#thread/${encodeURIComponent(left)}`;
+    left = null;
+    close();
+  };
   return (
-    <Dialog open={now !== null} onOpenChange={(next) => !next && close()}>
+    <Dialog open={now !== null} onOpenChange={(next) => !next && cancel()}>
       <DialogContent showCloseButton={false}>
         {now && (
           <ArchiveForm
@@ -190,7 +197,7 @@ export function ArchiveAsk() {
               archiveNow(now.rows, now.focus, now.check?.named ?? []);
               close();
             }}
-            onCancel={close}
+            onCancel={cancel}
           />
         )}
       </DialogContent>
@@ -272,6 +279,14 @@ export function ArchiveRowAction({ row }: { row: SessionRow }) {
       <TooltipContent side="bottom">{target.label}</TooltipContent>
     </Tooltip>
   );
+}
+
+/** The open session a hidden row was, left at once rather than when Rust is done [D198]; back to it on Cancel. */
+let left: string | null = null;
+export function leaveIfOpen(ids: string[]) {
+  if (!view.active || !ids.includes(view.active)) return;
+  left = view.active;
+  view.onHome();
 }
 
 const deleting = store<ReadonlySet<string>>(new Set());

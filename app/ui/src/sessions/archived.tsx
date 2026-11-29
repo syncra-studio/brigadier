@@ -19,7 +19,7 @@ import { ArchivedActions } from "../sidebar/flyout";
 import { SessionRowItem } from "../sidebar/row";
 import { useStored } from "../sidebar/sidebar";
 import type { SessionRow } from "../sidebar/words";
-import { hideDeleting } from "./archive";
+import { hideDeleting, leaveIfOpen } from "./archive";
 
 /*
  * The docked Archived section, below the list [D191, D198]: folded at first, shown once something is
@@ -142,6 +142,7 @@ export function DeleteForm({ rows, onClose }: { rows: Deleted[]; onClose: () => 
   const words = deleteAsk(rows, running);
   const confirm = () => {
     onClose();
+    leaveIfOpen(rows.map((row) => row.id));
     for (const row of rows) {
       hideDeleting(row.id, true);
       ask({ op: "run", args: ["delete", row.id, "--branch", "keep"] }, (reply) => {
