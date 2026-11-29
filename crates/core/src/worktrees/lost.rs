@@ -158,12 +158,23 @@ pub fn reuse_built(from: &Path, to: &Path, picks: &[String]) -> io::Result<usize
         }
     }
     if copied > 0 {
-        for rel in git(src, &["ls-files", "-z"])?.split('\0') {
+        let files = git(src, &["ls-files", "-z"])?;
+        let files: BTreeSet<&Path> = files.split('\0').map(Path::new).collect();
+        // Their folders too, which a build script may watch.
+        let dirs: BTreeSet<&Path> = (files.iter()).flat_map(|f| f.ancestors().skip(1)).collect();
+        for rel in files
+            .iter()
+            .chain(&dirs)
+            .filter(|r| !r.as_os_str().is_empty())
+        {
             let (from, to) = (src.join(rel), dst.join(rel));
-            let time = fs::symlink_metadata(&from).ok().filter(|m| m.is_file());
+            let meta = fs::symlink_metadata(&from).ok().filter(|m| !m.is_symlink());
             // One it can't set is only built again.
-            if let Some(time) = time.and_then(|m| m.modified().ok()) {
-                let file = fs::File::options().write(true).open(&to);
+            if let Some(time) = meta.and_then(|m| m.modified().ok()) {
+                let file = match to.is_dir() {
+                    true => fs::File::open(&to),
+                    false => fs::File::options().write(true).open(&to),
+                };
                 let _ = file.and_then(|f| f.set_modified(time));
             }
         }
