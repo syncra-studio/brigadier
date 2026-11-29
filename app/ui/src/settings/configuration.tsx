@@ -29,7 +29,7 @@ export function ConfigurationPage() {
     <SettingsPage title="Configuration" description={CONFIGURATION_LINE}>
       <SettingsCard>
         <SettingsRow label={CONFIGURATION_ROWS.permission.label} description={settings ? CONFIGURATION_ROWS.permission.description : error ? undefined : "Loading…"} error={save.error ?? error}>
-          {settings && <PermissionPicker value={settings.default_level} onChange={pick} />}
+          {settings && <PermissionPicker select={CONFIGURATION_ROWS.permission.label} value={settings.default_level} onChange={pick} />}
         </SettingsRow>
       </SettingsCard>
       {settings && (

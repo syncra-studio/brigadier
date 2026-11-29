@@ -9,6 +9,7 @@ import { RowText, SettingsCard } from "../components/settings-card";
 import { SettingsRow } from "../components/settings-row";
 import { Skeleton } from "../components/skeleton";
 import { StateDot } from "../components/state-dot";
+import { Select } from "../components/select";
 import { Switch } from "../components/switch";
 import { useDaemon } from "../daemon";
 import { ChevronRight, Plus } from "../icons";
@@ -20,12 +21,11 @@ import { AgentPage } from "./agent-page";
 import { type Account, type SwitchAgent, accountChats, loadAccounts, removeAccount, setAgents, setAuto, useAccounts } from "./api";
 import { AgentMark, CheckAgainButton, OVERVIEW_ROWS, PlanChip, ROW_TITLE, SetupLine, standing, useFailed } from "./parts";
 import { UsageMeter, tightest } from "./usage";
-import { SWITCH_ASKS } from "../../../shared/accounts";
+import { AT_LIMIT, SWITCH_ASKS } from "../../../shared/accounts";
 
 /** The page's rows, for Settings search. */
 export const PROVIDERS_ROWS = {
-  switch: OVERVIEW_ROWS.switch,
-  carryOn: OVERVIEW_ROWS.carryOn,
+  atLimit: AT_LIMIT,
   agents: { label: "Agents", description: "The coding agents Brigadier runs: how each stands, and its switch" },
   notSetUp: { label: "Not set up", description: `${OVERVIEW_ROWS.notSetUp}, with Set up` },
   addAgent: { label: "Add another agent", description: "Set up another agent Brigadier can run" },
@@ -193,11 +193,19 @@ function Overview({
     <div className={cx("flex flex-col gap-10", !online && "opacity-disabled")}>
       <SettingsSection title="Fallback" setting="Fallback">
         <SettingsCard>
-          <SettingsRow label={OVERVIEW_ROWS.switch.label} description={OVERVIEW_ROWS.switch.description} error={failed.agents}>
-            <Switch checked={switchAgents} disabled={!online} aria-label={OVERVIEW_ROWS.switch.label} onCheckedChange={onSwitchAgents} />
-          </SettingsRow>
-          <SettingsRow label={OVERVIEW_ROWS.carryOn.label} description={OVERVIEW_ROWS.carryOn.description} error={failed.carry_on}>
-            <Switch checked={carryOn} disabled={!online} aria-label={OVERVIEW_ROWS.carryOn.label} onCheckedChange={(on) => void act("carry_on", () => setSetting("carry_on", on))} />
+          <SettingsRow label={AT_LIMIT.label} description={AT_LIMIT.description} error={failed.agents ?? failed.carry_on}>
+            <Select
+              label={AT_LIMIT.label}
+              value={switchAgents ? "switch" : carryOn ? "wait" : "hold"}
+              disabled={!online}
+              options={(["switch", "wait", "hold"] as const).map((value) => ({ value, ...AT_LIMIT.options[value] }))}
+              onChange={(next) => {
+                // Switch asks first and leaves carry-on as it was: it still holds once no agent has room.
+                if (next === "switch") return onSwitchAgents(true);
+                if (switchAgents) onSwitchAgents(false);
+                if (carryOn !== (next === "wait")) void act("carry_on", () => setSetting("carry_on", next === "wait"));
+              }}
+            />
           </SettingsRow>
         </SettingsCard>
       </SettingsSection>

@@ -101,14 +101,9 @@ export function ContinueButton({ ready, busy = false, intro = false, onClick, fo
   form?: string;
   label?: string;
 }) {
-  const button = useRef<HTMLButtonElement>(null);
-  // The intro's takes the focus once usable; a step's never does, so it can't take it from a terminal.
-  useEffect(() => {
-    if (ready && intro) button.current?.focus();
-  }, [ready, intro]);
+  // Never focused by script: Chromium rings a script-focused button, and Enter already presses it wherever the focus is.
   return (
     <Button
-      ref={button}
       type={form ? "submit" : "button"}
       form={form}
       size={null}

@@ -27,7 +27,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { SettingsCard } from "../components/settings-card";
 import { showToast } from "../components/toast";
 import { UsageBar } from "../components/usage-bar";
-import { Globe } from "../icons";
+import { Globe, Reload } from "../icons";
 import { errorText } from "../onboarding/api";
 import { ProfileImportPick } from "./browser-import-pick";
 import { ProfileImportResults } from "./browser-import-results";
@@ -70,7 +70,7 @@ function BrowserStatus({ tone, status }: { tone: RowTone; status: string }) {
 }
 
 /** One browser: its icon, name and badge, where it stands, its button. */
-function BrowserRow({ source, nowMs, disabled, alreadyIn, skipped, onAction }: { source: ListedSource; nowMs: number; disabled: boolean; alreadyIn?: string; skipped?: string; onAction: () => void }) {
+function BrowserRow({ source, nowMs, disabled, checking, alreadyIn, skipped, onAction }: { source: ListedSource; nowMs: number; disabled: boolean; checking: boolean; alreadyIn?: string; skipped?: string; onAction: () => void }) {
   const view = rowView(source);
   return (
     <div data-slot="import-row" data-browser={source.key} className="flex items-center gap-3 px-4 py-3">
@@ -96,7 +96,8 @@ function BrowserRow({ source, nowMs, disabled, alreadyIn, skipped, onAction }: {
         </div>
       </div>
       {view.label && (
-        <Button variant="soft" size="sm" disabled={disabled || view.action === "none"} onClick={onAction}>
+        <Button variant="soft" size="sm" disabled={disabled || checking || view.action === "none"} onClick={onAction}>
+          {checking && <Reload aria-hidden className="animate-spin motion-reduce:animate-none" />}
           {view.label}
         </Button>
       )}
@@ -171,6 +172,8 @@ export function BrowserImportPage() {
     return last ? { status: "ready", ...last } : { status: "loading" };
   });
   const [flow, setFlow] = useState<Flow | null>(null);
+  /** What Refresh ("all") or a row's Recheck (its key) is looking at again, so the button shows it. */
+  const [checking, setChecking] = useState<string | null>(null);
 
   const fetchList = useCallback(
     () =>
@@ -246,9 +249,19 @@ export function BrowserImportPage() {
     });
   };
 
+  /** Refresh, or a row's Recheck: the button spins while it looks; a row that stands as it did says so, since nothing else would change. */
+  const lookAgain = (source?: ListedSource) => {
+    setChecking(source?.key ?? "all");
+    void load().then((sources) => {
+      setChecking(null);
+      const fresh = source && sources?.find((each) => each.key === source.key);
+      if (fresh && fresh.state === source.state) showToast(`${fresh.name}: ${rowView(fresh).status}`);
+    });
+  };
+
   const act = (source: ListedSource) => {
     const { action } = rowView(source);
-    if (action === "recheck") void load();
+    if (action === "recheck") lookAgain(source);
     else if (action === "grant") setFlow({ step: "fullDiskAccess", source, checked: false, checking: false });
     else if (action === "import") start(source);
   };
@@ -269,7 +282,8 @@ export function BrowserImportPage() {
         title="Browsers"
         description={SECTION_DESCRIPTION}
         actions={
-          <Button variant="ghost" size="sm" disabled={list.status === "loading" || importing} onClick={() => void load()}>
+          <Button variant="soft" size="sm" disabled={list.status === "loading" || importing || checking !== null} onClick={() => lookAgain()}>
+            <Reload aria-hidden className={checking === "all" ? "animate-spin motion-reduce:animate-none" : undefined} />
             Refresh
           </Button>
         }
@@ -284,7 +298,7 @@ export function BrowserImportPage() {
           ) : (
             <SettingsCard>
               {list.sources.map((source) => (
-                <BrowserRow key={source.key} source={source} nowMs={list.atMs} disabled={importing} alreadyIn={already(source)} skipped={emptyLine(source)} onAction={() => act(source)} />
+                <BrowserRow key={source.key} source={source} nowMs={list.atMs} disabled={importing} checking={checking === source.key || checking === "all"} alreadyIn={already(source)} skipped={emptyLine(source)} onAction={() => act(source)} />
               ))}
             </SettingsCard>
           )}

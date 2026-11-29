@@ -6,6 +6,7 @@ import { ConfirmForm } from "../confirm-dialog";
 import { cx } from "../cx";
 import { Dialog, DialogContent } from "../dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from "../menu";
+import { SelectTrigger } from "../select";
 import { ComposerPill } from "./composer";
 
 import { FULL_ACCESS_WORDS, LEVEL_MENU, LEVEL_WORDS, type PermissionLevel } from "../../../../shared/session/composer";
@@ -26,12 +27,15 @@ export function PermissionPicker({
   onChange,
   levels = ALL_LEVELS,
   untrusted = false,
+  select,
 }: {
   value: PermissionLevel;
   onChange: (level: PermissionLevel) => void;
   /** The levels the agent has, from its adapter; one it lacks isn't offered. */
   levels?: readonly PermissionLevel[];
   untrusted?: boolean;
+  /** Its trigger a bordered select, named this, like the other selects on a Settings page; the composer's pill otherwise. */
+  select?: string;
 }) {
   const [confirming, setConfirming] = useState(false);
   const value = untrusted ? "ask" : chosen;
@@ -39,19 +43,29 @@ export function PermissionPicker({
   return (
     <>
       <DropdownMenu modal={false}>
-        <DropdownMenuTrigger
-          render={
-            <ComposerPill
-              aria-label={`Permission level: ${label}`}
-              data-slot="permission-picker"
-              className="max-w-xs"
-            />
-          }
-        >
-          {/* Orange on the parts: the pill's base sets its own text colour. */}
-          <Icon className={cx("size-icon-md", value === "full" && "text-full-access")} />
-          <span className={cx("truncate", value === "full" && "text-full-access")}>{label}</span>
-        </DropdownMenuTrigger>
+        {select ? (
+          <DropdownMenuTrigger
+            render={
+              <SelectTrigger label={select} data-slot="permission-picker" icon={<Icon className={cx("size-icon-md", value === "full" && "text-full-access")} />}>
+                <span className={cx(value === "full" && "text-full-access")}>{label}</span>
+              </SelectTrigger>
+            }
+          />
+        ) : (
+          <DropdownMenuTrigger
+            render={
+              <ComposerPill
+                aria-label={`Permission level: ${label}`}
+                data-slot="permission-picker"
+                className="max-w-xs"
+              />
+            }
+          >
+            {/* Orange on the parts: the pill's base sets its own text colour. */}
+            <Icon className={cx("size-icon-md", value === "full" && "text-full-access")} />
+            <span className={cx("truncate", value === "full" && "text-full-access")}>{label}</span>
+          </DropdownMenuTrigger>
+        )}
         <DropdownMenuContent
           side="top"
           align="start"

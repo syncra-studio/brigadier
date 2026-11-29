@@ -14,7 +14,6 @@ import {
 } from "../components/menu";
 import { NavHeader, NavList, NavSection } from "../components/nav";
 import { BackToApp } from "../settings/shell";
-import { HomeMark } from "../sidebar/strip";
 import { Skeleton } from "../components/skeleton";
 import { ask, useDaemon } from "../daemon";
 import { Check, MagnifyingGlassSearch, XCircleFilled } from "../icons";
@@ -139,7 +138,6 @@ export function PullRequestsNav({ current }: { current: string }) {
     <>
       <div className="shrink-0">
         <NavHeader
-          start={<HomeMark />}
           title="Pull Requests"
           actions={
             <DropdownMenu modal={false}>
