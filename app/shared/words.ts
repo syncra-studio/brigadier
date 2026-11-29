@@ -425,7 +425,8 @@ export type MockupMoment =
   | { kind: "notes"; count: number; on: string[]; round: number }
   | { kind: "picked"; letter: string }
   | { kind: "built"; letter: string }
-  | { kind: "stopped" };
+  | { kind: "stopped" }
+  | { kind: "deleted" };
 
 const notes = (n: number) => (n === 1 ? "1 note" : `${n} notes`);
 
@@ -457,6 +458,8 @@ export function mockupWords(moment: MockupMoment, name: string): [string, string
       return [name, `${moment.letter} built into the app`];
     case "stopped":
       return [name, "stopped"];
+    case "deleted":
+      return [name, "its worker was deleted"];
   }
 }
 

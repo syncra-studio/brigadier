@@ -83,8 +83,10 @@ function momentOf(mockup: Mockup | null, count: number, ready?: number | null): 
 export function LiveMockupRow({ worker, count, on, round, ready }: { worker: string; count: number; on?: string[] | null; round?: number | null; ready?: number | null }) {
   const owner = useThread()?.id ?? "";
   const mockup = useMockup(worker);
-  const moment: MockupMoment = round ? { kind: "notes", count, on: on ?? [], round } : momentOf(mockup, count, ready);
-  return <MockupRow title={mockup?.title} moment={moment} live={!round && !ready && busy(mockup)} onOpen={() => openTab(owner, "mockup", worker)} />;
+  // Read, and not there: its worker was deleted, so there's nothing to open.
+  const gone = useSyncExternalStore((l) => (listeners.add(l), () => listeners.delete(l)), () => mockups.get(worker) === null);
+  const moment: MockupMoment = round ? { kind: "notes", count, on: on ?? [], round } : gone ? { kind: "deleted" } : momentOf(mockup, count, ready);
+  return <MockupRow title={mockup?.title} moment={moment} live={!round && !ready && busy(mockup)} onOpen={gone ? undefined : () => openTab(owner, "mockup", worker)} />;
 }
 
 // The news the user last saw in each mockup's tab, kept across restarts.

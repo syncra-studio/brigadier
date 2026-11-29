@@ -89,12 +89,15 @@ export function MockupView({
   if (mockup && seen !== ready) {
     setSeen(ready);
     const from = seen >= 0 ? seen : (notes.round ?? ready + 1) - 1;
-    if (pinned === null && noteCount(notes) > 0 && ready > from) {
+    // Notes made on the round as it drew are on it now: nothing to hold.
+    if (pinned === null && noteCount(notes) > 0 && ready > from && notes.round !== ready + 1) {
       setPinned(from);
       setHeld(true);
     }
   }
-  const shownRound = Math.min(pinned ?? ready, newest);
+  // A round drawing after notes went shows as it's drawn, unless notes wait on the one before.
+  const follows = !mockup?.stopped && newest > ready && (noteCount(notes) === 0 || notes.round === newest + 1) ? newest : ready;
+  const shownRound = Math.min(pinned ?? follows, newest);
   const [view, setView] = useState("all");
   const [mode, setMode] = useState<Mode>("point");
   // The frames sit on a canvas: drag or scroll pans it, pinch or ⌘-scroll zooms it, as a design canvas does.
@@ -234,7 +237,11 @@ export function MockupView({
   const picked = mockup.picked;
   const pickedRound = mockup.pickedRound ?? shownRound + 1;
   const pickedVariant = (mockup.pickedRound ? (mockup.rounds[pickedRound - 1]?.variants ?? []) : variants).find((v) => v.letter === picked);
-  const firstWaiting = variants.find((v) => !drawn(v))?.letter;
+  const waiting = variants.filter((v) => !drawn(v)).map((v) => v.letter);
+  // The one its worker says it draws ("Drawing B"), else the first not in.
+  // shortcut: read from its --doing words; give --doing a letter of its own if workers name them otherwise.
+  const said = mockup.doing?.round === shownRound + 1 ? mockup.doing.text.match(/\b[A-C]\b/)?.[0] : undefined;
+  const firstWaiting = said && waiting.includes(said) ? said : waiting[0];
   const drawnCount = variants.filter(drawn).length;
   const hint = picking ? "Pick one with Use, or click anything to leave a note." : !round?.drawing ? "Click anything to comment on it." : drawnCount ? `You can comment on ${variants.filter(drawn).map((v) => v.letter).join(", ")} now. Comments wait until you send them.` : null;
   const columns =
@@ -252,7 +259,7 @@ export function MockupView({
           label="Rounds"
           value={String(shownRound)}
           options={mockup.rounds.map((_, i) => ({ value: String(i), label: `Round ${i + 1}` }))}
-          onChange={(value) => (Number(value) === ready ? showNewest() : (setPinned(Number(value)), setHeld(false)))}
+          onChange={(value) => (Number(value) === follows ? showNewest() : (setPinned(Number(value)), setHeld(false)))}
         />
         {held && shownRound < ready && !mockup.picked && (
           <Button variant="link-blue" size="inline" onClick={showNewest}>
@@ -318,18 +325,18 @@ export function MockupView({
         notes={notes}
         onNotes={note}
         send={send}
-        round={ready + 2}
+        round={follows + 2}
         hint={hint}
         confirm={confirm ? { letter: confirm, others: variants.filter((v) => v.letter !== confirm && drawn(v)).map((v) => v.letter) } : null}
         stopped={mockup.stopped}
         older={older ? shownRound + 1 : null}
         built={mockup.real ? picked : null}
-        answered={ready > 0 && shownRound === ready ? (mockup.rounds[ready - 1]?.sent.length ?? 0) : 0}
+        answered={follows > 0 && shownRound === follows ? (mockup.rounds[follows - 1]?.sent.length ?? 0) : 0}
         onSend={() => actions.send(shownRound + 1)}
         onBuild={build}
         onCancel={() => setConfirm(null)}
         onNewest={showNewest}
-        onEarlier={() => { setPinned(ready - 1); setHeld(false); }}
+        onEarlier={() => { setPinned(follows - 1); setHeld(false); }}
         onReal={actions.openReal}
         onReview={actions.openReview}
       />
