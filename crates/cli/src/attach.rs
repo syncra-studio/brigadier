@@ -159,7 +159,7 @@ pub fn run(data: &Path, args: &[String], device: Option<&str>) -> io::Result<Val
             let viewed =
                 core::session_dir(data, owner).join(if peek { "peeked" } else { "viewed" });
             // Shown from this Mac's own disk, a screenshot may be larger than what's sent to an agent or a phone.
-            let most = if device.is_some() { MAX_BYTES } else { VIEW_MAX };
+            let most = if peek { VIEW_MAX } else { MAX_BYTES };
             let file = viewed.join(&id).join(name);
             // Opened without waiting: a pipe named as an image would hold the read.
             let open = |p| {
@@ -172,8 +172,12 @@ pub fn run(data: &Path, args: &[String], device: Option<&str>) -> io::Result<Val
             };
             match path.as_ref().map(open) {
                 Some(Ok((meta, _))) if meta.is_file() && meta.len() > most => {
-                    let error = format!("This image is too large to show (maximum {} MB)", most >> 20);
-                    return Ok(json!({"ok": false, "error": error, "at": at}));
+                    let mut reply = too_large();
+                    if peek {
+                        reply["error"] = format!("This image is too large to show (maximum {} MB)", most >> 20).into();
+                    }
+                    reply["at"] = json!(at);
+                    return Ok(reply);
                 }
                 // Copied again on each open, the agent may have changed it since; whole before it takes the old one's place.
                 Some(Ok((meta, mut from))) if meta.is_file() => {
@@ -281,7 +285,7 @@ pub fn run(data: &Path, args: &[String], device: Option<&str>) -> io::Result<Val
 }
 
 /// Not one every agent takes (`is_image`), but the page draws it.
-fn svg(path: &Path) -> bool {
+pub(crate) fn svg(path: &Path) -> bool {
     path.extension()
         .is_some_and(|e| e.eq_ignore_ascii_case("svg"))
 }
@@ -345,7 +349,7 @@ pub(crate) fn copy_whole(file: &Path, to: &Path) -> io::Result<()> {
     fs::rename(&part, to)
 }
 
-/// The largest image the Mac's own page shows from a path (`view`, `peek`).
+/// The largest image the Mac's own page shows from a link's path (`peek`).
 const VIEW_MAX: u64 = 64 << 20;
 
 /// The old app's words for a file over the app's ceiling [D2022 #14].

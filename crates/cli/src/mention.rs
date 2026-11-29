@@ -187,6 +187,8 @@ pub fn paths_in(
         .unwrap_or_default()
         .display()
         .to_string();
+    // An SVG is a picture to the Mac's page, which draws it locked; a phone's viewer takes only what agents do.
+    let shown = |p: &Path| is_image(p) || (!phone && crate::attach::svg(p));
     let mut found = serde_json::Map::new();
     for asked in (req["paths"].as_array().into_iter().flatten()).filter_map(Value::as_str) {
         let whole = asked
@@ -204,7 +206,7 @@ pub fn paths_in(
             .map_or_else(|| whole.clone(), |p| p.display().to_string());
         if whole.starts_with('/') && (root.is_empty() || !real.starts_with(&root)) {
             if let Ok(meta) = std::fs::metadata(&whole) {
-                let image = !meta.is_dir() && is_image(Path::new(&whole));
+                let image = !meta.is_dir() && shown(Path::new(&whole));
                 found.insert(asked.into(), json!({"path": whole, "at": whole, "folder": meta.is_dir(), "image": image, "outside": true}));
             }
             continue;
@@ -230,7 +232,7 @@ pub fn paths_in(
             .or_else(there);
         if let Some((path, folder)) = hit {
             let at = format!("{root}{path}");
-            let image = !folder && is_image(Path::new(&path));
+            let image = !folder && shown(Path::new(&path));
             let mut hit = json!({"path": path, "at": at, "folder": folder, "image": image});
             if phone {
                 hit["opens"] = opens.into();

@@ -267,6 +267,11 @@ const Block = memo(function Block({ text, keep, chip, open, chunks }: { text: st
   );
 });
 
+/** An inline code as its ref; inside a link it's the link's words, whose click is the link's alone. */
+function CodeRef({ word, plain }: { word: string; plain: ReactNode }) {
+  return useContext(InLink) ? plain : <RefWord word={word} plain={plain} />;
+}
+
 /**
  * Fenced code becomes a code block; inline code stays react-markdown's. A chip's link becomes its chip. A word or
  * inline code an answer's refs know becomes the composer's chip (refs.tsx); a web link opens in the browser [D251, D252].
@@ -285,7 +290,7 @@ const fences = (keep: string, chip?: (n: number) => ReactNode, openEnd = -1): Co
   ),
   img: ({ node: _, src, alt, title }) => <Img src={src as string | undefined} alt={alt} title={title} keep={keep} />,
   // Its words from the tree, as a chunk still fading splits them.
-  code: ({ node, children, ...rest }) => <RefWord word={codeWord(textOf(node as Node | undefined))} plain={<code {...rest}>{children}</code>} />,
+  code: ({ node, children, ...rest }) => <CodeRef word={codeWord(textOf(node as Node | undefined))} plain={<code {...rest}>{children}</code>} />,
   ...(chip && {
     // A chip typed between backticks still shows as itself, as the old app lifted it out of the code.
     // shortcut: one inside a fenced block shows its placeholder, until a user's code block draws chips.
