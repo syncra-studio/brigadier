@@ -1,5 +1,5 @@
 //! A model its agent lists under a new id, or replaced by a newer one of its family: what the user
-//! saved under the old id holds for the new one, in their jobs, rules and images model. Worked out
+//! saved under the old id holds for the new one, in their jobs and rules. Worked out
 //! from the agent's own list; no model is named here.
 
 use super::*;
@@ -63,10 +63,5 @@ pub(super) fn settled(data: &Path, groups: &[Value]) -> Value {
     if let Some(rules) = saved.get_mut("rules").and_then(Value::as_array_mut) {
         (rules.iter_mut().filter(|r| r["never"] == "model")).for_each(rename);
     }
-    (saved
-        .get_mut("images")
-        .filter(|i| i.is_object())
-        .into_iter())
-    .for_each(rename);
     saved
 }

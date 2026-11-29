@@ -8,13 +8,20 @@ import { ErrorLine } from "../components/error-line";
 import { TooltipIconButton } from "../components/icon-button";
 import { Input } from "../components/input";
 import { RowText, SettingsCard } from "../components/settings-card";
-import { Bolt, ChevronRight, Code, Globe, type IconProps, MagnifyingGlassSearch, Nodes, Pencil, Plus, ShieldExclamation, Sparkle, X } from "../icons";
+import { Bolt, ChevronRight, Code, Globe, type IconProps, ImageSquare, MagnifyingGlassSearch, Nodes, Pencil, Plus, ShieldExclamation, Sparkle, X } from "../icons";
 import { SettingsSection } from "./parts";
 import { type Entry, type Job, type Now, type Offer, ROUTING_ROWS } from "./routing";
 import { OrderList } from "./routing-order";
 
 /** The job reviews run on: it can't be renamed or deleted (spec §2). */
 export const REVIEW_JOB = "Review";
+/** The job image work runs on: only models that make images, never renamed or deleted [D298]. */
+const IMAGES_JOB = "Images";
+/** Why a fixed job keeps its name. */
+const FIXED: Readonly<Record<string, string>> = {
+  [REVIEW_JOB]: "Adversarial review runs on this job by its name, so it can't be renamed or deleted.",
+  [IMAGES_JOB]: "Image work runs on this job by its name, so it can't be renamed or deleted. Only models that make images can be added.",
+};
 
 /** An offer's answer (C5): Use it, Not now (7 days), Don't offer again. */
 export type Answer = "use" | "later" | "never";
@@ -27,6 +34,7 @@ const ICONS: Readonly<Record<string, ComponentType<IconProps>>> = {
   "Plan and orchestrate": Nodes,
   "Quick actions": Bolt,
   [REVIEW_JOB]: ShieldExclamation,
+  [IMAGES_JOB]: ImageSquare,
 };
 
 const BLANK: Job = { name: "", for: "", entries: [] };
@@ -65,6 +73,8 @@ export function Jobs({
   const [used, setUsed] = useState<{ offer: Offer; before: Entry[] }[]>([]);
   // A refused rename's typed job, kept in its editor beside Rust's words while they show [U1].
   const [refused, setRefused] = useState<{ from: string; typed: Job } | null>(null);
+  // Images picks only from the models that make images.
+  const drawing = groups.map((group) => ({ ...group, models: group.models.filter((model) => model.draws) })).filter((group) => group.models.length > 0);
   const forget = (offer: Offer) => setUsed((now) => now.filter((each) => each.offer !== offer));
   const put = (name: string, next: Job) => onSave(jobs.map((job) => (job.name === name ? next : job)));
   const add = (job: Job) => {
@@ -100,6 +110,7 @@ export function Jobs({
             <JobBlock
               key={job.name}
               job={job}
+              setting={job.name === IMAGES_JOB ? ROUTING_ROWS.images.label : undefined}
               runs={now?.[job.name]?.runs}
               editing={open}
               onEdit={() => {
@@ -147,7 +158,7 @@ export function Jobs({
                     });
                   }}
                   actions={
-                    job.name !== REVIEW_JOB && (
+                    !FIXED[job.name] && (
                       <Button
                         variant="soft-destructive"
                         size="sm"
@@ -162,7 +173,7 @@ export function Jobs({
                   }
                 />
               )}
-              <OrderList title={job.name} order={job.entries} states={now?.[job.name]?.entries} groups={groups} onSave={(entries) => void put(job.name, { ...job, entries })} />
+              <OrderList title={job.name} order={job.entries} states={now?.[job.name]?.entries} groups={job.name === IMAGES_JOB ? drawing : groups} onSave={(entries) => void put(job.name, { ...job, entries })} />
             </JobBlock>
           );
         })}
@@ -229,7 +240,7 @@ function JobHead({ job, runs, open, children }: { job: Job; runs?: string; open?
 }
 
 /** A job in the card: its header folds its editor and order; its offer stays in sight. An open editor keeps it unfolded; folding closes it [D425]. */
-function JobBlock({ job, runs, editing, onEdit, offer, children }: { job: Job; runs?: string; editing: boolean; onEdit: () => void; offer: ReactNode; children: ReactNode }) {
+function JobBlock({ job, setting, runs, editing, onEdit, offer, children }: { job: Job; setting?: string; runs?: string; editing: boolean; onEdit: () => void; offer: ReactNode; children: ReactNode }) {
   // A rename draws it afresh under its new name, still editing: it stays unfolded.
   const [shown, setShown] = useState(editing);
   const open = shown || editing;
@@ -238,7 +249,7 @@ function JobBlock({ job, runs, editing, onEdit, offer, children }: { job: Job; r
     if (!next && editing) onEdit();
   };
   return (
-    <Collapsible open={open} onOpenChange={fold} data-slot="job" className="flex flex-col">
+    <Collapsible open={open} onOpenChange={fold} data-slot="job" data-setting={setting} className="flex flex-col">
       <JobHead job={job} runs={runs} open={open}>
         <TooltipIconButton
           tooltip="Edit job"
@@ -261,7 +272,7 @@ function JobBlock({ job, runs, editing, onEdit, offer, children }: { job: Job; r
 
 /**
  * The editor, in the block over its order: Name and "Use this for", nothing else [D384, D387]. A field saves as it's
- * left or on Enter (`onCommit`); a new job's on Add job or Enter. Review's name can't change, and says why.
+ * left or on Enter (`onCommit`); a new job's on Add job or Enter. Review's and Images' names can't change, and say why.
  * `typed` opens it on what was typed, not yet saved.
  */
 function JobEditor({
@@ -289,7 +300,7 @@ function JobEditor({
   // job as saved, it is, so the refusal goes.
   const changed = (from: Job) => typed.name !== from.name || typed.for !== from.for;
   const commit = () => (onType || changed(first)) && onCommit({ ...job, name: typed.name, for: typed.for });
-  const fixed = job.name === REVIEW_JOB && !onType;
+  const fixed = !onType ? FIXED[job.name] : undefined;
   const leave = onType ? undefined : commit;
   return (
     <form
@@ -302,9 +313,9 @@ function JobEditor({
     >
       <label className="flex flex-col gap-2">
         <span className="text-label text-quiet-foreground">Name</span>
-        <Input value={typed.name} readOnly={fixed} onValueChange={(name) => type({ ...typed, name })} onBlur={leave} />
+        <Input value={typed.name} readOnly={Boolean(fixed)} onValueChange={(name) => type({ ...typed, name })} onBlur={leave} />
       </label>
-      {fixed && <p className="text-xs text-quiet-foreground">Adversarial review runs on this job by its name, so it can't be renamed or deleted.</p>}
+      {fixed && <p className="text-xs text-quiet-foreground">{fixed}</p>}
       <label className="flex flex-col gap-2 pt-2">
         <span className="text-label text-quiet-foreground">Use this for · what your agents read to pick it</span>
         <Input value={typed.for} onValueChange={(line) => type({ ...typed, for: line })} onBlur={leave} />

@@ -1,6 +1,6 @@
 // Settings › Routing, as the desktop's settings/routing*.tsx draws it: each job with the models it tries in order and
-// what it runs now, and Brigadier's offers on it (Use it, Not now, Don't offer again); the adversarial review switch;
-// where images go; the rules, each removable; your results. Each change sends the whole table, signed. Not here:
+// what it runs now, and Brigadier's offers on it (Use it, Not now, Don't offer again); the adversarial review switch
+// (Images is one of the jobs); the rules, each removable; your results. Each change sends the whole table, signed. Not here:
 // editing a job's name, its order, or adding a job, a model or a rule (the desktop's pickers and drags).
 import { useEffect, useState } from "react";
 import { Pressable, Text, View } from "react-native";
@@ -12,7 +12,7 @@ import { DialogButton } from "../Button";
 import { forMac } from "../compose/state";
 import { type Power, refusal } from "../powers/powers";
 import { color, space } from "../theme";
-import { Choice, Page, Row, Section, st, Toggle, useChanges } from "./parts";
+import { Page, Row, Section, st, Toggle, useChanges } from "./parts";
 import { change } from "./state";
 import { isMac } from "../pair/pair";
 import { macWord } from "../../../app/shared/files";
@@ -39,8 +39,6 @@ export function Routing() {
     void run(["routing"]).then((now) => (took(now), Array.isArray(now.jobs) ? ask(key, make(now as Table), took) : setError(refusal(now))));
   const offer = (each: Offer, how: "use" | "later" | "never", label: string) => ask(each.id, { title: `${label}?`, body: each.facts, shown: each.title, args: ["routing", "offer", each.id, how] }, took);
   if (!table) return <Page title="Routing" line={error ?? `Reading your ${macWord(isMac())}'s routing…`}>{null}</Page>;
-  const drawing = groups.flatMap((group) => group.models.filter((model) => model.draws).map((model) => ({ value: `${group.provider}/${model.id}`, label: `${model.name} · ${group.short ?? group.label}` })));
-  const images = [{ value: "", label: "Automatic" }, ...drawing];
   return (
     <Page title="Routing" line={ROUTING_LINE}>
       <Section title={ROUTING_ROWS.jobs.label} aside={ROUTING_ROWS.jobs.description}>
@@ -85,20 +83,6 @@ export function Routing() {
       <Section title={ROUTING_ROWS.review.label} aside={table.notes.review}>
         <Row label={ROUTING_ROWS.review.label} line={ROUTING_ROWS.review.description} error={failed.review}>
           <Toggle label={ROUTING_ROWS.review.label} on={table.review} onChange={(on) => save("review", (now) => change(ROUTING_ROWS.review.label, on ? "On" : "Off", routingArgs(now, { review: on })))} />
-        </Row>
-      </Section>
-      <Section title={ROUTING_ROWS.images.label}>
-        <Row label={ROUTING_ROWS.images.label} line={ROUTING_ROWS.images.description} error={failed.images}>
-          <Choice
-            label={ROUTING_ROWS.images.label}
-            value={table.images ? `${table.images.agent}/${table.images.model}` : ""}
-            options={images}
-            onChange={(key) => {
-              const at = key.indexOf("/");
-              const to = key ? { agent: key.slice(0, at), model: key.slice(at + 1) } : null;
-              save("images", (now) => change(ROUTING_ROWS.images.label, images.find((each) => each.value === key)?.label ?? key, routingArgs(now, { images: to })));
-            }}
-          />
         </Row>
       </Section>
       <Section title={ROUTING_ROWS.rules.label} aside={table.notes.rules}>

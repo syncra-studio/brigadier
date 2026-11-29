@@ -83,7 +83,8 @@ fn beat(a: (u64, u64), b: (u64, u64)) -> bool {
 }
 
 /// New facts in one agent's list since the last read: (a) a newer model of a family a job holds,
-/// the alias notice, (c) the default moved to a model no job holds. `moved` takes each alias's move.
+/// the alias notice, (c) the default moved to a model no job but Images holds, (d) a model that
+/// makes images now and didn't then, that Images doesn't hold [D298]. `moved` takes each alias's move.
 fn found(
     groups: &[Value],
     agent: &str,
@@ -99,6 +100,9 @@ fn found(
         .collect();
     let replaced = renamed::replaced(groups, agent, was);
     let seen = |id: &str| (was["ids"].as_array().into_iter().flatten()).any(|x| x == id);
+    // Before any read said which drew, none did: any Images doesn't hold is offered.
+    let drew = |id: &str| (was["draws"].as_array().into_iter().flatten()).any(|x| x == id);
+    let images = jobs::named(jobs, jobs::IMAGES);
     for m in models {
         let (id, now_name) = (str_of(m, "id"), str_of(m, "name"));
         let k = key(agent, id);
@@ -122,6 +126,13 @@ fn found(
                 }
             }
         }
+        // (d): after (a), so a newer one of a family Images holds is offered in its place.
+        if m["draws"] == true
+            && !drew(id)
+            && let Some(j) = images.filter(|j| !holds(j, &k))
+        {
+            out.push(json!({"job": j["name"], "kind": "draws", "from": "", "to": k, "at": now}));
+        }
         // The alias notice [D388 Q15], on the first job that holds it: the same id now runs a new
         // version of its family, or it took the place of one gone.
         let same = (old_names.iter()).find(|(x, n)| x == id && *n != now_name);
@@ -141,8 +152,9 @@ fn found(
             }
         }
     }
-    // (c): the default now a model no job holds.
+    // (c): the default now a model no job holds; Images holds every model that makes images.
     let new = (models.iter().find(|m| m["default"] == true)).map(|m| str_of(m, "id"));
+    let jobs: Vec<&Value> = jobs.iter().filter(|j| j["name"] != jobs::IMAGES).collect();
     if let (Some(new), Some(old)) = (new, was["default"].as_str()) {
         let (to, from) = (key(agent, new), key(agent, old));
         if new == old || jobs.iter().any(|j| holds(j, &to)) {
@@ -248,23 +260,27 @@ fn words(groups: &[Value], jobs: &[Value], o: &Value, now: u64) -> Value {
             _ => "It keeps the same place, at its own default effort.".into(),
         }
     };
+    let days = (now.saturating_sub(o["at"].as_u64().unwrap_or(now))) / DAY;
+    let since = match days {
+        0 => "since today".into(),
+        1 => "since yesterday".into(),
+        n => format!("for {n} days"),
+    };
     let (title, facts) = match (str_of(o, "kind"), job) {
-        ("newer", Some(j)) => {
-            let days = (now.saturating_sub(o["at"].as_u64().unwrap_or(now))) / DAY;
-            let since = match days {
-                0 => "since today".into(),
-                1 => "since yesterday".into(),
-                n => format!("for {n} days"),
-            };
-            (
-                format!("{new} is new. Use it in place of {old} in {j}?"),
-                format!(
-                    "{agent} lists it {since}, a newer {} than the one in this list. {}",
-                    family_words(&new),
-                    keeps()
-                ),
-            )
-        }
+        ("draws", Some(j)) => (
+            format!("{new} makes images. Add it to {j}?"),
+            format!(
+                "{agent} lists it as making images {since}. It goes last in the list, at its own default effort."
+            ),
+        ),
+        ("newer", Some(j)) => (
+            format!("{new} is new. Use it in place of {old} in {j}?"),
+            format!(
+                "{agent} lists it {since}, a newer {} than the one in this list. {}",
+                family_words(&new),
+                keeps()
+            ),
+        ),
         ("mark", Some(j)) => (
             format!("{agent}'s default is now {new}. Use it in place of {old} in {j}?"),
             format!(
@@ -352,18 +368,23 @@ pub(super) fn open(data: &Path, groups: &[Value], t: &Value, r: &Value) -> io::R
         names.extend((models.iter()).map(|m| (str_of(m, "id").to_string(), m["name"].clone())));
         let ids: Vec<&Value> = models.iter().map(|m| &m["id"]).collect();
         let default = (models.iter().find(|m| m["default"] == true)).map(|m| &m["id"]);
-        saved["seen"][agent] =
-            json!({"ids": ids, "names": names, "default": default, "moved": moved});
+        let draws = models.iter().filter(|m| m["draws"] == true);
+        saved["seen"][agent] = json!({"ids": ids, "names": names, "default": default,
+            "moved": moved, "draws": draws.map(|m| &m["id"]).collect::<Vec<_>>()});
     }
     // Kept while it still fits: its job there and holding what it replaces, both models listed,
     // a mark's model still marked.
     kept.retain(|o| {
         let (from, to) = (str_of(o, "from"), str_of(o, "to"));
-        let marked = |m: &Value| o["kind"] != "mark" || m[str_of(o, "mark")] == true;
+        let (kind, adds) = (str_of(o, "kind"), o["kind"] == "draws");
+        let marked = |m: &Value| {
+            (kind != "mark" || m[str_of(o, "mark")] == true) && (!adds || m["draws"] == true)
+        };
         let fits = match o["job"].as_str() {
-            Some(n) => jobs::named(&jobs, n)
-                .is_some_and(|j| holds(j, from) && (o["kind"] == "alias" || !holds(j, to))),
-            None => !jobs.iter().any(|j| holds(j, to)),
+            Some(n) => jobs::named(&jobs, n).is_some_and(|j| {
+                (adds || holds(j, from)) && (o["kind"] == "alias" || !holds(j, to))
+            }),
+            None => !(jobs.iter().filter(|j| j["name"] != jobs::IMAGES)).any(|j| holds(j, to)),
         };
         fits && !gone(groups, to)
             && (o["job"].is_null() || !gone(groups, from))
@@ -434,14 +455,15 @@ pub(super) fn answer(data: &Path, groups: &[Value], id: &str, how: &str) -> io::
             .as_array_mut()
             .ok_or_else(|| io::Error::other("no entries"))?;
         let at = list.iter().position(|e| entry_key(e) == from).unwrap_or(0);
+        let (agent, model) = split(to);
         match o["kind"].as_str() {
+            Some("draws") => list.push(json!({"agent": agent, "model": model, "effort": null})),
             Some("results") => {
                 let mover = list.iter().position(|e| entry_key(e) == to).unwrap_or(at);
                 let e = list.remove(mover);
                 list.insert(at.min(mover), e);
             }
             Some("newer" | "mark") => {
-                let (agent, model) = split(to);
                 let effort = list[at]["effort"].clone();
                 let has = listed(groups, to).is_some_and(|m| {
                     (m["efforts"].as_array().into_iter().flatten()).any(|x| *x == effort)
