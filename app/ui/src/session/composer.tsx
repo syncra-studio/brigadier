@@ -27,7 +27,7 @@ import { useComposerCommands } from "./commands";
 import { payload, useComposerFiles } from "./files";
 import { NEW_SESSION, sendAsNew, usePutBack } from "./side";
 import { newId } from "./store";
-import { type ComposerRow, editedParts, inThread, liveOps, type Op, queueShown, steerOp, type Sub, toArgs } from "./queued";
+import { type ComposerRow, editedParts, inThread, judgedGone, liveOps, type Op, queueShown, steerOp, type Sub, toArgs } from "./queued";
 export type { ComposerRow };
 import { addArgs, again, answered, discard, draftArgs, go, keep, sendOp, useHanding, useOnItsWay } from "./sent";
 import { useGoingOf } from "./uncertain";
@@ -137,6 +137,13 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
   const onItsWay = useGoingOf(id).filter((each) => each.kind === "queue" && !each.removing); // Queue adds Rust may not hold, or holds unsettled (uncertain.ts).
   const lost = (qid: string) => onItsWay.find((each) => each.cid === qid);
   const { items, paused } = queueShown(row, rows, delivered, live, onItsWay);
+  // One the judge steered may leave Rust's queue before the thread has it: held in its place, before the paint.
+  const shownLast = useRef(items);
+  useLayoutEffect(() => {
+    const gone = judgedGone(shownLast.current, row, thread, live);
+    shownLast.current = items;
+    if (gone.length > 0) setOps((now) => [...now, ...gone]);
+  });
   const text = (qid: string) => row?.queue?.items.find((each) => each.id === qid)?.text ?? live.find((op) => op.qid === qid)?.text ?? "";
 
   const act = (op: Omit<Op, "key">, args: string[], fail?: (reply: Record<string, any>) => void, then?: (reply: Record<string, any>) => void) => {
