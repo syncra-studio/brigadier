@@ -16,7 +16,7 @@ import { OpeningRow, ROW, StepIcon, Words } from "./activity-row";
 import { InfoTip, WithTip } from "./tip";
 import { ToolBox } from "./tool";
 import { COMPACTION, switchWords, UNKNOWN_STEP } from "../../../../shared/words";
-import { answerWords, approvalWords, PARENT, questionWords } from "../../../../shared/cards";
+import { answersLine, answerWords, approvalWords, PARENT, questionWords } from "../../../../shared/cards";
 
 /** Hangs under a row's words on a hairline, from its icon. */
 
@@ -159,7 +159,7 @@ export function QuestionRow({
       }
     >
       {icon}
-      <Words verb={verb} />
+      <Words verb={verb} object={answersLine(items, answers, answer)} />
     </OpeningRow>
   );
 }

@@ -2,7 +2,7 @@
 // after composer/approval.tsx's describe and decision-parts.tsx's ToolBox, ActionFileList and CodeSpans.
 import { type ComponentType, Fragment, type ReactNode, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
-import { answerWords, approvalSubject, approvalWords, ASKED, type AskWords, askWords, PARENT, type PendingApproval, type PendingQuestion, questionWords } from "../../../../app/shared/cards";
+import { answersLine, answerWords, approvalSubject, approvalWords, ASKED, type AskWords, askWords, PARENT, type PendingApproval, type PendingQuestion, questionWords } from "../../../../app/shared/cards";
 import type { ApprovalAction, Item, SentFile, Turn } from "../../../../app/shared/thread";
 import { Chat, Commit, Cursor, Dock, Globe, type IconProps, Key, PencilSquare, QuestionMarkCircle, Sparkle, Tools } from "../../../../app/ui/src/icons";
 import { color, fontWeight, mono, radius, space, text } from "../../theme";
@@ -174,7 +174,7 @@ export function QuestionRow({ item, turn }: { item: Extract<Item, { kind: "quest
   return (
     <Opening
       keep={item.id}
-      label={verb}
+      label={`${verb} ${answersLine(items, answers, item.answer)}`}
       detail={
         <View style={{ gap: space(3), paddingTop: space(2), paddingBottom: space(1) }}>
           {pairs.map((pair, at) => (
@@ -188,7 +188,7 @@ export function QuestionRow({ item, turn }: { item: Extract<Item, { kind: "quest
       }
     >
       {icon}
-      <Words verb={verb} />
+      <Words verb={verb} object={answersLine(items, answers, item.answer)} />
     </Opening>
   );
 }
