@@ -134,6 +134,10 @@ pub(super) fn helper(data: &Path, retry: Option<Duration>, ask: Option<&str>) ->
     thread::spawn(move || {
         // Its final signature check under no lock, so status and Off never wait on it.
         let done = download(&data, &m).and_then(|()| verify(&app));
+        // One that fails it goes, so it reads as failed and not as a helper to launch.
+        if done.is_err() {
+            let _ = app.parent().map(fs::remove_dir_all);
+        }
         // Running until it has launched the one it pinned, but FETCH held only for moments: an
         // ask that lands meanwhile is carried, and one after it took its own is launched after.
         let start = start_guard();

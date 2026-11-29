@@ -154,7 +154,6 @@ export function ComputerUsePage() {
                   {said}
                 </div>
                 {bar && <ProgressLine title={WORDS.downloading} done={status.done ?? 0} total={status.size!} meta={`${Math.floor(((status.done ?? 0) * 100) / status.size!)}%`} />}
-                {said === null && row.description}
               </>
             }
             error={save.error ?? (stage === "failed" ? status?.error : null) ?? read.error}

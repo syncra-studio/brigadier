@@ -11,6 +11,8 @@ use std::time::{Duration, Instant};
 /// the download's own take it, and so do the switch's write and a helper's connecting, so Off never
 /// lands between them. The signature check comes before it, so neither Off nor status waits on one.
 static START: Mutex<()> = Mutex::new(());
+/// What the last launch asked macOS for.
+static LAST_ASK: Mutex<Option<String>> = Mutex::new(None);
 
 /// START, held: only `start_guard` makes one, so what takes it can only run under START.
 pub(crate) struct Starting {
@@ -36,6 +38,7 @@ pub(super) fn relaunch(data: &Path, seen: Option<Instant>) -> io::Result<()> {
 /// The cached helper, its signature checked again: one that fails it goes and downloads afresh,
 /// carrying `ask` to the download's own launch.
 fn start_checked(data: &Path, ask: Option<&str>, seen: Option<Option<Instant>>) -> io::Result<()> {
+    let since = Instant::now();
     if !on(data) {
         return Err(io::Error::other(verbs::OFF));
     }
@@ -47,6 +50,12 @@ fn start_checked(data: &Path, ask: Option<&str>, seen: Option<Option<Instant>>) 
     }
     let start = start_guard();
     if seen.is_some_and(|seen| *lock(&HUB.launched) != seen) {
+        return Ok(());
+    }
+    // Another launch landed while this one checked the signature, asking as much: it stands.
+    let had = lock(&LAST_ASK).clone();
+    let covered = had.as_deref() == Some("all") || had.as_deref() == ask;
+    if ask.is_some() && covered && lock(&HUB.launched).is_some_and(|at| at > since) {
         return Ok(());
     }
     open_helper(&start, data, &app, ask)
@@ -67,10 +76,19 @@ pub(super) fn open_helper(
     }
     end_helpers(data);
     *lock(&HUB.launched) = Some(Instant::now());
+    *lock(&LAST_ASK) = ask.map(String::from);
     if let Some(ask) = ask {
-        let mut asked = lock(&HUB.asked);
-        asked.0 |= ask != "screenRecording";
-        asked.1 |= ask != "accessibility";
+        let (a, s) = asked(data);
+        let both = [
+            (a || ask != "screenRecording", "accessibility"),
+            (s || ask != "accessibility", "screenRecording"),
+        ];
+        let words: Vec<&str> = both
+            .iter()
+            .filter(|(yes, _)| *yes)
+            .map(|(_, w)| *w)
+            .collect();
+        let _ = std::fs::write(data.join("computer").join("asked"), words.join(" "));
     }
     let mut open = Command::new("/usr/bin/open");
     open.stderr(std::process::Stdio::null());
@@ -87,6 +105,16 @@ pub(super) fn open_helper(
             "macOS couldn't open Brigadier Computer Use.",
         )),
     }
+}
+
+/// The grants a helper was launched to ask macOS for, ever, as `<data>/computer/asked` keeps them:
+/// Accessibility, Screen Recording. macOS asks once, so the page's step opens System Settings after.
+pub(super) fn asked(data: &Path) -> (bool, bool) {
+    let kept = std::fs::read_to_string(data.join("computer").join("asked")).unwrap_or_default();
+    (
+        kept.contains("accessibility"),
+        kept.contains("screenRecording"),
+    )
 }
 
 /// Ends every helper run from this data's downloads, also one opened that hasn't connected yet.

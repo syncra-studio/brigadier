@@ -60,9 +60,6 @@ struct Hub {
     changed: Condvar,
     /// When the helper was last launched.
     launched: Mutex<Option<Instant>>,
-    /// The grants a helper was launched to ask macOS for, in this daemon's life: Accessibility,
-    /// Screen Recording. macOS asks once, so the page's step opens System Settings after.
-    asked: Mutex<(bool, bool)>,
     /// The grants as the driver last said: Accessibility, Screen Recording.
     grants: Mutex<Option<(bool, bool)>>,
     /// The sessions whose agent cursor was last told to hide [D956].
@@ -216,7 +213,7 @@ fn waited(
     wait: Duration,
     cancel: &dyn Fn() -> bool,
 ) -> Result<Result<Value, String>, Fail> {
-    ready(data)?;
+    ready(data, cancel)?;
     if let Some(session) = args.get("session").filter(|_| name != SHOW_CURSOR) {
         sync_cursor(data, session, cancel);
         // The caller went while it waited: the action isn't sent.
@@ -261,7 +258,7 @@ pub(crate) fn own(
     params: Value,
     cancel: &dyn Fn() -> bool,
 ) -> Result<Result<Value, String>, Fail> {
-    ready(data)?;
+    ready(data, cancel)?;
     if let Some(why) = verbs::still::closed(method, &params) {
         return Err(Fail::NotSent(why));
     }
@@ -272,13 +269,14 @@ pub(crate) fn own(
     })
 }
 
-/// The helper is up and its driver answers, launched if it isn't; else why not.
-fn ready(data: &Path) -> Result<(), Fail> {
+/// The helper is up and its driver answers, launched if it isn't; else why not. One that has to
+/// download afresh (its cached copy failed its check) is waited on as a first call's is.
+fn ready(data: &Path, cancel: &dyn Fn() -> bool) -> Result<(), Fail> {
     // Turned off while a call waited: nothing more is sent [D912].
     if !on(data) {
         return Err(Fail::NotSent(verbs::OFF.into()));
     }
-    let started = Instant::now();
+    let mut started = Instant::now();
     let mut link = lock(&HUB.link);
     loop {
         if link.ready {
@@ -288,6 +286,8 @@ fn ready(data: &Path) -> Result<(), Fail> {
         if launched.is_none_or(|at| at.elapsed() > START_WAIT) {
             drop(link);
             relaunch(data, launched).map_err(|e| Fail::NotSent(e.to_string()))?;
+            fetch::need(data, &|| !cancel()).map_err(Fail::NotSent)?;
+            started = Instant::now();
             link = lock(&HUB.link);
             continue;
         }
@@ -380,7 +380,9 @@ pub(crate) fn grants(data: &Path) -> Result<(bool, bool), Fail> {
     let stale = launched.is_none_or(|at| at.elapsed() > RECHECK);
     // A restart drops the driver's reads, so never under a session or a test that holds the computer.
     if !(both.0 && both.1) && stale && verbs::holder().is_none() && !verbs::testing() {
-        let _ = relaunch(data, launched);
+        // Behind, so the read (and status behind it) never waits on the signature check.
+        let data = data.to_path_buf();
+        std::thread::spawn(move || relaunch(&data, launched));
     }
     Ok(both)
 }
