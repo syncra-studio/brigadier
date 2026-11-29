@@ -181,7 +181,8 @@ export function SettingsNav({ current }: { current: string }) {
           )
         ) : (
           SETTINGS_GROUPS.map((group) => (
-            <NavSection key={group} title={group === "end" ? undefined : group}>
+            // Windows and Linux aren't a Mac.
+            <NavSection key={group} title={group === "This Mac" && window.brigadier?.platform !== "darwin" ? "This computer" : group}>
               <NavList>
                 {SETTINGS_PAGES.filter((page) => page.group === group).map((page) => {
                   const Icon = page.icon;

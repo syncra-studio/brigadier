@@ -1,4 +1,4 @@
-// Mockup fixture, not the app: three regroupings of Settings' sidebar (?v=A|B|C), drawn with the real nav parts.
+// Mockup fixture, not the app: the regrouping of Settings' sidebar picked (B), drawn with the real nav parts.
 import { type ComponentType, useState } from "react";
 import { createRoot } from "react-dom/client";
 
@@ -25,28 +25,12 @@ const P = {
 
 type Group = { title?: string; pages: Page[] };
 const VARIANTS: Record<string, Group[]> = {
-  // Agents split by what each page is about: the models, what they can use, the phone.
-  A: [
-    { title: "Personal", pages: [P.general, P.configuration, P.shortcuts] },
-    { title: "Models", pages: [P.providers, P.routing] },
-    { title: "Tools", pages: [P.plugins, P.git, P.computerUse] },
-    { title: "Devices", pages: [P.connections] },
-    { title: "Browser & Data", pages: [P.browser, P.browserImport, P.storage] },
-    { pages: [P.archived] },
-  ],
   // Agents keeps only the agents' own pages; what reaches outside the app moves to "This Mac".
   B: [
     { title: "Personal", pages: [P.general, P.configuration, P.shortcuts] },
     { title: "Agents", pages: [P.providers, P.routing, P.plugins] },
     { title: "This Mac", pages: [P.git, P.computerUse, P.browser, P.connections] },
     { title: "Data", pages: [P.browserImport, P.storage, P.archived] },
-  ],
-  // Four even groups of three or four, the phone beside your own settings.
-  C: [
-    { title: "You", pages: [P.general, P.configuration, P.shortcuts, P.connections] },
-    { title: "AI", pages: [P.providers, P.routing, P.plugins, P.computerUse] },
-    { title: "Workspace", pages: [P.git, P.browser, P.browserImport] },
-    { title: "Data", pages: [P.storage, P.archived] },
   ],
 };
 
@@ -97,5 +81,4 @@ function Mock({ groups }: { groups: Group[] }) {
   );
 }
 
-const variant = new URLSearchParams(location.search).get("v") ?? "A";
-createRoot(document.getElementById("root")!).render(<Mock groups={VARIANTS[variant] ?? VARIANTS.A!} />);
+createRoot(document.getElementById("root")!).render(<Mock groups={VARIANTS.B!} />);

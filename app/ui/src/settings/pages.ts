@@ -23,8 +23,8 @@ import { STORAGE_ROWS, StoragePage } from "./storage";
 /** A row search finds; `section` is the part of the page it sits in. */
 export type SettingsRowCopy = { readonly label: string; readonly description?: string; readonly section?: string };
 
-/** A group of the nav; "end" is the last, set apart by its gap alone. */
-type SettingsGroup = "Personal" | "Agents" | "Browser & Data" | "end";
+/** A group of the nav: the agents' own pages, then what reaches outside the app ("This Mac"), then what it keeps. */
+type SettingsGroup = "Personal" | "Agents" | "This Mac" | "Data";
 
 export type SettingsPageId = "general" | "configuration" | "shortcuts" | "providers" | "plugins" | "routing" | "git" | "computerUse" | "connections" | "browser" | "browserImport" | "storage" | "archived";
 
@@ -40,27 +40,27 @@ type SettingsPageEntry = {
   rows: readonly SettingsRowCopy[];
 };
 
-export const SETTINGS_GROUPS: readonly SettingsGroup[] = ["Personal", "Agents", "Browser & Data", "end"];
+export const SETTINGS_GROUPS: readonly SettingsGroup[] = ["Personal", "Agents", "This Mac", "Data"];
 
 export const SETTINGS_PAGES: readonly SettingsPageEntry[] = [
   { id: "general", label: "General", icon: SettingsCog, group: "Personal", component: GeneralPage, rows: Object.values(GENERAL_ROWS) },
   { id: "configuration", label: "Configuration", icon: SettingsSlider, group: "Personal", component: ConfigurationPage, rows: Object.values(CONFIGURATION_ROWS) },
   { id: "shortcuts", label: "Keyboard shortcuts", icon: KeyboardShortcut, group: "Personal", component: ShortcutsPage, rows: SHORTCUTS_ROWS },
   { id: "providers", label: "Providers", formerly: ["Accounts", "Usage", "Switching"], icon: RobotHead, group: "Agents", component: ProvidersPage, rows: Object.values(PROVIDERS_ROWS) },
-  { id: "plugins", label: "Plugins", icon: Plugin, group: "Agents", component: PluginsSettings, rows: Object.values(PLUGINS_ROWS) },
   { id: "routing", label: "Routing", formerly: ["Who does what"], icon: Shuffle, group: "Agents", component: RoutingSettings, rows: Object.values(ROUTING_ROWS) },
-  { id: "git", label: "Git", icon: Branch, group: "Agents", component: GitPage, rows: Object.values(GIT_ROWS) },
+  { id: "plugins", label: "Plugins", icon: Plugin, group: "Agents", component: PluginsSettings, rows: Object.values(PLUGINS_ROWS) },
+  { id: "git", label: "Git", icon: Branch, group: "This Mac", component: GitPage, rows: Object.values(GIT_ROWS) },
   // The helper drives macOS apps through Accessibility: macOS only.
   ...(window.brigadier?.platform === "darwin"
-    ? [{ id: "computerUse", label: "Computer use", icon: Cursor, group: "Agents", component: ComputerUsePage, rows: Object.values(COMPUTER_USE_ROWS) } as const]
+    ? [{ id: "computerUse", label: "Computer use", icon: Cursor, group: "This Mac", component: ComputerUsePage, rows: Object.values(COMPUTER_USE_ROWS) } as const]
     : []),
+  { id: "browser", label: "Browser", icon: Globe, group: "This Mac", component: BrowserPage, rows: Object.values(BROWSER_ROWS) },
   // Phones controlling this Mac.
-  { id: "connections", label: "Connections", icon: Plug, group: "Agents", component: ConnectionsPage, rows: Object.values(CONNECTIONS_ROWS) },
-  { id: "browser", label: "Browser", icon: Globe, group: "Browser & Data", component: BrowserPage, rows: Object.values(BROWSER_ROWS) },
+  { id: "connections", label: "Connections", icon: Plug, group: "This Mac", component: ConnectionsPage, rows: Object.values(CONNECTIONS_ROWS) },
   // Importing reads other browsers' profiles, each system's own way (crates/browser-data).
-  { id: "browserImport", label: "Import Browser Data", icon: Download, group: "Browser & Data", component: BrowserImportPage, rows: Object.values(BROWSER_IMPORT_ROWS) },
-  { id: "storage", label: "Storage", icon: Storage, group: "Browser & Data", component: StoragePage, rows: Object.values(STORAGE_ROWS) },
-  { id: "archived", label: "Archived", icon: Archive, group: "end", component: ArchivedPage, rows: Object.values(ARCHIVED_ROWS) },
+  { id: "browserImport", label: "Import Browser Data", icon: Download, group: "Data", component: BrowserImportPage, rows: Object.values(BROWSER_IMPORT_ROWS) },
+  { id: "storage", label: "Storage", icon: Storage, group: "Data", component: StoragePage, rows: Object.values(STORAGE_ROWS) },
+  { id: "archived", label: "Archived", icon: Archive, group: "Data", component: ArchivedPage, rows: Object.values(ARCHIVED_ROWS) },
 ];
 
 /** The page a route names (`providers/<agent>` is Providers). */
