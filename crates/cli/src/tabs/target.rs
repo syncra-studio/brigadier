@@ -89,7 +89,9 @@ impl super::Tabs {
             tabs.iter().rposition(mine).map_or(none, |at| at + 1)
         };
         match self.at(tab).filter(|&at| self.tabs[at].kind == "browser") {
-            Some(at) if mine(&self.tabs[at]) => self.tabs[at].mockup |= mockup && !self.tabs[at].given,
+            Some(at) if mine(&self.tabs[at]) => {
+                self.tabs[at].mockup |= mockup && !self.tabs[at].given
+            }
             // Dropped inside or beside its group, it stays where it was let go, as Chrome's.
             Some(at)
                 if self.tabs[at.saturating_sub(1)..(at + 2).min(self.tabs.len())]

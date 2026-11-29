@@ -87,9 +87,9 @@ impl Thread {
                     self.over.remove(id);
                 }
                 let at = self.items.len().checked_sub(1);
-                let joins = at
-                    .and_then(|at| self.items.get(at))
-                    .is_some_and(|r| r["kind"] == "team" && r["word"] == "started" && r["hidden"] != true);
+                let joins = at.and_then(|at| self.items.get(at)).is_some_and(|r| {
+                    r["kind"] == "team" && r["word"] == "started" && r["hidden"] != true
+                });
                 if let Some(at) = at.filter(|_| joins) {
                     if let Some(w) = self.items[at]["workers"].as_array_mut() {
                         w.push(item["id"].clone());

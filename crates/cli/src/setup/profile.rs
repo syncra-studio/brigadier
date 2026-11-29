@@ -52,7 +52,8 @@ pub(super) fn profile(data: &Path, args: &[String]) -> io::Result<Value> {
         p["name"] = name.trim().chars().take(80).collect::<String>().into();
     }
     // Not the name's own word: a name of `--tour` is a name.
-    let has = |f: &str| (0..args.len()).any(|i| args[i] == f && (i == 0 || args[i - 1] != "--name"));
+    let has =
+        |f: &str| (0..args.len()).any(|i| args[i] == f && (i == 0 || args[i - 1] != "--name"));
     if has("--git-writer") {
         let value = flag(args, "--git-writer").ok_or_else(|| io::Error::other(crate::USAGE))?;
         p["git_writer"] = json!(writer::parse_choice(serde_json::from_str(value)?)?);
