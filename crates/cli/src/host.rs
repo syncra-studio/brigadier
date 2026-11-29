@@ -349,11 +349,13 @@ fn create(data: &Path, id: &str, args: &[String]) -> io::Result<Value> {
         return Err(io::Error::other("A pull request needs a title."));
     }
     let seen = (wrote && changes).then(|| pr.fingerprint());
+    let mut commit_written = None;
     if wrote {
         // What will be committed, so what the PR will hold: the tree `seen` names [D1162].
         let tree = (seen.as_ref().filter(|_| commit).cloned().flatten())
             .and_then(|s| s.split_once(' ').map(|(_, tree)| tree.to_string()));
-        let (t, m) = match written(data, id, &pr.changes(learned, tree.as_deref())) {
+        let changes = pr.house(learned) + &pr.changes(learned, tree.as_deref());
+        let (t, m, c) = match super::commit::written(data, id, &changes, commit) {
             Ok(text) => text,
             // A failed write leaves git's text to edit, and the commit and push to the user [D1222].
             Err(e) => {
@@ -370,6 +372,7 @@ fn create(data: &Path, id: &str, args: &[String]) -> io::Result<Value> {
         if message.is_empty() {
             message = m;
         }
+        commit_written = c;
     }
     let fence = match changes {
         true => {
@@ -390,9 +393,10 @@ fn create(data: &Path, id: &str, args: &[String]) -> io::Result<Value> {
         }
         false => None,
     };
-    let commit_message = match message.is_empty() {
-        true => title.clone(),
-        false => format!("{title}\n\n{message}"),
+    let commit_message = match (commit_written, message.is_empty()) {
+        (Some(written), _) => written,
+        (None, true) => title.clone(),
+        (None, false) => format!("{title}\n\n{message}"),
     };
     pr.create(
         &host::Create {
@@ -408,42 +412,6 @@ fn create(data: &Path, id: &str, args: &[String]) -> io::Result<Value> {
         },
         fence,
     )
-}
-
-/// A PR's title and description, by the message writer from what the branch changes [D1029].
-fn written(data: &Path, id: &str, changes: &str) -> io::Result<(String, String)> {
-    let spec = core::load(data, id)?;
-    let mut f = core::fold(&spec.dir, true)?.fold;
-    // One gone, off, hidden or barred leaves it to the session's own agent [D1224].
-    let chosen = super::commit::chosen(data);
-    if let Some(c) = &chosen
-        && !f.accounts.contains_key(&c.backend)
-    {
-        let backend = c.backend.clone();
-        let on = super::accounts::starting(
-            data,
-            core::Spec {
-                backend,
-                ..spec.clone()
-            },
-        );
-        f.accounts
-            .extend(on.starts_on.map(|id| (c.backend.clone(), id)));
-    }
-    let active = core::writer::writing(&spec.dir)?;
-    active.lock_shared()?;
-    let prompt = format!(
-        "Write a pull request title on the first line (under 72 characters), then a blank line, \
-         then a short description of what changed and why. Reply with only that. You have no tools: \
-         everything you need is below.{}\n\n{changes}",
-        core::writer::pr_rules().map_or(String::new(), |r| format!("\n\n{r}"))
-    );
-    let (reply, _) = super::commit::written_for(data, &spec, &f, &active, chosen.as_ref(), |_| {
-        prompt.clone()
-    })
-    .map_err(|why| io::Error::other(format!("Couldn't write the title: {why}")))?;
-    let (title, body) = reply.trim().split_once('\n').unwrap_or((reply.trim(), ""));
-    Ok((title.trim().to_string(), body.trim().to_string()))
 }
 
 /// The Actions tab's [D264]: runs by GitHub's search words (`--kept`: their last reads), a run's

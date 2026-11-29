@@ -136,6 +136,11 @@ fn rules(what: &str) -> Option<String> {
     }
 }
 
+/// How a commit message is written, while the user's style says.
+pub fn commit_rules() -> Option<String> {
+    rules("commit")
+}
+
 /// How a pull request's title and description are written, while the user's style says.
 pub fn pr_rules() -> Option<String> {
     rules("pr")
@@ -147,7 +152,7 @@ pub fn style(commits: &str) -> String {
     let commits = commits.trim();
     let way = commits.strip_suffix(NO_ATTRIBUTION).unwrap_or(commits);
     let no = if omit_coauthors() { NO_ATTRIBUTION } else { "" };
-    let mut text = match rules("commit") {
+    let mut text = match commit_rules() {
         None => format!("{way}{no}"),
         Some(r) => format!(
             "Commit messages (the user's setting, over the repo's): {r}\n{}",
@@ -163,8 +168,14 @@ pub fn style(commits: &str) -> String {
     text.trim_end().to_string()
 }
 
-/// Writer text without co-author trailers or generated-with lines [D16].
+/// Writer text without co-author trailers that name an agent (people's stay) or generated-with
+/// lines [D16]. An agent is named by its adapter's name or label, so none is listed here.
 pub fn without_attribution(message: &str) -> String {
+    // The test agent's word ("fake") would catch people's names.
+    let agents: Vec<String> = (crate::adapters::all().iter())
+        .filter(|a| a.name() != "fake")
+        .flat_map(|a| [a.name().to_lowercase(), a.label().to_lowercase()])
+        .collect();
     message
         .lines()
         .filter(|line| {
@@ -172,7 +183,8 @@ pub fn without_attribution(message: &str) -> String {
                 .trim()
                 .trim_start_matches(['🤖', '*', '_', '[', '>', '-', ' ', '\t'])
                 .to_ascii_lowercase();
-            !line.starts_with("co-authored-by:") && !line.starts_with("generated with ")
+            let ai = agents.iter().any(|a| line.contains(a.as_str()));
+            !(line.starts_with("co-authored-by:") && ai) && !line.starts_with("generated with ")
         })
         .collect::<Vec<_>>()
         .join("\n")
