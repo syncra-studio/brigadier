@@ -8,6 +8,7 @@ import { Select } from "../components/select";
 import { Skeleton } from "../components/skeleton";
 import { Folder, MagnifyingGlassSearch, Plus, XCircleFilled } from "../icons";
 import { StickyNote } from "../icons/tab";
+import { useDaemon } from "../daemon";
 import { useNoteChanges } from "../note/run";
 import { useProjects, type Shown } from "../projects/projects";
 import { daemonRun, failure } from "../session/composer";
@@ -90,6 +91,8 @@ function useNotes(projects: string[], query: string): { rows: NoteRow[] | null; 
   const [version, setVersion] = useState(0);
   useNoteChanges(useCallback(() => setVersion((n) => n + 1), []));
   const key = projects.join("\n");
+  // Read again once Rust is back: a read while it was away only says so.
+  const { daemon } = useDaemon();
   useEffect(() => {
     let live = true;
     const words = query.trim();
@@ -107,7 +110,7 @@ function useNotes(projects: string[], query: string): { rows: NoteRow[] | null; 
       live = false;
       window.clearTimeout(timer);
     };
-  }, [key, query, version]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [key, query, version, daemon]); // eslint-disable-line react-hooks/exhaustive-deps
   return read;
 }
 

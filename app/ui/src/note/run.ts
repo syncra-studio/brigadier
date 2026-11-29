@@ -3,6 +3,7 @@ import { createContext, useCallback, useContext, useEffect } from "react";
 import { useHomeProject } from "../home/start";
 import { daemonRun } from "../session/composer";
 import { HOME } from "../shell/tab-store";
+import type { ModelChoice } from "../../../shared/session/model";
 
 // What changed a note, so each other view of it reads it again: its tab, the notes column, the New tab [D922].
 const listeners = new Set<(note: string, from: unknown) => void>();
@@ -17,14 +18,15 @@ export function useNoteChanges(onChange: (note: string) => void, self?: unknown)
   }, [onChange, self]);
 }
 
-/** The project whose notes Home's note views read: the Notes page's open note's, over the one Home shows. */
-export const NotesProject = createContext<string | undefined>(undefined);
+/** On the Notes page: the open note's project, whose notes Home's note views read over the one Home shows, and the
+ *  model its chat starts on. */
+export const NotesProject = createContext<{ project: string; model: ModelChoice | null } | undefined>(undefined);
 
 /** The project a note view of `owner` names with `--project`: Home's only. */
 export function useNotesProject(owner: string): string | null {
   const home = useHomeProject();
   const page = useContext(NotesProject);
-  return owner === HOME ? (page ?? home?.id ?? null) : null;
+  return owner === HOME ? (page?.project ?? home?.id ?? null) : null;
 }
 
 /**

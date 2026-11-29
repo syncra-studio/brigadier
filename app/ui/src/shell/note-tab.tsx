@@ -42,7 +42,7 @@ type Read = Content & { revision: string; chat: string | null };
 const readOf = (reply: Record<string, any>): Read => ({ ...splitHead(reply.head), body: reply.body, revision: reply.revision, chat: reply.chat ?? null });
 
 /** On the Notes page, no tab: what takes a tab's moves, the sidebar its notes column [D913]. */
-export type NotePage = { open: (note: string) => void; gone: () => void };
+export type NotePage = { open: (note: string) => void; gone: () => void; hold: (leave: (go: () => void) => void) => () => void };
 
 /**
  * A project's note as the old app's page in a tab: its emoji over its body, named by its first line until renamed
@@ -128,6 +128,9 @@ export function NoteTab({ owner, note, tabId, active, page }: { owner: string; n
     if (!active) keep();
   }, [active, keep]);
   useEffect(() => keep, [keep]);
+  // The page's sidebar opens another note as the column does: once this one's edit is kept.
+  const hold = page?.hold;
+  useEffect(() => hold?.((go) => (keep(), void writes.current.then(() => pending.current === null && go()))), [hold, keep]);
   useEffect(() => {
     if (read && "revision" in read && base.current === null) take(read);
   }, [read, take]);
