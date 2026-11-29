@@ -62,6 +62,11 @@ function fakeDaemon() {
       at.tabs = at.tabs.filter((each) => each.id !== id);
       if (at.active === id) at.active = "chat";
     }
+    if (verb === "move" && id) {
+      const at = places.get(owner)!;
+      const from = at.tabs.findIndex((each) => each.id === id);
+      if (from >= 0) at.tabs.splice(Number(args[3]), 0, ...at.tabs.splice(from, 1));
+    }
     if (verb === "open") {
       const made = tab(args[2] as Tab["kind"], args[3]);
       at.tabs.push(made);
