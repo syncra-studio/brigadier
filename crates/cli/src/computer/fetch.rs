@@ -3,7 +3,7 @@
 //! folder, so it's trusted as the daemon is. One download at a time, to `<data>/computer/<sha256>/`,
 //! which only appears whole; no other copy is ever used in its place.
 
-use super::{launch, lock, on};
+use super::{lock, on, open_helper, start_guard};
 use brigadier_core::adapters::setup;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -67,9 +67,10 @@ static TEAM: LazyLock<Option<String>> = LazyLock::new(|| {
 
 enum State {
     Idle,
-    /// Bytes so far, and what to ask macOS for once it's done.
+    /// Bytes so far of the zip it pinned at its start, and what to ask macOS for once it's done.
     Running {
         done: u64,
+        size: u64,
         ask: Option<String>,
     },
     Failed(String, Instant),
@@ -95,34 +96,42 @@ pub(super) fn helper(data: &Path, retry: Option<Duration>, ask: Option<&str>) ->
     let Some(m) = manifest() else {
         return Helper::Absent;
     };
+    let mut state = lock(&FETCH);
+    // A download is the helper until it has launched the one it pinned, so nothing starts another.
+    if let State::Running {
+        done,
+        size,
+        ask: carried,
+    } = &mut *state
+    {
+        if ask.is_some() {
+            *carried = ask.map(String::from);
+        }
+        return Helper::Downloading {
+            done: *done,
+            size: *size,
+        };
+    }
     let app = data.join("computer").join(&m.sha256).join(APP);
     if app.is_dir() {
         return Helper::Ready(app);
     }
-    let mut state = lock(&FETCH);
-    match &mut *state {
-        State::Running { done, ask: carried } => {
-            if ask.is_some() {
-                *carried = ask.map(String::from);
-            }
-            return Helper::Downloading {
-                done: *done,
-                size: m.size,
-            };
-        }
-        State::Failed(why, at) if retry.is_none_or(|r| at.elapsed() < r) => {
-            return Helper::Failed(why.clone());
-        }
-        _ => {}
+    if let State::Failed(why, at) = &*state
+        && retry.is_none_or(|r| at.elapsed() < r)
+    {
+        return Helper::Failed(why.clone());
     }
     *state = State::Running {
         done: 0,
+        size: m.size,
         ask: ask.map(String::from),
     };
     drop(state);
     let (data, size) = (data.to_path_buf(), m.size);
     thread::spawn(move || {
         let done = download(&data, &m);
+        // From taking its ask to its open, so Off, an ask or another start can't land between.
+        let _start = start_guard();
         let mut state = lock(&FETCH);
         let State::Running { ask, .. } = std::mem::replace(&mut *state, State::Idle) else {
             return;
@@ -134,7 +143,7 @@ pub(super) fn helper(data: &Path, retry: Option<Duration>, ask: Option<&str>) ->
             }
             Ok(()) if on(&data) => {
                 drop(state);
-                let _ = launch(&data, ask.as_deref());
+                let _ = open_helper(&data, &app, ask.as_deref());
             }
             Ok(()) => {}
         }
