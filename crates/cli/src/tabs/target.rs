@@ -28,7 +28,7 @@ pub(crate) fn relative(data: &Path, id: &str, target: String) -> io::Result<Stri
     }
 }
 
-/// A file, PR, attachment, note, browser and mockup tab need their target, a Review tab may have one (its file), every other kind refuses one. A
+/// A file, PR, attachment, note and browser tab need their target, a Review tab may have one (its file), every other kind refuses one. A
 /// file's is its file, relative and staying in the session's checkout; a PR's is its number, written plainly so one
 /// PR is one tab [D1032].
 pub(crate) fn check_target(kind: &str, target: Option<&str>) -> io::Result<()> {
@@ -46,7 +46,7 @@ pub(crate) fn check_target(kind: &str, target: Option<&str>) -> io::Result<()> {
         ("attachment", Some(target)) => target.split_once('/').is_some_and(|(id, name)| {
             core::check_id(id).is_ok() && !name.is_empty() && !name.contains(['/', '\0'])
         }),
-        ("note" | "mockup" | "workers" | "subagents", Some(id)) => core::check_id(id).is_ok(),
+        ("note" | "workers" | "subagents", Some(id)) => core::check_id(id).is_ok(),
         // A web page only: no file: or other scheme opens in the browser [D506].
         ("browser", Some(url)) => {
             url.len() <= URL_MAX
@@ -56,7 +56,7 @@ pub(crate) fn check_target(kind: &str, target: Option<&str>) -> io::Result<()> {
                         .is_some_and(|start| start.eq_ignore_ascii_case(scheme))
                 })
         }
-        ("file" | "pr" | "attachment" | "note" | "browser" | "mockup", None) => false,
+        ("file" | "pr" | "attachment" | "note" | "browser", None) => false,
         (_, target) => target.is_none(),
     };
     if ok {
@@ -72,25 +72,27 @@ pub(crate) fn check_target(kind: &str, target: Option<&str>) -> io::Result<()> {
 impl super::Tabs {
     /// An agent's browser tab: opened at the end of its group, else of the strip, with the front
     /// left as it is; or one it goes on in, or is given, now worked by `driver` and moved to its
-    /// group's end, so a driver's tabs stay one group, as Chrome's [D516 D894 D909]. A mockup
-    /// worker's own are drawn in its Mockup tab, out of the strip.
+    /// group's end, so a driver's tabs stay one group, as Chrome's [D516 D894 D909]. A mockup's
+    /// variant workers' tabs are its `group`, one group for them all.
     pub(super) fn drive(
         &mut self,
         tab: &str,
         url: &str,
         driver: &str,
-        mockup: bool,
+        group: Option<String>,
     ) -> io::Result<()> {
         core::check_id(tab)?;
         core::check_id(driver)?;
         check_target("browser", Some(url))?;
-        let mine = |t: &super::Tab| t.driver.as_deref() == Some(driver);
+        let mine = |t: &super::Tab| match &group {
+            Some(g) => t.group.as_ref() == Some(g),
+            None => t.driver.as_deref() == Some(driver) && t.group.is_none(),
+        };
         let end = |tabs: &[super::Tab], none: usize| {
             tabs.iter().rposition(mine).map_or(none, |at| at + 1)
         };
         match self.at(tab).filter(|&at| self.tabs[at].kind == "browser") {
-            Some(at) if mine(&self.tabs[at]) => {
-                self.tabs[at].mockup |= mockup && !self.tabs[at].given
+            Some(at) if mine(&self.tabs[at]) && self.tabs[at].driver.as_deref() == Some(driver) => {
             }
             // Dropped inside or beside its group, it stays where it was let go, as Chrome's.
             Some(at)
@@ -99,10 +101,12 @@ impl super::Tabs {
                     .any(mine) =>
             {
                 self.tabs[at].driven(driver);
+                self.tabs[at].group.clone_from(&group);
             }
             Some(at) => {
                 let mut given = self.tabs.remove(at);
                 given.driven(driver);
+                given.group.clone_from(&group);
                 self.tabs.insert(end(&self.tabs, at), given);
             }
             None if !self.exists(tab) => {
@@ -112,7 +116,7 @@ impl super::Tabs {
                     opener: self.active.clone(),
                     target: Some(url.into()),
                     driver: Some(driver.into()),
-                    mockup,
+                    group: group.clone(),
                     ..Default::default()
                 };
                 self.tabs.insert(end(&self.tabs, self.tabs.len()), made);

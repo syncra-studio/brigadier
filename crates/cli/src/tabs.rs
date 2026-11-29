@@ -5,6 +5,7 @@
 //! newer word from an older one after a lost reply [D30, D71].
 
 mod home;
+pub(crate) mod mockup;
 pub(crate) mod target;
 pub(crate) mod terminal;
 
@@ -25,9 +26,9 @@ const CHAT: &str = "chat";
 /// number, or `list` for the session's PRs [D205]; the Review diff [D1014, D1032]; an attachment, `<id>/<its name>`, as the old app opened a
 /// pasted text or a text file in a tab, and now every file that isn't an image [D2098, D2104]; the
 /// card's Background history [D200]; a note, by its id [D244]; the session repository's Actions [D264]; a web page, by
-/// its address [D2002]; a mockup, by its worker [D2066]; the Workers and Subagents tabs, on
-/// one worker or subagent or on their list [D80].
-const KINDS: [&str; 12] = [
+/// its address [D2002]; the Workers and Subagents tabs, on one worker or subagent or on their
+/// list [D80].
+const KINDS: [&str; 11] = [
     "new",
     "terminal",
     "pr",
@@ -37,7 +38,6 @@ const KINDS: [&str; 12] = [
     "note",
     "actions",
     "browser",
-    "mockup",
     "workers",
     "subagents",
 ];
@@ -76,9 +76,10 @@ struct Tab {
     /// An agent works it as the user gave it: leaving or closing its page asks (agent.ts) [C41].
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     given: bool,
-    /// A mockup worker's page: drawn inside its Mockup tab, never in the strip.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    mockup: bool,
+    /// A mockup's tab group, by its first variant's worker: its variants' tabs, each worked by its
+    /// own worker, are one group [D2066].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    group: Option<String>,
 }
 
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
@@ -140,22 +141,6 @@ fn read(path: &Path) -> Tabs {
             tab.driver = None;
         }
     }
-    // Saved before a mockup worker's pages were marked: those its Mockup tab is open for go in it.
-    let drawn: Vec<(String, String)> = (tabs.tabs.iter())
-        .filter(|t| t.kind == "mockup")
-        .filter_map(|t| Some((t.target.clone()?, t.id.clone())))
-        .collect();
-    for tab in &mut tabs.tabs {
-        let Some((_, at)) = (drawn.iter()).find(|(w, _)| tab.driver.as_ref() == Some(w)) else {
-            continue;
-        };
-        if tab.kind == "browser" && !tab.given && !tab.mockup {
-            tab.mockup = true;
-            if tabs.active == tab.id {
-                tabs.active.clone_from(at);
-            }
-        }
-    }
     if !tabs.tabs.iter().any(|t| t.id == tabs.active) {
         tabs.active = CHAT.into();
     }
@@ -202,10 +187,6 @@ impl Tabs {
     /// Takes the tab at `at` and remembers it for ⇧⌘T.
     fn remove(&mut self, at: usize) -> Tab {
         let tab = self.tabs.remove(at);
-        // A mockup worker's page was never in the strip: ⇧⌘T doesn't bring it back.
-        if tab.mockup {
-            return tab;
-        }
         self.closed.push(Closed {
             tab: tab.clone(),
             index: at,
@@ -234,11 +215,8 @@ impl Tabs {
 
     /// Closes every tab after `keep` of them, then shows `id` if the one in front went.
     fn close_from(&mut self, keep: usize, id: &str) {
-        // Only the strip's: a mockup worker's own pages stay drawn in its Mockup tab.
         for at in (keep..self.tabs.len()).rev() {
-            if !self.tabs[at].mockup {
-                self.remove(at);
-            }
+            self.remove(at);
         }
         if !self.exists(&self.active) {
             self.active = id.into();
@@ -439,8 +417,9 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
         }
         "drive" => {
             let driver = arg(args, 5)?;
-            let mockup = crate::relay::mockup::state(data, driver).is_some();
-            now.drive(arg(args, 3)?, arg(args, 4)?, driver, mockup)?
+            let group = crate::relay::mockup::state(data, driver)
+                .map(|_| crate::relay::mockup::members(data, driver).swap_remove(0));
+            now.drive(arg(args, 3)?, arg(args, 4)?, driver, group)?
         }
         // The user takes a tab back from the agent working it: theirs again [D775].
         "user" => {
@@ -449,20 +428,17 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
                 .filter(|&at| now.tabs[at].kind == "browser")
             {
                 now.tabs[at].driver = None;
-                now.tabs[at].mockup = false;
+                now.tabs[at].group = None;
             }
         }
-        // Its group goes: every tab `driver` works is the user's again, open where it is [D901].
+        // Its group goes: every tab `driver` works, or of the mockup group it names, is the user's
+        // again, open where it is [D901].
         "ungroup" => {
-            let driver = arg(args, 3)?;
-            // A mockup worker's pages were never the user's: they go.
-            (now.tabs).retain(|t| !(t.mockup && t.driver.as_deref() == Some(driver)));
-            for tab in now
-                .tabs
-                .iter_mut()
-                .filter(|t| t.driver.as_deref() == Some(driver))
+            let key = Some(arg(args, 3)?);
+            for tab in (now.tabs.iter_mut())
+                .filter(|t| t.driver.as_deref() == key || t.group.as_deref() == key)
             {
-                tab.driver = None;
+                (tab.driver, tab.group) = (None, None);
             }
         }
         "select" => {
@@ -480,7 +456,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
             let tab = arg(args, 3)?;
             if now.exists(tab) {
                 for at in (0..now.tabs.len()).rev() {
-                    if now.tabs[at].id != tab && !now.tabs[at].mockup {
+                    if now.tabs[at].id != tab {
                         now.remove(at);
                     }
                 }
@@ -511,28 +487,6 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
         terminal::closed(data, &was, &now);
     }
     Ok(state(&now))
-}
-
-/// Mockup worker `wid` was deleted: its Mockup tab in `owner`'s strip and the pages it drew in go.
-pub(crate) fn mockup_gone(data: &Path, owner: &str, wid: &str) -> io::Result<()> {
-    let _one = lock(data, owner)?;
-    let path = file(data, owner);
-    let was = read(&path);
-    let mut now = was.clone();
-    let mine = |t: &Tab| {
-        (t.kind == "mockup" && t.target.as_deref() == Some(wid))
-            || (t.mockup && t.driver.as_deref() == Some(wid))
-    };
-    now.tabs.retain(|t| !mine(t));
-    now.closed.retain(|c| !mine(&c.tab));
-    if !now.exists(&now.active) {
-        now.active = CHAT.into();
-    }
-    if now != was {
-        now.rev = was.rev + 1;
-        write(&path, &now)?;
-    }
-    Ok(())
 }
 
 /// Session `session`'s browser tabs on a web page, for the `@` menu: id, address and who works it.

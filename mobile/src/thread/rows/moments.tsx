@@ -78,8 +78,8 @@ export function ImageRow({ item }: { item: Extract<Item, { kind: "image" }> }) {
 }
 
 /**
- * The lead's row for its mockup worker's mockup [D2055, D560]: "Mockup · drawing 3 variants", "Mockup · round 1
- * ready", "You → mockup · 3 notes on A and B · round 2 drawing", and Open, its tab read only; its notes and Use are the Mac's.
+ * The lead's row for its mockup worker's mockup [D2055, D560]: "Mockup · drawing 3 variants", "You → mockup · 1 note
+ * on B · round 2 drawing", and Open, its variants read only; its notes and Use are the Mac's.
  */
 const openMockup = (worker: string) => {
   const id = thread.get()?.id;
@@ -87,11 +87,7 @@ const openMockup = (worker: string) => {
 };
 
 export function MockupRow({ item }: { item: Extract<Item, { kind: "mockup" }> }) {
-  const moment: MockupMoment = item.round
-    ? { kind: "notes", count: item.count, on: item.on ?? [], round: item.round }
-    : item.ready
-      ? { kind: "ready", round: item.ready, open: false }
-      : { kind: "drawing", count: item.count };
+  const moment: MockupMoment = item.round ? { kind: "notes", count: item.count, on: item.on ?? [], round: item.round } : { kind: "drawing", count: item.count };
   const [lead, rest] = mockupWords(moment, mockupName());
   return (
     <Line>

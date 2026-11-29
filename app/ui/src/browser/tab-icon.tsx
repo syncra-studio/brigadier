@@ -2,6 +2,8 @@ import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
 
 import { Tooltip, TooltipContent, TooltipTrigger } from "../components/tooltip";
 import { useDaemon } from "../daemon";
+import { useMockup } from "../mockup/live";
+import { mockupName } from "../../../shared/words";
 import { shownAddress } from "./address";
 import { Globe, Spinner } from "../icons";
 import { useAgentHoldsAny } from "./overlay";
@@ -43,11 +45,13 @@ function GroupTabName({ id, target }: { id: string; target?: string }) {
  * at its end when cut. One line runs beneath its tabs. Clicked, the group folds to its label and opens again; hovered,
  * it names its tabs, as Chrome's [D894 D909].
  */
-export function BrowserTabGroupLabel({ tabs, driver, folded, onFold }: { tabs: readonly { id: string; target?: string }[]; driver: string; folded: boolean; onFold: () => void }) {
+export function BrowserTabGroupLabel({ tabs, driver, mockup, folded, onFold }: { tabs: readonly { id: string; target?: string }[]; driver: string; mockup: boolean; folded: boolean; onFold: () => void }) {
+  // A mockup's group is named for the mockup, not for one of its variants' workers.
+  const title = useMockup(mockup ? driver : "")?.title;
   const name = useDriverName(driver);
   const holds = useAgentHoldsAny(tabs.map((tab) => tab.id));
   return (
-    <TabGroupLabel name={name ?? ""} before={holds ? "⌛ " : ""} count={`${tabs.length} ${tabs.length === 1 ? "tab" : "tabs"}`} folded={folded} onFold={onFold}>
+    <TabGroupLabel name={mockup ? mockupName(title) : (name ?? "")} before={holds ? "⌛ " : ""} count={`${tabs.length} ${tabs.length === 1 ? "tab" : "tabs"}`} folded={folded} onFold={onFold}>
       {tabs.map((tab) => (
         <GroupTabName key={tab.id} id={tab.id} target={tab.target} />
       ))}

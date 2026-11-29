@@ -1,11 +1,11 @@
 //! `brigadier mockup` [D2055, D2056, D2058, D2067]: the lead's card offering a mockup of a big UI
-//! change before it's built, the mockup worker its Yes starts on the user's "Write code" job [D555],
-//! and that worker's reports of its variants and of the real screen, kept in its `mockup.json`.
+//! change before it's built, the workers its Yes starts on the user's "Write code" job [D555], one
+//! per variant, each drawing in its own tab of the mockup's tab group, and each worker's reports of
+//! its variant and of the real screen, kept in its `mockup.json`.
 
 use crate::agent::refuse;
 use crate::{owner, workers};
 use brigadier_core::{self as core, adapters};
-use brigadier_frames::{lock_held, procs};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::fs;
@@ -15,21 +15,27 @@ use std::sync::mpsc::{self, Sender};
 use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
+mod start;
 mod tab;
 mod which;
-pub(crate) use tab::{deleted, run as app};
+pub(crate) use start::{begin, open};
+pub(crate) use tab::run as app;
 
 /// How long the offer waits for the pick; a later one still counts, told to the agent as a message.
 const ANSWER_WAIT: Duration = Duration::from_secs(300);
 pub(crate) const LETTERS: [&str; 3] = ["A", "B", "C"];
+/// Each variant's agent's own direction, so three drawn at once don't come out alike.
+const TAKES: [&str; 3] = [
+    "the most direct take on the change",
+    "a bolder rethink of it",
+    "the most minimal take on it",
+];
 const YES_3: &str = "Yes, 3 variants";
 const YES_1: &str = "Yes, just 1";
 pub(crate) const SKIP: &str = "Skip, build it";
-/// The longest --title, so the tab and the rows hold it.
+/// The longest --title, so the group's label and the rows hold it.
 const TITLE_MAX: usize = 36;
 const REUSE: &str = "Reuse the other build";
-/// The lead's card asking for a round's pick: `mockup-pick-<worker>-<round>`.
-const PICK: &str = "mockup-pick-";
 
 /// An offer waiting on the user: its session, the change and its short title, the mockup it may
 /// reuse (session, worker), and the call that waits for the pick.
@@ -42,26 +48,28 @@ struct Card {
 }
 
 static CARDS: LazyLock<Mutex<HashMap<String, Card>>> = LazyLock::new(Mutex::default);
-/// One write of a `mockup.json` at a time: the worker's reports and the tab's notes.
+/// One write of a `mockup.json` at a time: the workers' reports and the tabs' notes and Use.
 static WRITING: Mutex<()> = Mutex::new(());
 
 fn file(data: &Path, wid: &str) -> PathBuf {
     core::session_dir(data, wid).join("mockup.json")
 }
 
-/// Session `session` reuses worker `wid`'s mockup: its tab there closes too when the worker goes.
+/// Session `session` reuses the mockup worker `wid` is of: its tabs there close too when a worker goes.
 fn shown_in(data: &Path, wid: &str, session: &str) {
     let _one = WRITING.lock().unwrap();
-    let Some(mut m) = state(data, wid) else {
-        return;
-    };
-    if !m["shown"].is_array() {
-        m["shown"] = json!([]);
-    }
-    let shown = m["shown"].as_array_mut().expect("made an array above");
-    if !shown.iter().any(|s| s == session) {
-        shown.push(session.into());
-        let _ = workers::write_json(&file(data, wid), &m);
+    for w in members(data, wid) {
+        let Some(mut m) = state(data, &w) else {
+            continue;
+        };
+        if !m["shown"].is_array() {
+            m["shown"] = json!([]);
+        }
+        let shown = m["shown"].as_array_mut().expect("made an array above");
+        if !shown.iter().any(|s| s == session) {
+            shown.push(session.into());
+            let _ = workers::write_json(&file(data, &w), &m);
+        }
     }
 }
 
@@ -73,34 +81,47 @@ pub(crate) fn shown(data: &Path, wid: &str) -> Vec<String> {
         .collect()
 }
 
-/// Worker `wid`'s mockup, if it draws one.
+/// Worker `wid`'s variant of a mockup, if it draws one.
 pub(crate) fn state(data: &Path, wid: &str) -> Option<Value> {
     workers::read_json(&file(data, wid))
 }
 
-/// The newest round has every variant asked for: it's drawn, the user's move.
+/// The workers of the mockup worker `wid` draws a variant of, one per variant, A first: the first
+/// names the mockup, its tab group and its chat row.
+pub(crate) fn members(data: &Path, wid: &str) -> Vec<String> {
+    let m = state(data, wid).unwrap_or_default();
+    let all: Vec<String> = (m["workers"].as_array().into_iter().flatten())
+        .filter_map(|w| w.as_str().map(String::from))
+        .collect();
+    if all.is_empty() {
+        vec![wid.into()]
+    } else {
+        all
+    }
+}
+
+/// The variant's newest round is drawn: it's the user's move.
 pub(crate) fn all_in(m: &Value) -> bool {
-    let count = m["count"].as_u64().unwrap_or(3).min(3) as usize;
-    let last = m["rounds"].as_array().and_then(|r| r.last());
-    last.is_some_and(|r| r["variants"].as_array().map_or(0, Vec::len) == count)
+    m["drawn"] == true
 }
 
-/// A mockup worker's first `mockup.json`: its title, how many variants, round 1 with none yet.
-pub(crate) fn begin(dir: &Path, title: &str, count: u64) -> io::Result<()> {
-    let m = json!({"title": title, "count": count, "rounds": [{"variants": [], "sent": []}],
-        "picked": null, "real": null});
-    workers::write_json(&dir.join("mockup.json"), &m)
-}
-
-/// The mockup worker's brief after the change [D2056, D2059]: fixture pages from the repo's own
-/// components with fake data in its dev server, one per named variant, each reported live.
-fn brief(what: &str, count: usize) -> String {
-    let n = match count {
-        1 => "one named variant (A)".into(),
-        _ => format!("{count} named variants ({})", LETTERS[..count].join(", ")),
+/// A variant worker's brief after the change [D2056, D2059]: one fixture page from the repo's own
+/// components with fake data, served from its own folder, drawn live in its browser tab.
+fn brief(what: &str, letter: usize, count: usize) -> String {
+    let l = LETTERS[letter];
+    let others = match count {
+        1 => String::new(),
+        _ => format!(
+            " Other agents draw the other variants ({}) at the same time, each in its own folder: yours is {}.",
+            (LETTERS[..count].iter().filter(|o| **o != l))
+                .copied()
+                .collect::<Vec<_>>()
+                .join(", "),
+            TAKES[letter]
+        ),
     };
     format!(
-        "{what}\n\n[mockup] You draw the user's mockup of this change before it is built: {n}. Build each as a fixture page from this repo's own components with fake data, served by the project's dev server (start it if it isn't running), one page per variant; plain HTML pages only when the project has no dev server. Keep the fixture code apart from the app's real screens, and change no real screen yet. As each variant's page works, report it, with its screenshot (a PNG) if you can take one: `brigadier mockup --round 1 --variant A --name \"<a name of two words or so>\" --why \"<one line: what it tries>\" --url <its page> --shot <png>`. The user sees them live side by side in the mockup's tab. Before each step, tell the user in a few words what it is, so the tab doesn't sit silent: `brigadier mockup --doing \"Starting the dev server\"`, `--doing \"Drawing B\"`, `--doing \"Fixing your notes on A\"`. Their notes come as messages, each naming the round to report next; Use tells you which variant to wire in."
+        "{what}\n\n[mockup] You draw variant {l} of the user's mockup of this change, before it is built.{others} Build it as a fixture page from this repo's own components with fake data, served by the project's dev server run from your own folder on a free port; a plain HTML page only when the project has no dev server. Keep the fixture code apart from the app's real screens, and change no real screen yet. The user watches you work in your browser tab: as soon as the page serves, open it there with `brigadier browser open <its url>`, and look at it there as you go. Before each step, tell the user in a few words what it is, so the tab doesn't sit silent: `brigadier mockup --doing \"Starting the dev server\"`. Once the page works, report it, with its screenshot (a PNG) if you can take one: `brigadier mockup --name \"<a name of two words or so>\" --why \"<one line: what it tries>\" --url <its page> --shot <png>`. The user's notes on it come as messages: redraw it as asked and report it again. Use tells you to wire it in."
     )
 }
 
@@ -118,16 +139,7 @@ pub(super) fn run(
     if let Some(letter) = value("--use") {
         return which::use_(data, me, letter.trim(), value).unwrap_or_else(|e| refuse(&e));
     }
-    let reports = [
-        "--round",
-        "--variant",
-        "--name",
-        "--why",
-        "--url",
-        "--shot",
-        "--real",
-        "--doing",
-    ];
+    let reports = ["--name", "--why", "--url", "--shot", "--real", "--doing"];
     if reports.iter().any(|k| value(k).is_some()) {
         return refuse("Only a mockup worker reports variants.");
     }
@@ -170,7 +182,7 @@ fn offer(
 ) -> Value {
     let id = format!("mockup-{}", &adapters::uuid()[..8]);
     let mut options = vec![
-        json!({"label": YES_3, "description": "Three takes, side by side"}),
+        json!({"label": YES_3, "description": "Three takes, each drawn in its own tab"}),
         json!({"label": YES_1, "description": "Cheaper: one take"}),
         json!({"label": SKIP, "description": "No mockup. The change goes straight in."}),
     ];
@@ -208,12 +220,9 @@ fn offer(
     json!({"ok": true, "text": "No pick yet: the card stays up and the pick comes as a message. End your turn; don't build the change or ask about it until then."})
 }
 
-/// The user's pick on offer `request` of session `id`: Yes starts the mockup worker, Skip says
+/// The user's pick on offer `request` of session `id`: Yes starts the mockup's workers, Skip says
 /// build it, Reuse opens the other session's mockup. The call that asked hears it, else a message.
 pub(crate) fn answered(data: &Path, id: &str, request: &str, choice: &str) -> io::Result<Value> {
-    if let Some(on) = request.strip_prefix(PICK) {
-        return tab::from_card(data, id, on, choice);
-    }
     let mut cards = CARDS.lock().unwrap();
     let Some(card) = cards.get(request).filter(|c| c.session == id) else {
         drop(cards);
@@ -237,19 +246,18 @@ pub(crate) fn answered(data: &Path, id: &str, request: &str, choice: &str) -> io
         ),
         (_, Some((s, w))) => {
             let title = state(data, &w).map_or(Value::Null, |m| m["title"].clone());
-            let count = state(data, &w)
-                .and_then(|m| m["count"].as_u64())
-                .unwrap_or(3);
-            open(data, id, &w, count as usize);
+            let all = members(data, &w);
+            open(data, id, &all, true);
             shown_in(data, &w, id);
             format!(
-                "The user reuses the mockup session {s} already drew of this ({}): it opened in its own tab. Its variants' code is on that mockup worker's branch ({w}); the variant the user picks there with Use is wired into {s}'s branch by that worker. Don't build the change yourself.",
-                title.as_str().unwrap_or("its mockup")
+                "The user reuses the mockup session {s} already drew of this ({}): it opened in a tab group here. Its variants' code is on its workers' branches ({}); the variant the user picks there with Use is wired into {s}'s branch by its worker. Don't build the change yourself.",
+                title.as_str().unwrap_or("its mockup"),
+                all.join(", ")
             )
         }
         _ => {
             let count = if choice == YES_1 { 1 } else { 3 };
-            start(data, id, &card.what, &card.title, count)
+            start::start(data, id, &card.what, &card.title, count)
         }
     };
     if let Some(waiter) = &card.waiter
@@ -269,58 +277,18 @@ fn settle(data: &Path, id: &str, request: &str, choice: &str) -> io::Result<()> 
     owner::call(data, id, json!({"op": "note", "data": note})).map(|_| ())
 }
 
-/// The mockup worker, on the user's "Write code" job [D555] at the parent's level [D313], counted
-/// as any worker [D196]; its tab opens behind [D2066].
-fn start(data: &Path, me: &str, what: &str, title: &str, count: usize) -> String {
-    let flags = |k: &str| match k {
-        "--job" => Some("Write code".to_string()),
-        "--title" => Some(title.into()),
-        "--mockup" => Some(count.to_string()),
-        _ => None,
-    };
-    let all = procs::all();
-    let running = |id: &str| crate::sessions::working(data, id, &all);
-    let r = workers::start(data, me, &brief(what, count), &flags, &running);
-    let Some(wid) = r["id"].as_str().filter(|_| r["ok"] == true) else {
-        let why = r["error"].as_str().or(r["message"].as_str()).unwrap_or("");
-        return format!(
-            "The user wants a mockup first, but its worker couldn't start: {why} Tell the user."
-        );
-    };
-    open(data, me, wid, count);
-    let n = if count == 1 {
-        "1 variant"
-    } else {
-        "3 variants"
-    };
-    format!(
-        "The user wants a mockup first: mockup worker {title} ({wid}) draws {n} of it from the repo's components, which the user compares in its tab. Don't build the change yourself: the user's pick (Use) has that worker wire it in, and its result comes to you then. End your turn."
-    )
-}
-
-/// Worker `wid`'s mockup in a tab of its own, in front: the user's Yes asked to watch it drawn
-/// there [D2066]. And its row in the chat, "Plan card mockup · drawing 3 variants · Open" [D2055, D560].
-fn open(data: &Path, me: &str, wid: &str, count: usize) {
-    let tab = format!("t-{}", crate::control::new_cid());
-    let args = ["tabs", me, "open", &tab, "mockup", wid];
-    let _ = crate::tabs::run(data, &args.map(String::from));
-    let note = json!({"event": "mockup", "phase": "started", "id": wid, "count": count});
-    let _ = owner::call(data, me, json!({"op": "note", "data": note}));
-}
-
-/// A mockup worker's report: a variant of the round it draws, by letter, or the real screen once
-/// the pick is wired in. A round that's over keeps its variants as they were.
+/// A variant worker's report: its step, its variant drawn, or the real screen once the pick is
+/// wired in.
 fn report(data: &Path, me: &str, value: &dyn Fn(&str) -> Option<String>) -> io::Result<Value> {
     let no = |m: String| Ok(refuse(&m));
     let _one = WRITING.lock().unwrap();
     let mut m = state(data, me).unwrap_or_default();
-    let rounds = m["rounds"].as_array().map_or(0, Vec::len);
     // What it does now, shown while it works: alone, or with the report it goes with.
     if let Some(line) = value("--doing").filter(|d| !d.trim().is_empty()) {
-        m["doing"] = json!({"text": line.trim(), "round": rounds});
-        if value("--variant").is_none() && value("--real").is_none() {
+        m["doing"] = line.trim().into();
+        if value("--name").is_none() && value("--real").is_none() {
             workers::write_json(&file(data, me), &m)?;
-            return Ok(json!({"ok": true, "text": "The user sees it in the mockup's tab."}));
+            return Ok(json!({"ok": true, "text": "The user sees it in your tab."}));
         }
     }
     if let Some(url) = value("--real") {
@@ -332,20 +300,7 @@ fn report(data: &Path, me: &str, value: &dyn Fn(&str) -> Option<String>) -> io::
         m["real"] = url.into();
         news(data, me, &mut m);
         workers::write_json(&file(data, me), &m)?;
-        return Ok(
-            json!({"ok": true, "text": "The real screen shows beside the mockup in the user's tab."}),
-        );
-    }
-    if value("--round") != Some(rounds.to_string()) {
-        return no(format!(
-            "Report with --round {rounds}, the round you draw now; an older round stays as it was."
-        ));
-    }
-    let count = m["count"].as_u64().unwrap_or(3) as usize;
-    let letters = &LETTERS[..count.min(3)];
-    let letter = value("--variant").unwrap_or_default();
-    if !letters.contains(&letter.as_str()) {
-        return no(format!("--variant takes {}.", letters.join(", ")));
+        return Ok(json!({"ok": true, "text": "The user sees the real screen is built."}));
     }
     let Some(name) = value("--name").filter(|n| !n.trim().is_empty()) else {
         return no("--name gives the variant a short name the user picks it by.".into());
@@ -356,31 +311,54 @@ fn report(data: &Path, me: &str, value: &dyn Fn(&str) -> Option<String>) -> io::
             "--url takes the page's http(s) address in your dev server, not {u:?}."
         ));
     }
+    let round = m["round"].as_u64().unwrap_or(1);
+    let letter = m["letter"].as_str().unwrap_or("A").to_string();
     let shot = match value("--shot") {
-        Some(p) => Some(keep_shot(data, me, &p, rounds, &letter)?),
+        Some(p) => Some(keep_shot(data, me, &p, round, &letter)?),
         None => None,
     };
     if url.is_none() && shot.is_none() {
         return no("Give its page with --url, or at least its screenshot with --shot.".into());
     }
-    let v = json!({"letter": letter, "name": name.trim(), "why": value("--why"), "url": url, "shot": shot});
-    let list = &mut m["rounds"][rounds - 1]["variants"];
-    let mut all: Vec<Value> = list.as_array().cloned().unwrap_or_default();
-    all.retain(|x| x["letter"] != letter.as_str());
-    all.push(v);
-    all.sort_by_key(|x| x["letter"].as_str().unwrap_or("").to_string());
-    let full = all.len() == letters.len();
-    *list = all.into();
-    if full {
-        news(data, me, &mut m);
-        ready(data, me, &mut m, rounds, false);
+    (m["name"], m["why"], m["drawn"]) = (name.trim().into(), value("--why").into(), true.into());
+    if url.is_some() {
+        m["url"] = url.clone().into();
     }
+    if shot.is_some() {
+        m["shot"] = shot.into();
+    }
+    news(data, me, &mut m);
     workers::write_json(&file(data, me), &m)?;
+    ready(data, me);
+    // A tab with no page yet opens on it.
+    if let (Some(u), Some(l)) = (&url, workers::link(data, me)) {
+        let _ = crate::tabs::mockup::page(data, &l.parent, me, u);
+    }
     Ok(json!({"ok": true, "text": format!("Variant {letter} shows in the user's tab.")}))
 }
 
-/// The mockup has news for the user, a round drawn or its pick built: its tab's dot and
-/// the lead's row's, each till the user sees it [D560].
+/// Every variant is drawn: the lead hears it quietly with its next input, once per state of the
+/// rounds [D560].
+fn ready(data: &Path, me: &str) {
+    let (Some(l), all) = (workers::link(data, me), members(data, me)) else {
+        return;
+    };
+    let states: Vec<Value> = all.iter().filter_map(|w| state(data, w)).collect();
+    if !states.iter().all(all_in) {
+        return;
+    }
+    let rounds: Vec<String> = states.iter().map(|m| m["round"].to_string()).collect();
+    let title = states[0]["title"].as_str().unwrap_or("the mockup");
+    let text = format!(
+        "The mockup {title} ({}) has every variant drawn: the user picks one with Use in its tab, or sends notes on one to redraw it. Nothing for you to do; the pick goes to that variant's worker, and its result comes to you once it's built.",
+        all.join(", ")
+    );
+    let key = format!("mockup-ready-{}", rounds.join("-"));
+    let _ = workers::told_notice(data, &l.parent, &all[0], &key, &text);
+}
+
+/// The mockup has news for the user, a variant drawn or its pick built: the lead's row's dot, till
+/// the user sees it [D560].
 fn news(data: &Path, me: &str, m: &mut Value) {
     let now = brigadier_frames::log::now_ms();
     m["news"] = now.into();
@@ -390,108 +368,14 @@ fn news(data: &Path, me: &str, m: &mut Value) {
     }
 }
 
-/// Round `round` has every variant in: a card in the lead's chat asks the user to pick one, as the
-/// tab's Use does, and the lead hears it quietly with its next input; once a round [D560]. The card
-/// is marked on the round once its row is in, so a report while the lead's host is down retries it.
-fn ready(data: &Path, me: &str, m: &mut Value, round: usize, again: bool) {
-    let Some(l) = workers::link(data, me) else {
-        return;
-    };
-    let count = m["count"].as_u64().unwrap_or(3);
-    let n = match count {
-        1 => "its variant".to_string(),
-        _ => format!("all {count} variants"),
-    };
-    let text = format!(
-        "Your mockup worker {} ({me}) drew {n} of round {round}: the user picks one with Use, on the card in your chat or in its tab, or sends notes for another round. Nothing for you to do; the pick goes to that worker, and its result comes to you once it's built.",
-        l.title
-    );
-    let new = workers::told_notice(data, &l.parent, me, &format!("mockup-ready-{round}"), &text);
-    let asked = &mut m["rounds"][round - 1]["asked"];
-    // A round from before `asked` was kept had its card go with its notice.
-    if *asked == true || (asked.is_null() && matches!(new, Ok(false))) {
-        *asked = true.into();
-        return;
-    }
-    *asked = false.into();
-    let variants = m["rounds"][round - 1]["variants"]
-        .as_array()
-        .cloned()
-        .unwrap_or_default();
-    let options: Vec<Value> = (variants.iter())
-        .map(|v| {
-            let (letter, name) = (v["letter"].as_str().unwrap_or(""), v["name"].as_str().unwrap_or(""));
-            json!({"label": format!("Use {letter}"), "description": format!("{letter} · {name}: built for real, the others' code deleted"),
-                "letter": letter, "name": name, "shot": v["shot"]})
-        })
-        .collect();
-    let title = m["title"].as_str().unwrap_or("the mockup");
-    let ask = if count == 1 {
-        "Build it for real"
-    } else {
-        "Pick one to build for real"
-    };
-    let what = format!(
-        "{ask}, or open {title} to pin notes and send them for round {}.",
-        round + 1
-    );
-    let item = json!({"text": what, "options": options, "multiSelect": false});
-    // `mockup`: the card opens its tab, and shows each variant's picture as it is now.
-    let request = json!({"id": format!("{PICK}{me}-{round}"), "title": format!("{title} · round {round} is ready"), "items": [item], "held": true,
-        "mockup": {"worker": me, "round": round, "title": title}});
-    let note =
-        json!({"event": "mockup", "phase": "asked", "id": request["id"], "request": request});
-    // The host answers a note it couldn't log with ok false, not an error.
-    let post = || {
-        owner::call(data, &l.parent, json!({"op": "note", "data": note}))
-            .is_ok_and(|r| r["ok"] == true)
-    };
-    let gone = |s: &core::Spec| {
-        core::session::retired(&s.dir).is_some() || core::projects::removing(data, s)
-    };
-    let done = match core::load(data, &l.parent) {
-        // The lead won't come back: no more tries; the tab and the row still offer Use.
-        Err(e) => e.kind() == io::ErrorKind::NotFound,
-        Ok(s) if gone(&s) => true,
-        // A repeat try never starts the lead's host, so a host that won't come up isn't respawned.
-        Ok(s) if again => lock_held(&s.dir.join("owner.lock")) && post(),
-        Ok(s) => owner::ensure(data, &s).is_ok() && post(),
-    };
-    if done {
-        m["rounds"][round - 1]["asked"] = true.into();
-    }
-}
-
-/// The daemon's pass: a round all in whose pick card didn't reach the lead, its host down then,
-/// tries it again once that host is up.
-pub(crate) fn retry(data: &Path, wid: &str) {
-    let due = |m: &Value| {
-        let n = m["rounds"].as_array().map_or(0, Vec::len);
-        (n > 0 && m["rounds"][n - 1]["asked"] == false && m["picked"].is_null()).then_some(n)
-    };
-    if state(data, wid).as_ref().and_then(due).is_none() {
-        return;
-    }
-    let _one = WRITING.lock().unwrap();
-    let Some(mut m) = state(data, wid) else {
-        return;
-    };
-    if let Some(round) = due(&m).filter(|_| all_in(&m)) {
-        ready(data, wid, &mut m, round, true);
-        if m["rounds"][round - 1]["asked"] == true {
-            let _ = workers::write_json(&file(data, wid), &m);
-        }
-    }
-}
-
 fn web(url: &str) -> bool {
     let u = url.trim().to_ascii_lowercase();
     u.starts_with("http://") || u.starts_with("https://")
 }
 
-/// A variant's screenshot, kept as one of the worker's attachments so its round keeps it and the
-/// tab loads it as any attachment [D2059]; its address back.
-fn keep_shot(data: &Path, me: &str, from: &str, round: usize, letter: &str) -> io::Result<String> {
+/// A variant's screenshot, kept as one of the worker's attachments so the phone loads it as any
+/// attachment [D2059]; its address back.
+fn keep_shot(data: &Path, me: &str, from: &str, round: u64, letter: &str) -> io::Result<String> {
     let spec = core::load(data, me)?;
     let from = Path::new(&spec.cwd).join(from);
     let png = fs::read(&from)
