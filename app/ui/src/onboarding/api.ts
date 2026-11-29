@@ -18,7 +18,7 @@ export type UpdateStatus = {
     | { state: "off"; why: string }
     | { state: "idle" | "checking" | "latest" }
     | { state: "downloading"; version: string; percent: number }
-    | { state: "ready"; version: string }
+    | { state: "ready"; version: string; error?: string }
     | { state: "error"; message: string };
   channel: string;
   /** The restart waits for computer use to end. */
@@ -246,15 +246,18 @@ export async function pickRepo(): Promise<string | null> {
  * Changes the profile: shown at once, then the reply replaces it; on failure it goes back and
  * the error is thrown for the screen to show [D30].
  */
+let profileSaves = 0;
 export async function setProfile(args: string[], shown: Partial<Profile>): Promise<Profile> {
   const before = profile.get().value;
+  // Only the latest change's reply is shown, as replies can come back out of order.
+  const mine = ++profileSaves;
   if (before) profile.set({ value: { ...before, ...shown } });
   try {
     const reply = (await run(["profile", ...args])) as Profile;
-    profile.set({ value: reply });
+    if (mine === profileSaves) profile.set({ value: reply });
     return reply;
   } catch (cause) {
-    profile.set({ value: before });
+    if (mine === profileSaves) profile.set({ value: before });
     throw cause;
   }
 }
