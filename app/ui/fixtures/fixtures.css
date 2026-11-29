@@ -1,0 +1,14 @@
+/* Mockup fixtures only: their own classes. Never in the app's CSS. */
+@reference "../src/theme.css";
+
+@import "tailwindcss/utilities.css" layer(utilities) source("../src");
+@source "./";
+
+/* Settings' nav beside the page where the mockup is wide, not in a column of its tab. */
+@utility mockup-nav {
+  display: none;
+
+  @media (orientation: landscape) {
+    display: flex;
+  }
+}
