@@ -1,5 +1,3 @@
-import { useSyncExternalStore } from "react";
-
 import { setBrowserHandler } from "../daemon";
 import { run } from "../onboarding/api";
 import { newId } from "../session/store";
@@ -182,17 +180,6 @@ function backgroundBounds() {
   return { x: 0, y: 0, width: window.innerWidth, height: window.innerHeight };
 }
 
-/** The tab each agent last worked in: a mockup's tab shows its worker's as it draws. */
-const workingIn = new Map<string, string>();
-const workingListeners = new Set<() => void>();
-function worksIn(driver: string, tab: string): void {
-  if (workingIn.get(driver) === tab) return;
-  workingIn.set(driver, tab);
-  for (const listener of workingListeners) listener();
-}
-export const useAgentTab = (driver: string): string | null =>
-  useSyncExternalStore((listener) => (workingListeners.add(listener), () => void workingListeners.delete(listener)), () => workingIn.get(driver) ?? null);
-
 async function perform({ op, owner, driver, label }: Omit<Call, "id">): Promise<Result> {
   await tabsRead(owner);
   if (op.op === "open") {
@@ -204,7 +191,6 @@ async function perform({ op, owner, driver, label }: Omit<Call, "id">): Promise<
     if (current) return perform({ op: { ...op, op: "navigate", tab: current.id }, owner, driver, label });
     const tab = there?.id ?? `t-${newId()}`, fresh = !there || !browserPage(tab);
     driveTab(owner, tab, op.url, driver);
-    worksIn(driver, tab);
     agentDoing(tab, DOING.open);
     try {
       if (fresh) await openPage(owner, tab, op.url, backgroundBounds());
@@ -254,7 +240,6 @@ async function perform({ op, owner, driver, label }: Omit<Call, "id">): Promise<
   const leaves = tab.given && ["navigate", "go", "close"].includes(op.op) ? unapproved(tab.id, op, "leave") : null;
   if (leaves) return leaves;
   if (!users) {
-    worksIn(driver, tab.id);
     agentDoing(tab.id, DOING[op.op] ?? null);
     await agentDrive(tab.id, true);
   }

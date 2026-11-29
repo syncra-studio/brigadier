@@ -2,7 +2,7 @@ import { PointerActivationConstraints, PointerSensor } from "@dnd-kit/dom";
 import { RestrictToElement } from "@dnd-kit/dom/modifiers";
 import { DragDropProvider } from "@dnd-kit/react";
 import { isSortable, useSortable } from "@dnd-kit/react/sortable";
-import { Fragment, type KeyboardEvent as ReactKeyboardEvent, type WheelEvent as ReactWheelEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, type KeyboardEvent as ReactKeyboardEvent, type WheelEvent as ReactWheelEvent, type ReactNode, useEffect, useRef, useState } from "react";
 
 import { shownAddress } from "../browser/address";
 import { giveTab, giveTabToChat, takeBackTab, ungroup } from "../browser/give";
@@ -19,11 +19,11 @@ import { ArrowRight, Pin, Plus, Undo, X } from "../icons";
 import { FileIcon } from "../icons/file-types";
 import { keysOf, matches, pressOf } from "../shortcuts";
 import type { SessionRow } from "../sidebar/words";
-import { LiveMockupTabIcon, useMockup } from "../mockup/live";
+import { useVariant, variantName } from "../mockup/live";
 import { BlankChatTab, BUTTON, ChatTab, CLOSE, CloseAllDialog, Keycap, leave, LOOK, noAutoscroll, TAB, TabMenuItems, TITLE, TITLE_CLOSABLE } from "./chat-tab";
 import { useNoteTitle } from "./note-tab";
 import { useCommandHeld, useTabKeys } from "./tab-keys";
-import { CHAT, closeTab, HOME, justOpened, keepTab, moveTab, openTab, selectTab, stripOf, type Tab, TAB_KINDS, tabOrder, tabsOf, useTabs, useTabsFromRust, useTabsProject, useTabsRead } from "./tab-store";
+import { CHAT, closeTab, HOME, justOpened, keepTab, groupOf, moveTab, openTab, selectTab, type Tab, TAB_KINDS, tabOrder, tabsOf, useTabs, useTabsFromRust, useTabsProject, useTabsRead } from "./tab-store";
 import { blocked } from "./titlebar";
 import { Toolbar } from "./toolbar";
 
@@ -35,8 +35,8 @@ const CLOSING_MS = 100;
 const BAR = "app-drag titlebar-clear fixed start-0 end-2 top-0 flex h-tab-bar items-center gap-2 win:pe-caption";
 // A press is a click until it moves: a drag that started on the press would take the click.
 const SENSORS = [PointerSensor.configure({ activationConstraints: [new PointerActivationConstraints.Distance({ value: 5 })] })];
-/** Whether the tab at `at` begins an agent's tab group: the first of the tabs side by side one agent drives [D793]. */
-const leadsGroup = (list: readonly Tab[], at: number) => list[at].kind === "browser" && Boolean(list[at].driver) && list[at - 1]?.driver !== list[at].driver;
+/** Whether the tab at `at` begins a tab group: the first of the tabs side by side one agent drives, or of one mockup's [D793]. */
+const leadsGroup = (list: readonly Tab[], at: number) => Boolean(groupOf(list[at])) && groupOf(list[at - 1]) !== groupOf(list[at]);
 
 /** A file tab is named by its file, a PR tab by its number; a Review, Workers or Subagents tab keeps its kind's name, whatever it shows. */
 const pathName = (tab: Tab) => (tab.target === undefined || ["review", "workers", "subagents"].includes(tab.kind) ? TAB_KINDS[tab.kind].name : tab.kind === "pr" ? (tab.target === "list" ? "Pull requests" : tab.target.includes("#") ? tab.target.slice(tab.target.indexOf("/") + 1).replace("#", " #") : `#${tab.target}`) : baseName(tab.target));
@@ -45,7 +45,6 @@ const nameOf = (tab: Tab) => (tab.kind === "attachment" ? (tab.target?.split("/"
 function TabIcon({ owner, tab }: { owner: string; tab: Tab }) {
   if (tab.kind === "browser") return <span className="relative flex shrink-0"><BrowserTabIcon tabId={tab.id} /><TabProfileDot owner={owner} tab={tab} /></span>;
   if ((tab.kind === "file" || tab.kind === "attachment") && tab.target !== undefined) return <FileIcon name={nameOf(tab)} />;
-  if (tab.kind === "mockup") return <LiveMockupTabIcon worker={tab.target ?? ""} />;
   const Icon = TAB_KINDS[tab.kind].icon;
   return <Icon className="size-icon-md shrink-0" />;
 }
@@ -58,9 +57,9 @@ function OtherTab({ owner, tab, index, last, selected, separator, closing, enter
   const note = useNoteTitle(tab.kind === "note" ? (tab.target ?? "") : "");
   // A page is named by its title, else its site, as a browser's tab.
   const page = useBrowserPage(tab.kind === "browser" ? tab.id : "");
-  // A mockup by its title, its kind's name till it's read.
-  const mockup = useMockup(tab.kind === "mockup" ? (tab.target ?? "") : "");
-  const name = tab.kind === "note" ? note : tab.kind === "mockup" ? mockup?.title || TAB_KINDS.mockup.name : tab.kind === "browser" ? page?.title || shownAddress(tab.target ?? "", false) || TAB_KINDS.browser.name : nameOf(tab);
+  // A mockup's variant by its letter and name, whatever its page is called.
+  const variant = useVariant(tab.group, tab.driver);
+  const name = tab.kind === "note" ? note : variant ? variantName(variant) : tab.kind === "browser" ? page?.title || shownAddress(tab.target ?? "", false) || TAB_KINDS.browser.name : nameOf(tab);
   return (
     <ContextMenu>
       <ContextMenuTrigger
@@ -181,8 +180,7 @@ function useTabPresence(tabs: readonly Tab[]) {
 export function TabBar({ owner, row, offline, title }: { owner: string; row?: SessionRow | undefined; offline: boolean; title?: string }): ReactNode {
   const tabsProject = useTabsProject();
   const project = owner === HOME ? tabsProject : (row?.project ?? null);
-  const all = useTabs(owner);
-  const now = useMemo(() => ({ ...all, tabs: stripOf(all.tabs) }), [all]);
+  const now = useTabs(owner);
   const { tabs, active } = now;
   useTabsFromRust(owner);
   const archived = Boolean(row?.archived);
@@ -286,7 +284,7 @@ export function TabBar({ owner, row, offline, title }: { owner: string; row?: Se
 
   // A folded group shows its label alone, as Chrome's; its tab in front keeps it open. Folding the one in front opens
   // a New tab after the strip's last, as Chrome does [D894 D909].
-  const frontDriver = tabs.find((tab) => tab.id === active)?.driver;
+  const frontDriver = groupOf(tabs.find((tab) => tab.id === active));
   const folded = (driver: string | undefined) => Boolean(driver) && driver !== frontDriver && folds.has(`${owner}:${driver}`);
   const fold = (driver: string, group: readonly Tab[]) => {
     const key = `${owner}:${driver}`;
@@ -309,7 +307,7 @@ export function TabBar({ owner, row, offline, title }: { owner: string; row?: Se
         {/* The tabs from the start, "+" right after them [D823]: the tabs' room when crowded (session-tab-list). */}
         <div className="@container flex min-w-0 flex-1 items-center gap-2 self-stretch">
           {/* The whole strip is no-drag: a drag region gets no wheel, so the gaps between tabs wouldn't scroll. */}
-          <div ref={list} role="tablist" aria-label="Tabs" tabIndex={-1} data-count={tabs.length - tabs.filter((tab) => folded(tab.driver)).length + 1} data-groups={presence.tabs.filter((_, at) => leadsGroup(presence.tabs, at)).length} className="session-tab-list app-no-drag flex h-8 min-w-0 items-center" onKeyDown={onKeys} onWheel={onWheel}>
+          <div ref={list} role="tablist" aria-label="Tabs" tabIndex={-1} data-count={tabs.length - tabs.filter((tab) => folded(groupOf(tab))).length + 1} data-groups={presence.tabs.filter((_, at) => leadsGroup(presence.tabs, at)).length} className="session-tab-list app-no-drag flex h-8 min-w-0 items-center" onKeyDown={onKeys} onWheel={onWheel}>
             {/* A rule after Chat unless the front tab is either side of it, as the floating design's [D437 D840]. */}
             {chat}
             <div ref={strip} className="tab-scroll scroll-edge-fade-x hide-scrollbar flex min-w-0 items-center self-stretch overflow-x-auto empty:hidden">
@@ -332,30 +330,34 @@ export function TabBar({ owner, row, offline, title }: { owner: string; row?: Se
                   const at = after.findIndex((each) => each.id === String(source.id));
                   const [moved, near] = [after[at], [after[at - 1], after[at + 1]]];
                   if (moved?.kind === "browser" && !moved.driver && near.every((each) => each?.driver === owner)) giveTab(owner, moved.id);
-                  else if (moved?.driver && !near.some((each) => each?.driver === moved.driver) && after.some((each) => each !== moved && each.driver === moved.driver)) takeBackTab(owner, moved.id);
+                  else if (moved?.driver && !near.some((each) => groupOf(each) === groupOf(moved)) && after.some((each) => each !== moved && groupOf(each) === groupOf(moved))) takeBackTab(owner, moved.id);
                 }}
               >
                 {presence.tabs.map((tab, at) => {
                   const index = tabs.findIndex((each) => each.id === tab.id);
                   const selected = tab.id === active;
                   const closing = presence.closing.has(tab.id);
-                  // An agent's tabs side by side are its group, led by its label, as Chrome's tab groups [D793].
-                  const driver = tab.driver;
+                  // An agent's tabs side by side are its group, led by its label, as Chrome's tab groups [D793]; a mockup's
+                  // variants' tabs are one, each worked by its own agent.
+                  const driver = groupOf(tab);
                   const leads = driver && leadsGroup(presence.tabs, at);
-                  const end = leads ? presence.tabs.findIndex((each, from) => from > at && each.driver !== driver) : -1;
+                  const end = leads ? presence.tabs.findIndex((each, from) => from > at && groupOf(each) !== driver) : -1;
                   const group = leads ? presence.tabs.slice(at, end < 0 ? undefined : end) : [];
                   return (
                     <Fragment key={tab.id}>
                       {leads && (
                         <ContextMenu>
                           <ContextMenuTrigger render={<span className="contents" />}>
-                            <BrowserTabGroupLabel tabs={group} driver={driver} folded={folded(driver)} onFold={() => fold(driver, group)} />
+                            <BrowserTabGroupLabel tabs={group} driver={tab.driver ?? driver} mockup={Boolean(tab.group)} folded={folded(driver)} onFold={() => fold(driver, group)} />
                           </ContextMenuTrigger>
                           {/* As Chrome's group menu: its tabs stay open as the user's, or all close [D901]. */}
                           <ContextMenuContent>
-                            <DropdownMenuItem inset onClick={() => ungroup(owner, driver)}>
-                              Ungroup
-                            </DropdownMenuItem>
+                            {/* A mockup's tabs are its variants, never the user's own. */}
+                            {!tab.group && (
+                              <DropdownMenuItem inset onClick={() => ungroup(owner, driver)}>
+                                Ungroup
+                              </DropdownMenuItem>
+                            )}
                             <DropdownMenuItem onClick={() => group.forEach((each) => closeHere(each.id))}>
                               <X />
                               Close

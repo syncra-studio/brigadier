@@ -42,7 +42,7 @@ impl Thread {
         at
     }
 
-    /// A mockup worker's start is said by its mockup's own row: it leaves its start row, which
+    /// A mockup's variant worker's start is said by its mockup's own row: it leaves its start row, which
     /// goes once it names no one.
     pub(super) fn unlisted(&mut self, wid: &Value) {
         let starts = |r: &Value| {

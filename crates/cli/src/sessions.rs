@@ -259,9 +259,8 @@ fn delete_one(data: &Path, id: &str, drop: &Chosen, by: &str) -> io::Result<Valu
     let shown = crate::relay::mockup::shown(data, id);
     let reply = session::delete(&spec, &f.fold, drop);
     if let Some(lead) = lead.filter(|_| reply["ok"] == true) {
-        crate::relay::mockup::deleted(data, &lead, id);
         for owner in shown.iter().chain([&lead]) {
-            let _ = crate::tabs::mockup_gone(data, owner, id);
+            let _ = crate::tabs::mockup::gone(data, owner, id);
         }
     }
     Ok(reply)

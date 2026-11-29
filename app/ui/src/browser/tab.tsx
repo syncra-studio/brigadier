@@ -22,6 +22,7 @@ import { SiteInfo } from "./site-info";
 import { useDriverDone, useDriverName } from "./tab-icon";
 import { BrowserOptions } from "./options";
 import { ProfileButton } from "./profile-button";
+import { MockupBar } from "../mockup/bar";
 import { AgentPill, AgentSessionBar, Banner, FindBar, type NavAction, NavigationCapsule } from "./toolbar-parts";
 import { BrowserDevButton, BrowserDevFrame, BrowserPickerBar } from "./devtools";
 import { BrowserDeviceBar } from "./device-sizes";
@@ -393,7 +394,8 @@ export function BrowserTab({ owner, tab, active, children, onNavigate }: { owner
         <BrowserOptions ready={ready} zoom={zoom} onFind={showFind} onPrint={print} onZoom={zoomTo} />
       </div>
       {finding && ready && <FindBar id={id} input={findInput} onClose={hideFind} />}
-      <AgentSessionBar owner={owner} driver={tab.driver} />
+      {/* A mockup's variant has its own bar, its agent's step, a note and Use; its agent's tab is never the user's to cancel. */}
+      {tab.group ? <MockupBar owner={owner} tab={tab} /> : <AgentSessionBar owner={owner} driver={tab.driver} />}
       {!paused && driver !== null && <AgentPill id={id} driver={driver} />}
       {paused && driver !== null && (
         <Banner
