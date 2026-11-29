@@ -348,8 +348,9 @@ export function ModelColumns(props: ColumnsProps) {
   return (
     <div ref={picker.root} data-slot="model-picker" className={cx("flex max-w-available flex-col overflow-hidden rounded-surface", efforts ? "w-132" : "w-96")}>
       <Columns picker={picker} {...props} />
-      <div className="flex h-8 items-center gap-3 border-t border-divider bg-fill-faint ps-3 pe-1">
-        <Usage picker={picker} className="flex min-w-0 flex-1 items-center gap-4 overflow-hidden" />
+      {/* One line; accounts that don't fit wrap to a second rather than hide. */}
+      <div className="flex min-h-8 items-center gap-3 border-t border-divider bg-fill-faint py-1 ps-3 pe-1">
+        <Usage picker={picker} className="flex min-w-0 flex-1 flex-wrap items-center gap-x-4" />
         {efforts && picker.used && <FastToggle picker={picker} row={picker.used} {...props} />}
       </div>
       <SwitchAgentDialog
