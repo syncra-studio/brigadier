@@ -87,7 +87,7 @@ const openMockup = (worker: string) => {
 };
 
 export function MockupRow({ item }: { item: Extract<Item, { kind: "mockup" }> }) {
-  const moment: MockupMoment = item.round ? { kind: "notes", count: item.count, on: item.on ?? [], round: item.round } : { kind: "drawing", count: item.count };
+  const moment: MockupMoment = item.round ? { kind: "notes", count: item.count, on: item.on ?? [], round: item.round, now: "drawing" } : { kind: "drawing", count: item.count };
   const [lead, rest] = mockupWords(moment, mockupName());
   return (
     <Line>

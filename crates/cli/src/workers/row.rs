@@ -67,6 +67,13 @@ pub fn row(dir: &Path, state: &str, f: &Fold) -> Value {
                     false => ("needsYou", "Waiting for your notes".into()),
                 }
             }
+            // Another variant was picked: this one's work is over, never Working again.
+            None if !l.asked["mockup"].is_null()
+                && read_json::<Value>(&dir.join("mockup.json"))
+                    .is_some_and(|m| m["picked"].is_string() && m["picked"] != m["letter"]) =>
+            {
+                ("done", "Not picked".into())
+            }
             // Its turn ended, its outcome not yet written: still finishing, never back to Starting.
             None => ("working", "Working".into()),
         },

@@ -77,6 +77,15 @@ function momentOf(mockup: Mockup | null, count: number): MockupMoment {
   return busy(mockup) ? { kind: "drawing", count: mockup.count, doing } : { kind: "waiting" };
 }
 
+/** Where the round a note started is now: drawn once its variants are past it or one was picked, as the row outlives it. */
+function noteRound(mockup: Mockup | null, on: string[], round: number): "drawing" | "drawn" | "stopped" {
+  if (!mockup) return "drawing";
+  if (mockup.picked) return "drawn";
+  const of = mockup.variants.filter((v) => on.includes(v.letter));
+  if (of.length && of.every((v) => v.round > round || (v.round === round && v.drawn))) return "drawn";
+  return of.length && of.every((v) => v.stopped) ? "stopped" : "drawing";
+}
+
 /**
  * "Plan card mockup · drawing 3 variants · Open" in the lead's chat, "Plan card mockup ready · pick one with Use, or
  * leave a note · Open" once its variants are in, or a send of the user's note, "You → Plan card mockup · 1 note on B ·
@@ -88,6 +97,6 @@ export function LiveMockupRow({ worker, workers, count, on, round }: { worker: s
   const mockup = useMockup(...all);
   // Every one read, and not there: its workers were deleted, so there's nothing to open.
   const gone = useSyncExternalStore(subscribe, () => all.every((w) => mockups.get(w) === null));
-  const moment: MockupMoment = round ? { kind: "notes", count, on: on ?? [], round } : gone ? { kind: "deleted" } : momentOf(mockup, count);
+  const moment: MockupMoment = round ? { kind: "notes", count, on: on ?? [], round, now: noteRound(mockup, on ?? [], round) } : gone ? { kind: "deleted" } : momentOf(mockup, count);
   return <MockupRow title={mockup?.title} moment={moment} live={!round && busy(mockup)} onOpen={gone ? undefined : () => openMockup(owner, mockup?.variants[0]?.worker ?? worker)} />;
 }

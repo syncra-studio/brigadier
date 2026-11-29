@@ -422,7 +422,7 @@ export type MockupMoment =
   | { kind: "drawing"; count: number; doing?: string | null }
   | { kind: "ready"; round: number | null; open: boolean }
   | { kind: "waiting" }
-  | { kind: "notes"; count: number; on: string[]; round: number }
+  | { kind: "notes"; count: number; on: string[]; round: number; now: "drawing" | "drawn" | "stopped" }
   | { kind: "picked"; letter: string }
   | { kind: "built"; letter: string }
   | { kind: "stopped" }
@@ -451,7 +451,7 @@ export function mockupWords(moment: MockupMoment, name: string): [string, string
       // Its worker's turn ended before the round was all in.
       return [name, "waiting for your notes"];
     case "notes":
-      return [`You → ${name === "Mockup" ? "mockup" : name}`, `${notes(moment.count)} on ${listed(moment.on)} · round ${moment.round} drawing`];
+      return [`You → ${name === "Mockup" ? "mockup" : name}`, `${notes(moment.count)} on ${listed(moment.on)} · round ${moment.round} ${moment.now}`];
     case "picked":
       return [name, `you picked ${moment.letter} · building for real`];
     case "built":
