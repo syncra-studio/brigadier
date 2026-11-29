@@ -18,13 +18,13 @@ export type Counted = {
   error?: string;
 };
 
-export const KINDS: { kind: Kind; label: string; fill: string }[] = [
-  { kind: "build", label: "Build files", fill: "bg-tile-sky" },
-  { kind: "worktrees", label: "Worktrees", fill: "bg-tile-violet" },
-  { kind: "temp", label: "Temp files", fill: "bg-tile-sunflower" },
-  { kind: "history", label: "Chat history", fill: "bg-tile-mint" },
-  { kind: "browser", label: "Browser data", fill: "bg-tile-coral" },
-  { kind: "programs", label: "Brigadier's programs", fill: "bg-tile-periwinkle" },
+export const KINDS: { kind: Kind; label: string; what: string; fill: string }[] = [
+  { kind: "build", label: "Build files", what: "Made by builds in workers' worktrees. The next build makes them again.", fill: "bg-tile-sky" },
+  { kind: "worktrees", label: "Worktrees", what: "Each chat's and worker's copy of its project.", fill: "bg-tile-violet" },
+  { kind: "temp", label: "Temp files", what: "Scratch files agents leave while they work.", fill: "bg-tile-sunflower" },
+  { kind: "history", label: "Chat history", what: "Every chat's messages. They go only with the chat.", fill: "bg-tile-mint" },
+  { kind: "browser", label: "Browser data", what: "Brigadier's browser: sign-ins, cookies and its cache.", fill: "bg-tile-coral" },
+  { kind: "programs", label: "Brigadier's programs", what: "The agents' command line tools Brigadier set up.", fill: "bg-tile-periwinkle" },
 ];
 const WHOLE: readonly Whole[] = ["browser", "programs"];
 const isWhole = (kind: Kind): kind is Whole => WHOLE.includes(kind as Whole);
@@ -63,8 +63,8 @@ export function storageOf(counted: Counted, acts: { free: (groups: readonly Grou
     total,
     chats,
     smaller,
-    /** What the smaller chats take together. */
-    rest: sum(smaller.map((chat) => chatSize(chat))),
+    /** What Free up space takes of one kind. */
+    kindFreeable: (kind: Kind) => (isWhole(kind) ? 0 : sum(all.flatMap(holdersOf).map((holder) => (holder.goes[kind] ? sizeOf(holder, kind) : 0)))),
     chatSize,
     holderSize,
     freeableIn,
