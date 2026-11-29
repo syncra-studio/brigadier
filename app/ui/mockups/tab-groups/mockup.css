@@ -178,10 +178,10 @@
 /* B's group tab: a tab as the others, only its fill in its group's colour, faint in back and plain in front. */
 .tg-stack::after {
   opacity: 1;
-  background-color: color-mix(in oklab, var(--group) 9%, transparent);
+  background-color: color-mix(in oklab, var(--group) 5%, transparent);
 }
 .tg-stack:hover:not([data-active])::after {
-  background-color: color-mix(in oklab, var(--group) 14%, transparent);
+  background-color: color-mix(in oklab, var(--group) 10%, transparent);
 }
 .tg-stack[data-active]::after {
   background-color: color-mix(in oklab, var(--group) 30%, transparent);
