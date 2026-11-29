@@ -7,6 +7,7 @@ use super::super::{Check, Event, Limit, ModelInfo, Who, home_path, iso_ms, mark_
 use super::commands;
 use crate::Spec;
 use serde_json::{Value, json};
+use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Write};
 use std::path::Path;
 use std::process::Stdio;
@@ -113,15 +114,21 @@ fn asked<T>(
 }
 
 fn listed(spec: &Spec, exe: &Path, cwd: &Path) -> Result<Check, String> {
-    let (answer, usage, efforts) = asked(spec, exe, cwd, |ask| {
+    let (answer, usage, efforts, key) = asked(spec, exe, cwd, |ask| {
         let answer = ask(json!({"subtype": "initialize"}))?;
         let usage = ask(json!({"subtype": "get_usage", "skip_behaviors": true})).ok();
         // The effort it runs each at with none asked for, as it says it applies; none where it doesn't.
-        let mut efforts = std::collections::HashMap::new();
-        for id in (answer["models"].as_array().into_iter().flatten())
+        // A set_model takes up to 2 s, so what this build of the CLI said on this plan is kept and
+        // only a model new to it is asked.
+        let key =
+            stamp(exe).map(|at| format!("{at}\t{}", s(&answer, &["account", "subscriptionType"])));
+        let mut efforts = key.as_deref().map(kept_efforts).unwrap_or_default();
+        let new: Vec<&str> = (answer["models"].as_array().into_iter().flatten())
             .filter(|m| m["supportsEffort"] == true)
             .filter_map(|m| m["value"].as_str())
-        {
+            .filter(|id| !efforts.contains_key(*id))
+            .collect();
+        for id in new {
             if ask(json!({"subtype": "set_model", "model": id})).is_err() {
                 continue;
             }
@@ -130,8 +137,11 @@ fn listed(spec: &Spec, exe: &Path, cwd: &Path) -> Result<Check, String> {
                 Err(_) => break,
             };
         }
-        Ok((answer, usage, efforts))
+        Ok((answer, usage, efforts, key))
     })?;
+    if let Some(key) = key {
+        keep_efforts(&key, &efforts);
+    }
     commands::keep(&answer["commands"]);
     let listed = answer["models"].as_array();
     let settings: Value = std::fs::read(home_path(".claude/settings.json"))
@@ -177,6 +187,50 @@ fn listed(spec: &Spec, exe: &Path, cwd: &Path) -> Result<Check, String> {
         },
         ..Check::default()
     })
+}
+
+/// The CLI's build as its file says it: an update replaces the file, or the link to it.
+fn stamp(exe: &Path) -> Option<String> {
+    let real = std::fs::canonicalize(exe).ok()?;
+    let meta = real.metadata().ok()?;
+    let at = meta
+        .modified()
+        .ok()?
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()?;
+    Some(format!(
+        "{}:{}:{}",
+        real.display(),
+        meta.len(),
+        at.as_secs()
+    ))
+}
+
+fn efforts_file() -> std::path::PathBuf {
+    crate::data_dir().join("agents/claude.efforts")
+}
+
+/// The efforts kept under `key` (a build and a plan), by model id.
+fn kept_efforts(key: &str) -> HashMap<String, String> {
+    let all: Value = (std::fs::read(efforts_file()).ok())
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .unwrap_or_default();
+    serde_json::from_value(all[key].clone()).unwrap_or_default()
+}
+
+/// Keeps `efforts` under `key`, dropping what older builds said.
+fn keep_efforts(key: &str, efforts: &HashMap<String, String>) {
+    let path = efforts_file();
+    let mut all: serde_json::Map<String, Value> = (std::fs::read(&path).ok())
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .unwrap_or_default();
+    let build = key.rsplit_once('\t').map_or(key, |(b, _)| b);
+    all.retain(|k, _| k.rsplit_once('\t').is_some_and(|(b, _)| b == build));
+    all.insert(key.into(), json!(efforts));
+    let _ = std::fs::create_dir_all(path.parent().unwrap());
+    if let Err(e) = crate::write_atomic(&path, Value::Object(all).to_string().as_bytes()) {
+        eprintln!("Claude's model efforts weren't kept: {e}");
+    }
 }
 
 /// Its `get_usage` answer's limits, the old app's reading: its `limits` list where it gives one (the

@@ -152,6 +152,31 @@ pub(crate) fn forget(data: &Path, agent: &str, account: &str) -> io::Result<()> 
     Ok(())
 }
 
+/// Keeps an account's whole check as Providers shows it, for a read that probes nothing [D30].
+pub(crate) fn keep_check(data: &Path, agent: &str, account: &str, check: &Value) -> io::Result<()> {
+    let _lock = locked(data)?;
+    if core::gone(data, account) {
+        return Ok(());
+    }
+    let mut v = load(data);
+    v[key(agent, account)]["check"] = check.clone();
+    core::write_atomic(&data.join("usage.json"), v.to_string().as_bytes())
+}
+
+/// An account's last check kept, its limits as known now; before any, who its last check said.
+pub(crate) fn last_check(data: &Path, agent: &str, account: &str) -> Value {
+    let e = &load(data)[key(agent, account)];
+    let mut c = match e["check"].is_object() {
+        true => e["check"].clone(),
+        false => json!({"installed": true, "signed_in": e["signed_in"], "email": e["email"]}),
+    };
+    let known: Vec<_> = (of(data, agent, account).into_iter())
+        .filter(|w| w.used.is_some())
+        .collect();
+    c["usage"] = limits(&known);
+    c
+}
+
 /// Keeps what a check on one account read: who, and its limits where it read them.
 pub(crate) fn checked(data: &Path, agent: &str, account: &str, c: &Check) {
     let usable = c.signed_in == Some(true)

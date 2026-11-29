@@ -75,7 +75,7 @@ export function AgentPage({
           <CheckAgainButton
             busy={checking}
             label={`Check ${agent.label} and its accounts again`}
-            onClick={() => void act(key, () => Promise.all([checkOne(agent.name), loadAccounts()]))}
+            onClick={() => void act(key, () => Promise.all([checkOne(agent.name), loadAccounts(agent.name)]))}
           />
         </>
       }
