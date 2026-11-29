@@ -262,7 +262,10 @@ fn unpacked(dir: &Path, part: &Path, stage: &Path, m: &Manifest) -> Result<(), S
     }
     verify(&stage.join(APP))?;
     let dest = dir.join(&m.sha256);
-    if !dest.exists() {
+    // One there without its app is broken (emptied by hand, a removal cut off): this one takes its
+    // place, or every launch would find none and download again.
+    if !dest.join(APP).is_dir() {
+        let _ = fs::remove_dir_all(&dest).or_else(|_| fs::remove_file(&dest));
         fs::rename(stage, &dest).map_err(|e| e.to_string())?;
     }
     Ok(())
