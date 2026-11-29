@@ -12,7 +12,7 @@ import { useDaemon } from "../daemon";
 import { type UpdateStatus, errorText, setProfile, useProfile } from "../onboarding/api";
 import { startTour } from "../onboarding/tour";
 import { keysOf } from "../shortcuts";
-import { FOLLOW_UPS, GENERAL_WORDS, KEEP_AWAKE, NOTIFY_FINISHED } from "../../../shared/settings";
+import { FOLLOW_UPS, GENERAL_WORDS, KEEP_AWAKE, NOTICE_SOUNDS, NOTIFY_FINISHED } from "../../../shared/settings";
 import { type Settings, lidHint, lidShown, setChatLayout, setLid, setSetting, useLid, useSettings } from "./api";
 import { ChatLayoutChoice } from "./chat-layout";
 import { sendNotice } from "./notices";
@@ -36,7 +36,8 @@ export const GENERAL_ROWS = {
   followUp: GENERAL_WORDS.followUp,
   notifyFinished: GENERAL_WORDS.notifyFinished,
   needsYou: GENERAL_WORDS.needsYou,
-  sound: { label: "Play a sound", description: `${PLATFORM === "darwin" ? "macOS's" : "The system's"} notification sound with each notification`, section: "Notifications" },
+  sound: { label: "Play a sound", description: `${PLATFORM === "darwin" ? "The sound below" : "The system's notification sound"} with each notification`, section: "Notifications" },
+  noticeSound: { label: "Sound", description: "One of macOS's own, or a sound file of yours", section: "Notifications" },
   systemSettings: { ...SYSTEM_NOTICES, section: "Notifications" },
   keepAwake: GENERAL_WORDS.keepAwake,
   lidClosed: GENERAL_WORDS.lidClosed,
@@ -260,6 +261,15 @@ function NotificationsSection({ settings, notices, reload }: { settings: Setting
   const finished = useSave();
   const needs = useSave();
   const sound = useSave();
+  const which = useSave();
+  // A pick plays once; Choose a file… makes a file of the user's the notices' own (main's notices.ts).
+  const pick = (value: Settings["notice_sound"] | "choose") =>
+    which.run(async () => {
+      if (value === "choose" && !(await window.brigadier?.chooseNoticeSound())) return;
+      const name = value === "choose" ? "file" : value;
+      window.brigadier?.playNoticeSound(name);
+      await setSetting("notice_sound", name);
+    });
   return (
     <SettingsSection title="Notifications">
       <SettingsCard>
@@ -291,6 +301,21 @@ function NotificationsSection({ settings, notices, reload }: { settings: Setting
         </SettingsRow>
         <SwitchRow row={GENERAL_ROWS.needsYou} checked={settings.notify_needs_you} save={needs} onChange={(on) => setSetting("notify_needs_you", on)} />
         <SwitchRow row={GENERAL_ROWS.sound} checked={settings.sound} save={sound} onChange={(on) => setSetting("sound", on)} />
+        {PLATFORM === "darwin" && (
+          <SettingsRow label={GENERAL_ROWS.noticeSound.label} description={GENERAL_ROWS.noticeSound.description} error={which.error}>
+            <Select
+              label={GENERAL_ROWS.noticeSound.label}
+              value={settings.notice_sound as Settings["notice_sound"] | "choose"}
+              options={[
+                ...NOTICE_SOUNDS.map((name) => ({ value: name, label: name })),
+                ...(settings.notice_sound === "file" ? [{ value: "file" as const, label: "Your file" }] : []),
+                { value: "choose" as const, label: "Choose a file…" },
+              ]}
+              disabled={!settings.sound}
+              onChange={pick}
+            />
+          </SettingsRow>
+        )}
         {/* Always there but when the status line already holds the button [D2086]. */}
         {notices !== "blocked" && notices !== "hidden" && (
           <SettingsRow label={GENERAL_ROWS.systemSettings.label} description={GENERAL_ROWS.systemSettings.description} error={status.error}>

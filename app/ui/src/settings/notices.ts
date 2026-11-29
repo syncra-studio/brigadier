@@ -44,7 +44,7 @@ function words(row: Row, notice: Notice): { title: string; body: string } {
 /** Sends one notice and keeps what macOS did with it, which is all Electron can tell of its permission [D2024]. */
 export async function sendNotice(notice: { title: string; body: string; session?: string }): Promise<void> {
   const settings = getSettings();
-  const result = await window.brigadier?.notify({ ...notice, silent: settings ? !settings.sound : false });
+  const result = await window.brigadier?.notify({ ...notice, silent: settings ? !settings.sound : false, sound: settings?.notice_sound });
   const now = result === "blocked" ? "blocked" : result === "shown" ? "sent" : null;
   if (now && settings?.notices !== now) await setSetting("notices", now);
 }

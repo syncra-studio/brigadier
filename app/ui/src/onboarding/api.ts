@@ -50,7 +50,11 @@ declare global {
       /** Asks where, then saves a copy; false when cancelled. */
       saveAttachment(at: string, name: string): Promise<boolean>;
       /** A macOS notice; what macOS did with it: shown, blocked (notifications are off for Brigadier), or failed. */
-      notify(notice: { title: string; body: string; silent: boolean; session?: string }): Promise<"shown" | "blocked" | "failed">;
+      notify(notice: { title: string; body: string; silent: boolean; sound?: string; session?: string }): Promise<"shown" | "blocked" | "failed">;
+      /** Plays one of the notice sounds once, macOS only. */
+      playNoticeSound(name: string): void;
+      /** Asks for a sound file and makes it the notices' own; false when none was picked. */
+      chooseNoticeSound(): Promise<boolean>;
       /** The Dock's badge: the count, none at 0. */
       badge(count: number): void;
       /** The menu bar item's Running list: the sessions an agent works in now. */
