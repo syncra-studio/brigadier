@@ -4,11 +4,14 @@
 import { type ReactNode, useSyncExternalStore } from "react";
 import { Linking, Pressable, StyleSheet, Text, View } from "react-native";
 import { exchangeWords, HOPS_STOPPED, peerExchange, peerOf, RATE_STOPPED, sessionSendWords, UNSURE } from "../../../../app/shared/peers";
-import { type Item, MORNING_WORDS, morningOutcome } from "../../../../app/shared/thread";
+import { plainText } from "../../../../app/shared/draft";
+import { changeWords, type Item, MORNING_WORDS, morningOutcome, nextWords } from "../../../../app/shared/thread";
 import { duration, FORKED_FROM, forkedAfter, forkedSource, hhmm, IMAGE_WORDS, type MockupMoment, mockupName, mockupWords, STARTED_STATUS, startedStatus, startedWords, startError, startFailed, tooBigToCopy } from "../../../../app/shared/words";
 import { BranchAlt, Chat, Check, Clock, ImageSquare, Moon, Shuffle, Sun, XCircleFilled } from "../../../../app/ui/src/icons";
 import { lists, thread } from "../../mac/mac";
 import { sheet } from "../../sheets/Sheets";
+import { DialogButton } from "../../Button";
+import { forMac, wordsInto } from "../../compose/state";
 import { color, fontWeight, radius, space, spacing, text } from "../../theme";
 import { ThreadImage } from "../Image";
 import { Markdown } from "../Markdown";
@@ -157,19 +160,35 @@ const Heading = ({ title, count }: { title: string; count?: number }) => (
 
 const Quiet = ({ children }: { children: string }) => <Text style={[text.label, { color: color.mutedForeground }]}>{children}</Text>;
 
-/** What could be done about a part, labelled; doing it is the Mac's. */
-const Then = ({ label, words }: { label: string; words: string }) => (
+/** What could be done about a part, labelled, with its button under it. */
+const Then = ({ label, words, action, on, onPress }: { label: string; words: string; action: string; on: boolean; onPress: () => void }) => (
   <View style={st.then}>
     <Text style={[text.xs, { fontWeight: fontWeight.medium, color: color.foreground }]}>{label}</Text>
     <Quiet>{words}</Quiet>
+    <View style={{ alignItems: "flex-start" }}>
+      <DialogButton title={action} size="sm" variant={on ? "ghost" : "soft"} onPress={onPress} />
+    </View>
   </View>
 );
 
+/** What the open session's composer holds, for what the card has put there; and putting words in or taking them out. */
+function useComposerWords() {
+  const id = useSyncExternalStore(thread.subscribe, thread.get)?.id;
+  const { drafts } = forMac();
+  const draft = useSyncExternalStore(drafts.onDraft, () => (id ? drafts.draftOf(id) : undefined));
+  const typed = draft ? plainText(draft.parts) : "";
+  const holds = (words: string) => typed.includes(words);
+  return { holds, flip: (words: string) => id && wordsInto.set(holds(words) ? { id, take: words } : { id, put: words }) };
+}
+
 /**
  * The morning: the outcome in a sentence, then what isn't done, the night's decisions folded into one row, and what's
- * done, each part one line opening to its proof. Review changes, asking for a next step and changing a decision are the Mac's.
+ * done, each part one line opening to its proof; a decision opens to Instead and Change to this. Review changes is the Mac's.
  */
 function Morning({ item }: { item: Report }) {
+  // What's asked for and changed is what the composer holds now: edited, sent or cleared, it's no longer.
+  const { holds, flip } = useComposerWords();
+  const changed = item.decided.filter((each) => holds(changeWords(each))).length;
   return (
     <View>
       <Divider icon={Sun}>{item.back === false ? "Ended" : "Back"} at {hhmm(item.at)}, after {duration(item.ms)}</Divider>
@@ -194,7 +213,7 @@ function Morning({ item }: { item: Report }) {
             {item.left.map((each, at) => (
               <Row key={at} keep={`${item.id}:left:${at}`} mark={<XCircleFilled className={`${MARK} text-warning`} />} title={each.title}>
                 <Quiet>{each.why}</Quiet>
-                {each.next ? <Then label={MORNING_WORDS.next} words={each.next} /> : null}
+                {each.next ? <Then label={MORNING_WORDS.next} words={each.next} action={holds(nextWords(each)) ? MORNING_WORDS.asked : MORNING_WORDS.ask} on={holds(nextWords(each))} onPress={() => flip(nextWords(each))} /> : null}
               </Row>
             ))}
           </View>
@@ -202,13 +221,13 @@ function Morning({ item }: { item: Report }) {
         {item.decided.length > 0 && (
           <View>
             <Heading title={MORNING_WORDS.decided} />
-            <Row flush keep={`${item.id}:decided`} mark={<Shuffle className={`${MARK} text-muted-foreground`} />} title={MORNING_WORDS.decisions(item.decided.length)}>
+            <Row flush keep={`${item.id}:decided`} mark={<Shuffle className={`${MARK} text-muted-foreground`} />} title={MORNING_WORDS.decisions(item.decided.length)} end={changed > 0 ? MORNING_WORDS.changingCount(changed) : null}>
               <View style={st.nested}>
                 <Rows>
                   {item.decided.map((each, at) => (
-                    <Row key={at} keep={`${item.id}:decided:${at}`} title={each.title}>
+                    <Row key={at} keep={`${item.id}:decided:${at}`} title={each.title} end={holds(changeWords(each)) ? MORNING_WORDS.changing : null}>
                       <Quiet>{each.why}</Quiet>
-                      {each.other ? <Then label={MORNING_WORDS.instead} words={each.other} /> : null}
+                      {each.other ? <Then label={MORNING_WORDS.instead} words={each.other} action={holds(changeWords(each)) ? MORNING_WORDS.keep : MORNING_WORDS.change} on={holds(changeWords(each))} onPress={() => flip(changeWords(each))} /> : null}
                     </Row>
                   ))}
                 </Rows>

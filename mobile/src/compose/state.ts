@@ -38,6 +38,8 @@ const NO_LOST: readonly ToLost[] = [];
 /** The sample screens' replies, set by mac/sample.ts: no Mac there. */
 export const canned: { reply?: (args: string[]) => Record<string, any> | undefined } = {};
 /** A chip picked elsewhere (the Mac browser) for session `id`'s composer, which puts it in where the caret was. */
+/** Words a card puts in a session's composer, or takes back out of it (the morning card's Change to this). */
+export const wordsInto = store<{ id: string; put?: string; take?: string } | null>(null);
 export const chipInto = store<{ id: string; chip: Extract<Draft["parts"][number], { kind: "mention" }> } | null>(null);
 
 // A plugin sign-in's wait is answered when it ends, which the Mac allows 10 min: the stream isn't dead before that.

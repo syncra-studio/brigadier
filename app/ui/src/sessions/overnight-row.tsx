@@ -1,4 +1,4 @@
-import { type ReactNode, useContext, useState } from "react";
+import { type ReactNode, useContext, useSyncExternalStore } from "react";
 
 import { SessionOfThread } from "../accounts/limit";
 import { Badge } from "../components/badge";
@@ -9,11 +9,13 @@ import { SettingsCard } from "../components/settings-card";
 import { ThreadLine } from "../components/thread/line";
 import { Check, ChevronRightAlt, Moon, Shuffle, Sun, XCircleFilled } from "../icons";
 import { openReview } from "../panel/open";
+import { draftOf, onDraft } from "../session/draft";
 import { putBack } from "../session/side";
 import type { Item } from "../thread/item";
 import { useKept } from "../thread/kept";
 import { Markdown } from "../thread/markdown";
 import { duration, hhmm } from "../thread/words";
+import { plainText } from "../../../shared/draft";
 import { changeWords, MORNING_WORDS, morningOutcome, nextWords } from "../../../shared/thread";
 
 type OvernightItem = Extract<Item, { kind: "overnight" }>;
@@ -31,12 +33,12 @@ function Row({ keep, mark, title, end, flush, children }: { keep: string; mark?:
     <Collapsible open={open} onOpenChange={setOpen}>
       <CollapsibleTrigger className="group flex w-full cursor-pointer items-start gap-3 px-4 py-2.5 text-start hover:bg-fill-subtle focus-visible:focus-ring">
         {mark}
-        <span className={cx("min-w-0 flex-1 text-label", open ? "font-medium wrap-break-word" : "truncate")}>{title}</span>
+        <span className={cx("min-w-0 flex-1 text-label", open ? "font-medium wrap-anywhere" : "truncate")}>{title}</span>
         {end}
         <ChevronRightAlt className="mt-0.5 size-icon-sm shrink-0 text-muted-foreground chevron-motion group-hover:text-foreground group-aria-expanded:rotate-90" />
       </CollapsibleTrigger>
       <CollapsibleContent>
-        <div className={cx("flex flex-col text-label text-muted-foreground", flush ? "pb-2" : cx("gap-3 pe-4 pb-3", mark ? "ps-11" : "ps-4"))}>{children}</div>
+        <div className={cx("flex min-w-0 flex-col text-label text-muted-foreground wrap-anywhere", flush ? "pb-2" : cx("gap-3 pe-4 pb-3", mark ? "ps-11" : "ps-4"))}>{children}</div>
       </CollapsibleContent>
     </Collapsible>
   );
@@ -70,14 +72,12 @@ function Morning({ item, session }: { item: Report; session: string | undefined 
   // Into the composer, never sent: the user says more or sends it. Taken out, its words leave the composer.
   const put = (words: string) => session && putBack(session, words, true);
   const take = (words: string) => session && putBack(session, "", true, null, { was: words, now: "" });
-  // shortcut: what's asked for and changed shows while the card is mounted; keep them on the item once Rust acts on one.
-  const [asked, setAsked] = useState<readonly number[]>([]);
-  const [changed, setChanged] = useState<readonly number[]>([]);
-  const flip = (list: readonly number[], set: (next: readonly number[]) => void, at: number, words: string) => {
-    const on = list.includes(at);
-    set(on ? list.filter((one) => one !== at) : [...list, at]);
-    on ? take(words) : put(words);
-  };
+  // What's asked for and changed is what the composer holds now: edited, sent or cleared, it's no longer.
+  const draft = useSyncExternalStore(onDraft, () => (session ? draftOf(session) : undefined));
+  const typed = draft ? plainText(draft.parts) : "";
+  const holds = (words: string) => typed.includes(words);
+  const flip = (words: string) => (holds(words) ? take(words) : put(words));
+  const changed = item.decided.filter((each) => holds(changeWords(each))).length;
   return (
     <>
       <ThreadLine icon={Sun}>
@@ -108,8 +108,8 @@ function Morning({ item, session }: { item: Report; session: string | undefined 
                 {each.next && (
                   <Then label={MORNING_WORDS.next} words={each.next}>
                     {session && (
-                      <Button size="sm" variant={asked.includes(at) ? "ghost" : "soft"} onClick={() => flip(asked, setAsked, at, nextWords(each))}>
-                        {asked.includes(at) ? (
+                      <Button size="sm" variant={holds(nextWords(each)) ? "ghost" : "soft"} onClick={() => flip(nextWords(each))}>
+                        {holds(nextWords(each)) ? (
                           <>
                             <Check /> {MORNING_WORDS.asked}
                           </>
@@ -132,18 +132,18 @@ function Morning({ item, session }: { item: Report; session: string | undefined 
               keep={`${item.id}:decided`}
               mark={<Shuffle className={cx(MARK, "text-muted-foreground")} />}
               title={MORNING_WORDS.decisions(item.decided.length)}
-              end={changed.length > 0 && <Badge variant="warning">{MORNING_WORDS.changingCount(changed.length)}</Badge>}
+              end={changed > 0 && <Badge variant="warning">{MORNING_WORDS.changingCount(changed)}</Badge>}
             >
               <div className="mx-4 mt-1 rounded-row border border-divider settings-rows">
                 {item.decided.map((each, at) => {
-                  const on = changed.includes(at);
+                  const on = holds(changeWords(each));
                   return (
                     <Row key={at} keep={`${item.id}:decided:${at}`} title={<span className="text-foreground">{each.title}</span>} end={on && <Badge variant="warning">{MORNING_WORDS.changing}</Badge>}>
                       <p>{each.why}</p>
                       {each.other && (
                         <Then label={MORNING_WORDS.instead} words={each.other}>
                           {session && (
-                            <Button size="sm" variant={on ? "ghost" : "soft"} onClick={() => flip(changed, setChanged, at, changeWords(each))}>
+                            <Button size="sm" variant={on ? "ghost" : "soft"} onClick={() => flip(changeWords(each))}>
                               {on ? MORNING_WORDS.keep : MORNING_WORDS.change}
                             </Button>
                           )}

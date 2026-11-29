@@ -405,8 +405,8 @@ export const MORNING_WORDS = {
   keep: "Keep as decided",
 } as const;
 
-/** The report's outcome: its summary's first sentence, the rest being the agent's last message above the card. */
-export const morningOutcome = (summary: string): string => summary.match(/^.+?[.;](?=\s|$)/s)?.[0].replace(/;$/, ".") ?? summary;
+/** The report's outcome: its summary's first sentence (to a stop, ! or ? before the next capital), the rest being the agent's last message above the card. */
+export const morningOutcome = (summary: string): string => summary.match(/^.+?[.!?](?=\s+\p{Lu})/su)?.[0] ?? summary;
 
 type Report = Extract<Item, { kind: "overnight"; moment: "report" }>;
 /** What changing a decision puts in the composer: readable on its own. */
