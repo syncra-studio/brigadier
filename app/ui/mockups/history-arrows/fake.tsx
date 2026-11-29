@@ -22,7 +22,8 @@ const PAGES: Page[] = [
 const ICONS: Record<string, typeof ComposeEditSquare> = { new: ComposeEditSquare, prs: PullRequestOpen, notes: StickyNote };
 
 const ARM = 120;
-const IDLE_MS = 140;
+// A page can't hear the fingers lift (the app can, from main): here a swipe holds through a rest this long.
+const REST_MS = 1500;
 
 export type Chip = { side: -1 | 1; travel: number; gone?: "went" | "short" };
 
@@ -78,23 +79,46 @@ export function show(look: string) {
       swipe.current.timer = setTimeout(() => {
         swipe.current = null;
         end(dx);
-      }, IDLE_MS);
+      }, REST_MS);
+    };
+    // Press and drag the page sideways as fingers: held still, the chip stays; let go, it goes or slides back.
+    const drag = useRef<{ x: number; dx: number } | null>(null);
+    const onPointerDown = (event: React.PointerEvent) => {
+      if (event.button !== 0 || (event.target as Element).closest("button, a")) return;
+      event.currentTarget.setPointerCapture(event.pointerId);
+      drag.current = { x: event.clientX, dx: 0 };
+    };
+    const onPointerMove = (event: React.PointerEvent) => {
+      if (!drag.current) return;
+      const dx = drag.current.x - event.clientX;
+      drag.current.dx = dx;
+      const side = dx < 0 ? -1 : 1;
+      setChip(dx !== 0 && latest.current.can(side) ? { side, travel: Math.min(Math.abs(dx) / ARM, 1) } : null);
+    };
+    const onPointerUp = () => {
+      if (!drag.current) return;
+      const { dx } = drag.current;
+      drag.current = null;
+      if (dx !== 0) end(dx);
     };
     const play = (side: -1 | 1) => {
       if (!can(side)) return;
-      let travel = 0;
-      const tick = setInterval(() => {
-        travel = Math.min(travel + 0.08, 1);
-        setChip({ side, travel });
-        if (travel === 1) {
-          clearInterval(tick);
-          setTimeout(() => end(side * ARM), 450);
-        }
-      }, 30);
+      const to = (from: number, until: number, then: () => void) => {
+        let travel = from;
+        const tick = setInterval(() => {
+          travel = Math.min(travel + 0.06, until);
+          setChip({ side, travel });
+          if (travel === until) {
+            clearInterval(tick);
+            then();
+          }
+        }, 30);
+      };
+      to(0, 0.5, () => setTimeout(() => to(0.5, 1, () => setTimeout(() => end(side * ARM), 450)), 1500));
     };
     const Icon = ICONS[here.id];
     return (
-      <div className="fixed inset-0" onWheel={onWheel}>
+      <div className="fixed inset-0 select-none" onWheel={onWheel} onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp}>
         <SidebarProvider open onOpenChange={() => {}}>
           <SidebarPanel>
             <NavHeader title="Brigadier" />
@@ -130,7 +154,7 @@ export function show(look: string) {
               {Icon && <Icon className="size-icon-lg text-quiet-foreground" />}
               <div className="text-lg font-medium">{here.title}</div>
               <div className="text-sm text-muted-foreground">{here.detail}</div>
-              <div className="mt-4 text-xs text-faint-foreground">Swipe two fingers over the page, or play one:</div>
+              <div className="mt-4 max-w-80 text-xs text-faint-foreground">Swipe two fingers and rest them halfway, or press and drag the page sideways and hold. Or play one, which rests halfway:</div>
               <div className="flex gap-2">
                 <button type="button" className="mockup-play" disabled={!can(-1)} onClick={() => play(-1)}>
                   Play Back
@@ -143,7 +167,7 @@ export function show(look: string) {
             <div className="mockup-stills">
               {[
                 { label: "Starting", chip: { side: -1, travel: 0.35 } },
-                { label: "Halfway", chip: { side: -1, travel: 0.7 } },
+                { label: "Held halfway", chip: { side: -1, travel: 0.5 } },
                 { label: "Armed", chip: { side: -1, travel: 1 } },
                 { label: "Armed, Forward", chip: { side: 1, travel: 1 } },
               ].map((each) => (
