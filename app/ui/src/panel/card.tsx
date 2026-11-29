@@ -1,6 +1,6 @@
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 
-import { FileTypeIcon } from "../components/composer/attachments";
+import { FileTypeIcon, heldUrl } from "../components/composer/attachments";
 import { copyWithToast } from "../components/copy-button";
 import { cx } from "../components/cx";
 import { viewImage } from "../components/image-viewer";
@@ -310,7 +310,7 @@ export function AttachmentsCard({ files, onOpen }: { files: readonly CardFile[];
         {(file) => (
           <Line
             key={file.id}
-            icon={file.mime.startsWith("image/") ? <img src={file.url} alt="" draggable={false} className="size-4 rounded-xs object-cover" /> : <FileTypeIcon name={file.name} />}
+            icon={file.mime.startsWith("image/") ? <img src={heldUrl(file.url)} alt="" draggable={false} className="size-4 rounded-xs object-cover" /> : <FileTypeIcon name={file.name} />}
             onClick={() => (file.mime.startsWith("image/") ? viewImage(gallery, images.indexOf(file)) : onOpen(file, labels.get(file.id)!))}
           >
             {labels.get(file.id)}

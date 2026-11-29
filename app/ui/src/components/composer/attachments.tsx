@@ -23,6 +23,24 @@ export type Attachment = {
   url?: string;
 };
 
+/**
+ * Each attachment image drawn while the app runs, held once loaded: the browser lets go of an image no element
+ * shows, so a chip mounted again (a session switched back to) would load it anew and draw empty meanwhile.
+ */
+const held = new Map<string, HTMLImageElement>();
+export function heldImage(url: string): HTMLImageElement {
+  let image = held.get(url);
+  if (!image) {
+    image = new Image();
+    image.src = url;
+    image.onerror = () => held.delete(url);
+    held.set(url, image);
+  }
+  return image;
+}
+/** `url`, held as above: what an attachment image's `<img>` draws. */
+export const heldUrl = (url: string) => (heldImage(url), url);
+
 /** The composer's attachments by id, for its chips and tiles. */
 export const AttachmentsContext = createContext<ReadonlyMap<string, Attachment>>(new Map());
 
@@ -106,7 +124,7 @@ export function InlineAttachment({
         {paste ? (
           <FileDocument className="size-icon-sm shrink-0" />
         ) : attachment?.url ? (
-          <img src={attachment.url} alt="" draggable={false} className="size-icon-md shrink-0 rounded-xs object-cover" />
+          <img src={heldUrl(attachment.url)} alt="" draggable={false} className="size-icon-md shrink-0 rounded-xs object-cover" />
         ) : (
           <FileImage className="size-icon-sm shrink-0" />
         )}
@@ -224,7 +242,7 @@ function ImageTile({ attachment, remove, onOpen }: { attachment: Attachment; rem
   const { url, name } = attachment;
   const thumb = (
     <div className={cx("size-full overflow-hidden rounded-surface bg-muted", !url && "animate-pulse motion-reduce:animate-none")}>
-      {url && <img src={url} alt={name} draggable={false} className={cx("size-full object-cover", attachment.state === "uploading" && "opacity-disabled")} />}
+      {url && <img src={heldUrl(url)} alt={name} draggable={false} className={cx("size-full object-cover", attachment.state === "uploading" && "opacity-disabled")} />}
     </div>
   );
   return (
@@ -304,7 +322,7 @@ export function SentAttachments({
                 title={file.name}
                 className="relative size-attachment-sent shrink-0 cursor-pointer overflow-hidden rounded-surface bg-muted focus-visible:focus-ring"
               >
-                <img src={file.url} alt={file.name} draggable={false} className="size-full object-cover" />
+                <img src={heldUrl(file.url)} alt={file.name} draggable={false} className="size-full object-cover" />
                 <span aria-hidden className="pointer-events-none absolute inset-0 rounded-surface ring-1 ring-border ring-inset" />
               </button>
             </ImagePreview>
