@@ -1785,9 +1785,7 @@
    as wide as its tabs, so "+" follows the last [D835 D310]. */
 @utility session-tab-list {
   position: relative;
-  /* Agents' tab group labels (.browser-tab-group), each at most its width and margins. */
-  --session-tab-groups: calc(attr(data-groups type(<number>), 0) * (7rem + 4px));
-  --session-tab-room: calc(100cqw - var(--spacing) * 10 - var(--session-tab-groups) - var(--spacing-session-tab-max));
+  --session-tab-room: calc(100cqw - var(--spacing) * 10 - var(--spacing-session-tab-max));
   /* data-count has Chat in it. */
   --session-tab-count: max(attr(data-count type(<number>), 1) - 1, 1);
   --session-tab-width: clamp(var(--spacing-session-tab-min), var(--session-tab-room) / var(--session-tab-count), var(--spacing-session-tab-max));
@@ -1940,54 +1938,91 @@
   }
 }
 
-/* An agent's tab group, as Chrome's tab group that Claude in Chrome drives in the owner's recording [D793 D794 D894], in
-   the tab strip [D74]: a small label in the group's colour, its words fading out at its end when cut; one 2px line in
-   that colour from the label's start along the foot of the group's tabs. */
-.browser-tab-group {
-  position: relative;
-  display: inline-flex;
+/* A tab group [D793 D894]: one tab in the strip as every other, only its fill in its group's colour (--group), faint
+   in back and plain in front; its tabs in a row under the bar (tab-bar.tsx). */
+.tab-group-tab::after {
+  opacity: 1;
+  background-color: color-mix(in oklab, var(--group) 5%, transparent);
+}
+.tab-group-tab:hover:not([data-active])::after {
+  background-color: color-mix(in oklab, var(--group) 10%, transparent);
+}
+.tab-group-tab[data-active]::after {
+  background-color: color-mix(in oklab, var(--group) 30%, transparent);
+}
+/* Its agents waiting on the user: an amber dot at its icon's corner; red, one failed. */
+.tab-group-dot {
+  position: absolute;
+  top: -2px;
+  inset-inline-end: -3px;
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--color-warning);
+  box-shadow: 0 0 0 2px var(--color-background);
+  &[data-failed] {
+    background: var(--color-destructive);
+  }
+}
+/* The group in front's row, at the main area's top: slides down from the bar (its height 0 to its own), a tint of its
+   group along it, its tabs' fills tinted too and coming in one after another. */
+.tab-group-row {
+  order: -1;
+  display: grid;
   flex: none;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition:
+    grid-template-rows var(--duration-session-tab) var(--ease-session-tab),
+    opacity var(--duration-session-tab) var(--ease-session-tab);
+  & > div {
+    min-height: 0;
+    overflow: hidden;
+  }
+  &[data-open] {
+    grid-template-rows: 1fr;
+    opacity: 1;
+  }
+  & .session-tab::after {
+    background-color: color-mix(in oklab, var(--group) 14%, var(--color-fill));
+  }
+  @media (prefers-reduced-motion: reduce) {
+    transition: none;
+  }
+}
+.tab-group-row-inner {
+  display: flex;
   align-items: center;
-  max-width: 7rem;
-  height: var(--spacing-control-md);
-  cursor: pointer;
-  padding-inline: 2px;
-  & > span {
-    display: inline-flex;
-    align-items: center;
-    gap: 3px;
-    min-width: 0;
-    height: 20px;
-    padding-inline: 7px;
-    border-radius: 6px;
-    background: var(--color-agent-group);
-    color: #1f1f1f;
-    font-size: 12px;
-    font-weight: 500;
-    white-space: nowrap;
-  }
-  & [data-cut] {
-    mask-image: linear-gradient(to right, #000 calc(100% - 1.25rem), transparent);
-  }
-  /* The line starts under the label and runs on at the tabs' foot. */
-  &::after {
-    content: "";
-    position: absolute;
-    inset-inline: 2px 0;
-    bottom: 0;
-    height: 2px;
-    border-start-start-radius: 1px;
-    border-end-start-radius: 1px;
-    background: var(--color-agent-group);
-    pointer-events: none;
+  gap: calc(var(--spacing) * 2);
+  height: 44px;
+  padding-inline: calc(var(--spacing) * 3) calc(var(--spacing) * 2);
+  background: color-mix(in oklab, var(--group) 6%, transparent);
+  box-shadow:
+    inset 0 -1px 0 var(--color-border),
+    inset 0 2px 0 color-mix(in oklab, var(--group) 70%, transparent);
+  container-type: inline-size;
+  & .session-tab-list {
+    --session-tab-room: calc(100cqw - 18rem);
   }
 }
-/* Folded, the label stands alone, as Chrome's. */
-.browser-tab-group[aria-expanded="false"]::after {
-  display: none;
+.tab-group-row-name {
+  flex: none;
+  color: var(--group);
+  font-size: 12px;
+  font-weight: 600;
 }
-.session-tab[data-agent-group] {
-  background: linear-gradient(var(--color-agent-group) 0 0) bottom / 100% 2px no-repeat;
+.tab-group-row-tab > .session-tab {
+  animation: tab-group-rise 240ms var(--ease-session-tab) both;
+  animation-delay: calc(var(--at) * 40ms);
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
+  }
+}
+@keyframes tab-group-rise {
+  from {
+    opacity: 0;
+    translate: 0 -6px;
+  }
 }
 
 /* Home's mark brightening under the pointer. */

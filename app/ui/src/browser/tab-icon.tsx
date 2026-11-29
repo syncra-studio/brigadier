@@ -1,10 +1,8 @@
-import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
+import { useState } from "react";
 
-import { Tooltip, TooltipContent, TooltipTrigger } from "../components/tooltip";
 import { useDaemon } from "../daemon";
 import { useMockup } from "../mockup/live";
 import { mockupName } from "../../../shared/words";
-import { shownAddress } from "./address";
 import { Globe, Spinner } from "../icons";
 import { useAgentHoldsAny } from "./overlay";
 import { useBrowserPage } from "./pages";
@@ -33,61 +31,23 @@ export function useDriverDone(driver: string | undefined): boolean {
   return state !== undefined && BETWEEN.has(state);
 }
 
-/** A group's tab as its hover card lists it: the page's title, else its address. */
-function GroupTabName({ id, target }: { id: string; target?: string }) {
-  const page = useBrowserPage(id);
-  return <li className="truncate">{page?.title || shownAddress(page?.url || target || "", false)}</li>;
-}
+/** What a tab group's agents need: the user, after one failed or while one waits on them; else none, or working. */
+export type GroupState = "failed" | "waiting" | "working" | undefined;
 
 /**
- * The tab bar's group label before an agent's tabs, as Chrome's tab group that Claude in Chrome drives: the group's
- * colour and who drives (Brigadier or the worker), after an hourglass while it holds one of them; its words fade out
- * at its end when cut. One line runs beneath its tabs. Clicked, the group folds to its label and opens again; hovered,
- * it names its tabs, as Chrome's [D894 D909].
+ * A tab group's name and its agents' state, for its tab in the strip [D793 D894]: a mockup's named for the mockup, not
+ * one of its variants' workers; an agent's for who drives (Brigadier or the worker).
  */
-export function BrowserTabGroupLabel({ tabs, driver, mockup, folded, onFold }: { tabs: readonly { id: string; target?: string }[]; driver: string; mockup: boolean; folded: boolean; onFold: () => void }) {
-  // A mockup's group is named for the mockup, not for one of its variants' workers.
-  const title = useMockup(mockup ? driver : "")?.title;
-  const name = useDriverName(driver);
+export function useTabGroup(tabs: readonly { id: string; driver?: string; group?: string }[]): { name: string; state: GroupState } {
+  const mockup = Boolean(tabs[0]?.group);
+  const title = useMockup(...(mockup ? tabs.map((tab) => tab.driver ?? "") : []))?.title;
+  const name = useDriverName(tabs[0]?.driver);
   const holds = useAgentHoldsAny(tabs.map((tab) => tab.id));
-  return (
-    <TabGroupLabel name={mockup ? mockupName(title) : (name ?? "")} before={holds ? "⌛ " : ""} count={`${tabs.length} ${tabs.length === 1 ? "tab" : "tabs"}`} folded={folded} onFold={onFold}>
-      {tabs.map((tab) => (
-        <GroupTabName key={tab.id} id={tab.id} target={tab.target} />
-      ))}
-    </TabGroupLabel>
-  );
-}
-
-/** A tab group's label, an agent's: `name`, then on hover its `count` and its tabs' names (`children`); `before`, an agent's hourglass. */
-export function TabGroupLabel({ name, before = "", count, folded, onFold, children }: { name: string; before?: string; count: string; folded: boolean; onFold: () => void; children: ReactNode }) {
-  const words = useRef<HTMLSpanElement>(null);
-  const [cut, setCut] = useState(false);
-  useLayoutEffect(() => {
-    const at = words.current;
-    if (at) setCut(at.scrollWidth > at.clientWidth);
-  }, [name, before]);
-  return (
-    <Tooltip>
-      <TooltipTrigger
-        delay={250}
-        render={<button type="button" data-slot="browser-tab-group" aria-expanded={!folded} aria-label={`${name}'s tab group, ${count}`} onClick={onFold} className="browser-tab-group app-no-drag" />}
-      >
-        <span>
-          <span ref={words} data-cut={cut || undefined} className="min-w-0 overflow-hidden">
-            {before}
-            {name}
-          </span>
-        </span>
-      </TooltipTrigger>
-      <TooltipContent side="bottom" align="start" className="flex-col items-start text-start">
-        <span className="font-medium">
-          {name} ({count})
-        </span>
-        <ul className="w-full list-inside list-disc text-muted-foreground">{children}</ul>
-      </TooltipContent>
-    </Tooltip>
-  );
+  const { paused } = useAgentPause();
+  const { rows } = useDaemon();
+  const failed = tabs.some((tab) => rows?.find((row) => row.id === tab.driver)?.state === "failed");
+  const state = failed ? "failed" : tabs.some((tab) => tab.id in paused) ? "waiting" : holds ? "working" : undefined;
+  return { name: mockup ? mockupName(title) : (name ?? ""), state };
 }
 
 /** Your turn, inside the group, on the agent's tab that waits for the user. */

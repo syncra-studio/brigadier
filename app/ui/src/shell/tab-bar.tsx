@@ -2,20 +2,22 @@ import { PointerActivationConstraints, PointerSensor } from "@dnd-kit/dom";
 import { RestrictToElement } from "@dnd-kit/dom/modifiers";
 import { DragDropProvider } from "@dnd-kit/react";
 import { isSortable, useSortable } from "@dnd-kit/react/sortable";
-import { Fragment, type KeyboardEvent as ReactKeyboardEvent, type WheelEvent as ReactWheelEvent, type ReactNode, useEffect, useRef, useState } from "react";
+import { type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type WheelEvent as ReactWheelEvent, type ReactNode, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 
 import { shownAddress } from "../browser/address";
 import { giveTab, giveTabToChat, takeBackTab, ungroup } from "../browser/give";
 import { useBrowserPage } from "../browser/pages";
 import { TabProfileDot } from "../browser/profile-mark";
-import { BrowserTabGroupLabel, BrowserTabIcon, BrowserYourTurn } from "../browser/tab-icon";
+import { BrowserTabIcon, BrowserYourTurn, useTabGroup } from "../browser/tab-icon";
+import { ConfirmDialog } from "../components/confirm-dialog";
 import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from "../components/context-menu";
 import { cx } from "../components/cx";
 import { TooltipIconButton } from "../components/icon-button";
-import { DropdownMenuItem, DropdownMenuSeparator } from "../components/menu";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "../components/menu";
 import { baseName } from "../files/tree";
 import { HOME_DRAFT } from "../session/draft";
-import { ArrowRight, Pin, Plus, Undo, X } from "../icons";
+import { ArrowRight, DotsHorizontal, Pin, Plus, Spinner, Undo, X } from "../icons";
 import { FileIcon } from "../icons/file-types";
 import { keysOf, matches, pressOf } from "../shortcuts";
 import type { SessionRow } from "../sidebar/words";
@@ -37,6 +39,22 @@ const BAR = "app-drag titlebar-clear fixed start-0 end-2 top-0 flex h-tab-bar it
 const SENSORS = [PointerSensor.configure({ activationConstraints: [new PointerActivationConstraints.Distance({ value: 5 })] })];
 /** Whether the tab at `at` begins a tab group: the first of the tabs side by side one agent drives, or of one mockup's [D793]. */
 const leadsGroup = (list: readonly Tab[], at: number) => Boolean(groupOf(list[at])) && groupOf(list[at - 1]) !== groupOf(list[at]);
+// A tab group's colours: the session's own agent's its own, the others' from the tiles', none twice in a session.
+const GROUP_COLORS = ["violet", "sky", "mint", "pink", "lime", "sunflower", "periwinkle", "rose"].map((name) => `var(--color-tile-${name})`);
+/** Each group's colour in the strip, `owner`'s the agents' orange; another's by its id, so it keeps it, moved on past one taken. */
+function groupColors(owner: string, keys: readonly string[]): Map<string, string> {
+  const colors = new Map<string, string>();
+  for (const key of keys) {
+    if (key === owner) colors.set(key, "var(--color-agent-group)");
+    else {
+      let at = [...key].reduce((sum, char) => sum + char.charCodeAt(0), 0);
+      const taken = new Set(colors.values());
+      for (let tries = 0; tries < GROUP_COLORS.length && taken.has(GROUP_COLORS[at % GROUP_COLORS.length]!); tries += 1) at += 1;
+      colors.set(key, GROUP_COLORS[at % GROUP_COLORS.length]!);
+    }
+  }
+  return colors;
+}
 
 /** A file tab is named by its file, a PR tab by its number; a Review, Workers or Subagents tab keeps its kind's name, whatever it shows. */
 const pathName = (tab: Tab) => (tab.target === undefined || ["review", "workers", "subagents"].includes(tab.kind) ? TAB_KINDS[tab.kind].name : tab.kind === "pr" ? (tab.target === "list" ? "Pull requests" : tab.target.includes("#") ? tab.target.slice(tab.target.indexOf("/") + 1).replace("#", " #") : `#${tab.target}`) : baseName(tab.target));
@@ -75,7 +93,6 @@ function OtherTab({ owner, tab, index, last, selected, separator, closing, enter
             aria-hidden={closing || undefined}
             inert={closing}
             data-active={selected || undefined}
-            data-agent-group={(tab.kind === "browser" && tab.driver) || undefined}
             className={cx(TAB, LOOK(selected))}
           />
         }
@@ -147,6 +164,124 @@ function OtherTab({ owner, tab, index, last, selected, separator, closing, enter
   );
 }
 
+/**
+ * A tab group, one tab in the strip as every other in all but its fill, its group's colour, faint in back and plain in
+ * front, and its agents' state where its icon goes: a spinner while one works, a dot while one waits on the user, a red
+ * one after one failed. Clicked, the group's tab last in front shows, its tabs in the row under the bar; its × asks
+ * before closing them all [D793 D894 D901].
+ */
+type Ask = (group: { name: string; ids: string[] }) => void;
+function GroupTab({ owner, tabs, last, color, selected, separator, closing, onAsk }: { owner: string; tabs: readonly Tab[]; last: string | undefined; color: string; selected: boolean; separator: boolean; closing: boolean; onAsk: Ask }) {
+  const { name, state } = useTabGroup(tabs);
+  const onClose = () => onAsk({ name, ids: tabs.map((tab) => tab.id) });
+  const shown = tabs.find((tab) => tab.id === last) ?? tabs[0]!;
+  const mockup = Boolean(tabs[0]?.group);
+  return (
+    <ContextMenu>
+      <ContextMenuTrigger
+        render={<div data-session-tab data-tab-group data-active={selected || undefined} data-separator={separator || undefined} data-closing={closing || undefined} aria-hidden={closing || undefined} inert={closing} className={cx(TAB, LOOK(selected), "tab-group-tab")} style={{ "--group": color } as CSSProperties} />}
+      >
+        <button type="button" role="tab" aria-selected={selected} tabIndex={selected ? 0 : -1} title={name} onMouseDown={noAutoscroll} onClick={() => selectTab(owner, shown.id)} className={BUTTON}>
+          {state === "working" ? (
+            <Spinner className="size-icon-md shrink-0" />
+          ) : (
+            <span className="relative flex shrink-0">
+              <BrowserTabIcon tabId={shown.id} />
+              {state && <span aria-label={state === "failed" ? "Failed" : "Your turn"} data-failed={state === "failed" || undefined} className="tab-group-dot" />}
+            </span>
+          )}
+          <span className={cx(TITLE, TITLE_CLOSABLE)}>{name}</span>
+        </button>
+        <button type="button" aria-label={`Close ${name}`} onClick={onClose} className={CLOSE}>
+          <X className="size-icon-sm" />
+        </button>
+      </ContextMenuTrigger>
+      <ContextMenuContent>
+        <GroupMenuItems owner={owner} tabs={tabs} mockup={mockup} onClose={onClose} />
+      </ContextMenuContent>
+    </ContextMenu>
+  );
+}
+
+/** A group's menu, its tab's and its row's: Ungroup keeps its tabs open as the user's, Close group asks first [D901]. */
+function GroupMenuItems({ owner, tabs, mockup, onClose }: { owner: string; tabs: readonly Tab[]; mockup: boolean; onClose: () => void }) {
+  const key = groupOf(tabs[0]);
+  return (
+    <>
+      {/* A mockup's tabs are its variants, never the user's own. */}
+      {!mockup && key && (
+        <DropdownMenuItem inset onClick={() => ungroup(owner, key)}>
+          Ungroup
+        </DropdownMenuItem>
+      )}
+      <DropdownMenuItem onClick={onClose}>
+        <X />
+        Close group…
+      </DropdownMenuItem>
+    </>
+  );
+}
+
+/**
+ * The group in front's tabs, a row under the bar in its colour, sliding down as one of them comes in front and up as
+ * none is, keeping the last group it showed while it goes; its tabs come in one after another and move by drag. It
+ * sits at the top of the main area, so the page below moves down with it.
+ */
+function GroupRow({ owner, items, active, colors, order, closing, entering, keycap, onClose, onAsk }: { owner: string; items: readonly ({ tab: Tab } | { key: string; tabs: Tab[] })[]; active: string; colors: ReadonlyMap<string, string>; order: string[]; closing: ReadonlySet<string>; entering: ReadonlySet<string>; keycap: (id: string) => string | undefined; onClose: (id: string) => void; onAsk: Ask }) {
+  const groups = items.flatMap((item) => ("key" in item ? [item] : []));
+  const open = groups.find((item) => item.tabs.some((tab) => tab.id === active && !closing.has(tab.id)));
+  const [last, setLast] = useState(open?.key);
+  if (open && open.key !== last) setLast(open.key);
+  const group = open ?? groups.find((item) => item.key === last);
+  const row = useRef<HTMLDivElement>(null);
+  // The main area, under the bar: TabBar is drawn beside it, not in it.
+  const [main, setMain] = useState<HTMLElement | null>(null);
+  useEffect(() => setMain(document.querySelector<HTMLElement>(".main-surface")), []);
+  const { name } = useTabGroup(group?.tabs ?? []);
+  if (!main) return null;
+  const all = tabsOf(owner).tabs;
+  return createPortal(
+    <div data-slot="tab-group-row" data-open={open ? "" : undefined} inert={!open} className="tab-group-row" style={group ? ({ "--group": colors.get(group.key) } as CSSProperties) : undefined}>
+      <div>
+        {group && (
+          <div key={group.key} ref={row} className="tab-group-row-inner">
+            <span className="tab-group-row-name">{name}</span>
+            <div role="tablist" aria-label="Tabs in the group" data-count={group.tabs.filter((tab) => !closing.has(tab.id)).length + 1} className="session-tab-list app-no-drag flex h-8 min-w-0 flex-1 items-center">
+              <DragDropProvider
+                sensors={SENSORS}
+                modifiers={[RestrictToElement.configure({ element: () => row.current })]}
+                onDragEnd={({ operation, canceled }) => {
+                  const { source } = operation;
+                  if (!canceled && isSortable(source) && source.index !== source.initialIndex) moveTab(owner, String(source.id), source.index);
+                }}
+              >
+                {group.tabs.map((tab, at) => {
+                  const selected = tab.id === active;
+                  const gone = closing.has(tab.id);
+                  return (
+                    <span key={tab.id} className="tab-group-row-tab contents" style={{ "--at": at } as CSSProperties}>
+                      <OtherTab owner={owner} tab={tab} index={Math.max(all.findIndex((each) => each.id === tab.id), 0)} last={all.length - 1} selected={selected} separator={!selected && !gone && group.tabs[at + 1]?.id !== active} closing={gone} entering={entering.has(tab.id)} order={order} keycap={gone ? undefined : keycap(tab.id)} onClose={() => onClose(tab.id)} />
+                    </span>
+                  );
+                })}
+              </DragDropProvider>
+            </div>
+            <DropdownMenu>
+              <DropdownMenuTrigger render={<TooltipIconButton look="bar" tooltip="Group" className="app-no-drag" />}>
+                <DotsHorizontal />
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                <GroupMenuItems owner={owner} tabs={group.tabs} mockup={Boolean(group.tabs[0]?.group)} onClose={() => onAsk({ name, ids: group.tabs.map((tab) => tab.id) })} />
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </div>
+        )}
+      </div>
+    </div>,
+    main,
+  );
+}
+
 /** Keeps a removed tab only for its closing slide; one that wasn't there before grows in, as another set's tabs do
  *  when Home changes project [D836]. */
 function useTabPresence(tabs: readonly Tab[]) {
@@ -184,7 +319,6 @@ export function TabBar({ owner, row, offline, title }: { owner: string; row?: Se
   const { tabs, active } = now;
   useTabsFromRust(owner);
   const archived = Boolean(row?.archived);
-  const [folds, setFolds] = useState<ReadonlySet<string>>(new Set());
   useTabKeys(owner, archived);
   const presence = useTabPresence(tabs);
   // By the tabs now, not those still sliding shut: the last tab closing takes the Chat tab's chip in the same frame. With
@@ -282,16 +416,23 @@ export function TabBar({ owner, row, offline, title }: { owner: string; row?: Se
     list.scrollLeft += sideways ? event.deltaX : event.deltaY;
   };
 
-  // A folded group shows its label alone, as Chrome's; its tab in front keeps it open. Folding the one in front opens
-  // a New tab after the strip's last, as Chrome does [D894 D909].
-  const frontDriver = groupOf(tabs.find((tab) => tab.id === active));
-  const folded = (driver: string | undefined) => Boolean(driver) && driver !== frontDriver && folds.has(`${owner}:${driver}`);
-  const fold = (driver: string, group: readonly Tab[]) => {
-    const key = `${owner}:${driver}`;
-    setFolds((now) => (now.has(key) ? new Set([...now].filter((each) => each !== key)) : new Set([...now, key])));
-    if (folds.has(key) || !group.some((tab) => tab.id === active)) return;
-    moveTab(owner, openTab(owner, "new"), tabs.length);
-  };
+  // The strip's tabs, each group one tab at its first's place [D793].
+  const items = presence.tabs.flatMap((tab, at): ({ tab: Tab } | { key: string; tabs: Tab[] })[] => {
+    const key = groupOf(tab);
+    if (!key) return [{ tab }];
+    if (!leadsGroup(presence.tabs, at)) return [];
+    const end = presence.tabs.findIndex((each, from) => from > at && groupOf(each) !== key);
+    return [{ key, tabs: presence.tabs.slice(at, end < 0 ? undefined : end) }];
+  });
+  const idOf = (item: (typeof items)[number]) => ("key" in item ? `group:${item.key}` : item.tab.id);
+  const front = tabs.find((tab) => tab.id === active);
+  const frontId = groupOf(front) ? `group:${groupOf(front)}` : active;
+  const colors = groupColors(owner, items.flatMap((item) => ("key" in item ? [item.key] : [])));
+  // Each group's tab last in front, which its tab brings back.
+  const lastFront = useRef(new Map<string, string>());
+  if (front && groupOf(front)) lastFront.current.set(groupOf(front)!, front.id);
+  // The group whose × asks before its tabs all close.
+  const [asking, setAsking] = useState<{ name: string; ids: string[] } | null>(null);
   const newTab = (
     <TooltipIconButton look="bar" tooltip="New tab" shortcut={keysOf("new-tab")[0]} className="app-no-drag session-tab-new" onClick={() => openTab(owner, "new")}>
       <Plus />
@@ -307,7 +448,7 @@ export function TabBar({ owner, row, offline, title }: { owner: string; row?: Se
         {/* The tabs from the start, "+" right after them [D823]: the tabs' room when crowded (session-tab-list). */}
         <div className="@container flex min-w-0 flex-1 items-center gap-2 self-stretch">
           {/* The whole strip is no-drag: a drag region gets no wheel, so the gaps between tabs wouldn't scroll. */}
-          <div ref={list} role="tablist" aria-label="Tabs" tabIndex={-1} data-count={tabs.length - tabs.filter((tab) => folded(groupOf(tab))).length + 1} data-groups={presence.tabs.filter((_, at) => leadsGroup(presence.tabs, at)).length} className="session-tab-list app-no-drag flex h-8 min-w-0 items-center" onKeyDown={onKeys} onWheel={onWheel}>
+          <div ref={list} role="tablist" aria-label="Tabs" tabIndex={-1} data-count={items.filter((item) => ("key" in item ? item.tabs.some((tab) => !presence.closing.has(tab.id)) : !presence.closing.has(item.tab.id))).length + 1} className="session-tab-list app-no-drag flex h-8 min-w-0 items-center" onKeyDown={onKeys} onWheel={onWheel}>
             {/* A rule after Chat unless the front tab is either side of it, as the floating design's [D437 D840]. */}
             {chat}
             <div ref={strip} className="tab-scroll scroll-edge-fade-x hide-scrollbar flex min-w-0 items-center self-stretch overflow-x-auto empty:hidden">
@@ -333,41 +474,17 @@ export function TabBar({ owner, row, offline, title }: { owner: string; row?: Se
                   else if (moved?.driver && !near.some((each) => groupOf(each) === groupOf(moved)) && after.some((each) => each !== moved && groupOf(each) === groupOf(moved))) takeBackTab(owner, moved.id);
                 }}
               >
-                {presence.tabs.map((tab, at) => {
+                {items.map((item, at) => {
+                  const selected = idOf(item) === frontId;
+                  const separator = !selected && (at === items.length - 1 || idOf(items[at + 1]!) !== frontId);
+                  if ("key" in item) {
+                    const closing = item.tabs.every((tab) => presence.closing.has(tab.id));
+                    return <GroupTab key={idOf(item)} owner={owner} tabs={item.tabs} last={lastFront.current.get(item.key)} color={colors.get(item.key)!} selected={selected} separator={separator && !closing} closing={closing} onAsk={setAsking} />;
+                  }
+                  const { tab } = item;
                   const index = tabs.findIndex((each) => each.id === tab.id);
-                  const selected = tab.id === active;
                   const closing = presence.closing.has(tab.id);
-                  // An agent's tabs side by side are its group, led by its label, as Chrome's tab groups [D793]; a mockup's
-                  // variants' tabs are one, each worked by its own agent.
-                  const driver = groupOf(tab);
-                  const leads = driver && leadsGroup(presence.tabs, at);
-                  const end = leads ? presence.tabs.findIndex((each, from) => from > at && groupOf(each) !== driver) : -1;
-                  const group = leads ? presence.tabs.slice(at, end < 0 ? undefined : end) : [];
-                  return (
-                    <Fragment key={tab.id}>
-                      {leads && (
-                        <ContextMenu>
-                          <ContextMenuTrigger render={<span className="contents" />}>
-                            <BrowserTabGroupLabel tabs={group} driver={tab.driver ?? driver} mockup={Boolean(tab.group)} folded={folded(driver)} onFold={() => fold(driver, group)} />
-                          </ContextMenuTrigger>
-                          {/* As Chrome's group menu: its tabs stay open as the user's, or all close [D901]. */}
-                          <ContextMenuContent>
-                            {/* A mockup's tabs are its variants, never the user's own. */}
-                            {!tab.group && (
-                              <DropdownMenuItem inset onClick={() => ungroup(owner, driver)}>
-                                Ungroup
-                              </DropdownMenuItem>
-                            )}
-                            <DropdownMenuItem onClick={() => group.forEach((each) => closeHere(each.id))}>
-                              <X />
-                              Close
-                            </DropdownMenuItem>
-                          </ContextMenuContent>
-                        </ContextMenu>
-                      )}
-                      <OtherTab owner={owner} tab={tab} index={Math.max(index, 0)} last={tabs.length - 1} selected={selected} separator={!selected && !closing && (index === tabs.length - 1 || tabs[index + 1]?.id !== active)} closing={closing || folded(driver)} entering={presence.entering.has(tab.id)} order={order} keycap={closing ? undefined : keycap(tab.id)} onClose={() => closeHere(tab.id)} />
-                    </Fragment>
-                  );
+                  return <OtherTab key={tab.id} owner={owner} tab={tab} index={Math.max(index, 0)} last={tabs.length - 1} selected={selected} separator={separator && !closing} closing={closing} entering={presence.entering.has(tab.id)} order={order} keycap={closing ? undefined : keycap(tab.id)} onClose={() => closeHere(tab.id)} />;
                 })}
               </DragDropProvider>
             </div>
@@ -379,6 +496,19 @@ export function TabBar({ owner, row, offline, title }: { owner: string; row?: Se
         </div>
         <Toolbar owner={owner} />
       </header>
+      <GroupRow owner={owner} items={items} active={active} colors={colors} order={order} closing={presence.closing} entering={presence.entering} keycap={keycap} onClose={closeHere} onAsk={setAsking} />
+      <ConfirmDialog
+        open={asking !== null}
+        onOpenChange={(open) => !open && setAsking(null)}
+        title={asking ? `Close ${asking.name}?` : null}
+        description={`Its ${asking?.ids.length === 1 ? "tab closes" : `${asking?.ids.length ?? 0} tabs close`}.`}
+        confirm="Close"
+        destructive
+        onConfirm={() => {
+          asking?.ids.forEach((id) => closeTab(owner, id));
+          setAsking(null);
+        }}
+      />
       <CloseAllDialog />
     </>
   );
