@@ -5,7 +5,7 @@ import type { Chip as PanelChip } from "../../../app/shared/chips";
 import { body, type Draft, isEmpty, payload, plainText, sendMode } from "../../../app/shared/draft";
 import { withChips } from "../../../app/shared/chips";
 import { sessionId, sideArgs } from "../../../app/shared/session/side";
-import { editedParts, type QueuedMessage, toArgs } from "../../../app/shared/session/queued";
+import { editedParts, type QueuedMessage, steerOp, toArgs } from "../../../app/shared/session/queued";
 import { pausedWords } from "../../../app/shared/session/composer";
 import { failure } from "../../../app/shared/session/run";
 import { addArgs, draftArgs, sendOp } from "../../../app/shared/session/sent";
@@ -100,7 +100,7 @@ export function sendActions({ id, mac, row, connected, worker, to, toWorker, toS
     void sending.go((args) => waitingChips.written(id).then(() => run(args)), id, { cid, kind: "send", op: sendOp(id, message, cid, { parts, steer, chips: sub.chips }), draft: sub.draft, chips: sub.chips, at: Date.now() }, sub.rev);
     if (pulled) act({ kind: "remove", qid: pulled.qid }, ["remove", pulled.qid]);
   };
-  const steerQueued = (qid: string) => act({ kind: "remove", qid }, ["steer", qid]);
+  const steerQueued = (qid: string) => act(steerOp(items, qid), ["steer", qid]);
   const edit = (qid: string) => {
     // One Rust may not hold goes from there, its words above what's typed, as a new message [D363].
     const mine = lost(qid);

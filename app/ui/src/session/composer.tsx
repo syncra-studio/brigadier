@@ -27,7 +27,7 @@ import { useComposerCommands } from "./commands";
 import { payload, useComposerFiles } from "./files";
 import { NEW_SESSION, sendAsNew, usePutBack } from "./side";
 import { newId } from "./store";
-import { type ComposerRow, editedParts, inThread, type Op, queueShown, type Sub, toArgs } from "./queued";
+import { type ComposerRow, editedParts, inThread, liveOps, type Op, queueShown, steerOp, type Sub, toArgs } from "./queued";
 export type { ComposerRow };
 import { addArgs, again, answered, discard, draftArgs, go, keep, sendOp, useHanding, useOnItsWay } from "./sent";
 import { useGoingOf } from "./uncertain";
@@ -118,8 +118,8 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
   const canSteer = row?.steer === true;
   // Queue or Steer, Rust's setting [D188].
   const followUp = useSettings().value?.follow_up ?? "queue";
-  const touched = row?.touched ?? 0;
-  const live = ops.filter((op) => op.at === undefined || touched < op.at);
+  const thread = useSyncExternalStore(source.subscribe, source.get);
+  const live = liveOps(ops, row, thread);
   useEffect(() => {
     if (live.length === ops.length) return;
     ops.filter((op) => !live.includes(op)).forEach((op) => op.done?.());
@@ -132,7 +132,7 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
     const turn = thread?.id === id ? thread.turns.at(-1)?.id : undefined;
     return turn !== undefined && thread!.items.some((item) => item.kind === "question" && item.turnId === turn);
   });
-  const delivered = inThread(useSyncExternalStore(source.subscribe, source.get)); // It leaves the queue as the thread shows it.
+  const delivered = inThread(thread); // It leaves the queue as the thread shows it.
   useHanding(id, daemon, run);
   const onItsWay = useGoingOf(id).filter((each) => each.kind === "queue" && !each.removing); // Queue adds Rust may not hold, or holds unsettled (uncertain.ts).
   const lost = (qid: string) => onItsWay.find((each) => each.cid === qid);
@@ -177,7 +177,7 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
     onSent?.(cid);
     void go((args) => chipsWritten(id).then(() => run(args)), id, { cid, kind: "send", op: sendOp(id, message, cid, { parts, steer, chips: sub.chips }), draft: sub.draft, chips: sub.chips, at: Date.now() }, sub.rev);
   };
-  const steerQueued = (qid: string) => act({ kind: "remove", qid }, ["steer", qid]);
+  const steerQueued = (qid: string) => act(steerOp(items, qid), ["steer", qid]);
   // What waits behind a command that runs goes after it, as behind a turn.
   const commands = (row?.queue?.running?.length ?? 0) > 0 || live.some((op) => op.kind === "command");
   /** A `!` command, through Rust's queue: at once between turns, else in its turn. Refused, its words come back, under what's typed since. */

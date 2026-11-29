@@ -11,7 +11,7 @@ import { KeyboardAvoidingView, Pressable, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useHeaderHeight } from "@react-navigation/elements";
 import { type Draft, EMPTY_DRAFT, isEmpty, plainText } from "../../../app/shared/draft";
-import { inThread, queueShown } from "../../../app/shared/session/queued";
+import { inThread, liveOps, queueShown } from "../../../app/shared/session/queued";
 import { turnState } from "../../../app/shared/session/turn";
 import { sends } from "../../../app/shared/session/sent";
 import type { Frame } from "../../../app/shared/client";
@@ -190,8 +190,7 @@ export function Composer({ id }: { id: string }) {
   const extra: Command[] = worker ? [] : [...(inProject ? [NEW_SESSION] : []), OVERNIGHT];
 
   // Rust's queue, with this phone's actions on it shown at once and its adds Rust may not hold.
-  const touched = row?.touched ?? 0;
-  const live = ops.filter((op) => op.at === undefined || touched < op.at);
+  const live = liveOps(ops, row, session);
   useEffect(() => {
     if (live.length === ops.length) return;
     ops.filter((op) => !live.includes(op)).forEach((op) => op.done?.());
