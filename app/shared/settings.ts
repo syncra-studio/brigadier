@@ -61,8 +61,8 @@ export const KEEP_AWAKE: readonly { value: Settings["awake"]; label: string; hin
   { value: "always", label: "Always", hint: "The screen stays on and the computer doesn't sleep until you turn this off" },
 ];
 
-/** macOS's own alert sounds, in /System/Library/Sounds, Glass the default: a notice plays one by its name. */
-export const NOTICE_SOUNDS = ["Glass", "Basso", "Blow", "Bottle", "Frog", "Funk", "Hero", "Morse", "Ping", "Pop", "Purr", "Sosumi", "Submarine", "Tink"] as const;
+/** macOS's own alert sounds, in /System/Library/Sounds, Funk the default: a notice plays one by its name. */
+export const NOTICE_SOUNDS = ["Funk", "Basso", "Blow", "Bottle", "Frog", "Glass", "Hero", "Morse", "Ping", "Pop", "Purr", "Sosumi", "Submarine", "Tink"] as const;
 
 export const NOTIFY_FINISHED: readonly { value: Settings["notify_finished"]; label: string; hint: string }[] = [
   { value: "background", label: "In the background", hint: "Only while Brigadier isn't the app in front" },

@@ -28,17 +28,17 @@ const KEYS: [(&str, &[&str]); 21] = [
     ("notify_needs_you", SWITCH),
     // A sound with each notice [D2012, D2020].
     ("sound", SWITCH),
-    // Which: one of macOS's own alert sounds, Glass first, or the file the user chose, kept in
+    // Which: one of macOS's own alert sounds, Funk first (the owner's pick), or the file the user chose, kept in
     // ~/Library/Sounds as "Brigadier notice.caf" (app/main/notices.ts); none of them ships.
     (
         "notice_sound",
         &[
-            "Glass",
+            "Funk",
             "Basso",
             "Blow",
             "Bottle",
             "Frog",
-            "Funk",
+            "Glass",
             "Hero",
             "Morse",
             "Ping",
