@@ -2,7 +2,7 @@ import { PointerActivationConstraints, PointerSensor } from "@dnd-kit/dom";
 import { RestrictToElement } from "@dnd-kit/dom/modifiers";
 import { DragDropProvider } from "@dnd-kit/react";
 import { isSortable, useSortable } from "@dnd-kit/react/sortable";
-import { Fragment, type KeyboardEvent as ReactKeyboardEvent, type WheelEvent as ReactWheelEvent, type ReactNode, useEffect, useRef, useState } from "react";
+import { Fragment, type KeyboardEvent as ReactKeyboardEvent, type WheelEvent as ReactWheelEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 
 import { shownAddress } from "../browser/address";
 import { giveTab, giveTabToChat, takeBackTab, ungroup } from "../browser/give";
@@ -23,7 +23,7 @@ import { LiveMockupTabIcon, useMockup } from "../mockup/live";
 import { BlankChatTab, BUTTON, ChatTab, CLOSE, CloseAllDialog, Keycap, leave, LOOK, noAutoscroll, TAB, TabMenuItems, TITLE, TITLE_CLOSABLE } from "./chat-tab";
 import { useNoteTitle } from "./note-tab";
 import { useCommandHeld, useTabKeys } from "./tab-keys";
-import { CHAT, closeTab, HOME, justOpened, keepTab, moveTab, openTab, selectTab, type Tab, TAB_KINDS, tabOrder, tabsOf, useTabs, useTabsFromRust, useTabsProject, useTabsRead } from "./tab-store";
+import { CHAT, closeTab, HOME, justOpened, keepTab, moveTab, openTab, selectTab, stripOf, type Tab, TAB_KINDS, tabOrder, tabsOf, useTabs, useTabsFromRust, useTabsProject, useTabsRead } from "./tab-store";
 import { blocked } from "./titlebar";
 import { Toolbar } from "./toolbar";
 
@@ -181,7 +181,8 @@ function useTabPresence(tabs: readonly Tab[]) {
 export function TabBar({ owner, row, offline, title }: { owner: string; row?: SessionRow | undefined; offline: boolean; title?: string }): ReactNode {
   const tabsProject = useTabsProject();
   const project = owner === HOME ? tabsProject : (row?.project ?? null);
-  const now = useTabs(owner);
+  const all = useTabs(owner);
+  const now = useMemo(() => ({ ...all, tabs: stripOf(all.tabs) }), [all]);
   const { tabs, active } = now;
   useTabsFromRust(owner);
   const archived = Boolean(row?.archived);

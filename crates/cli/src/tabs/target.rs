@@ -72,8 +72,15 @@ pub(crate) fn check_target(kind: &str, target: Option<&str>) -> io::Result<()> {
 impl super::Tabs {
     /// An agent's browser tab: opened at the end of its group, else of the strip, with the front
     /// left as it is; or one it goes on in, or is given, now worked by `driver` and moved to its
-    /// group's end, so a driver's tabs stay one group, as Chrome's [D516 D894 D909].
-    pub(super) fn drive(&mut self, tab: &str, url: &str, driver: &str) -> io::Result<()> {
+    /// group's end, so a driver's tabs stay one group, as Chrome's [D516 D894 D909]. A mockup
+    /// worker's own are drawn in its Mockup tab, out of the strip.
+    pub(super) fn drive(
+        &mut self,
+        tab: &str,
+        url: &str,
+        driver: &str,
+        mockup: bool,
+    ) -> io::Result<()> {
         core::check_id(tab)?;
         core::check_id(driver)?;
         check_target("browser", Some(url))?;
@@ -82,7 +89,7 @@ impl super::Tabs {
             tabs.iter().rposition(mine).map_or(none, |at| at + 1)
         };
         match self.at(tab).filter(|&at| self.tabs[at].kind == "browser") {
-            Some(at) if mine(&self.tabs[at]) => {}
+            Some(at) if mine(&self.tabs[at]) => self.tabs[at].mockup |= mockup && !self.tabs[at].given,
             // Dropped inside or beside its group, it stays where it was let go, as Chrome's.
             Some(at)
                 if self.tabs[at.saturating_sub(1)..(at + 2).min(self.tabs.len())]
@@ -103,6 +110,7 @@ impl super::Tabs {
                     opener: self.active.clone(),
                     target: Some(url.into()),
                     driver: Some(driver.into()),
+                    mockup,
                     ..Default::default()
                 };
                 self.tabs.insert(end(&self.tabs, self.tabs.len()), made);

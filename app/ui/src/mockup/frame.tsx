@@ -25,6 +25,7 @@ export function VariantColumn({
   label,
   why,
   drawing,
+  workerPage,
   load,
   zoom,
   page,
@@ -43,6 +44,8 @@ export function VariantColumn({
   why?: string | null;
   /** The variant the round draws now, of those not drawn yet. */
   drawing: boolean;
+  /** Its worker's page as it draws, shown while this variant is the one drawing. */
+  workerPage?: ReactNode;
   load?: Load;
   zoom: Zoom;
   page: PageOf;
@@ -66,7 +69,7 @@ export function VariantColumn({
   const live = Boolean(variant.url && !shot && load !== "failed");
   let content: ReactNode;
   if (!drawn(variant)) {
-    content = drawing ? <div className={MIDDLE}><span className="shimmer">Drawing {letter}…</span></div> : <div className={MIDDLE}>Waiting</div>;
+    content = drawing ? (workerPage ?? <div className={MIDDLE}><span className="shimmer">Drawing {letter}…</span></div>) : <div className={MIDDLE}>Waiting</div>;
   } else if (variant.url && !shot && load === "failed") {
     content = (
       <div role="alert" className={MIDDLE}>
