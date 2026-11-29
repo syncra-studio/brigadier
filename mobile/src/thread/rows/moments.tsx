@@ -4,8 +4,9 @@
 import { type ReactNode, useSyncExternalStore } from "react";
 import { Linking, Pressable, StyleSheet, Text, View } from "react-native";
 import { exchangeWords, HOPS_STOPPED, peerExchange, peerOf, RATE_STOPPED, sessionSendWords, UNSURE } from "../../../../app/shared/peers";
+import { type MockupMoment, mockupName, mockupWords } from "../../../../app/shared/mockup";
 import { type Item, MORNING_WORDS } from "../../../../app/shared/thread";
-import { duration, FORKED_FROM, forkedAfter, forkedSource, hhmm, IMAGE_WORDS, type MockupMoment, mockupName, mockupWords, STARTED_STATUS, startedStatus, startedWords, startError, startFailed, tooBigToCopy } from "../../../../app/shared/words";
+import { duration, FORKED_FROM, forkedAfter, forkedSource, hhmm, IMAGE_WORDS, STARTED_STATUS, startedStatus, startedWords, startError, startFailed, tooBigToCopy } from "../../../../app/shared/words";
 import { BranchAlt, Chat, Check, Clock, ImageSquare, Moon, Shuffle, Sun, XCircleFilled } from "../../../../app/ui/src/icons";
 import { lists, thread } from "../../mac/mac";
 import { sheet } from "../../sheets/Sheets";

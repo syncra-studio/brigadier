@@ -9,7 +9,8 @@
 
 use super::Host;
 use super::fresh::{self, Need};
-use super::paths::{has_files, parts};
+use super::paths::has_files;
+use super::send::{ADOPT, QUEUE_ADD, SEND, send_flags};
 use serde_json::{Map, Value, json};
 use std::cell::Cell;
 use std::collections::HashMap;
@@ -459,46 +460,4 @@ fn run(
         args.extend(["--slot".into(), cx.device.into()]);
     }
     Ok(args)
-}
-
-const SEND: [(&str, bool); 8] = [
-    ("--cid", true),
-    ("--parts", true),
-    ("--steer", false),
-    ("--chips", true),
-    ("--retry-of", true),
-    ("--draft", true),
-    ("--draft-rev", true),
-    ("--from", true),
-];
-const QUEUE_ADD: [(&str, bool); 8] = [
-    ("--shell", false),
-    ("--qid", true),
-    ("--at", true),
-    ("--parts", true),
-    ("--chips", true),
-    ("--draft", true),
-    ("--draft-rev", true),
-    ("--to", true),
-];
-const ADOPT: [(&str, bool); 4] = [
-    ("--kind", true),
-    ("--op", true),
-    ("--draft", true),
-    ("--draft-rev", true),
-];
-
-/// The fields `send` and `queue add` share; true when its parts name a path outside the project.
-fn send_flags(cx: &Ctx, session: &str, f: &Flags) -> Result<bool, Fail> {
-    let wide = (f.get("--parts").map(|p| parts(cx, Some(session), p)))
-        .transpose()?
-        .unwrap_or(false);
-    f.get("--chips").map(ids).transpose()?;
-    f.get("--retry-of").map(plain).transpose()?;
-    f.get("--draft").map(json_of).transpose()?;
-    f.get("--draft-rev").map(number).transpose()?;
-    if f.has("--draft-rev") && !f.has("--draft") {
-        return Err(REFUSED);
-    }
-    Ok(wide)
 }

@@ -103,4 +103,3 @@ pub(crate) fn gone(data: &Path, owner: &str, wid: &str) -> io::Result<()> {
         now.closed.retain(|c| !mine(&c.tab));
     })
 }
-

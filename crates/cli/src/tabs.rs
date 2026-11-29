@@ -5,6 +5,7 @@
 //! newer word from an older one after a lost reply [D30, D71].
 
 mod home;
+mod list;
 pub(crate) mod mockup;
 pub(crate) mod target;
 pub(crate) mod terminal;
@@ -45,9 +46,6 @@ const TERMINAL: &str = "terminal";
 const NEW: &str = "new";
 /// A checkout file, opened by `file` only, as it needs a line and a preview too [D1002, D1032].
 const FILE: &str = "file";
-const CLOSED_KEPT: usize = 20;
-/// Kinds a session has one of: opening one again brings it to the front, on its new target [D478, D1114].
-const ONE: [&str; 5] = ["review", "background", "actions", "workers", "subagents"];
 
 #[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
 struct Tab {
@@ -153,75 +151,6 @@ fn write(path: &Path, tabs: &Tabs) -> io::Result<()> {
 
 fn state(tabs: &Tabs) -> Value {
     json!({"ok": true, "rev": tabs.rev, "active": tabs.active, "tabs": tabs.tabs})
-}
-
-impl Tabs {
-    fn at(&self, id: &str) -> Option<usize> {
-        self.tabs.iter().position(|tab| tab.id == id)
-    }
-
-    fn exists(&self, id: &str) -> bool {
-        id == CHAT || self.at(id).is_some()
-    }
-
-    /// The tab already showing this file or PR, or the session's one tab of its kind, so one never
-    /// gets two tabs.
-    fn same(&self, kind: &str, target: &Option<String>) -> Option<String> {
-        let one = ONE.contains(&kind);
-        if !one {
-            target.as_ref()?;
-        }
-        // An attachment is one tab by its id, whichever name it was opened by.
-        let key = |t: &Option<String>| match kind {
-            "attachment" => t
-                .as_deref()
-                .and_then(|t| t.split('/').next())
-                .map(String::from),
-            _ => t.clone(),
-        };
-        let tab = (self.tabs.iter())
-            .find(|t| t.kind == kind && (one || key(&t.target) == key(target)))?;
-        Some(tab.id.clone())
-    }
-
-    /// Takes the tab at `at` and remembers it for ⇧⌘T.
-    fn remove(&mut self, at: usize) -> Tab {
-        let tab = self.tabs.remove(at);
-        self.closed.push(Closed {
-            tab: tab.clone(),
-            index: at,
-        });
-        let over = self.closed.len().saturating_sub(CLOSED_KEPT);
-        self.closed.drain(..over);
-        tab
-    }
-
-    /// Closes `at`; the tab in front goes to its opener, else its right, else its left.
-    fn close(&mut self, at: usize) {
-        let tab = self.remove(at);
-        if self.active != tab.id {
-            return;
-        }
-        let next = if self.exists(&tab.opener) {
-            Some(tab.opener)
-        } else {
-            self.tabs
-                .get(at)
-                .or(at.checked_sub(1).and_then(|i| self.tabs.get(i)))
-                .map(|t| t.id.clone())
-        };
-        self.active = next.unwrap_or_else(|| CHAT.into());
-    }
-
-    /// Closes every tab after `keep` of them, then shows `id` if the one in front went.
-    fn close_from(&mut self, keep: usize, id: &str) {
-        for at in (keep..self.tabs.len()).rev() {
-            self.remove(at);
-        }
-        if !self.exists(&self.active) {
-            self.active = id.into();
-        }
-    }
 }
 
 /// `tabs <id> [open <tab> <kind> [<target>] | replace <tab> <kind> [<target>] | url <tab> <url> | drive <tab> <url> <driver> | user <tab> | ungroup <driver> | file <tab> <path> <line|-> <keep|preview> |

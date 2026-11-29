@@ -4,6 +4,7 @@ import { newId } from "../session/store";
 import { closeTab, driveTab, selectTab, setTabUrl, type Tab, tabsOf, tabsRead } from "../shell/tab-store";
 import { agentCapture, agentDrive, agentEvents, agentLoad, agentRun, agentShown, waitFrom } from "./hands";
 import { agentPage, go } from "./layer";
+import { loaded, settled, SETTLE_MS, shownPage, wait } from "./agent-load";
 import { agentDoing } from "./overlay";
 import { browserPage, closeBrowserPage, loadStarts, openPage } from "./pages";
 import { askedOf, devToolsOpen, driverOf, isPaused, onPauseChanged, pausedFor } from "./pause";
@@ -110,10 +111,6 @@ function pausedAnswer(answer: unknown, tab: string): Result | null {
 const PAUSED_DEVTOOLS = "Paused: DevTools open. The user has this tab; nothing was done. Calls on it answer devtools_open until they close DevTools and press Continue; `events` still works. Your refs on it are void then: read it again.";
 const DEVTOOLS_OPEN = "devtools_open: DevTools is open on this tab, so nothing was done, and it stays open. `events` still works. It goes on when the user closes DevTools and presses Continue.";
 
-/** How long a page load may take before the agent hears the page as it is then. */
-const LOAD_WAIT_MS = 20_000;
-/** How long after a click or typing a page gets to start loading, if it will. */
-const SETTLE_MS = 400;
 /** The most of a page's text one read gives: under the CLI's answer cap. */
 const READ_MOST = 15_000;
 
@@ -125,8 +122,6 @@ function messageOf(error: unknown): string {
   if (typeof error === "object" && error && "message" in error) return String(error.message);
   return String(error);
 }
-
-const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 const notCancelled = () => {};
 
@@ -437,31 +432,6 @@ function askOf(answer: unknown): { sensitive: string; reasons: string[]; what: s
 const errorOf = (answer: unknown): string | null => (typeof answer !== "object" || !answer ? "The page didn't answer." : "error" in answer ? String(answer.error) : null);
 
 const urlOf = (answer: unknown): string | null => (typeof answer === "object" && answer && "url" in answer ? String(answer.url) : null);
-
-/** What's loaded in a tab, or in a window its page opened. */
-const shownPage = (id: string): { url: string; title: string; loading: boolean; ready?: boolean } | undefined => {
-  const opened = windowOf(id);
-  return opened ? { ...opened, ready: true } : browserPage(id);
-};
-
-/** Waits for the tab's page to finish loading, `LOAD_WAIT_MS` at most. */
-async function loaded(tab: string): Promise<void> {
-  const deadline = Date.now() + LOAD_WAIT_MS;
-  while (Date.now() < deadline) {
-    const shown = shownPage(tab);
-    if (!shown) throw new Error("The tab closed.");
-    if (shown.ready && !shown.loading) return;
-    await wait(100);
-  }
-}
-
-/** After an action: a moment for a load to start, then the load, if one did. A window that closed leaves its tab. */
-async function settled(tab: string): Promise<string> {
-  await wait(SETTLE_MS);
-  const left = isWindow(tab) && !windowOf(tab) ? tabOf(tab) : tab;
-  await loaded(left);
-  return left;
-}
 
 /** The tab's page, read for the agent. */
 async function page(tab: string, owner: string, driver: string): Promise<Result> {

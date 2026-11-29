@@ -3,8 +3,8 @@
 import { ROW } from "../components/thread/activity-row";
 import { ImageSquare, Spinner } from "../icons";
 
-export type { MockupMoment } from "../../../shared/words";
-import { type MockupMoment, mockupName as named, mockupWords as words } from "../../../shared/words";
+export type { MockupMoment } from "../../../shared/mockup";
+import { type MockupMoment, mockupName as named, mockupWords as words } from "../../../shared/mockup";
 
 /** "Plan card mockup · drawing 3 variants · Open": Open brings its tab group to the front. */
 export function MockupRow({ title, moment, live, onOpen }: { title?: string; moment: MockupMoment; live: boolean; onOpen?: () => void }) {

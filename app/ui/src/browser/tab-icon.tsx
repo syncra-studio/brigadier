@@ -2,8 +2,7 @@ import { useState } from "react";
 
 import { useDaemon } from "../daemon";
 import { useMockup } from "../mockup/live";
-import { busy } from "../../../shared/mockup";
-import { mockupName } from "../../../shared/words";
+import { busy, mockupName } from "../../../shared/mockup";
 import { Globe, Spinner } from "../icons";
 import { useAgentHoldsAny } from "./overlay";
 import { useBrowserPage } from "./pages";

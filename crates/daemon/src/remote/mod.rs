@@ -27,6 +27,7 @@ mod push;
 mod relay;
 mod route;
 mod rows;
+mod send;
 mod settings;
 mod terminal;
 

@@ -1940,6 +1940,10 @@
 
 /* A tab group [D793 D894]: one tab in the strip as every other, only its fill in its group's colour (--group), faint
    in back and plain in front; its tabs in a row under the bar (tab-bar.tsx). */
+/* A group's colour, by its class: tint-agent-group the session's own agent's, tint-tile-* another's. */
+@utility tint-* {
+  --group: --value(--color-*);
+}
 .tab-group-tab::after {
   opacity: 1;
   background-color: color-mix(in oklab, var(--group) 5%, transparent);
@@ -2010,6 +2014,10 @@
   color: var(--group);
   font-size: 12px;
   font-weight: 600;
+}
+/* Its place in the row (data-at), so each comes in after the one before. */
+.tab-group-row-tab {
+  --at: attr(data-at type(<number>), 0);
 }
 .tab-group-row-tab > .session-tab {
   animation: tab-group-rise 240ms var(--ease-session-tab) both;

@@ -417,52 +417,6 @@ export const IMAGE_WORDS = {
   missing: "The image isn't available.",
 };
 
-/** One moment of a mockup, as its chat row tells it [D2055, D560]. */
-export type MockupMoment =
-  | { kind: "drawing"; count: number; doing?: string | null }
-  | { kind: "ready"; round: number | null; open: boolean }
-  | { kind: "waiting" }
-  | { kind: "notes"; count: number; on: string[]; round: number; now: "drawing" | "drawn" | "stopped" }
-  | { kind: "picked"; letter: string }
-  | { kind: "built"; letter: string }
-  | { kind: "stopped" }
-  | { kind: "deleted" };
-
-const notes = (n: number) => (n === 1 ? "1 note" : `${n} notes`);
-
-/** "A", "A and B", "A, B and C". */
-const listed = (names: string[]) => (names.length < 2 ? (names[0] ?? "") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`);
-
-/** "Plan card mockup", so a chat's several are told apart; "Mockup" till its title is read. */
-export const mockupName = (title?: string) => (!title ? "Mockup" : /\bmockup$/i.test(title) ? title : `${title} mockup`);
-
-/** A mockup row's two parts: its name, bright, and what's happening. */
-export function mockupWords(moment: MockupMoment, name: string): [string, string] {
-  switch (moment.kind) {
-    case "drawing":
-      // What its worker said it's on, else how many it draws.
-      if (moment.doing) return [name, moment.doing.charAt(0).toLowerCase() + moment.doing.slice(1).replace(/[.…]+$/, "")];
-      return [name, moment.count === 1 ? "drawing 1 variant" : `drawing ${moment.count} variants`];
-    case "ready":
-      // Still the newest round, nothing picked: the user's move.
-      if (!moment.open) return [name, `round ${moment.round ?? 1} ready`];
-      return [moment.round ? `${name} · round ${moment.round} ready` : `${name} ready`, "pick one with Use, or leave a note"];
-    case "waiting":
-      // Its worker's turn ended before the round was all in.
-      return [name, "waiting for your notes"];
-    case "notes":
-      return [`You → ${name === "Mockup" ? "mockup" : name}`, `${notes(moment.count)} on ${listed(moment.on)} · round ${moment.round} ${moment.now}`];
-    case "picked":
-      return [name, `you picked ${moment.letter} · building for real`];
-    case "built":
-      return [name, `${moment.letter} built into the app`];
-    case "stopped":
-      return [name, "stopped"];
-    case "deleted":
-      return [name, "its worker was deleted"];
-  }
-}
-
 /** The sidebar's words: an untitled row, its sections, an empty project's line, a folded list's dot, a project's pencil. */
 export const SIDEBAR_WORDS = { untitled: "New session", pinned: "Pinned", projects: "Projects", chats: "Chats", archived: "Archived", noChats: "No chats", noChatsYet: "No chats yet", attention: "A session needs your attention" } as const;
 export const newSessionIn = (project: string) => `New session in ${project}`;

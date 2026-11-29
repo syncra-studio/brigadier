@@ -2,30 +2,23 @@ import { PointerActivationConstraints, PointerSensor } from "@dnd-kit/dom";
 import { RestrictToElement } from "@dnd-kit/dom/modifiers";
 import { DragDropProvider } from "@dnd-kit/react";
 import { isSortable, useSortable } from "@dnd-kit/react/sortable";
-import { type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type WheelEvent as ReactWheelEvent, type ReactNode, useEffect, useRef, useState } from "react";
+import { type KeyboardEvent as ReactKeyboardEvent, type WheelEvent as ReactWheelEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
-import { shownAddress } from "../browser/address";
-import { giveTabToChat, takeBackTab, ungroup } from "../browser/give";
-import { useBrowserPage } from "../browser/pages";
-import { TabProfileDot } from "../browser/profile-mark";
-import { BrowserTabIcon, BrowserYourTurn, useTabGroup } from "../browser/tab-icon";
+import { giveTabToChat, ungroup } from "../browser/give";
+import { BrowserTabIcon, useTabGroup } from "../browser/tab-icon";
 import { ConfirmDialog } from "../components/confirm-dialog";
 import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from "../components/context-menu";
 import { cx } from "../components/cx";
 import { TooltipIconButton } from "../components/icon-button";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "../components/menu";
-import { baseName } from "../files/tree";
-import { HOME_DRAFT } from "../session/draft";
-import { ArrowRight, DotsHorizontal, Pin, Plus, Spinner, Undo, X } from "../icons";
-import { FileIcon } from "../icons/file-types";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "../components/menu";
+import { DotsHorizontal, Plus, Spinner, X } from "../icons";
 import { keysOf, matches, pressOf } from "../shortcuts";
 import type { SessionRow } from "../sidebar/words";
-import { useVariant, variantName } from "../mockup/live";
-import { BlankChatTab, BUTTON, ChatTab, CLOSE, CloseAllDialog, Keycap, leave, LOOK, noAutoscroll, TAB, TabMenuItems, TITLE, TITLE_CLOSABLE } from "./chat-tab";
-import { useNoteTitle } from "./note-tab";
+import { BlankChatTab, BUTTON, ChatTab, CLOSE, CloseAllDialog, leave, LOOK, noAutoscroll, TAB, TITLE, TITLE_CLOSABLE } from "./chat-tab";
+import { OtherTab } from "./other-tab";
 import { useCommandHeld, useTabKeys } from "./tab-keys";
-import { CHAT, closeTab, HOME, justOpened, keepTab, groupOf, moveTab, openTab, selectTab, type Tab, TAB_KINDS, tabOrder, tabsOf, useTabs, useTabsFromRust, useTabsProject, useTabsRead } from "./tab-store";
+import { CHAT, closeTab, HOME, groupOf, moveTab, openTab, selectTab, type Tab, tabOrder, tabsOf, useTabs, useTabsFromRust, useTabsProject, useTabsRead } from "./tab-store";
 import { blocked } from "./titlebar";
 import { Toolbar } from "./toolbar";
 
@@ -39,13 +32,13 @@ const BAR = "app-drag titlebar-clear fixed start-0 end-2 top-0 flex h-tab-bar it
 const SENSORS = [PointerSensor.configure({ activationConstraints: [new PointerActivationConstraints.Distance({ value: 5 })] })];
 /** Whether the tab at `at` begins a tab group: the first of the tabs side by side one agent drives, or of one mockup's [D793]. */
 const leadsGroup = (list: readonly Tab[], at: number) => Boolean(groupOf(list[at])) && groupOf(list[at - 1]) !== groupOf(list[at]);
-// A tab group's colours: the session's own agent's its own, the others' from the tiles', none twice in a session.
-const GROUP_COLORS = ["violet", "sky", "mint", "pink", "lime", "sunflower", "periwinkle", "rose", "coral"].map((name) => `var(--color-tile-${name})`);
-/** Each group's colour in the strip, `owner`'s the agents' orange; another's by its id, so it keeps it, moved on past one taken. */
+// A tab group's colours, as theme.css's tint-* classes: the session's own agent's its own, the others' from the tiles', none twice in a session.
+const GROUP_COLORS = ["tint-tile-violet", "tint-tile-sky", "tint-tile-mint", "tint-tile-pink", "tint-tile-lime", "tint-tile-sunflower", "tint-tile-periwinkle", "tint-tile-rose", "tint-tile-coral"];
+/** Each group's colour class in the strip, `owner`'s the agents' orange; another's by its id, so it keeps it, moved on past one taken. */
 function groupColors(owner: string, keys: readonly string[]): Map<string, string> {
   const colors = new Map<string, string>();
   for (const key of keys) {
-    if (key === owner) colors.set(key, "var(--color-agent-group)");
+    if (key === owner) colors.set(key, "tint-agent-group");
     else {
       let at = [...key].reduce((sum, char) => sum + char.charCodeAt(0), 0);
       const taken = new Set(colors.values());
@@ -54,113 +47,6 @@ function groupColors(owner: string, keys: readonly string[]): Map<string, string
     }
   }
   return colors;
-}
-
-/** A file tab is named by its file, a PR tab by its number; a Review, Workers or Subagents tab keeps its kind's name, whatever it shows. */
-const pathName = (tab: Tab) => (tab.target === undefined || ["review", "workers", "subagents"].includes(tab.kind) ? TAB_KINDS[tab.kind].name : tab.kind === "pr" ? (tab.target === "list" ? "Pull requests" : tab.target.includes("#") ? tab.target.slice(tab.target.indexOf("/") + 1).replace("#", " #") : `#${tab.target}`) : baseName(tab.target));
-const nameOf = (tab: Tab) => (tab.kind === "attachment" ? (tab.target?.split("/")[1] ?? TAB_KINDS.attachment.name) : pathName(tab));
-
-function TabIcon({ owner, tab }: { owner: string; tab: Tab }) {
-  if (tab.kind === "browser") return <span className="relative flex shrink-0"><BrowserTabIcon tabId={tab.id} drawer={tab.group ? tab.driver : undefined} /><TabProfileDot owner={owner} tab={tab} /></span>;
-  if ((tab.kind === "file" || tab.kind === "attachment") && tab.target !== undefined) return <FileIcon name={nameOf(tab)} />;
-  const Icon = TAB_KINDS[tab.kind].icon;
-  return <Icon className="size-icon-md shrink-0" />;
-}
-
-/** A tab it opened: the kind's icon, its name and ×. Its button is the drag handle, as a button inside a sortable won't start one otherwise; Alt+←/→ moves it from the keyboard. */
-function OtherTab({ owner, tab, index, onStep, selected, separator, closing, entering, order, keycap, onClose }: { owner: string; tab: Tab; index: number; onStep: (forward: boolean) => void; selected: boolean; separator: boolean; closing: boolean; entering: boolean; order: string[]; keycap: string | undefined; onClose: () => void }) {
-  const { ref, handleRef } = useSortable({ id: tab.id, index, disabled: closing });
-  // It grows in once: a node moved in the DOM (a drag, a drop) would otherwise replay it [D432].
-  const [fresh, setFresh] = useState(() => justOpened(tab.id) || entering);
-  const note = useNoteTitle(tab.kind === "note" ? (tab.target ?? "") : "");
-  // A page is named by its title, else its site, as a browser's tab.
-  const page = useBrowserPage(tab.kind === "browser" ? tab.id : "");
-  // A mockup's variant by its letter and name, whatever its page is called.
-  const variant = useVariant(tab.group, tab.driver);
-  const name = tab.kind === "note" ? note : variant ? variantName(variant) : tab.kind === "browser" ? page?.title || shownAddress(tab.target ?? "", false) || TAB_KINDS.browser.name : nameOf(tab);
-  return (
-    <ContextMenu>
-      <ContextMenuTrigger
-        render={
-          <div
-            ref={ref}
-            data-session-tab
-            data-tab-id={tab.id}
-            data-fresh={fresh || undefined}
-            onTransitionEnd={(event) => event.target === event.currentTarget && setFresh(false)}
-            data-separator={separator || undefined}
-            data-closing={closing || undefined}
-            aria-hidden={closing || undefined}
-            inert={closing}
-            data-active={selected || undefined}
-            className={cx(TAB, LOOK(selected))}
-          />
-        }
-      >
-        <button
-          ref={handleRef}
-          type="button"
-          role="tab"
-          aria-selected={selected}
-          tabIndex={selected ? 0 : -1}
-          title={name}
-          onMouseDown={noAutoscroll}
-          onMouseUp={(event) => {
-            if (event.button !== 1) return;
-            event.preventDefault();
-            onClose();
-          }}
-          onClick={() => selectTab(owner, tab.id)}
-          onDoubleClick={() => tab.preview && keepTab(owner, tab.id)}
-          onKeyDown={(event) => {
-            if (!event.altKey || (event.key !== "ArrowLeft" && event.key !== "ArrowRight")) return;
-            event.preventDefault();
-            onStep(event.key === "ArrowRight");
-          }}
-          className={BUTTON}
-        >
-          <TabIcon owner={owner} tab={tab} />
-          <span className={cx(TITLE, !keycap && TITLE_CLOSABLE, tab.preview && "italic")}>{name}</span>
-          {tab.kind === "browser" && tab.driver && <BrowserYourTurn tabId={tab.id} />}
-          <Keycap keycap={keycap} />
-        </button>
-        {!keycap && (
-          <button type="button" aria-label={`Close ${name} tab`} onClick={onClose} className={CLOSE}>
-            <X className="size-icon-sm" />
-          </button>
-        )}
-      </ContextMenuTrigger>
-      <ContextMenuContent>
-        {tab.preview && (
-          <>
-            <DropdownMenuItem onClick={() => keepTab(owner, tab.id)}>
-              <Pin />
-              Keep open
-            </DropdownMenuItem>
-            <DropdownMenuSeparator />
-          </>
-        )}
-        {tab.kind === "browser" && !owner.startsWith(HOME_DRAFT) && (
-          <>
-            {/* The session's own agent is Brigadier to the user, whichever CLI it runs [D778]. */}
-            {tab.driver ? (
-              <DropdownMenuItem onClick={() => takeBackTab(owner, tab.id)}>
-                <Undo />
-                Take back
-              </DropdownMenuItem>
-            ) : (
-              <DropdownMenuItem onClick={() => giveTabToChat(owner, tab.id)}>
-                <ArrowRight />
-                Give to Brigadier
-              </DropdownMenuItem>
-            )}
-            <DropdownMenuSeparator />
-          </>
-        )}
-        <TabMenuItems owner={owner} id={tab.id} order={order} onClose={onClose} />
-      </ContextMenuContent>
-    </ContextMenu>
-  );
 }
 
 /**
@@ -180,7 +66,7 @@ function GroupTab({ owner, group, index, onStep, shown, color, selected, separat
   return (
     <ContextMenu>
       <ContextMenuTrigger
-        render={<div ref={ref} data-session-tab data-tab-group data-tab-id={shown} data-active={selected || undefined} data-separator={separator || undefined} data-closing={closing || undefined} aria-hidden={closing || undefined} inert={closing} className={cx(TAB, LOOK(selected), "tab-group-tab")} style={{ "--group": color } as CSSProperties} />}
+        render={<div ref={ref} data-session-tab data-tab-group data-tab-id={shown} data-active={selected || undefined} data-separator={separator || undefined} data-closing={closing || undefined} aria-hidden={closing || undefined} inert={closing} className={cx(TAB, LOOK(selected), "tab-group-tab", color)} />}
       >
         <button
           ref={handleRef}
@@ -261,7 +147,7 @@ function GroupRow({ owner, items, active, colors, order, closing, entering, keyc
   const ids = group?.tabs.filter((tab) => !closing.has(tab.id)).map((tab) => tab.id) ?? [];
   const place = (id: string, to: number) => to >= 0 && to < ids.length && moveTab(owner, id, first + to);
   return createPortal(
-    <div data-slot="tab-group-row" data-open={open ? "" : undefined} inert={!open} className="tab-group-row" style={group ? ({ "--group": colors.get(group.key) } as CSSProperties) : undefined}>
+    <div data-slot="tab-group-row" data-open={open ? "" : undefined} inert={!open} className={cx("tab-group-row", group && colors.get(group.key))}>
       <div>
         {group && (
           <div key={group.key} ref={row} className="tab-group-row-inner">
@@ -283,7 +169,7 @@ function GroupRow({ owner, items, active, colors, order, closing, entering, keyc
                   const selected = tab.id === active;
                   const gone = closing.has(tab.id);
                   return (
-                    <span key={tab.id} className="tab-group-row-tab contents" style={{ "--at": at } as CSSProperties}>
+                    <span key={tab.id} data-at={at} className="tab-group-row-tab contents">
                       <OtherTab owner={owner} tab={tab} index={at} onStep={(forward) => place(tab.id, ids.indexOf(tab.id) + (forward ? 1 : -1))} selected={selected} separator={!selected && !gone && group.tabs[at + 1]?.id !== active} closing={gone} entering={entering.has(tab.id)} order={order} keycap={gone ? undefined : keycap(tab.id)} onClose={() => onClose(tab.id)} />
                     </span>
                   );
