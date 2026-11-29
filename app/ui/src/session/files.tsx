@@ -221,7 +221,7 @@ export function useComposerFiles({ owner, draft = owner, run, field, backend, pr
 
   const tilesRow = (
     <AttachmentsContext value={files.all}>
-      <AttachmentTiles ids={files.tiles} onRemove={remove} onOpen={(file) => (file.mime.startsWith("image/") ? viewImage([{ name: file.name, url: file.url! }], 0) : openAttachment(owner, file.id, file.name))} />
+      <AttachmentTiles ids={files.tiles} onRemove={remove} onOpen={(file) => (file.mime.startsWith("image/") ? viewImage([{ name: file.name, url: urlOf(owner, file.id) }], 0) : openAttachment(owner, file.id, file.name))} />
     </AttachmentsContext>
   );
   if (main) {
