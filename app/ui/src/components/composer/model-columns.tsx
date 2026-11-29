@@ -7,7 +7,6 @@ import { cx } from "../cx";
 import { Kbd } from "../kbd";
 import { itemBase } from "../menu";
 import { RowAction } from "../row-action";
-import { Switch } from "../switch";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../tooltip";
 import { fuzzyMatch, MatchedText } from "./menus";
 import { effortLabel, type Model, type ModelGroup, type PickerProps, ProviderMark } from "./model-picker";
@@ -278,12 +277,9 @@ function Rail({ picker, groups }: ColumnsProps & { picker: Picker }) {
 
 /** The agents' rail, the search and models, and the effort levels of the row in hand. */
 function Columns({ picker, ...props }: ColumnsProps & { picker: Picker }) {
-  // As tall as its longest column, to a limit; until another agent is browsed it never shrinks, so the search stays put while typing.
-  const rows = Math.max(picker.shown.length + Number(picker.hidden > 0), props.efforts === false ? 0 : (picker.inHand?.model.efforts.length ?? 0) + 1);
-  const [most, setMost] = useState({ tab: picker.tab, rows });
-  if (picker.tab !== most.tab || rows > most.rows) setMost({ tab: picker.tab, rows });
+  // One fixed height, whatever the list: a long one scrolls, so the menu never jumps between agents or while typing.
   return (
-    <div data-rows={most.rows} className="flex max-h-96 min-h-picker-rows">
+    <div className="flex h-80">
       <Rail picker={picker} {...props} />
       <div className="flex min-w-0 flex-1 flex-col border-s border-divider">
         <Search picker={picker} className="mx-3 h-10 border-b border-divider" />
@@ -306,16 +302,21 @@ function Columns({ picker, ...props }: ColumnsProps & { picker: Picker }) {
   );
 }
 
-/** Fast as a switch, greyed for a model without a fast tier. */
-function FastSwitch({ picker, value, row, className }: ColumnsProps & { picker: Picker; row: Row; className?: string }) {
-  const { model } = row;
-  const on = Boolean(value.fast && model.fast && picker.inUse(row));
+/** Fast as one icon button, lit while on; greyed for a model without a fast tier. */
+function FastToggle({ picker, value, row }: ColumnsProps & { picker: Picker; row: Row }) {
+  const on = Boolean(value.fast && row.model.fast && picker.inUse(row));
   return (
-    <label title={model.fast ?? noFast(model.name)} className={cx("flex items-center gap-1.5 text-label", model.fast ? "cursor-pointer" : "text-placeholder", className)}>
-      <Bolt aria-hidden className={cx("size-icon-sm", on ? "text-glyph-5" : "text-placeholder")} />
-      <span className="flex-1">{MODEL_WORDS.fast}</span>
-      <Switch aria-label={MODEL_WORDS.fast} checked={on} disabled={!model.fast} onCheckedChange={(fast) => picker.pick(row, { fast }, true)} />
-    </label>
+    <button
+      type="button"
+      aria-pressed={on}
+      disabled={!row.model.fast}
+      title={row.model.fast ?? noFast(row.model.name)}
+      onClick={() => picker.pick(row, { fast: !on }, true)}
+      className="flex h-6 shrink-0 cursor-pointer items-center gap-1 rounded-capsule px-2 text-xs text-muted-foreground hover:bg-fill hover:text-foreground disabled:cursor-default disabled:text-placeholder disabled:hover:bg-transparent aria-pressed:bg-selection aria-pressed:text-foreground"
+    >
+      <Bolt aria-hidden className={cx("size-icon-xs", on && "text-glyph-5")} />
+      {MODEL_WORDS.fast}
+    </button>
   );
 }
 
@@ -329,13 +330,14 @@ function Usage({ picker, className }: { picker: Picker; className: string }) {
   const group = (!picker.needle && picker.group) || picker.inHand?.group;
   if (!group) return <div className={className} />;
   const quota = group.provider in usage ? usage[group.provider] : group.usage;
-  return <div className={className}>{quota?.length ? quota.map((account) => <QuotaLeft key={account.account} account={account} />) : <p className="text-xs text-muted-foreground">{group.label} reports no limits</p>}</div>;
+  return <div className={className}>{quota?.length ? quota.map((account) => <QuotaLeft key={account.account} account={account} />) : <span className="text-xs text-muted-foreground">{group.label} reports no limits</span>}</div>;
 }
 
 /**
- * The model picker's menu [D84, D89, D91], the mockup's "In the footer" (B, round 2): the agents' rail with Favorites on
- * top, where it opens when there are any; one search over every agent's models; the effort levels of the highlighted
- * row, else of the model in use; and a footer with what each account has left and Fast. A pick, of a model or a level,
+ * The model picker's menu [D84, D89, D91], the mockup's "In the footer" (B, round 2) at one fixed height, with the
+ * "One strip" footer: the agents' rail with Favorites on top, where it opens when there are any; one search over every
+ * agent's models; the effort levels of the highlighted row, else of the model in use; and one line under them with
+ * what each account has left and Fast. A pick, of a model or a level,
  * closes it; Fast keeps it open, and is the model in use's, as the pointer crosses other rows on its way down. An agent
  * not installed or not signed in is dimmed, with Set up in place of its models. Another agent's model asks "Switch to
  * X?" first. Without `efforts`, two columns.
@@ -346,9 +348,9 @@ export function ModelColumns(props: ColumnsProps) {
   return (
     <div ref={picker.root} data-slot="model-picker" className={cx("flex max-w-available flex-col overflow-hidden rounded-surface", efforts ? "w-132" : "w-96")}>
       <Columns picker={picker} {...props} />
-      <div className="flex items-center gap-4 border-t border-divider bg-fill-faint px-3 py-2.5">
-        <Usage picker={picker} className="flex min-w-0 flex-1 flex-wrap gap-x-4 gap-y-2 *:flex-1 *:basis-38" />
-        {efforts && picker.used && <FastSwitch picker={picker} row={picker.used} {...props} className="shrink-0 gap-2 border-s border-divider ps-4" />}
+      <div className="flex h-8 items-center gap-3 border-t border-divider bg-fill-faint ps-3 pe-1">
+        <Usage picker={picker} className="flex min-w-0 flex-1 items-center gap-4 overflow-hidden" />
+        {efforts && picker.used && <FastToggle picker={picker} row={picker.used} {...props} />}
       </div>
       <SwitchAgentDialog
         to={picker.switching && (groups.find((each) => each.provider === picker.switching?.provider)?.label ?? picker.switching.provider)}
