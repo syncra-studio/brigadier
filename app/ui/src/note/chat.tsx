@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { type ReactNode, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
 import { SessionOfThread } from "../accounts/limit";
 import { cx } from "../components/cx";
@@ -10,7 +10,7 @@ import { useHomeDraft } from "../home/start";
 import { History, MinimizeRight } from "../icons/note";
 import { ago } from "../panel/words";
 import { HOME } from "../shell/tab-store";
-import { useNoteRun, useNotesProject } from "./run";
+import { NotesProject, useNoteRun, useNotesProject } from "./run";
 import { NOTE_WORDS } from "../../../shared/notes";
 import { Chat } from "../icons/thread";
 import { ChatCompose } from "../icons/tab";
@@ -60,8 +60,10 @@ export function NoteWithChat({ owner, note, offline, onChat, children }: { owner
     });
   // The chat's id, made by Rust on first open.
   const [chat, setChat] = useState<{ id: string } | { error: string } | null>(null);
-  // Home's chat runs on what the new chat has picked [D287].
-  const { model } = useHomeDraft();
+  // Home's chat runs on what the new chat has picked [D287]; on the Notes page, on its project's, Home's draft not drawn.
+  const page = useContext(NotesProject);
+  const homeModel = useHomeDraft().model;
+  const model = page ? page.model : homeModel;
   const project = useNotesProject(owner);
   const pick = owner !== HOME ? [] : model ? ["--backend", model.provider, "--model", model.model, ...(model.effort ? ["--effort", model.effort] : []), ...(project ? ["--project", project] : [])] : null;
   // `how`: a new chat, or an earlier one of the session's reopened here [D288]; `then`: given the chat's id once it's in.
