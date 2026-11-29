@@ -35,7 +35,10 @@ export function installBrowserAgent(): void {
     const call = frame as Call;
     const before = ending.get(call.driver) ?? Promise.resolve();
     if (call.op.op === "end") return void ending.set(call.driver, before.then(() => Promise.race([endTurn(call, begun), wait(2000)])).catch(holdChangeFailed));
-    void before.then(() => (begun.set(call.driver, (begun.get(call.driver) ?? 0) + 1), runCall(call))).then((result) => run(["browser", "answer", call.id, JSON.stringify(result)])).catch(holdChangeFailed);
+    const ran = before.then(() => (begun.set(call.driver, (begun.get(call.driver) ?? 0) + 1), runCall(call)));
+    // Its next calls wait for the page an open goes to, so two opens at once go on in its tab one after the other.
+    if (call.op.op === "open") ending.set(call.driver, Promise.race([ran, wait(50_000)]).catch(holdChangeFailed));
+    void ran.then((result) => run(["browser", "answer", call.id, JSON.stringify(result)])).catch(holdChangeFailed);
   });
   // The user took a tab over: the agent's hold of its page goes at once, so what they do is their own. Continue gives
   // it back as it was, except that refs from before the user's turn are void.
@@ -197,7 +200,7 @@ async function perform({ op, owner, driver, label }: Omit<Call, "id">): Promise<
     // the one it used last, goes there, not one the user gave: one tab per agent, a second only with --new.
     const there = browserTabs(owner).find((tab) => Boolean(tab.driver) && sameAddress(tab.target, op.url) && !isPaused(tab.id));
     const mine = browserTabs(owner).filter((tab) => tab.driver === driver && !tab.given && !isPaused(tab.id));
-    const current = there || op.new ? undefined : mine.find((tab) => tab.id === tabOf(String(op.tab))) ?? mine.at(-1);
+    const current = there || op.new ? undefined : mine.find((tab) => tab.id === tabOf(String(op.tab))) ?? (op.named ? { id: op.tab } : mine.at(-1));
     if (current) return perform({ op: { ...op, op: "navigate", tab: current.id }, owner, driver, label });
     const tab = there?.id ?? `t-${newId()}`, fresh = !there || !browserPage(tab);
     driveTab(owner, tab, op.url, driver);
