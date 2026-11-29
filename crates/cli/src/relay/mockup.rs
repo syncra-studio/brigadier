@@ -49,6 +49,30 @@ fn file(data: &Path, wid: &str) -> PathBuf {
     core::session_dir(data, wid).join("mockup.json")
 }
 
+/// Session `session` reuses worker `wid`'s mockup: its tab there closes too when the worker goes.
+fn shown_in(data: &Path, wid: &str, session: &str) {
+    let _one = WRITING.lock().unwrap();
+    let Some(mut m) = state(data, wid) else {
+        return;
+    };
+    if !m["shown"].is_array() {
+        m["shown"] = json!([]);
+    }
+    let shown = m["shown"].as_array_mut().expect("made an array above");
+    if !shown.iter().any(|s| s == session) {
+        shown.push(session.into());
+        let _ = workers::write_json(&file(data, wid), &m);
+    }
+}
+
+/// The other sessions reusing worker `wid`'s mockup.
+pub(crate) fn shown(data: &Path, wid: &str) -> Vec<String> {
+    let m = state(data, wid).unwrap_or_default();
+    (m["shown"].as_array().into_iter().flatten())
+        .filter_map(|s| s.as_str().map(String::from))
+        .collect()
+}
+
 /// Worker `wid`'s mockup, if it draws one.
 pub(crate) fn state(data: &Path, wid: &str) -> Option<Value> {
     workers::read_json(&file(data, wid))
@@ -217,6 +241,7 @@ pub(crate) fn answered(data: &Path, id: &str, request: &str, choice: &str) -> io
                 .and_then(|m| m["count"].as_u64())
                 .unwrap_or(3);
             open(data, id, &w, count as usize);
+            shown_in(data, &w, id);
             format!(
                 "The user reuses the mockup session {s} already drew of this ({}): it opened in its own tab. Its variants' code is on that mockup worker's branch ({w}); the variant the user picks there with Use is wired into {s}'s branch by that worker. Don't build the change yourself.",
                 title.as_str().unwrap_or("its mockup")

@@ -140,6 +140,22 @@ fn read(path: &Path) -> Tabs {
             tab.driver = None;
         }
     }
+    // Saved before a mockup worker's pages were marked: those its Mockup tab is open for go in it.
+    let drawn: Vec<(String, String)> = (tabs.tabs.iter())
+        .filter(|t| t.kind == "mockup")
+        .filter_map(|t| Some((t.target.clone()?, t.id.clone())))
+        .collect();
+    for tab in &mut tabs.tabs {
+        let Some((_, at)) = (drawn.iter()).find(|(w, _)| tab.driver.as_ref() == Some(w)) else {
+            continue;
+        };
+        if tab.kind == "browser" && !tab.given && !tab.mockup {
+            tab.mockup = true;
+            if tabs.active == tab.id {
+                tabs.active.clone_from(at);
+            }
+        }
+    }
     if !tabs.tabs.iter().any(|t| t.id == tabs.active) {
         tabs.active = CHAT.into();
     }
@@ -186,6 +202,10 @@ impl Tabs {
     /// Takes the tab at `at` and remembers it for ⇧⌘T.
     fn remove(&mut self, at: usize) -> Tab {
         let tab = self.tabs.remove(at);
+        // A mockup worker's page was never in the strip: ⇧⌘T doesn't bring it back.
+        if tab.mockup {
+            return tab;
+        }
         self.closed.push(Closed {
             tab: tab.clone(),
             index: at,
@@ -214,8 +234,11 @@ impl Tabs {
 
     /// Closes every tab after `keep` of them, then shows `id` if the one in front went.
     fn close_from(&mut self, keep: usize, id: &str) {
+        // Only the strip's: a mockup worker's own pages stay drawn in its Mockup tab.
         for at in (keep..self.tabs.len()).rev() {
-            self.remove(at);
+            if !self.tabs[at].mockup {
+                self.remove(at);
+            }
         }
         if !self.exists(&self.active) {
             self.active = id.into();
@@ -457,7 +480,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
             let tab = arg(args, 3)?;
             if now.exists(tab) {
                 for at in (0..now.tabs.len()).rev() {
-                    if now.tabs[at].id != tab {
+                    if now.tabs[at].id != tab && !now.tabs[at].mockup {
                         now.remove(at);
                     }
                 }

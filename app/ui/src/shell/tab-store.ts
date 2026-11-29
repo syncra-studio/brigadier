@@ -362,7 +362,7 @@ export function closeTab(owner: string, id: string): void {
 }
 
 export function closeOthers(owner: string, id: string): void {
-  act(owner, { args: ["close-others", id], change: (now) => (has(now, id) ? { tabs: now.tabs.filter((tab) => tab.id === id), active: id } : now) });
+  act(owner, { args: ["close-others", id], change: (now) => (has(now, id) ? { tabs: now.tabs.filter((tab) => tab.id === id || tab.mockup), active: id } : now) });
 }
 
 export function closeRight(owner: string, id: string): void {
@@ -370,7 +370,9 @@ export function closeRight(owner: string, id: string): void {
     args: ["close-right", id],
     change: (now) => {
       if (!has(now, id)) return now;
-      const tabs = now.tabs.slice(0, now.tabs.findIndex((tab) => tab.id === id) + 1);
+      // A mockup worker's own pages stay, drawn in its Mockup tab, as Rust has it.
+      const keep = now.tabs.findIndex((tab) => tab.id === id) + 1;
+      const tabs = now.tabs.filter((tab, at) => at < keep || tab.mockup);
       return { tabs, active: has({ ...now, tabs }, now.active) ? now.active : id };
     },
   });
