@@ -1,0 +1,169 @@
+@import "../../src/theme.css";
+/* The mockup pages' own classes, which theme.css doesn't scan for. */
+@source "./";
+
+/* Overscroll is the chip's, not the browser's own Back. */
+html,
+body {
+  overscroll-behavior-x: none;
+}
+
+.mockup-play {
+  cursor: pointer;
+  border-radius: var(--radius-capsule);
+  border: 1px solid var(--color-border);
+  padding: calc(var(--spacing) * 1) calc(var(--spacing) * 3);
+  font-size: var(--text-xs);
+  &:hover:not(:disabled) {
+    background: var(--color-fill);
+  }
+  &:disabled {
+    opacity: 0.4;
+    cursor: default;
+  }
+}
+
+/* The states, drawn still at the main area's foot. */
+.mockup-stills {
+  position: absolute;
+  inset-inline: 0;
+  bottom: calc(var(--spacing) * 6);
+  display: flex;
+  justify-content: center;
+  gap: calc(var(--spacing) * 8);
+  & figure {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: calc(var(--spacing) * 2);
+    height: calc(var(--spacing) * 24);
+    justify-content: flex-end;
+  }
+  & figcaption {
+    font-size: var(--text-xs);
+    color: var(--color-faint-foreground);
+  }
+}
+
+/* What every look shares: fixed at the window's edge, in with the fingers' travel; still, in place. */
+.chip-a,
+.chip-b,
+.chip-c {
+  --swipe-in: calc(var(--swipe-travel) * var(--spacing) * 16 - var(--spacing) * 10);
+  position: fixed;
+  z-index: 50;
+  top: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  translate: var(--swipe-in) -50%;
+  transition:
+    color var(--duration-popup-fast) var(--ease-out),
+    background-color var(--duration-popup-fast) var(--ease-out),
+    scale var(--duration-popup-fast) var(--ease-out);
+  &[data-side="back"] {
+    left: 0;
+  }
+  &[data-side="forward"] {
+    right: 0;
+    translate: calc(var(--swipe-in) * -1) -50%;
+  }
+  &[data-gone="went"] {
+    opacity: 0;
+    scale: 0.6;
+    transition:
+      opacity var(--duration-session-tab) var(--ease-out),
+      scale var(--duration-session-tab) var(--ease-out);
+  }
+  &[data-gone="short"] {
+    --swipe-travel: 0;
+    transition: translate var(--duration-session-tab) var(--ease-out);
+  }
+  &[data-still] {
+    position: relative;
+    inset: auto;
+    translate: none;
+  }
+}
+
+/* A: Blue disc. The chip as today, in Brigadier's blue with a white arrow from the first moment; it grows a step once armed. */
+.chip-a {
+  width: calc(var(--spacing) * 10);
+  height: calc(var(--spacing) * 10);
+  border-radius: var(--radius-capsule);
+  background: var(--color-ring);
+  color: #fff;
+  box-shadow: 0 0 0 1px rgb(0 0 0 / 0.15), 0 6px 14px -4px rgb(0 0 0 / 0.5);
+  opacity: calc(0.55 + var(--swipe-travel) * 0.45);
+  scale: 0.9;
+  & svg {
+    width: var(--spacing-icon-lg);
+    height: var(--spacing-icon-lg);
+  }
+  &[data-armed] {
+    scale: 1.12;
+  }
+}
+
+/* B: Filling ring. A dark disc whose blue ring fills round with the travel; armed, the whole disc turns blue. */
+.chip-b {
+  width: calc(var(--spacing) * 10);
+  height: calc(var(--spacing) * 10);
+  border-radius: var(--radius-capsule);
+  background:
+    linear-gradient(var(--color-muted), var(--color-muted)) padding-box,
+    conic-gradient(var(--color-ring) calc(var(--swipe-travel) * 360deg), var(--color-popover-edge) 0) border-box;
+  border: 2.5px solid transparent;
+  color: #fff;
+  box-shadow: 0 6px 14px -4px rgb(0 0 0 / 0.5);
+  & svg {
+    width: var(--spacing-icon-lg);
+    height: var(--spacing-icon-lg);
+  }
+  &[data-armed] {
+    background: var(--color-ring);
+    border-color: var(--color-ring);
+    scale: 1.12;
+  }
+}
+
+/* C: Edge tab. A blue tab out of the window's edge, flat on it, longer as the fingers travel; armed, its arrow nudges ahead. */
+.chip-c {
+  --swipe-in: 0px;
+  width: calc(var(--spacing) * 3 + var(--swipe-travel) * var(--spacing) * 9);
+  height: calc(var(--spacing) * 16);
+  background: var(--color-ring);
+  color: #fff;
+  box-shadow: 0 6px 14px -4px rgb(0 0 0 / 0.5);
+  transition:
+    width var(--duration-popup-fast) var(--ease-out),
+    opacity var(--duration-session-tab) var(--ease-out);
+  & svg {
+    width: var(--spacing-icon-lg);
+    height: var(--spacing-icon-lg);
+    flex-shrink: 0;
+    opacity: calc((var(--swipe-travel) - 0.3) * 1.5);
+    transition: translate var(--duration-popup-fast) var(--ease-out);
+  }
+  &[data-side="back"] {
+    border-radius: 0 var(--radius-capsule) var(--radius-capsule) 0;
+  }
+  &[data-side="forward"] {
+    border-radius: var(--radius-capsule) 0 0 var(--radius-capsule);
+  }
+  &[data-armed][data-side="back"] svg {
+    translate: calc(var(--spacing) * -0.75) 0;
+  }
+  &[data-armed][data-side="forward"] svg {
+    translate: calc(var(--spacing) * 0.75) 0;
+  }
+  &[data-gone="went"] {
+    scale: 1;
+    opacity: 0;
+  }
+  &[data-gone="short"] {
+    --swipe-travel: 0;
+    transition: width var(--duration-session-tab) var(--ease-out);
+  }
+}
