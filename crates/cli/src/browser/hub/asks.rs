@@ -64,8 +64,12 @@ pub(super) fn op(w: &Words, me: &str, owner: &str, level: &str) -> Result<Value,
     // any.
     let (asks, always) = (level != "full", level == "ask");
     Ok(match w.action {
+        // In the agent's own tab, which the app takes to the page; a second only with --new, or for
+        // `$BROWSER`'s local page (agent.ts).
         "open" => {
-            json!({"op": "open", "url": web_address(&one("a web address")?)?})
+            let new = w.flags.contains("--new") || w.flags.contains("--dev-url");
+            let tab = tab().ok().filter(|_| !new);
+            json!({"op": "open", "url": web_address(&one("a web address")?)?, "tab": tab, "new": new})
         }
         "navigate" => match (w.rest.as_slice(), w.values.get("--go").copied()) {
             ([url], None) => {

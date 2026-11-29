@@ -192,9 +192,10 @@ struct Words<'a> {
 const VALUES: [&str; 9] = [
     "--tab", "--go", "--since", "--kinds", "--asks", "--ref", "--text", "--gone", "--ms",
 ];
-const FLAGS: [&str; 6] = [
+const FLAGS: [&str; 7] = [
     // Every tab stays after the turn now; still taken, as briefs and scripts pass it [D901].
     "--keep",
+    "--new",
     "--dev-url",
     "--submit",
     "--json",

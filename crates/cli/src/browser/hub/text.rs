@@ -10,8 +10,10 @@ use std::path::Path;
 pub(crate) const HELP: &str = "brigadier browser <command> [--tab T] [--json]: Brigadier's browser, in tabs the user can watch and take over.
 
   tabs                         the session's tabs: id, title, address, whose, and who has it now
-  open <url>                   a page in a tab of yours, behind the user's; your tabs stay open in your group
-                               after your turn: close those you're done with
+  open <url> [--new]           a page in your tab, behind the user's: your first opens it, the next go on in it, and
+                               one of yours already there is used. --new opens a second, only to compare two side
+                               by side. Your tabs stay open in your group after your turn: close what you opened
+                               once you're done
   snapshot                     the page as text, each control as [ref] role \"name\"
   click <ref> [--asks A] [--confirm]
                                clicks a control by its ref from the last snapshot; --confirm answers OK if the
@@ -35,8 +37,8 @@ pub(crate) const HELP: &str = "brigadier browser <command> [--tab T] [--json]: B
   show                         brings the tab to the front, when the user asks to see it (not from a worker)
   close                        closes your tab
 
-Every command works on the tab you used last; --tab picks another, as `tabs` or an answer named it. The user's own
-tabs are yours to read only. A window a page opened has an id too: work in it with --tab. An action answers what
+Use one tab: go from page to page in it. Every command works on the tab you used last; --tab picks another, as
+`tabs` or an answer named it. The user's own tabs are yours to read only. A window a page opened has an id too: work in it with --tab. An action answers what
 changed on the page since your last read; after a new page, the whole page. Refs hold within one page load: read
 again after the page changes.
 --asks pay|send|sign-in says the action pays, sends something in the user's name or signs in: the user is asked first.

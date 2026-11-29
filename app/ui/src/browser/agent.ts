@@ -15,9 +15,9 @@ import { isWindow, tabOf, windowOf, windowsOf } from "./windows";
 
 /**
  * Agents' browser calls (crates/cli/src/browser.rs), as the app runs them, ported from the old app's agentBrowser: a
- * call comes from the daemon, runs on a Browser tab of its session and is answered. `open` uses the agent's tab
- * already on that page, else makes a Browser tab behind the one in front, with the user's sign-ins; acting works only
- * on the calling agent's own tab. The user's own tabs may be read and shown, never worked.
+ * call comes from the daemon, runs on a Browser tab of its session and is answered. `open` uses the agent's tab on that
+ * page, else its own tab, else (or with `--new`) makes a Browser tab behind the one in front, with the user's sign-ins;
+ * acting works only on the calling agent's own tab. The user's own tabs may be read and shown, never worked.
  */
 
 type Op = Record<string, any> & { op: string };
@@ -190,23 +190,23 @@ function worksIn(driver: string, tab: string): void {
 export const useAgentTab = (driver: string): string | null =>
   useSyncExternalStore((listener) => (workingListeners.add(listener), () => void workingListeners.delete(listener)), () => workingIn.get(driver) ?? null);
 
-async function perform({ op, owner, driver, label }: Call): Promise<Result> {
+async function perform({ op, owner, driver, label }: Omit<Call, "id">): Promise<Result> {
   await tabsRead(owner);
   if (op.op === "open") {
-    // A tab an agent works on that page goes on, not another one of it, unless the user took it over.
+    // A tab an agent works on that page goes on, not another one of it, unless the user took it over; else its own tab,
+    // the one it used last, goes there, not one the user gave: one tab per agent, a second only with --new.
     const there = browserTabs(owner).find((tab) => Boolean(tab.driver) && sameAddress(tab.target, op.url) && !isPaused(tab.id));
-    const tab = there?.id ?? `t-${newId()}`;
+    const mine = browserTabs(owner).filter((tab) => tab.driver === driver && !tab.given && !isPaused(tab.id));
+    const current = there || op.new ? undefined : mine.find((tab) => tab.id === tabOf(String(op.tab))) ?? mine.at(-1);
+    if (current) return perform({ op: { ...op, op: "navigate", tab: current.id }, owner, driver, label });
+    const tab = there?.id ?? `t-${newId()}`, fresh = !there || !browserPage(tab);
     driveTab(owner, tab, op.url, driver);
     worksIn(driver, tab);
     agentDoing(tab, DOING.open);
     try {
-      if (!there || !browserPage(tab)) {
-        await openPage(owner, tab, op.url, backgroundBounds());
-        await agentDrive(tab, true);
-        await loaded(tab);
-      } else {
-        await agentDrive(tab, true);
-      }
+      if (fresh) await openPage(owner, tab, op.url, backgroundBounds());
+      await agentDrive(tab, true);
+      if (fresh) await loaded(tab);
       return await page(tab, owner, driver);
     } finally {
       agentDoing(tab, null);
