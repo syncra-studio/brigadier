@@ -5,13 +5,45 @@ use super::{
 };
 use serde_json::{Value, json};
 use std::path::Path;
-use std::sync::mpsc;
-use std::time::Duration;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, mpsc};
+use std::time::{Duration, Instant};
 use std::{io, thread};
 
 /// How long a test's capture may wait on the user answering macOS's alert: the driver may hold it
 /// that long, so the test keeps the computer, and status keeps off the driver, until it's answered.
 const ALERT_WAIT: Duration = Duration::from_secs(120);
+/// How long status waits on the driver's read or a launch before it answers with what it knew:
+/// a read takes ~20 ms, a launch ~60 ms, a stuck driver up to CALL_WAIT.
+const QUICK: Duration = Duration::from_millis(150);
+/// A read or launch running behind status, one at a time, and what the last one failed with, when.
+static BUSY: AtomicBool = AtomicBool::new(false);
+static FAILED: Mutex<Option<(String, Instant)>> = Mutex::new(None);
+
+/// The last failure behind status, unless the helper was launched since (Try again, a restart).
+fn failed() -> Option<String> {
+    let (why, at) = lock(&FAILED).clone()?;
+    lock(&HUB.launched)
+        .is_none_or(|launched| launched < at)
+        .then_some(why)
+}
+
+/// Runs `work` behind status unless one runs already: its answer if it comes within QUICK.
+fn behind<T: Send + 'static>(
+    work: impl FnOnce() -> Result<T, String> + Send + 'static,
+) -> Option<Result<T, String>> {
+    if BUSY.swap(true, Ordering::SeqCst) {
+        return None;
+    }
+    let (to, got) = mpsc::channel();
+    thread::spawn(move || {
+        let done = work();
+        *lock(&FAILED) = done.as_ref().err().map(|why| (why.clone(), Instant::now()));
+        BUSY.store(false, Ordering::SeqCst);
+        let _ = to.send(done);
+    });
+    got.recv_timeout(QUICK).ok()
+}
 
 pub(super) fn status(data: &Path) -> Value {
     let last = *lock(&HUB.grants);
@@ -24,6 +56,7 @@ pub(super) fn status(data: &Path) -> Value {
         r
     };
     if !on(data) {
+        *lock(&FAILED) = None;
         return reply("off", None, None);
     }
     match fetch::helper(data, None, None) {
@@ -40,8 +73,9 @@ pub(super) fn status(data: &Path) -> Value {
         let launched = *lock(&HUB.launched);
         if launched.is_none_or(|at| at.elapsed() > START_WAIT) {
             let failed = launched.is_some();
-            if let Err(e) = launch(data, None) {
-                return reply("failed", last, Some(e.to_string()));
+            let data = data.to_path_buf();
+            if let Some(Err(e)) = behind(move || launch(&data, None).map_err(|e| e.to_string())) {
+                return reply("failed", last, Some(e));
             }
             if failed {
                 return reply(
@@ -54,20 +88,38 @@ pub(super) fn status(data: &Path) -> Value {
                 );
             }
         }
-        return reply("starting", last, None);
+        // A launch that failed behind an earlier status.
+        let failed = failed();
+        return reply(
+            if failed.is_some() {
+                "failed"
+            } else {
+                "starting"
+            },
+            last,
+            failed,
+        );
     }
     // A test's capture may wait behind macOS's alert, and the driver with it: the last grants stand.
     if verbs::testing() {
         return reply("ready", last, None);
     }
-    match grants(data) {
-        Ok(g) => reply("ready", Some(g), None),
-        Err(Fail::NotSent(e)) => reply("failed", last, Some(e)),
-        Err(Fail::Unknown) => reply(
-            "failed",
-            last,
-            Some("Brigadier Computer Use didn't answer.".into()),
-        ),
+    let data = data.to_path_buf();
+    let read = behind(move || {
+        grants(&data).map_err(|f| match f {
+            Fail::NotSent(e) => e,
+            Fail::Unknown => "Brigadier Computer Use didn't answer.".into(),
+        })
+    });
+    match read {
+        Some(Ok(g)) => reply("ready", Some(g), None),
+        Some(Err(e)) => reply("failed", last, Some(e)),
+        // Still reading: what the last read said, or how it failed; none yet is still starting.
+        None => match failed() {
+            Some(e) => reply("failed", last, Some(e)),
+            None if last.is_none() => reply("starting", None, None),
+            None => reply("ready", last, None),
+        },
     }
 }
 
