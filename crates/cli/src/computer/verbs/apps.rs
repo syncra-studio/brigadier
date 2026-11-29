@@ -6,7 +6,7 @@ use super::open::{front, own, windows};
 use super::{Sess, Words, call, refuse};
 use brigadier_frames::procs;
 use serde_json::{Value, json};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 /// An app with no window: its menus, which work by pid.
 pub(super) fn menu_bar(data: &Path, s: &Sess, here: &dyn Fn() -> bool) -> Result<String, Value> {
@@ -175,15 +175,19 @@ pub(super) fn find(
     // Two apps can share a name, as a headless Chrome for Testing beside a real one: the one on
     // screen. A headless one has windows too, off every screen.
     let of = |a: &&Value| a["name"].as_str().unwrap_or("").to_lowercase() == name.to_lowercase();
-    let twins: Vec<&Value> = all.iter().filter(of).collect();
-    let shown = (twins.len() > 1)
-        .then(|| {
-            twins.iter().copied().find(|a| {
-                windows(data, a["pid"].as_i64().unwrap_or(0), here)
-                    .is_ok_and(|w| w.iter().any(|w| w["is_on_screen"] == true))
-            })
-        })
-        .flatten();
+    // Of those it may use: a test copy beside the user's Brigadier is the test copy.
+    let ok = |a: &&Value| {
+        let (n, b) = (a["name"].as_str(), a["bundle_id"].as_str());
+        blocked(data, n.unwrap_or(""), b.unwrap_or(""), a["pid"].as_i64()).is_ok()
+    };
+    let twins: Vec<&Value> = all.iter().filter(of).filter(ok).collect();
+    let shown = match twins.len() > 1 {
+        true => twins.iter().copied().find(|a| {
+            windows(data, a["pid"].as_i64().unwrap_or(0), here)
+                .is_ok_and(|w| w.iter().any(|w| w["is_on_screen"] == true))
+        }),
+        false => twins.first().copied(),
+    };
     let app = shown.or_else(|| named(&all, name)).ok_or_else(|| refuse(&format!("No running app is named {name}. `brigadier computer apps` lists them; `open` starts one.")))?;
     let found = app["name"].as_str().unwrap_or(name).to_string();
     let bundle = app["bundle_id"].as_str().unwrap_or("");
@@ -266,8 +270,8 @@ pub(super) fn past_app(w: &Words, s: &Sess) -> bool {
 }
 
 /// An app given by its path, as the path leads: a link or a renamed copy of a blocked app is
-/// still that app [D903]. No process yet, so no Brigadier is a test copy.
-pub(super) fn blocked_path(data: &Path, path: &Path) -> Result<(), Value> {
+/// still that app [D903]. Without `pid`, the process it runs as, no Brigadier is a test copy.
+pub(super) fn blocked_path(data: &Path, path: &Path, pid: Option<i64>) -> Result<(), Value> {
     let real = brigadier_frames::canonical(path).unwrap_or(path.into());
     if !real
         .extension()
@@ -286,7 +290,7 @@ pub(super) fn blocked_path(data: &Path, path: &Path) -> Result<(), Value> {
         data,
         &real.to_string_lossy(),
         id.as_deref().unwrap_or(""),
-        None,
+        pid,
     )
 }
 
@@ -328,11 +332,12 @@ pub(super) fn blocked(
     Ok(())
 }
 
-const TEST_COPY: &str = "The user's Brigadier can't be used this way: use `brigadier` commands for it. A test copy on a data folder of its own can be: start it with `BRIGADIER_DATA=<new folder> scripts/electron <link>`, <link> a link to Brigadier's repo inside a new folder (Node takes a session's worktree.json beside its worktree for the app), then `brigadier computer read Brigadier`.";
+const TEST_COPY: &str = "The user's Brigadier can't be used this way: use `brigadier` commands for it. A test copy on a data folder of its own can be: start it with `BRIGADIER_DATA=<new folder> scripts/electron <Brigadier's repo>`, then `brigadier computer read Brigadier` (not `open`, which would start the user's own).";
 
 /// Whether a process started with `env` runs on a data folder of its own: one BRIGADIER_DATA, a
-/// whole path, that is neither the daemon's folder nor the default one, by their real paths. Any
-/// doubt is the user's own.
+/// whole path with no `.` or `..` (Electron drops `..` before a link is followed, the kernel
+/// after), that is neither the daemon's folder nor the default one, by their real paths. Any doubt
+/// is the user's own.
 fn test_copy(data: &Path, env: &[String]) -> bool {
     let set: Vec<&str> = (env.iter())
         .filter_map(|v| v.strip_prefix("BRIGADIER_DATA="))
@@ -340,7 +345,9 @@ fn test_copy(data: &Path, env: &[String]) -> bool {
     let [dir] = set[..] else { return false };
     let real = |p: &Path| brigadier_frames::canonical(p).ok();
     let Some(dir) = Some(Path::new(dir))
-        .filter(|d| d.is_absolute())
+        .filter(|d| {
+            (d.components()).all(|c| matches!(c, Component::RootDir | Component::Normal(_)))
+        })
         .and_then(real)
     else {
         return false;

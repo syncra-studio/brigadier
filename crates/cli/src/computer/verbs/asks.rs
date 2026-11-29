@@ -118,6 +118,8 @@ pub(super) fn check(
     if ["apps", "open"].contains(&w.verb) || names || s.pid == 0 {
         return Ok(());
     }
+    // Its pid again, each time: a test copy's can be the user's Brigadier's by now.
+    super::apps::blocked_path(data, &app_of(s.pid)?, Some(s.pid))?;
     if !gate(data, me, s.pid, rows, here)? {
         return Ok(());
     }
