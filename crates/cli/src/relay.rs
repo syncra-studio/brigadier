@@ -87,7 +87,8 @@ session already drew this change; the card offers its mockup. When the user name
 chat, pass it on with --use A [--note \"<their changes>\"], never as a message, so its tabs follow;
 --of <worker> says which mockup when several wait, and which of the session's with --reuse.
 A variant's worker reports it: --name \"<name>\" --why \"<line>\" --url <page> [--shot <png>], each
-step it starts with --doing \"<a few words>\", and --real <url> once the pick is wired in.",
+step it starts with --doing \"<a few words>\" [--url <a first stub's page>], and --real <url> once the
+pick is wired in.",
             &["--title", "--reuse", "--of", "--name", "--why", "--url", "--shot", "--real", "--doing", "--use", "--note"],
             &[],
         ),

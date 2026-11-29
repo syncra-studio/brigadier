@@ -88,7 +88,7 @@ function at(element: HTMLElement, { x, y }: { x: number; y: number }): void {
   element.dataset.y = String(y);
 }
 
-function placeFrame({ frame, placed }: Overlay): void {
+function placeFrame({ frame, placed }: Pick<Overlay, "frame" | "placed">): void {
   frame.toggleAttribute("data-shown", placed !== null);
   if (!placed) return;
   frame.dataset.left = String(placed.x);
@@ -160,6 +160,8 @@ export function dropOverlay(id: string, fade = false): void {
 }
 
 export function placeOverlay(id: string, bounds: BrowserBounds | null): void {
+  const mark = marks.get(id);
+  if (mark) placeFrame({ frame: mark.frame, placed: bounds });
   const overlay = overlays.get(id);
   if (!overlay) return;
   overlay.placed = bounds;
@@ -170,21 +172,24 @@ const stillMotion = () => matchMedia("(prefers-reduced-motion: reduce)").matches
 
 const ARROW = `<svg width="20" height="22" viewBox="0 0 20 22" aria-hidden="true"><path d="M2 1.5 L2 17.5 L6.4 13.6 L9.3 20 L12.2 18.7 L9.4 12.4 L15.4 12.2 Z"/></svg>`;
 
+/** The agent's arrow and its words' chip, last in `frame`. */
+function newCursor(frame: HTMLDivElement): { cursor: HTMLDivElement; name: HTMLSpanElement } {
+  const cursor = document.createElement("div");
+  cursor.className = "brigadier-agent-cursor";
+  cursor.dataset.agentCursor = "";
+  cursor.innerHTML = ARROW;
+  const name = document.createElement("span");
+  name.className = "brigadier-agent-name";
+  cursor.append(name);
+  frame.append(cursor);
+  return { cursor, name };
+}
+
 function cursorOf(overlay: Overlay, label: string): HTMLDivElement {
-  if (!overlay.cursor) {
-    const cursor = document.createElement("div");
-    cursor.className = "brigadier-agent-cursor";
-    cursor.dataset.agentCursor = "";
-    cursor.innerHTML = ARROW;
-    const name = document.createElement("span");
-    name.className = "brigadier-agent-name";
-    cursor.append(name);
-    overlay.frame.append(cursor);
-    overlay.cursor = cursor;
-    overlay.name = name;
-  }
-  if (overlay.name) overlay.name.textContent = label;
-  return overlay.cursor;
+  const made = overlay.cursor && overlay.name ? { cursor: overlay.cursor, name: overlay.name } : newCursor(overlay.frame);
+  Object.assign(overlay, made);
+  made.name.textContent = label;
+  return made.cursor;
 }
 
 const transformAt = ({ x, y }: { x: number; y: number }) => `translate(${x - 2}px, ${y - 1}px)`;
@@ -217,4 +222,55 @@ export function pressAt(id: string): void {
   at(ring, overlay.at);
   overlay.frame.append(ring);
   ring.animate([{ transform: "scale(0.4)", opacity: 0.9 }, { transform: "scale(1.3)", opacity: 0 }], { duration: 320, easing: "ease-out" }).finished.finally(() => ring.remove());
+}
+
+/** A mockup variant's agent's cursor where its page last changed, with no shield: its tab stays the user's [D2066]. */
+type Mark = { frame: HTMLDivElement; cursor: HTMLDivElement; name: HTMLSpanElement; quiet: number };
+const marks = new Map<string, Mark>();
+const RING = { in: 200, hold: 400, out: 300 };
+
+/**
+ * The page of tab `id`, shown at `bounds`, changed at `box` (the app's px): the agent's cursor glides there named by
+ * `label`, and a ring shows what changed. The cursor goes after a few quiet seconds; nothing runs between changes.
+ */
+export function drewAt(id: string, label: string, box: BrowserBounds, bounds: BrowserBounds): void {
+  const to = { x: box.x + Math.min(box.width / 2, 40), y: box.y + Math.min(box.height / 2, 20) };
+  // An agent driving the tab has its own cursor there: that one glides, no second one.
+  const driven = overlays.get(id);
+  if (driven) {
+    marks.get(id)?.frame.remove();
+    marks.delete(id);
+    void glideTo(id, label, to);
+    ring(driven.frame, box);
+    return;
+  }
+  let mark = marks.get(id);
+  if (!mark) {
+    const frame = document.createElement("div");
+    frame.className = "brigadier-agent-frame brigadier-agent-mark";
+    // Before its first glide it waits at the page's bottom left, as a driven tab's.
+    const { cursor, name } = newCursor(frame);
+    at(cursor, { x: 24, y: bounds.height - 48 });
+    layer?.append(frame);
+    mark = { frame, cursor, name, quiet: 0 };
+    marks.set(id, mark);
+  }
+  const own = mark;
+  placeFrame({ frame: own.frame, placed: bounds });
+  own.name.textContent = label;
+  at(own.cursor, to);
+  window.clearTimeout(own.quiet);
+  own.quiet = window.setTimeout(() => (own.frame.remove(), marks.delete(id)), 4000);
+  ring(own.frame, box);
+}
+
+/** A ring round `box` in `frame`: in 200ms, held 400ms, out 300ms. */
+function ring(frame: HTMLDivElement, box: BrowserBounds): void {
+  if (stillMotion()) return;
+  const element = document.createElement("div");
+  element.className = "brigadier-agent-ring";
+  for (const [k, v] of Object.entries(box)) element.dataset[k] = String(Math.round(v));
+  frame.prepend(element);
+  const all = RING.in + RING.hold + RING.out;
+  element.animate([{ opacity: 0 }, { opacity: 1, offset: RING.in / all }, { opacity: 1, offset: (RING.in + RING.hold) / all }, { opacity: 0 }], { duration: all }).finished.finally(() => element.remove());
 }

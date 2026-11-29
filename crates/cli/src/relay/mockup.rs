@@ -121,7 +121,7 @@ fn brief(what: &str, letter: usize, count: usize) -> String {
         ),
     };
     format!(
-        "{what}\n\n[mockup] You draw variant {l} of the user's mockup of this change, before it is built.{others} Build it as a fixture page from this repo's own components with fake data, served by the project's dev server run from your own folder on a free port; a plain HTML page only when the project has no dev server. Keep the fixture code apart from the app's real screens, and change no real screen yet. The user watches you work in your browser tab: as soon as the page serves, open it there with `brigadier browser open <its url>`, and look at it there as you go. Before each step, tell the user in a few words what it is, so the tab doesn't sit silent: `brigadier mockup --doing \"Starting the dev server\"`. Once the page works, report it, with its screenshot (a PNG) if you can take one: `brigadier mockup --name \"<a name of two words or so>\" --why \"<one line: what it tries>\" --url <its page> --shot <png>`. The user's notes on it come as messages: redraw it as asked and report it again. Use tells you to wire it in."
+        "{what}\n\n[mockup] You draw variant {l} of the user's mockup of this change, before it is built.{others} Build it as a fixture page from this repo's own components with fake data, served by the project's dev server run from your own folder on a free port; a plain HTML page only when the project has no dev server. Keep the fixture code apart from the app's real screens, and change no real screen yet. The user watches you draw in your browser tab, so first, before the page's real content, serve a stub page (its heading is enough) and put it there: `brigadier mockup --doing \"Drawing the layout\" --url <its url>`. Then build it out in place in small saved edits, a part at a time (the layout, then each part), so the dev server's hot reload shows each one land live; look at it with `brigadier browser` as you go. Before each step, tell the user in a few words what it is, so the tab doesn't sit silent: `brigadier mockup --doing \"Starting the dev server\"`. Once the page works, report it, with its screenshot (a PNG) if you can take one: `brigadier mockup --name \"<a name of two words or so>\" --why \"<one line: what it tries>\" --url <its page> --shot <png>`. The user's notes on it come as messages: redraw it as asked and report it again. Use tells you to wire it in."
     )
 }
 
@@ -287,7 +287,15 @@ fn report(data: &Path, me: &str, value: &dyn Fn(&str) -> Option<String>) -> io::
     if let Some(line) = value("--doing").filter(|d| !d.trim().is_empty()) {
         m["doing"] = line.trim().into();
         if value("--name").is_none() && value("--real").is_none() {
+            // A first stub's page, before it's drawn: its tab opens on it, to watch it take shape.
+            let stub = value("--url").filter(|u| web(u));
+            if let Some(u) = &stub {
+                m["url"] = u.as_str().into();
+            }
             workers::write_json(&file(data, me), &m)?;
+            if let (Some(u), Some(l)) = (&stub, workers::link(data, me)) {
+                let _ = crate::tabs::mockup::page(data, &l.parent, me, u);
+            }
             return Ok(json!({"ok": true, "text": "The user sees it in your tab."}));
         }
     }

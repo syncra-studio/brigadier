@@ -10,6 +10,7 @@ import { openReview } from "../panel/open";
 import { daemonRun, failure } from "../session/composer";
 import { openTab, type Tab } from "../shell/tab-store";
 import { drawn, statusOf } from "../../../shared/mockup";
+import { useDrawingCursor } from "./cursor";
 import { poll, useMockup } from "./live";
 
 const SPIN = "size-icon-sm shrink-0 animate-spin text-muted-foreground motion-reduce:animate-none";
@@ -23,6 +24,8 @@ export function MockupBar({ owner, tab }: { owner: string; tab: Tab }) {
   const [confirm, setConfirm] = useState(false);
   // A send's id, the same on its retries till one goes through.
   const cid = useRef<string | null>(null);
+  const working = Boolean(variant && !variant.stopped && (variant.drawing || (mockup?.building && mockup.picked === variant.letter)));
+  useDrawingCursor(tab.id, variant?.doing?.replace(/[.…]+$/, "") ?? `Drawing ${variant?.letter ?? ""}`, working);
   if (!mockup || !variant) return null;
   const { letter } = variant;
   const open = !mockup.picked && !variant.stopped;

@@ -2682,6 +2682,23 @@
   white-space: nowrap;
   text-overflow: ellipsis;
 }
+/* A mockup variant's agent's cursor glides to where its page last changed, and a ring shows what changed [D2066]. */
+@media (prefers-reduced-motion: no-preference) {
+  .brigadier-agent-mark .brigadier-agent-cursor {
+    transition: transform 400ms cubic-bezier(0.22, 0.8, 0.24, 1);
+  }
+}
+.brigadier-agent-ring {
+  position: absolute;
+  left: attr(data-x px, 0px);
+  top: attr(data-y px, 0px);
+  width: attr(data-width px, 0px);
+  height: attr(data-height px, 0px);
+  border: 2px solid #bc5433;
+  border-radius: 4px;
+  opacity: 0;
+  pointer-events: none;
+}
 .brigadier-agent-press {
   position: absolute;
   left: attr(data-x px, 0px);
