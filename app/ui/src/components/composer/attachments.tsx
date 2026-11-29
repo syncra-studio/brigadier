@@ -38,8 +38,8 @@ export function heldImage(url: string): HTMLImageElement {
   }
   return image;
 }
-/** `url`, held as above: what an attachment image's `<img>` draws. */
-export const heldUrl = (url: string) => (heldImage(url), url);
+/** `url`, held as above (a pasted image's own bytes need no holding): what an attachment image's `<img>` draws. */
+export const heldUrl = (url: string) => (url.startsWith("blob:") || heldImage(url), url);
 
 /** The composer's attachments by id, for its chips and tiles. */
 export const AttachmentsContext = createContext<ReadonlyMap<string, Attachment>>(new Map());

@@ -322,6 +322,8 @@ export function SummaryPane({ owner, card, room = card !== null, children }: { o
   );
 }
 
+const sentFiles = new Map<string, CardFile[]>();
+
 /** The mount near the thread: sessions and project chats, where Source reads the same checkout [D1014, D1039]. */
 export function SummarySlot({ owner, children }: { owner: string; children: ReactNode }) {
   const { rows, projects, daemon } = useDaemon();
@@ -333,14 +335,17 @@ export function SummarySlot({ owner, children }: { owner: string; children: Reac
   const projectId = rows?.find((row) => row.id === owner)?.project ?? start?.project;
   const project = projects?.find((each) => each.id === projectId)?.name ?? null;
   const updated = rows?.find((row) => row.id === owner)?.updated;
-  const [files, setFiles] = useState<CardFile[]>([]);
+  // Each session's last read, so a switch shows its own files at once rather than the last session's.
+  const [, setRead] = useState(0);
+  const files = sentFiles.get(owner) ?? [];
   // Read again as the session's folder changes, which is when a message's files have become the session's.
   useEffect(() => {
     if (!has) return;
     let live = true;
     void daemonRun(["attach", owner, "list"]).then((reply) => {
       const sent = (reply.files ?? []).filter((file: { sent: boolean }) => file.sent);
-      if (live) setFiles(sent.map((file: CardFile) => ({ id: file.id, name: file.name, label: file.label, mime: file.mime, url: `/attachment/${owner}/${file.id}` })));
+      sentFiles.set(owner, sent.map((file: CardFile) => ({ id: file.id, name: file.name, label: file.label, mime: file.mime, url: `/attachment/${owner}/${file.id}` })));
+      if (live) setRead((n) => n + 1);
     });
     return () => {
       live = false;
