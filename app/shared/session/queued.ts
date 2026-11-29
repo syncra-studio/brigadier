@@ -106,8 +106,25 @@ export type ComposerRow = ModelRow & {
   optimizing?: boolean;
 };
 
-/** One queue action, shown at once until its reply is in and Rust's row has caught up with it (`touched`). */
-export type Op = { key: string; kind: "add" | "command" | "remove" | "resume" | "move"; qid: string; text?: string; slot?: number; shell?: boolean; at?: number; done?: () => void };
+/** One queue action, shown at once until its reply is in and Rust's row has caught up with it (`touched`). A steer's
+ * `draft` is its row's, kept until the thread shows the message. */
+export type Op = { key: string; kind: "add" | "command" | "remove" | "resume" | "move" | "steer"; qid: string; text?: string; draft?: Draft; slot?: number; shell?: boolean; at?: number; done?: () => void };
+
+/**
+ * The actions still shown: each until Rust's row has caught up with it; a steer until the thread shows its message too
+ * (or Rust holds it again), so its row leaves the queue as the thread's arrives, never a frame of neither [D30].
+ */
+export function liveOps(ops: readonly Op[], row: ComposerRow | undefined, session: Session | null): Op[] {
+  const delivered = inThread(session);
+  const settled = (qid: string) => session?.after != null || delivered.has(qid) || row?.queue?.items.some((each) => each.id === qid);
+  return ops.filter((op) => op.at === undefined || (row?.touched ?? 0) < op.at || (op.kind === "steer" && !settled(op.qid)));
+}
+/** The action for the row's Steer: held in its place till the thread shows it; one for a worker goes into that worker's
+ * turn, not this thread, so it leaves at once. */
+export function steerOp(items: readonly QueuedMessage[], qid: string): Omit<Op, "key"> {
+  const at = items.findIndex((each) => each.id === qid);
+  return items[at]?.to ? { kind: "remove", qid } : { kind: "steer", qid, slot: at, draft: items[at]?.draft };
+}
 /** The field's draft a message was sent from, its revision then, and its chips: what Rust gives back if it's refused. */
 export type Sub = { draft: Draft; rev: number | null; chips: readonly Chip[] };
 
@@ -122,6 +139,13 @@ export function queueShown(row: ComposerRow | undefined, rows: readonly Row[], d
   for (const op of live) {
     if (op.kind === "remove") items = items.filter((each) => each.id !== op.qid);
     if (op.kind === "resume") paused = false;
+    // Steered: its actions wait, and it stays, in its place, until the thread shows it.
+    if (op.kind === "steer" && !delivered.has(op.qid)) {
+      const at = items.findIndex((each) => each.id === op.qid);
+      items = [...items];
+      if (at >= 0) items[at] = { ...items[at]!, state: "local" };
+      else if (op.draft) items.splice(op.slot ?? items.length, 0, { id: op.qid, draft: op.draft, state: "local" });
+    }
     if (op.kind === "add" && !delivered.has(op.qid) && !items.some((each) => each.id === op.qid)) {
       items = [...items];
       items.splice(op.slot ?? items.length, 0, { id: op.qid, draft: { parts: [op.text ?? ""], attachmentIds: [] }, state: "local", shell: op.shell });
