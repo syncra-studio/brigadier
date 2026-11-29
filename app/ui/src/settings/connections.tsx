@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 
 import { Button } from "../components/button";
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "../components/collapsible";
 import { cx } from "../components/cx";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "../components/dialog";
 import { ErrorLine } from "../components/error-line";
@@ -10,7 +9,7 @@ import { SettingsRow } from "../components/settings-row";
 import { Switch } from "../components/switch";
 import { current, REACH_WORDS } from "../../../shared/away";
 import { checkWords, codeWords, CONNECTION_WORDS } from "../../../shared/words";
-import { CheckCircle, ChevronRight, Phone, Plus, Reload } from "../icons";
+import { CheckCircle, Phone, Plus, Reload } from "../icons";
 import { errorText, run } from "../onboarding/api";
 import { useSave } from "./general";
 import { type Push, type Relay, ReachRow, ROUTE_ROW, type Tailscale, UsageRow } from "./connections-away";
@@ -97,7 +96,6 @@ export function ConnectionsPage() {
   const [wanted, setWanted] = useState<boolean | null>(null);
   const [step, setStep] = useState<Step | null>(null);
   const [opened, setOpened] = useState<string | null>(null);
-  const [more, setMore] = useState(false);
   // Revoked here, hidden until the daemon's list drops them.
   const [revoked, setRevoked] = useState<ReadonlySet<string>>(new Set());
   const save = useSave();
@@ -220,12 +218,7 @@ export function ConnectionsPage() {
         </SettingsSection>
       )}
       {status && !none && (
-        <Collapsible open={more} onOpenChange={setMore} data-setting="More" className="flex flex-col gap-1.5">
-          <CollapsibleTrigger className="flex cursor-pointer items-center gap-1.5 self-start rounded-control text-sm font-medium focus-visible:focus-ring">
-            More
-            <ChevronRight aria-hidden className={cx("size-icon-sm text-quiet-foreground transition-transform", more && "rotate-90")} />
-          </CollapsibleTrigger>
-          <CollapsibleContent>
+        <SettingsSection title="More" setting="More">
             <SettingsCard>
               <SettingsRow
                 label={CONNECTIONS_ROWS.notifications.label}
@@ -246,8 +239,7 @@ export function ConnectionsPage() {
               )}
               {on && status.relay.mode === "hosted" && status.relay.usage && !offline && <UsageRow usage={status.relay.usage} />}
             </SettingsCard>
-          </CollapsibleContent>
-        </Collapsible>
+        </SettingsSection>
       )}
       {status && <AddDialog status={status} step={step} setStep={setStep} load={load} error={error} />}
       <DeviceDialog device={devices.find((device) => device.id === opened) ?? null} onClose={() => setOpened(null)} revoke={revoke} load={load} />
