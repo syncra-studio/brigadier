@@ -187,12 +187,21 @@ pub fn run(data: &Path, args: &[String], device: Option<&str>) -> io::Result<Val
                         .and_then(|mut to| io::copy(&mut from, &mut to))
                         .and_then(|_| fs::rename(&tmp, &file))
                         .inspect_err(|_| drop(fs::remove_file(&tmp)))?;
+                    // A hover's copy is for the card now showing: the others go once ten minutes old.
+                    for old in fs::read_dir(&viewed).into_iter().flatten().flatten().filter(|_| peek) {
+                        let stale = (old.metadata().and_then(|m| m.modified()).ok())
+                            .and_then(|at| at.elapsed().ok())
+                            .is_some_and(|age| age > std::time::Duration::from_secs(600));
+                        if stale && old.file_name().to_string_lossy() != id {
+                            let _ = fs::remove_dir_all(old.path()).or_else(|_| fs::remove_file(old.path()));
+                        }
+                    }
                 }
                 // One there that can't be read now isn't shown from an older copy; nor is a pipe or a folder.
                 Some(Err(e)) if e.kind() != io::ErrorKind::NotFound => return Err(e),
                 Some(Ok(_)) => return Err(io::Error::other("This isn't an image to show.")),
-                // Its file gone (a worker's folder goes with it), its copy shows.
-                _ if file.exists() => {}
+                // Its file gone (a worker's folder goes with it), its copy shows; a hover shows only what is there now.
+                _ if file.exists() && !peek => {}
                 Some(Err(e)) => return Err(e),
                 _ => return Err(io::ErrorKind::NotFound.into()),
             }
