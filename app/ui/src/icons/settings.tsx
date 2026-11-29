@@ -78,6 +78,15 @@ export function Plug(props: IconProps) {
   );
 }
 
+/** A phone, for Settings › Connections' phones. */
+export function Phone(props: IconProps) {
+  return (
+    <svg width="1em" height="1em" viewBox="0 0 24 24" fill="currentColor" aria-hidden {...props}>
+      <path fillRule="evenodd" clipRule="evenodd" d="M9 2a3 3 0 0 0-3 3v14a3 3 0 0 0 3 3h6a3 3 0 0 0 3-3V5a3 3 0 0 0-3-3H9ZM8 5a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H9a1 1 0 0 1-1-1V5Zm3 12a1 1 0 1 0 0 2h2a1 1 0 1 0 0-2h-2Z" />
+    </svg>
+  );
+}
+
 /** Settings › Storage. */
 export function Storage(props: IconProps) {
   return (

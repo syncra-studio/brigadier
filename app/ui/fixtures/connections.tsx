@@ -1,11 +1,10 @@
-// Mockup only: Settings › Connections on fake data, in Settings' nav where it sits. ?v=a, b or c is the look;
-// &state=new opens with no phone paired yet. Connect a phone plays the pairing: a phone scans 4 s later. Not the app.
+// Mockup only: Settings › Connections on fake data, in Settings' nav where it sits: C, the look picked (?v=c), or
+// ?v=real, the app's own page on a fake daemon. &state=new opens with no phone paired yet. Connect a phone plays the pairing: a phone scans 4 s later. Not the app.
 import "../src/theme.css";
 import "./fixtures.css";
 // Settings' pages first, as the app loads them: General and the pages list import each other.
 import { SETTINGS_GROUPS, SETTINGS_PAGES } from "../src/settings/pages";
 
-import type { ComponentType } from "react";
 import { createRoot } from "react-dom/client";
 
 import { NavList, NavRow, NavSection } from "../src/components/nav";
@@ -13,13 +12,13 @@ import { Segmented } from "../src/components/segmented";
 import { Toaster } from "../src/components/toast";
 import { TooltipProvider } from "../src/components/tooltip";
 import { Plug } from "../src/icons";
-import { VariantA } from "./connections-a";
-import { VariantB } from "./connections-b";
+import { ConnectionsPage } from "../src/settings/connections";
 import { VariantC } from "./connections-c";
+import { fakeDaemon } from "./connections-real";
 
-const VARIANTS: Record<string, ComponentType> = { a: VariantA, b: VariantB, c: VariantC };
 const params = new URLSearchParams(location.search);
-const Page = VARIANTS[params.get("v") ?? "a"] ?? VariantA;
+const real = params.get("v") === "real";
+if (real) await fakeDaemon(params.get("state") === "new");
 
 function Nav() {
   return (
@@ -73,7 +72,7 @@ createRoot(document.getElementById("root")!).render(
     <div className="flex h-full">
       <Nav />
       <main className="flex min-w-0 flex-1 overflow-x-clip pt-tab-bar">
-        <Page />
+        {real ? <ConnectionsPage /> : <VariantC />}
       </main>
     </div>
     <StateSwitch />
