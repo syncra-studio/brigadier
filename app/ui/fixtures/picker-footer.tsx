@@ -1,9 +1,10 @@
-// FIXTURE ONLY: the picker-footer mockup's page, fake data; ?v=A|B|C picks the variant.
+// FIXTURE ONLY: the picker-footer mockup's page, fake data: ?v=B the mockup's B, ?v=real the app's own picker, to compare.
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
 
 import { TooltipProvider } from "../src/components/tooltip";
 import type { ModelChoice, ModelGroup } from "../src/components/composer/model-picker";
+import { ModelColumns } from "../src/components/composer/model-columns";
 import { FixtureColumns, type Variant } from "./picker-footer-columns";
 import "../src/theme.css";
 
@@ -48,24 +49,23 @@ const GROUPS: ModelGroup[] = [
   { provider: "local", label: "Local models", mark: null, models: [model("q3", "Qwen 3 Coder 30B"), model("ds", "DeepSeek Coder V3")], usage: [] },
 ];
 
-const VARIANTS: Record<Variant, string> = {
-  A: "Stacked lines: each account one line, stacked; Fast a small toggle at the right",
+const VARIANTS: Record<Variant | "REAL", string> = {
   B: "One strip: one line for every account, details on hover; Fast at the right",
-  C: "No footer: Fast and each account's line at the foot of the Effort column",
+  REAL: "The app's own picker (components/composer/model-columns.tsx) with B wired in",
 };
 
-function Picker({ variant, start }: { variant: Variant; start: ModelChoice }) {
+function Picker({ variant, start }: { variant: Variant | "REAL"; start: ModelChoice }) {
   const [value, setValue] = useState(start);
   return (
     <div className="rounded-surface bg-menu shadow-overlay">
-      <FixtureColumns key={variant} variant={variant} groups={GROUPS} value={value} onChange={setValue} close={() => {}} asksSwitch={false} />
+      {variant === "REAL" ? <ModelColumns groups={GROUPS} value={value} onChange={setValue} close={() => {}} asksSwitch={false} /> : <FixtureColumns variant={variant} groups={GROUPS} value={value} onChange={setValue} close={() => {}} asksSwitch={false} />}
     </div>
   );
 }
 
 function Page() {
-  const v = (new URLSearchParams(location.search).get("v") ?? "A").toUpperCase() as Variant;
-  const variant = v in VARIANTS ? v : "A";
+  const v = (new URLSearchParams(location.search).get("v") ?? "B").toUpperCase() as Variant | "REAL";
+  const variant = v in VARIANTS ? v : "B";
   return (
     <TooltipProvider>
       <main className="flex min-h-screen flex-col gap-6" style={{ padding: 32 }}>

@@ -6,24 +6,21 @@ import type { Quota } from "../../../../shared/session/model";
 export type { Quota } from "../../../../shared/session/model";
 
 /**
- * What an account has left, as a bar of its tightest limit [D337, D2039]: only the window's name once its reset has
- * passed [D379], "No recent reading" while every window is unknown (never read, or read over an hour ago).
+ * What an account has left, in one short piece of the picker's strip [D337, D2039]: its name, a bar of its tightest
+ * limit and % left, the window and reset on hover; a dash while every window is unknown or past its reset [D379].
  */
 export function QuotaLeft({ account: { name, limits } }: { account: Quota }) {
   const now = Date.now();
   const over = (limit: Quota["limits"][number]) => limit.resets !== null && limit.resets <= now;
   const top = tightest(limits.filter((limit): limit is Limit => limit.used !== null && !over(limit)));
-  if (!top) return <p className="text-xs text-muted-foreground">{name} · {limits.find(over)?.name ?? "No recent reading"}</p>;
+  if (!top) return <span className="shrink-0 text-xs text-placeholder" title={limits.find(over)?.name ?? "No recent reading"}>{name} · –</span>;
   const left = 100 - top.used;
   const resets = top.resets === null ? null : countdown(top.resets, now);
   return (
-    <div className="flex flex-col gap-1 text-xs tabular-nums" title={resets === null ? top.name : `${top.name}, resets in ${resets}`}>
-      <span className="flex justify-between gap-2">
-        <span className="truncate text-muted-foreground">{name} · {top.name}</span>
-        <span className="shrink-0">{left}% left</span>
-      </span>
-      <UsageBar value={left} fill={left < 20 ? "bg-warning" : "bg-foreground"} label={`${name} ${top.name} left`} />
-      {resets !== null && <span className="text-placeholder">Resets in {resets}</span>}
-    </div>
+    <span className="flex shrink-0 items-center gap-1.5 text-xs tabular-nums" title={`${name} · ${top.name}: ${left}% left${resets ? `, resets in ${resets}` : ""}`}>
+      <span className="max-w-24 truncate text-muted-foreground">{name}</span>
+      <UsageBar value={left} fill={left < 20 ? "bg-warning" : "bg-foreground"} label={`${name} ${top.name} left`} className="w-8" />
+      <span>{left}%</span>
+    </span>
   );
 }

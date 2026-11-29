@@ -278,7 +278,7 @@ function Rail({ picker, groups }: ColumnsProps & { picker: Picker }) {
   );
 }
 
-export type Variant = "A" | "B" | "C";
+export type Variant = "B";
 
 /** The account's tightest live limit, or why there's none. */
 function reading({ name, limits }: Quota, now: number) {
@@ -287,20 +287,6 @@ function reading({ name, limits }: Quota, now: number) {
   if (!top) return { name, none: limits.find(over)?.name ?? "No recent reading" } as const;
   const left = 100 - top.used;
   return { name, window: top.name, left, resets: top.resets === null ? null : countdown(top.resets, now), fill: left < 20 ? "bg-warning" : "bg-foreground" } as const;
-}
-
-/** One account, one line: name · window, a short bar, % left, the reset. */
-function AccountLine({ account, bar = "w-14", resets = true, window: showWindow = true }: { account: Quota; bar?: string; resets?: boolean; window?: boolean }) {
-  const r = reading(account, Date.now());
-  if ("none" in r) return <p className="flex h-6 items-center gap-2 text-xs text-muted-foreground"><span className="truncate">{r.name}</span><span className="ms-auto shrink-0 text-placeholder">{r.none}</span></p>;
-  return (
-    <div className="flex h-6 min-w-0 items-center gap-2 text-xs tabular-nums" title={r.resets ? `${r.name} · ${r.window}, resets in ${r.resets}` : r.window}>
-      <span className="min-w-0 truncate text-muted-foreground">{r.name}{showWindow && <span className="text-placeholder"> · {r.window}</span>}</span>
-      <UsageBar value={r.left} fill={r.fill} label={`${r.name} left`} className={cx("ms-auto", bar)} />
-      <span className="w-8 shrink-0 text-end">{r.left}%</span>
-      {resets && <span className="w-11 shrink-0 text-placeholder">{r.resets ?? ""}</span>}
-    </div>
-  );
 }
 
 /** Which accounts the footer is about: the agent browsed, else the row in hand's. */
@@ -328,8 +314,7 @@ function FastToggle({ picker, value, row }: ColumnsProps & { picker: Picker; row
 }
 
 /** The rail, search and models, and the effort levels: one fixed height, whatever the list. */
-function Columns({ picker, variant, ...props }: ColumnsProps & { picker: Picker; variant: Variant }) {
-  const { group, quota } = useQuota(picker);
+function Columns({ picker, ...props }: ColumnsProps & { picker: Picker }) {
   return (
     <div className="flex h-80">
       <Rail picker={picker} {...props} />
@@ -338,7 +323,7 @@ function Columns({ picker, variant, ...props }: ColumnsProps & { picker: Picker;
         <Models picker={picker} {...props} />
       </div>
       {props.efforts !== false && (
-        <div className={cx("flex shrink-0 flex-col border-s border-divider", variant === "C" ? "w-48" : "w-36")}>
+        <div className="flex w-36 shrink-0 flex-col border-s border-divider">
           <div className="mx-3 flex h-10 shrink-0 items-center border-b border-divider text-label text-muted-foreground">{MODEL_WORDS.effort}</div>
           {picker.inHand && (
             <>
@@ -348,29 +333,8 @@ function Columns({ picker, variant, ...props }: ColumnsProps & { picker: Picker;
               </div>
             </>
           )}
-          {variant === "C" && (
-            <div className="flex shrink-0 flex-col border-t border-divider px-3 py-1.5">
-              {picker.used && <FastSwitch picker={picker} row={picker.used} {...props} className="h-7 gap-2" />}
-              <div className="mt-1 flex flex-col border-t border-divider pt-1">
-                {quota?.length ? quota.map((account) => <AccountLine key={account.account} account={account} bar="w-8" resets={false} window={false} />) : group && <p className="flex h-6 items-center text-xs text-placeholder">No limits reported</p>}
-              </div>
-            </div>
-          )}
         </div>
       )}
-    </div>
-  );
-}
-
-/** A: each account one line, stacked; Fast at the right of the first. */
-function FooterA({ picker, ...props }: ColumnsProps & { picker: Picker }) {
-  const { group, quota } = useQuota(picker);
-  return (
-    <div className="flex items-start gap-3 border-t border-divider bg-fill-faint px-3 py-1">
-      <div className="flex min-w-0 flex-1 flex-col">
-        {quota?.length ? quota.map((account) => <AccountLine key={account.account} account={account} />) : group && <p className="flex h-6 items-center text-xs text-muted-foreground">{group.label} reports no limits</p>}
-      </div>
-      {props.efforts !== false && picker.used && <div className="border-s border-divider ps-2"><FastToggle picker={picker} row={picker.used} {...props} /></div>}
     </div>
   );
 }
@@ -402,27 +366,14 @@ function FooterB({ picker, ...props }: ColumnsProps & { picker: Picker }) {
   );
 }
 
-/** The picker in one of the mockup's three footers. */
-export function FixtureColumns({ variant, ...props }: ColumnsProps & { variant: Variant }) {
+/** The picker with the mockup's B footer. */
+export function FixtureColumns({ variant: _, ...props }: ColumnsProps & { variant: Variant }) {
   const picker = useColumns(props);
   const { efforts = true } = props;
   return (
-    <div ref={picker.root} data-slot="model-picker" className={cx("flex max-w-available flex-col overflow-hidden rounded-surface", efforts ? (variant === "C" ? "w-144" : "w-132") : "w-96")}>
-      <Columns picker={picker} variant={variant} {...props} />
-      {variant === "A" && <FooterA picker={picker} {...props} />}
-      {variant === "B" && <FooterB picker={picker} {...props} />}
+    <div ref={picker.root} data-slot="model-picker" className={cx("flex max-w-available flex-col overflow-hidden rounded-surface", efforts ? "w-132" : "w-96")}>
+      <Columns picker={picker} {...props} />
+      <FooterB picker={picker} {...props} />
     </div>
-  );
-}
-/** Fast as a switch, greyed for a model without a fast tier. */
-function FastSwitch({ picker, value, row, className }: ColumnsProps & { picker: Picker; row: Row; className?: string }) {
-  const { model } = row;
-  const on = Boolean(value.fast && model.fast && picker.inUse(row));
-  return (
-    <label title={model.fast ?? noFast(model.name)} className={cx("flex items-center gap-1.5 text-label", model.fast ? "cursor-pointer" : "text-placeholder", className)}>
-      <Bolt aria-hidden className={cx("size-icon-sm", on ? "text-glyph-5" : "text-placeholder")} />
-      <span className="flex-1">{MODEL_WORDS.fast}</span>
-      <Switch aria-label={MODEL_WORDS.fast} checked={on} disabled={!model.fast} onCheckedChange={(fast) => picker.pick(row, { fast }, true)} />
-    </label>
   );
 }
