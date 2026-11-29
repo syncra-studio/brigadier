@@ -202,9 +202,9 @@ const ODD = String.raw`${OTHER}\uD800-\uDFFF\u2190-\u2BFF`;
 // A folder isn't linked when such a name follows its `/`: never a file's parent for the file.
 const END = String.raw`(?![${ODD}])`;
 // Nor is a path that goes on in such letters, or `#`, `%` or a bracket, to a `.png` or a `/` of its own (`abc中.png`,
-// `a😀.png`, `x#test.png`, `a(b).png`), or one that begins right after them (`项目/tmp/a.png`): never a file's
+// `a😀.png`, `x#test.png`, `a(b).png`, `a[b].png`), or one that begins right after them (`项目/tmp/a.png`): never a file's
 // neighbour `abc`, or `/tmp/a.png`, for the file. What only follows it (`src/a.ts文件。`, `a.ts#L12`) leaves it a link.
-const ON = String.raw`[${ODD}#%(][${ODD}\w@#%()-]*(?:\.|\/)[\w@-]`;
+const ON = String.raw`[${ODD}#%(\[][${ODD}\w@#%()\[\]-]*(?:\.|\/)[\w@-]`;
 /**
  * A word an answer may name, in its text or as a whole inline code: a PR (#12), a session's id, a path (`/abs/a.ts`,
  * `~/a.png`, `src/a.ts:12`, `docs/`), a `/` command or skill, a file's bare name (README.md).
@@ -263,16 +263,22 @@ const pathish = (word: string) => !word.startsWith("#") && (word.includes(".") |
  * web address, never a path.
  */
 const ENTITY: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" };
+// A `<…>` target, a `\>` inside it its own.
+const ANGLED = /^<((?:\\.|[^>\n\\])+)>/;
 function linkTargets(text: string): string[] {
   const found: string[] = [];
-  // As Markdown reads a target: `&amp;` is `&`, a backslash before punctuation is dropped.
-  // shortcut: the five named ones only, a numeric `&#38;` in a target stays as written; upgrade if agents write them.
-  const read = (target: string) => target.replace(/\\([!-/:-@\[-`{-~])/g, "$1").replace(/&(amp|lt|gt|quot|apos);/g, (_, name: string) => ENTITY[name]!);
+  // As Markdown reads a target: `&amp;` and `&#38;` are `&`, a backslash before punctuation is dropped.
+  // shortcut: of the named ones these five only; upgrade if agents write others.
+  const point = (n: number) => (n > 0 && n <= 1114111 ? String.fromCodePoint(n) : "\uFFFD");
+  const read = (target: string) =>
+    target
+      .replace(/\\([!-/:-@\[-`{-~])/g, "$1")
+      .replace(/&(?:(amp|lt|gt|quot|apos)|#x([\da-f]{1,6})|#(\d{1,7}));/gi, (whole, name?: string, hex?: string, dec?: string) => (name ? (ENTITY[name] ?? whole) : point(hex ? parseInt(hex, 16) : Number(dec))));
   const add = (target: string) => target && !target.startsWith("//") && found.push(linkPath(read(target)));
   for (let at = text.indexOf("]("); at >= 0; at = text.indexOf("](", at + 2)) {
     let from = at + 2;
     while (text.charCodeAt(from) <= 32) from++;
-    const angled = text[from] === "<" ? /^<([^>\n]+)>/.exec(text.slice(from, from + 4096)) : null;
+    const angled = text[from] === "<" ? ANGLED.exec(text.slice(from, from + 4096)) : null;
     let end = from;
     // 32 pairs deep and 2048 long at most: a reply of `](` alone isn't walked to its end at each one.
     for (let depth = 0; !angled && end < Math.min(text.length, from + 2048) && text.charCodeAt(end) > 32; end++) {
@@ -283,7 +289,7 @@ function linkTargets(text: string): string[] {
     add(angled ? angled[1]! : text.slice(from, end));
   }
   // A reference's own line, `[1]: <file:///tmp/my photo.png>`, its target on that line or the next.
-  for (const match of text.matchAll(/^ {0,3}\[[^\]\n]+\]:[ \t]*\n?[ \t]*(?:<([^>\n]+)>|(\S+))/gm)) add(match[1] ?? match[2]!);
+  for (const match of text.matchAll(/^ {0,3}\[[^\]\n]+\]:[ \t]*\n?[ \t]*(?:<((?:\\.|[^>\n\\])+)>|(\S+))/gm)) add(match[1] ?? match[2]!);
   return found;
 }
 
@@ -295,13 +301,17 @@ const CODE = /`([^`\n]+)`/g;
 const NAMED = /\.[A-Za-z\d]{1,8}$/;
 
 /**
- * What a whole answer asks Rust's `paths` about: its path-like words, links' targets and whole inline codes that hold
- * a `/` (`/Users/me/Application Support/a.png`) or end as a file's name does (`my photo.png`, `语言.png`), each once, without a line [D251]. Links and codes first: past the
- * limit it's a long answer's plain words that go unasked.
+ * What a whole answer asks Rust's `paths` about: its path-like words, links' targets (any but a `#part`: `[Read](README)`)
+ * and whole inline codes that hold a `/` (`/Users/me/Application Support/a.png`) or end as a file's name does
+ * (`my photo.png`, `语言.png`), each once, without a line [D251]. A bare name with no ending is asked only as a link's
+ * target: `build` and `main` are words first. Links and codes first: past the limit it's a long answer's plain words
+ * that go unasked.
  */
 export function refPaths(text: string): string[] {
   const codes = [...text.matchAll(CODE)].map((match) => codeWord(match[1]!)).filter((code) => code.includes("/") || NAMED.test(code));
-  return [...new Set([...linkTargets(text), ...codes, ...[...text.matchAll(WORD)].map((match) => match[0])].map((word) => word.replace(LINE, "")).filter(pathish))].slice(0, 200);
+  const words = [...codes, ...[...text.matchAll(WORD)].map((match) => match[0])].map((word) => word.replace(LINE, "")).filter(pathish);
+  const targets = linkTargets(text).map((target) => target.replace(LINE, "")).filter((target) => !target.startsWith("#"));
+  return [...new Set([...targets, ...words])].slice(0, 200);
 }
 
 /**

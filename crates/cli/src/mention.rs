@@ -194,6 +194,11 @@ pub fn paths_in(
         let whole = asked
             .strip_prefix("~/")
             .map_or_else(|| asked.to_string(), |rest| format!("{home}/{rest}"));
+        // `../a.png` is from the checkout's root, as the agent's own folder: outside it, a path like any other.
+        let whole = match whole.split('/').any(|part| part == "..") && !whole.starts_with('/') {
+            true if !root.is_empty() => upped(&format!("{root}{whole}")),
+            _ => whole,
+        };
         if only && whole.starts_with('/') {
             continue;
         }
@@ -246,4 +251,25 @@ pub fn paths_in(
         }
     }
     json!({"ok": true, "found": found})
+}
+
+/// An absolute path with its `..` and `.` parts taken out, by name alone: no link is followed.
+fn upped(path: &str) -> String {
+    let mut parts: Vec<&str> = Vec::new();
+    for part in path.split('/').filter(|part| !part.is_empty() && *part != ".") {
+        match part {
+            ".." => drop(parts.pop()),
+            _ => parts.push(part),
+        }
+    }
+    format!("/{}", parts.join("/"))
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn upped_takes_parent_parts_out() {
+        assert_eq!(super::upped("/a/b/../c.png"), "/a/c.png");
+        assert_eq!(super::upped("/a/./b/../../../c"), "/c");
+    }
 }
