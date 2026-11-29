@@ -179,8 +179,9 @@ pub fn paths_in(
     let opens = phone
         && checkout
             .is_some_and(|c| git::checkout(data, &target).is_ok_and(|own| own.root == c.root));
-    // A plain folder has no listing: a path in it counts when it's there [D388].
-    let plain = checkout.filter(|_| listed.is_none() && !only);
+    // A plain folder has no listing: a path in it counts when it's there [D388]. So does one a checkout's listing
+    // leaves out, a file Git ignores (`dist/chart.png`): agents save pictures there.
+    let plain = checkout.filter(|_| !only);
     let all = listed.unwrap_or_default();
     let root = checkout.map_or_else(String::new, |c| format!("{}/", c.root.display()));
     let home = std::env::home_dir()
@@ -354,7 +355,7 @@ mod tests {
                 && found["a.txt/."].is_null()
                 && found["a.txt"]["path"] == "a.txt"
         );
-        assert!(found["removed.png"].is_null() && found["output.png"].is_null());
+        assert!(found["removed.png"].is_null() && found["output.png"]["path"] == "output.png");
         assert!(found["link-sub"]["folder"] == true && found["link-sub/"]["folder"] == true);
         std::fs::remove_dir_all(&top).unwrap();
     }
