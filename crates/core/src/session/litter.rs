@@ -142,6 +142,13 @@ pub fn built(data: &Path, spec: &Spec) -> io::Result<Vec<PathBuf>> {
     built_in(data, spec, &own(data, spec))
 }
 
+/// A reviewer's worktree starts with its author's build output on one source snapshot
+/// (`lost::reuse_built`), under the author's lock, so its unbuild waits for the copy.
+pub fn reuse_built(data: &Path, from: &Spec, to: &Spec) -> io::Result<usize> {
+    let _held = worktrees::lock(&from.dir)?;
+    lost::reuse_built(&from.dir, &to.dir, &picks(data, to))
+}
+
 /// The same of the worktrees in `recs`, shared ones too.
 pub fn built_in(data: &Path, spec: &Spec, recs: &[PathBuf]) -> io::Result<Vec<PathBuf>> {
     let picks = picks(data, spec);

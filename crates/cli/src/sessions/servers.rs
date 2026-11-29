@@ -68,7 +68,7 @@ fn local(host: &str) -> bool {
 
 /// The local server addresses in `text`, as the old ADDRESS pattern found them:
 /// `https?://<local host>[:port][/path]`, the path ending at a space, quote, `<`, `>` or `)`.
-fn addresses(text: &str) -> Vec<String> {
+pub(crate) fn addresses(text: &str) -> Vec<String> {
     let mut found = vec![];
     let mut from = 0;
     while let Some(at) = text[from..].find("http").map(|i| from + i) {
@@ -112,13 +112,13 @@ fn addresses(text: &str) -> Vec<String> {
 }
 
 /// `scheme://host[:port]` of an address.
-fn origin(url: &str) -> &str {
+pub(crate) fn origin(url: &str) -> &str {
     let start = url.find("://").map_or(0, |i| i + 3);
     url[start..].find('/').map_or(url, |i| &url[..start + i])
 }
 
 /// Whether something on this computer takes a connection on the origin's port.
-fn answers(origin: &str) -> bool {
+pub(crate) fn answers(origin: &str) -> bool {
     let port = (origin.rsplit_once(':'))
         .and_then(|(_, p)| p.parse::<u16>().ok())
         .unwrap_or(if origin.starts_with("https") { 443 } else { 80 });

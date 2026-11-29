@@ -18,7 +18,7 @@ use std::path::Path;
 mod audit;
 pub(crate) mod freed;
 mod jobs;
-mod servers;
+pub(crate) mod servers;
 pub(crate) use jobs::end as end_jobs;
 
 pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {

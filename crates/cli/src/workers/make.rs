@@ -378,6 +378,18 @@ fn make(data: &Path, pid: &str, r: &Record) -> io::Result<()> {
                 .ok_or_else(|| io::Error::other("Its project is gone or being removed."))?;
             core::folder::ensure(&spec, &project, r.base.as_deref(), &r.title)?;
             branch = core::worktrees::branch(&dir)?;
+            // A reviewer starts from its author's finished build on the same snapshot, else its own.
+            let of = r.review["of"].as_str().filter(|o| *o != "session");
+            if let Some(author) = of.filter(|o| !super::busy(data, o)) {
+                let reused = core::load(data, author)
+                    .and_then(|from| core::session::reuse_built(data, &from, &spec));
+                if let Err(e) = reused {
+                    eprintln!(
+                        "brigadierd: reviewer {}'s copy of {author}'s build: {e}",
+                        r.wid
+                    );
+                }
+            }
         }
         None => fs::create_dir_all(&cwd)?,
     }

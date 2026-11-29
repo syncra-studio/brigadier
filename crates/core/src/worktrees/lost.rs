@@ -91,6 +91,57 @@ pub fn rebuilt(dir: &Path, picks: &[String]) -> io::Result<Vec<PathBuf>> {
         .collect())
 }
 
+/// Copies `from`'s build output into `to`'s worktree, each folder `to` lacks, only when both are at
+/// one commit and `from` has no change git sees: one source snapshot, so its lockfiles, toolchain
+/// file and config too; cargo's and pnpm's own checks redo what the move of folder changed. A clone
+/// where the disk has them (APFS, btrfs), so each writes only its own copy. How many it copied.
+pub fn reuse_built(from: &Path, to: &Path, picks: &[String]) -> io::Result<usize> {
+    // shortcut: no copy on Windows, which has no clone through `cp`; a reviewer there builds its own.
+    let (Some(a), Some(b)) = (read(from)?, read(to)?) else {
+        return Ok(0);
+    };
+    let (Some(src), Some(dst)) = (live(&a), live(&b)) else {
+        return Ok(0);
+    };
+    let head = |p: &Path| git(p, &["rev-parse", "HEAD"]);
+    let edits = git(src, &["status", "--porcelain", "--untracked-files=all"])?;
+    if cfg!(windows) || head(src)? != head(dst)? || !edits.is_empty() {
+        return Ok(0);
+    }
+    let mut copied = 0;
+    for dir in rebuilt(from, picks)? {
+        let Ok(rel) = dir.strip_prefix(src) else {
+            continue;
+        };
+        let at = dst.join(rel);
+        if at.symlink_metadata().is_ok() {
+            continue;
+        }
+        if let Some(up) = at.parent() {
+            fs::create_dir_all(up)?;
+        }
+        let clone = if cfg!(target_os = "macos") {
+            "-cR"
+        } else {
+            "-R"
+        };
+        let mut cp = std::process::Command::new("cp");
+        cp.arg(clone);
+        if cfg!(target_os = "linux") {
+            cp.arg("--reflink=auto");
+        }
+        match cp.arg(&dir).arg(&at).status()?.success() {
+            true => copied += 1,
+            // A part copy would pass for a whole one.
+            false => fs::remove_dir_all(&at).or_else(|e| match e.kind() {
+                io::ErrorKind::NotFound => Ok(()),
+                _ => Err(e),
+            })?,
+        }
+    }
+    Ok(copied)
+}
+
 /// Whether `rel` is the same in both folders: a link to the same place, or a file with the same bytes.
 fn same(a: &Path, b: &Path, rel: &str) -> bool {
     let (a, b) = (a.join(rel), b.join(rel));
