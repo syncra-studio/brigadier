@@ -39,7 +39,7 @@ const places = new Map<string, { rev: number; active: string; tabs: Tab[] }>([
         tab("browser", "https://developer.mozilla.org/en-US/docs/Web/CSS", "w1"),
         tab("browser", "https://web.dev/articles/container-queries", "w1"),
         tab("browser", "https://example.com/pricing", "w2"),
-        tab("browser", "http://localhost:5391/mockups/tab-groups/b.html", "wa", "m1"),
+        tab("browser", "http://localhost:5391/mockups/tab-groups/real.html", "wa", "m1"),
       ] }],
   ["s2", { rev: 1, active: "chat", tabs: [tab("note", "n1")] }],
 ]);
