@@ -11,6 +11,7 @@ import { newChatIn, setHomeDraft } from "../home/start";
 import { store } from "../onboarding/api";
 import { Archive, Chat, ChatCompose, DotsHorizontal, Pencil, SidebarError, X } from "../icons";
 import { useProjects } from "../projects/projects";
+import { openProject } from "../projects/store";
 import { useMark } from "../session/turn";
 import { rename } from "../sidebar/actions";
 import { RenameDialog, RowMenuItems } from "../sidebar/menu";
@@ -97,6 +98,16 @@ function ProjectIcon({ project }: { project: string | null | undefined }) {
   return named ? <ProjectBadge id={named.id} name={named.name} icon={named.icon} /> : <Chat aria-hidden className="size-icon-md shrink-0" />;
 }
 
+/** A project's icon opens its settings: a 24 square on the icon's spot, hovered as the tab's "…" is; the tab's own button
+ *  starts after it, so the title keeps its place. None for a chat with no project. */
+function ProjectSettingsButton({ named }: { named: { id: string; name: string; icon?: string | null | undefined } }) {
+  return (
+    <TooltipIconButton look="bar" tooltip="Project settings" onMouseDown={noAutoscroll} onClick={() => openProject(named.id)} className="ms-1.5 size-6 shrink-0 cursor-pointer">
+      <ProjectBadge id={named.id} name={named.name} icon={named.icon} />
+    </TooltipIconButton>
+  );
+}
+
 /** A chat or session's first tab, never moved: its title and its state, and its "…" with the row's actions. It has no
  *  × [D45 D427 D197]; ⌘W, middle-click and Close leave it. `plain` while it's the only tab: no chip, its title plain in
  *  the titlebar, until a tab opens and it grows into tab 1 [D196]. */
@@ -110,6 +121,8 @@ export function ChatTab({ owner, row, active, plain, separator, order, keycap }:
   const startRename = archived ? undefined : () => setRenaming(true);
   const label = archived ? `${title} (Archived)` : words ? [title, words].filter(Boolean).join(" · ") : title;
   const icon = archived ? <Archive className="size-icon-md shrink-0" /> : row.mark === "amber" ? <SidebarError className="size-icon-md shrink-0 rotate-180 text-warning" /> : <ProjectIcon project={row.project} />;
+  const named = (useProjects() ?? []).find((each) => each.id === row.project);
+  const settingsButton = named && !archived && row.mark !== "amber" ? <ProjectSettingsButton named={named} /> : null;
   const middleLeaves = (event: ReactMouseEvent) => {
     if (event.button !== 1) return;
     event.preventDefault();
@@ -133,6 +146,7 @@ export function ChatTab({ owner, row, active, plain, separator, order, keycap }:
   return (
     <ContextMenu>
       <ContextMenuTrigger render={<div data-tab-id={CHAT} data-plain={plain || undefined} data-separator={separator || undefined} data-active={active || undefined} className={cx(TAB, LOOK(active))} />}>
+        {settingsButton}
         <button
           type="button"
           role="tab"
@@ -144,9 +158,9 @@ export function ChatTab({ owner, row, active, plain, separator, order, keycap }:
           onClick={() => selectTab(owner, CHAT)}
           onDoubleClick={startRename}
           // Plain, it's a title, not a button [D230].
-          className={cx(BUTTON, plain && "cursor-default!")}
+          className={cx(BUTTON, plain && "cursor-default!", settingsButton && "ps-1")}
         >
-          {icon}
+          {!settingsButton && icon}
           <span className={cx(TITLE, !plain && !archived && !keycap && (working ? "me-5" : TITLE_CLOSABLE))}>{title}</span>
           <Keycap keycap={keycap} />
         </button>

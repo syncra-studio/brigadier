@@ -2,7 +2,7 @@ import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } fro
 
 import { Button } from "../components/button";
 import { ErrorLine } from "../components/error-line";
-import type { ModelChoice, ModelGroup } from "../components/composer/model-picker";
+import { effortLabel, type ModelChoice, type ModelGroup, ProviderMark } from "../components/composer/model-picker";
 import { asGroups, choiceOf, loadModels, type ModelRow, modelState, pickLine, setArgs } from "../../../shared/session/model";
 import { afterTurn, couldntSwitch, MODEL_WORDS } from "../../../shared/session/composer";
 import { ModelPill } from "../components/composer/model-pill";
@@ -19,6 +19,36 @@ import { newId } from "./store";
 const modelLists = modelState();
 export const { takesImages, levelsOf } = modelLists;
 export { asGroups } from "../../../shared/session/model";
+
+// The sidebar card's names before any view has read a list: one cached read of Rust's, shared by every card.
+let reading: Promise<ModelGroup[] | null> | null = null;
+
+/** A session's model on its sidebar card: its agent's mark, the model's name and its effort, as the picker names them. */
+export function ModelLine({ row, className }: { row: object; className?: string }) {
+  const [groups, setGroups] = useState(modelLists.last);
+  useEffect(() => {
+    if (groups) return;
+    let live = true;
+    reading ??= run(["models", "--older"]).then((reply) => {
+      const list = asGroups(reply.groups);
+      modelLists.keep(list);
+      return list;
+    }, () => (reading = null));
+    void reading.then((list) => live && list && setGroups(list));
+    return () => void (live = false);
+  }, [groups]);
+  // A sidebar row is Rust's whole row, its model fields included, though its type names only what the sidebar reads.
+  const choice = choiceOf(row as ModelRow);
+  if (!choice) return null;
+  const group = groups?.find((each) => each.provider === choice.provider);
+  const name = group?.models.find((each) => each.id === choice.model)?.name ?? choice.model;
+  return (
+    <div className={className}>
+      <ProviderMark mark={group?.mark ?? null} className="size-icon-md shrink-0" />
+      <span className="min-w-0 wrap-anywhere">{[name, choice.effort && effortLabel(choice.effort), choice.fast && MODEL_WORDS.fast].filter(Boolean).join(" · ")}</span>
+    </div>
+  );
+}
 
 /** A model's pick, by session, until Rust's line for it is in [D76]: `agent` names another agent picked. */
 type Pick = { op: string; from: string | null; to: string; agent?: string };

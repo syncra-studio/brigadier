@@ -11,6 +11,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "../compo
 import { Chat, Comment, DotsHorizontal, SidebarError, SidebarQuestion, SidebarSpinner, SidebarWorking } from "../icons";
 import { ArchiveRowAction } from "../sessions/archive";
 import { useMark } from "../session/turn";
+import { ModelLine } from "../session/model";
 import { RowMenuItems } from "./menu";
 import { hueOf, type Mark, type Project, projectInitials, type SessionRow, useStatusWords } from "./words";
 import { SIDEBAR_WORDS } from "../../../shared/words";
@@ -237,6 +238,7 @@ export function SessionRowItem({
                     <span className={cx(row.mark && "-ms-0.5")}>{words}</span>
                   </div>
                 )}
+                <ModelLine row={row} className={cx(CARD_LINE, "text-sm")} />
                 {project && (
                   <>
                     <div className="border-t border-border" />
