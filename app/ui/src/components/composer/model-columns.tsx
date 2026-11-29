@@ -199,9 +199,9 @@ function Models({ picker, onSetUp }: ColumnsProps & { picker: Picker }) {
         );
       })}
       {picker.hidden > 0 && (
-        <button type="button" onClick={() => picker.setOlder(!picker.older)} className={cx(itemBase, "shrink-0 pe-2 text-start text-muted-foreground hover:bg-fill focus-visible:focus-ring")}>
+        <button type="button" aria-expanded={picker.older} onClick={() => picker.setOlder(!picker.older)} className={cx(itemBase, "shrink-0 pe-2 text-start text-muted-foreground hover:bg-fill focus-visible:focus-ring")}>
           <ChevronDown aria-hidden className={cx(picker.older && "rotate-180")} />
-          {showOlder(picker.older, picker.hidden)}
+          {showOlder(picker.hidden)}
         </button>
       )}
       {!needle && group?.unavailable && <NotSetUp group={group} onSetUp={onSetUp} />}

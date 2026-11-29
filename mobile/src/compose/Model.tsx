@@ -218,7 +218,7 @@ function Sheet({ groups, own, value, onPick, onClose }: { groups: ModelGroup[]; 
                       <View style={older && { transform: [{ rotate: "180deg" }] }}>
                         <ChevronDown className="size-icon-md text-muted-foreground" />
                       </View>
-                      <Text style={[st.label, st.dim]}>{showOlder(older, hidden)}</Text>
+                      <Text style={[st.label, st.dim]}>{showOlder(hidden)}</Text>
                     </Pressable>
                   ) : null}
                   {models.length === 0 ? <Text style={st.note}>{MODEL_WORDS.noneListed}</Text> : null}

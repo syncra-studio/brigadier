@@ -78,8 +78,8 @@ fn levels(name: &Value, held: bool, chosen: &str) -> (Value, Value) {
 /// One agent's check as a picker group. Not installed: no CLI found. Not signed in: nothing to
 /// pick and no sign-in found (a CLI with free or local models lists them signed out) [D45].
 /// A model from a check kept before efforts were reported has none, never guessed [D74]. Models
-/// named in `hidden` (`<agent>/<id>`) are left out [D2082].
-fn group(check: &Value, held: bool, chosen: &str, hidden: &[Value]) -> Value {
+/// named in `hidden` (`<agent>/<id>`) are left out [D2082], but for older ones named in `older`.
+fn group(check: &Value, held: bool, chosen: &str, hidden: &[Value], older: &[Value]) -> Value {
     let unavailable = if check["path"].is_null() && check.get("path").is_some() {
         json!("install")
     } else if check["models"].as_array().is_none_or(Vec::is_empty) && check["signed_in"] == false {
@@ -89,7 +89,7 @@ fn group(check: &Value, held: bool, chosen: &str, hidden: &[Value]) -> Value {
     };
     let hides = |m: &&Value| {
         let id = format!("{}/{}", s(check, &["name"]), s(m, &["id"]));
-        hidden.iter().any(|h| *h == id)
+        hidden.iter().any(|h| *h == id) && !(m["legacy"] == true && older.iter().any(|o| *o == id))
     };
     let listed = || check["models"].as_array().into_iter().flatten();
     let off: Vec<&Value> = listed().filter(hides).map(|m| &m["id"]).collect();
@@ -109,10 +109,11 @@ fn group(check: &Value, held: bool, chosen: &str, hidden: &[Value]) -> Value {
         "levels": levels, "level": level, "held": held, "from": check["from"]})
 }
 
-/// `models [--session ID | --project P | --cwd D] [--fresh] [--all]`: the groups from each agent's last
+/// `models [--session ID | --project P | --cwd D] [--fresh] [--all] [--older]`: the groups from each agent's last
 /// check in that folder, at once; `--fresh` checks again first, for the page to ask after the first
 /// answer. Each carries its levels and the one a new session there starts on. Agents turned off
-/// and models hidden are left out, and those a rule bars unless `--all`.
+/// and models hidden are left out, and those a rule bars unless `--all`; `--older` keeps the older
+/// ones hidden only for being older, for the composer's picker to fold under Older models.
 pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
     if args[0] == "set" {
         return set(data, args);
@@ -157,13 +158,22 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
         .cloned()
         .unwrap_or_default();
     hidden.retain(|h| !on.iter().any(|m| h == m));
+    // shortcut: one the user turned back on and off again counts as older still; a kept list of
+    // those the user hid would tell them apart.
+    let older = match args.iter().any(|a| a == "--older") {
+        true => crate::settings::read(data)["older_seen"]
+            .as_array()
+            .cloned()
+            .unwrap_or_default(),
+        false => vec![],
+    };
     let mut groups: Vec<Value> = reply["agents"]
         .as_array()
         .into_iter()
         .flatten()
         .filter(|check| check["enabled"] == true || own.iter().any(|b| check["name"] == *b))
         .map(|check| {
-            let mut g = group(check, held, &chosen, &hidden);
+            let mut g = group(check, held, &chosen, &hidden, &older);
             g["usage"] = crate::usage::of_agent(data, check["name"].as_str().unwrap_or(""));
             g
         })
@@ -297,7 +307,7 @@ fn set(data: &Path, args: &[String]) -> io::Result<Value> {
     }
     let check = ["agents", b, "--cached", "--cwd", &spec.cwd].map(String::from);
     let checks = setup::run(data, &check)?;
-    let g = group(&checks["agents"][0], false, "", &[]);
+    let g = group(&checks["agents"][0], false, "", &[], &[]);
     if !g["unavailable"].is_null() {
         return refuse(
             "not_set_up",
