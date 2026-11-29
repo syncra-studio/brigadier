@@ -27,7 +27,7 @@ import { useComposerCommands } from "./commands";
 import { payload, useComposerFiles } from "./files";
 import { NEW_SESSION, sendAsNew, usePutBack } from "./side";
 import { newId } from "./store";
-import { type ComposerRow, editedParts, inThread, judgedGone, liveOps, type Op, queueShown, steerOp, type Sub, toArgs } from "./queued";
+import { type ComposerRow, editedParts, inThread, JUDGED_HOLD_MS, judgedGone, liveOps, type Op, queueShown, steerOp, type Sub, toArgs } from "./queued";
 export type { ComposerRow };
 import { addArgs, again, answered, discard, draftArgs, go, keep, sendOp, useHanding, useOnItsWay } from "./sent";
 import { useGoingOf } from "./uncertain";
@@ -142,7 +142,10 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
   useLayoutEffect(() => {
     const gone = judgedGone(shownLast.current, row, thread, live);
     shownLast.current = items;
-    if (gone.length > 0) setOps((now) => [...now, ...gone]);
+    if (gone.length === 0) return;
+    setOps((now) => [...now, ...gone]);
+    // One that never reaches the thread was deleted from another client: its row isn't left for the turn.
+    setTimeout(() => setOps((now) => now.filter((op) => !gone.includes(op))), JUDGED_HOLD_MS);
   });
   const text = (qid: string) => row?.queue?.items.find((each) => each.id === qid)?.text ?? live.find((op) => op.qid === qid)?.text ?? "";
 

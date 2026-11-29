@@ -11,7 +11,7 @@ import { KeyboardAvoidingView, Pressable, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useHeaderHeight } from "@react-navigation/elements";
 import { type Draft, EMPTY_DRAFT, isEmpty, plainText } from "../../../app/shared/draft";
-import { inThread, judgedGone, liveOps, queueShown } from "../../../app/shared/session/queued";
+import { inThread, JUDGED_HOLD_MS, judgedGone, liveOps, queueShown } from "../../../app/shared/session/queued";
 import { turnState } from "../../../app/shared/session/turn";
 import { sends } from "../../../app/shared/session/sent";
 import type { Frame } from "../../../app/shared/client";
@@ -204,7 +204,10 @@ export function Composer({ id }: { id: string }) {
   useLayoutEffect(() => {
     const gone = judgedGone(shownLast.current, row, session, live);
     shownLast.current = items;
-    if (gone.length > 0) setOps((now) => [...now, ...gone]);
+    if (gone.length === 0) return;
+    setOps((now) => [...now, ...gone]);
+    // One that never reaches the thread was deleted from another client: its row isn't left for the turn.
+    setTimeout(() => setOps((now) => now.filter((op) => !gone.includes(op))), JUDGED_HOLD_MS);
   });
   const textOf = (qid: string) => row?.queue?.items.find((each) => each.id === qid)?.text ?? live.find((op) => op.qid === qid)?.text ?? "";
   const commands = (row?.queue?.running?.length ?? 0) > 0;

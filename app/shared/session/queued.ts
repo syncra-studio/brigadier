@@ -107,8 +107,8 @@ export type ComposerRow = ModelRow & {
 };
 
 /** One queue action, shown at once until its reply is in and Rust's row has caught up with it (`touched`). A steer's
- * `draft` is its row's and `ahead` the rows before it, kept until the thread shows the message. */
-export type Op = { key: string; kind: "add" | "command" | "remove" | "resume" | "move" | "steer"; qid: string; text?: string; draft?: Draft; ahead?: readonly string[]; slot?: number; shell?: boolean; at?: number; done?: () => void };
+ * `draft` is its row's, `ahead` the rows before it and `behind` those after, kept until the thread shows the message. */
+export type Op = { key: string; kind: "add" | "command" | "remove" | "resume" | "move" | "steer"; qid: string; text?: string; draft?: Draft; ahead?: readonly string[]; behind?: readonly string[]; slot?: number; shell?: boolean; at?: number; done?: () => void };
 
 /**
  * The actions still shown: each until Rust's row has caught up with it; a steer until the thread shows its message too
@@ -124,8 +124,14 @@ export function liveOps(ops: readonly Op[], row: ComposerRow | undefined, sessio
  * turn, not this thread, so it leaves at once. */
 export function steerOp(items: readonly QueuedMessage[], qid: string): Omit<Op, "key"> {
   const at = items.findIndex((each) => each.id === qid);
-  return items[at]?.to ? { kind: "remove", qid } : { kind: "steer", qid, draft: items[at]?.draft, ahead: items.slice(0, at).map((each) => each.id) };
+  return items[at]?.to ? { kind: "remove", qid } : { kind: "steer", qid, draft: items[at]?.draft, ...around(items, at) };
 }
+
+const around = (items: readonly QueuedMessage[], at: number) => ({ ahead: items.slice(0, at).map((each) => each.id), behind: items.slice(at + 1).map((each) => each.id) });
+
+/** How long a judged message gone from Rust's queue is held for the thread: the thread has a steered one within a
+ * frame or two, and one deleted from another client never comes, so its row isn't left for the turn. */
+export const JUDGED_HOLD_MS = 2000;
 
 /** Judged messages (`was`, the rows last shown) Rust's queue no longer holds, which the thread doesn't show yet: steered
  * by the judge, so held in their place as a Steer is till the thread shows them. None the user acted on. */
@@ -133,7 +139,7 @@ export function judgedGone(was: readonly QueuedMessage[], row: ComposerRow | und
   const delivered = inThread(session);
   return was.flatMap((each, at) =>
     each.state === "deciding" && !row?.queue?.items.some((one) => one.id === each.id) && !delivered.has(each.id) && !live.some((op) => op.qid === each.id)
-      ? [{ key: `judged-${each.id}`, kind: "steer" as const, qid: each.id, draft: each.draft, ahead: was.slice(0, at).map((one) => one.id), at: 0 }]
+      ? [{ key: `judged-${each.id}`, kind: "steer" as const, qid: each.id, draft: each.draft, ...around(was, at), at: 0 }]
       : [],
   );
 }
@@ -156,8 +162,12 @@ export function queueShown(row: ComposerRow | undefined, rows: readonly Row[], d
       const at = items.findIndex((each) => each.id === op.qid);
       items = [...items];
       if (at >= 0) items[at] = { ...items[at]!, state: "local" };
-      // After the last of the rows that were before it, whatever went or moved since.
-      else if (op.draft) items.splice(items.findLastIndex((each) => op.ahead?.includes(each.id)) + 1, 0, { id: op.qid, draft: op.draft, state: "local" });
+      // After the last of the rows that were before it, never past one that was after it, whatever went or moved since.
+      else if (op.draft) {
+        const after = items.findLastIndex((each) => op.ahead?.includes(each.id)) + 1;
+        const before = items.findIndex((each) => op.behind?.includes(each.id));
+        items.splice(before < 0 ? after : Math.min(after, before), 0, { id: op.qid, draft: op.draft, state: "local" });
+      }
     }
     if (op.kind === "add" && !delivered.has(op.qid) && !items.some((each) => each.id === op.qid)) {
       items = [...items];
