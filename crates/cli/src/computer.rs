@@ -441,7 +441,10 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
                 .into();
             crate::settings::run(data, &set)?;
             // Turning it on raises macOS's own prompts for what's missing [D911], once it's downloaded.
-            if on && let fetch::Helper::Ready(_) = fetch::helper(data, true, Some("all")) {
+            if on
+                && let fetch::Helper::Ready(_) =
+                    fetch::helper(data, Some(Duration::ZERO), Some("all"))
+            {
                 launch(data, Some("all"))?;
             }
             Ok(json!({"ok": true}))

@@ -26,7 +26,7 @@ pub(super) fn status(data: &Path) -> Value {
     if !on(data) {
         return reply("off", None, None);
     }
-    match fetch::helper(data, false, None) {
+    match fetch::helper(data, None, None) {
         fetch::Helper::Absent => return reply("absent", None, None),
         fetch::Helper::Downloading { done, size } => {
             let mut r = reply("downloading", last, None);
