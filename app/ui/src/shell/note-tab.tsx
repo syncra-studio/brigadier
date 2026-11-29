@@ -41,20 +41,24 @@ export type Content = { emoji: string | null; title: string; body: string };
 type Read = Content & { revision: string; chat: string | null };
 const readOf = (reply: Record<string, any>): Read => ({ ...splitHead(reply.head), body: reply.body, revision: reply.revision, chat: reply.chat ?? null });
 
+/** On the Notes page, no tab: what takes a tab's moves, the sidebar its notes column [D913]. */
+export type NotePage = { open: (note: string) => void; gone: () => void };
+
 /**
  * A project's note as the old app's page in a tab: its emoji over its body, named by its first line until renamed
  * [D913], the project's notes in a column beside it, rich text kept by Rust as
  * Markdown once typing rests, and a side chat beside it that can write it [D244, D281]. What the chat writes shows
  * at once; typing it would overwrite is asked about, as the old app's conflict banner did.
  */
-export function NoteTab({ owner, note, tabId, active }: { owner: string; note: string; tabId: string; active: boolean }) {
+export function NoteTab({ owner, note, tabId, active, page }: { owner: string; note: string; tabId: string; active: boolean; page?: NotePage }) {
   const offline = useDaemon().daemon === null;
   const [self] = useState(() => ({}));
   const run = useNoteRun(owner, self);
   // Changed in another view: read again, as when its chat writes it [D922].
   const [changed, setChanged] = useState(0);
   useNoteChanges(useCallback((id: string) => id === note && setChanged((n) => n + 1), [note]), self);
-  const [list, setList] = useState(listing);
+  const [listed, setList] = useState(listing);
+  const list = !page && listed;
   const title = useNoteTitle(note);
   const own = useMemo(() => ({ note, run }), [note, run]);
   const [renaming, setRenaming] = useState<string | null>(null);
@@ -159,20 +163,21 @@ export function NoteTab({ owner, note, tabId, active }: { owner: string; note: s
     if (!conflict) return;
     const copy = newId();
     const mine = { ...latest.current, title: latest.current.title ? `${latest.current.title} (copy)` : "" };
-    void run(["write", copy, headOf(mine), mine.body, "--from", note]).then((reply) => (reply.ok ? openTab(owner, "note", copy) : setError(failure(reply))));
+    void run(["write", copy, headOf(mine), mine.body, "--from", note]).then((reply) => (reply.ok ? (page ? page.open(copy) : openTab(owner, "note", copy)) : setError(failure(reply))));
     useTheirs();
   };
   const remove = () =>
     run(["delete", note]).then((reply) => {
       if (!reply.ok) return failure(reply);
       pending.current = null;
-      closeTab(owner, tabId);
+      if (page) page.gone();
+      else closeTab(owner, tabId);
       return null;
     });
   const showList = (on: boolean) => ((listing = on), setList(on));
   // A note picked or made in the column takes this tab's place, as Apple Notes' list does, once this one's edit is kept:
   // one not kept stays here with its banner.
-  const show = (id: string) => (keep(), void writes.current.then(() => pending.current === null && replaceTab(owner, tabId, "note", id)));
+  const show = (id: string) => (keep(), void writes.current.then(() => pending.current === null && (page ? page.open(id) : replaceTab(owner, tabId, "note", id))));
   return (
     <NoteWithChat owner={owner} note={note} offline={offline} onChat={(chat) => setRead((was) => (was && "revision" in was ? { ...was, chat } : was))}>
       {(ask) => (
@@ -195,8 +200,9 @@ export function NoteTab({ owner, note, tabId, active }: { owner: string; note: s
             name={title}
             listing={list}
             editor={() => editor.current}
-            onList={() => showList(!list)}
-            onRename={() => (showList(true), setRenaming(note))}
+            // Renamed in the notes column, which the Notes page has as its sidebar.
+            onList={page ? undefined : () => showList(!list)}
+            onRename={page ? undefined : () => (showList(true), setRenaming(note))}
             onDelete={remove}
           />
           {conflict && (
@@ -229,6 +235,8 @@ export function NoteTab({ owner, note, tabId, active }: { owner: string; note: s
                   const chip: Chip = { kind: "mention", type: "note", id: note, label: content.emoji ? `${content.emoji} ${title}` : title };
                   putBack(owner, "", true, { parts: [chip, `\n${quoted(text)}\n`], attachmentIds: [] });
                   selectTab(owner, CHAT);
+                  // Home's chat, where the quote went, is off the Notes page.
+                  if (page) window.location.hash = "";
                 }}
               />
               </NoteOfEditor>

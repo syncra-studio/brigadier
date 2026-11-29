@@ -58,7 +58,7 @@ export const DeletedLine = ({ name }: { name: string }) => (
 );
 
 /** The note's bar, the old app's page bar: the File menu and Insert. `name` is the note's as shown. */
-export function NoteTopBar({ content, name, listing, editor, onList, onRename, onDelete }: { content: Content; name: string; listing: boolean; editor: () => LexicalEditor | null; onList: () => void; onRename: () => void; onDelete: () => Promise<string | null> }) {
+export function NoteTopBar({ content, name, listing, editor, onList, onRename, onDelete }: { content: Content; name: string; listing: boolean; editor: () => LexicalEditor | null; onList?: () => void; onRename?: () => void; onDelete: () => Promise<string | null> }) {
   const [deleting, setDeleting] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const renaming = useRef(false);
@@ -91,17 +91,23 @@ export function NoteTopBar({ content, name, listing, editor, onList, onRename, o
           align="start"
           className="note-menu"
           // Rename moves into the title once the menu has let go of the focus.
-          finalFocus={() => (renaming.current ? ((renaming.current = false), requestAnimationFrame(onRename), false) : true)}
+          finalFocus={() => (renaming.current && onRename ? ((renaming.current = false), requestAnimationFrame(onRename), false) : true)}
         >
-          <DropdownMenuItem className={item} onClick={onList}>
-            <StickyNote aria-hidden />
-            {listing ? "Hide notes" : "Show notes"}
-          </DropdownMenuItem>
-          <DropdownMenuSeparator />
-          <DropdownMenuItem className={item} onClick={() => (renaming.current = true)}>
-            <EditPencil aria-hidden />
-            Rename
-          </DropdownMenuItem>
+          {onList && (
+            <>
+              <DropdownMenuItem className={item} onClick={onList}>
+                <StickyNote aria-hidden />
+                {listing ? "Hide notes" : "Show notes"}
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+            </>
+          )}
+          {onRename && (
+            <DropdownMenuItem className={item} onClick={() => (renaming.current = true)}>
+              <EditPencil aria-hidden />
+              Rename
+            </DropdownMenuItem>
+          )}
           <DropdownMenuItem className={item} onClick={copy}>
             <Copy aria-hidden />
             Copy as Markdown

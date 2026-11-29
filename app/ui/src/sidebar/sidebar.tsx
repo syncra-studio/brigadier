@@ -13,6 +13,8 @@ import { openSearch } from "../palette/palette";
 import { ArchiveAsk, clickRow, useArchiveKeys, useArchiveSplit, usePicked } from "../sessions/archive";
 import { ArchivedSection, DeleteAsk } from "../sessions/archived";
 import { openSettings } from "../settings/shell";
+import { StickyNote } from "../icons/tab";
+import { openNote } from "../notes/route";
 import { FootArchived, StripFoot } from "./foot";
 import { LabelAsk } from "./labels";
 import { HomeMark } from "./strip";
@@ -274,6 +276,12 @@ export function AppSidebar({
                 <NavRow onClick={() => (window.location.hash = "#pull-requests")}>
                   <PullRequestOpen />
                   Pull Requests
+                </NavRow>
+              </li>
+              <li>
+                <NavRow onClick={() => openNote()}>
+                  <StickyNote />
+                  Notes
                 </NavRow>
               </li>
             </NavList>

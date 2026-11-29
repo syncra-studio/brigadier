@@ -17,6 +17,9 @@ import { PrInbox } from "./pull-requests/inbox";
 import { PullRequestsNav } from "./pull-requests/nav";
 import { PrPage, ReviewDraft } from "./pull-requests/page";
 import { prPageOf, reviewChats } from "./pull-requests/route";
+import { NotesNav } from "./notes/nav";
+import { NotesPage } from "./notes/page";
+import { notesPageOf, type OpenNote } from "./notes/route";
 import { Chat, Key } from "./icons";
 import { EmptyState } from "./components/empty-state";
 import { intro, loadProfile, useProfile } from "./onboarding/api";
@@ -147,6 +150,14 @@ function App() {
       </Shell>
     );
   }
+  const notes = notesPageOf(hash);
+  if (notes !== null) {
+    return (
+      <Shell hash={hash} launched={launched} active={null} rows={rows} notes={notes || null}>
+        <NotesPage open={notes || null} />
+      </Shell>
+    );
+  }
   if (open !== null) {
     return (
       <Shell hash={hash} launched={launched} active={open} rows={rows}>
@@ -166,7 +177,7 @@ function App() {
 // The strip and sidebar beside every screen after onboarding [D173, D174]; shown and its width kept across launches. The
 // shell [D69]: no frame, the strip and sidebar flush at the window's start and the main area from its edge to the window's
 // end, the titlebar row across both. Settings keeps the sidebar shown with its nav in place of the sessions [D2004].
-function Shell({ hash, launched, active, rows, settings, prs, children }: { hash: string; launched: string; active: string | null; rows: Row[] | undefined; settings?: string; prs?: string; children: ReactNode }) {
+function Shell({ hash, launched, active, rows, settings, prs, notes, children }: { hash: string; launched: string; active: string | null; rows: Row[] | undefined; settings?: string; prs?: string; notes?: OpenNote | null; children: ReactNode }) {
   const { daemon } = useDaemon();
   // With this window's unanswered changes on top, so a pin shows at once [D30, D808].
   const projects = useProjects();
@@ -178,7 +189,7 @@ function Shell({ hash, launched, active, rows, settings, prs, children }: { hash
   const titled = useShown(rows)?.find((each) => each.id === active);
   // The Pull Requests page lights its strip button [D194].
   const pulls = hash.startsWith("#pull-requests");
-  const home = active === null && settings === undefined && prs === undefined;
+  const home = active === null && settings === undefined && prs === undefined && notes === undefined;
   const rail = (squares?: ReactNode) => (
     <Strip hash={hash} launched={launched} pulls={pulls} settings={settings}>
       {squares}
@@ -208,12 +219,12 @@ function Shell({ hash, launched, active, rows, settings, prs, children }: { hash
           }}
           onNewChat={newChat}
           rail={rail}
-          nav={settings !== undefined ? <SettingsNav current={settings} /> : prs !== undefined ? <PullRequestsNav current={prs} /> : undefined}
+          nav={settings !== undefined ? <SettingsNav current={settings} /> : prs !== undefined ? <PullRequestsNav current={prs} /> : notes !== undefined ? <NotesNav open={notes} /> : undefined}
         />
         {/* Settings' page is the main area too. */}
         <div className="main-surface flex min-w-0 flex-1 flex-col overflow-clip pt-tab-bar">{children}</div>
         {/* None on the Pull Requests page: a PR fills it, its review chat floating over it [D237]. */}
-        {settings === undefined && prs === undefined && <TabBar owner={active ?? HOME} row={active ? titled : undefined} offline={daemon === null} />}
+        {settings === undefined && prs === undefined && notes === undefined && <TabBar owner={active ?? HOME} row={active ? titled : undefined} offline={daemon === null} />}
         <TitlebarNav hash={hash} rows={rows} />
         <FakeCaption />
       </SidebarProvider>
