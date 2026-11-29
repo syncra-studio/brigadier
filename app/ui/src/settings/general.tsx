@@ -1,14 +1,15 @@
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 
 import { Button } from "../components/button";
 import { cx } from "../components/cx";
+import { Input } from "../components/input";
 import { Segmented } from "../components/segmented";
 import { Select } from "../components/select";
 import { SettingsCard } from "../components/settings-card";
 import { SettingsRow } from "../components/settings-row";
 import { Switch } from "../components/switch";
 import { useDaemon } from "../daemon";
-import { errorText } from "../onboarding/api";
+import { type UpdateStatus, errorText, setProfile, useProfile } from "../onboarding/api";
 import { startTour } from "../onboarding/tour";
 import { keysOf } from "../shortcuts";
 import { FOLLOW_UPS, GENERAL_WORDS, KEEP_AWAKE, NOTIFY_FINISHED } from "../../../shared/settings";
@@ -30,6 +31,7 @@ const SYSTEM_NOTICES =
 
 /** The General page's rows, for the page and for Settings search (the old app's words). */
 export const GENERAL_ROWS = {
+  name: { label: "Your name", description: "What Brigadier calls you", section: "Thread" },
   chatLayout: { label: "Chat layout", description: "Centered with your messages in bubbles, or stacked across the panel", section: "Thread" },
   followUp: GENERAL_WORDS.followUp,
   notifyFinished: GENERAL_WORDS.notifyFinished,
@@ -41,6 +43,7 @@ export const GENERAL_ROWS = {
   tour: { label: "Take the tour", description: "A short walk through the sidebar, tabs and the rest of the app", section: "Help" },
   version: { label: "Version", description: "The Brigadier you're running", section: "About" },
   build: { label: "Build", description: "The build this Brigadier was made as", section: "About" },
+  updates: { label: "Updates", description: "The feed this build checks, and a check right now", section: "About" },
 } as const;
 
 export { KEEP_AWAKE };
@@ -115,6 +118,7 @@ export function GeneralPage() {
               <span className="text-label text-muted-foreground tabular-nums">{daemon?.build}</span>
             </SettingsRow>
           )}
+          <UpdatesRow />
         </SettingsCard>
       </SettingsSection>
     </SettingsPage>
@@ -127,6 +131,7 @@ function ThreadSection({ settings }: { settings: Settings }) {
   return (
     <SettingsSection title="Thread">
       <SettingsCard>
+        <NameRow />
         <SettingsRow label={GENERAL_ROWS.chatLayout.label} description={GENERAL_ROWS.chatLayout.description} error={save.error}>
           <ChatLayoutChoice
             label={GENERAL_ROWS.chatLayout.label}
@@ -139,6 +144,94 @@ function ThreadSection({ settings }: { settings: Settings }) {
         </SettingsRow>
       </SettingsCard>
     </SettingsSection>
+  );
+}
+
+/** The name the app calls you by, onboarding's: saved as it's left or on Enter, never empty; Escape undoes the typing. */
+function NameRow() {
+  const id = useId();
+  const name = useProfile().value?.name ?? "";
+  // What is typed, while it differs from the profile.
+  const [typed, setTyped] = useState<string | null>(null);
+  const save = useSave();
+  const commit = () => {
+    if (typed === null) return;
+    const value = typed.trim();
+    setTyped(null);
+    if (value && value !== name) save.run(() => setProfile(["--name", value], { name: value }));
+  };
+  return (
+    <SettingsRow label={<label htmlFor={id}>{GENERAL_ROWS.name.label}</label>} description={GENERAL_ROWS.name.description} error={save.error}>
+      <Input
+        id={id}
+        autoComplete="given-name"
+        maxLength={80}
+        placeholder="Your name"
+        value={typed ?? name}
+        className="w-48"
+        onChange={(event) => setTyped(event.target.value)}
+        onBlur={commit}
+        onKeyDown={(event) => {
+          if (event.key === "Enter") commit();
+          if (event.key === "Escape") {
+            // Esc here undoes the typing rather than leaving Settings.
+            event.stopPropagation();
+            setTyped(null);
+          }
+        }}
+      />
+    </SettingsRow>
+  );
+}
+
+/** Main's update check, told on each change and asked once in case it came first. */
+function useUpdateStatus() {
+  const [update, setUpdate] = useState<UpdateStatus | null>(null);
+  useEffect(() => {
+    let heard = false;
+    const off = window.brigadier?.onUpdateStatus((next) => ((heard = true), setUpdate(next)));
+    void window.brigadier?.updateStatus().then((next) => heard || setUpdate(next));
+    return off;
+  }, []);
+  return update;
+}
+
+/** Updates, the old app's row: the channel, then what Check now found, and Restart once one is downloaded. */
+function UpdatesRow() {
+  const update = useUpdateStatus();
+  if (!update) return null;
+  const { status, channel, waiting } = update;
+  const line =
+    status.state === "off"
+      ? status.why
+      : status.state === "checking"
+        ? "Checking…"
+        : status.state === "latest"
+          ? "Up to date."
+          : status.state === "downloading"
+            ? `Downloading Brigadier ${status.version}… ${Math.round(status.percent)}%`
+            : status.state === "ready"
+              ? waiting
+                ? `Brigadier ${status.version} is ready; it restarts once no agent uses the computer.`
+                : `Brigadier ${status.version} is ready to restart.`
+              : `${channel} channel`;
+  return (
+    <SettingsRow label={GENERAL_ROWS.updates.label} description={line} error={status.state === "error" ? `Couldn't check for updates: ${status.message}` : null}>
+      {status.state === "ready" ? (
+        <Button variant="soft" size="sm" disabled={waiting} onClick={() => window.brigadier?.restartToUpdate()}>
+          Restart
+        </Button>
+      ) : (
+        <Button
+          variant="soft"
+          size="sm"
+          disabled={status.state === "off" || status.state === "checking" || status.state === "downloading"}
+          onClick={() => window.brigadier?.checkForUpdates()}
+        >
+          Check now
+        </Button>
+      )}
+    </SettingsRow>
   );
 }
 
