@@ -256,7 +256,7 @@ pub(super) fn serve(
                 let _ = out.send(json!({"re": re, "ok": true}).to_string());
             }
             // Brigadier Computer Use, connected out: the driver's calls go to it, its answers come back [D913].
-            "computer_helper" => brigadier::computer::helper(conn, out.clone(), peer),
+            "computer_helper" => brigadier::computer::helper(data, conn, out.clone(), peer),
             "computer_reply" => brigadier::computer::reply(conn, req["reply"].clone()),
             "git_refresh" => {
                 git::refresh(conn);
