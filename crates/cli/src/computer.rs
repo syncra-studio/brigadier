@@ -289,12 +289,38 @@ fn ready(data: &Path) -> Result<(), Fail> {
     }
 }
 
-/// Starts the helper through LaunchServices, behind the user's apps, so macOS charges the grants
-/// to it [D913]; `ask` has it ask macOS for a grant first. The one running goes. Its signature is
-/// checked again each time.
+/// One start of the helper at a time, from its check of the switch to its open: every launch and
+/// the download's own take it, and so does the switch's write, so Off never lands between them.
+static START: Mutex<()> = Mutex::new(());
+
+pub(crate) fn start_guard() -> MutexGuard<'static, ()> {
+    lock(&START)
+}
+
+/// Starts the helper while computer use is on; `ask` has it ask macOS for a grant first.
 fn launch(data: &Path, ask: Option<&str>) -> io::Result<()> {
+    let _start = start_guard();
+    if !on(data) {
+        return Err(io::Error::other(verbs::OFF));
+    }
+    // One started while this waited stands, unless this one asks for a grant: every caller without
+    // an ask starts only a helper launched longer ago than this.
+    if ask.is_none() && lock(&HUB.launched).is_some_and(|at| at.elapsed() <= RECHECK) {
+        return Ok(());
+    }
     let app = fetch::need(data).map_err(io::Error::other)?;
-    if let Err(why) = fetch::verify(&app) {
+    open_helper(data, &app, ask)
+}
+
+/// Starts `app` through LaunchServices, behind the user's apps, so macOS charges the grants to it
+/// [D913]. The one running goes. Its signature is checked again each time. Under START, with the
+/// switch checked.
+fn open_helper(data: &Path, app: &Path, ask: Option<&str>) -> io::Result<()> {
+    debug_assert!(
+        START.try_lock().is_err(),
+        "a launch outside the start guard"
+    );
+    if let Err(why) = fetch::verify(app) {
         // Changed since it was checked: it goes, so trying again downloads it afresh.
         let _ = app.parent().map(std::fs::remove_dir_all);
         return Err(io::Error::other(why));
@@ -304,7 +330,7 @@ fn launch(data: &Path, ask: Option<&str>) -> io::Result<()> {
     let mut open = Command::new("/usr/bin/open");
     open.stderr(std::process::Stdio::null());
     open.args(["-g", "-j", "-n", "-a"])
-        .arg(&app)
+        .arg(app)
         .args(["--args", "--data"])
         .arg(data);
     if let Some(ask) = ask {
