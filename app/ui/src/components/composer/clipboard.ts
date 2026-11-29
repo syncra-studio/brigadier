@@ -39,12 +39,17 @@ export function pasteChips(editor: LexicalEditor, event: ClipboardEvent | InputE
   return true;
 }
 
+/** Rust's most for one attached file (core::message::MAX_BYTES): a file on disk bigger than this goes in as its path. */
+export const MAX_ATTACH_BYTES = 10 * 1024 * 1024;
+/** A file too big to attach that has a path on disk (a Finder copy or drop): its path, else "". */
+export const pathInstead = (file: File) => (file.size > MAX_ATTACH_BYTES && window.brigadier?.pathForFile(file)) || "";
+
 /** Plain text this long, pasted, goes in as a "Pasted text" chip instead of as text. */
 const PASTE_CHIP_CHARS = 800;
 
 /**
  * A paste of files or of long text: an image goes in at the caret as a chip, any other file beside the text
- * (`onAttach` with `inText` false), long text as a "Pasted text" chip. Each gets its id here, at once.
+ * (`onAttach` with `inText` false), long text as a "Pasted text" chip, a file too big to attach as its path. Each gets its id here, at once.
  */
 export function pasteAttachments(event: ClipboardEvent | InputEvent | KeyboardEvent, onAttach: AttachFn | undefined): boolean {
   const data = event instanceof ClipboardEvent ? event.clipboardData : null;
@@ -62,8 +67,14 @@ export function pasteAttachments(event: ClipboardEvent | InputEvent | KeyboardEv
     if (kind === "paste") chips.push(new ChipNode({ kind, attachmentId: id, preview: text.trim().replace(/\s+/g, " ").slice(0, 80) }));
     else if (kind) chips.push(new ChipNode({ kind, attachmentId: id }));
   };
-  if (files.length > 0) for (const file of files) add(file, file.type.startsWith("image/") ? "image" : null);
+  const paths: string[] = [];
+  if (files.length > 0) for (const file of files) {
+    const path = pathInstead(file);
+    if (path) paths.push(path);
+    else add(file, file.type.startsWith("image/") ? "image" : null);
+  }
   else add(new File([text], "Pasted text.txt", { type: "text/plain" }), "paste");
+  if (paths.length > 0) selection.insertText(`${paths.join(" ")} `);
   if (chips.length > 0) selection.insertNodes(chips);
   // Out of the editor's update: the caller's state changes there.
   queueMicrotask(() => added.forEach((each) => onAttach(...each)));

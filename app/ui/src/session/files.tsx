@@ -2,6 +2,7 @@ import { type DragEvent, type ReactNode, type RefObject, useEffect, useRef, useS
 
 import { type Attachment, AttachmentsContext, AttachmentTiles, heldImage } from "../components/composer/attachments";
 import type { Chip, Draft } from "../components/composer/draft";
+import { pathInstead } from "../components/composer/clipboard";
 import type { ComposerFieldHandle } from "../components/composer/field";
 import type { Mentions } from "../components/composer/menus";
 import { viewImage } from "../components/image-viewer";
@@ -115,6 +116,9 @@ export function useComposerFiles({ owner, draft = owner, run, field, backend, pr
   }, [owner]);
 
   const attach = (id: string, file: File, inText: boolean) => {
+    // A drop too big to attach goes in as its path, as a paste of one does (clipboard.ts).
+    const path = inText ? "" : pathInstead(file);
+    if (path) return insert(field, path);
     const mime = file.type || "application/octet-stream";
     const name = file.name || "Pasted image.png";
     // An image draws from the bytes in hand at once, until its stored copy has loaded to take its place.
@@ -241,8 +245,8 @@ export function dropped(event: DragEvent, onFolder: (path: string) => void, atta
   });
 }
 
-/** A chip at the end of the text, a space each side, as the + menu adds one. */
-function insert(field: RefObject<ComposerFieldHandle | null>, chip: Chip): void {
+/** A chip (or text) at the end of the text, a space each side, as the + menu adds one. */
+function insert(field: RefObject<ComposerFieldHandle | null>, chip: Chip | string): void {
   const now = field.current;
   if (!now) return;
   const parts = now.parts();
