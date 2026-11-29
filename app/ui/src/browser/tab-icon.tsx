@@ -31,6 +31,15 @@ export function useDriverDone(driver: string | undefined): boolean {
   return state !== undefined && BETWEEN.has(state);
 }
 
+/** Whether `driver`'s agent is in a turn, holding a tab or not: a mockup variant's drawing in its own folder. */
+function useDriverBusy(drivers: readonly (string | undefined)[]): boolean {
+  const { rows } = useDaemon();
+  return drivers.some((driver) => {
+    const state = driver ? rows?.find((each) => each.id === driver)?.state : undefined;
+    return state !== undefined && !BETWEEN.has(state);
+  });
+}
+
 /** What a tab group's agents need: the user, after one failed or while one waits on them; else none, or working. */
 export type GroupState = "failed" | "waiting" | "working" | undefined;
 
@@ -42,7 +51,9 @@ export function useTabGroup(tabs: readonly { id: string; driver?: string; group?
   const mockup = Boolean(tabs[0]?.group);
   const title = useMockup(...(mockup ? tabs.map((tab) => tab.driver ?? "") : []))?.title;
   const name = useDriverName(tabs[0]?.driver);
-  const holds = useAgentHoldsAny(tabs.map((tab) => tab.id));
+  // A mockup's agents draw in their own folders, holding no tab, so its group works while one of them does.
+  const drawing = useDriverBusy(mockup ? tabs.map((tab) => tab.driver) : []);
+  const holds = useAgentHoldsAny(tabs.map((tab) => tab.id)) || drawing;
   const { paused } = useAgentPause();
   const { rows } = useDaemon();
   const failed = tabs.some((tab) => rows?.find((row) => row.id === tab.driver)?.state === "failed");
@@ -60,11 +71,12 @@ export function BrowserYourTurn({ tabId }: { tabId: string }) {
  * The tab's icon: a spinner, a loaded favicon small inside its ring, then the whole favicon (the old app's
  * FaviconGlyph). While an agent holds the tab, its orange cursor instead, as Claude in Chrome's [D894].
  */
-export function BrowserTabIcon({ tabId }: { tabId: string }) {
+export function BrowserTabIcon({ tabId, drawer }: { tabId: string; /** A mockup variant's agent: a spinner while it draws. */ drawer?: string }) {
   const page = useBrowserPage(tabId);
+  const drawing = useDriverBusy([drawer]);
   const held = useAgentHoldsAny([tabId]);
   const favicon = page?.favicon ?? null;
-  const loading = page?.loading ?? false;
+  const loading = (page?.loading ?? false) || drawing;
   const [loaded, setLoaded] = useState<string | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
   const usable = !!favicon && favicon !== failed && favicon === loaded;
