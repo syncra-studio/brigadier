@@ -10,7 +10,7 @@ export const px = (name: string) => {
 
 /**
  * The grab area straddling a column's edge (the old SidebarResizeHandle): Files' start edge, or with `end` the left
- * sidebar's: 8 wide just past its edge under the titlebar row, the line on the edge itself [D21 D188]. The
+ * sidebar's: 8 wide just past its edge, top to bottom over the titlebar row too, the line on the edge itself [D21 D188]. The
  * width goes on `holder`'s data-width while dragged. Dragged under `hideBelow` it closes; with `onOpen` the drag goes on,
  * and coming back over it opens again.
  */
@@ -86,7 +86,7 @@ export function ResizeHandle({ label, resizing, setResizing, onWidth, onClose, o
       onLostPointerCapture={stop}
       className={cx(
         "group/resize absolute bottom-0 z-10 flex cursor-col-resize",
-        end ? "end-0 top-tab-bar w-2 translate-x-full rtl:-translate-x-full" : "start-0 top-0 w-resize-handle -translate-x-1/2 justify-center rtl:translate-x-1/2",
+        end ? "app-no-drag end-0 top-0 w-2 translate-x-full rtl:-translate-x-full" : "start-0 top-0 w-resize-handle -translate-x-1/2 justify-center rtl:translate-x-1/2",
       )}
     >
       <span className={cx("w-px bg-resize-line opacity-0 group-hover/resize:opacity-100 group-data-resizing/resize:opacity-100", end && "-translate-x-1/2 rtl:translate-x-1/2")} />
