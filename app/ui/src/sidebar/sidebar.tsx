@@ -292,6 +292,14 @@ export function AppSidebar({
                     open={isOpen("open")}
                     onOpenChange={(open) => setOpen("open", open)}
                     steadyEnd={!isOpen("open") && attentionOf(rest, active) && <SidebarMark mark="unread" label={SIDEBAR_WORDS.attention} />}
+                    actions={
+                      <Tooltip>
+                        <TooltipTrigger render={<RowAction header aria-label="New session" onClick={onNewSession} />}>
+                          <Plus />
+                        </TooltipTrigger>
+                        <TooltipContent side="bottom">New session</TooltipContent>
+                      </Tooltip>
+                    }
                   >
                     <NavList>
                       {rest.map((each) => row(each, { badged: true }))}
