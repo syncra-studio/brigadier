@@ -30,14 +30,26 @@ fn failed() -> Option<String> {
 
 /// Runs `work` behind status unless one runs already: its answer if it comes within QUICK.
 fn behind<T: Send + 'static>(
-    work: impl FnOnce() -> Result<T, String> + Send + 'static,
+    data: &Path,
+    work: impl FnOnce(&Path) -> Result<T, String> + Send + 'static,
 ) -> Option<Result<T, String>> {
     if BUSY.swap(true, Ordering::SeqCst) {
         return None;
     }
     let (to, got) = mpsc::channel();
+    let data = data.to_path_buf();
     thread::spawn(move || {
-        let done = work();
+        let launched = *lock(&HUB.launched);
+        let done = work(&data);
+        // Turned off while it launched the helper: that helper goes as it connects, as off ends any other [D46].
+        let gone = (*lock(&HUB.launched) != launched).then(Instant::now);
+        while gone.is_some_and(|at| at.elapsed() < START_WAIT) && !on(&data) {
+            if lock(&HUB.link).pid > 0 {
+                stop_helper();
+                break;
+            }
+            thread::sleep(Duration::from_millis(100));
+        }
         *lock(&FAILED) = done.as_ref().err().map(|why| (why.clone(), Instant::now()));
         BUSY.store(false, Ordering::SeqCst);
         let _ = to.send(done);
@@ -73,8 +85,8 @@ pub(super) fn status(data: &Path) -> Value {
         let launched = *lock(&HUB.launched);
         if launched.is_none_or(|at| at.elapsed() > START_WAIT) {
             let failed = launched.is_some();
-            let data = data.to_path_buf();
-            if let Some(Err(e)) = behind(move || launch(&data, None).map_err(|e| e.to_string())) {
+            if let Some(Err(e)) = behind(data, |data| launch(data, None).map_err(|e| e.to_string()))
+            {
                 return reply("failed", last, Some(e));
             }
             if failed {
@@ -104,9 +116,8 @@ pub(super) fn status(data: &Path) -> Value {
     if verbs::testing() {
         return reply("ready", last, None);
     }
-    let data = data.to_path_buf();
-    let read = behind(move || {
-        grants(&data).map_err(|f| match f {
+    let read = behind(data, |data| {
+        grants(data).map_err(|f| match f {
             Fail::NotSent(e) => e,
             Fail::Unknown => "Brigadier Computer Use didn't answer.".into(),
         })
