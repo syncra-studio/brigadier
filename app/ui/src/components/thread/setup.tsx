@@ -34,7 +34,8 @@ function Card({ keep, setup, phase }: { keep: string; setup: Setup; phase: Setup
     <Collapsible open={open} onOpenChange={setOpen} className="flex min-w-0 flex-col" data-slot="setup-line" data-state={setup.state}>
       <CollapsibleTrigger className={cx(ROW, TOGGLE)}>
         <Branch className="size-4 shrink-0" />
-        <Words verb={TITLES[phase]} live={phase === "running"} />
+        {/* Only the step under way shimmers, so the title never reads as a second one running. */}
+        <Words verb={TITLES[phase]} />
         <Chevron />
       </CollapsibleTrigger>
       <CollapsibleContent>
