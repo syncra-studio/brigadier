@@ -435,13 +435,13 @@ fn written(data: &Path, id: &str, changes: &str) -> io::Result<(String, String)>
     let prompt = format!(
         "Write a pull request title on the first line (under 72 characters), then a blank line, \
          then a short description of what changed and why. Reply with only that. You have no tools: \
-         everything you need is below.\n\n{changes}"
+         everything you need is below.{}\n\n{changes}",
+        core::writer::pr_rules().map_or(String::new(), |r| format!("\n\n{r}"))
     );
     let (reply, _) = super::commit::written_for(data, &spec, &f, &active, chosen.as_ref(), |_| {
         prompt.clone()
     })
     .map_err(|why| io::Error::other(format!("Couldn't write the title: {why}")))?;
-    let reply = core::writer::without_attribution(&reply);
     let (title, body) = reply.trim().split_once('\n').unwrap_or((reply.trim(), ""));
     Ok((title.trim().to_string(), body.trim().to_string()))
 }

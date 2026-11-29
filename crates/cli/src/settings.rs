@@ -18,7 +18,7 @@ const SWITCH: &[&str] = &["true", "false"];
 const SWITCH_OFF: &[&str] = &["false", "true"];
 
 /// Each setting: its key, its choices and its default, the first.
-const KEYS: [(&str, &[&str]); 17] = [
+const KEYS: [(&str, &[&str]); 20] = [
     // What a message sent while a turn runs does [D188].
     ("follow_up", &["queue", "steer"]),
     // The level a new session starts on where its project is trusted [D187].
@@ -58,6 +58,21 @@ const KEYS: [(&str, &[&str]); 17] = [
     ("awake_lid", SWITCH_OFF),
     // A chat at its usage limit carries on by itself at the reset, outside a night [C34, C54].
     ("carry_on", SWITCH),
+    // Settings › Git, the old app's: how commit messages and PRs are written, Brigadier's and the
+    // agents' own, and AI co-author lines left out, on unless turned off (core's writer reads them).
+    ("commit_style", STYLES),
+    ("pr_style", STYLES),
+    ("omit_ai_coauthors", SWITCH),
+];
+
+const STYLES: &[&str] = &["repository", "conventional", "custom"];
+
+/// Settings › Git's free text, each with its default: the Custom instructions, and the prefix of
+/// new branches, a project's own winning (core's names read it).
+const TEXTS: [(&str, &str); 3] = [
+    ("commit_instructions", ""),
+    ("pr_instructions", ""),
+    ("branch_prefix", core::worktrees::names::PREFIX),
 ];
 
 /// A setting's choices, as `settings KEY VALUE` takes them; none for a key it doesn't know.
@@ -85,6 +100,9 @@ pub fn read(data: &Path) -> Value {
             (key.to_string(), value)
         })
         .collect();
+    for (key, default) in TEXTS {
+        all.insert(key.into(), saved[key].as_str().unwrap_or(default).into());
+    }
     all.insert("awake".into(), core::awake_mode(data).into());
     for key in ["agents_off", "models_off", "models_starred", "older_seen"] {
         let off = saved[key].as_array().cloned().unwrap_or_default();
@@ -227,6 +245,13 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
             };
             saved["thread_width"] = width.into();
             saved["message_layout"] = mode.as_str().into();
+            save(data, saved)?;
+        }
+        [_, key, value] if TEXTS.iter().any(|(k, _)| k == key) => {
+            if key == "branch_prefix" {
+                core::worktrees::names::check_prefix(value)?;
+            }
+            saved[key.as_str()] = value.as_str().into();
             save(data, saved)?;
         }
         [_, key, value] => {
