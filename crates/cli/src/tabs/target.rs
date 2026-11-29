@@ -125,6 +125,25 @@ impl super::Tabs {
         }
         Ok(())
     }
+
+    /// Where a tab the user opens goes: beside the one in front, past the rest of its group, so it
+    /// never splits one [D793].
+    pub(super) fn beside(&self) -> usize {
+        let Some(at) = self.at(&self.active) else {
+            return 0;
+        };
+        let key = |t: &super::Tab| {
+            (t.kind == "browser")
+                .then(|| t.group.clone().or(t.driver.clone()))
+                .flatten()
+        };
+        let mine = key(&self.tabs[at]);
+        let rest = self.tabs[at + 1..].iter();
+        at + 1
+            + rest
+                .take_while(|t| mine.is_some() && key(t) == mine)
+                .count()
+    }
 }
 
 impl super::Tab {

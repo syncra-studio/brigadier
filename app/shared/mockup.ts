@@ -62,7 +62,7 @@ export function statusOf(mockup: Mockup, variant: Variant): string {
   if (picked && picked !== letter) return `${picked} is picked`;
   if (picked && mockup.real) return `${picked} built into the app`;
   if (picked) return mockup.building ? (doing ?? `Building ${picked} into the app…`) : `${picked} built into the app`;
-  if (variant.stopped) return "Stopped";
+  if (variant.stopped) return drawn(variant) ? "Stopped · Use has the lead build it" : "Stopped";
   if (variant.drawing) return doing ?? (variant.round > 1 ? `Redrawing ${letter}…` : `Drawing ${letter}…`);
   if (variant.drawn) return "Ready · use it, or leave a note";
   // Its worker's turn ended before it drew.

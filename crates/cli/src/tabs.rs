@@ -296,7 +296,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
                 now.active = same;
             } else {
                 if !now.exists(tab) {
-                    let index = now.at(&now.active).map_or(0, |at| at + 1);
+                    let index = now.beside();
                     let opener = now.active.clone();
                     let id = tab.to_string();
                     now.tabs.insert(
@@ -355,7 +355,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
                         id
                     }
                     None => {
-                        let index = now.at(&now.active).map_or(0, |at| at + 1);
+                        let index = now.beside();
                         now.tabs.insert(index, file);
                         tab.into()
                     }
@@ -417,8 +417,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
         }
         "drive" => {
             let driver = arg(args, 5)?;
-            let group = crate::relay::mockup::state(data, driver)
-                .map(|_| crate::relay::mockup::members(data, driver).swap_remove(0));
+            let group = crate::relay::mockup::group(data, driver);
             now.drive(arg(args, 3)?, arg(args, 4)?, driver, group)?
         }
         // The user takes a tab back from the agent working it: theirs again [D775].

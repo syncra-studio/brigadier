@@ -89,7 +89,7 @@ pub(crate) fn state(data: &Path, wid: &str) -> Option<Value> {
 /// The workers of the mockup worker `wid` draws a variant of, one per variant, A first: the first
 /// names the mockup, its tab group and its chat row.
 pub(crate) fn members(data: &Path, wid: &str) -> Vec<String> {
-    let m = state(data, wid).unwrap_or_default();
+    let m = (state(data, wid).or_else(|| start::early(wid))).unwrap_or_default();
     let all: Vec<String> = (m["workers"].as_array().into_iter().flatten())
         .filter_map(|w| w.as_str().map(String::from))
         .collect();
@@ -98,6 +98,11 @@ pub(crate) fn members(data: &Path, wid: &str) -> Vec<String> {
     } else {
         all
     }
+}
+
+/// The tab group mockup worker `wid`'s tabs are of, its first worker; none if it draws no mockup.
+pub(crate) fn group(data: &Path, wid: &str) -> Option<String> {
+    (state(data, wid).or_else(|| start::early(wid))).map(|_| members(data, wid).swap_remove(0))
 }
 
 /// The variant's newest round is drawn: it's the user's move.

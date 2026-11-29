@@ -28,7 +28,8 @@ export function MockupBar({ owner, tab }: { owner: string; tab: Tab }) {
   useDrawingCursor(tab.id, variant?.doing?.replace(/[.…]+$/, "") ?? `Drawing ${variant?.letter ?? ""}`, working);
   if (!mockup || !variant) return null;
   const { letter } = variant;
-  const open = !mockup.picked && !variant.stopped;
+  // Its newest round, or the last it drew if its worker was stopped mid-redraw: the pick then goes to the lead.
+  const usable = drawn(variant) && (variant.drawn || variant.stopped) && !mockup.building;
   const built = mockup.picked === letter && !mockup.building;
 
   // One message to this variant's agent, steered into its turn [D300]; a failure keeps the note to send again.
@@ -80,20 +81,22 @@ export function MockupBar({ owner, tab }: { owner: string; tab: Tab }) {
             Build {letter}
           </Button>
         </>
-      ) : open ? (
+      ) : !mockup.picked ? (
         <>
-          <Input
+          {variant.stopped ? <span className="flex-1" /> : <Input
             aria-label={`A note on ${letter}`}
             placeholder={`A note on ${letter}: what to change`}
             value={note}
             onValueChange={setNote}
             onKeyDown={(event) => event.key === "Enter" && !event.nativeEvent.isComposing && send()}
             className="h-control-xs flex-1"
-          />
-          <Button variant="outline" size="xs" disabled={!note.trim() || sending} onClick={send}>
-            {sending ? "Sending…" : "Send"}
-          </Button>
-          <Button size="xs" disabled={!drawn(variant) || mockup.building} onClick={() => setConfirm(true)}>
+          />}
+          {!variant.stopped && (
+            <Button variant="outline" size="xs" disabled={!note.trim() || sending} onClick={send}>
+              {sending ? "Sending…" : "Send"}
+            </Button>
+          )}
+          <Button size="xs" disabled={!usable} onClick={() => setConfirm(true)}>
             Use {letter}
           </Button>
         </>

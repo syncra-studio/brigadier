@@ -19,7 +19,7 @@ fn fresh(title: &str, count: u64) -> Value {
 static EARLY: Mutex<Vec<(String, Value)>> = Mutex::new(Vec::new());
 
 /// What `start` set for a worker whose `mockup.json` isn't written yet.
-fn early(wid: &str) -> Option<Value> {
+pub(super) fn early(wid: &str) -> Option<Value> {
     let early = EARLY.lock().unwrap();
     early.iter().find(|(w, _)| w == wid).map(|(_, m)| m.clone())
 }

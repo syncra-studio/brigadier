@@ -215,6 +215,14 @@ const ONE: readonly TabKind[] = ["review", "actions", "workers", "subagents"];
 const keyOf = (kind: TabKind, target?: string) => (kind === "attachment" ? target?.split("/")[0] : target);
 const isSame = (tab: Tab, kind: TabKind, target?: string) => tab.kind === kind && (ONE.includes(kind) || (target !== undefined && keyOf(kind, tab.target) === keyOf(kind, target)));
 
+/** Where a tab the user opens goes, as Rust's: beside the one in front, past the rest of its group, so it never splits one [D793]. */
+function beside(now: { tabs: readonly Tab[]; active: string }): number {
+  let at = now.tabs.findIndex((tab) => tab.id === now.active) + 1;
+  const key = groupOf(now.tabs[at - 1]);
+  while (key && groupOf(now.tabs[at]) === key) at += 1;
+  return at;
+}
+
 /** Returns the new tab's id. */
 export function openTab(owner: string, kind: TabKind, target?: string): string {
   const id = `t-${newId()}`;
@@ -227,8 +235,7 @@ export function openTab(owner: string, kind: TabKind, target?: string): string {
       // In place, keeping its id, on its new target [D419, D424].
       if (same) return { tabs: now.tabs.map((tab) => (tab === same ? { ...tab, target } : tab)), active: same.id };
       if (has(now, id)) return { ...now, active: id };
-      const at = now.tabs.findIndex((tab) => tab.id === now.active) + 1;
-      return { tabs: now.tabs.toSpliced(at, 0, { id, kind, opener: now.active, ...(target === undefined ? {} : { target }) }), active: id };
+      return { tabs: now.tabs.toSpliced(beside(now), 0, { id, kind, opener: now.active, ...(target === undefined ? {} : { target }) }), active: id };
     },
   });
   return id;
@@ -268,7 +275,7 @@ export function openFile(owner: string, path: string, { line, preview }: { line?
       // The preview keeps its id, so the bar doesn't grow a tab and shrink back [D419, D424].
       const { id: kept, opener } = now.tabs[at] ?? file;
       if (at >= 0) return { tabs: now.tabs.with(at, { ...file, id: kept, opener }), active: kept };
-      return { tabs: now.tabs.toSpliced(now.tabs.findIndex((tab) => tab.id === now.active) + 1, 0, file), active: id };
+      return { tabs: now.tabs.toSpliced(beside(now), 0, file), active: id };
     },
   });
   if (line !== undefined) {
