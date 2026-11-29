@@ -1679,58 +1679,60 @@
   top: calc((var(--spacing-tab-bar) - var(--spacing) * 7.5) / 2);
   inset-inline-start: var(--spacing-toggle-start);
 }
-/* A swipe's chip, the image viewer's round button: in from the window's edge as the fingers travel (data-travel,
-   1 armed), its chevron bright once a release goes; it shrinks away on going, slides back out short [D3110]. */
+/* A swipe's chip, a blue tab out of the window's edge, flat on it: longer as the fingers travel (data-travel, 1 armed),
+   held while they rest, its white arrow showing on the way and nudging ahead once armed; it fades on going, slides
+   back in short [D3110]. */
 @utility swipe-chip {
   --swipe-travel: attr(data-travel type(<number>), 0);
-  --swipe-in: calc(var(--swipe-travel) * var(--spacing) * 16 - var(--spacing) * 10);
   position: fixed;
   z-index: 50;
   top: 50%;
   display: flex;
   align-items: center;
   justify-content: center;
-  width: calc(var(--spacing) * 10);
-  height: calc(var(--spacing) * 10);
-  border-radius: var(--radius-capsule);
-  border: 1px solid var(--color-popover-edge);
-  background: var(--color-muted);
-  box-shadow: var(--shadow-image-viewer-button);
-  color: var(--color-muted-foreground);
+  width: calc(var(--spacing) * 3 + var(--swipe-travel) * var(--spacing) * 9);
+  height: calc(var(--spacing) * 16);
+  background: var(--color-ring);
+  color: #fff;
+  box-shadow: 0 6px 14px -4px rgb(0 0 0 / 0.5);
   pointer-events: none;
-  translate: var(--swipe-in) -50%;
-  transition: color var(--duration-popup-fast) var(--ease-out), scale var(--duration-popup-fast) var(--ease-out);
+  translate: 0 -50%;
+  transition:
+    width var(--duration-popup-fast) var(--ease-out),
+    opacity var(--duration-session-tab) var(--ease-out);
   & svg {
     width: var(--spacing-icon-lg);
     height: var(--spacing-icon-lg);
+    flex-shrink: 0;
+    opacity: calc((var(--swipe-travel) - 0.3) * 1.5);
+    transition: translate var(--duration-popup-fast) var(--ease-out);
   }
   &[data-side="back"] {
     left: 0;
+    border-radius: 0 var(--radius-capsule) var(--radius-capsule) 0;
   }
   &[data-side="forward"] {
     right: 0;
-    translate: calc(var(--swipe-in) * -1) -50%;
+    border-radius: var(--radius-capsule) 0 0 var(--radius-capsule);
   }
-  &[data-armed] {
-    color: var(--color-foreground);
-    scale: 1.1;
+  &[data-armed][data-side="back"] svg {
+    translate: calc(var(--spacing) * -0.75) 0;
+  }
+  &[data-armed][data-side="forward"] svg {
+    translate: calc(var(--spacing) * 0.75) 0;
   }
   &[data-gone="went"] {
     opacity: 0;
-    scale: 0.6;
-    transition: opacity var(--duration-session-tab) var(--ease-out), scale var(--duration-session-tab) var(--ease-out);
   }
   &[data-gone="short"] {
     --swipe-travel: 0;
-    transition: translate var(--duration-session-tab) var(--ease-out);
+    transition: width var(--duration-session-tab) var(--ease-out);
   }
-  /* Still: it shows in place, fading in with the fingers' travel, and goes at once. */
+  /* Still: no easing, and it goes at once. */
   @media (prefers-reduced-motion: reduce) {
-    --swipe-in: calc(var(--spacing) * 6);
-    opacity: calc(0.4 + var(--swipe-travel) * 0.6);
     transition: none;
-    &[data-armed] {
-      scale: 1;
+    & svg {
+      transition: none;
     }
     &[data-gone] {
       display: none;

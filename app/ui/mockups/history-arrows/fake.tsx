@@ -1,6 +1,6 @@
 // Mockup only: the app's frame on fake pages, the titlebar's real Back and Forward walking them, and a swipe's chip
 // in a variant's look, driven by a two-finger swipe over the page or by Play, with its states drawn still beside.
-import { type CSSProperties, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 
 import "./mockup.css";
@@ -37,7 +37,7 @@ export function SwipeChip({ look, chip, still }: { look: string; chip: Chip; sti
       data-side={chip.side < 0 ? "back" : "forward"}
       data-armed={chip.travel >= 1 || undefined}
       data-gone={chip.gone}
-      style={{ "--swipe-travel": chip.travel } as CSSProperties}
+      data-travel={chip.travel}
     >
       {chip.side < 0 ? <ArrowLeft /> : <ArrowRight />}
     </div>
@@ -156,10 +156,10 @@ export function show(look: string) {
               <div className="text-sm text-muted-foreground">{here.detail}</div>
               <div className="mt-4 max-w-80 text-xs text-faint-foreground">Swipe two fingers and rest them halfway, or press and drag the page sideways and hold. Or play one, which rests halfway:</div>
               <div className="flex gap-2">
-                <button type="button" className="mockup-play" disabled={!can(-1)} onClick={() => play(-1)}>
+                <button type="button" className="cursor-pointer rounded-capsule border border-border px-3 py-1 text-xs not-disabled:hover:bg-fill disabled:cursor-default disabled:opacity-40" disabled={!can(-1)} onClick={() => play(-1)}>
                   Play Back
                 </button>
-                <button type="button" className="mockup-play" disabled={!can(1)} onClick={() => play(1)}>
+                <button type="button" className="cursor-pointer rounded-capsule border border-border px-3 py-1 text-xs not-disabled:hover:bg-fill disabled:cursor-default disabled:opacity-40" disabled={!can(1)} onClick={() => play(1)}>
                   Play Forward
                 </button>
               </div>

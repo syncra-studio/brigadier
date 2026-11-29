@@ -4,38 +4,70 @@ import { guestPage } from "../browser/layer";
 import { TooltipIconButton } from "../components/icon-button";
 import { useSidebar } from "../components/sidebar";
 import { TitlebarTips } from "../components/tooltip";
-import { ArrowLeft, ArrowRight, ChevronLeft, ChevronRight, MagnifyingGlassSearch, Minus, Sidebar, SidebarFloatingLeft, X } from "../icons";
+import { ArrowLeft, ArrowRight, MagnifyingGlassSearch, Minus, Sidebar, SidebarFloatingLeft, X } from "../icons";
+import { draftKey, setHomeDraft, useHomeDraft } from "../home/start";
 import { store } from "../onboarding/api";
 import { openSearch } from "../palette/palette";
-import { prPageOf } from "../pull-requests/route";
-import { notesPageOf } from "../notes/route";
-import { settingsPageOf } from "../settings/shell";
+import { deletedNotes, notesPageOf } from "../notes/route";
 import { keysOf, matches } from "../shortcuts";
 import type { SessionRow } from "../sidebar/words";
+import { CHAT, HOME, readTabsOf, selectTab, useTabs, useTabsRead } from "./tab-store";
 
-// The old app's history (state/history.ts) [kit D170]: Back goes by where you are, never by how you got there, a
-// session to Home, and Home has nowhere to go. Forward redoes what Back left; any other navigation clears it.
-const ahead = store<string | null>(null);
-// Settings and Pull Requests, each with its own sidebar, walk their own pages since they opened, Back off the first going
-// where they were opened from [D927 D296].
-type Section = "settings" | "prs" | "notes";
-type Trail = { pages: string[]; at: number; from: string };
-const sectionOf = (hash: string): Section | null => (settingsPageOf(hash) !== null ? "settings" : prPageOf(hash) !== null ? "prs" : notesPageOf(hash) !== null ? "notes" : null);
-const walks = store<Partial<Record<Section, Trail>>>({});
-const setWalk = (section: Section, walk: Trail) => walks.set({ ...walks.get(), [section]: walk });
-let stepping: string | null = null;
-window.addEventListener("hashchange", (event) => {
-  const hash = window.location.hash;
-  const ours = hash === stepping;
-  stepping = null;
-  if (ours) return;
-  ahead.set(null);
-  const section = sectionOf(hash);
-  if (section === null) return;
-  const from = new URL(event.oldURL).hash;
-  const now = walks.get()[section];
-  setWalk(section, now && sectionOf(from) === section ? { ...now, pages: [...now.pages.slice(0, now.at + 1), hash], at: now.at + 1 } : { pages: [hash], at: 0, from });
-});
+// A browser's history [D170 replaced]: Back and Forward walk every page, chat and tab as they were visited, in order,
+// the tab that had focus coming back with its page; any other move clears what's ahead. A place gone since (a chat
+// deleted, a tab closed, a note deleted) and one the same as where you are are passed over, so no press is dead.
+/** A page, Home's draft on Home, and the tab that had focus where there's a tab bar (none until its tabs are read). */
+type Place = { hash: string; project?: string | null; review?: string; tab?: string };
+const homeKey = (place: Place) => (place.hash === "" ? draftKey({ project: place.project ?? null, review: place.review }) : "");
+const ownerOf = (place: Place): string | null => (place.hash.startsWith("#thread/") ? decodeURIComponent(place.hash.slice("#thread/".length)) : place.hash === "" ? homeKey(place) : null);
+// A tab not known yet is the same as any: the place is the page until its tabs are read.
+const same = (a: Place, b: Place) => a.hash === b.hash && homeKey(a) === homeKey(b) && (a.tab === undefined || b.tab === undefined || a.tab === b.tab);
+// Long enough to forget a lost one, never so many a long day grows it without end.
+const KEPT = 200;
+const history = store<{ places: Place[]; at: number }>({ places: [], at: 0 });
+// The place a step goes to while its page, draft and tab change, which no one move records.
+let landing: { place: Place; at: number } | null = null;
+const LANDING_MS = 1000;
+
+function record(place: Place): void {
+  const { places, at } = history.get();
+  const now = places[at];
+  if (landing && performance.now() - landing.at < LANDING_MS && !same(place, landing.place)) return;
+  landing = null;
+  if (now && same(now, place)) {
+    if (now.tab === undefined && place.tab !== undefined) history.set({ places: places.with(at, place), at });
+    return;
+  }
+  const kept = [...places.slice(0, at + 1), place].slice(-KEPT);
+  history.set({ places: kept, at: kept.length - 1 });
+}
+
+function reachable(place: Place, rows: SessionRow[] | undefined): boolean {
+  const owner = ownerOf(place);
+  if (place.hash.startsWith("#thread/") && rows && !rows.some((row) => row.id === owner)) return false;
+  const note = notesPageOf(place.hash);
+  if (note && deletedNotes.has(note.note)) return false;
+  const tabs = owner === null ? null : readTabsOf(owner);
+  return !place.tab || place.tab === CHAT || !tabs || tabs.tabs.some((tab) => tab.id === place.tab);
+}
+
+/** The nearest place on `side` that's still there and isn't where you are. */
+function nextOf(side: -1 | 1, here: Place, rows: SessionRow[] | undefined): number | null {
+  const { places, at } = history.get();
+  for (let each = at + side; each >= 0 && each < places.length; each += side) if (reachable(places[each]!, rows) && !same(places[each]!, here)) return each;
+  return null;
+}
+
+/** Back to `place`: Home's draft first, then the tab on its page, then the page. */
+function land(place: Place, index: number): void {
+  history.set({ ...history.get(), at: index });
+  landing = { place, at: performance.now() };
+  if (place.hash === "" && homeKey(place) !== draftKey()) setHomeDraft({ project: place.project ?? null, review: place.review });
+  const owner = ownerOf(place);
+  const tabs = owner === null ? null : readTabsOf(owner);
+  if (owner !== null && place.tab && tabs && tabs.active !== place.tab) selectTab(place.hash === "" ? HOME : owner, place.tab);
+  if (window.location.hash !== place.hash) window.location.hash = place.hash;
+}
 
 const MOUSE_BACK = 3;
 const MOUSE_FORWARD = 4;
@@ -49,7 +81,9 @@ export const blocked = () => document.querySelector('[role="dialog"], [role="ale
 // A two-finger swipe's travel (wheel deltaX) that arms Back or Forward [D3110].
 const SWIPE_ARM = 120;
 // A wheel this long after the last starts a new swipe: one whose scroll never ends (a page took its wheel) is dropped.
+// A swipe under way holds through the fingers resting, until they lift, or this long where that news never comes.
 const SWIPE_STALE_MS = 500;
+const SWIPE_HELD_MS = 10_000;
 // The swipe now, from its first wheel event to the fingers' lift (main's scroll news), or to the scroll's end where
 // the lift isn't known; momentum after a lift and a mouse's scroll are spent, never a swipe. It isn't ours when it
 // starts mostly vertical, over a dialog, an agent's page or the tab bar (its wheel scrolls the strip from anywhere on
@@ -70,36 +104,29 @@ const LIGHTS_X = 16;
 /**
  * Back and Forward right after the traffic lights by their buttons, keys, mouse buttons and menu items, then the sidebar
  * toggle, on every page with the sidebar shown or hidden, and Search after them while it's hidden; the pair walks the
- * app's, Settings' or Pull Requests' own history [D926 D265 D296 D297]. The toggle shows or hides the sidebar [D67].
+ * history of pages, chats and tabs [D926 D265 D297]. The toggle shows or hides the sidebar [D67].
  */
 export function TitlebarNav({ hash, rows }: { hash: string; rows: SessionRow[] | undefined }) {
   const { open, toggleSidebar } = useSidebar();
   useEffect(() => window.brigadier?.trafficLights?.(LIGHTS_X), []);
-  const section = sectionOf(hash);
-  const all = walks.use();
-  const walk = section ? all[section] : undefined;
-  const later = ahead.use();
-  // A section's next page, else what Back left; opened at launch, it has no walk and Back goes to New chat.
-  const next = walk?.pages[walk.at + 1];
-  const forward = next ?? later;
-  const up = section ? (walk && walk.at > 0 ? walk.pages[walk.at - 1]! : (walk?.from ?? "")) : hash.startsWith("#thread/") ? "" : null;
-  // A session deleted since shows Home instead.
-  const go = (place: string) => {
-    const gone = place.startsWith("#thread/") && rows && !rows.some((row) => row.id === decodeURIComponent(place.slice("#thread/".length)));
-    stepping = gone ? "" : place;
-    window.location.hash = stepping;
-  };
+  // Where you are: the page, Home's draft, and the tab with focus once its tabs are read.
+  const draft = useHomeDraft();
+  const onHome = hash === "";
+  const owner = hash.startsWith("#thread/") ? decodeURIComponent(hash.slice("#thread/".length)) : onHome ? HOME : "";
+  const { active } = useTabs(owner);
+  const read = useTabsRead(owner) && owner !== "";
+  const here: Place = { hash, ...(onHome && { project: draft.project, review: draft.review }), ...(read && { tab: active }) };
+  const hereKey = JSON.stringify(here);
+  useEffect(() => record(here), [hereKey]);
+  // A step moves the cursor without a new place: drawn again so the arrows know.
+  history.use();
+  const up = nextOf(-1, here, rows);
+  const forward = nextOf(1, here, rows);
   const stepBack = () => {
-    if (up === null) return;
-    if (section && walk && walk.at > 0) setWalk(section, { ...walk, at: walk.at - 1 });
-    else ahead.set(hash);
-    go(up);
+    if (up !== null) land(history.get().places[up]!, up);
   };
   const stepForward = () => {
-    if (forward === null) return;
-    if (section && walk && next) setWalk(section, { ...walk, at: walk.at + 1 });
-    else ahead.set(null);
-    go(forward);
+    if (forward !== null) land(history.get().places[forward]!, forward);
   };
   const step = (delta: -1 | 1) => {
     if (!blocked()) (delta === -1 ? stepBack : stepForward)();
@@ -151,7 +178,10 @@ export function TitlebarNav({ hash, rows }: { hash: string; rows: SessionRow[] |
       setChip((now) => now && { ...now, gone: went ? "went" : "short" });
     };
     const onWheel = (event: WheelEvent) => {
-      if (swiping && event.timeStamp - swiping.at > SWIPE_STALE_MS) swiping = null;
+      if (swiping && event.timeStamp - swiping.at > (swiping.ours && swiping.events > 0 ? SWIPE_HELD_MS : SWIPE_STALE_MS)) {
+        swiping = null;
+        setChip(null);
+      }
       const target = event.target instanceof Element ? event.target : null;
       swiping ??= { dx: 0, events: 0, at: 0, ours: Math.abs(event.deltaX) > Math.abs(event.deltaY) && !event.defaultPrevented && !blocked() && !target?.closest(".brigadier-agent-frame, .session-tab-list") && !scrollsSideways(target, event.deltaX) };
       swiping.at = event.timeStamp;
@@ -192,7 +222,7 @@ export function TitlebarNav({ hash, rows }: { hash: string; rows: SessionRow[] |
     <>
       {chip && (
         <div aria-hidden className="swipe-chip" data-side={chip.side < 0 ? "back" : "forward"} data-travel={chip.travel} data-armed={chip.travel === 1 || undefined} data-gone={chip.gone}>
-          {chip.side < 0 ? <ChevronLeft /> : <ChevronRight />}
+          {chip.side < 0 ? <ArrowLeft /> : <ArrowRight />}
         </div>
       )}
       <div className="titlebar-nav app-no-drag fixed z-20 flex items-center gap-0.5">
