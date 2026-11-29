@@ -1,0 +1,78 @@
+@import "../../src/theme.css";
+/* The mockup pages' own classes, which theme.css doesn't scan for. */
+@source "./";
+
+/* A's chip: room for the name and its count. */
+.group-chip {
+  max-width: 12rem;
+}
+.group-chip-count {
+  flex: none;
+  min-width: 14px;
+  padding-inline: 3px;
+  border-radius: 4px;
+  background: rgb(0 0 0 / 14%);
+  font-size: 11px;
+  text-align: center;
+}
+
+/* B's stack: a tab-wide card with a second card's edge peeking above it, in its group's colour. */
+.group-stack {
+  flex-basis: 12rem;
+  & > button {
+    position: relative;
+    box-shadow: inset 2px 0 0 var(--group);
+  }
+  &::after {
+    box-shadow:
+      0 -2px 0 -1px color-mix(in oklab, var(--group) 55%, transparent),
+      0 -4px 0 -2px color-mix(in oklab, var(--group) 30%, transparent);
+    opacity: 1;
+    background-color: color-mix(in oklab, var(--group) 10%, transparent);
+  }
+  &[data-active]::after,
+  &[data-open]::after {
+    background-color: color-mix(in oklab, var(--group) 18%, var(--color-fill));
+  }
+}
+.group-stack-name {
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--group);
+  overflow: hidden;
+  white-space: nowrap;
+}
+.group-stack-count {
+  flex: none;
+  min-width: 16px;
+  padding-inline: 4px;
+  border-radius: 4px;
+  background: var(--group);
+  color: #1f1f1f;
+  font-size: 11px;
+  font-weight: 600;
+  text-align: center;
+}
+/* B's second row: the open group's tabs, its colour along its foot. */
+.group-row {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--spacing) * 2);
+  height: 40px;
+  padding-inline: calc(var(--spacing) * 3) calc(var(--spacing) * 2);
+  border-bottom: 2px solid var(--group);
+  container-type: inline-size;
+  & .session-tab-list {
+    flex: 1;
+    --session-tab-room: calc(100cqw - 16rem);
+  }
+}
+.group-row-name {
+  flex: none;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: var(--group);
+  color: #1f1f1f;
+  font-size: 12px;
+  font-weight: 500;
+}
