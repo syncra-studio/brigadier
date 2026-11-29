@@ -162,7 +162,7 @@ pub fn run(data: &Path, args: &[String], device: Option<&str>) -> io::Result<Val
             let most = if peek { VIEW_MAX } else { MAX_BYTES };
             let file = viewed.join(&id).join(name);
             // Opened without waiting: a pipe named as an image would hold the read.
-            let open = |p| {
+            let open = |p| -> io::Result<_> {
                 let mut options = fs::OpenOptions::new();
                 options.read(true);
                 #[cfg(unix)]
@@ -188,6 +188,8 @@ pub fn run(data: &Path, args: &[String], device: Option<&str>) -> io::Result<Val
                         .and_then(|_| fs::rename(&tmp, &file))
                         .inspect_err(|_| drop(fs::remove_file(&tmp)))?;
                 }
+                // One there that can't be read now isn't shown from an older copy.
+                Some(Err(e)) if e.kind() != io::ErrorKind::NotFound => return Err(e),
                 // Its file gone (a worker's folder goes with it), its copy shows.
                 _ if file.exists() => {}
                 Some(Err(e)) => return Err(e),

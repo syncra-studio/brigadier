@@ -132,9 +132,9 @@ export function tidy(text: string): string {
     .join("\n");
 }
 
-/** A link's or image's target as a path: `file:///a%20b.png` is `/a b.png`. */
+/** A link's or image's target as a path: `file:///a%20b.png` is `/a b.png`, a `file:` URL's `#part` and `?query` left off. */
 export function pathOf(url: string): string {
-  const path = url.replace(/^file:(\/\/(localhost)?)?(?=\/)/i, "");
+  const path = (/^file:/i.test(url) ? url.replace(/[?#].*$/s, "") : url).replace(/^file:(\/\/(localhost)?)?(?=\/)/i, "");
   try {
     return decodeURIComponent(path);
   } catch {
@@ -194,15 +194,21 @@ export const wroteWords = (from: string) => `${from} wrote`;
 // A name's letters: ASCII and accented Latin (`é.png`, composed or not). Other scripts are left out, so prose written
 // without spaces around a path still links it; a path in them links as a whole inline code or a link.
 const L = String.raw`\wÀ-ÖØ-öø-ɏḀ-ỿ̀-ͯ`;
+// The letters of the scripts it leaves out (Greek to Hangul), not their punctuation or a dash or curly quote.
+const OTHER = String.raw`\u0370-\u1DFF\u2E80-\u2FFF\u3040-\uA7FF\uAC00-\uD7FF\uF900-\uFAFF`;
 const SEG = String.raw`\.?[${L}@-]+(?:\.[${L}@-]+)*`;
 // A folder isn't linked when a name it can't read follows its `/`: never a file's parent for the file.
-const END = String.raw`(?![^\x00-\x7F])`;
+const END = String.raw`(?![${OTHER}])`;
+// Nor is a path that goes on in such letters to a `.png` or a `/` of its own (`abc中.png`), or one that begins right
+// after them (`项目/tmp/a.png`): never a file's neighbour `abc`, or `/tmp/a.png`, for the file. Prose that only
+// follows it (`src/a.ts文件。`) still leaves it a link.
+const ON = String.raw`[${OTHER}][${OTHER}\w@-]*(?:\.|\/)[\w@-]`;
 /**
  * A word an answer may name, in its text or as a whole inline code: a PR (#12), a session's id, a path (`/abs/a.ts`,
  * `~/a.png`, `src/a.ts:12`, `docs/`), a `/` command or skill, a file's bare name (README.md).
  */
 export const WORD = new RegExp(
-  String.raw`(?<![${L}/#.:@~-])(#\d+|s(?:-[a-z0-9]+){2}|~\/(?:${SEG}\/)*(?:${SEG}|${SEG}\/${END})(?::\d+){0,2}|\/?(?:${SEG}\/)+(?:${SEG}|${END})(?::\d+){0,2}|\/\w[\w:-]*(?:\.[\w-]+)*|[${L}@-]+(?:\.[${L}@-]+)+(?::\d+){0,2})(?![${L}/@-])`,
+  String.raw`(?<![${L}/#.:@~-])(#\d+|s(?:-[a-z0-9]+){2}|~\/(?:${SEG}\/)*(?:${SEG}|${SEG}\/${END})(?::\d+){0,2}|(?:(?<![${OTHER}])\/)?(?:${SEG}\/)+(?:${SEG}|${END})(?::\d+){0,2}|(?<![${OTHER}])\/\w[\w:-]*(?:\.[\w-]+)*|[${L}@-]+(?:\.[${L}@-]+)+(?::\d+){0,2})(?![${L}/@-]|${ON})`,
   "g",
 );
 
@@ -249,8 +255,27 @@ export const linkPath = (href: string) => {
 /** A ref's line, and column, at its end: `src/a.ts:12`. */
 export const LINE = /((?::\d+){1,2})$/;
 const pathish = (word: string) => !word.startsWith("#") && (word.includes(".") || word.slice(1).includes("/"));
-/** Markdown links' targets, which may be paths WORD can't take whole (spaces, `a(1).png`): `<…>` whole, else to a space, its own brackets kept. */
-const LINK = /\]\((?:<([^>\n]+)>|((?:[^()\s]|\([^()\s]*\))+))/g;
+/**
+ * Markdown links' targets, which may be paths WORD can't take whole (spaces, `a(b(c)).png`): `<…>` whole, else to a
+ * space or the bracket that closes the link, the target's own pairs kept, as Markdown reads it. A `//host/…` one is a
+ * web address, never a path.
+ */
+function linkTargets(text: string): string[] {
+  const found: string[] = [];
+  for (let at = text.indexOf("]("); at >= 0; at = text.indexOf("](", at + 2)) {
+    const from = at + 2;
+    const angled = text[from] === "<" ? /^<([^>\n]+)>/.exec(text.slice(from, from + 4096)) : null;
+    let end = from;
+    for (let depth = 0; !angled && end < text.length && !/\s/.test(text[end]!); end++) {
+      if (text[end] === "\\") end++;
+      else if (text[end] === "(") depth++;
+      else if (text[end] === ")" && depth-- === 0) break;
+    }
+    const target = angled ? angled[1]! : text.slice(from, end).replace(/\\([!-/:-@\[-`{-~])/g, "$1");
+    if (target && !target.startsWith("//")) found.push(linkPath(target));
+  }
+  return found;
+}
 
 /** An inline code's text as its ref's word: a path with spaces is asked, and looked up, whole and trimmed. */
 export const codeWord = (text: string) => text.trim();
@@ -263,9 +288,8 @@ const CODE = /`([^`\n]+)`/g;
  * limit it's a long answer's plain words that go unasked.
  */
 export function refPaths(text: string): string[] {
-  const links = [...text.matchAll(LINK)].map((match) => linkPath((match[1] ?? match[2])!));
   const codes = [...text.matchAll(CODE)].map((match) => codeWord(match[1]!)).filter((code) => code.includes("/"));
-  return [...new Set([...links, ...codes, ...[...text.matchAll(WORD)].map((match) => match[0])].map((word) => word.replace(LINE, "")).filter(pathish))].slice(0, 200);
+  return [...new Set([...linkTargets(text), ...codes, ...[...text.matchAll(WORD)].map((match) => match[0])].map((word) => word.replace(LINE, "")).filter(pathish))].slice(0, 200);
 }
 
 /**
