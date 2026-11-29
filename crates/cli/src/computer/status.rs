@@ -13,8 +13,8 @@ use std::{io, thread};
 /// How long a test's capture may wait on the user answering macOS's alert: the driver may hold it
 /// that long, so the test keeps the computer, and status keeps off the driver, until it's answered.
 const ALERT_WAIT: Duration = Duration::from_secs(120);
-/// How long status waits on the driver's read or a launch before it answers with what it knew:
-/// a read takes ~20 ms, a launch ~60 ms, a stuck driver up to CALL_WAIT.
+/// How long status waits on the driver's read before it answers with what it knew: a read takes
+/// ~20 ms, a stuck driver up to CALL_WAIT. A launch it starts is never waited on.
 const QUICK: Duration = Duration::from_millis(150);
 /// A read or launch running behind status, one at a time, and what the last one failed with, when.
 static BUSY: AtomicBool = AtomicBool::new(false);
@@ -28,9 +28,10 @@ fn failed() -> Option<String> {
         .then_some(why)
 }
 
-/// Runs `work` behind status unless one runs already: its answer if it comes within QUICK.
+/// Runs `work` behind status unless one runs already: its answer if it comes within `wait`.
 fn behind<T: Send + 'static>(
     data: &Path,
+    wait: Duration,
     work: impl FnOnce(&Path) -> Result<T, String> + Send + 'static,
 ) -> Option<Result<T, String>> {
     if BUSY.swap(true, Ordering::SeqCst) {
@@ -44,14 +45,19 @@ fn behind<T: Send + 'static>(
         BUSY.store(false, Ordering::SeqCst);
         let _ = to.send(done);
     });
-    got.recv_timeout(QUICK).ok()
+    got.recv_timeout(wait).ok()
 }
 
 pub(super) fn status(data: &Path) -> Value {
     let last = *lock(&HUB.grants);
     let no_cursor = lock(&HUB.link).no_cursor.clone();
+    let (a, s) = super::start::asked(data);
+    let asked: Vec<&str> = [(a, "accessibility"), (s, "screenRecording")]
+        .into_iter()
+        .filter_map(|(yes, name)| yes.then_some(name))
+        .collect();
     let reply = |helper: &str, grants: Option<(bool, bool)>, error: Option<String>| {
-        let mut r = json!({"ok": true, "on": on(data), "helper": helper, "accessibility": word(grants.map(|g| g.0)), "screenRecording": word(grants.map(|g| g.1)), "noCursor": no_cursor});
+        let mut r = json!({"ok": true, "on": on(data), "helper": helper, "accessibility": word(grants.map(|g| g.0)), "screenRecording": word(grants.map(|g| g.1)), "noCursor": no_cursor, "asked": asked});
         if let Some(e) = error {
             r["error"] = e.into();
         }
@@ -75,11 +81,10 @@ pub(super) fn status(data: &Path) -> Value {
         let launched = *lock(&HUB.launched);
         if launched.is_none_or(|at| at.elapsed() > START_WAIT) {
             let failed = launched.is_some();
-            if let Some(Err(e)) = behind(data, move |data| {
+            // Not waited on, as a launch checks the helper's signature first: a failure shows next read.
+            behind(data, Duration::ZERO, move |data| {
                 relaunch(data, launched).map_err(|e| e.to_string())
-            }) {
-                return reply("failed", last, Some(e));
-            }
+            });
             if failed {
                 return reply(
                     "failed",
@@ -107,7 +112,7 @@ pub(super) fn status(data: &Path) -> Value {
     if verbs::testing() {
         return reply("ready", last, None);
     }
-    let read = behind(data, |data| {
+    let read = behind(data, QUICK, |data| {
         grants(data).map_err(|f| match f {
             Fail::NotSent(e) => e,
             Fail::Unknown => "Brigadier Computer Use didn't answer.".into(),
@@ -144,7 +149,7 @@ pub(super) fn test(
         return Err(io::Error::other("Turn computer use on first."));
     }
     // Before taking the computer, so a call that can't run never holds it.
-    fetch::need(data).map_err(io::Error::other)?;
+    fetch::need(data, &|| false).map_err(io::Error::other)?;
     verbs::test_take(rows).map_err(io::Error::other)?;
     // Pixels only: a PNG read with no session would also mint the driver's capture, which needs a
     // session ("capture binding is invalid", Cua 0.54.0) [C130].
