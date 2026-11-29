@@ -9,11 +9,23 @@ import { SETUP_TITLES as TITLES, setupStepError, setupStepWords as words } from 
 
 const ICONS = { running: Spinner, done: Check, failed: X };
 
-/** Its steps open while it runs and when it fails, one line once done; it sits under its message, so nothing above moves [D77]. */
-export function SetupRow({ keep, setup }: { keep: string; setup: Setup }) {
-  // Its worktree step's own state, so a later step starting never turns "Created" back into "Creating" nor opens it again [D85].
-  const phase = setup.state === "failed" ? "failed" : (setup.steps.find((step) => step.kind === "worktree")?.state ?? setup.state);
+/**
+ * Its steps open while it runs and when it fails, one line once done; it sits under its message, so nothing above moves [D77].
+ * `whole`: the session's start, its agent's step included (`launching`), runs it; else its worktree step's own state does, so a
+ * later step starting never turns "Created" back into "Starting" nor opens it again [D85].
+ */
+export function SetupRow({ keep, setup, whole }: { keep: string; setup: Setup; whole?: boolean }) {
+  const phase = setup.state === "failed" ? "failed" : whole ? setup.state : (setup.steps.find((step) => step.kind === "worktree")?.state ?? setup.state);
   return <Card key={phase} keep={keep} setup={setup} phase={phase} />;
+}
+
+/**
+ * While the session's agent is on its way and Rust has no word of its launch yet, its step shows starting under the
+ * worktree, so the start reads in its order and its row runs on till the agent is up.
+ */
+export function launching(setup: Setup, cli: string | null): Setup {
+  if (setup.state === "failed" || setup.steps.some((step) => step.kind === "cli" || step.state !== "done")) return setup;
+  return { ...setup, state: "running", steps: [...setup.steps, { kind: "cli", state: "running", cli, error: null }] };
 }
 
 function Card({ keep, setup, phase }: { keep: string; setup: Setup; phase: Setup["state"] }) {

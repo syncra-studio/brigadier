@@ -92,8 +92,8 @@ export const COMPACTION: Record<Exclude<Progress, "pending">, string> = {
 export type StartedStatus = "working" | "needs" | "done" | "stopped" | "failed";
 export const STARTED_STATUS: Record<StartedStatus, string> = { working: "Working", needs: "Needs you", done: "Done", stopped: "Stopped", failed: "Failed" };
 
-/** A worktree's setup step, by how it went. */
-export const SETUP_TITLES = { running: "Creating a worktree", done: "Created a worktree", failed: "Worktree setup failed" };
+/** A worktree's setup, by how it went: while it runs, the whole start, its worktree then its agent; once done, the worktree it left. */
+export const SETUP_TITLES = { running: "Starting the session", done: "Created a worktree", failed: "Couldn't start the session" };
 
 /** The old app's setupStepWords; Rust has already folded the states and ordered the steps. */
 export function setupStepWords(step: SetupStep): string {

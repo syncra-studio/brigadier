@@ -9,7 +9,8 @@ import { COLUMN } from "../components/composer/composer";
 import { Find } from "./find";
 import { Follow, OLDER, type Phase, type Space } from "./follow";
 import { takePlace } from "./place";
-import { store, useAgentLabel } from "../onboarding/api";
+import { store, useAgentLabel, useAgents } from "../onboarding/api";
+import { launching } from "../components/thread/setup";
 import { cx } from "../components/cx";
 import { Skeleton } from "../components/skeleton";
 import { JumpSign, ThinkingLine, datedMessages } from "../components/thread/message";
@@ -102,7 +103,13 @@ export function Thread({ id, source, footer, ref }: { id?: string; source: Sourc
   const lines = useMemo(lineMaker, []);
   const dated = useMemo(() => datedMessages(items ?? []), [items]);
   const threadRows = useMemo(() => (items ? lines(items, turns, work, open) : []), [lines, items, turns, work, open]);
-  const setup = session?.setup;
+  const running = turnList?.at(-1)?.status === "running" && !turnList.at(-1)?.quiet;
+  // Its first turn's agent on its way: its step under the worktree's, till Rust's launch takes its place; only while the
+  // setup's message is the newest, so a later turn never opens it again.
+  const cli = useAgents().list?.find((each) => each.name === turnList?.at(-1)?.backend)?.label ?? null;
+  const told = session?.setup;
+  const own = told?.after != null && told.after === items?.findLast((item) => item.kind === "message" && item.role === "user")?.id;
+  const setup = useMemo(() => (told && running && own ? launching(told, cli) : told), [told, running, own, cli]);
   const all = useMemo(() => withSetup(threadRows, session?.id ?? "", setup), [threadRows, setup, session?.id]);
   // Older rows arriving above: Virtua keeps what is on screen in place when told the list grew at its start, but until
   // its next scroll end it holds every resize to the list's end, so a row growing below would move the screen. So when
@@ -155,7 +162,6 @@ export function Thread({ id, source, footer, ref }: { id?: string; source: Sourc
   const data = rows;
   const drawnData = useRef(data);
 
-  const running = turnList?.at(-1)?.status === "running" && !turnList.at(-1)?.quiet;
   const agent = useAgentLabel(turnList?.at(-1)?.backend);
   // Said once a turn ran here, not for one that ended before the view opened.
   const ran = useRef(false);
