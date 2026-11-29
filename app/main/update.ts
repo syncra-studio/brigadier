@@ -21,7 +21,7 @@ type UpdateStatus =
   | { state: "off"; why: string }
   | { state: "idle" | "checking" | "latest" }
   | { state: "downloading"; version: string; percent: number }
-  | { state: "ready"; version: string }
+  | { state: "ready"; version: string; error?: string }
   | { state: "error"; message: string };
 
 let ready: string | null = null;
@@ -92,10 +92,12 @@ export function serveUpdates(): void {
       tell();
       setStatus({ state: "ready", version });
     });
-    // Quiet: a log line and Settings' row, no dialog.
+    // Quiet: a log line and Settings' row, no dialog; a refused install can be tried again.
     autoUpdater.on("error", (error) => {
       console.warn("updates:", error.message);
-      unlessReady({ state: "error", message: error.message.split("\n")[0] });
+      restarting = false;
+      const message = error.message.split("\n")[0];
+      setStatus(ready ? { state: "ready", version: ready, error: message } : { state: "error", message });
     });
     const check = () => void autoUpdater.checkForUpdates().catch(() => {});
     setTimeout(() => {

@@ -43,7 +43,7 @@ export const GENERAL_ROWS = {
   tour: { label: "Take the tour", description: "A short walk through the sidebar, tabs and the rest of the app", section: "Help" },
   version: { label: "Version", description: "The Brigadier you're running", section: "About" },
   build: { label: "Build", description: "The build this Brigadier was made as", section: "About" },
-  updates: { label: "Updates", description: "The feed this build checks, and a check right now", section: "About" },
+  updates: { label: "Updates", description: "The feed this build checks, and a check for updates right now", section: "About" },
 } as const;
 
 export { KEEP_AWAKE };
@@ -212,11 +212,11 @@ function UpdatesRow() {
             ? `Downloading Brigadier ${status.version}… ${Math.round(status.percent)}%`
             : status.state === "ready"
               ? waiting
-                ? `Brigadier ${status.version} is ready; it restarts once no agent uses the computer.`
+                ? `Brigadier ${status.version} is ready; Restart works once no agent uses the computer.`
                 : `Brigadier ${status.version} is ready to restart.`
               : `${channel} channel`;
   return (
-    <SettingsRow label={GENERAL_ROWS.updates.label} description={line} error={status.state === "error" ? `Couldn't check for updates: ${status.message}` : null}>
+    <SettingsRow label={GENERAL_ROWS.updates.label} description={line} error={status.state === "error" ? `Couldn't check for updates: ${status.message}` : status.state === "ready" && status.error ? `Couldn't update: ${status.error}` : null}>
       {status.state === "ready" ? (
         <Button variant="soft" size="sm" disabled={waiting} onClick={() => window.brigadier?.restartToUpdate()}>
           Restart
