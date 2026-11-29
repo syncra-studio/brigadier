@@ -146,6 +146,10 @@ fn host_child() -> bool {
 
 /// None for the app's and drills' own run here; else the daemon's answer for an agent, or a refusal.
 fn agent_call(data: &Path, args: &[String]) -> Option<Value> {
+    // Runs here, in the caller's shell and at its level: never the daemon's to run [D3023].
+    if args.first().is_some_and(|a| a == "preview") {
+        return Some(brigadier::preview::run(&args[1..]));
+    }
     let ask = || -> std::io::Result<(wire::Conn, Value)> {
         let mut conn = wire::connect_daemon(&data.join("daemon.sock"), Duration::from_secs(5))?;
         let who = conn.call(&json!({"id": 1, "op": "who"}))?;

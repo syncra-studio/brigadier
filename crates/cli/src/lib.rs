@@ -29,6 +29,7 @@ pub mod owner;
 mod panel;
 pub mod peers;
 mod plugins;
+pub mod preview;
 pub mod queue;
 mod relay;
 mod rename;

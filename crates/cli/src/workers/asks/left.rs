@@ -97,10 +97,13 @@ fn unbuild(data: &Path, wid: &str, items: &Value) {
         Some((i, at)) => i != items || at.is_some_and(|at| at.elapsed() >= AGAIN),
         None => true,
     };
-    if !again || BUSY.swap(true, Ordering::SeqCst) {
+    if !again {
         return;
     }
     looked.insert(wid.into(), (items.clone(), Some(Instant::now())));
+    if !parent_idle(data, wid) || BUSY.swap(true, Ordering::SeqCst) {
+        return;
+    }
     let (data, wid, items) = (data.to_path_buf(), wid.to_string(), items.clone());
     std::thread::spawn(move || {
         match unbuilt(&data, &wid) {
@@ -123,6 +126,16 @@ pub fn ready(data: &Path, wid: &str) -> bool {
     let dir = core::session_dir(data, wid);
     matches!(core::session::lifecycle(&dir), (None, Value::Null))
         && link(data, wid).is_some_and(|l| l.last["how"] == "finished" && is_over(data, wid, &l))
+}
+
+/// Whether the parent's turn that took its result is over: that turn may start a review of it,
+/// which starts from its build (`reuse_built`).
+fn parent_idle(data: &Path, wid: &str) -> bool {
+    let Some(p) = link(data, wid).map(|l| l.parent) else {
+        return true;
+    };
+    let f = core::fold(&core::session_dir(data, &p), true);
+    !f.is_ok_and(|r| !r.fold.turns.is_empty()) || owner::state(data, &p) == core::fold::Owner::Dead
 }
 
 /// Whether nothing is left to take: it's gone, or the worker has none. Free up space's too.

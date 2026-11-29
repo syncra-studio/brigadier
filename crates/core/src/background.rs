@@ -31,7 +31,7 @@ const MARKS_FOR: Duration = Duration::from_millis(900);
 /// A process can still exec into one whose mark is readable this soon after its start.
 const SETTLED_US: u64 = 10_000_000;
 /// How long a stopped process has before the KILL.
-const GRACE: Duration = Duration::from_secs(2);
+const GRACE: Duration = Duration::from_secs(5);
 /// How often what's started as the rest is killed is looked for and killed too.
 const ROUNDS: usize = 3;
 
