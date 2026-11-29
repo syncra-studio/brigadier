@@ -158,7 +158,7 @@ export function Jobs({
                     });
                   }}
                   actions={
-                    !FIXED[job.name] && (
+                    !Object.hasOwn(FIXED, job.name) && (
                       <Button
                         variant="soft-destructive"
                         size="sm"
@@ -216,7 +216,7 @@ export function Jobs({
 
 /** A job's header: its icon, name and line, and what it `runs` now; with `open`, it folds the block's body and its chevron shows which way. */
 function JobHead({ job, runs, open, children }: { job: Job; runs?: string; open?: boolean; children?: ReactNode }) {
-  const Icon = ICONS[job.name] ?? Sparkle;
+  const Icon = (Object.hasOwn(ICONS, job.name) && ICONS[job.name]) || Sparkle;
   const words = (
     <>
       <Icon aria-hidden className="size-4 shrink-0 text-quiet-foreground" />
@@ -300,7 +300,7 @@ function JobEditor({
   // job as saved, it is, so the refusal goes.
   const changed = (from: Job) => typed.name !== from.name || typed.for !== from.for;
   const commit = () => (onType || changed(first)) && onCommit({ ...job, name: typed.name, for: typed.for });
-  const fixed = !onType ? FIXED[job.name] : undefined;
+  const fixed = !onType && Object.hasOwn(FIXED, job.name) ? FIXED[job.name] : undefined;
   const leave = onType ? undefined : commit;
   return (
     <form

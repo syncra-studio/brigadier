@@ -95,8 +95,14 @@ pub(super) fn all(saved: &Value, groups: &[Value]) -> Vec<Value> {
             .chain(seeds(groups))
             .collect(),
     };
-    // Images seeds from the models that make images until it's saved, a saved pick first [D298].
-    if named(&jobs, IMAGES).is_none() {
+    // Images seeds from the models that make images until it's saved, a saved pick first, kept
+    // where its agent is off now as other jobs' entries are; a job named so, in any case, is it [D298].
+    if let Some(j) = jobs
+        .iter_mut()
+        .find(|j| str_of(j, "name").to_lowercase() == IMAGES.to_lowercase())
+    {
+        j["name"] = IMAGES.into();
+    } else {
         let old = &saved["images"];
         let (agent, id) = (str_of(old, "agent"), str_of(old, "model"));
         let now = renamed::renamed(saved, groups, agent, id);
@@ -251,8 +257,10 @@ fn drawing(groups: &[Value], first: &Value) -> Vec<Value> {
     let mut list: Vec<Value> = all.collect();
     let leads = |e: &Value| adapters::get(str_of(e, "agent")).is_some_and(|a| a.draws_first());
     list.sort_by_key(|e| !leads(e));
-    if let Some(at) = list.iter().position(|e| *e == first) {
-        list[..=at].rotate_right(1);
+    match list.iter().position(|e| *e == first) {
+        Some(at) => list[..=at].rotate_right(1),
+        None if first["model"].as_str().is_some_and(|m| !m.is_empty()) => list.insert(0, first),
+        None => {}
     }
     list
 }

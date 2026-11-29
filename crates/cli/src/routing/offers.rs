@@ -106,13 +106,14 @@ fn found(
     for m in models {
         let (id, now_name) = (str_of(m, "id"), str_of(m, "name"));
         let k = key(agent, id);
-        // (a): new since the last read, not legacy or retiring, a higher version of one a job holds.
+        // (a): new since the last read, not legacy or retiring, a higher version of one a job holds;
+        // in Images only one that makes images.
         if !seen(id)
             && m["legacy"] != true
             && m["retiring"].is_null()
             && let Some((fam, version)) = adapters::family(now_name)
         {
-            for j in jobs {
+            for j in (jobs.iter()).filter(|j| m["draws"] == true || j["name"] != jobs::IMAGES) {
                 let older = (j["entries"].as_array().into_iter().flatten())
                     .filter(|e| e["agent"] == agent)
                     .find(|e| {

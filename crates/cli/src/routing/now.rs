@@ -46,7 +46,12 @@ pub(super) fn now(data: &Path, groups: &[Value], t: &Value) -> Value {
             let (agent, id) = (str_of(e, "agent"), str_of(e, "model"));
             let m = model_of(groups, agent, id);
             let name = m.and_then(|m| m["name"].as_str()).unwrap_or(id);
-            let (text, off) = state(data, groups, &rules, &v, e);
+            // Images passes by a model that no longer makes images, as `--images` does [D298].
+            let (text, off) =
+                match j["name"] == jobs::IMAGES && m.is_some_and(|m| m["draws"] != true) {
+                    true => ("Doesn't make images".into(), true),
+                    false => state(data, groups, &rules, &v, e),
+                };
             if !off && runs.is_none() {
                 let effort = m.and_then(|m| effort_of(&rules, agent, m, e["effort"].as_str()).ok());
                 let effort = (effort.and_then(|x| x.0))

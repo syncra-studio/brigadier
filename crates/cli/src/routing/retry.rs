@@ -150,7 +150,12 @@ pub(crate) fn plan(
     let t = table(data, &groups);
     let rules = t["rules"].as_array().cloned().unwrap_or_default();
     let all = t["jobs"].as_array().cloned().unwrap_or_default();
-    let job = ran["job"].as_str().and_then(|j| jobs::named(&all, j));
+    // Image work steps through Images, and stays image work [D298].
+    let images = ran["images"] == true;
+    let job = match images {
+        true => jobs::named(&all, jobs::IMAGES),
+        false => ran["job"].as_str().and_then(|j| jobs::named(&all, j)),
+    };
     let entries = job
         .and_then(|j| j["entries"].as_array().cloned())
         .unwrap_or_default();
@@ -168,7 +173,10 @@ pub(crate) fn plan(
             .is_ok()
         })
     });
-    let job = job.map(|j| ("--job", str_of(j, "name").to_string()));
+    let job = job.map(|j| match images {
+        true => ("--images", String::new()),
+        false => ("--job", str_of(j, "name").to_string()),
+    });
     // The same model at its next effort, by its own list, within the "never above" rules.
     let more = || {
         let m = allowed(data, &groups, &rules, agent, model).ok()?;
