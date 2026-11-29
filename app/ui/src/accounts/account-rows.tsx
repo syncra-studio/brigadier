@@ -9,7 +9,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { ChevronDown, ChevronRight, DotsHorizontal, Eye, EyeOff, Plus, Spinner } from "../icons";
 import type { useAgentSetup } from "../onboarding/agents";
 import type { Agent } from "../onboarding/api";
-import { type Account, type SwitchAgent, addAccount, closeSignIn, loadAccounts, readAccounts, removeAccount, renameAccount, signIn, signInRun, signedIn, startOn } from "./api";
+import { type Account, type SwitchAgent, addAccount, closeSignIn, loadAccounts, readAccounts, removeAccount, renameAccount, signIn, signInRun, signedOut, startOn } from "./api";
 import { ROW_LINE, ROW_TITLE, SetupLine, hasEmail, maskEmails, planName, useFailed } from "./parts";
 import { LimitLine, TightestUsage, tightest } from "./usage";
 import { OWN_LOGIN } from "../../../shared/accounts";
@@ -72,14 +72,14 @@ export function AccountRows({
     if (endedWell && signing) void finish(signing);
   }, [endedWell]);
 
-  /** Ends the sign-in run; a new account that didn't sign in goes again, its agent's accounts checked first and it hidden meanwhile. */
+  /** Ends the sign-in run; a new account its agent, checked again, says isn't signed in goes again, hidden meanwhile. */
   const finish = (ending: { id: string; fresh: boolean }) =>
     act(ending.id, async () => {
       setLeaving(ending.fresh ? ending.id : null);
       setSigning(null);
       try {
         await closeSignIn(agent.name, ending.id);
-        if (ending.fresh && !(await signedIn(agent.name, ending.id))) await removeAccount(ending.id);
+        if (ending.fresh && (await signedOut(agent.name, ending.id))) await removeAccount(ending.id);
       } finally {
         setLeaving(null);
       }

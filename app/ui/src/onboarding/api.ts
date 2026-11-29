@@ -139,8 +139,8 @@ function check(args: string[], name = "*"): Promise<void> {
  */
 export const checkAll = (cached = false) =>
   cached ? Promise.all([check(["agents", "--cached"]), check(["agents"])]).then(() => {}) : check(["agents"]);
-/** Checks one agent again: after its setup run moves, or Retry. */
-export const checkOne = (name: string) => check(["agents", name], name);
+/** Checks one agent again: after its setup run moves, or Retry. `cached`: its last check, and its setup run as it is now, at once. */
+export const checkOne = (name: string, cached = false) => check(["agents", name, ...(cached ? ["--cached"] : [])], name);
 
 /**
  * Turns an agent on or off [D2079]: shown at once, then Rust's saved word; on failure it goes back and the error

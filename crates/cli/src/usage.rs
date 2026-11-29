@@ -163,13 +163,30 @@ pub(crate) fn keep_check(data: &Path, agent: &str, account: &str, check: &Value)
     core::write_atomic(&data.join("usage.json"), v.to_string().as_bytes())
 }
 
-/// An account's last check kept, its limits as known now; before any, who its last check said.
+/// An account's last check kept, with who its newest check of any kind said (the agents' check
+/// reads the login too) and its limits as known now.
 pub(crate) fn last_check(data: &Path, agent: &str, account: &str) -> Value {
     let e = &load(data)[key(agent, account)];
     let mut c = match e["check"].is_object() {
         true => e["check"].clone(),
-        false => json!({"installed": true, "signed_in": e["signed_in"], "email": e["email"]}),
+        false => json!({"installed": true}),
     };
+    for k in ["signed_in", "email"]
+        .into_iter()
+        .filter(|k| !e[k].is_null())
+    {
+        c[k] = e[k].clone();
+    }
+    with_known(data, agent, account, c)
+}
+
+/// `c` with the account's limits known now: an unknown one draws as not read yet; signed out, none,
+/// as the model list says.
+pub(crate) fn with_known(data: &Path, agent: &str, account: &str, mut c: Value) -> Value {
+    if c["signed_in"] == false {
+        c["usage"] = Value::Null;
+        return c;
+    }
     let known: Vec<_> = (of(data, agent, account).into_iter())
         .filter(|w| w.used.is_some())
         .collect();

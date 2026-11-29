@@ -128,8 +128,7 @@ pub(crate) fn check(a: &dyn Adapter, data: &Path, id: &str, cwd: &str) -> Value 
     if let Err(e) = usage::keep_check(data, a.name(), id, &checked) {
         eprintln!("brigadier: check of {}/{id} not kept: {e}", a.name());
     }
-    // Only the windows known now: an unknown one draws as not read yet.
-    usage::last_check(data, a.name(), id)
+    usage::with_known(data, a.name(), id, checked)
 }
 
 /// Whether an account's login kind is one its own home keeps apart; the computer's login always is.
