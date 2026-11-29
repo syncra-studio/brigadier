@@ -145,8 +145,12 @@ export function ComputerUsePage() {
         <SettingsCard>
           <SettingsRow
             label={row.label}
-            // The one line saying where setup stands, read out as it changes.
-            description={<div role="status">{line}</div>}
+            // The one line saying where setup stands, read out as it changes; not at each step of a download.
+            description={
+              <div role="status" aria-busy={stage === "downloading"}>
+                {line}
+              </div>
+            }
             error={save.error ?? (stage === "failed" ? status?.error : null) ?? read.error}
           >
             {stage === "failed" && (
