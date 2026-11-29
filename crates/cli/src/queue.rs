@@ -153,6 +153,13 @@ pub fn hold(dir: &Path) -> io::Result<(fs::File, bool)> {
     ))
 }
 
+/// Whether what waits stays put: Stop paused the queue and none of its messages is being edited. A rewind may go
+/// ahead of it then, the messages staying queued [D384].
+pub fn held_still(dir: &Path) -> io::Result<bool> {
+    let q = read(dir)?;
+    Ok(q.paused && q.editing.as_ref().is_none_or(|e| e.to.is_some()))
+}
+
 /// The same, for a caller that holds the lock.
 fn locked<T>(dir: &Path, f: impl FnOnce(&mut Queue) -> io::Result<T>) -> io::Result<T> {
     let (was, mut q) = (read(dir)?, read(dir)?);

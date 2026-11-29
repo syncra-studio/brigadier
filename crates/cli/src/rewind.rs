@@ -26,7 +26,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
     check_id(op)?;
     owner::ensure(data, &spec)?;
     let (_queue, waiting) = queue::hold(&spec.dir)?;
-    if waiting {
+    if waiting && !queue::held_still(&spec.dir)? {
         return Ok(json!({"ok": false, "error": "queued",
             "message": "Messages are waiting to send. Send or remove them first."}));
     }

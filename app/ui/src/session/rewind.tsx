@@ -37,6 +37,8 @@ export function RewindProvider({ id, row, offline, children, run = daemonRun, so
   const { rows } = useDaemon();
   const [asking, setAsking] = useState<Asking | null>(null);
   const [running, setRunning] = useState<Running | null>(null);
+  // Edit clicked while the agent works: its turn stops first, then the dialog opens.
+  const [stopping, setStopping] = useState<{ cid: string; text: string } | null>(null);
   // Answers stand until a turn starts or ends, or the messages that can be rewound to change.
   const points = session?.rewind?.join(" ");
   const looked = useMemo(() => new Map<string, Looked>(), [id, row?.running, points]);
@@ -45,8 +47,9 @@ export function RewindProvider({ id, row, offline, children, run = daemonRun, so
     if (running?.replied && !session?.items.some((item) => "cid" in item && item.cid === running.cid)) setRunning(null);
   }, [running, session]);
   const value = useMemo(() => {
-    const queued = (row?.queue?.items.length ?? 0) > 0 || !!row?.queue?.editing;
-    const blocked = offline ? "Reconnecting…" : running ? "Rewinding…" : row?.running ? "Stop the turn first" : queued ? "Send or remove the queued messages first" : undefined;
+    // A paused queue's messages stay queued through a rewind; one being edited, or a queue about to send, still waits.
+    const queued = !!row?.queue?.editing || (!row?.running && !row?.queue?.paused && (row?.queue?.items.length ?? 0) > 0);
+    const blocked = offline ? "Reconnecting…" : running || stopping ? "Rewinding…" : queued ? "Send or remove the queued messages first" : undefined;
     // Rust looks at the folder as the pointer or focus reaches the message, so by the click the dialog
     // opens whole, in one frame [D446, D480].
     const look = (cid: string) => {
@@ -60,6 +63,15 @@ export function RewindProvider({ id, row, offline, children, run = daemonRun, so
       });
     };
     const open = (cid: string, text: string) => {
+      if (row?.running) {
+        setStopping({ cid, text });
+        void run(["stop", id]).then((reply) => {
+          if (reply.ok) return;
+          setStopping(null);
+          showToast(why(reply), { tone: "error" });
+        });
+        return;
+      }
       if (!looked.has(cid)) look(cid);
       setAsking({ cid, op: newId(), text, preview: looked.get(cid)?.preview });
     };
@@ -69,7 +81,13 @@ export function RewindProvider({ id, row, offline, children, run = daemonRun, so
       offer: (cid: string, text: string) => (session?.rewind?.includes(cid) ? { blocked, open: () => open(cid, text), look: () => look(cid) } : undefined),
       gone: (n: number | undefined, turn: string | undefined) => !!running && ((first && n !== undefined && first.n !== undefined && n >= first.n) || (turn !== undefined && turnsGone.has(turn))),
     };
-  }, [session, running, offline, row?.running, row?.queue, id, run, looked]);
+  }, [session, running, stopping, offline, row?.running, row?.queue, id, run, looked]);
+  // The turn has stopped: the edit goes on as if clicked now.
+  useEffect(() => {
+    if (!stopping || row?.running) return;
+    setStopping(null);
+    value.offer(stopping.cid, stopping.text)?.open();
+  }, [stopping, row?.running, value]);
   const go = (restore: boolean) => {
     if (!asking?.preview) return;
     const { cid, op, text, preview } = asking;
