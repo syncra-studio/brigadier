@@ -73,8 +73,8 @@ export function useNotices(open: string | null): void {
       if (!notice) continue;
       const key = `${row.id} ${notice.id}`;
       if (seen.has(key)) continue;
-      // Held while Rust's automatic switch may still carry the work on: it goes once it isn't.
-      if (notice.held && started) continue;
+      // Held while Rust's automatic switch may still carry the work on: it goes once it isn't, even if held at launch.
+      if (notice.held) continue;
       seen.add(key);
       // What was already there when the app opened was told before, or happened while it was shut.
       if (started) deliver(row, notice, open);

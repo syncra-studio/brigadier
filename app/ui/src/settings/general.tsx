@@ -265,7 +265,9 @@ function NotificationsSection({ settings, notices, reload }: { settings: Setting
   // A pick plays once; Choose a file… makes a file of the user's the notices' own (main's notices.ts).
   const pick = (value: Settings["notice_sound"] | "choose") =>
     which.run(async () => {
-      if (value === "choose" && !(await window.brigadier?.chooseNoticeSound())) return;
+      const chosen = value === "choose" && (await window.brigadier?.chooseNoticeSound());
+      if (chosen === "long") throw new Error("Pick a sound under 30 seconds: macOS plays its default sound for longer ones");
+      if (value === "choose" && !chosen) return;
       const name = value === "choose" ? "file" : value;
       window.brigadier?.playNoticeSound(name);
       await setSetting("notice_sound", name);

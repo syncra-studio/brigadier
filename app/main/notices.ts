@@ -34,7 +34,8 @@ export function serveNotices(panel: () => { notifications?: () => string | null 
     });
     notice.on("close", () => shown.delete(notice));
     return new Promise<"shown" | "blocked" | "failed">((resolve) => {
-      notice.once("show", () => resolve("shown"));
+      // Electron's show is macOS taking the request, blocked or not, so macOS's own word settles it.
+      notice.once("show", () => resolve(panel()?.notifications?.() === "blocked" ? "blocked" : "shown"));
       notice.once("failed", (_event, error: string) => {
         shown.delete(notice);
         // UNErrorCodeNotificationsNotAllowed's words: Brigadier is off in System Settings › Notifications.
@@ -61,8 +62,10 @@ export function serveNotices(panel: () => { notifications?: () => string | null 
     const options = { properties: ["openFile" as const], filters: [{ name: "Sounds", extensions: ["aiff", "aif", "wav", "caf", "mp3", "m4a", "aac"] }] };
     const picked = window ? await dialog.showOpenDialog(window, options) : await dialog.showOpenDialog(options);
     if (picked.canceled || !picked.filePaths[0]) return false;
+    // A notice plays macOS's default sound in place of one over 30 seconds.
+    const { stdout } = await promisify(execFile)("afinfo", [picked.filePaths[0]]);
+    if (Number(/estimated duration: ([\d.]+)/.exec(stdout)?.[1] ?? 0) > 30) return "long";
     mkdirSync(path.dirname(ownSound()), { recursive: true });
-    // shortcut: a sound over 30s is macOS's default sound in a notice; trim it here if users pick long ones.
     await promisify(execFile)("afconvert", ["-f", "caff", "-d", "LEI16", picked.filePaths[0], ownSound()]);
     return true;
   });

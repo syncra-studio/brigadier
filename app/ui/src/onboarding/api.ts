@@ -54,7 +54,7 @@ declare global {
       /** Plays one of the notice sounds once, macOS only. */
       playNoticeSound(name: string): void;
       /** Asks for a sound file and makes it the notices' own; false when none was picked. */
-      chooseNoticeSound(): Promise<boolean>;
+      chooseNoticeSound(): Promise<boolean | "long">;
       /** The Dock's badge: the count, none at 0. */
       badge(count: number): void;
       /** The menu bar item's Running list: the sessions an agent works in now. */

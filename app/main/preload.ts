@@ -43,7 +43,7 @@ contextBridge.exposeInMainWorld("brigadier", {
   notify: (notice: { title: string; body: string; silent: boolean; sound?: string; session?: string }) => ipcRenderer.invoke("notify", notice),
   /** Settings' Sound row: plays one once; picks a file of the user's for notices (notices.ts). */
   playNoticeSound: (name: string) => ipcRenderer.send("play-notice-sound", name),
-  chooseNoticeSound: (): Promise<boolean> => ipcRenderer.invoke("choose-notice-sound"),
+  chooseNoticeSound: (): Promise<boolean | "long"> => ipcRenderer.invoke("choose-notice-sound"),
   badge: (count: number) => ipcRenderer.send("badge", count),
   running: (sessions: { id: string; title: string }[]) => ipcRenderer.send("running", sessions),
   /** The session using the computer now, and the chat it's in, for the menu bar item [D957]. */
