@@ -183,8 +183,7 @@ pub(crate) fn name_of(data: &Path, me: &str, agent: &str, id: &str) -> Option<St
 fn table(data: &Path, groups: &[Value]) -> Value {
     let saved = renamed::settled(data, groups);
     let rules = rules_of(&saved);
-    json!({"jobs": jobs::of(&saved, groups), "rules": rules, "review": saved["reviews"] != false,
-        "images": saved["images"]})
+    json!({"jobs": jobs::of(&saved, groups), "rules": rules, "review": saved["reviews"] != false})
 }
 
 /// The table without offers, for agents and results: agents never see offers [D386].
@@ -223,6 +222,19 @@ fn entry_error(groups: &[Value], e: &Value) -> Option<String> {
     (!has).then(|| format!("{id} has no effort {effort:?}."))
 }
 
+/// An Images entry of a model that doesn't make images [D298].
+fn drawing_error(groups: &[Value], e: &Value) -> Option<String> {
+    let (agent, id) = (str_of(e, "agent"), str_of(e, "model"));
+    let m = model_of(groups, agent, id)?;
+    let name = m["name"].as_str().unwrap_or(id);
+    (m["draws"] != true).then(|| {
+        format!(
+            "{name} doesn't make images, so it can't be in {}.",
+            jobs::IMAGES
+        )
+    })
+}
+
 /// An entry a "never use" rule bars, refused when added as an invalid one is [D341, D363].
 fn barred_error(groups: &[Value], rules: &[Value], e: &Value) -> Option<String> {
     let (agent, id) = (str_of(e, "agent"), str_of(e, "model"));
@@ -254,9 +266,22 @@ fn checked(groups: &[Value], v: &Value, now: &Value, saved: &Value) -> Result<Va
         {
             return Err(why);
         }
+        // Only a model that makes images joins Images, wherever it was before [D298].
+        let images = |l: &[Value]| {
+            (jobs::named(l, jobs::IMAGES).and_then(|j| j["entries"].as_array().cloned()))
+                .unwrap_or_default()
+        };
+        let had = images(now["jobs"].as_array().map_or(&[], Vec::as_slice));
+        if let Some(why) = (images(&list).iter())
+            .filter(|e| !had.contains(e))
+            .find_map(|e| drawing_error(groups, e))
+        {
+            return Err(why);
+        }
         out["jobs"] = list.into();
         if let Some(o) = out.as_object_mut() {
             o.remove("rows");
+            o.remove("images"); // the old Images pick, now Images' first [D298]
         }
     }
     for rule in rules.iter().filter(|r| !kept(r)) {
@@ -288,18 +313,6 @@ fn checked(groups: &[Value], v: &Value, now: &Value, saved: &Value) -> Result<Va
     (out["rules"], out["reviews"]) = (rules.into(), review.into());
     if let Some(o) = out.as_object_mut() {
         o.remove("review"); // the old key, no longer read [beat-competitors D49]
-    }
-    // The model images go to first: one that makes them, or none for automatic [D298].
-    // Left out, it stays as it was.
-    if let Some(images) = v.get("images") {
-        let (agent, id) = (str_of(images, "agent"), str_of(images, "model"));
-        if !images.is_null()
-            && now["images"] != *images
-            && model_of(groups, agent, id).is_none_or(|m| m["draws"] != true)
-        {
-            return Err("That model doesn't make images.".into());
-        }
-        out["images"] = images.clone();
     }
     Ok(out)
 }
@@ -411,6 +424,7 @@ pub(crate) fn after(
     let rules = t["rules"].as_array().cloned().unwrap_or_default();
     let it = |e: &Value| e["agent"] == agent && e["model"] == model;
     let Some(list) = (t["jobs"].as_array().into_iter().flatten())
+        .filter(|j| j["name"] != jobs::IMAGES)
         .filter_map(|j| j["entries"].as_array())
         .find(|l| l.iter().any(it))
     else {

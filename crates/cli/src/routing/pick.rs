@@ -45,7 +45,7 @@ pub(crate) fn resolve(
 ) -> Result<Pick, Value> {
     let refuse = |m: &str| workers::refuse(m);
     let (agent, model, effort) = (flags("--agent"), flags("--model"), flags("--effort"));
-    // Image work goes only to a model that makes images, on no job [D298].
+    // Image work goes only to a model that makes images, in the Images job's order [D298].
     let images = flags("--images").is_some();
     let _one = lock(data).map_err(|e| refuse(&e.to_string()))?;
     let groups = groups(data, Some(me));
@@ -57,7 +57,9 @@ pub(crate) fn resolve(
     } else {
         flags("--job")
     };
-    let job = asked.as_deref().and_then(|j| jobs::named(&all, j)).cloned();
+    let job = (asked.as_deref().and_then(|j| jobs::named(&all, j)))
+        .filter(|j| j["name"] != jobs::IMAGES)
+        .cloned();
     if review.is_none() && !images && (job.is_none() && (asked.is_some() || model.is_none())) {
         return Err(refuse(&jobs::refusal(&all)));
     }
@@ -84,7 +86,9 @@ pub(crate) fn resolve(
             let a = agent.clone().unwrap_or(mine);
             vec![json!({"agent": a, "model": m, "effort": effort})]
         }
-        None if images => jobs::drawing(&groups, &t["images"]),
+        None if images => (jobs::named(&all, jobs::IMAGES))
+            .and_then(|j| j["entries"].as_array().cloned())
+            .unwrap_or_default(),
         None => {
             let mut list = job
                 .as_ref()
@@ -262,7 +266,8 @@ pub(crate) fn resolve(
     let Some(mut pick) = first else {
         if images {
             return Err(refuse(&format!(
-                "No model you may use makes images. {DRAWING}"
+                "No model in your {} job makes images and is one you may use: Settings › Routing sets it. {DRAWING}",
+                jobs::IMAGES
             )));
         }
         // Proposed: no agent listed any model, so Routing has nothing to set: a check is missing [C66].
@@ -335,7 +340,9 @@ pub(crate) fn next(
     let job = (l.ran["job"].as_str()).and_then(|j| jobs::named(&all, j));
     let images = l.ran["images"] == true;
     let list = match job {
-        _ if images => jobs::drawing(&groups, &t["images"]),
+        _ if images => (jobs::named(&all, jobs::IMAGES))
+            .and_then(|j| j["entries"].as_array().cloned())
+            .unwrap_or_default(),
         Some(j) => j["entries"].as_array().cloned().unwrap_or_default(),
         None => vec![],
     };

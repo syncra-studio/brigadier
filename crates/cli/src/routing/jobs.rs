@@ -7,6 +7,11 @@ use super::*;
 /// The fixed job reviews run on: reordered and edited, never renamed or deleted [D385].
 pub(crate) const REVIEW: &str = "Review";
 
+/// The fixed job `--images` runs on: only models that make images, never renamed or deleted, never
+/// named with `--job` [D298].
+pub(crate) const IMAGES: &str = "Images";
+const IMAGES_FOR: &str = "Making or editing images, when your agent has no image tool of its own.";
+
 /// The default jobs and their lines; the entries are each adapter's own [D392 P1].
 const SEEDED: [(&str, &str); 6] = [
     ("Write code", "Writing or changing code, with its tests."),
@@ -36,7 +41,7 @@ const CARRIED: [(&str, &str, &str); 3] = [
     ("quick", "Quick", "Look-ups and small edits."),
 ];
 
-/// Limits on the list [D388 Q14].
+/// Limits on the list, Images not counted [D388 Q14].
 const MOST: usize = 12;
 const NAME: usize = 40;
 const LINE: usize = 160;
@@ -90,6 +95,15 @@ pub(super) fn all(saved: &Value, groups: &[Value]) -> Vec<Value> {
             .chain(seeds(groups))
             .collect(),
     };
+    // Images seeds from the models that make images until it's saved, a saved pick first [D298].
+    if named(&jobs, IMAGES).is_none() {
+        let old = &saved["images"];
+        let (agent, id) = (str_of(old, "agent"), str_of(old, "model"));
+        let now = renamed::renamed(saved, groups, agent, id);
+        let first = json!({"agent": agent, "model": now.as_deref().unwrap_or(id)});
+        let entries = drawing(groups, &first);
+        jobs.push(json!({"name": IMAGES, "for": IMAGES_FOR, "entries": entries}));
+    }
     for l in jobs.iter_mut().filter_map(|j| j["entries"].as_array_mut()) {
         for i in 0..l.len() {
             let agent = str_of(&l[i], "agent").to_string();
@@ -130,7 +144,7 @@ pub(super) fn of(saved: &Value, groups: &[Value]) -> Vec<Value> {
     jobs
 }
 
-/// The ids of `agent`'s models the user's jobs, images choice and Write with hold, as saved.
+/// The ids of `agent`'s models the user's jobs, unmoved images choice and Write with hold, as saved.
 pub(crate) fn picked(data: &Path, agent: &str) -> Vec<String> {
     let saved = read(&data.join(FILE));
     let jobs = all(&saved, &[]);
@@ -150,9 +164,10 @@ pub(super) fn named<'a>(jobs: &'a [Value], name: &str) -> Option<&'a Value> {
     (jobs.iter()).find(|j| str_of(j, "name").to_lowercase() == name.trim().to_lowercase())
 }
 
-/// The jobs an agent names with `--job`: all but Review.
+/// The jobs an agent names with `--job`: all but Review and Images.
 pub(super) fn startable(jobs: &[Value]) -> impl Iterator<Item = &Value> {
-    jobs.iter().filter(|j| j["name"] != REVIEW)
+    jobs.iter()
+        .filter(|j| j["name"] != REVIEW && j["name"] != IMAGES)
 }
 
 /// A start with neither `--job` nor `--model`, or an unknown job [D387].
@@ -164,10 +179,10 @@ pub(super) fn refusal(jobs: &[Value]) -> String {
     )
 }
 
-/// A new list's own checks: its limits, and Review kept [D388 Q14, D385]. Its entries are
-/// checked with the rules, by the caller.
+/// A new list's own checks: its limits, and Review and Images kept [D388 Q14, D385, D298]. Its
+/// entries are checked with the rules, by the caller.
 pub(super) fn limits(jobs: &[Value]) -> Result<Vec<Value>, String> {
-    if jobs.len() > MOST {
+    if jobs.iter().filter(|j| j["name"] != IMAGES).count() > MOST {
         return Err(format!("You can have up to {MOST} jobs."));
     }
     let mut seen: Vec<String> = vec![];
@@ -202,6 +217,11 @@ pub(super) fn limits(jobs: &[Value]) -> Result<Vec<Value>, String> {
             "The {REVIEW} job stays: reviews run on it. You can reorder and change its models, not rename or delete it."
         ));
     }
+    if !out.iter().any(|j| j["name"] == IMAGES) {
+        return Err(format!(
+            "The {IMAGES} job stays: image work runs on it. You can reorder and change its models, not rename or delete it."
+        ));
+    }
     Ok(out)
 }
 
@@ -218,10 +238,10 @@ pub(crate) fn lead(jobs: &[Value]) -> String {
     text
 }
 
-/// The models image work may go to, for `--images` [D298, D337]: the user's Images model first,
-/// then those of the agent whose adapter asks to go first, then the others', in the pickers' order,
+/// The Images job's seed [D298, D337]: the user's old Images model first, then the models that make
+/// images of the agent whose adapter asks to go first, then the others', in the pickers' order,
 /// each at its own default effort.
-pub(super) fn drawing(groups: &[Value], first: &Value) -> Vec<Value> {
+fn drawing(groups: &[Value], first: &Value) -> Vec<Value> {
     let all = groups.iter().flat_map(|g| {
         (g["models"].as_array().into_iter().flatten())
             .filter(|m| m["draws"] == true)

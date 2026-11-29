@@ -9,11 +9,11 @@ export type Rule = { never: "model"; agent: string; model: string } | { never: "
 /** A job: its name, the line agents read to pick it, and the models it tries in order [D383, D387]. */
 export type Job = { name: string; for: string; entries: Entry[] };
 /** Brigadier's offer, from facts it can see [D383, D386]; `job` null is the quiet line under Jobs. */
-export type Offer = { id: string; job: string | null; kind: "newer" | "results" | "mark" | "alias"; title: string; facts: string; done: string };
+export type Offer = { id: string; job: string | null; kind: "newer" | "results" | "mark" | "alias" | "draws"; title: string; facts: string; done: string };
 /** What each job would run now, by its name: its row's line, and each model's quota or why it can't run, by `agent/model`. */
 export type Now = Readonly<Record<string, { runs: string; entries: Readonly<Record<string, { text: string | null; off: boolean }>> }>>;
-/** Rust's routing table (C5): the jobs in your order, the rules, the review switch, the model images go to first (null: automatic), the open offers and the page's grey lines. */
-export type Routing = { jobs: Job[]; rules: Rule[]; review: boolean; images?: { agent: string; model: string } | null; offers: Offer[]; notes: { review: string; rules: string }; now?: Now };
+/** Rust's routing table (C5): the jobs in your order (Images among them), the rules, the review switch, the open offers and the page's grey lines. */
+export type Routing = { jobs: Job[]; rules: Rule[]; review: boolean; offers: Offer[]; notes: { review: string; rules: string }; now?: Now };
 
 /** The page's line. */
 export const ROUTING_LINE = "Which models do which job, the rules every model follows, and how their work went. Changes apply to new work only.";
@@ -25,7 +25,7 @@ export const ROUTING_ROWS = {
     label: "Adversarial review",
     description: "Another company's agent tries to break risky, large or flagged changes, and plans, before you get them. Small changes and docs skip it; each result says why.",
   },
-  images: { label: "Images", description: "Images your agents are asked to make or edit go to this model first, else to another that makes images." },
+  images: { label: "Images", description: "The job images your agents are asked to make or edit go to: only models that make images, tried in your order." },
   rules: { label: "Rules", description: "Every model Brigadier starts follows these" },
   results: { label: "Your results", description: "Per job, how much of each model's work was merged and kept. Credited to the model that really ran." },
 } as const;
@@ -37,6 +37,6 @@ export function ruleTitle(rule: Rule, groups: readonly { provider: string; label
   return `Never go above ${effortLabel(rule.effort)} effort${group ? ` on ${group.short ?? group.label}` : ""}`;
 }
 
-/** What the table's change sends: all four of its keys, as Rust takes them. */
-export const routingArgs = (table: Routing, change: Partial<Pick<Routing, "jobs" | "rules" | "review" | "images">>) =>
-  ["routing", "set", JSON.stringify({ jobs: table.jobs, rules: table.rules, review: table.review, images: table.images ?? null, ...change })];
+/** What the table's change sends: all three of its keys, as Rust takes them. */
+export const routingArgs = (table: Routing, change: Partial<Pick<Routing, "jobs" | "rules" | "review">>) =>
+  ["routing", "set", JSON.stringify({ jobs: table.jobs, rules: table.rules, review: table.review, ...change })];

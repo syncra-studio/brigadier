@@ -36,7 +36,7 @@ pub(super) fn other(
     let mine = own["entries"].as_array().cloned().unwrap_or_default();
     let want = mine.first().and_then(|e| e["effort"].as_str());
     let rules = t["rules"].as_array().cloned().unwrap_or_default();
-    (all.iter().filter(|j| j["name"] != own["name"]))
+    (all.iter().filter(|j| j["name"] != own["name"] && j["name"] != jobs::IMAGES))
         .flat_map(|j| j["entries"].as_array().cloned().unwrap_or_default())
         .filter(|e| !mine.contains(e))
         .find_map(|e| {

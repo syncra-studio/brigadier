@@ -3,7 +3,6 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { ModelGroup } from "../components/composer/model-picker";
 import { cx } from "../components/cx";
 import { ErrorLine } from "../components/error-line";
-import { Select } from "../components/select";
 import { SettingsCard } from "../components/settings-card";
 import { SettingsRow } from "../components/settings-row";
 import { Switch } from "../components/switch";
@@ -140,21 +139,6 @@ function RoutingPage({
             </SettingsCard>
             <Note>{shown.notes.review}</Note>
           </SettingsSection>
-          <SettingsSection setting={ROUTING_ROWS.images.label}>
-            <SettingsCard>
-              <SettingsRow label={ROUTING_ROWS.images.label} description={ROUTING_ROWS.images.description}>
-                <Select
-                  label={ROUTING_ROWS.images.label}
-                  value={shown.images ? `${shown.images.agent}/${shown.images.model}` : ""}
-                  options={[{ value: "", label: "Automatic" }, ...drawing(groups)]}
-                  onChange={(key) => {
-                    const at = key.indexOf("/");
-                    void change({ ...shown, images: key ? { agent: key.slice(0, at), model: key.slice(at + 1) } : null });
-                  }}
-                />
-              </SettingsRow>
-            </SettingsCard>
-          </SettingsSection>
           <Rules rules={shown.rules} groups={groups} note={shown.notes.rules} onSave={(rules) => void change({ ...shown, rules })} />
           <YourResults results={results} groups={groups} />
         </div>
@@ -162,10 +146,6 @@ function RoutingPage({
     </SettingsPage>
   );
 }
-
-/** Only the models that make images, by `agent/model` [D298]. */
-const drawing = (groups: ModelGroup[]) =>
-  groups.flatMap((group) => group.models.filter((model) => model.draws).map((model) => ({ value: `${group.provider}/${model.id}`, label: model.name, hint: group.label })));
 
 /** A grey line under a card. */
 export function Note({ children }: { children: string }) {
