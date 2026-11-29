@@ -43,18 +43,25 @@ export function useStrip() {
   const members = (group: string) => tabs.filter((tab) => tab.group === group);
   const groupOf = (id: string) => groups.find((group) => group.id === tabs.find((tab) => tab.id === id)?.group);
   // Closing the tab in front shows its neighbour, else Chat.
+  const [closing, setClosing] = useState<ReadonlySet<string>>(new Set());
+  // A closed tab slides shut first, as the app's (CLOSING_MS); the one in front passes to its neighbour, else Chat.
   const close = (ids: string[]) => {
     const left = tabs.filter((tab) => !ids.includes(tab.id));
     if (ids.includes(active)) {
       const at = tabs.findIndex((tab) => tab.id === active);
       setActive(left[Math.min(at, left.length - 1)]?.id ?? "chat");
     }
-    setTabs(left);
+    setClosing((now) => new Set([...now, ...ids]));
+    setTimeout(() => {
+      setTabs((now) => now.filter((tab) => !ids.includes(tab.id)));
+      setClosing((now) => new Set([...now].filter((id) => !ids.includes(id))));
+    }, 200);
   };
   return {
     tabs,
+    closing,
     // The tabs the strip shows, for their widths: a folded group's but the one in front are hidden.
-    shown: tabs.filter((tab) => !tab.group || !folded.has(tab.group) || tab.id === active).length,
+    shown: tabs.filter((tab) => !closing.has(tab.id) && (!tab.group || !folded.has(tab.group) || tab.id === active)).length,
     groups: groups.filter((group) => members(group.id).length > 0),
     active,
     folded,
@@ -105,15 +112,32 @@ export function TabIcon({ tab }: { tab: Tab }) {
   return <Globe className="size-icon-md shrink-0" />;
 }
 
-/** One tab, the app's own look: icon, title, "Your turn" while its agent waits, ×. `color` draws its group's line under it. */
-export function TabView({ strip, tab, color, separator }: { strip: Strip; tab: Tab; color?: string | undefined; separator?: boolean }) {
+/** One tab, the app's own look: icon, title, "Your turn" while its agent waits, ×. `color`: its group's line under it
+ *  and a tint of it in its fill; `folded`, it shrinks out as a closed tab does, and grows back. */
+export function TabView({ strip, tab, color, separator, folded = false }: { strip: Strip; tab: Tab; color?: string | undefined; separator?: boolean; folded?: boolean }) {
   const selected = tab.id === strip.active;
+  const gone = folded || strip.closing.has(tab.id);
   return (
-    <div data-session-tab data-tab-id={tab.id} data-active={selected || undefined} data-separator={(separator && !selected) || undefined} data-agent-group={color ? "" : undefined} style={color ? ({ "--color-agent-group": color } as CSSProperties) : undefined} className={cx(TAB, LOOK(selected))}>
+    <div
+      data-session-tab
+      data-tab-id={tab.id}
+      data-active={selected || undefined}
+      data-fresh={tab.id.startsWith("new-") || undefined}
+      data-separator={(separator && !selected) || undefined}
+      data-group={color ? "" : undefined}
+      data-folded={gone || undefined}
+      aria-hidden={gone || undefined}
+      inert={gone}
+      style={color ? ({ "--group": color } as CSSProperties) : undefined}
+      className={cx(TAB, LOOK(selected))}
+    >
       <button type="button" role="tab" aria-selected={selected} title={tab.title} onClick={() => strip.select(tab.id)} className={BUTTON}>
-        <TabIcon tab={tab} />
+        {/* Waiting on the user: an amber dot on its icon, the tab's title kept whole. */}
+        <span className="relative flex shrink-0" title={tab.activity === "waiting" ? "Your turn" : undefined}>
+          <TabIcon tab={tab} />
+          {tab.activity === "waiting" && <span aria-label="Your turn" className="tg-waiting" />}
+        </span>
         <span className={cx(TITLE, TITLE_CLOSABLE)}>{tab.title}</span>
-        {tab.activity === "waiting" && <span className="shrink-0 text-xs font-medium whitespace-nowrap text-warning">Your turn</span>}
       </button>
       <button type="button" aria-label={`Close ${tab.title} tab`} onClick={() => strip.close(tab.id)} className={CLOSE}>
         <X className="size-icon-sm" />
@@ -161,8 +185,8 @@ function Page({ strip, tips }: { strip: Strip; tips: string[] }) {
   );
 }
 
-/** Draws a variant: `Strip` its tabs after Chat; `Under` a row below the bar (B's); `Rail` beside the page (C's). */
-export function show({ Tabs, Under, Rail, tips }: { Tabs: (props: { strip: Strip }) => ReactNode; Under?: (props: { strip: Strip }) => ReactNode; Rail?: (props: { strip: Strip }) => ReactNode; tips: string[] }) {
+/** Draws a variant: `Tabs` its tabs after Chat, `count` how many show, for their widths; `Under` a row below the bar (B's); `Rail` beside the page (C's). */
+export function show({ Tabs, Under, Rail, tips, count = (strip) => strip.shown }: { Tabs: (props: { strip: Strip }) => ReactNode; Under?: (props: { strip: Strip }) => ReactNode; Rail?: (props: { strip: Strip }) => ReactNode; tips: string[]; count?: (strip: Strip) => number }) {
   function Frame() {
     const strip = useStrip();
     return (
@@ -206,7 +230,7 @@ export function show({ Tabs, Under, Rail, tips }: { Tabs: (props: { strip: Strip
           </div>
           <header data-slot="session-tabs" data-settled data-ruled className="app-drag titlebar-clear session-tab-bar fixed start-0 end-2 top-0 flex h-tab-bar items-center gap-2">
             <div className="@container flex min-w-0 flex-1 items-center gap-2 self-stretch">
-              <div role="tablist" aria-label="Tabs" data-count={strip.shown + 1} data-groups={strip.groups.length} className="session-tab-list app-no-drag flex h-8 min-w-0 items-center">
+              <div role="tablist" aria-label="Tabs" data-count={count(strip) + 1} data-groups={strip.groups.length} className="session-tab-list app-no-drag flex h-8 min-w-0 items-center">
                 <ChatTabView strip={strip} />
                 <div className="tab-scroll scroll-edge-fade-x hide-scrollbar flex min-w-0 items-center self-stretch overflow-x-auto">
                   <Tabs strip={strip} />

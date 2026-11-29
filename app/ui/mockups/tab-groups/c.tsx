@@ -8,7 +8,7 @@ import { DropdownMenuItem, DropdownMenuSeparator } from "../../src/components/me
 import { NavList, NavRow } from "../../src/components/nav";
 import { store } from "../../src/onboarding/api";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../../src/components/tooltip";
-import { Plus, Spinner, X } from "../../src/icons";
+import { Plus, X } from "../../src/icons";
 import { activityOf, countOf, type Group, show, type Strip, TabIcon, TabView } from "./fake";
 
 /** The group the strip shows; null for all of them. */
@@ -16,8 +16,8 @@ const shown = store<string | null>("mockup");
 
 function Tabs({ strip }: { strip: Strip }) {
   const id = shown.use();
-  const tabs = strip.tabs.filter((tab) => !tab.group || id === null || tab.group === id);
-  return tabs.map((tab, at) => <TabView key={tab.id} strip={strip} tab={tab} color={strip.groupOf(tab.id)?.color} separator={tabs[at + 1]?.id !== strip.active} />);
+  // Another group's tabs slide shut as the open one's slide out, so switching moves the strip, never jumps it.
+  return strip.tabs.map((tab, at) => <TabView key={tab.id} strip={strip} tab={tab} color={strip.groupOf(tab.id)?.color} folded={Boolean(tab.group && id !== null && tab.group !== id)} separator={strip.tabs[at + 1]?.id !== strip.active} />);
 }
 
 function GroupRow({ strip, group }: { strip: Strip; group: Group }) {
@@ -37,12 +37,15 @@ function GroupRow({ strip, group }: { strip: Strip; group: Group }) {
       <ContextMenu>
         <ContextMenuTrigger render={<div />}>
           <Tooltip>
-            <TooltipTrigger delay={400} render={<NavRow data-active={open || undefined} onClick={pick} />}>
-              <span aria-hidden className="size-2.5 shrink-0 rounded-sm bg-(--group)" />
+            <TooltipTrigger delay={400} render={<NavRow data-open={open || undefined} data-activity={activity} onClick={pick} className="tg-rail-group" />}>
+              <span aria-hidden className="tg-rail-swatch">
+                <span className="tg-dot" />
+              </span>
               <span className="min-w-0 flex-1 truncate">{group.name}</span>
-              {activity === "working" && <Spinner className="size-icon-sm text-(--group)" />}
               {activity === "waiting" && <span className="text-xs font-medium text-warning">Your turn</span>}
-              <span className="text-xs text-muted-foreground tabular-nums">{tabs.length}</span>
+              <span key={tabs.length} className="tg-rail-count">
+                {tabs.length}
+              </span>
             </TooltipTrigger>
             {!open && (
               <TooltipContent side="right" align="start" className="flex-col items-start text-start">
@@ -75,7 +78,8 @@ function GroupRow({ strip, group }: { strip: Strip; group: Group }) {
           </DropdownMenuItem>
         </ContextMenuContent>
       </ContextMenu>
-      {open && (
+      {/* Its tabs under it, their room opening and shutting as it opens and closes. */}
+      <div className="tg-rail-tabs" data-open={open || undefined} inert={!open}>
         <NavList className="ms-4 mt-px border-s-2 border-(--group) ps-1">
           {tabs.map((tab) => (
             <li key={tab.id}>
@@ -93,7 +97,7 @@ function GroupRow({ strip, group }: { strip: Strip; group: Group }) {
             </NavRow>
           </li>
         </NavList>
-      )}
+      </div>
     </li>
   );
 }
@@ -103,7 +107,7 @@ function Rail({ strip }: { strip: Strip }) {
   const loose = strip.tabs.filter((tab) => !tab.group).length;
   return (
     <nav aria-label="Tab groups" className="flex w-60 shrink-0 flex-col gap-1 border-e border-border px-2 py-2">
-      <div className="px-2 pb-1 text-xs font-medium text-muted-foreground">Tab groups</div>
+      <div className="px-2 pb-1 text-xs font-medium text-muted-foreground">Groups</div>
       <NavList>
         <li>
           <NavRow data-active={id === null || undefined} onClick={() => shown.set(null)}>
@@ -115,7 +119,7 @@ function Rail({ strip }: { strip: Strip }) {
           <GroupRow key={group.id} strip={strip} group={group} />
         ))}
       </NavList>
-      <div className="mt-auto px-2 text-xs text-faint-foreground">{countOf(loose)} in no group, always in the strip</div>
+      <div className="mt-auto px-2 text-xs text-faint-foreground">{countOf(loose)} in no group stay in the strip</div>
     </nav>
   );
 }
@@ -123,9 +127,14 @@ function Rail({ strip }: { strip: Strip }) {
 show({
   Tabs,
   Rail,
+  // Called on each of the frame's renders, so it can follow the rail's pick.
+  count: (strip) => {
+    const open = shown.use();
+    return strip.tabs.filter((tab) => !strip.closing.has(tab.id) && (!tab.group || [null, tab.group].includes(open))).length;
+  },
   tips: [
-    "The rail names each group with its count and its agents' activity; the open one lists its tabs under it.",
-    "The strip shows Chat, the tabs in no group and the open group's only. All tabs shows every group's.",
+    "The rail names each group with its count and a dot that breathes while its agents work; the open one's tabs slide open under it.",
+    "Pick another group: its tabs slide out in the strip as the last one's slide shut. Chat and the tabs in no group stay. All tabs shows every group's.",
     "Hover a closed group for its tabs; right-click for New tab in group, Ungroup, Close group.",
   ],
 });

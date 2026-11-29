@@ -2,77 +2,344 @@
 /* The mockup pages' own classes, which theme.css doesn't scan for. */
 @source "./";
 
-/* A's chip: room for the name and its count. */
-.group-chip {
-  max-width: 12rem;
+/* A group's tab: its line along its foot, a tint of its colour in its fill. Folded or closing, it slides shut as a
+   closed tab does, at the strip's own pace, and grows back out. */
+.session-tab[data-group] {
+  background: linear-gradient(var(--group) 0 0) bottom / 100% 2px no-repeat;
+  &::after {
+    background-color: color-mix(in oklab, var(--group) 14%, var(--color-fill));
+  }
 }
-.group-chip-count {
-  flex: none;
-  min-width: 14px;
-  padding-inline: 3px;
-  border-radius: 4px;
-  background: rgb(0 0 0 / 14%);
-  font-size: 11px;
-  text-align: center;
+.session-tab[data-folded] {
+  flex-basis: 0;
+  opacity: 0;
+  overflow: hidden;
+  &::before {
+    opacity: 0;
+  }
 }
 
-/* B's stack: a tab-wide card with a second card's edge peeking above it, in its group's colour. */
-.group-stack {
-  flex-basis: 12rem;
-  & > button {
-    position: relative;
-    box-shadow: inset 2px 0 0 var(--group);
+/* A's chip, Chrome's: a rounded label in the group's colour, the group's line starting under it. */
+.tg-chip {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  align-self: stretch;
+  padding-inline: 4px 2px;
+  cursor: pointer;
+  transition: opacity var(--duration-session-tab) var(--ease-session-tab);
+  &[data-closing] {
+    opacity: 0;
   }
   &::after {
-    box-shadow:
-      0 -2px 0 -1px color-mix(in oklab, var(--group) 55%, transparent),
-      0 -4px 0 -2px color-mix(in oklab, var(--group) 30%, transparent);
-    opacity: 1;
-    background-color: color-mix(in oklab, var(--group) 10%, transparent);
+    content: "";
+    position: absolute;
+    inset-inline: 4px 0;
+    bottom: 0;
+    height: 2px;
+    border-start-start-radius: 2px;
+    border-end-start-radius: 2px;
+    background: var(--group);
+    transform-origin: left;
+    transition: transform var(--duration-session-tab) var(--ease-session-tab);
   }
-  &[data-active]::after,
-  &[data-open]::after {
-    background-color: color-mix(in oklab, var(--group) 18%, var(--color-fill));
+  /* Folded with none of its tabs out, the line goes, as Chrome's. */
+  &:not([data-joined])::after {
+    transform: scaleX(0);
+  }
+  &:focus-visible .tg-chip-face {
+    outline: 2px solid var(--color-ring);
+    outline-offset: 1px;
   }
 }
-.group-stack-name {
-  font-size: 10px;
-  font-weight: 600;
-  color: var(--group);
-  overflow: hidden;
-  white-space: nowrap;
-}
-.group-stack-count {
-  flex: none;
-  min-width: 16px;
-  padding-inline: 4px;
-  border-radius: 4px;
-  background: var(--group);
-  color: #1f1f1f;
-  font-size: 11px;
-  font-weight: 600;
-  text-align: center;
-}
-/* B's second row: the open group's tabs, its colour along its foot. */
-.group-row {
-  display: flex;
+.tg-chip-face {
+  display: inline-flex;
   align-items: center;
-  gap: calc(var(--spacing) * 2);
-  height: 40px;
-  padding-inline: calc(var(--spacing) * 3) calc(var(--spacing) * 2);
-  border-bottom: 2px solid var(--group);
-  container-type: inline-size;
-  & .session-tab-list {
-    flex: 1;
-    --session-tab-room: calc(100cqw - 16rem);
-  }
-}
-.group-row-name {
-  flex: none;
-  padding: 2px 8px;
+  gap: 5px;
+  height: 22px;
+  max-width: 11rem;
+  padding-inline: 8px;
   border-radius: 6px;
   background: var(--group);
   color: #1f1f1f;
   font-size: 12px;
-  font-weight: 500;
+  font-weight: 560;
+  white-space: nowrap;
+  transition:
+    scale 120ms var(--ease-session-tab),
+    filter 120ms var(--ease-session-tab);
+  .tg-chip:hover & {
+    filter: brightness(1.08);
+  }
+  .tg-chip:active & {
+    scale: 0.96;
+  }
+}
+.tg-chip-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* Its agents' dot: none when done, steady while one waits on the user, breathing while one works. */
+.tg-chip-dot {
+  display: none;
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: currentColor;
+  [data-activity] > .tg-chip-face > & {
+    display: block;
+  }
+  [data-activity="working"] > .tg-chip-face > & {
+    animation: tg-breathe 1.6s ease-in-out infinite;
+  }
+}
+/* "+N", folded: its room opens as the tabs shut, and it pops when an agent adds to it. */
+.tg-chip-more {
+  display: grid;
+  grid-template-columns: 0fr;
+  margin-inline-start: -5px;
+  opacity: 0;
+  transition:
+    grid-template-columns var(--duration-session-tab) var(--ease-session-tab),
+    margin var(--duration-session-tab) var(--ease-session-tab),
+    opacity var(--duration-session-tab) var(--ease-session-tab);
+  & > span {
+    overflow: hidden;
+    padding-inline: 4px;
+    border-radius: 4px;
+    background: rgb(0 0 0 / 14%);
+    font-size: 11px;
+    animation: tg-pop 260ms var(--ease-session-tab);
+  }
+  &[data-shown] {
+    grid-template-columns: 1fr;
+    margin-inline-start: 0;
+    opacity: 1;
+  }
+}
+@keyframes tg-breathe {
+  50% {
+    opacity: 0.35;
+    scale: 0.7;
+  }
+}
+@keyframes tg-pop {
+  40% {
+    scale: 1.25;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tg-chip-dot,
+  .tg-chip-more > span {
+    animation: none !important;
+  }
+}
+
+/* A tab waiting on the user: an amber dot at its icon's corner. */
+.tg-waiting {
+  position: absolute;
+  top: -2px;
+  inset-inline-end: -3px;
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--color-warning);
+  box-shadow: 0 0 0 2px var(--color-background);
+}
+
+/* A group's agents' dot in its colour: none when done, steady while one waits, breathing while one works (B, C). */
+.tg-dot {
+  display: none;
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--group);
+  [data-activity] & {
+    display: block;
+  }
+  [data-activity="working"] & {
+    animation: tg-breathe 1.6s ease-in-out infinite;
+  }
+  [data-activity="waiting"] & {
+    background: var(--color-warning);
+  }
+}
+
+/* B's card: a tab with two sheets of its group peeking above it, its fill a tint of its colour. */
+.tg-stack {
+  flex-basis: 11rem;
+  &::after {
+    opacity: 1;
+    background-color: color-mix(in oklab, var(--group) 9%, transparent);
+    box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--group) 22%, transparent);
+    transition:
+      background-color var(--duration-session-tab) var(--ease-session-tab),
+      box-shadow var(--duration-session-tab) var(--ease-session-tab);
+  }
+  &:hover::after {
+    background-color: color-mix(in oklab, var(--group) 14%, transparent);
+  }
+  &:is([data-active], [data-open])::after {
+    background-color: color-mix(in oklab, var(--group) 20%, var(--color-fill));
+    box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--group) 40%, transparent);
+  }
+  & .tab-title {
+    font-weight: 520;
+  }
+}
+.tg-stack-sheets {
+  position: absolute;
+  inset-inline: 7px;
+  top: 2px;
+  height: 4px;
+  z-index: -2;
+  border-radius: 6px 6px 0 0;
+  background: color-mix(in oklab, var(--group) 30%, transparent);
+  pointer-events: none;
+  transition: translate var(--duration-session-tab) var(--ease-session-tab);
+  &::before {
+    content: "";
+    position: absolute;
+    inset-inline: 6px;
+    top: -2px;
+    height: 4px;
+    border-radius: inherit;
+    background: color-mix(in oklab, var(--group) 16%, transparent);
+  }
+  /* Open, the sheets have gone down into the row. */
+  [data-open] > & {
+    translate: 0 3px;
+  }
+}
+.tg-stack-count {
+  flex: none;
+  min-width: 18px;
+  height: 16px;
+  padding-inline: 4px;
+  border-radius: 5px;
+  background: var(--group);
+  color: #1f1f1f;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 16px;
+  text-align: center;
+  animation: tg-pop 260ms var(--ease-session-tab);
+}
+.tg-stack-chevron {
+  opacity: 0.6;
+  transition: rotate var(--duration-session-tab) var(--ease-session-tab);
+  [data-open] & {
+    rotate: 180deg;
+  }
+}
+
+/* B's second row: slides down from the bar (its height 0 to its own), a tint of its group along it. */
+.tg-row {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition:
+    grid-template-rows var(--duration-session-tab) var(--ease-session-tab),
+    opacity var(--duration-session-tab) var(--ease-session-tab);
+  & > div {
+    min-height: 0;
+    overflow: hidden;
+  }
+  &[data-open] {
+    grid-template-rows: 1fr;
+    opacity: 1;
+  }
+  & .session-tab[data-group] {
+    background: none;
+  }
+}
+.tg-row-inner {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--spacing) * 2);
+  height: 44px;
+  padding-inline: calc(var(--spacing) * 3) calc(var(--spacing) * 2);
+  background: color-mix(in oklab, var(--group) 6%, transparent);
+  box-shadow: inset 0 -1px 0 var(--color-border), inset 0 2px 0 color-mix(in oklab, var(--group) 70%, transparent);
+  container-type: inline-size;
+  & .session-tab-list {
+    --session-tab-room: calc(100cqw - 18rem);
+  }
+}
+.tg-row-name {
+  flex: none;
+  color: var(--group);
+  font-size: 12px;
+  font-weight: 600;
+}
+.tg-row-tab > .session-tab {
+  animation: tg-rise 240ms var(--ease-session-tab) both;
+  animation-delay: calc(var(--at) * 40ms);
+}
+@keyframes tg-rise {
+  from {
+    opacity: 0;
+    translate: 0 -6px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tg-dot,
+  .tg-stack-count,
+  .tg-row-tab > .session-tab {
+    animation: none !important;
+  }
+}
+
+/* C's rail: a group's row tinted in its colour while open, its swatch carrying the agents' dot. */
+.tg-rail-group {
+  transition: background-color var(--duration-session-tab) var(--ease-session-tab);
+  &[data-open] {
+    background-color: color-mix(in oklab, var(--group) 16%, transparent);
+    color: var(--color-primary);
+  }
+}
+.tg-rail-swatch {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 4px;
+  background: var(--group);
+  & .tg-dot {
+    width: 5px;
+    height: 5px;
+    background: #1f1f1f;
+  }
+}
+.tg-rail-count {
+  font-size: var(--text-xs);
+  color: var(--color-muted-foreground);
+  font-variant-numeric: tabular-nums;
+  animation: tg-pop 260ms var(--ease-session-tab);
+}
+.tg-rail-tabs {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition:
+    grid-template-rows var(--duration-session-tab) var(--ease-session-tab),
+    opacity var(--duration-session-tab) var(--ease-session-tab);
+  & > ul {
+    min-height: 0;
+    overflow: hidden;
+  }
+  &[data-open] {
+    grid-template-rows: 1fr;
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tg-rail-count {
+    animation: none;
+  }
 }
