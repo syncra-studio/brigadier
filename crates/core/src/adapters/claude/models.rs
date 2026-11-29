@@ -118,14 +118,20 @@ fn listed(spec: &Spec, exe: &Path, cwd: &Path) -> Result<Check, String> {
         let answer = ask(json!({"subtype": "initialize"}))?;
         let usage = ask(json!({"subtype": "get_usage", "skip_behaviors": true})).ok();
         // The effort it runs each at with none asked for, as it says it applies; none where it doesn't.
-        // A set_model takes up to 2 s, so what this build of the CLI said on this plan is kept and
-        // only a model new to it is asked.
+        // A set_model takes up to 2 s, so what this build of the CLI said on this plan is kept, by
+        // model and the model it resolves to, and only a model new to it is asked.
         let key =
             stamp(exe).map(|at| format!("{at}\t{}", s(&answer, &["account", "subscriptionType"])));
-        let mut efforts = key.as_deref().map(kept_efforts).unwrap_or_default();
-        let new: Vec<&str> = (answer["models"].as_array().into_iter().flatten())
+        let kept = key.as_deref().map(kept_efforts).unwrap_or_default();
+        let wanted: Vec<(&str, String)> = (answer["models"].as_array().into_iter().flatten())
             .filter(|m| m["supportsEffort"] == true)
-            .filter_map(|m| m["value"].as_str())
+            .filter_map(|m| Some((m["value"].as_str()?, s(m, &["resolvedModel"]))))
+            .map(|(id, to)| (id, format!("{id}\t{to}")))
+            .collect();
+        let mut efforts: HashMap<String, String> = (wanted.iter())
+            .filter_map(|(id, k)| Some((id.to_string(), kept.get(k)?.clone())))
+            .collect();
+        let new: Vec<&str> = (wanted.iter().map(|(id, _)| *id))
             .filter(|id| !efforts.contains_key(*id))
             .collect();
         for id in new {
@@ -137,10 +143,14 @@ fn listed(spec: &Spec, exe: &Path, cwd: &Path) -> Result<Check, String> {
                 Err(_) => break,
             };
         }
+        let efforts_kept: HashMap<String, String> = (wanted.iter())
+            .filter_map(|(id, k)| Some((k.clone(), efforts.get(*id)?.clone())))
+            .collect();
+        let key = key.map(|key| (key, efforts_kept));
         Ok((answer, usage, efforts, key))
     })?;
-    if let Some(key) = key {
-        keep_efforts(&key, &efforts);
+    if let Some((key, kept)) = key {
+        keep_efforts(&key, &kept);
     }
     commands::keep(&answer["commands"]);
     let listed = answer["models"].as_array();
@@ -210,7 +220,7 @@ fn efforts_file() -> std::path::PathBuf {
     crate::data_dir().join("agents/claude.efforts")
 }
 
-/// The efforts kept under `key` (a build and a plan), by model id.
+/// The efforts kept under `key` (a build and a plan), by model id and the model it resolves to.
 fn kept_efforts(key: &str) -> HashMap<String, String> {
     let all: Value = (std::fs::read(efforts_file()).ok())
         .and_then(|b| serde_json::from_slice(&b).ok())

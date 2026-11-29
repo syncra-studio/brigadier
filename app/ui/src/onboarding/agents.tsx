@@ -46,9 +46,10 @@ export function useAgentSetup(list: Agent[] | undefined, online: boolean) {
     // endedKey names exactly what endedWell holds.
   }, [endedKey]);
 
+  // Closed, its line goes at once (the run as it is now, read with no probe), then the agent is checked again.
   const close = (name: string) =>
     run(["setup", name, "close"]).then(
-      () => checkOne(name),
+      () => Promise.all([checkOne(name, true), checkOne(name)]),
       (cause) => setFailed((all) => ({ ...all, [name]: errorText(cause) })),
     );
 
