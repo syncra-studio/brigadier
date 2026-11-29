@@ -86,14 +86,12 @@ pub(crate) fn resolve(
             let a = agent.clone().unwrap_or(mine);
             vec![json!({"agent": a, "model": m, "effort": effort})]
         }
-        None if images => (jobs::named(&all, jobs::IMAGES))
-            .and_then(|j| j["entries"].as_array().cloned())
-            .unwrap_or_default(),
         None => {
-            let mut list = job
-                .as_ref()
-                .and_then(|j| j["entries"].as_array().cloned())
-                .unwrap_or_default();
+            let own = match images {
+                true => jobs::named(&all, jobs::IMAGES),
+                false => job.as_ref(),
+            };
+            let mut list = (own.and_then(|j| j["entries"].as_array().cloned())).unwrap_or_default();
             // A retry's next step: the entries after the one that ran [D350].
             if let Some(ran) =
                 flags("job-after").and_then(|x| serde_json::from_str::<Value>(&x).ok())
