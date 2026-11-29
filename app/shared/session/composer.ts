@@ -109,7 +109,7 @@ export const notSetUp = (label: string, unavailable?: string | null) =>
   unavailable === "install" ? `${label} isn't installed. Install it and its models show here.` : `${label} isn't signed in. Sign in and its models show here.`;
 export const noMatch = (needle: string) => `No models match “${needle}”`;
 export const noFast = (name: string) => `${name} has no fast tier`;
-export const showOlder = (older: boolean, hidden: number) => (older ? "Show less" : `Show ${hidden} more`);
+export const showOlder = (hidden: number) => `Older models · ${hidden}`;
 /** Another agent picked while a turn runs: it takes over as the turn ends, or now. */
 export const afterTurn = (name: string, going: boolean) => (going ? `Switching to ${name}…` : `${name} after this turn`);
 export const couldntSwitch = (why: string) => `Couldn't switch now: ${why}`;

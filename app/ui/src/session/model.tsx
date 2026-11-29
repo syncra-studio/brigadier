@@ -120,7 +120,7 @@ export function useSessionModel(id: string, row: ModelRow | undefined, offline: 
   };
   useEffect(() => {
     // Home opens this view before Rust has made the session and its worktree: until then the last list names its model.
-    if (!offline && starting) run(["models"]).then((reply) => setGroups((now) => now ?? asGroups(reply.groups)), () => {});
+    if (!offline && starting) run(["models", "--older"]).then((reply) => setGroups((now) => now ?? asGroups(reply.groups)), () => {});
     if (!offline && !starting) load();
     return () => { asked.current++; };
   }, [id, offline, starting]);

@@ -20,7 +20,7 @@ export type Model = {
   draws?: boolean | null;
   /** What its fast tier offers, where it has one: the Fast switch's tip. */
   fast?: string | null;
-  /** An older model its CLI still offers beside a newer one: it waits behind Show more. */
+  /** An older model its CLI still offers beside a newer one: it waits under Older models. */
   legacy?: boolean;
 };
 
@@ -50,7 +50,7 @@ export type ModelChoice = { provider: string; model: string; effort: string | nu
 export const effortOf = (model: Model, provider: string, value: ModelChoice, inUse: boolean, clicked?: string): string | null =>
   clicked ?? (inUse ? value.effort : provider === value.provider && value.effort && model.efforts.includes(value.effort) ? value.effort : (model.defaultEffort ?? null));
 
-/** An older model, behind Show more: unless it's the one in use or starred. */
+/** An older model, under Older models: unless it's the one in use or starred. */
 export const isOld = (model: Model, inUse: boolean, starred: boolean): boolean => model.legacy === true && !inUse && !starred;
 
 const FAVORITES = "favorite-models";
@@ -139,8 +139,8 @@ export function pickLine(groups: ModelGroup[] | null, row: ModelRow | undefined,
  * replaces it (`fresh`, then `refreshed`); `failed` only for the fresh one.
  */
 export function loadModels(run: Runner, id: string, on: { list: (groups: ModelGroup[], fresh: boolean) => void; refreshed?: () => void; failed: (cause: unknown) => void }): void {
-  run(["models", "--session", id]).then((reply) => on.list(asGroups(reply.groups), false), () => {});
-  run(["models", "--session", id, "--fresh"]).then((reply) => {
+  run(["models", "--session", id, "--older"]).then((reply) => on.list(asGroups(reply.groups), false), () => {});
+  run(["models", "--session", id, "--older", "--fresh"]).then((reply) => {
     on.list(asGroups(reply.groups), true);
     on.refreshed?.();
   }, on.failed);
@@ -158,7 +158,8 @@ export function startModel(picked: ModelChoice | null | undefined, last: Pick<Mo
   const has = (choice: ModelChoice | null | undefined): choice is ModelChoice =>
     Boolean(choice && groups?.some((group) => !group.unavailable && group.provider === choice.provider && group.models.some((each) => each.id === choice.model)));
   const lastChoice = last?.model ? { provider: last.backend, model: last.model, effort: last.effort ?? null } : null;
-  const offered = groups?.filter((group) => !group.unavailable).flatMap((group) => group.models.map((each) => ({ group, each })));
+  // Older models last, so none is a new chat's first.
+  const offered = groups?.filter((group) => !group.unavailable).flatMap((group) => group.models.map((each) => ({ group, each }))).toSorted((a, b) => Number(a.each.legacy ?? false) - Number(b.each.legacy ?? false));
   const first = offered?.find(({ each }) => (each as { local?: boolean }).local) ?? offered?.[0];
   const firstChoice = first && { provider: first.group.provider, model: first.each.id, effort: first.each.defaultEffort ?? null };
   return fresh ? ([picked, lastChoice, firstChoice].find(has) ?? null) : (picked ?? lastChoice ?? firstChoice ?? null);

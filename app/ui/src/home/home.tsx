@@ -91,7 +91,7 @@ export function HomeDraft() {
       setListed((now) => !fresh && now && now.project === id && now.trusted === trusted ? now : { project: id, trusted, groups: asGroups(reply.groups) as LevelGroup[], fresh });
       if (fresh) setListError(null);
     };
-    const models = id ? ["models", "--project", id] : ["models"];
+    const models = id ? ["models", "--project", id, "--older"] : ["models", "--older"];
     run(models).then((reply) => land(reply, false), () => {});
     run([...models, "--fresh"]).then(
       (reply) => {
