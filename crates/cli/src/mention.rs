@@ -195,9 +195,10 @@ pub fn paths_in(
             .strip_prefix("~/")
             .map_or_else(|| asked.to_string(), |rest| format!("{home}/{rest}"));
         // `../a.png` is from the checkout's root, as the agent's own folder: outside it, a path like any other.
-        let whole = match whole.split('/').any(|part| part == "..") && !whole.starts_with('/') {
-            true if !root.is_empty() => upped(&format!("{root}{whole}")),
-            _ => whole,
+        let up = whole.split('/').any(|part| part == "..");
+        let whole = match up && !whole.starts_with('/') && !root.is_empty() {
+            true => format!("{root}{whole}"),
+            false => whole,
         };
         if only && whole.starts_with('/') {
             continue;
@@ -209,6 +210,8 @@ pub fn paths_in(
             .filter(|_| whole.starts_with('/'))
             .and_then(|(up, name)| Some(brigadier_frames::canonical(up).ok()?.join(name)))
             .map_or_else(|| whole.clone(), |p| p.display().to_string());
+        // Its `..` as the disk reads them, a link on the way followed first.
+        let whole = if up { real.clone() } else { whole };
         if whole.starts_with('/') && (root.is_empty() || !real.starts_with(&root)) {
             if let Ok(meta) = std::fs::metadata(&whole) {
                 let image = !meta.is_dir() && shown(Path::new(&whole));
@@ -225,7 +228,8 @@ pub fn paths_in(
         let mut named = all
             .iter()
             .filter(|f| !f.2 && f.1.rsplit('/').next() == Some(want));
-        let alone = named.next().filter(|_| named.next().is_none());
+        // A bare name only: `./a.txt` and `/root/a.txt` name the root's, never another folder's.
+        let alone = (named.next()).filter(|_| named.next().is_none() && !asked.contains('/'));
         let there = || {
             let at = git::inside(plain?, want).ok()?;
             // Only a file or folder: a pipe's read would never end.
@@ -253,23 +257,34 @@ pub fn paths_in(
     json!({"ok": true, "found": found})
 }
 
-/// An absolute path with its `..` and `.` parts taken out, by name alone: no link is followed.
-fn upped(path: &str) -> String {
-    let mut parts: Vec<&str> = Vec::new();
-    for part in path.split('/').filter(|part| !part.is_empty() && *part != ".") {
-        match part {
-            ".." => drop(parts.pop()),
-            _ => parts.push(part),
-        }
-    }
-    format!("/{}", parts.join("/"))
-}
-
 #[cfg(test)]
 mod tests {
+    use super::*;
+
     #[test]
-    fn upped_takes_parent_parts_out() {
-        assert_eq!(super::upped("/a/b/../c.png"), "/a/c.png");
-        assert_eq!(super::upped("/a/./b/../../../c"), "/c");
+    #[cfg(unix)]
+    fn dots_after_a_link_read_as_the_disk_and_a_dotted_name_is_the_roots_own() {
+        let top = std::env::temp_dir().join(format!("brigadier-paths-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&top);
+        for dir in ["far/child", "root/nested", "root/sub"] {
+            std::fs::create_dir_all(top.join(dir)).unwrap();
+        }
+        for file in ["far/wrong.png", "root/wrong.png", "root/nested/ghost.txt", "root/a.txt", "outside.png"] {
+            std::fs::write(top.join(file), "").unwrap();
+        }
+        std::os::unix::fs::symlink("../far/child", top.join("root/jump")).unwrap();
+        let top = brigadier_frames::canonical(&top).unwrap();
+        let checkout = Checkout { root: top.join("root"), git_dir: top.join("root/.git"), worktree: false };
+        let listed = ["wrong.png", "nested/ghost.txt", "a.txt"].map(|f| (0, f.to_string(), false));
+        let root = top.join("root").display().to_string();
+        let asked = ["jump/../wrong.png", "./ghost.txt", "ghost.txt", "sub/../a.txt", "../outside.png"];
+        let req = json!({"owner": "", "paths": asked.into_iter().chain([&*format!("{root}/ghost.txt")]).collect::<Vec<_>>()});
+        let found = &paths_in(&top, &req, Some(&checkout), Some(&listed), false)["found"];
+        assert_eq!(found["jump/../wrong.png"]["at"], top.join("far/wrong.png").display().to_string());
+        assert_eq!(found["ghost.txt"]["path"], "nested/ghost.txt");
+        assert!(found["./ghost.txt"].is_null() && found[format!("{root}/ghost.txt")].is_null());
+        assert_eq!(found["sub/../a.txt"]["path"], "a.txt");
+        assert_eq!(found["../outside.png"]["outside"], true);
+        std::fs::remove_dir_all(&top).unwrap();
     }
 }

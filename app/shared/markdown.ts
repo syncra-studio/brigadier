@@ -202,15 +202,17 @@ const ODD = String.raw`${OTHER}\uD800-\uDFFF\u2190-\u2BFF`;
 // A folder isn't linked when such a name follows its `/`: never a file's parent for the file.
 const END = String.raw`(?![${ODD}])`;
 // Nor is a path that goes on in such letters, or `#`, `%` or a bracket, to a `.png` or a `/` of its own (`abc中.png`,
-// `a😀.png`, `x#test.png`, `a(b).png`, `a[b].png`), or one that begins right after them (`项目/tmp/a.png`): never a file's
+// `a😀.png`, `x#test.png`, `a(b).png`, `a[b.png].png`), or one that begins right after them (`项目/tmp/a.png`): never a file's
 // neighbour `abc`, or `/tmp/a.png`, for the file. What only follows it (`src/a.ts文件。`, `a.ts#L12`) leaves it a link.
-const ON = String.raw`[${ODD}#%(\[][${ODD}\w@#%()\[\]-]*(?:\.|\/)[\w@-]`;
+const ON = String.raw`[${ODD}#%()\[\]][${ODD}\w@#%()\[\]-]*(?:\.|\/)[\w@-]`;
+// A folder on the way: a name, `..` or `.`.
+const DIR = String.raw`(?:${SEG}|\.\.?)`;
 /**
  * A word an answer may name, in its text or as a whole inline code: a PR (#12), a session's id, a path (`/abs/a.ts`,
- * `~/a.png`, `src/a.ts:12`, `docs/`), a `/` command or skill, a file's bare name (README.md).
+ * `~/a.png`, `src/a.ts:12`, `../a.png`, `docs/`), a `/` command or skill, a file's bare name (README.md).
  */
 export const WORD = new RegExp(
-  String.raw`(?<![${L}/#.:@~%-])(#\d+|s(?:-[a-z0-9]+){2}|~\/(?:${SEG}\/)*(?:${SEG}|${SEG}\/${END})(?::\d+){0,2}|(?:(?<![${OTHER}])\/)?(?:${SEG}\/)+(?:${SEG}|${END})(?::\d+){0,2}|(?<![${OTHER}])\/\w[\w:-]*(?:\.[\w-]+)*|[${L}@-]+(?:\.[${L}@-]+)+(?::\d+){0,2})(?![${L}/@-]|${ON})`,
+  String.raw`(?<![${L}/#.:@~%-])(#\d+|s(?:-[a-z0-9]+){2}|~\/(?:${SEG}\/)*(?:${SEG}|${SEG}\/${END})(?::\d+){0,2}|(?:(?<![${OTHER}])\/)?(?:${DIR}\/)+(?:${SEG}|${END})(?::\d+){0,2}|(?<![${OTHER}])\/\w[\w:-]*(?:\.[\w-]+)*|[${L}@-]+(?:\.[${L}@-]+)+(?::\d+){0,2})(?![${L}/@-]|${ON})`,
   "g",
 );
 
@@ -262,7 +264,7 @@ const pathish = (word: string) => !word.startsWith("#") && (word.includes(".") |
  * space or the bracket that closes the link, the target's own pairs kept, as Markdown reads it. A `//host/…` one is a
  * web address, never a path.
  */
-const ENTITY: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" };
+const ENTITY: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: "\u00a0" };
 // A `<…>` target, a `\>` inside it its own.
 const ANGLED = /^<((?:\\.|[^>\n\\])+)>/;
 function linkTargets(text: string): string[] {
@@ -273,8 +275,12 @@ function linkTargets(text: string): string[] {
   const read = (target: string) =>
     target
       .replace(/\\([!-/:-@\[-`{-~])/g, "$1")
-      .replace(/&(?:(amp|lt|gt|quot|apos)|#x([\da-f]{1,6})|#(\d{1,7}));/gi, (whole, name?: string, hex?: string, dec?: string) => (name ? (ENTITY[name] ?? whole) : point(hex ? parseInt(hex, 16) : Number(dec))));
-  const add = (target: string) => target && !target.startsWith("//") && found.push(linkPath(read(target)));
+      .replace(/&(?:(amp|lt|gt|quot|apos|nbsp)|#x([\da-f]{1,6})|#(\d{1,7}));/gi, (whole, name?: string, hex?: string, dec?: string) => (name ? (ENTITY[name] ?? whole) : point(hex ? parseInt(hex, 16) : Number(dec))));
+  // `file://host/a.png` is another machine's, as `//host/a.png` is.
+  const add = (target: string) => {
+    const path = target && !target.startsWith("//") ? linkPath(read(target)) : "";
+    if (path && !path.startsWith("//")) found.push(path);
+  };
   for (let at = text.indexOf("]("); at >= 0; at = text.indexOf("](", at + 2)) {
     let from = at + 2;
     while (text.charCodeAt(from) <= 32) from++;
@@ -288,8 +294,8 @@ function linkTargets(text: string): string[] {
     }
     add(angled ? angled[1]! : text.slice(from, end));
   }
-  // A reference's own line, `[1]: <file:///tmp/my photo.png>`, its target on that line or the next.
-  for (const match of text.matchAll(/^ {0,3}\[[^\]\n]+\]:[ \t]*\n?[ \t]*(?:<((?:\\.|[^>\n\\])+)>|(\S+))/gm)) add(match[1] ?? match[2]!);
+  // A reference's own line, `[1]: <file:///tmp/my photo.png>`, in a quote too, its target on that line or the next.
+  for (const match of text.matchAll(/^(?: {0,3}>)* {0,3}\[[^\]\n]+\]:[ \t]*\n?[ \t]*(?:<((?:\\.|[^>\n\\])+)>|(\S+))/gm)) add(match[1] ?? match[2]!);
   return found;
 }
 
