@@ -389,5 +389,27 @@ export function mergePage(session: Session, frame: Record<string, any>, before: 
   return { session: { ...session, before, after, items, turns, work: join(session.work ?? [], frame.work as Work[], (each) => each.turnId) }, touch };
 }
 
-/** The morning report's lists: what is done and how it's known, what isn't, each decision taken for the user. */
-export const MORNING_WORDS = { done: "Done, with proof", left: "Not done", decided: "Decided for you" } as const;
+/** The morning report's lists: what is done and how it's known, what isn't, each decision taken for the user; their rows' words. */
+export const MORNING_WORDS = {
+  done: "Done, with proof",
+  left: "Not done",
+  decided: "Decided for you",
+  decisions: (count: number) => `${count} ${count === 1 ? "decision" : "decisions"} made while you were away`,
+  changing: "Changing",
+  changingCount: (count: number) => `${count} changing`,
+  next: "Next step",
+  ask: "Ask for it",
+  asked: "In the composer · Take out",
+  instead: "Instead, it could",
+  change: "Change to this",
+  keep: "Keep as decided",
+} as const;
+
+/** The report's outcome: its summary's first sentence, the rest being the agent's last message above the card. */
+export const morningOutcome = (summary: string): string => summary.match(/^.+?[.;](?=\s|$)/s)?.[0].replace(/;$/, ".") ?? summary;
+
+type Report = Extract<Item, { kind: "overnight"; moment: "report" }>;
+/** What changing a decision puts in the composer: readable on its own. */
+export const changeWords = (each: Report["decided"][number]): string => `Change last night's decision\nWas: ${each.title}\nNow: ${each.other}`;
+/** What asking for a part not done puts there. */
+export const nextWords = (each: Report["left"][number]): string => `Finish: ${each.title}\n${each.next}`;

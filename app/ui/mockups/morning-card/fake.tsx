@@ -89,44 +89,44 @@ function ComposerBox({ words }: { words: string[] }) {
   );
 }
 
-function Column({ width, Card }: { width: number; Card: () => ReactNode }) {
+function Column({ width, Card, bare }: { width: number; Card: () => ReactNode; bare?: boolean }) {
   const [words, setWords] = useState<string[]>([]);
   const put = (text: string) => setWords((all) => (all.includes(text) ? all : [...all, text]));
   const take = (text: string) => setWords((all) => all.filter((one) => one !== text));
   return (
     <section className="flex w-full flex-col" style={{ maxWidth: width }}>
       <p className="mb-3 text-xs text-muted-foreground">
-        {width === 600 ? "Narrow thread, first rows open" : "Wide thread"} · {width}px
+        {width === 600 ? (bare ? "Narrow thread" : "Narrow thread, first rows open") : "Wide thread"} · {width}px
       </p>
       <div className="rounded-overlay border border-dashed border-divider px-6 py-5">
         <p className="mb-4 text-sm text-muted-foreground italic">…the agent's last message, which says all of it, ends here.</p>
-        <LabeledDivider role="status">
+        {!bare && <LabeledDivider role="status">
           <span className="min-w-0 text-center">
             <span className="me-2 w-icon-sm cap-box">
               <Sun className="size-icon-sm" />
             </span>
             {NIGHT.back === false ? "Ended" : "Back"} at {hhmm(NIGHT.at)}, after {hours(NIGHT.ms)}
           </span>
-        </LabeledDivider>
+        </LabeledDivider>}
         <Opened.Provider value={width === 600}>
           <Composer.Provider value={{ words, put, take }}>
             <Card />
           </Composer.Provider>
         </Opened.Provider>
-        <ComposerBox words={words} />
+        {!bare && <ComposerBox words={words} />}
       </div>
     </section>
   );
 }
 
-/** Draws a variant's card in both widths. */
-export function show(name: string, Card: () => ReactNode) {
+/** Draws a variant's card in both widths; `bare` for the real card, which draws its own line and fills the real composer. */
+export function show(name: string, Card: () => ReactNode, { bare = false } = {}) {
   createRoot(document.getElementById("root")!).render(
     <main className="flex min-h-screen flex-col gap-6 p-8">
       <h1 className="text-sm text-muted-foreground">Good morning card · {name}</h1>
       <div className="flex flex-wrap items-start gap-10">
-        <Column width={600} Card={Card} />
-        <Column width={736} Card={Card} />
+        <Column width={600} Card={Card} bare={bare} />
+        <Column width={736} Card={Card} bare={bare} />
       </div>
     </main>,
   );

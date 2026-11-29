@@ -4,7 +4,7 @@
 import { type ReactNode, useSyncExternalStore } from "react";
 import { Linking, Pressable, StyleSheet, Text, View } from "react-native";
 import { exchangeWords, HOPS_STOPPED, peerExchange, peerOf, RATE_STOPPED, sessionSendWords, UNSURE } from "../../../../app/shared/peers";
-import { type Item, MORNING_WORDS } from "../../../../app/shared/thread";
+import { type Item, MORNING_WORDS, morningOutcome } from "../../../../app/shared/thread";
 import { duration, FORKED_FROM, forkedAfter, forkedSource, hhmm, IMAGE_WORDS, type MockupMoment, mockupName, mockupWords, STARTED_STATUS, startedStatus, startedWords, startError, startFailed, tooBigToCopy } from "../../../../app/shared/words";
 import { BranchAlt, Chat, Check, Clock, ImageSquare, Moon, Shuffle, Sun, XCircleFilled } from "../../../../app/ui/src/icons";
 import { lists, thread } from "../../mac/mac";
@@ -12,7 +12,7 @@ import { sheet } from "../../sheets/Sheets";
 import { color, fontWeight, radius, space, spacing, text } from "../../theme";
 import { ThreadImage } from "../Image";
 import { Markdown } from "../Markdown";
-import { Divider, ErrorLine, Glyph, Line, Live, Opening, s } from "./parts";
+import { Chevron, Divider, ErrorLine, Glyph, Line, Live, Opening, s, useKept } from "./parts";
 
 const rowsNow = () => lists.get().rows;
 const useRows = () => useSyncExternalStore(lists.subscribe, rowsNow);
@@ -116,23 +116,22 @@ export function OvernightRow({ item }: { item: Overnight }) {
   return item.moment === "started" ? <Divider icon={Moon}>Overnight since {hhmm(item.at)}</Divider> : <Morning item={item} />;
 }
 
-/** A part of the card: its mark, its words, opening to its proof; what can be done about it is the Mac's, said quietly. */
-function Part({ mark, title, line, more, after, keep }: { mark: ReactNode; title: string; line?: string; more?: string | null; after?: string | null; keep: string }) {
-  const body = (
-    <>
-      <View style={st.mark}>{mark}</View>
-      <View style={st.rowText}>
-        <Text style={[text.label, { fontWeight: fontWeight.medium, color: color.foreground }]}>{title}</Text>
-        {line ? <Text style={[text.xs, { color: color.quietForeground }]}>{line}</Text> : null}
-        {after ? <Text style={[text.xs, { color: color.rowObject }]}>{after}</Text> : null}
-      </View>
-    </>
-  );
-  if (!more) return <View style={st.part}>{body}</View>;
+/**
+ * A part of the card in one line: its mark, its title cut to one line, opening to the whole title and its proof, as
+ * the desktop's overnight-row. `end` is a few words after the title; `flush` leaves the opened part its own padding.
+ */
+function Row({ keep, mark, title, end, flush, children }: { keep: string; mark?: ReactNode; title: string; end?: string | null; flush?: boolean; children: ReactNode }) {
+  const [open, setOpen] = useKept(keep);
   return (
-    <Opening keep={keep} label={title} detail={<View style={st.more}><Markdown text={more} keep={keep} style={{ ...text.label, color: color.mutedForeground }} /></View>}>
-      <View style={[st.part, st.grow]}>{body}</View>
-    </Opening>
+    <View>
+      <Pressable accessibilityRole="button" accessibilityLabel={title} accessibilityState={{ expanded: open }} onPress={() => setOpen(!open)} style={({ pressed }) => [st.part, pressed && { opacity: 0.6 }]}>
+        {mark ? <View style={st.mark}>{mark}</View> : null}
+        <Text style={[text.label, st.grow, { color: color.foreground }, open && { fontWeight: fontWeight.medium }]} numberOfLines={open ? undefined : 1}>{title}</Text>
+        {end ? <Text style={[text.xs, st.badge]}>{end}</Text> : null}
+        <Chevron open={open} />
+      </Pressable>
+      {open && <View style={flush ? st.flush : [st.more, !mark && { paddingLeft: space(4) }]}>{children}</View>}
+    </View>
   );
 }
 
@@ -148,35 +147,29 @@ const Rows = ({ children }: { children: ReactNode[] }) => (
   </>
 );
 
-/** A list of the card. */
-function List({ title, count, children }: { title: string; count: number; children: ReactNode[] }) {
-  return (
-    <View>
-      <Text style={[text.label, { color: color.mutedForeground, paddingHorizontal: space(4), paddingTop: space(3), paddingBottom: space(2) }]}>{title} {count}</Text>
-      <Rows>{children}</Rows>
-    </View>
-  );
-}
+/** A list's heading in the card: its words and count. */
+const Heading = ({ title, count }: { title: string; count?: number }) => (
+  <Text style={[text.xs, { fontWeight: fontWeight.medium, color: color.mutedForeground, paddingHorizontal: space(4), paddingTop: space(4), paddingBottom: space(1.5) }]}>
+    {title}
+    {count !== undefined ? ` ${count}` : ""}
+  </Text>
+);
 
-/** The morning: what is done and how it's known, what isn't, and each decision taken for the user. Review changes is the Mac's. */
+const Quiet = ({ children }: { children: string }) => <Text style={[text.label, { color: color.mutedForeground }]}>{children}</Text>;
+
+/** What could be done about a part, labelled; doing it is the Mac's. */
+const Then = ({ label, words }: { label: string; words: string }) => (
+  <View style={st.then}>
+    <Text style={[text.xs, { fontWeight: fontWeight.medium, color: color.foreground }]}>{label}</Text>
+    <Quiet>{words}</Quiet>
+  </View>
+);
+
+/**
+ * The morning: the outcome in a sentence, then what isn't done, the night's decisions folded into one row, and what's
+ * done, each part one line opening to its proof. Review changes, asking for a next step and changing a decision are the Mac's.
+ */
 function Morning({ item }: { item: Report }) {
-  const sections = [
-    item.done.length > 0 && (
-      <List key="done" title={MORNING_WORDS.done} count={item.done.length}>
-        {item.done.map((each, at) => <Part key={at} keep={`${item.id}:done:${at}`} mark={<Check className={`${MARK} text-success`} />} title={each.title} line={each.proof} more={each.more} />)}
-      </List>
-    ),
-    item.left.length > 0 && (
-      <List key="left" title={MORNING_WORDS.left} count={item.left.length}>
-        {item.left.map((each, at) => <Part key={at} keep={`${item.id}:left:${at}`} mark={<XCircleFilled className={`${MARK} text-warning`} />} title={each.title} line={each.why} after={each.next} />)}
-      </List>
-    ),
-    item.decided.length > 0 && (
-      <List key="decided" title={MORNING_WORDS.decided} count={item.decided.length}>
-        {item.decided.map((each, at) => <Part key={at} keep={`${item.id}:decided:${at}`} mark={<Shuffle className={`${MARK} text-muted-foreground`} />} title={each.title} line={each.why} after={each.other} />)}
-      </List>
-    ),
-  ].filter(Boolean);
   return (
     <View>
       <Divider icon={Sun}>{item.back === false ? "Ended" : "Back"} at {hhmm(item.at)}, after {duration(item.ms)}</Divider>
@@ -184,19 +177,56 @@ function Morning({ item }: { item: Report }) {
         <View style={st.head}>
           <View style={{ gap: space(1) }}>
             <Text style={[text["2xl"], { color: color.foreground }]} accessibilityRole="header">Good morning</Text>
-            <Text style={[text.sm, { color: color.timelineTitle }]}>{item.summary}</Text>
+            <Text style={[text.sm, { color: color.timelineTitle }]}>{morningOutcome(item.summary)}</Text>
           </View>
-          <View style={st.facts}>
-            {item.url ? (
+          {item.url ? (
+            <View style={st.facts}>
               <Pressable accessibilityRole="link" onPress={() => void Linking.openURL(item.url!)} style={st.try}>
                 <Text style={[text.sm, { fontWeight: fontWeight.medium, color: color.foreground }]}>Try it</Text>
               </Pressable>
-            ) : null}
-            <Text style={[text.xs, { color: color.mutedForeground }]}>{item.facts.join(" · ")}</Text>
-          </View>
+            </View>
+          ) : null}
+          {item.facts.length > 0 ? <Text style={[text.xs, { color: color.mutedForeground }]}>{item.facts.join(" · ")}</Text> : null}
         </View>
-        {sections.length > 0 && <View style={st.rule} />}
-        <Rows>{sections}</Rows>
+        {item.left.length > 0 && (
+          <View>
+            <Heading title={MORNING_WORDS.left} count={item.left.length} />
+            {item.left.map((each, at) => (
+              <Row key={at} keep={`${item.id}:left:${at}`} mark={<XCircleFilled className={`${MARK} text-warning`} />} title={each.title}>
+                <Quiet>{each.why}</Quiet>
+                {each.next ? <Then label={MORNING_WORDS.next} words={each.next} /> : null}
+              </Row>
+            ))}
+          </View>
+        )}
+        {item.decided.length > 0 && (
+          <View>
+            <Heading title={MORNING_WORDS.decided} />
+            <Row flush keep={`${item.id}:decided`} mark={<Shuffle className={`${MARK} text-muted-foreground`} />} title={MORNING_WORDS.decisions(item.decided.length)}>
+              <View style={st.nested}>
+                <Rows>
+                  {item.decided.map((each, at) => (
+                    <Row key={at} keep={`${item.id}:decided:${at}`} title={each.title}>
+                      <Quiet>{each.why}</Quiet>
+                      {each.other ? <Then label={MORNING_WORDS.instead} words={each.other} /> : null}
+                    </Row>
+                  ))}
+                </Rows>
+              </View>
+            </Row>
+          </View>
+        )}
+        {item.done.length > 0 && (
+          <View>
+            <Heading title={MORNING_WORDS.done} count={item.done.length} />
+            {item.done.map((each, at) => (
+              <Row key={at} keep={`${item.id}:done:${at}`} mark={<Check className={`${MARK} text-success`} />} title={each.title}>
+                <Quiet>{each.proof}</Quiet>
+                {each.more ? <Markdown text={each.more} keep={`${item.id}:done:${at}:more`} style={{ ...text.label, color: color.mutedForeground }} /> : null}
+              </Row>
+            ))}
+          </View>
+        )}
       </View>
     </View>
   );
@@ -261,15 +291,18 @@ export function PeerRow({ item }: { item: Peer }) {
 const st = StyleSheet.create({
   // A made image's place: 400 wide at most, square, as the desktop's max-w-100.
   picture: { width: "100%", maxWidth: space(100), aspectRatio: 1, borderRadius: radius.image, backgroundColor: color.fill },
-  card: { marginTop: space(5), borderRadius: radius.overlay, backgroundColor: color.card, borderWidth: 1, borderColor: color.divider, overflow: "hidden" },
-  head: { gap: space(3), paddingHorizontal: space(4), paddingTop: space(6), paddingBottom: space(5) },
+  card: { marginTop: space(5), paddingBottom: space(2), borderRadius: radius.overlay, backgroundColor: color.card, borderWidth: 1, borderColor: color.divider, overflow: "hidden" },
+  head: { gap: space(3), paddingHorizontal: space(4), paddingTop: space(6), paddingBottom: space(4) },
   facts: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: space(2) },
   try: { height: spacing.controlSm, justifyContent: "center", borderRadius: radius.capsule, backgroundColor: color.fill, paddingHorizontal: space(2.5) },
   // settings-rows: a hairline under each but the last.
   rule: { height: 1, marginHorizontal: space(4), backgroundColor: color.divider },
-  part: { flexDirection: "row", alignItems: "flex-start", gap: space(3), paddingHorizontal: space(4), paddingVertical: space(3) },
+  part: { flexDirection: "row", alignItems: "flex-start", gap: space(3), paddingHorizontal: space(4), paddingVertical: space(2.5) },
   mark: { marginTop: space(0.5) },
-  rowText: { flex: 1, gap: space(1) },
-  more: { paddingLeft: space(11), paddingRight: space(4), paddingBottom: space(3) },
+  more: { gap: space(3), paddingLeft: space(11), paddingRight: space(4), paddingBottom: space(3) },
+  flush: { paddingBottom: space(2) },
+  nested: { marginHorizontal: space(4), marginTop: space(1), borderRadius: radius.row, borderWidth: 1, borderColor: color.divider },
+  then: { gap: space(2), borderRadius: radius.row, backgroundColor: color.fillSubtle, padding: space(3) },
+  badge: { color: color.warning },
   grow: { flex: 1 },
 });

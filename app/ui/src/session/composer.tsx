@@ -264,6 +264,8 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
       setEmpty(isEmpty({ parts: swapped, attachmentIds: files.tiles() }));
       return field.current?.focus();
     }
+    // Words taken out that were already gone: nothing to do.
+    if (swap && !message) return;
     // A rewound message goes above what's already being typed, never over it [D363]; its files come back with it.
     const typed = above ? (field.current?.parts() ?? []) : [];
     const back = draft?.parts ?? asWords([message]);
