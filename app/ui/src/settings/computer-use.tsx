@@ -114,8 +114,11 @@ export function ComputerUsePage() {
     };
   }, []);
   const turns = useRef({ last: 0, done: Promise.resolve() as Promise<unknown> });
+  // Turned on here: its helper asks macOS for both grants as it starts [D911], so their steps open System Settings.
+  const turnedOn = useRef(false);
   const toggle = (next: boolean) => {
     setWanted(next);
+    turnedOn.current = next;
     // One write at a time, in the order clicked; only the last click's read lets the switch go.
     const mine = ++turns.current.last;
     const write = turns.current.done.then(() => run(["computer", next ? "on" : "off"]));
@@ -132,29 +135,31 @@ export function ComputerUsePage() {
   const cursor = COMPUTER_USE_ROWS.cursor;
   const web = COMPUTER_USE_ROWS.web;
   const noCursor = status?.noCursor ? `The cursor can't show in this build: ${status.noCursor}` : null;
-  const line =
-    stage === "downloading" && status?.size ? (
-      <ProgressLine title={WORDS.downloading} done={status.done ?? 0} total={status.size} meta={`${Math.floor(((status.done ?? 0) * 100) / status.size)}%`} />
-    ) : stage === "off" || stage === "failed" ? (
-      row.description
-    ) : stage === "accessibility" || stage === "screenRecording" ? (
-      WORDS.next[stage]
-    ) : (
-      WORDS[stage]
-    );
+  // Where setup stands, in words. Off says nothing; a failure's words are the row's error, an alert of its own.
+  const said = stage === "off" || stage === "failed" ? null : stage === "accessibility" || stage === "screenRecording" ? WORDS.next[stage] : WORDS[stage];
+  const bar = stage === "downloading" && !!status?.size;
   // The steps' buttons work once the helper runs; before, each step shows only what's known.
   const live = stage === "accessibility" || stage === "screenRecording" || stage === "ready";
+  useEffect(() => {
+    if (!live || !turnedOn.current) return;
+    turnedOn.current = false;
+    PERMISSIONS.filter((each) => status?.[each] === "notGranted").forEach((each) => ask(each, true));
+  });
   return (
     <SettingsPage title="Computer use">
       <SettingsSection title="Setup">
         <SettingsCard>
           <SettingsRow
             label={row.label}
-            // The one line saying where setup stands, read out as it changes; not at each step of a download.
             description={
-              <div role="status" aria-busy={stage === "downloading"}>
-                {line}
-              </div>
+              <>
+                {/* The one line saying where setup stands, read out as it changes: a download's title once, its percent never. */}
+                <div role="status" className={bar ? "sr-only" : undefined}>
+                  {said}
+                </div>
+                {bar && <ProgressLine title={WORDS.downloading} done={status.done ?? 0} total={status.size!} meta={`${Math.floor(((status.done ?? 0) * 100) / status.size!)}%`} />}
+                {said === null && row.description}
+              </>
             }
             error={save.error ?? (stage === "failed" ? status?.error : null) ?? read.error}
           >

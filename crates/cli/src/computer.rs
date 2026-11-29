@@ -404,6 +404,8 @@ pub fn agent(
 /// Off by any path ends the helper, the holder and every yes [D46].
 pub fn turned_off() {
     stop_helper();
+    // Stopped on purpose: its next start isn't one that failed to come up.
+    *lock(&HUB.launched) = None;
     verbs::release_all();
     verbs::asks::forget();
 }
