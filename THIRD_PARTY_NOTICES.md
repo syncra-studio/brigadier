@@ -977,7 +977,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 ## Cua Driver 0.54.0
 
-The Brigadier Computer Use helper ships Cua Driver (https://github.com/trycua/cua, tag `cua-driver-rs-v0.54.0`), unmodified, under the MIT License:
+Brigadier Computer Use, the helper computer use downloads on first use, ships Cua Driver (https://github.com/trycua/cua, tag `cua-driver-rs-v0.54.0`), unmodified, under the MIT License:
 
 ```
 MIT License

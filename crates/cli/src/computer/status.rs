@@ -1,8 +1,7 @@
 //! The app's live read of computer use, and its Test screen access [D911, D912, C91].
 
 use super::{
-    CALL_WAIT, Fail, HUB, START_WAIT, grants, helper_app, launch, lock, on, stop_helper, verbs,
-    waited,
+    CALL_WAIT, Fail, HUB, START_WAIT, fetch, grants, launch, lock, on, stop_helper, verbs, waited,
 };
 use serde_json::{Value, json};
 use std::path::Path;
@@ -27,8 +26,15 @@ pub(super) fn status(data: &Path) -> Value {
     if !on(data) {
         return reply("off", None, None);
     }
-    if helper_app(data).is_none() {
-        return reply("absent", None, None);
+    match fetch::helper(data, false, None) {
+        fetch::Helper::Absent => return reply("absent", None, None),
+        fetch::Helper::Downloading { done, size } => {
+            let mut r = reply("downloading", last, None);
+            (r["done"], r["size"]) = (done.into(), size.into());
+            return r;
+        }
+        fetch::Helper::Failed(e) => return reply("failed", last, Some(e)),
+        fetch::Helper::Ready(_) => {}
     }
     if !lock(&HUB.link).ready {
         let launched = *lock(&HUB.launched);
@@ -83,6 +89,8 @@ pub(super) fn test(
     if !on(data) {
         return Err(io::Error::other("Turn computer use on first."));
     }
+    // Before taking the computer, so a call that can't run never holds it.
+    fetch::need(data).map_err(io::Error::other)?;
     verbs::test_take(rows).map_err(io::Error::other)?;
     // Pixels only: a PNG read with no session would also mint the driver's capture, which needs a
     // session ("capture binding is invalid", Cua 0.54.0) [C130].

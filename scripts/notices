@@ -1,9 +1,11 @@
 #!/usr/bin/env node
 // Writes one package's third-party licences [D34], run by scripts/package on each built package: the Rust crates
-// its binaries link, the UI bundle's npm packages, Cua Driver's crates on macOS, and Electron's flagged Chromium
-// components, whose own notices ship beside it (LICENSE.electron.txt, LICENSES.chromium.html). Every licence must
-// have its obligation recorded below; one without fails the package (proposed).
-// Usage: scripts/notices <rust target triple> <LICENSES.chromium.html> <out file> [<Cua's Rust workspace>]
+// its binaries link, the UI bundle's npm packages, and Electron's flagged Chromium components, whose own notices ship
+// beside it (LICENSE.electron.txt, LICENSES.chromium.html). With --computer-use, those of computer use's helper,
+// downloaded on its own: its binary's crates and Cua Driver's. Every licence must have its obligation recorded
+// below; one without fails the package (proposed).
+// Usage: scripts/notices <rust target triple> <LICENSES.chromium.html> <out file>
+//        scripts/notices <rust target triple> --computer-use <out file> <Cua's Rust workspace>
 "use strict";
 const { execFileSync } = require("node:child_process");
 const fs = require("node:fs");
@@ -11,7 +13,8 @@ const path = require("node:path");
 const os = require("node:os");
 
 const [triple, credits, outFile, cua] = process.argv.slice(2);
-if (!outFile) throw new Error("usage: scripts/notices <triple> <LICENSES.chromium.html> <out file> [<Cua workspace>]");
+const helper = credits === "--computer-use";
+if (!outFile || helper !== !!cua) throw new Error("usage: scripts/notices <triple> <LICENSES.chromium.html>|--computer-use <out file> [<Cua workspace>]");
 const root = path.resolve(__dirname, "..");
 const electron = require(path.join(root, "node_modules/electron/package.json")).version;
 
@@ -106,24 +109,27 @@ function section(title, list, overrides = {}) {
 }
 
 const mac = triple.endsWith("apple-darwin");
-const ours = ["brigadierd", "brigadier", "brigadier-host", "brigadier-fake", "brigadier-procs", "brigadier-remote",
-  ...(mac ? ["brigadier-panel", "brigadier-computer"] : [])];
+const ours = helper ? ["brigadier-computer"] : ["brigadierd", "brigadier", "brigadier-host", "brigadier-fake", "brigadier-procs",
+  "brigadier-remote", ...(mac ? ["brigadier-panel"] : [])];
 section(`Rust crates in Brigadier's binaries (${triple})`, crates(root, ours, [triple]));
 
-const npm = JSON.parse(run("pnpm", ["licenses", "list", "--prod", "--json"], root));
-section("npm packages in the app: its interface, bundled, and its updater", Object.values(npm).flat().flatMap((p) => p.versions.map((version, i) =>
-  ({ name: p.name, version, licence: p.license, files: licenceFiles(p.paths[i] ?? p.paths[0]) })))
-  .sort((a, b) => a.name.localeCompare(b.name)));
-
-if (cua) {
-  // The pinned Cua Driver is one universal binary, so both Mac targets' crates count. Any toolchain reads the tree.
+if (helper) {
+  // The helper's driver is thinned to its own arch; any toolchain reads the tree.
   const toolchain = /channel\s*=\s*"([^"]+)"/.exec(fs.readFileSync(path.join(root, "rust-toolchain.toml"), "utf8"))[1];
-  section("Rust crates in Cua Driver 0.54.0", crates(cua, ["cua-driver"], ["aarch64-apple-darwin", "x86_64-apple-darwin"], { RUSTUP_TOOLCHAIN: toolchain }));
-  lines.push(`\nCua Driver's own crates are MIT (Cua, see THIRD_PARTY_NOTICES.md). Its notices, as released:\n\n${fs.readFileSync(path.join(cua, "THIRD_PARTY_NOTICES.md"), "utf8").trim()}`);
+  section("Rust crates in Cua Driver 0.54.0", crates(cua, ["cua-driver"], [triple], { RUSTUP_TOOLCHAIN: toolchain }));
+  // Cua's own licence, as Brigadier's notices credit it.
+  const notices = fs.readFileSync(path.join(root, "THIRD_PARTY_NOTICES.md"), "utf8");
+  lines.push(`\n${/^## Cua Driver [\s\S]*?(?=\n## |$(?![\s\S]))/m.exec(notices)[0].trim()}`);
+  lines.push(`\nCua Driver's notices, as released:\n\n${fs.readFileSync(path.join(cua, "THIRD_PARTY_NOTICES.md"), "utf8").trim()}`);
+} else {
+  const npm = JSON.parse(run("pnpm", ["licenses", "list", "--prod", "--json"], root));
+  section("npm packages in the app: its interface, bundled, and its updater", Object.values(npm).flat().flatMap((p) => p.versions.map((version, i) =>
+    ({ name: p.name, version, licence: p.license, files: licenceFiles(p.paths[i] ?? p.paths[0]) })))
+    .sort((a, b) => a.name.localeCompare(b.name)));
 }
 
-const html = fs.readFileSync(credits, "utf8");
-lines.push(`\n## Electron ${electron} and Chromium\n\nElectron's licence is LICENSE.electron.txt and Chromium's credits are LICENSES.chromium.html, both in this package. Their components that name a copyleft licence:\n`);
+const html = helper ? "" : fs.readFileSync(credits, "utf8");
+if (!helper) lines.push(`\n## Electron ${electron} and Chromium\n\nElectron's licence is LICENSE.electron.txt and Chromium's credits are LICENSES.chromium.html, both in this package. Their components that name a copyleft licence:\n`);
 for (const [, title, text] of html.matchAll(/<span class="title">([\s\S]*?)<\/span>[\s\S]*?<pre>([\s\S]*?)<\/pre>/g)) {
   if (!/GNU (LESSER |LIBRARY |AFFERO )?GENERAL PUBLIC|Mozilla Public License|Eclipse Public/i.test(text)) continue;
   const name = title.trim();
@@ -131,8 +137,8 @@ for (const [, title, text] of html.matchAll(/<span class="title">([\s\S]*?)<\/sp
   else { copyleft.push(`Chromium's ${name}: ${CHROMIUM[name]}`); lines.push(`- ${name}: ${CHROMIUM[name]}`); }
 }
 
-const out = [`# Third-party licences in this package (${triple})`, "",
-  "Brigadier is MIT, copyright SYNCRA, SRL (LICENSE). THIRD_PARTY_NOTICES.md credits copied source and assets.",
+const out = [`# Third-party licences in ${helper ? "Brigadier Computer Use" : "this package"} (${triple})`, "",
+  `Brigadier is MIT, copyright SYNCRA, SRL (LICENSE). ${helper ? "Cua Driver's own licence is below." : "THIRD_PARTY_NOTICES.md credits copied source and assets."}`,
   "Each one's copyright and licence text are kept below. The copyleft ones, with what each asks:", "",
   ...copyleft.map((c) => `- ${c}`), ...lines, "\n## Licence texts\n",
   ...[...texts].map(([text, n]) => `### [${n}]\n\n${text}\n`)].join("\n");

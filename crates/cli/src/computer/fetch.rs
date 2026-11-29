@@ -1,0 +1,318 @@
+//! Brigadier Computer Use isn't in the package: it downloads on first use, pinned by the sha256 in
+//! the build's computer-use.json (scripts/package). That sits beside this daemon in its build
+//! folder, so it's trusted as the daemon is. One download at a time, to `<data>/computer/<sha256>/`,
+//! which only appears whole; no other copy is ever used in its place.
+
+use super::{launch, lock, on};
+use brigadier_core::adapters::setup;
+use serde_json::Value;
+use sha2::{Digest, Sha256};
+use std::io::Read;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::sync::{LazyLock, Mutex};
+use std::time::Duration;
+use std::{fs, process, thread};
+
+const APP: &str = "Brigadier Computer Use.app";
+const ID: &str = "sh.brigadier.computer-use";
+const OFFLINE: &str =
+    "Couldn't download Brigadier Computer Use. Check that this Mac is online, then try again.";
+const MISMATCH: &str = "The download of Brigadier Computer Use didn't match the one this Brigadier expects, so it wasn't used. Try again.";
+
+struct Manifest {
+    url: String,
+    sha256: String,
+    size: u64,
+}
+
+/// This build's helper as computer-use.json says, read from the daemon's real build folder, not
+/// through `bin/current`, which a newer build may move. None in a build without one.
+static MANIFEST: LazyLock<Option<Manifest>> = LazyLock::new(|| {
+    let me = fs::canonicalize(std::env::current_exe().ok()?).ok()?;
+    let m: Value =
+        serde_json::from_slice(&fs::read(me.with_file_name("computer-use.json")).ok()?).ok()?;
+    let sha256 = m["sha256"].as_str()?.to_ascii_lowercase();
+    // It names a folder.
+    if sha256.len() != 64 || !sha256.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    let size = m["size"].as_u64().filter(|s| *s > 0)?;
+    Some(Manifest {
+        url: m["url"].as_str()?.into(),
+        sha256,
+        size,
+    })
+});
+
+/// The daemon's own Team ID when it's Developer ID signed; ad hoc and dev builds have none.
+static TEAM: LazyLock<Option<String>> = LazyLock::new(|| {
+    let me = std::env::current_exe().ok()?;
+    let out = Command::new("/usr/bin/codesign")
+        .arg("-dv")
+        .arg(me)
+        .output()
+        .ok()?;
+    let text = String::from_utf8_lossy(&out.stderr);
+    let team = text
+        .lines()
+        .find_map(|l| l.strip_prefix("TeamIdentifier="))?;
+    (team != "not set" && team.bytes().all(|b| b.is_ascii_alphanumeric())).then(|| team.into())
+});
+
+enum State {
+    Idle,
+    /// Bytes so far, and what to ask macOS for once it's done.
+    Running {
+        done: u64,
+        ask: Option<String>,
+    },
+    Failed(String),
+}
+
+static FETCH: Mutex<State> = Mutex::new(State::Idle);
+
+pub(super) enum Helper {
+    /// This build has none: Windows, Linux, `pnpm start`.
+    Absent,
+    Ready(PathBuf),
+    Downloading {
+        done: u64,
+        size: u64,
+    },
+    Failed(String),
+}
+
+/// The helper as it is now. Missing, it starts downloading, carrying `ask` to its launch; after a
+/// failure only when `retry`: an agent's call, a launch, the switch turned on.
+pub(super) fn helper(data: &Path, retry: bool, ask: Option<&str>) -> Helper {
+    let Some(m) = MANIFEST.as_ref() else {
+        return Helper::Absent;
+    };
+    let app = data.join("computer").join(&m.sha256).join(APP);
+    if app.is_dir() {
+        return Helper::Ready(app);
+    }
+    let mut state = lock(&FETCH);
+    match &mut *state {
+        State::Running { done, ask: carried } => {
+            if ask.is_some() {
+                *carried = ask.map(String::from);
+            }
+            return Helper::Downloading {
+                done: *done,
+                size: m.size,
+            };
+        }
+        State::Failed(why) if !retry => return Helper::Failed(why.clone()),
+        _ => {}
+    }
+    *state = State::Running {
+        done: 0,
+        ask: ask.map(String::from),
+    };
+    drop(state);
+    let data = data.to_path_buf();
+    thread::spawn(move || {
+        let done = download(&data, m);
+        let mut state = lock(&FETCH);
+        let State::Running { ask, .. } = std::mem::replace(&mut *state, State::Idle) else {
+            return;
+        };
+        match done {
+            Err(why) => {
+                eprintln!("brigadierd: computer use's download: {why}");
+                *state = State::Failed(why);
+            }
+            Ok(()) if on(&data) => {
+                drop(state);
+                let _ = launch(&data, ask.as_deref());
+            }
+            Ok(()) => {}
+        }
+    });
+    Helper::Downloading {
+        done: 0,
+        size: m.size,
+    }
+}
+
+/// The helper to launch, or the words for an agent's call that finds none yet.
+pub(super) fn need(data: &Path) -> Result<PathBuf, String> {
+    match helper(data, true, None) {
+        Helper::Ready(app) => Ok(app),
+        Helper::Absent => Err("This build of Brigadier has no Brigadier Computer Use.".into()),
+        Helper::Downloading { done, size } => Err(format!(
+            "Brigadier Computer Use is still downloading ({}%). Try again in a moment.",
+            done * 100 / size
+        )),
+        Helper::Failed(why) => Err(why),
+    }
+}
+
+/// At the daemon's start: what a cut-off download left and builds' helpers nothing runs go, and
+/// one already on gets this build's helper now.
+pub fn started(data: &Path) {
+    let Some(m) = MANIFEST.as_ref() else { return };
+    sweep(&data.join("computer"), &m.sha256);
+    if on(data) {
+        helper(data, false, None);
+    }
+}
+
+fn download(data: &Path, m: &Manifest) -> Result<(), String> {
+    let dir = data.join("computer");
+    let part = dir.join(format!(".part-{}", process::id()));
+    let stage = dir.join(format!(".stage-{}", process::id()));
+    let done = unpacked(&dir, &part, &stage, m);
+    let _ = fs::remove_file(&part);
+    let _ = fs::remove_dir_all(&stage);
+    if done.is_ok() {
+        sweep(&dir, &m.sha256);
+    }
+    done
+}
+
+fn unpacked(dir: &Path, part: &Path, stage: &Path, m: &Manifest) -> Result<(), String> {
+    // shortcut: room for the zip and its app at 3× the zip, unmeasured; measure if it ever falls short.
+    let need = m.size * 4;
+    let no_space = format!(
+        "Not enough disk space to download Brigadier Computer Use: it needs {} MB free.",
+        need.div_ceil(1_000_000)
+    );
+    fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    if brigadier_core::os::free_bytes(dir).is_some_and(|free| free < need) {
+        return Err(no_space);
+    }
+    let curl =
+        setup::find("curl", &[]).ok_or("Couldn't find curl to download Brigadier Computer Use.")?;
+    let size = m.size.to_string();
+    let mut child = Command::new(curl)
+        .args([
+            "-fsSL",
+            "--connect-timeout",
+            "15",
+            "--speed-limit",
+            "1024",
+            "--speed-time",
+            "30",
+        ])
+        .args(["--max-time", "900", "--max-filesize", &size, "-o"])
+        .arg(part)
+        .arg(&m.url)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|e| e.to_string())?;
+    let status = loop {
+        if let Some(status) = child.try_wait().map_err(|e| e.to_string())? {
+            break status;
+        }
+        let got = fs::metadata(part).map_or(0, |f| f.len());
+        if let State::Running { done, .. } = &mut *lock(&FETCH) {
+            *done = got;
+        }
+        thread::sleep(Duration::from_millis(250));
+    };
+    match status.code() {
+        Some(0) => {}
+        // Couldn't resolve, connect, or send; timed out, too slow, or cut off.
+        Some(6 | 7 | 18 | 28 | 35 | 52 | 55 | 56) => return Err(OFFLINE.into()),
+        Some(23) => return Err(no_space),
+        Some(63) => return Err(MISMATCH.into()),
+        Some(22) => {
+            return Err(
+                "Couldn't download Brigadier Computer Use: the server refused. Try again later."
+                    .into(),
+            );
+        }
+        code => {
+            return Err(format!(
+                "Couldn't download Brigadier Computer Use (curl {}). Try again.",
+                code.unwrap_or(-1)
+            ));
+        }
+    }
+    let mut file = fs::File::open(part).map_err(|e| e.to_string())?;
+    if file.metadata().map_err(|e| e.to_string())?.len() != m.size {
+        return Err(MISMATCH.into());
+    }
+    let mut hash = Sha256::new();
+    let mut buf = vec![0; 1 << 16];
+    loop {
+        match file.read(&mut buf).map_err(|e| e.to_string())? {
+            0 => break,
+            n => hash.update(&buf[..n]),
+        }
+    }
+    let sha: String = hash.finalize().iter().map(|b| format!("{b:02x}")).collect();
+    if sha != m.sha256 {
+        return Err(MISMATCH.into());
+    }
+    let ditto = Command::new("/usr/bin/ditto")
+        .args(["-x", "-k"])
+        .arg(part)
+        .arg(stage)
+        .output();
+    match ditto {
+        Ok(o) if o.status.success() => {}
+        Ok(o) if String::from_utf8_lossy(&o.stderr).contains("space") => return Err(no_space),
+        _ => return Err("Couldn't unpack Brigadier Computer Use. Try again.".into()),
+    }
+    verify(&stage.join(APP))?;
+    let dest = dir.join(&m.sha256);
+    if !dest.exists() {
+        fs::rename(stage, &dest).map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+/// The app is whole and signed as this daemon is: the same Developer ID team when it has one,
+/// else only the sha256 pin vouches for it.
+pub(super) fn verify(app: &Path) -> Result<(), String> {
+    let mut req = format!("identifier \"{ID}\"");
+    if let Some(team) = TEAM.as_ref() {
+        req += &format!(
+            " and anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] exists and certificate leaf[field.1.2.840.113635.100.6.1.13] exists and certificate leaf[subject.OU] = \"{team}\""
+        );
+    }
+    let signed = Command::new("/usr/bin/codesign")
+        .args(["--verify", "--deep", "--strict", "-R"])
+        .arg(format!("={req}"))
+        .arg(app)
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .is_ok_and(|s| s.success());
+    let id = Command::new("/usr/bin/plutil")
+        .args(["-extract", "CFBundleIdentifier", "raw", "-o", "-"])
+        .arg(app.join("Contents/Info.plist"))
+        .output()
+        .ok()
+        .filter(|o| o.status.success())
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim() == ID);
+    (signed && id == Some(true))
+        .then_some(())
+        .ok_or_else(|| MISMATCH.into())
+}
+
+/// Removes a cut-off download's files, and every other build's helper no process runs from.
+fn sweep(dir: &Path, keep: &str) {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    let procs = brigadier_frames::procs::all();
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let left = name.starts_with(".part-") || name.starts_with(".stage-");
+        let running = || {
+            (procs.iter())
+                .any(|p| brigadier_frames::procs::exe(p.pid).is_some_and(|e| e.starts_with(&path)))
+        };
+        if left || (name != keep && name.len() == 64 && !running()) {
+            let _ = fs::remove_dir_all(&path).or_else(|_| fs::remove_file(&path));
+        }
+    }
+}

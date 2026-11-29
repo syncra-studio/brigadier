@@ -117,3 +117,6 @@ export const COMPUTER_USE_ROWS = {
   accessibility: { label: "Accessibility", description: "Read what's in app windows and use their controls", section: "Permissions" },
   screenRecording: { label: "Screen Recording", description: "See app windows, to check what happened", section: "Permissions" },
 } as const;
+
+/** The Computer use page's words while its helper downloads on first use (proposed). */
+export const COMPUTER_USE_WORDS = { downloading: "Downloading Brigadier Computer Use…", retry: "Try again" } as const;

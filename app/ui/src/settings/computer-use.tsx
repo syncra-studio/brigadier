@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { Badge } from "../components/badge";
 import { Button } from "../components/button";
+import { ProgressLine } from "../components/progress-line";
 import { SettingsCard } from "../components/settings-card";
 import { SettingsRow } from "../components/settings-row";
 import { Switch } from "../components/switch";
@@ -9,14 +10,22 @@ import { errorText, run } from "../onboarding/api";
 import { setSetting, useSettings } from "./api";
 import { useSave } from "./general";
 import { SettingsPage, SettingsSection } from "./parts";
-import { COMPUTER_USE_ROWS } from "../../../shared/settings";
+import { COMPUTER_USE_ROWS, COMPUTER_USE_WORDS } from "../../../shared/settings";
 
 export { COMPUTER_USE_ROWS };
 
 type Permission = "accessibility" | "screenRecording";
 type PermissionState = "granted" | "notGranted" | "unknown";
 /** `brigadier computer status`, as Rust says it. */
-type Status = { on: boolean; helper: "off" | "absent" | "starting" | "ready" | "failed"; error?: string; noCursor?: string | null } & Record<Permission, PermissionState>;
+type Status = {
+  on: boolean;
+  helper: "off" | "absent" | "downloading" | "starting" | "ready" | "failed";
+  /** While downloading: bytes so far, of `size`. */
+  done?: number;
+  size?: number;
+  error?: string;
+  noCursor?: string | null;
+} & Record<Permission, PermissionState>;
 
 const PERMISSIONS: readonly Permission[] = ["accessibility", "screenRecording"];
 const STATUS_MS = 2000;
@@ -63,8 +72,9 @@ export function ComputerUsePage() {
   }, []);
   const status = read.status ?? null;
   const on = wanted ?? status?.on ?? false;
-  // The first status after turning on hasn't come back.
-  const checking = wanted === true;
+  // The first status after turning on hasn't come back, or the helper is still downloading.
+  const downloading = status?.helper === "downloading";
+  const checking = wanted === true || downloading;
   // Nothing read this visit yet, or the helper still starting: an unknown grant is being checked, never shown as Unknown.
   const starting = !read.fresh || status?.helper === "starting";
   const toggle = (next: boolean) => {
@@ -79,7 +89,22 @@ export function ComputerUsePage() {
     <SettingsPage title="Computer use">
       <SettingsSection title="Enable">
         <SettingsCard>
-          <SettingsRow label={row.label} description={row.description} error={save.error ?? status?.error ?? read.error}>
+          <SettingsRow
+            label={row.label}
+            description={
+              downloading && status.size ? (
+                <ProgressLine title={COMPUTER_USE_WORDS.downloading} done={status.done ?? 0} total={status.size} meta={`${Math.floor(((status.done ?? 0) * 100) / status.size)}%`} />
+              ) : (
+                row.description
+              )
+            }
+            error={save.error ?? status?.error ?? read.error}
+          >
+            {on && status?.helper === "failed" && wanted === null && (
+              <Button variant="soft" size="sm" onClick={() => toggle(true)}>
+                {COMPUTER_USE_WORDS.retry}
+              </Button>
+            )}
             <Switch aria-label={row.label} checked={on} onCheckedChange={toggle} />
           </SettingsRow>
           {settings && (
