@@ -2,6 +2,7 @@ import { useState } from "react";
 
 import { useDaemon } from "../daemon";
 import { useMockup } from "../mockup/live";
+import { busy } from "../../../shared/mockup";
 import { mockupName } from "../../../shared/words";
 import { Globe, Spinner } from "../icons";
 import { useAgentHoldsAny } from "./overlay";
@@ -40,13 +41,14 @@ export type GroupState = "failed" | "waiting" | "working" | undefined;
  */
 export function useTabGroup(tabs: readonly { id: string; driver?: string; group?: string }[]): { name: string; state: GroupState } {
   const mockup = Boolean(tabs[0]?.group);
-  const title = useMockup(...(mockup ? tabs.map((tab) => tab.driver ?? "") : []))?.title;
+  const drawn = useMockup(...(mockup ? tabs.map((tab) => tab.driver ?? "") : []));
+  const title = drawn?.title;
   const name = useDriverName(tabs[0]?.driver);
   const holds = useAgentHoldsAny(tabs.map((tab) => tab.id));
   const { paused } = useAgentPause();
   const { rows } = useDaemon();
   const failed = tabs.some((tab) => rows?.find((row) => row.id === tab.driver)?.state === "failed");
-  const state = failed ? "failed" : tabs.some((tab) => tab.id in paused) ? "waiting" : holds ? "working" : undefined;
+  const state = failed ? "failed" : tabs.some((tab) => tab.id in paused) ? "waiting" : holds || busy(drawn) ? "working" : undefined;
   return { name: mockup ? mockupName(title) : (name ?? ""), state };
 }
 
