@@ -40,9 +40,9 @@ impl Left {
 
 /// How long a finished worker's agent stays up with nothing in its log: its parent's next message
 /// is rarely later, and each holds memory, its MCP servers' too.
-const IDLE: Duration = Duration::from_secs(30 * 60);
+pub(super) const IDLE: Duration = Duration::from_secs(30 * 60);
 /// One closes at a time.
-static CLOSING: Mutex<()> = Mutex::new(());
+pub(super) static CLOSING: Mutex<()> = Mutex::new(());
 
 /// Ends what its finished worker left running, then, idle, its agent.
 pub(super) fn pass(data: &Path, wid: &str, row: &Value) {

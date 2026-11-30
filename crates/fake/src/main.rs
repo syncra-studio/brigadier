@@ -465,7 +465,7 @@ fn main() {
         // The `detach` directive's tool: it waits to be found and stopped.
         Some("hold") => thread::sleep(Duration::from_secs(300)),
         // The `mcp` directive's server: a shell step on its own pipes, as long as it runs.
-        Some("brigadier") => {
+        Some("brigadier" | "other-mcp") => {
             let secs = env::var("FAKE_MCP_SECS").unwrap_or_else(|_| "300".into());
             let _ = sh().args(["-c", &format!("sleep {secs}")]).status();
         }

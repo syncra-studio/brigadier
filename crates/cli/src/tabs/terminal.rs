@@ -198,6 +198,13 @@ pub(crate) fn printed(data: &Path, owner: &str) -> Vec<String> {
         .collect()
 }
 
+/// Whether a shell of `owner`'s runs now: a terminal tab's, or a `!` command's.
+pub(crate) fn running(data: &Path, owner: &str) -> bool {
+    let mut ids = terminals(data, owner);
+    ids.extend(agent::commands(data, owner));
+    ids.iter().any(|t| live(data, &format!("{TERM}{t}")))
+}
+
 /// The last `most` bytes a terminal's programs wrote, from its log.
 // shortcut: reads the whole log each time; keep an offset once logs grow large.
 pub(crate) fn tail(dir: &Path, most: usize) -> Vec<u8> {

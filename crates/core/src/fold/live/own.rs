@@ -76,3 +76,20 @@ pub(super) fn runs(argv: &[String], line: &[String]) -> bool {
     let title = std::iter::once("npm exec").chain(args[at..].iter().map(String::as_str));
     direct || (base(program) == "npx" && argv[..] == [title.collect::<Vec<_>>().join(" ")])
 }
+
+/// What runs under the agent `child` but its CLI and Brigadier's own MCP server: its other MCP
+/// servers, a helper of its CLI's, a tool. Its stop ends them all, and what they held in memory.
+pub fn beside(all: &[procs::Proc], child: i32) -> usize {
+    let cli = server(all, child);
+    let ours = ["brigadier".to_string(), "mcp-server".to_string()];
+    let below = procs::descendants(all, child);
+    let own = |p: &procs::Proc| procs::args(p.pid).is_some_and(|a| runs(&a.0, &ours));
+    let mut skip: BTreeSet<i32> = cli;
+    for p in below.iter().filter(|p| own(p)) {
+        skip.insert(p.pid);
+        skip.extend(procs::descendants(all, p.pid).iter().map(|d| d.pid));
+    }
+    (below.iter())
+        .filter(|p| !p.zombie && !skip.contains(&p.pid))
+        .count()
+}
