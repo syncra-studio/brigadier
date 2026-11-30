@@ -34,7 +34,6 @@ mod missing;
 mod modes;
 use missing::{drop_aside, live, registration, set_aside};
 pub mod names;
-use copy::include;
 pub use hand::{RETAINED, folder, handover};
 pub use landing::{
     Landing, Lands, external_landing, landed, lands, merged, own_unlanded, unlanded,
@@ -322,7 +321,7 @@ fn make(
     if owned.admin.is_none() {
         return err("Git did not report the worktree's registration.".into());
     }
-    include(repo, path, picks)
+    copy::include(repo, path, picks)
 }
 
 /// Removes the worktree and its registration, by their recorded paths only.
@@ -466,7 +465,7 @@ pub fn restore(dir: &Path, picks: &[String]) -> io::Result<()> {
     )
     .ok();
     let made = write(dir, &owned)
-        .and_then(|()| include(&repo, Path::new(&path), picks))
+        .and_then(|()| copy::include(&repo, Path::new(&path), picks))
         .and_then(|()| modes::put(dir, Path::new(&path)));
     if let Err(e) = made {
         let step = crate::worktree_setup::finish(dir, Some(e.to_string()));
