@@ -249,7 +249,8 @@ function QueueRow({
           {QUEUE_WORDS.addAgain}
         </Button>
       )}
-      {(steer || item.to) && !item.to?.ended && !item.shell && !lost && (
+      {/* A judged one waits while workers hold the session too, no turn running: Rust's steer then starts one [D521]. */}
+      {(steer || item.to || item.waits) && !item.to?.ended && !item.shell && !lost && (
         <TooltipIconButton
           tooltip="Submit without interrupting the model"
           side="top"

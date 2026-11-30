@@ -1,5 +1,6 @@
 import { type ReactElement, type ReactNode, useEffect, useRef, useState } from "react";
 
+import { openLink } from "../browser/links";
 import { Button } from "../components/button";
 import { copyWithToast } from "../components/copy-button";
 import { cx } from "../components/cx";
@@ -182,7 +183,7 @@ export function PrToolbar({
             <TooltipIconButton tooltip="Copy URL" look="toolbar" onClick={() => copyWithToast(pr.url, "link")}>
               <Link />
             </TooltipIconButton>
-            <TooltipIconButton tooltip={`Open in ${pr.host}`} look="toolbar" onClick={() => window.open(pr.url)}>
+            <TooltipIconButton tooltip={`Open in ${pr.host}`} look="toolbar" onClick={() => openLink(pr.url)}>
               {pr.host === "GitHub" ? <GitHub /> : <ArrowUpRight />}
             </TooltipIconButton>
           </div>

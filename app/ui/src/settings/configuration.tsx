@@ -2,9 +2,10 @@ import { LEVELS, PermissionPicker } from "../components/composer/pickers";
 import { SettingsCard } from "../components/settings-card";
 import { SettingsRow } from "../components/settings-row";
 import { Select } from "../components/select";
-import { CONFIGURATION_LINE, CONFIGURATION_WORDS, WORKER_COUNTS } from "../../../shared/settings";
+import { CONFIGURATION_LINE, CONFIGURATION_WORDS, GIT_ROWS, WORKER_COUNTS } from "../../../shared/settings";
 import { type Settings, setSetting, useSettings } from "./api";
 import { SwitchRow, useSave } from "./general";
+import { GitSections } from "./git";
 import { SettingsPage, SettingsSection } from "./parts";
 
 /** The Configuration page's rows, for the page and for Settings search. */
@@ -13,6 +14,7 @@ export const CONFIGURATION_ROWS = {
   ...Object.fromEntries(LEVELS.map(({ level, label, detail }) => [level, { label, description: detail, section: "Default permission level" }])),
   workers: CONFIGURATION_WORDS.workers,
   memory: CONFIGURATION_WORDS.memory,
+  ...GIT_ROWS,
 } as const;
 
 /**
@@ -53,6 +55,7 @@ export function ConfigurationPage() {
           </SettingsCard>
         </SettingsSection>
       )}
+      <GitSections />
     </SettingsPage>
   );
 }
