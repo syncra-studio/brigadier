@@ -45,7 +45,8 @@ const COMPARES: readonly Choice<Compare>[] = [
 
 /** Send and Use take the round shown, 1-based: the notes are on it, and the pick is its variant. */
 export type MockupActions = {
-  send: (round: number) => void;
+  /** The notes, sent; with `from`, as new directions from that variant. */
+  send: (round: number, from?: string) => void;
   use: (letter: string, round: number) => void;
   /** Loads a frame's page again: a variant's letter, or "Real". */
   retry: (key: string) => void;
@@ -302,7 +303,7 @@ export function MockupView({
             notes={mockup.real ? [] : pins}
             pointing={takes && mode === "point"}
             onNotes={takes && !older && send !== "sending" ? changePins : undefined}
-            use={working && !mockup.building && !mockup.picked && !mockup.real && drawn(variant) ? { onClick: () => setConfirm(variant.letter), primary: confirm ? confirm === variant.letter : picking } : null}
+            use={working && !mockup.building && !mockup.picked && !mockup.real && drawn(variant) ? { onClick: () => setConfirm(variant.letter), primary: confirm ? confirm === variant.letter : picking, onDirections: picking && !confirm && !mockup.stopped && send !== "sending" ? () => actions.send(shownRound + 1, variant.letter) : undefined } : null}
             picked={!mockup.real && (confirm ?? picked) === variant.letter}
             dim={!mockup.real && Boolean(confirm ?? picked) && (confirm ?? picked) !== variant.letter}
             onName={view === "all" && !mockup.real && variants.length > 1 ? () => setView(variant.letter) : undefined}

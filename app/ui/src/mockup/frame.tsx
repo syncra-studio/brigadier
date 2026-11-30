@@ -50,7 +50,7 @@ export function VariantColumn({
   pointing: boolean;
   onNotes?: (change: (pins: MockupNote[]) => MockupNote[]) => void;
   /** Its Use button, where it takes one. */
-  use?: { onClick: () => void; primary: boolean } | null;
+  use?: { onClick: () => void; primary: boolean; /** New directions: the next round, all new takes on this one. */ onDirections?: () => void } | null;
   picked: boolean;
   dim: boolean;
   /** Its name, pressed: this variant alone. */
@@ -109,6 +109,11 @@ export function VariantColumn({
           <span className="shrink-0 font-semibold whitespace-nowrap">{label}</span>
         )}
         <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">{why}</span>
+        {use?.onDirections && (
+          <Button variant="ghost" size="xs" aria-label={`New directions from ${letter}`} onClick={use.onDirections}>
+            New directions
+          </Button>
+        )}
         {use && (
           <Button variant={use.primary ? "default" : "soft"} size="xs" onClick={use.onClick}>
             Use {letter}

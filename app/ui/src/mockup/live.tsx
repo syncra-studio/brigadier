@@ -200,13 +200,13 @@ export function MockupTab({ owner, tab, active }: { owner: string; tab: Tab; act
     });
   const actions: MockupActions = {
     // One message to the worker, steered into its turn [D300]; a failure keeps the notes for Retry.
-    send: (shown) => {
+    send: (shown, from) => {
       setSend("sending");
       const sent = notes;
       // The notes go with the send, not as a draft a closing tab would write back; a failed one keeps them.
       unsaved.current = null;
       sendCid.current ??= crypto.randomUUID();
-      void daemonRun(["mockup", worker, "send", JSON.stringify({ ...sent, round: shown, cid: sendCid.current })]).then((reply) => {
+      void daemonRun(["mockup", worker, "send", JSON.stringify({ ...sent, round: shown, cid: sendCid.current, from })]).then((reply) => {
         if (reply.ok !== true) {
           unsaved.current ??= sent;
           // A refused send never went: its retry is a new one.

@@ -235,9 +235,12 @@ fn send(data: &Path, wid: &str, notes: &Value) -> io::Result<Value> {
     }
     let (pins, all) = parts(notes);
     let round = on_round(&was, notes);
-    let Some(text) = message(&was, round, &pins, all) else {
+    // New directions: the next round's variants are all new takes on this one, the others dropped.
+    let from = notes["from"].as_str().filter(|l| LETTERS.contains(l));
+    let head = message(&was, round, &pins, all);
+    if head.is_none() && from.is_none() {
         return no("empty", "There are no notes to send.");
-    };
+    }
     let last = was["rounds"].as_array().map_or(0, Vec::len).max(1);
     // As the tab shows it: a round all in is drawn, though its worker's turn goes on.
     let drawing = (working(data, wid)? && !super::all_in(&was))
@@ -245,16 +248,22 @@ fn send(data: &Path, wid: &str, notes: &Value) -> io::Result<Value> {
             .as_array()
             .is_none_or(Vec::is_empty);
     let next = if drawing { last } else { last + 1 };
-    let ask = if drawing {
-        format!(
+    let ask = match from {
+        Some(l) => format!(
+            "New directions from {l}: drop the other variants and draw round {next} as new takes on {l}, each variant its own idea of where {l} could go next, reported with --round {next}."
+        ),
+        None if drawing => format!(
             "Fold these into round {next}, the one you draw now, and report each variant again with --round {next}."
-        )
-    } else {
-        format!(
+        ),
+        None => format!(
             "Draw round {next}: change the variants as asked, and report each again with --round {next}."
-        )
+        ),
     };
-    let text = format!("{text}\n\n{ask}");
+    let text = [head, Some(ask)]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>()
+        .join("\n\n");
     let mut m = was.clone();
     let on = &mut m["rounds"][round - 1];
     if let Some(sent) = on["sent"].as_array_mut() {
@@ -301,12 +310,13 @@ fn send(data: &Path, wid: &str, notes: &Value) -> io::Result<Value> {
     if let Some(l) = workers::link(data, wid) {
         let mut on: Vec<&str> = LETTERS
             .into_iter()
-            .filter(|l| pins.iter().any(|p| p["variant"] == *l))
+            // New directions read as a note on the variant they start from.
+            .filter(|l| pins.iter().any(|p| p["variant"] == *l) || from == Some(*l))
             .collect();
         if !all.is_empty() {
             on = LETTERS[..was["count"].as_u64().unwrap_or(3).min(3) as usize].to_vec();
         }
-        let count = pins.len() + usize::from(!all.is_empty());
+        let count = pins.len() + usize::from(!all.is_empty()) + usize::from(from.is_some());
         let note = json!({"event": "mockup", "phase": "notes", "id": wid, "count": count, "on": on, "round": next});
         let _ = owner::call(data, &l.parent, json!({"op": "note", "data": note}));
     }
