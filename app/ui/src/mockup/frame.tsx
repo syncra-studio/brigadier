@@ -110,8 +110,8 @@ export function VariantColumn({
         )}
         <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">{why}</span>
         {use?.onDirections && (
-          <Button variant="ghost" size="xs" aria-label={`New directions from ${letter}`} onClick={use.onDirections}>
-            New directions
+          <Button variant="ghost" size="xs" onClick={use.onDirections}>
+            New directions from {letter}
           </Button>
         )}
         {use && (

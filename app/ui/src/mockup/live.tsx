@@ -84,7 +84,9 @@ function momentOf(mockup: Mockup | null, count: number, ready?: number | null): 
 export function LiveMockupRow({ worker, count, on, round, ready }: { worker: string; count: number; on?: string[] | null; round?: number | null; ready?: number | null }) {
   const owner = useThread()?.id ?? "";
   const mockup = useMockup(worker);
-  const moment: MockupMoment = round ? { kind: "notes", count, on: on ?? [], round } : momentOf(mockup, count, ready);
+  // Read and none: its worker was deleted, so it draws nothing more.
+  const gone = !mockup && mockups.has(worker);
+  const moment: MockupMoment = round ? { kind: "notes", count, on: on ?? [], round } : gone ? { kind: "stopped" } : momentOf(mockup, count, ready);
   return <MockupRow title={mockup?.title} moment={moment} live={!round && !ready && busy(mockup)} onOpen={() => openTab(owner, "mockup", worker)} />;
 }
 

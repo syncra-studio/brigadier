@@ -303,7 +303,7 @@ export function MockupView({
             notes={mockup.real ? [] : pins}
             pointing={takes && mode === "point"}
             onNotes={takes && !older && send !== "sending" ? changePins : undefined}
-            use={working && !mockup.building && !mockup.picked && !mockup.real && drawn(variant) ? { onClick: () => setConfirm(variant.letter), primary: confirm ? confirm === variant.letter : picking, onDirections: picking && !confirm && !mockup.stopped && send !== "sending" ? () => actions.send(shownRound + 1, variant.letter) : undefined } : null}
+            use={working && !mockup.building && !mockup.picked && !mockup.real && drawn(variant) ? { onClick: () => setConfirm(variant.letter), primary: confirm ? confirm === variant.letter : picking, onDirections: picking && shown.length === 1 && !confirm && !mockup.stopped && send !== "sending" ? () => actions.send(shownRound + 1, variant.letter) : undefined } : null}
             picked={!mockup.real && (confirm ?? picked) === variant.letter}
             dim={!mockup.real && Boolean(confirm ?? picked) && (confirm ?? picked) !== variant.letter}
             onName={view === "all" && !mockup.real && variants.length > 1 ? () => setView(variant.letter) : undefined}
