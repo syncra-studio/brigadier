@@ -13,11 +13,13 @@ const ICONS = { running: Spinner, done: Check, failed: X };
 export function SetupRow({ keep, setup }: { keep: string; setup: Setup }) {
   // Its worktree step's own state, so a later step starting never turns "Created" back into "Creating" [D85].
   const phase = setup.state === "failed" ? "failed" : (setup.steps.find((step) => step.kind === "worktree")?.state ?? setup.state);
+  // The background script ends after the start: its failure opens the row once more.
+  const late = setup.steps.some((step) => step.kind === "background" && step.state === "failed") ? ":background" : "";
   return (
     <Opening
-      key={phase}
-      keep={`${keep}:${phase}`}
-      initial={phase !== "done"}
+      key={phase + late}
+      keep={`${keep}:${phase}${late}`}
+      initial={phase !== "done" || late !== ""}
       label={SETUP_TITLES[phase]}
       detail={setup.steps.map((step) => {
         const error = setupStepError(step);

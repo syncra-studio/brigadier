@@ -1,8 +1,14 @@
 //! A project's settings [D171]: what `set` changes, checked in full before any is saved.
 
-use super::{Project, change, clean, default_profile, err, find, icon, repo, sessions, taken};
-use std::io;
+use super::{
+    Project, change, clean, err, find, icon, list, locked, repo, save_picks, sessions, taken,
+};
+use serde_json::Value;
 use std::path::Path;
+use std::{fs, io};
+
+/// Proposed: a day.
+const MAX_MINUTES: u64 = 24 * 60;
 
 /// What `set` changes; None leaves a field as it is.
 #[derive(Default)]
@@ -12,6 +18,9 @@ pub struct Change {
     pub folder: Option<String>,
     pub trusted: Option<Option<bool>>,
     pub setup: Option<String>,
+    pub background: Option<String>,
+    /// 1 to `MAX_MINUTES`.
+    pub setup_minutes: Option<u64>,
     pub include: Option<Vec<String>>,
     /// `Some(None)`: found again.
     pub github_account: Option<Option<String>>,
@@ -36,6 +45,12 @@ pub fn set(data: &Path, id: &str, new: Change) -> io::Result<Project> {
         && (login.starts_with('-') || login.contains(bad))
     {
         return err(format!("\"{login}\" isn't a GitHub login."));
+    }
+    if new
+        .setup_minutes
+        .is_some_and(|m| !(1..=MAX_MINUTES).contains(&m))
+    {
+        return err(format!("A time limit is 1 to {MAX_MINUTES} minutes."));
     }
     let folder = new.folder.map(|f| repo(data, &f)).transpose()?;
     let include = new
@@ -87,6 +102,12 @@ pub fn set(data: &Path, id: &str, new: Change) -> io::Result<Project> {
         if let Some(setup) = new.setup {
             p.setup = setup;
         }
+        if let Some(background) = new.background {
+            p.background = background;
+        }
+        if let Some(minutes) = new.setup_minutes {
+            p.setup_minutes = Some(minutes);
+        }
         if let Some(include) = include {
             p.include = include;
         }
@@ -124,4 +145,36 @@ fn path(p: &str) -> io::Result<String> {
         return err(format!("\"{p}\" must stay inside the repository."));
     }
     Ok(p.into())
+}
+
+/// The browser's default profile, from the registry the CLI keeps; None when it can't be read.
+pub(super) fn default_profile(data: &Path) -> Option<String> {
+    match fs::read(data.join("browser/browser-profiles.json")) {
+        Ok(bytes) => {
+            let places: Value = serde_json::from_slice(&bytes).ok()?;
+            places["defaultId"].as_str().map(String::from)
+        }
+        Err(e) => (e.kind() == io::ErrorKind::NotFound).then(|| "default".into()),
+    }
+}
+
+/// Saves the browser's default profile in each project on `from`: none of its own yet (None), or
+/// one being deleted.
+pub fn to_default_profile(data: &Path, from: Option<&str>) -> io::Result<()> {
+    let on = |p: &Project| p.browser_profile.as_deref() == from;
+    if !list(data)?.iter().any(on) {
+        return Ok(());
+    }
+    let (_lock, list) = locked(data)?;
+    let ids: Vec<&str> = list
+        .iter()
+        .filter(|p| on(p))
+        .map(|p| p.id.as_str())
+        .collect();
+    if !ids.is_empty()
+        && let Some(to) = default_profile(data)
+    {
+        save_picks(data, &ids, "browser_profile", &to)?;
+    }
+    Ok(())
 }
