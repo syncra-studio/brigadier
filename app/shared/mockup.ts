@@ -1,116 +1,94 @@
-// A mockup as Rust folds it from its variants' workers (`mockup <wid>`, relay/mockup/tab.rs) [D2055, D2056]: one
-// worker per variant, each drawing in its own tab of the mockup's tab group, the pick, and the real screen it was built into.
+// A mockup as Rust keeps it (relay/mockup.rs) and pushes it on its lead's thread: one worker draws every variant, each
+// a page on its one dev server, shown in one tab; the user changes one, branches new directions from one, or picks one.
 
-/** One variant, drawn by its own worker: its live fixture page and its screenshot, the phone's [D2059]. */
+/** One variant of a set: its fixture page on the mockup worker's dev server, and its picture. */
 export type Variant = {
-  worker: string;
+  /** "A", or "C2" for a direction drawn from C. */
   letter: string;
   name?: string | null;
   why?: string | null;
+  /** Its live page, on the worker's own preview. */
   url?: string | null;
+  /** Its picture, an `/attachment/…` address: what All, the card and the phone show. */
   shot?: string | null;
-  /** The round it draws or last drew, 1-based: a note on it starts the next. */
-  round: number;
-  /** Its newest round is drawn: the user's move. */
+  /** 0 until first drawn; each Change draws the next. */
+  version: number;
+  /** Its newest version is in. False before its first and while a Change redraws it. */
   drawn: boolean;
-  drawing: boolean;
-  /** The step its worker said it's on (`--doing`), while it works. */
-  doing?: string | null;
-  /** The user stopped its worker; notes can't reach it [D560]. */
-  stopped: boolean;
+  /** The user dropped it: out of the set, kept as its picture. */
+  dropped?: boolean;
 };
 
+/** The variants drawn together: the first set, or the directions drawn from one variant of the set before. */
+export type VariantSet = { from: string | null; variants: Variant[] };
+
 export type Mockup = {
+  /** Its one worker: it names the mockup in every op (`mockup <worker> …`). */
+  worker: string;
   title: string;
-  /** How many variants were asked for: 3 or 1 [D2067]. */
+  /** How many variants a set has: 3 or 1. */
   count: number;
-  /** Its first variant's worker: it names the tab group. */
-  group: string;
   /** The session it was drawn for, whose branch the pick lands in. */
   lead?: string | null;
-  variants: Variant[];
-  /** The variant the user picked with Use, once they did. */
+  /** Newest last: the one shown. The ones before are Earlier, kept as pictures. */
+  sets: VariantSet[];
+  /** The step its worker said it's on (`--doing`), while it works. */
+  doing?: string | null;
+  /** Its worker is in a turn: drawing, redrawing or wiring the pick in. */
+  working: boolean;
+  /** The user stopped its worker; a change can't reach it. */
+  stopped: boolean;
+  /** The variant the user picked with Use. */
   picked: string | null;
-  /** The picked variant being wired into the app [D2068]. */
+  /** The pick is being wired into the app. */
   building: boolean;
-  /** The real screen it was wired into, once it is [D2069]. */
+  /** The real screen it was wired into, once it is. */
   real: string | null;
-  /** When it last had news for the user (ms): a variant drawn or the pick built [D560]. */
+  /** The review of the built pick, in a line: "Reviewed by GPT: 5 findings, 4 fixed". */
+  review?: string | null;
+  /** When it last had news for the user (ms): a variant drawn or the pick built. */
   news?: number;
 };
 
-/** Whether a variant was ever drawn: it has a name and a page or a screenshot, so Use can take it. */
-export const drawn = (variant: Variant) => Boolean(variant.name && (variant.url || variant.shot));
+/** The set shown: the newest one's variants the user hasn't dropped. */
+export const shown = (mockup: Mockup): Variant[] => (mockup.sets.at(-1)?.variants ?? []).filter((v) => !v.dropped);
 
-/** The mockup's busy work: a variant drawing or the pick being wired in; the row's spinner shows only then. */
-export const busy = (mockup: Mockup | null) => Boolean(mockup && (mockup.building || mockup.variants.some((v) => v.drawing && !v.stopped)));
+/** A variant by its letter, in any set: the pick may be from an earlier one. */
+export const variantOf = (mockup: Mockup, letter: string | null) => mockup.sets.flatMap((s) => s.variants).find((v) => v.letter === letter);
 
-/** Every variant's newest round is drawn, nothing picked yet: the user's move, Use or a note. */
-export const ready = (mockup: Mockup) => !mockup.picked && mockup.variants.length > 0 && mockup.variants.every((v) => v.drawn);
+/** Whether a variant was ever drawn: Use can take it. */
+export const drawn = (variant: Variant) => variant.version > 0 && Boolean(variant.url || variant.shot);
 
-/** Every variant's worker was stopped. */
-export const stopped = (mockup: Mockup) => mockup.variants.length > 0 && mockup.variants.every((v) => v.stopped);
+/** The variant its worker draws now: the first of the set not in. */
+export const drawing = (mockup: Mockup) => (mockup.working && !mockup.picked ? shown(mockup).find((v) => !v.drawn) : undefined);
 
-/** A variant's tab's name: "A · Dense list", or "Variant A" till it's named. */
-export const variantName = (variant: Variant) => (variant.name ? `${variant.letter} · ${variant.name}` : `Variant ${variant.letter}`);
+/** Every variant of the set is in and none is picked: the user's move. */
+export const ready = (mockup: Mockup) => !mockup.picked && shown(mockup).length > 0 && shown(mockup).every((v) => v.drawn);
 
-/** A variant's bar's status: its step, Drawing A…, Ready…, Stopped, Building B into the app…, B built into the app. */
-export function statusOf(mockup: Mockup, variant: Variant): string {
-  const { picked } = mockup;
-  const { letter } = variant;
-  const doing = variant.doing ? `${variant.doing.replace(/[.…]+$/, "")}…` : null;
-  if (picked && picked !== letter) return `${picked} is picked`;
-  if (picked && mockup.real) return `${picked} built into the app`;
-  if (picked) return mockup.building ? (doing ?? `Building ${picked} into the app…`) : `${picked} built into the app`;
-  if (variant.stopped) return drawn(variant) ? "Stopped · Use has the lead build it" : "Stopped";
-  if (variant.drawing) return doing ?? (variant.round > 1 ? `Redrawing ${letter}…` : `Drawing ${letter}…`);
-  if (variant.drawn) return "Ready · use it, or leave a note";
-  // Its worker's turn ended before it drew.
-  return "Waiting for your note";
-}
+/** "Mockup · Pull requests page": its tab's name; "Mockup" till its title is read. */
+export const mockupName = (title?: string | null) => (title ? `Mockup · ${title}` : "Mockup");
 
-/** One moment of a mockup, as its chat row tells it [D2055, D560]. */
-export type MockupMoment =
-  | { kind: "drawing"; count: number; doing?: string | null }
-  | { kind: "ready"; round: number | null; open: boolean }
-  | { kind: "waiting" }
-  | { kind: "notes"; count: number; on: string[]; round: number; now: "drawing" | "drawn" | "stopped" }
-  | { kind: "picked"; letter: string }
-  | { kind: "built"; letter: string }
-  | { kind: "stopped" }
-  | { kind: "deleted" };
-
-const notes = (n: number) => (n === 1 ? "1 note" : `${n} notes`);
+/** "A · Dense list", or "A" till it's named. */
+export const variantName = (variant: Variant) => (variant.name ? `${variant.letter} · ${variant.name}` : variant.letter);
 
 /** "A", "A and B", "A, B and C". */
 const listed = (names: string[]) => (names.length < 2 ? (names[0] ?? "") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`);
 
-/** "Plan card mockup", so a chat's several are told apart; "Mockup" till its title is read. */
-export const mockupName = (title?: string) => (!title ? "Mockup" : /\bmockup$/i.test(title) ? title : `${title} mockup`);
-
-/** A mockup row's two parts: its name, bright, and what's happening. */
-export function mockupWords(moment: MockupMoment, name: string): [string, string] {
-  switch (moment.kind) {
-    case "drawing":
-      // What its worker said it's on, else how many it draws.
-      if (moment.doing) return [name, moment.doing.charAt(0).toLowerCase() + moment.doing.slice(1).replace(/[.…]+$/, "")];
-      return [name, moment.count === 1 ? "drawing 1 variant" : `drawing ${moment.count} variants`];
-    case "ready":
-      // Still the newest round, nothing picked: the user's move.
-      if (!moment.open) return [name, `round ${moment.round ?? 1} ready`];
-      return [moment.round ? `${name} · round ${moment.round} ready` : `${name} ready`, "pick one with Use, or leave a note"];
-    case "waiting":
-      // Its worker's turn ended before the round was all in.
-      return [name, "waiting for your notes"];
-    case "notes":
-      return [`You → ${name === "Mockup" ? "mockup" : name}`, `${notes(moment.count)} on ${listed(moment.on)} · round ${moment.round} ${moment.now}`];
-    case "picked":
-      return [name, `you picked ${moment.letter} · building for real`];
-    case "built":
-      return [name, `${moment.letter} built into the app`];
-    case "stopped":
-      return [name, "stopped"];
-    case "deleted":
-      return [name, "its worker was deleted"];
-  }
+/**
+ * Where a mockup stands, in the one line its card and its tab both say: "starting its dev server", "A is in · drawing
+ * B", "3 variants ready", "3 directions from C · drawing C2", "building C2 into the app", "C2 is built into the app".
+ */
+export function statusOf(mockup: Mockup): string {
+  const doing = mockup.working && mockup.doing ? mockup.doing.charAt(0).toLowerCase() + mockup.doing.slice(1).replace(/[.…]+$/, "") : null;
+  if (mockup.picked) return mockup.building ? (doing ?? `building ${mockup.picked} into the app`) : `${mockup.picked} is built into the app`;
+  const set = shown(mockup);
+  const from = mockup.sets.at(-1)?.from;
+  const next = set.find((v) => !v.drawn);
+  if (!next) return set.length === 1 ? `${set[0]?.letter ?? "A"} is ready` : `${set.length} ${from ? `directions from ${from}` : "variants"} ready`;
+  const done = set.filter((v) => v.drawn).map((v) => v.letter);
+  if (mockup.stopped) return done.length ? `stopped · ${listed(done)} drawn` : "stopped";
+  if (!mockup.working) return done.length ? `${done.length} of ${set.length} drawn` : "nothing drawn yet";
+  const now = doing ?? `${next.version > 0 ? "redrawing" : "drawing"} ${next.letter}`;
+  const lead = from ? `${set.length} directions from ${from}` : done.length ? `${listed(done)} ${done.length === 1 ? "is" : "are"} in` : null;
+  return lead ? `${lead} · ${now}` : now;
 }

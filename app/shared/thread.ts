@@ -1,5 +1,6 @@
 import type { PendingApproval, PendingQuestion } from "./cards";
 import type { Draft } from "./draft";
+import type { Mockup } from "./mockup";
 
 // What the thread view draws, for both apps [D58]. Rust folds provider events into these; the UI only draws them.
 
@@ -289,8 +290,8 @@ export type Item = Base &
     | { kind: "team_step"; type: "paused" | "resumed"; workers: string[] }
     | { kind: "team_step"; type: "messaged"; byUser: boolean; workers: string[]; text?: string }
     | { kind: "team_still"; workers: string[] }
-    /** The lead's one row for its mockup, by its first variant's worker and all of them, its moment read live (`mockup <wid>`) [D2055, D560]. */
-    | { kind: "mockup"; worker: string; workers?: string[] | null; count: number; on?: string[] | null; round?: number | null }
+    /** The lead's one card for its mockup, by its worker: the mockup as Rust last pushed it, null once its worker was deleted. */
+    | { kind: "mockup"; worker: string; mockup: Mockup | null }
     /** A message this session's agent sent another, from Rust's notes [D2034, D3014]; `waited` once a `--wait` ended. */
     | {
         kind: "peer";
