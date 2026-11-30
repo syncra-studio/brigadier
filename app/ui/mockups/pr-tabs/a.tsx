@@ -7,16 +7,20 @@ import "./mockup.css";
 import { cx } from "../../src/components/cx";
 import { EmptyState } from "../../src/components/empty-state";
 import { TooltipIconButton } from "../../src/components/icon-button";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger } from "../../src/components/menu";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger } from "../../src/components/menu";
 import { Segmented } from "../../src/components/segmented";
 import { Select } from "../../src/components/select";
-import { ArrowUp, Check, MagnifyingGlassSearch, Minus, Reload } from "../../src/icons";
+import { ArrowUp, Check, DotsHorizontal, Link, MagnifyingGlassSearch, Minus, Reload } from "../../src/icons";
 import { PrTab } from "../../src/landing/pr-tab";
 import type { Sends } from "../../src/landing/pr-parts";
 import { fakePr } from "./fake";
-import { Pin, SettingsSlider } from "../../src/icons/sidebar";
+import { ArrowUpRight, Pin, SettingsSlider, Unpin } from "../../src/icons/sidebar";
 import { age } from "../../src/pull-requests/nav-row";
-import { pinned } from "../../src/pull-requests/route";
+import { pinned, togglePin } from "../../src/pull-requests/route";
+import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from "../../src/components/context-menu";
+import { copyWithToast } from "../../src/components/copy-button";
+import { RowAction, RowActionsSlot } from "../../src/components/row-action";
+import { showToast, Toaster } from "../../src/components/toast";
 import { NavHeader, NavList, NavRow, NavSection } from "../../src/components/nav";
 import { SidebarPanel, SidebarProvider } from "../../src/components/sidebar";
 import { TooltipProvider } from "../../src/components/tooltip";
@@ -91,18 +95,69 @@ const refOf = (pr: Pr) => `github.com/brigadier-sh/${pr.repo}#${pr.number}`;
 // The real Pin store the PR toolbar's Pin writes, so pinning in a PR tab lands in the list's Pinned at once; two to start.
 if (!localStorage.getItem("pr-tabs-mockup-seeded")) {
   localStorage.setItem("pr-tabs-mockup-seeded", "1");
-  pinned.set(PRS.filter((pr) => pr.number === 905 || pr.number === 899).map((pr) => ({ ref: refOf(pr), number: pr.number, title: pr.title, url: "", state: "open", author: pr.author, createdAtMs: NOW - pr.hours * H })));
+  pinned.set(PRS.filter((pr) => pr.number === 905 || pr.number === 899).map(rowOf));
 }
+const urlOf = (pr: Pr) => `https://github.com/brigadier-sh/${pr.repo}/pull/${pr.number}`;
+const rowOf = (pr: Pr) => ({ ref: refOf(pr), number: pr.number, title: pr.title, url: urlOf(pr), state: "open" as const, author: pr.author, createdAtMs: NOW - pr.hours * H });
 const stateOf = (pr: Pr) => (pr.section === "merged" ? "merged" : pr.draft ? "draft" : "open");
 const CHECKS = { success: ["bg-success", "Checks passed"], failure: ["bg-destructive", "Checks failing"], pending: ["bg-warning", "Checks running"] } as const;
 
+/** A row's actions, the same in its "…" and its right-click menu. Open on GitHub goes as the user's link settings send it. */
+function RowItems({ pr, onOpen }: { pr: Pr; onOpen: () => void }) {
+  const isPinned = pinned.use().some((each) => each.ref === refOf(pr));
+  return (
+    <>
+      <DropdownMenuItem onClick={onOpen}>
+        <PullRequestOpen />
+        Open in a tab
+      </DropdownMenuItem>
+      <DropdownMenuItem onClick={() => showToast(`Opens ${urlOf(pr)}`)}>
+        <ArrowUpRight />
+        Open on GitHub
+      </DropdownMenuItem>
+      <DropdownMenuItem onClick={() => copyWithToast(urlOf(pr), "link")}>
+        <Link />
+        Copy link
+      </DropdownMenuItem>
+      <DropdownMenuSeparator />
+      <DropdownMenuItem onClick={() => togglePin(rowOf(pr))}>
+        {isPinned ? <Unpin /> : <Pin />}
+        {isPinned ? "Unpin" : "Pin"}
+      </DropdownMenuItem>
+    </>
+  );
+}
+
+/** The row, its "…" over its end while hovered, the same menu on a right-click. */
 function Row({ pr, view, onOpen }: { pr: Pr; view: View; onOpen: () => void }) {
+  return (
+    <ContextMenu>
+      <ContextMenuTrigger render={<li className="group/row relative" />}>
+        <RowButton pr={pr} view={view} onOpen={onOpen} />
+        <RowActionsSlot thread className="end-3">
+          <DropdownMenu modal={false}>
+            <DropdownMenuTrigger render={<RowAction thread aria-label={`Actions for ${pr.title}`} />}>
+              <DotsHorizontal />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <RowItems pr={pr} onOpen={onOpen} />
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </RowActionsSlot>
+      </ContextMenuTrigger>
+      <ContextMenuContent>
+        <RowItems pr={pr} onOpen={onOpen} />
+      </ContextMenuContent>
+    </ContextMenu>
+  );
+}
+
+function RowButton({ pr, view, onOpen }: { pr: Pr; view: View; onOpen: () => void }) {
   const [dot, said] = CHECKS[pr.checks];
   const checks = <span role="img" aria-label={said} title={said} className={cx("size-1.5 shrink-0 rounded-full", dot)} />;
   if (view === "compact")
     return (
-      <li>
-        <button type="button" onClick={onOpen} className="flex w-full cursor-pointer items-center gap-3 rounded-row px-3 py-1.5 text-start hover:bg-fill focus-visible:focus-ring">
+      <button type="button" onClick={onOpen} className="flex w-full cursor-pointer items-center gap-3 rounded-row ps-3 pe-10 py-1.5 text-start group-hover/row:bg-fill focus-visible:focus-ring">
           <StateIcon state={stateOf(pr)} />
           <span className="min-w-0 flex-1 truncate text-sm">{pr.title}</span>
           <span className="shrink-0 text-xs text-faint-foreground">
@@ -110,12 +165,10 @@ function Row({ pr, view, onOpen }: { pr: Pr; view: View; onOpen: () => void }) {
           </span>
           {checks}
           <span className="w-7 shrink-0 text-end text-xs tabular-nums text-faint-foreground">{age(NOW - pr.hours * H, NOW)}</span>
-        </button>
-      </li>
+      </button>
     );
   return (
-    <li>
-      <button type="button" onClick={onOpen} className="flex w-full cursor-pointer gap-3 rounded-row px-3 py-2.5 text-start hover:bg-fill focus-visible:focus-ring">
+    <button type="button" onClick={onOpen} className="flex w-full cursor-pointer gap-3 rounded-row ps-3 pe-10 py-2.5 text-start group-hover/row:bg-fill focus-visible:focus-ring">
         <StateIcon state={stateOf(pr)} className="pt-0.5" />
         <span className="flex min-w-0 flex-1 flex-col gap-1">
           <span className="flex min-w-0 items-center gap-3">
@@ -135,8 +188,7 @@ function Row({ pr, view, onOpen }: { pr: Pr; view: View; onOpen: () => void }) {
             <span className="min-w-0 truncate font-mono">· {pr.head} → main</span>
           </span>
         </span>
-      </button>
-    </li>
+    </button>
   );
 }
 
@@ -357,6 +409,7 @@ function A() {
           <Sidebar />
           <Page />
         </SidebarProvider>
+        <Toaster />
       </div>
     </TooltipProvider>
   );
