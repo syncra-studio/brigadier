@@ -368,3 +368,14 @@ pub(crate) fn serves(data: &Path, wid: &str, url: &str) -> bool {
         on && listens(p, port)
     })
 }
+
+/// What a mockup worker hears of a variant page none of its own previews serves: only those
+/// servers are held while its tab is open.
+pub(crate) fn unheld(data: &Path, wid: &str, url: Option<&str>) -> &'static str {
+    match url.is_some_and(|u| !serves(data, wid, u)) {
+        true => {
+            " Its page isn't on a server you started with `brigadier preview`, so Brigadier doesn't keep it up while the user looks: serve it with `brigadier preview <name> -- <cmd>` and report it again."
+        }
+        false => "",
+    }
+}

@@ -69,7 +69,7 @@ function momentOf(mockup: Mockup | null, count: number, ready?: number | null): 
   if (mockup.older) return { kind: "older" };
   if (mockup.picked && mockup.real) return { kind: "built", letter: mockup.picked };
   if (mockup.stopped) return { kind: "stopped" };
-  if (mockup.picked) return mockup.building ? { kind: "picked", letter: mockup.picked } : { kind: "built", letter: mockup.picked };
+  if (mockup.picked) return { kind: "picked", letter: mockup.picked, ended: !mockup.building };
   const open = mockup.rounds.length === (ready ?? mockup.rounds.length);
   if (ready) return { kind: "ready", round: ready, open };
   if (allIn(mockup)) return { kind: "ready", round: null, open: true };

@@ -76,7 +76,7 @@ fn brief(what: &str, count: usize) -> String {
         _ => format!("{count} named variants ({})", LETTERS[..count].join(", ")),
     };
     format!(
-        "{what}\n\n[mockup] You draw the user's mockup of this change before it is built: {n}. Build each as a fixture page from this repo's own components with fake data, served by the project's dev server (start it if it isn't running), one page per variant; plain HTML pages only when the project has no dev server. Keep the fixture code apart from the app's real screens, and change no real screen yet. As each variant's page works, report it, with its screenshot (a PNG) if you can take one: `brigadier mockup --round 1 --variant A --name \"<a name of two words or so>\" --why \"<one line: what it tries>\" --url <its page> --shot <png>`. The user sees them live side by side in the mockup's tab. Before each step, tell the user in a few words what it is, so the tab doesn't sit silent: `brigadier mockup --doing \"Starting the dev server\"`, `--doing \"Drawing B\"`, `--doing \"Fixing your notes on A\"`. Their notes come as messages, each naming the round to report next; Use tells you which variant to wire in."
+        "{what}\n\n[mockup] You draw the user's mockup of this change before it is built: {n}. Build each as a fixture page from this repo's own components with fake data, served by the project's dev server (start it with `brigadier preview` if it isn't running, so it stays up while the user looks), one page per variant; plain HTML pages only when the project has no dev server. Keep the fixture code apart from the app's real screens, and change no real screen yet. As each variant's page works, report it, with its screenshot (a PNG) if you can take one: `brigadier mockup --round 1 --variant A --name \"<a name of two words or so>\" --why \"<one line: what it tries>\" --url <its page> --shot <png>`. The user sees them live side by side in the mockup's tab. Before each step, tell the user in a few words what it is, so the tab doesn't sit silent: `brigadier mockup --doing \"Starting the dev server\"`, `--doing \"Drawing B\"`, `--doing \"Fixing your notes on A\"`. Their notes come as messages, each naming the round to report next; Use tells you which variant to wire in."
     )
 }
 
@@ -358,7 +358,8 @@ fn report(data: &Path, me: &str, value: &dyn Fn(&str) -> Option<String>) -> io::
         ready(data, me, &mut m, rounds, false);
     }
     workers::write_json(&file(data, me), &m)?;
-    Ok(json!({"ok": true, "text": format!("Variant {letter} shows in the user's tab.")}))
+    let held = crate::preview::unheld(data, me, url.as_deref());
+    Ok(json!({"ok": true, "text": format!("Variant {letter} shows in the user's tab.{held}")}))
 }
 
 /// The mockup has news for the user, a round drawn or its pick built: its tab's dot and
