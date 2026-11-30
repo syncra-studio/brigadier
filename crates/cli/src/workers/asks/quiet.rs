@@ -78,7 +78,10 @@ fn close(data: &Path, id: &str) -> io::Result<bool> {
     let Some(_queue) = take_lock(&dir.join("queue.lock"))? else {
         return Ok(false);
     };
-    let _fence = core::worktrees::lock(&dir)?;
+    // Taken only if free, as the queue's: one held elsewhere never keeps the next from its turn.
+    let Some(_fence) = take_lock(&dir.join("worktree.lock"))? else {
+        return Ok(false);
+    };
     let f = core::fold(&dir, true)?.fold;
     let all = procs::all();
     let live = core::fold::live(&f, owner::state(data, id), &dir, &all);
@@ -92,19 +95,18 @@ fn close(data: &Path, id: &str) -> io::Result<bool> {
         || !f.turns.is_empty()
         || f.pending.wakes()
         || !f.agents.is_empty()
-        || !f.workers.is_empty()
+        || f.workers.iter().any(|w| busy(data, w))
         || !f.mockups.cards.is_empty()
         || (live.jobs, live.left.len()) != (0, 0)
         || !queue::row(&dir).is_null()
-        || crate::computer::holds(id)
-        || crate::browser::acting(id)
         || records(data, id).iter().any(|r| busy(data, &r.wid))
         || result::all(data, id).iter().any(|(_, r)| coming(r))
         || core::fold::beside(&all, child.pid) > 0
         || crate::tabs::terminal::running(data, id)
         || quiet.is_ok_and(|q| q < limit());
-    if held {
+    if held || crate::computer::holds(id) {
         return Ok(false);
     }
-    owner::call(data, id, json!({"op": "stop", "by": "idle"})).map(|_| true)
+    let stop = || owner::call(data, id, json!({"op": "stop", "by": "idle"}));
+    crate::browser::unless_acting(id, stop).map_or(Ok(false), |r| r.map(|_| true))
 }

@@ -10,7 +10,7 @@ mod text;
 use crate::agent::refuse;
 use brigadier_core as core;
 use serde_json::{Value, json};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, Sender};
@@ -241,6 +241,9 @@ fn words(args: &[String]) -> Result<Words<'_>, Value> {
 
 /// An agent's `brigadier browser …` for session `me`; `here` is false once the caller has gone.
 pub fn agent(data: &Path, me: &str, args: &[String], here: &dyn Fn() -> bool) -> Value {
+    let Some(_flying) = Flying::start(me) else {
+        return refuse("Your session's agent is being closed; nothing was done.");
+    };
     let w = match words(args) {
         Ok(w) => w,
         Err(e) => return e,
@@ -389,9 +392,49 @@ pub fn turn_ended(me: &str, finished: u64) {
     let _ = out.send(push.to_string());
 }
 
-/// Session `me` works in the browser now: its calls since its turn began, till that turn's end lets go.
-pub fn acting(me: &str) -> bool {
-    lock(&HUB.owners).contains_key(me)
+/// Calls under way, by agent, and the sessions whose agent is being closed, which start none.
+type Flight = (BTreeMap<String, usize>, BTreeSet<String>);
+static FLIGHT: Mutex<Flight> = Mutex::new((BTreeMap::new(), BTreeSet::new()));
+
+/// One call of an agent's under way, till dropped.
+struct Flying(String);
+
+impl Flying {
+    fn start(me: &str) -> Option<Flying> {
+        let mut f = lock(&FLIGHT);
+        if f.1.contains(me) {
+            return None;
+        }
+        *f.0.entry(me.to_string()).or_default() += 1;
+        Some(Flying(me.to_string()))
+    }
+}
+
+impl Drop for Flying {
+    fn drop(&mut self) {
+        let mut f = lock(&FLIGHT);
+        if let Some(n) = f.0.get_mut(&self.0) {
+            *n -= 1;
+            if *n == 0 {
+                f.0.remove(&self.0);
+            }
+        }
+    }
+}
+
+/// Runs `close` unless session `me` works in the browser: a call of its under way, answered or
+/// not, or its turn's tabs not yet let go. None of its calls starts meanwhile. None: it works.
+pub fn unless_acting<T>(me: &str, close: impl FnOnce() -> T) -> Option<T> {
+    {
+        let mut f = lock(&FLIGHT);
+        if f.0.contains_key(me) || lock(&HUB.owners).contains_key(me) {
+            return None;
+        }
+        f.1.insert(me.to_string());
+    }
+    let out = close();
+    lock(&FLIGHT).1.remove(me);
+    Some(out)
 }
 
 /// The tab closed, or its page moved on: its last read goes.
