@@ -68,6 +68,7 @@ pub(crate) fn start(data: &Path, sid: &str, cmd: &str, line: &str) -> io::Result
     core::check_id(cmd)?;
     let started = {
         let spec = core::load(data, sid)?;
+        crate::workers::bring_back(data, sid)?;
         // Archived, going or mid-rewind: no new work; then the sweep's lock, so none misses it.
         let _fence = session::fence(data, &spec)?;
         let _sweep = lock_sweep(data)?;

@@ -7,6 +7,7 @@
 use crate::owner;
 use crate::relay::mockup;
 use crate::sessions;
+use crate::tabs::terminal;
 use crate::workers::{Link, busy, link, read_json, result, write_json};
 use brigadier_core as core;
 use brigadier_frames::{log, procs, take_lock};
@@ -214,7 +215,8 @@ fn close(data: &Path, wid: &str) -> io::Result<()> {
         return Ok(());
     }
     owner::call(data, wid, json!({"op": "stop", "by": "idle"}))?;
-    if crate::workers::records(data, wid).is_empty() {
+    // A tab opens under the lock held here; its terminal starts after, bringing the folder back.
+    if crate::workers::records(data, wid).is_empty() && terminal::terminals(data, wid).is_empty() {
         core::session::free_finished(data, &core::load(data, wid)?)?;
     }
     Ok(())

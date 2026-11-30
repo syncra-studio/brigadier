@@ -239,7 +239,7 @@ pub(crate) fn tail(dir: &Path, most: usize) -> Vec<u8> {
 }
 
 /// The terminal tabs open in an owner's tabs, by id.
-fn terminals(data: &Path, owner: &str) -> Vec<String> {
+pub(crate) fn terminals(data: &Path, owner: &str) -> Vec<String> {
     let tabs = read(&file(data, owner)).tabs.into_iter();
     tabs.filter(|t| t.kind == TERMINAL).map(|t| t.id).collect()
 }

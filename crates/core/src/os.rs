@@ -81,6 +81,8 @@ pub fn disk_bytes(path: &Path, m: &Metadata) -> u64 {
 }
 
 /// The bytes deleting the file frees: none another clone shares. None off APFS.
+/// shortcut: blocks only clones share (a worker's and its lead's) count in neither; sum extents if
+/// the Storage total reads far too low.
 #[cfg(target_os = "macos")]
 fn private_bytes(path: &Path) -> Option<u64> {
     use std::os::unix::ffi::OsStrExt;

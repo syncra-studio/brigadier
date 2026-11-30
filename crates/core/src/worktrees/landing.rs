@@ -257,6 +257,9 @@ fn same_tree(
     merge.args([
         "-c",
         "core.attributesFile=/dev/null",
+        // The driver of a path no attribute names; the user's may be `ours` too.
+        "-c",
+        "merge.default=text",
         &format!("--attr-source={empty}"),
     ]);
     merge.args(["merge-tree", "--write-tree", base, tip]);
