@@ -95,18 +95,12 @@ impl Thread {
             return self.account_note(item);
         }
         // A mockup's one row in its lead's chat, out of the turn's fold; the app reads its moment
-        // from the mockup [D560]. And each send of the user's note on a variant: "You → mockup · 1
-        // note on B · round 2 drawing".
-        if matches!(item["phase"].as_str(), Some("started" | "notes")) {
-            if item["phase"] == "started" {
-                // Its variants' workers, one each; a mockup from before had one for all.
-                let one = [item["id"].clone()];
-                let all = item["workers"].as_array().map_or(&one[..], Vec::as_slice);
-                all.iter().for_each(|w| self.unlisted(w));
-            }
+        // from the mockup [D560]. And each send of the user's notes: "You → mockup · 3 notes on A
+        // and B · round 2 drawing". And each round's every variant in: "Mockup · round 1 ready".
+        if matches!(item["phase"].as_str(), Some("started" | "notes" | "ready")) {
             self.kept_row(
-                json!({"kind": "mockup", "worker": item["id"], "workers": item["workers"], "count": item["count"],
-                "on": item["on"], "round": item["round"]}),
+                json!({"kind": "mockup", "worker": item["id"], "count": item["count"],
+                "on": item["on"], "round": item["round"], "ready": item["ready"]}),
             );
             return;
         }

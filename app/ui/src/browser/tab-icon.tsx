@@ -1,8 +1,6 @@
 import { useState } from "react";
 
 import { useDaemon } from "../daemon";
-import { useMockup } from "../mockup/live";
-import { busy, mockupName } from "../../../shared/mockup";
 import { Globe, Spinner } from "../icons";
 import { useAgentHoldsAny } from "./overlay";
 import { useBrowserPage } from "./pages";
@@ -31,35 +29,18 @@ export function useDriverDone(driver: string | undefined): boolean {
   return state !== undefined && BETWEEN.has(state);
 }
 
-/** Whether `driver`'s agent is in a turn, holding a tab or not: a mockup variant's drawing in its own folder. */
-function useDriverBusy(drivers: readonly (string | undefined)[]): boolean {
-  const { rows } = useDaemon();
-  return drivers.some((driver) => {
-    const state = driver ? rows?.find((each) => each.id === driver)?.state : undefined;
-    return state !== undefined && !BETWEEN.has(state);
-  });
-}
-
 /** What a tab group's agents need: the user, after one failed or while one waits on them; else none, or working. */
 export type GroupState = "failed" | "waiting" | "working" | undefined;
 
-/**
- * A tab group's name and its agents' state, for its tab in the strip [D793 D894]: a mockup's named for the mockup, not
- * one of its variants' workers; an agent's for who drives (Brigadier or the worker).
- */
-export function useTabGroup(tabs: readonly { id: string; driver?: string; group?: string }[]): { name: string; state: GroupState } {
-  const mockup = Boolean(tabs[0]?.group);
-  const drawn = useMockup(...(mockup ? tabs.map((tab) => tab.driver ?? "") : []));
-  const title = drawn?.title;
+/** A tab group's name and its agents' state, for its tab in the strip [D793 D894]: who drives (Brigadier or the worker). */
+export function useTabGroup(tabs: readonly { id: string; driver?: string }[]): { name: string; state: GroupState } {
   const name = useDriverName(tabs[0]?.driver);
-  // A mockup's agents draw in their own folders, holding no tab, so its group works while one of them does.
-  const drawing = useDriverBusy(mockup ? tabs.map((tab) => tab.driver) : []);
-  const holds = useAgentHoldsAny(tabs.map((tab) => tab.id)) || drawing;
+  const holds = useAgentHoldsAny(tabs.map((tab) => tab.id));
   const { paused } = useAgentPause();
   const { rows } = useDaemon();
   const failed = tabs.some((tab) => rows?.find((row) => row.id === tab.driver)?.state === "failed");
-  const state = failed ? "failed" : tabs.some((tab) => tab.id in paused) ? "waiting" : holds || busy(drawn) ? "working" : undefined;
-  return { name: mockup ? mockupName(title) : (name ?? ""), state };
+  const state = failed ? "failed" : tabs.some((tab) => tab.id in paused) ? "waiting" : holds ? "working" : undefined;
+  return { name: name ?? "", state };
 }
 
 /** Your turn, inside the group, on the agent's tab that waits for the user. */
@@ -72,12 +53,11 @@ export function BrowserYourTurn({ tabId }: { tabId: string }) {
  * The tab's icon: a spinner, a loaded favicon small inside its ring, then the whole favicon (the old app's
  * FaviconGlyph). While an agent holds the tab, its orange cursor instead, as Claude in Chrome's [D894].
  */
-export function BrowserTabIcon({ tabId, drawer }: { tabId: string; /** A mockup variant's agent: a spinner while it draws. */ drawer?: string }) {
+export function BrowserTabIcon({ tabId }: { tabId: string }) {
   const page = useBrowserPage(tabId);
-  const drawing = useDriverBusy([drawer]);
   const held = useAgentHoldsAny([tabId]);
   const favicon = page?.favicon ?? null;
-  const loading = (page?.loading ?? false) || drawing;
+  const loading = page?.loading ?? false;
   const [loaded, setLoaded] = useState<string | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
   const usable = !!favicon && favicon !== failed && favicon === loaded;

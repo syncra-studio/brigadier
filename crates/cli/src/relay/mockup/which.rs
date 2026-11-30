@@ -1,6 +1,6 @@
 //! Which of a session's mockups a command means: the one `--of` names, else the only one it can be.
 
-use super::{members, state, tab};
+use super::{state, tab};
 use crate::workers;
 use brigadier_core as core;
 use serde_json::{Value, json};
@@ -25,11 +25,8 @@ pub(super) fn one(
         let mut seen = HashSet::new();
         wids.retain(|w| seen.insert(w.clone()));
     }
-    // A mockup is its first variant's worker's: one entry for all its workers.
-    let mut heads = HashSet::new();
     let all: Vec<(String, Value)> = (wids.into_iter())
-        .filter_map(|w| state(data, &w).map(|m| (members(data, &w).swap_remove(0), m)))
-        .filter(|(w, _)| heads.insert(w.clone()))
+        .filter_map(|w| state(data, &w).map(|m| (w, m)))
         .collect();
     let listed = |of: &[(String, Value)]| {
         (of.iter())
@@ -38,10 +35,7 @@ pub(super) fn one(
             .join(", ")
     };
     if let Some(of) = of {
-        let of = state(data, of.trim()).map_or(of.trim().to_string(), |_| {
-            members(data, of.trim()).swap_remove(0)
-        });
-        return match all.iter().find(|(w, _)| *w == of) {
+        return match all.iter().find(|(w, _)| *w == of.trim()) {
             Some((w, _)) => Ok(w.clone()),
             None if all.is_empty() => Err(format!("{of} is no mockup worker of {id}.")),
             None => Err(format!(
@@ -63,8 +57,8 @@ pub(super) fn one(
     }
 }
 
-/// `--use A [--of <worker>]`: the user named their pick in the lead's chat; it goes as its tab's
-/// Use, so the tabs follow.
+/// `--use A [--of <worker>]`: the user named their pick in the lead's chat; it goes as the tab's
+/// Use, so the tab follows.
 pub(super) fn use_(
     data: &Path,
     me: &str,
@@ -72,11 +66,8 @@ pub(super) fn use_(
     value: &dyn Fn(&str) -> Option<String>,
 ) -> Result<Value, String> {
     let wid = one(data, me, value("--of"), true)?;
-    let of = (members(data, &wid).into_iter())
-        .find(|w| state(data, w).is_some_and(|m| m["letter"] == letter))
-        .ok_or_else(|| format!("There's no variant {letter} to use."))?;
-    let r = tab::pick(data, &of, value("--note").unwrap_or_default().trim())
-        .map_err(|e| e.to_string())?;
+    let notes = json!({"all": value("--note").unwrap_or_default()});
+    let r = tab::pick(data, &wid, letter, &notes).map_err(|e| e.to_string())?;
     let title = state(data, &wid).unwrap_or_default()["title"].clone();
     let name = format!("{} ({wid})", title.as_str().unwrap_or("The mockup"));
     let said = r["message"].as_str().unwrap_or("");

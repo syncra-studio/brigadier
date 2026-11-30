@@ -1,84 +1,96 @@
-// A mockup as Rust folds it from its variants' workers (`mockup <wid>`, relay/mockup/tab.rs) [D2055, D2056]: one
-// worker per variant, each drawing in its own tab of the mockup's tab group, the pick, and the real screen it was built into.
+// A mockup as Rust folds it from its mockup worker [D2055, D2056]: the rounds, each with the named variants
+// drawn so far, the pick, and the real screen it was built into.
 
-/** One variant, drawn by its own worker: its live fixture page and its screenshot, the phone's [D2059]. */
-export type Variant = {
-  worker: string;
-  letter: string;
-  name?: string | null;
-  why?: string | null;
-  url?: string | null;
-  shot?: string | null;
-  /** The round it draws or last drew, 1-based: a note on it starts the next. */
-  round: number;
-  /** Its newest round is drawn: the user's move. */
-  drawn: boolean;
-  drawing: boolean;
-  /** The step its worker said it's on (`--doing`), while it works. */
-  doing?: string | null;
-  /** The user stopped its worker; notes can't reach it [D560]. */
-  stopped: boolean;
-};
+/** A note at a point of one variant, as fractions of its frame's width and height. */
+export type MockupNote = { id: string; variant: string; x: number; y: number; text: string };
+
+/** The notes not sent yet: the pinned ones and the one for all variants (proposed, w13), and the round they're on, 1-based. */
+export type Notes = { pins: MockupNote[]; all: string; round?: number };
+
+/** One named variant of a round: a live fixture page and its screenshot, the fallback [D2059]. */
+export type Variant = { letter: string; name: string; why?: string | null; url?: string | null; shot?: string | null };
+
+/** A round: the variants drawn so far, whether it still draws, and the notes sent on it, which start the next. */
+type Round = { variants: Variant[]; drawing: boolean; sent: MockupNote[] };
 
 export type Mockup = {
   title: string;
   /** How many variants were asked for: 3 or 1 [D2067]. */
   count: number;
-  /** Its first variant's worker: it names the tab group. */
-  group: string;
-  /** The session it was drawn for, whose branch the pick lands in. */
-  lead?: string | null;
-  variants: Variant[];
+  rounds: Round[];
   /** The variant the user picked with Use, once they did. */
   picked: string | null;
+  /** The round it was picked from, 1-based: Compare shows that round's fixture. */
+  pickedRound?: number | null;
   /** The picked variant being wired into the app [D2068]. */
   building: boolean;
   /** The real screen it was wired into, once it is [D2069]. */
   real: string | null;
-  /** When it last had news for the user (ms): a variant drawn or the pick built [D560]. */
+  /** The user stopped the mockup worker; notes can't reach it [D560]. */
+  stopped: boolean;
+  /** The step its worker said it's on (`--doing`), and the round it said it on; cleared by a send or Use. */
+  doing?: { text: string; round: number } | null;
+  /** When it last had news for the user (ms): a round drawn or the pick built [D560]. */
   news?: number;
+  /** The notes not sent yet, kept by Rust so they survive closing the tab [D2055]. */
+  draft?: Notes | null;
+  /** Written by the tab-group build (a variant worker's record, no rounds): nothing here reads it [D2066]. */
+  older?: boolean;
 };
 
-/** Whether a variant was ever drawn: it has a name and a page or a screenshot, so Use can take it. */
-export const drawn = (variant: Variant) => Boolean(variant.name && (variant.url || variant.shot));
+/** Rust's reply as a mockup: an older build's record stopped, drawn nothing, said to be from that build. */
+export const mockupOf = (reply: Partial<Mockup>): Mockup =>
+  Array.isArray(reply.rounds) ? (reply as Mockup) : { title: reply.title ?? "", count: 0, rounds: [], picked: null, building: false, real: null, stopped: true, older: true };
 
-/** The mockup's busy work: a variant drawing or the pick being wired in; the row's spinner shows only then. */
-export const busy = (mockup: Mockup | null) => Boolean(mockup && (mockup.building || mockup.variants.some((v) => v.drawing && !v.stopped)));
+/** A live frame's page: loading, or it didn't load. Shown otherwise. */
+export type Load = "loading" | "failed";
 
-/** Every variant's newest round is drawn, nothing picked yet: the user's move, Use or a note. */
-export const ready = (mockup: Mockup) => !mockup.picked && mockup.variants.length > 0 && mockup.variants.every((v) => v.drawn);
+const LETTERS = ["A", "B", "C"] as const;
 
-/** Every variant's worker was stopped. */
-export const stopped = (mockup: Mockup) => mockup.variants.length > 0 && mockup.variants.every((v) => v.stopped);
+/** A round's variants by letter, those not drawn yet as placeholders with no name. */
+export const slots = (mockup: Mockup, round: Round): Variant[] =>
+  LETTERS.slice(0, mockup.count).map((letter) => round.variants.find((v) => v.letter === letter) ?? { letter, name: "" });
 
-/** A variant's tab's name: "A · Dense list", or "Variant A" till it's named. */
-export const variantName = (variant: Variant) => (variant.name ? `${variant.letter} · ${variant.name}` : `Variant ${variant.letter}`);
+/** Whether a variant is drawn: it has a page or a screenshot. */
+export const drawn = (variant: Variant) => Boolean(variant.url || variant.shot);
 
-/** A variant's bar's status: its step, Drawing A…, Ready…, Stopped, Building B into the app…, B built into the app. */
-export function statusOf(mockup: Mockup, variant: Variant): string {
-  const { picked } = mockup;
-  const { letter } = variant;
-  const doing = variant.doing ? `${variant.doing.replace(/[.…]+$/, "")}…` : null;
-  if (picked && picked !== letter) return `${picked} is picked`;
-  if (picked && mockup.real) return `${picked} built into the app`;
-  if (picked) return mockup.building ? (doing ?? `Building ${picked} into the app…`) : `${picked} built into the app`;
-  if (variant.stopped) return drawn(variant) ? "Stopped · Use has the lead build it" : "Stopped";
-  if (variant.drawing) return doing ?? (variant.round > 1 ? `Redrawing ${letter}…` : `Drawing ${letter}…`);
-  if (variant.drawn) return "Ready · use it, or leave a note";
-  // Its worker's turn ended before it drew.
-  return "Waiting for your note";
+/** The mockup's busy work: a round drawing or the pick being wired in; the tab's spinner shows only then. */
+export const busy = (mockup: Mockup | null) => Boolean(mockup && !mockup.stopped && (mockup.building || mockup.rounds.at(-1)?.drawing));
+
+/** The newest round has every variant in, nothing picked yet: the user's move, Use or a note. */
+export const ready = (mockup: Mockup) => {
+  const last = mockup.rounds.at(-1);
+  return Boolean(last && !mockup.picked && !mockup.stopped && slots(mockup, last).every(drawn));
+};
+
+/** The header's status word: Drawing 2 of 3…, Ready, Stopped, Building B into the app…, B built into the app. */
+export function statusOf(mockup: Mockup): string | null {
+  const last = mockup.rounds.at(-1);
+  if (mockup.older) return "From an older build";
+  if (mockup.real && mockup.picked) return `${mockup.picked} built into the app`;
+  if (mockup.stopped) return "Stopped";
+  const doing = busy(mockup) && mockup.doing ? `${mockup.doing.text.replace(/[.…]+$/, "")}…` : null;
+  if (mockup.building && mockup.picked) return doing ?? `Building ${mockup.picked} into the app…`;
+  // Its worker's turn ended with no real screen reported: built all the same.
+  if (mockup.picked) return `${mockup.picked} built into the app`;
+  if (ready(mockup)) return "Ready · pick one with Use, or leave a note";
+  if (!last?.drawing) return null;
+  if (doing) return doing;
+  if (mockup.rounds.length > 1) return `Drawing round ${mockup.rounds.length}…`;
+  const done = last.variants.filter(drawn).length;
+  return `Drawing ${Math.min(done + 1, mockup.count)} of ${mockup.count}…`;
 }
 
 /** One moment of a mockup, as its chat row tells it [D2055, D560]. */
 export type MockupMoment =
-  | { kind: "drawing"; count: number; doing?: string | null }
+  | { kind: "drawing"; count: number }
   | { kind: "ready"; round: number | null; open: boolean }
   | { kind: "waiting" }
-  | { kind: "notes"; count: number; on: string[]; round: number; now: "drawing" | "drawn" | "stopped" }
+  | { kind: "notes"; count: number; on: string[]; round: number }
   | { kind: "picked"; letter: string }
   | { kind: "built"; letter: string }
   | { kind: "stopped" }
-  | { kind: "deleted" };
+  | { kind: "older" };
 
 const notes = (n: number) => (n === 1 ? "1 note" : `${n} notes`);
 
@@ -92,8 +104,6 @@ export const mockupName = (title?: string) => (!title ? "Mockup" : /\bmockup$/i.
 export function mockupWords(moment: MockupMoment, name: string): [string, string] {
   switch (moment.kind) {
     case "drawing":
-      // What its worker said it's on, else how many it draws.
-      if (moment.doing) return [name, moment.doing.charAt(0).toLowerCase() + moment.doing.slice(1).replace(/[.…]+$/, "")];
       return [name, moment.count === 1 ? "drawing 1 variant" : `drawing ${moment.count} variants`];
     case "ready":
       // Still the newest round, nothing picked: the user's move.
@@ -103,14 +113,14 @@ export function mockupWords(moment: MockupMoment, name: string): [string, string
       // Its worker's turn ended before the round was all in.
       return [name, "waiting for your notes"];
     case "notes":
-      return [`You → ${name === "Mockup" ? "mockup" : name}`, `${notes(moment.count)} on ${listed(moment.on)} · round ${moment.round} ${moment.now}`];
+      return [`You → ${name === "Mockup" ? "mockup" : name}`, `${notes(moment.count)} on ${listed(moment.on)} · round ${moment.round} drawing`];
     case "picked":
       return [name, `you picked ${moment.letter} · building for real`];
     case "built":
       return [name, `${moment.letter} built into the app`];
     case "stopped":
       return [name, "stopped"];
-    case "deleted":
-      return [name, "its worker was deleted"];
+    case "older":
+      return [name, "from an older build"];
   }
 }

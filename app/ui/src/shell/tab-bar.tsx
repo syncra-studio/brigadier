@@ -30,7 +30,7 @@ const CLOSING_MS = 100;
 export const BAR = "app-drag titlebar-clear fixed start-0 end-2 top-0 flex h-tab-bar items-center gap-2 win:pe-caption";
 // A press is a click until it moves: a drag that started on the press would take the click.
 const SENSORS = [PointerSensor.configure({ activationConstraints: [new PointerActivationConstraints.Distance({ value: 5 })] })];
-/** Whether the tab at `at` begins a tab group: the first of the tabs side by side one agent drives, or of one mockup's [D793]. */
+/** Whether the tab at `at` begins a tab group: the first of the tabs side by side one agent drives [D793]. */
 const leadsGroup = (list: readonly Tab[], at: number) => Boolean(groupOf(list[at])) && groupOf(list[at - 1]) !== groupOf(list[at]);
 // A tab group's colours, as theme.css's tint-* classes: the session's own agent's its own, the others' from the tiles', none twice in a session.
 const GROUP_COLORS = ["tint-tile-violet", "tint-tile-sky", "tint-tile-mint", "tint-tile-pink", "tint-tile-lime", "tint-tile-sunflower", "tint-tile-periwinkle", "tint-tile-rose", "tint-tile-coral"];
@@ -62,7 +62,6 @@ function GroupTab({ owner, group, index, onStep, shown, color, selected, separat
   const { ref, handleRef } = useSortable({ id: `group:${group.key}`, index, disabled: closing });
   const { name, state } = useTabGroup(tabs);
   const onClose = () => onAsk({ name, key: group.key });
-  const mockup = Boolean(tabs[0]?.group);
   return (
     <ContextMenu>
       <ContextMenuTrigger
@@ -99,19 +98,18 @@ function GroupTab({ owner, group, index, onStep, shown, color, selected, separat
         </button>
       </ContextMenuTrigger>
       <ContextMenuContent>
-        <GroupMenuItems owner={owner} tabs={tabs} mockup={mockup} onClose={onClose} />
+        <GroupMenuItems owner={owner} tabs={tabs} onClose={onClose} />
       </ContextMenuContent>
     </ContextMenu>
   );
 }
 
 /** A group's menu, its tab's and its row's: Ungroup keeps its tabs open as the user's, Close group asks first [D901]. */
-function GroupMenuItems({ owner, tabs, mockup, onClose }: { owner: string; tabs: readonly Tab[]; mockup: boolean; onClose: () => void }) {
+function GroupMenuItems({ owner, tabs, onClose }: { owner: string; tabs: readonly Tab[]; onClose: () => void }) {
   const key = groupOf(tabs[0]);
   return (
     <>
-      {/* A mockup's tabs are its variants, never the user's own. */}
-      {!mockup && key && (
+      {key && (
         <DropdownMenuItem inset onClick={() => ungroup(owner, key)}>
           Ungroup
         </DropdownMenuItem>
@@ -182,7 +180,7 @@ function GroupRow({ owner, items, active, colors, order, closing, entering, keyc
                 <DotsHorizontal />
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end">
-                <GroupMenuItems owner={owner} tabs={group.tabs} mockup={Boolean(group.tabs[0]?.group)} onClose={() => onAsk({ name, key: group.key })} />
+                <GroupMenuItems owner={owner} tabs={group.tabs} onClose={() => onAsk({ name, key: group.key })} />
               </DropdownMenuContent>
             </DropdownMenu>
           </div>

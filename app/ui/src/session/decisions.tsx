@@ -1,10 +1,13 @@
 import { type ReactNode, useEffect, useState, useSyncExternalStore } from "react";
 
+import { Button } from "../components/button";
 import { type ApprovalDecision, ApprovalSlot, forgetReasons, MoreWaiting, type PendingApproval } from "../components/composer/approval";
 import { StepCounter } from "../components/composer/decision-parts";
 import { type Footer, forgetQuestions, type Given, type PendingQuestion, QuestionCard, standing } from "../components/composer/question";
 import { RailItem, WaitingRow } from "../components/composer/rail";
 import { ask, threadSource, useDaemon } from "../daemon";
+import { useMockup } from "../mockup/live";
+import { openTab } from "../shell/tab-store";
 import type { Item, Session } from "../thread/item";
 import type { Source } from "../thread/thread";
 import { useWorkers } from "../workers/live";
@@ -239,7 +242,7 @@ export const useApprovalWaiting = (id: string, source: Source) => useWaiting(id,
 
 /**
  * The questions waiting, on the rail above the composer, one at a time, ‹ 1 of 2 › between them; Esc puts them aside
- * [D199, D207].
+ * [D199, D207]. A mockup's card shows its variants' pictures as they are now, and Open brings its own tab to the front.
  */
 export function SessionQuestions({ id, run, source, night, ...takes }: { id: string; run: Runner; source: Source; /** Under the card: Overnight's Start night, which first sends what is answered (`finish`). */ night?: (round?: Parameters<Extract<Footer, Function>>[0]) => ReactNode; /** The agent that takes an answer's images, and whether its model can. */ backend?: string; images: boolean }) {
   const { questions, error, dismiss } = useWaiting(id, source);
@@ -250,8 +253,13 @@ export function SessionQuestions({ id, run, source, night, ...takes }: { id: str
   const at = found >= 0 ? found : Math.min(shown.index, questions.length - 1);
   const question = questions[at];
   if (shown.id !== (question?.id ?? null)) setShown({ id: question?.id ?? null, index: Math.max(at, 0) });
+  const mockup = question?.mockup;
+  const drawn = useMockup(mockup?.worker ?? "")?.rounds[(mockup?.round ?? 0) - 1]?.variants;
   if (!question) return null;
   if (aside) return <WaitingRow count={questions.length} onShow={() => setAside(false)} />;
+  const pictured = !drawn
+    ? question
+    : { ...question, items: question.items.map((item) => ({ ...item, options: item.options.map((option) => ({ ...option, shot: drawn.find((each) => each.letter === option.letter)?.shot })) })) };
   // Start night sends every card's answers: one nothing waits on, or with no Skip, has nothing to send.
   const open = (each: (typeof questions)[number]) => !each.held && !dismiss(each.id);
   const others = async () => {
@@ -269,11 +277,18 @@ export function SessionQuestions({ id, run, source, night, ...takes }: { id: str
         session={id}
         run={run}
         {...takes}
-        question={question}
+        question={pictured}
         error={error(question.id)}
         dismiss={dismiss(question.id)}
         onAnswer={(answers) => send(run, id, { request: question, answers, state: "sending" })}
         onDismiss={() => setAside(true)}
+        actions={
+          mockup && (
+            <Button size="xs" variant="outline" aria-label={`Open ${mockup.title}`} onClick={() => openTab(id, "mockup", mockup.worker)}>
+              Open
+            </Button>
+          )
+        }
         footer={(round) => (
           <>
             {night?.({ ...round, finish: async () => (open(question) ? await round.finish() : true) && (await others()) })}
