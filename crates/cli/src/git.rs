@@ -115,7 +115,7 @@ fn source_of(data: &Path, args: &[String]) -> io::Result<Value> {
             return Err(io::Error::other(super::USAGE));
         };
         let all = brigadier_frames::procs::all();
-        let busy = |s: &brigadier_core::Spec| super::sessions::working(data, &s.id, &all);
+        let busy = |id: &str| super::sessions::working(data, id, &all);
         let branch = match verb {
             "use-branch" => brigadier_core::worktrees::adopt::use_branch(data, id, &busy)?,
             _ => brigadier_core::worktrees::adopt::switch_back(data, id, &busy)?,

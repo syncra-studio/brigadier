@@ -4,7 +4,8 @@
 //! Brigadier made, so delete leaves it [D35, D703].
 
 use super::{Owned, err, freed, git, has_branch, live, read, write};
-use crate::{Spec, load, share};
+use crate::git::{Target, branch::sharing, checkout};
+use crate::{load, share};
 use std::fs::{self, File, TryLockError};
 use std::io;
 use std::path::Path;
@@ -17,20 +18,28 @@ fn moved(owned: &Owned) -> Option<String> {
 
 /// Records `on` as the session's branch. Not one its create made, so delete and archive leave it,
 /// as they leave a PR's [D703]; `made` names only the branch its create made [D35]. As a rename,
-/// the landing stays (it holds only while the branch is at the head it landed), and each branch
-/// keeps its own upstream [D1021].
+/// the landing stays (it holds only while the branch is at the head it landed) and its upstream
+/// goes, so it's published under its own name [D1021]. One with no commit yet can't come back
+/// after an archive, so it's refused.
 fn record(dir: &Path, mut owned: Owned, on: String) -> io::Result<String> {
+    if !has_branch(Path::new(&owned.repo), &on) {
+        return err(format!(
+            "{on} has no commit yet, so it can't be the session's branch. Commit on it first."
+        ));
+    }
     owned.branch = Some(on.clone());
     owned.on = true;
     write(dir, &owned)?;
+    // One never published has none.
+    let _ = git(Path::new(&owned.repo), &["branch", "--unset-upstream", &on]);
     Ok(on)
 }
 
-/// Under the session's lock and the turn fence, with no one busy in its folder, as a rename [D1021].
+/// Under the session's lock and the turn fence, with no one busy in its checkout, as a rename [D1021].
 fn held(
     data: &Path,
     id: &str,
-    busy: &dyn Fn(&Spec) -> bool,
+    busy: &dyn Fn(&str) -> bool,
     act: impl FnOnce(&Path, Owned, String) -> io::Result<String>,
 ) -> io::Result<String> {
     crate::check_id(id)?;
@@ -41,10 +50,9 @@ fn held(
     let Some(_fence) = super::names::turn_fence(data)? else {
         return err("A source action is running, so the branch stays as it is.".into());
     };
-    if share::in_folder(data, Path::new(&spec.cwd), None)
-        .iter()
-        .any(busy)
-    {
+    // Every session working in this checkout, in a subfolder of it too [D1021].
+    let here = checkout(data, &Target::Session(id))?;
+    if sharing(data, &here).iter().any(|id| busy(id)) {
         return err("The branch stays as it is while an agent works in this folder.".into());
     }
     let owned = read(&holder.dir)?.filter(|o| !o.failed).ok_or_else(none)?;
@@ -55,13 +63,13 @@ fn held(
 }
 
 /// Use this branch: the branch the worktree is on becomes the session's.
-pub fn use_branch(data: &Path, id: &str, busy: &dyn Fn(&Spec) -> bool) -> io::Result<String> {
+pub fn use_branch(data: &Path, id: &str, busy: &dyn Fn(&str) -> bool) -> io::Result<String> {
     held(data, id, busy, record)
 }
 
 /// Switch back: the recorded branch is checked out again in the worktree, refused in words while
 /// it's gone, checked out elsewhere, or uncommitted changes would be lost.
-pub fn switch_back(data: &Path, id: &str, busy: &dyn Fn(&Spec) -> bool) -> io::Result<String> {
+pub fn switch_back(data: &Path, id: &str, busy: &dyn Fn(&str) -> bool) -> io::Result<String> {
     held(data, id, busy, |_, owned, on| {
         let repo = Path::new(&owned.repo);
         let Some(path) = live(&owned) else {
@@ -83,7 +91,16 @@ pub fn switch_back(data: &Path, id: &str, busy: &dyn Fn(&Spec) -> bool) -> io::R
         if let Err(TryLockError::WouldBlock) = folder.try_lock() {
             return err("A source action is running, so the branch stays as it is.".into());
         }
-        match git(path, &["switch", "--quiet", "--no-guess", &back]) {
+        match git(
+            path,
+            &[
+                "switch",
+                "--quiet",
+                "--no-guess",
+                "--no-overwrite-ignore",
+                &back,
+            ],
+        ) {
             Err(e) if e.to_string().contains("would be overwritten") => {
                 let said = e.to_string();
                 let files: Vec<_> = (said.lines())
@@ -135,7 +152,11 @@ pub fn heal(dir: &Path) -> io::Result<bool> {
     };
     let repo = Path::new(&owned.repo);
     let kept = format!("{}{gone}", freed::REFS);
-    if has_branch(repo, &gone) || git(repo, &["rev-parse", "--verify", "--quiet", &kept]).is_ok() {
+    let unborn = !has_branch(repo, &on);
+    if unborn
+        || has_branch(repo, &gone)
+        || git(repo, &["rev-parse", "--verify", "--quiet", &kept]).is_ok()
+    {
         return Ok(false);
     }
     record(dir, owned, on).map(|_| true)
