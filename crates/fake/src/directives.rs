@@ -29,6 +29,7 @@ const TOOLS: &[&str] = &[
     "escape",
     "detach",
     "mcp",
+    "mcpx",
     "build",
 ];
 
@@ -203,7 +204,7 @@ impl Agent {
                     return false;
                 }
             }
-            "mcp" => self.mcp(n),
+            "mcp" | "mcpx" => self.mcp(n, name == "mcp"),
             // `serve:N`: a shell step that starts `sleep N` and leaves it running, as a dev server [D105].
             "serve" => {
                 self.tools += 1;

@@ -9,13 +9,19 @@ use std::time::{Duration, Instant};
 
 impl Agent {
     /// `mcp:N`: a step during which its CLI starts an MCP server, its own `brigadier mcp-server`
-    /// line, which runs `sleep N` through the shell on its pipes [D114].
-    pub(super) fn mcp(&mut self, n: u64) {
+    /// line, which runs `sleep N` through the shell on its pipes [D114]. `mcpx:N`: one not
+    /// Brigadier's, `other-mcp`, the same.
+    pub(super) fn mcp(&mut self, n: u64, own: bool) {
         self.tools += 1;
         let id = format!("tl{}-{}", self.tools, now());
         emit(json!({"t": "tool", "id": id, "name": "shell", "command": "use the MCP server"}));
+        let line: &[&str] = if own {
+            &["brigadier", "mcp-server"]
+        } else {
+            &["other-mcp"]
+        };
         let server = std::process::Command::new(std::env::current_exe().unwrap_or_default())
-            .args(["brigadier", "mcp-server"])
+            .args(line)
             .env("FAKE_MCP_SECS", n.to_string())
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())

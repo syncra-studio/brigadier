@@ -5,6 +5,7 @@
 //! message; the user sees no card, and the worker's thread shows the ask and the answer.
 
 mod left;
+mod quiet;
 pub(crate) use left::{ready as built_goes, unbuilt};
 
 use super::result::{Res, dir_of, open, path_of};
@@ -49,6 +50,8 @@ pub(super) fn pass(data: &Path, id: &str, row: &Value) {
     if !row["worker"].is_null() {
         user_waits(data, id, row["worker"]["kind"] == "needsYou");
         left::pass(data, id, row);
+    } else {
+        quiet::pass(data, id, row);
     }
 }
 

@@ -389,6 +389,11 @@ pub fn turn_ended(me: &str, finished: u64) {
     let _ = out.send(push.to_string());
 }
 
+/// Session `me` works in the browser now: its calls since its turn began, till that turn's end lets go.
+pub fn acting(me: &str) -> bool {
+    lock(&HUB.owners).contains_key(me)
+}
+
 /// The tab closed, or its page moved on: its last read goes.
 fn forget(tab: &str) {
     lock(&HUB.reads).remove(tab);

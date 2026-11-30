@@ -12,6 +12,7 @@ mod status;
 pub mod todo;
 mod turns;
 pub use input::Picked;
+pub use live::own::beside;
 pub use live::{
     Child, HISTORY, Job, Live, background_row, end, history, live, live_groups, note_stop,
 };
