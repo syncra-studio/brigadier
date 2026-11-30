@@ -1,5 +1,5 @@
 // How long the agent's browser calls wait for a page to load and settle, and what a tab or window has loaded.
-import { browserPage } from "./pages";
+import { browserPage, closeBrowserPage } from "./pages";
 import { isWindow, tabOf, windowOf } from "./windows";
 
 /** How long a page load may take before the agent hears the page as it is then. */
@@ -32,4 +32,17 @@ export async function settled(tab: string): Promise<string> {
   const left = isWindow(tab) && !windowOf(tab) ? tabOf(tab) : tab;
   await loaded(left);
   return left;
+}
+
+/**
+ * The pages a mockup worker or its reviewer opened (hub.rs's `hidden`), each by its agent: no tab in any strip, never
+ * selected, shown or written to tabs.json, its agent's alone. They close with its turn; an app restart loses them.
+ */
+const unseen = new Map<string, string>();
+export const unseenBy = (id: string): string | undefined => unseen.get(id);
+export const unseenOf = (driver: string): string[] => [...unseen].filter(([, by]) => by === driver).map(([id]) => id);
+export const addUnseen = (id: string, driver: string) => void unseen.set(id, driver);
+export function closeUnseen(id: string): void {
+  unseen.delete(id);
+  closeBrowserPage(id);
 }

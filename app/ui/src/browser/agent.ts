@@ -4,7 +4,7 @@ import { newId } from "../session/store";
 import { closeTab, driveTab, selectTab, setTabUrl, type Tab, tabsOf, tabsRead } from "../shell/tab-store";
 import { agentCapture, agentDrive, agentEvents, agentLoad, agentRun, agentShown, waitFrom } from "./hands";
 import { agentPage, go } from "./layer";
-import { loaded, settled, SETTLE_MS, shownPage, wait } from "./agent-load";
+import { addUnseen, closeUnseen, loaded, settled, SETTLE_MS, shownPage, unseenBy, unseenOf, wait } from "./agent-load";
 import { agentDoing } from "./overlay";
 import { browserPage, closeBrowserPage, loadStarts, openPage } from "./pages";
 import { askedOf, devToolsOpen, driverOf, isPaused, onPauseChanged, pausedFor } from "./pause";
@@ -62,6 +62,7 @@ async function endTurn({ owner, driver }: Call, begun: Map<string, number>): Pro
   // A tab with no driver now was ungrouped as it ended, as an archive does: its hold goes too.
   const mine = browserTabs(owner).filter((tab) => tab.driver === driver || !tab.driver);
   await Promise.all(mine.map((tab) => agentDrive(tab.id, false, false, stale).catch(holdChangeFailed)));
+  if (!stale()) unseenOf(driver).forEach(closeUnseen);
 }
 
 /** Its page goes with it: a tab of a session not on screen has no view whose unmount would close it. */
@@ -177,6 +178,7 @@ function backgroundBounds() {
 
 async function perform({ op, owner, driver, label }: Omit<Call, "id">): Promise<Result> {
   await tabsRead(owner);
+  if (op.op === "open" && op.hidden) return openUnseen(op, owner, driver, label);
   if (op.op === "open") {
     // A tab an agent works on that page goes on, not another one of it, unless the user took it over; else its own tab,
     // the one it used last, goes there, not one the user gave: one tab per agent, a second only with --new.
@@ -198,16 +200,23 @@ async function perform({ op, owner, driver, label }: Omit<Call, "id">): Promise<
   }
   if (op.op === "tabs") {
     const { active } = tabsOf(owner);
-    const tabs = await Promise.all(browserTabs(owner).flatMap((each) => {
+    const unseen = unseenOf(driver).map((id) => ({ id, title: browserPage(id)?.title ?? "", url: browserPage(id)?.url ?? "", driver, paused: false, asked: false, front: false, hidden: true }));
+    const tabs = await Promise.all([...browserTabs(owner).flatMap((each) => {
       const shown = browserPage(each.id);
       const whose = { driver: each.driver ?? "", paused: isPaused(each.id), asked: Boolean(askedOf(each.id)) };
       const opened = windowsOf(each.id).map(({ id, title, url }) => ({ id, title, url, ...whose, front: false, window: true }));
       return [{ id: each.id, title: shown?.title ?? "", url: shown?.url || each.target || "", ...whose, front: active === each.id }, ...opened];
-    }).map(async (each) => ({ ...each, ...(await agentShown(each.id, each.url, each.title)) })));
+    }), ...unseen].map(async (each) => ({ ...each, ...(await agentShown(each.id, each.url, each.title)) })));
     return { result: "tabs", tabs };
   }
-  const tab: Tab | undefined = browserTabs(owner).find((each) => each.id === tabOf(String(op.tab)));
+  const id = tabOf(String(op.tab)), unseen = unseenBy(id) === driver;
+  const tab: Pick<Tab, "id" | "driver" | "given" | "target"> | undefined = unseen ? { id, driver } : browserTabs(owner).find((each) => each.id === id);
   if (!tab) return failed(`There is no tab ${op.tab} in this session now: open one with \`brigadier browser open <url>\`.`);
+  if (unseen && (op.op === "show" || op.op === "ask")) return failed("Your page has no tab: it's yours alone to look at, so it can't be shown or handed to the user.");
+  if (unseen && op.op === "close") {
+    closeUnseen(id);
+    return { result: "closed", tab: id };
+  }
   const opened = isWindow(op.tab) ? op.tab as string : null;
   if (opened && !windowOf(opened)) return failed(`The window ${opened} closed. Its tab is ${tab.id}.`);
   if (opened && TABS_ONLY.has(op.op)) return failed(`\`${op.op}\` works on a tab, not on a window its page opened: ${opened} is one, of ${tab.id}.`);
@@ -240,6 +249,23 @@ async function perform({ op, owner, driver, label }: Omit<Call, "id">): Promise<
   }
   const result = await act(opened ?? tab.id, op, owner, label, driver);
   return !tab.driver && result.result === "page" ? { ...result, user: true } : result;
+}
+
+/** `open` for an agent whose pages get no tab: in its own page, else (or with `--new`) a new one, never in a strip. */
+async function openUnseen(op: Op, owner: string, driver: string, label: string): Promise<Result> {
+  const named = unseenBy(tabOf(String(op.tab))) === driver ? tabOf(String(op.tab)) : undefined;
+  const current = op.new ? undefined : named ?? unseenOf(driver).at(-1);
+  if (current) return perform({ op: { ...op, op: "navigate", hidden: false, tab: current }, owner, driver, label });
+  const tab = `t-${newId()}`;
+  addUnseen(tab, driver);
+  try {
+    await openPage(owner, tab, op.url, backgroundBounds());
+    await loaded(tab);
+    return await page(tab, owner, driver);
+  } catch (error) {
+    closeUnseen(tab);
+    throw error;
+  }
 }
 
 /** The calls that only look, which work on any tab of the session. */

@@ -272,15 +272,19 @@ fn url(p: &Preview) -> Option<String> {
     let own = format!("http://localhost:{}", p.port);
     ([own].into_iter().chain(printed)).find(|u| {
         let origin = servers::origin(u);
-        servers::answers(origin) && listens(p, origin)
+        servers::answers(origin) && listens(p, port_of(origin))
     })
 }
 
-/// Whether one of its group listens on the origin's port.
-fn listens(p: &Preview, origin: &str) -> bool {
-    let port = (origin.rsplit_once(':'))
+/// The port an origin is on: its own, else its scheme's.
+fn port_of(origin: &str) -> u16 {
+    (origin.rsplit_once(':'))
         .and_then(|(_, n)| n.parse::<u16>().ok())
-        .unwrap_or(if origin.starts_with("https") { 443 } else { 80 });
+        .unwrap_or(if origin.starts_with("https") { 443 } else { 80 })
+}
+
+/// Whether one of its group listens on `port`.
+fn listens(p: &Preview, port: u16) -> bool {
     // shortcut: Windows has no lsof; there its own port alone is trusted.
     if cfg!(windows) {
         return port == p.port;
@@ -313,4 +317,53 @@ fn answer(name: &str, p: &Preview, how: &str, owner: &str, json: bool) -> Value 
         .into();
     }
     v
+}
+
+/// The previews session `wid` started, live or not, by name.
+fn all(data: &Path, wid: &str) -> Vec<(String, Preview)> {
+    let at = core::background::tmp(&core::session_dir(data, wid)).join("previews");
+    (fs::read_dir(at).into_iter().flatten().flatten())
+        .filter_map(|e| {
+            let path = e.path();
+            let name = (path.extension()? == "json").then(|| path.file_stem())??;
+            Some((name.to_string_lossy().into_owned(), read(&path)?))
+        })
+        .collect()
+}
+
+/// The port of a page on this computer: localhost, 127.0.0.1 or [::1], by http or https.
+fn local_port(url: &str) -> Option<u16> {
+    let (scheme, rest) = url.split_once("://")?;
+    let https = match scheme.to_ascii_lowercase().as_str() {
+        "http" => false,
+        "https" => true,
+        _ => return None,
+    };
+    let authority = rest.split(['/', '?', '#']).next()?;
+    let at = authority.rsplit_once('@').map_or(authority, |(_, h)| h);
+    let (host, port) = match at.rsplit_once(':') {
+        Some((h, p)) if !p.contains(']') => (h, Some(p)),
+        _ => (at, None),
+    };
+    if !matches!(
+        host.to_ascii_lowercase().as_str(),
+        "localhost" | "127.0.0.1" | "[::1]"
+    ) {
+        return None;
+    }
+    port.map_or(Some(if https { 443 } else { 80 }), |p| p.parse().ok())
+}
+
+/// Whether `url` is a page of one of session `wid`'s own live previews: on this computer, on its
+/// own port or one its log printed, one of its own processes listening there.
+pub(crate) fn serves(data: &Path, wid: &str, url: &str) -> bool {
+    let Some(port) = local_port(url) else {
+        return false;
+    };
+    all(data, wid).iter().any(|(_, p)| {
+        let log = fs::read(&p.log).unwrap_or_default();
+        let printed = servers::addresses(&String::from_utf8_lossy(&log));
+        let on = p.port == port || printed.iter().any(|u| port_of(servers::origin(u)) == port);
+        on && listens(p, port)
+    })
 }

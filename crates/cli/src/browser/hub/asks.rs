@@ -1,8 +1,8 @@
 //! What an agent's browser call asks of the page, and the user's yes first where it needs one, on
 //! one "Go ahead in the browser?" card [D503, D518, D533]: Ask asks before every click and typing;
 //! Ask and Auto before an action that pays, sends, deletes, signs in or fills a card, a code or
-//! beside a password, and before a script; Full runs them all. Password fields stay closed
-//! at every level (the page's script).
+//! beside a password, and before a script; Full runs them all. On a page of the agent's own
+//! preview nothing asks. Password fields stay closed at every level (the page's script).
 
 use super::keys::{key_of, keys, shown_script, web_address};
 use super::{HUB, Words, lock, tab_of};
@@ -362,11 +362,6 @@ pub(super) fn ask(
         }
         return Ok(Some(yes));
     }
-    let question = question(op, sensitive, what, url);
-    let id = format!("browser-{}", &core::adapters::uuid()[..8]);
-    let grant = site.map(|s| json!({"scope": "site", "pattern": s}));
-    let request = json!({"id": id, "action": "browser", "reason": question, "body": details(op, sensitive, what, url), "grant": grant});
-    let (to, answer) = mpsc::channel();
     // What the yes is for: all the control asked for, and what this call's yes before it on this page was.
     let mut approved = json!({"generation": asked["generation"], "url": url});
     let mut reasons = of(asked, "reasons");
@@ -378,6 +373,15 @@ pub(super) fn ask(
         }
     }
     approved["for"] = Value::Array(reasons);
+    // A page of its own preview, by the address the app gave for this call, asks nothing.
+    if crate::preview::serves(data, me, url) {
+        return Ok(Some(approved));
+    }
+    let question = question(op, sensitive, what, url);
+    let id = format!("browser-{}", &core::adapters::uuid()[..8]);
+    let grant = site.map(|s| json!({"scope": "site", "pattern": s}));
+    let request = json!({"id": id, "action": "browser", "reason": question, "body": details(op, sensitive, what, url), "grant": grant});
+    let (to, answer) = mpsc::channel();
     lock(&CARDS).insert(
         id.clone(),
         Card {
