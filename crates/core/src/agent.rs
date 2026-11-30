@@ -414,8 +414,8 @@ pub(crate) fn plain_words(c: &str) -> Option<Vec<String>> {
     Some(words)
 }
 
-/// A session's agent gets `brigadier`'s folder first on its PATH, its grant and its data folder
-/// [D2026]; probes and sign-ins don't.
+/// A session's agent gets `brigadier`'s folder first on its PATH, its grant, its data folder
+/// [D2026] and its ports; probes and sign-ins don't.
 pub(crate) fn env(spec: &Spec) -> Option<(String, Vec<(String, String)>)> {
     spec.dir.parent()?.ends_with("sessions").then_some(())?;
     let token = grant(spec)?;
@@ -434,6 +434,7 @@ pub(crate) fn env(spec: &Spec) -> Option<(String, Vec<(String, String)>)> {
     ];
     #[cfg(windows)]
     vars.extend(windows);
+    vars.extend(crate::ports::env(&spec.dir));
     vars.extend(browser_shim(spec).map(|shim| ("BROWSER".into(), shim)));
     Some((me.parent()?.display().to_string(), vars))
 }
