@@ -35,6 +35,12 @@ pub(crate) fn of(
         "waiting_answer" | "sign_in" => Some("waiting on the user"),
         _ => None,
     };
+    let stopped = |wid: &str| link(data, wid).is_some_and(|l| l.last["how"] == "stopped");
+    // A mockup's newest round drawn and not yet picked: the user's move [D560].
+    let picks = |wid: &str| {
+        crate::relay::mockup::state(data, wid)
+            .is_some_and(|m| m["picked"].is_null() && crate::relay::mockup::all_in(&m))
+    };
     let reviewed = |wid: &str| {
         link(data, wid)
             .is_some_and(|l| matches!(l.review["state"].as_str(), Some("running" | "glancing")))
@@ -50,6 +56,10 @@ pub(crate) fn of(
             "in review, not delivered".into()
         }
         Standing::Back if owes(wid) && alive(wid) => waits(wid).unwrap_or("running").into(),
+        // No result yet and no turn of it you wait on (a mockup's report only after Use): one
+        // its lead or the user stopped has ended, a drawn round waits on the user's pick.
+        Standing::Working if !owes(wid) && stopped(wid) => "stopped".into(),
+        Standing::Working if !owes(wid) && picks(wid) => "waiting on the user".into(),
         Standing::Working => waits(wid).unwrap_or("running").into(),
         Standing::Reviewing(of) => format!("reviewing {of}"),
         Standing::Reviewed(by) => format!("in review by {by}, not delivered"),
