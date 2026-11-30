@@ -153,6 +153,14 @@ pub(super) fn section(spec: &Spec, f: &Fold, p: &Past) -> String {
         mine.iter()
             .any(|(w, _, s)| w == wid && matches!(s, Standing::Back))
     };
+    // Stopped with no turn of it reporting (a mockup's before Use) and none open since.
+    let stopped = |wid: &str| {
+        let dir = spec.dir.with_file_name(wid);
+        let link = std::fs::read(dir.join("worker.json")).ok();
+        let link: Option<Value> = link.and_then(|b| serde_json::from_slice(&b).ok());
+        link.is_some_and(|l| l["last"]["how"] == "stopped")
+            && crate::fold(&dir, true).is_ok_and(|f| f.fold.turns.is_empty())
+    };
     let at = |r: Option<&Value>, k: &str| clock(r.and_then(|r| r[k].as_u64()).unwrap_or(0), p.end);
     let (mut lines, mut before, mut reviews) = (vec![], 0, 0);
     for (wid, title, s) in &mine {
@@ -160,6 +168,7 @@ pub(super) fn section(spec: &Spec, f: &Fold, p: &Past) -> String {
         let res = file.map(|(_, x)| x);
         let words = match s {
             Standing::Reviewing(of) => format!("review of {of}: reports to it, not you; running"),
+            Standing::Working if stopped(wid) => "stopped; no result".into(),
             Standing::Working => "running; its result comes to you by itself".into(),
             Standing::Reviewed(by) if !back(by) => format!(
                 "finished; its result comes after its review {by} (since {})",
