@@ -148,7 +148,8 @@ export function TitlebarNav({ hash, rows }: { hash: string; rows: SessionRow[] |
     if (!twin) step(side);
   };
   // Swiping's round arrow at the window's edge: it follows the fingers in and fills once armed; nowhere to go, none
-  // [D3110]. Driven from here, not React state: one --swipe on it, set in a frame, so it tracks the fingers 1:1.
+  // [D3110]. Driven from here, not React state: one data-swipe on it (its --swipe), set in a frame, so it tracks the
+  // fingers 1:1.
   const arrow = useRef<HTMLDivElement>(null);
   // The listeners below are added once, so a scroll's lift or end is never missed; they read the latest render here.
   const latest = useRef({ step, press, toggleSidebar, up, forward });
@@ -167,7 +168,7 @@ export function TitlebarNav({ hash, rows }: { hash: string; rows: SessionRow[] |
       delete el.dataset.gone;
       el.dataset.side = next.side < 0 ? "back" : "forward";
       el.toggleAttribute("data-armed", next.travel >= 1);
-      el.style.setProperty("--swipe", String(next.travel));
+      el.dataset.swipe = String(next.travel);
     };
     const show = (side: -1 | 1, travel: number) => {
       clearTimeout(rest);
@@ -183,18 +184,21 @@ export function TitlebarNav({ hash, rows }: { hash: string; rows: SessionRow[] |
       shown = false;
       delete el.dataset.gone;
       el.removeAttribute("data-armed");
-      el.style.setProperty("--swipe", "0");
+      el.dataset.swipe = "0";
     };
-    // Let go: armed it swells and fades as the page goes, short it springs back out (an inline --swipe outranks the class's).
+    // Let go: armed it swells and fades as the page goes, short it springs back out.
     const release = (went: boolean) => {
       if (!shown) return;
-      cancelAnimationFrame(frame);
-      frame = 0;
+      // A frame not yet drawn is drawn first, its style read at once, so the release moves from where the fingers left it.
+      if (frame) {
+        cancelAnimationFrame(frame);
+        draw();
+        void getComputedStyle(el).translate;
+      }
       next = null;
       shown = false;
       el.toggleAttribute("data-armed", went);
       el.dataset.gone = went ? "went" : "short";
-      if (!went) el.style.setProperty("--swipe", "0");
       clearTimeout(rest);
       rest = setTimeout(hide, SWIPE_GONE_MS[went ? "went" : "short"]);
     };

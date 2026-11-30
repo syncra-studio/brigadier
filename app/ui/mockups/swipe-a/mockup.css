@@ -8,71 +8,39 @@ html {
   overscroll-behavior-x: none;
 }
 
-/* The light theme the app doesn't have yet, drawn from its own token names. */
-.mockup-light {
-  --color-background: #ffffff;
-  --color-sidebar: #ffffff;
-  --color-sidebar-solid: #ffffff;
-  --color-card: #f4f4f4;
-  --color-popover: #ffffff;
-  --color-popover-edge: rgb(0 0 0 / 10%);
-  --color-foreground: #1d1d1d;
-  --color-chat-title: #000000;
-  --color-border: rgb(0 0 0 / 9%);
-  --color-divider: rgb(0 0 0 / 9%);
-  --color-fill: rgb(0 0 0 / 5%);
-  --color-fill-hover: rgb(0 0 0 / 8%);
-  --color-fill-subtle: rgb(0 0 0 / 3.5%);
-  --color-control: rgb(0 0 0 / 4%);
-  --color-input: rgb(0 0 0 / 16%);
-  --color-ring: #0a7cff;
-  --color-primary: #0d0d0d;
-  --color-selection: rgb(0 0 0 / 6%);
-  --color-strip-foreground: color-mix(in srgb, var(--color-foreground) 70%, transparent);
-  --color-toolbar-foreground: color-mix(in srgb, var(--color-foreground) 70%, transparent);
-  /* Mixed from the foreground at :root, so mixed again here. */
-  --color-muted-foreground: color-mix(
-    in srgb,
-    var(--color-foreground) 65%,
-    transparent
-  );
-  --color-quiet-foreground: color-mix(
-    in srgb,
-    var(--color-foreground) 50%,
-    transparent
-  );
-  --color-faint-foreground: color-mix(
-    in srgb,
-    var(--color-foreground) 42%,
-    transparent
-  );
-  color-scheme: light;
-  color: var(--color-foreground);
-  background: var(--color-background);
-}
-
 /* The live window: its fixed parts (titlebar buttons) sit in it, not in the page. */
 .mockup-window {
   contain: layout paint;
   position: relative;
-  height: 460px;
+  height: calc(var(--spacing) * 115);
   border-radius: var(--radius-lg);
-  border: 1px solid var(--color-border);
   overflow: clip;
+  /* As the approved fixture: the arrow at the main area's edge, beside the sidebar. */
+  & .swipe-round {
+    position: absolute;
+  }
 }
 
 /* A still: a window's left or right edge with a page on it. */
 .mockup-still {
   position: relative;
   contain: layout paint;
-  height: 150px;
+  height: calc(var(--spacing) * 37.5);
   border-radius: var(--radius-md);
-  border: 1px solid var(--color-border);
   background: var(--color-background);
   overflow: clip;
 }
 
 /* A still's arrow, in its moment: fixed travel, no motion. */
 .mockup-still .swipe-round {
+  position: absolute;
   transition: none;
+  /* A release's frame part way through its motion. */
+  &.mockup-mid[data-gone="went"] {
+    opacity: 0.45;
+    scale: 1.32;
+  }
+  &.mockup-mid[data-gone="short"] {
+    --swipe: 0.25;
+  }
 }

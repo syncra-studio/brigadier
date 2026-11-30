@@ -24,7 +24,7 @@ import { StickyNote } from "../../src/icons/tab";
 
 type Gone = "went" | "short";
 // Each moment as its still draws it: the travel (1 is armed), and a release's frame part way through its motion.
-const MOMENTS: { label: string; swipe: number; gone?: Gone; at?: string }[] = [
+const MOMENTS: { label: string; swipe: number; gone?: Gone; mid?: boolean }[] = [
   { label: "Fingers just started", swipe: 0.2 },
   { label: "Half way", swipe: 0.5 },
   { label: "Armed", swipe: 1.15 },
@@ -32,13 +32,13 @@ const MOMENTS: { label: string; swipe: number; gone?: Gone; at?: string }[] = [
     label: "Released armed: goes",
     swipe: 1.15,
     gone: "went",
-    at: "opacity: 0.45; scale: 1.32",
+    mid: true,
   },
   {
     label: "Released short: springs back",
     swipe: 0.6,
     gone: "short",
-    at: "--swipe: 0.25",
+    mid: true,
   },
 ];
 
@@ -47,21 +47,21 @@ function SwipeRound({
   side,
   swipe,
   gone,
-  style,
+  mid,
 }: {
   side: -1 | 1;
   swipe: number;
   gone?: Gone;
-  style?: React.CSSProperties;
+  mid?: boolean;
 }) {
   return (
     <div
       aria-hidden
-      className="swipe-round"
+      className={mid ? "swipe-round mockup-mid" : "swipe-round"}
       data-side={side < 0 ? "back" : "forward"}
       data-armed={(swipe >= 1 && gone !== "short") || undefined}
       data-gone={gone}
-      style={{ "--swipe": swipe, ...style } as React.CSSProperties}
+      data-swipe={swipe}
     >
       {side < 0 ? <ArrowLeft /> : <ArrowRight />}
     </div>
@@ -147,7 +147,7 @@ function LiveWindow({ light }: { light: boolean }) {
       delete el.dataset.gone;
       el.dataset.side = side < 0 ? "back" : "forward";
       el.toggleAttribute("data-armed", travel >= 1);
-      el.style.setProperty("--swipe", String(travel));
+      el.dataset.swipe = String(travel);
     };
     const move = (dx: number) => {
       clearTimeout(gone);
@@ -167,14 +167,12 @@ function LiveWindow({ light }: { light: boolean }) {
       el.removeAttribute("data-armed");
       if (went) el.setAttribute("data-armed", "");
       el.dataset.gone = went ? "went" : "short";
-      // Short: the travel back to 0 under the spring (an inline --swipe outranks the class's).
-      if (!went) el.style.setProperty("--swipe", "0");
       if (went) latest.current.step(side);
       gone = setTimeout(
         () => {
           delete el.dataset.gone;
           el.removeAttribute("data-armed");
-          el.style.setProperty("--swipe", "0");
+          el.dataset.swipe = "0";
         },
         GONE_MS[went ? "went" : "short"],
       );
@@ -249,7 +247,7 @@ function LiveWindow({ light }: { light: boolean }) {
     <section
       ref={box}
       className={
-        light ? "mockup-window mockup-light" : "mockup-window bg-background"
+        light ? "mockup-window theme-light border border-border" : "mockup-window border border-border bg-background"
       }
     >
       <SidebarProvider open onOpenChange={() => {}}>
@@ -347,18 +345,10 @@ function LiveWindow({ light }: { light: boolean }) {
   );
 }
 
-const styleOf = (css?: string) =>
-  Object.fromEntries(
-    (css ?? "")
-      .split(";")
-      .filter(Boolean)
-      .map((rule) => rule.split(":").map((part) => part.trim())),
-  );
-
 function Page() {
   const [light, setLight] = useState(false);
   return (
-    <div className="mx-auto flex max-w-[1100px] flex-col gap-6 px-8 py-8">
+    <div className="mx-auto flex max-w-6xl flex-col gap-6 px-8 py-8">
       <header className="flex flex-col gap-1">
         <h1 className="text-lg font-medium">
           Swipe indicator · A — Round arrow
@@ -384,7 +374,7 @@ function Page() {
           key={theme}
           className={
             theme === "Light"
-              ? "mockup-light flex flex-col gap-3 rounded-lg p-4"
+              ? "theme-light flex flex-col gap-3 rounded-lg p-4"
               : "flex flex-col gap-3 rounded-lg p-4"
           }
         >
@@ -392,13 +382,13 @@ function Page() {
           <div className="grid grid-cols-5 gap-3">
             {MOMENTS.map((moment) => (
               <figure key={moment.label} className="flex flex-col gap-2">
-                <div className="mockup-still">
+                <div className="mockup-still border border-border">
                   <StillPage />
                   <SwipeRound
                     side={-1}
                     swipe={moment.swipe}
                     gone={moment.gone}
-                    style={styleOf(moment.at)}
+                    mid={moment.mid}
                   />
                 </div>
                 <figcaption className="text-xs text-faint-foreground">

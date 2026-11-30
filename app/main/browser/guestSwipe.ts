@@ -6,7 +6,8 @@ import type { WebContents } from "electron";
 import { watchScrolls } from "../scrolls";
 
 const SWIPE_WORLD = 1011;
-const READ_MS = 33;
+// About a 60 Hz frame, so the arrow tracks a tab page's swipe as smoothly as the app's own.
+const READ_MS = 16;
 
 // The app's own rules (titlebar.tsx), plus the page itself scrolling sideways. Isolated: the page can't see or forge it.
 // shortcut: wheels inside an iframe don't reach the top page, so a swipe over one is the iframe's; tally frames too if that matters.
