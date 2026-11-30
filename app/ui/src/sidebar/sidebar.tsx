@@ -265,6 +265,12 @@ export function AppSidebar({
                   New chat
                 </NavRow>
               </li>
+              <li>
+                <NavRow onClick={() => openNote()}>
+                  <StickyNote />
+                  Notes
+                </NavRow>
+              </li>
               {/* The strip's pages, rows here once it folded into the sidebar [D226]. */}
               <li>
                 <NavRow onClick={() => openSettings("plugins")}>
@@ -276,12 +282,6 @@ export function AppSidebar({
                 <NavRow onClick={() => (window.location.hash = "#pull-requests")}>
                   <PullRequestOpen />
                   Pull Requests
-                </NavRow>
-              </li>
-              <li>
-                <NavRow onClick={() => openNote()}>
-                  <StickyNote />
-                  Notes
                 </NavRow>
               </li>
             </NavList>

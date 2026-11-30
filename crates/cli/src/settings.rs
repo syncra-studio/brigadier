@@ -63,7 +63,7 @@ const KEYS: [(&str, &[&str]); 21] = [
     // Each CLI's own memory in sessions, read at each launch; workers never [D2049, D89].
     ("memory", SWITCH_OFF),
     // Where a web link and a local dev URL open: Brigadier's browser or the default one [D507].
-    ("web_links_in", &["system", "brigadier"]),
+    ("web_links_in", &["brigadier", "system"]),
     ("local_links_in", &["brigadier", "system"]),
     // Agents may use the apps on this Mac; off until the user turns it on [D911, D912].
     ("computer_use", SWITCH_OFF),

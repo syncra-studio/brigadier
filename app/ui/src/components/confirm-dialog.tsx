@@ -81,7 +81,7 @@ export function ConfirmDialog({
 }) {
   return (
     <Dialog open={open} onOpenChange={(next) => !form.busy && onOpenChange(next)}>
-      <DialogContent container={container}>
+      <DialogContent container={container} showCloseButton={false}>
         {title !== null && <ConfirmForm title={title} onCancel={() => onOpenChange(false)} {...form} />}
       </DialogContent>
     </Dialog>

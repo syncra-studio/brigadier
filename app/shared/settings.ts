@@ -108,12 +108,12 @@ export function lidHint(settings: Settings, state: { state?: LidState; settingUp
 
 /** Git's rows, for the page and for Settings search. */
 export const GIT_ROWS = {
-  writer: { label: "Write with", description: "The model that writes a pull request’s title and message, and its commit’s, when you leave them empty", section: "Writing" },
-  commitStyle: { label: "Commit messages", description: "How commit messages are written: the ones Brigadier writes for you and the agents’ own commits", section: "Writing" },
-  commitInstructions: { label: "Commit instructions", description: "Your own guidance for commit messages, with Custom instructions", section: "Writing" },
-  omitAiCoauthors: { label: "Leave out AI co-author lines", description: "Brigadier’s messages and the agents’ commits leave out Co-authored-by and generated-with lines that name an AI", section: "Writing" },
-  prStyle: { label: "Pull requests", description: "How an agent writes a pull request’s title and description when you ask it to open one", section: "Writing" },
-  prInstructions: { label: "Pull request instructions", description: "Your own guidance for pull requests, with Custom instructions", section: "Writing" },
+  writer: { label: "Write with", description: "The model that writes a pull request’s title and message, and its commit’s, when you leave them empty", section: "Git" },
+  commitStyle: { label: "Commit messages", description: "How commit messages are written: the ones Brigadier writes for you and the agents’ own commits", section: "Git" },
+  commitInstructions: { label: "Commit instructions", description: "Your own guidance for commit messages, with Custom instructions", section: "Git" },
+  omitAiCoauthors: { label: "Leave out AI co-author lines", description: "Brigadier’s messages and the agents’ commits leave out Co-authored-by and generated-with lines that name an AI", section: "Git" },
+  prStyle: { label: "Pull requests", description: "How an agent writes a pull request’s title and description when you ask it to open one", section: "Git" },
+  prInstructions: { label: "Pull request instructions", description: "Your own guidance for pull requests, with Custom instructions", section: "Git" },
   branchPrefix: { label: "Branch prefix", description: "Starts the names of new branches Brigadier makes; a project’s own prefix wins", section: "Branches" },
 } as const;
 

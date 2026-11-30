@@ -12,22 +12,19 @@ import { errorText, run, setProfile, useAgents, useProfile } from "../onboarding
 import { asGroups } from "../session/model";
 import { setSetting, useSettings } from "./api";
 import { SwitchRow, useSave } from "./general";
-import { SettingsPage, SettingsSection } from "./parts";
+import { SettingsSection } from "./parts";
 import { GIT_ROWS, GIT_STYLES, type GitStyle } from "../../../shared/settings";
-
-/** The Git page's rows, for the page and for Settings search. */
-export { GIT_ROWS } from "../../../shared/settings";
 
 /** Typing in Custom's instructions saves itself once it pauses this long. */
 const AUTOSAVE_MS = 800;
 
-/** Git, the old app's page [D1224, D2004]: Write with, the commit and pull request styles, co-author lines, the branch prefix. */
-export function GitPage() {
+/** Git, the old app's page [D1224, D2004], now Configuration's last sections: Write with, the commit and pull request styles, co-author lines, the branch prefix. */
+export function GitSections() {
   const settings = useSettings().value;
   const omit = useSave();
   return (
-    <SettingsPage title="Git" description="How Brigadier and its agents write commit messages and pull requests, and name new branches.">
-      <SettingsSection title="Writing">
+    <>
+      <SettingsSection title="Git" description="How Brigadier and its agents write commit messages and pull requests, and name new branches.">
         <SettingsCard>
           <WriterRow />
         </SettingsCard>
@@ -62,7 +59,7 @@ export function GitPage() {
           </SettingsCard>
         </SettingsSection>
       )}
-    </SettingsPage>
+    </>
   );
 }
 

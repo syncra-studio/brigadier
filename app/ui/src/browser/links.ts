@@ -42,7 +42,7 @@ function sessionInFront(): string | null {
 export function openLink(url: string, { swap = false, session }: { swap?: boolean; session?: string } = {}): void {
   if (!/^https?:\/\//i.test(url)) return;
   const settings = getSettings();
-  const chosen = localUrl(url) ? (settings?.local_links_in ?? "brigadier") : (settings?.web_links_in ?? "system");
+  const chosen = localUrl(url) ? (settings?.local_links_in ?? "brigadier") : (settings?.web_links_in ?? "brigadier");
   const target = swap ? (chosen === "brigadier" ? "system" : "brigadier") : chosen;
   const owner = session ?? sessionInFront();
   if (target === "brigadier" && owner) openTab(owner, "browser", url);
