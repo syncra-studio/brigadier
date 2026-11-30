@@ -14,9 +14,9 @@ import { openThread, peekThread, type Row, useDaemon, useThread } from "./daemon
 import { HomeDraft, StartingBubble, StartingLine, StartingSetup } from "./home/home";
 import { newChat, newSession, setHomeDraft, splitNewChat, useHomeDraft, useStart, useStartingRows } from "./home/start";
 import { PrInbox } from "./pull-requests/inbox";
-import { PullRequestsNav } from "./pull-requests/nav";
 import { PrPage, ReviewDraft } from "./pull-requests/page";
 import { prPageOf, reviewChats } from "./pull-requests/route";
+import { PrTabs } from "./pull-requests/tabs";
 import { NotesNav } from "./notes/nav";
 import { NotesPage } from "./notes/page";
 import { notesPageOf, type OpenNote } from "./notes/route";
@@ -138,7 +138,7 @@ function App() {
   }
   const prs = prPageOf(hash);
   if (prs !== null) {
-    // A PR fills the page with its review chat floating over it [D237]; no PR, its inbox [D243].
+    // The page is a tab bar: the list [D243], then each PR opened, filling the page with its review chat floating over it [D237].
     const chat = prs ? chats[prs] : undefined;
     // Before the rows are read it's taken as live, so a send in that moment can't start a second review chat.
     const live = chat && (rows ? rows.some((row) => row.id === chat && !row.archived) : true) ? chat : undefined;
@@ -208,7 +208,7 @@ function Shell({ hash, launched, active, rows, settings, prs, notes, children }:
       onFocus={(event) => peekRow(event.target)}
     >
       <SidebarProvider open={open} onOpenChange={setOpen} width={width} onWidthChange={setWidth}>
-        {/* One sidebar for every page: Settings' and Pull Requests' navs crossfade over the sessions in it [D2004 D225]. */}
+        {/* One sidebar for every page: Settings' nav crossfades over the sessions in it [D2004 D225]; Pull Requests keeps them. */}
         <AppSidebar
           rows={rows}
           projects={projects ?? []}
@@ -224,12 +224,14 @@ function Shell({ hash, launched, active, rows, settings, prs, notes, children }:
           onNewChat={newChat}
           rail={rail}
           // Plugins is the sidebar's own row, not a Settings page: the sessions stay.
-          nav={settings !== undefined && settings.split("/")[0] !== "plugins" ? <SettingsNav current={settings} /> : prs !== undefined ? <PullRequestsNav current={prs} /> : notes !== undefined ? <NotesNav open={notes} /> : undefined}
+          nav={settings !== undefined && settings.split("/")[0] !== "plugins" ? <SettingsNav current={settings} /> : notes !== undefined ? <NotesNav open={notes} /> : undefined}
+          pulls={pulls}
         />
         {/* Settings' page is the main area too. */}
         <div className="main-surface flex min-w-0 flex-1 flex-col overflow-clip pt-tab-bar">{children}</div>
-        {/* None on the Pull Requests page: a PR fills it, its review chat floating over it [D237]. */}
+        {/* The Pull Requests page's is its own: the list and its PRs [D237]. */}
         {settings === undefined && prs === undefined && notes === undefined && <TabBar owner={active ?? HOME} row={active ? titled : undefined} offline={daemon === null} />}
+        {prs !== undefined && <PrTabs current={prs} />}
         <TitlebarNav hash={hash} rows={rows} />
         <FakeCaption />
       </SidebarProvider>

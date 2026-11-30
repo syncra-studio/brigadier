@@ -15,7 +15,7 @@ import { useStored } from "../sidebar/sidebar";
 import { prName } from "./route";
 
 /*
- * A PR on the Pull Requests page [D237]: the PR fills the main area with no tab bar, its review chat floating
+ * A PR on the Pull Requests page, in its tab [D237]: the PR fills the main area, its review chat floating
  * over it at the bottom right. The chat sends without leaving the page; its header folds it between the composer alone
  * (compact) and its thread above the composer (expanded), and "—" minimises it to a round button. How it was left is kept.
  */
@@ -26,8 +26,6 @@ export function PrPage({ target, chat, children }: { target: string; chat: strin
   useTabsShownOnThread(chat);
   return (
     <main className="relative flex min-h-0 flex-1 flex-col bg-background">
-      {/* The titlebar's row stays empty and drags the window; the toolbar sits on the sidebar heading's row [D263]. */}
-      <div className="app-drag -mt-tab-bar h-tab-bar shrink-0" />
       {/* Read by the Pull Requests page's own owner, needing no checkout [D159]; Review and Fix ask in its review chat. */}
       <HostOf.Provider value="@">
         <LivePrTab owner={chat ?? HOME} target={target} />
@@ -46,7 +44,7 @@ export function ReviewDraft({ review }: { review: string }) {
   return <HomeDraft />;
 }
 
-/** The page has no tab bar [D237]: a file, attachment or link the review chat opens shows on the chat's own page, in its tabs. */
+/** The page's tabs are its PRs [D237]: a file, attachment or link the review chat opens shows on the chat's own page, in its tabs. */
 function useTabsShownOnThread(chat: string | undefined): void {
   const { tabs, active } = useTabs(chat ?? HOME);
   // Counted from when the page or its chat opened, so a tab left in front before stays put.

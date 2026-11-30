@@ -1,0 +1,81 @@
+import { useEffect, useRef, useState } from "react";
+
+import { ask, useDaemon } from "../daemon";
+import type { PrRow } from "./route";
+
+/* GitHub's searches behind the Pull Requests page's sections [D159 D262]. */
+
+/** The page's sections, the state's qualifier put before the first three; Recently merged is merged already. */
+export const SECTIONS = [
+  { id: "authored", title: "Authored by me", query: "author:@me" },
+  { id: "review", title: "Needs my review", query: "user-review-requested:@me" },
+  { id: "team", title: "Needs my team's review", query: "review-requested:@me -user-review-requested:@me" },
+  { id: "merged", title: "Recently merged", query: "is:merged involves:@me" },
+] as const;
+export type View = "compact" | "detailed";
+
+type Found = { query: string; okAt: number | null; error: string | null; prs: PrRow[]; next?: string | null } | null;
+/** One read of every shown section: GitHub's rows by query, or why it failed. */
+type Read = { found: Record<string, Found>; error?: string };
+
+// A read younger than this isn't asked again when the window comes back.
+const FRESH_MS = 60_000;
+// Each view's last read this run, by its queries and flags: a view seen before paints at once on a revisit [D262].
+const last = new Map<string, Read>();
+// Reads asked so far, and each view's newest to have landed whole: an older one that lands after it is dropped.
+let asks = 0;
+const landed = new Map<string, number>();
+
+/**
+ * The sections' rows: the kept read at once, then GitHub's; again on focus once stale, and on `again`. `flags` go with each
+ * read (`--as <login>`); a reply to queries or flags since changed is dropped. `reading`: this view's is on its way.
+ */
+export function useSections(queries: string[], flags: string[] = []): { read: Read | null; reading: boolean; again: () => void } {
+  const { daemon } = useDaemon();
+  const key = [...queries, "", ...flags].join("\n");
+  const [read, setRead] = useState<Read | null>(() => last.get(key) ?? null);
+  // Each view's reads on their way.
+  const [reads, setReads] = useState<Record<string, number>>({});
+  const at = useRef(0);
+  const asking = useRef(key);
+  asking.current = key;
+  // Other queries or flags start from their own last read, or nothing: another view's rows aren't these.
+  const [readKey, setReadKey] = useState(key);
+  if (readKey !== key) {
+    setReadKey(key);
+    setRead(last.get(key) ?? null);
+  }
+  // A reply for a view since left is still remembered for it, but only the view asked for is shown.
+  const land = (asked: string, reply: Record<string, any>, turn?: number) => {
+    const keptOnly = turn === undefined;
+    if (!keptOnly && turn < (landed.get(asked) ?? 0)) return;
+    if (!keptOnly && reply.ok && (reply.found as Found[]).every((each) => !each?.error)) landed.set(asked, turn);
+    const now = last.get(asked);
+    if (!reply.ok) return !keptOnly && asked === asking.current && setRead({ found: now?.found ?? {}, error: String(reply.error) });
+    const found = { ...(now?.found ?? {}) };
+    // A kept read only fills what isn't shown yet: it's never newer than this run's.
+    (reply.found as Found[]).forEach((each, i) => (keptOnly ? each && !found[queries[i]!] : true) && (found[queries[i]!] = each));
+    last.set(asked, { found });
+    if (asked === asking.current) setRead({ found });
+  };
+  const again = () => {
+    if (!queries.length) return;
+    at.current = Date.now();
+    const turn = ++asks;
+    const count = (by: number) => setReads((all) => ({ ...all, [key]: (all[key] ?? 0) + by }));
+    count(1);
+    ask({ op: "run", args: ["host", "@", "search", ...queries, ...flags] }, (reply) => {
+      count(-1);
+      if (reply.error !== "disconnected") land(key, reply, turn);
+    });
+  };
+  useEffect(() => {
+    if (!daemon || !queries.length) return;
+    ask({ op: "run", args: ["host", "@", "search", ...queries, ...flags, "--kept"] }, (reply) => land(key, reply));
+    again();
+    const focus = () => Date.now() - at.current > FRESH_MS && again();
+    addEventListener("focus", focus);
+    return () => removeEventListener("focus", focus);
+  }, [daemon, key]);
+  return { read, reading: (reads[key] ?? 0) > 0, again };
+}

@@ -126,7 +126,7 @@ export function ProjectSettingsHost() {
   );
 }
 
-const Login = ({ login }: { login: string }) => (
+export const Login = ({ login }: { login: string }) => (
   <span className="flex min-w-0 items-center gap-2">
     <Avatar login={login} size="size-4" />
     <span className="truncate">@{login}</span>

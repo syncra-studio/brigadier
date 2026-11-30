@@ -69,6 +69,7 @@ export function AppSidebar({
   onNewChat,
   rail,
   nav,
+  pulls = false,
 }: {
   /** undefined until the first list arrives. */
   rows: SessionRow[] | undefined;
@@ -83,8 +84,10 @@ export function AppSidebar({
   onNewChat: () => void;
   /** The strip, given its squares and lists, which only the sidebar has the rows for. */
   rail?: (squares: ReactNode) => ReactNode;
-  /** Settings' or Pull Requests' nav, shown in place of the sessions [D225]. */
+  /** Settings' or Notes' nav, shown in place of the sessions [D225]. */
   nav?: ReactNode;
+  /** On the Pull Requests page: its row is lit. */
+  pulls?: boolean;
 }) {
   const [grouping, setGrouping] = useStored<Grouping>("sidebar.grouping", "project");
   const [sort, setSort] = useStored<Sort>("sidebar.sort", "sent");
@@ -279,7 +282,7 @@ export function AppSidebar({
                 </NavRow>
               </li>
               <li>
-                <NavRow onClick={() => (window.location.hash = "#pull-requests")}>
+                <NavRow aria-current={pulls ? "page" : undefined} onClick={() => (window.location.hash = "#pull-requests")}>
                   <PullRequestOpen />
                   Pull Requests
                 </NavRow>
@@ -370,7 +373,7 @@ export function AppSidebar({
           </div>
         )}
       </div>
-      {/* The strip's foot as one row, so it never moves [D226 D227]; Settings' and Pull Requests' navs go without it [D326]. */}
+      {/* The strip's foot as one row, so it never moves [D226 D227]; Settings' nav goes without it [D326]. */}
       {!nav && <StripFoot row />}
       <ArchiveAsk />
       <DeleteAsk />

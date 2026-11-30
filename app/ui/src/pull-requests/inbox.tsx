@@ -1,42 +1,45 @@
 import { useEffect, useState } from "react";
 
 import { Button } from "../components/button";
+import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from "../components/context-menu";
 import { cx } from "../components/cx";
 import { EmptyState } from "../components/empty-state";
 import { TooltipIconButton } from "../components/icon-button";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger } from "../components/menu";
+import { RowAction, RowActionsSlot } from "../components/row-action";
 import { ScrollFade } from "../components/scroll-fade";
 import { Segmented } from "../components/segmented";
 import { Select } from "../components/select";
 import { Skeleton } from "../components/skeleton";
 import { ask, useDaemon } from "../daemon";
-import { MagnifyingGlassSearch, Reload, XCircleFilled } from "../icons";
+import { Check, DotsHorizontal, MagnifyingGlassSearch, Reload, XCircleFilled } from "../icons";
+import { Pin, SettingsSlider } from "../icons/sidebar";
 import { Avatar, StateIcon } from "../landing/pr-parts";
+import { Login } from "../projects/settings";
 import { useStored } from "../sidebar/sidebar";
-import { useSections } from "./nav";
-import { age } from "./nav-row";
-import { openPrPage, pastedRef, type PrRow } from "./route";
+import { age, PrRowItems } from "./row-menu";
+import { openPrPage, pastedRef, pinned, type PrRow } from "./route";
+import { SECTIONS, useSections, type View } from "./sections";
 
 /*
- * The Pull Requests page with no PR open [D241 D243]: Open / Merged / Closed, a
- * search that takes GitHub's qualifiers (label:bug), the Project and Account menus, then Review requested, Authored and
- * Others, each row its repo, head → base and a checks dot. A pick opens the PR as the sidebar does. The filters are kept.
+ * The Pull Requests page's list tab [D241 D243]: Open / Closed, the filter menu (which sections show, and the view), a
+ * search that takes GitHub's qualifiers (label:bug) or a pasted link, the Project and Account menus, then Pinned, Authored
+ * by me, Needs my review, Needs my team's review and, with Open, Recently merged; each row its repo, head → base and a
+ * checks dot, its "…" and right-click its menu. A pick opens the PR in its tab. The filters are kept.
  * In a session's Pull requests tab [D314] it's the list alone, preset to the session's project, a pick opening the PR's own tab.
  */
 
-type State = "open" | "merged" | "closed";
-type Filters = { state: State; words: string; project: string; account?: string };
+type State = "open" | "closed";
+type Show = "all" | "pinned" | (typeof SECTIONS)[number]["id"];
+type Filters = { state: State; words: string; project: string; account?: string; show?: Show };
 /** A Pull requests tab's: its filters kept under `key`, first `preset`; its project's account until one is picked, null for
  *  none; `open` takes a pick. */
 export type InboxTab = { key: string; preset: Partial<Filters>; account: string | null; open: (ref: string) => void };
 type Scopes = { accounts: string[]; projects: { id: string; name: string; repos: string[] }[] };
 
 const ALL = "all";
-const STATES: Record<State, string> = { open: "is:open", merged: "is:merged", closed: "is:closed is:unmerged" };
-const SECTIONS = [
-  { title: "Review requested", query: "review-requested:@me" },
-  { title: "Authored", query: "author:@me" },
-  { title: "Others", query: "involves:@me -author:@me -review-requested:@me" },
-];
+const STATES: Record<State, string> = { open: "is:open", closed: "is:closed is:unmerged" };
+const SHOWS: { value: Show; label: string }[] = [{ value: "all", label: "Everything" }, { value: "pinned", label: "Pinned" }, ...SECTIONS.map((each) => ({ value: each.id, label: each.title }))];
 const CHECKS: Record<string, [string, string]> = {
   success: ["bg-success", "Checks passed"],
   failure: ["bg-destructive", "Checks failing"],
@@ -50,6 +53,11 @@ export function PrInbox({ tab }: { tab?: InboxTab }) {
   const [filters, setFilters] = useStored<Filters>(tab?.key ?? "pullRequests.inbox", { state: "open", words: "", project: ALL, ...tab?.preset });
   const open = (row: PrRow | string) => (tab ? tab.open(typeof row === "string" ? row : row.ref) : openPrPage(row));
   const set = (next: Partial<Filters>) => setFilters({ ...filters, ...next });
+  const [view, setView] = useStored<View>("pullRequests.view", "detailed");
+  const pinnedRows = pinned.use();
+  // A kept Merged, from before the state was Open or Closed, reads as Open.
+  const state: State = filters.state === "closed" ? "closed" : "open";
+  const show = filters.show ?? "all";
   const scopes = useScopes();
   const words = useSettled(filters.words.trim());
   // A kept pick that's gone (a project removed, an account signed out) reads as all.
@@ -58,40 +66,62 @@ export function PrInbox({ tab }: { tab?: InboxTab }) {
   const account = !picked || (scopes && !scopes.accounts.includes(picked)) ? ALL : picked;
   const repos = project ? project.repos.map((repo) => `repo:${repo}`).join(" ") : "";
   const scoped = !project || project.repos.length > 0;
-  const queries = scopes && scoped ? SECTIONS.map((each) => [STATES[filters.state], each.query, repos, words].filter(Boolean).join(" ")) : [];
+  // Recently merged is merged PRs: listed under Open with the others, and whenever it's picked.
+  const searched = SECTIONS.filter((each) => (show === "all" ? each.id !== "merged" || state === "open" : show === each.id));
+  const queries = scopes && scoped ? searched.map((each) => [each.id !== "merged" && STATES[state], each.query, repos, words].filter(Boolean).join(" ")) : [];
   const { daemon } = useDaemon();
   const { read, reading, again } = useSections(queries, account === ALL ? [] : ["--as", account]);
   const busy = reading || (Boolean(daemon) && !scopes);
-  // A PR that's in an earlier section isn't listed again (two accounts: authored by one, asked of the other).
+  // A PR that's in an earlier section isn't listed again (two accounts: authored by one, asked of the other); Pinned first.
   const seen = new Set<string>();
-  const sections = SECTIONS.map((each, i) => {
+  const pinnedHere = pinnedRows.filter((row) => (row.state === "open") === (state === "open") && (!project || project.repos.includes(row.ref.split("#")[0]!.split("/").slice(1).join("/"))));
+  const pins = show === "all" || show === "pinned" ? [{ id: "pinned", title: "Pinned", rows: pinnedHere.filter((row) => seen.add(row.ref)), more: false, error: null }] : [];
+  const found = searched.map((each, i) => {
     const got = read?.found[queries[i]!];
     const rows = got?.prs.filter((row) => !seen.has(row.ref) && seen.add(row.ref));
-    return { ...each, rows, more: !!got?.next, error: got?.error ?? null };
+    return { id: each.id, title: each.title, rows, more: !!got?.next, error: got?.error ?? null };
   });
+  const sections = [...pins, ...found];
   const loading = !scopes || (scoped && !read?.error && sections.some((each) => !each.rows));
   // A failed refresh leaves the rows it had in place, as the sidebar does [D262].
-  const failed = sections.every((each) => !each.rows?.length) ? (read?.error ?? (sections.every((each) => each.error) ? sections[0]!.error : null)) : null;
+  const failed = sections.every((each) => !each.rows?.length) ? (read?.error ?? (found.length && found.every((each) => each.error) ? found[0]!.error : null)) : null;
   return (
-    // From the window's top, as Settings: the list scrolls under the titlebar's row, fading there [D292]; a tab's sits under its bar.
-    <main className={cx("relative flex min-h-0 flex-1 flex-col", !tab && "-mt-tab-bar")}>
+    // Under its tab bar, the page's or the session's.
+    <main className="relative flex min-h-0 flex-1 flex-col">
       <ScrollFade side="top" />
-      {/* The titlebar's row stays empty and drags the window, as on a PR and in Settings, over what scrolls under it [D277]. */}
-      {!tab && <div className="app-drag absolute inset-x-0 top-0 z-10 h-tab-bar" />}
-      <div className={cx("flex min-h-0 flex-1 flex-col overflow-y-auto scroll-gutter", !tab && "pt-tab-bar")}>
+      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto scroll-gutter">
         <div className="flex w-full flex-col gap-5 px-6 pt-8 pb-12">
           <header className="flex items-center gap-4">
             <h1 className="min-w-0 flex-1 text-page-title font-medium">Pull Requests</h1>
             <Segmented
               label="State"
-              value={filters.state}
-              onChange={(state) => set({ state })}
+              value={state}
+              onChange={(next) => set({ state: next })}
               options={[
                 { value: "open", label: "Open" },
-                { value: "merged", label: "Merged" },
                 { value: "closed", label: "Closed" },
               ]}
             />
+            {/* Which sections show, then the view; lit while it shows less than everything. */}
+            <DropdownMenu modal={false}>
+              <DropdownMenuTrigger render={<TooltipIconButton size="icon-sm" tooltip="Filter and view" className={cx(show !== "all" && "text-link")}><SettingsSlider /></TooltipIconButton>} />
+              <DropdownMenuContent align="end" className="w-56">
+                <DropdownMenuLabel variant="heading">Show</DropdownMenuLabel>
+                <DropdownMenuRadioGroup value={show} onValueChange={(next: Show) => set({ show: next })}>
+                  {SHOWS.map((each) => (
+                    <DropdownMenuRadioItem key={each.value} value={each.value} indicator={<Check className="size-icon-md" />}>
+                      {each.label}
+                    </DropdownMenuRadioItem>
+                  ))}
+                </DropdownMenuRadioGroup>
+                <DropdownMenuSeparator />
+                <DropdownMenuLabel variant="heading">View</DropdownMenuLabel>
+                <DropdownMenuRadioGroup value={view} onValueChange={(next: View) => setView(next)}>
+                  <DropdownMenuRadioItem value="compact" indicator={<Check className="size-icon-md" />}>Compact</DropdownMenuRadioItem>
+                  <DropdownMenuRadioItem value="detailed" indicator={<Check className="size-icon-md" />}>Detailed</DropdownMenuRadioItem>
+                </DropdownMenuRadioGroup>
+              </DropdownMenuContent>
+            </DropdownMenu>
             {/* Spins over every read, the menus' first too; a press during one does nothing. */}
             <TooltipIconButton tooltip={busy ? "Refreshing…" : "Refresh"} size="icon-sm" disabled={!daemon || !queries.length} aria-busy={busy} onClick={() => busy || again()}>
               <Reload className={cx(busy && "animate-spin motion-reduce:animate-none")} />
@@ -102,7 +132,7 @@ export function PrInbox({ tab }: { tab?: InboxTab }) {
               <MagnifyingGlassSearch aria-hidden className="size-icon-md shrink-0 text-quiet-foreground" />
               <input
                 aria-label="Search pull requests"
-                placeholder="Search pull requests, or label:bug"
+                placeholder="Search, label:bug, or paste a PR link"
                 value={filters.words}
                 autoComplete="off"
                 autoCorrect="off"
@@ -140,12 +170,13 @@ export function PrInbox({ tab }: { tab?: InboxTab }) {
                 })),
               ]}
             />
+            {/* As the project settings' GitHub account, each its picture and @login. */}
             <Select
-              label="Account"
+              label="GitHub account"
               value={account}
+              align="end"
               onChange={(login) => set({ account: login })}
-              icon={account === ALL ? undefined : <Avatar login={account} size="size-4" />}
-              options={[{ value: ALL, label: "All accounts" }, ...(scopes?.accounts ?? []).map((login) => ({ value: login, label: login }))]}
+              options={[{ value: ALL, label: "All accounts" }, ...(scopes?.accounts ?? []).map((login) => ({ value: login, label: <Login login={login} /> }))]}
             />
           </div>
           {!scoped ? (
@@ -167,23 +198,27 @@ export function PrInbox({ tab }: { tab?: InboxTab }) {
               ))}
             </div>
           ) : sections.every((each) => !each.rows?.length) ? (
-            <EmptyState variant="centered" title="No pull requests" detail={words || project || account !== ALL ? "None match these filters" : `You have no ${filters.state} pull requests`} className="py-16" />
+            <EmptyState variant="centered" title="No pull requests" detail={words || project || account !== ALL ? "None match these filters" : `You have no ${state} pull requests`} className="py-16" />
           ) : (
             sections.map(
               (each) =>
                 !!each.rows?.length && (
-                  <section key={each.title} className="flex flex-col gap-1">
-                    <h2 className="flex items-center gap-2 px-3 text-sm text-quiet-foreground">
-                      {each.title}
-                      <span className="text-faint-foreground">
-                        {each.rows.length}
-                        {each.more && "+"}
-                      </span>
-                    </h2>
+                  <section key={each.id} className="flex flex-col gap-1">
+                    {/* One section picked: its rows alone. */}
+                    {show === "all" && (
+                      <h2 className="flex items-center gap-2 px-3 text-sm text-quiet-foreground">
+                        {each.id === "pinned" && <Pin className="size-icon-sm" />}
+                        {each.title}
+                        <span className="text-faint-foreground">
+                          {each.rows.length}
+                          {each.more && "+"}
+                        </span>
+                      </h2>
+                    )}
                     {each.error && <p className="px-3 text-xs text-destructive">{each.error}</p>}
                     <ul className="flex flex-col">
                       {each.rows.map((row) => (
-                        <InboxRow key={row.ref} row={row} onOpen={() => open(row)} />
+                        <InboxRow key={row.ref} row={row} view={view} onOpen={() => open(row)} onChanged={again} />
                       ))}
                     </ul>
                   </section>
@@ -196,40 +231,67 @@ export function PrInbox({ tab }: { tab?: InboxTab }) {
   );
 }
 
-/** A PR in the inbox: its state, title, checks and size; under them its author, age, repo #n and head → base. */
-function InboxRow({ row, onOpen }: { row: PrRow; onOpen: () => void }) {
+/** A PR in the list: Detailed, its state, title, checks and size over its author, age, repo #n and head → base; Compact, one
+ *  line of them. Its "…" over its end while hovered, and a right-click, open its menu. */
+function InboxRow({ row, view, onOpen, onChanged }: { row: PrRow; view: View; onOpen: () => void; onChanged: () => void }) {
   const repo = row.ref.split("#")[0]!.split("/").slice(1).join("/");
   const checks = row.checks ? CHECKS[row.checks] : undefined;
+  const dot = checks && <span role="img" aria-label={checks[1]} title={checks[1]} className={cx("size-1.5 shrink-0 rounded-full", checks[0])} />;
+  const state = <StateIcon state={row.state === "open" && row.draft ? "draft" : row.state} className={cx(view === "detailed" && "pt-0.5")} />;
+  const items = <PrRowItems row={row} onChanged={onChanged} />;
   return (
-    <li>
-      <button type="button" onClick={onOpen} className="flex w-full cursor-pointer gap-3 rounded-row px-3 py-2.5 text-start hover:bg-fill focus-visible:focus-ring">
-        <StateIcon state={row.state === "open" && row.draft ? "draft" : row.state} className="pt-0.5" />
-        <span className="flex min-w-0 flex-1 flex-col gap-1">
-          <span className="flex min-w-0 items-center gap-3">
+    <ContextMenu>
+      <ContextMenuTrigger render={<li className="group/row relative" />}>
+        {view === "compact" ? (
+          <button type="button" onClick={onOpen} className="flex w-full cursor-pointer items-center gap-3 rounded-row ps-3 pe-10 py-1.5 text-start group-hover/row:bg-fill focus-visible:focus-ring">
+            {state}
             <span className="min-w-0 flex-1 truncate text-sm text-foreground">{row.title}</span>
-            {checks && <span role="img" aria-label={checks[1]} title={checks[1]} className={cx("size-1.5 shrink-0 rounded-full", checks[0])} />}
-            {row.additions != null && (
-              <span className="shrink-0 text-xs tabular-nums">
-                <span className="text-success">+{compact.format(row.additions)}</span> <span className="text-destructive">−{compact.format(row.deletions ?? 0)}</span>
-              </span>
-            )}
-          </span>
-          <span className="flex min-w-0 items-center gap-1.5 text-xs whitespace-nowrap text-faint-foreground">
-            <Avatar login={row.author ?? null} size="size-4" />
-            <span>{row.author ?? "ghost"}</span>
-            {row.createdAtMs && <span>· {age(row.createdAtMs)}</span>}
-            <span>
-              · {repo} #{row.number}
+            <span className="shrink-0 text-xs text-faint-foreground">
+              {repo} #{row.number}
             </span>
-            {row.head && (
-              <span className="min-w-0 truncate font-mono">
-                · {row.head} → {row.base}
+            {dot}
+            {row.createdAtMs && <span className="w-7 shrink-0 text-end text-xs tabular-nums text-faint-foreground">{age(row.createdAtMs)}</span>}
+          </button>
+        ) : (
+          <button type="button" onClick={onOpen} className="flex w-full cursor-pointer gap-3 rounded-row ps-3 pe-10 py-2.5 text-start group-hover/row:bg-fill focus-visible:focus-ring">
+            {state}
+            <span className="flex min-w-0 flex-1 flex-col gap-1">
+              <span className="flex min-w-0 items-center gap-3">
+                <span className="min-w-0 flex-1 truncate text-sm text-foreground">{row.title}</span>
+                {dot}
+                {row.additions != null && (
+                  <span className="shrink-0 text-xs tabular-nums">
+                    <span className="text-success">+{compact.format(row.additions)}</span> <span className="text-destructive">−{compact.format(row.deletions ?? 0)}</span>
+                  </span>
+                )}
               </span>
-            )}
-          </span>
-        </span>
-      </button>
-    </li>
+              <span className="flex min-w-0 items-center gap-1.5 text-xs whitespace-nowrap text-faint-foreground">
+                <Avatar login={row.author ?? null} size="size-4" />
+                <span>{row.author ?? "ghost"}</span>
+                {row.createdAtMs && <span>· {age(row.createdAtMs)}</span>}
+                <span>
+                  · {repo} #{row.number}
+                </span>
+                {row.head && (
+                  <span className="min-w-0 truncate font-mono">
+                    · {row.head} → {row.base}
+                  </span>
+                )}
+              </span>
+            </span>
+          </button>
+        )}
+        <RowActionsSlot thread className="end-3">
+          <DropdownMenu modal={false}>
+            <DropdownMenuTrigger render={<RowAction thread aria-label={`Actions for ${row.title}`} />}>
+              <DotsHorizontal />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">{items}</DropdownMenuContent>
+          </DropdownMenu>
+        </RowActionsSlot>
+      </ContextMenuTrigger>
+      <ContextMenuContent>{items}</ContextMenuContent>
+    </ContextMenu>
   );
 }
 

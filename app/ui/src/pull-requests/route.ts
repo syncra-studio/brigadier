@@ -3,8 +3,8 @@ import { store } from "../onboarding/api";
 
 /*
  * The Pull Requests page [D159 D194]: `#pull-requests`, and `#pull-requests/<ref>` with a PR open, its
- * ref `host/owner/name#n` as every PR write names it. Pinned, Recents, the display options and each PR's review chat are the
- * app's own, kept across launches.
+ * ref `host/owner/name#n` as every PR write names it. The page is a tab bar: the list first, each PR opened a tab. Pinned,
+ * the open tabs, the display options and each PR's review chat are the app's own, kept across launches.
  */
 
 const PREFIX = "#pull-requests";
@@ -56,7 +56,8 @@ function kept<T>(key: string, initial: T) {
 }
 
 export const pinned = kept<PrRow[]>("pullRequests.pinned", []);
-export const recents = kept<PrRow[]>("pullRequests.recents", []);
+/** The PRs open as the page's tabs, in their order; a pasted link's is its bare ref until its row is known. */
+export const prTabs = kept<(Partial<PrRow> & { ref: string })[]>("pullRequests.tabs", []);
 /** Each PR's review chat, by ref: the session its first message started [D162]. */
 export const reviewChats = kept<Record<string, string>>("pullRequests.chats", {});
 
@@ -66,13 +67,22 @@ export function liveReviewChat(ref: string): string | undefined {
   return chat && !view.rows?.find((row) => row.id === chat)?.archived ? chat : undefined;
 }
 
-const RECENTS = 10;
-
-/** Opens a PR on the page, first among Recents; a bare ref (a pasted link) is listed once its row is known. */
+/** Opens a PR on the page, in its tab: one already open comes to the front, else its tab opens after the last. */
 export function openPrPage(row: PrRow | string): void {
-  const ref = typeof row === "string" ? row : row.ref;
-  if (typeof row !== "string") recents.set([row, ...recents.get().filter((each) => each.ref !== ref)].slice(0, RECENTS));
-  window.location.hash = prPageHash(ref);
+  const tab = typeof row === "string" ? { ref: row } : row;
+  const now = prTabs.get();
+  const at = now.findIndex((each) => each.ref === tab.ref);
+  if (at < 0) prTabs.set([...now, tab]);
+  else if (typeof row !== "string") prTabs.set(now.with(at, tab));
+  window.location.hash = prPageHash(tab.ref);
+}
+
+/** Closes PR `ref`'s tab; the one in front shows its left neighbour, else the list, as the session tab bar does. */
+export function closePrTab(ref: string, front: string): void {
+  const now = prTabs.get();
+  const at = now.findIndex((each) => each.ref === ref);
+  prTabs.set(now.filter((each) => each.ref !== ref));
+  if (ref === front) window.location.hash = prPageHash(at > 0 ? now[at - 1]!.ref : "");
 }
 
 export function togglePin(row: PrRow): void {
