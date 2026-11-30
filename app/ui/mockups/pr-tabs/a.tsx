@@ -14,8 +14,9 @@ import { ArrowUp, Check, MagnifyingGlassSearch, Minus, Reload } from "../../src/
 import { PrTab } from "../../src/landing/pr-tab";
 import type { Sends } from "../../src/landing/pr-parts";
 import { fakePr } from "./fake";
-import { SettingsSlider } from "../../src/icons/sidebar";
+import { Pin, SettingsSlider } from "../../src/icons/sidebar";
 import { age } from "../../src/pull-requests/nav-row";
+import { pinned } from "../../src/pull-requests/route";
 import { NavHeader, NavList, NavRow, NavSection } from "../../src/components/nav";
 import { SidebarPanel, SidebarProvider } from "../../src/components/sidebar";
 import { TooltipProvider } from "../../src/components/tooltip";
@@ -61,17 +62,18 @@ function Sidebar() {
   );
 }
 
-type Show = "all" | "authored" | "review" | "team" | "merged";
+type Show = "all" | "pinned" | "authored" | "review" | "team" | "merged";
 type View = "compact" | "detailed";
 const SHOWS: { value: Show; label: string }[] = [
   { value: "all", label: "Everything" },
+  { value: "pinned", label: "Pinned" },
   { value: "authored", label: "Authored by me" },
   { value: "review", label: "Needs my review" },
   { value: "team", label: "Needs my team's review" },
   { value: "merged", label: "Recently merged" },
 ];
 
-type Pr = { section: Exclude<Show, "all">; title: string; repo: string; number: number; checks: "success" | "failure" | "pending"; hours: number; author: string; head: string; draft?: boolean; add: number; del: number };
+type Pr = { section: Exclude<Show, "all" | "pinned">; title: string; repo: string; number: number; checks: "success" | "failure" | "pending"; hours: number; author: string; head: string; draft?: boolean; add: number; del: number };
 const H = 3_600_000;
 const NOW = Date.now();
 const PRS: Pr[] = [
@@ -85,6 +87,12 @@ const PRS: Pr[] = [
   { section: "merged", title: "A hand-off's Next names finished workers", repo: "brigadier", number: 904, checks: "success", hours: 20, author: "sgolban", head: "handoff-next", add: 77, del: 9 },
   { section: "merged", title: "Window warns when a same-build daemon keeps serving", repo: "brigadier", number: 902, checks: "success", hours: 30, author: "sgolban", head: "daemon-warn", add: 61, del: 5 },
 ];
+const refOf = (pr: Pr) => `github.com/brigadier-sh/${pr.repo}#${pr.number}`;
+// The real Pin store the PR toolbar's Pin writes, so pinning in a PR tab lands in the list's Pinned at once; two to start.
+if (!localStorage.getItem("pr-tabs-mockup-seeded")) {
+  localStorage.setItem("pr-tabs-mockup-seeded", "1");
+  pinned.set(PRS.filter((pr) => pr.number === 905 || pr.number === 899).map((pr) => ({ ref: refOf(pr), number: pr.number, title: pr.title, url: "", state: "open", author: pr.author, createdAtMs: NOW - pr.hours * H })));
+}
 const stateOf = (pr: Pr) => (pr.section === "merged" ? "merged" : pr.draft ? "draft" : "open");
 const CHECKS = { success: ["bg-success", "Checks passed"], failure: ["bg-destructive", "Checks failing"], pending: ["bg-warning", "Checks running"] } as const;
 
@@ -148,6 +156,7 @@ function List({ onOpen }: { onOpen: (pr: Pr) => void }) {
   const [account, setAccount] = useState("sgolban");
   const [words, setWords] = useState("");
   const indicator = <Check className="size-icon-md" />;
+  const pins = new Set(pinned.use().map((each) => each.ref));
   // Open is the open PRs and the recently merged; Closed is closed ones, none here.
   const sections = SHOWS.filter((each) => each.value !== "all" && (show === "all" || show === each.value));
   return (
@@ -218,12 +227,15 @@ function List({ onOpen }: { onOpen: (pr: Pr) => void }) {
         <EmptyState variant="centered" title="No pull requests" detail="You have no closed pull requests" className="py-16" />
       ) : (
         sections.map((each) => {
-          const rows = PRS.filter((pr) => pr.section === each.value && (project === "all" || pr.repo === project) && pr.title.toLowerCase().includes(words.trim().toLowerCase()));
+          // Pinned first; under Everything a pinned PR shows there alone, not again in its own section.
+          const of = (pr: Pr) => (each.value === "pinned" ? pins.has(refOf(pr)) : pr.section === each.value && !(show === "all" && pins.has(refOf(pr))));
+          const rows = PRS.filter((pr) => of(pr) && (project === "all" || pr.repo === project) && pr.title.toLowerCase().includes(words.trim().toLowerCase()));
           return (
             !!rows.length && (
               <section key={each.value} className="flex flex-col gap-1">
                 {show === "all" && (
                   <h2 className="flex items-center gap-2 px-3 text-sm text-quiet-foreground">
+                    {each.value === "pinned" && <Pin className="size-icon-sm" />}
                     {each.label}
                     <span className="text-faint-foreground">{rows.length}</span>
                   </h2>
