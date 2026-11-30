@@ -46,8 +46,9 @@ const COMPARES: readonly Choice<Compare>[] = [
 /** Send and Use take the round shown, 1-based: the notes are on it, and the pick is its variant. */
 export type MockupActions = {
   /** The notes, sent; with `from`, as new directions from that variant. */
-  send: (round: number, from?: string) => void;
-  use: (letter: string, round: number) => void;
+  send: (round: number, to?: { from?: string; only?: string }) => void;
+  /** `only`: the variant its typed note is for. */
+  use: (letter: string, round: number, only?: string) => void;
   /** Loads a frame's page again: a variant's letter, or "Real". */
   retry: (key: string) => void;
   askAgain: () => void;
@@ -117,7 +118,11 @@ export function MockupView({
   const older = shownRound < ready && !held;
   const working = Boolean(mockup && !mockup.real && !mockup.picked && !older);
   const takes = working && !confirm;
-  const shown = view === "all" ? variants : variants.filter((v) => v.letter === view);
+  // Picked: only the pick shows, the others' pages gone with their code.
+  const alone = mockup?.picked ?? (view === "all" ? null : view);
+  const shown = alone ? variants.filter((v) => v.letter === alone) : variants;
+  // A note typed with one variant in view is that variant's.
+  const only = !mockup?.picked && view !== "all" && variants.length > 1 ? view : undefined;
   const pins = older ? (round?.sent ?? []) : notes.pins;
   // Notes keep the round they're on, so the tab reopens on it.
   const note = (next: Notes) => onNotes({ ...next, round: shownRound + 1 });
@@ -129,7 +134,7 @@ export function MockupView({
   };
   const build = () => {
     if (!confirm) return;
-    actions.use(confirm, shownRound + 1);
+    actions.use(confirm, shownRound + 1, only);
     setConfirm(null);
   };
   const onKey = useEffectEvent((event: KeyboardEvent) => {
@@ -139,7 +144,7 @@ export function MockupView({
     if (matches(event, "mockup-send")) {
       event.preventDefault();
       if (confirm) build();
-      else if (working && !mockup?.stopped && noteCount(notes) && send !== "sending") actions.send(shownRound + 1);
+      else if (working && !mockup?.stopped && noteCount(notes) && send !== "sending") actions.send(shownRound + 1, { only });
     } else if (event.key === " " && !typing && !control) {
       event.preventDefault();
       setSpace(true);
@@ -269,7 +274,7 @@ export function MockupView({
           <Segmented label="Compare" value={compare} options={COMPARES} onChange={setCompare} />
         ) : (
           <>
-            {variants.length > 1 && (
+            {variants.length > 1 && !picked && (
               <Segmented
                 label="Variants"
                 value={view}
@@ -303,7 +308,7 @@ export function MockupView({
             notes={mockup.real ? [] : pins}
             pointing={takes && mode === "point"}
             onNotes={takes && !older && send !== "sending" ? changePins : undefined}
-            use={working && !mockup.building && !mockup.picked && !mockup.real && drawn(variant) ? { onClick: () => setConfirm(variant.letter), primary: confirm ? confirm === variant.letter : picking, onDirections: picking && shown.length === 1 && !confirm && !mockup.stopped && send !== "sending" ? () => actions.send(shownRound + 1, variant.letter) : undefined } : null}
+            use={working && !mockup.building && !mockup.picked && !mockup.real && drawn(variant) ? { onClick: () => setConfirm(variant.letter), primary: confirm ? confirm === variant.letter : picking, onDirections: picking && shown.length === 1 && !confirm && !mockup.stopped && send !== "sending" ? () => actions.send(shownRound + 1, { from: variant.letter, only }) : undefined } : null}
             picked={!mockup.real && (confirm ?? picked) === variant.letter}
             dim={!mockup.real && Boolean(confirm ?? picked) && (confirm ?? picked) !== variant.letter}
             onName={view === "all" && !mockup.real && variants.length > 1 ? () => setView(variant.letter) : undefined}
@@ -324,7 +329,8 @@ export function MockupView({
         built={mockup.real ? picked : null}
         wiring={mockup.real ? null : picked}
         answered={ready > 0 && shownRound === ready ? (mockup.rounds[ready - 1]?.sent.length ?? 0) : 0}
-        onSend={() => actions.send(shownRound + 1)}
+        only={only ?? null}
+        onSend={() => actions.send(shownRound + 1, { only })}
         onBuild={build}
         onCancel={() => setConfirm(null)}
         onNewest={showNewest}

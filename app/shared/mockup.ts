@@ -63,7 +63,7 @@ export const ready = (mockup: Mockup) => {
   return Boolean(last && !mockup.picked && !mockup.stopped && slots(mockup, last).every(drawn));
 };
 
-/** The header's status word: Drawing 2 of 3…, Ready, Stopped, Building B into the app…, B built into the app. */
+/** The header's status word: Drawing 2 of 3…, Ready, Stopped, Building B into the app…, B built into the app, B picked · no real screen shown. */
 export function statusOf(mockup: Mockup): string | null {
   const last = mockup.rounds.at(-1);
   if (mockup.older) return "From an older build";
@@ -71,8 +71,8 @@ export function statusOf(mockup: Mockup): string | null {
   if (mockup.stopped) return "Stopped";
   const doing = busy(mockup) && mockup.doing ? `${mockup.doing.text.replace(/[.…]+$/, "")}…` : null;
   if (mockup.building && mockup.picked) return doing ?? `Building ${mockup.picked} into the app…`;
-  // Its worker's turn ended with no real screen reported: built all the same.
-  if (mockup.picked) return `${mockup.picked} built into the app`;
+  // Its worker's turn ended with no real screen reported: built or not, the tab can't tell.
+  if (mockup.picked) return `${mockup.picked} picked · no real screen shown`;
   if (ready(mockup)) return "Ready · pick one with Use, or leave a note";
   if (!last?.drawing) return null;
   if (doing) return doing;
@@ -87,7 +87,7 @@ export type MockupMoment =
   | { kind: "ready"; round: number | null; open: boolean }
   | { kind: "waiting" }
   | { kind: "notes"; count: number; on: string[]; round: number }
-  | { kind: "picked"; letter: string }
+  | { kind: "picked"; letter: string; /** Its worker's turn ended with no real screen reported. */ ended?: boolean }
   | { kind: "built"; letter: string }
   | { kind: "stopped" }
   | { kind: "older" };
@@ -115,7 +115,7 @@ export function mockupWords(moment: MockupMoment, name: string): [string, string
     case "notes":
       return [`You → ${name === "Mockup" ? "mockup" : name}`, `${notes(moment.count)} on ${listed(moment.on)} · round ${moment.round} drawing`];
     case "picked":
-      return [name, `you picked ${moment.letter} · building for real`];
+      return [name, `you picked ${moment.letter} · ${moment.ended ? "no real screen shown" : "building for real"}`];
     case "built":
       return [name, `${moment.letter} built into the app`];
     case "stopped":

@@ -62,7 +62,7 @@ pub(super) fn pass(data: &Path, wid: &str, row: &Value) {
         d.flatten()
             .any(|e| e.path().extension().is_some_and(|x| x == "json"))
     };
-    let held = link(data, wid).is_some_and(|l| holds(data, wid, &l.parent));
+    let held = link(data, wid).is_some() && holds(data, wid);
     if finished && !held && fs::read_dir(&previews).is_ok_and(started) {
         let dir = core::session_dir(data, wid);
         std::thread::spawn(move || crate::preview::end_all(&dir));
@@ -240,7 +240,7 @@ fn is_over(data: &Path, wid: &str, l: &Link) -> bool {
     if l.paused {
         return false;
     }
-    if holds(data, wid, &l.parent) || !result::told(data, &l.parent, wid, l) {
+    if holds(data, wid) || !result::told(data, &l.parent, wid, l) {
         return false;
     }
     // Written isn't in: a parent at work or waiting on the user takes it after. A held one is.
@@ -251,10 +251,10 @@ fn is_over(data: &Path, wid: &str, l: &Link) -> bool {
 }
 
 /// Whether Brigadier holds mockup worker `wid`'s server: till the pick the user compares its
-/// variants, and after it, while its tab is open in its lead's strip, its Mockup / Real screen.
-fn holds(data: &Path, wid: &str, lead: &str) -> bool {
+/// variants, and after it, while its tab is open in a session's strip, its Mockup / Real screen.
+fn holds(data: &Path, wid: &str) -> bool {
     mockup::state(data, wid)
-        .is_some_and(|m| m["picked"].is_null() || crate::tabs::mockup_open(data, lead, wid))
+        .is_some_and(|m| m["picked"].is_null() || crate::tabs::mockup_open(data, wid))
 }
 
 /// Ends what a worker that's over left running.

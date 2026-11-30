@@ -116,6 +116,16 @@ fn settle_cards(data: &Path, wid: &str, rounds: usize, how: &str) {
     }
 }
 
+/// Mockup worker `wid` was stopped: its rounds' cards in its lead's chat stop asking, so they
+/// hold up no later decision; its tab still offers Use, which then goes to the lead.
+pub(crate) fn halted(data: &Path, wid: &str) {
+    // A picked one's cards already say what was used.
+    if let Some(m) = state(data, wid).filter(|m| m["picked"].is_null()) {
+        let rounds = m["rounds"].as_array().map_or(0, Vec::len);
+        settle_cards(data, wid, rounds, "Stopped");
+    }
+}
+
 fn none() -> io::Error {
     io::Error::other("No mockup here.")
 }
@@ -147,8 +157,14 @@ fn shown(data: &Path, wid: &str) -> io::Result<Value> {
 }
 
 /// The notes as the one message they go as, the old app's by variant: each numbered as its pin, at
-/// its point, then the note for all variants. None with no notes.
-fn message(m: &Value, round: usize, pins: &[Value], all: &str) -> Option<String> {
+/// its point, then the typed note: for all variants, or for `only` the one in view. None with no notes.
+fn message(
+    m: &Value,
+    round: usize,
+    pins: &[Value],
+    all: &str,
+    only: Option<&str>,
+) -> Option<String> {
     if pins.is_empty() && all.is_empty() {
         return None;
     }
@@ -182,12 +198,20 @@ fn message(m: &Value, round: usize, pins: &[Value], all: &str) -> Option<String>
         }
     }
     if !all.is_empty() {
-        blocks.push(format!("For all variants:\n{all}"));
+        blocks.push(match only {
+            Some(l) => format!("Variant {l} ({}), as a whole:\n{all}", name(l)),
+            None => format!("For all variants:\n{all}"),
+        });
     }
     Some(blocks.join("\n\n"))
 }
 
-/// A send's or a Use's notes: the pinned ones and the one for all variants.
+/// The variant a typed note is for, when the tab had that one alone in view.
+fn only(notes: &Value) -> Option<&str> {
+    notes["only"].as_str().filter(|l| LETTERS.contains(l))
+}
+
+/// A send's or a Use's notes: the pinned ones and the typed one.
 fn parts(notes: &Value) -> (Vec<Value>, &str) {
     let pins = notes["pins"].as_array().cloned().unwrap_or_default();
     (pins, notes["all"].as_str().unwrap_or("").trim())
@@ -237,7 +261,8 @@ fn send(data: &Path, wid: &str, notes: &Value) -> io::Result<Value> {
     let round = on_round(&was, notes);
     // New directions: the next round's variants are all new takes on this one, the others dropped.
     let from = notes["from"].as_str().filter(|l| LETTERS.contains(l));
-    let head = message(&was, round, &pins, all);
+    let only = only(notes);
+    let head = message(&was, round, &pins, all, only);
     if head.is_none() && from.is_none() {
         return no("empty", "There are no notes to send.");
     }
@@ -308,14 +333,17 @@ fn send(data: &Path, wid: &str, notes: &Value) -> io::Result<Value> {
     settle_cards(data, wid, last, "Left notes");
     // The lead's chat records it: "You → mockup · 3 notes on A and B · round 2 drawing".
     if let Some(l) = workers::link(data, wid) {
-        let mut on: Vec<&str> = LETTERS
-            .into_iter()
-            // New directions read as a note on the variant they start from.
-            .filter(|l| pins.iter().any(|p| p["variant"] == *l) || from == Some(*l))
+        let drawn = was["count"].as_u64().unwrap_or(3).min(3) as usize;
+        let on: Vec<&str> = (LETTERS.into_iter().enumerate())
+            // New directions read as a note on the variant they start from; a typed note is on
+            // the one in view, else on every variant.
+            .filter(|(i, l)| {
+                pins.iter().any(|p| p["variant"] == *l)
+                    || from == Some(*l)
+                    || (!all.is_empty() && only.map_or(*i < drawn, |o| o == *l))
+            })
+            .map(|(_, l)| l)
             .collect();
-        if !all.is_empty() {
-            on = LETTERS[..was["count"].as_u64().unwrap_or(3).min(3) as usize].to_vec();
-        }
         let count = pins.len() + usize::from(!all.is_empty()) + usize::from(from.is_some());
         let note = json!({"event": "mockup", "phase": "notes", "id": wid, "count": count, "on": on, "round": next});
         let _ = owner::call(data, &l.parent, json!({"op": "note", "data": note}));
@@ -367,7 +395,8 @@ pub(super) fn pick(data: &Path, wid: &str, letter: &str, notes: &Value) -> io::R
             all = format!("{for_all}\n\n{all}").trim().to_string();
         }
     }
-    let with = message(&m, on, &pins, &all).map_or(String::new(), |t| format!("\n\n{t}"));
+    let with =
+        message(&m, on, &pins, &all, only(notes)).map_or(String::new(), |t| format!("\n\n{t}"));
     let picked = format!("The user picked {letter} ({name}) from round {round} of the mockup");
     let keep = format!(
         "{letter}'s fixture code into the app's real screen as it is, without redrawing it"
