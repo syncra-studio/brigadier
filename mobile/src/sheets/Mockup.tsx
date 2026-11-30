@@ -26,7 +26,7 @@ export function Mockup({ worker, onClose }: { worker: string; onClose: () => voi
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
     let live = true;
-    const poll = () => void run(["mockup", worker]).then((reply) => live && (reply.ok === false ? setError(failure(reply)) : (setError(null), setRead(mockupOf(reply as unknown as Partial<Read>)))));
+    const poll = () => void run(["mockup", worker]).then((reply) => live && (reply.ok === false && reply.error !== "old" ? setError(failure(reply)) : (setError(null), setRead(mockupOf(reply as unknown as Partial<Read>)))));
     poll();
     const timer = setInterval(poll, POLL_MS);
     return () => {

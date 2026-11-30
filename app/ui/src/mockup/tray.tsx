@@ -86,6 +86,7 @@ export function Tray({
   stopped,
   older,
   built,
+  wiring,
   answered,
   onSend,
   onBuild,
@@ -109,6 +110,8 @@ export function Tray({
   older: number | null;
   /** The picked variant, once built into the app. */
   built: string | null;
+  /** The picked variant before it's built in: the worker takes no more notes. */
+  wiring: string | null;
   /** How many notes the newest round took up, from the round before. */
   answered: number;
   onSend: () => void;
@@ -134,6 +137,8 @@ export function Tray({
         </Button>
       </div>
     );
+  } else if (wiring) {
+    body = <span className="text-muted-foreground">{wiring} is picked: the mockup takes no more notes.</span>;
   } else if (confirm) {
     const gone = confirm.others.length ? ` ${confirm.others.join(" and ")} ${confirm.others.length === 1 ? "is" : "are"} deleted.` : "";
     const how = stopped ? `Your session wires ${confirm.letter}'s code into the app.` : `Keeps ${confirm.letter}'s code and wires it into the app.`;

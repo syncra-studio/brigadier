@@ -114,7 +114,7 @@ export function MockupView({
   const variants = mockup && round ? slots(mockup, round) : [];
   // An older round only shows, its sent notes with it; one held for unsent notes still takes them.
   const older = shownRound < ready && !held;
-  const working = Boolean(mockup && !mockup.real && !older);
+  const working = Boolean(mockup && !mockup.real && !mockup.picked && !older);
   const takes = working && !confirm;
   const shown = view === "all" ? variants : variants.filter((v) => v.letter === view);
   const pins = older ? (round?.sent ?? []) : notes.pins;
@@ -321,6 +321,7 @@ export function MockupView({
         stopped={mockup.stopped}
         older={older ? shownRound + 1 : null}
         built={mockup.real ? picked : null}
+        wiring={mockup.real ? null : picked}
         answered={ready > 0 && shownRound === ready ? (mockup.rounds[ready - 1]?.sent.length ?? 0) : 0}
         onSend={() => actions.send(shownRound + 1)}
         onBuild={build}
