@@ -365,14 +365,14 @@ pub fn free(dir: &Path) -> io::Result<()> {
     let Some(owned) = read(dir)? else {
         return Ok(());
     };
-    // One a free cut short set aside, before a restore made the worktree again.
-    drop_aside(dir, &owned)?;
     if let Some(path) = live(&owned) {
         checkpoint::commit(&owned, path)?;
         modes::keep(dir, path)?;
-        // Whole, in one step: a free cut short then never checkpoints a folder half removed.
-        set_aside(dir, &owned, path)?;
     }
+    // Checked last, counting one that came in meanwhile; then what a free cut short set aside.
+    busy::in_use(dir, &[dir], "try").and_then(|()| drop_aside(dir, &owned))?;
+    // Whole, in one step: a free cut short then never checkpoints a folder half removed.
+    live(&owned).map_or(Ok(()), |path| set_aside(dir, &owned, path))?;
     unregister(&owned)?;
     drop_aside(dir, &owned)
 }

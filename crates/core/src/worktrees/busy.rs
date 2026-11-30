@@ -13,8 +13,10 @@ pub fn in_use(dir: &Path, recs: &[&Path], verb: &str) -> io::Result<()> {
     if cfg!(windows) {
         return Ok(());
     }
+    // Its folder, and where a free cut short set it aside, which the next free removes.
     let tops: Vec<PathBuf> = (recs.iter())
         .filter_map(|rec| super::folder(rec))
+        .flat_map(|f| [PathBuf::from(format!("{}~freeing", f.display())), f])
         .filter_map(|f| brigadier_frames::canonical(&f).ok())
         .collect();
     if tops.is_empty() {

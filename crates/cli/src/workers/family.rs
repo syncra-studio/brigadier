@@ -34,6 +34,18 @@ pub fn delete(data: &Path, id: &str, drop: &Chosen) -> io::Result<Value> {
             return sessions::delete(data, id, drop, "delete");
         }
         if !record.exists() {
+            // Each first: one in another's way keeps the whole family as it was.
+            let workers = below(data, id)
+                .into_iter()
+                .map(|r| (r.wid, format!("{}: ", r.title)));
+            for (wid, named) in workers.chain([(id.to_string(), String::new())]) {
+                let blocked = core::load(data, &wid).map(|s| core::session::delete_blocked(&s));
+                if let Ok(Err(e)) = blocked {
+                    return Ok(
+                        json!({"ok": false, "kept_branches": [], "left": [format!("{named}{e}")]}),
+                    );
+                }
+            }
             write_json(&record, &json!({"drop": drop}))?;
         }
     }
