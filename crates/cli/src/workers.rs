@@ -15,7 +15,7 @@ mod result;
 mod review;
 pub(crate) mod row;
 pub use asks::{answer, asks_parent, for_user};
-pub(crate) use asks::{built_goes, question, told_held, unbuilt};
+pub(crate) use asks::{bring_back, built_goes, question, told_held, unbuilt};
 pub(crate) use busy::at_work;
 use busy::busy_in;
 pub use busy::{busy, owes};

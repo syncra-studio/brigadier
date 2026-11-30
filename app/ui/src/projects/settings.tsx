@@ -320,7 +320,7 @@ function ProjectSettings({ project, source }: { project: Project; source: Settin
             <CodeEditor value={setup} onChange={setSetup} language="bash" label="Setup script" placeholder="pnpm install" className="h-29 rounded-control bg-fill" />
           </div>
         </Row>
-        <Row label="Time limit" line="How long the setup and background scripts may each run; past it the script is stopped, and the agent starts" error={errors.setup_minutes}>
+        <Row label="Time limit" line="How long the setup script may run; past it the script is stopped, and the agent starts" error={errors.setup_minutes}>
           <div className="w-20">
             <SavedInput
               aria-label="Time limit in minutes"
@@ -333,7 +333,7 @@ function ProjectSettings({ project, source }: { project: Project; source: Settin
           </div>
           <span className="text-muted-foreground">minutes</span>
         </Row>
-        <Row wide label="Runs in the background" line="Starts once the setup script ends and runs beside the agent, which may start before it ends: only work whose output the agent doesn't read or edit at once, like a long build or a database seed" error={errors.background}>
+        <Row wide label="Runs in the background" line="Starts once the setup script ends and runs beside the agent, which may start before it ends: only work whose output the agent doesn't read or edit at once, like a dev server, a long build or a database seed. It runs until it ends or the session is archived" error={errors.background}>
           <div className="w-full" onBlur={() => background !== (project.background ?? "") && save("background", { background }, ["--background", background])} onKeyDown={(event) => escape(event, background !== (project.background ?? ""), () => setBackground(project.background ?? ""))}>
             <CodeEditor value={background} onChange={setBackground} language="bash" label="Runs in the background" placeholder="cargo build" className="h-29 rounded-control bg-fill" />
           </div>

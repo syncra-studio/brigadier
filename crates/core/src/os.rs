@@ -64,12 +64,59 @@ fn info(
     (unsafe { GetFileInformationByHandle(file.as_raw_handle(), &mut i) } != 0).then_some(i)
 }
 
-/// The space a file takes on disk: its blocks, or on Windows its length.
-pub fn disk_bytes(m: &Metadata) -> u64 {
+/// The space a file at `path` takes on disk: its blocks, or on Windows its length. On APFS a file's
+/// own blocks, so a clone (a seeded build) counts what it alone holds, not what it shares.
+pub fn disk_bytes(path: &Path, m: &Metadata) -> u64 {
+    #[cfg(target_os = "macos")]
+    if m.is_file()
+        && let Some(own) = private_bytes(path)
+    {
+        return own;
+    }
+    let _ = path;
     #[cfg(unix)]
     return std::os::unix::fs::MetadataExt::blocks(m) * 512;
     #[cfg(windows)]
     return m.len();
+}
+
+/// The bytes deleting the file frees: none another clone shares. None off APFS.
+#[cfg(target_os = "macos")]
+fn private_bytes(path: &Path) -> Option<u64> {
+    use std::os::unix::ffi::OsStrExt;
+    #[repr(C, packed(4))]
+    struct Reply {
+        length: u32,
+        private: libc::off_t,
+    }
+    let at = std::ffi::CString::new(path.as_os_str().as_bytes()).ok()?;
+    let mut ask = libc::attrlist {
+        bitmapcount: libc::ATTR_BIT_MAP_COUNT,
+        reserved: 0,
+        commonattr: 0,
+        volattr: 0,
+        dirattr: 0,
+        fileattr: 0,
+        forkattr: libc::ATTR_CMNEXT_PRIVATESIZE,
+    };
+    let mut reply = Reply {
+        length: 0,
+        private: 0,
+    };
+    let size = std::mem::size_of::<Reply>();
+    let options = libc::FSOPT_ATTR_CMN_EXTENDED | libc::FSOPT_NOFOLLOW;
+    // SAFETY: `at` is NUL-terminated; `ask` and `reply` live for the call, `reply` is `size` long.
+    let done = unsafe {
+        libc::getattrlist(
+            at.as_ptr(),
+            (&raw mut ask).cast(),
+            (&raw mut reply).cast(),
+            size,
+            options,
+        )
+    };
+    let (length, private) = (reply.length, reply.private);
+    (done == 0 && length as usize == size).then_some(u64::try_from(private).ok()?)
 }
 
 /// How many names the file has, and who it is, so one with several is counted once. On Windows

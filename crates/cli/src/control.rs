@@ -3,7 +3,7 @@
 //! logs it, writes it and marks it delivered as it does a message; one never proven delivered
 //! stays uncertain and is never sent again by itself [D60, D82].
 
-use crate::{attach::book::unsent, call_fn, child, flag, owner};
+use crate::{attach::book::unsent, call_fn, child, flag, owner, rewind, workers};
 use brigadier_core::adapters::{self, Delivery};
 use brigadier_core::fold::{self, Fold};
 use brigadier_core::message::answers::{Answers, answers as answers_of};
@@ -447,7 +447,7 @@ pub(crate) fn send(
         let lock = (!queued)
             .then(|| crate::queue::hold(&spec.dir))
             .transpose()?;
-        crate::rewind::settle_held(data, spec)?;
+        workers::bring_back(data, &spec.id).and_then(|()| rewind::settle_held(data, spec))?;
         let fence = core::session::fence(data, spec)?;
         let msg = core::message::compose(spec, text, parts, backend)?;
         io::Result::Ok((lock, fence, msg))

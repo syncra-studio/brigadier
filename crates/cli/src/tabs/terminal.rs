@@ -60,6 +60,10 @@ fn start(
 ) -> io::Result<Value> {
     core::check_id(tab)?;
     let id = format!("{TERM}{tab}");
+    // Before its owner's lock, which a restore takes too.
+    if !owner.starts_with('@') && owner != HOME_DRAFT {
+        crate::workers::bring_back(data, owner)?;
+    }
     // Its owner's lock, then the sweep's: a tab closing, or its session archiving, can't miss it.
     let _owner = lock(data, owner)?;
     let _sweep = lock_sweep(data)?;
@@ -195,6 +199,15 @@ pub(crate) fn printed(data: &Path, owner: &str) -> Vec<String> {
     let ids = ids.into_iter().map(|t| format!("{TERM}{t}"));
     ids.filter(|id| live(data, id))
         .map(|id| String::from_utf8_lossy(&tail(&core::session_dir(data, &id), 256 << 10)).into())
+        .collect()
+}
+
+/// The folders of `owner`'s terminal tabs' and `!` commands' hosts, which its archive or delete stops.
+pub(crate) fn hosts(data: &Path, owner: &str) -> Vec<PathBuf> {
+    let mut ids = terminals(data, owner);
+    ids.extend(agent::commands(data, owner));
+    ids.iter()
+        .map(|t| core::session_dir(data, &format!("{TERM}{t}")))
         .collect()
 }
 

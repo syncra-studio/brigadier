@@ -6,7 +6,7 @@
 
 mod left;
 mod quiet;
-pub(crate) use left::{ready as built_goes, unbuilt};
+pub(crate) use left::{bring_back, ready as built_goes, unbuilt};
 
 use super::result::{Res, dir_of, open, path_of};
 use super::write_json;

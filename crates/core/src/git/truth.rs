@@ -36,6 +36,9 @@ pub fn state(data: &Path, target: &Target, stop: &AtomicBool) -> io::Result<Valu
         "head": null, "detached": null, "recordedBranch": lands.as_ref().and_then(|l| l.branch.as_ref()),
         "mismatch": false, "recordedExists": false, "base": null});
     if missing {
+        truth["freed"] = (holder.as_ref())
+            .is_some_and(|d| d.join(crate::session::FREED).exists())
+            .into();
         truth["restorable"] = (active && lands.as_ref().is_some_and(|l| l.branch.is_some())).into();
         return Ok(truth);
     }

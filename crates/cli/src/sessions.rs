@@ -203,8 +203,11 @@ fn archive(
     let _family = workers::family_lock(data, id)?;
     freed::name(data, id, named)?;
     crate::agent::new::settle(data, id)?;
+    // Before its stop: one refused leaves its agent and terminals as they were.
+    let hosts = crate::tabs::terminal::hosts(data, id);
     crate::rewind::settled(data, spec)
         .and_then(|()| core::git::recover::settled(data, id))
+        .and_then(|()| session::archive_blocked(spec, Guard::Named, &hosts))
         .and_then(|()| session::archive(spec, with, Guard::Named, || stop(data, id, "archive")))?;
     // Its finished workers go too; one at work keeps its own, and goes when it finishes.
     let stayed = freed::archive(data, id, true);
@@ -251,6 +254,13 @@ fn delete_one(data: &Path, id: &str, drop: &Chosen, by: &str) -> io::Result<Valu
             "a note of this session waits for its chat to stop before it moves to the project; try again then",
         ));
     }
+    // Before its stop: one refused leaves its agent and terminals as they were.
+    if let Err(e) = session::delete_blocked(&spec, &crate::tabs::terminal::hosts(data, id)) {
+        return Ok(
+            json!({"ok": false, "swept": 0, "removed": [], "left": [e.to_string()],
+            "kept_branches": []}),
+        );
+    }
     stop(data, id, by)?;
     let f = core::fold(&spec.dir, false)?;
     crate::attach::sweep_home(data);
@@ -295,7 +305,7 @@ fn size(path: &Path) -> u64 {
         let Ok(meta) = fs::symlink_metadata(&next) else {
             continue;
         };
-        total += brigadier_core::os::disk_bytes(&meta);
+        total += brigadier_core::os::disk_bytes(&next, &meta);
         if meta.is_dir() {
             stack.extend(
                 fs::read_dir(&next)

@@ -8,8 +8,8 @@ use std::path::Path;
 
 /// Copies the untracked files that `.worktreeinclude` or the project's picks name and git also
 /// ignores [D178, D211]. Links stay links; neither the source nor destination may traverse a
-/// linked directory.
-pub(super) fn include(repo: &Path, to: &Path, picks: &[String]) -> io::Result<()> {
+/// linked directory. Then build output, cloned from the checkout on `base` or `repo` (`lost::seed`).
+pub(super) fn include(repo: &Path, base: &str, to: &Path, picks: &[String]) -> io::Result<()> {
     for rel in &selected(repo, picks)? {
         let (src, dst) = (repo.join(rel), to.join(rel));
         let parent = dst.parent().unwrap_or(to);
@@ -34,6 +34,7 @@ pub(super) fn include(repo: &Path, to: &Path, picks: &[String]) -> io::Result<()
             return err(format!("{rel} is not a regular file or a symbolic link"));
         }
     }
+    super::lost::seed(repo, base, to, picks);
     Ok(())
 }
 

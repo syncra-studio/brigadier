@@ -4,7 +4,8 @@
 
 use std::collections::HashSet;
 use std::fs;
-use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream, UdpSocket};
+use std::io::ErrorKind;
+use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr, TcpListener, TcpStream, UdpSocket};
 use std::path::Path;
 use std::time::Duration;
 
@@ -19,12 +20,19 @@ fn kept(dir: &Path) -> Option<u16> {
     fs::read_to_string(dir.join(FILE)).ok()?.trim().parse().ok()
 }
 
-/// Whether nothing is bound (TCP or UDP) or listening on 127.0.0.1:`port` now.
+/// Whether nothing is bound (TCP or UDP) or listening on 127.0.0.1:`port` or [::1]:`port` now,
+/// where Node and Vite put a server on "localhost". A machine without IPv6 has none on ::1.
 fn free(port: u16) -> bool {
-    let at = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
-    TcpListener::bind(at).is_ok()
-        && UdpSocket::bind(at).is_ok()
-        && TcpStream::connect_timeout(&at, Duration::from_millis(50)).is_err()
+    let v4 = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
+    let v6 = SocketAddr::from((Ipv6Addr::LOCALHOST, port));
+    let quiet = |at| TcpStream::connect_timeout(at, Duration::from_millis(50)).is_err();
+    let unused = |e: std::io::Error| e.kind() != ErrorKind::AddrInUse;
+    TcpListener::bind(v4).is_ok()
+        && UdpSocket::bind(v4).is_ok()
+        && quiet(&v4)
+        && TcpListener::bind(v6).map_or_else(unused, |_| true)
+        && UdpSocket::bind(v6).map_or_else(unused, |_| true)
+        && quiet(&v6)
 }
 
 /// The session's first port: its kept one, else the first block no other session not deleted

@@ -18,8 +18,8 @@ fn moved(owned: &Owned) -> Option<String> {
 
 /// Records `on` as the session's branch. Not one its create made, so delete and archive leave it,
 /// as they leave a PR's [D703]; `made` names only the branch its create made [D35]. As a rename,
-/// the landing stays (it holds only while the branch is at the head it landed) and its upstream
-/// goes, so it's published under its own name [D1021]. One with no commit yet can't come back
+/// the landing stays (it holds only while the branch is at the head it landed) and an upstream it
+/// kept from the recorded name goes, so it's published under its own [D1021]. One with no commit yet can't come back
 /// after an archive, so it's refused.
 fn record(dir: &Path, mut owned: Owned, on: String) -> io::Result<String> {
     if !has_branch(Path::new(&owned.repo), &on) {
@@ -27,11 +27,15 @@ fn record(dir: &Path, mut owned: Owned, on: String) -> io::Result<String> {
             "{on} has no commit yet, so it can't be the session's branch. Commit on it first."
         ));
     }
-    owned.branch = Some(on.clone());
+    let old = owned.branch.replace(on.clone());
     owned.on = true;
     write(dir, &owned)?;
-    // One never published has none.
-    let _ = git(Path::new(&owned.repo), &["branch", "--unset-upstream", &on]);
+    // Only the one a rename carried over from the recorded name: a branch's own upstream stays.
+    let repo = Path::new(&owned.repo);
+    let merge = git(repo, &["config", &format!("branch.{on}.merge")]).unwrap_or_default();
+    if old.is_some_and(|old| merge.trim() == format!("refs/heads/{old}")) {
+        let _ = git(repo, &["branch", "--unset-upstream", &on]);
+    }
     Ok(on)
 }
 

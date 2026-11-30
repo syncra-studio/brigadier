@@ -71,6 +71,30 @@ pub fn left(data: &Path, spec: &Spec) -> bool {
             .any(|rec| !matches!(worktrees::branch(&rec), Ok(None)))
 }
 
+/// Marks a worktree a finished worker gave up: its next message, terminal or review brings it back.
+pub const FREED: &str = "freed-done";
+
+/// Frees a finished worker's worktree when that loses nothing and commits nothing for it: its work
+/// merged, its folder as git has it, no session but it in there. Branch and record stay. Whether
+/// it went. The caller holds `lock`.
+pub fn free_finished(data: &Path, spec: &Spec) -> io::Result<bool> {
+    let clean = (worktrees::command(Path::new(&spec.cwd)))
+        .args(["status", "--porcelain", "--untracked-files=all"])
+        .output()
+        .is_ok_and(|o| o.status.success() && o.stdout.is_empty());
+    if !clean || own(data, spec) != [spec.dir.clone()] || !may_take(data, spec) {
+        return Ok(false);
+    }
+    fs::write(spec.dir.join(FREED), b"")?;
+    match worktrees::free(&spec.dir) {
+        Ok(()) => Ok(true),
+        Err(e) => {
+            let _ = fs::remove_file(spec.dir.join(FREED));
+            Err(e)
+        }
+    }
+}
+
 /// Takes them. The caller holds `lock`; `freed`: whose record held its folder, if it went.
 pub(super) fn drop(spec: &Spec, freed: Option<&Path>) {
     let dir = &spec.dir;

@@ -200,10 +200,18 @@ fn holds(repo: &Path, base: &str, at: &str) -> bool {
     static KEPT: Mutex<Option<HashMap<Key, bool>>> = Mutex::new(None);
     let (b, t) = (format!("{base}^{{commit}}"), format!("{at}^{{commit}}"));
     let tree = format!("{base}^{{tree}}");
-    let Ok(ids) = git(repo, &["rev-parse", "--git-common-dir", &b, &t, &tree]) else {
+    let args = [
+        "rev-parse",
+        "--git-common-dir",
+        "--show-object-format",
+        &b,
+        &t,
+        &tree,
+    ];
+    let Ok(ids) = git(repo, &args) else {
         return false;
     };
-    let [common, b, t, tree] = ids.lines().collect::<Vec<_>>()[..] else {
+    let [common, format, b, t, tree] = ids.lines().collect::<Vec<_>>()[..] else {
         return false;
     };
     // A fetch that deepens or shallows history moves the merge base under the same commits.
@@ -214,7 +222,7 @@ fn holds(repo: &Path, base: &str, at: &str) -> bool {
         return held;
     }
     // One git couldn't answer is asked again next time.
-    let Some(held) = same_tree(repo, b, t, tree) else {
+    let Some(held) = same_tree(repo, &repo.join(common), format, [b, t, tree]) else {
         return false;
     };
     let mut kept = kept();
@@ -227,9 +235,30 @@ fn holds(repo: &Path, base: &str, at: &str) -> bool {
 }
 
 /// Whether merging `tip` into `base` leaves the base's own tree; a conflict is no. None when git
-/// can't answer.
-fn same_tree(repo: &Path, base: &str, tip: &str, tree: &str) -> Option<bool> {
+/// can't answer. A merge driver of the repository's own (`merge=ours`) could drop the branch's side
+/// without a conflict, so none is used: attributes are read from the empty tree, none from the
+/// user's file, and one in `info/attributes`, which neither leaves out, naming a merge is no answer.
+fn same_tree(
+    repo: &Path,
+    common: &Path,
+    format: &str,
+    [base, tip, tree]: [&str; 3],
+) -> Option<bool> {
+    let own = std::fs::read_to_string(common.join("info/attributes"));
+    if own.is_ok_and(|a| a.contains("merge")) {
+        return None;
+    }
+    let empty = match format {
+        "sha256" => "6ef19b41225c5369f1c104d45d8d85efa9b057b53b14b4b9b939dd74decc5321",
+        _ => "4b825dc642cb6eb9a060e54bf8d69288fbee4904",
+    };
     let mut merge = command(repo);
+    // `--attr-source` is git 2.40's; an older one refuses it, which is no answer.
+    merge.args([
+        "-c",
+        "core.attributesFile=/dev/null",
+        &format!("--attr-source={empty}"),
+    ]);
     merge.args(["merge-tree", "--write-tree", base, tip]);
     let out = setup::run(&mut merge, GIT_SECS).ok()?;
     match out.status.code() {

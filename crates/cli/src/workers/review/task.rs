@@ -203,6 +203,9 @@ pub(crate) fn plan(
             "{of} hasn't ended. Wait for its result, then review it."
         )));
     }
+    // Its commits are read in its folder.
+    crate::workers::bring_back(data, of)
+        .map_err(|e| refuse(&format!("Couldn't bring {of}'s folder back: {e}")))?;
     // The agent's own review is of all its work.
     let spans = match switch {
         true => spans(data, of, &l.review["since"]),

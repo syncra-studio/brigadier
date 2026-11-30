@@ -141,7 +141,7 @@ export function ChangesCard({
     return (
       <CardSection title="Changes" fold="changes">
         <WarnLine
-          text="This session's folder is gone"
+          text={data.truth.freed ? "Its folder was freed when it finished" : "This session's folder is gone"}
           end={
             data.truth.restorable ? (
               <button type="button" disabled={restoring || offline} onClick={ops.restore} className={TRY}>

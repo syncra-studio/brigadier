@@ -25,9 +25,12 @@ pub fn setup_launch(item: &serde_json::Value) -> bool {
     item["kind"] == "spawned"
         && item["argv"][0] == "/bin/sh"
         && item["argv"][1] == "-c"
-        && item["argv"][5]
+        && (item["argv"][5]
             .as_str()
             .is_some_and(|p| p.ends_with("/setup.started"))
+            || item["argv"][10]
+                .as_str()
+                .is_some_and(|p| p.ends_with("/background.started")))
 }
 
 /// The first launch of a worktree session in a trusted project with a setup script runs the
@@ -35,8 +38,8 @@ pub fn setup_launch(item: &serde_json::Value) -> bool {
 /// the agent, its output goes to `setup.log`, and how it ended to `setup.exit`. A failure doesn't
 /// stop the agent (proposed). A script started before and never ended was interrupted: it's
 /// recorded so and not run again. Past the project's time limit its process group is ended and it
-/// timed out. Then its background script starts, the same way once, in a group of its own beside
-/// the agent, which never waits for it (`background.*`).
+/// timed out. Then its background script starts, the same way once but with no limit, in a group
+/// of its own beside the agent, which never waits for it (`background.*`); archive and delete end it.
 pub fn wrap(data: &Path, spec: &Spec, argv: Vec<String>) -> Vec<String> {
     // Once per worktree, recorded with whoever holds it: an "Existing worktree" session's runs
     // its holder's, in the worktree that record names [D263, D1080].
@@ -67,7 +70,7 @@ pub fn wrap(data: &Path, spec: &Spec, argv: Vec<String>) -> Vec<String> {
         return argv;
     }
     let path = |name: &str| dir.join(name).display().to_string();
-    // An empty marker skips its script; `setup_launch` knows the wrapper by the setup one.
+    // An empty marker skips its script; `setup_launch` knows the wrapper by either.
     let marker = |script: &str, name: &str| {
         if script.is_empty() {
             String::new()
@@ -76,7 +79,8 @@ pub fn wrap(data: &Path, spec: &Spec, argv: Vec<String>) -> Vec<String> {
         }
     };
     // One script, given as an argument: its own process group (setsid, else bash's job control),
-    // each tail update replacing its capped log atomically, and at the limit the group ended.
+    // each tail update replacing its capped log atomically, and at the limit, if given, the group ended.
+    // shortcut: the raw log grows for as long as the script runs; rotate it if a long-lived one fills a disk.
     // Stopped itself, it ends the group within the host's 2 s before its KILL (runner/stop.rs),
     // so the group never outlives it; its waits are `wait`s, which a signal cuts short.
     let run = r#"s=$(command -v setsid) || set -m
@@ -95,12 +99,12 @@ tidy() {
     rm -f "$log.raw"
 }
 trap 'end 1; tidy; exit 143' TERM INT HUP
-left=$5
+left=${5:-1}
 while kill -0 "$pid" 2>/dev/null && [ "$left" -gt 0 ]; do
     tail -c 8192 "$2.raw" >"$2.tmp" && mv -f "$2.tmp" "$2"
     sleep 1 &
     wait "$!"
-    left=$((left - 1))
+    [ -z "$5" ] || left=$((left - 1))
 done
 if kill -0 "$pid" 2>/dev/null; then
     end 5
@@ -117,7 +121,7 @@ printf '%s\n' "$code" >"$3.tmp" && mv -f "$3.tmp" "$3""#;
 fi
 if [ -n "$7" ] && (set -C; : >"$7") 2>/dev/null; then
     s=$(command -v setsid) || set -m
-    ${s:+"$s"} /bin/sh -c "${11}" sh "$6" "$8" "$9" "$5" "${10}" </dev/null >/dev/null 2>&1 &
+    ${s:+"$s"} /bin/sh -c "${11}" sh "$6" "$8" "$9" "$5" "" </dev/null >/dev/null 2>&1 &
     set +m
     printf '%s\n' "$!" >"$7"
 fi

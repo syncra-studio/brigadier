@@ -158,7 +158,6 @@ impl Size {
 }
 
 /// What folders take together, their links not followed, a file with several names counted once.
-/// shortcut: a file cloned by APFS counts whole; tell them apart if sizes read far too high.
 fn size(paths: &[PathBuf], skip: &[PathBuf]) -> Size {
     let (mut stack, mut total) = (paths.to_vec(), 0);
     let mut names: HashMap<(u64, u64), (u64, u64, u64)> = HashMap::new();
@@ -169,7 +168,7 @@ fn size(paths: &[PathBuf], skip: &[PathBuf]) -> Size {
         let Ok(meta) = fs::symlink_metadata(&next) else {
             continue;
         };
-        let bytes = brigadier_core::os::disk_bytes(&meta);
+        let bytes = brigadier_core::os::disk_bytes(&next, &meta);
         let (links, id) = brigadier_core::os::names(&meta);
         if !meta.is_dir() && links > 1 {
             let new = (0, links, bytes);

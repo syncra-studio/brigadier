@@ -321,7 +321,7 @@ fn make(
     if owned.admin.is_none() {
         return err("Git did not report the worktree's registration.".into());
     }
-    copy::include(repo, path, picks)
+    copy::include(repo, &owned.base, path, picks)
 }
 
 /// Removes the worktree and its registration, by their recorded paths only.
@@ -369,7 +369,7 @@ pub fn free(dir: &Path) -> io::Result<()> {
         modes::keep(dir, path)?;
     }
     // Checked last, counting one that came in meanwhile; then what a free cut short set aside.
-    busy::in_use(dir, &[dir], "try").and_then(|()| drop_aside(dir, &owned))?;
+    busy::in_use(dir, &[dir], &[], "try").and_then(|()| drop_aside(dir, &owned))?;
     // Whole, in one step: a free cut short then never checkpoints a folder half removed.
     live(&owned).map_or(Ok(()), |path| set_aside(dir, &owned, path))?;
     unregister(&owned)?;
@@ -465,7 +465,7 @@ pub fn restore(dir: &Path, picks: &[String]) -> io::Result<()> {
     )
     .ok();
     let made = write(dir, &owned)
-        .and_then(|()| copy::include(&repo, Path::new(&path), picks))
+        .and_then(|()| copy::include(&repo, &owned.base, Path::new(&path), picks))
         .and_then(|()| modes::put(dir, Path::new(&path)));
     if let Err(e) = made {
         let step = crate::worktree_setup::finish(dir, Some(e.to_string()));

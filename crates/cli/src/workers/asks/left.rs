@@ -1,7 +1,8 @@
 //! What a finished worker left running is ended by itself, once its parent has its result and
 //! nothing holds it; a mockup's only after the pick. What can't be ended stays on its lead's card.
 //! Its agent's process is closed once nothing has run in it for a while: the next message starts it
-//! again on the same conversation. Its worktree's build output goes at once.
+//! again on the same conversation, its worktree, freed with it, back first. Its worktree's build
+//! output goes at once.
 
 use crate::owner;
 use crate::relay::mockup;
@@ -178,7 +179,22 @@ pub fn unbuilt(data: &Path, wid: &str) -> io::Result<bool> {
     core::session::unbuilt(&spec.dir).map(|()| true)
 }
 
-/// Closes a finished worker's idle agent, its host kept: nothing runs in it or will wake it.
+/// Puts back the worktree a finished worker gave up (`close`), before anything works in it. A send
+/// calls it under the queue's lock, which the free holds too: the folder is whole, or gone.
+pub fn bring_back(data: &Path, id: &str) -> io::Result<()> {
+    let dir = core::session_dir(data, id);
+    if !dir.join(core::session::FREED).exists() {
+        return Ok(());
+    }
+    if !core::worktrees::present(&dir) {
+        let all = procs::all();
+        core::worktrees::restore_missing(data, id, &|s| sessions::working(data, &s.id, &all))?;
+    }
+    fs::remove_file(dir.join(core::session::FREED))
+}
+
+/// Closes a finished worker's idle agent, its host kept: nothing runs in it or will wake it. Its
+/// worktree goes with it when that loses nothing, and no worker of its own needs its folder.
 fn close(data: &Path, wid: &str) -> io::Result<()> {
     let Some(_held) = over(data, wid)? else {
         return Ok(());
@@ -197,7 +213,11 @@ fn close(data: &Path, wid: &str) -> io::Result<()> {
     {
         return Ok(());
     }
-    owner::call(data, wid, json!({"op": "stop", "by": "idle"})).map(|_| ())
+    owner::call(data, wid, json!({"op": "stop", "by": "idle"}))?;
+    if crate::workers::records(data, wid).is_empty() {
+        core::session::free_finished(data, &core::load(data, wid)?)?;
+    }
+    Ok(())
 }
 
 /// A worker that's over, judged under the locks a send takes, in its order, while they're held: no

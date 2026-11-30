@@ -32,10 +32,10 @@ pub struct Project {
     /// Runs before the first turn in a new worktree, only while trusted [D202, D211].
     pub setup: String,
     /// Runs in each new worktree once its setup has ended, beside the agent, never delaying it;
-    /// the same rules as `setup` (proposed).
+    /// the same rules as `setup` but no time limit, so it may be a dev server (proposed).
     #[serde(skip_serializing_if = "String::is_empty")]
     pub background: String,
-    /// Minutes either script may run before its process group is ended; None: `SETUP_MINUTES`.
+    /// Minutes `setup` may run before its process group is ended; None: `SETUP_MINUTES`.
     pub setup_minutes: Option<u64>,
     /// Ignored files copied into each new worktree, beside the repo's own `.worktreeinclude`:
     /// paths from the repository's top [D178, D211].

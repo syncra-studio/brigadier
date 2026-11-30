@@ -2,8 +2,10 @@
 //! takes its ignored files, and restore copies back only what the include rules select.
 
 pub use super::inner::repo_inside;
+mod seed;
 use super::{copy, git, inner, live, read};
 use crate::{Spec, load, session, share};
+pub(super) use seed::seed;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
@@ -67,6 +69,11 @@ fn outputs(dir: &Path, picks: &[String], names: &[&str]) -> io::Result<Vec<PathB
     let Some(path) = live(&owned) else {
         return Ok(vec![]);
     };
+    found(path, Path::new(&owned.repo), picks, names)
+}
+
+/// The folders with one of `names` in `path`, a worktree of `repo` or `repo` itself.
+fn found(path: &Path, repo: &Path, picks: &[String], names: &[&str]) -> io::Result<Vec<PathBuf>> {
     let ignored = git(
         path,
         &[
@@ -85,7 +92,7 @@ fn outputs(dir: &Path, picks: &[String], names: &[&str]) -> io::Result<Vec<PathB
         .filter(|rel| !repo_inside(&path.join(rel), &[]))
         .collect();
     if !found.is_empty() {
-        let copied = copy::selected(Path::new(&owned.repo), picks)?;
+        let copied = copy::selected(repo, picks)?;
         found.retain(|rel| !copied.iter().any(|c| Path::new(c).starts_with(rel)));
     }
     let top = brigadier_frames::canonical(path)?;
