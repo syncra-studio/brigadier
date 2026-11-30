@@ -10,6 +10,7 @@ import { errorText, run } from "../onboarding/api";
 import { openPrDialog } from "./create-pr";
 import { TooltipIconButton } from "../components/icon-button";
 import { useDaemon } from "../daemon";
+import { fixBranch } from "./git";
 import { Branch, CheckCircle, ChevronDown, Dot, DotsHorizontal, Spinner, Warning, X } from "../icons";
 import { Offline } from "./source/branch";
 import { named, useBranchOp } from "./source/branch-ops";
@@ -130,6 +131,8 @@ export function ChangesCard({
 }) {
   const { source } = data;
   const offline = data.offline ?? false;
+  const [fixing, setFixing] = useState(false);
+  const [fixError, setFixError] = useState<string | null>(null);
   const branchRow = useRef<HTMLDivElement>(null);
   const { folder, open, pickers } = useBranchPicker({ data, ops, nowMs, anchor: branchRow, trigger: branchRow });
 
@@ -180,6 +183,24 @@ export function ChangesCard({
   const detached = data.truth?.detached;
   const branch = data.naming ?? source.branch ?? source.rebasing?.branch ?? (detached ? `Detached at ${detached}` : "…");
   const note = noteOf(data);
+  // On another branch than its record's: record this one, or check that one out again while it's there [D1187].
+  const fix = (verb: "use-branch" | "switch-back") => {
+    setFixing(true);
+    setFixError(null);
+    void fixBranch(verb).then((why) => (setFixing(false), setFixError(why)));
+  };
+  const fixes = data.truth?.mismatch && !detached && !offline && (
+    <>
+      <button type="button" disabled={fixing} onClick={() => fix("use-branch")} className={TRY}>
+        Use this branch
+      </button>
+      {data.truth.recordedExists && (
+        <button type="button" disabled={fixing} onClick={() => fix("switch-back")} className={TRY}>
+          Switch back
+        </button>
+      )}
+    </>
+  );
   // The branch's own open PRs.
   const mine = prs.filter((pr) => pr.state === "open" && (!pr.branch || pr.branch === source.branch));
   const end = offline ? <Offline readAtMs={data.readAtMs ?? null} /> : (added > 0 || removed > 0) && <Counts added={added} removed={removed} />;
@@ -223,6 +244,12 @@ export function ChangesCard({
         </Line>
       </div>
       {note && (note.warn ? <WarnLine text={note.text} /> : <Line title={note.text} className="text-muted-foreground">{note.text}</Line>)}
+      {fixes && (
+        <Line icon={<span />}>
+          <span className="flex gap-3">{fixes}</span>
+        </Line>
+      )}
+      {fixes && fixError && <WarnLine text={fixError} />}
       {pickers}
     </CardSection>
   );
