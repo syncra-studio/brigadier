@@ -197,11 +197,15 @@ pub(crate) fn printed(data: &Path, owner: &str) -> Vec<String> {
         .collect()
 }
 
-/// Whether a shell of `owner`'s runs now: a terminal tab's, or a `!` command's.
+/// Whether a shell of `owner`'s may run now: a terminal tab's, or a `!` command's. A host that
+/// doesn't answer may still run its shell.
 pub(crate) fn running(data: &Path, owner: &str) -> bool {
     let mut ids = terminals(data, owner);
     ids.extend(agent::commands(data, owner));
-    ids.iter().any(|t| live(data, &format!("{TERM}{t}")))
+    ids.iter().map(|t| format!("{TERM}{t}")).any(|id| {
+        owner::state(data, &id) != core::fold::Owner::Dead
+            && !owner::call(data, &id, json!({"op": "ping"})).is_ok_and(|p| p["child"].is_null())
+    })
 }
 
 /// The last `most` bytes a terminal's programs wrote, from its log.
