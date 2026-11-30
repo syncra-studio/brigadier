@@ -35,7 +35,11 @@ pub(crate) fn of(
         "waiting_answer" | "sign_in" => Some("waiting on the user"),
         _ => None,
     };
+    // Neither guess below holds while a turn of it runs: a message sent after may set it going.
     let stopped = |wid: &str| link(data, wid).is_some_and(|l| l.last["how"] == "stopped");
+    let idle = |wid: &str| {
+        core::fold(&core::session_dir(data, wid), true).is_ok_and(|f| f.fold.turns.is_empty())
+    };
     // A mockup's newest round drawn and not yet picked: the user's move [D560].
     let picks = |wid: &str| {
         crate::relay::mockup::state(data, wid)
@@ -58,8 +62,8 @@ pub(crate) fn of(
         Standing::Back if owes(wid) && alive(wid) => waits(wid).unwrap_or("running").into(),
         // No result yet and no turn of it you wait on (a mockup's report only after Use): one
         // its lead or the user stopped has ended, a drawn round waits on the user's pick.
-        Standing::Working if !owes(wid) && stopped(wid) => "stopped".into(),
-        Standing::Working if !owes(wid) && picks(wid) => "waiting on the user".into(),
+        Standing::Working if !owes(wid) && idle(wid) && stopped(wid) => "stopped".into(),
+        Standing::Working if !owes(wid) && idle(wid) && picks(wid) => "waiting on the user".into(),
         Standing::Working => waits(wid).unwrap_or("running").into(),
         Standing::Reviewing(of) => format!("reviewing {of}"),
         Standing::Reviewed(by) => format!("in review by {by}, not delivered"),
