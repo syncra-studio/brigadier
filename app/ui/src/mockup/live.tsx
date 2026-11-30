@@ -87,7 +87,7 @@ export function LiveMockupRow({ worker, count, on, round, ready }: { worker: str
   // Read and none: its worker was deleted, so it draws nothing more.
   const gone = !mockup && mockups.has(worker);
   const moment: MockupMoment = round ? { kind: "notes", count, on: on ?? [], round } : gone ? { kind: "stopped" } : momentOf(mockup, count, ready);
-  return <MockupRow title={mockup?.title} moment={moment} live={!round && !ready && busy(mockup)} onOpen={() => openTab(owner, "mockup", worker)} />;
+  return <MockupRow title={mockup?.title} moment={moment} live={!round && !ready && busy(mockup)} onOpen={gone ? undefined : () => openTab(owner, "mockup", worker)} />;
 }
 
 // The news the user last saw in each mockup's tab, kept across restarts.
@@ -202,13 +202,13 @@ export function MockupTab({ owner, tab, active }: { owner: string; tab: Tab; act
     });
   const actions: MockupActions = {
     // One message to the worker, steered into its turn [D300]; a failure keeps the notes for Retry.
-    send: (shown, from) => {
+    send: (shown, to) => {
       setSend("sending");
       const sent = notes;
       // The notes go with the send, not as a draft a closing tab would write back; a failed one keeps them.
       unsaved.current = null;
       sendCid.current ??= crypto.randomUUID();
-      void daemonRun(["mockup", worker, "send", JSON.stringify({ ...sent, round: shown, cid: sendCid.current, from })]).then((reply) => {
+      void daemonRun(["mockup", worker, "send", JSON.stringify({ ...sent, round: shown, cid: sendCid.current, ...to })]).then((reply) => {
         if (reply.ok !== true) {
           unsaved.current ??= sent;
           // A refused send never went: its retry is a new one.
@@ -224,10 +224,10 @@ export function MockupTab({ owner, tab, active }: { owner: string; tab: Tab; act
       });
     },
     // The pick goes to the worker to wire in, the unsent notes with it [D2068]; to the lead if the worker was stopped.
-    use: (letter, shown) => {
+    use: (letter, shown, only) => {
       const sent = notes;
       unsaved.current = null;
-      void daemonRun(["mockup", worker, "use", letter, JSON.stringify({ ...sent, round: shown })]).then((reply) => {
+      void daemonRun(["mockup", worker, "use", letter, JSON.stringify({ ...sent, round: shown, only })]).then((reply) => {
         if (reply.ok !== true) {
           unsaved.current ??= sent;
           return showToast(failure(reply), { tone: "error" });

@@ -80,6 +80,7 @@ export function Tray({
   notes,
   onNotes,
   send,
+  only,
   round,
   hint,
   confirm,
@@ -99,6 +100,8 @@ export function Tray({
   notes: Notes;
   onNotes: (notes: Notes) => void;
   send: Send;
+  /** The one variant in view, whose the typed note is; null: it's for all. */
+  only: string | null;
   /** The round the notes start: the newest's next. */
   round: number;
   /** The line with no notes yet. */
@@ -194,10 +197,11 @@ export function Tray({
           )}
           {!notes.pins.length && !answered && hint && <span className="min-w-0 truncate text-muted-foreground">{hint}</span>}
           <span className="flex-1" />
+          {only && notes.all.trim() && <b className="shrink-0">{only}</b>}
           <div className="w-56 min-w-0 shrink">
             <Input
-              aria-label="Note for all variants"
-              placeholder="Note for all variants…"
+              aria-label={only ? `Note for ${only}` : "Note for all variants"}
+              placeholder={only ? `Note for ${only}…` : "Note for all variants…"}
               value={notes.all}
               disabled={send === "sending"}
               onValueChange={(all) => onNotes({ ...notes, all })}
