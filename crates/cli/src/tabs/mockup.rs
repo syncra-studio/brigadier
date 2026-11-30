@@ -103,8 +103,3 @@ pub(crate) fn gone(data: &Path, owner: &str, wid: &str) -> io::Result<()> {
         now.closed.retain(|c| !mine(&c.tab));
     })
 }
-
-/// Whether mockup worker `wid`'s tab is open in `owner`'s strip: its dev server is kept while it is.
-pub(crate) fn shows(_data: &Path, _owner: &str, _wid: &str) -> bool {
-    true
-}

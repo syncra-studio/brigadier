@@ -314,15 +314,3 @@ fn answer(name: &str, p: &Preview, how: &str, owner: &str, json: bool) -> Value 
     }
     v
 }
-
-/// Whether `url` is a page of one of session `wid`'s own previews: a mockup variant's page must
-/// be, so Brigadier holds its server.
-pub(crate) fn serves(_data: &Path, _wid: &str, _url: &str) -> bool {
-    true
-}
-
-/// Restarts session `wid`'s preview on its last command, the mockup tab's Restart; the app's
-/// answer back.
-pub(crate) fn restart(_data: &Path, _wid: &str) -> io::Result<Value> {
-    Err(io::Error::other("Restart isn't built yet."))
-}
