@@ -34,7 +34,7 @@ const ARCHIVED: &str = "archived";
 const WITH: &str = "archived-with";
 
 /// What says a worktree's setup ran: without them it runs again before the next turn [D263].
-const SETUP: [&str; 3] = ["setup.started", "setup.exit", "setup.log"];
+const SETUP: [&str; 6] = crate::worktrees::SCRIPT_FILES;
 
 fn intent(dir: &Path) -> Option<Value> {
     serde_json::from_slice(&fs::read(dir.join(INTENT)).ok()?).ok()

@@ -10,6 +10,16 @@ use std::io::{self, Read, Seek, SeekFrom};
 use std::path::Path;
 pub use steps::{Startup, begin, finish};
 
+/// Each script's record in its holder's folder: handed over with the worktree, cleared to run again.
+pub const SCRIPT_FILES: [&str; 6] = [
+    "setup.started",
+    "setup.exit",
+    "setup.log",
+    "background.started",
+    "background.exit",
+    "background.log",
+];
+
 /// The recorded wrapper launch anchors setup to its input, including after restore [D290].
 pub fn setup_launch(item: &serde_json::Value) -> bool {
     item["kind"] == "spawned"
@@ -67,30 +77,40 @@ pub fn wrap(data: &Path, spec: &Spec, argv: Vec<String>) -> Vec<String> {
     };
     // One script, given as an argument: its own process group (setsid, else bash's job control),
     // each tail update replacing its capped log atomically, and at the limit the group ended.
+    // Stopped itself, it ends the group within the host's 2 s before its KILL (runner/stop.rs),
+    // so the group never outlives it; its waits are `wait`s, which a signal cuts short.
     let run = r#"s=$(command -v setsid) || set -m
 (cd "$4" && exec ${s:+"$s"} /bin/sh -c "$1") </dev/null >"$2.raw" 2>&1 &
 pid=$!
 set +m
-trap 'kill -TERM -"$pid" 2>/dev/null; exit 143' TERM INT HUP
+end() {
+    kill -TERM -"$pid" 2>/dev/null
+    n=$1
+    while [ "$n" -gt 0 ] && kill -0 -"$pid" 2>/dev/null; do sleep 1; n=$((n - 1)); done
+    kill -KILL -"$pid" 2>/dev/null
+}
+log=$2
+tidy() {
+    tail -c 8192 "$log.raw" >"$log.tmp" && mv -f "$log.tmp" "$log"
+    rm -f "$log.raw"
+}
+trap 'end 1; tidy; exit 143' TERM INT HUP
 left=$5
 while kill -0 "$pid" 2>/dev/null && [ "$left" -gt 0 ]; do
     tail -c 8192 "$2.raw" >"$2.tmp" && mv -f "$2.tmp" "$2"
-    sleep 1
+    sleep 1 &
+    wait "$!"
     left=$((left - 1))
 done
 if kill -0 "$pid" 2>/dev/null; then
-    kill -TERM -"$pid" 2>/dev/null
-    n=5
-    while [ "$n" -gt 0 ] && kill -0 -"$pid" 2>/dev/null; do sleep 1; n=$((n - 1)); done
-    kill -KILL -"$pid" 2>/dev/null
+    end 5
     { wait "$pid"; } 2>/dev/null
     code="timed out"
 else
     { wait "$pid"; } 2>/dev/null
     code=$?
 fi
-tail -c 8192 "$2.raw" >"$2.tmp" && mv -f "$2.tmp" "$2"
-rm -f "$2.raw"
+tidy
 printf '%s\n' "$code" >"$3.tmp" && mv -f "$3.tmp" "$3""#;
     let line = r#"if [ -n "$2" ] && (set -C; : >"$2") 2>/dev/null; then
     /bin/sh -c "${11}" sh "$1" "$3" "$4" "$5" "${10}"
