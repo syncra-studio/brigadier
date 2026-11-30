@@ -24,7 +24,9 @@ pub fn setup_launch(item: &serde_json::Value) -> bool {
 /// script first, in the worktree, once: its stdin is empty so it can't take the message meant for
 /// the agent, its output goes to `setup.log`, and how it ended to `setup.exit`. A failure doesn't
 /// stop the agent (proposed). A script started before and never ended was interrupted: it's
-/// recorded so and not run again.
+/// recorded so and not run again. Past the project's time limit its process group is ended and it
+/// timed out. Then its background script starts, the same way once, in a group of its own beside
+/// the agent, which never waits for it (`background.*`).
 pub fn wrap(data: &Path, spec: &Spec, argv: Vec<String>) -> Vec<String> {
     // Once per worktree, recorded with whoever holds it: an "Existing worktree" session's runs
     // its holder's, in the worktree that record names [D263, D1080].
@@ -35,66 +37,115 @@ pub fn wrap(data: &Path, spec: &Spec, argv: Vec<String>) -> Vec<String> {
     };
     let dir = &holder.dir;
     let worktree = crate::worktrees::folder(dir).unwrap_or(dir.join("worktree"));
-    let (started, exit) = (dir.join("setup.started"), dir.join("setup.exit"));
-    if exit.exists() {
+    let started = dir.join("setup.started");
+    if started.exists() && !dir.join("setup.exit").exists() {
+        let _ = write_atomic(&dir.join("setup.exit"), b"interrupted");
+    }
+    if started.exists() || dir.join("background.started").exists() {
         return argv;
     }
-    if started.exists() {
-        let _ = write_atomic(&exit, b"interrupted");
-        return argv;
-    }
-    let script = projects::list(data)
+    let Some(project) = projects::list(data)
         .unwrap_or_default()
         .into_iter()
         .find(|p| Some(&p.id) == spec.project.as_ref())
         .filter(|p| p.trusted == Some(true))
-        .map(|p| p.setup)
-        .unwrap_or_default();
-    if script.trim().is_empty() {
+    else {
+        return argv;
+    };
+    let (setup, background) = (project.setup.trim(), project.background.trim());
+    if setup.is_empty() && background.is_empty() {
         return argv;
     }
     let path = |name: &str| dir.join(name).display().to_string();
-    // The script stays an argument; each tail update replaces its capped output atomically.
-    let line = r#"if (set -C; : >"$2") 2>/dev/null; then
-    : >"$3.raw"
-    (cd "$5" && /bin/sh -c "$1") </dev/null >"$3.raw" 2>&1 &
-    pid=$!
-    while kill -0 "$pid" 2>/dev/null; do
-        tail -c 8192 "$3.raw" >"$3.tmp" && mv -f "$3.tmp" "$3"
-        sleep 1
-    done
-    wait "$pid"; code=$?
-    tail -c 8192 "$3.raw" >"$3.tmp" && mv -f "$3.tmp" "$3"
-    rm -f "$3.raw"
-    printf '%s\n' "$code" >"$4.tmp" && mv -f "$4.tmp" "$4"
+    // An empty marker skips its script; `setup_launch` knows the wrapper by the setup one.
+    let marker = |script: &str, name: &str| {
+        if script.is_empty() {
+            String::new()
+        } else {
+            path(name)
+        }
+    };
+    // One script, given as an argument: its own process group (setsid, else bash's job control),
+    // each tail update replacing its capped log atomically, and at the limit the group ended.
+    let run = r#"s=$(command -v setsid) || set -m
+(cd "$4" && exec ${s:+"$s"} /bin/sh -c "$1") </dev/null >"$2.raw" 2>&1 &
+pid=$!
+set +m
+trap 'kill -TERM -"$pid" 2>/dev/null; exit 143' TERM INT HUP
+left=$5
+while kill -0 "$pid" 2>/dev/null && [ "$left" -gt 0 ]; do
+    tail -c 8192 "$2.raw" >"$2.tmp" && mv -f "$2.tmp" "$2"
+    sleep 1
+    left=$((left - 1))
+done
+if kill -0 "$pid" 2>/dev/null; then
+    kill -TERM -"$pid" 2>/dev/null
+    n=5
+    while [ "$n" -gt 0 ] && kill -0 -"$pid" 2>/dev/null; do sleep 1; n=$((n - 1)); done
+    kill -KILL -"$pid" 2>/dev/null
+    { wait "$pid"; } 2>/dev/null
+    code="timed out"
+else
+    { wait "$pid"; } 2>/dev/null
+    code=$?
 fi
-shift 5; exec "$@""#;
+tail -c 8192 "$2.raw" >"$2.tmp" && mv -f "$2.tmp" "$2"
+rm -f "$2.raw"
+printf '%s\n' "$code" >"$3.tmp" && mv -f "$3.tmp" "$3""#;
+    let line = r#"if [ -n "$2" ] && (set -C; : >"$2") 2>/dev/null; then
+    /bin/sh -c "${11}" sh "$1" "$3" "$4" "$5" "${10}"
+fi
+if [ -n "$7" ] && (set -C; : >"$7") 2>/dev/null; then
+    s=$(command -v setsid) || set -m
+    ${s:+"$s"} /bin/sh -c "${11}" sh "$6" "$8" "$9" "$5" "${10}" </dev/null >/dev/null 2>&1 &
+    set +m
+    printf '%s\n' "$!" >"$7"
+fi
+shift 11; exec "$@""#;
     let head = ["/bin/sh", "-c", line, "sh"].map(String::from);
     let files = [
-        script,
-        path("setup.started"),
+        setup.to_string(),
+        marker(setup, "setup.started"),
         path("setup.log"),
         path("setup.exit"),
         worktree.display().to_string(),
+        background.to_string(),
+        marker(background, "background.started"),
+        path("background.log"),
+        path("background.exit"),
+        (project.setup_minutes() * 60).to_string(),
+        run.to_string(),
     ];
     head.into_iter().chain(files).chain(argv).collect()
 }
 
-/// How the session's setup script went, for its thread: null when none ran; else running, done,
-/// failed (with its code) or interrupted. `alive` says whether its host's child still runs.
-fn script_state(dir: &Path, alive: bool) -> serde_json::Value {
-    if !dir.join("setup.started").exists() {
+/// How one of the session's scripts went (`setup` or `background`), for its thread: null when none
+/// ran; else running, done, failed (with its code), timed out (after how many minutes) or
+/// interrupted. `alive` says whether what waits on it still runs.
+fn script_state(dir: &Path, name: &str, alive: impl Fn() -> bool) -> serde_json::Value {
+    let started = dir.join(format!("{name}.started"));
+    if !started.exists() {
         return serde_json::Value::Null;
     }
-    let exit = fs::read_to_string(dir.join("setup.exit")).ok();
+    let exit_path = dir.join(format!("{name}.exit"));
+    let exit = fs::read_to_string(&exit_path).ok();
     let (state, code) = match exit.as_deref().map(str::trim) {
-        None if alive => ("running", None),
+        None if alive() => ("running", None),
         None | Some("interrupted") => ("interrupted", None),
+        Some("timed out") => ("timedOut", None),
         Some("0") => ("done", Some(0)),
         Some(code) => ("failed", code.parse::<i64>().ok()),
     };
+    // Measured, so a limit changed since never misstates how long it ran.
+    let minutes = (state == "timedOut")
+        .then(|| {
+            let at = |p: &Path| fs::metadata(p).and_then(|m| m.modified()).ok();
+            at(&exit_path)?.duration_since(at(&started)?).ok()
+        })
+        .flatten()
+        .map(|d| (d.as_secs() / 60).max(1));
     let tail = (|| -> io::Result<String> {
-        let mut log = File::open(dir.join("setup.log"))?;
+        let mut log = File::open(dir.join(format!("{name}.log")))?;
         let start = log.metadata()?.len().saturating_sub(8192);
         log.seek(SeekFrom::Start(start))?;
         let mut bytes = vec![];
@@ -102,7 +153,7 @@ fn script_state(dir: &Path, alive: bool) -> serde_json::Value {
         Ok(String::from_utf8_lossy(&bytes).into_owned())
     })()
     .unwrap_or_default();
-    serde_json::json!({"state": state, "code": code, "tail": tail})
+    serde_json::json!({"state": state, "code": code, "tail": tail, "minutes": minutes})
 }
 
 /// The ordered worktree steps reached so far; Local checkout sessions have no record.
@@ -110,14 +161,30 @@ pub fn setup_state(dir: &Path, alive: bool) -> serde_json::Value {
     let Some(mut setup) = steps::read(dir) else {
         return serde_json::Value::Null;
     };
-    let script = script_state(dir, alive);
-    if script.is_object() {
-        let failed = script["state"] == "failed" || script["state"] == "interrupted";
-        setup["steps"].as_array_mut().unwrap().push(serde_json::json!({
-            "kind": "setupScript", "state": if failed { "failed" } else { script["state"].as_str().unwrap() },
-            "error": if failed { script["tail"].clone() } else { serde_json::Value::Null },
-            "code": script["code"], "interrupted": script["state"] == "interrupted"
-        }));
+    // The background script's monitor writes its pid into its marker once started.
+    // shortcut: a reused pid reads as still running; record its start time if that shows up.
+    let monitor = || {
+        let pid = fs::read_to_string(dir.join("background.started")).unwrap_or_default();
+        pid.trim()
+            .parse()
+            .map_or(true, brigadier_frames::procs::alive)
+    };
+    let scripts = [
+        ("setupScript", script_state(dir, "setup", || alive)),
+        ("background", script_state(dir, "background", monitor)),
+    ];
+    for (kind, script) in scripts.into_iter().filter(|(_, s)| s.is_object()) {
+        let state = script["state"].as_str().unwrap();
+        let failed = !matches!(state, "running" | "done");
+        setup["steps"]
+            .as_array_mut()
+            .unwrap()
+            .push(serde_json::json!({
+                "kind": kind, "state": if failed { "failed" } else { state },
+                "error": if failed { script["tail"].clone() } else { serde_json::Value::Null },
+                "code": script["code"], "interrupted": state == "interrupted",
+                "timedOut": state == "timedOut", "minutes": script["minutes"]
+            }));
     }
     setup
 }

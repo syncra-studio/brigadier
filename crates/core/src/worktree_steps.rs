@@ -142,9 +142,12 @@ impl Startup {
             }
             steps.push(cli);
         }
-        setup["state"] = if steps.iter().any(|s| s["state"] == "failed") {
+        // The background script runs beside the agent: the start never waits on it nor fails by it.
+        let any =
+            |state: &str| (steps.iter()).any(|s| s["kind"] != "background" && s["state"] == state);
+        setup["state"] = if any("failed") {
             "failed"
-        } else if steps.iter().any(|s| s["state"] == "running") {
+        } else if any("running") {
             "running"
         } else {
             "done"

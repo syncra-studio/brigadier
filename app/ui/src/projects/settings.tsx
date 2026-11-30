@@ -70,7 +70,7 @@ function Row({ label, line, error, wide = false, children }: { label: string; li
 }
 
 /** A text that saves when you leave it or press Enter; Escape puts the saved one back. `onBack`: it's the saved one again. */
-function SavedInput({ value, onSave, onBack, ...props }: { value: string; onSave: (value: string) => void; onBack: () => void; placeholder?: string; "aria-label": string; className?: string }) {
+function SavedInput({ value, onSave, onBack, ...props }: { value: string; onSave: (value: string) => void; onBack: () => void; placeholder?: string; "aria-label": string; className?: string; inputMode?: "numeric" }) {
   const [typed, setTyped] = useState(value);
   useEffect(() => setTyped(value), [value]);
   return (
@@ -90,6 +90,9 @@ function SavedInput({ value, onSave, onBack, ...props }: { value: string; onSave
     />
   );
 }
+
+/** Rust's default time limit for a project's scripts (projects.rs). */
+const SETUP_MINUTES = 15;
 
 /** Esc puts a changed field's saved text back; the dialog closes on the next one. */
 function escape(event: KeyboardEvent, changed: boolean, back: () => void) {
@@ -145,8 +148,10 @@ function ProjectSettings({ project, source }: { project: Project; source: Settin
   const [repos, setRepos] = useState<string[] | null>(null);
   const [files, setFiles] = useState(project.include);
   const [setup, setSetup] = useState(project.setup);
+  const [background, setBackground] = useState(project.background ?? "");
   useEffect(() => setFiles(project.include), [project.include.join("\n")]);
   useEffect(() => setSetup(project.setup), [project.setup]);
+  useEffect(() => setBackground(project.background ?? ""), [project.background]);
   // Rust refuses a new folder while the project has sessions (D234 P11): don't lead there.
   const { daemon, rows: all } = useDaemon();
   const sessions = all?.filter((row) => row.project === project.id).length ?? 0;
@@ -313,6 +318,24 @@ function ProjectSettings({ project, source }: { project: Project; source: Settin
         <Row wide label="Setup script" line="Runs in each new worktree before its first turn, only while the folder is trusted; saved when you click away" error={errors.setup}>
           <div className="w-full" onBlur={() => setup !== project.setup && save("setup", { setup }, ["--setup", setup])} onKeyDown={(event) => escape(event, setup !== project.setup, () => setSetup(project.setup))}>
             <CodeEditor value={setup} onChange={setSetup} language="bash" label="Setup script" placeholder="pnpm install" className="h-29 rounded-control bg-fill" />
+          </div>
+        </Row>
+        <Row label="Time limit" line="How long the setup and background scripts may each run; past it the script is stopped, and the agent starts" error={errors.setup_minutes}>
+          <div className="w-20">
+            <SavedInput
+              aria-label="Time limit in minutes"
+              inputMode="numeric"
+              className="text-end"
+              value={String(project.setup_minutes ?? SETUP_MINUTES)}
+              onSave={(typed) => save("setup_minutes", { setup_minutes: Number(typed) }, ["--setup-minutes", typed.trim()])}
+              onBack={() => clear("setup_minutes")}
+            />
+          </div>
+          <span className="text-muted-foreground">minutes</span>
+        </Row>
+        <Row wide label="Runs in the background" line="Starts once the setup script ends and runs beside the agent, which may start before it ends: only work whose output the agent doesn't read or edit at once, like a long build or a database seed" error={errors.background}>
+          <div className="w-full" onBlur={() => background !== (project.background ?? "") && save("background", { background }, ["--background", background])} onKeyDown={(event) => escape(event, background !== (project.background ?? ""), () => setBackground(project.background ?? ""))}>
+            <CodeEditor value={background} onChange={setBackground} language="bash" label="Runs in the background" placeholder="cargo build" className="h-29 rounded-control bg-fill" />
           </div>
         </Row>
         {!githubAtTop && githubRow}

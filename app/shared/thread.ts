@@ -41,7 +41,10 @@ export type SetupStep = {
   code?: number | null;
   signal?: number | null;
   interrupted?: boolean;
-} & ({ kind: "worktree"; branch: string | null; base: string | null } | { kind: "setupScript" } | { kind: "cli"; cli: string | null });
+  /** Ended at its project's time limit, after `minutes`. */
+  timedOut?: boolean;
+  minutes?: number | null;
+} & ({ kind: "worktree"; branch: string | null; base: string | null } | { kind: "setupScript" } | { kind: "background" } | { kind: "cli"; cli: string | null });
 
 export type Turn = {
   /** Actions turned down, even when none ran and there is no work fold. */

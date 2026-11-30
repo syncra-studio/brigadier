@@ -12,7 +12,8 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 pub mod icon;
 mod settings;
-pub use settings::{Change, set};
+use settings::default_profile;
+pub use settings::{Change, set, to_default_profile};
 
 /// Proposed: a name is at most this many characters.
 const NAME_CHARS: usize = 80;
@@ -30,6 +31,12 @@ pub struct Project {
     pub trusted: Option<bool>,
     /// Runs before the first turn in a new worktree, only while trusted [D202, D211].
     pub setup: String,
+    /// Runs in each new worktree once its setup has ended, beside the agent, never delaying it;
+    /// the same rules as `setup` (proposed).
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub background: String,
+    /// Minutes either script may run before its process group is ended; None: `SETUP_MINUTES`.
+    pub setup_minutes: Option<u64>,
     /// Ignored files copied into each new worktree, beside the repo's own `.worktreeinclude`:
     /// paths from the repository's top [D178, D211].
     pub include: Vec<String>,
@@ -55,6 +62,15 @@ pub struct Project {
     /// What a newer build keeps here, written back as it was.
     #[serde(flatten)]
     pub rest: serde_json::Map<String, Value>,
+}
+
+/// Proposed: long enough for a slow install, short enough that a hung one lets the agent start.
+pub const SETUP_MINUTES: u64 = 15;
+
+impl Project {
+    pub fn setup_minutes(&self) -> u64 {
+        self.setup_minutes.unwrap_or(SETUP_MINUTES)
+    }
 }
 
 #[derive(Deserialize, Default)]
@@ -331,38 +347,6 @@ pub fn found_account(data: &Path, id: &str, folder: &str, login: &str) -> io::Re
         .any(|p| p.id == id && p.folder == folder && p.github_account.is_none() && !p.removing)
     {
         save_picks(data, &[id], "github_account", login)?;
-    }
-    Ok(())
-}
-
-/// The browser's default profile, from the registry the CLI keeps; None when it can't be read.
-fn default_profile(data: &Path) -> Option<String> {
-    match fs::read(data.join("browser/browser-profiles.json")) {
-        Ok(bytes) => {
-            let places: Value = serde_json::from_slice(&bytes).ok()?;
-            places["defaultId"].as_str().map(String::from)
-        }
-        Err(e) => (e.kind() == io::ErrorKind::NotFound).then(|| "default".into()),
-    }
-}
-
-/// Saves the browser's default profile in each project on `from`: none of its own yet (None), or
-/// one being deleted.
-pub fn to_default_profile(data: &Path, from: Option<&str>) -> io::Result<()> {
-    let on = |p: &Project| p.browser_profile.as_deref() == from;
-    if !list(data)?.iter().any(on) {
-        return Ok(());
-    }
-    let (_lock, list) = locked(data)?;
-    let ids: Vec<&str> = list
-        .iter()
-        .filter(|p| on(p))
-        .map(|p| p.id.as_str())
-        .collect();
-    if !ids.is_empty()
-        && let Some(to) = default_profile(data)
-    {
-        save_picks(data, &ids, "browser_profile", &to)?;
     }
     Ok(())
 }

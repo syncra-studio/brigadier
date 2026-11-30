@@ -16,7 +16,9 @@ const ICONS = { running: Spinner, done: Check, failed: X };
  */
 export function SetupRow({ keep, setup, whole }: { keep: string; setup: Setup; whole?: boolean }) {
   const phase = setup.state === "failed" ? "failed" : whole ? setup.state : (setup.steps.find((step) => step.kind === "worktree")?.state ?? setup.state);
-  return <Card key={phase} keep={keep} setup={setup} phase={phase} />;
+  // The background script ends after the start: its failure opens the row once more.
+  const late = setup.steps.some((step) => step.kind === "background" && step.state === "failed");
+  return <Card key={late ? `${phase}:background` : phase} keep={late ? `${keep}:background` : keep} setup={setup} phase={phase} late={late} />;
 }
 
 /**
@@ -24,12 +26,12 @@ export function SetupRow({ keep, setup, whole }: { keep: string; setup: Setup; w
  * worktree, so the start reads in its order and its row runs on till the agent is up.
  */
 export function launching(setup: Setup, cli: string | null): Setup {
-  if (setup.state === "failed" || setup.steps.some((step) => step.kind === "cli" || step.state !== "done")) return setup;
+  if (setup.state === "failed" || setup.steps.some((step) => step.kind === "cli" || (step.kind !== "background" && step.state !== "done"))) return setup;
   return { ...setup, state: "running", steps: [...setup.steps, { kind: "cli", state: "running", cli, error: null }] };
 }
 
-function Card({ keep, setup, phase }: { keep: string; setup: Setup; phase: Setup["state"] }) {
-  const [open, setOpen] = useKept(`${keep}:${phase}`, phase !== "done");
+function Card({ keep, setup, phase, late }: { keep: string; setup: Setup; phase: Setup["state"]; late: boolean }) {
+  const [open, setOpen] = useKept(`${keep}:${phase}`, phase !== "done" || late);
   return (
     <Collapsible open={open} onOpenChange={setOpen} className="flex min-w-0 flex-col" data-slot="setup-line" data-state={setup.state}>
       <CollapsibleTrigger className={cx(ROW, TOGGLE)}>
