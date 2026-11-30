@@ -53,7 +53,7 @@ pub fn restore_missing(data: &Path, id: &str, busy: &dyn Fn(&Spec) -> bool) -> i
     restore(&holder.dir, picks)?;
     crate::git::checkout(data, &crate::git::Target::Session(id))?;
     if project.is_some_and(|p| p.trusted == Some(true)) {
-        for name in ["setup.started", "setup.exit", "setup.log"] {
+        for name in super::SCRIPT_FILES {
             match fs::remove_file(holder.dir.join(name)) {
                 Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
                 _ => {}

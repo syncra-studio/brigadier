@@ -3,7 +3,7 @@
 //! [D166, D202, D211]. `worktree.json` records each owned piece for rollback and delete [D35, D181].
 
 use crate::adapters::setup;
-pub use crate::worktree_setup::{Startup, setup_state, wrap};
+pub use crate::worktree_setup::{SCRIPT_FILES, Startup, setup_state, wrap};
 use crate::{Spec, ids, projects, session_dir, write_atomic};
 use serde::{Deserialize, Serialize};
 use std::fs::{self, File, OpenOptions};

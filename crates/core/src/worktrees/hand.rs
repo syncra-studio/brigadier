@@ -33,13 +33,8 @@ pub fn handover(from: &Path, to: &Path) -> io::Result<()> {
     let made = (from.ancestors().find(|d| d.join("session.json").exists())).unwrap_or(from);
     let maker = made.file_name().map(|n| n.to_string_lossy().into_owned());
     owned.inherited = owned.inherited.or(maker);
-    for name in [
-        "setup.started",
-        "setup.exit",
-        "setup.log",
-        "worktree-setup.json",
-        super::modes::FILE,
-    ] {
+    let rest = ["worktree-setup.json", super::modes::FILE];
+    for name in super::SCRIPT_FILES.iter().chain(&rest) {
         if from.join(name).exists() && !to.join(name).exists() {
             fs::copy(from.join(name), to.join(name))?;
         }
