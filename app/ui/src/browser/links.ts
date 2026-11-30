@@ -27,10 +27,10 @@ export const swapped = (event: { metaKey: boolean; ctrlKey: boolean }): boolean 
 function sessionInFront(): string | null {
   const { hash } = window.location;
   if (hash.startsWith("#thread/")) return decodeURIComponent(hash.slice("#thread/".length));
-  // A PR open on the Pull Requests page shows its review chat once there is one, else the review draft (Home's), as it
-  // does for an archived one [D162].
+  // A PR open on the Pull Requests page shows its review chat's tabs once there is one [D162]; the page's own tabs are PRs,
+  // so with no chat a link goes to the default browser, as from Settings.
   const pr = prPageOf(hash);
-  if (pr) return liveReviewChat(pr) ?? HOME;
+  if (pr !== null) return (pr && liveReviewChat(pr)) || null;
   return hash.startsWith("#settings") ? null : HOME;
 }
 

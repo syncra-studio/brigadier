@@ -10,6 +10,7 @@ import { draftKey, setHomeDraft, useHomeDraft } from "../home/start";
 import { store } from "../onboarding/api";
 import { openSearch } from "../palette/palette";
 import { deletedNotes, notesPageOf } from "../notes/route";
+import { prPageOf, prTabOf } from "../pull-requests/route";
 import { keysOf, matches } from "../shortcuts";
 import type { SessionRow } from "../sidebar/words";
 import { CHAT, HOME, readTabsOf, selectTab, useTabs, useTabsRead } from "./tab-store";
@@ -52,6 +53,8 @@ function reachable(place: Place, rows: SessionRow[] | undefined, projects: reado
   if (place.project && projects && !projects.some((project) => project.id === place.project)) return false;
   const note = notesPageOf(place.hash);
   if (note && deletedNotes.has(note.note)) return false;
+  const pr = prPageOf(place.hash);
+  if (pr && !prTabOf(pr)) return false;
   const tabs = owner === null ? null : readTabsOf(owner);
   return !place.tab || place.tab === CHAT || !tabs || tabs.tabs.some((tab) => tab.id === place.tab && (tab.kind !== "file" || tab.target === place.file));
 }

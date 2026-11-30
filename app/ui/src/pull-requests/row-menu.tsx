@@ -24,14 +24,19 @@ function write(verb: "draft" | "ready" | "close" | "reopen", row: PrRow, done: (
 }
 
 /**
- * A PR row's menu, the same in its "…" and on a right-click [D159 D177]: Pin, Copy link, Open in GitHub (as the Browser
+ * A PR row's menu, the same in its "…" and on a right-click [D159 D177]: Open in a tab, Pin, Copy link, Open in GitHub (as the Browser
  * link setting sends it), Review, Convert to draft or Mark ready, Close or Reopen; the last two act on GitHub.
  */
-export function PrRowItems({ row, onChanged }: { row: PrRow; onChanged: () => void }) {
+export function PrRowItems({ row, onOpen, onChanged }: { row: PrRow; onOpen: () => void; onChanged: () => void }) {
   const isPinned = pinned.use().some((each) => each.ref === row.ref);
   const open = row.state === "open";
   return (
     <>
+      <DropdownMenuItem onClick={onOpen}>
+        <PullRequestOpen />
+        Open in a tab
+      </DropdownMenuItem>
+      <DropdownMenuSeparator />
       <DropdownMenuItem onClick={() => togglePin(row)}>
         {isPinned ? <Unpin /> : <Pin />}
         {isPinned ? "Unpin" : "Pin"}

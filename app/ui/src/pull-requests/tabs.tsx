@@ -6,7 +6,7 @@ import { StateIcon } from "../landing/pr-parts";
 import { BUTTON, CLOSE, LOOK, noAutoscroll, TAB, TITLE, TITLE_CLOSABLE } from "../shell/chat-tab";
 import { BAR } from "../shell/tab-bar";
 import { blocked } from "../shell/titlebar";
-import { closePrTab, prName, prPageHash, prTabs } from "./route";
+import { closePrTab, prName, prPageHash, prTabOf, prTabs } from "./route";
 
 /*
  * The Pull Requests page's tab bar, in the titlebar row as a session's, drawn with its tabs' classes: "Pull requests", the
@@ -17,7 +17,7 @@ export function PrTabs({ current }: { current: string }) {
   const tabs = prTabs.use();
   // A PR shown by its link alone (a review chat's start, a mention) gets its tab too.
   useEffect(() => {
-    if (current && !prTabs.get().some((each) => each.ref === current)) prTabs.set([...prTabs.get(), { ref: current }]);
+    if (current && !prTabOf(current)) prTabs.set([...prTabs.get(), { ref: current }]);
   }, [current]);
   useEffect(() => window.brigadier?.closesTab(current !== ""), [current]);
   useEffect(() => () => window.brigadier?.closesTab(false), []);

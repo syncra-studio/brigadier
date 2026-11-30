@@ -24,8 +24,8 @@ import { SECTIONS, useSections, type View } from "./sections";
 /*
  * The Pull Requests page's list tab [D241 D243]: Open / Closed, the filter menu (which sections show, and the view), a
  * search that takes GitHub's qualifiers (label:bug) or a pasted link, the Project and Account menus, then Pinned, Authored
- * by me, Needs my review, Needs my team's review and, with Open, Recently merged; each row its repo, head → base and a
- * checks dot, its "…" and right-click its menu. A pick opens the PR in its tab. The filters are kept.
+ * by me, Needs my review, Needs my team's review and, with Open, Recently merged (words: every PR you're in, as Found);
+ * each row its repo, head → base and a checks dot, its "…" and right-click its menu. A pick opens the PR in its tab. The filters are kept.
  * In a session's Pull requests tab [D314] it's the list alone, preset to the session's project, a pick opening the PR's own tab.
  */
 
@@ -39,6 +39,7 @@ type Scopes = { accounts: string[]; projects: { id: string; name: string; repos:
 
 const ALL = "all";
 const STATES: Record<State, string> = { open: "is:open", closed: "is:closed is:unmerged" };
+const FOUND = { id: "found", title: "Found", query: "involves:@me" };
 const SHOWS: { value: Show; label: string }[] = [{ value: "all", label: "Everything" }, { value: "pinned", label: "Pinned" }, ...SECTIONS.map((each) => ({ value: each.id, label: each.title }))];
 const CHECKS: Record<string, [string, string]> = {
   success: ["bg-success", "Checks passed"],
@@ -66,15 +67,16 @@ export function PrInbox({ tab }: { tab?: InboxTab }) {
   const account = !picked || (scopes && !scopes.accounts.includes(picked)) ? ALL : picked;
   const repos = project ? project.repos.map((repo) => `repo:${repo}`).join(" ") : "";
   const scoped = !project || project.repos.length > 0;
-  // Recently merged is merged PRs: listed under Open with the others, and whenever it's picked.
-  const searched = SECTIONS.filter((each) => (show === "all" ? each.id !== "merged" || state === "open" : show === each.id));
+  // Recently merged is merged PRs, so under Open only. Words search every PR you're in, as one section, unless one is picked.
+  const searched = words && (show === "all" || show === "pinned") ? [FOUND] : SECTIONS.filter((each) => (each.id !== "merged" || state === "open") && (show === "all" || show === each.id));
   const queries = scopes && scoped ? searched.map((each) => [each.id !== "merged" && STATES[state], each.query, repos, words].filter(Boolean).join(" ")) : [];
   const { daemon } = useDaemon();
   const { read, reading, again } = useSections(queries, account === ALL ? [] : ["--as", account]);
   const busy = reading || (Boolean(daemon) && !scopes);
   // A PR that's in an earlier section isn't listed again (two accounts: authored by one, asked of the other); Pinned first.
   const seen = new Set<string>();
-  const pinnedHere = pinnedRows.filter((row) => (row.state === "open") === (state === "open") && (!project || project.repos.includes(row.ref.split("#")[0]!.split("/").slice(1).join("/"))));
+  // Open with the merged, as Recently merged is; none while words search.
+  const pinnedHere = pinnedRows.filter((row) => !words && (row.state === "closed") === (state === "closed") && (!project || project.repos.includes(row.ref.split("#")[0]!.split("/").slice(1).join("/"))));
   const pins = show === "all" || show === "pinned" ? [{ id: "pinned", title: "Pinned", rows: pinnedHere.filter((row) => seen.add(row.ref)), more: false, error: null }] : [];
   const found = searched.map((each, i) => {
     const got = read?.found[queries[i]!];
@@ -82,6 +84,13 @@ export function PrInbox({ tab }: { tab?: InboxTab }) {
     return { id: each.id, title: each.title, rows, more: !!got?.next, error: got?.error ?? null };
   });
   const sections = [...pins, ...found];
+  // A pinned PR read again keeps its row as it is now, so its state and menu aren't the ones it was pinned with.
+  useEffect(() => {
+    const fresh = new Map(Object.values(read?.found ?? {}).flatMap((each) => each?.prs ?? []).map((row) => [row.ref, row]));
+    const now = pinned.get();
+    const next = now.map((row) => fresh.get(row.ref) ?? row);
+    if (next.some((row, i) => JSON.stringify(row) !== JSON.stringify(now[i]))) pinned.set(next);
+  }, [read]);
   const loading = !scopes || (scoped && !read?.error && sections.some((each) => !each.rows));
   // A failed refresh leaves the rows it had in place, as the sidebar does [D262].
   const failed = sections.every((each) => !each.rows?.length) ? (read?.error ?? (found.length && found.every((each) => each.error) ? found[0]!.error : null)) : null;
@@ -238,7 +247,7 @@ function InboxRow({ row, view, onOpen, onChanged }: { row: PrRow; view: View; on
   const checks = row.checks ? CHECKS[row.checks] : undefined;
   const dot = checks && <span role="img" aria-label={checks[1]} title={checks[1]} className={cx("size-1.5 shrink-0 rounded-full", checks[0])} />;
   const state = <StateIcon state={row.state === "open" && row.draft ? "draft" : row.state} className={cx(view === "detailed" && "pt-0.5")} />;
-  const items = <PrRowItems row={row} onChanged={onChanged} />;
+  const items = <PrRowItems row={row} onOpen={onOpen} onChanged={onChanged} />;
   return (
     <ContextMenu>
       <ContextMenuTrigger render={<li className="group/row relative" />}>

@@ -67,13 +67,16 @@ export function liveReviewChat(ref: string): string | undefined {
   return chat && !view.rows?.find((row) => row.id === chat)?.archived ? chat : undefined;
 }
 
+/** PR `ref`'s open tab, its owner and name in any case as GitHub takes them. */
+export const prTabOf = (ref: string) => prTabs.get().find((each) => each.ref.toLowerCase() === ref.toLowerCase());
+
 /** Opens a PR on the page, in its tab: one already open comes to the front, else its tab opens after the last. */
 export function openPrPage(row: PrRow | string): void {
-  const tab = typeof row === "string" ? { ref: row } : row;
+  const open = prTabOf(typeof row === "string" ? row : row.ref);
+  const tab = typeof row === "string" ? (open ?? { ref: row }) : row;
   const now = prTabs.get();
-  const at = now.findIndex((each) => each.ref === tab.ref);
-  if (at < 0) prTabs.set([...now, tab]);
-  else if (typeof row !== "string") prTabs.set(now.with(at, tab));
+  if (!open) prTabs.set([...now, tab]);
+  else if (typeof row !== "string") prTabs.set(now.with(now.indexOf(open), tab));
   window.location.hash = prPageHash(tab.ref);
 }
 
