@@ -4,7 +4,7 @@
 
 use std::collections::HashSet;
 use std::fs;
-use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
+use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream, UdpSocket};
 use std::path::Path;
 use std::time::Duration;
 
@@ -19,10 +19,11 @@ fn kept(dir: &Path) -> Option<u16> {
     fs::read_to_string(dir.join(FILE)).ok()?.trim().parse().ok()
 }
 
-/// Whether nothing is bound or listening on 127.0.0.1:`port` now.
+/// Whether nothing is bound (TCP or UDP) or listening on 127.0.0.1:`port` now.
 fn free(port: u16) -> bool {
     let at = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
     TcpListener::bind(at).is_ok()
+        && UdpSocket::bind(at).is_ok()
         && TcpStream::connect_timeout(&at, Duration::from_millis(50)).is_err()
 }
 
