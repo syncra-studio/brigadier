@@ -153,10 +153,10 @@ fn tabs_text(data: &Path, me: &str, r: &Value) -> String {
                 _ => "",
             };
             let front = if t["front"] == true { ", in front" } else { "" };
-            let window = if t["window"] == true {
-                ", a window its page opened"
-            } else {
-                ""
+            let window = match (t["window"] == true, t["hidden"] == true) {
+                (true, _) => ", a window its page opened",
+                (_, true) => ", with no tab: never shown to the user",
+                _ => "",
             };
             format!(
                 "{} · {title} — {} · {whose}{now}{front}{window}",

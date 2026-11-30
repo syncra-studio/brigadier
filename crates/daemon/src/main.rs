@@ -269,6 +269,7 @@ fn main() -> io::Result<()> {
                 }
                 for id in &gone {
                     ends.remove(id);
+                    brigadier::browser::gone(id);
                 }
                 publish(&state, &data, rows, gone, Some(lid.shown(&data)))
             }

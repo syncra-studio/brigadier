@@ -452,3 +452,9 @@ pub(crate) fn profile(data: &Path, session: &str, tab: &str) -> Option<String> {
         .find(|t| t.id == tab && t.kind == "browser")?
         .profile
 }
+
+/// Whether session `session`'s strip has mockup worker `wid`'s tab open.
+pub(crate) fn mockup_open(data: &Path, session: &str, wid: &str) -> bool {
+    (read(&file(data, session)).tabs.iter())
+        .any(|t| t.kind == "mockup" && t.target.as_deref() == Some(wid))
+}

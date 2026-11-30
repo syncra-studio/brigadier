@@ -1,5 +1,6 @@
 // An agent's hands on a page (agent.ts's calls): the script looks, the cursor glides to what it found, and real input
 // goes in under the focus guard. The main process holds the debugger (main's browser/browserAgent.ts).
+import { unseenBy } from "./agent-load";
 import { guardFocus, userComposing } from "./focus-guard";
 import { agentPage, focusPage, loadPage, pageBounds, whilePainting } from "./layer";
 import { dropOverlay, glideTo, pressAt, raiseShield } from "./overlay";
@@ -12,8 +13,8 @@ const agent = (call: Record<string, unknown>) => window.brigadierShell.agent(cal
 
 const script = (guest: number, op: Answer) => agent({ call: "script", guest, op }) as Promise<Answer | null>;
 
-/** The user has the tab now: they took it over, or took it back (Stop), so nothing more goes into the page. */
-const overtaken = (id: string) => isPaused(tabOf(id)) || !driverOf(tabOf(id));
+/** The user has the tab now: they took it over, or took it back (Stop), so nothing more goes into the page. A page with no tab is never theirs. */
+const overtaken = (id: string) => !unseenBy(tabOf(id)) && (isPaused(tabOf(id)) || !driverOf(tabOf(id)));
 
 const COMPOSING = "The user is typing with an input method in Brigadier, so nothing was sent, to keep their unfinished text. Try again in a moment.";
 

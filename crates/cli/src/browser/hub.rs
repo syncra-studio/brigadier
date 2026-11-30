@@ -181,6 +181,13 @@ fn owner(data: &Path, me: &str) -> String {
     crate::workers::link(data, me).map_or(me.to_string(), |l| l.parent)
 }
 
+/// Whether session `me`'s pages get no tab: a mockup worker's, and its reviewer's (agent.ts).
+fn unseen(data: &Path, me: &str) -> bool {
+    let of = crate::workers::link(data, me).and_then(|l| l.review["of"].as_str().map(String::from));
+    (std::iter::once(me.to_string()).chain(of))
+        .any(|w| crate::relay::mockup::state(data, &w).is_some())
+}
+
 /// The checked words of an agent's call: its action, the words after it, and its flags.
 struct Words<'a> {
     action: &'a str,
@@ -257,10 +264,13 @@ pub fn agent(data: &Path, me: &str, args: &[String], here: &dyn Fn() -> bool) ->
     };
     let owner = owner(data, me);
     let level = spec.level.as_deref().unwrap_or("ask");
-    let op = match asks::op(&w, me, &owner, level) {
+    let mut op = match asks::op(&w, me, &owner, level) {
         Ok(op) => op,
         Err(e) => return e,
     };
+    if w.action == "open" && unseen(data, me) {
+        op["hidden"] = true.into();
+    }
     // `$BROWSER`'s open (core::agent's shim): a local page, and only while local links open here.
     if w.action == "open" && w.flags.contains("--dev-url") {
         let url = w.rest.first().copied().unwrap_or_default();
@@ -389,6 +399,18 @@ pub fn turn_ended(me: &str, finished: u64) {
     };
     let op = json!({"op": "end"});
     let push = json!({"browser": {"id": "", "owner": owner, "driver": me, "label": "", "op": op}});
+    let _ = out.send(push.to_string());
+}
+
+/// Session `me` was deleted: its pages with no tab close (agent.ts), so an id made again finds none.
+pub fn gone(me: &str) {
+    lock(&HUB.tabs).remove(me);
+    lock(&HUB.owners).remove(me);
+    let Some((_, out)) = lock(&HUB.pages).last().cloned() else {
+        return;
+    };
+    let op = json!({"op": "gone"});
+    let push = json!({"browser": {"id": "", "owner": me, "driver": me, "label": "", "op": op}});
     let _ = out.send(push.to_string());
 }
 
