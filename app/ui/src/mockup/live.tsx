@@ -30,7 +30,8 @@ function poll(wid: string) {
   void daemonRun(["mockup", wid]).then((reply) => {
     // The link down says nothing of the mockup: it stays as last read.
     if (reply.error === "disconnected") return;
-    const next = reply.ok === false ? null : mockupOf(reply as Partial<Mockup>);
+    // Rust says "old" of a record the tab-group build wrote.
+    const next = reply.ok === false ? (reply.error === "old" ? mockupOf({}) : null) : mockupOf(reply as Partial<Mockup>);
     if (JSON.stringify(next) === JSON.stringify(mockups.get(wid))) return;
     mockups.set(wid, next);
     listeners.forEach((l) => l());
