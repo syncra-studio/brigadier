@@ -115,6 +115,11 @@ pub fn exe(pid: i32) -> Option<PathBuf> {
     fs::read_link(format!("/proc/{pid}/exe")).ok()
 }
 
+/// The folder a process works in. Only the same user's processes answer.
+pub fn cwd(pid: i32) -> Option<PathBuf> {
+    fs::read_link(format!("/proc/{pid}/cwd")).ok()
+}
+
 /// The kernel's id of each socket, pipe or the like a process holds open, by fd: `socket:[id]`.
 fn fd_link(pid: i32, fd: &str) -> Option<String> {
     let link = fs::read_link(format!("/proc/{pid}/fd/{fd}")).ok()?;

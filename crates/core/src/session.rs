@@ -181,7 +181,12 @@ fn finish_archive(spec: &Spec) -> io::Result<()> {
             worktrees::checkpoint(rec)
         })
     };
+    // Before any work is kept: a process the user runs in it keeps the folder, and all of it.
+    let going: Vec<&Path> = (holder.iter().map(PathBuf::as_path))
+        .chain((claims.iter().map(|(_, rec)| rec.as_path())).filter(|rec| ours(rec)))
+        .collect();
     let freed = crate::background::end_left(dir)
+        .and_then(|()| worktrees::busy::in_use(dir, &going, "archive"))
         .and_then(|()| kept())
         .and_then(|()| holder.as_deref().map_or(Ok(()), worktrees::free))
         .and_then(|()| {
@@ -307,6 +312,13 @@ pub fn delete(spec: &Spec, f: &Fold, chosen: &Chosen) -> Value {
     if crate::rewind::pending(dir) {
         return json!({"ok": false, "swept": 0, "removed": [],
             "left": ["A rewind of this session hasn't finished."], "kept_branches": []});
+    }
+    // Before anything is recorded or handed on: the session stays as it was.
+    let going = hand::going(spec);
+    let going: Vec<&Path> = going.iter().map(PathBuf::as_path).collect();
+    if let Err(e) = worktrees::busy::in_use(dir, &going, "delete") {
+        return json!({"ok": false, "swept": 0, "removed": [], "left": [e.to_string()],
+            "kept_branches": []});
     }
     let mut cut = intent(dir)
         .filter(|i| i["op"] == "delete")

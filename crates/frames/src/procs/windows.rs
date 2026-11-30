@@ -170,6 +170,12 @@ pub fn exe(pid: i32) -> Option<PathBuf> {
     )))
 }
 
+/// shortcut: Windows tells a process's folder only by reading its memory; none is told until a
+/// user there loses work to a folder removed under a process.
+pub fn cwd(_pid: i32) -> Option<PathBuf> {
+    None
+}
+
 /// The TCP ports a process listens on, one it holds on IPv4 and IPv6 once.
 pub fn listening(pid: i32) -> BTreeSet<u16> {
     let mut ports = BTreeSet::new();
