@@ -5,9 +5,9 @@ import { type ReactNode, useSyncExternalStore } from "react";
 import { Linking, Pressable, StyleSheet, Text, View } from "react-native";
 import { exchangeWords, HOPS_STOPPED, peerExchange, peerOf, RATE_STOPPED, sessionSendWords, UNSURE } from "../../../../app/shared/peers";
 import { plainText } from "../../../../app/shared/draft";
-import { type MockupMoment, mockupName, mockupWords } from "../../../../app/shared/mockup";
 import { changeWords, type Item, MORNING_WORDS, morningOutcome, nextWords } from "../../../../app/shared/thread";
 import { duration, FORKED_FROM, forkedAfter, forkedSource, hhmm, IMAGE_WORDS, STARTED_STATUS, startedStatus, startedWords, startError, startFailed, tooBigToCopy } from "../../../../app/shared/words";
+import { type MockupMoment, mockupName, mockupWords } from "../../../../app/shared/mockup";
 import { BranchAlt, Chat, Check, Clock, ImageSquare, Moon, Shuffle, Sun, XCircleFilled } from "../../../../app/ui/src/icons";
 import { lists, thread } from "../../mac/mac";
 import { sheet } from "../../sheets/Sheets";
@@ -82,8 +82,8 @@ export function ImageRow({ item }: { item: Extract<Item, { kind: "image" }> }) {
 }
 
 /**
- * The lead's row for its mockup worker's mockup [D2055, D560]: "Mockup · drawing 3 variants", "You → mockup · 1 note
- * on B · round 2 drawing", and Open, its variants read only; its notes and Use are the Mac's.
+ * The lead's row for its mockup worker's mockup [D2055, D560]: "Mockup · drawing 3 variants", "Mockup · round 1
+ * ready", "You → mockup · 3 notes on A and B · round 2 drawing", and Open, its tab read only; its notes and Use are the Mac's.
  */
 const openMockup = (worker: string) => {
   const id = thread.get()?.id;
@@ -91,7 +91,11 @@ const openMockup = (worker: string) => {
 };
 
 export function MockupRow({ item }: { item: Extract<Item, { kind: "mockup" }> }) {
-  const moment: MockupMoment = item.round ? { kind: "notes", count: item.count, on: item.on ?? [], round: item.round, now: "drawing" } : { kind: "drawing", count: item.count };
+  const moment: MockupMoment = item.round
+    ? { kind: "notes", count: item.count, on: item.on ?? [], round: item.round }
+    : item.ready
+      ? { kind: "ready", round: item.ready, open: false }
+      : { kind: "drawing", count: item.count };
   const [lead, rest] = mockupWords(moment, mockupName());
   return (
     <Line>

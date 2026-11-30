@@ -22,7 +22,6 @@ import { SiteInfo } from "./site-info";
 import { useDriverDone, useDriverName } from "./tab-icon";
 import { BrowserOptions } from "./options";
 import { ProfileButton } from "./profile-button";
-import { MockupBar } from "../mockup/bar";
 import { AgentPill, AgentSessionBar, Banner, FindBar, type NavAction, NavigationCapsule } from "./toolbar-parts";
 import { BrowserDevButton, BrowserDevFrame, BrowserPickerBar } from "./devtools";
 import { BrowserDeviceBar } from "./device-sizes";
@@ -132,13 +131,6 @@ export function BrowserTab({ owner, tab, active, children, onNavigate }: { owner
     followed.current = url;
     setTabUrl(owner, id, url);
   }, [owner, id, url]);
-  // A mockup variant's agent reported a new page for its redraw (relay/mockup.rs): the tab goes there.
-  const target = tab.group ? tab.target : undefined;
-  useEffect(() => {
-    if (!made || !target || target === followed.current || !area.current) return;
-    followed.current = target;
-    openPage(owner, id, target, boundsOf(area.current)).catch(failed);
-  }, [owner, id, target, made]);
 
   useEffect(() => {
     if (active && ready) syncZoom(id);
@@ -401,8 +393,7 @@ export function BrowserTab({ owner, tab, active, children, onNavigate }: { owner
         <BrowserOptions ready={ready} zoom={zoom} onFind={showFind} onPrint={print} onZoom={zoomTo} />
       </div>
       {finding && ready && <FindBar id={id} input={findInput} onClose={hideFind} />}
-      {/* A mockup's variant has its own bar, its agent's step, a note and Use; its agent's tab is never the user's to cancel. */}
-      {tab.group ? <MockupBar owner={owner} tab={tab} /> : <AgentSessionBar owner={owner} driver={tab.driver} />}
+      <AgentSessionBar owner={owner} driver={tab.driver} />
       {!paused && driver !== null && <AgentPill id={id} driver={driver} />}
       {paused && driver !== null && (
         <Banner
