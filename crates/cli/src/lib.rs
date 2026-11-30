@@ -76,7 +76,7 @@ pub const USAGE: &str = "usage: brigadier start <id> [--backend B] (B: fake, the
        brigadier read <id> [--follow] [--hash] [--tail N] | audit <id> [--recall] [--json]
        brigadier git <id>|--project P [--watch]
        brigadier source <id> | source --project P [review <scope> | review-file <scope> <path> [<from>] | review-file last <before> <after> <path> [<from>] | file <path> | image <path>]
-       brigadier source <id>|--project P truth | status | source <id> restore-checkout
+       brigadier source <id>|--project P truth | status | source <id> restore-checkout | use-branch | switch-back
        brigadier source <id> files [<repo>...] | folder <path> | find <query> | reveal [<path>] | since | repos
        brigadier source <id>|--project P branches | switch <branch> [--remote] | create <name> [--from <ref>]
        brigadier browser <session|-|@home> profiles list|create|rename|recolour|move|make-default|delete-mark|forget|session-pick|tab-pick|resolve ... [--json]

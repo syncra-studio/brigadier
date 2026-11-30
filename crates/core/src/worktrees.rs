@@ -11,6 +11,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+pub mod adopt;
 mod branch;
 mod copy;
 use branch::has_branch;

@@ -34,7 +34,7 @@ export type Freshness = { name: string; upstream: string | null; behind: number 
  * What the checkout really is, from Rust (2.37) [D1187]: its folder gone (and whether Restore can bring it back), a
  * detached HEAD's short id, the branch it's on against the one the session's record holds, and the base's freshness.
  */
-export type Truth = { missing: boolean; restorable: boolean; branch: string | null; head: string | null; detached: string | null; recordedBranch: string | null; mismatch: boolean; base: Freshness | null };
+export type Truth = { missing: boolean; restorable: boolean; branch: string | null; head: string | null; detached: string | null; recordedBranch: string | null; mismatch: boolean; recordedExists: boolean; base: Freshness | null };
 
 /** Whose checkout, as Rust's commands name it: a session's, or a project's folder. */
 export type Target = { session: string } | { project: string };
@@ -122,6 +122,18 @@ function readTruth(): void {
   ask({ op: "run", args: sourceArgs(target, "truth") }, (reply) => {
     if (git.target === target && reply.ok) set({ truth: reply.truth });
   });
+}
+
+/** The card's Use this branch and Switch back [D1187]: Rust's refusal in words, or null; the truth is read again. */
+export function fixBranch(verb: "use-branch" | "switch-back"): Promise<string | null> {
+  const target = git.target;
+  if (!target || !("session" in target)) return Promise.resolve(null);
+  return new Promise((done) =>
+    ask({ op: "run", args: sourceArgs(target, verb) }, (reply) => {
+      if (git.target === target) readTruth();
+      done(reply.ok ? null : reply.error === "disconnected" ? "Brigadier isn't connected." : String(reply.error));
+    }),
+  );
 }
 
 /** Restore: re-creates a session's gone folder from its branch, then follows it again [D180, D1187]. */

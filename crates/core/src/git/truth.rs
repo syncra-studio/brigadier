@@ -1,4 +1,5 @@
-//! Checkout facts, including a missing session worktree [D1187]. No branch moves on a read.
+//! Checkout facts, including a missing session worktree [D1187]. No branch moves on a read; a
+//! recorded branch that's gone is replaced in the record by the one checked out (`worktrees::adopt::heal`).
 
 use super::{Checkout, Target, checkout, folder, read, sync};
 use crate::{load, share, worktrees};
@@ -33,7 +34,7 @@ pub fn state(data: &Path, target: &Target, stop: &AtomicBool) -> io::Result<Valu
     };
     let mut truth = json!({"missing": missing, "restorable": false, "branch": null,
         "head": null, "detached": null, "recordedBranch": lands.as_ref().and_then(|l| l.branch.as_ref()),
-        "mismatch": false, "base": null});
+        "mismatch": false, "recordedExists": false, "base": null});
     if missing {
         truth["restorable"] = (active && lands.as_ref().is_some_and(|l| l.branch.is_some())).into();
         return Ok(truth);
@@ -52,10 +53,23 @@ pub fn state(data: &Path, target: &Target, stop: &AtomicBool) -> io::Result<Valu
         .trim()
         .into();
     }
-    truth["mismatch"] = (truth["branch"].is_string()
+    let mut mismatch = truth["branch"].is_string()
         && truth["recordedBranch"].is_string()
-        && truth["branch"] != truth["recordedBranch"])
-        .into();
+        && truth["branch"] != truth["recordedBranch"];
+    // A recorded branch gone from the repository gives way to the one it's on: a record, no branch move.
+    if mismatch
+        && matches!(target, Target::Session(_))
+        && let Some(dir) = &holder
+        && worktrees::adopt::heal(dir)?
+    {
+        truth["recordedBranch"] = truth["branch"].clone();
+        mismatch = false;
+    }
+    truth["mismatch"] = mismatch.into();
+    // Switch back shows only while the recorded branch is there.
+    truth["recordedExists"] = (mismatch
+        && (holder.as_ref()).is_some_and(|d| worktrees::branch(d).is_ok_and(|b| b.is_some())))
+    .into();
     if let Some(lands) = lands {
         truth["base"] = base(&checkout, &lands.base, stop)?;
     }
