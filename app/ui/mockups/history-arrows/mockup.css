@@ -36,3 +36,65 @@ body {
   inset: auto;
   translate: none;
 }
+
+/* The app's old chip, kept here for this mockup since the app moved to the round arrow. */
+/* A swipe's chip, a blue tab out of the window's edge, flat on it: longer as the fingers travel (data-travel, 1 armed),
+   held while they rest, its white arrow showing on the way and nudging ahead once armed; it fades on going, slides
+   back in short [D3110]. */
+@utility swipe-chip {
+  --swipe-travel: attr(data-travel type(<number>), 0);
+  position: fixed;
+  z-index: 50;
+  top: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: calc(var(--spacing) * 3 + var(--swipe-travel) * var(--spacing) * 9);
+  height: calc(var(--spacing) * 16);
+  background: var(--color-ring);
+  color: #fff;
+  box-shadow: 0 6px 14px -4px rgb(0 0 0 / 0.5);
+  pointer-events: none;
+  translate: 0 -50%;
+  transition:
+    width var(--duration-popup-fast) var(--ease-out),
+    opacity var(--duration-session-tab) var(--ease-out);
+  & svg {
+    width: var(--spacing-icon-lg);
+    height: var(--spacing-icon-lg);
+    flex-shrink: 0;
+    opacity: calc((var(--swipe-travel) - 0.3) * 1.5);
+    transition: translate var(--duration-popup-fast) var(--ease-out);
+  }
+  &[data-side="back"] {
+    left: 0;
+    border-radius: 0 var(--radius-capsule) var(--radius-capsule) 0;
+  }
+  &[data-side="forward"] {
+    right: 0;
+    border-radius: var(--radius-capsule) 0 0 var(--radius-capsule);
+  }
+  &[data-armed][data-side="back"] svg {
+    translate: calc(var(--spacing) * -0.75) 0;
+  }
+  &[data-armed][data-side="forward"] svg {
+    translate: calc(var(--spacing) * 0.75) 0;
+  }
+  &[data-gone="went"] {
+    opacity: 0;
+  }
+  &[data-gone="short"] {
+    --swipe-travel: 0;
+    transition: width var(--duration-session-tab) var(--ease-out);
+  }
+  /* Still: no easing, and it goes at once. */
+  @media (prefers-reduced-motion: reduce) {
+    transition: none;
+    & svg {
+      transition: none;
+    }
+    &[data-gone] {
+      display: none;
+    }
+  }
+}

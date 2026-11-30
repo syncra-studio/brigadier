@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef } from "react";
 
 import { guestPage } from "../browser/layer";
 import { useDaemon } from "../daemon";
@@ -85,6 +85,10 @@ export const blocked = () => document.querySelector('[role="dialog"], [role="ale
 
 // A two-finger swipe's travel (wheel deltaX) that arms Back or Forward [D3110].
 const SWIPE_ARM = 120;
+// Past the arm point the arrow follows less and less, to half its run again at most: the rubber band.
+const rubber = (travel: number) => (travel <= 1 ? travel : 1 + (travel - 1) / (1 + (travel - 1) * 2));
+// A release's motion (theme.css swipe-round), after which the arrow rests unseen.
+const SWIPE_GONE_MS = { went: 240, short: 400 };
 // A wheel this long after the last starts a new swipe: one whose scroll never ends (a page took its wheel) is dropped.
 // A swipe under way holds through the fingers resting, until they lift, or this long where that news never comes.
 const SWIPE_STALE_MS = 500;
@@ -143,15 +147,57 @@ export function TitlebarNav({ hash, rows }: { hash: string; rows: SessionRow[] |
     lastPress = twin ? null : { from, side, at: performance.now() };
     if (!twin) step(side);
   };
-  // Swiping's chip at the window's edge: it follows the fingers in and brightens once armed; nowhere to go, none [D3110].
-  const [chip, setChip] = useState<{ side: -1 | 1; travel: number; gone?: "went" | "short" } | null>(null);
-  const gone = chip?.gone;
+  // Swiping's round arrow at the window's edge: it follows the fingers in and fills once armed; nowhere to go, none
+  // [D3110]. Driven from here, not React state: one --swipe on it, set in a frame, so it tracks the fingers 1:1.
+  const arrow = useRef<HTMLDivElement>(null);
+  // The listeners below are added once, so a scroll's lift or end is never missed; they read the latest render here.
+  const latest = useRef({ step, press, toggleSidebar, up, forward });
+  latest.current = { step, press, toggleSidebar, up, forward };
   useEffect(() => {
-    if (!gone) return;
-    const timer = setTimeout(() => setChip((now) => (now?.gone ? null : now)), 250);
-    return () => clearTimeout(timer);
-  }, [gone]);
-  useEffect(() => {
+    const step = (delta: -1 | 1) => latest.current.step(delta);
+    const press = (from: "mouse" | "app", side: -1 | 1) => latest.current.press(from, side);
+    const el = arrow.current!;
+    let shown = false;
+    let next: { side: -1 | 1; travel: number } | null = null;
+    let frame = 0;
+    let rest: ReturnType<typeof setTimeout> | undefined;
+    const draw = () => {
+      frame = 0;
+      if (!next) return;
+      delete el.dataset.gone;
+      el.dataset.side = next.side < 0 ? "back" : "forward";
+      el.toggleAttribute("data-armed", next.travel >= 1);
+      el.style.setProperty("--swipe", String(next.travel));
+    };
+    const show = (side: -1 | 1, travel: number) => {
+      clearTimeout(rest);
+      shown = true;
+      next = { side, travel };
+      frame ||= requestAnimationFrame(draw);
+    };
+    const hide = () => {
+      cancelAnimationFrame(frame);
+      clearTimeout(rest);
+      frame = 0;
+      next = null;
+      shown = false;
+      delete el.dataset.gone;
+      el.removeAttribute("data-armed");
+      el.style.setProperty("--swipe", "0");
+    };
+    // Let go: armed it swells and fades as the page goes, short it springs back out (an inline --swipe outranks the class's).
+    const release = (went: boolean) => {
+      if (!shown) return;
+      cancelAnimationFrame(frame);
+      frame = 0;
+      next = null;
+      shown = false;
+      el.toggleAttribute("data-armed", went);
+      el.dataset.gone = went ? "went" : "short";
+      if (!went) el.style.setProperty("--swipe", "0");
+      clearTimeout(rest);
+      rest = setTimeout(hide, SWIPE_GONE_MS[went ? "went" : "short"]);
+    };
     const onKeyDown = (event: KeyboardEvent) => {
       const delta = matches(event, "back") ? -1 : matches(event, "forward") ? 1 : 0;
       if (event.defaultPrevented || delta === 0) return;
@@ -164,30 +210,34 @@ export function TitlebarNav({ hash, rows }: { hash: string; rows: SessionRow[] |
       if (event.type === "mouseup") press("mouse", event.button === MOUSE_BACK ? -1 : 1);
     };
     const offMenu = window.brigadier?.onMenu((command) => {
-      if (command === "toggle-sidebar") toggleSidebar();
+      if (command === "toggle-sidebar") latest.current.toggleSidebar();
       if (command === "back") step(-1);
       if (command === "forward") step(1);
       if (command === "browser-backward") press("app", -1);
       if (command === "browser-forward") press("app", 1);
     });
     // Back with the fingers moving right, Forward moving left, as in browsers: the app's or Settings' own step, as the arrows' [D3110 D926 D927],
-    // or over a tab's page that page's history. The chip shows only where there's somewhere to go.
+    // or over a tab's page that page's history. The arrow shows only where there's somewhere to go.
     type Walk = { can: (side: -1 | 1) => boolean; go: (side: -1 | 1) => void };
-    const app: Walk = { can: (side) => (side < 0 ? up : forward) !== null, go: step };
+    const app: Walk = { can: (side) => (side < 0 ? latest.current.up : latest.current.forward) !== null, go: step };
     const swiped = (walk: Walk, dx: number, events: number, end: boolean) => {
       const side = dx < 0 ? -1 : 1;
       // A mouse's notch is one wheel event, its own scroll, never a swipe.
       const swipe = events > 1;
-      // A lone wheel after the end (main's end can beat the gesture's last wheel here) leaves a going chip to finish.
-      if (!end) return setChip((now) => (swipe && walk.can(side) ? { side, travel: Math.min(Math.abs(dx) / SWIPE_ARM, 1) } : now?.gone ? now : null));
+      // A lone wheel after the end (main's end can beat the gesture's last wheel here) leaves a going arrow to finish.
+      if (!end) {
+        if (swipe && walk.can(side)) show(side, rubber(Math.abs(dx) / SWIPE_ARM));
+        else if (!el.dataset.gone) hide();
+        return;
+      }
       const went = swipe && Math.abs(dx) >= SWIPE_ARM && walk.can(side);
       if (went) walk.go(side);
-      setChip((now) => now && { ...now, gone: went ? "went" : "short" });
+      release(went);
     };
     const onWheel = (event: WheelEvent) => {
       if (swiping && event.timeStamp - swiping.at > (swiping.ours && swiping.events > 0 ? SWIPE_HELD_MS : SWIPE_STALE_MS)) {
         swiping = null;
-        setChip(null);
+        hide();
       }
       const target = event.target instanceof Element ? event.target : null;
       swiping ??= { dx: 0, events: 0, at: 0, ours: Math.abs(event.deltaX) > Math.abs(event.deltaY) && !event.defaultPrevented && !blocked() && !target?.closest(".brigadier-agent-frame, .session-tab-list") && !scrollsSideways(target, event.deltaX) };
@@ -201,14 +251,14 @@ export function TitlebarNav({ hash, rows }: { hash: string; rows: SessionRow[] |
       const ended = swiping;
       swiping = news === "end" ? null : { dx: 0, events: 0, at: performance.now(), ours: false };
       if (!ended?.ours) return;
-      if (news === "mouse") setChip(null);
+      if (news === "mouse") hide();
       else swiped(app, ended.dx, ended.events, true);
     });
     const offPage = window.brigadierShell?.onPageSwipe(({ from, dx, events, end }) => {
       const page = guestPage(from);
       if (page) swiped({ can: (side) => (side < 0 ? page.canGoBack() : page.canGoForward()), go: (side) => (side < 0 ? page.goBack() : page.goForward()) }, dx, events, end);
-      // Its page closed mid-swipe, or an agent holds it: the chip goes, short.
-      else if (end) setChip((now) => now && { ...now, gone: "short" });
+      // Its page closed mid-swipe, or an agent holds it: the arrow goes, short.
+      else if (end) release(false);
     });
     addEventListener("keydown", onKeyDown);
     addEventListener("mousedown", onMouse);
@@ -222,16 +272,17 @@ export function TitlebarNav({ hash, rows }: { hash: string; rows: SessionRow[] |
       removeEventListener("keydown", onKeyDown);
       removeEventListener("mousedown", onMouse);
       removeEventListener("mouseup", onMouse);
+      cancelAnimationFrame(frame);
+      clearTimeout(rest);
     };
-  });
+  }, []);
   // Back and Forward (our arrows [D217]), then the toggle, Settings too [D254 D265]; hidden, Search in the strip's look [D297].
   return (
     <>
-      {chip && (
-        <div aria-hidden className="swipe-chip" data-side={chip.side < 0 ? "back" : "forward"} data-travel={chip.travel} data-armed={chip.travel === 1 || undefined} data-gone={chip.gone}>
-          {chip.side < 0 ? <ArrowLeft /> : <ArrowRight />}
-        </div>
-      )}
+      <div ref={arrow} aria-hidden className="swipe-round" data-side="back">
+        <ArrowLeft className="swipe-back" />
+        <ArrowRight className="swipe-forward" />
+      </div>
       <div className="titlebar-nav app-no-drag fixed z-20 flex items-center gap-0.5">
         <TitlebarTips>
           <TooltipIconButton look="strip" tooltip="Back" shortcut={keysOf("back")[0]} disabled={up === null} onClick={() => step(-1)}>
