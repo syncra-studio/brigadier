@@ -283,7 +283,8 @@ fn port_of(origin: &str) -> u16 {
         .unwrap_or(if origin.starts_with("https") { 443 } else { 80 })
 }
 
-/// Whether one of its group listens on `port`.
+/// Whether its group listens on `port`, and nothing else does: another server may hold the same
+/// port on the other loopback, and a page there isn't its.
 fn listens(p: &Preview, port: u16) -> bool {
     // shortcut: Windows has no lsof; there its own port alone is trusted.
     if cfg!(windows) {
@@ -295,8 +296,8 @@ fn listens(p: &Preview, port: u16) -> bool {
         .output();
     let text = out.map_or(String::new(), |o| String::from_utf8_lossy(&o.stdout).into());
     let group = group(p);
-    (text.lines().filter_map(|l| l.trim().parse::<i32>().ok()))
-        .any(|pid| group.iter().any(|g| g.pid == pid))
+    let pids: Vec<i32> = (text.lines().filter_map(|l| l.trim().parse().ok())).collect();
+    !pids.is_empty() && (pids.iter()).all(|pid| group.iter().any(|g| g.pid == *pid))
 }
 
 fn answer(name: &str, p: &Preview, how: &str, owner: &str, json: bool) -> Value {

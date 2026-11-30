@@ -402,6 +402,18 @@ pub fn turn_ended(me: &str, finished: u64) {
     let _ = out.send(push.to_string());
 }
 
+/// Session `me` was deleted: its pages with no tab close (agent.ts), so an id made again finds none.
+pub fn gone(me: &str) {
+    lock(&HUB.tabs).remove(me);
+    lock(&HUB.owners).remove(me);
+    let Some((_, out)) = lock(&HUB.pages).last().cloned() else {
+        return;
+    };
+    let op = json!({"op": "gone"});
+    let push = json!({"browser": {"id": "", "owner": me, "driver": me, "label": "", "op": op}});
+    let _ = out.send(push.to_string());
+}
+
 /// Calls under way, by agent, and the sessions whose agent is being closed, which start none.
 type Flight = (BTreeMap<String, usize>, BTreeSet<String>);
 static FLIGHT: Mutex<Flight> = Mutex::new((BTreeMap::new(), BTreeSet::new()));

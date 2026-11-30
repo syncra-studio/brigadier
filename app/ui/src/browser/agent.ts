@@ -33,6 +33,7 @@ export function installBrowserAgent(): void {
   setBrowserHandler((frame) => {
     const call = frame as Call;
     const before = ending.get(call.driver) ?? Promise.resolve();
+    if (call.op.op === "gone") return unseenOf(call.driver).forEach(closeUnseen);
     if (call.op.op === "end") return void ending.set(call.driver, before.then(() => Promise.race([endTurn(call, begun), wait(2000)])).catch(holdChangeFailed));
     const ran = before.then(() => (begun.set(call.driver, (begun.get(call.driver) ?? 0) + 1), runCall(call)));
     // Its next calls wait for the page an open goes to, so two opens at once go on in its tab one after the other.
@@ -253,8 +254,8 @@ async function perform({ op, owner, driver, label }: Omit<Call, "id">): Promise<
 
 /** `open` for an agent whose pages get no tab: in its own page, else (or with `--new`) a new one, never in a strip. */
 async function openUnseen(op: Op, owner: string, driver: string, label: string): Promise<Result> {
-  const named = unseenBy(tabOf(String(op.tab))) === driver ? tabOf(String(op.tab)) : undefined;
-  const current = op.new ? undefined : named ?? unseenOf(driver).at(-1);
+  // A page named with --tab is that one, or the call fails on it; never another.
+  const current = op.new ? undefined : op.named || unseenBy(tabOf(String(op.tab))) === driver ? tabOf(String(op.tab)) : unseenOf(driver).at(-1);
   if (current) return perform({ op: { ...op, op: "navigate", hidden: false, tab: current }, owner, driver, label });
   const tab = `t-${newId()}`;
   addUnseen(tab, driver);
