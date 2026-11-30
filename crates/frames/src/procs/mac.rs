@@ -91,6 +91,22 @@ pub fn exe(pid: i32) -> Option<std::path::PathBuf> {
     Some(std::ffi::OsString::from_vec(buf).into())
 }
 
+/// The folder a process works in. Only the same user's processes answer.
+pub fn cwd(pid: i32) -> Option<std::path::PathBuf> {
+    let mut vp = MaybeUninit::<libc::proc_vnodepathinfo>::zeroed();
+    let size = size_of::<libc::proc_vnodepathinfo>() as i32;
+    let at = vp.as_mut_ptr().cast();
+    if unsafe { libc::proc_pidinfo(pid, libc::PROC_PIDVNODEPATHINFO, 0, at, size) } != size {
+        return None;
+    }
+    let path = unsafe { vp.assume_init() }.pvi_cdir.vip_path;
+    let bytes: Vec<u8> = (path.iter().flatten())
+        .take_while(|c| **c != 0)
+        .map(|c| *c as u8)
+        .collect();
+    (!bytes.is_empty()).then(|| std::ffi::OsString::from_vec(bytes).into())
+}
+
 /// The TCP ports a process listens on, one it holds on IPv4 and IPv6 once. Only the same user's
 /// processes answer.
 pub fn listening(pid: i32) -> BTreeSet<u16> {
