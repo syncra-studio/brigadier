@@ -287,6 +287,13 @@ pub fn busy(f: &Fold, live: &Live) -> bool {
     }
 }
 
+/// Why deleting the session now would remove a worktree from under a process it didn't start.
+pub fn delete_blocked(spec: &Spec) -> io::Result<()> {
+    let going = hand::going(spec);
+    let going: Vec<&Path> = going.iter().map(PathBuf::as_path).collect();
+    worktrees::busy::in_use(&spec.dir, &going, "delete")
+}
+
 /// Removes the session folder and every recorded path outside it, the branches too that `chosen`
 /// says, or that all landed. Anything left keeps the folder and its record, so the daemon's next
 /// start tries again with the same choice; the reply says what stayed.
@@ -314,9 +321,7 @@ pub fn delete(spec: &Spec, f: &Fold, chosen: &Chosen) -> Value {
             "left": ["A rewind of this session hasn't finished."], "kept_branches": []});
     }
     // Before anything is recorded or handed on: the session stays as it was.
-    let going = hand::going(spec);
-    let going: Vec<&Path> = going.iter().map(PathBuf::as_path).collect();
-    if let Err(e) = worktrees::busy::in_use(dir, &going, "delete") {
+    if let Err(e) = delete_blocked(spec) {
         return json!({"ok": false, "swept": 0, "removed": [], "left": [e.to_string()],
             "kept_branches": []});
     }
