@@ -1,0 +1,236 @@
+// Mockup C, "Show menu": the home sidebar stays; the PR nav's four sections are one Show menu beside Project and Account,
+// its paste box is the page's one search, its Compact / Detailed the display menu by Refresh.
+import { useState } from "react";
+import { createRoot } from "react-dom/client";
+
+import "./mockup.css";
+import { TooltipIconButton } from "../../src/components/icon-button";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from "../../src/components/menu";
+import { Segmented } from "../../src/components/segmented";
+import { Select } from "../../src/components/select";
+import { Check, MagnifyingGlassSearch, Reload } from "../../src/icons";
+import { SettingsSlider } from "../../src/icons/sidebar";
+import { Avatar, StateIcon } from "../../src/landing/pr-parts";
+import { age } from "../../src/pull-requests/nav-row";
+import { cx } from "../../src/components/cx";
+import { EmptyState } from "../../src/components/empty-state";
+import { NavHeader, NavList, NavRow, NavSection } from "../../src/components/nav";
+import { SidebarPanel, SidebarProvider } from "../../src/components/sidebar";
+import { TooltipProvider } from "../../src/components/tooltip";
+import { ComposeEditSquare, Plugin, PullRequestOpen } from "../../src/icons";
+import { StickyNote } from "../../src/icons/tab";
+
+const RECENTS = ["Fix a few things", "Relay timeouts", "Onboarding sound", "Phone build 6", "Docs search"];
+
+function Sidebar() {
+  const rows = [
+    { title: "New chat", Icon: ComposeEditSquare },
+    { title: "Plugins", Icon: Plugin },
+    { title: "Pull Requests", Icon: PullRequestOpen, lit: true },
+    { title: "Notes", Icon: StickyNote },
+  ];
+  return (
+    <SidebarPanel>
+      <NavHeader title="Brigadier" />
+      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto ps-2 pt-1 pb-2">
+        <NavList>
+          {rows.map(({ title, Icon, lit }) => (
+            <li key={title}>
+              <NavRow aria-current={lit ? "page" : undefined}>
+                <Icon />
+                {title}
+              </NavRow>
+            </li>
+          ))}
+        </NavList>
+        <NavSection title="Recents">
+          <NavList>
+            {RECENTS.map((title) => (
+              <li key={title}>
+                <NavRow>{title}</NavRow>
+              </li>
+            ))}
+          </NavList>
+        </NavSection>
+      </div>
+    </SidebarPanel>
+  );
+}
+
+type Show = "all" | "authored" | "review" | "team" | "merged";
+type State = "open" | "merged" | "closed";
+type View = "compact" | "detailed";
+const SHOWS: { value: Show; label: string }[] = [
+  { value: "all", label: "Everything" },
+  { value: "authored", label: "Authored by me" },
+  { value: "review", label: "Needs my review" },
+  { value: "team", label: "Needs my team's review" },
+  { value: "merged", label: "Recently merged" },
+];
+
+type Pr = { section: Exclude<Show, "all">; title: string; repo: string; number: number; checks: "success" | "failure" | "pending"; hours: number; author: string; head: string; draft?: boolean; add: number; del: number };
+const H = 3_600_000;
+const NOW = Date.now();
+const PRS: Pr[] = [
+  { section: "authored", title: "Pull Requests page keeps the home sidebar", repo: "brigadier", number: 912, checks: "pending", hours: 0.4, author: "sgolban", head: "pr-page-sidebar", add: 214, del: 388 },
+  { section: "authored", title: "OpenCode passes its onboarding test prompt", repo: "brigadier", number: 908, checks: "success", hours: 5, author: "sgolban", head: "opencode-test", add: 96, del: 31 },
+  { section: "authored", title: "App icon on pure black", repo: "brigadier", number: 901, checks: "failure", hours: 26, author: "sgolban", head: "icon-black", draft: true, add: 4, del: 4 },
+  { section: "review", title: "Relay reconnects after 30s idle on slow Wi-Fi", repo: "brigadier", number: 905, checks: "success", hours: 3, author: "mira-k", head: "relay-idle", add: 142, del: 18 },
+  { section: "review", title: "Docs search ranks headings first", repo: "website", number: 77, checks: "pending", hours: 9, author: "jonas", head: "search-rank", add: 58, del: 12 },
+  { section: "team", title: "Bump Electron to 41", repo: "brigadier", number: 899, checks: "failure", hours: 50, author: "renovate", head: "renovate/electron-41", add: 3, del: 3 },
+  { section: "team", title: "Pricing table on narrow screens", repo: "website", number: 74, checks: "success", hours: 72, author: "ada", head: "pricing-narrow", add: 40, del: 22 },
+  { section: "merged", title: "A hand-off's Next names finished workers", repo: "brigadier", number: 904, checks: "success", hours: 20, author: "sgolban", head: "handoff-next", add: 77, del: 9 },
+  { section: "merged", title: "Window warns when a same-build daemon keeps serving", repo: "brigadier", number: 902, checks: "success", hours: 30, author: "sgolban", head: "daemon-warn", add: 61, del: 5 },
+];
+const CHECKS = { success: ["bg-success", "Checks passed"], failure: ["bg-destructive", "Checks failing"], pending: ["bg-warning", "Checks running"] } as const;
+
+function Row({ pr, view }: { pr: Pr; view: View }) {
+  const [dot, said] = CHECKS[pr.checks];
+  const checks = <span role="img" aria-label={said} title={said} className={cx("size-1.5 shrink-0 rounded-full", dot)} />;
+  const state = pr.section === "merged" ? "merged" : pr.draft ? "draft" : "open";
+  if (view === "compact")
+    return (
+      <li>
+        <button type="button" className="flex w-full cursor-pointer items-center gap-3 rounded-row px-3 py-1.5 text-start hover:bg-fill focus-visible:focus-ring">
+          <StateIcon state={state} />
+          <span className="min-w-0 flex-1 truncate text-sm">{pr.title}</span>
+          <span className="shrink-0 text-xs text-faint-foreground">
+            {pr.repo} #{pr.number}
+          </span>
+          {checks}
+          <span className="w-7 shrink-0 text-end text-xs tabular-nums text-faint-foreground">{age(NOW - pr.hours * H, NOW)}</span>
+        </button>
+      </li>
+    );
+  return (
+    <li>
+      <button type="button" className="flex w-full cursor-pointer gap-3 rounded-row px-3 py-2.5 text-start hover:bg-fill focus-visible:focus-ring">
+        <StateIcon state={state} className="pt-0.5" />
+        <span className="flex min-w-0 flex-1 flex-col gap-1">
+          <span className="flex min-w-0 items-center gap-3">
+            <span className="min-w-0 flex-1 truncate text-sm text-foreground">{pr.title}</span>
+            {checks}
+            <span className="shrink-0 text-xs tabular-nums">
+              <span className="text-success">+{pr.add}</span> <span className="text-destructive">−{pr.del}</span>
+            </span>
+          </span>
+          <span className="flex min-w-0 items-center gap-1.5 text-xs whitespace-nowrap text-faint-foreground">
+            <Avatar login={pr.author} size="size-4" />
+            <span>{pr.author}</span>
+            <span>· {age(NOW - pr.hours * H, NOW)}</span>
+            <span>
+              · {pr.repo} #{pr.number}
+            </span>
+            <span className="min-w-0 truncate font-mono">· {pr.head} → main</span>
+          </span>
+        </span>
+      </button>
+    </li>
+  );
+}
+
+function Page() {
+  const [show, setShow] = useState<Show>("all");
+  const [state, setState] = useState<State>("open");
+  const [view, setView] = useState<View>("detailed");
+  const [project, setProject] = useState("all");
+  const [account, setAccount] = useState("all");
+  const [words, setWords] = useState("");
+  return (
+    <main className="main-surface relative flex min-w-0 flex-1 flex-col overflow-y-auto">
+      <div className="flex w-full flex-col gap-5 px-6 pt-8 pb-12">
+        <header className="flex items-center gap-4">
+          <h1 className="min-w-0 flex-1 text-page-title font-medium">Pull Requests</h1>
+          {/* Recently merged is merged PRs already: the state goes while it's shown. */}
+          {show !== "merged" && (
+            <Segmented
+              label="State"
+              value={state}
+              onChange={setState}
+              options={[
+                { value: "open", label: "Open" },
+                { value: "merged", label: "Merged" },
+                { value: "closed", label: "Closed" },
+              ]}
+            />
+          )}
+          <DropdownMenu modal={false}>
+            <DropdownMenuTrigger render={<TooltipIconButton size="icon-sm" tooltip="Display options"><SettingsSlider /></TooltipIconButton>} />
+            <DropdownMenuContent align="end" className="w-44">
+              <DropdownMenuLabel variant="heading">View</DropdownMenuLabel>
+              <DropdownMenuRadioGroup value={view} onValueChange={(next: View) => setView(next)}>
+                <DropdownMenuRadioItem value="compact" indicator={<Check className="size-icon-md" />}>Compact</DropdownMenuRadioItem>
+                <DropdownMenuRadioItem value="detailed" indicator={<Check className="size-icon-md" />}>Detailed</DropdownMenuRadioItem>
+              </DropdownMenuRadioGroup>
+            </DropdownMenuContent>
+          </DropdownMenu>
+          <TooltipIconButton tooltip="Refresh" size="icon-sm">
+            <Reload />
+          </TooltipIconButton>
+        </header>
+        <div className="flex flex-wrap items-center gap-2">
+          {/* The nav's paste box and the page's search, one box: a pasted link opens its PR, words and label:bug filter. */}
+          <label className="flex h-nav-search min-w-0 flex-1 basis-64 items-center gap-2 rounded-capsule border border-fill-active bg-fill px-3 has-focus-visible:focus-ring">
+            <MagnifyingGlassSearch aria-hidden className="size-icon-md shrink-0 text-quiet-foreground" />
+            <input
+              aria-label="Search pull requests"
+              placeholder="Search, label:bug, or paste a PR link"
+              value={words}
+              onChange={(event) => setWords(event.target.value)}
+              className="min-w-0 flex-1 cursor-text bg-transparent text-sm outline-none placeholder:text-faint-foreground"
+            />
+          </label>
+          <Select label="Show" value={show} onChange={setShow} options={SHOWS.map((each) => ({ ...each, shown: `Show: ${each.label}` }))} />
+          <Select
+            label="Project"
+            value={project}
+            onChange={setProject}
+            options={[
+              { value: "all", label: "All projects", shown: "Project: All" },
+              { value: "brigadier", label: "brigadier", shown: "Project: brigadier", hint: "brigadier-sh/brigadier" },
+              { value: "website", label: "website", shown: "Project: website", hint: "brigadier-sh/website" },
+            ]}
+          />
+          <Select label="Account" value={account} onChange={setAccount} options={[{ value: "all", label: "All accounts" }, { value: "sgolban", label: "sgolban" }, { value: "brigadier-bot", label: "brigadier-bot" }]} />
+        </div>
+        {state === "closed" && show !== "merged" && <EmptyState variant="centered" title="No pull requests" detail="You have no closed pull requests" className="py-16" />}
+        {/* Everything: the four as sections, as the nav had them; one picked: its rows alone, no heading. */}
+        {SHOWS.filter((each) => each.value !== "all" && (show === "all" ? (each.value === "merged") === (state === "merged") && state !== "closed" : show === each.value)).map((each) => {
+          const rows = PRS.filter((pr) => pr.section === each.value && (project === "all" || pr.repo === project) && pr.title.toLowerCase().includes(words.trim().toLowerCase()));
+          return (
+            !!rows.length && (
+              <section key={each.value} className="flex flex-col gap-1">
+                {show === "all" && (
+                  <h2 className="flex items-center gap-2 px-3 text-sm text-quiet-foreground">
+                    {each.label}
+                    <span className="text-faint-foreground">{rows.length}</span>
+                  </h2>
+                )}
+                <ul className="flex flex-col">
+                  {rows.map((pr) => (
+                    <Row key={pr.number} pr={pr} view={view} />
+                  ))}
+                </ul>
+              </section>
+            )
+          );
+        })}
+      </div>
+    </main>
+  );
+}
+
+function C() {
+  return (
+    <TooltipProvider>
+      <div className="fixed inset-0 flex">
+        <SidebarProvider open onOpenChange={() => {}}>
+          <Sidebar />
+          <Page />
+        </SidebarProvider>
+      </div>
+    </TooltipProvider>
+  );
+}
+
+createRoot(document.getElementById("root")!).render(<C />);
