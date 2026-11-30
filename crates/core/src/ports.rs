@@ -1,0 +1,56 @@
+//! Each session's ten ports, `BRIGADIER_PORT` to +9, so parallel sessions' dev servers don't
+//! meet on one (as Conductor's CONDUCTOR_PORT): chosen once, on first need, and kept in the
+//! session's folder, so restarts, archive and restore keep it and its delete frees it.
+
+use std::collections::HashSet;
+use std::fs;
+use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
+use std::path::Path;
+use std::time::Duration;
+
+/// The first of the session's ports, in everything that runs for it.
+pub const VAR: &str = "BRIGADIER_PORT";
+const FILE: &str = "port";
+/// Blocks of ten from here to 49999, clear of Brigadier's own and the usual dev ports.
+const FIRST: u16 = 40000;
+const BLOCKS: u16 = 1000;
+
+fn kept(dir: &Path) -> Option<u16> {
+    fs::read_to_string(dir.join(FILE)).ok()?.trim().parse().ok()
+}
+
+/// Whether nothing is bound or listening on 127.0.0.1:`port` now.
+fn free(port: u16) -> bool {
+    let at = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
+    TcpListener::bind(at).is_ok()
+        && TcpStream::connect_timeout(&at, Duration::from_millis(50)).is_err()
+}
+
+/// The session's first port: its kept one, else the first block no other session not deleted
+/// holds and none of whose ten ports is in use, kept for it. None outside a session's folder.
+pub fn of(dir: &Path) -> Option<u16> {
+    if let Some(port) = kept(dir) {
+        return Some(port);
+    }
+    let sessions = dir.parent().filter(|p| p.ends_with("sessions"))?;
+    dir.join("session.json").exists().then_some(())?;
+    let _one = crate::projects::lock(sessions.parent()?, "ports.lock").ok()?;
+    if let Some(port) = kept(dir) {
+        return Some(port);
+    }
+    let held: HashSet<u16> = (fs::read_dir(sessions).ok()?.flatten())
+        .map(|e| e.path())
+        .filter(|p| p.join("session.json").exists())
+        .filter_map(|p| kept(&p))
+        .collect();
+    let port = (0..BLOCKS)
+        .map(|i| FIRST + i * 10)
+        .find(|p| !held.contains(p) && (*p..p + 10).all(free))?;
+    crate::write_atomic(&dir.join(FILE), port.to_string().as_bytes()).ok()?;
+    Some(port)
+}
+
+/// `BRIGADIER_PORT` for the session in `dir`, when it has one.
+pub fn env(dir: &Path) -> Option<(String, String)> {
+    of(dir).map(|port| (VAR.into(), port.to_string()))
+}

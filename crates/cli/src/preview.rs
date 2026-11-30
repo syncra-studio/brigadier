@@ -25,7 +25,8 @@ stops it, waits till it's gone, then starts <command>, else its last; --stop sto
 neither and no command, it says how it is. It gets a free port of its own in $PORT, and its own
 BRIGADIER_DATA; quote the command so its $PORT is the preview's:
 brigadier preview web -- 'pnpm dev --port $PORT'. Its output goes to its log. It stops when your
-task ends.";
+task ends.
+Your session's ports are $BRIGADIER_PORT to +9, other sessions' others: use them for any you pin.";
 
 /// TERM, then this long before the KILL.
 const GRACE: Duration = Duration::from_secs(5);

@@ -143,6 +143,7 @@ fn spawn(
     };
     let mut env = adapters::base_env(&run, Path::new(&shell), &[]);
     env.push(("SHELL".into(), shell.clone()));
+    env.extend(core::ports::env(&spec.dir));
     // Over pipes Python holds its output back; a dev server's address should show as printed.
     env.push(("PYTHONUNBUFFERED".into(), "1".into()));
     env.push((

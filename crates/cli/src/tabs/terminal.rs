@@ -66,7 +66,7 @@ fn start(
     if !terminals(data, owner).iter().any(|t| t == tab) {
         return Err(io::Error::other("No such terminal tab"));
     }
-    let cwd = cwd(data, owner)?;
+    let (cwd, port) = cwd(data, owner)?;
     let exists = core::session_dir(data, &id).join("session.json").exists();
     if exists && (!again || live(data, &id)) {
         return Ok(json!({"ok": true, "id": id, "live": live(data, &id)}));
@@ -88,6 +88,7 @@ fn start(
         "LOGNAME".into(),
         std::env::var("LOGNAME").unwrap_or_default(),
     ));
+    env.extend(port);
     // What it printed before (a restart's earlier shell), when a line is to be typed.
     let dir = core::session_dir(data, &id);
     let printed = typed.map_or(0, |_| tail(&dir, 1 << 20).len());
@@ -111,20 +112,20 @@ fn start(
     Ok(json!({"ok": true, "id": id, "live": true}))
 }
 
-/// Where an owner's terminals open: its session's folder; Home's draft's project, or the home folder
-/// for a chat in none [D320].
-fn cwd(data: &Path, owner: &str) -> io::Result<PathBuf> {
+/// Where an owner's terminals open: its session's folder, with its ports; Home's draft's project,
+/// or the home folder for a chat in none [D320].
+fn cwd(data: &Path, owner: &str) -> io::Result<(PathBuf, Option<(String, String)>)> {
     if let Some(project) = owner.strip_prefix("@home:") {
-        return Ok(projects::get(data, project)?.folder.into());
+        return Ok((projects::get(data, project)?.folder.into(), None));
     }
     if owner == HOME_DRAFT {
-        return Ok(adapters::home_path(""));
+        return Ok((adapters::home_path(""), None));
     }
     let spec = core::load(data, owner)?;
     if let Some(why) = session::closed(&spec.dir) {
         return Err(io::Error::other(why));
     }
-    Ok(spec.cwd.into())
+    Ok((spec.cwd.into(), core::ports::env(&spec.dir)))
 }
 
 /// Whether its shell runs now.
