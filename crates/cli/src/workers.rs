@@ -310,6 +310,7 @@ fn end(data: &Path, top: &str, wid: &str, by: &str) -> io::Result<()> {
         write_json(&core::session_dir(data, wid).join("worker.json"), &l)?;
     }
     halt(data, top, wid, if by == "agent" { "lead" } else { "user" })?; // its line names it [C76]
+    crate::relay::mockup::halted(data, wid);
     review::stop(data, top, wid, by);
     let mine: Vec<String> = (records(data, wid).into_iter())
         .filter(|r| {
@@ -342,11 +343,8 @@ fn note(data: &Path, id: &str, note: Value) {
 }
 
 fn ended(data: &Path, pid: &str, ids: &[String], by: &str) {
-    note(
-        data,
-        pid,
-        json!({"event": "worker", "phase": "ended", "ids": ids, "by": by}),
-    );
+    let ended = json!({"event": "worker", "phase": "ended", "ids": ids, "by": by});
+    note(data, pid, ended);
 }
 
 /// The workers below `id` whose task runs now.

@@ -116,6 +116,16 @@ fn settle_cards(data: &Path, wid: &str, rounds: usize, how: &str) {
     }
 }
 
+/// Mockup worker `wid` was stopped: its rounds' cards in its lead's chat stop asking, so they
+/// hold up no later decision; its tab still offers Use, which then goes to the lead.
+pub(crate) fn halted(data: &Path, wid: &str) {
+    // A picked one's cards already say what was used.
+    if let Some(m) = state(data, wid).filter(|m| m["picked"].is_null()) {
+        let rounds = m["rounds"].as_array().map_or(0, Vec::len);
+        settle_cards(data, wid, rounds, "Stopped");
+    }
+}
+
 fn none() -> io::Error {
     io::Error::other("No mockup here.")
 }
