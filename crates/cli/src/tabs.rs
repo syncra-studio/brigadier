@@ -141,20 +141,13 @@ fn read(path: &Path) -> Tabs {
     if !tabs.tabs.iter().any(|t| t.id == tabs.active) {
         tabs.active = CHAT.into();
     }
-    // A tab of an old mockup's group is a plain browser tab of the user's, written once so.
-    let grouped = |t: &Tab| t.group.is_some();
-    if tabs
-        .tabs
-        .iter()
-        .chain(tabs.closed.iter().map(|c| &c.tab))
-        .any(grouped)
-    {
-        let saved = tabs.closed.iter_mut().map(|c| &mut c.tab);
-        for tab in tabs.tabs.iter_mut().chain(saved).filter(|t| grouped(t)) {
-            (tab.group, tab.driver) = (None, None);
+    // A tab of an old mockup's group is a plain browser tab of the user's. Not written here, off
+    // the lock: the next change writes it so, `group` never serialized.
+    let saved = tabs.closed.iter_mut().map(|c| &mut c.tab);
+    for tab in tabs.tabs.iter_mut().chain(saved) {
+        if tab.group.take().is_some() {
+            tab.driver = None;
         }
-        tabs.rev += 1;
-        let _ = write(path, &tabs);
     }
     tabs
 }

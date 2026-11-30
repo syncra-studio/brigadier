@@ -76,12 +76,22 @@ pub(super) fn from_card(data: &Path, lead: &str, on: &str, choice: &str) -> io::
 /// its lead's chat stop asking, unless the lead goes too.
 pub(crate) fn deleted(data: &Path, lead: &str, wid: &str) {
     let dir = core::session_dir(data, lead);
-    // Not into a lead that goes too: its lock would make its folder again.
-    if dir.join("session.json").exists()
-        && !dir.join(workers::CLOSING).exists()
-        && let Err(e) = crate::tabs::gone(data, lead, "mockup", wid)
-    {
-        eprintln!("brigadierd: the mockup's tab in {lead}: {e}");
+    // Its tab goes from the lead and each session that reused it; not from one that goes too: its
+    // lock would make its folder again.
+    let all = std::fs::read_dir(data.join("sessions"))
+        .into_iter()
+        .flatten();
+    for s in all.flatten().map(|e| e.path()) {
+        let on = std::fs::read_to_string(s.join("tabs.json"))
+            .is_ok_and(|t| t.contains(&format!("\"target\":\"{wid}\"")));
+        let id = s.file_name().and_then(|n| n.to_str()).unwrap_or("");
+        if on
+            && s.join("session.json").exists()
+            && !s.join(workers::CLOSING).exists()
+            && let Err(e) = crate::tabs::gone(data, id, "mockup", wid)
+        {
+            eprintln!("brigadierd: the mockup's tab in {id}: {e}");
+        }
     }
     let mine = format!("{}{wid}-", super::PICK);
     let Ok(f) = core::fold(&dir, true) else {

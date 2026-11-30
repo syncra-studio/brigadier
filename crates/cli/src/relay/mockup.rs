@@ -290,6 +290,13 @@ fn report(data: &Path, me: &str, value: &dyn Fn(&str) -> Option<String>) -> io::
     let _one = WRITING.lock().unwrap();
     let mut m = state(data, me).unwrap_or_default();
     let rounds = m["rounds"].as_array().map_or(0, Vec::len);
+    // None, or an older build's record (a variant's, with no rounds): nothing here takes reports.
+    if rounds == 0 {
+        return no(
+            "This mockup is from an older build of Brigadier: it takes no reports. End your turn."
+                .into(),
+        );
+    }
     // What it does now, shown while it works: alone, or with the report it goes with.
     if let Some(line) = value("--doing").filter(|d| !d.trim().is_empty()) {
         m["doing"] = json!({"text": line.trim(), "round": rounds});
