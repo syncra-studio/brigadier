@@ -55,6 +55,8 @@ export type PendingQuestion = {
   items: QuestionItem[];
   /** A worker's routing hold: only its own answers, no words of the user's and no Skip [D2028, D342]. */
   held?: boolean;
+  /** A mockup's round: each answer's `letter` is its variant, `shot` its picture then. */
+  mockup?: { worker: string; round: number; title: string };
 };
 
 /** One answer: an option's label or the user's words, those with images or files as their draft; null for a skipped one. */

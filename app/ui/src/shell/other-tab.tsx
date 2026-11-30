@@ -13,7 +13,7 @@ import { baseName } from "../files/tree";
 import { HOME_DRAFT } from "../session/draft";
 import { ArrowRight, Pin, Undo, X } from "../icons";
 import { FileIcon } from "../icons/file-types";
-import { useVariant, variantName } from "../mockup/live";
+import { LiveMockupTabIcon, useMockup } from "../mockup/live";
 import { BUTTON, CLOSE, Keycap, LOOK, noAutoscroll, TAB, TabMenuItems, TITLE, TITLE_CLOSABLE } from "./chat-tab";
 import { useNoteTitle } from "./note-tab";
 import { justOpened, keepTab, selectTab, type Tab, TAB_KINDS } from "./tab-store";
@@ -23,7 +23,8 @@ const pathName = (tab: Tab) => (tab.target === undefined || ["review", "workers"
 const nameOf = (tab: Tab) => (tab.kind === "attachment" ? (tab.target?.split("/")[1] ?? TAB_KINDS.attachment.name) : pathName(tab));
 
 function TabIcon({ owner, tab }: { owner: string; tab: Tab }) {
-  if (tab.kind === "browser") return <span className="relative flex shrink-0"><BrowserTabIcon tabId={tab.id} drawer={tab.group ? tab.driver : undefined} /><TabProfileDot owner={owner} tab={tab} /></span>;
+  if (tab.kind === "browser") return <span className="relative flex shrink-0"><BrowserTabIcon tabId={tab.id} /><TabProfileDot owner={owner} tab={tab} /></span>;
+  if (tab.kind === "mockup") return <LiveMockupTabIcon worker={tab.target ?? ""} />;
   if ((tab.kind === "file" || tab.kind === "attachment") && tab.target !== undefined) return <FileIcon name={nameOf(tab)} />;
   const Icon = TAB_KINDS[tab.kind].icon;
   return <Icon className="size-icon-md shrink-0" />;
@@ -37,9 +38,9 @@ export function OtherTab({ owner, tab, index, onStep, selected, separator, closi
   const note = useNoteTitle(tab.kind === "note" ? (tab.target ?? "") : "");
   // A page is named by its title, else its site, as a browser's tab.
   const page = useBrowserPage(tab.kind === "browser" ? tab.id : "");
-  // A mockup's variant by its letter and name, whatever its page is called.
-  const variant = useVariant(tab.group, tab.driver);
-  const name = tab.kind === "note" ? note : variant ? variantName(variant) : tab.kind === "browser" ? page?.title || shownAddress(tab.target ?? "", false) || TAB_KINDS.browser.name : nameOf(tab);
+  // A mockup by its title, its kind's name till it's read.
+  const mockup = useMockup(tab.kind === "mockup" ? (tab.target ?? "") : "");
+  const name = tab.kind === "note" ? note : tab.kind === "mockup" ? (mockup?.title ? `${TAB_KINDS.mockup.name} · ${mockup.title}` : TAB_KINDS.mockup.name) : tab.kind === "browser" ? page?.title || shownAddress(tab.target ?? "", false) || TAB_KINDS.browser.name : nameOf(tab);
   return (
     <ContextMenu>
       <ContextMenuTrigger
