@@ -269,7 +269,7 @@ fn start(data: &Path, me: &str, what: &str, title: &str, count: usize) -> String
         "3 variants"
     };
     format!(
-        "The user wants a mockup first: mockup worker {title} ({wid}) draws {n} of it from the repo's components, which the user compares in its tab. Don't build the change yourself: the user's pick (Use) has that worker wire it in, and its result comes to you then. End your turn."
+        "The user wants a mockup first: mockup worker {title} ({wid}) draws {n} of it from the repo's components, live in its tab. Nothing is drawn yet: end your turn with one line saying the mockup is being drawn in its tab, and don't tell the user to pick, compare or press anything; Brigadier asks them when a round is ready. Don't build the change yourself: the variant the user then chooses is wired in by that worker, and its result comes to you then."
     )
 }
 
