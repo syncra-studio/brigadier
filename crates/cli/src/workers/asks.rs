@@ -50,6 +50,7 @@ pub(super) fn pass(data: &Path, id: &str, row: &Value) {
     if !row["worker"].is_null() {
         user_waits(data, id, row["worker"]["kind"] == "needsYou");
         left::pass(data, id, row);
+        crate::relay::mockup::retry(data, id); // a round's pick card its lead's host missed
     } else {
         quiet::pass(data, id, row);
     }

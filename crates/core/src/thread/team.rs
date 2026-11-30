@@ -42,26 +42,6 @@ impl Thread {
         at
     }
 
-    /// A mockup's variant worker's start is said by its mockup's own row: it leaves its start row, which
-    /// goes once it names no one.
-    pub(super) fn unlisted(&mut self, wid: &Value) {
-        let starts = |r: &Value| {
-            r["kind"] == "team"
-                && r["word"] == "started"
-                && r["workers"].as_array().is_some_and(|w| w.contains(wid))
-        };
-        let Some(at) = self.items.iter().rposition(starts) else {
-            return;
-        };
-        if let Some(w) = self.items[at]["workers"].as_array_mut() {
-            w.retain(|x| x != wid);
-            if w.is_empty() {
-                self.items[at]["hidden"] = true.into();
-            }
-        }
-        self.changed_items.insert(at);
-    }
-
     /// Overnight's moments, each written to the log till it's there: drawn once, by its id.
     pub(super) fn overnight(&mut self, item: &Value) {
         let id = format!("overnight:{}", item["id"].as_str().unwrap_or(""));
@@ -87,9 +67,9 @@ impl Thread {
                     self.over.remove(id);
                 }
                 let at = self.items.len().checked_sub(1);
-                let joins = at.and_then(|at| self.items.get(at)).is_some_and(|r| {
-                    r["kind"] == "team" && r["word"] == "started" && r["hidden"] != true
-                });
+                let joins = at
+                    .and_then(|at| self.items.get(at))
+                    .is_some_and(|r| r["kind"] == "team" && r["word"] == "started");
                 if let Some(at) = at.filter(|_| joins) {
                     if let Some(w) = self.items[at]["workers"].as_array_mut() {
                         w.push(item["id"].clone());

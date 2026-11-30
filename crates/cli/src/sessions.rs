@@ -256,13 +256,9 @@ fn delete_one(data: &Path, id: &str, drop: &Chosen, by: &str) -> io::Result<Valu
     let f = core::fold(&spec.dir, false)?;
     crate::attach::sweep_home(data);
     let lead = crate::workers::link(data, id).map(|l| l.parent);
-    // Read before its folder goes: the chats reusing its mockup have its tab too.
-    let shown = crate::relay::mockup::shown(data, id);
     let reply = session::delete(&spec, &f.fold, drop);
     if let Some(lead) = lead.filter(|_| reply["ok"] == true) {
-        for owner in shown.iter().chain([&lead]) {
-            let _ = crate::tabs::mockup::gone(data, owner, id);
-        }
+        crate::relay::mockup::deleted(data, &lead, id);
     }
     Ok(reply)
 }
