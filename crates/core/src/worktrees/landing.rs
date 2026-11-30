@@ -191,33 +191,30 @@ pub(super) fn in_base(repo: &Path, base: &str, at: &str, landing: Option<&Landin
 }
 
 /// Whether `base` already holds all of `at`'s changes, however they got there (a squash, rebase or
-/// cherry-pick done outside Brigadier): merging it in changes nothing, or each of its commits has
-/// an equal patch in the base. A conflict, or anything git can't answer, counts as not held
-/// [D181, D1049]. An answer is kept by both commits, which never change.
+/// cherry-picks done outside Brigadier): merging it in changes nothing. Equal patches alone aren't
+/// enough: a clean merge that still changes the base brings back work it lacks (one it reverted,
+/// or a merge commit's own). A conflict, or anything git can't answer, counts as not held
+/// [D181, D1049]. An answer is kept by both commits and the repository's shallow boundary.
 fn holds(repo: &Path, base: &str, at: &str) -> bool {
-    static KEPT: Mutex<Option<HashMap<(String, String), bool>>> = Mutex::new(None);
+    type Key = (String, String, String);
+    static KEPT: Mutex<Option<HashMap<Key, bool>>> = Mutex::new(None);
     let (b, t) = (format!("{base}^{{commit}}"), format!("{at}^{{commit}}"));
     let tree = format!("{base}^{{tree}}");
-    let Ok(ids) = git(repo, &["rev-parse", &b, &t, &tree]) else {
+    let Ok(ids) = git(repo, &["rev-parse", "--git-common-dir", &b, &t, &tree]) else {
         return false;
     };
-    let [b, t, tree] = ids.lines().collect::<Vec<_>>()[..] else {
+    let [common, b, t, tree] = ids.lines().collect::<Vec<_>>()[..] else {
         return false;
     };
-    let key = (b.to_string(), t.to_string());
+    // A fetch that deepens or shallows history moves the merge base under the same commits.
+    let shallow = std::fs::read_to_string(repo.join(common).join("shallow")).unwrap_or_default();
+    let key = (b.to_string(), t.to_string(), shallow);
     let kept = || KEPT.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(&held) = kept().as_ref().and_then(|k| k.get(&key)) {
         return held;
     }
-    let held = match same_tree(repo, b, t, tree) {
-        Some(true) => Some(true),
-        Some(false) => git(repo, &["cherry", b, t])
-            .ok()
-            .map(|out| !out.is_empty() && out.lines().all(|l| l.starts_with("- "))),
-        None => None,
-    };
     // One git couldn't answer is asked again next time.
-    let Some(held) = held else {
+    let Some(held) = same_tree(repo, b, t, tree) else {
         return false;
     };
     let mut kept = kept();
