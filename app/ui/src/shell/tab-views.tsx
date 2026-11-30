@@ -168,7 +168,7 @@ export function TabbedMain({ owner, archived, children }: { owner: string; archi
             role="tabpanel"
             aria-label={TAB_KINDS[tab.kind].name}
             inert={tab.id !== active}
-            className={cx("absolute inset-0 flex flex-col bg-background", tab.id !== active && "invisible")}
+            className={cx("absolute inset-0 flex flex-col bg-background", tab.id !== active && "undrawn")}
           >
             {/* On Home a PR named in full (`host/owner/name#n`) is read by the Pull Requests page's own owner, needing no checkout [D159]. */}
             <HostOf.Provider key={host} value={owner === HOME && tab.kind === "pr" && isRef(tab.target) ? REVIEW : host}>

@@ -893,6 +893,12 @@
   contain-intrinsic-size: auto 20rem;
 }
 
+/* A tab behind another, kept as it was but not drawn. Not visibility: a `transition-all` button inside would fade
+   its inherited visibility, lingering over the tab in front and coming in late (shell/tab-views.tsx). */
+@utility undrawn {
+  content-visibility: hidden;
+}
+
 @utility user-message-cut {
   max-height: attr(data-cut px, var(--spacing-user-message));
   overflow-y: clip;
@@ -2693,7 +2699,9 @@
     visibility: hidden;
     pointer-events: none;
   }
+  /* Above any page painting behind its tab at the same place, which would otherwise show through this one's hole. */
   & webview[data-shown] {
+    z-index: 1;
     visibility: visible;
     pointer-events: auto;
   }
