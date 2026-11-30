@@ -84,3 +84,9 @@ fn web_address(url: &str) -> io::Result<()> {
 fn now() -> i64 {
     brigadier_frames::log::now_ms() as i64
 }
+
+/// A PNG of the page at `url`, taken as session `wid`'s agent in a page with no tab: a mockup
+/// variant's picture, when its worker gave none.
+pub(crate) fn picture(_data: &std::path::Path, _wid: &str, _url: &str) -> std::io::Result<Vec<u8>> {
+    Err(std::io::Error::other("Pictures aren't built yet."))
+}
