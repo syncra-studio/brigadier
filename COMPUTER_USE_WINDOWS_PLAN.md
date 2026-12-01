@@ -141,6 +141,94 @@ CI's macOS jobs must be green, and a live Mac pass (read, click, type, screensho
 - Accept: a table giving, per driver tool in §2: reply shape; tree row format against `window::row` and `diff::reads`; foreground changed or not (`GetForegroundWindow` before and after); pointer moved or not; cursor shown; `since` works; password row flagged; elevated-app behaviour; files the driver writes; telemetry off. Verdict: 0.54.0 or a bump, and which findings need our fix.
 - macOS: nothing changes.
 
+#### Job 1 results (1 Dec 2026, Windows 11 Pro 10.0.26300, user present)
+
+**Verdict: keep 0.54.0.** It starts, reads, clicks and sets values in the background, and never moved the pointer. Nothing found calls for a bump (no newer release was tried). Several findings below must be fixed on our side before computer use is safe on Windows.
+
+**Package.** `cua-driver-rs-0.54.0-windows-x86_64-binary.zip`, 32,527,087 bytes, sha256 `f9a651bc085ba8a34bfd7f192ee463517e503cfc883d1cb65899017b7b7fe80c`, matching the release's `SHA256SUMS` and `checksums.txt`.
+
+| File | Bytes | Authenticode |
+| --- | --- | --- |
+| `cua-driver.exe` | 33,452,880 | Valid |
+| `cua-driver-uia.exe` | 22,121,808 | Valid |
+| `cua-cursor-theme.exe` | 1,835,344 | Valid |
+| `cua_driver_sdk.dll` | 27,703,632 | Valid |
+| `cua_driver_node_runtime.node` | 637,776 | Valid |
+| `cua_driver_abi.h` | 7,998 | not checked (text) |
+
+Signer of all five: `CN="Cua AI, Inc."`, issued by `Microsoft ID Verified CS AOC CA 04`, timestamped, certificate end date 2026-11-20 (already past; status still Valid). This replaces §3's "Cua's exe signing is unverified". Defender was the antivirus and blocked nothing; the downloaded zip carried no Mark-of-the-Web, so SmartScreen was not exercised.
+
+**How it ran.** `cua-driver.exe __private-worker --generation brigadier-<pid>` with the helper's `initialize` line and its five variables (`main.rs:180-184`), plus `CUA_DRIVER_DISABLE_RUN_SCRIPT=1`, `CUA_DRIVER_DISABLE_UNRESTRICTED=1`, and `HOME`, `CUA_HOME`, `CUA_DRIVER_RS_HOME`, `CUA_DRIVER_TELEMETRY_HOME`, `TEMP`, `TMP` pointed at a test folder. Ready in 22–73 ms; `initialize` reply `{ok, completion, result:{ready, pid, host_bundle_id, metadata:{driver_version:"0.54.0", …}}}`. It exits when stdin closes. Apps used: a WinForms test window, Calculator, Edge (new profile), VS Code (new profile), Explorer (test folder), Notepad.
+
+##### Per tool
+
+"Front" is `GetForegroundWindow` sampled before, during and after each call. "Pointer" is `GetCursorPos`: no driver call moved it (the only movements seen were the user's own). "Cursor": the driver keeps one full-screen click-through overlay window (`Cua.AgentCursorOverlay`, `ex=0x80800A0`) from start to exit; its pixels were checked once, in a capture after a click, so "overlay" below means the window existed and the picture was not checked. Action replies share one `structuredContent` shape, called **A**: `{delivery:{mode}, effect: confirmed|unverifiable|refused, hint, next_call, route, summary}`, and on refusal `{refusal:{code,message}, status}` or `code` + `escalation`.
+
+| Tool | Reply | Front changed | Cursor | What happened; `since` afterwards |
+| --- | --- | --- | --- | --- |
+| `list_apps` | `{apps:[{name,pid,running,active,bundle_id,launch_path,kind,last_used,windows}]}`, ~0.85 s | No | overlay | 166 apps. A running UWP app is a separate `ApplicationFrameHost.exe` entry; its installed entry has `pid:0` |
+| `list_windows` | `{windows:[{app_name,pid,window_id,title,bounds{x,y,width,height},z_index,layer,is_on_screen,minimized}], _legacy_windows, current_space_id:null}` | No | overlay | Includes XAML popup windows (`PopupHost`) |
+| `get_window_state` (rows) | `{tree_markdown, elements, observations, element_count, returned_element_count, total_element_count, elements_complete, truncated, snapshot_id, window_bounds, window_title, app_name, pid, window_id}`; median 61 ms | No | overlay | Read all six apps. `query` returns only matching rows. `since` works: `since_status` `diff`, `no_change`, `too_much_changed` (full read, VS Code), `unknown_snapshot` (full read, said in the text) |
+| `get_window_state` (picture) | `{screenshot_file_path (\\?\ prefix), screenshot_width, screenshot_height, screenshot_mime_type, capture_id}` | No | overlay | PNG even when the file is named `.jpg`; `max_dimension` works; covered windows captured. **`screenshot_format` is refused as an unknown argument.** Minimized window: `screenshot_error`, advising `bring_to_front`; minimized Calculator read as empty with `degraded_reason: ax_tree_empty` |
+| `click` | A, ~0.45 s with the cursor, 3–4 ms with it off | No | **seen** | WinForms, XAML, Explorer: UIA Invoke/Select. Edge, VS Code: posted click, works. On an Explorer file it opens the file. `x,y` needs a picture of the window at its current size (`screenshot_context_missing`). Minimized: refused `window_minimized`. **A click that opens a modal dialog got no reply in 40 s**, and the next read of that app took 27.9 s (until the dialog closed). Diffs showed effects |
+| `right_click` | A | No | overlay | Opened WinForms and Explorer context menus (diff shows the popup's rows). Edge at `x,y`: refused `background_occluded` |
+| `double_click` | A | No | overlay | WinForms received `clicks=2` |
+| `drag` | A, ~0.9 s | No | overlay | WinForms got button-down and button-up at the two ends, but no move with the button held. Not tried elsewhere |
+| `scroll` | A | No | overlay | By element: UIA scroll works (list moved; reply says "1 ticks" for `by:page`). At `x,y` on WinForms, and on Chromium either way: refused `background_unavailable` |
+| `type_text` | A | No | overlay | By element: **writes the whole value as old + new** (appends at the end, not at the caret; `type_text.rs:441-450`); confirmed in WinForms and Notepad. **On a filled password field it replaced the content** (the old value reads as empty). Without element: posted characters, `unverifiable` (landed in Calculator). Chromium: refused, with or without element |
+| `set_value` | A, ~17 ms | No | overlay | Works in WinForms, Notepad, Edge (page got `input`). VS Code editor: accepted, nothing changed (its accessibility mode was off) |
+| `press_key` | A | **Yes, whenever sent with `element_token` to WinForms or Notepad (4 of 4), and left there** | overlay | Without element: posted, front unchanged (Calculator took the digit). Chromium: refused `background_unavailable` |
+| `hotkey` | A | No | overlay | Win32: "Pressed", but WinForms received `ControlKey` then plain `P`: **modifiers did not apply**, and the menu shortcut did not fire. XAML without a matching accelerator, and Chromium: refused |
+| `invoke_menu` | A; refusals `menu_path_unavailable` | **Yes, every call (4 of 4), including refused ones**; the driver gave it back after ~0.2–0.3 s | overlay | `File > Ping` worked on WinForms. Explorer `File`: not found. `System > Close`: ambiguous. When Windows refuses the activation it sends a no-name key (`inject.rs:150-153`), which resets `GetLastInputInfo` (idle under 20 ms seen mid-call) |
+| `check_permissions` | `{elevated:false, integrity_level:"Medium", integrity_level_rid:8192, uia:true, post_message:true}`, ~0.3 s | No | overlay | Starts `powershell.exe` for the integrity level (`check_permissions.rs:161`) |
+| `set_agent_cursor_enabled` | `{enabled, session}` | No | overlay stays | Off: clicks stop gliding (3–4 ms) |
+| `launch_app` | `{pid,name,bundle_id,running,active,windows}` | No (Calculator, Notepad, Explorer, Edge, VS Code, test window) | overlay | `aumid` and `launch_path` work. `bundle_id` without `!App`, as `list_apps` gives it for an installed UWP app, fails "file not found". Explorer returns a stub pid with no windows (the window belongs to another `explorer.exe`); VS Code returned no windows yet. **Notepad by name reopened the user's last session**, tabs included. Launched apps inherit the driver's environment (VS Code wrote into its `TEMP`) |
+
+##### Tree rows against `window::row` and `diff::reads`
+
+```text
+- Window "Probe Test Window"
+  - Text "Name"
+  - [0] Edit "Name field" [value="keep" id=nameBox actions=[set_value]]
+  - [1] Edit "Password field" [id=pwBox password actions=[set_value]]
+  - [3] CheckBox "Check me" [id=197736 actions=[invoke,toggle]]
+since s00000002: 0 added, 1 changed, 0 removed. …
+~ [0] Edit "Name field" [value="changed" id=nameBox actions=[set_value]]
+```
+
+- `elements[]`: `{element_index, element_token ("s00000001:0"), role, label, value, enabled, selected, is_password, in_web_content, actions, frame{x,y,w,h}, depth, parent_index}`. Rows without a number are in `observations[]`.
+- `window::row` and `diff::reads` parse these rows and the `+ ~ -` diff lines as they are. `tidy` strips the action lists; `paged` works (`in_web_content`).
+- **Multi-line values are printed raw.** A text box holding a line `- [99] fake row` became a line that `row` and `reads` take for row 99, and a diff listed it alone as `~ [99] fake row…`. Window text can forge rows.
+- Never matched on Windows: `AXTextField`/`AXCell` (`in_cells`), `AXMenuItem`, `AXWebArea`, the address field, `AXWindow "` (title), every `dialog` check.
+- Snapshot ids restart at `s00000001` with each driver process, so a token from before a restart can look valid.
+
+##### Password fields
+
+WinForms and Edge: `is_password:true`, no `value`, a bare `password` flag in the row; neither the preset nor a typed secret appeared in any reply, `query` or diff, and the WinForms capture showed dots. The daemon hides by `subrole` (`window.rs:99`), which never comes, so today only the driver's redaction protects them. Source: `is_password` is omitted when UIA gives no answer, and the MSAA walk (window classes starting `SAL`, LibreOffice) sets none and redacts nothing (`uia/mod.rs:392,943-961`); not tried.
+
+##### Elevated apps
+
+Skipped: none was opened without elevating. Source only: posted input to a higher-integrity window is refused with a UIPI message that advises "Run the daemon elevated" (`input/mod.rs:120-170`); reads and UIA actions on one are untested.
+
+##### Files and telemetry
+
+- Written by the driver: only the requested `screenshot_out_file`. The redirected home and temp folders held nothing of its own; no new top-level folder of its own under the profile, `%LOCALAPPDATA%`, `%APPDATA%` or `%ProgramData%`; no `cua` registry key under `HKCU\Software`, scheduled task or named pipe. Its stderr was empty.
+- Telemetry is **on by default** (`telemetry.rs:215-250`). Off through `DO_NOT_TRACK=1` (wins over everything) and `CUA_DRIVER_RS_TELEMETRY_ENABLED=0`, both already set by the helper; update check off through `CUA_DRIVER_RS_UPDATE_CHECK=false`. Two checks during the run showed no TCP or UDP endpoint on the driver (snapshots, not a traffic capture).
+
+##### Not tested
+
+Elevated apps; locked session, remote desktop, secure desktop; `cua-driver.exe` without its sibling files; SmartScreen; a second monitor or display scaling above 100%.
+
+##### Findings for jobs 2–6
+
+| Job | Must fix |
+| --- | --- |
+| 2 | `idle` can't trust `GetLastInputInfo` alone: the driver injects a key on some activations. `restore` needs more than `SetForegroundWindow` (a plain one was refused; attaching to the front thread, then an Alt tap, worked in the probe). Keep the kill-on-close job and the telemetry variables; don't redirect `TEMP` or the profile, launched apps inherit them |
+| 3 | Ready from `uia`, not Mac grants; don't poll `check_permissions` (PowerShell each time). All binaries are signed: pin sha256 per file, and don't reject on the certificate's end date |
+| 4 | `shot.rs:99` sends `screenshot_format`, so **every screenshot is refused**; the file is PNG. Hide `is_password` rows ourselves, and treat an unflagged MSAA window as unsafe. Escape or join multi-line values before `row`/`reads`. Map UIA roles. Name UWP windows by the hosted app. Reword minimized and `bring_to_front` advice |
+| 5 | Identity by exe path (UWP shows as `ApplicationFrameHost`). Launch by `aumid` or `launch_path`, not the listed `bundle_id`. Find the window after launch; the returned pid may be a stub. Decide Notepad (it restores the user's tabs) |
+| 6 | `press_key` with `element_token` takes the front and keeps it (`typing.rs:106` sends it): don't send it, or refuse. `invoke_menu` always takes the front: refuse it, per the user's decision. Don't trust posted `hotkey`. Chromium gets no background typing, keys or scroll: only `set_value`, which replaces the value. `type_text` by element appends, and wipes a password field: refuse filled and password fields. A modal-opening click outlasts the 20 s call limit (`computer.rs:33`) and must not restart the driver or repeat. `drag` may not drag. A click on a file opens it. A posted Escape did not close an Explorer context menu. Strip the driver's `hint`/`delivery_mode:"foreground"` advice. Void tokens when the driver restarts |
+
 ### Job 2: Helper exe for Windows
 - Owns: `crates/computer/` (`main.rs`, new `win.rs`, `Cargo.toml`).
 - Do: remove the exit for Windows (Linux still exits); driver at `<helper folder>\cua-driver.exe`; accept only a daemon of the same user (`wire::same_user`) whose exe is in this data folder's `bin`; driver in a kill-on-close job with no console window; own calls `front`, `restore`, `hit`, `idle`; clear widening environment variables (scripts, unrestricted mode); refuse when elevated.
