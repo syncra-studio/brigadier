@@ -1,7 +1,9 @@
 //! The app's live read of computer use, and its Test screen access [D911, D912, C91].
 
+#[cfg(not(windows))]
+use super::RECHECK;
 use super::{
-    CALL_WAIT, Fail, HUB, START_WAIT, fetch, grants, lock, on, relaunch, stop_helper, verbs, waited,
+    CALL_WAIT, Fail, HUB, START_WAIT, fetch, lock, on, relaunch, stop_helper, tool, verbs, waited,
 };
 use serde_json::{Value, json};
 use std::path::Path;
@@ -203,4 +205,60 @@ fn word(granted: Option<bool>) -> &'static str {
         Some(false) => "notGranted",
         None => "unknown",
     }
+}
+
+/// Windows asks for no grants: both read as the driver reaching UI Automation, which it checks
+/// once per helper, as each check starts PowerShell. Without it nothing can be read or done.
+#[cfg(windows)]
+pub(crate) fn grants(data: &Path) -> Result<(bool, bool), Fail> {
+    let (conn, known) = {
+        let link = lock(&HUB.link);
+        (link.conn, link.uia)
+    };
+    let uia = match known {
+        Some(uia) => uia,
+        None => {
+            let found =
+                tool(data, "check_permissions", json!({}), &|| false)?.map_err(Fail::NotSent)?;
+            found["uia"] == true
+        }
+    };
+    // Kept only as this helper's, still the one linked; a replaced one's answer is never shown.
+    {
+        let mut link = lock(&HUB.link);
+        if link.conn != conn {
+            return Err(Fail::NotSent(
+                "Brigadier Computer Use started again.".into(),
+            ));
+        }
+        link.uia = Some(uia);
+        *lock(&HUB.grants) = Some((uia, uia));
+    }
+    match uia {
+        true => Ok((true, true)),
+        false => Err(Fail::NotSent(
+            "Brigadier Computer Use can't reach Windows' UI Automation, so it can't read or use apps. Restart Windows, then try again.".into(),
+        )),
+    }
+}
+
+/// The grants as the driver says now: Accessibility, Screen Recording. A missing one starts the
+/// helper afresh now and then, as macOS answers each process once.
+#[cfg(not(windows))]
+pub(crate) fn grants(data: &Path) -> Result<(bool, bool), Fail> {
+    let found = tool(data, "check_permissions", json!({}), &|| false)?.map_err(Fail::NotSent)?;
+    let both = (
+        found["accessibility"] == true,
+        found["screen_recording"] == true,
+    );
+    *lock(&HUB.grants) = Some(both);
+    let launched = *lock(&HUB.launched);
+    let stale = launched.is_none_or(|at| at.elapsed() > RECHECK);
+    // A restart drops the driver's reads, so never under a session or a test that holds the computer.
+    if !(both.0 && both.1) && stale && verbs::holder().is_none() && !verbs::testing() {
+        // Behind, so the read (and status behind it) never waits on the signature check.
+        let data = data.to_path_buf();
+        std::thread::spawn(move || relaunch(&data, launched));
+    }
+    Ok(both)
 }
