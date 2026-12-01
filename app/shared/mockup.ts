@@ -69,15 +69,15 @@ export function statusOf(mockup: Mockup): string | null {
   if (mockup.older) return "From an older build";
   if (mockup.real && mockup.picked) return `${mockup.picked} built into the app`;
   if (mockup.stopped) return "Stopped";
-  const missing = last && !mockup.picked ? slots(mockup, last).filter((v) => !drawn(v)).map((v) => v.letter) : [];
-  // A worker's line that says it's ready while a variant is missing isn't shown.
-  const doing = busy(mockup) && mockup.doing && !(missing.length && /ready|pick/i.test(mockup.doing.text)) ? `${mockup.doing.text.replace(/[.…]+$/, "")}…` : null;
-  if (mockup.building && mockup.picked) return doing ?? `Building ${mockup.picked} into the app…`;
+  if (mockup.building && mockup.picked) return mockup.doing ? `${mockup.doing.text.replace(/[.…]+$/, "")}…` : `Building ${mockup.picked} into the app…`;
   // Its worker's turn ended with no real screen reported: built or not, the tab can't tell.
   if (mockup.picked) return `${mockup.picked} picked · no real screen shown`;
   if (ready(mockup)) return "Ready · pick one with Use, or leave a note";
-  if (!last?.drawing) return last?.variants.length ? `${listed(missing)} ${missing.length > 1 ? "weren’t" : "wasn’t"} drawn` : null;
-  return doing ?? `Drawing ${listed(missing)}…`;
+  // While a variant is missing, the record says which, not the worker's own line.
+  const missing = last ? slots(mockup, last).filter((v) => !drawn(v)).map((v) => v.letter) : [];
+  if (!missing.length) return null;
+  if (!last?.drawing) return `${listed(missing)} ${missing.length > 1 ? "weren’t" : "wasn’t"} drawn`;
+  return `Drawing ${listed(missing)}…`;
 }
 
 /** One moment of a mockup, as its chat row tells it [D2055, D560]. */

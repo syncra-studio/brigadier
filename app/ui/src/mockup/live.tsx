@@ -204,13 +204,14 @@ export function MockupTab({ owner, tab, active }: { owner: string; tab: Tab; act
     // One message to the worker, steered into its turn [D300]; a failure keeps the notes for Retry.
     send: (shown, to) => {
       setSend("sending");
-      const sent = notes;
+      // Ask for a missing variant goes alone: the unsent notes stay the user's.
+      const sent = to?.draw ? NO_NOTES : notes;
       // The notes go with the send, not as a draft a closing tab would write back; a failed one keeps them.
-      unsaved.current = null;
+      if (!to?.draw) unsaved.current = null;
       sendCid.current ??= crypto.randomUUID();
       void daemonRun(["mockup", worker, "send", JSON.stringify({ ...sent, round: shown, cid: sendCid.current, ...to })]).then((reply) => {
         if (reply.ok !== true) {
-          unsaved.current ??= sent;
+          if (!to?.draw) unsaved.current ??= sent;
           // A refused send never went: its retry is a new one.
           if (reply.error === "refused") sendCid.current = null;
           setSend("failed");
@@ -218,7 +219,7 @@ export function MockupTab({ owner, tab, active }: { owner: string; tab: Tab; act
           return;
         }
         sendCid.current = null;
-        setChanged(NO_NOTES);
+        if (!to?.draw) setChanged(NO_NOTES);
         setSend("idle");
         poll(worker);
       });

@@ -69,7 +69,8 @@ export function VariantColumn({
     if (load === "failed") onRetry();
   }, []);
   const letter = variant.letter;
-  const picture = Boolean(onOpen && variant.shot && drawn(variant));
+  // A screenshot with no page to open shows as it did, not as a picture to click.
+  const picture = Boolean(onOpen && variant.shot && variant.url);
   const live = Boolean(variant.url && !shot && !picture && load !== "failed");
   let content: ReactNode;
   if (picture) {

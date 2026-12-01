@@ -196,14 +196,22 @@ export function MockupView({
     event.preventDefault();
     event.stopPropagation();
     let last = { x: event.clientX, y: event.clientY };
+    let moved = false;
     setGrabbing(true);
     const move = (next: PointerEvent) => {
+      moved = true;
       const by = { x: next.clientX - last.x, y: next.clientY - last.y };
       last = { x: next.clientX, y: next.clientY };
       setCamera((now) => ({ ...now, x: now.x + by.x, y: now.y + by.y }));
     };
     const end = () => {
       setGrabbing(false);
+      // A pan that ends on a picture doesn't open it: the click its release makes goes nowhere.
+      if (moved) {
+        const eat = (click: MouseEvent) => click.stopPropagation();
+        window.addEventListener("click", eat, { capture: true, once: true });
+        window.setTimeout(() => window.removeEventListener("click", eat, { capture: true }));
+      }
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", end);
       window.removeEventListener("pointercancel", end);

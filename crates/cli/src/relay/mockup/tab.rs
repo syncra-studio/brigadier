@@ -257,18 +257,33 @@ fn send(data: &Path, wid: &str, notes: &Value) -> io::Result<Value> {
     if took() {
         return Ok(json!({"ok": true, "round": was["rounds"].as_array().map_or(1, Vec::len)}));
     }
-    let (pins, all) = parts(notes);
+    // Ask for one: a variant the round lacks after its worker's turn ended, drawn into that round.
+    // It goes alone: the unsent notes stay the user's draft.
+    let draw = notes["draw"].as_str().filter(|l| LETTERS.contains(l));
+    let (pins, all) = if draw.is_some() {
+        (Vec::new(), "")
+    } else {
+        parts(notes)
+    };
     let round = on_round(&was, notes);
     // New directions: the next round's variants are all new takes on this one, the others dropped.
     let from = notes["from"].as_str().filter(|l| LETTERS.contains(l));
     let only = only(notes);
-    // Ask for one: a variant the round lacks after its worker's turn ended, drawn into that round.
-    let draw = notes["draw"].as_str().filter(|l| LETTERS.contains(l));
     let head = message(&was, round, &pins, all, only);
     if head.is_none() && from.is_none() && draw.is_none() {
         return no("empty", "There are no notes to send.");
     }
     let last = was["rounds"].as_array().map_or(0, Vec::len).max(1);
+    let has = |l: &str| {
+        (was["rounds"][last - 1]["variants"]
+            .as_array()
+            .into_iter()
+            .flatten())
+        .any(|v| v["letter"] == l)
+    };
+    if let Some(l) = draw.filter(|l| has(l)) {
+        return no("drawn", &format!("{l} is in now."));
+    }
     // As the tab shows it: a round all in is drawn, though its worker's turn goes on.
     let drawing = ((draw.is_some() || working(data, wid)?) && !super::all_in(&was))
         || was["rounds"][last - 1]["variants"]
@@ -311,7 +326,10 @@ fn send(data: &Path, wid: &str, notes: &Value) -> io::Result<Value> {
     {
         rounds.push(json!({"variants": [], "sent": []}));
     }
-    (m["draft"], m["doing"]) = (Value::Null, Value::Null);
+    if draw.is_none() {
+        m["draft"] = Value::Null;
+    }
+    m["doing"] = Value::Null;
     workers::write_json(&file(data, wid), &m)?;
     let mut call: Vec<String> = ["send", wid, &text, "--steer"].map(String::from).into();
     call.extend(
