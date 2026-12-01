@@ -44,6 +44,9 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     WH_KEYBOARD_LL, WH_MOUSE_LL, WM_LBUTTONDOWN,
 };
 
+#[path = "actions_windows.rs"]
+mod actions;
+
 /// This process runs as administrator: an agent would then drive every app as one. A token that
 /// can't be read counts as elevated.
 pub fn elevated() -> bool {
@@ -174,7 +177,7 @@ pub fn handle(method: &str, p: &Value) -> Result<Value, String> {
         "brigadier/restore" => {
             let pid = p["pid"].as_u64().unwrap_or(0) as u32;
             let window = p["window"].as_u64().unwrap_or(0) as usize as HWND;
-            let restored = restore(pid, window);
+            let restored = restore(pid, window, || true);
             Ok(json!({"restored": restored, "front": front().0}))
         }
         "brigadier/hit" => {
@@ -184,7 +187,8 @@ pub fn handle(method: &str, p: &Value) -> Result<Value, String> {
             );
             Ok(json!({"chain": uia::hit(x.round() as i32, y.round() as i32)}))
         }
-        "brigadier/idle" => Ok(idle()),
+        "brigadier/idle" => actions::input_state(),
+        "brigadier/action" => actions::act(p),
         _ => Err(format!("{method} isn't a call of this helper.")),
     }
 }
@@ -208,7 +212,7 @@ fn owner(window: HWND) -> Option<u32> {
 /// front only to the process with the last input, or to one sharing input with the window in
 /// front: first a plain request, then one attached to the front window's thread, then one after a
 /// key with no name (Cua's own way), which no app acts on. A minimized window stays minimized.
-fn restore(pid: u32, window: HWND) -> bool {
+fn restore(pid: u32, window: HWND, still: impl Fn() -> bool) -> bool {
     if window.is_null()
         || unsafe { IsWindow(window) } == 0
         || owner(window) != Some(pid)
@@ -228,14 +232,22 @@ fn restore(pid: u32, window: HWND) -> bool {
             thread::sleep(Duration::from_millis(10));
         }
     };
+    if !still() {
+        return false;
+    }
     if unsafe { SetForegroundWindow(window) } != 0 && there() {
         return true;
+    }
+    if !still() {
+        return false;
     }
     let now = unsafe { GetForegroundWindow() };
     let theirs = unsafe { GetWindowThreadProcessId(now, ptr::null_mut()) };
     let me = unsafe { GetCurrentThreadId() };
     if theirs != 0 && theirs != me && unsafe { AttachThreadInput(me, theirs, 1) } != 0 {
-        unsafe { SetForegroundWindow(window) };
+        if still() {
+            unsafe { SetForegroundWindow(window) };
+        }
         unsafe { AttachThreadInput(me, theirs, 0) };
         if there() {
             return true;
@@ -248,6 +260,9 @@ fn restore(pid: u32, window: HWND) -> bool {
         i.Anonymous.ki.dwFlags = flags;
         i
     };
+    if !still() {
+        return false;
+    }
     let tap = [key(0), key(KEYEVENTF_KEYUP)];
     unsafe { SendInput(2, tap.as_ptr(), mem::size_of::<INPUT>() as i32) };
     unsafe { SetForegroundWindow(window) };
@@ -258,6 +273,7 @@ fn restore(pid: u32, window: HWND) -> bool {
 /// Input any program injects is flagged so by Windows and not counted: the driver injects a key on
 /// some activations, which would read as the user.
 static ANY: AtomicU64 = AtomicU64::new(0);
+static INPUT_EPOCH: AtomicU64 = AtomicU64::new(0);
 static CLICK: AtomicU64 = AtomicU64::new(0);
 static MODIFIER: AtomicU64 = AtomicU64::new(0);
 
@@ -282,9 +298,10 @@ pub fn watch_input() {
     let (to, installed) = mpsc::channel();
     thread::spawn(move || unsafe {
         let me = GetModuleHandleW(ptr::null());
-        let keys = SetWindowsHookExW(WH_KEYBOARD_LL, Some(keys), me, 0);
+        let keyboard = SetWindowsHookExW(WH_KEYBOARD_LL, Some(keys), me, 0);
         let mouse = SetWindowsHookExW(WH_MOUSE_LL, Some(mouse), me, 0);
-        let _ = to.send(!keys.is_null() && !mouse.is_null());
+        let watched = !keyboard.is_null() && !mouse.is_null() && actions::watch_foreground();
+        let _ = to.send(watched);
         // Low-level hooks run on this thread's messages.
         let mut msg: MSG = mem::zeroed();
         while GetMessageW(&mut msg, ptr::null_mut(), 0, 0) > 0 {}
@@ -303,6 +320,7 @@ unsafe extern "system" fn keys(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
         if k.flags & (LLKHF_INJECTED | LLKHF_LOWER_IL_INJECTED) == 0 {
             let now = unsafe { GetTickCount64() };
             ANY.store(now, Ordering::Relaxed);
+            INPUT_EPOCH.fetch_add(1, Ordering::Release);
             let modifiers = [
                 VK_SHIFT,
                 VK_CONTROL,
@@ -330,6 +348,7 @@ unsafe extern "system" fn mouse(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
         if m.flags & (LLMHF_INJECTED | LLMHF_LOWER_IL_INJECTED) == 0 {
             let now = unsafe { GetTickCount64() };
             ANY.store(now, Ordering::Relaxed);
+            INPUT_EPOCH.fetch_add(1, Ordering::Release);
             if w == WM_LBUTTONDOWN as WPARAM {
                 CLICK.store(now, Ordering::Relaxed);
             }

@@ -1,0 +1,457 @@
+//! Windows input stays on the selected window's message queue.
+
+use super::{BLIND, INPUT_EPOCH, front, idle, owner, restore};
+use serde_json::{Value, json};
+use std::sync::Mutex;
+use std::sync::atomic::{
+    AtomicBool, AtomicU32,
+    Ordering::{Acquire, Relaxed, Release},
+};
+use std::time::Duration;
+use std::{mem, ptr, thread};
+use windows_sys::Win32::Foundation::{HWND, POINT, RECT};
+use windows_sys::Win32::Graphics::Dwm::{DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute};
+use windows_sys::Win32::Graphics::Gdi::MapWindowPoints;
+use windows_sys::Win32::System::SystemInformation::GetTickCount;
+use windows_sys::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook};
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+    GetAsyncKeyState, IsWindowEnabled, MAPVK_VK_TO_VSC_EX, MapVirtualKeyW, VK_CONTROL, VK_LWIN,
+    VK_MENU, VK_RWIN, VK_SHIFT,
+};
+use windows_sys::Win32::UI::WindowsAndMessaging::*;
+
+#[path = "button_windows.rs"]
+mod buttons;
+#[path = "menu_windows.rs"]
+mod menus;
+
+static ACTION: Mutex<()> = Mutex::new(());
+static WATCH_PID: AtomicU32 = AtomicU32::new(0);
+static WATCH_FROM: AtomicU32 = AtomicU32::new(0);
+static ACTIVATED: AtomicBool = AtomicBool::new(false);
+
+pub(super) fn watch_foreground() -> bool {
+    let hook = unsafe {
+        SetWinEventHook(
+            EVENT_SYSTEM_FOREGROUND,
+            EVENT_SYSTEM_FOREGROUND,
+            ptr::null_mut(),
+            Some(activated),
+            0,
+            0,
+            WINEVENT_OUTOFCONTEXT,
+        )
+    };
+    !hook.is_null()
+}
+
+unsafe extern "system" fn activated(
+    _: HWINEVENTHOOK,
+    _: u32,
+    window: HWND,
+    _: i32,
+    _: i32,
+    _: u32,
+    tick: u32,
+) {
+    let pid = WATCH_PID.load(Acquire);
+    if pid != 0
+        && tick.wrapping_sub(WATCH_FROM.load(Relaxed)) < i32::MAX as u32
+        && owner(window) == Some(pid)
+    {
+        ACTIVATED.store(true, Relaxed);
+    }
+}
+
+const MONITOR: &str = "Windows input monitoring is unavailable. No action was sent.";
+
+pub(super) fn input_state() -> Result<Value, String> {
+    if BLIND.load(Relaxed) {
+        return Err(MONITOR.into());
+    }
+    let mut state = idle();
+    state["front_pid"] = json!(front().0);
+    Ok(state)
+}
+
+pub(super) fn act(p: &Value) -> Result<Value, String> {
+    let _one = ACTION
+        .try_lock()
+        .map_err(|_| "A Windows action is still in progress.")?;
+    if BLIND.load(Relaxed) {
+        return Err(MONITOR.into());
+    }
+    let pid = p["pid"].as_u64().and_then(|pid| u32::try_from(pid).ok());
+    let window = p["window_id"].as_u64().unwrap_or_default() as HWND;
+    let Some(pid) = pid.filter(|&pid| owner(window) == Some(pid)) else {
+        return Err("The Windows target changed. Read its window again.".into());
+    };
+    if unsafe { IsIconic(window) } != 0 {
+        return Err(
+            "The window is minimized. Ask the user to restore it, then read it again.".into(),
+        );
+    }
+    let app = Target { pid, window };
+    let before = front();
+    if before.0.is_none() {
+        return Err("The Windows input desktop could not be verified. No action was sent.".into());
+    }
+    let epoch = INPUT_EPOCH.load(Acquire);
+    let send = || match p["kind"].as_str() {
+        Some("click" | "scroll") => pointer(&app, p),
+        Some("type") => insert(&app, p),
+        Some("key") => key(&app, p),
+        Some("menu" | "shortcut") => menus::menu(&app, p),
+        _ => Err("That Windows action has no background route."),
+    };
+    if before.0 == Some(pid) && app.busy() {
+        return Ok(json!({"effect": "busy"}));
+    }
+    ACTIVATED.store(false, Relaxed);
+    WATCH_FROM.store(unsafe { GetTickCount() }, Relaxed);
+    WATCH_PID.store(pid, Release);
+    let result = send();
+    // Posted messages may activate a new window after the target dequeues them.
+    if result.is_ok() || result == Err(UNKNOWN) {
+        thread::sleep(Duration::from_millis(120));
+    }
+    WATCH_PID.store(0, Relaxed);
+
+    let now = front();
+    let changed = before.0 != Some(pid) && (now.0 == Some(pid) || ACTIVATED.load(Relaxed));
+    let foreground = if changed {
+        // A person who selected a new window keeps it, including when it's the action's target.
+        Some(
+            if BLIND.load(Relaxed) || INPUT_EPOCH.load(Acquire) != epoch {
+                "The target reached the foreground while the user was giving input. Read again."
+            } else if now == before
+                || (now.0 == Some(pid)
+                    && before.0.is_some_and(|pid| {
+                        restore(pid, before.1 as HWND, || {
+                            !BLIND.load(Relaxed)
+                                && INPUT_EPOCH.load(Acquire) == epoch
+                                && front() == now
+                        })
+                    }))
+            {
+                "The target reached the foreground and the previous window is back. Read again."
+            } else {
+                "The target reached the foreground. The previous window could not be restored. Read again."
+            },
+        )
+    } else {
+        None
+    };
+    let (effect, hint) = match result {
+        Ok(()) => ("unverifiable", None),
+        Err(BUSY) => ("busy", None),
+        Err(UNKNOWN) => ("partial", Some(UNKNOWN)),
+        Err(why) => ("refused", Some(why)),
+    };
+    Ok(json!({"effect": effect, "hint": hint, "foreground": foreground}))
+}
+
+const BUSY: &str = "The user is giving input to the target.";
+const UNKNOWN: &str = "The action may have partly reached the window. Read again.";
+const UNAVAILABLE: &str = "This control has no supported background route. Ask the user.";
+const MOVED: &str = "The target is outside the window's client area. Read again.";
+type Action = Result<(), &'static str>;
+
+struct Target {
+    pid: u32,
+    window: HWND,
+}
+
+impl Target {
+    fn busy(&self) -> bool {
+        front().0 == Some(self.pid) && idle()["any"].as_f64().is_none_or(|s| s < 2.0)
+    }
+
+    fn check(&self, child: HWND) -> Action {
+        if owner(child) != Some(self.pid)
+            || (child != self.window && unsafe { IsChild(self.window, child) } == 0)
+            || unsafe { IsWindowEnabled(child) } == 0
+            || unsafe { IsWindowEnabled(self.window) } == 0
+            || unsafe { IsWindowVisible(child) } == 0
+        {
+            return Err(UNAVAILABLE);
+        }
+        if BLIND.load(Relaxed) {
+            return Err(MONITOR);
+        }
+        if self.busy() { Err(BUSY) } else { Ok(()) }
+    }
+
+    fn post(&self, child: HWND, message: u32, wparam: usize, lparam: isize) -> Action {
+        self.check(child)?;
+        post(child, message, wparam, lparam)
+    }
+}
+
+fn post(child: HWND, message: u32, wparam: usize, lparam: isize) -> Action {
+    if unsafe { PostMessageW(child, message, wparam, lparam) } == 0 {
+        Err(
+            "Windows refused the background message. Ask the user if the app runs as administrator.",
+        )
+    } else {
+        Ok(())
+    }
+}
+
+fn point(p: &Value) -> Result<POINT, &'static str> {
+    let coord = |i| {
+        p[i].as_f64()
+            .filter(|v| v.is_finite() && v.abs() < f64::from(i32::MAX))
+    };
+    let (Some(x), Some(y)) = (coord(0usize), coord(1usize)) else {
+        return Err(MOVED);
+    };
+    Ok(POINT {
+        x: x.round() as i32,
+        y: y.round() as i32,
+    })
+}
+
+fn at(window: HWND, screen: POINT) -> Result<HWND, &'static str> {
+    let mut child = window;
+    loop {
+        let local = client(child, screen)?;
+        let next = unsafe {
+            ChildWindowFromPointEx(
+                child,
+                local,
+                CWP_SKIPINVISIBLE | CWP_SKIPDISABLED | CWP_SKIPTRANSPARENT,
+            )
+        };
+        if next == child || next.is_null() {
+            return Ok(child);
+        }
+        child = next;
+    }
+}
+
+fn client(window: HWND, mut point: POINT) -> Result<POINT, &'static str> {
+    let mut bounds = RECT::default();
+    unsafe { MapWindowPoints(ptr::null_mut(), window, &mut point, 1) };
+    if unsafe { GetClientRect(window, &mut bounds) } == 0
+        || point.x < 0
+        || point.y < 0
+        || point.x >= bounds.right
+        || point.y >= bounds.bottom
+    {
+        return Err(MOVED);
+    }
+    Ok(point)
+}
+
+fn pointer(app: &Target, p: &Value) -> Action {
+    let start = if p["capture_bounds"].is_array() {
+        capture_point(app.window, p)?
+    } else {
+        point(&p["point"])?
+    };
+    let child = at(app.window, start)?;
+    let kind = p["kind"].as_str().unwrap_or_default();
+    if kind == "click" {
+        return click(app, child, p);
+    }
+    if kind == "scroll" {
+        let (message, page) = match p["direction"].as_str() {
+            Some("up") => (WM_VSCROLL, SB_PAGEUP),
+            Some("down") => (WM_VSCROLL, SB_PAGEDOWN),
+            Some("left") => (WM_HSCROLL, SB_PAGELEFT),
+            Some("right") => (WM_HSCROLL, SB_PAGERIGHT),
+            _ => return Err(UNAVAILABLE),
+        };
+        for i in 0..p["amount"].as_u64().unwrap_or(1).clamp(1, 10) {
+            app.post(child, message, page as usize, 0)
+                .map_err(|e| if i == 0 { e } else { UNKNOWN })?;
+        }
+        return Ok(());
+    }
+    Err(UNAVAILABLE)
+}
+
+fn click(app: &Target, child: HWND, target: &Value) -> Action {
+    if child == app.window {
+        return Err(UNAVAILABLE);
+    }
+    let name = class(child);
+    if !(name.eq_ignore_ascii_case("Button") || name.starts_with("WindowsForms10.BUTTON.")) {
+        return Err(UNAVAILABLE);
+    }
+    app.check(child)?;
+    buttons::check(child, target)?;
+    let parent = unsafe { GetParent(child) };
+    let id = unsafe { GetDlgCtrlID(child) } as u16;
+    app.check(child)?;
+    // BN_CLICKED is zero in the high word. Notify the native parent without asking the button
+    // to simulate a press, which would focus it.
+    app.post(parent, WM_COMMAND, usize::from(id), child as isize)
+}
+
+fn capture_point(window: HWND, p: &Value) -> Result<POINT, &'static str> {
+    let mut original = RECT::default();
+    if unsafe { GetWindowRect(window, &mut original) } == 0 {
+        return Err(MOVED);
+    }
+    let mut visible = RECT::default();
+    let has_dwm = unsafe {
+        DwmGetWindowAttribute(
+            window,
+            DWMWA_EXTENDED_FRAME_BOUNDS as u32,
+            (&mut visible as *mut RECT).cast(),
+            mem::size_of::<RECT>() as u32,
+        )
+    } >= 0;
+    let frame = if has_dwm { visible } else { original };
+    let bounds = [
+        frame.left,
+        frame.top,
+        frame.right - frame.left,
+        frame.bottom - frame.top,
+    ];
+    if bounds
+        .into_iter()
+        .enumerate()
+        .any(|(i, v)| p["capture_bounds"][i].as_f64() != Some(f64::from(v)))
+    {
+        return Err("The window moved or changed size. Take another screenshot.");
+    }
+    // The pinned driver crops one pixel inside the DWM frame when that crop fits.
+    if has_dwm {
+        visible.left += 1;
+        visible.top += 1;
+        visible.right -= 1;
+        visible.bottom -= 1;
+    }
+    let crop = if has_dwm
+        && visible.left >= original.left
+        && visible.top >= original.top
+        && visible.right <= original.right
+        && visible.bottom <= original.bottom
+        && visible.right > visible.left
+        && visible.bottom > visible.top
+    {
+        visible
+    } else {
+        original
+    };
+    let fraction = |i: usize| {
+        p["point"][i]
+            .as_f64()
+            .filter(|v| (0.0..1.0).contains(v))
+            .ok_or(MOVED)
+    };
+    Ok(POINT {
+        x: crop.left + (fraction(0)? * f64::from(crop.right - crop.left)).floor() as i32,
+        y: crop.top + (fraction(1)? * f64::from(crop.bottom - crop.top)).floor() as i32,
+    })
+}
+
+// Standard, Unicode Win32 Edit only. Choose the exact native control underneath the
+// freshly read UIA rectangle. Rich edit, web and composite editors use other contracts.
+fn insert(app: &Target, p: &Value) -> Action {
+    const EM_GETSEL: u32 = 0x00b0;
+    const EM_REPLACESEL: u32 = 0x00c2;
+    const EM_GETPASSWORDCHAR: u32 = 0x00d2;
+    let coords = p["frame"].as_array().ok_or(UNAVAILABLE)?;
+    let [x, y, w, h] = coords.as_slice() else {
+        return Err(UNAVAILABLE);
+    };
+    let (x, y, w, h) = (
+        x.as_f64().ok_or(UNAVAILABLE)?,
+        y.as_f64().ok_or(UNAVAILABLE)?,
+        w.as_f64().ok_or(UNAVAILABLE)?,
+        h.as_f64().ok_or(UNAVAILABLE)?,
+    );
+    let edit = at(app.window, point(&json!([x + w / 2.0, y + h / 2.0]))?)?;
+    let name = class(edit);
+    let mut bounds = RECT::default();
+    if !(name.eq_ignore_ascii_case("Edit") || name.starts_with("WindowsForms10.EDIT."))
+        || unsafe { IsWindowUnicode(edit) } == 0
+        || unsafe { GetWindowRect(edit, &mut bounds) } == 0
+        || [bounds.left, bounds.top, bounds.right, bounds.bottom]
+            .into_iter()
+            .zip([x, y, x + w, y + h])
+            .any(|(a, b)| (f64::from(a) - b).abs() > 2.0)
+    {
+        return Err(UNAVAILABLE);
+    }
+    app.check(edit)?;
+    let style = unsafe { GetWindowLongW(edit, GWL_STYLE) };
+    let text = p["text"]
+        .as_str()
+        .filter(|s| !s.contains('\0'))
+        .ok_or(UNAVAILABLE)?;
+    if style & (ES_PASSWORD | ES_READONLY) != 0
+        || message(edit, EM_GETPASSWORDCHAR, 0, 0) != Some(0)
+    {
+        return Err("The control is protected or read-only. Ask the user.");
+    }
+    if style & ES_MULTILINE == 0 && text.contains(['\r', '\n']) {
+        return Err("This field only accepts one line.");
+    }
+    let text: Vec<u16> = text.encode_utf16().chain([0]).collect();
+    let caret = message(edit, EM_GETSEL, 0, 0).ok_or(UNAVAILABLE)? as u32;
+    if caret == u32::MAX || caret & 0xffff != caret >> 16 {
+        return Err(
+            "The field has a selection or its caret could not be verified. Its text was kept.",
+        );
+    }
+    app.check(edit)?;
+    message(edit, EM_REPLACESEL, 1, text.as_ptr() as isize).ok_or(UNKNOWN)?;
+    Ok(())
+}
+
+fn class(window: HWND) -> String {
+    let mut name = [0; 256];
+    let len = unsafe { GetClassNameW(window, name.as_mut_ptr(), name.len() as i32) } as usize;
+    String::from_utf16_lossy(&name[..len])
+}
+
+fn message(window: HWND, msg: u32, wparam: usize, lparam: isize) -> Option<usize> {
+    let mut result = 0;
+    let sent = unsafe {
+        SendMessageTimeoutW(
+            window,
+            msg,
+            wparam,
+            lparam,
+            SMTO_ABORTIFHUNG | SMTO_BLOCK | SMTO_ERRORONEXIT,
+            500,
+            &mut result,
+        )
+    };
+    (sent != 0).then_some(result)
+}
+
+fn key(app: &Target, p: &Value) -> Action {
+    let vk = p["vk"]
+        .as_u64()
+        .and_then(|n| u32::try_from(n).ok())
+        .ok_or(UNAVAILABLE)?;
+    if [VK_SHIFT, VK_CONTROL, VK_MENU, VK_LWIN, VK_RWIN]
+        .into_iter()
+        .any(|modifier| unsafe { GetAsyncKeyState(i32::from(modifier)) } < 0)
+    {
+        return Err("A modifier key is held. Try again once it is released.");
+    }
+    let mut info = GUITHREADINFO {
+        cbSize: mem::size_of::<GUITHREADINFO>() as u32,
+        ..Default::default()
+    };
+    let tid = unsafe { GetWindowThreadProcessId(app.window, ptr::null_mut()) };
+    if tid == 0 || unsafe { GetGUIThreadInfo(tid, &mut info) } == 0 {
+        return Err(UNAVAILABLE);
+    }
+    let to = if info.hwndFocus.is_null() {
+        app.window
+    } else {
+        info.hwndFocus
+    };
+    let scan = unsafe { MapVirtualKeyW(vk, MAPVK_VK_TO_VSC_EX) };
+    let flags = 1 | ((scan & 0xff) << 16) | (u32::from(scan & 0xff00 != 0) << 24);
+    app.post(to, WM_KEYDOWN, vk as usize, flags as isize)?;
+    post(to, WM_KEYUP, vk as usize, (flags | 0xc000_0000) as isize).map_err(|_| UNKNOWN)
+}

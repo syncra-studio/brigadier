@@ -149,12 +149,30 @@ pub(super) fn screenshot(
         _ => String::new(),
     };
     let Some(r) = region else {
+        #[cfg(windows)]
+        {
+            s.windows_capture = (|| {
+                let name = &found["window_bounds"];
+                let bounds = [
+                    name["x"].as_f64()?,
+                    name["y"].as_f64()?,
+                    name["width"].as_f64()?,
+                    name["height"].as_f64()?,
+                ];
+                let size = [full.0? as f64, full.1? as f64];
+                Some((s.window, bounds, size))
+            })();
+        }
         let fresh = fresh(data, s, &file, here);
         return Ok(format!(
             "Saved: {}{size}. `click --at X,Y` clicks a point of it.{fresh}",
             file.display()
         ));
     };
+    #[cfg(windows)]
+    {
+        s.windows_capture = None;
+    }
     // A part of the picture, cut in place (proposed).
     #[cfg(windows)]
     let n: Vec<u64> = r

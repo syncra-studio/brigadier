@@ -2,18 +2,23 @@
 //! or a menu item with [D922 D928].
 
 #[cfg(not(windows))]
+use super::Sess;
+#[cfg(not(windows))]
 use super::call;
 #[cfg(not(windows))]
 use super::diff::Control;
+#[cfg(not(windows))]
 use super::open::own;
 #[cfg(not(windows))]
 use super::open::{front, windows};
-use super::{Sess, Words, refuse};
+use super::{Words, refuse};
 use brigadier_frames::procs;
-use serde_json::{Value, json};
+use serde_json::Value;
 #[cfg(not(windows))]
-use std::path::Component;
-use std::path::{Path, PathBuf};
+use serde_json::json;
+use std::path::PathBuf;
+#[cfg(not(windows))]
+use std::path::{Component, Path};
 
 #[cfg(windows)]
 #[path = "apps_windows.rs"]
@@ -22,6 +27,7 @@ pub(super) mod windows_policy;
 pub(super) use windows_policy::{apps, find};
 
 /// An app with no window: its menus, which work by pid.
+#[cfg(not(windows))]
 pub(super) fn menu_bar(data: &Path, s: &Sess, here: &dyn Fn() -> bool) -> Result<String, Value> {
     Ok(format!(
         "{} has no window open. Its menus work without one: brigadier computer menu \"File > New\".\n{}",
@@ -32,6 +38,7 @@ pub(super) fn menu_bar(data: &Path, s: &Sess, here: &dyn Fn() -> bool) -> Result
 
 /// The app's menus, a line each; with `query`'s `a|b` words, only the items holding one, each as
 /// the path `menu` takes.
+#[cfg(not(windows))]
 pub(super) fn menus(
     data: &Path,
     s: &Sess,

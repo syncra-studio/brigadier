@@ -234,7 +234,9 @@ pub fn idle(kind: u32) -> f64 {
 }
 /// kCGAnyInputEventType, kCGEventLeftMouseDown, kCGEventFlagsChanged.
 pub const ANY: u32 = u32::MAX;
+#[cfg(not(windows))]
 pub(super) const CLICK: u32 = 1;
+#[cfg(not(windows))]
 pub(super) const MODIFIER: u32 = 12;
 
 #[cfg(not(target_os = "macos"))]

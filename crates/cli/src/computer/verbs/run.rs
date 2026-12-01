@@ -2,6 +2,7 @@
 //! and answers each step's line, then one diff for the whole run.
 
 use super::diff::{Seen, baseline, changes};
+#[cfg(not(windows))]
 use super::window::shows;
 use super::{SESSIONS, Words, asks, lock, refuse, verb, words};
 use serde_json::Value;
@@ -42,16 +43,21 @@ pub(super) fn run(
         lock(&SESSIONS).insert(me.to_string(), s);
     }
     batch(me, true);
-    let (mut lines, mut typed) = (vec![], None);
+    let mut lines = vec![];
+    #[cfg(not(windows))]
+    let mut typed = None;
     for (i, step) in steps.iter().enumerate() {
         let mut args = vec!["computer".to_string()];
         args.extend(step.iter().cloned());
         if let (Some(text), "type") = (w.values.get("--stdin"), verbs[i]) {
             args.extend(["--stdin".into(), text.to_string()]);
-            typed = step
-                .get(1)
-                .and_then(|n| n.trim_matches(['[', ']']).parse::<u64>().ok())
-                .zip(Some(*text));
+            #[cfg(not(windows))]
+            {
+                typed = step
+                    .get(1)
+                    .and_then(|n| n.trim_matches(['[', ']']).parse::<u64>().ok())
+                    .zip(Some(*text));
+            }
         }
         let done = words(&args).and_then(|sw| verb(data, me, &sw, rows, here));
         match done {
@@ -70,11 +76,15 @@ pub(super) fn run(
         return Ok(lines.join("\n"));
     }
     let (seen, diff) = changes(data, me, &mut s, here);
+    let verdict: String = match seen {
+        Seen::No => "No change seen. Read again, or try another way.".into(),
+        Seen::Unsure => "Sent; I can't tell what it changed.".into(),
+        Seen::Yes => "Change observed.".into(),
+    };
+    #[cfg(not(windows))]
     let verdict = match typed {
         Some((n, text)) if shows(&s, n, text) => format!("Done: [{n}] reads the text back."),
-        _ if seen == Seen::No => "No change seen. Read again, or try another way.".into(),
-        _ if seen == Seen::Unsure => "Sent; I can't tell what it changed.".into(),
-        _ => "Change observed.".into(),
+        _ => verdict,
     };
     lock(&SESSIONS).insert(me.to_string(), s);
     Ok(format!("{}\n{verdict}\n{diff}", lines.join("\n")))
