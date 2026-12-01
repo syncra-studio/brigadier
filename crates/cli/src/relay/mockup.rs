@@ -76,7 +76,7 @@ fn brief(what: &str, count: usize) -> String {
         _ => format!("{count} named variants ({})", LETTERS[..count].join(", ")),
     };
     format!(
-        "{what}\n\n[mockup] You draw the user's mockup of this change before it is built: {n}, the number the user picked, whatever number the change above names. Build each as a fixture page from this repo's own components with fake data, served by the project's dev server (start it with `brigadier preview` if it isn't running, so it stays up while the user looks), one page per variant; plain HTML pages only when the project has no dev server. Keep the fixture code apart from the app's real screens, and change no real screen yet. As each variant's page works, report it with its screenshot (a PNG): `brigadier mockup --round 1 --variant A --name \"<a name of two words or so>\" --why \"<one line: what it tries>\" --url <its page> --shot <png>`. Report every variant before you say anything about picking, then end your turn. The user sees them side by side as pictures in the mockup's tab, one live at a time. Before each step, tell the user in a few words what it is, so the tab doesn't sit silent: `brigadier mockup --doing \"Starting the dev server\"`, `--doing \"Drawing B\"`, `--doing \"Fixing your notes on A\"`. Their notes come as messages, each naming the round to report next; Use tells you which variant to wire in."
+        "{what}\n\n[mockup] You draw the user's mockup of this change before it is built: {n}, the number the user picked, whatever number the change above names. Build each as a fixture page from this repo's own components with fake data, served by the project's dev server (start it with `brigadier preview` if it isn't running, so it stays up while the user looks), one page per variant; plain HTML pages only when the project has no dev server. Keep the fixture code apart from the app's real screens, and change no real screen yet. As each variant's page works, report it with its screenshot (a PNG): `brigadier mockup --round 1 --variant A --name \"<a name of two words or so>\" --why \"<one line: what it tries>\" --url <its page> --shot <png>`. Report every variant before you say anything about picking, then end your turn: never sleep or poll waiting for the user. The user sees them side by side as pictures in the mockup's tab, one live at a time. Before each step, tell the user in a few words what it is, so the tab doesn't sit silent: `brigadier mockup --doing \"Starting the dev server\"`, `--doing \"Drawing B\"`, `--doing \"Fixing your notes on A\"`. Their notes come as messages, each naming the round to report next; Use tells you which variant to wire in."
     )
 }
 
@@ -352,6 +352,10 @@ fn report(data: &Path, me: &str, value: &dyn Fn(&str) -> Option<String>) -> io::
     all.push(v);
     all.sort_by_key(|x| x["letter"].as_str().unwrap_or("").to_string());
     let full = all.len() == letters.len();
+    // The reply names what's left, so the worker draws the card's count, not one a brief said instead.
+    let left: Vec<&str> = (letters.iter().copied())
+        .filter(|l| !all.iter().any(|x| x["letter"] == *l))
+        .collect();
     *list = all.into();
     if full {
         news(data, me, &mut m);
@@ -359,7 +363,17 @@ fn report(data: &Path, me: &str, value: &dyn Fn(&str) -> Option<String>) -> io::
     }
     workers::write_json(&file(data, me), &m)?;
     let held = crate::preview::unheld(data, me, url.as_deref());
-    Ok(json!({"ok": true, "text": format!("Variant {letter} shows in the user's tab.{held}")}))
+    let next = if full {
+        " Every variant is in: end your turn now. The user's notes and pick come as new messages; never sleep or poll for them.".to_string()
+    } else {
+        format!(
+            " The user picked {count}: draw and report {} next, whatever number your brief named, then end your turn.",
+            left.join(" and ")
+        )
+    };
+    Ok(
+        json!({"ok": true, "text": format!("Variant {letter} shows in the user's tab.{held}{next}")}),
+    )
 }
 
 /// The mockup has news for the user, a round drawn or its pick built: its tab's dot and
