@@ -61,7 +61,7 @@ function openSession(id: string): void {
 }
 
 function setMenu(): void {
-  if (icons) tray?.setImage(using || needs > 0 ? icons.using : icons.idle);
+  if (icons) tray?.setImage(using || (needs > 0 && process.platform !== "win32") ? icons.using : icons.idle);
   if (process.platform === "darwin") tray?.setTitle(needs > 0 ? String(needs) : "", { fontType: "monospacedDigit" });
   const computer = using;
   tray?.setContextMenu(
@@ -112,7 +112,8 @@ export function serveTray(): void {
     if (process.platform === "darwin") icons = { idle: icon("tray.png"), using: icon("tray-active.png") };
     else {
       const own = nativeImage.createFromPath(process.platform === "linux" ? path.join(__dirname, "../icons/tray-linux.png") : OWN_ICON);
-      icons = { idle: own, using: own };
+      const active = process.platform === "win32" ? nativeImage.createFromPath(path.join(__dirname, "../icons/tray-win-active.ico")) : own;
+      icons = { idle: own, using: active.isEmpty() ? own : active };
     }
     tray = new Tray(icons.idle);
     tray.setToolTip(app.getName());

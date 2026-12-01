@@ -147,6 +147,16 @@ export const COMPUTER_USE_ROWS = {
   web: { label: "Web pages in Brigadier's browser", description: "Agents open web pages in Brigadier's browser, not in yours, unless you name your browser in the chat.", section: "Options" },
 } as const;
 
+export const WINDOWS_COMPUTER_USE_ROWS = {
+  enable: {
+    ...COMPUTER_USE_ROWS.enable,
+    label: "Let sessions use apps on this computer",
+    description: "Apps run as administrator can't be controlled.",
+  },
+  cursor: COMPUTER_USE_ROWS.cursor,
+  web: COMPUTER_USE_ROWS.web,
+} as const;
+
 /** The Computer use page's other words: its one state line, its steps' and Test screen access's [C91] (proposed). */
 export const COMPUTER_USE_WORDS = {
   off: "Computer use is off.",
@@ -155,6 +165,7 @@ export const COMPUTER_USE_WORDS = {
   absent: "This build of Brigadier has no Brigadier Computer Use, so sessions can't use apps here.",
   next: { accessibility: "Next: allow Accessibility below.", screenRecording: "Next: allow Screen Recording below." },
   ready: "Ready. Sessions can see and control apps on this Mac.",
+  windowsReady: "Ready. Sessions can see and control apps on this computer.",
   retry: "Try again",
   allowed: "Allowed",
   allow: "Allow…",

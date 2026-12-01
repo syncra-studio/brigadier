@@ -42,6 +42,7 @@ export const TOOL_LINES: [id: string, line: string][] = [
   ["research", "Search and read the web, with sources"],
   ["workers", "Split the job across workers in parallel"],
 ];
+export const WINDOWS_COMPUTER_TOOL_LINE = "Use the apps on this computer";
 
 /** The `/` menu's headings by kind, and what the menus say while empty. */
 export const KIND_HEADINGS = { command: "Commands", tool: "Tools", skill: "Skills", mcp: "MCP servers", prompt: "MCP prompts" } as const;

@@ -271,6 +271,10 @@ Elevated apps; locked session, remote desktop, secure desktop; `cua-driver.exe` 
 - Accept: `pnpm typecheck`; on this machine the page shows the switch, cursor and web pages rows; search finds only shown rows; the tray shows the dot, "Using your computer · <chat>", Stop and Open chat. Show the user the screen first (RULES.md).
 - macOS: the page with `darwin` renders and reads as before.
 
+- **Done.** Windows shows Computer use under “This computer” and offers `/computer` in the composer. Setup follows the helper's state, with the administrator note and no grant rows or screen test. Settings search uses the same Windows rows the page shows. The notification-area icon gets a dot while a chat holds the computer.
+- Checked on Windows with `brigadier show` and an isolated Vite preview using fixture replies. The enable switch went `ready` → `off` → `ready`; search found Show cursor and neither grant. The `darwin` preview showed “This Mac”, both grants, Test screen access, and the original `/computer` description. The Windows tray icon, menu text, Stop and Open chat callbacks were checked with an Electron stub. `cargo fmt --all --check`, Windows `cargo clippy --locked --offline --target x86_64-pc-windows-msvc -- -D warnings`, `pnpm typecheck`, and `pnpm build` passed.
+- Left for Job 8: include `app/main/icons/tray-win-active.ico` in the Windows file allowlist in `scripts/package` and verify the live Windows notification-area dot, Stop and Open chat in the packaged app. No real apps were driven for this UI job. The native macOS release pass is still due.
+
 ### Job 8: Package and release
 - Owns: `scripts/package`, `scripts/notices`, `.github/workflows/{release,ci}.yml`.
 - Do: fetch the pinned Windows zip; build `Brigadier-Computer-Use-<version>-x64-win.zip` (helper, driver, other exes only if job 1 shows they're needed, licences); sign both exes through SignPath when on; write `computer-use.json` before the installer is built and keep it through the `PREPACKAGED` step; publish the zip with the checksums; add `crates/computer/Cargo.toml` Windows dependencies to the licence check.

@@ -5,7 +5,7 @@ import { Archive, Cursor, Download, Globe, type IconProps, KeyboardShortcut, Plu
 import { BROWSER_ROWS, BrowserPage } from "./browser";
 import { BROWSER_IMPORT_ROWS, BrowserImportPage } from "./browser-import";
 import { ARCHIVED_ROWS, ArchivedPage } from "./archived";
-import { COMPUTER_USE_ROWS, ComputerUsePage } from "./computer-use";
+import { computerUseRows, ComputerUsePage } from "./computer-use";
 import { CONFIGURATION_ROWS, ConfigurationPage } from "./configuration";
 import { CONNECTIONS_ROWS, ConnectionsPage } from "./connections";
 import { GENERAL_ROWS, GeneralPage } from "./general";
@@ -49,9 +49,9 @@ export const SETTINGS_PAGES: readonly SettingsPageEntry[] = [
   { id: "shortcuts", label: "Keyboard shortcuts", icon: KeyboardShortcut, group: "Personal", component: ShortcutsPage, rows: SHORTCUTS_ROWS },
   { id: "routing", label: "Routing", formerly: ["Who does what"], icon: Shuffle, group: "Agents", component: RoutingSettings, rows: Object.values(ROUTING_ROWS) },
   { id: "providers", label: "Providers", formerly: ["Accounts", "Usage", "Switching"], icon: RobotHead, group: "Agents", component: ProvidersPage, rows: Object.values(PROVIDERS_ROWS) },
-  // The helper drives macOS apps through Accessibility: macOS only.
-  ...(window.brigadier?.platform === "darwin"
-    ? [{ id: "computerUse", label: "Computer Use", icon: Cursor, group: "Agents", component: ComputerUsePage, rows: Object.values(COMPUTER_USE_ROWS) } as const]
+  // The helper drives macOS apps through Accessibility and Windows apps through UI Automation.
+  ...(window.brigadier?.platform === "darwin" || window.brigadier?.platform === "win32"
+    ? [{ id: "computerUse", label: "Computer Use", icon: Cursor, group: "Agents", component: ComputerUsePage, rows: Object.values(computerUseRows) } as const]
     : []),
   { id: "browser", label: "Browser", icon: Globe, group: "Browser", component: BrowserPage, rows: Object.values(BROWSER_ROWS) },
   // Importing reads other browsers' profiles, each system's own way (crates/browser-data).

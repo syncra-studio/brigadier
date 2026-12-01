@@ -10,9 +10,10 @@ import { errorText, run } from "../onboarding/api";
 import { setSetting, useSettings } from "./api";
 import { useSave } from "./general";
 import { SettingsPage, SettingsSection } from "./parts";
-import { COMPUTER_USE_ROWS, COMPUTER_USE_WORDS } from "../../../shared/settings";
+import { COMPUTER_USE_ROWS, COMPUTER_USE_WORDS, WINDOWS_COMPUTER_USE_ROWS } from "../../../shared/settings";
 
-export { COMPUTER_USE_ROWS };
+const windows = window.brigadier?.platform === "win32";
+export const computerUseRows = windows ? WINDOWS_COMPUTER_USE_ROWS : COMPUTER_USE_ROWS;
 
 type Permission = "accessibility" | "screenRecording";
 type PermissionState = "granted" | "notGranted" | "unknown";
@@ -50,6 +51,7 @@ const askedOnce = (): Permission[] => JSON.parse(localStorage.getItem(ASKED) ?? 
 function stageOf(status: Status | null, wanted: boolean | null): Stage {
   if (wanted === false || (wanted === null && !status?.on)) return "off";
   if (!status || (wanted === true && (status.helper === "off" || status.helper === "failed"))) return "starting";
+  if (windows) return status.helper === "off" ? "starting" : status.helper;
   const grantsKnown = PERMISSIONS.every((each) => status[each] !== "unknown");
   if (status.helper !== "ready" && !(status.helper === "starting" && grantsKnown)) return status.helper === "off" ? "starting" : status.helper;
   if (!grantsKnown) return "starting";
@@ -130,7 +132,7 @@ export function ComputerUsePage() {
     setAsked(now);
     if (yes) setWaiting(true);
   };
-  const row = COMPUTER_USE_ROWS.enable;
+  const row = computerUseRows.enable;
   const cursor = COMPUTER_USE_ROWS.cursor;
   const web = COMPUTER_USE_ROWS.web;
   const noCursor = status?.noCursor ? `The cursor can't show in this build: ${status.noCursor}` : null;
@@ -151,9 +153,10 @@ export function ComputerUsePage() {
               <>
                 {/* The one line saying where setup stands, read out as it changes: a download's title once, its percent never. */}
                 <div role="status" className={bar ? "sr-only" : undefined}>
-                  {said}
+                  {windows && stage === "ready" ? WORDS.windowsReady : said}
                 </div>
                 {bar && <ProgressLine title={WORDS.downloading} done={status.done ?? 0} total={status.size!} meta={`${Math.floor(((status.done ?? 0) * 100) / status.size!)}%`} />}
+                {windows && <div>{row.description}</div>}
               </>
             }
             error={save.error ?? (stage === "failed" ? status?.error : null) ?? read.error}
@@ -165,7 +168,7 @@ export function ComputerUsePage() {
             )}
             <Switch aria-label={row.label} checked={stage !== "off"} onCheckedChange={toggle} />
           </SettingsRow>
-          {PERMISSIONS.map((permission) => (
+          {!windows && PERMISSIONS.map((permission) => (
               <PermissionRow
                 key={permission}
                 permission={permission}
