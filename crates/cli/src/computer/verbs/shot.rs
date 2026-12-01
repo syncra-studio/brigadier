@@ -1,7 +1,10 @@
 //! A picture of one window, its hash against the last so a stale one never passes as fresh, and
 //! a drag by its pixels [D2032].
 
+#[cfg(not(windows))]
 use super::typing::finder;
+#[cfg(windows)]
+use super::window::roles;
 use super::{Sess, call, refuse};
 use brigadier_core as core;
 use serde_json::{Value, json};
@@ -29,8 +32,29 @@ pub(super) fn drag(
     };
     let (a, b) = (frame(from)?, frame(to)?);
     let shot = json!({"pid": s.pid, "window_id": s.window, "session": me, "include_accessibility_tree": false});
+    #[cfg(windows)]
+    if roles::minimized(s.window) {
+        return Err(refuse(roles::MINIMIZED));
+    }
     let found = throwaway(shot, |shot| call(data, "get_window_state", shot, here))?;
     let bounds = &found["window_bounds"];
+    #[cfg(windows)]
+    let scale = |size: &str, image: &str| {
+        let size = bounds[size].as_f64().filter(|&v| v > 0.0)?;
+        Some(found[image].as_f64()? / size)
+    };
+    #[cfg(windows)]
+    let (Some(x), Some(y), Some(sx), Some(sy)) = (
+        bounds["x"].as_f64(),
+        bounds["y"].as_f64(),
+        scale("width", "screenshot_width"),
+        scale("height", "screenshot_height"),
+    ) else {
+        return Err(not_captured(&found));
+    };
+    #[cfg(windows)]
+    let at = |f: [f64; 4]| ((f[0] + f[2] / 2.0 - x) * sx, (f[1] + f[3] / 2.0 - y) * sy);
+    #[cfg(not(windows))]
     let (Some(x), Some(y), Some(scale)) = (
         bounds["x"].as_f64(),
         bounds["y"].as_f64(),
@@ -38,6 +62,7 @@ pub(super) fn drag(
     ) else {
         return Err(not_captured(&found));
     };
+    #[cfg(not(windows))]
     let at = |f: [f64; 4]| {
         (
             (f[0] + f[2] / 2.0 - x) * scale,
@@ -47,8 +72,12 @@ pub(super) fn drag(
     let ((fx, fy), (tx, ty)) = (at(a), at(b));
     // A file dragged in Finder, by its row, cell or name, means a drop; a pane's divider or a
     // slider means none [D129].
+    #[cfg(not(windows))]
     let item = |c: &&super::diff::Control| c.cell || ["AXRow", "AXCell"].contains(&c.role.as_str());
+    #[cfg(not(windows))]
     let drop = (s.controls.iter()).any(|c| c.n == from && item(&c)) && finder(s.pid);
+    #[cfg(windows)]
+    let drop = false;
     Ok(
         json!({"pid": s.pid, "window_id": s.window, "from_x": fx, "from_y": fy, "to_x": tx, "to_y": ty, "session": me, "drop": drop}),
     )
@@ -86,6 +115,10 @@ pub(super) fn screenshot(
             "Read a window first: brigadier computer read <app>.",
         ));
     }
+    #[cfg(windows)]
+    if roles::minimized(s.window) {
+        return Err(refuse(roles::MINIMIZED));
+    }
     let dir = core::session_dir(data, me).join("computer");
     fs::create_dir_all(&dir).map_err(|e| refuse(&e.to_string()))?;
     // After the highest number taken: the folder holds the calls log too, and a name is never reused.
@@ -95,7 +128,13 @@ pub(super) fn screenshot(
             .max()
             .unwrap_or(0)
     }) + 1;
+    #[cfg(windows)]
+    let file = dir.join(format!("{n}.png"));
+    #[cfg(not(windows))]
     let file = dir.join(format!("{n}.jpg"));
+    #[cfg(windows)]
+    let shot = json!({"pid": s.pid, "window_id": s.window, "session": me, "include_accessibility_tree": false, "include_screenshot": true, "screenshot_out_file": file, "max_dimension": 1280});
+    #[cfg(not(windows))]
     let shot = json!({"pid": s.pid, "window_id": s.window, "session": me, "include_accessibility_tree": false, "include_screenshot": true, "screenshot_out_file": file, "screenshot_format": "jpeg", "max_dimension": 1280});
     let found = call(data, "get_window_state", shot, here)?;
     if found["screenshot_file_path"].is_null() {
@@ -117,10 +156,19 @@ pub(super) fn screenshot(
         ));
     };
     // A part of the picture, cut in place (proposed).
+    #[cfg(windows)]
+    let n: Vec<u64> = r
+        .split(',')
+        .map(|v| v.trim().parse())
+        .collect::<Result<_, _>>()
+        .unwrap_or_default();
+    #[cfg(not(windows))]
     let n: Vec<u64> = (r.split(','))
         .filter_map(|v| v.trim().parse().ok())
         .collect();
     let [x, y, w, h] = n[..] else {
+        #[cfg(windows)]
+        let _ = fs::remove_file(&file);
         return Err(refuse(
             "--region takes X,Y,W,H in the picture's pixels: --region 0,0,640,400",
         ));
@@ -130,10 +178,13 @@ pub(super) fn screenshot(
         len == 0 || of.is_some_and(|of| at.saturating_add(len) > of)
     };
     if out(x, w, full.0) || out(y, h, full.1) {
+        #[cfg(windows)]
+        let _ = fs::remove_file(&file);
         return Err(refuse(&format!(
             "Couldn't cut that region: it must lie inside the picture{size}."
         )));
     }
+    #[cfg(not(windows))]
     let sips = |args: &str| {
         let cut = std::process::Command::new("sips")
             .args(args.split(' '))
@@ -141,9 +192,11 @@ pub(super) fn screenshot(
             .output();
         cut.is_ok_and(|o| o.status.success())
     };
+    #[cfg(not(windows))]
     let crop = |y: u64, x: u64| format!("--cropToHeightWidth {h} {w} --cropOffset {y} {x}");
     // sips reads a `0 0` offset as none and cuts the centre, and `0.0` as -1 [D930, D936]: the
     // top-left corner is cut as the bottom-right one of the picture turned round.
+    #[cfg(not(windows))]
     let cut = match (x, y, full) {
         (0, 0, (Some(fw), Some(fh))) if (fw, fh) == (w, h) => true,
         (0, 0, (Some(fw), Some(fh))) => {
@@ -152,7 +205,11 @@ pub(super) fn screenshot(
         (0, 0, _) => false,
         _ => sips(&crop(y, x)),
     };
+    #[cfg(windows)]
+    let cut = crop_png(&file, [x, y, w, h]);
     if !cut {
+        #[cfg(windows)]
+        let _ = fs::remove_file(&file);
         return Err(refuse("Couldn't cut that region."));
     }
     // The hash is of the part saved, so two regions of one picture never read as the same.
@@ -161,6 +218,44 @@ pub(super) fn screenshot(
         "Saved: {} ({w}×{h}), the part at {x},{y} of the window's picture{size}. `click --at X,Y` takes the whole picture's pixels: add {x},{y}.{fresh}",
         file.display()
     ))
+}
+
+#[cfg(windows)]
+fn crop_png(file: &Path, region: [u64; 4]) -> bool {
+    use std::os::windows::process::CommandExt;
+    use windows_sys::Win32::System::Threading::CREATE_NO_WINDOW;
+
+    let Some(root) = std::env::var_os("SystemRoot") else {
+        return false;
+    };
+    let program = Path::new(&root).join(r"System32\WindowsPowerShell\v1.0\powershell.exe");
+    let cut = file.with_extension("crop.png");
+    let region = region.map(|n| n.to_string()).join(",");
+    let script = r"
+        $ErrorActionPreference = 'Stop'
+        Add-Type -AssemblyName System.Drawing
+        $x, $y, $w, $h = $env:BRIGADIER_SHOT_REGION.Split(',')
+        $rect = [Drawing.Rectangle]::new([int]$x, [int]$y, [int]$w, [int]$h)
+        $image = [Drawing.Bitmap]::new($env:BRIGADIER_SHOT_FROM)
+        try {
+            $crop = $image.Clone($rect, $image.PixelFormat)
+            try { $crop.Save($env:BRIGADIER_SHOT_TO, [Drawing.Imaging.ImageFormat]::Png) }
+            finally { $crop.Dispose() }
+        } finally { $image.Dispose() }
+    ";
+    let ok = std::process::Command::new(program)
+        .args(["-NoProfile", "-NonInteractive", "-Command", script])
+        .creation_flags(CREATE_NO_WINDOW)
+        .env("BRIGADIER_SHOT_REGION", region)
+        .env("BRIGADIER_SHOT_FROM", file)
+        .env("BRIGADIER_SHOT_TO", &cut)
+        .output()
+        .is_ok_and(|o| o.status.success())
+        && fs::rename(&cut, file).is_ok();
+    if !ok {
+        let _ = fs::remove_file(cut);
+    }
+    ok
 }
 
 /// Whether a picture can be trusted: its hash against the last one's, and whether the window was
@@ -185,19 +280,34 @@ fn fresh(data: &Path, s: &mut Sess, file: &Path, here: &dyn Fn() -> bool) -> Str
     s.shot = Some((s.window, hash.clone()));
     let mut out = format!(" Hash {hash}.");
     if same {
+        #[cfg(windows)]
+        out.push_str(match changed {
+            true => " Same picture as your last screenshot, although the window changed. The picture may be stale. Read the window for its current state.",
+            false => " Same picture as your last screenshot.",
+        });
+        #[cfg(not(windows))]
         out.push_str(match changed {
             true => " Same picture as your last screenshot, though the window changed since: it's stale. Trust your read, not this picture.",
             false => " Same picture as your last screenshot.",
         });
     }
+    #[cfg(not(windows))]
     if let Some(why) = hidden(data, s, here) {
         out.push_str(&format!(" {why}: an app such as Chrome stops painting a window then, so this picture may be stale or blank. Your read is current."));
+    }
+    #[cfg(windows)]
+    {
+        let _ = (data, here);
+        if covered(s.window) {
+            out.push_str(" Another window covers this one. The picture may be stale or blank.");
+        }
     }
     out
 }
 
 /// The window is off this Space, or wholly under one window of another app.
 // shortcut: one window must cover it alone; two side by side that cover it together aren't seen.
+#[cfg(not(windows))]
 fn hidden(data: &Path, s: &Sess, here: &dyn Fn() -> bool) -> Option<String> {
     let all = call(data, "list_windows", json!({"on_screen_only": false}), here).ok()?;
     let all = all["windows"].as_array()?;
@@ -233,11 +343,59 @@ fn hidden(data: &Path, s: &Sess, here: &dyn Fn() -> bool) -> Option<String> {
     Some(format!("{}'s window is covered by {by}'s", s.app))
 }
 
+#[cfg(windows)]
+fn covered(window: u64) -> bool {
+    use windows_sys::Win32::Foundation::{HWND, RECT};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        GW_HWNDPREV, GWL_EXSTYLE, GetWindow, GetWindowLongW, GetWindowRect, IsIconic,
+        IsWindowVisible, WS_EX_TRANSPARENT,
+    };
+
+    unsafe {
+        let mut above = window as HWND;
+        let mut mine = RECT::default();
+        if GetWindowRect(above, &mut mine) == 0 {
+            return false;
+        }
+        // A single window must cover it. Ignore the driver's transparent cursor overlay.
+        for _ in 0..256 {
+            above = GetWindow(above, GW_HWNDPREV);
+            if above.is_null() {
+                break;
+            }
+            let mut other = RECT::default();
+            if IsWindowVisible(above) != 0
+                && IsIconic(above) == 0
+                && GetWindowLongW(above, GWL_EXSTYLE) as u32 & WS_EX_TRANSPARENT == 0
+                && GetWindowRect(above, &mut other) != 0
+                && other.left <= mine.left
+                && other.top <= mine.top
+                && other.right >= mine.right
+                && other.bottom >= mine.bottom
+            {
+                return true;
+            }
+        }
+    }
+    false
+}
+
 /// A capture the driver couldn't make or place, in its own words.
 fn not_captured(found: &Value) -> Value {
+    #[cfg(windows)]
+    {
+        if found["window_id"].as_u64().is_some_and(roles::minimized) {
+            return refuse(roles::MINIMIZED);
+        }
+        refuse(
+            "Couldn't capture the window. If it is covered or minimized, ask the user to uncover or restore it, then try again.",
+        )
+    }
+    #[cfg(not(windows))]
     let why = found["screenshot_error"]["code"]
         .as_str()
         .unwrap_or("no picture came back");
+    #[cfg(not(windows))]
     refuse(&format!(
         "Couldn't capture the window: {why}. Read it again."
     ))

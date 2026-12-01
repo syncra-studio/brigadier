@@ -2,11 +2,15 @@
 //! Cua's own `since` read, and the app's windows that opened or closed, never an empty list [D2032].
 
 use super::open::windows;
-use super::window::{
-    chromium, in_cells, learn, mask, no_page, page_missing, read, row, state_args, tidy, unresolved,
-};
+#[cfg(windows)]
+use super::window::roles;
+use super::window::{chromium, learn, no_page, page_missing, read, row, state_args};
+#[cfg(not(windows))]
+use super::window::{in_cells, mask, tidy, unresolved};
 use super::{Sess, Words, call};
-use serde_json::{Value, json};
+use serde_json::Value;
+#[cfg(not(windows))]
+use serde_json::json;
 use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::Path;
@@ -37,6 +41,11 @@ pub(super) fn baseline(data: &Path, s: &mut Sess, here: &dyn Fn() -> bool) {
 /// window that comes and goes, and it moved the count and the default window [D2032].
 pub(super) fn live(data: &Path, s: &Sess, here: &dyn Fn() -> bool) -> Result<Vec<Value>, Value> {
     let mut all = windows(data, s.pid, here)?;
+    #[cfg(windows)]
+    {
+        all.sort_by_key(|w| (w["minimized"] == true, w["z_index"].as_i64().unwrap_or(0)));
+    }
+    #[cfg(not(windows))]
     if all.len() > 1 {
         // Titled ones too, as a "Loading" window can be empty. The probe has no session, so the
         // next diff's base stays.
@@ -82,6 +91,9 @@ pub(super) fn changes(
     let now = titles(data, s, here);
     let name = |t: &str| match t {
         "" => "untitled".to_string(),
+        #[cfg(windows)]
+        t => roles::quoted(t),
+        #[cfg(not(windows))]
         t => format!("\"{t}\""),
     };
     let mut wins: Vec<String> = (now.iter())
@@ -153,9 +165,15 @@ pub(super) struct Control {
 }
 
 pub(super) fn controls(found: &Value) -> Vec<Control> {
+    #[cfg(not(windows))]
     let md = found["tree_markdown"].as_str().unwrap_or("");
+    #[cfg(not(windows))]
     let (rows, cells) = (reads(md), in_cells(md));
+    #[cfg(windows)]
+    let rows = reads(&roles::tree(found, true));
     let all = found["elements"].as_array().into_iter().flatten();
+    #[cfg(windows)]
+    let all = all.filter(|e| !roles::secure(e));
     all.map(|e| {
         let s = |k: &str| e[k].as_str().unwrap_or("").to_string();
         let f = e["frame"].as_object();
@@ -168,7 +186,10 @@ pub(super) fn controls(found: &Value) -> Vec<Control> {
             on,
             at: f.map(|f| ["x", "y"].map(|k| f.get(k).and_then(Value::as_f64).unwrap_or(0.0))),
             reads: (rows.get(&n).cloned()).unwrap_or_default(),
+            #[cfg(not(windows))]
             cell: cells.contains(&n),
+            #[cfg(windows)]
+            cell: false,
         }
     })
     .collect()
@@ -217,6 +238,10 @@ fn controls_changed(
     whole: Option<Value>,
     here: &dyn Fn() -> bool,
 ) -> (Vec<String>, bool, bool) {
+    #[cfg(windows)]
+    if roles::minimized(s.window) || roles::msaa(s.window) {
+        return (vec![], false, false);
+    }
     let mut args = state_args(s, "");
     if let Some(a) = args.as_object_mut() {
         a.remove("session");
@@ -270,7 +295,10 @@ fn said(was: &[Control], now: &[Control], seen: Seen) -> (Vec<String>, bool) {
                 };
                 picked.push((
                     c.n,
+                    #[cfg(not(windows))]
                     format!("~ [{}] {} \"{}\": {line}", c.n, c.role, c.name),
+                    #[cfg(windows)]
+                    format!("~ [{}] {} {}: {line}", c.n, c.role, roles::quoted(&c.name)),
                 ));
                 return false;
             }
@@ -321,6 +349,15 @@ fn rows_changed(
     s: &mut Sess,
     here: &dyn Fn() -> bool,
 ) -> (Seen, String, Option<Value>) {
+    #[cfg(windows)]
+    {
+        if roles::minimized(s.window) {
+            return (Seen::Unsure, roles::MINIMIZED.into(), None);
+        }
+        if roles::msaa(s.window) {
+            return (Seen::Unsure, roles::MSAA.into(), None);
+        }
+    }
     let mut args = state_args(s, me);
     // The last read, named: a second look diffs against it too, not against the first look.
     args["since"] = match s.snapshot.is_empty() {
@@ -357,6 +394,7 @@ fn rows_changed(
         };
     };
     learn(s, &found);
+    #[cfg(not(windows))]
     let outside = |n: &Value| {
         format!(
             "Changed, but outside what I can diff ({} added, {} changed, {} removed by the driver's count): read again.",
@@ -371,6 +409,9 @@ fn rows_changed(
             None,
         ),
         Some("no_change") => (Seen::No, NO_CHANGE.into(), None),
+        #[cfg(windows)]
+        Some("diff") => windows_diff(s, &found),
+        #[cfg(not(windows))]
         Some("diff") => {
             let diff = found["tree_diff"].as_str().unwrap_or("");
             s.moved |= diff.contains("\nreindexed:");
@@ -394,14 +435,22 @@ fn rows_changed(
         // Most of it changed (a page loaded): the window as it is now.
         Some("too_much_changed" | "diff_too_large") => {
             (s.secure, s.values, s.moved, s.address) = Default::default();
+            #[cfg(not(windows))]
             learn(s, &found);
+            #[cfg(windows)]
+            let tree = new_windows_tree(s, &found);
+            #[cfg(not(windows))]
             let tree = tidy(&mask(found["tree_markdown"].as_str().unwrap_or(""), &s.secure));
             (Seen::Yes, format!("Most of the window changed; it reads now:\n{tree}"), Some(found))
         }
         // No baseline to compare: the window as it is now, never called a change.
         _ => {
             (s.secure, s.values, s.moved, s.address) = Default::default();
+            #[cfg(not(windows))]
             learn(s, &found);
+            #[cfg(windows)]
+            let tree = new_windows_tree(s, &found);
+            #[cfg(not(windows))]
             let tree = tidy(&mask(found["tree_markdown"].as_str().unwrap_or(""), &s.secure));
             match tree.trim().is_empty() {
                 true => (Seen::Unsure, "I couldn't compare it with before, and the window reads empty now: read again.".into(), Some(found)),
@@ -409,4 +458,34 @@ fn rows_changed(
             }
         }
     }
+}
+
+#[cfg(windows)]
+fn new_windows_tree(s: &mut Sess, found: &Value) -> String {
+    s.frames.clear();
+    s.items.clear();
+    s.web = None;
+    s.moved = true;
+    learn(s, found);
+    roles::tree(found, true)
+}
+
+#[cfg(windows)]
+fn windows_diff(s: &mut Sess, found: &Value) -> (Seen, String, Option<Value>) {
+    let count = |key: &str| found["diff_counts"][key].as_u64().unwrap_or(0);
+    let (added, changed, removed) = (count("added"), count("changed"), count("removed"));
+    let rows = found["elements"]
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or_default();
+    let mut text = format!("Changed: {added} added, {changed} changed, {removed} removed.");
+    for e in rows.iter().take(TOP) {
+        text.push_str("\n~ ");
+        text.push_str(&roles::row(e));
+    }
+    s.moved |= added != 0 || removed != 0;
+    if s.moved || rows.is_empty() || rows.len() > TOP {
+        text.push_str("\nRead again for the current rows and numbers.");
+    }
+    (Seen::Yes, text, None)
 }

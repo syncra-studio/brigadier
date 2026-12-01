@@ -1,16 +1,26 @@
 //! One window as the agent reads it: its rows with password fields hidden, what changed since the
 //! last read (Cua's own `since`), and a picture of it.
 
+use super::SECURE;
+#[cfg(not(windows))]
 use super::apps::{menu_bar, menus};
 use super::diff::{controls, live};
-use super::open::{own, windows};
-use super::{FULL, ROWS, SECURE, Sess, Words, call, lock, refuse};
+#[cfg(not(windows))]
+use super::open::own;
+use super::open::windows;
+use super::{FULL, ROWS, Sess, Words, call, lock, refuse};
 use serde_json::{Value, json};
-use std::collections::{HashMap, HashSet};
+#[cfg(not(windows))]
+use std::collections::HashMap;
+use std::collections::HashSet;
 use std::path::Path;
 use std::sync::{LazyLock, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
+
+#[cfg(windows)]
+#[path = "roles.rs"]
+pub(super) mod roles;
 
 /// Below this many elements a window reads as thin.
 const THIN: u64 = 12;
@@ -20,6 +30,7 @@ const THIN_WAIT: Duration = Duration::from_secs(3);
 static ASKED: LazyLock<Mutex<HashSet<i64>>> = LazyLock::new(Mutex::default);
 
 /// Whether an app is built on Chromium or Electron, by pid.
+#[cfg(not(windows))]
 static CHROMIUM: LazyLock<Mutex<HashMap<i64, bool>>> = LazyLock::new(Mutex::default);
 /// Chrome turns its page tree on 2 s after the last ask, and Cua asks again on each read until the
 /// tree is there (Chrome answers -25208, which Cua doesn't count): reads closer together than this
@@ -30,6 +41,7 @@ static PAGED: LazyLock<Mutex<HashSet<i64>>> = LazyLock::new(Mutex::default);
 
 /// By the app's own files: AXManualAccessibility is Electron's alone, Chrome and Dia refuse it as
 /// a native app does (-25205) [D2032]. Their tree is asked on once.
+#[cfg(not(windows))]
 pub(super) fn chromium(data: &Path, pid: i64, here: &dyn Fn() -> bool) -> bool {
     if let Some(&c) = lock(&CHROMIUM).get(&pid) {
         return c;
@@ -50,7 +62,13 @@ pub(super) fn chromium(data: &Path, pid: i64, here: &dyn Fn() -> bool) -> bool {
     files
 }
 
+#[cfg(windows)]
+pub(super) fn chromium(_data: &Path, pid: i64, _here: &dyn Fn() -> bool) -> bool {
+    roles::chromium(pid)
+}
+
 /// Chromium's ICU data sits in the app's one framework; a web app Chrome installed is its loader.
+#[cfg(not(windows))]
 fn built_on_chromium(exe: &Path) -> bool {
     if exe.file_name().is_some_and(|n| n == "app_mode_loader") {
         return true;
@@ -77,6 +95,7 @@ pub(super) fn row(line: &str) -> Option<u64> {
 }
 
 /// Rows with a password field never print its value.
+#[cfg(not(windows))]
 pub(super) fn mask(md: &str, secure: &HashSet<u64>) -> String {
     let hide = |line: &str| -> String {
         if !row(line).is_some_and(|n| secure.contains(&n)) {
@@ -92,11 +111,17 @@ pub(super) fn mask(md: &str, secure: &HashSet<u64>) -> String {
 
 /// Keeps what a read says of its rows: password fields and frames, by number.
 pub(super) fn learn(s: &mut Sess, found: &Value) {
+    #[cfg(windows)]
+    let browser = roles::chromium(s.pid);
     for e in found["elements"].as_array().into_iter().flatten() {
         let Some(n) = e["element_index"].as_u64() else {
             continue;
         };
-        match e["subrole"] == SECURE {
+        #[cfg(not(windows))]
+        let secure = e["subrole"] == SECURE;
+        #[cfg(windows)]
+        let secure = roles::secure(e);
+        match secure {
             true => drop(s.secure.insert(n)),
             false => drop(s.secure.remove(&n)),
         }
@@ -104,6 +129,7 @@ pub(super) fn learn(s: &mut Sess, found: &Value) {
             Some(v) => drop(s.values.insert(n, v.to_string())),
             None => drop(s.values.remove(&n)),
         }
+        #[cfg(not(windows))]
         match (e["role"].as_str(), e["label"].as_str()) {
             (Some("AXMenuItem"), Some(name)) => drop(s.items.insert(n, name.to_string())),
             // shortcut: Chromium's and Safari's English names; add others as an agent meets them.
@@ -115,9 +141,40 @@ pub(super) fn learn(s: &mut Sess, found: &Value) {
             }
             _ => drop(s.items.remove(&n)),
         }
+        #[cfg(windows)]
+        {
+            s.items.remove(&n);
+            if secure {
+                s.frames.remove(&n);
+                if s.address == Some(n) {
+                    s.address = None;
+                }
+                continue;
+            }
+            let chrome = e["in_web_content"] != true;
+            if e["role"] == "MenuItem"
+                && chrome
+                && let Some(name) = e["label"].as_str()
+            {
+                s.items.insert(n, name.to_string());
+            }
+            if browser
+                && e["role"] == "Edit"
+                && chrome
+                && e["label"]
+                    .as_str()
+                    .is_some_and(|name| name.to_ascii_lowercase().starts_with("address and search"))
+            {
+                s.address = Some(n);
+            }
+        }
         if let Some(f) = e["frame"].as_object() {
             let f = ["x", "y", "w", "h"].map(|k| f.get(k).and_then(Value::as_f64).unwrap_or(0.0));
-            if e["role"] == "AXWebArea" {
+            #[cfg(not(windows))]
+            let web = e["role"] == "AXWebArea";
+            #[cfg(windows)]
+            let web = browser && e["role"] == "Document" && e["in_web_content"] != true;
+            if web {
                 s.web = Some(f);
             }
             s.frames.insert(n, f);
@@ -130,6 +187,7 @@ pub(super) fn learn(s: &mut Sess, found: &Value) {
 
 /// The text fields whose parent row is an AXCell, by number, from the tree's indents. Finder's
 /// open rename field is none of them: it reads outside the window.
+#[cfg(not(windows))]
 pub(super) fn in_cells(md: &str) -> HashSet<u64> {
     let (mut open, mut cells): (Vec<(usize, &str)>, _) = (vec![], HashSet::new());
     for line in md.lines() {
@@ -150,8 +208,17 @@ pub(super) fn in_cells(md: &str) -> HashSet<u64> {
     cells
 }
 
+#[cfg(windows)]
+pub(super) fn in_cells(_md: &str) -> HashSet<u64> {
+    HashSet::new()
+}
+
 /// A control's value: the driver gives an empty field's placeholder as one.
 pub(super) fn value(e: &Value) -> Option<&str> {
+    #[cfg(windows)]
+    if roles::secure(e) {
+        return None;
+    }
     e["value"].as_str().filter(|v| e["placeholder"] != *v)
 }
 
@@ -167,6 +234,7 @@ pub(super) fn state_args(s: &Sess, me: &str) -> Value {
 }
 
 /// The window's rows less its menu bar's: a search for a page's word met History and Log Out.
+#[cfg(not(windows))]
 fn content(md: &str) -> String {
     let mut bar: Option<usize> = None;
     let rows = md.lines().filter(|line| {
@@ -223,7 +291,14 @@ pub(super) fn read(
 ) -> Result<String, Value> {
     let all = live(data, s, here)?;
     if all.is_empty() {
+        #[cfg(windows)]
+        if roles::minimized(s.window) {
+            return Err(refuse(roles::MINIMIZED));
+        }
         (s.window, s.snapshot, s.secure, s.frames) = Default::default();
+        #[cfg(windows)]
+        return Ok(format!("{} has no window open.", s.app));
+        #[cfg(not(windows))]
         // A query searches a window's content; the menu bar only when asked, as with a window.
         return match (w.values.get("--query"), w.flags.contains("--menus")) {
             (None, _) => menu_bar(data, s, here),
@@ -241,8 +316,20 @@ pub(super) fn read(
         Some(n) => match all.iter().position(|w| n.parse() == Ok(id(w))) {
             Some(i) => Some(i + 1),
             None => {
+                #[cfg(not(windows))]
                 let list: Vec<String> = (all.iter())
                     .map(|w| format!("{} \"{}\"", id(w), w["title"].as_str().unwrap_or("")))
+                    .collect();
+                #[cfg(windows)]
+                let list: Vec<String> = all
+                    .iter()
+                    .map(|w| {
+                        format!(
+                            "{} {}",
+                            id(w),
+                            roles::quoted(w["title"].as_str().unwrap_or(""))
+                        )
+                    })
                     .collect();
                 return Err(refuse(&format!(
                     "{} has no window {n}; its windows by id: {}.",
@@ -270,6 +357,18 @@ pub(super) fn read(
     let (mut nth, mut found, want) = (0, Value::Null, s.window);
     for &i in &order {
         s.window = all[i]["window_id"].as_u64().unwrap_or(0);
+        #[cfg(windows)]
+        {
+            if all[i]["minimized"] == true || roles::minimized(s.window) {
+                return Err(refuse(roles::MINIMIZED));
+            }
+            if roles::msaa(s.window) {
+                (
+                    s.snapshot, s.secure, s.frames, s.controls, s.values, s.items, s.address, s.web,
+                ) = Default::default();
+                return Ok(roles::MSAA.into());
+            }
+        }
         (nth, found) = (
             i + 1,
             call(data, "get_window_state", state_args(s, me), here)?,
@@ -290,6 +389,9 @@ pub(super) fn read(
         windows(data, s.pid, here)?.is_empty()
     } {
         (s.window, s.snapshot, s.secure, s.frames) = Default::default();
+        #[cfg(windows)]
+        return Ok(format!("{} has no window open.", s.app));
+        #[cfg(not(windows))]
         return menu_bar(data, s, here);
     }
     let window = &all[nth - 1];
@@ -317,11 +419,23 @@ pub(super) fn read(
     }
     let pageless = page_missing(&found) && chromium(data, s.pid, here);
     (s.secure, s.frames, s.values, s.moved, s.address) = Default::default();
+    #[cfg(windows)]
+    {
+        s.items.clear();
+        s.web = None;
+        if roles::msaa(s.window) {
+            return Err(refuse(roles::MSAA));
+        }
+    }
     learn(s, &found);
     s.controls = controls(&found);
+    #[cfg(not(windows))]
     let tree = found["tree_markdown"].as_str().unwrap_or("");
     // The window's own title, as accessibility gives it: the listed one is often empty.
+    #[cfg(not(windows))]
     let named = (tree.split("AXWindow \"").nth(1)).and_then(|t| t.split('"').next());
+    #[cfg(windows)]
+    let named = found["window_title"].as_str().filter(|t| !t.is_empty());
     let title = (window["title"].as_str())
         .filter(|t| !t.is_empty())
         .or(named)
@@ -329,6 +443,7 @@ pub(super) fn read(
     let total = found["total_element_count"].as_u64().unwrap_or(0);
     // The window's content only: the menu bar's items drowned a page's rows [D2032].
     let menus_too = w.flags.contains("--menus");
+    #[cfg(not(windows))]
     let mut shown = match &s.query {
         Some(q) => match filter(
             &if menus_too {
@@ -345,6 +460,7 @@ pub(super) fn read(
         },
         None => tree.to_string(),
     };
+    #[cfg(not(windows))]
     if menus_too {
         let items = menus(data, s, s.query.as_deref(), here)?;
         shown.push_str(&match items.is_empty() {
@@ -352,6 +468,35 @@ pub(super) fn read(
             false => format!("\nThe menu bar:\n{}", items.join("\n")),
         });
     }
+    #[cfg(windows)]
+    let shown = {
+        let tree = roles::tree(&found, s.query.is_none() || menus_too);
+        match &s.query {
+            Some(q) => match filter(&tree, q) {
+                rows if rows.is_empty() => "No row matched. Try another word, use --menus to include menu items, or read without --query.".into(),
+                rows => rows,
+            },
+            None => tree,
+        }
+    };
+    #[cfg(windows)]
+    let app = if Path::new(&s.app)
+        .file_stem()
+        .is_some_and(|n| n.eq_ignore_ascii_case("ApplicationFrameHost"))
+    {
+        roles::hosted_app(s.window).unwrap_or_else(|| s.app.clone())
+    } else {
+        s.app.clone()
+    };
+    #[cfg(windows)]
+    let mut text = format!(
+        "{} · {} · --window {} ({nth} of {}) · {total} elements\n{shown}",
+        roles::quoted(&app),
+        roles::quoted(title),
+        s.window,
+        all.len(),
+    );
+    #[cfg(not(windows))]
     let mut text = format!(
         "{} · \"{title}\" · --window {} ({nth} of {}) · {total} elements\n{}",
         s.app,
@@ -386,6 +531,9 @@ fn rows_of(found: &Value) -> impl Iterator<Item = &Value> {
 
 /// Whether the read holds a page: its web area, or something in one.
 pub(super) fn paged(found: &Value) -> bool {
+    #[cfg(windows)]
+    return rows_of(found).any(|e| e["role"] == "Document" || e["in_web_content"] == true);
+    #[cfg(not(windows))]
     rows_of(found).any(|e| e["role"] == "AXWebArea" || e["in_web_content"] == true)
 }
 
@@ -399,6 +547,7 @@ pub(super) fn page_missing(found: &Value) -> bool {
 /// shortcut: an app's own window that isn't a dialog reads as a page that can't be read; a dialog
 /// with its own buttons round an unread page, or a sheet over one, reads as whole. Nothing in a read
 /// tells them apart; a sheet is answered before the page under it can be used.
+#[cfg(not(windows))]
 fn dialog(found: &Value) -> bool {
     const BAR: [&str; 4] = [
         "AXCloseButton",
@@ -417,10 +566,23 @@ fn dialog(found: &Value) -> bool {
         && has("AXButton", &|s| !BAR.contains(&s))
 }
 
+#[cfg(windows)]
+fn dialog(found: &Value) -> bool {
+    found["window_id"].as_u64().is_some_and(roles::dialog)
+}
+
 /// Why a Chromium window may hold no page, and what to do instead [D2032].
+#[cfg(not(windows))]
 pub(super) fn no_page(app: &str) -> String {
     format!(
         "A page that loads, or is first read, while its window is covered or on another Space can't be read: open a web page with `brigadier browser open <url>` instead. If {app}'s window is on screen, wait 3 seconds, then read again: reads closer together put its page off."
+    )
+}
+
+#[cfg(windows)]
+pub(super) fn no_page(app: &str) -> String {
+    format!(
+        "If {app}'s window is minimized, ask the user to restore it. If the page is still loading, wait a few seconds and read again."
     )
 }
 
@@ -430,6 +592,7 @@ fn thin(found: &Value) -> bool {
 
 /// Rows without the driver's action lists, which Chromium fills with its own menus. A window's
 /// own text stays as it is: only the driver's words are said as ours, a row's after its list.
+#[cfg(not(windows))]
 pub(super) fn tidy(md: &str) -> String {
     let tidy_row = |line: &str| -> String {
         if !line.trim_start().starts_with(['-', '+', '~']) {
