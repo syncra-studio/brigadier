@@ -352,10 +352,6 @@ fn report(data: &Path, me: &str, value: &dyn Fn(&str) -> Option<String>) -> io::
     all.push(v);
     all.sort_by_key(|x| x["letter"].as_str().unwrap_or("").to_string());
     let full = all.len() == letters.len();
-    // The reply names what's left, so the worker draws the card's count, not one a brief said instead.
-    let left: Vec<&str> = (letters.iter().copied())
-        .filter(|l| !all.iter().any(|x| x["letter"] == *l))
-        .collect();
     *list = all.into();
     if full {
         news(data, me, &mut m);
@@ -363,14 +359,7 @@ fn report(data: &Path, me: &str, value: &dyn Fn(&str) -> Option<String>) -> io::
     }
     workers::write_json(&file(data, me), &m)?;
     let held = crate::preview::unheld(data, me, url.as_deref());
-    let next = if full {
-        " Every variant is in: end your turn now. The user's notes and pick come as new messages; never sleep or poll for them.".to_string()
-    } else {
-        format!(
-            " The user picked {count}: draw and report {} next, whatever number your brief named, then end your turn.",
-            left.join(" and ")
-        )
-    };
+    let next = which::next(letters, &m["rounds"][rounds - 1]["variants"], count);
     Ok(
         json!({"ok": true, "text": format!("Variant {letter} shows in the user's tab.{held}{next}")}),
     )

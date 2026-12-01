@@ -90,3 +90,22 @@ pub(super) fn use_(
     };
     Ok(json!({"ok": true, "text": text}))
 }
+
+/// A report's reply names what's left of the round, so the worker draws the card's count, not one
+/// its brief said; all in, it ends its turn instead of waiting.
+pub(super) fn next(letters: &[&str], list: &Value, count: usize) -> String {
+    let had = |l: &&str| {
+        list.as_array()
+            .into_iter()
+            .flatten()
+            .any(|x| x["letter"] == **l)
+    };
+    let left: Vec<&str> = letters.iter().filter(|l| !had(l)).copied().collect();
+    if left.is_empty() {
+        return " Every variant is in: end your turn now. The user's notes and pick come as new messages; never sleep or poll for them.".into();
+    }
+    let left = left.join(" and ");
+    format!(
+        " The user picked {count}: draw and report {left} next, whatever your brief said, then end your turn."
+    )
+}
