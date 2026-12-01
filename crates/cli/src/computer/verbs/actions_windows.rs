@@ -280,7 +280,6 @@ fn control(
             r["element_index"] == n
                 && r["role"] == wanted.role
                 && r["label"].as_str().unwrap_or("") == wanted.name
-                && r["enabled"] != false
                 && !roles::secure(r)
                 && ["x", "y", "w", "h"]
                     .iter()
@@ -288,6 +287,11 @@ fn control(
                     .all(|(k, v)| r["frame"][*k].as_f64() == Some(v))
         })
         .ok_or_else(stale)?;
+    if row["enabled"] == false {
+        return Err(refuse(&format!(
+            "[{n}] is disabled, so nothing was sent. Read the window again once it's enabled."
+        )));
+    }
     if !frame.iter().all(|f| f.is_finite()) || frame[2] <= 0.0 || frame[3] <= 0.0 {
         return Err(stale());
     }
