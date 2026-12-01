@@ -202,7 +202,7 @@ export function NotePane({ note, notes }: { note: Note; notes: Note[] }) {
             <EmojiButton emoji={chosen} onChange={setChosen} />
           </div>
           <NoteOfEditor.Provider value={{ note: note.id, run: fakeRun(notes, null) as never }}>
-            <NoteEditor key={note.id} body={body} label={titleOf(note)} editorRef={editor} onChange={() => {}} />
+            <NoteEditor key={note.id} active body={body} label={titleOf(note)} editorRef={editor} onChange={() => {}} />
           </NoteOfEditor.Provider>
         </div>
       </div>
