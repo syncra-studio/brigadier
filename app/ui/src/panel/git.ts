@@ -8,6 +8,7 @@ import { HOME } from "../shell/tab-store";
 import type { FileRead } from "../files/types";
 import type { FileStatus } from "./status";
 import type { SourceFile, SourceState } from "./types";
+import type { Freshness, Unrebased } from "../../../shared/update";
 
 /*
  * The on-screen checkout's git, from Rust [D30, D71]: its status as the watch pushes it, and each file's counts read
@@ -28,7 +29,7 @@ type Head = {
 };
 type Counts = Map<string, { insertions: number; deletions: number }>;
 /** The base against its own upstream, from Rust [D1187, D1193]: `behind` null where it can't count; `fetchedAtMs` null when unknown. */
-export type Freshness = { name: string; upstream: string | null; behind: number | null; fetchedAtMs: number | null };
+export type { Freshness };
 
 /**
  * What the checkout really is, from Rust (2.37) [D1187]: its folder gone (and whether Restore can bring it back), a
@@ -132,6 +133,21 @@ export function fixBranch(verb: "use-branch" | "switch-back"): Promise<string | 
     ask({ op: "run", args: sourceArgs(target, verb) }, (reply) => {
       if (git.target === target) readTruth();
       done(reply.ok ? null : reply.error === "disconnected" ? "Brigadier isn't connected." : String(reply.error));
+    }),
+  );
+}
+
+/**
+ * The card's Update [D6, D7]: Rust fast-forwards the base to its upstream, then rebases the session's branch onto it.
+ * Resolves with why the rebase didn't run (null when it did), or Rust's refusal in words; the truth is read again.
+ */
+export function updateBase(): Promise<{ why: Unrebased | null } | { error: string }> {
+  const target = git.target;
+  if (!target || !("session" in target)) return Promise.resolve({ why: null });
+  return new Promise((done) =>
+    ask({ op: "run", args: sourceArgs(target, "update") }, (reply) => {
+      if (git.target === target) readTruth();
+      done(reply.ok ? { why: reply.why ?? null } : { error: reply.error === "disconnected" ? "Brigadier isn't connected." : String(reply.error) });
     }),
   );
 }

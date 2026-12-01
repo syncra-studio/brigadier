@@ -19,6 +19,7 @@ import { forgetImage, ThreadImage } from "../thread/Image";
 import { color, mono, radius, space, spacing, text, touch } from "../theme";
 import { CommentBox, CommentNote } from "./Comments";
 import { MenuSheet, Sheet, st as sheet } from "./Sheet";
+import { Update } from "./Update";
 import { isMac } from "../pair/pair";
 
 type Scope = "last" | "uncommitted" | "branch";
@@ -39,6 +40,8 @@ export function Changes({ id, file: opened, onClose }: { id: string; file?: File
   const [branch, setBranch] = useState<string | null>(null);
   const [file, setFile] = useState<File | null>(opened ?? null);
   const [picking, setPicking] = useState(false);
+  // Bumped once Update ran: the review and an opened file are read again, the checkout may have moved.
+  const [reads, setReads] = useState(0);
   useEffect(() => void run(["source", id, "status"]).then((reply) => reply.ok && setBranch(reply.git?.head?.branch ?? null)), [id]);
   // Its comments, as Rust has them now.
   useEffect(() => chips.load(id), [id]);
@@ -46,9 +49,15 @@ export function Changes({ id, file: opened, onClose }: { id: string; file?: File
     let live = true;
     setReview(null);
     setError(null);
-    void run(["source", id, "review", scope]).then((reply) => live && (reply.ok ? setReview(reply.review) : setError(failure(reply))));
+    void run(["source", id, "review", scope]).then((reply) => {
+      if (!live) return;
+      if (!reply.ok) return setError(failure(reply));
+      setReview(reply.review);
+      // After Update, an opened file as the new read has it, or the list if it's gone from it.
+      if (reads > 0) setFile((now) => now && ((reply.review as Review).files.find((each) => each.path === now.path) ?? null));
+    });
     return () => void (live = false);
-  }, [id, scope]);
+  }, [id, scope, reads]);
   const label = (value: Scope) => (value === "branch" ? branchSince((scope === "branch" && review?.base) || null) : REVIEW_SCOPES[value]);
   const open = file && review;
   const brief = review && !review.none && (
@@ -59,6 +68,7 @@ export function Changes({ id, file: opened, onClose }: { id: string; file?: File
   return (
     // One sheet throughout, its file's diff in place of the list: a sheet can't give way to another as it goes.
     <Sheet title="Changes" description={branch ? `On ${branch}` : undefined} onClose={onClose}>
+      <Update id={id} onAsked={onClose} onUpdated={() => setReads((n) => n + 1)} />
       <View style={st.tab}>
         <View style={st.bar}>
           <Pressable accessibilityRole="button" accessibilityState={{ expanded: open ? undefined : picking }} hitSlop={SLOP} onPress={() => (open ? setFile(null) : setPicking(true))} style={({ pressed }) => [st.trigger, pressed && { backgroundColor: color.fill }]}>
@@ -71,7 +81,7 @@ export function Changes({ id, file: opened, onClose }: { id: string; file?: File
         {open ? (
           <>
             {brief}
-            <FileView id={id} scope={scope} review={review} file={file} onBack={() => setFile(null)} />
+            <FileView key={reads} id={id} scope={scope} review={review} file={file} onBack={() => setFile(null)} />
           </>
         ) : !review ? (
           !error && <ListLoading />

@@ -8,8 +8,8 @@ import { type BrowserBounds, setModal } from "./layer";
  * menu, popover or dialog is open, which takes every click over a page (a click beside a menu closes it).
  */
 
-/** App layers that take every click over a page while they are open. */
-const MODAL = "[role=dialog], [role=alertdialog], [role=menu], [role=listbox]";
+/** App layers that take every click over a page while they are open; a note's editor keeps an empty typeahead listbox mounted, which is no open menu. */
+const MODAL = "[role=dialog], [role=alertdialog], [role=menu], [role=listbox]:not(:empty)";
 
 /** A popover that leaves the page live around it, taking clicks only on itself. */
 const ABOVE = "[data-above-page]";

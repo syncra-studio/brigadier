@@ -33,6 +33,9 @@ pub struct Create<'a> {
     pub head: Option<&'a str>,
     /// The push runs the repository's own hooks: its project is trusted on record [D166, D211].
     pub hooks: bool,
+    /// Force push, replacing the remote's copy only while it's this commit: a `rebased` reply's
+    /// remote, branch and lease, confirmed.
+    pub lease: Option<(&'a str, &'a str, &'a str)>,
 }
 
 impl Pr {
@@ -40,6 +43,8 @@ impl Pr {
     /// the new branch, the commit, the push, then `gh pr create`. A PR already open for the head is
     /// answered with its address (`existing`). The caller hands in the branch fence for a branch or
     /// a commit [D1021]; it's let go once they're made, so the push and gh hold up no other session.
+    /// A push refused as not a fast-forward, as after a rebase, is answered `rebased`, with the
+    /// lease a confirmed force push sends back.
     pub fn create(&self, c: &Create, fence: Option<std::fs::File>) -> io::Result<Value> {
         let Some(repo) = self.repo.as_ref().filter(|r| r.kind == Kind::GitHub) else {
             return err("Only GitHub's pull requests can be made here.");
@@ -47,6 +52,14 @@ impl Pr {
         let on = c.branch.unwrap_or(&self.branch);
         let head = c.head.unwrap_or(on);
         let base = c.base.map(String::from).unwrap_or_else(|| self.landing());
+        // A shared folder may have switched branch since the confirm: only the one it named goes.
+        if let Some((remote, name, _)) = c.lease
+            && (name != on || head != on || crate::git::push::remote(&self.checkout, on)? != remote)
+        {
+            return err(format!(
+                "This chat isn't on {name} pushing to {remote} anymore, so nothing was pushed."
+            ));
+        }
         // Never a commit or a push onto the base itself: the PR needs a branch of its own first.
         if head.is_empty() || head == base {
             return err("Name a new branch for this pull request.");
@@ -73,7 +86,23 @@ impl Pr {
         let pushed = match head == on {
             true => {
                 let remote = crate::git::push::remote(&self.checkout, on)?;
-                branch::push(&self.checkout, &remote, on, c.hooks, &stop)?
+                match branch::push(
+                    &self.checkout,
+                    &remote,
+                    on,
+                    c.hooks,
+                    c.lease.map(|l| l.2),
+                    &stop,
+                )? {
+                    branch::Pushed::Rebased(lease) => {
+                        let why = format!(
+                            "{on} on {remote} has commits this branch doesn't, as after a rebase."
+                        );
+                        return Ok(json!({"rebased": true, "why": why, "remote": remote,
+                            "branch": on, "lease": lease, "committed": committed}));
+                    }
+                    pushed => !matches!(pushed, branch::Pushed::Nothing),
+                }
             }
             false => false,
         };

@@ -1,5 +1,6 @@
 import { PrDialogHost } from "./panel/create-pr";
 import { lazy, type ReactNode, Suspense, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { createPortal } from "react-dom";
 import { createRoot } from "react-dom/client";
 
 import { loadAccounts, useFreshAccounts } from "./accounts/api";
@@ -120,13 +121,15 @@ function App() {
   useEffect(() => {
     if (knownNot) void intro.release()?.catch((error: unknown) => console.error(error));
   }, [knownNot]);
-  // The launch screen stays until the first screen is known: the profile, or why it can't load [D283].
-  const known = hash === "#states" || Boolean(profile.value || profile.error || refused) || daemon === null;
+  // The launch screen stays until the first screen has loaded under it: the profile, the sidebar's rows and the open
+  // chat, so the app appears once, an update's handover too [D283, D11]. Why it can't is one quiet line under it [D12].
+  const thread = useThread();
+  const loaded = hash === "#states" || (profile.value !== undefined && (!profile.value.onboarded || (saved !== undefined && (open === null || (thread?.id === open && thread.status !== "loading")))));
   useEffect(() => {
-    if (known) endLaunchScreen(Boolean(playsIntro));
-  }, [known, playsIntro]);
+    if (loaded) endLaunchScreen(Boolean(playsIntro));
+  }, [loaded, playsIntro]);
   if (hash === "#states") return <Demo />;
-  if (!profile.value) return <FirstLoad error={daemon === null ? (refused ?? "Daemon not reachable · reconnecting…") : profile.error} />;
+  if (!profile.value) return null;
   if (!profile.value.onboarded) return <Onboarding profile={profile.value} />;
   const settings = settingsPageOf(hash);
   if (settings !== null) {
@@ -271,13 +274,22 @@ function endLaunchScreen(now = false): void {
   setTimeout(() => splash.remove(), now ? 0 : parseFloat(getComputedStyle(splash).transitionDuration) * 1000);
 }
 
-// Before the profile is known: a blank window that drags, or why it can't load.
-function FirstLoad({ error }: { error?: string }) {
-  return (
-    <main className="app-drag fixed inset-0 flex items-center justify-center">
-      <p className={error ? "text-sm text-destructive" : "text-sm text-muted-foreground"}>{error ?? "Loading…"}</p>
-    </main>
-  );
+/** While the launch screen is up, why the app can't load, quietly under its mark: a refusal, a failed read, or a daemon long unreached [D12]. */
+function SplashLine() {
+  const { daemon, refused, stuck } = useDaemon();
+  const { error } = useProfile();
+  // A screen that never comes once the daemon answers, as when the app throws, isn't left hidden under it; outside the
+  // app's boundary, so a throw doesn't clear it. A daemon still coming back keeps it up [D11].
+  const why = refused ?? error ?? (daemon === null && stuck ? "Daemon not reachable · reconnecting…" : undefined);
+  // Not while it says why: under it the app has nothing to show.
+  const up = Boolean(daemon) && !why;
+  useEffect(() => {
+    if (!up) return;
+    const timer = setTimeout(endLaunchScreen, 10_000);
+    return () => clearTimeout(timer);
+  }, [up]);
+  const splash = document.getElementById("splash");
+  return why && splash ? createPortal(<p className="absolute translate-y-14 text-sm text-muted-foreground">{why}</p>, splash) : null;
 }
 
 /** A row the pointer rests on is peeked shortly, so a sweep down the sidebar folds nothing; a press or focus at once. */
@@ -381,8 +393,6 @@ void import("./review/diff-view").then((view) => view.warmReview());
 // `pnpm thread` builds the thread demo in place of the app.
 const Screen = import.meta.env.VITE_SCREEN === "thread" ? lazy(() => import("./thread/demo").then(({ Demo }) => ({ default: Demo }))) : null;
 if (Screen) endLaunchScreen(true);
-// A screen that never comes, as when the app throws, isn't left hidden under it.
-setTimeout(endLaunchScreen, 10_000);
 
 // The platform the window is drawn for, which the `win:` styles read [new-design].
 if (window.brigadier) document.documentElement.dataset.platform = window.brigadier.platform;
@@ -404,6 +414,7 @@ createRoot(document.getElementById("root")!).render(
         <DrawBoundary summary="This view couldn’t be shown" className="mx-auto w-full max-w-reading px-6 pt-8">
           <App />
         </DrawBoundary>
+        <SplashLine />
         <AddProjectHost />
         <GlobalSearch />
         <Toaster className="top-titlebar pt-2" />

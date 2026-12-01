@@ -19,7 +19,7 @@ import { useFootPlacement } from "./foot";
  * The update pill at the foot, after Usage in the row and above it in the strip [D57]: one, whatever kinds of update
  * there are, and what to update is chosen in its list [D41]. It holds the agents whose own updater has a newer version, as Rust found it: checked a minute
  * after launch and every six hours, as the old app did; Update runs the agent's own, as its page's does. Brigadier's own
- * shows once main has downloaded it, as "Restart to update", which waits while an agent uses the computer (app/main/update.ts) [D2003].
+ * shows once main finds it: Download fetches it, then "Restart to update", which waits while an agent uses the computer (app/main/update.ts) [D2003, D1].
  */
 
 type UpdateItem = {
@@ -58,10 +58,12 @@ window.brigadier?.onAppUpdate((update) => {
 });
 void window.brigadier?.appUpdate().then((update) => heardApp || appUpdate.set(update));
 
-/** Brigadier's update as a row, unless that version was skipped. */
+/** Brigadier's update as a row, unless that version was skipped: Download, its download, then Restart [D1]. */
 function appItem(update: AppUpdate, skipped: readonly string[]): UpdateItem | null {
   if (!update || skipped.includes(`app@${update.version}`)) return null;
-  return { target: "app", name: "Brigadier", mark: null, current: `v${update.current}`, latest: `v${update.version}`, action: { type: "restart", waiting: update.waiting }, progress: { type: "available" } };
+  const action = update.state === "ready" ? ({ type: "restart", waiting: update.waiting } as const) : ({ type: "download" } as const);
+  const progress = update.state === "downloading" ? ({ type: "updating" } as const) : update.error ? ({ type: "failed", error: update.error } as const) : ({ type: "available" } as const);
+  return { target: "app", name: "Brigadier", mark: null, current: `v${update.current}`, latest: `v${update.version}`, action, progress };
 }
 
 /** How long an update that went through shows its check before it leaves. */
@@ -234,7 +236,8 @@ export function UpdatesRow() {
   }, [updating]);
   const update = (item: UpdateItem): Promise<boolean> => {
     if (item.target === "app") {
-      window.brigadier?.restartToUpdate();
+      if (item.action.type === "download") window.brigadier?.downloadUpdate();
+      else window.brigadier?.restartToUpdate();
       return Promise.resolve(true);
     }
     const agent = list?.find((each) => each.name === item.target);

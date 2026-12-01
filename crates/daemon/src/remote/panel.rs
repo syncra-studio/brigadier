@@ -47,7 +47,10 @@ fn kept(row: &Value, t: &str) -> bool {
         .any(|pr| pr["url"].as_str().and_then(named) == Some(t.to_ascii_lowercase()))
 }
 
-const CREATE: [(&str, bool); 9] = [
+const CREATE: [(&str, bool); 12] = [
+    ("--force-remote", true),
+    ("--force-branch", true),
+    ("--force-lease", true),
     ("--branch", true),
     ("--commit", false),
     ("--title", true),
@@ -90,6 +93,10 @@ pub(super) fn row(cx: &Ctx, args: &[String]) -> Result<Option<Need>, Fail> {
                 return Err(REFUSED);
             }
             branch(f.get("--head").ok_or(REFUSED)?)?;
+            // A force push the confirm named (D13): Rust takes all three or none, and its lease hex.
+            for flag in ["--force-remote", "--force-branch", "--force-lease"] {
+                f.get(flag).map(branch).transpose()?;
+            }
             if title.trim().is_empty() || !f.has("--as-is") {
                 return Err(REFUSED);
             }

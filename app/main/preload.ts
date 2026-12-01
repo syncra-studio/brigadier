@@ -66,13 +66,14 @@ contextBridge.exposeInMainWorld("brigadier", {
     ipcRenderer.on("notice-click", heard);
     return () => void ipcRenderer.off("notice-click", heard);
   },
-  /** The app's own update, once downloaded (update.ts) [D2003]. */
+  /** The app's own update, offered, downloading or ready (update.ts) [D2003, D1]. */
   appUpdate: () => ipcRenderer.invoke("app-update"),
   onAppUpdate: (listener: (update: unknown) => void) => {
     const heard = (_event: unknown, update: unknown) => listener(update);
     ipcRenderer.on("app-update", heard);
     return () => void ipcRenderer.off("app-update", heard);
   },
+  downloadUpdate: () => ipcRenderer.send("download-update"),
   restartToUpdate: () => ipcRenderer.send("restart-to-update"),
   /** Settings › Updates: the last check's progress, and Check now (update.ts). */
   updateStatus: () => ipcRenderer.invoke("update-status"),

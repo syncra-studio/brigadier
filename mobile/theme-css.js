@@ -115,8 +115,11 @@ function syntax(css, byName) {
 
 function values(css, nightCss, codeCss) {
   const raw = declarations(css);
-  const resolve = resolver(raw);
-  const names = [...raw.keys()].filter((name) => groupOf(name));
+  // The phone's own text (--color-phone-*) under the desktop's name; tokens built on that name keep the desktop's [D5].
+  const desktop = resolver(raw);
+  const phone = (name) => `color-phone-${name.slice("color-".length)}`;
+  const resolve = (name) => desktop(name.startsWith("color-") && raw.has(phone(name)) ? phone(name) : name);
+  const names = [...raw.keys()].filter((name) => groupOf(name) && !name.startsWith("color-phone-"));
   const lowered = lower(names.map((name) => [name, property(name, groupOf(name), resolve(name)), resolve(name)]));
   const byName = new Map(names.map((name, i) => [name, lowered[i]]));
   const theme = Object.fromEntries(GROUPS.map((g) => [camel(g), {}]));

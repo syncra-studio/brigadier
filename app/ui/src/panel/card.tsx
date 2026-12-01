@@ -10,7 +10,10 @@ import { errorText, run } from "../onboarding/api";
 import { openPrDialog } from "./create-pr";
 import { TooltipIconButton } from "../components/icon-button";
 import { useDaemon } from "../daemon";
-import { fixBranch } from "./git";
+import { fixBranch, updateBase } from "./git";
+import { askAgentText, askAgentWords, behindLine, UNREBASED, type Unrebased } from "../../../shared/update";
+import { daemonRun } from "../session/composer";
+import { sendMessage } from "../session/sent";
 import { Branch, CheckCircle, ChevronDown, Dot, DotsHorizontal, Spinner, Warning, X } from "../icons";
 import { Offline } from "./source/branch";
 import { named, useBranchOp } from "./source/branch-ops";
@@ -90,11 +93,11 @@ export const WarnLine = ({ text, end }: { text: string; end?: ReactNode }) => (
  * The card's one note, every fact it has joined in one line [D1198]: the checkout on another branch than its record's
  * [D1187], the base behind its own upstream [D1193].
  */
-function noteOf(data: SourceData): { text: string; warn: boolean } | null {
+function noteOf(data: SourceData, updating: boolean): { text: string; warn: boolean } | null {
   const { truth, freshness } = data;
   const said: [string, boolean][] = [];
   if (truth?.mismatch && !truth.detached) said.push([`On ${truth.branch}, not ${truth.recordedBranch}`, true]);
-  if (freshness?.behind && freshness.upstream) said.push([`${freshness.name} is ${freshness.behind} behind ${freshness.upstream}`, false]);
+  if (freshness?.behind && freshness.upstream) said.push([behindLine(freshness, updating), false]);
   return said.length ? { text: said.map(([text]) => text).join(" · "), warn: said.some(([, warn]) => warn) } : null;
 }
 
@@ -133,6 +136,8 @@ export function ChangesCard({
   const offline = data.offline ?? false;
   const [fixing, setFixing] = useState(false);
   const [fixError, setFixError] = useState<string | null>(null);
+  const [updating, setUpdating] = useState(false);
+  const [updated, setUpdated] = useState<{ base: string; why: Unrebased | null } | { base: string; error: string } | null>(null);
   const branchRow = useRef<HTMLDivElement>(null);
   const { folder, open, pickers } = useBranchPicker({ data, ops, nowMs, anchor: branchRow, trigger: branchRow });
 
@@ -182,7 +187,26 @@ export function ChangesCard({
   const removed = listed.reduce((sum, file) => sum + file.removed, 0);
   const detached = data.truth?.detached;
   const branch = data.naming ?? source.branch ?? source.rebasing?.branch ?? (detached ? `Detached at ${detached}` : "…");
-  const note = noteOf(data);
+  const note = noteOf(data, updating);
+  // Update, while the base is behind its upstream: fast-forward it, then rebase the session's branch onto it [D6, D7].
+  const fresh = data.freshness;
+  const behind = Boolean(owner && source.branch && fresh?.behind && fresh.upstream && !offline);
+  const update = () => {
+    const base = fresh?.name ?? "";
+    setUpdating(true);
+    setUpdated(null);
+    void updateBase().then((reply) => (setUpdating(false), setUpdated({ base, ...reply })));
+  };
+  const updateEnd = behind && !updating && (
+    <button type="button" onClick={update} className={TRY}>
+      Update
+    </button>
+  );
+  const unrebased = updated && "why" in updated && updated.why ? { why: updated.why, base: updated.base } : null;
+  const askAgent = (base: string) => {
+    setUpdated(null);
+    void sendMessage(daemonRun, owner!, askAgentText(base));
+  };
   // On another branch than its record's: record this one, or check that one out again while it's there [D1187].
   const fix = (verb: "use-branch" | "switch-back") => {
     setFixing(true);
@@ -218,6 +242,11 @@ export function ChangesCard({
                 Copy branch
               </DropdownMenuItem>
               {folder && <DropdownMenuItem onClick={() => open("branch")}>Switch branch</DropdownMenuItem>}
+              {behind && (
+                <DropdownMenuItem disabled={updating} onClick={update}>
+                  Update from {fresh!.upstream}
+                </DropdownMenuItem>
+              )}
               {owner && source.remote && (
                 <>
                   <DropdownMenuSeparator />
@@ -243,7 +272,42 @@ export function ChangesCard({
           {project ? `${project} · ${branch}` : branch}
         </Line>
       </div>
-      {note && (note.warn ? <WarnLine text={note.text} /> : <Line title={note.text} className="text-muted-foreground">{note.text}</Line>)}
+      {note &&
+        (note.warn ? (
+          <WarnLine text={note.text} end={updateEnd} />
+        ) : (
+          <Line title={note.text} end={updateEnd} className="text-muted-foreground">
+            <span className="flex items-center gap-1.5">
+              {updating && <Spinner aria-hidden className="size-icon-xs shrink-0 animate-spin motion-reduce:animate-none" />}
+              <span className="truncate">{note.text}</span>
+            </span>
+          </Line>
+        ))}
+      {updated && "error" in updated && (
+        <WarnLine
+          text={updated.error}
+          end={
+            <button type="button" onClick={update} className={TRY}>
+              Try again
+            </button>
+          }
+        />
+      )}
+      {unrebased &&
+        (unrebased.why === "conflict" ? (
+          <WarnLine text={UNREBASED.conflict(unrebased.base)} />
+        ) : (
+          <Line title={UNREBASED[unrebased.why](unrebased.base)} className="text-muted-foreground">
+            {UNREBASED[unrebased.why](unrebased.base)}
+          </Line>
+        ))}
+      {unrebased && unrebased.why !== "branch" && (
+        <Line icon={<span />}>
+          <button type="button" disabled={offline} onClick={() => askAgent(unrebased.base)} className={TRY}>
+            {askAgentWords(unrebased.why)}
+          </button>
+        </Line>
+      )}
       {fixes && (
         <Line icon={<span />}>
           <span className="flex gap-3">{fixes}</span>

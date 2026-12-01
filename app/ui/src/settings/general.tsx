@@ -197,7 +197,7 @@ function useUpdateStatus() {
   return update;
 }
 
-/** Updates, the old app's row: the channel, then what Check now found, and Restart once one is downloaded. */
+/** Updates, the old app's row: the channel, then what Check now found, Download for a newer one [D1], and Restart once it's downloaded. */
 function UpdatesRow() {
   const update = useUpdateStatus();
   if (!update) return null;
@@ -209,7 +209,9 @@ function UpdatesRow() {
         ? "Checking…"
         : status.state === "latest"
           ? "Up to date."
-          : status.state === "downloading"
+          : status.state === "available"
+            ? `Brigadier ${status.version} is available.`
+            : status.state === "downloading"
             ? `Downloading Brigadier ${status.version}… ${Math.round(status.percent)}%`
             : status.state === "ready"
               ? waiting
@@ -217,10 +219,14 @@ function UpdatesRow() {
                 : `Brigadier ${status.version} is ready to restart.`
               : `${channel} channel`;
   return (
-    <SettingsRow label={GENERAL_ROWS.updates.label} description={line} error={status.state === "error" ? `Couldn't check for updates: ${status.message}` : status.state === "ready" && status.error ? `Couldn't update: ${status.error}` : null}>
+    <SettingsRow label={GENERAL_ROWS.updates.label} description={line} error={status.state === "error" ? `Couldn't check for updates: ${status.message}` : (status.state === "ready" || status.state === "available") && status.error ? `Couldn't update: ${status.error}` : null}>
       {status.state === "ready" ? (
         <Button variant="soft" size="sm" disabled={waiting} onClick={() => window.brigadier?.restartToUpdate()}>
           Restart
+        </Button>
+      ) : status.state === "available" ? (
+        <Button variant="soft" size="sm" onClick={() => window.brigadier?.downloadUpdate()}>
+          Download
         </Button>
       ) : (
         <Button

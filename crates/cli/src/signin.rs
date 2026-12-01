@@ -43,6 +43,9 @@ struct Grant {
     /// The server refused it (`invalid_grant`): kept, but only a new sign-in helps.
     #[serde(default)]
     rejected: bool,
+    /// Unix seconds of the sign-in itself, which a refresh leaves; 0 in a grant saved before it.
+    #[serde(default)]
+    signed: u64,
 }
 
 /// What the daemon knows of one server's sign-in besides its grant.
@@ -184,6 +187,17 @@ pub fn status(data: &Path, key: &str) -> &'static str {
             false => "signed_in",
         },
         _ => "needs_sign_in",
+    })
+}
+
+/// When it was last signed in (Unix seconds): a connect that failed before it, wanting the
+/// sign-in, says nothing of now.
+pub fn signed_at(data: &Path, key: &str) -> u64 {
+    state(data, |s| {
+        s.grants.get(key).map_or(0, |g| match g.signed {
+            0 => g.issued,
+            at => at,
+        })
     })
 }
 

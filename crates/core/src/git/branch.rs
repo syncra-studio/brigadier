@@ -160,42 +160,76 @@ pub fn commit_all(checkout: &Checkout, message: &str, stop: &AtomicBool) -> io::
     Ok(true)
 }
 
+/// What a push did [D168].
+pub enum Pushed {
+    /// Nothing: the branch isn't ahead of its upstream.
+    Nothing,
+    Done,
+    /// Refused as not a fast-forward, as after a rebase: the remote's copy as last fetched, the
+    /// lease a force push replaces only while the remote still has it.
+    Rebased(String),
+}
+
 /// Pushes `branch` to `remote` when it has no upstream or is ahead of it, setting it as the
-/// upstream [D168]; false when there was nothing to push. With `hooks` (a trusted project's,
-/// proposed) the repository's pre-push hooks run and may refuse it, Git LFS's upload among them.
+/// upstream [D168]. With `lease` (a `Rebased`'s, the user confirmed) it replaces the remote's copy,
+/// only while that's still `lease`. With `hooks` (a trusted project's, proposed) the repository's
+/// pre-push hooks run and may refuse it, Git LFS's upload among them.
 pub fn push(
     checkout: &Checkout,
     remote: &str,
     branch: &str,
     hooks: bool,
+    lease: Option<&str>,
     stop: &AtomicBool,
-) -> io::Result<bool> {
+) -> io::Result<Pushed> {
     check_name(checkout, branch)?;
     // By its name, not HEAD: the folder may be on another branch by now.
     let range = format!("{branch}@{{upstream}}..{branch}");
     let ahead = read(&checkout.root, &["rev-list", "--count", &range], stop);
     if ahead.is_ok_and(|n| String::from_utf8_lossy(&n).trim() == "0") {
-        return Ok(false);
+        return Ok(Pushed::Nothing);
     }
     if remote.starts_with('-') {
         return err(format!("No remote {remote}."));
     }
+    if lease.is_some_and(|sha| sha.is_empty() || !sha.bytes().all(|b| b.is_ascii_hexdigit())) {
+        return err("That isn't a commit.");
+    }
+    let tracked = format!("refs/remotes/{remote}/{branch}");
+    let before = read(
+        &checkout.root,
+        &["rev-parse", "--verify", "--quiet", &tracked],
+        stop,
+    )
+    .map(|out| String::from_utf8_lossy(&out).trim().to_string());
     // Login PATH for git-lfs. A hook has no timeout of its own: one that hangs is ended only by
     // the push's 60 s deadline, and holds up only this dialog, not the branch fence.
     // To its own name and nowhere else: no push refspec of the remote's moves it onto another
     // branch, and no submodule or tag is published with it, so a PR's sheet shows all it publishes.
     let to = format!("refs/heads/{branch}:refs/heads/{branch}");
-    let args = [
+    let force = lease.map(|sha| format!("--force-with-lease=refs/heads/{branch}:{sha}"));
+    let mut args = vec![
         "push",
         "--quiet",
         "--no-recurse-submodules",
         "--no-follow-tags",
         "-u",
-        remote,
-        &to,
     ];
-    run(checkout, super::sync::net(checkout, hooks), &args, stop)?;
-    Ok(true)
+    args.extend(force.as_deref());
+    args.extend([remote, &to]);
+    // git's status words ("[rejected] … (non-fast-forward)") aren't translated.
+    match run(checkout, super::sync::net(checkout, hooks), &args, stop) {
+        Ok(()) => Ok(Pushed::Done),
+        Err(e) if lease.is_some() && e.to_string().contains("(stale info)") => err(format!(
+            "{branch} on {remote} changed since you were asked, so nothing was pushed."
+        )),
+        Err(e) => match before {
+            Ok(sha) if lease.is_none() && e.to_string().contains("(non-fast-forward)") => {
+                Ok(Pushed::Rebased(sha))
+            }
+            _ => Err(e),
+        },
+    }
 }
 
 /// Makes branch `name` from `from` (else what's checked out) and switches the folder to it.

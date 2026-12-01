@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 
 import { Button } from "../components/button";
 import { CheckboxRow } from "../components/checkbox-row";
+import { ConfirmForm } from "../components/confirm-dialog";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "../components/dialog";
 import { ErrorLine } from "../components/error-line";
 import { Input } from "../components/input";
@@ -12,6 +13,7 @@ import { MergeDialog } from "../landing/pr-dialogs";
 import { mergeBlocked } from "../landing/pr-tab";
 import type { PullRequest } from "../landing/pull-requests";
 import { PR_WORDS } from "../../../shared/prs";
+import { forcePushWords } from "../../../shared/update";
 import { pastedRef } from "../pull-requests/route";
 import type { Pr } from "./types";
 
@@ -19,7 +21,8 @@ import type { Pr } from "./types";
  * Create PR [D168]: a new branch if asked for, Commit and push local changes when there are some, Title
  * and Message (empty: the message writer's), head → base, then Create draft PR or Create PR. Each part Rust does only
  * once, so a retry after a refusal does what's left; refused, the dialog stays with what was written and GitHub's words.
- * A PR already there for the branch: Open PR in browser.
+ * A PR already there for the branch: Open PR in browser. A push refused as after a rebase offers Force push, behind a
+ * confirm; it replaces the remote's copy only while that's still what the refusal saw.
  */
 function CreatePrDialog({ ask, open, onOpenChange }: { ask: CreateAsk; open: boolean; onOpenChange: (open: boolean) => void }) {
   const { owner, repo, branch, changed, draft: startDraft = false } = ask;
@@ -40,16 +43,22 @@ function CreatePrDialog({ ask, open, onOpenChange }: { ask: CreateAsk; open: boo
   // git's text a failed write left: it goes as it reads, an empty message too [D1222].
   const [note, setNote] = useState<string | null>(null);
   const [exists, setExists] = useState<string | null>(null);
+  const [rebased, setRebased] = useState<{ why: string; remote: string; branch: string; lease: string; draft: boolean } | null>(null);
+  const [confirming, setConfirming] = useState(false);
   // On its base (or no branch, or a base no one could name), the PR needs a new branch.
   const needsBranch = !branch || base === null || branch === base;
   // Only a field that shows is sent.
   const newName = needsBranch ? name.trim() : "";
-  const create = (draft: boolean) => {
+  const create = (draft: boolean, lease?: { remote: string; branch: string; lease: string }) => {
     setBusy(draft ? "draft" : "ready");
     setError(null);
-    const args = ["host", owner, "create", ...(newName ? ["--branch", newName] : []), ...(commit && changed ? ["--commit"] : []), "--title", title, "--message", message, ...(note && title.trim() ? ["--as-is"] : []), ...(draft ? ["--draft"] : []), ...(base ? ["--base", base] : [])];
+    const args = ["host", owner, "create", ...(newName ? ["--branch", newName] : []), ...(commit && changed ? ["--commit"] : []), "--title", title, "--message", message, ...((note || lease) && title.trim() ? ["--as-is"] : []), ...(draft ? ["--draft"] : []), ...(base ? ["--base", base] : []), ...(lease ? ["--force-remote", lease.remote, "--force-branch", lease.branch, "--force-lease", lease.lease] : [])];
     run(args)
       .then((reply) => {
+        setConfirming(false);
+        // What was written goes back as it is with the force push.
+        if (reply.rebased) return (setTitle(String(reply.title ?? "")), setMessage(String(reply.message ?? "")), setRebased({ why: String(reply.why), remote: String(reply.remote), branch: String(reply.branch), lease: String(reply.lease), draft }));
+        setRebased(null);
         if (reply.existing) return setExists(String(reply.url));
         // The writer failed: git's text to edit, and nothing committed or pushed yet [D1222].
         if (reply.written === false) return (setTitle(String(reply.title ?? "")), setMessage(String(reply.message ?? "")), setNote(`${String(reply.why).trim().replace(/(?<![.!?])$/, ".")} Here's git's text instead: edit it, then create again.`));
@@ -59,20 +68,32 @@ function CreatePrDialog({ ask, open, onOpenChange }: { ask: CreateAsk; open: boo
         setNote(null);
         showToast(`Created PR #${reply.number} for ${newName || branch}`, { actions: [{ label: "Open PR in browser", run: () => window.brigadier?.openLink(String(reply.url)) }] });
       })
-      .catch((cause) => setError(errorText(cause)))
+      .catch((cause) => (setError(errorText(cause)), setConfirming(false), lease && setRebased(null)))
       .finally(() => setBusy(null));
   };
   const head = newName || (needsBranch ? PR_WORDS.newBranch : branch);
   // Never committed or pushed onto the base itself; nothing goes before the base is known or not.
   const blocked = Boolean(busy) || base === undefined || (needsBranch && (!newName || newName === base));
   return (
-    <Dialog open={open} onOpenChange={(next) => !busy && (onOpenChange(next), setExists(null))}>
+    <Dialog open={open} onOpenChange={(next) => !busy && (onOpenChange(next), setExists(null), setRebased(null), setConfirming(false))}>
       <DialogContent>
-        <DialogHeader>
-          <DialogTitle>{PR_WORDS.create}</DialogTitle>
-          {exists && <DialogDescription>A pull request already exists for this branch</DialogDescription>}
-        </DialogHeader>
-        {exists ? (
+        {confirming && rebased ? (
+          <ConfirmForm
+            title={forcePushWords(rebased.branch, rebased.remote).title}
+            description={forcePushWords(rebased.branch, rebased.remote).body}
+            confirm={busy ? "Force pushing…" : "Force push"}
+            destructive
+            busy={Boolean(busy)}
+            onConfirm={() => create(rebased.draft, rebased)}
+            onCancel={() => setConfirming(false)}
+          />
+        ) : (
+          <DialogHeader>
+            <DialogTitle>{PR_WORDS.create}</DialogTitle>
+            {exists && <DialogDescription>A pull request already exists for this branch</DialogDescription>}
+          </DialogHeader>
+        )}
+        {confirming && rebased ? null : exists ? (
           <DialogFooter>
             <Button onClick={() => (window.brigadier?.openLink(exists), onOpenChange(false))}>Open PR in browser</Button>
           </DialogFooter>
@@ -93,14 +114,20 @@ function CreatePrDialog({ ask, open, onOpenChange }: { ask: CreateAsk; open: boo
               {head} → {base ?? "-"}
             </p>
             {note && <p className="text-xs text-muted-foreground">{note}</p>}
-            <ErrorLine error={error} />
+            <ErrorLine error={error ?? rebased?.why} />
             <DialogFooter>
-              <Button variant="outline" disabled={blocked} onClick={() => create(!startDraft)}>
-                {busy === (startDraft ? "ready" : "draft") ? "Creating…" : startDraft ? PR_WORDS.create : PR_WORDS.createDraft}
-              </Button>
-              <Button disabled={blocked} onClick={() => create(startDraft)}>
-                {busy === (startDraft ? "draft" : "ready") ? "Creating…" : startDraft ? PR_WORDS.createDraft : PR_WORDS.create}
-              </Button>
+              {rebased ? (
+                <Button onClick={() => setConfirming(true)}>Force push…</Button>
+              ) : (
+                <>
+                  <Button variant="outline" disabled={blocked} onClick={() => create(!startDraft)}>
+                    {busy === (startDraft ? "ready" : "draft") ? "Creating…" : startDraft ? PR_WORDS.create : PR_WORDS.createDraft}
+                  </Button>
+                  <Button disabled={blocked} onClick={() => create(startDraft)}>
+                    {busy === (startDraft ? "draft" : "ready") ? "Creating…" : startDraft ? PR_WORDS.createDraft : PR_WORDS.create}
+                  </Button>
+                </>
+              )}
             </DialogFooter>
           </>
         )}

@@ -229,7 +229,9 @@ export function SessionNotices({ id, offline, source, run }: { id: string; offli
   // A git action that failed here, said here and not in a toast [D1264].
   const git = useGitNotice(id);
   if (git.notice) notices.push(git.notice);
-  if (offline) notices.push({ id: "offline", level: "info", text: "Reconnecting to Brigadier…" });
+  // Long unanswered, said here, quietly, and never as the whole window [D2].
+  const stuck = useDaemon().stuck;
+  if (offline) notices.push({ id: "offline", level: stuck ? "warning" : "info", text: stuck ? "Daemon not reachable · reconnecting…" : "Reconnecting to Brigadier…" });
   return (
     <>
       <Notices notices={notices.filter((notice) => !gone.has(notice.id))} onDismiss={(key) => git.dismiss(key) || setGone(new Set(gone).add(key))} />

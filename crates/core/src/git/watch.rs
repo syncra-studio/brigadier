@@ -3,8 +3,8 @@
 //! that branch's upstream change, on a poke (window focus, a turn's start or end), and every so often in
 //! case macOS dropped an event. A burst of changes is read once. What happens only in an ignored
 //! folder (a build's output) or in git's own objects doesn't count. A session's base moving (main
-//! committed to in the project's own folder) is read too: its commit is part of the read, so the
-//! card's step is read again at once.
+//! committed to in the project's own folder) or its upstream moving (a fetch) is read too: their
+//! commits are part of the read, so the card's step and "N behind" are read again at once.
 
 use super::{Checkout, Status, read, status};
 use notify::{EventKind, RecommendedWatcher, RecursiveMode, Watcher as _};
@@ -143,13 +143,19 @@ fn run(
             pending = false;
             read_at = Instant::now();
             let read = status(&checkout, stop).and_then(|mut s| {
-                if let Some(base) = &filter.base {
+                // The base's upstream too: a fetch moves only that, and the card's "N behind" reads it [D1193].
+                for (key, name) in (filter.base.iter()).flat_map(|b| {
+                    [
+                        ("baseAt", b.clone()),
+                        ("baseUpstreamAt", format!("{b}@{{upstream}}")),
+                    ]
+                }) {
                     let at = read(
                         &checkout.root,
-                        &["rev-parse", "-q", "--verify", &format!("{base}^{{commit}}")],
+                        &["rev-parse", "-q", "--verify", &format!("{name}^{{commit}}")],
                         stop,
                     );
-                    s.head["baseAt"] = at
+                    s.head[key] = at
                         .ok()
                         .map(|at| String::from_utf8_lossy(&at).trim().to_string())
                         .into();
@@ -305,10 +311,10 @@ impl Filter {
                 names.push(full);
             }
         }
-        if let Some(base) = &self.base {
+        for base in (self.base.iter()).flat_map(|b| [b.clone(), format!("{b}@{{upstream}}")]) {
             let full = read(
                 &checkout.root,
-                &["rev-parse", "--symbolic-full-name", base],
+                &["rev-parse", "--symbolic-full-name", &base],
                 stop,
             );
             if let Ok(full) = full.map(|f| String::from_utf8_lossy(&f).trim().to_string())

@@ -291,7 +291,7 @@ const WRITES: [&str; 23] = [
 ];
 
 /// The branch row's Create PR [D168]: `create [--branch NEW] [--commit] [--title T] [--message M]
-/// [--draft] [--base B] [--head H] [--as-is] [--repo R]`, a session's only. A new branch or a commit changes the
+/// [--draft] [--base B] [--head H] [--as-is] [--repo R] [--force-lease SHA --force-remote R --force-branch B]`, a session's only. A new branch or a commit changes the
 /// checkout, so it holds the branch fence and waits for no agent working there [D1021, D1082]. An
 /// empty title or message is the message writer's [D1029].
 fn create(data: &Path, id: &str, args: &[String]) -> io::Result<Value> {
@@ -398,7 +398,7 @@ fn create(data: &Path, id: &str, args: &[String]) -> io::Result<Value> {
         (None, true) => title.clone(),
         (None, false) => format!("{title}\n\n{message}"),
     };
-    pr.create(
+    let mut reply = pr.create(
         &host::Create {
             branch: new,
             commit: commit.then_some(commit_message.as_str()),
@@ -409,9 +409,30 @@ fn create(data: &Path, id: &str, args: &[String]) -> io::Result<Value> {
             head: super::flag(args, "--head"),
             // Commit hooks stay off: they'd run under the fence and could change what's described [D1029].
             hooks: core::load(data, id).is_ok_and(|spec| core::projects::trusted(data, &spec)),
+            lease: lease(args)?,
         },
         fence,
-    )
+    )?;
+    // The force push that follows sends these back as they are, so they aren't written twice.
+    if reply["rebased"] == true {
+        reply["title"] = title.into();
+        reply["message"] = message.into();
+    }
+    Ok(reply)
+}
+
+/// A confirmed force push's remote, branch and lease: all three, or none.
+fn lease(args: &[String]) -> io::Result<Option<(&str, &str, &str)>> {
+    let flag = |name| super::flag(args, name);
+    match (
+        flag("--force-remote"),
+        flag("--force-branch"),
+        flag("--force-lease"),
+    ) {
+        (Some(remote), Some(branch), Some(sha)) => Ok(Some((remote, branch, sha))),
+        (None, None, None) => Ok(None),
+        _ => Err(io::Error::other(super::USAGE)),
+    }
 }
 
 /// The Actions tab's [D264]: runs by GitHub's search words (`--kept`: their last reads), a run's

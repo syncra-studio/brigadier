@@ -242,6 +242,18 @@
   --color-card-kind: color-mix(in oklab, var(--color-foreground) 65%, transparent);
   --color-card-faint: color-mix(in oklab, var(--color-foreground) 35%, transparent);
   --color-card-note: color-mix(in oklab, var(--color-foreground) 60%, transparent);
+  /* The iPhone app's own text, in place of the token after phone- there alone: the least raise that reads 4.5:1 on the
+     lightest surface the phone draws it on, for the App Store's Sufficient Contrast; the desktop never reads these [D5]. */
+  --color-phone-row-object: color-mix(in oklab, var(--color-foreground) 52.5%, transparent);
+  --color-phone-live-text: color-mix(in oklab, var(--color-foreground) 52.5%, transparent);
+  --color-phone-live-text-quiet: color-mix(in oklab, var(--color-foreground) 52.5%, transparent);
+  --color-phone-card-faint: color-mix(in oklab, var(--color-foreground) 53.5%, transparent);
+  --color-phone-card-note: color-mix(in oklab, var(--color-foreground) 61%, transparent);
+  --color-phone-placeholder: color-mix(in oklab, var(--color-foreground) 66%, transparent);
+  --color-phone-chat-link: color-mix(in oklab, white 31%, var(--color-chat-link));
+  --color-phone-warning: color-mix(in oklab, white 21%, var(--color-warning));
+  --color-phone-full-access: var(--color-phone-warning);
+  --color-phone-destructive: color-mix(in oklab, white 2.5%, var(--color-destructive));
   --color-tool-box-text: color-mix(in oklab, var(--color-foreground) 80%, transparent);
   --color-action-wash: color-mix(in oklab, var(--color-foreground) 3%, transparent);
   --color-action-primary-hover: color-mix(in oklab, var(--color-foreground) 80%, transparent);

@@ -34,6 +34,7 @@ mod missing;
 mod modes;
 use missing::{drop_aside, live, registration, set_aside};
 pub mod names;
+pub mod update;
 pub use hand::{RETAINED, folder, handover};
 pub use landing::{
     Landing, Lands, external_landing, landed, lands, merged, own_unlanded, unlanded,
@@ -459,21 +460,38 @@ pub fn restore(dir: &Path, picks: &[String]) -> io::Result<()> {
 }
 
 /// At the daemon's start: undoes each create that failed and couldn't undo itself, and removes
-/// its session once it has; then each delete cut short.
+/// its session once it has; then each delete cut short. A session whose lock is held is at work (a
+/// turn start holds it till its agent has the turn, a create in flight reads as failed): it's
+/// swept off the start once free, so the daemon listens without waiting on it [D2].
 pub fn sweep(data: &Path) {
-    let undone = |dir: &Path| matches!(read(dir), Ok(Some(o)) if o.failed && undo(&o).is_ok());
+    let mut busy = vec![];
     for id in ids(data) {
         let dir = session_dir(data, &id);
-        let Ok(_one) = lock(&dir) else { continue };
-        // A folder chat's claims first, the same way [D494].
-        let claims = crate::folder::claims(&dir).into_iter().map(|(_, rec)| rec);
-        for dir in claims.chain([dir.clone()]).filter(|d| undone(d)) {
-            let _ = fs::remove_dir_all(&dir);
+        match brigadier_frames::take_lock(&dir.join("worktree.lock")) {
+            Ok(Some(one)) => undo_failed(&dir, one),
+            Ok(None) => busy.push(dir),
+            Err(_) => {}
         }
     }
+    std::thread::spawn(move || {
+        for dir in busy {
+            if let Ok(one) = lock(&dir) {
+                undo_failed(&dir, one);
+            }
+        }
+    });
     // Deletes cut short run again; archives and restores, off the start [D35, D180].
     crate::session::sweep(data);
     crate::projects::sweep(data);
+}
+
+/// Under the session's lock `_one`, read again: a folder chat's claims first, the same way [D494].
+fn undo_failed(dir: &Path, _one: File) {
+    let undone = |dir: &Path| matches!(read(dir), Ok(Some(o)) if o.failed && undo(&o).is_ok());
+    let claims = crate::folder::claims(dir).into_iter().map(|(_, rec)| rec);
+    for dir in claims.chain([dir.to_path_buf()]).filter(|d| undone(d)) {
+        let _ = fs::remove_dir_all(&dir);
+    }
 }
 
 /// Whether the session has a worktree made in full.

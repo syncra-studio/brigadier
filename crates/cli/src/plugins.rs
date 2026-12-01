@@ -14,6 +14,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Mutex;
+use std::time::{Duration, UNIX_EPOCH};
 
 /// One change of the library at a time.
 static LOCK: Mutex<()> = Mutex::new(());
@@ -163,14 +164,16 @@ fn list(data: &Path) -> Value {
             let key = str(&i["key"]);
             let ours = i["sign_in"] == "brigadier";
             // One the last session it was on in couldn't connect to shows Can't reach, whoever
-            // signs it in; the thread stays quiet about a connect [D761].
+            // signs it in; the thread stays quiet about a connect [D761]. Not a connect before
+            // Brigadier's sign-in: that one wanted the sign-in, and the next message dials again.
             let name = library::named(str(&i["name"]));
             let last = (unreached.iter().filter(|u| library::on(i, u.0.as_deref()))).max_by_key(|u| u.1);
             let down = i["kind"] == "server" && last.is_some_and(|u| u.2.contains(&name));
+            let since = |at: u64| last.is_some_and(|u| u.1 >= UNIX_EPOCH + Duration::from_secs(at));
             let status = match ours {
                 true if i["on"] != true => json!("off"),
                 true => match crate::signin::status(data, key) {
-                    "signed_in" if down => "cant_reach".into(),
+                    "signed_in" if down && since(crate::signin::signed_at(data, key)) => "cant_reach".into(),
                     status => status.into(),
                 },
                 false if down && i["on"] == true => "cant_reach".into(),

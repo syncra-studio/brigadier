@@ -233,6 +233,7 @@ export function NoteTab({ owner, note, tabId, active, page }: { owner: string; n
                 key={version}
                 body={content.body}
                 label={title}
+                active={active}
                 editorRef={editor}
                 onChange={(body) => body !== latest.current.body && change({ body })}
                 // The note's own chat has the note already; the session's gets its chip with the quote [D913 D921].

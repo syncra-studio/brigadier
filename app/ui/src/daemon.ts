@@ -14,6 +14,8 @@ export type View = {
   /** undefined until the first answer, then the running daemon or null. */
   daemon: Daemon | null | undefined;
   refused?: string;
+  /** Unanswered for LASTING_MS: said quietly where it's waited on, never as the whole window [D2]. */
+  stuck?: boolean;
   /** undefined until the first list; kept while disconnected, so it never flashes empty. */
   rows?: Row[];
   /** The same for the projects, which come with the rows [D40, D71]. */
@@ -183,7 +185,9 @@ function onFrame(frame: Record<string, any>): void {
   if (frame.git !== undefined && frame.re === undefined) return onGit?.(frame);
   if (frame.browser !== undefined && frame.re === undefined) return onBrowser?.(frame.browser);
   if (frame.status === "running") {
-    set({ daemon: { pid: frame.pid, version: frame.version, build: frame.build }, refused: undefined });
+    clearTimeout(lasting);
+    lasting = undefined;
+    set({ daemon: { pid: frame.pid, version: frame.version, build: frame.build }, refused: undefined, stuck: undefined });
     subscribe();
     if (onBrowser) send({ op: "browser" });
     // The open thread's snapshot reaches the rows it still shows, so a place far up stays put [D537].
@@ -226,6 +230,11 @@ function onFrame(frame: Record<string, any>): void {
 
 /** How long after the page loads a daemon that hasn't answered yet counts as still starting. */
 const STARTING_MS = 5000;
+/** How long the daemon may go unanswered before the page says so (proposed): an update's handover takes seconds [D2]. */
+const LASTING_MS = 60_000;
+let lasting: ReturnType<typeof setTimeout> | undefined;
+const unanswered = () => (lasting ??= setTimeout(() => set({ stuck: true }), LASTING_MS));
+unanswered();
 
 // At module level, not in an effect: main posts the port once the page has loaded, maybe before React's first effect.
 window.addEventListener("message", (event) => {
@@ -243,6 +252,7 @@ window.addEventListener("message", (event) => {
     // Before the first connection a failed try is the daemon main just launched still starting: connecting, not
     // disconnected. The socket tries every 250ms, so one that never comes up says so once this has passed [D476].
     if (view.daemon !== undefined || performance.now() > STARTING_MS) set({ daemon: null });
+    unanswered();
     for (const reply of waiting) reply({ ok: false, error: "disconnected" });
   };
 });

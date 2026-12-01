@@ -11,7 +11,8 @@ const VARIANTS = {
   default: { backgroundColor: color.primary, color: color.primaryFg, pressed: color.primaryHover },
   secondary: { backgroundColor: color.muted, color: color.foreground, pressed: color.popover },
   ghost: { backgroundColor: undefined, color: color.foreground, pressed: color.fill },
-  destructive: { backgroundColor: color.destructiveFill, color: color.foreground, pressed: color.destructiveFillHover },
+  // The phone's own white words on red: the desktop's foreground there reads under 4.5:1.
+  destructive: { backgroundColor: color.destructiveFill, color: color.primary, pressed: color.destructiveFillHover },
   soft: { backgroundColor: color.fillSubtle, color: color.foreground, pressed: color.fillHover },
   "link-blue": { backgroundColor: undefined, color: color.link, pressed: undefined },
 };

@@ -439,6 +439,8 @@ fn run(
         "answer" | "level" | "overnight" => *need = fresh::row(cx, &args)?,
         "terminal" | "tabs" => *need = super::terminal::row(cx, &args)?,
         "host" | "mockup" => *need = super::panel::row(cx, &args)?,
+        // Update [D6]: the user's tap, as on the desktop's card; a session's own checkout only.
+        "source" if n == 3 && a(2)? == "update" => drop(cx.visible(a(1)?)?),
         "start" | "side" | "fork" | "attach" | "source" | "set" | "command" | "projects"
         | "pin" | "restore" | "archive" | "rename" | "delete" | "chips" | "note" => {
             super::rows::row(cx, &mut args, need, &mut slot)?

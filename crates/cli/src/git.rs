@@ -122,6 +122,16 @@ fn source_of(data: &Path, args: &[String]) -> io::Result<Value> {
         };
         return Ok(json!({"ok": true, "branch": branch}));
     }
+    // The card's Update: the base to its upstream, then the branch onto it [D6, D7].
+    if arg(args, at)? == "update" {
+        let Target::Session(id) = target else {
+            return Err(io::Error::other(super::USAGE));
+        };
+        let all = brigadier_frames::procs::all();
+        let busy = |id: &str| super::sessions::working(data, id, &all);
+        let why = brigadier_core::worktrees::update::update(data, id, &busy)?;
+        return Ok(json!({"ok": true, "why": why}));
+    }
     if arg(args, at)? == "restore-checkout" {
         let Target::Session(id) = target else {
             return Err(io::Error::other(super::USAGE));

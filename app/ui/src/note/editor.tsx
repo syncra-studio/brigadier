@@ -58,7 +58,7 @@ export function safeLink(url: string): boolean {
  * A note's body, the old app's page editor: Markdown in, Markdown out on every change. Remount it (a new `key`) to
  * load content that changed outside it [D281].
  */
-export function NoteEditor({ body, label, editorRef, onChange, onSend }: { body: string; label: string; editorRef: RefObject<LexicalEditor | null>; onChange: (markdown: string) => void; onSend?: (text: string, to: SendTo) => void }) {
+export function NoteEditor({ body, label, active, editorRef, onChange, onSend }: { body: string; label: string; active: boolean; editorRef: RefObject<LexicalEditor | null>; onChange: (markdown: string) => void; onSend?: (text: string, to: SendTo) => void }) {
   const [anchor, setAnchor] = useState<HTMLDivElement | null>(null);
   return (
     <LexicalComposer
@@ -95,7 +95,8 @@ export function NoteEditor({ body, label, editorRef, onChange, onSend }: { body:
       <OnChangePlugin ignoreSelectionChange onChange={(state) => onChange(state.read(() => $exportPage()))} />
       <EditorRefPlugin editorRef={editorRef} />
       <ImagePlugin />
-      <SlashMenu />
+      {/* Unmounted behind its tab: an Insert menu left open there would stay over a browser tab's page and lock it. */}
+      {active && <SlashMenu />}
       <SelectionToolbar onSend={onSend} />
       <DragHandles anchor={anchor} />
     </LexicalComposer>

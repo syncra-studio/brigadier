@@ -12,6 +12,7 @@ import { failure } from "../../../app/shared/session/run";
 import type { Pr } from "../../../app/shared/rows";
 import { BranchAlt, Compare, Dock, EditPencil, Folder, Link, PullRequestOpen, StickyNote, Tasks } from "../../../app/ui/src/icons";
 import { TERMINAL_WORDS } from "../../../app/shared/terminal";
+import { forcePushWords } from "../../../app/shared/update";
 import { Confirm } from "../act/Confirm";
 import { newId } from "../compose/state";
 import { Clock } from "../../../app/ui/src/landing/icons";
@@ -49,11 +50,23 @@ type Open =
   | { kind: "fork" }
   | { kind: "prs" | "pr-attach" | "pr-create" | "sources" }
   | { kind: "pr"; pr: Pr }
-  | { kind: "pr-sign"; power: Power }
+  | { kind: "pr-sign" | "pr-force"; power: Power }
   | { kind: "mockup"; worker: string }
   | { kind: "menu" | "rewinds" };
 /** The sheet open over session `id`'s thread. */
 export const sheet = store<(Open & { id: string }) | null>(null);
+
+/** Create PR's `asked` again as a force push of the branch and remote a rebased refusal named, only while origin still has its lease. */
+function forcePower(asked: Power, reply: Frame): Power {
+  const [remote, branch] = [String(reply.remote), String(reply.branch)];
+  const { title, body } = forcePushWords(branch, remote);
+  return {
+    title,
+    body: `${String(reply.why)} ${body}`,
+    shown: `git push --force-with-lease ${remote} ${branch}\n\n${asked.shown}`,
+    args: [...asked.args, "--force-remote", remote, "--force-branch", branch, "--force-lease", String(reply.lease)],
+  };
+}
 
 /** The thread header's ⋯ menu: the sheets, Fork and Rewind. */
 export function sessionMenu(id: string) {
@@ -175,13 +188,17 @@ export function Sheets({ id, onOpen }: { id: string; onOpen: (id: string, title:
     case "pr-create":
       return <CreatePr id={id} onClose={() => sheet.set({ id, kind: "prs" })} onAsk={(power) => sheet.set({ id, kind: "pr-sign", power })} />;
     case "pr-sign":
+    case "pr-force":
       return (
         <Confirm
+          key={open.kind}
           {...open.power}
           onDone={(reply) => {
             const back = () => sheet.set({ id, kind: "prs" });
-            if (!reply) return sheet.set({ id, kind: "pr-create" });
+            if (!reply) return open.kind === "pr-sign" ? sheet.set({ id, kind: "pr-create" }) : back();
             if (!reply.ok) return Alert.alert("Couldn't create the pull request", refusal(reply), [{ text: "OK", onPress: back }]);
+            // Refused as after a rebase: Force push with lease, pinned to the branch and remote named, behind its own confirm [D13].
+            if (reply.rebased) return sheet.set({ id, kind: "pr-force", power: forcePower(open.power, reply) });
             if (reply.existing) return Alert.alert("A pull request already exists for this branch", String(reply.url ?? ""), [{ text: "OK", onPress: back }]);
             Alert.alert(`Created PR #${reply.number}`, String(reply.url ?? ""), [{ text: "OK", onPress: back }]);
           }}
