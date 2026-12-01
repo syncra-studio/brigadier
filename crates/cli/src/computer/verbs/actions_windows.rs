@@ -120,7 +120,8 @@ fn execute(
             let (row, frame) = checked(n)?;
             let settable =
                 (row["actions"].as_array().into_iter().flatten()).any(|a| a == "set_value");
-            if !(row["role"] == "Edit" || settable) || row["is_password"] != false {
+            let text_role = row["role"] == "Edit" || row["role"] == "Document";
+            if !(text_role || settable) || roles::secure(&row) {
                 return Err(refuse(
                     "This control has no supported background text insertion.",
                 ));
