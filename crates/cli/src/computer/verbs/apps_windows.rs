@@ -327,19 +327,24 @@ fn powershell(script: &str, value: &OsStr) -> Option<PathBuf> {
     (out.status.success() && path.is_absolute()).then_some(path)
 }
 
-fn packaged_exe(id: &str) -> Option<PathBuf> {
+/// A packaged app's exe and its real AUMID: Cua lists some, Settings among them, as `…!App`, an
+/// id the package doesn't have, so a package's only app stands in for it.
+fn packaged_exe(id: &str) -> Option<(PathBuf, String)> {
     let script = r#"
         [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
         $family, $id = $env:BRIGADIER_COMPUTER_APP.Split('!', 2)
         $pkg = Get-AppxPackage -Name ($family.Substring(0, $family.LastIndexOf('_'))) |
             Where-Object PackageFamilyName -EQ $family | Select-Object -First 1
         if ($pkg) {
-            $app = (Get-AppxPackageManifest -Package $pkg.PackageFullName).Package.Applications.Application |
-                Where-Object Id -EQ $id | Select-Object -First 1
-            if ($app.Executable) { Join-Path $pkg.InstallLocation $app.Executable }
+            $apps = @((Get-AppxPackageManifest -Package $pkg.PackageFullName).Package.Applications.Application)
+            $app = $apps | Where-Object Id -EQ $id | Select-Object -First 1
+            if (-not $app -and $apps.Count -eq 1) { $app = $apps[0] }
+            if ($app.Executable) { (Join-Path $pkg.InstallLocation $app.Executable) + '|' + $family + '!' + $app.Id }
         }"#;
-    let path = powershell(script, OsStr::new(id))?;
-    Some(canonical(&path).unwrap_or(path))
+    let out = powershell(script, OsStr::new(id))?;
+    let (path, id) = out.to_str()?.rsplit_once('|')?;
+    let path = PathBuf::from(path);
+    Some((canonical(&path).unwrap_or(path), id.to_string()))
 }
 
 pub(in crate::computer::verbs) fn absolute_exe(path: &Path) -> Option<PathBuf> {
@@ -408,9 +413,10 @@ pub(in crate::computer::verbs) fn launch(
         // Use the no-activation ShellExecute route: Cua's explicit AUMID route activates.
         if let Some((_, label, entry)) = best {
             if let Some(id) = aumid(entry) {
+                let (path, id) = packaged_exe(id).ok_or_else(no)?;
                 Launch {
-                    path: packaged_exe(id).ok_or_else(no)?,
-                    launch_path: entry["launch_path"].as_str().unwrap_or_default().into(),
+                    path,
+                    launch_path: format!("{APP_FOLDER}{id}"),
                     name: label.into(),
                 }
             } else {
