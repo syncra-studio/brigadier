@@ -4,15 +4,23 @@ use serde_json::Value;
 use std::collections::HashMap;
 use std::fmt::Write;
 use windows_sys::Win32::Foundation::HWND;
+use windows_sys::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     EnumChildWindows, GetClassNameW, GetWindowThreadProcessId, IsIconic,
 };
 
 pub(crate) const MINIMIZED: &str =
-    "The window is minimized. Ask the user to restore it, then read it again.";
+    "The window is minimized or hidden. Ask the user to restore it, then read it again.";
 
+/// Minimized, or cloaked: a minimized Store app's window leaves its frame, hidden, and the app is
+/// suspended, so it reads empty.
 pub(crate) fn minimized(window: u64) -> bool {
-    unsafe { IsIconic(window as HWND) != 0 }
+    let window = window as HWND;
+    let mut cloaked = 0u32;
+    let (at, size) = ((&mut cloaked as *mut u32).cast(), 4);
+    let read = unsafe { DwmGetWindowAttribute(window, DWMWA_CLOAKED as u32, at, size) } == 0;
+    let iconic = unsafe { IsIconic(window) } != 0;
+    iconic || (read && cloaked != 0)
 }
 
 fn class(window: HWND) -> String {
