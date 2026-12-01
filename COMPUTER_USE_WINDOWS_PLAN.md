@@ -4,6 +4,8 @@ Status: plan only, no source changed. Written 1 Dec 2026 on `1a8fd209` (0.1.1). 
 
 [D158] says computer use stays Mac-only for 0.2.0, "and a design step comes after it" (`../brigadier-plan/plan/port.md:86`). This file proposes that step; replacing D158 is the user's decision.
 
+**User's decisions (1 Dec 2026):** ship in the next release when ready (e.g. 0.1.2), not held for 0.2.0. **Not in the installer:** as on macOS, the helper and driver are downloaded on the feature's first use, never bundled with the app (unlike the old app's sidecar); the installed app folder holds neither. No Windows block list beyond Brigadier, the helper and driver, and security/credential prompts. An action that needs the foreground is refused, never taken. Job 1 may run the pinned driver on the user's PC.
+
 ## 1. How the old app drove Windows (`legacy-final`, `helpers/computer-use`)
 
 **Driver.** Cua's own Windows backend, `platform-windows` (UI Automation plus posted window messages), **vendored as source** and compiled into Brigadier's helper `brigadier-cu`. There was no UIA code of Brigadier's own in `cu-layer`, and no driver binary was downloaded or run.
