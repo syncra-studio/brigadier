@@ -129,6 +129,10 @@ pub(super) fn helper(data: &Path, retry: Option<Duration>, ask: Option<&str>) ->
     let Some(m) = manifest() else {
         return Helper::Absent;
     };
+    #[cfg(windows)]
+    if let Err(why) = super::fetch_windows::cache_root(&data.join("computer")) {
+        return Helper::Failed(why);
+    }
     let mut state = lock(&FETCH);
     // A download is the helper until it has launched the one it pinned, so nothing starts another.
     if let State::Running {
@@ -164,6 +168,8 @@ pub(super) fn helper(data: &Path, retry: Option<Duration>, ask: Option<&str>) ->
     thread::spawn(move || {
         // Its final signature check under no lock, so status and Off never wait on it.
         let done = download(&data, &m).and_then(|()| verify(&app, &m.pin));
+        #[cfg(windows)]
+        let done = super::fetch_windows::after_changed(done);
         // One that fails it goes, so it reads as failed and not as a helper to launch.
         if done.is_err() {
             let _ = app.parent().map(fs::remove_dir_all);
@@ -222,6 +228,10 @@ pub(super) fn need(data: &Path, here: &dyn Fn() -> bool) -> Result<PathBuf, Stri
 /// one already on gets this build's helper now.
 pub fn started(data: &Path) {
     let Some(m) = manifest() else { return };
+    #[cfg(windows)]
+    if super::fetch_windows::cache_root(&data.join("computer")).is_err() {
+        return;
+    }
     sweep(&data.join("computer"), &m.sha256);
     if on(data) {
         helper(data, Some(Duration::ZERO), None);
@@ -230,6 +240,8 @@ pub fn started(data: &Path) {
 
 fn download(data: &Path, m: &Manifest) -> Result<(), String> {
     let dir = data.join("computer");
+    #[cfg(windows)]
+    super::fetch_windows::cache_root(&dir)?;
     let part = dir.join(format!(".part-{}", process::id()));
     let stage = dir.join(format!(".stage-{}", process::id()));
     let done = unpacked(&dir, &part, &stage, m);

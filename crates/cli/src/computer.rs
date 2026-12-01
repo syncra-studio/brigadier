@@ -129,6 +129,10 @@ pub fn helper(data: &Path, conn: u64, out: Sender<String>, pid: i32) {
             start,
             ..Link::default()
         };
+        #[cfg(windows)]
+        {
+            *lock(&HUB.grants) = None;
+        }
     }
     std::thread::spawn(|| {
         let hello = json!({"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "brigadier", "version": env!("CARGO_PKG_VERSION")}});
@@ -167,6 +171,10 @@ pub fn leave(data: &Path, conn: u64) {
     let mut link = lock(&HUB.link);
     if link.conn == conn && link.out.is_some() {
         *link = Link::default();
+        #[cfg(windows)]
+        {
+            *lock(&HUB.grants) = None;
+        }
         HUB.changed.notify_all();
         drop(link);
         // One that dies as it starts waits for the next call, so a crash can't loop.
@@ -338,6 +346,10 @@ fn stop_helper() {
         brigadier_frames::procs::kill_checked(link.pid, link.start);
     }
     *link = Link::default();
+    #[cfg(windows)]
+    {
+        *lock(&HUB.grants) = None;
+    }
     HUB.changed.notify_all();
 }
 
@@ -405,15 +417,20 @@ pub(crate) fn grants(data: &Path) -> Result<(bool, bool), Fail> {
         None => {
             let found =
                 tool(data, "check_permissions", json!({}), &|| false)?.map_err(Fail::NotSent)?;
-            let uia = found["uia"] == true;
-            let mut link = lock(&HUB.link);
-            if link.conn == conn {
-                link.uia = Some(uia);
-            }
-            uia
+            found["uia"] == true
         }
     };
-    *lock(&HUB.grants) = Some((uia, uia));
+    // Kept only as this helper's, still the one linked; a replaced one's answer is never shown.
+    {
+        let mut link = lock(&HUB.link);
+        if link.conn != conn {
+            return Err(Fail::NotSent(
+                "Brigadier Computer Use started again.".into(),
+            ));
+        }
+        link.uia = Some(uia);
+        *lock(&HUB.grants) = Some((uia, uia));
+    }
     match uia {
         true => Ok((true, true)),
         false => Err(Fail::NotSent(

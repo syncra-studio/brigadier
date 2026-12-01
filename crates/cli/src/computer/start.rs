@@ -48,6 +48,8 @@ fn start_checked(data: &Path, ask: Option<&str>, seen: Option<Option<Instant>>) 
     let app = fetch::need(data, &|| false).map_err(io::Error::other)?;
     if fetch::cached(&app).is_err() {
         let _ = app.parent().map(std::fs::remove_dir_all);
+        #[cfg(windows)]
+        super::fetch_windows::changed();
         fetch::helper(data, Some(Duration::ZERO), ask);
         return Ok(());
     }
@@ -120,6 +122,10 @@ pub(super) fn open_helper(
 /// The grants a helper was launched to ask macOS for, ever, as `<data>/computer/asked` keeps them:
 /// Accessibility, Screen Recording. macOS asks once, so the page's step opens System Settings after.
 pub(super) fn asked(data: &Path) -> (bool, bool) {
+    #[cfg(windows)]
+    if super::fetch_windows::cache_root(&data.join("computer")).is_err() {
+        return (false, false);
+    }
     let kept = std::fs::read_to_string(data.join("computer").join("asked")).unwrap_or_default();
     (
         kept.contains("accessibility"),
@@ -130,6 +136,10 @@ pub(super) fn asked(data: &Path) -> (bool, bool) {
 /// Ends every helper run from this data's downloads, also one opened that hasn't connected yet.
 pub(super) fn end_helpers(data: &Path) {
     stop_helper();
+    #[cfg(windows)]
+    if super::fetch_windows::cache_root(&data.join("computer")).is_err() {
+        return;
+    }
     let Ok(dir) = brigadier_frames::canonical(data.join("computer")) else {
         return;
     };

@@ -44,6 +44,7 @@ pub(crate) fn open_helper(
         })
 }
 
+/// Brigadier runs as administrator; a token that can't be read counts as so.
 fn elevated() -> bool {
     use windows_sys::Win32::Foundation::CloseHandle;
     use windows_sys::Win32::Security::{
@@ -52,12 +53,12 @@ fn elevated() -> bool {
     use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
     let mut token = std::ptr::null_mut();
     if unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) } == 0 {
-        return false;
+        return true;
     }
     let mut e = TOKEN_ELEVATION { TokenIsElevated: 0 };
     let (mut len, size) = (0, size_of::<TOKEN_ELEVATION>() as u32);
     let at = (&mut e as *mut TOKEN_ELEVATION).cast();
     let ok = unsafe { GetTokenInformation(token, TokenElevation, at, size, &mut len) };
     unsafe { CloseHandle(token) };
-    ok != 0 && e.TokenIsElevated != 0
+    ok == 0 || e.TokenIsElevated != 0
 }

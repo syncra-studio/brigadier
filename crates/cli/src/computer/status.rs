@@ -49,7 +49,10 @@ fn behind<T: Send + 'static>(
 }
 
 pub(super) fn status(data: &Path) -> Value {
+    #[cfg(not(windows))]
     let last = *lock(&HUB.grants);
+    #[cfg(windows)]
+    let last = lock(&HUB.link).uia.map(|uia| (uia, uia));
     let no_cursor = lock(&HUB.link).no_cursor.clone();
     let (a, s) = super::start::asked(data);
     let asked: Vec<&str> = [(a, "accessibility"), (s, "screenRecording")]
@@ -57,6 +60,15 @@ pub(super) fn status(data: &Path) -> Value {
         .filter_map(|(yes, name)| yes.then_some(name))
         .collect();
     let reply = |helper: &str, grants: Option<(bool, bool)>, error: Option<String>| {
+        #[cfg(windows)]
+        let (helper, grants) = {
+            let current = lock(&HUB.link).uia.map(|uia| (uia, uia));
+            if helper == "ready" && current != Some((true, true)) {
+                ("starting", current)
+            } else {
+                (helper, grants.and(current))
+            }
+        };
         let mut r = json!({"ok": true, "on": on(data), "helper": helper, "accessibility": word(grants.map(|g| g.0)), "screenRecording": word(grants.map(|g| g.1)), "noCursor": no_cursor, "asked": asked});
         if let Some(e) = error {
             r["error"] = e.into();

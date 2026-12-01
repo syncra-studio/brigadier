@@ -199,7 +199,7 @@ fn start(driver: &Path, args: &[&str]) -> std::io::Result<(Child, mpsc::Receiver
     // Never waited on: this process exits right after the driver does, so no zombie outlives it.
     let mut command = Command::new(driver);
     #[cfg(windows)]
-    win::contain(&mut command);
+    win::contain(&mut command)?;
     let mut child = command
         .args(args)
         .env("CUA_DRIVER_EMBEDDED", "1")
