@@ -117,7 +117,7 @@ dependencies = [
 
 [[package]]
 name = "brigadier"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "brigadier-browser-data",
  "brigadier-core",
@@ -133,7 +133,7 @@ dependencies = [
 
 [[package]]
 name = "brigadier-browser-data"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "aes",
  "aes-gcm",
@@ -156,7 +156,7 @@ dependencies = [
 
 [[package]]
 name = "brigadier-computer"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "brigadier-frames",
  "core-foundation",
@@ -167,7 +167,7 @@ dependencies = [
 
 [[package]]
 name = "brigadier-core"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "brigadier-frames",
  "core-foundation",
@@ -189,7 +189,7 @@ dependencies = [
 
 [[package]]
 name = "brigadier-fake"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "brigadier-frames",
  "libc",
@@ -198,7 +198,7 @@ dependencies = [
 
 [[package]]
 name = "brigadier-frames"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "crc32fast",
  "libc",
@@ -209,7 +209,7 @@ dependencies = [
 
 [[package]]
 name = "brigadier-host"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "brigadier-frames",
  "getrandom 0.4.3",
@@ -219,11 +219,11 @@ dependencies = [
 
 [[package]]
 name = "brigadier-panel"
-version = "0.1.0"
+version = "0.1.1"
 
 [[package]]
 name = "brigadier-procs"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "brigadier-frames",
  "libc",
@@ -233,7 +233,7 @@ dependencies = [
 
 [[package]]
 name = "brigadier-remote"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "libc",
  "rustls",
@@ -244,7 +244,7 @@ dependencies = [
 
 [[package]]
 name = "brigadierd"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "base64",
  "brigadier",

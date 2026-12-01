@@ -2,7 +2,7 @@
   "name": "brigadier",
   "productName": "Brigadier",
   "desktopName": "sh.brigadier.app.desktop",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "license": "MIT",
   "homepage": "https://brigadier.sh",
   "private": true,

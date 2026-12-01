@@ -143,7 +143,9 @@ export function AgentsStep({ onBack, onContinue }: { onBack: () => void; onConti
 
   const forget = (agent: Agent) => {
     setUntested(({ [agent.name]: _, ...rest }) => rest);
-    asked.delete(agent.name);
+    // Its answer goes, but a test still out is waited on by the next: both use its one test folder.
+    const was = asked.get(agent.name);
+    if (was) asked.set(agent.name, { standing: "", answer: was.answer.then(() => ({ passed: true })) });
   };
 
   const act = (agent: Agent, action: "install" | "sign-in") => {

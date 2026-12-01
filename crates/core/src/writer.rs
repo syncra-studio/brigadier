@@ -382,6 +382,15 @@ pub fn write(
                     let _ = note(&run.dir, &json!({"id": id, "external": path}));
                     named.push(path);
                 }
+                // A test prompt passes once the agent shows it took it: its first words, thought or step [D70].
+                Event::TextDelta(_)
+                | Event::Text(_)
+                | Event::Reasoning(_)
+                | Event::ToolStart(_)
+                    if run.opts.contains_key("test_prompt") =>
+                {
+                    done = Some(Ok(()))
+                }
                 Event::Text(t) if !t.trim().is_empty() => text = t,
                 Event::TurnEnd(true) => done = Some(Ok(())),
                 Event::TurnEnd(false) => done = Some(Err(said.join("\n"))),
@@ -394,12 +403,20 @@ pub fn write(
                 }
                 Event::SignIn(why) => {
                     sign_in = true;
-                    said.push(why)
+                    said.push(why);
+                    // A test prompt's verdict needn't wait out its CLI's retries.
+                    if run.opts.contains_key("test_prompt") {
+                        done = Some(Err(said.join("\n")))
+                    }
                 }
                 Event::Limited(why, _) | Event::Unresumable(why) | Event::Failed(_, why) => {
                     said.push(why)
                 }
                 Event::OutOfCredits => said.push("no credits left".into()),
+                // Its CLI refused what it was sent, the prompt too: nothing will answer it.
+                Event::Reply {
+                    error: Some(why), ..
+                } => done = Some(Err(why)),
                 _ => {}
             }
         }
@@ -419,7 +436,7 @@ pub fn write(
         ..fail(why)
     })?;
     let message = clean(&text);
-    if message.is_empty() {
+    if message.is_empty() && !run.opts.contains_key("test_prompt") {
         return Err(fail(format!("{} replied nothing", a.label())));
     }
     Ok(message)

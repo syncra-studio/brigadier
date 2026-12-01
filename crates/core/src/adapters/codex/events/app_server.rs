@@ -65,7 +65,18 @@ pub fn events(v: &Value) -> Vec<Event> {
         }
         "serverRequest/resolved" => vec![Event::Resolved(s(p, &["requestId"]).into())],
         // A transient error it retries by itself; one it won't retry ends the turn [D487].
-        "error" if p["willRetry"] == true => vec![retrying(s(p, &["error", "message"]))],
+        "error" if p["willRetry"] == true => {
+            let e = &p["error"];
+            let info = e["codexErrorInfo"]
+                .as_object()
+                .into_iter()
+                .flat_map(|o| o.values());
+            // A 401 it retries anyway is a sign-in at once: retries don't mend a credential.
+            match info.filter_map(|i| i["httpStatusCode"].as_u64()).next() {
+                Some(401) => vec![Event::SignIn(s(e, &["additionalDetails"]).into())],
+                _ => vec![retrying(s(e, &["message"]))],
+            }
+        }
         "model/rerouted" => vec![Event::Rerouted(
             p["fromModel"].as_str().map(String::from),
             s(p, &["toModel"]).into(),

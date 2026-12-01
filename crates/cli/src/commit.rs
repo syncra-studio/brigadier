@@ -26,6 +26,7 @@ pub(crate) fn models(data: &Path, name: &str) -> Vec<ModelInfo> {
             name: m["name"].as_str().unwrap_or("").into(),
             local: m["local"] == true,
             cost: m["cost"].as_f64(),
+            default: m["default"] == true,
             efforts: (m["efforts"].as_array().into_iter().flatten())
                 .filter_map(|e| e.as_str().map(String::from))
                 .collect(),
