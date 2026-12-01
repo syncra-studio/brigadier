@@ -1,5 +1,6 @@
-import { type ReactNode, useCallback, useEffect, useState } from "react";
+import { cloneElement, type ReactElement, type ReactNode, useCallback, useEffect, useState, useSyncExternalStore } from "react";
 
+import { Button } from "../components/button";
 import { EmptyState } from "../components/empty-state";
 import { TooltipIconButton } from "../components/icon-button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger } from "../components/menu";
@@ -17,6 +18,7 @@ import { BackToApp } from "../settings/shell";
 import { HOME } from "../shell/tab-store";
 import { ProjectBadge } from "../sidebar/row";
 import { useStored } from "../sidebar/sidebar";
+import { Starters } from "./starters";
 import { type Listed, NOTE_WORDS, splitHead, UNTITLED_NOTE } from "../../../shared/notes";
 import { type OpenNote, openNote } from "./route";
 
@@ -78,15 +80,55 @@ export function NotesSearch({ value, onChange }: { value: string; onChange: (val
   );
 }
 
-/** The main area with no note open. */
+/** The main area with no note open: the starters while the picked projects have no notes yet. */
 export function NoNote() {
+  const { projects, project, ids } = useNotesProjects();
+  const { rows, error } = useNotes(ids, "");
+  if (rows?.length === 0 && !error && projects?.length) return <Starters project={project} projects={projects} />;
   return <EmptyState variant="centered" icon={StickyNote} title="No note open" detail="Pick one in the sidebar, or start a new one." className="m-auto" />;
+}
+
+const PICK = "notes.project";
+const picked = new Set<() => void>();
+const subscribe = (on: () => void) => (picked.add(on), () => void picked.delete(on));
+const pickOf = () => localStorage.getItem(PICK);
+
+/** The projects the Notes page shows, the kept pick (all when it's gone, the project removed), and their ids; the
+ *  pick shared by the sidebar and the main area. */
+export function useNotesProjects() {
+  const projects = useProjects()?.filter((each) => !each.pending);
+  const saved = useSyncExternalStore(subscribe, pickOf);
+  const pick = saved === null ? ALL : (JSON.parse(saved) as string);
+  const project = projects?.some((each) => each.id === pick) ? pick : ALL;
+  const setPicked = (next: string) => (localStorage.setItem(PICK, JSON.stringify(next)), picked.forEach((on) => on()));
+  return { projects, project, setPicked, ids: projects ? (project === ALL ? projects.map((each) => each.id) : [project]) : [] };
+}
+
+/** A New note button `render`s: in one project it makes the note there, with All projects it asks which. */
+export function NewNote({ project, projects, make, render, children }: { project: string; projects: Shown[] | undefined; make: (project: string) => void; render: ReactElement<{ onClick?: () => void; disabled?: boolean; children?: ReactNode }>; children: ReactNode }) {
+  if (project !== ALL) return cloneElement(render, { onClick: () => make(project), children });
+  return (
+    <DropdownMenu modal={false}>
+      <DropdownMenuTrigger disabled={!projects?.length} render={render}>
+        {children}
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end" className="w-52">
+        <DropdownMenuLabel variant="heading">New note in</DropdownMenuLabel>
+        {(projects ?? []).map((each) => (
+          <DropdownMenuItem key={each.id} onClick={() => make(each.id)}>
+            <ProjectBadge id={each.id} name={each.name} icon={each.icon} />
+            {each.name}
+          </DropdownMenuItem>
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
 }
 
 const byNewest = (a: NoteRow, b: NoteRow) => Number(b.pinned) - Number(a.pinned) || b.at - a.at;
 
 /** `projects`' notes, Rust's `note list` of each, matching `query`; again on any note's change. */
-function useNotes(projects: string[], query: string): { rows: NoteRow[] | null; error: string | null } {
+export function useNotes(projects: string[], query: string): { rows: NoteRow[] | null; error: string | null } {
   const [read, setRead] = useState<{ rows: NoteRow[] | null; error: string | null }>({ rows: null, error: null });
   const [version, setVersion] = useState(0);
   useNoteChanges(useCallback(() => setVersion((n) => n + 1), []));
@@ -115,13 +157,10 @@ function useNotes(projects: string[], query: string): { rows: NoteRow[] | null; 
 }
 
 export function NotesNav({ open }: { open: OpenNote | null }) {
-  const projects = useProjects()?.filter((each) => !each.pending);
-  const [picked, setPicked] = useStored("notes.project", ALL);
-  // A kept pick that's gone (the project removed) reads as all.
-  const project = projects?.some((each) => each.id === picked) ? picked : ALL;
+  const { projects, project, setPicked, ids } = useNotesProjects();
   const [query, setQuery] = useState("");
   const [folded, setFolded] = useStored<string[]>("notes.folded", []);
-  const { rows, error } = useNotes(projects ? (project === ALL ? projects.map((each) => each.id) : [project]) : [], query);
+  const { rows, error } = useNotes(ids, query);
   const named = new Map((projects ?? []).map((each) => [each.id, each]));
   const badge = (id: string) => {
     const each = named.get(id);
@@ -144,27 +183,11 @@ export function NotesNav({ open }: { open: OpenNote | null }) {
         </NavList>
       </NavSection>
     );
-  const newNote =
-    project === ALL ? (
-      <DropdownMenu modal={false}>
-        <DropdownMenuTrigger disabled={!projects?.length} render={<TooltipIconButton look="head" tooltip={NOTE_WORDS.new} />}>
-          <Plus />
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" className="w-52">
-          <DropdownMenuLabel variant="heading">New note in</DropdownMenuLabel>
-          {(projects ?? []).map((each: Shown) => (
-            <DropdownMenuItem key={each.id} onClick={() => make(each.id)}>
-              {badge(each.id)}
-              {each.name}
-            </DropdownMenuItem>
-          ))}
-        </DropdownMenuContent>
-      </DropdownMenu>
-    ) : (
-      <TooltipIconButton look="head" tooltip={NOTE_WORDS.new} onClick={() => make(project)}>
-        <Plus />
-      </TooltipIconButton>
-    );
+  const newNote = (
+    <NewNote project={project} projects={projects} make={make} render={<TooltipIconButton look="head" tooltip={NOTE_WORDS.new} />}>
+      <Plus />
+    </NewNote>
+  );
   return (
     <>
       <div className="shrink-0">
@@ -192,8 +215,18 @@ export function NotesNav({ open }: { open: OpenNote | null }) {
           <>
             {section("pinned", "Pinned", rows.filter((each) => each.pinned))}
             {section("recents", "Recents", rows.filter((each) => !each.pinned))}
-            {(error || rows.length === 0) && (
+            {rows.length === 0 && !error && !query && projects?.length ? (
+              <div className="flex flex-col items-start gap-1 px-2 py-1">
+                <p className="text-sm text-quiet-foreground">{NOTE_WORDS.none}</p>
+                <NewNote project={project} projects={projects} make={make} render={<Button variant="link-blue" size="inline" />}>
+                  <Plus aria-hidden />
+                  {NOTE_WORDS.new}
+                </NewNote>
+              </div>
+            ) : (
+              (error || rows.length === 0) && (
               <p className={error ? "px-2 py-1 text-sm text-destructive" : "px-2 py-1 text-sm text-faint-foreground"}>{error ?? (projects?.length === 0 ? "Add a project to keep notes." : query ? NOTE_WORDS.noMatch : NOTE_WORDS.none)}</p>
+              )
             )}
           </>
         )}

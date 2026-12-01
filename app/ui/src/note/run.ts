@@ -35,12 +35,13 @@ export function useNotesProject(owner: string): string | null {
  */
 export function useNoteRun(owner: string, self?: unknown): typeof daemonRun {
   const project = useNotesProject(owner);
-  return useCallback(
-    (args: string[]) =>
-      daemonRun(["note", owner, ...args, ...(project ? ["--project", project] : [])]).then((reply) => {
-        if (reply.ok && CHANGES.has(args[0]!)) for (const listener of [...listeners]) listener(args[1]!, self);
-        return reply;
-      }),
-    [owner, project, self],
-  );
+  return useCallback((args: string[]) => runNote(owner, project, args, self), [owner, project, self]);
+}
+
+/** `note <owner> … --project <project>`, its change told to the other views but `self`'s. */
+export function runNote(owner: string, project: string | null, args: string[], self?: unknown): ReturnType<typeof daemonRun> {
+  return daemonRun(["note", owner, ...args, ...(project ? ["--project", project] : [])]).then((reply) => {
+    if (reply.ok && CHANGES.has(args[0]!)) for (const listener of [...listeners]) listener(args[1]!, self);
+    return reply;
+  });
 }

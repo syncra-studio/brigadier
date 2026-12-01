@@ -13,7 +13,9 @@ import { useProjects } from "../../src/projects/projects";
 import { AppSidebar } from "../../src/sidebar/sidebar";
 import { NOTES, PROJECTS } from "./fake";
 
-const notes = NOTES.map((each) => ({ ...each, revision: "1" }));
+// `?empty`: no notes yet, the page as a new user first sees it.
+const EMPTY = new URLSearchParams(window.location.search).has("empty");
+const notes = EMPTY ? [] : NOTES.map((each) => ({ ...each, revision: "1" }));
 
 function fakeDaemon() {
   const { port1, port2 } = new MessageChannel();
@@ -76,6 +78,6 @@ function Page() {
   );
 }
 
-if (!window.location.hash) window.location.hash = `#notes/${NOTES[0]!.project}/${NOTES[0]!.id}`;
+if (!window.location.hash) window.location.hash = EMPTY ? "#notes" : `#notes/${NOTES[0]!.project}/${NOTES[0]!.id}`;
 void fakeDaemon();
 createRoot(document.getElementById("root")!).render(<Page />);
