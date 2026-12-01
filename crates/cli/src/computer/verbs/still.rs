@@ -381,6 +381,7 @@ pub(super) fn open(
 ) -> Result<String, Value> {
     use super::apps::windows_policy::{foreground, launch, windows_for_launch};
     use super::{call, sent};
+    use serde_json::json;
     use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
     use std::time::{Duration, Instant};
 
@@ -454,8 +455,22 @@ pub(super) fn open(
             result
         });
         if took_front.load(Relaxed) {
+            // Windows let the app take the front: it goes back to the window that had it.
+            let back = front.1 != 0
+                && super::open::own(
+                    data,
+                    "restore",
+                    json!({"pid": front.0, "window": front.1}),
+                    here,
+                )
+                .is_ok_and(|r| r["restored"] == true);
+            let back = if back {
+                ", and the window before it is back"
+            } else {
+                ""
+            };
             return Err(refuse(&format!(
-                "{} came to the foreground during launch. Ask the user to open it.",
+                "{} came to the foreground during launch{back}. Ask the user to open it.",
                 app.name
             )));
         }
