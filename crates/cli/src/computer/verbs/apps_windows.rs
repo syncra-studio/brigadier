@@ -276,7 +276,9 @@ fn matches_name(name: &str, path: &Path, wanted: &str) -> u8 {
     {
         2
     } else {
-        u8::from(name.to_lowercase().starts_with(&wanted.to_lowercase()))
+        // Any word of it, as packaged apps are listed by their full names ("Windows Calculator").
+        let (name, wanted) = (name.to_lowercase(), wanted.to_lowercase());
+        u8::from(name.starts_with(&wanted) || name.contains(&format!(" {wanted}")))
     }
 }
 
