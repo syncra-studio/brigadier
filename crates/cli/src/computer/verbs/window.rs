@@ -8,6 +8,14 @@ use super::diff::{controls, live};
 #[cfg(not(windows))]
 use super::open::own;
 use super::open::windows;
+use super::page::{dialog, paged};
+pub(super) use super::page::{no_page, page_missing, unresolved};
+#[cfg(not(windows))]
+use super::tree::content;
+use super::tree::filter;
+#[cfg(not(windows))]
+pub(super) use super::tree::{mask, tidy};
+pub(super) use super::tree::{ours, row};
 use super::{FULL, ROWS, Sess, Words, call, lock, refuse};
 use serde_json::{Value, json};
 #[cfg(not(windows))]
@@ -81,32 +89,6 @@ fn built_on_chromium(exe: &Path) -> bool {
             .flatten()
             .any(|f| f.path().join("Resources/icudtl.dat").exists())
     })
-}
-
-/// The tree's row number: `[N]` at the start of its row.
-pub(super) fn row(line: &str) -> Option<u64> {
-    let open = line.find('[')?;
-    let close = open + line[open..].find(']')?;
-    line[open + 1..close].parse().ok().filter(|_| {
-        line[..open]
-            .trim_start_matches([' ', '+', '~', '-'])
-            .is_empty()
-    })
-}
-
-/// Rows with a password field never print its value.
-#[cfg(not(windows))]
-pub(super) fn mask(md: &str, secure: &HashSet<u64>) -> String {
-    let hide = |line: &str| -> String {
-        if !row(line).is_some_and(|n| secure.contains(&n)) {
-            return line.to_string();
-        }
-        format!(
-            "{} password field (hidden)",
-            &line[..line.find(']').unwrap_or(0) + 1]
-        )
-    };
-    md.lines().map(hide).collect::<Vec<_>>().join("\n")
 }
 
 /// Keeps what a read says of its rows: password fields and frames, by number.
@@ -231,54 +213,6 @@ pub(super) fn state_args(s: &Sess, me: &str) -> Value {
         ROWS
     };
     json!({"pid": s.pid, "window_id": s.window, "session": me, "tree_format": "both", "include_screenshot": false, "max_elements": rows, "max_depth": depth})
-}
-
-/// The window's rows less its menu bar's: a search for a page's word met History and Log Out.
-#[cfg(not(windows))]
-fn content(md: &str) -> String {
-    let mut bar: Option<usize> = None;
-    let rows = md.lines().filter(|line| {
-        let depth = line.len() - line.trim_start().len();
-        if bar.is_some_and(|d| depth > d) {
-            return false;
-        }
-        bar = (line.contains("] AXMenuBar ") || line.trim_start().starts_with("- AXMenuBar "))
-            .then_some(depth);
-        bar.is_none()
-    });
-    rows.collect::<Vec<_>>().join("\n")
-}
-
-/// The rows holding any of `query`'s `a|b` words, each under its ancestors, as Cua's own
-/// `filter_tree` (MIT) gives them.
-fn filter(md: &str, query: &str) -> String {
-    let words: Vec<String> = (query.to_lowercase().split('|'))
-        .map(|w| w.trim().to_string())
-        .filter(|w| !w.is_empty())
-        .collect();
-    let (mut ancestors, mut shown, mut out): (Vec<&str>, Vec<Option<&str>>, Vec<&str>) =
-        Default::default();
-    for line in md.lines() {
-        let depth = line.chars().take_while(|c| *c == ' ').count() / 2;
-        while ancestors.len() <= depth {
-            ancestors.push("");
-            shown.push(None);
-        }
-        shown[depth + 1..].fill(None);
-        ancestors[depth] = line;
-        let low = line.to_lowercase();
-        if words.iter().any(|w| low.contains(w.as_str())) {
-            for d in 0..depth {
-                if !ancestors[d].is_empty() && shown[d] != Some(ancestors[d]) {
-                    shown[d] = Some(ancestors[d]);
-                    out.push(ancestors[d]);
-                }
-            }
-            shown[depth] = Some(line);
-            out.push(line);
-        }
-    }
-    out.join("\n")
 }
 
 /// One window, whole: its title, then its rows [D902].
@@ -518,121 +452,11 @@ pub(super) fn read(
     Ok(text)
 }
 
-pub(super) fn unresolved(found: &Value) -> bool {
-    (found["degraded_reason"].as_str()).is_some_and(|r| r.starts_with("ax_window_unresolved"))
-}
-
-/// The read's rows as the driver gives them, numbered or not: a tree's text may hold what reads as
-/// a row. The one it leaves out is a window's or a sheet's with no name.
-fn rows_of(found: &Value) -> impl Iterator<Item = &Value> {
-    let all = |k: &str| found[k].as_array().into_iter().flatten();
-    all("elements").chain(all("observations"))
-}
-
-/// Whether the read holds a page: its web area, or something in one.
-pub(super) fn paged(found: &Value) -> bool {
-    #[cfg(windows)]
-    return rows_of(found).any(|e| e["role"] == "Document" || e["in_web_content"] == true);
-    #[cfg(not(windows))]
-    rows_of(found).any(|e| e["role"] == "AXWebArea" || e["in_web_content"] == true)
-}
-
-/// Whether a Chromium window lacks the page it should hold.
-pub(super) fn page_missing(found: &Value) -> bool {
-    !paged(found) && !dialog(found)
-}
-
-/// A window drawn by the app itself, with no page by design: a dialog or a sheet, with a button
-/// beside its title bar's.
-/// shortcut: an app's own window that isn't a dialog reads as a page that can't be read; a dialog
-/// with its own buttons round an unread page, or a sheet over one, reads as whole. Nothing in a read
-/// tells them apart; a sheet is answered before the page under it can be used.
-#[cfg(not(windows))]
-fn dialog(found: &Value) -> bool {
-    const BAR: [&str; 4] = [
-        "AXCloseButton",
-        "AXMinimizeButton",
-        "AXZoomButton",
-        "AXFullScreenButton",
-    ];
-    let has = |role: &str, like: &dyn Fn(&str) -> bool| {
-        rows_of(found).any(|e| e["role"] == role && like(e["subrole"].as_str().unwrap_or("")))
-    };
-    let sheet = || {
-        let tree = found["tree_markdown"].as_str().unwrap_or("");
-        has("AXSheet", &|_| true) || tree.lines().any(|l| l.trim_start() == "- AXSheet")
-    };
-    (has("AXWindow", &|s| s == "AXDialog" || s == "AXSystemDialog") || sheet())
-        && has("AXButton", &|s| !BAR.contains(&s))
-}
-
-#[cfg(windows)]
-fn dialog(found: &Value) -> bool {
-    found["window_id"].as_u64().is_some_and(roles::dialog)
-}
-
-/// Why a Chromium window may hold no page, and what to do instead [D2032].
-#[cfg(not(windows))]
-pub(super) fn no_page(app: &str) -> String {
-    format!(
-        "A page that loads, or is first read, while its window is covered or on another Space can't be read: open a web page with `brigadier browser open <url>` instead. If {app}'s window is on screen, wait 3 seconds, then read again: reads closer together put its page off."
-    )
-}
-
-#[cfg(windows)]
-pub(super) fn no_page(app: &str) -> String {
-    format!(
-        "If {app}'s window is minimized, ask the user to restore it. If the page is still loading, wait a few seconds and read again."
-    )
-}
-
 fn thin(found: &Value) -> bool {
     unresolved(found) || found["total_element_count"].as_u64().unwrap_or(0) < THIN
-}
-
-/// Rows without the driver's action lists, which Chromium fills with its own menus. A window's
-/// own text stays as it is: only the driver's words are said as ours, a row's after its list.
-#[cfg(not(windows))]
-pub(super) fn tidy(md: &str) -> String {
-    let tidy_row = |line: &str| -> String {
-        if !line.trim_start().starts_with(['-', '+', '~']) {
-            return ours(line);
-        }
-        // The list is the row's last bracket, after its name and value.
-        let Some(at) = line.rfind("actions=[") else {
-            return line.to_string();
-        };
-        let before = line[..at].trim_end_matches(' ');
-        let after = &line[at + "actions=[".len()..];
-        let after = after.find(']').map_or("", |end| &after[end + 1..]);
-        // `[actions=[…]]` alone leaves `[]`: gone with its space.
-        let (before, after) = match (before.strip_suffix('['), after.strip_prefix(']')) {
-            (Some(b), Some(a)) => (b.trim_end_matches(' '), a),
-            _ => (before, after),
-        };
-        format!("{before}{}", ours(after))
-    };
-    md.lines().map(tidy_row).collect::<Vec<_>>().join("\n")
 }
 
 /// Whether control [n]'s whole value, as last read, holds all of `text` (its ends' spaces aside).
 pub(super) fn shows(s: &Sess, n: u64, text: &str) -> bool {
     s.values.get(&n).is_some_and(|v| v.contains(text.trim()))
-}
-
-/// The driver's words for its own tools, said as this command's: an agent can't call those.
-pub(super) fn ours(text: &str) -> String {
-    [
-        ("take a fresh get_window_state snapshot and re-address it", "read again"),
-        ("(menus collapsed: run an item with invoke_menu path, or pass query to search menu items)", "(menus: `menu \"File > …\"` picks an item, --query WORDS --menus finds one)"),
-        ("retry with a larger max_elements or narrow with query / max_depth", "read with --full, or narrow it with --query WORDS"),
-        ("the max_elements node budget", "the row budget"),
-        ("get_window_state", "read"),
-        ("element_token", "number"),
-        ("invoke_menu", "menu"),
-        ("bring_to_front", "the user bringing it forward"),
-        ("delivery_mode:\"foreground\"", "the app in front"),
-    ]
-    .iter()
-    .fold(text.to_string(), |t, (a, b)| t.replace(a, b))
 }

@@ -20,10 +20,12 @@ pub(crate) use actions_windows::HELP;
 #[cfg(not(windows))]
 pub(crate) use help::HELP;
 mod open;
+mod page;
 mod run;
 mod save;
 pub(super) mod shot;
 pub(super) mod still;
+mod tree;
 mod typing;
 mod web;
 mod window;
