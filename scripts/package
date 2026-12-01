@@ -13,6 +13,7 @@
 # Computer use's helper isn't in the app: each arch's is out/Brigadier-Computer-Use-<version>-<arch>.zip, signed (and notarized) on its
 # own, which the daemon downloads on first use from the release, pinned by the sha256 in Resources/bin/computer-use.json;
 # COMPUTER_USE_URL replaces the release's address in it, to test one served locally.
+# On Windows the separate download is Brigadier-Computer-Use-<version>-x64-win.zip.
 # A Developer ID build, its app and its dmgs, is notarized and stapled when APPLE_API_KEY (the .p8 file's path; release.yml writes the
 # APPLE_API_KEY secret's contents to a file and passes that path instead), APPLE_API_KEY_ID and APPLE_API_ISSUER are set.
 set -eu
@@ -46,6 +47,28 @@ EOF
   tar -xzf "target/cua/$CUA_SRC" -C target/cua/src
   CUA_RUST=target/cua/src/cua-cua-driver-rs-v0.54.0/libs/cua-driver/rust
 fi
+if [ "$OS" = win ] && [ -z "${PREPACKAGED:-}" ]; then
+  CUA=cua-driver-rs-0.54.0-windows-x86_64-binary.zip
+  CUA_SRC=cua-driver-rs-v0.54.0.tar.gz
+  mkdir -p target/cua
+  for get in "$CUA releases/download/cua-driver-rs-v0.54.0/$CUA" "$CUA_SRC archive/refs/tags/$CUA_SRC"; do
+    [ -f "target/cua/${get%% *}" ] && continue
+    curl -fsSL -o "target/cua/${get%% *}.part" "https://github.com/trycua/cua/${get#* }"
+    mv "target/cua/${get%% *}.part" "target/cua/${get%% *}"
+  done
+  sha256sum -c - <<EOF
+f9a651bc085ba8a34bfd7f192ee463517e503cfc883d1cb65899017b7b7fe80c  target/cua/$CUA
+2210d069849ae4e5a301bb8c06c82939f85ef38b734f452c360682f42755c807  target/cua/$CUA_SRC
+EOF
+  rm -rf target/cua/src-win
+  mkdir target/cua/src-win
+  CUA_LIBS=cua-cua-driver-rs-v0.54.0/libs
+  tar -xzf "target/cua/$CUA_SRC" -C target/cua/src-win "$CUA_LIBS/cua-driver/rust" "$CUA_LIBS/cua"
+  CUA_RUST="target/cua/src-win/$CUA_LIBS/cua-driver/rust"
+fi
+if [ "$OS" = win ] && [ -n "${PREPACKAGED:-}" ]; then
+  powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/computer-use-windows.ps1 Verify -Bin "$PREPACKAGED/resources/bin"
+fi
 for ARCH in $([ -n "${PREPACKAGED:-}" ] || echo $ARCHS); do
   case $OS-$ARCH in
     mac-arm64) TRIPLE=aarch64-apple-darwin ;;
@@ -60,7 +83,16 @@ for ARCH in $([ -n "${PREPACKAGED:-}" ] || echo $ARCHS); do
   rm -rf "$PKG"
   mkdir -p "$PKG/bin"
   for bin in brigadierd brigadier brigadier-host brigadier-fake brigadier-procs brigadier-remote; do cp "$RELEASE/$bin$EXE" "$PKG/bin/"; done
-  # The panel addon, the launcher and computer use are macOS's [D158].
+  if [ "$OS" = win ]; then
+    HELPER="$PKG/Brigadier Computer Use"
+    mkdir -p "$HELPER"
+    cp "$RELEASE/brigadier-computer.exe" LICENSE "$HELPER/"
+    # The private worker runs in cua-driver.exe itself.
+    "$(cygpath -u "$SYSTEMROOT")/System32/tar.exe" -xf "target/cua/$CUA" -C "$HELPER" cua-driver.exe
+    node scripts/notices $TRIPLE --computer-use "$HELPER/THIRD_PARTY_LICENSES.txt" "$CUA_RUST"
+    powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/computer-use-windows.ps1 Pack -Bin "$PKG/bin"
+  fi
+  # The panel addon, the launcher and the macOS computer-use app.
   [ $OS = mac ] || continue
   cp "$RELEASE/libbrigadier_panel.dylib" "$PKG/bin/"
   # The daemon's launcher is a small app of its own, so macOS's privacy prompts read as Brigadier and
@@ -185,6 +217,7 @@ await build({
     // and off macOS the window's, the tray's and the taskbar badge's (tray.ts, notices.ts).
     files: ["package.json", "app/main/dist/**", "app/main/browser/browser_agent.js", "app/ui/dist/**",
       "app/ui/src/theme.css", "app/ui/src/shortcuts.json", "app/main/icons/tray.png", "app/main/icons/tray-active.png",
+      ...(OS === "win" ? ["app/main/icons/tray-win-active.ico"] : []),
       ...(OS === "mac" ? [] : ["app/main/icons/icon.png", "app/main/icons/icon.ico", "app/main/icons/badge.png",
         "app/main/icons/tray-linux.png", "app/main/icons/tray-linux@2x.png"]), "!node_modules",
       ...[...updater.keys()].map((name) => `node_modules/${name}/**`)],

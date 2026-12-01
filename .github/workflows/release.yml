@@ -156,8 +156,32 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: scripts/package
+      - id: computer-use
+        if: env.SIGNPATH == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: win-computer-use-unsigned
+          path: target/pkg/x64/Brigadier Computer Use/*.exe
+          if-no-files-found: error
+      # The computer-use artifact configuration signs the helper and appends a signature to Cua's driver.
+      - if: env.SIGNPATH == 'true'
+        uses: signpath/github-action-submit-signing-request@c92b958760219087e01f8d67a1669ed57afe2627 # v2
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: brigadier
+          signing-policy-slug: release-signing
+          artifact-configuration-slug: computer-use
+          github-artifact-id: ${{ steps.computer-use.outputs.artifact-id }}
+          wait-for-completion: true
+          output-artifact-directory: out/win-computer-use-signed
+      - if: env.SIGNPATH == 'true'
+        name: Pin the signed computer-use archive
+        run: powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/computer-use-windows.ps1 Pack -Bin out/win-unpacked/resources/bin -Signed out/win-computer-use-signed
       - name: Contents
-        run: (cd out/win-unpacked && find . | sort) | tee out/contents-win.txt | grep -E '\.exe$|THIRD_PARTY|LICENSE|icons|app-update'
+        run: |
+          powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/computer-use-windows.ps1 Verify -Bin out/win-unpacked/resources/bin
+          (cd out/win-unpacked && find . | sort) | tee out/contents-win.txt | grep -E '\.exe$|THIRD_PARTY|LICENSE|icons|app-update'
       # SignPath, once it accepts the project [D169] (proposed): sign the app's files, build the installer from
       # them, sign the installer, then give latest.yml the signed installer's hash.
       - id: unpacked
@@ -213,6 +237,7 @@ jobs:
           name: windows
           path: |
             out/*.exe
+            out/Brigadier-Computer-Use-*-x64-win.zip
             out/*.blockmap
             out/latest.yml
             out/contents-win.txt
