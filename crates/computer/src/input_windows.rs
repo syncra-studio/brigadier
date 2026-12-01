@@ -94,7 +94,9 @@ fn missed() -> bool {
     {
         return false;
     }
-    ANY.store(unsafe { GetTickCount64() }, Ordering::Relaxed);
+    let ago = unsafe { GetTickCount() }.wrapping_sub(last.dwTime);
+    let at = unsafe { GetTickCount64() }.saturating_sub(ago.into());
+    ANY.fetch_max(at, Ordering::Relaxed);
     INPUT_EPOCH.fetch_add(1, Ordering::Release);
     true
 }
