@@ -4,10 +4,18 @@
 //! frames with an `rpc`, and each driver answer goes back as a `computer_reply`. The driver runs as
 //! Cua's private worker, which draws the agent cursor [D956]; its channel is translated to and from
 //! the JSON-RPC the daemon speaks. All logic is in the daemon. A call named `brigadier/…` is the
-//! helper's own (ax.rs, D928), answered the same way.
+//! helper's own (ax.rs, D928), answered the same way. On Windows it's a plain exe beside the
+//! driver's, with no grants to hold, and its own calls are win.rs's.
+
+// No console window: the daemon starts it, and only the daemon's log reads its output.
+#![cfg_attr(windows, windows_subsystem = "windows")]
 
 #[cfg(target_os = "macos")]
 mod ax;
+#[cfg(windows)]
+mod win;
+#[cfg(windows)]
+use win as ax;
 
 use brigadier_frames::wire::{self, read_frame, write_frame};
 use serde_json::{Value, json};
@@ -22,8 +30,8 @@ const USAGE: &str =
     "usage: brigadier-computer --data <dir> [--ask accessibility|screenRecording|all]";
 
 fn main() {
-    // Computer use is macOS's alone [D158].
-    if cfg!(not(target_os = "macos")) {
+    // Computer use is macOS's and Windows' alone [D158].
+    if cfg!(not(any(target_os = "macos", windows))) {
         fail(&"Computer use works only on macOS.")
     }
     let args: Vec<String> = env::args().collect();
@@ -39,11 +47,22 @@ fn main() {
         Some(what @ ("accessibility" | "screenRecording" | "all")) => mac::ask(what),
         Some(_) => fail(&USAGE),
     }
+    #[cfg(windows)]
+    {
+        if win::elevated() {
+            fail(&"Computer use doesn't run as administrator.")
+        }
+        win::per_monitor();
+        // Before the driver starts, so none of its input is ever taken for the user's.
+        win::watch_input();
+    }
 
     let sock = Path::new(data).join("daemon.sock");
     let mut conn = wire::connect_daemon(&sock, Duration::from_secs(5)).unwrap_or_else(|e| fail(&e));
     // Anyone can launch this app on a socket of their own: only Brigadier's daemon may drive it.
     let peer = wire::peer_pid(&conn.stream).unwrap_or_else(|e| fail(&e));
+    #[cfg(windows)]
+    win::ours(&conn.stream, data).unwrap_or_else(|e| fail(&e));
     if !mac::ours(peer) {
         fail(&"the daemon isn't signed as this app is")
     }
@@ -57,6 +76,9 @@ fn main() {
 
     // Contents/MacOS/brigadier-computer → Contents/Resources/cua-driver.
     let exe = env::current_exe().unwrap_or_else(|e| fail(&e));
+    #[cfg(windows)]
+    let driver = exe.with_file_name("cua-driver.exe");
+    #[cfg(not(windows))]
     let driver = exe
         .parent()
         .and_then(Path::parent)
@@ -175,7 +197,10 @@ const WORKER_WAIT: Duration = Duration::from_secs(5);
 /// Starts the driver with `args`: the child, and each line it writes, until it closes.
 fn start(driver: &Path, args: &[&str]) -> std::io::Result<(Child, mpsc::Receiver<String>)> {
     // Never waited on: this process exits right after the driver does, so no zombie outlives it.
-    let mut child = Command::new(driver)
+    let mut command = Command::new(driver);
+    #[cfg(windows)]
+    win::contain(&mut command);
+    let mut child = command
         .args(args)
         .env("CUA_DRIVER_EMBEDDED", "1")
         .env("CUA_DRIVER_HOST_BUNDLE_ID", "sh.brigadier.computer-use")
@@ -186,6 +211,8 @@ fn start(driver: &Path, args: &[&str]) -> std::io::Result<(Child, mpsc::Receiver
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()?;
+    #[cfg(windows)]
+    win::run(&mut child)?;
     let (to, lines) = mpsc::channel();
     let stdout = child.stdout.take().unwrap();
     thread::spawn(move || {
@@ -405,7 +432,7 @@ mod mac {
     }
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", windows)))]
 mod ax {
     pub fn handle(_: &str, _: &serde_json::Value) -> Result<serde_json::Value, String> {
         Err("Only on macOS.".into())

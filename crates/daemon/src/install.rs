@@ -65,9 +65,16 @@ pub fn install_and_exec(data: &Path) -> io::Result<()> {
         }
         // The same build from another package (a local test, a re-run release) pins another helper
         // zip: its computer-use.json replaces the one in place, by one rename (computer/fetch.rs).
+        #[cfg(not(windows))]
         let (pin, installed) = (
             here.join("computer-use.json"),
             bin.join("current/computer-use.json"),
+        );
+        // Windows' `current` is a file naming the build's folder.
+        #[cfg(windows)]
+        let (pin, installed) = (
+            here.join("computer-use.json"),
+            bin.join(mine.to_string()).join("computer-use.json"),
         );
         if build_of(&bin.join("current")) == Some(mine)
             && arch_of(&bin.join("current/brigadierd")) == arch_of(&exe)

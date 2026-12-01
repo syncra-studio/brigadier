@@ -1,8 +1,11 @@
 //! The helper's start: one at a time, under the guard the switch's write and Off also take.
 
+#[cfg(windows)]
+pub(super) use super::start_windows::open_helper;
 use super::{HUB, fetch, lock, on, stop_helper, verbs};
 use std::io;
 use std::path::Path;
+#[cfg(not(windows))]
 use std::process::Command;
 use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
@@ -65,6 +68,7 @@ fn start_checked(data: &Path, ask: Option<&str>, seen: Option<Option<Instant>>) 
 /// charges the grants to it [D913]; `ask` has it ask macOS for a grant first. Every other helper
 /// goes first, connected or not yet, so two starts leave one. Only while computer use is on, read
 /// here under `_start`, right before the open.
+#[cfg(not(windows))]
 pub(super) fn open_helper(
     _start: &Starting,
     data: &Path,
@@ -126,7 +130,7 @@ pub(super) fn asked(data: &Path) -> (bool, bool) {
 /// Ends every helper run from this data's downloads, also one opened that hasn't connected yet.
 pub(super) fn end_helpers(data: &Path) {
     stop_helper();
-    let Ok(dir) = std::fs::canonicalize(data.join("computer")) else {
+    let Ok(dir) = brigadier_frames::canonical(data.join("computer")) else {
         return;
     };
     for p in brigadier_frames::procs::all() {
@@ -135,6 +139,8 @@ pub(super) fn end_helpers(data: &Path) {
             unsafe {
                 libc::kill(p.pid, libc::SIGTERM)
             };
+            #[cfg(windows)]
+            brigadier_frames::procs::kill_checked(p.pid, p.start_us);
         }
     }
 }

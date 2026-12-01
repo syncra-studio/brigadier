@@ -57,7 +57,21 @@ use std::fs;
 use std::io::{self, Write};
 use std::path::Path;
 
-pub const USAGE: &str = "usage: brigadier start <id> [--backend B] (B: fake, the test agent, if none) [--project P | --scratch] [--local] [--base B] [--cwd D] [--model M] [--effort E] [--fast] [--level L] [--opt K=V] [--text T] [--cid C] [--parts JSON] [--from F] [--carry-tabs] [--overnight] [--home <@home…> --draft JSON [--draft-rev R]]
+/// `computer`'s line: Windows asks for no grants.
+#[cfg(not(windows))]
+macro_rules! computer_usage {
+    () => {
+        "status|on|off|grant accessibility|screenRecording|test <pid> <window>"
+    };
+}
+#[cfg(windows)]
+macro_rules! computer_usage {
+    () => {
+        "status|on|off"
+    };
+}
+
+pub const USAGE: &str = concat!("usage: brigadier start <id> [--backend B] (B: fake, the test agent, if none) [--project P | --scratch] [--local] [--base B] [--cwd D] [--model M] [--effort E] [--fast] [--level L] [--opt K=V] [--text T] [--cid C] [--parts JSON] [--from F] [--carry-tabs] [--overnight] [--home <@home…> --draft JSON [--draft-rev R]]
        brigadier send <id> <text> [--cid C] [--backend B] [--steer] [--from F] [--parts JSON] [--retry-of C] [--draft JSON [--draft-rev R] [--chips <id,…>]] | side <id> <new-id> --text T --cid C [--qid Q]
        brigadier answer <id> <request> allow|allowSession|deny [--reason R] | answer <id> <request> --answers JSON
        brigadier status [<id>...|--all] | seen <id> <ms>
@@ -82,7 +96,7 @@ pub const USAGE: &str = "usage: brigadier start <id> [--backend B] (B: fake, the
        brigadier source <id>|--project P branches | switch <branch> [--remote] | create <name> [--from <ref>]
        brigadier browser <session|-|@home> profiles list|create|rename|recolour|move|make-default|delete-mark|forget|session-pick|tab-pick|resolve ... [--json]
        brigadier browser <session|-|@home> imports sources|origins|read|place | certs trust|clear | dates record|since|clear [--profile ID | --tab T] [--json] | browser answer <call> <json> | browser <session> paused <tab> true|false [<agent>]
-       brigadier computer status|on|off|grant accessibility|screenRecording|test <pid> <window>
+       brigadier computer ", computer_usage!(), "
        brigadier panel [open on|off | width <px>]
        brigadier host <id> view <n|owner/name#n> [kept] | host <id> files <n|owner/name#n> [kept] | host <id> list | host <id> search <query>... [--kept] [--after <cursor>] | host <id> runs <query>... [--kept] | host <id> run <run> [kept] | host <id> job-log <job> | host <id> rerun <run> <all|failed> | host <id> sides <n|owner/name#n> <path> | host <id> project <owner/name> | host <id> base (<id>: a session or a project)
        brigadier host <id>|@ (@: the Code Review page; ref = host/owner/name#n; (in): --text T, else stdin) view|files <ref> [kept] | search <query>... [--as <login>] (@ only) | scopes (@ only) | users <ref> <text> | stack|generated <ref> | comment <ref> (in) | comment-edit <ref> <node> (in) | comment-delete <ref> <node> | react <ref> <node> <content> on|off | edit <ref> --title T | --body (in) | reply <ref> <thread> (in) | resolve|unresolve <ref> <thread> | viewed|unviewed <ref> <path> | pending <ref> <path> <line> LEFT|RIGHT [<start>] (in) | review <ref> approve|comment|changes (in) | review-discard <ref>
@@ -98,7 +112,7 @@ pub const USAGE: &str = "usage: brigadier start <id> [--backend B] (B: fake, the
        brigadier projects branches I | drop-branches <repo> <branch>... | put-branches <repo> <branch>=<commit>... | find | inspect <path> | clone <url|owner/name> --to <dest> [--github [--account <login>]] --id <id> | init <dest> [--here] --id <id> | github | warm
        brigadier accounts [add <agent> [--name N] [--cols N] [--rows N] | remove <id> | use <agent> <id> | rename <agent> <id> <name>]
        brigadier switching [--agent A --auto on|off] [--agents on|off]
-       brigadier switch <id> [--account A] [--auto] [--agent B] | rebirth <id> [--go-on] | reconnect <id> [--now]";
+       brigadier switch <id> [--account A] [--auto] [--agent B] | rebirth <id> [--go-on] | reconnect <id> [--now]");
 
 fn flag<'a>(args: &'a [String], name: &str) -> Option<&'a str> {
     args.iter()

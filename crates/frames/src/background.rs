@@ -59,6 +59,14 @@ pub fn shared(dir: &Path, p: &Proc) -> bool {
     {
         return true;
     }
+    // Windows' helper and driver, in the downloaded zip's folder.
+    #[cfg(windows)]
+    if exe
+        .components()
+        .any(|c| c.as_os_str() == "Brigadier Computer Use")
+    {
+        return true;
+    }
     if !matches!(name, "brigadierd" | "brigadier-host") {
         return false;
     }

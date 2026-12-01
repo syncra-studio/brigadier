@@ -2,8 +2,11 @@
 //! the build's computer-use.json (scripts/package). That sits beside this daemon in its build
 //! folder, so it's trusted as the daemon is. One download at a time, to `<data>/computer/<sha256>/`,
 //! which only appears whole; no other copy is ever used in its place: the json pins the helper's
-//! cdhash too, checked at every launch, since that folder is the user's to write.
+//! cdhash too, checked at every launch, since that folder is the user's to write. On Windows it
+//! pins each file's sha256 instead (fetch_windows.rs).
 
+#[cfg(windows)]
+use super::fetch_windows::{APP, OFFLINE, Pin, pin, unpack, verify};
 use super::start::{launch, open_helper, start_guard};
 use super::{lock, on};
 use brigadier_core::adapters::setup;
@@ -11,16 +14,23 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
-use std::sync::{LazyLock, Mutex};
+#[cfg(not(windows))]
+use std::process::Command;
+use std::process::Stdio;
+#[cfg(not(windows))]
+use std::sync::LazyLock;
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
 use std::{fs, process, thread};
 
+#[cfg(not(windows))]
 const APP: &str = "Brigadier Computer Use.app";
+#[cfg(not(windows))]
 const ID: &str = "sh.brigadier.computer-use";
+#[cfg(not(windows))]
 const OFFLINE: &str =
     "Couldn't download Brigadier Computer Use. Check that this Mac is online, then try again.";
-const MISMATCH: &str = "The download of Brigadier Computer Use didn't match the one this Brigadier expects, so it wasn't used. Try again.";
+pub(super) const MISMATCH: &str = "The download of Brigadier Computer Use didn't match the one this Brigadier expects, so it wasn't used. Try again.";
 
 /// How long after a failed download an agent's call may start another; the user's Try again
 /// starts one at once.
@@ -28,10 +38,14 @@ pub(super) const AGAIN: Duration = Duration::from_secs(60);
 /// How long an agent's first call waits on the download; it's ~12 MB.
 const FIRST: Duration = Duration::from_secs(90);
 
+/// What a launch checks the unpacked helper against: its cdhash on macOS.
+#[cfg(not(windows))]
+type Pin = String;
+
 struct Manifest {
     url: String,
     sha256: String,
-    cdhash: String,
+    pin: Pin,
     size: u64,
 }
 
@@ -48,20 +62,28 @@ fn manifest() -> Option<Manifest> {
         return None;
     }
     // It goes into a code requirement.
+    #[cfg(not(windows))]
     let cdhash = m["cdhash"].as_str()?.to_ascii_lowercase();
+    #[cfg(not(windows))]
     if cdhash.len() != 40 || !cdhash.bytes().all(|b| b.is_ascii_hexdigit()) {
         return None;
     }
+    #[cfg(windows)]
+    let files = pin(&m)?;
     let size = m["size"].as_u64().filter(|s| *s > 0)?;
     Some(Manifest {
         url: m["url"].as_str()?.into(),
         sha256,
-        cdhash,
+        #[cfg(not(windows))]
+        pin: cdhash,
+        #[cfg(windows)]
+        pin: files,
         size,
     })
 }
 
 /// The daemon's own Team ID when it's Developer ID signed; ad hoc and dev builds have none.
+#[cfg(not(windows))]
 static TEAM: LazyLock<Option<String>> = LazyLock::new(|| {
     let me = std::env::current_exe().ok()?;
     let out = Command::new("/usr/bin/codesign")
@@ -90,7 +112,7 @@ enum State {
 static FETCH: Mutex<State> = Mutex::new(State::Idle);
 
 pub(super) enum Helper {
-    /// This build has none: Windows, Linux, `pnpm start`.
+    /// This build has none: Linux, `pnpm start`.
     Absent,
     Ready(PathBuf),
     Downloading {
@@ -141,7 +163,7 @@ pub(super) fn helper(data: &Path, retry: Option<Duration>, ask: Option<&str>) ->
     let (data, size) = (data.to_path_buf(), m.size);
     thread::spawn(move || {
         // Its final signature check under no lock, so status and Off never wait on it.
-        let done = download(&data, &m).and_then(|()| verify(&app, &m.cdhash));
+        let done = download(&data, &m).and_then(|()| verify(&app, &m.pin));
         // One that fails it goes, so it reads as failed and not as a helper to launch.
         if done.is_err() {
             let _ = app.parent().map(fs::remove_dir_all);
@@ -233,7 +255,7 @@ fn unpacked(dir: &Path, part: &Path, stage: &Path, m: &Manifest) -> Result<(), S
     let curl =
         setup::find("curl", &[]).ok_or("Couldn't find curl to download Brigadier Computer Use.")?;
     let size = m.size.to_string();
-    let mut child = Command::new(curl)
+    let mut child = brigadier_frames::spawn::windowless(curl)
         .args([
             "-fsSL",
             "--connect-timeout",
@@ -296,17 +318,21 @@ fn unpacked(dir: &Path, part: &Path, stage: &Path, m: &Manifest) -> Result<(), S
     if sha != m.sha256 {
         return Err(MISMATCH.into());
     }
+    #[cfg(windows)]
+    unpack(part, stage, &no_space)?;
+    #[cfg(not(windows))]
     let ditto = Command::new("/usr/bin/ditto")
         .args(["-x", "-k"])
         .arg(part)
         .arg(stage)
         .output();
+    #[cfg(not(windows))]
     match ditto {
         Ok(o) if o.status.success() => {}
         Ok(o) if String::from_utf8_lossy(&o.stderr).contains("space") => return Err(no_space),
         _ => return Err("Couldn't unpack Brigadier Computer Use. Try again.".into()),
     }
-    verify(&stage.join(APP), &m.cdhash)?;
+    verify(&stage.join(APP), &m.pin)?;
     let dest = dir.join(&m.sha256);
     // One there without its app is broken (emptied by hand, a removal cut off): this one takes its
     // place, or every launch would find none and download again.
@@ -319,11 +345,12 @@ fn unpacked(dir: &Path, part: &Path, stage: &Path, m: &Manifest) -> Result<(), S
 
 /// The cached helper is still the one this build pins.
 pub(super) fn cached(app: &Path) -> Result<(), String> {
-    verify(app, &manifest().ok_or(MISMATCH)?.cdhash)
+    verify(app, &manifest().ok_or(MISMATCH)?.pin)
 }
 
 /// The app is whole, the very code the build pinned by its cdhash, and signed as this daemon is:
 /// the same Developer ID team when it has one.
+#[cfg(not(windows))]
 fn verify(app: &Path, cdhash: &str) -> Result<(), String> {
     let mut req = format!("identifier \"{ID}\" and cdhash H\"{cdhash}\"");
     if let Some(team) = TEAM.as_ref() {
