@@ -63,22 +63,21 @@ export const ready = (mockup: Mockup) => {
   return Boolean(last && !mockup.picked && !mockup.stopped && slots(mockup, last).every(drawn));
 };
 
-/** The header's status word: Drawing 2 of 3…, Ready, Stopped, Building B into the app…, B built into the app, B picked · no real screen shown. */
+/** The header's status word, from the record: Drawing B and C…, C wasn't drawn, Ready, Stopped, Building B into the app…, B built into the app, B picked · no real screen shown. */
 export function statusOf(mockup: Mockup): string | null {
   const last = mockup.rounds.at(-1);
   if (mockup.older) return "From an older build";
   if (mockup.real && mockup.picked) return `${mockup.picked} built into the app`;
   if (mockup.stopped) return "Stopped";
-  const doing = busy(mockup) && mockup.doing ? `${mockup.doing.text.replace(/[.…]+$/, "")}…` : null;
+  const missing = last && !mockup.picked ? slots(mockup, last).filter((v) => !drawn(v)).map((v) => v.letter) : [];
+  // A worker's line that says it's ready while a variant is missing isn't shown.
+  const doing = busy(mockup) && mockup.doing && !(missing.length && /ready|pick/i.test(mockup.doing.text)) ? `${mockup.doing.text.replace(/[.…]+$/, "")}…` : null;
   if (mockup.building && mockup.picked) return doing ?? `Building ${mockup.picked} into the app…`;
   // Its worker's turn ended with no real screen reported: built or not, the tab can't tell.
   if (mockup.picked) return `${mockup.picked} picked · no real screen shown`;
   if (ready(mockup)) return "Ready · pick one with Use, or leave a note";
-  if (!last?.drawing) return null;
-  if (doing) return doing;
-  if (mockup.rounds.length > 1) return `Drawing round ${mockup.rounds.length}…`;
-  const done = last.variants.filter(drawn).length;
-  return `Drawing ${Math.min(done + 1, mockup.count)} of ${mockup.count}…`;
+  if (!last?.drawing) return last?.variants.length ? `${listed(missing)} ${missing.length > 1 ? "weren’t" : "wasn’t"} drawn` : null;
+  return doing ?? `Drawing ${listed(missing)}…`;
 }
 
 /** One moment of a mockup, as its chat row tells it [D2055, D560]. */

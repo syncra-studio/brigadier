@@ -252,6 +252,8 @@
   /* A mockup's note pin (the old app's --marker, blue) and the stage its frames sit on, a step off the page. */
   --color-mockup-pin: oklch(0.63 0.18 259);
   --color-mockup-stage: color-mix(in oklab, var(--color-foreground) 3%, var(--color-background));
+  /* A variant's screenshot, on the white a page with no background of its own shows. */
+  --color-mockup-shot: var(--color-web-page);
 
   --text-2xs: 0.6875rem;
   --text-2xs--line-height: 1rem;

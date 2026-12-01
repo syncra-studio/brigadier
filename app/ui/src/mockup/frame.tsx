@@ -35,6 +35,8 @@ export function VariantColumn({
   picked,
   dim,
   onName,
+  onOpen,
+  onAsk,
   onRetry,
 }: {
   variant: Variant;
@@ -55,6 +57,10 @@ export function VariantColumn({
   dim: boolean;
   /** Its name, pressed: this variant alone. */
   onName?: () => void;
+  /** Its picture, pressed: this variant alone, live. Given, a variant with a screenshot shows it, not its page. */
+  onOpen?: () => void;
+  /** Its worker's turn ended without it: Ask for it. */
+  onAsk?: () => void;
   onRetry: () => void;
 }) {
   const [shot, setShot] = useState(false);
@@ -63,10 +69,28 @@ export function VariantColumn({
     if (load === "failed") onRetry();
   }, []);
   const letter = variant.letter;
-  const live = Boolean(variant.url && !shot && load !== "failed");
+  const picture = Boolean(onOpen && variant.shot && drawn(variant));
+  const live = Boolean(variant.url && !shot && !picture && load !== "failed");
   let content: ReactNode;
-  if (!drawn(variant)) {
-    content = drawing ? <div className={MIDDLE}><span className="shimmer">Drawing {letter}…</span></div> : <div className={MIDDLE}>Waiting</div>;
+  if (picture) {
+    content = (
+      <button type="button" aria-label={`Open ${label} live`} className="size-full cursor-pointer bg-mockup-shot focus-visible:focus-ring" onClick={onOpen}>
+        <img src={variant.shot ?? ""} alt="" draggable={false} className="size-full object-contain object-top select-none" />
+      </button>
+    );
+  } else if (!drawn(variant)) {
+    content = drawing ? (
+      <div className={MIDDLE}><span className="shimmer">Drawing {letter}…</span></div>
+    ) : onAsk ? (
+      <div className={MIDDLE}>
+        {letter} wasn’t drawn
+        <Button variant="outline" size="sm" onClick={onAsk}>
+          Ask for {letter}
+        </Button>
+      </div>
+    ) : (
+      <div className={MIDDLE}>Waiting</div>
+    );
   } else if (variant.url && !shot && load === "failed") {
     content = (
       <div role="alert" className={MIDDLE}>
@@ -97,7 +121,7 @@ export function VariantColumn({
       <img src={variant.shot ?? ""} alt={`${label}, its screenshot`} draggable={false} className="size-full object-contain object-top select-none" />
     );
   }
-  const pins = drawn(variant) && <PinLayer variant={letter} notes={notes} pointing={pointing} onNotes={onNotes} />;
+  const pins = drawn(variant) && <PinLayer variant={letter} notes={notes} pointing={pointing && !picture} onNotes={onNotes} />;
   return (
     <div data-slot="mockup-variant" className="flex min-w-0 flex-1 flex-col gap-1.5">
       <div className="flex h-control-sm min-w-0 items-center gap-1.5 text-sm">

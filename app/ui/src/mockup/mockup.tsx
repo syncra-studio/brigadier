@@ -1,5 +1,5 @@
 // A mockup's tab, the old app's redesigned as w13's direction 1 [D2055, D2066]: a header with the title,
-// round pills, the variants' names (All · A · B · C), Point · Try and Fit; the named variants side by side, live; the
+// round pills, the variants' names (All · A · B · C), Point · Try and Fit; the named variants side by side as their screenshots, one live at a time; the
 // notes tray; Use with its confirm; and Mockup · Compare · Real once the pick is built [D2069].
 import { type PointerEvent as ReactPointerEvent, useEffect, useEffectEvent, useState } from "react";
 
@@ -12,7 +12,7 @@ import { type Choice, Segmented } from "../components/segmented";
 import { Check, CheckCircle, ChevronDown, Spinner } from "../icons";
 import { matches } from "../shortcuts";
 import { type PageOf, VariantColumn, type Zoom } from "./frame";
-import { drawn, type Load, type Mockup, ready as allIn, slots, statusOf } from "../../../shared/mockup";
+import { busy, drawn, type Load, type Mockup, ready as allIn, slots, statusOf } from "../../../shared/mockup";
 import { type MockupNote, noteCount, type Notes } from "./notes";
 import { type Send, Tray } from "./tray";
 
@@ -46,7 +46,7 @@ const COMPARES: readonly Choice<Compare>[] = [
 /** Send and Use take the round shown, 1-based: the notes are on it, and the pick is its variant. */
 export type MockupActions = {
   /** The notes, sent; with `from`, as new directions from that variant. */
-  send: (round: number, to?: { from?: string; only?: string }) => void;
+  send: (round: number, to?: { from?: string; only?: string; /** A variant the round lacks, asked for. */ draw?: string }) => void;
   /** `only`: the variant its typed note is for. */
   use: (letter: string, round: number, only?: string) => void;
   /** Loads a frame's page again: a variant's letter, or "Real". */
@@ -266,7 +266,7 @@ export function MockupView({
         <span className="flex-1" />
         {status && (
           <span role="status" className={cx("flex shrink-0 items-center gap-1.5 text-xs", mockup.real ? "text-success" : picking ? "font-medium text-foreground" : "text-muted-foreground")}>
-            {mockup.real ? <CheckCircle className="size-icon-sm" /> : mockup.stopped || picking ? null : <Spinner className="size-icon-sm animate-spin motion-reduce:animate-none" />}
+            {mockup.real ? <CheckCircle className="size-icon-sm" /> : !busy(mockup) ? null : <Spinner className="size-icon-sm animate-spin motion-reduce:animate-none" />}
             {status}
           </span>
         )}
@@ -312,6 +312,8 @@ export function MockupView({
             picked={!mockup.real && (confirm ?? picked) === variant.letter}
             dim={!mockup.real && Boolean(confirm ?? picked) && (confirm ?? picked) !== variant.letter}
             onName={view === "all" && !mockup.real && variants.length > 1 ? () => setView(variant.letter) : undefined}
+            onOpen={view === "all" && !mockup.real && !picked && variants.length > 1 ? () => setView(variant.letter) : undefined}
+            onAsk={working && !round?.drawing && !mockup.stopped && send !== "sending" && shownRound === newest ? () => actions.send(shownRound + 1, { draw: variant.letter }) : undefined}
             onRetry={() => actions.retry(variant.letter)}
           />
         ))}

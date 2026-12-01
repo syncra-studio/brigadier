@@ -262,13 +262,15 @@ fn send(data: &Path, wid: &str, notes: &Value) -> io::Result<Value> {
     // New directions: the next round's variants are all new takes on this one, the others dropped.
     let from = notes["from"].as_str().filter(|l| LETTERS.contains(l));
     let only = only(notes);
+    // Ask for one: a variant the round lacks after its worker's turn ended, drawn into that round.
+    let draw = notes["draw"].as_str().filter(|l| LETTERS.contains(l));
     let head = message(&was, round, &pins, all, only);
-    if head.is_none() && from.is_none() {
+    if head.is_none() && from.is_none() && draw.is_none() {
         return no("empty", "There are no notes to send.");
     }
     let last = was["rounds"].as_array().map_or(0, Vec::len).max(1);
     // As the tab shows it: a round all in is drawn, though its worker's turn goes on.
-    let drawing = (working(data, wid)? && !super::all_in(&was))
+    let drawing = ((draw.is_some() || working(data, wid)?) && !super::all_in(&was))
         || was["rounds"][last - 1]["variants"]
             .as_array()
             .is_none_or(Vec::is_empty);
@@ -276,6 +278,9 @@ fn send(data: &Path, wid: &str, notes: &Value) -> io::Result<Value> {
     let ask = match from {
         Some(l) => format!(
             "New directions from {l}: drop the other variants and draw round {next} as new takes on {l}, each variant its own idea of where {l} could go next, reported with --round {next}."
+        ),
+        None if let Some(l) = draw => format!(
+            "Draw {l}, which round {next} still lacks, and report it with --round {next} --variant {l} and its screenshot."
         ),
         None if drawing => format!(
             "Fold these into round {next}, the one you draw now, and report each variant again with --round {next}."
