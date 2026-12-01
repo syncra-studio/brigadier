@@ -130,8 +130,10 @@ fn typed(mut args: Vec<String>) -> Vec<String> {
         let _ = tx.send(read.map(|_| text));
     });
     if let Ok(Ok(text)) = rx.recv_timeout(Duration::from_secs(5)) {
-        // `echo` ends its text with a newline the agent didn't mean to type; --submit presses Return.
-        let text = text.strip_suffix('\n').unwrap_or(&text).to_string();
+        // `echo` ends its text with a newline the agent didn't mean to type, PowerShell's with
+        // `\r\n`; --submit presses Return.
+        let text = text.strip_suffix('\n').unwrap_or(&text);
+        let text = text.strip_suffix('\r').unwrap_or(text).to_string();
         args.extend(["--stdin".into(), text]);
     }
     args
