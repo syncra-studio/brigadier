@@ -29,6 +29,10 @@ static ACTION: Mutex<()> = Mutex::new(());
 static WATCH_PID: AtomicU32 = AtomicU32::new(0);
 static WATCH_FROM: AtomicU32 = AtomicU32::new(0);
 static ACTIVATED: AtomicBool = AtomicBool::new(false);
+/// A begun action's target, the front before it, and the input epoch then.
+static ARMED: Mutex<Option<(u32, Front, u64)>> = Mutex::new(None);
+/// The process in front and its window.
+type Front = (Option<u32>, usize);
 
 pub(super) fn watch_foreground() -> bool {
     let hook = unsafe {
@@ -81,6 +85,11 @@ pub(super) fn act(p: &Value) -> Result<Value, String> {
     if BLIND.load(Relaxed) {
         return Err(MONITOR.into());
     }
+    if p["kind"] == "end" {
+        let (pid, before, epoch) = (ARMED.lock().unwrap().take()).ok_or("No action was begun.")?;
+        let foreground = settle(pid, before, epoch, true);
+        return Ok(json!({"effect": "unverifiable", "hint": null, "foreground": foreground}));
+    }
     let pid = p["pid"].as_u64().and_then(|pid| u32::try_from(pid).ok());
     let window = p["window_id"].as_u64().unwrap_or_default() as HWND;
     let Some(pid) = pid.filter(|&pid| owner(window) == Some(pid)) else {
@@ -110,16 +119,34 @@ pub(super) fn act(p: &Value) -> Result<Value, String> {
     ACTIVATED.store(false, Relaxed);
     WATCH_FROM.store(unsafe { GetTickCount() }, Relaxed);
     WATCH_PID.store(pid, Release);
+    // The driver's UI Automation click or typing runs between this and "end", in the same watch.
+    if p["kind"] == "begin" {
+        *ARMED.lock().unwrap() = Some((pid, before, epoch));
+        return Ok(json!({"effect": "armed"}));
+    }
     let result = send();
+    let foreground = settle(pid, before, epoch, result.is_ok() || result == Err(UNKNOWN));
+    let (effect, hint) = match result {
+        Ok(()) => ("unverifiable", None),
+        Err(BUSY) => ("busy", None),
+        Err(UNKNOWN) => ("partial", Some(UNKNOWN)),
+        Err(UNAVAILABLE) => ("unrouted", Some(UNAVAILABLE)),
+        Err(why) => ("refused", Some(why)),
+    };
+    Ok(json!({"effect": effect, "hint": hint, "foreground": foreground}))
+}
+
+/// Ends an action's foreground watch: why it's refused if the target took the front, else None.
+fn settle(pid: u32, before: Front, epoch: u64, sent: bool) -> Option<&'static str> {
     // Posted messages may activate a new window after the target dequeues them.
-    if result.is_ok() || result == Err(UNKNOWN) {
+    if sent {
         thread::sleep(Duration::from_millis(120));
     }
     WATCH_PID.store(0, Relaxed);
 
     let now = front();
     let changed = before.0 != Some(pid) && (now.0 == Some(pid) || ACTIVATED.load(Relaxed));
-    let foreground = if changed {
+    if changed {
         // A person who selected a new window keeps it, including when it's the action's target.
         Some(
             if BLIND.load(Relaxed) || INPUT_EPOCH.load(Acquire) != epoch {
@@ -141,14 +168,7 @@ pub(super) fn act(p: &Value) -> Result<Value, String> {
         )
     } else {
         None
-    };
-    let (effect, hint) = match result {
-        Ok(()) => ("unverifiable", None),
-        Err(BUSY) => ("busy", None),
-        Err(UNKNOWN) => ("partial", Some(UNKNOWN)),
-        Err(why) => ("refused", Some(why)),
-    };
-    Ok(json!({"effect": effect, "hint": hint, "foreground": foreground}))
+    }
 }
 
 const BUSY: &str = "The user is giving input to the target.";

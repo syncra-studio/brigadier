@@ -1,4 +1,5 @@
-//! Windows uses the helper's window-targeted messages. The driver only reads the window.
+//! Windows uses the helper's window-targeted messages, and the driver's UI Automation click and
+//! typing for controls those can't reach, both inside the helper's foreground watch.
 
 use super::apps::menu_path;
 use super::diff::{Seen, baseline, changes};
@@ -19,9 +20,9 @@ Use it when files, the shell or the app's CLI can't do the job. A web page goes 
   open <app> [<url>|<path>]      opens an app in the background and reads its window
   read [<app>] [--window ID] [--query WORDS] [--menus] [--full]
                                 reads the window as numbered controls, with menus if requested
-  click <n>                    clicks a supported native button from the last read
+  click <n>                    clicks a control from the last read
   click --at X,Y                 clicks a point on the last whole-window screenshot
-  type <n>                       inserts stdin at the caret of a supported text field
+  type <n>                       inserts stdin at a text field's caret, or after its text
   key <keys>                     sends a named key (return, escape, tab, arrows) or runs an
                                 enabled native menu shortcut such as ctrl+s
   scroll <n> up|down [--pages N]  scrolls a native control
@@ -79,6 +80,8 @@ fn execute(
     }
     let checked = |n| control(data, me, s, n, here);
     let mut typed = None;
+    // The driver's own UI Automation route, for a control the helper's messages can't reach.
+    let mut uia = None;
     let (line, mut request) = match w.verb {
         "click" if w.values.contains_key("--at") => {
             let (point, bounds) = pixels(s, w.values["--at"])?;
@@ -96,6 +99,7 @@ fn execute(
         "click" => {
             let n = n(0)?;
             let (row, frame) = checked(n)?;
+            uia = Some(("click", json!({"element_token": row["element_token"]})));
             (
                 format!("Clicked [{n}]"),
                 json!({"kind":"click", "point":center(frame), "label":row["label"], "frame":frame}),
@@ -114,12 +118,19 @@ fn execute(
                 .filter(|t| !t.is_empty())
                 .ok_or_else(|| refuse("Pipe the text into brigadier computer type <number>."))?;
             let (row, frame) = checked(n)?;
-            if row["role"] != "Edit" || row["is_password"] != false {
+            let settable =
+                (row["actions"].as_array().into_iter().flatten()).any(|a| a == "set_value");
+            if !(row["role"] == "Edit" || settable) || row["is_password"] != false {
                 return Err(refuse(
                     "This control has no supported background text insertion.",
                 ));
             }
             typed = Some((n, *text, window::value(&row).unwrap_or("").to_owned()));
+            // By element, the driver writes the field's value with the text after it.
+            uia = Some((
+                "type_text",
+                json!({"element_token": row["element_token"], "text": text}),
+            ));
             (
                 format!("Typed {} characters into [{n}]", text.chars().count()),
                 json!({"kind":"type", "frame":frame, "text":text}),
@@ -171,6 +182,11 @@ fn execute(
         if let Some(note) = reply["foreground"].as_str() {
             return Err(refuse(&format!("{line}: {note}")));
         }
+        if reply["effect"] == "unrouted"
+            && let Some((tool, args)) = uia.take().filter(|_| !window::chromium(data, s.pid, here))
+        {
+            break driven(data, me, s, start, &line, tool, args, here)?;
+        }
         if reply["effect"] != "busy" {
             break reply;
         }
@@ -220,6 +236,41 @@ fn execute(
         }
     };
     Ok(format!("{line}: {how}\n{diff}"))
+}
+
+/// The driver's click or typing, in the helper's foreground watch and after the user's input, as
+/// the helper's own actions are.
+#[allow(clippy::too_many_arguments)]
+fn driven(
+    data: &Path,
+    me: &str,
+    s: &Sess,
+    start: Instant,
+    line: &str,
+    tool: &str,
+    mut args: Value,
+    here: &dyn Fn() -> bool,
+) -> Result<Value, Value> {
+    let target = json!({"kind": "begin", "pid": s.pid, "window_id": s.window});
+    while own(data, "action", target.clone(), here)?["effect"] == "busy" {
+        if start.elapsed() >= PAUSE_WAIT {
+            return Err(user_busy(s));
+        }
+        thread::sleep(Duration::from_millis(100));
+        wait(data, s, start, here)?;
+    }
+    (args["pid"], args["window_id"], args["session"]) = (s.pid.into(), s.window.into(), me.into());
+    let done = call(data, tool, args, here);
+    let end = own(data, "action", json!({"kind": "end"}), here)?;
+    if let Some(note) = end["foreground"].as_str() {
+        return Err(refuse(&format!("{line}: {note}")));
+    }
+    if done?["effect"] == "refused" {
+        return Err(refuse(&format!(
+            "{line}: the app refused it in the background. Ask the user."
+        )));
+    }
+    Ok(end)
 }
 
 fn user_busy(s: &Sess) -> Value {
