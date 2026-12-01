@@ -129,7 +129,7 @@ const byNewest = (a: NoteRow, b: NoteRow) => Number(b.pinned) - Number(a.pinned)
 
 /** `projects`' notes, Rust's `note list` of each, matching `query`; again on any note's change. */
 export function useNotes(projects: string[], query: string): { rows: NoteRow[] | null; error: string | null } {
-  const [read, setRead] = useState<{ rows: NoteRow[] | null; error: string | null }>({ rows: null, error: null });
+  const [read, setRead] = useState<{ key: string; rows: NoteRow[] | null; error: string | null }>({ key: "", rows: null, error: null });
   const [version, setVersion] = useState(0);
   useNoteChanges(useCallback(() => setVersion((n) => n + 1), []));
   const key = projects.join("\n");
@@ -144,7 +144,7 @@ export function useNotes(projects: string[], query: string): { rows: NoteRow[] |
           if (!live) return;
           const failed = replies.find((each) => !each.reply.ok);
           const rows = replies.flatMap(({ project, reply }) => (reply.ok ? (reply.notes as Listed[]).map((note) => ({ ...note, project })) : []));
-          setRead({ rows: rows.toSorted(byNewest), error: failed ? failure(failed.reply) : null });
+          setRead({ key, rows: rows.toSorted(byNewest), error: failed ? failure(failed.reply) : null });
         }),
       words ? SEARCH_AFTER_MS : 0,
     );
@@ -153,7 +153,8 @@ export function useNotes(projects: string[], query: string): { rows: NoteRow[] |
       window.clearTimeout(timer);
     };
   }, [key, query, version, daemon]); // eslint-disable-line react-hooks/exhaustive-deps
-  return read;
+  // Another project's list reads as loading, never as these projects' (a search keeps its last while it's asked).
+  return read.key === key ? read : { rows: null, error: null };
 }
 
 export function NotesNav({ open }: { open: OpenNote | null }) {

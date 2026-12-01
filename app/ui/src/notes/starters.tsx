@@ -32,11 +32,22 @@ function Card({ icon: Icon, name, line, ...props }: { icon: ComponentType<{ clas
   );
 }
 
-/** Opens a new note of `project`; a laid-out one is written first, so it opens with its words. */
+// A laid-out note being written: a second click waits for it, not a second note.
+let writing = false;
+
+/** Opens a new note of `project`; a laid-out one is written first, so it opens with its words, if the page is still
+ *  where it was clicked (Back to app while it's written leaves it in Recents). */
 function start(project: string, head: string, body: string) {
   const note = newId();
   if (!head) return openNote({ project, note });
-  void runNote(HOME, project, ["write", note, head, body], STARTERS).then((reply) => (reply.ok ? openNote({ project, note }) : showToast(failure(reply), { tone: "error" })));
+  if (writing) return;
+  writing = true;
+  const from = window.location.hash;
+  void runNote(HOME, project, ["write", note, head, body], STARTERS).then((reply) => {
+    writing = false;
+    if (!reply.ok) showToast(failure(reply), { tone: "error" });
+    else if (window.location.hash === from) openNote({ project, note });
+  });
 }
 
 export function Starters({ project, projects }: { project: string; projects: Shown[] }) {
