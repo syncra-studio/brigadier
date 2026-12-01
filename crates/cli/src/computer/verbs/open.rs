@@ -2,10 +2,14 @@
 //! app with no window shows its menu bar, and its menus and key equivalents work by pid, through
 //! the helper's own calls (Cua's need a window, #8055).
 
-use super::act::{CLICK, MODIFIER, act, idle, wait_for_user};
-use super::apps::{blocked, blocked_path};
-use super::apps::{find, named};
+#[cfg(not(windows))]
+use super::act::{CLICK, MODIFIER, idle};
+use super::act::{act, wait_for_user};
+#[cfg(not(windows))]
+use super::apps::{blocked, blocked_path, find, named};
 use super::diff::{Seen, baseline, changes};
+#[cfg(windows)]
+pub(super) use super::still::open;
 use super::window::read;
 use super::{Fail, SESSIONS, Sess, Words, call, lock, refuse, said};
 use brigadier_frames::procs;
@@ -19,6 +23,7 @@ use std::time::{Duration, Instant};
 /// How long `open`, or a menu item, may take to show a window.
 const WINDOW_WAIT: Duration = Duration::from_secs(3);
 /// How long `open` with a url waits for the page to show content.
+#[cfg(not(windows))]
 const PAGE_WAIT: Duration = Duration::from_secs(6);
 
 /// One of the helper's own calls, answered as a driver call is.
@@ -35,6 +40,7 @@ pub(super) fn own(
 
 /// `open <app> [url|path]` (the url or path: proposed): starts the app in the background, or hands
 /// a running one the url or path, then reads what it shows.
+#[cfg(not(windows))]
 pub(super) fn open(
     data: &Path,
     me: &str,
@@ -84,7 +90,7 @@ pub(super) fn open(
     {
         return Err(refuse(&no));
     }
-    let asked = super::asks::opening(data, me, listed, target.as_deref(), rows, here)?;
+    let asked = super::apps::opening(data, me, listed, target.as_deref(), rows, here)?;
     let titled = |pid: i64| -> Vec<(Value, Value)> {
         (windows(data, pid, here).unwrap_or_default().iter())
             .map(|w| (w["window_id"].clone(), w["title"].clone()))
@@ -196,6 +202,7 @@ pub(super) fn open(
 
 /// How long a launched app is watched: Chromium activates itself each time it shows a window,
 /// later than Cua's 0.5 s guard on a plain launch; the old app's fork kept apps behind ~10 s.
+#[cfg(not(windows))]
 const KEEP: Duration = Duration::from_secs(10);
 /// What the watch saw, by session, said with that session's next reply.
 static SEEN: LazyLock<Mutex<HashMap<String, Vec<String>>>> = LazyLock::new(Mutex::default);
@@ -209,6 +216,7 @@ pub(super) fn front(data: &Path, here: &dyn Fn() -> bool) -> Option<i64> {
 /// unless the user clicked or let go of ⌘-Tab as it came forward (they switched to it): typing or
 /// clicking in their own app before then doesn't count (D930). One failed put-back ends the watch.
 /// What happened is told, as measured.
+#[cfg(not(windows))]
 fn keep_behind(data: &Path, me: &str, app: String, pid: i64, user: i64, window: Value) {
     let (data, me) = (data.to_path_buf(), me.to_string());
     let start = Instant::now();
@@ -260,9 +268,17 @@ pub(super) fn notes(me: &str) -> String {
 /// Slivers, the zero-size windows apps keep and ordered-out ones are left out.
 pub(super) fn windows(data: &Path, pid: i64, here: &dyn Fn() -> bool) -> Result<Vec<Value>, Value> {
     let found = call(data, "list_windows", json!({"pid": pid}), here)?;
+    #[cfg(windows)]
+    let selected = super::still::selected(pid);
     let mut all: Vec<Value> = (found["windows"].as_array().cloned().unwrap_or_default())
         .into_iter()
         .filter(|w| {
+            #[cfg(windows)]
+            if let Some(app) = &selected
+                && !super::still::matches_window(app, pid, w["window_id"].as_u64().unwrap_or(0))
+            {
+                return false;
+            }
             let b = &w["bounds"];
             // Off screen on the Space in view: ordered out (a closed panel apps keep).
             // shortcut: minimized windows go too; list them if an agent ever needs one.
@@ -449,6 +465,7 @@ pub(super) fn press(
 /// (D946): an app that keeps its windows in its own settings (Dia's `persistedWindowData`) brings a
 /// full-screen one back on a new Space, and macOS goes there whatever `open -g` says. The value is
 /// handed back with `"isFullScreen":false`; nothing is written.
+#[cfg(not(windows))]
 fn windowed(bundle: &str) -> Vec<String> {
     let read = |key: &[&str]| {
         let out = std::process::Command::new("defaults")

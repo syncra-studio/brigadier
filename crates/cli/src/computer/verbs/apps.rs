@@ -1,12 +1,25 @@
 //! The running apps by name, one line each, and an app's menus by path: what an agent names an app
 //! or a menu item with [D922 D928].
 
+#[cfg(not(windows))]
+use super::call;
+#[cfg(not(windows))]
 use super::diff::Control;
-use super::open::{front, own, windows};
-use super::{Sess, Words, call, refuse};
+use super::open::own;
+#[cfg(not(windows))]
+use super::open::{front, windows};
+use super::{Sess, Words, refuse};
 use brigadier_frames::procs;
 use serde_json::{Value, json};
-use std::path::{Component, Path, PathBuf};
+#[cfg(not(windows))]
+use std::path::Component;
+use std::path::{Path, PathBuf};
+
+#[cfg(windows)]
+#[path = "apps_windows.rs"]
+pub(super) mod windows_policy;
+#[cfg(windows)]
+pub(super) use windows_policy::{apps, find};
 
 /// An app with no window: its menus, which work by pid.
 pub(super) fn menu_bar(data: &Path, s: &Sess, here: &dyn Fn() -> bool) -> Result<String, Value> {
@@ -73,7 +86,8 @@ pub(super) fn menus(
         .collect())
 }
 
-pub(super) fn running(data: &Path, here: &dyn Fn() -> bool) -> Result<Vec<Value>, Value> {
+#[cfg(not(windows))]
+fn running(data: &Path, here: &dyn Fn() -> bool) -> Result<Vec<Value>, Value> {
     let found = call(data, "list_apps", json!({}), here)?;
     let mut all: Vec<Value> = (found["apps"]
         .as_array()
@@ -104,6 +118,7 @@ pub(super) fn running(data: &Path, here: &dyn Fn() -> bool) -> Result<Vec<Value>
 
 /// The name of the app `pid` runs from when its bundle has no id and isn't a background agent,
 /// as Cua names apps: its display name, else its name, else its file's.
+#[cfg(not(windows))]
 fn unbundled(pid: i64) -> Option<String> {
     let app = app_of(pid).ok().filter(|a| is_app(a))?;
     let out = std::process::Command::new("/usr/bin/plutil")
@@ -125,6 +140,7 @@ fn unbundled(pid: i64) -> Option<String> {
     (!name.is_empty()).then_some(name)
 }
 
+#[cfg(not(windows))]
 pub(super) fn apps(data: &Path, here: &dyn Fn() -> bool) -> Result<String, Value> {
     let front = front(data, here);
     let lines: Vec<String> = (running(data, here)?.iter())
@@ -166,6 +182,7 @@ pub(super) fn apps(data: &Path, here: &dyn Fn() -> bool) -> Result<String, Value
 }
 
 /// A running app by its name: exact first, else the one it starts.
+#[cfg(not(windows))]
 pub(super) fn find(
     data: &Path,
     name: &str,
@@ -196,6 +213,7 @@ pub(super) fn find(
 }
 
 /// An app by its name in `list_apps`: exact first, else the one it starts.
+#[cfg(not(windows))]
 pub(super) fn named<'a>(all: &'a [Value], name: &str) -> Option<&'a Value> {
     let lower = name.to_lowercase();
     let of = |a: &&Value| a["name"].as_str().unwrap_or("").to_lowercase();
@@ -219,6 +237,7 @@ pub(super) fn menu_path(w: &Words) -> Result<Vec<String>, Value> {
 /// Whether a menu or a click goes to the Apple menu or Services, past its app to others and the
 /// Mac itself.
 // shortcut: by their English names, as macOS gives accessibility; add others as they're met.
+#[cfg(not(windows))]
 pub(super) fn past_app(w: &Words, s: &Sess) -> bool {
     let past = |name: &str| name.trim().eq_ignore_ascii_case("services");
     let apple = |name: &str| name.trim().eq_ignore_ascii_case("apple");
@@ -271,6 +290,7 @@ pub(super) fn past_app(w: &Words, s: &Sess) -> bool {
 
 /// An app given by its path, as the path leads: a link or a renamed copy of a blocked app is
 /// still that app [D903]. Without `pid`, the process it runs as, no Brigadier is a test copy.
+#[cfg(not(windows))]
 pub(super) fn blocked_path(data: &Path, path: &Path, pid: Option<i64>) -> Result<(), Value> {
     let real = brigadier_frames::canonical(path).unwrap_or(path.into());
     if !real
@@ -297,6 +317,7 @@ pub(super) fn blocked_path(data: &Path, path: &Path, pid: Option<i64>) -> Result
 /// Brigadier itself, its Computer Use helper and the system's security prompts are closed at every
 /// level [D903]. A Brigadier running as `pid` on a data folder of its own, a test copy, is an app
 /// like any other: an agent can't approve its own asks there or read the user's sessions.
+#[cfg(not(windows))]
 pub(super) fn blocked(
     data: &Path,
     name: &str,
@@ -332,12 +353,14 @@ pub(super) fn blocked(
     Ok(())
 }
 
+#[cfg(not(windows))]
 const TEST_COPY: &str = "The user's Brigadier can't be used this way: use `brigadier` commands for it. A test copy on a data folder of its own can be: start it with `BRIGADIER_DATA=<new folder> scripts/electron <Brigadier's repo>`, then `brigadier computer read Brigadier` (not `open`, which would start the user's own).";
 
 /// Whether a process started with `env` runs on a data folder of its own: one BRIGADIER_DATA, a
 /// whole path with no `.` or `..` (Electron drops `..` before a link is followed, the kernel
 /// after), that is neither the daemon's folder nor the default one, by their real paths. Any doubt
 /// is the user's own.
+#[cfg(not(windows))]
 fn test_copy(data: &Path, env: &[String]) -> bool {
     let set: Vec<&str> = (env.iter())
         .filter_map(|v| v.strip_prefix("BRIGADIER_DATA="))
@@ -365,10 +388,57 @@ pub(super) fn app_of(pid: i64) -> Result<PathBuf, Value> {
         .and_then(procs::exe);
     let exe = exe.ok_or_else(|| refuse("That app isn't running any more: read it again."))?;
     let exe = brigadier_frames::canonical(&exe).unwrap_or(exe);
-    let app = exe.ancestors().find(|p| is_app(p)).map(Path::to_path_buf);
-    Ok(app.unwrap_or(exe))
+    #[cfg(windows)]
+    {
+        Ok(exe)
+    }
+    #[cfg(not(windows))]
+    {
+        let app = exe.ancestors().find(|p| is_app(p)).map(Path::to_path_buf);
+        Ok(app.unwrap_or(exe))
+    }
 }
 
+#[cfg(not(windows))]
 pub(super) fn is_app(p: &Path) -> bool {
     p.extension().is_some_and(|e| e.eq_ignore_ascii_case("app"))
+}
+
+/// Before `open` starts an app or hands it something: the app's path to start, at Ask.
+#[cfg(not(windows))]
+pub(super) fn opening(
+    data: &Path,
+    me: &str,
+    listed: Option<&Value>,
+    target: Option<&str>,
+    rows: &dyn Fn() -> Vec<Value>,
+    here: &dyn Fn() -> bool,
+) -> Result<Option<PathBuf>, Value> {
+    if !super::asks::level(data, me).0 {
+        return Ok(None);
+    }
+    let pid = listed.and_then(|a| a["pid"].as_i64()).filter(|p| *p > 0);
+    let path = listed.and_then(|a| a["launch_path"].as_str());
+    let app = match (pid, path) {
+        (Some(pid), _) => app_of(pid)?,
+        (None, Some(p)) => brigadier_frames::canonical(p).unwrap_or(p.into()),
+        _ => {
+            return Err(refuse(
+                "That app isn't in macOS's list of apps, so the user can't be asked about it: ask them to open it.",
+            ));
+        }
+    };
+    if let Some(t) = target {
+        let file = Path::new(t);
+        if t.to_lowercase().starts_with("file:") {
+            return Err(refuse("Give a file by its path."));
+        }
+        if is_app(file) || brigadier_frames::canonical(file).is_ok_and(|f| is_app(&f)) {
+            return Err(refuse(
+                "An app is opened by its own name: brigadier computer open <app>.",
+            ));
+        }
+    }
+    super::asks::asked(data, me, &app, rows, here)?;
+    Ok(Some(app))
 }

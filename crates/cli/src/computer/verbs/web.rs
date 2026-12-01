@@ -23,6 +23,12 @@ pub(super) fn web_page(data: &Path, me: &str, app: &str, address: bool) -> Optio
             .collect()
     };
     let named = words(app);
+    #[cfg(windows)]
+    let named = if named.iter().any(|w| w == "edge" || w == "msedge") {
+        vec!["edge".to_string(), "msedge".to_string()]
+    } else {
+        named
+    };
     let browser = address || named.iter().any(|w| BROWSERS.contains(&w.as_str()));
     if !browser || crate::settings::get(data, super::super::WEB) != "true" {
         return None;
@@ -65,4 +71,80 @@ pub(super) fn web_page(data: &Path, me: &str, app: &str, address: bool) -> Optio
          Reading {app} stays open to you. The user's sign-ins come over in Settings › Import Browser Data, from {app}'s profile: ask them to bring them there. \
          Computer use acts in {app} only once the user names it in the chat, or turns off Settings › Computer use › Web pages in Brigadier's browser."
     ))
+}
+
+#[cfg(windows)]
+use super::apps::windows_policy::Launch;
+#[cfg(windows)]
+use serde_json::Value;
+
+#[cfg(windows)]
+pub(super) fn launch_args(
+    data: &Path,
+    me: &str,
+    app: &Launch,
+    target: Option<&str>,
+) -> Result<Value, Value> {
+    use super::apps::windows_policy::{absolute_exe, exe_name};
+    use super::refuse;
+    use super::still::check_path;
+    use brigadier_frames::canonical;
+    use serde_json::json;
+
+    let mut args = json!({"launch_path": app.launch_path});
+    let Some(target) = target else {
+        return Ok(args);
+    };
+    let exe = exe_name(&app.path);
+    let lower = target.to_ascii_lowercase();
+    let path = Path::new(target);
+    let argument = if lower.starts_with("https://") || lower.starts_with("http://") {
+        if ![
+            "chrome.exe",
+            "chromium.exe",
+            "firefox.exe",
+            "msedge.exe",
+            "brave.exe",
+            "vivaldi.exe",
+            "opera.exe",
+            "arc.exe",
+        ]
+        .contains(&exe.as_str())
+        {
+            return Err(refuse("Give the URL to a named browser."));
+        }
+        if let Some(why) = web_page(data, me, &app.name, true) {
+            return Err(refuse(&why));
+        }
+        target.to_string()
+    } else if path.is_absolute() {
+        let path = canonical(path)
+            .map_err(|_| refuse("Give an existing file or folder by its full path."))?;
+        if let Some(exe) = absolute_exe(&path) {
+            check_path(data, &exe, None).map_err(refuse)?;
+        }
+        if exe == "explorer.exe" && !path.is_dir() {
+            return Err(refuse("Give File Explorer a folder path."));
+        }
+        path.to_string_lossy().into_owned()
+    } else {
+        return Err(refuse(
+            "Give an HTTP or HTTPS URL, or a full file or folder path.",
+        ));
+    };
+    if argument.contains(|c: char| c == '"' || c.is_control()) {
+        return Err(refuse(
+            "Give a URL or path without quotes or control characters.",
+        ));
+    }
+    // Cua joins additional_arguments unchanged. Keep the target one Windows argument.
+    let trailing = argument.len() - argument.trim_end_matches('\\').len();
+    let quoted = format!("\"{argument}{}\"", "\\".repeat(trailing));
+    args["additional_arguments"] =
+        if ["chrome.exe", "msedge.exe", "brave.exe", "chromium.exe"].contains(&exe.as_str()) {
+            json!(["--new-window", quoted])
+        } else {
+            json!([quoted])
+        };
+    Ok(args)
 }

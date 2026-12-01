@@ -3,8 +3,15 @@
 //! Auto and Full never ask [D903]. An app is the bundle its process runs from, as the kernel says,
 //! so a name, an id or a pid used again never stands for another one. Kept in memory only.
 
-use super::apps::{app_of, is_app, past_app};
-use super::{Sess, Words, lock, refuse, still, take};
+#[cfg(not(windows))]
+use super::apps::{app_of, past_app};
+#[cfg(windows)]
+pub(super) use super::still::check;
+#[cfg(windows)]
+use super::still::windows_app;
+#[cfg(not(windows))]
+use super::{Sess, Words};
+use super::{lock, refuse, still, take};
 use crate::owner;
 use brigadier_core::{self as core, adapters};
 use serde_json::{Value, json};
@@ -99,11 +106,16 @@ pub(super) fn allowed(data: &Path, chat: &str, app: &Path) -> bool {
 /// Whether `me` may not use the app with `pid` now.
 pub(super) fn shut(data: &Path, me: &str, pid: i64) -> bool {
     let chat = crate::workers::place(data, me).0;
-    level(data, me).0 && !app_of(pid).is_ok_and(|app| allowed(data, &chat, &app))
+    #[cfg(windows)]
+    let app = || windows_app(data, me, pid).is_ok_and(|app| allowed(data, &chat, &app));
+    #[cfg(not(windows))]
+    let app = || app_of(pid).is_ok_and(|app| allowed(data, &chat, &app));
+    level(data, me).0 && !app()
 }
 
 /// The verbs on the app a session is in, before anything of it is read or done. `open` and a
 /// `read` that names its app ask once they've found it; `apps` gives names only.
+#[cfg(not(windows))]
 pub(super) fn check(
     data: &Path,
     me: &str,
@@ -130,44 +142,6 @@ pub(super) fn check(
     }
 }
 
-/// Before `open` starts an app or hands it something: the app's path to start, at Ask.
-pub(super) fn opening(
-    data: &Path,
-    me: &str,
-    listed: Option<&Value>,
-    target: Option<&str>,
-    rows: &dyn Fn() -> Vec<Value>,
-    here: &dyn Fn() -> bool,
-) -> Result<Option<PathBuf>, Value> {
-    if !level(data, me).0 {
-        return Ok(None);
-    }
-    let pid = listed.and_then(|a| a["pid"].as_i64()).filter(|p| *p > 0);
-    let path = listed.and_then(|a| a["launch_path"].as_str());
-    let app = match (pid, path) {
-        (Some(pid), _) => app_of(pid)?,
-        (None, Some(p)) => brigadier_frames::canonical(p).unwrap_or(p.into()),
-        _ => {
-            return Err(refuse(
-                "That app isn't in macOS's list of apps, so the user can't be asked about it: ask them to open it.",
-            ));
-        }
-    };
-    if let Some(t) = target {
-        let file = Path::new(t);
-        if t.to_lowercase().starts_with("file:") {
-            return Err(refuse("Give a file by its path."));
-        }
-        if is_app(file) || brigadier_frames::canonical(file).is_ok_and(|f| is_app(&f)) {
-            return Err(refuse(
-                "An app is opened by its own name: brigadier computer open <app>.",
-            ));
-        }
-    }
-    asked(data, me, &app, rows, here)?;
-    Ok(Some(app))
-}
-
 /// Ask's yes for the app with `pid`; whether `me` is at Ask.
 pub(super) fn gate(
     data: &Path,
@@ -176,13 +150,20 @@ pub(super) fn gate(
     rows: &dyn Fn() -> Vec<Value>,
     here: &dyn Fn() -> bool,
 ) -> Result<bool, Value> {
+    #[cfg(windows)]
+    let asks = {
+        let app = windows_app(data, me, pid).map_err(refuse)?;
+        still::select(pid, app.clone());
+        level(data, me).0 && asked(data, me, &app, rows, here)?
+    };
+    #[cfg(not(windows))]
     let asks = level(data, me).0 && asked(data, me, &app_of(pid)?, rows, here)?;
     still::checked(!asks);
     Ok(asks)
 }
 
 /// Waits for the user's yes to `app`, where it still needs one; false once `me` is past Ask.
-fn asked(
+pub(super) fn asked(
     data: &Path,
     me: &str,
     app: &Path,
@@ -342,7 +323,11 @@ fn show(id: &str) -> io::Result<()> {
         None => return Ok(()),
     };
     let path = shown(&app.to_string_lossy());
-    let request = json!({"id": id, "action": "computer", "outlives": true, "reason": format!("Use {} on your Mac?", name(&app)),
+    #[cfg(windows)]
+    let reason = format!("Use {} on your computer?", name(&app));
+    #[cfg(not(windows))]
+    let reason = format!("Use {} on your Mac?", name(&app));
+    let request = json!({"id": id, "action": "computer", "outlives": true, "reason": reason,
         "body": format!("Reads, clicks and types in it for the rest of this chat.\n{path}"), "input": path});
     let shown = note(
         &data,
