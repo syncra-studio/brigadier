@@ -152,7 +152,7 @@ pub(super) fn doing(s: &Sess, step: String) -> Doing {
     }
     Doing {
         app: s.app.clone(),
-        window: window.map_or(String::new(), |w| w.1.clone()),
+        window: window.map_or(s.title.clone(), |w| w.1.clone()),
         step,
     }
 }

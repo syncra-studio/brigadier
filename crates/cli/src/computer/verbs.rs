@@ -91,6 +91,8 @@ struct Sess {
     windows_capture: Option<(u64, [f64; 4], [f64; 2])>,
     /// The app's windows (id, title) just before the last action.
     wins: Vec<(u64, String)>,
+    /// The window's title at the last read, for the session's row.
+    title: String,
     /// The window's page, as the page lane last read it: its controls go there.
     page: Option<lane::Page>,
 }

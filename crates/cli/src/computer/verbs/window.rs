@@ -376,6 +376,7 @@ pub(super) fn read(
         .filter(|t| !t.is_empty())
         .or(named)
         .unwrap_or("untitled");
+    s.title = title.to_string();
     let total = found["total_element_count"].as_u64().unwrap_or(0);
     // The window's content only: the menu bar's items drowned a page's rows [D2032].
     let menus_too = w.flags.contains("--menus");
