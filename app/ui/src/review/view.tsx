@@ -60,6 +60,12 @@ export function ReviewView({ owner, target, tab, kept: keptScope }: { owner: str
     });
   };
 
+  // Another repo's diff isn't shown, or opened, under this one's loading: its paths aren't this checkout's [D776].
+  useEffect(() => {
+    setReview(null);
+    setContents(new Map());
+  }, [key]);
+
   useEffect(() => {
     if (!checkout || !daemon) return;
     const at = ++read.current;
