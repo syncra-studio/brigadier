@@ -203,13 +203,18 @@ pub(super) fn answer(s: &mut State, bytes: &[u8]) {
     s.push.last = Some(answer);
 }
 
-/// A stop at a usage limit as the desktop's notice says it (app/shared/rows.ts statusWords): when
-/// it carries on by itself, else when the limit resets. shortcut: not why it won't carry on.
+/// A stop at a usage limit as the desktop's notice says it (app/shared/rows.ts statusWords): why
+/// its carry-on failed, when it carries on by itself, else when the limit resets. shortcut: not
+/// why it won't carry on when held, and the Mac's clock time, as the phone shows the words as sent.
 fn limited(row: &Value, now: u64) -> String {
     let at = |ms: u64| {
         let tm = brigadier_core::os::local_time((ms / 1000) as i64);
         format!("{:02}:{:02}", tm.tm_hour, tm.tm_min)
     };
+    if let Some(error) = row["reset"]["error"].as_str() {
+        let error: String = error.chars().take(TITLE).collect();
+        return format!("Usage limit · couldn’t carry on by itself: {error}");
+    }
     match (row["reset"]["due"].as_u64(), row["resets"].as_u64()) {
         (Some(due), _) => format!("Usage limit · carries on at {}", at(due)),
         (None, Some(resets)) if resets > now => format!("Usage limit · resets {}", at(resets)),
@@ -252,6 +257,10 @@ mod tests {
         );
         assert!(
             words(json!({"reset": null, "resets": 2_000})).starts_with("Usage limit · resets ")
+        );
+        assert_eq!(
+            words(json!({"reset": {"due": 500, "error": "Project is untrusted"}})),
+            "Usage limit · couldn’t carry on by itself: Project is untrusted"
         );
         assert_eq!(words(json!({"resets": 500})), "Usage limit");
         assert_eq!(words(json!({})), "Usage limit");
