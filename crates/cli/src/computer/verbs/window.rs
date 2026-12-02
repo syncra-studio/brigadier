@@ -93,6 +93,8 @@ fn built_on_chromium(exe: &Path) -> bool {
 
 /// Keeps what a read says of its rows: password fields and frames, by number.
 pub(super) fn learn(s: &mut Sess, found: &Value) {
+    // Accessibility's numbers now: the page's, if any, are void.
+    s.page = None;
     #[cfg(windows)]
     let browser = roles::chromium(s.pid);
     for e in found["elements"].as_array().into_iter().flatten() {
@@ -449,9 +451,10 @@ pub(super) fn read(
     } else if thin(&found) && !dialog(&found) {
         text.push_str(&format!("\n{}'s window shows little to accessibility yet: read again in a few seconds, or `brigadier computer screenshot` to look at it.", s.app));
     }
-    // The page through the page lane where it reaches, in place of accessibility's rows.
+    // The page through the page lane where it reaches, in place of accessibility's rows; a native
+    // sheet or dialog over it keeps them, as the page's read leaves it out.
     #[cfg(not(windows))]
-    if chromium(data, s.pid, here) && !menus_too {
+    if chromium(data, s.pid, here) && !menus_too && !dialog(&found) {
         match super::lane::read(data, me, s, here) {
             Ok(page) => text = format!("{}\n{page}", text.lines().next().unwrap_or_default()),
             Err(why) => text.push_str(&format!(

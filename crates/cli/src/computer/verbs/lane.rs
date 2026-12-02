@@ -1,21 +1,22 @@
-//! The page lane: a Chromium or Electron app's page through Cua's typed browser tools, over the
-//! app's own DevTools endpoint, so clicks, typing and Return reach it in the background, where
+//! The page lane: an Electron app's page through Cua's typed browser tools, over the app's own
+//! DevTools endpoint, so clicks, typing and Return reach it in the background, where
 //! accessibility input refuses web content.
 // Its read is macOS's only (window.rs): elsewhere no page is ever bound.
 #![cfg_attr(windows, allow(dead_code))]
 
 use super::act::wait_for_user;
-use super::{Sess, Words, call, refuse};
+use super::window::state_args;
+use super::{SECURE, Sess, Words, call, refuse};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::path::Path;
 
-/// The page bound to the session's window, and its controls by our numbers.
+/// The page bound to the session's window, and its controls by our numbers: Cua's ref and role.
 #[derive(Clone, Default)]
 pub(super) struct Page {
     target: String,
     tab: String,
-    refs: HashMap<u64, String>,
+    refs: HashMap<u64, (String, String)>,
 }
 
 /// One driver call; a browser refusal comes back as a result, so it's turned into its words here.
@@ -27,8 +28,10 @@ fn browser(
     mut args: Value,
     here: &dyn Fn() -> bool,
 ) -> Result<Value, String> {
-    // The pid keeps the block list's check on it (still::closed); Cua takes extra arguments.
-    args["pid"] = s.pid.into();
+    // The block list holds by pid, which these calls don't carry (browser_select takes no more).
+    if let Some(why) = super::still::closed(name, &json!({"pid": s.pid})) {
+        return Err(why);
+    }
     args["session"] = me.into();
     let done = call(data, name, args, here).map_err(|e| {
         e["error"]
@@ -68,6 +71,22 @@ fn why(s: &Sess, r: &Value) -> String {
     }
 }
 
+fn snapshot(
+    data: &Path,
+    me: &str,
+    s: &Sess,
+    page: &Page,
+    extra: Value,
+    here: &dyn Fn() -> bool,
+) -> Result<Value, String> {
+    let mut args =
+        json!({"target_id": page.target, "tab_id": page.tab, "snapshot_format": "semantic_v2"});
+    args.as_object_mut()
+        .unwrap()
+        .extend(extra.as_object().cloned().unwrap_or_default());
+    browser(data, me, s, "get_browser_state", args, here)
+}
+
 /// The page of the session's window, its controls numbered, or why the lane can't reach it.
 pub(super) fn read(
     data: &Path,
@@ -81,7 +100,7 @@ pub(super) fn read(
         me,
         s,
         "get_browser_state",
-        json!({"window_id": s.window}),
+        json!({"pid": s.pid, "window_id": s.window}),
         here,
     )?;
     if bound["mutation_allowed"] != true {
@@ -106,50 +125,39 @@ pub(super) fn read(
         tab: tab["tab_id"].as_str().unwrap_or("").into(),
         refs: HashMap::new(),
     };
-    let mut args =
-        json!({"target_id": page.target, "tab_id": page.tab, "snapshot_format": "semantic_v2"});
-    if let Some(q) = &s.query {
-        args["query"] = q.as_str().into();
-    }
-    let snap = browser(data, me, s, "get_browser_state", args, here)?;
-    // Each control's number goes on its line in the outline, in order; one not found there is
-    // listed after it.
-    let mut lines: Vec<String> = (snap["outline"].as_str().unwrap_or("").lines())
-        .map(String::from)
-        .collect();
-    let (mut from, mut rest) = (0, vec![]);
+    let query = s.query.as_ref().map_or(json!({}), |q| json!({"query": q}));
+    let snap = snapshot(data, me, s, &page, query, here)?;
+    // The outline is the page's text; its controls, in Cua's order, are numbered below it, as
+    // nothing in the outline ties a line to a ref.
+    let mut rows = vec![];
     for (i, r) in snap["refs"].as_array().into_iter().flatten().enumerate() {
         let n = i as u64 + 1;
-        page.refs.insert(n, r["ref"].as_str().unwrap_or("").into());
-        let head = format!("- {}", r["role"].as_str().unwrap_or(""));
-        let name = r["name"]
-            .as_str()
-            .map(|n| serde_json::to_string(n).unwrap_or_default());
-        let at = (from..lines.len()).find(|&j| {
-            let l = lines[j].trim_start();
-            l.starts_with(&head)
-                && name
-                    .as_ref()
-                    .is_none_or(|n| l[head.len()..].trim_start().starts_with(n.as_str()))
-        });
-        match at {
-            Some(j) => {
-                let indent = lines[j].len() - lines[j].trim_start().len();
-                lines[j].insert_str(indent + 2, &format!("[{n}] "));
-                from = j + 1;
-            }
-            None => rest.push(format!(
-                "- [{n}] {}{}",
-                &head[2..],
-                name.map(|n| format!(" {n}")).unwrap_or_default()
-            )),
+        let role = r["role"].as_str().unwrap_or("");
+        page.refs
+            .insert(n, (r["ref"].as_str().unwrap_or("").into(), role.into()));
+        let mut row = format!("[{n}] {role}");
+        if let Some(name) = r["name"].as_str() {
+            row.push_str(&format!(
+                " {}",
+                serde_json::to_string(name).unwrap_or_default()
+            ));
         }
+        if let Some(v) = r["value"].as_str().filter(|v| r["name"] != *v) {
+            row.push_str(&format!(
+                " = {}",
+                serde_json::to_string(v).unwrap_or_default()
+            ));
+        }
+        if r["states"]["focused"] == true {
+            row.push_str(" (focused)");
+        }
+        rows.push(row);
     }
-    lines.extend(rest);
     let title = snap["page"]["title"].as_str().unwrap_or("");
     let mut text = format!(
-        "Its page \"{title}\" (read in the background):\n{}",
-        lines.join("\n")
+        "Its page \"{title}\" (read in the background):\n{}\nIts controls:\n{}",
+        snap["outline"].as_str().unwrap_or(""),
+        rows.join("\n")
     );
     if snap["snapshot"]["complete"] == false {
         text.push_str("\n(Part of the page: --query WORDS for another part.)");
@@ -158,7 +166,7 @@ pub(super) fn read(
     Ok(text)
 }
 
-/// A click, typing or scroll on the page the session's window last read.
+/// A click, typing, scroll or Return on the page the session's window last read.
 pub(super) fn act(
     data: &Path,
     me: &str,
@@ -167,74 +175,149 @@ pub(super) fn act(
     n: &dyn Fn(usize) -> Result<u64, Value>,
     here: &dyn Fn() -> bool,
 ) -> Result<String, Value> {
-    if w.verb == "key" {
-        return Err(refuse(&format!(
-            "{} not sent: {}'s page takes typing and Return only. For Return, type into the field with --submit; else click a button or pick a menu item.",
-            w.rest.first().copied().unwrap_or("The key"),
-            s.app
-        )));
-    }
-    let n = n(0)?;
     let page = s.page.clone().unwrap_or_default();
-    let r = (page.refs.get(&n)).ok_or_else(|| {
-        refuse(&format!(
-            "[{n}] isn't on the page you last read: read it again."
-        ))
-    })?;
-    let base = json!({"target_id": page.target, "tab_id": page.tab, "ref": r});
-    let with = |extra: Value| {
-        let mut a = base.clone();
+    let pick = |n: u64| -> Result<(String, String), Value> {
+        (page.refs.get(&n).cloned()).ok_or_else(|| {
+            refuse(&format!(
+                "[{n}] isn't on the page you last read: read it again."
+            ))
+        })
+    };
+    let with = |r: &str, extra: Value| {
+        let mut a = json!({"target_id": page.target, "tab_id": page.tab, "ref": r});
         a.as_object_mut()
             .unwrap()
-            .extend(extra.as_object().unwrap().clone());
+            .extend(extra.as_object().cloned().unwrap_or_default());
         a
     };
-    let (line, steps): (String, Vec<(&str, Value)>) = match w.verb {
-        "click" if w.flags.contains("--double") => (
-            format!("Double-clicked [{n}]"),
-            vec![("browser_pointer", with(json!({"action": "double_click"})))],
-        ),
-        "click" if w.flags.contains("--right") => (
-            format!("Right-clicked [{n}]"),
-            vec![("browser_pointer", with(json!({"action": "right_click"})))],
-        ),
-        "click" => (
-            format!("Clicked [{n}]"),
-            vec![("browser_click", base.clone())],
-        ),
-        "type" => {
-            let text = (w.values.get("--stdin"))
-                .filter(|t| !t.is_empty())
+    // A newline as a key is a real Return even in a contenteditable, where inserted it's a line break.
+    let enter = |s: &Sess, r: &str| {
+        let args = with(r, json!({"text": "\n", "mode": "keystrokes"}));
+        browser(data, me, s, "browser_type", args, here)
+    };
+    let send = |s: &Sess, line: &str, name: &str, args: Value| {
+        browser(data, me, s, name, args, here)
+            .map_err(|e| refuse(&format!("{line}: not done. {e}")))
+    };
+    let line = match w.verb {
+        "key" => {
+            let key = w.rest.first().copied().unwrap_or("");
+            if !["return", "enter"].contains(&key.to_lowercase().as_str()) {
+                return Err(refuse(&format!(
+                    "{key} not sent: {}'s page takes typing and Return only. Click a button or pick a menu item instead.",
+                    s.app
+                )));
+            }
+            let snap = snapshot(data, me, s, &page, json!({}), here).map_err(|e| refuse(&e))?;
+            let focused = (snap["refs"].as_array().into_iter().flatten())
+                .find(|r| r["states"]["focused"] == true)
+                .and_then(|r| r["ref"].as_str().map(String::from))
                 .ok_or_else(|| {
-                    refuse("Pipe the text in: echo \"…\" | brigadier computer type 4")
+                    refuse("Return not sent: nothing on the page has focus. Type into the field with --submit.")
                 })?;
-            // shortcut: a page's password field isn't told apart from its other fields, so a
-            // window holding one types in none; upgrade once Cua marks them in its refs.
-            if !s.secure.is_empty() {
+            wait_for_user(data, s, here)?;
+            let line = format!("Pressed {key}");
+            enter(s, &focused).map_err(|e| refuse(&format!("{line}: not done. {e}")))?;
+            line
+        }
+        "click" => {
+            let n = n(0)?;
+            let (r, _) = pick(n)?;
+            let (line, name, args) =
+                match (w.flags.contains("--double"), w.flags.contains("--right")) {
+                    (true, _) => (
+                        format!("Double-clicked [{n}]"),
+                        "browser_pointer",
+                        with(&r, json!({"action": "double_click"})),
+                    ),
+                    (_, true) => (
+                        format!("Right-clicked [{n}]"),
+                        "browser_pointer",
+                        with(&r, json!({"action": "right_click"})),
+                    ),
+                    _ => (
+                        format!("Clicked [{n}]"),
+                        "browser_click",
+                        with(&r, json!({})),
+                    ),
+                };
+            wait_for_user(data, s, here)?;
+            if send(s, &line, name, args)?["dialog"]["present"] == true {
+                return Ok(format!(
+                    "{line}: the page opened its own alert, which computer use can't answer: ask the user to."
+                ));
+            }
+            line
+        }
+        "type" => {
+            let n = n(0)?;
+            let (r, role) = pick(n)?;
+            // A trailing newline would press Return on a one-line field: only --submit does.
+            let text = (w
+                .values
+                .get("--stdin")
+                .map(|t| t.trim_end_matches(['\n', '\r'])))
+            .filter(|t| !t.is_empty())
+            .ok_or_else(|| refuse("Pipe the text in: echo \"…\" | brigadier computer type 4"))?;
+            // shortcut: Cua's refs don't mark a password field, so the window is read again now and
+            // any one in it closes the page to typing; upgrade once Cua marks them.
+            let found = call(data, "get_window_state", state_args(s, me), here)?;
+            if !s.secure.is_empty()
+                || found["tree_markdown"]
+                    .as_str()
+                    .is_some_and(|t| t.contains(SECURE))
+            {
                 return Err(refuse(
                     "This window holds a password field: ask the user to type in it.",
                 ));
             }
-            let mut steps = vec![("browser_type", with(json!({"text": text, "replace": true})))];
-            // A newline as a key is a real Return even in a contenteditable, where inserted it's a line break.
-            if w.flags.contains("--submit") {
-                steps.push((
-                    "browser_type",
-                    with(json!({"text": "\n", "mode": "keystrokes"})),
-                ));
-            }
-            let did = if w.flags.contains("--submit") {
-                "and pressed Return"
+            wait_for_user(data, s, here)?;
+            // A native dropdown picks the option so named; Cua refuses any other before changing it.
+            if role == "combobox"
+                && browser(
+                    data,
+                    me,
+                    s,
+                    "browser_select",
+                    with(&r, json!({"label": text})),
+                    here,
+                )
+                .is_ok()
+            {
+                format!("Picked \"{text}\" in [{n}]")
             } else {
-                ""
-            };
-            (
-                format!("Typed {} characters into [{n}] {did}", text.chars().count()),
-                steps,
-            )
+                let mut line = format!("Typed {} characters into [{n}]", text.chars().count());
+                send(
+                    s,
+                    &line,
+                    "browser_type",
+                    with(&r, json!({"text": text, "replace": true})),
+                )?;
+                if w.flags.contains("--submit") {
+                    // Return only once the field shows the text: a page can turn typing away.
+                    let first = text.lines().next().unwrap_or(text).trim();
+                    let field = snapshot(data, me, s, &page, json!({"scope_ref": r}), here)
+                        .ok()
+                        .filter(|f| f["outline"].as_str().is_some_and(|o| o.contains(first)));
+                    let Some(field) = field else {
+                        return Ok(format!(
+                            "{line}: not submitted, as [{n}] doesn't show the text. Read it again."
+                        ));
+                    };
+                    let r = field["refs"][0]["ref"].as_str().unwrap_or(&r).to_string();
+                    enter(s, &r)
+                        .map_err(|e| refuse(&format!("{line}, but Return wasn't pressed: {e}")))?;
+                    line.push_str(" and pressed Return");
+                }
+                line
+            }
         }
         "scroll" => {
-            let way = w.rest.get(1).copied().unwrap_or("down");
+            let n = n(0)?;
+            let (r, _) = pick(n)?;
+            let way = (w.rest.get(1).copied())
+                .filter(|d| ["up", "down", "left", "right"].contains(d))
+                .ok_or_else(|| refuse("Say which way: up, down, left or right."))?;
             let pages: f64 = (w.values.get("--pages"))
                 .and_then(|p| p.parse().ok())
                 .unwrap_or(1.0f64)
@@ -252,29 +335,18 @@ pub(super) fn act(
             } else {
                 "delta_y"
             };
-            (
-                format!("Scrolled [{n}] {way}"),
-                vec![(
-                    "browser_pointer",
-                    with(json!({"action": "scroll", axis: d})),
-                )],
-            )
+            let line = format!("Scrolled [{n}] {way}");
+            wait_for_user(data, s, here)?;
+            send(
+                s,
+                &line,
+                "browser_pointer",
+                with(&r, json!({"action": "scroll", axis: d})),
+            )?;
+            line
         }
         _ => return Err(refuse(&format!("`{}` isn't sent to a page.", w.verb))),
     };
-    let line = line.trim_end().to_string();
-    wait_for_user(data, s, here)?;
-    let mut dialog = false;
-    for (name, args) in steps {
-        let done = browser(data, me, s, name, args, here)
-            .map_err(|e| refuse(&format!("{line}: not done. {e}")))?;
-        dialog |= done["dialog"]["present"] == true;
-    }
-    if dialog {
-        return Ok(format!(
-            "{line}: the page opened its own alert, which computer use can't answer: ask the user to."
-        ));
-    }
     if s.batch {
         return Ok(format!("{line}: sent."));
     }
