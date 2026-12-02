@@ -203,10 +203,11 @@ pub(super) fn act(
         "key" => {
             let key = w.rest.first().copied().unwrap_or("");
             if !["return", "enter"].contains(&key.to_lowercase().as_str()) {
-                return Err(refuse(&format!(
+                let no = refuse(&format!(
                     "{key} not sent: {}'s page takes typing and Return only. Click a button or pick a menu item instead.",
                     s.app
-                )));
+                ));
+                return super::front::key(data, me, s, key, no, here);
             }
             let snap = snapshot(data, me, s, &page, json!({}), here).map_err(|e| refuse(&e))?;
             let focused = (snap["refs"].as_array().into_iter().flatten())

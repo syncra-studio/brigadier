@@ -306,13 +306,7 @@ pub(super) fn blocked_path(data: &Path, path: &Path, pid: Option<i64>) -> Result
     {
         return Ok(());
     }
-    let id = std::process::Command::new("/usr/bin/plutil")
-        .args(["-extract", "CFBundleIdentifier", "raw", "-o", "-"])
-        .arg(real.join("Contents/Info.plist"))
-        .output()
-        .ok()
-        .filter(|o| o.status.success())
-        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string());
+    let id = bundle_id(&real);
     blocked(
         data,
         &real.to_string_lossy(),
@@ -358,6 +352,18 @@ pub(super) fn blocked(
         return Err(refuse("That's a security prompt: ask the user."));
     }
     Ok(())
+}
+
+/// The bundle id an app's Info.plist gives.
+#[cfg(not(windows))]
+pub(super) fn bundle_id(app: &Path) -> Option<String> {
+    let plist = app.join("Contents/Info.plist");
+    let out = std::process::Command::new("/usr/bin/plutil")
+        .args(["-extract", "CFBundleIdentifier", "raw", "-o", "-"])
+        .arg(plist)
+        .output();
+    let out = out.ok().filter(|o| o.status.success())?;
+    Some(String::from_utf8_lossy(&out.stdout).trim().to_string())
 }
 
 #[cfg(not(windows))]

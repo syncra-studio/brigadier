@@ -370,7 +370,7 @@ pub(super) fn press(
         .join(" > ");
     let read_again = format!("`brigadier computer read {}` shows its menus.", s.app);
     super::sent();
-    let chose = match crate::computer::own(data, "menu", what, &|| !here()) {
+    let chose = match crate::computer::own(data, "menu", what.clone(), &|| !here()) {
         Err(Fail::Unknown) if s.batch => {
             return Err(refuse(
                 "Sent, but no answer came in time: the outcome is unknown.",
@@ -384,10 +384,12 @@ pub(super) fn press(
         Err(f) => return Err(said(f)),
         // Greyed is greyed for the driver too.
         Ok(Err(why)) if why.ends_with("greyed out now.") => {
-            return Err(refuse(&format!(
+            let no = refuse(&format!(
                 "{why} An app greys some items while it's behind the user's window or nothing is selected: use the same control in the window (`brigadier computer read {}`), or ask the user.",
                 s.app
-            )));
+            ));
+            let mut again = |s: &mut Sess| press(data, me, s, what.clone(), cua.clone(), w, here);
+            return super::front::menu(data, me, s, no, here, &mut again);
         }
         // Refused, so no second try through Cua's menu [D903].
         Ok(Err(why)) if why.ends_with("no pasting: ask the user.") => return Err(refuse(&why)),

@@ -12,6 +12,7 @@ mod apps;
 pub(super) mod asks;
 mod calls;
 mod diff;
+mod front;
 #[cfg(not(windows))]
 mod help;
 mod holder;
@@ -36,10 +37,10 @@ use crate::agent::refuse;
 pub use act::{ANY, idle};
 use act::{act, key, need, token};
 use apps::{apps, find, menu_path};
-use calls::{UNLOGGED, sent};
-use holder::take;
-pub use holder::turn_ended;
+use calls::{UNLOGGED, call, cap, sent};
+use holder::{doing, take};
 pub(super) use holder::{holder, release_all, test_done, test_take, testing};
+pub use holder::{poked, shown, turn_ended};
 use open::press;
 use serde_json::{Value, json};
 use shot::{drag, screenshot};
@@ -47,7 +48,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::sync::{LazyLock, Mutex};
 use web::web_page;
-use window::{ours, read};
+use window::read;
 
 /// How many rows a read gives, and how deep; `--full` gives more.
 const ROWS: (u64, u64) = (300, 12);
@@ -169,24 +170,6 @@ pub fn agent(
     }
 }
 
-/// Cuts a reply to the agent's cap from its end: its first line names the window and says what
-/// was done, so that stays.
-fn cap(text: &str) -> String {
-    const ROOM: usize = crate::agent::CAP - 100;
-    if text.len() <= crate::agent::CAP {
-        return text.to_string();
-    }
-    let mut to = ROOM;
-    while !text.is_char_boundary(to) {
-        to -= 1;
-    }
-    format!(
-        "{}\n[cut: {} more bytes; read less with --query]",
-        &text[..to],
-        text.len() - to
-    )
-}
-
 /// What `brigadier computer` does, as its calls log names them.
 pub(crate) const VERBS: [&str; 10] = [
     "apps",
@@ -238,9 +221,26 @@ fn checked(
         return Err(refuse(OFF));
     }
     super::fetch::need(data, here).map_err(|e| refuse(&e))?; // first: a failed call never holds it
-    take(me, rows)?;
+    let s = lock(&SESSIONS).get(me).cloned().unwrap_or_default();
+    let step = format!("{} {}", w.verb, w.rest.join(" "));
+    let _lease = take(data, me, doing(&s, step.trim().into()), rows, here)?;
+    let done = leased(data, me, w, rows, here);
+    let pid = lock(&SESSIONS).get(me).map_or(0, |s| s.pid);
+    holder::after(me, w.verb, pid, &done);
+    done
+}
+
+/// A call that has the computer.
+fn leased(
+    data: &Path,
+    me: &str,
+    w: &Words,
+    rows: &dyn Fn() -> Vec<Value>,
+    here: &dyn Fn() -> bool,
+) -> Result<String, Value> {
     need(data, w.verb == "screenshot" || w.verb == "drag")?;
     let mut s = lock(&SESSIONS).get(me).cloned().unwrap_or_default();
+    holder::fresh(me, &s, w)?;
     let n = |i: usize| -> Result<u64, Value> {
         (w.rest
             .get(i)
@@ -338,7 +338,8 @@ fn checked(
         "key" => match key(&s, me, w.rest.first().copied().unwrap_or(""))? {
             (name, args) if s.window != 0 && !s.snapshot.is_empty() => {
                 if window::chromium(data, s.pid, here) {
-                    return Err(act::no_keys(&s, &format!("{} not sent", w.rest[0])));
+                    let no = act::no_keys(&s, &format!("{} not sent", w.rest[0]));
+                    return front::key(data, me, &mut s, w.rest[0], no, here);
                 }
                 let line = format!("Pressed {}", w.rest[0]);
                 if let Some(no) = save::scripted(data, &s, &args, here) {
@@ -476,6 +477,11 @@ fn checked(
     Ok(text)
 }
 
+/// The sessions that used the computer since it was turned on.
+pub(super) fn known() -> Vec<String> {
+    lock(&SESSIONS).keys().cloned().collect()
+}
+
 fn said(f: Fail) -> Value {
     match f {
         Fail::NotSent(why) => refuse(&why),
@@ -483,14 +489,4 @@ fn said(f: Fail) -> Value {
             refuse("Sent, but no answer came in time: the outcome is unknown. Read again.")
         }
     }
-}
-
-fn call(data: &Path, name: &str, args: Value, here: &dyn Fn() -> bool) -> Result<Value, Value> {
-    // Past a lookup, the call reaches the app's window.
-    if !["list_apps", "list_windows", "check_permissions"].contains(&name) {
-        sent();
-    }
-    tool(data, name, args, &|| !here())
-        .map_err(said)?
-        .map_err(|e| refuse(&cap(&ours(&e))))
 }

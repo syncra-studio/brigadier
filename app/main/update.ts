@@ -70,9 +70,9 @@ export function serveUpdates(): void {
     void autoUpdater.downloadUpdate().catch(() => {});
   });
   // Computer use's helper runs from inside the bundle and ends with the daemon it serves, which the new app replaces:
-  // the restart waits until no agent uses the computer (proposed).
-  ipcMain.on("using-computer", (_event, holder: unknown) => {
-    computer = holder != null;
+  // the restart waits until no agent uses the computer or waits in line for it (proposed).
+  ipcMain.on("using-computer", (_event, users: unknown) => {
+    computer = Array.isArray(users) && users.length > 0;
     if (!ready && !offer) return;
     tell();
     setStatus();

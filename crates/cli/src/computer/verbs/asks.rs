@@ -11,7 +11,7 @@ pub(super) use super::still::check;
 use super::still::windows_app;
 #[cfg(not(windows))]
 use super::{Sess, Words};
-use super::{lock, refuse, still, take};
+use super::{holder, lock, refuse, still};
 use crate::owner;
 use brigadier_core::{self as core, adapters};
 use serde_json::{Value, json};
@@ -50,7 +50,7 @@ struct Asks {
 static ASKS: LazyLock<Mutex<Asks>> = LazyLock::new(Mutex::default);
 
 /// An app as its card names it: its file's own name, nothing in it that changes how it reads.
-fn shown(text: &str) -> String {
+pub(super) fn shown(text: &str) -> String {
     let plain = |c: &char| {
         !c.is_control()
             && !matches!(c, '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}' | '`')
@@ -58,7 +58,7 @@ fn shown(text: &str) -> String {
     text.chars().filter(plain).collect()
 }
 
-fn name(app: &Path) -> String {
+pub(super) fn name(app: &Path) -> String {
     shown(&app.file_stem().unwrap_or_default().to_string_lossy())
 }
 
@@ -94,7 +94,7 @@ fn at(data: &Path, me: &str, checks: bool) -> (bool, Option<String>) {
     (asks, turn.map(|t| t.id.clone()))
 }
 
-fn born(data: &Path, chat: &str) -> Option<u64> {
+pub(super) fn born(data: &Path, chat: &str) -> Option<u64> {
     core::load(data, chat).ok().map(|s| s.created)
 }
 
@@ -187,8 +187,6 @@ pub(super) fn asked(
             "At Ask the user is asked first, which needs a running turn.",
         ));
     };
-    // No card for a computer another session has, nor one for this agent's word alone [D907].
-    take(me, rows)?;
     // Its card still up from before this call: told at once, its answer coming as a message.
     let mine = |c: &Card| c.session == me || c.waiters.iter().any(|w| w.0 == me);
     let up = |a: &Asks| (a.cards.values()).any(|c| c.chat == chat && c.app == app && mine(c));
@@ -201,6 +199,8 @@ pub(super) fn asked(
     }
     // A worker's chat saved at Ask: raised while it waits, the worker's own level stays [D46].
     let chat_asked = chat != me && at(data, &chat, false).0;
+    // The line moves on while the card is up [D907].
+    holder::put_down(me);
     let call = Call::new(me, app);
     let start = Instant::now();
     let past = loop {
@@ -235,11 +235,11 @@ pub(super) fn asked(
         thread::sleep(TICK);
     };
     drop(call);
-    // The caller may have gone, or another session taken the computer, while the card was up.
+    // The caller may have gone while the card was up; else it takes its turn in line again.
     if !here() {
         return Err(refuse("Stopped."));
     }
-    take(me, rows)?;
+    holder::pick_up(data, me, rows, here)?;
     Ok(!past)
 }
 
@@ -304,14 +304,14 @@ fn join(data: &Path, me: &str, turn: &str, chat: &str, app: &Path) -> Result<(),
 
 /// Whether card `id` is this daemon's.
 pub(crate) fn ours(id: &str) -> bool {
-    lock(&ASKS).cards.contains_key(id)
+    lock(&ASKS).cards.contains_key(id) || super::front::ours(id)
 }
 
-fn new_id() -> String {
+pub(super) fn new_id() -> String {
     format!("computer-{}", &adapters::uuid()[..8])
 }
 
-fn note(data: &Path, session: &str, item: Value) -> io::Result<()> {
+pub(super) fn note(data: &Path, session: &str, item: Value) -> io::Result<()> {
     let data_of = json!({"event": "computer", "item": item});
     owner::call(data, session, json!({"op": "note", "data": data_of})).map(drop)
 }
@@ -369,6 +369,7 @@ pub(super) fn ended(session: &str) {
 
 /// Computer use was turned off: every yes goes, and every card.
 pub(in crate::computer) fn forget() {
+    super::front::forget();
     let cards = {
         let mut a = lock(&ASKS);
         a.yes.clear();
@@ -393,6 +394,9 @@ fn raised(data: &Path, chat: &str, app: &Path) {
 /// The answer on card `request` of session `id`: a yes holds in its chat, a no for the turns that
 /// waited, and a turn with no call waiting any more hears it as a message.
 pub(crate) fn answered(data: &Path, id: &str, request: &str, control: &Value) -> io::Result<Value> {
+    if super::front::ours(request) {
+        return super::front::answered(data, id, request, control);
+    }
     let allow = match control["decision"].as_str() {
         Some("allow") => true,
         Some("deny") => false,

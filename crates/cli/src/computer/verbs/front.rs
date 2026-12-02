@@ -1,0 +1,361 @@
+//! The front lane: a step the background refused before any input, because only an app in front
+//! takes it, asks once per chat and app "Bring <app> to the front when a step needs it?" [D909].
+//! A yes sends it with the driver's own foreground delivery while the user's keyboard and mouse are
+//! still, then gives back the app the user had unless they chose another meanwhile; a no holds for
+//! that chat and app. Full access doesn't skip the card; a night does only for Brigadier's test
+//! copies. Never a drag: it would move the user's pointer. Kept in memory only.
+
+use super::act::{ANY, act, idle};
+#[cfg(not(windows))]
+use super::act::{CLICK, MODIFIER};
+use super::apps::app_of;
+use super::asks::{born, name, new_id, note, shown};
+use super::open::{front, own, windows};
+use super::{BUSY, Sess, call, holder, lock, refuse};
+use brigadier_core as core;
+use serde_json::{Value, json};
+use std::cell::Cell;
+use std::collections::HashMap;
+use std::io;
+use std::path::{Path, PathBuf};
+use std::sync::{LazyLock, Mutex};
+use std::thread;
+use std::time::{Duration, Instant};
+
+/// A card up in `session`'s thread for the chat's `app`, and how many calls wait on it.
+struct Card {
+    data: PathBuf,
+    chat: String,
+    app: PathBuf,
+    session: String,
+    waiting: u32,
+}
+
+#[derive(Default)]
+struct Front {
+    cards: HashMap<String, Card>,
+    /// Each chat's answer for an app, with the chat's birth, so an id made again inherits nothing.
+    said: HashMap<(String, PathBuf), (bool, u64)>,
+}
+
+static FRONT: LazyLock<Mutex<Front>> = LazyLock::new(Mutex::default);
+
+thread_local! {
+    /// A step is being sent in front now: a refusal of it goes back as it is.
+    static IN_FRONT: Cell<bool> = const { Cell::new(false) };
+}
+
+const TEST_COPY: &str = "sh.brigadier.dev";
+#[cfg(windows)]
+const CLICK: u32 = 1;
+#[cfg(windows)]
+const MODIFIER: u32 = 12;
+
+/// A key the background can't send, sent with the app in front.
+pub(super) fn key(
+    data: &Path,
+    me: &str,
+    s: &mut Sess,
+    keys: &str,
+    no: Value,
+    here: &dyn Fn() -> bool,
+) -> Result<String, Value> {
+    let (tool, mut args) = super::act::key(s, me, keys)?;
+    args["delivery_mode"] = "foreground".into();
+    let line = format!("Pressed {keys}");
+    lane(data, me, s, no, here, &mut |s| {
+        act(data, me, s, &line, tool, args.clone(), here)
+    })
+}
+
+/// A click on [n] its app refused in the background, nothing but the app over it: a real click
+/// on its centre, with the app in front.
+pub(super) fn click(
+    data: &Path,
+    me: &str,
+    s: &mut Sess,
+    line: &str,
+    n: u64,
+    no: Value,
+    here: &dyn Fn() -> bool,
+) -> Result<String, Value> {
+    lane(data, me, s, no, here, &mut |s| {
+        let at = super::shot::drag(data, me, s, n, n, here)?;
+        let args = json!({"pid": s.pid, "window_id": s.window, "x": at["from_x"], "y": at["from_y"],
+            "session": me, "delivery_mode": "foreground"});
+        act(data, me, s, line, "click", args, here)
+    })
+}
+
+/// A driver call the driver itself refused as impossible in the background, sent again in front.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn again(
+    data: &Path,
+    me: &str,
+    s: &mut Sess,
+    line: &str,
+    tool: &str,
+    mut args: Value,
+    no: Value,
+    here: &dyn Fn() -> bool,
+) -> Result<String, Value> {
+    if tool == "drag" || args.get("delivery_mode").is_some() {
+        return Err(no);
+    }
+    args["delivery_mode"] = "foreground".into();
+    lane(data, me, s, no, here, &mut |s| {
+        // A menu is reached in front only once its window is.
+        if tool == "invoke_menu" {
+            raise(data, s, here)?;
+        }
+        act(data, me, s, line, tool, args.clone(), here)
+    })
+}
+
+/// A menu item greyed while its app is behind, pressed again once its window is in front.
+pub(super) fn menu(
+    data: &Path,
+    me: &str,
+    s: &mut Sess,
+    no: Value,
+    here: &dyn Fn() -> bool,
+    press: &mut dyn FnMut(&mut Sess) -> Result<String, Value>,
+) -> Result<String, Value> {
+    lane(data, me, s, no, here, &mut |s| {
+        raise(data, s, here)?;
+        press(s)
+    })
+}
+
+fn raise(data: &Path, s: &Sess, here: &dyn Fn() -> bool) -> Result<(), Value> {
+    let args = json!({"pid": s.pid, "window_id": s.window});
+    call(data, "bring_to_front", args, here).map(drop)
+}
+
+/// The step `send` does, once the chat said yes to `s`'s app in front and the user is still; `no`,
+/// what the background said, where it can't be.
+fn lane(
+    data: &Path,
+    me: &str,
+    s: &mut Sess,
+    no: Value,
+    here: &dyn Fn() -> bool,
+    send: &mut dyn FnMut(&mut Sess) -> Result<String, Value>,
+) -> Result<String, Value> {
+    if cfg!(windows) || IN_FRONT.get() || s.window == 0 {
+        return Err(no);
+    }
+    let app = app_of(s.pid)?;
+    let chat = crate::workers::place(data, me).0;
+    let yes = match said(data, &chat, &app) {
+        Some(yes) => yes,
+        None if night_copy(data, &chat, &app) => true,
+        None => ask(data, me, &chat, &app, here)?,
+    };
+    if !yes {
+        let why = no["error"].as_str().unwrap_or("");
+        return Err(refuse(&format!(
+            "Not sent: {} would have to come to the front for this, and the user said no to that in this chat. {why}",
+            s.app
+        )));
+    }
+    // Only while the user's keyboard and mouse are still, anywhere.
+    let start = Instant::now();
+    while idle(ANY) < BUSY {
+        if start.elapsed() >= crate::cards::WAIT || !here() {
+            return Err(refuse(&format!(
+                "Not sent: {} would have to come to the front, and the user is typing or moving the mouse. Make this same call again in a moment.",
+                s.app
+            )));
+        }
+        thread::sleep(Duration::from_millis(250));
+    }
+    let user = front(data, here).filter(|p| *p != s.pid);
+    let window =
+        user.and_then(|p| Some(windows(data, p, here).ok()?.first()?["window_id"].clone()));
+    let since = Instant::now();
+    IN_FRONT.set(true);
+    let done = send(s);
+    IN_FRONT.set(false);
+    let back = user.map_or(String::new(), |p| give_back(data, s, p, window, since));
+    let with = |text: String| match text.split_once('\n') {
+        _ if back.is_empty() => text,
+        Some((first, rest)) => format!("{first} {back}\n{rest}"),
+        None => format!("{text} {back}"),
+    };
+    match done {
+        Ok(text) => Ok(with(text)),
+        Err(mut e) => {
+            if let Some(why) = e["error"].as_str() {
+                e["error"] = with(why.to_string()).into();
+            }
+            Err(e)
+        }
+    }
+}
+
+/// The user's app `pid` back in front, unless they picked another since (a click, ⌘-Tab).
+fn give_back(data: &Path, s: &Sess, pid: i64, window: Option<Value>, since: Instant) -> String {
+    let always = || true;
+    let came = format!("{} came to the front for it", s.app);
+    if front(data, &always) == Some(pid) {
+        return format!("({came}, and the user's app is back in front.)");
+    }
+    if idle(CLICK).min(idle(MODIFIER)) < since.elapsed().as_secs_f64() {
+        return format!("({came}; the user switched apps meanwhile, so it stays as they have it.)");
+    }
+    let back = window.is_some_and(|w| {
+        let args = json!({"pid": pid, "window": w});
+        own(data, "restore", args, &always).is_ok_and(|b| b["restored"] == true)
+    });
+    match back {
+        true => format!("({came}, and the user's app is back in front.)"),
+        false => format!("({came}, and the user's app couldn't be put back: tell the user.)"),
+    }
+}
+
+fn said(data: &Path, chat: &str, app: &Path) -> Option<bool> {
+    let said = lock(&FRONT).said.get(&(chat.into(), app.into())).copied();
+    said.filter(|s| Some(s.1) == born(data, chat)).map(|s| s.0)
+}
+
+/// A night skips the card only for what its user allowed: here Brigadier's test copies.
+fn night_copy(data: &Path, chat: &str, app: &Path) -> bool {
+    #[cfg(not(windows))]
+    let copy = super::apps::bundle_id(app).as_deref() == Some(TEST_COPY);
+    #[cfg(windows)]
+    let copy = {
+        let _ = (app, TEST_COPY);
+        false
+    };
+    copy && core::overnight::load(&core::session_dir(data, chat)).night()
+}
+
+/// Waits on the chat's card for `app`, raised if none is up; the line moves on meanwhile.
+fn ask(
+    data: &Path,
+    me: &str,
+    chat: &str,
+    app: &Path,
+    here: &dyn Fn() -> bool,
+) -> Result<bool, Value> {
+    let question = format!("Bring {} to the front when a step needs it?", name(app));
+    let up = {
+        let mut f = lock(&FRONT);
+        let card = (f.cards.iter_mut()).find(|(_, c)| c.chat == chat && c.app == app);
+        match card {
+            Some((_, c)) => {
+                c.waiting += 1;
+                None
+            }
+            None => {
+                let id = new_id();
+                let card = Card {
+                    data: data.into(),
+                    chat: chat.into(),
+                    app: app.into(),
+                    session: me.into(),
+                    waiting: 1,
+                };
+                f.cards.insert(id.clone(), card);
+                Some(id)
+            }
+        }
+    };
+    if let Some(id) = &up {
+        let path = shown(&app.to_string_lossy());
+        let request = json!({"id": id, "action": "computer", "outlives": true, "reason": question,
+            "body": format!("A step it needs can't be done with {} behind your window. Yes brings it to the front for such steps in this chat, only while you aren't typing or moving the mouse, then gives back your app.\n{path}", name(app)), "input": path});
+        if let Err(e) = note(
+            data,
+            me,
+            json!({"kind": "approval", "id": id, "request": request}),
+        ) {
+            lock(&FRONT).cards.remove(id);
+            return Err(refuse(&format!("The user couldn't be asked: {e}")));
+        }
+    }
+    holder::put_down(me);
+    let start = Instant::now();
+    let answer = loop {
+        if let Some(yes) = said(data, chat, app) {
+            break Some(yes);
+        }
+        if !here() || start.elapsed() >= crate::cards::WAIT || !super::super::on(data) {
+            break None;
+        }
+        thread::sleep(Duration::from_millis(500));
+    };
+    let mut f = lock(&FRONT);
+    if let Some(c) = (f.cards.values_mut()).find(|c| c.chat == chat && c.app == app) {
+        c.waiting -= 1;
+    }
+    drop(f);
+    let Some(yes) = answer else {
+        return Err(crate::cards::waiting(
+            &question,
+            "on a yes, make this same call again.",
+        ));
+    };
+    holder::pick_up(data, me, &Vec::new, here)?;
+    Ok(yes)
+}
+
+pub(super) fn ours(id: &str) -> bool {
+    lock(&FRONT).cards.contains_key(id)
+}
+
+/// The answer on card `request` of session `id`: kept for its chat and app; told as a message when
+/// no call waits on it.
+pub(super) fn answered(data: &Path, id: &str, request: &str, control: &Value) -> io::Result<Value> {
+    let allow = match control["decision"].as_str() {
+        Some("allow") => true,
+        Some("deny") => false,
+        _ => return Ok(crate::control::refused("invalid", "decision".into())),
+    };
+    let gone = || crate::control::refused("not_pending", Value::Null);
+    if !(lock(&FRONT).cards.get(request)).is_some_and(|c| c.session == id) {
+        return Ok(gone());
+    }
+    let decision = if allow { "approved" } else { "denied" };
+    note(
+        data,
+        id,
+        json!({"kind": "resolved", "id": request, "decision": decision}),
+    )?;
+    let mut f = lock(&FRONT);
+    let Some(card) = f.cards.remove(request) else {
+        return Ok(gone());
+    };
+    if let Some(born) = born(data, &card.chat) {
+        f.said
+            .insert((card.chat.clone(), card.app.clone()), (allow, born));
+    }
+    drop(f);
+    let app = name(&card.app);
+    let text = match allow {
+        true => format!(
+            "[decision] The user said yes: {app} may come to the front when a step needs it in this chat. Make the same call again now."
+        ),
+        false => format!(
+            "[decision] The user said no to bringing {app} to the front: a step that needs it isn't sent in this chat. Don't reach it another way."
+        ),
+    };
+    if card.waiting == 0 {
+        crate::control::tell(data, id, &format!("{request}.{id}"), &text, true);
+    }
+    Ok(json!({"ok": true}))
+}
+
+/// Computer use was turned off: every answer goes, and every card.
+pub(super) fn forget() {
+    let cards = {
+        let mut f = lock(&FRONT);
+        f.said.clear();
+        std::mem::take(&mut f.cards)
+    };
+    for (id, c) in cards {
+        let settled = json!({"kind": "resolved", "id": id});
+        thread::spawn(move || note(&c.data, &c.session, settled));
+    }
+}

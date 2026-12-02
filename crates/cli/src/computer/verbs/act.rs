@@ -25,6 +25,7 @@ pub(super) fn act(
     if !s.batch {
         baseline(data, s, here);
     }
+    let asked = args.clone();
     // The control pressed, by its number in the last read.
     let target =
         (args["element_token"].as_str()).and_then(|t| t.rsplit(':').next()?.parse::<u64>().ok());
@@ -94,9 +95,20 @@ pub(super) fn act(
         }
         Ok(Err(why)) if why.contains("-25206") => {
             let over = target.map_or(String::new(), |n| covered(data, s, n, here));
-            return Err(refuse(&format!(
+            let no = refuse(&format!(
                 "{line}: failed, it takes no press.{over} A field takes `type`; a row or cell, its parent's number or `click N --double`."
-            )));
+            ));
+            // Nothing over it but the app itself: a real click in front lands [front.rs].
+            let own = over.is_empty() || over.contains("covered by AXApplication");
+            return match target.filter(|_| own && name == "click") {
+                Some(n) => super::front::click(data, me, s, line, n, no, here),
+                None => Err(no),
+            };
+        }
+        // The driver proved the background can't do it, before any input [front.rs].
+        Ok(Err(why)) if crate::computer::background_only() => {
+            let no = refuse(&cap(&format!("{line}: failed. {}", ours(&why))));
+            return super::front::again(data, me, s, line, name, asked, no, here);
         }
         Ok(Err(why)) => return Err(refuse(&cap(&format!("{line}: failed. {}", ours(&why))))),
         Ok(Ok(done)) => done,

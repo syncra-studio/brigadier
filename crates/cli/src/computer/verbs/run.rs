@@ -4,7 +4,7 @@
 use super::diff::{Seen, baseline, changes};
 #[cfg(not(windows))]
 use super::window::shows;
-use super::{SESSIONS, Words, asks, lock, refuse, verb, words};
+use super::{SESSIONS, Words, asks, holder, lock, refuse, verb, words};
 use serde_json::Value;
 use std::path::Path;
 
@@ -35,6 +35,9 @@ pub(super) fn run(
         ));
     }
     let mut s = lock(&SESSIONS).get(me).cloned().unwrap_or_default();
+    // The whole run has the computer, its steps one after another [D907].
+    let what = holder::doing(&s, format!("run of {} steps", steps.len()));
+    let _lease = holder::take(data, me, what, rows, here)?;
     if s.pid != 0 {
         asks::gate(data, me, s.pid, rows, here)?;
     }
@@ -47,6 +50,11 @@ pub(super) fn run(
     #[cfg(not(windows))]
     let mut typed = None;
     for (i, step) in steps.iter().enumerate() {
+        // Stop ends a run between steps: the one under way goes on to its end.
+        if !here() {
+            lines.push(format!("Stopped before step {}.", i + 1));
+            break;
+        }
         let mut args = vec!["computer".to_string()];
         args.extend(step.iter().cloned());
         if let (Some(text), "type") = (w.values.get("--stdin"), verbs[i]) {
@@ -59,7 +67,7 @@ pub(super) fn run(
                     .zip(Some(*text));
             }
         }
-        let done = words(&args).and_then(|sw| verb(data, me, &sw, rows, here));
+        let done = words(&args).and_then(|sw| verb(data, me, &sw, rows, &|| true));
         match done {
             Ok(text) => lines.push(text.lines().next().unwrap_or("").to_string()),
             Err(e) => {

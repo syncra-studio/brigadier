@@ -61,7 +61,7 @@ declare global {
       badge(count: number): void;
       /** The menu bar item's Running list: the sessions an agent works in now. */
       running(sessions: { id: string; title: string }[]): void;
-      usingComputer(using: { id: string; chat: string; title: string } | null): void;
+      usingComputer(using: { id: string; chat: string; title: string; queued: boolean }[]): void;
       onComputerStop(heard: (id: string) => void): () => void;
       /** Brigadier's own update, downloaded and ready; `waiting` while an agent uses the computer, which the restart waits for (app/main/update.ts). */
       appUpdate(): Promise<AppUpdate>;

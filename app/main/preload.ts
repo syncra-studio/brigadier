@@ -53,8 +53,8 @@ contextBridge.exposeInMainWorld("brigadier", {
   chooseNoticeSound: (): Promise<boolean | "long"> => ipcRenderer.invoke("choose-notice-sound"),
   badge: (count: number) => ipcRenderer.send("badge", count),
   running: (sessions: { id: string; title: string }[]) => ipcRenderer.send("running", sessions),
-  /** The session using the computer now, and the chat it's in, for the menu bar item [D957]. */
-  usingComputer: (using: { id: string; chat: string; title: string } | null) => ipcRenderer.send("using-computer", using),
+  /** The sessions using the computer or in line for it, and the chat each is in, for the menu bar item [D957]. */
+  usingComputer: (using: { id: string; chat: string; title: string; queued: boolean }[]) => ipcRenderer.send("using-computer", using),
   /** The menu bar item's Stop, for the session using the computer. */
   onComputerStop: (heard: (id: string) => void) => {
     const listener = (_event: unknown, id: string) => heard(id);
