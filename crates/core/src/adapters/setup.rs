@@ -406,6 +406,8 @@ pub fn system_env() -> Vec<(String, String)> {
         "XDG_RUNTIME_DIR",
         "DBUS_SESSION_BUS_ADDRESS",
         "XDG_DATA_DIRS",
+        // KDE picks the default browser from kde-mimeapps.list only when it knows it is KDE.
+        "XDG_CURRENT_DESKTOP",
     ]
     .into_iter()
     .filter_map(|k| Some((k.into(), std::env::var(k).ok()?)))

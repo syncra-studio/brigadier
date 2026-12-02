@@ -9,12 +9,13 @@ fn agent_launch_keeps_desktop_application_search_paths() {
     const DIRS: &str = "/fixture/flatpak/exports/share:/usr/share";
     if env::var_os(FLAG).is_some() {
         let vars = base_env(&Spec::default(), Path::new("/usr/bin/codex"), &[]);
-        assert_eq!(
-            vars.iter()
-                .find(|(key, _)| key == "XDG_DATA_DIRS")
-                .map(|(_, value)| value.as_str()),
-            Some(DIRS),
-        );
+        for (name, want) in [("XDG_DATA_DIRS", DIRS), ("XDG_CURRENT_DESKTOP", "KDE")] {
+            let got = vars
+                .iter()
+                .find(|(key, _)| key == name)
+                .map(|(_, value)| value.as_str());
+            assert_eq!(got, Some(want), "{name}");
+        }
         return;
     }
     assert!(
@@ -25,6 +26,7 @@ fn agent_launch_keeps_desktop_application_search_paths() {
             ])
             .env(FLAG, "1")
             .env("XDG_DATA_DIRS", DIRS)
+            .env("XDG_CURRENT_DESKTOP", "KDE")
             .status()
             .unwrap()
             .success()
