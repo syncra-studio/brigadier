@@ -4,8 +4,10 @@ Thanks for helping with Brigadier. Bugs, proposals and pull requests are all wel
 
 ## Build and run
 
-You need a Mac with Apple silicon and the tools listed under
-[Build from source](README.md#build-from-source) in the README. Then:
+You need the tools listed under [Build from source](README.md#build-from-source) in the README.
+macOS on Apple silicon is the main platform. Windows and Linux builds are still being ported: CI
+checks them (`port-linux`, `port-windows`) without failing on them yet, and fixes for them are
+welcome. Then:
 
 ```sh
 pnpm install
@@ -41,6 +43,18 @@ lengths come only from `app/ui/src/theme.css`, and your commit messages.
    for example `Uninstall stops the daemon on Windows, deb and rpm`. No `Co-authored-by` or
    generated-with lines: `scripts/limits` fails on them.
 4. Open the pull request against `main` and say how you checked it. For UI changes, add a screenshot.
+
+## What happens next
+
+- A bot labels each new issue and pull request within minutes. It closes clear duplicates with a
+  link to the older issue (say so if it got it wrong and it will be reopened), asks for what a
+  bug report is missing, and posts a first review of each pull request. A maintainer still reads
+  everything and makes every merge call.
+- On your first pull request, CI waits until a maintainer approves the run; after that it runs
+  by itself.
+- `main` takes changes only through pull requests with `check` and `mobile` green.
+- Issues labelled `good first issue` are small and already traced to the code; `help wanted` ones
+  are open for anyone to take. Say in the issue that you're on it.
 
 ## Security, conduct and license
 

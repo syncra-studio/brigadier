@@ -1,0 +1,49 @@
+name: Triage
+
+# Labels new issues and pull requests, closes clear duplicates and posts a first review, as
+# .github/triage-prompt.txt says. It runs on the maintainer's Claude subscription
+# (CLAUDE_CODE_OAUTH_TOKEN, from `claude setup-token`), so it costs nothing beyond that plan.
+on:
+  issues:
+    types: [opened]
+  # The base repository's workflow and code run, never the pull request's: it only reads the diff.
+  pull_request_target:
+    types: [opened, ready_for_review]
+  workflow_dispatch:
+    inputs:
+      number:
+        description: Issue or pull request number
+        required: true
+
+permissions:
+  contents: read
+  issues: write
+  pull-requests: write
+
+concurrency:
+  group: triage-${{ github.event.issue.number || github.event.pull_request.number || inputs.number }}
+
+jobs:
+  triage:
+    if: github.event.sender.type != 'Bot' && !github.event.pull_request.draft
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: npm install --global @anthropic-ai/claude-code
+      - env:
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          NUMBER: ${{ github.event.issue.number || github.event.pull_request.number || inputs.number }}
+          ASSOCIATION: ${{ github.event.issue.author_association || github.event.pull_request.author_association || 'unknown' }}
+          MODEL: ${{ github.event_name == 'pull_request_target' && 'claude-opus-5-5' || 'claude-sonnet-5-5' }}
+        run: |
+          [[ "$NUMBER" =~ ^[0-9]+$ ]]
+          claude -p "$(cat .github/triage-prompt.txt)
+
+          Repository: $REPO. Number: $NUMBER. Author association: $ASSOCIATION." \
+            --model "$MODEL" --max-turns 30 \
+            --allowedTools "Read,Grep,Glob,Bash(gh issue view:*),Bash(gh pr view:*),Bash(gh pr diff:*),Bash(gh search issues:*),Bash(gh label list:*),Bash(scripts/triage:*),Bash(./scripts/triage:*)"
