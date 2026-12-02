@@ -28,4 +28,6 @@ for a in "$@"; do
   case $a in . | "$PWD" | "$PWD/") a="$PWD/$dev/app" ;; esac
   set -- "$@" "$a"
 done
+# A test copy, on a data folder of its own, opens its page to computer use's page lane on loopback.
+[ -z "${BRIGADIER_DATA:-}" ] || set -- "$@" --remote-debugging-port=0
 exec "$app/Contents/MacOS/Electron" "$@"
