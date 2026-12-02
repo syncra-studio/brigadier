@@ -50,9 +50,14 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
                     .map(String::from)
                     .collect()
             });
+            // Archived without a confirm (`--lossless`): what freeing its folder would lose keeps the folder.
+            let guard = match has(args, "--lossless") {
+                true => Guard::Lossless,
+                false => Guard::Named,
+            };
             // Each shows archived now; the daemon keeps its work and frees its folder after [D32].
             for (id, spec) in specs {
-                archive(data, id, &spec, false, named.clone())?;
+                archive(data, id, &spec, false, named.clone(), guard)?;
             }
         }
         // A worker's is its chat's: it went with that, and comes back with it.
@@ -192,6 +197,7 @@ fn archive(
     spec: &core::Spec,
     with: bool,
     named: Option<Vec<String>>,
+    guard: Guard,
 ) -> io::Result<()> {
     crate::overnight::archived(data, id)?;
     let _family = workers::family_lock(data, id)?;
@@ -201,7 +207,7 @@ fn archive(
     crate::rewind::settled(data, spec)
         .and_then(|()| core::git::recover::settled(data, id))
         .and_then(|()| {
-            session::begin_archive(spec, with, Guard::Named, || stop(data, id, "archive"))
+            session::begin_archive(spec, with, guard, || stop(data, id, "archive"))
         })?;
     // Its tab groups go, its own and a worker's in its parent's row: the tabs stay the user's [D901 D909].
     let parent = crate::workers::link(data, id).map(|l| l.parent);

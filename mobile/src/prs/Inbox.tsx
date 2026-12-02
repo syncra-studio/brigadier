@@ -60,7 +60,7 @@ function InboxBody({ pc, onChat }: { pc: string; onChat: (id: string, title: str
   useEffect(() => { let live = true; void run(["host", "@", "scopes"]).then((r) => live && (r.ok ? setScopes({ accounts: r.accounts, projects: r.projects }) : setError(failure(r)))); return () => void (live = false); }, [pc, tick]);
   const scope = scopes?.projects.find((p) => p.id === project);
   const repos = scope?.repos.map((r) => `repo:${r}`).join(" ") ?? "";
-  const sections = words.trim() && (show === "all" || show === "pinned") ? [{ value: "found", label: "Found", query: "involves:@me" }] : SECTIONS.filter((s) => (s.value !== "merged" || state === "open") && (show === "all" || show === s.value));
+  const sections = words.trim() && (show === "all" || show === "pinned") ? [{ value: "found", label: "Found", query: "involves:@me" }] : SECTIONS.filter((s) => (s.value !== "merged" || state === "closed") && (show === "all" || show === s.value));
   const queries = sections.map((s) => [s.value === "merged" ? "" : state === "closed" ? "is:closed is:unmerged" : "is:open", s.query, repos, words.trim()].filter(Boolean).join(" "));
   const key = JSON.stringify([queries, account, scope?.repos]);
   useEffect(() => setFound({}), [key]);
@@ -121,7 +121,7 @@ function InboxBody({ pc, onChat }: { pc: string; onChat: (id: string, title: str
     {waiting && (Object.keys(found).length ? <Spinning words="Checking…" /> : <Skeleton words="Reading pull requests…" />)}
     {!words.trim() && (show === "all" || show === "pinned") ? <>
       <Text style={group.heading}>Pinned</Text>
-      <Card>{savedPins.filter((p) => (p.state === "closed") === (state === "closed") && (!scope || scope.repos.includes(p.ref.split("#")[0].split("/").slice(1).join("/")))).map(row)}</Card>
+      <Card>{savedPins.filter((p) => (p.state !== "open") === (state === "closed") && (!scope || scope.repos.includes(p.ref.split("#")[0].split("/").slice(1).join("/")))).map(row)}</Card>
       {!savedPins.length ? <Text style={st.muted}>No pinned pull requests.</Text> : null}
     </> : null}
     {sections.map((s, i) => <View key={s.value} style={{ gap: 12 }}>

@@ -243,9 +243,9 @@ export function UpdatesRow() {
     const agent = list?.find((each) => each.name === item.target);
     return agent ? setup.begin(agent, "update") : Promise.resolve(false);
   };
-  // What a click on the pill does: when all there is is one agent's update it runs itself, it starts at once;
-  // anything else (several, a download, a command to copy, a failure to read) opens the list [D199].
-  const direct = items.length === 1 && (items[0].action.type === "run" || (items[0].action.type === "restart" && !items[0].action.waiting)) && items[0].progress.type === "available" ? items[0] : null;
+  // What a click on the pill does: when all there is is one update it can start itself (a run, Brigadier's download or restart), it starts at once;
+  // anything else (several, a command to copy, a failure to read, a restart that waits) opens the list [D199].
+  const direct = items.length === 1 && (items[0].action.type === "run" || items[0].action.type === "download" || (items[0].action.type === "restart" && !items[0].action.waiting)) && items[0].progress.type === "available" ? items[0] : null;
   const skip = (item: UpdateItem) => {
     const agent = list?.find((each) => each.name === item.target);
     // A failed run is closed; an available version is hidden until a newer one comes out.

@@ -8,8 +8,8 @@ use std::path::Path;
 
 /// Copies the untracked files that `.worktreeinclude` or the project's picks name and git also
 /// ignores [D178, D211]. Links stay links; neither the source nor destination may traverse a
-/// linked directory. Then build output, cloned from the checkout on `base` or `repo` (`lost::seed`).
-pub(super) fn include(repo: &Path, base: &str, to: &Path, picks: &[String]) -> io::Result<()> {
+/// linked directory. Build output comes after, as its own step (`share_built`).
+pub(super) fn include(repo: &Path, to: &Path, picks: &[String]) -> io::Result<()> {
     for rel in &selected(repo, picks)? {
         let (src, dst) = (repo.join(rel), to.join(rel));
         let parent = dst.parent().unwrap_or(to);
@@ -34,7 +34,6 @@ pub(super) fn include(repo: &Path, base: &str, to: &Path, picks: &[String]) -> i
             return err(format!("{rel} is not a regular file or a symbolic link"));
         }
     }
-    super::lost::seed(repo, base, to, picks);
     Ok(())
 }
 
@@ -79,4 +78,18 @@ fn names(repo: &Path, picks: &[String]) -> Vec<String> {
     own.into_iter()
         .chain(picks.iter().map(|p| format!("--exclude=/{p}")))
         .collect()
+}
+
+/// The worktree's step done, the base's build output cloned in as its own step, so a big one reads as itself;
+/// a project with none to share shows no step.
+pub(super) fn share_built(
+    dir: &Path,
+    repo: &Path,
+    base: &str,
+    to: &Path,
+    picks: &[String],
+) -> io::Result<()> {
+    crate::worktree_setup::finish(dir, None)?;
+    crate::worktree_setup::begin_build(dir)?;
+    crate::worktree_setup::finish_build(dir, super::lost::seed(repo, base, to, picks))
 }

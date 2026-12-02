@@ -71,8 +71,8 @@ export const $caretItem = () => {
 
 /**
  * Drawn lists and links [D295]: `- `, `* ` or `1. ` and Space at a line's start starts a
- * bulleted or numbered list (the note's own list nodes); a new line in one adds an item, in an empty one ends the
- * list; Backspace at an item's start makes it text again; Tab and ⇧Tab nest it and bring it back. The field reads as
+ * bulleted or numbered list (the note's own list nodes); ⇧⏎ in one adds an item, in an empty one ends the
+ * list (⏎ sends); Backspace at an item's start makes it text again; Tab and ⇧Tab nest it and bring it back. The field reads as
  * Markdown (field.tsx). A URL pasted over selected text makes `[text](url)`; a web address shows in link blue.
  */
 export function MarkdownKeys() {
@@ -114,7 +114,7 @@ export function MarkdownKeys() {
           },
           COMMAND_PRIORITY_NORMAL,
         ),
-        // Every line is its own block, so `- ` starts a list on any of them, and in a list ⇧⏎ adds an item as ⏎ does.
+        // Every line is its own block, so `- ` starts a list on any of them, and in a list ⇧⏎ adds an item.
         editor.registerCommand(INSERT_LINE_BREAK_COMMAND, () => editor.dispatchCommand(INSERT_PARAGRAPH_COMMAND, undefined), COMMAND_PRIORITY_NORMAL),
         // Text only: no bold or italic in a message, and a paste from elsewhere comes in as its text.
         editor.registerCommand(FORMAT_TEXT_COMMAND, () => true, COMMAND_PRIORITY_NORMAL),

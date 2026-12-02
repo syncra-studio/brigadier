@@ -289,7 +289,7 @@ pub fn create(
         step?;
         return Err(e);
     }
-    crate::worktree_setup::finish(&spec.dir, None)
+    copy::share_built(&spec.dir, repo, &owned.base, path, picks)
 }
 
 fn make(
@@ -322,7 +322,7 @@ fn make(
     if owned.admin.is_none() {
         return err("Git did not report the worktree's registration.".into());
     }
-    copy::include(repo, &owned.base, path, picks)
+    copy::include(repo, path, picks)
 }
 
 /// Removes the worktree and its registration, by their recorded paths only.
@@ -448,7 +448,7 @@ pub fn restore(dir: &Path, picks: &[String]) -> io::Result<()> {
     )
     .ok();
     let made = write(dir, &owned)
-        .and_then(|()| copy::include(&repo, &owned.base, Path::new(&path), picks))
+        .and_then(|()| copy::include(&repo, Path::new(&path), picks))
         .and_then(|()| modes::put(dir, Path::new(&path)));
     if let Err(e) = made {
         let step = crate::worktree_setup::finish(dir, Some(e.to_string()));
@@ -456,7 +456,7 @@ pub fn restore(dir: &Path, picks: &[String]) -> io::Result<()> {
         step?;
         return Err(e);
     }
-    crate::worktree_setup::finish(dir, None)
+    copy::share_built(dir, &repo, &owned.base, Path::new(&path), picks)
 }
 
 /// At the daemon's start: undoes each create that failed and couldn't undo itself, and removes

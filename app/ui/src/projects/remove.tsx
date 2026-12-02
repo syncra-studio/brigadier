@@ -10,7 +10,8 @@ import { showToast } from "../components/toast";
 import { ask, useDaemon } from "../daemon";
 import { Branch, Chats, ChevronRightAlt, Folder, StickyNote, Spinner } from "../icons";
 import { errorText, run, store } from "../onboarding/api";
-import { type ArchiveCheck, LostLine } from "../sessions/archive";
+import { LostLine } from "../sessions/archive";
+import type { Lost } from "../../../shared/session/actions";
 import { shortPath } from "./add-project";
 import { type Project, useProjects } from "./projects";
 
@@ -32,7 +33,7 @@ export type Preview = {
   /** Its notes, which go with it [D920]. */
   notes?: number;
   /** Per worktree it frees, the ignored files deleted for good, as archive's [D179, D1197]. */
-  lost?: ArchiveCheck["lost"];
+  lost?: Lost[];
 };
 type Look = { state: "looking" } | { state: "failed"; error: string } | { state: "ready"; preview: Preview };
 /** form; removing (its reply due); watching (no reply coming: the connection dropped, or another run holds it); removed with kept branches. */

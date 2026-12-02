@@ -213,15 +213,16 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
     const message = text(qid);
     const item = row?.queue?.items.find((each) => each.id === qid);
     const { parts: draft, to: worker, shell: command } = item ?? {};
-    editing.current = { qid, slot: Math.max(slot, 0), text: message, to: worker, shell: command !== undefined };
-    // One for a worker comes back with its To, as the old app's [D3050].
-    if (worker) setTo(worker);
-    field.current?.set(editedParts(item, message));
-    files.restore(draft?.attachmentIds ?? []);
-    setEmpty(!message.trim());
-    act({ kind: "remove", qid }, ["edit", qid], () => {
-      editing.current = null;
-      field.current?.set([]);
+    // Its words come into the field only once Rust holds it as edited: one already on its way (the turn's end sends it)
+    // is refused, so it can't be sent a second time from the field; it went, so no error either.
+    act({ kind: "remove", qid }, ["edit", qid], (reply) => String(reply.message ?? "").startsWith("no queued message") && setError(null), (reply) => {
+      if (!reply.ok) return;
+      editing.current = { qid, slot: Math.max(slot, 0), text: message, to: worker, shell: command !== undefined };
+      // One for a worker comes back with its To, as the old app's [D3050].
+      if (worker) setTo(worker);
+      field.current?.set(editedParts(item, message));
+      files.restore(draft?.attachmentIds ?? []);
+      setEmpty(!message.trim());
     });
   };
 

@@ -5,7 +5,7 @@ pub use super::inner::repo_inside;
 mod seed;
 use super::{copy, git, inner, live, read};
 use crate::{Spec, load, session, share};
-pub(super) use seed::seed;
+pub(crate) use seed::seed;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::BTreeSet;

@@ -63,7 +63,7 @@ export function LiveWork({ id, workers }: { id: string; workers: readonly Worker
   );
 }
 
-const STEP: Record<SetupStep["kind"], string> = { worktree: "the worktree", setupScript: "the setup script", background: "the background script", cli: "the agent's install" };
+const STEP: Record<SetupStep["kind"], string> = { worktree: "the worktree", build: "the build output", setupScript: "the setup script", background: "the background script", cli: "the agent's install" };
 const ICONS = {
   info: <Info width={17} height={17} color={color.mutedForeground} />,
   warning: <Warning width={17} height={17} color={color.warning} />,
