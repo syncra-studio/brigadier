@@ -88,10 +88,12 @@ function lastStep(log: readonly Item[] | undefined): string | undefined {
   const object = toolObject(kind, step.name, step.input, step.server);
   const command = kind === "run" || Boolean(step.command);
   const said = command && step.description ? step.description : null;
-  const running = step.progress === "running" || step.progress === "pending";
-  if (running && step.server) return `${object}: ${actionWords(step.name)}`;
-  const [doing, done] = VERBS[kind];
-  return `${running ? doing : done}${said ? ":" : ""} ${said ?? (step.progress === "failed" && !command ? `${object} — failed` : object)}`;
+  const colon = said ? ":" : "";
+  const [doing, done, waiting] = VERBS[kind];
+  // Held for an approval, as the thread's row says it.
+  if (step.progress === "pending") return `Waiting to ${waiting}${colon} ${said ?? object}`;
+  if (step.progress === "running" && step.server) return `${object}: ${actionWords(step.name)}`;
+  return `${step.progress === "running" ? doing : done}${colon} ${said ?? (step.progress === "failed" && !command ? `${object} — failed` : object)}`;
 }
 
 /** A subagent's row as a worker: its row's id (its glyph never changes as its own id comes in), its task as its name [D78, D115]. */
