@@ -158,9 +158,14 @@ fn main() -> io::Result<()> {
     };
     #[cfg(unix)]
     let mut stderr = fs::File::from(std::os::fd::AsFd::as_fd(&io::stderr()).try_clone_to_owned()?);
-    // Its stderr is append-only there, so the log is cut through its own handle.
+    // Its stderr is append-only there, so the log is cut through its own handle; a daemon started
+    // by hand still runs when there's none to open.
     #[cfg(windows)]
-    let mut stderr = logging::cutter(&data.join("daemon.log"))?;
+    let mut stderr = logging::cutter(&data.join("daemon.log")).or_else(|_| {
+        std::os::windows::io::AsHandle::as_handle(&io::stderr())
+            .try_clone_to_owned()
+            .map(fs::File::from)
+    })?;
     // Sleep a daemon that died, or a reboot, left disabled for the lid [D333].
     brigadier_core::lid::recover(&data);
     let mut lid = brigadier_core::lid::Lid::default();
