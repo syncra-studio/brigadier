@@ -177,7 +177,8 @@ fn try_first(data: &Path, id: &str, last: bool) -> io::Result<bool> {
             q.items.remove(at);
         } else if unanswered.get() && !last {
             return Ok(true);
-        } else if reply["error"] != "changed" {
+        } else if !passing(&reply) {
+            // A turn that began meanwhile is no refusal: it's tried again once that one ends.
             let why = reply["message"]
                 .as_str()
                 .or(reply["error"].as_str())

@@ -1,0 +1,61 @@
+//! A queued message the user pushes: into the turn that runs, or as the next one where none does.
+
+use super::*;
+
+/// What a command on a message no longer queued answers: it went, or was deleted, meanwhile, which
+/// is nothing to show the user. Not ok, so a client that doesn't know `gone` takes it as before.
+pub(super) fn gone(qid: &str) -> Value {
+    json!({"ok": false, "gone": true, "error": missing(qid).to_string()})
+}
+
+/// Whether a refusal only says the session is between states (a turn not begun yet, a summary, a
+/// switch or restart under way): it passes by itself, so it's tried again and never shown.
+pub(super) fn passing(reply: &Value) -> bool {
+    let busy = ["not_running", "busy", "changed", "busy: a turn is running"];
+    reply["error"].as_str().is_some_and(|e| busy.contains(&e))
+}
+
+/// `queue <id> steer <qid>`, under its queued id: gone from the queue once the log has it. Between
+/// states nothing takes it yet: it's tried again a second apart, the lock let go between, as the
+/// judge's is. A Stop meanwhile ends it; still refused, it stays queued, and its refusal is answered.
+pub(super) fn steer(data: &Path, id: &str, dir: &Path, qid: &str) -> io::Result<Option<Value>> {
+    let once = |tries: u32| {
+        change(dir, |q| {
+            if !q.items.iter().any(|i| i.id == qid) {
+                return Ok((gone(qid), false));
+            }
+            if tries > 0 && (q.paused || q.stopping) {
+                return Ok((json!({"ok": false, "error": "paused"}), false));
+            }
+            let item = (q.items.iter())
+                .find(|i| i.id == qid && i.shell.is_none())
+                .ok_or_else(|| missing(qid))?;
+            if item.to.is_some() {
+                let n = q.items.len();
+                return Ok(match to::give(data, id, q, qid, true)? {
+                    Some(reply) => (reply, q.items.len() < n),
+                    None => (Value::Null, true),
+                });
+            }
+            let origin = item.origin.as_deref().unwrap_or("user");
+            let (text, parts) = (item.text.clone(), item.parts.clone());
+            let reply = control::steer_as(data, id, &text, &parts, Some(qid), origin, true)?;
+            let went = went(dir, &reply, qid);
+            if went {
+                q.items.retain(|i| i.id != qid);
+            }
+            Ok((reply, went))
+        })
+    };
+    for tries in 0.. {
+        let (reply, went) = once(tries)?;
+        if went {
+            break;
+        }
+        if tries + 1 == judge::TRIES || !passing(&reply) {
+            return Ok(Some(reply));
+        }
+        thread::sleep(std::time::Duration::from_secs(1));
+    }
+    Ok(None)
+}

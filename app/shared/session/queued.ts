@@ -3,7 +3,9 @@ import type { Draft } from "../draft";
 import type { Row } from "../rows";
 import { asShell, asWords } from "../shell";
 import type { Session } from "../thread";
+import { QUEUE_WORDS } from "./composer";
 import type { ModelRow } from "./model";
+import { failure } from "./run";
 import type { Going } from "./uncertain";
 
 // Rust's queue as a session's rows show it, for both apps [D58].
@@ -126,6 +128,34 @@ export function steerOp(items: readonly QueuedMessage[], qid: string): Omit<Op, 
   const at = items.findIndex((each) => each.id === qid);
   return items[at]?.to ? { kind: "remove", qid } : { kind: "steer", qid, draft: items[at]?.draft, ...around(items, at) };
 }
+
+/** What a waiting row's push button does: `steer`, into the turn that runs or its worker's; `now`, as the next turn,
+ * when no turn or command runs (`now`), paused or not, or it was judged to wait. None for a `!` command, one Rust may not
+ * hold, one the session has, or a worker's that ended: never hidden just because no turn runs, so a waiting row can always be sent. */
+export const pushOf = (item: QueuedMessage, steer: boolean, now: boolean, lost: boolean): "steer" | "now" | null =>
+  item.shell || lost || item.to?.ended || item.state === "delivered" ? null : steer || item.to ? "steer" : now || item.waits ? "now" : null;
+
+const lines = new Map<string, Promise<unknown>>();
+/** One session's queue commands, one at a time as they were made: the daemon runs each request on a thread of its
+ * own, so two sent together could land either way round. */
+export function inOrder<T>(id: string, call: () => Promise<T>): Promise<T> {
+  const next = (lines.get(id) ?? Promise.resolve()).then(call, call);
+  lines.set(id, next.catch(() => {}));
+  return next;
+}
+
+/** A queue action's refusal as its card says it: nothing for a message that went or was deleted meanwhile (`gone`), or
+ * a Stop that came first; a session between states (a switch, a restart, a turn not begun) in words, never its code. */
+export const queueFailure = (reply: Record<string, any>): string | null =>
+  reply.gone || reply.error === "paused" ? null : ["not_running", "busy", "changed", "busy: a turn is running"].includes(reply.error) ? QUEUE_WORDS.notReady : failure(reply);
+
+/** A move's command: its slot, and on the desktop the row it lands before, which holds its place though the turn's
+ * end took the queue's first meanwhile. */
+export const moveArgs = (items: readonly QueuedMessage[], live: readonly Op[], qid: string, to: number, named: boolean): string[] => {
+  const held = (each: QueuedMessage) => live.some((op) => op.kind === "steer" && op.qid === each.id);
+  const before = items.filter((each) => each.id !== qid).slice(to).find((each) => !held(each));
+  return ["move", qid, String(moveSlot(items, live, qid, to)), ...(named && before ? [before.id] : [])];
+};
 
 /** A move's slot in Rust's queue, from its place among the card's rows: a row held for the thread has left Rust's
  * queue, so it isn't counted, and a row moved past it keeps its place among the rest. */

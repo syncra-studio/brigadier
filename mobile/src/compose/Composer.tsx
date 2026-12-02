@@ -358,7 +358,7 @@ export function Composer({ id }: { id: string }) {
         running={runningCommands}
         paused={paused}
         resuming={resuming || stopping || !connected}
-        steer={canSteer && running}
+        steer={canSteer && running} now={!running && !commands}
         canEdit={empty}
         error={(stuck ? stuckWords(String(stuck.error), Boolean(stuck.to)) : null) ?? (items.length > 0 ? error : null)}
         onResume={worker ? undefined : resume}

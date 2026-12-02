@@ -6,7 +6,7 @@ import { type ComponentType, useState } from "react";
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { ArrowCurvedRight, DotsHorizontal, type IconProps, Play, QueueGlyph, Terminal, Trash } from "../../../app/ui/src/icons";
 import type { Draft } from "../../../app/shared/draft";
-import { preview, type QueuedMessage } from "../../../app/shared/session/queued";
+import { preview, pushOf, type QueuedMessage } from "../../../app/shared/session/queued";
 import { attached, QUEUE_WORDS } from "../../../app/shared/session/composer";
 import { color, radius, opacity, mono, touch } from "../theme";
 import { FadeIn, Shimmer } from "./motion";
@@ -16,7 +16,7 @@ import { FadeIn, Shimmer } from "./motion";
 const hasFiles = (draft: Draft) =>
   draft.attachmentIds.length > 0 || draft.parts.some((part) => typeof part !== "string" && (part.kind === "image" || part.kind === "paste" || (part.kind === "mention" && (part.type === "file" || part.type === "folder"))));
 
-export function QueueCard({ items, running, paused, resuming, steer, canEdit, error, onResume, onBackground, onSteer, onRemove, onEdit, onAddAgain, onToSession, onMove, pulled }: {
+export function QueueCard({ items, running, paused, resuming, steer, now, canEdit, error, onResume, onBackground, onSteer, onRemove, onEdit, onAddAgain, onToSession, onMove, pulled }: {
   items: readonly QueuedMessage[];
   /** The `!` commands running now that what's queued waits for: their ids and lines. */
   running: readonly { id: string; line: string }[];
@@ -25,6 +25,8 @@ export function QueueCard({ items, running, paused, resuming, steer, canEdit, er
   resuming: boolean;
   /** The agent can steer the running turn. */
   steer: boolean;
+  /** No turn or command runs: a waiting row offers Send now, paused or not. */
+  now: boolean;
   /** Edit pulls a message back into the field, so only into an empty one. */
   canEdit: boolean;
   error: string | null;
@@ -87,6 +89,7 @@ export function QueueCard({ items, running, paused, resuming, steer, canEdit, er
           const unadded = item.state === "unadded";
           const lost = unadded || item.state === "uncertain";
           const deciding = item.state === "deciding";
+          const push = pushOf(item, steer, now, lost);
           const movable = items.length > 1 && !local && !lost;
           const editable = lost || (canEdit && !local && item.state !== "delivered" && !item.peer && !item.shell && !item.to && !hasFiles(item.draft));
           const more = () => {
@@ -126,7 +129,7 @@ export function QueueCard({ items, running, paused, resuming, steer, canEdit, er
                 ) : null}
                 {lost ? <Small title={QUEUE_WORDS.addAgain} onPress={() => onAddAgain(item.id)} /> : null}
                 {/* One for a worker steers into that worker's turn, while it has one. */}
-                {(steer || item.to) && !item.to?.ended && !item.shell && !lost ? <Small title="Steer" icon={ArrowCurvedRight} accessibilityLabel="Steer: submit without interrupting the model" disabled={local} onPress={() => onSteer(item.id)} /> : null}
+                {push ? <Small title={push === "steer" ? QUEUE_WORDS.steer : QUEUE_WORDS.sendNow} icon={ArrowCurvedRight} accessibilityLabel={push === "steer" ? `${QUEUE_WORDS.steer}: ${QUEUE_WORDS.steerTip}` : QUEUE_WORDS.sendNowTip} disabled={local} onPress={() => onSteer(item.id)} /> : null}
                 <Icon accessibilityLabel={item.shell ? QUEUE_WORDS.deleteCommand : QUEUE_WORDS.deleteMessage} disabled={local || (item.state === "delivered" && !item.refused)} onPress={() => onRemove(item.id)}>
                   <Trash width={17} height={17} color={color.mutedForeground} />
                 </Icon>

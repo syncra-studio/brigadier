@@ -36,7 +36,7 @@ const PATIENCE: Duration = Duration::from_secs(20);
 
 /// How many times, a second apart, a message that fits is tried while its turn only starts, so
 /// nothing can be steered into it yet: as long as an agent may take to start one.
-const TRIES: u32 = 30;
+pub(super) const TRIES: u32 = 30;
 
 /// The messages this daemon is deciding: none twice at once.
 static JUDGED: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());

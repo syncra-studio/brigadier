@@ -19,6 +19,7 @@ mod cut;
 mod drain;
 mod judge;
 mod peer;
+mod push;
 mod stop;
 mod to;
 pub mod wake;
@@ -27,6 +28,7 @@ pub use cut::{goes_on, off as cut_off, recover};
 pub use drain::{drain, takes, will_go};
 pub(crate) use peer::own;
 pub use peer::{UNSURE, add_peer, pending, send_back, waits_for};
+use push::{gone, passing};
 pub use stop::stop;
 pub use to::held as give_held;
 
@@ -201,7 +203,7 @@ fn missing(what: &str) -> io::Error {
     io::Error::other(format!("no queued message {what}"))
 }
 
-/// `queue <id> add <text> --qid Q [--at N] [--to W | --shell] | move <qid> <to> | remove <qid> | edit <qid> |
+/// `queue <id> add <text> --qid Q [--at N] [--to W | --shell] | move <qid> <to> [<before qid>] | remove <qid> | edit <qid> |
 /// restore | steer <qid> | resume | background <command id>`. Each answers the folder's time after
 /// its write, which the row reaches once it shows the change [D30].
 pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
@@ -274,19 +276,28 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
         "move" => {
             let (qid, to) = (qid()?, arg(args, 4)?);
             let to: usize = to.parse().map_err(|_| io::Error::other(crate::USAGE))?;
-            change(&dir, |q| {
-                let from = q.items.iter().position(|i| i.id == qid);
-                let mut item = q.items.remove(from.ok_or_else(|| missing(&qid))?);
+            // The row it was dropped before, where the client names one: its place holds though the
+            // drain took the queue's first meanwhile, which an index alone would miss by one.
+            let before = args.get(5);
+            let there = change(&dir, |q| {
+                let Some(from) = q.items.iter().position(|i| i.id == qid) else {
+                    return Ok(false);
+                };
+                let mut item = q.items.remove(from);
                 // The user placed it: the judge's answer is dropped.
                 (item.deciding, item.fits, item.waits) = (false, false, None);
-                let to = to.min(q.items.len());
+                let named = before.and_then(|b| q.items.iter().position(|i| i.id == *b));
+                let to = named.unwrap_or(to).min(q.items.len());
                 // What goes after a command is steered nowhere by itself.
                 if item.shell.is_some() {
                     q.items[to..].iter_mut().for_each(|i| i.deciding = false);
                 }
                 q.items.insert(to, item);
-                Ok(())
+                Ok(true)
             })?;
+            if !there {
+                return Ok(gone(&qid));
+            }
         }
         "remove" => {
             let qid = qid()?;
@@ -305,7 +316,12 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
         }
         "edit" => {
             let qid = qid()?;
-            change(&dir, |q| {
+            let there = change(&dir, |q| {
+                // The turn's end sent it first: nothing is pulled, and what's being edited stays.
+                let held = q.editing.as_ref().is_some_and(|e| e.id == qid);
+                if !held && !q.items.iter().any(|i| i.id == qid) {
+                    return Ok(false);
+                }
                 restore(q);
                 let ended = |i: &Item| i.shell.as_deref() == Some("ended");
                 let slot = q.items.iter().position(|i| i.id == qid && !ended(i));
@@ -320,8 +336,11 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
                     to: item.to,
                     shell: item.shell,
                 });
-                Ok(())
+                Ok(true)
             })?;
+            if !there {
+                return Ok(gone(&qid));
+            }
         }
         "restore" => change(&dir, |q| {
             restore(q);
@@ -329,37 +348,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
         })?,
         // Into the running turn under its queued id: gone from the queue once the log has it.
         "steer" => {
-            let qid = qid()?;
-            let (reply, went) = change(&dir, |q| {
-                let item = q
-                    .items
-                    .iter()
-                    .find(|i| i.id == qid && i.shell.is_none())
-                    .ok_or_else(|| missing(&qid))?;
-                if item.to.is_some() {
-                    let n = q.items.len();
-                    return Ok(match to::give(data, id, q, &qid, true)? {
-                        Some(reply) => (reply, q.items.len() < n),
-                        None => (Value::Null, true),
-                    });
-                }
-                let origin = item.origin.as_deref().unwrap_or("user");
-                let reply = control::steer_as(
-                    data,
-                    id,
-                    &item.text.clone(),
-                    &item.parts.clone(),
-                    Some(&qid),
-                    origin,
-                    true,
-                )?;
-                let went = went(&dir, &reply, &qid);
-                if went {
-                    q.items.retain(|i| i.id != qid);
-                }
-                Ok((reply, went))
-            })?;
-            if !went {
+            if let Some(reply) = push::steer(data, id, &dir, &qid()?)? {
                 return Ok(reply);
             }
         }

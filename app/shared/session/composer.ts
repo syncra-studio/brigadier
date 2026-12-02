@@ -89,6 +89,11 @@ export const QUEUE_WORDS = {
   actions: "Queued message actions",
   deleteMessage: "Delete queued message",
   deleteCommand: "Delete queued command",
+  steer: "Steer",
+  steerTip: "Submit without interrupting the model",
+  sendNow: "Send now",
+  sendNowTip: "Send it now, as the next turn",
+  notReady: "The agent wasn't ready to take it. It goes when the turn ends.",
 } as const;
 
 /** The model picker's notes; its agent not set up, by why. */

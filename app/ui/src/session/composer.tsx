@@ -27,7 +27,7 @@ import { useComposerCommands } from "./commands";
 import { payload, useComposerFiles } from "./files";
 import { NEW_SESSION, sendAsNew, usePutBack } from "./side";
 import { newId } from "./store";
-import { type ComposerRow, editedParts, inThread, JUDGED_HOLD_MS, judgedGone, liveOps, movedOps, moveSlot, type Op, queueShown, steerOp, type Sub, toArgs } from "./queued";
+import { type ComposerRow, editedParts, inThread, JUDGED_HOLD_MS, judgedGone, inOrder, liveOps, moveArgs, movedOps, type Op, queueFailure, queueShown, steerOp, type Sub, toArgs } from "./queued";
 export type { ComposerRow };
 import { addArgs, again, answered, discard, draftArgs, go, keep, sendOp, useHanding, useOnItsWay } from "./sent";
 import { useGoingOf } from "./uncertain";
@@ -73,6 +73,7 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
   const [stopError, setStopError] = useState<string | null>(null);
   // A queued message pulled back to edit, which Rust keeps meanwhile (`queue.editing`): sending puts it back in its slot under its id, emptying the field puts the original back.
   const editing = useRef<{ qid: string; slot: number; text: string; to?: string; shell?: boolean } | null>(null);
+  const pulling = useRef(false); // An Edit Rust hasn't answered yet.
   // A send into the paused queue, asked about first; its words stay in the field meanwhile.
   const [asking, setAsking] = useState<string | null>(null);
   // What waits above the field for the agent, and the chips the message being asked about carries [D1040].
@@ -154,11 +155,15 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
     const key = newId();
     setOps((now) => [...now, { ...op, key }]);
     setError(null);
-    void chipsWritten(id).then(() => run(["queue", id, ...args])).then((reply) => {
+    const send = () => chipsWritten(id).then(() => run(["queue", id, ...args]));
+    // A steer may wait out a switch or a restart in Rust: it never holds the others up, and its order with them doesn't matter.
+    void (op.kind === "steer" ? send() : inOrder(id, send)).then((reply) => {
       then?.(reply);
       if (reply.ok) return setOps((now) => now.map((each) => (each.key === key ? { ...each, at: reply.at ?? 0 } : each)));
       setOps((now) => now.filter((each) => each.key !== key));
-      setError(failure(reply));
+      // It went, or was deleted, first: the row has left already, and there's nothing to say.
+      if (reply.gone) return op.done?.();
+      setError(queueFailure(reply));
       fail?.(reply);
     });
   };
@@ -213,15 +218,24 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
     const message = text(qid);
     const item = row?.queue?.items.find((each) => each.id === qid);
     const { parts: draft, to: worker, shell: command } = item ?? {};
-    editing.current = { qid, slot: Math.max(slot, 0), text: message, to: worker, shell: command !== undefined };
-    // One for a worker comes back with its To, as the old app's [D3050].
-    if (worker) setTo(worker);
-    field.current?.set(editedParts(item, message));
-    files.restore(draft?.attachmentIds ?? []);
-    setEmpty(!message.trim());
-    act({ kind: "remove", qid }, ["edit", qid], () => {
-      editing.current = null;
-      field.current?.set([]);
+    // One at a time: a second pull would put the first back in the queue with its words still in the field.
+    if (pulling.current) return;
+    pulling.current = true;
+    // Its words come into the field only once Rust holds it as edited: one the turn's end is sending is refused, so
+    // the field never holds a message that also goes by itself, to be sent a second time.
+    act({ kind: "remove", qid }, ["edit", qid], undefined, (reply) => {
+      pulling.current = false;
+      // The row's own refill (`kept`) may have put it there first.
+      if (!reply.ok || editing.current?.qid === qid) return;
+      editing.current = { qid, slot: Math.max(slot, 0), text: message, to: worker, shell: command !== undefined };
+      // One for a worker comes back with its To, as the old app's [D3050].
+      if (worker) setTo(worker);
+      // Above what was typed while Rust was asked, never over it [D363].
+      const typed = field.current?.parts() ?? [];
+      const back = editedParts(item, message);
+      field.current?.set(blank(typed) ? back : [...back, "\n\n", ...typed]);
+      files.restore(draft?.attachmentIds ?? []);
+      setEmpty(!message.trim() && blank(typed));
     });
   };
 
@@ -352,9 +366,9 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
   const resume = () => act({ kind: "resume", qid: "" }, ["resume"]);
   const resuming = live.some((op) => op.kind === "resume");
   const move = (qid: string, to: number) => {
-    const slot = String(moveSlot(items, live, qid, to));
+    const args = moveArgs(items, live, qid, to, true);
     setOps((now) => movedOps(now, items, qid, to));
-    return new Promise<void>((resolve, reject) => act({ kind: "move", qid, done: resolve }, ["move", qid, slot], reject));
+    return new Promise<void>((resolve, reject) => act({ kind: "move", qid, done: resolve }, args, reject));
   };
 
   const sendWaits = held ?? files.hold(typed.current) ?? (toSending ? `Send to ${toWorker?.name ?? "the worker"}` : undefined);
@@ -373,6 +387,7 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
             paused={paused}
             resuming={resuming || stopping || offline}
             steer={canSteer && running}
+            now={!running && !commands}
             canEdit={empty}
             error={(stuck ? stuckWords(String(stuck.error), Boolean(stuck.to)) : null) ?? error}
             onResume={resume}

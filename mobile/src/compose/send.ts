@@ -5,7 +5,7 @@ import type { Chip as PanelChip } from "../../../app/shared/chips";
 import { body, type Draft, isEmpty, payload, plainText, sendMode } from "../../../app/shared/draft";
 import { withChips } from "../../../app/shared/chips";
 import { sessionId, sideArgs } from "../../../app/shared/session/side";
-import { editedParts, movedOps, moveSlot, type QueuedMessage, steerOp, toArgs } from "../../../app/shared/session/queued";
+import { editedParts, inOrder, moveArgs, movedOps, type QueuedMessage, queueFailure, steerOp, toArgs } from "../../../app/shared/session/queued";
 import { pausedWords } from "../../../app/shared/session/composer";
 import { failure } from "../../../app/shared/session/run";
 import { addArgs, draftArgs, sendOp } from "../../../app/shared/session/sent";
@@ -16,6 +16,9 @@ import { refusal, shellArgs, type Signing } from "../powers/powers";
 import { shellLine } from "../../../app/shared/shell";
 import { type ComposerRow, isNew, isWide, lostReply, type Op, type Pulled, type Sub, type To, unsigned, unsure } from "./parts";
 import { type forMac, newId, type ToLost } from "./state";
+
+/** The sessions with an Edit the Mac hasn't answered yet. */
+const pulling = new Set<string>();
 
 /** What the composer's actions read from its render, each render's own. */
 type Scope = {
@@ -61,11 +64,15 @@ export function sendActions({ id, mac, row, live, connected, worker, to, toWorke
     const key = newId();
     setOps((now) => [...now, { ...op, key }]);
     setError(null);
-    void waitingChips.written(id).then(() => run(["queue", id, ...args])).then((reply) => {
+    const send = () => waitingChips.written(id).then(() => run(["queue", id, ...args]));
+    // A steer may wait out a switch or a restart in Rust: it never holds the others up, and its order with them doesn't matter.
+    void (op.kind === "steer" ? send() : inOrder(id, send)).then((reply) => {
       then?.(reply);
       if (reply.ok) return setOps((now) => now.map((each) => (each.key === key ? { ...each, at: reply.at ?? 0 } : each)));
       setOps((now) => now.filter((each) => each.key !== key));
-      setError(failure(reply));
+      // It went, or was deleted, first: the row has left already, and there's nothing to say.
+      if (reply.gone) return op.done?.();
+      setError(queueFailure(reply));
       fail?.(reply);
     });
   };
@@ -105,13 +112,18 @@ export function sendActions({ id, mac, row, live, connected, worker, to, toWorke
     const slot = items.findIndex((each) => each.id === qid);
     const message = textOf(qid);
     const parts = editedParts(row?.queue?.items.find((each) => each.id === qid), message);
-    editing.set({ qid, slot: Math.max(slot, 0), text: message });
-    setField(parts);
-    const put = words$.current;
-    act({ kind: "remove", qid }, ["edit", qid], () => {
-      if (editing.get()?.qid === qid) editing.set(null);
-      // Words typed while it was asked stay.
-      if (words$.current === put) setField([]);
+    // One at a time: a second pull would put the first back in the queue with its words still in the field.
+    if (pulling.has(id)) return;
+    pulling.add(id);
+    // Its words come into the field only once Rust holds it as edited: one the turn's end is sending is refused, so
+    // the field never holds a message that also goes by itself, to be sent a second time.
+    act({ kind: "remove", qid }, ["edit", qid], undefined, (reply) => {
+      pulling.delete(id);
+      if (!reply.ok || editing.get()?.qid === qid) return;
+      editing.set({ qid, slot: Math.max(slot, 0), text: message });
+      // Above what was typed while the Mac was asked, never over it [D363].
+      const typed = partsNow();
+      setField(isEmpty({ parts: typed, attachmentIds: [] }) ? parts : [...parts, "\n\n", ...typed]);
     });
   };
   /** Sends the field as it is now; `chosen`, the paused queue's answer, read again from the field when it comes. */
@@ -322,9 +334,10 @@ export function sendActions({ id, mac, row, live, connected, worker, to, toWorke
   };
   const resume = () => act({ kind: "resume", qid: "" }, ["resume"]);
   const move = (qid: string, to: number) => {
-    const slot = String(moveSlot(items, live, qid, to));
+    // shortcut: by slot alone, since a Mac on an older build refuses a named row from the phone; name it (`true`) once 0.1.3 Macs are gone.
+    const args = moveArgs(items, live, qid, to, false);
     setOps((now) => movedOps(now, items, qid, to));
-    return new Promise<void>((resolve, reject) => act({ kind: "move", qid, done: resolve }, ["move", qid, slot], reject));
+    return new Promise<void>((resolve, reject) => act({ kind: "move", qid, done: resolve }, args, reject));
   };
   return { act, steerQueued, edit, submit, toAgain, toEdit, toDiscard, stop, resume, move };
 }
