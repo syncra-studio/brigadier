@@ -160,7 +160,10 @@ pub(crate) fn hold(dir: &Path, args: &[String]) -> io::Result<Value> {
     cmd.args([flag, &command])
         .env(SESSION, dir)
         .env("PORT", port.to_string())
-        .env("BRIGADIER_DATA", at.join(format!("{name}.data")));
+        .env("BRIGADIER_DATA", at.join(format!("{name}.data")))
+        // An agent's test copy of Brigadier never takes the front (app/main/main.ts); a command
+        // starting with BRIGADIER_BEHIND=0 shows it there.
+        .env("BRIGADIER_BEHIND", "1");
     cmd.stdin(Stdio::null())
         .stdout(out.try_clone()?)
         .stderr(out);
