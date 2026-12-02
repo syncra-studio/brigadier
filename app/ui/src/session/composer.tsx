@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
 import { SharedComposer } from "../components/composer/composer";
 import { body, type Draft, isEmpty, plainText, sendMode, swapWords } from "../components/composer/draft";
@@ -27,12 +27,12 @@ import { useComposerCommands } from "./commands";
 import { payload, useComposerFiles } from "./files";
 import { NEW_SESSION, sendAsNew, usePutBack } from "./side";
 import { newId } from "./store";
-import { askEdit, type ComposerRow, editAnswered, editAsked, editedParts, goneReply, inThread, JUDGED_HOLD_MS, judgedGone, inOrder, liveOps, moveArgs, movedOps, type Op, pushes, type QueuedMessage, queueFailure, queueShown, showing, steerOp, type Kept, type Sub, toArgs } from "./queued";
+import { askEdit, type ComposerRow, editAnswered, editAsked, editedParts, goneReply, inThread, JUDGED_HOLD_MS, judgedGone, inOrder, liveOps, moveArgs, movedOps, type Op, pushes, type QueuedMessage, queueFailure, queueShown, rowShown, showing, steerOp, type Kept, type Sub, toArgs } from "./queued";
 export type { ComposerRow };
 import { addArgs, again, answered, discard, draftArgs, go, keep, sendOp, useHanding, useOnItsWay } from "./sent";
 import { useGoingOf } from "./uncertain";
 import { useTurn } from "./turn";
-import { type Pulled, pulledOf, useLetGo } from "./editing";
+import { pulledOf, pulledRef, useLetGo } from "./editing";
 import { OVERNIGHT, overnight, useOvernight } from "../sessions/overnight";
 import { NightReady, nightLook, OvernightStrip, SessionOvernight, StartNight } from "../sessions/overnight-parts";
 
@@ -72,7 +72,7 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
   const [ops, setOps] = useState<Op[]>([]);
   const [error, setError] = useState<string | null>(() => givenError(id));
   const [stopError, setStopError] = useState<string | null>(null);
-  const editing = useRef<Pulled | null>(null);
+  const editing = useMemo(() => pulledRef(id), [id]);
   // A send into the paused queue, asked about first; its words stay in the field meanwhile.
   const [asking, setAsking] = useState<string | null>(null);
   // What waits above the field for the agent, and the chips the message being asked about carries [D1040].
@@ -109,12 +109,16 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
     if (initial?.attachmentIds.some((tile) => !files.tileIds.includes(tile))) files.restore(initial.attachmentIds);
     void loadDraft(run, id).then((saved) => {
       const now = field.current;
-      if (!saved || !now) return;
-      const parts = now.parts();
-      if (!isEmpty({ parts, attachmentIds: [] }) && plainText(parts).replace(/^!/, editing.current?.shell ? "" : "!") !== editing.current?.text) return;
-      now.set(saved.parts);
-      files.restore(saved.attachmentIds);
-      setEmpty(false);
+      const parts = now?.parts() ?? [];
+      if (saved && now && (isEmpty({ parts, attachmentIds: [] }) || plainText(parts).replace(/^!/, editing.current?.shell ? "" : "!") === editing.current?.text)) {
+        now.set(saved.parts);
+        files.restore(saved.attachmentIds);
+        setEmpty(false);
+      }
+      // Put back or sent from another client while this was closed: the field's copy is let go, as it is open.
+      const was = editing.current;
+      const shown = rowShown(id);
+      if (was && shown && shown.queue?.editing?.id !== was.qid) letGo(was.qid);
     });
   }, []);
   const { running, busy, resumable, stopping } = useTurn(id, row, source, useOnItsWay(id));

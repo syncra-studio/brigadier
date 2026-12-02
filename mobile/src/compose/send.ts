@@ -118,10 +118,14 @@ export function sendActions({ id, mac, row, live, connected, worker, to, toWorke
     if (pulled) act({ kind: "remove", qid: pulled.qid }, ["remove", pulled.qid]);
   };
   // One tapped before a Stop never goes, though it waits behind another steer till after it [D373]. An older Mac can't
-  // tell: the stops its row shows now stand in.
+  // tell: the row shown now stands in, gone if it isn't shown, paused since or stopped again.
+  // shortcut: a Stop the phone's row doesn't show yet still lets it go; drop the fallback once 0.1.3 Macs are gone.
   const steerQueued = (qid: string) => {
-    const stops = row?.queue?.stops ?? 0;
-    const unstopped = () => ((rowShown(id)?.queue?.stops ?? 0) === stops ? ["steer", qid] : null);
+    const [stops, paused] = [row?.queue?.stops ?? 0, row?.queue?.paused === true];
+    const unstopped = () => {
+      const now = rowShown(id)?.queue;
+      return now && (now.stops ?? 0) === stops && (!now.paused || paused) ? ["steer", qid] : null;
+    };
     act(steerOp(items, qid), ["steer", qid, "--stops", String(stops)], undefined, undefined, unstopped);
   };
   const edit = (qid: string) => {

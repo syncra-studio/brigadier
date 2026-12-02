@@ -7,6 +7,18 @@ import type { ComposerFieldHandle } from "../components/composer/field";
  * under its id, emptying the field puts the original back. */
 export type Pulled = { qid: string; slot: number; text: string; to?: string; shell?: boolean; /** Its files, tiles and chips. */ tiles?: readonly string[] };
 
+/** Each session's message pulled back to edit, kept past its composer closing, as the phone's is. */
+const pulled = new Map<string, Pulled>();
+export const pulledRef = (id: string): RefObject<Pulled | null> => ({
+  get current() {
+    return pulled.get(id) ?? null;
+  },
+  set current(now) {
+    if (now) pulled.set(id, now);
+    else pulled.delete(id);
+  },
+});
+
 export const pulledOf = (kept: Kept): Pulled => ({ qid: kept.id, slot: kept.slot, text: kept.text, to: kept.to, shell: kept.shell !== undefined, tiles: [...(kept.parts?.attachmentIds ?? []), ...inlineFiles(kept.parts?.parts ?? [])] });
 
 /** Rust holds `kept` as edited no more: put back or sent from another client. Answers `letGo`, for an Edit too, which puts

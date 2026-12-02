@@ -31,11 +31,11 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
         settle(data);
         return Ok(json!({"ok": true}));
     }
-    // A command the CLI started, waited for here past its process.
+    // A command the CLI started, waited for here past its process; `why` it failed to start.
     if arg(args, 1)? == "wait" {
         let (sid, cmd) = (arg(args, 2)?, arg(args, 3)?);
         core::check_id(cmd)?;
-        wait(data, sid, cmd, None);
+        wait(data, sid, cmd, args.get(4).cloned());
         return Ok(json!({"ok": true}));
     }
     let (sid, op, cmd) = (arg(args, 1)?, arg(args, 2)?, arg(args, 3)?);
@@ -93,9 +93,9 @@ pub(crate) fn start(data: &Path, sid: &str, cmd: &str, line: &str) -> io::Result
         Err(e) => Some(e.to_string()),
     };
     // The CLI is gone once it answers: its wait goes on in a process of its own.
-    if failed.is_none() && crate::ALONE.load(std::sync::atomic::Ordering::Relaxed) {
+    if crate::ALONE.load(std::sync::atomic::Ordering::Relaxed) {
         let mut waiter = std::process::Command::new(std::env::current_exe()?);
-        waiter.args(["shell", "wait", sid, cmd]);
+        waiter.args(["shell", "wait", sid, cmd]).args(&failed);
         let null = std::process::Stdio::null;
         waiter.stdin(null()).stdout(null()).stderr(null());
         if brigadier_frames::spawn::detached(&mut waiter).is_ok() {
@@ -246,6 +246,15 @@ pub(super) fn over(data: &Path, sid: &str, cmd: &str, failed: Option<&str>) -> i
 /// Notes its end in the session's log, then queues it for the agent, each once; its host goes, its
 /// log stays. Safe to ask again.
 fn end(data: &Path, sid: &str, cmd: &str, failed: Option<&str>) -> io::Result<()> {
+    // One waiter at a time (the CLI's and the daemon's, started meanwhile): the next finds it ended.
+    let dir = core::session_dir(data, &format!("{TERM}{cmd}"));
+    fs::create_dir_all(&dir)?;
+    let one = (fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true))
+    .open(dir.join("end.lock"))?;
+    one.lock()?;
     let kept = {
         let _sweep = lock_sweep(data)?;
         over(data, sid, cmd, failed)?
