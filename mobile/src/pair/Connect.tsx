@@ -1,4 +1,5 @@
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { REACH_WORDS } from "../../../app/shared/away";
 import { Desktop, X } from "../../../app/ui/src/icons";
 import { Camera } from "../../../app/ui/src/icons/browser";
 import { DialogButton } from "../Button";
@@ -12,7 +13,8 @@ export function Connect({ onScan, onCode, onHelp, onClose, found, paused }: { on
   const { top, bottom } = useEdges();
   const steps = [
     "Open Brigadier on your computer.",
-    onClose ? "Go to Settings › Connections and click Add phone." : "Go to Settings › Connections. The code is already there.",
+    // The code shows by itself only on a computer with no phone yet; after one, behind Add phone.
+    `Go to Settings › Connections. If you don’t see a code, click ${REACH_WORDS.add}.`,
     "Tap Scan code and point this iPhone at it.",
   ];
   return (
