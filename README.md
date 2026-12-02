@@ -81,7 +81,7 @@ don't overwrite each other.
 
 Download 0.1.3 from the [latest release](https://github.com/syncra-studio/brigadier/releases/latest):
 
-- **Mac**, macOS 14 or later, signed and notarized: [Apple silicon](https://github.com/syncra-studio/brigadier/releases/latest/download/Brigadier-arm64.dmg) or
+- **Mac**, macOS 13 or later, signed and notarized: [Apple silicon](https://github.com/syncra-studio/brigadier/releases/latest/download/Brigadier-arm64.dmg) or
   [Intel](https://github.com/syncra-studio/brigadier/releases/latest/download/Brigadier-x64.dmg). Or `brew install --cask syncra-studio/tap/brigadier`.
 - **Windows**, x64: [Brigadier-Setup.exe](https://github.com/syncra-studio/brigadier/releases/latest/download/Brigadier-Setup.exe). It isn't code-signed yet: if
   SmartScreen stops it, choose **More info**, then **Run anyway**.
