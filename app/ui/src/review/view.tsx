@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 
+import { showToast } from "../components/toast";
 import { ask, useDaemon } from "../daemon";
 import { addChip, dropChips, useChips, useCommentDraft } from "../panel/chips";
-import { sourceArgs, useGit } from "../panel/git";
+import { readFrom, sourceArgs, useGit } from "../panel/git";
 import { leaveNight, useNight } from "../panel/open";
 import { HOME, openFile, setTabScope } from "../shell/tab-store";
 import { PrSource, type SourcePr } from "./pr-source";
@@ -146,8 +147,16 @@ export function ReviewView({ owner, target, tab, kept: keptScope }: { owner: str
         const file = review?.files.find((each) => each.path === path);
         if (file) load(file, read.current);
       }}
-      // A folder chat's file tab names its repo: `<repo>/<path>` [D776].
-      onOpenIn={(path) => openFile(owner, repo && !captured(scope) ? `${repo.slice(repo.indexOf("@") + 1)}/${path}` : path, { preview: false })}
+      onOpenIn={(path, where) => {
+        // A folder chat's files are its repos', `<repo>/<path>`, as its file tab and Files name them [D776].
+        const at = repo && !captured(scope) ? `${repo.slice(repo.indexOf("@") + 1)}/${path}` : path;
+        const files = readFrom(checkout, owner);
+        if (where === "tab" || !files) return openFile(owner, at, { preview: false });
+        // The default app or Finder, as Files' Reveal in Finder asks Rust; a failure is a toast.
+        ask({ op: "run", args: sourceArgs(files, where === "app" ? "open" : "reveal", at) }, (reply) => {
+          if (!reply.ok) showToast(`Couldn't ${where === "app" ? "open" : "reveal"} ${path}: ${String(reply.error)}`, { tone: "error" });
+        });
+      }}
       comments={chips.flatMap((chip) => (chip.kind === "comment" && chip.on === "review" ? [chip.comment] : []))}
       // Home's composer starts a session and carries no chips, so its diff takes no comments.
       onComment={owner === HOME ? undefined : (comment) => addChip(owner, { kind: "comment", id: comment.id, on: "review", comment })}
