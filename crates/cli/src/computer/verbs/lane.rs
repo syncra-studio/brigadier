@@ -350,8 +350,29 @@ pub(super) fn act(
     if s.batch {
         return Ok(format!("{line}: sent."));
     }
-    Ok(match read(data, me, s, here) {
-        Ok(page) => format!("{line}: sent. Now:\n{page}"),
-        Err(e) => format!("{line}: sent, but the page couldn't be read after it: {e}"),
-    })
+    Ok(format!("{line}: sent. {}", now(data, me, s, here)))
+}
+
+/// The window read again after an action, as `read` reads it: the page in the lane's numbers, or
+/// accessibility's rows where a native sheet covers it or the page can't be read. When nothing
+/// can be read, no number of an older read is acted on.
+pub(super) fn now(data: &Path, me: &str, s: &mut Sess, here: &dyn Fn() -> bool) -> String {
+    // The last read's --query and --full hold.
+    let mut args = vec!["computer".to_string(), "read".to_string()];
+    args.extend(s.full.then(|| "--full".to_string()));
+    args.extend(
+        s.query
+            .iter()
+            .flat_map(|q| ["--query".to_string(), q.clone()]),
+    );
+    match super::words(&args).and_then(|w| super::window::read(data, me, s, &w, here)) {
+        Ok(text) => format!("Now:\n{text}"),
+        Err(e) => {
+            (s.page, s.snapshot) = Default::default();
+            format!(
+                "The window couldn't be read after it ({}): read it again before acting by number.",
+                e["error"].as_str().unwrap_or("it failed")
+            )
+        }
+    }
 }
