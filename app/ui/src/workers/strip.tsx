@@ -16,6 +16,7 @@ import { finished, onHand, type Worker, WorkersPanel, waiting } from "./chip";
  * The Workers strip above the composer, never under it [D388], as the old app's WorkersStrip, StripRow, StopWorker
  * and RowTime: while workers run or wait, those only; finished ones leave it. A lone worker is its own row; more,
  * folded, are counted; open, one row each, Pause all (Resume all once all are paused) and End all [D3010, D3041, D94].
+ * The agent CLI's own subagents follow while they run, each marked Subagent with an outlined glyph and no controls.
  */
 
 /** The user's End, Pause or Resume of workers: Rust's `workers <id> stop|pause|resume`, rejecting with its error. */
@@ -127,9 +128,10 @@ const BRIGHTENS = "group-hover/strip-row:text-foreground group-focus-visible/str
 /**
  * One worker: `[g] Name · what it does · 1m 2s · +12 −3`: while it works its call at work, shimmering, else its
  * state. Opens its thread. A `lone` row has no hover fill: its words brighten instead, as a thread row's do. A
- * mockup's (`onOpen`) has its own icon and Open for its tab, no time or counts [mockup-rebuild D46].
+ * mockup's (`onOpen`) has its own icon and Open for its tab, no time or counts [mockup-rebuild D46]. A `subagent`'s
+ * reads "Subagent · ‹title› · ‹its step›" with its outlined glyph, and can't be paused or ended from here.
  */
-export const StripRow: FC<{ worker: Worker; lone?: boolean; act: Act; icon?: ReactNode; onOpen?: () => void; busy?: boolean }> = ({ worker, lone = false, act, icon, onOpen, busy }) => {
+export const StripRow: FC<{ worker: Worker; lone?: boolean; act: Act; icon?: ReactNode; onOpen?: () => void; busy?: boolean; subagent?: boolean }> = ({ worker, lone = false, act, icon, onOpen, busy, subagent = false }) => {
   const { open } = useContext(WorkersPanel);
   // A mockup's at work as its record says, as its tab's spinner [mockup-rebuild D7].
   const working = busy ?? worker.kind === "working";
@@ -144,7 +146,13 @@ export const StripRow: FC<{ worker: Worker; lone?: boolean; act: Act; icon?: Rea
           className={cx("group/strip-row flex min-w-0 flex-1 cursor-pointer flex-col items-stretch rounded-control px-2 text-start text-sm focus-visible:focus-ring", !lone && "hover:bg-fill-subtle")}
         >
           <span className="flex min-h-8 min-w-0 items-center gap-1.5">
-            {icon ?? <WorkerGlyph id={worker.id} className="size-4 shrink-0" />}
+            {icon ?? <WorkerGlyph id={worker.id} outline={subagent} className="size-4 shrink-0" />}
+            {subagent && (
+              <>
+                <span className={cx("shrink-0 text-tool-box-text", lone && BRIGHTENS)}>Subagent</span>
+                <span aria-hidden className="text-row-object">·</span>
+              </>
+            )}
             <span className={cx(onOpen ? "max-w-1/2" : "max-w-1/3", "shrink-0 truncate text-tool-box-text", lone && BRIGHTENS)}>{worker.name}</span>
             {worker.repos?.length ? (
               <>
@@ -167,15 +175,15 @@ export const StripRow: FC<{ worker: Worker; lone?: boolean; act: Act; icon?: Rea
               Open
             </Button>
           )}
-          <WorkerControls worker={worker} act={act} />
+          {!subagent && <WorkerControls worker={worker} act={act} />}
         </span>
       </div>
     </li>
   );
 };
 
-/** "2 workers working · 1 waiting · 1 paused": the first count names them, zeros are left out. */
-export function stripWords(workers: readonly Worker[]): string {
+/** "2 workers working · 1 waiting · 1 paused · 2 subagents working": each kind's first count names it, zeros are left out. */
+export function stripWords(workers: readonly Worker[], subagents = 0): string {
   const held = workers.filter(waiting).length;
   const paused = workers.filter((worker) => worker.kind === "paused").length;
   const counts = [
@@ -186,15 +194,25 @@ export function stripWords(workers: readonly Worker[]): string {
   return counts
     .filter(([count]) => count > 0)
     .map(([count, word], index) => (index === 0 ? `${count} ${count === 1 ? "worker" : "workers"} ${word}` : `${count} ${word}`))
+    .concat(subagents > 0 ? [`${subagents} ${subagents === 1 ? "subagent" : "subagents"} working`] : [])
     .join(" · ");
 }
 
+type StripProps = {
+  workers: readonly Worker[];
+  act: Act;
+  initiallyOpen?: boolean;
+  /** The session's subagents still running, oldest first, after the workers; `openSubagent` opens one's view. */
+  subagents?: readonly Worker[];
+  openSubagent?: (id: string) => void;
+};
+
 /**
- * The strip, from the session's workers: those still at work or waiting, oldest first; nothing when none are. A card
- * of the composer rail, as the old ComposerStatusSlot's.
+ * The strip, from the session's workers: those still at work or waiting, oldest first, then its running subagents;
+ * nothing when none are. A card of the composer rail, as the old ComposerStatusSlot's.
  */
-export const WorkersStrip: FC<{ workers: readonly Worker[]; act: Act; initiallyOpen?: boolean }> = (props) => {
-  if (!props.workers.some(onHand)) return null;
+export const WorkersStrip: FC<StripProps> = (props) => {
+  if (!props.workers.some(onHand) && !props.subagents?.length) return null;
   return (
     <RailItem label="Live work">
       <div data-slot="composer-status-slot">
@@ -204,7 +222,9 @@ export const WorkersStrip: FC<{ workers: readonly Worker[]; act: Act; initiallyO
   );
 };
 
-const Strip: FC<{ workers: readonly Worker[]; act: Act; initiallyOpen?: boolean }> = ({ workers, act, initiallyOpen = false }) => {
+const NONE: readonly Worker[] = [];
+
+const Strip: FC<StripProps> = ({ workers, act, initiallyOpen = false, subagents = NONE, openSubagent = () => {} }) => {
   const [open, setOpen] = useState(initiallyOpen);
   const pause = useAction();
   const end = useAction();
@@ -214,11 +234,24 @@ const Strip: FC<{ workers: readonly Worker[]; act: Act; initiallyOpen?: boolean 
   const paused = live.filter((worker) => worker.kind === "paused").map((worker) => worker.id);
   const resuming = pausable.length === 0;
   const toggled = resuming ? paused : pausable;
-  // One worker shows as itself: its name, what it does, its End; two or more fold into a count.
-  if (live.length === 1) {
+  const rows = (lone = false) => (
+    <>
+      {live.map((worker) => (
+        <StripRow key={worker.id} worker={worker} lone={lone} act={act} />
+      ))}
+      {/* A subagent opens its own read-only view, as the Subagents card's. */}
+      <WorkersPanel.Provider value={{ open: (id) => id && openSubagent(id) }}>
+        {subagents.map((worker) => (
+          <StripRow key={worker.id} worker={worker} lone={lone} act={act} subagent />
+        ))}
+      </WorkersPanel.Provider>
+    </>
+  );
+  // One shows as itself: its name, what it does, a worker's End; two or more fold into a count.
+  if (live.length + subagents.length === 1) {
     return (
       <ul data-slot="workers-strip" className="flex flex-col px-1 py-1">
-        <StripRow worker={live[0]!} lone act={act} />
+        {rows(true)}
       </ul>
     );
   }
@@ -232,13 +265,13 @@ const Strip: FC<{ workers: readonly Worker[]; act: Act; initiallyOpen?: boolean 
           className="group/toggle flex min-w-0 flex-1 cursor-pointer items-center gap-1.5 rounded-control px-2 py-1 text-start text-sm text-row-foreground hover:text-foreground focus-visible:focus-ring"
         >
           <span className="flex shrink-0 items-center gap-1">
-            {live.slice(0, 4).map((worker) => (
-              <WorkerGlyph key={worker.id} id={worker.id} className="size-4" />
+            {[...live, ...subagents].slice(0, 4).map((worker, at) => (
+              <WorkerGlyph key={worker.id} id={worker.id} outline={at >= live.length} className="size-4" />
             ))}
           </span>
           {/* Its chevron right after the words, in a 24px box: right while closed, down open. */}
           <span className="flex min-w-0 items-center">
-            <span className="min-w-0 truncate">{stripWords(live)}</span>
+            <span className="min-w-0 truncate">{stripWords(live, subagents.length)}</span>
             <span aria-hidden className="flex size-icon-button-sm shrink-0 items-center justify-center">
               <ChevronRight
                 data-slot="workers-strip-chevron"
@@ -268,24 +301,22 @@ const Strip: FC<{ workers: readonly Worker[]; act: Act; initiallyOpen?: boolean 
             <TooltipContent side="top">{resuming ? "Resume every paused worker" : "Pause every worker running or waiting to run"}</TooltipContent>
           </Tooltip>
         )}
-        <TooltipIconButton
-          tooltip="End all workers · their work stays on their branches"
-          aria-label="End all workers"
-          data-slot="workers-end-all"
-          disabled={end.busy}
-          onClick={() => end.run(() => act("stop", live.map((worker) => worker.id)))}
-          className={BUTTON}
-        >
-          <X />
-        </TooltipIconButton>
+        {live.length > 0 && (
+          <TooltipIconButton
+            tooltip="End all workers · their work stays on their branches"
+            aria-label="End all workers"
+            data-slot="workers-end-all"
+            disabled={end.busy}
+            onClick={() => end.run(() => act("stop", live.map((worker) => worker.id)))}
+            className={BUTTON}
+          >
+            <X />
+          </TooltipIconButton>
+        )}
       </div>
       <ErrorLine error={pause.error ?? end.error} className="px-2" />
       {open && (
-        <ul className="flex max-h-queue-max flex-col overflow-y-auto">
-          {live.map((worker) => (
-            <StripRow key={worker.id} worker={worker} act={act} />
-          ))}
-        </ul>
+        <ul className="flex max-h-queue-max flex-col overflow-y-auto">{rows()}</ul>
       )}
     </div>
   );
