@@ -98,7 +98,7 @@ export const preview = (draft: Draft): string =>
 /** A session's row with what the composer needs from Rust: its queue, whether its agent can steer, whether a turn is open. */
 export type ComposerRow = ModelRow & {
   /** `error`: why Rust couldn't send it; the queue waits on it. `editing`: the message pulled back to edit, kept by Rust; any device's. */
-  queue?: { paused: boolean; items: RustQueued[]; editing?: { id: string; text: string; parts?: Draft; slot: number; to?: string; shell?: string } | null; /** The `!` commands what waits here goes after. */ running?: string[] } | null;
+  queue?: { paused: boolean; items: RustQueued[]; editing?: { id: string; text: string; parts?: Draft; slot: number; to?: string; shell?: string } | null; /** The `!` commands what waits here goes after. */ running?: string[]; /** Stops so far: a push clicked before one never goes. */ stops?: number } | null;
   steer?: boolean;
   running?: boolean;
   /** The last turn was the user's Stop: Resume carries it on, from Send or the queue [D373]. */
@@ -146,14 +146,34 @@ export const pushes = (row: { running?: boolean; holding?: boolean } | undefined
 
 const lines = new Map<string, Promise<unknown>>();
 /** Past this a command still unanswered lets the next go: a request lost on a connection still open never holds the
- * line for ever. Above Rust's longest, a push tried for 20 s. */
+ * line for ever. Above Rust's longest, a push answered within 28 s. */
 const LINE_WAIT_MS = 45_000;
 /** One session's queue commands (`line`: its id, or its steers'), one at a time as they were made: the daemon runs each
- * request on a thread of its own, so two sent together could land either way round. */
+ * request on a thread of its own, so two sent together could land either way round. Each one's wait starts as it's
+ * sent, so those behind one unanswered still go one by one. */
 export function inOrder<T>(line: string, call: () => Promise<T>): Promise<T> {
-  const next = (lines.get(line) ?? Promise.resolve()).then(call, call);
-  lines.set(line, Promise.race([next.catch(() => {}), new Promise((resolve) => setTimeout(resolve, LINE_WAIT_MS))]));
+  const before = lines.get(line) ?? Promise.resolve();
+  const next = before.then(call, call);
+  lines.set(line, Promise.race([next.catch(() => {}), before.then(() => new Promise((resolve) => setTimeout(resolve, LINE_WAIT_MS)))]));
   return next;
+}
+
+/** Edits Rust answered, by session, held till its row has caught up with the claim (`at`): the field fills then only if
+ * Rust still holds it as edited, so one put back or sent from another client meanwhile never comes back to be sent twice. */
+const claims = new Map<string, { qid: string; at: number; fill: () => void; done: () => void }>();
+const rowsSeen = new Map<string, ComposerRow | undefined>();
+export function claimEdit(id: string, claim: { qid: string; at: number; fill: () => void; done: () => void }) {
+  claims.set(id, claim);
+  settleClaim(id, rowsSeen.get(id));
+}
+/** Called with each row the composer draws. */
+export function settleClaim(id: string, row: ComposerRow | undefined) {
+  rowsSeen.set(id, row);
+  const claim = claims.get(id);
+  if (!claim || (row?.touched ?? 0) < claim.at) return;
+  claims.delete(id);
+  claim.done();
+  if (row?.queue?.editing?.id === claim.qid) claim.fill();
 }
 
 /** A queue command on a message no longer queued: it went, or was deleted, meanwhile. A Mac on 0.1.3 says so only in

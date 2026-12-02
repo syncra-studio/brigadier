@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import { SharedComposer } from "../components/composer/composer";
-import { body, type Draft, isEmpty, plainText, sendMode, swapWords } from "../components/composer/draft";
+import { body, type Draft, inlineFiles, isEmpty, plainText, sendMode, swapWords } from "../components/composer/draft";
 import { asShell, asWords, commandOf, isShell } from "../../../shared/shell";
 import { ComposerField, type ComposerFieldHandle } from "../components/composer/field";
 import { QueueCard } from "../components/composer/queue";
@@ -27,7 +27,7 @@ import { useComposerCommands } from "./commands";
 import { payload, useComposerFiles } from "./files";
 import { NEW_SESSION, sendAsNew, usePutBack } from "./side";
 import { newId } from "./store";
-import { type ComposerRow, editedParts, goneReply, inThread, JUDGED_HOLD_MS, judgedGone, inOrder, liveOps, moveArgs, movedOps, type Op, pushes, type QueuedMessage, queueFailure, queueShown, steerOp, type Sub, toArgs } from "./queued";
+import { claimEdit, type ComposerRow, editedParts, goneReply, inThread, JUDGED_HOLD_MS, judgedGone, inOrder, liveOps, moveArgs, movedOps, type Op, pushes, type QueuedMessage, queueFailure, queueShown, settleClaim, steerOp, type Sub, toArgs } from "./queued";
 export type { ComposerRow };
 import { addArgs, again, answered, discard, draftArgs, go, keep, sendOp, useHanding, useOnItsWay } from "./sent";
 import { useGoingOf } from "./uncertain";
@@ -91,13 +91,14 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
     hadKeyboard = false;
   }, []);
   const kept = row?.queue?.editing;
+  useEffect(() => settleClaim(id, row), [row?.touched]);
   const letGo = useLetGo(kept?.id, editing, field, files, setEmpty);
   // Reopened (or after a restart), the message being edited is in the field again: as last typed if its draft came back.
   useEffect(() => {
     const now = field.current;
     // This composer's own Edit fills the field once answered, above what's typed meanwhile: never claimed here unseen.
     if (!kept || pulling.current || editing.current?.qid === kept.id || !now) return;
-    editing.current = { qid: kept.id, slot: kept.slot, text: kept.text, to: kept.to, shell: kept.shell !== undefined, tiles: kept.parts?.attachmentIds };
+    editing.current = { qid: kept.id, slot: kept.slot, text: kept.text, to: kept.to, shell: kept.shell !== undefined, tiles: [...(kept.parts?.attachmentIds ?? []), ...inlineFiles(kept.parts?.parts ?? [])] };
     if (!isEmpty({ parts: now.parts(), attachmentIds: [] })) return;
     if (kept.to) setTo(kept.to);
     now.set(kept.shell ? asShell([kept.text]) : (kept.parts?.parts ?? asWords([kept.text])));
@@ -195,7 +196,8 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
     onSent?.(cid);
     void go((args) => chipsWritten(id).then(() => run(args)), id, { cid, kind: "send", op: sendOp(id, message, cid, { parts, steer, chips: sub.chips }), draft: sub.draft, chips: sub.chips, at: Date.now() }, sub.rev);
   };
-  const steerQueued = (qid: string) => act(steerOp(items, qid), ["steer", qid]);
+  // One clicked before a Stop never goes, though it waits behind another steer till after it [D373].
+  const steerQueued = (qid: string) => act(steerOp(items, qid), ["steer", qid, "--stops", String(row?.queue?.stops ?? 0)]);
   // What waits behind a command that runs goes after it, as behind a turn.
   const commands = (row?.queue?.running?.length ?? 0) > 0 || live.some((op) => op.kind === "command");
   /** A `!` command, through Rust's queue: at once between turns, else in its turn. Refused, its words come back, under what's typed since. */
@@ -226,10 +228,13 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
     // Its words come into the field only once Rust holds it as edited: one the turn's end is sending is refused, so
     // the field never holds a message that also goes by itself, to be sent a second time.
     act({ kind: "remove", qid }, ["edit", qid], undefined, (reply) => {
-      pulling.current = false;
-      if (!reply.ok || editing.current?.qid === qid) return;
+      if (!reply.ok) return void (pulling.current = false);
+      claimEdit(id, { qid, at: reply.at ?? 0, done: () => void (pulling.current = false), fill: () => fill(reply.slot ?? Math.max(slot, 0)) });
+    });
+    const fill = (slot: number) => {
+      if (editing.current?.qid === qid) return;
       if (editing.current) letGo(editing.current.qid); // back in its slot in Rust's queue
-      editing.current = { qid, slot: Math.max(slot, 0), text: message, to: worker, shell: command !== undefined, tiles: draft?.attachmentIds };
+      editing.current = { qid, slot, text: message, to: worker, shell: command !== undefined, tiles: [...(draft?.attachmentIds ?? []), ...inlineFiles(draft?.parts ?? [])] };
       // One for a worker comes back with its To, as the old app's [D3050].
       if (worker) setTo(worker);
       // Above what was typed while Rust was asked, never over it [D363].
@@ -238,7 +243,7 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
       field.current?.set(blank(typed) ? back : [...back, "\n\n", ...typed]);
       files.restore(draft?.attachmentIds ?? []);
       setEmpty(!message.trim() && blank(typed));
-    });
+    };
   };
 
   // Send as new, from a project session only: ⌥⌘⏎, ⌘-click on Send, or the /new chip in the text [D183, D204].

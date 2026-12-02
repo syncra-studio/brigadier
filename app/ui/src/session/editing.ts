@@ -1,10 +1,10 @@
 import { type RefObject, useEffect, useRef } from "react";
-import { plainText } from "../components/composer/draft";
+import { inlineFiles, plainText } from "../components/composer/draft";
 import type { ComposerFieldHandle } from "../components/composer/field";
 
 /** A queued message pulled back to edit, which Rust keeps meanwhile (`queue.editing`): sending puts it back in its slot
  * under its id, emptying the field puts the original back. */
-export type Pulled = { qid: string; slot: number; text: string; to?: string; shell?: boolean; tiles?: readonly string[] };
+export type Pulled = { qid: string; slot: number; text: string; to?: string; shell?: boolean; /** Its files, tiles and chips. */ tiles?: readonly string[] };
 
 /** Rust holds `kept` as edited no more: put back or sent from another client. Answers `letGo`, for an Edit too, which puts
  * the one before back: the field's copy isn't that message now, so it goes if it's as it came, else it stays as a new
@@ -14,8 +14,9 @@ export function useLetGo(kept: string | undefined, editing: RefObject<Pulled | n
     const pulled = editing.current;
     if (pulled?.qid !== qid) return;
     editing.current = null;
-    const words = plainText(field.current?.parts() ?? []).replace(/^!/, pulled.shell ? "" : "!");
-    if (words !== pulled.text || files.tileIds.some((tile) => !pulled.tiles?.includes(tile))) return;
+    const parts = field.current?.parts() ?? [];
+    const words = plainText(parts).replace(/^!/, pulled.shell ? "" : "!");
+    if (words !== pulled.text || [...files.tileIds, ...inlineFiles(parts)].some((tile) => !pulled.tiles?.includes(tile))) return;
     field.current?.set([]);
     files.sent();
     setEmpty(true);

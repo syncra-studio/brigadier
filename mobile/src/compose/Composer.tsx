@@ -232,7 +232,7 @@ export function Composer({ id }: { id: string }) {
     return undefined;
   };
   const { act, steerQueued, edit, submit, toAgain, toEdit, toDiscard, stop, resume, move, letGo } = sendActions({ id, mac, row, live, connected, worker, to, toWorker, toSending, toGone, inProject, running, canSteer, commands, paused, items, editing, lost, textOf, readyNow, tilesNow, partsNow, fieldParts, setField, waitsFor, words$, setOps, setError, setPowerError, sign, setToSending, setTo, setStopping });
-  useKeptGone(kept?.id, letGo);
+  useKeptGone(id, row, letGo);
   const resuming = live.some((op) => op.kind === "resume");
   const stuck = row?.queue?.items.find((each) => each.error);
   /** Typed: kept as the draft; emptied while a queued message was pulled back, that message goes back to its place. */

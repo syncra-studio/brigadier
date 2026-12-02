@@ -34,6 +34,9 @@ export function plainText(parts: Draft["parts"]): string {
   return parts.map((part) => (typeof part === "string" ? part : "label" in part ? part.label : "")).join("");
 }
 
+/** The files a draft's chips hold in its text (an image, a long paste): words read as nothing for them. */
+export const inlineFiles = (parts: Draft["parts"]): string[] => parts.flatMap((part) => (typeof part !== "string" && "attachmentId" in part ? [part.attachmentId] : []));
+
 /** `parts` with the words `was` in them now `now`, nothing left of them when that's empty; null when they aren't there. */
 export function swapWords(parts: Draft["parts"], was: string, now: string): Draft["parts"] | null {
   const at = parts.findIndex((part) => typeof part === "string" && part.includes(was));

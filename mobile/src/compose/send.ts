@@ -2,10 +2,10 @@
 import type { Dispatch, RefObject, SetStateAction } from "react";
 import { Alert } from "react-native";
 import type { Chip as PanelChip } from "../../../app/shared/chips";
-import { body, type Draft, isEmpty, payload, plainText, sendMode } from "../../../app/shared/draft";
+import { body, type Draft, inlineFiles, isEmpty, payload, plainText, sendMode } from "../../../app/shared/draft";
 import { withChips } from "../../../app/shared/chips";
 import { sessionId, sideArgs } from "../../../app/shared/session/side";
-import { editedParts, goneReply, inOrder, moveArgs, movedOps, type QueuedMessage, queueFailure, steerOp, toArgs } from "../../../app/shared/session/queued";
+import { claimEdit, editedParts, goneReply, inOrder, moveArgs, movedOps, type QueuedMessage, queueFailure, steerOp, toArgs } from "../../../app/shared/session/queued";
 import { pausedWords } from "../../../app/shared/session/composer";
 import { failure } from "../../../app/shared/session/run";
 import { addArgs, draftArgs, sendOp } from "../../../app/shared/session/sent";
@@ -90,7 +90,7 @@ export function sendActions({ id, mac, row, live, connected, worker, to, toWorke
     const pulled = editing.get();
     if (pulled?.qid !== qid) return;
     editing.set(null);
-    if (plainText(partsNow()) === pulled.text && tilesNow().length === 0) setField([]);
+    if (plainText(partsNow()) === pulled.text && tilesNow().length === 0 && inlineFiles(partsNow()).length === 0) setField([]);
   };
   /** Empties the field for a message that's going, and answers the queued message it was edited from. */
   const take = () => {
@@ -112,7 +112,13 @@ export function sendActions({ id, mac, row, live, connected, worker, to, toWorke
     void sending.go((args) => waitingChips.written(id).then(() => run(args)), id, { cid, kind: "send", op: sendOp(id, message, cid, { parts, steer, chips: sub.chips }), draft: sub.draft, chips: sub.chips, at: Date.now() }, sub.rev);
     if (pulled) act({ kind: "remove", qid: pulled.qid }, ["remove", pulled.qid]);
   };
-  const steerQueued = (qid: string) => act(steerOp(items, qid), ["steer", qid]);
+  /** A Mac before 0.1.4 refuses the new form from the phone ("Not from the phone"): `old`, then, as it took it. */
+  const newer = (fail?: (reply: Record<string, any>) => void, old?: () => void) => (reply: Record<string, any>) => (old && reply.error === "Not from the phone" ? old() : fail?.(reply));
+  // One tapped before a Stop never goes, though it waits behind another steer till after it [D373].
+  const steerQueued = (qid: string) => {
+    const op = steerOp(items, qid);
+    act(op, ["steer", qid, "--stops", String(row?.queue?.stops ?? 0)], newer(undefined, () => act(op, ["steer", qid])));
+  };
   const edit = (qid: string) => {
     // One Rust may not hold goes from there, its words above what's typed, as a new message [D363].
     const mine = lost(qid);
@@ -126,16 +132,19 @@ export function sendActions({ id, mac, row, live, connected, worker, to, toWorke
     // Its words come into the field only once Rust holds it as edited: one the turn's end is sending is refused, so
     // the field never holds a message that also goes by itself, to be sent a second time.
     act({ kind: "remove", qid }, ["edit", qid], undefined, (reply) => {
-      pulling.delete(id);
-      if (!reply.ok || editing.get()?.qid === qid) return;
+      if (!reply.ok) return void pulling.delete(id);
+      claimEdit(id, { qid, at: reply.at ?? 0, done: () => void pulling.delete(id), fill: () => fill(reply.slot ?? Math.max(slot, 0)) });
+    });
+    const fill = (slot: number) => {
+      if (editing.get()?.qid === qid) return;
       // The one being edited before is back in its slot in Rust's queue.
       const before = editing.get();
       if (before) letGo(before.qid);
-      editing.set({ qid, slot: Math.max(slot, 0), text: message });
+      editing.set({ qid, slot, text: message });
       // Above what was typed while the Mac was asked, never over it [D363].
       const typed = partsNow();
       setField(isEmpty({ parts: typed, attachmentIds: [] }) ? parts : [...parts, "\n\n", ...typed]);
-    });
+    };
   };
   /** Sends the field as it is now; `chosen`, the paused queue's answer, read again from the field when it comes. */
   const submit = (other: boolean, chosen?: "now" | "queue"): void => {
@@ -346,10 +355,13 @@ export function sendActions({ id, mac, row, live, connected, worker, to, toWorke
   const resume = () => act({ kind: "resume", qid: "" }, ["resume"]);
   /** `order`: the rows as the card shows them, a move before still on its way, which `to` counts in. */
   const move = (qid: string, to: number, order: readonly QueuedMessage[] = items) => {
-    // shortcut: by slot alone, since a Mac on an older build refuses a named row from the phone; name it (`true`) once 0.1.3 Macs are gone.
-    const args = moveArgs(order, live, qid, to, false);
+    // Named by the row it lands before, which holds its place though the turn's end took the first meanwhile.
+    const [named, bySlot] = [moveArgs(order, live, qid, to, true), moveArgs(order, live, qid, to, false)];
     setOps((now) => movedOps(now, order, qid, to));
-    return new Promise<void>((resolve, reject) => act({ kind: "move", qid, done: resolve }, args, reject));
+    return new Promise<void>((resolve, reject) => {
+      const op = { kind: "move" as const, qid, done: resolve };
+      act(op, named, newer(reject, named.length > bySlot.length ? () => act(op, bySlot, reject) : undefined));
+    });
   };
   return { act, steerQueued, edit, submit, toAgain, toEdit, toDiscard, stop, resume, move, letGo };
 }

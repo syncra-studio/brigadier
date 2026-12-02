@@ -7,6 +7,7 @@ import { Comment, FileDocument, FileImage, Paperclip, Sparkles, Terminal, Warnin
 import { XCircle } from "../../../app/ui/src/landing/icons";
 import { absolute } from "../../../app/shared/files";
 import type { Going } from "../../../app/shared/session/uncertain";
+import { type ComposerRow, settleClaim } from "../../../app/shared/session/queued";
 import { baseName, COMPOSER_WORDS, failedWords, kindOf, waitingFor } from "../../../app/shared/session/composer";
 import { macNow } from "../link";
 import { computers } from "../mac/mac";
@@ -52,8 +53,11 @@ export function partsOf(words: string, chips: readonly Named[]): Draft["parts"] 
 /** A reply lost with the link: what it asked may have been done. */
 export const lostReply = (reply: Record<string, any>) => reply.error === "closed" || reply.error === "disconnected";
 /** The failure that came last of `errors`, each a source's own; once it's cleared, any other still there. */
-/** Rust holds `kept` as edited no more: put back or sent from another device. `letGo` is told the one it held. */
-export function useKeptGone(kept: string | undefined, letGo: (qid: string) => void) {
+/** Rust holds `kept` as edited no more: put back or sent from another device. `letGo` is told the one it held. Each
+ * row settles an Edit Rust answered (`claimEdit`). */
+export function useKeptGone(id: string, row: ComposerRow | undefined, letGo: (qid: string) => void) {
+  const kept = row?.queue?.editing?.id;
+  useEffect(() => settleClaim(id, row), [row?.touched]);
   const was = useRef(kept);
   useEffect(() => {
     if (was.current && was.current !== kept) letGo(was.current);

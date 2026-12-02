@@ -212,7 +212,7 @@ fn missing(what: &str) -> io::Error {
 }
 
 /// `queue <id> add <text> --qid Q [--at N] [--to W | --shell] | move <qid> <to> [<before qid>] | remove <qid> | edit <qid> |
-/// restore | steer <qid> | resume | background <command id>`. Each answers the folder's time after
+/// restore | steer <qid> [--stops N] | resume | background <command id>`. Each answers the folder's time after
 /// its write, which the row reaches once it shows the change [D30].
 pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
     let id = arg(args, 1)?;
@@ -330,19 +330,20 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
                 return Ok(json!({"ok": true, "gone": true}));
             }
         }
+        // Answers the slot it's taken from, which a send of the one before may have moved.
         "edit" => {
             let qid = qid()?;
-            let there = change(&dir, |q| {
+            let slot = change(&dir, |q| {
                 // The turn's end sent it first: nothing is pulled, and what's being edited stays.
                 let held = q.editing.as_ref().is_some_and(|e| e.id == qid);
                 if !held && !q.items.iter().any(|i| i.id == qid) {
-                    return Ok(false);
+                    return Ok(None);
                 }
                 restore(q);
                 let ended = |i: &Item| i.shell.as_deref() == Some("ended");
-                let slot = q.items.iter().position(|i| i.id == qid && !ended(i));
-                let item = q.items.remove(slot.ok_or_else(|| missing(&qid))?);
-                let slot = slot.unwrap_or(0);
+                let slot = (q.items.iter().position(|i| i.id == qid && !ended(i)))
+                    .ok_or_else(|| missing(&qid))?;
+                let item = q.items.remove(slot);
                 q.editing = Some(Editing {
                     id: item.id,
                     text: item.text,
@@ -352,11 +353,10 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
                     to: item.to,
                     shell: item.shell,
                 });
-                Ok(true)
+                Ok(Some(slot))
             })?;
-            if !there {
-                return Ok(gone(&qid));
-            }
+            let reply = slot.map(|n| json!({"ok": true, "at": index::touched(&dir), "slot": n}));
+            return Ok(reply.unwrap_or_else(|| gone(&qid)));
         }
         "restore" => change(&dir, |q| {
             restore(q);
@@ -364,7 +364,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
         })?,
         // Into the running turn under its queued id: gone from the queue once the log has it.
         "steer" => {
-            if let Some(reply) = push::steer(data, id, &dir, &qid()?)? {
+            if let Some(reply) = push::steer(data, id, &dir, &qid()?, args)? {
                 return Ok(reply);
             }
         }

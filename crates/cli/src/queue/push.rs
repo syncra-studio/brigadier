@@ -23,24 +23,32 @@ pub(super) fn passing(reply: &Value) -> bool {
     reply["error"].as_str().is_some_and(|e| busy.contains(&e))
 }
 
-/// How long a push between states is tried for: answered within the phone's 30 s deadline.
-const WAIT: Duration = Duration::from_secs(20);
+/// When a push between states is answered by: within the phone's 30 s deadline.
+const WAIT: Duration = Duration::from_secs(28);
+/// A try's longest: one that starts a turn waits for its agent's start (`owner::call`'s spawn).
+const TRY: Duration = Duration::from_secs(20);
 
 /// `queue <id> steer <qid>`, under its queued id: gone from the queue once the log has it. Between
 /// states nothing takes it yet: it's tried again a second apart, the lock let go between, as the
-/// judge's is. A Stop since its first try ends it, a Resume after it too; still refused, it stays
-/// queued, and its refusal is answered. With no turn it starts one, so never beside a `!` command.
-pub(super) fn steer(data: &Path, id: &str, dir: &Path, qid: &str) -> io::Result<Option<Value>> {
+/// judge's is. A Stop since it was clicked (`--stops`, those its row showed) or its first try ends
+/// it, a Resume after it too; still refused, it stays queued, and its refusal is answered. With no
+/// turn it starts one, so never beside a `!` command.
+pub(super) fn steer(
+    data: &Path,
+    id: &str,
+    dir: &Path,
+    qid: &str,
+    args: &[String],
+) -> io::Result<Option<Value>> {
     let start = Instant::now();
-    let mut stops = None;
+    let (mut stops, mut tried) = (flag(args, "--stops").and_then(|n| n.parse().ok()), false);
     loop {
         let (reply, went) = change(dir, |q| {
             if !q.items.iter().any(|i| i.id == qid) {
                 return Ok((gone(qid), false));
             }
-            let again = stops.is_some();
             let first = *stops.get_or_insert(q.stops);
-            if again && (q.paused || q.stopping || q.stops != first) {
+            if q.stops != first || tried && (q.paused || q.stopping) {
                 return Ok((json!({"ok": false, "error": "paused"}), false));
             }
             let item = (q.items.iter())
@@ -69,10 +77,11 @@ pub(super) fn steer(data: &Path, id: &str, dir: &Path, qid: &str) -> io::Result<
             }
             Ok((reply, went))
         })?;
+        tried = true;
         if went {
             return Ok(None);
         }
-        if !passing(&reply) || start.elapsed() + Duration::from_secs(1) > WAIT {
+        if !passing(&reply) || start.elapsed() + Duration::from_secs(1) + TRY > WAIT {
             return Ok(Some(reply));
         }
         thread::sleep(Duration::from_secs(1));
