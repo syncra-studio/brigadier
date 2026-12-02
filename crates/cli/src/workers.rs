@@ -3,8 +3,7 @@
 //! fixed line. A start is reserved under its family's lock and made off the caller's turn, so it
 //! never blocks; the daemon's pass makes any reservation a restart cut short, under the same id
 //! [D54]. Its result is written by Rust when its task ends and goes to the parent once (`result`).
-//! A worker merges its own branch into its parent's with plain git, as its brief tells it, and its
-//! result says whether it did; Brigadier has no merge [D3003].
+//! A worker merges its own branch into its parent's with plain git; Brigadier has no merge [D3003].
 
 mod asks;
 pub(crate) mod brief;
