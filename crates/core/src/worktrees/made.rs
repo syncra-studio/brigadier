@@ -2,7 +2,7 @@
 //! short in between is undone in full, and git makes it only if it isn't there, its reflog line a
 //! token of this create's own, for undo to know it by and leave any other branch of that name.
 
-use super::{err, git};
+use super::{err, git, read};
 use std::io;
 use std::path::Path;
 
@@ -45,4 +45,9 @@ pub(super) fn ours(repo: &Path, branch: &str, made: Option<&str>) -> io::Result<
             "Brigadier couldn't tell whether it made the branch {branch}."
         )),
     }
+}
+
+/// Whether the session has a worktree made in full.
+pub(crate) fn made(dir: &Path) -> bool {
+    matches!(read(dir), Ok(Some(owned)) if !owned.failed)
 }

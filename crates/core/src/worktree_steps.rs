@@ -62,6 +62,23 @@ pub fn finish_build(dir: &Path, shared: usize) -> io::Result<()> {
     write_atomic(&dir.join(RECORD), &serde_json::to_vec(&setup)?)
 }
 
+/// A build step left running by a start cut short, under the session's lock: failed, interrupted.
+pub fn cut_build(dir: &Path) -> io::Result<()> {
+    let Some(mut setup) = read(dir) else {
+        return Ok(());
+    };
+    let steps = setup["steps"].as_array_mut().unwrap();
+    let cut = |s: &&mut Value| s["kind"] == "build" && s["state"] == "running";
+    if !steps.iter_mut().any(|s| cut(&s)) {
+        return Ok(());
+    }
+    for s in steps.iter_mut().filter(cut) {
+        s["state"] = "failed".into();
+        s["interrupted"] = true.into();
+    }
+    write_atomic(&dir.join(RECORD), &serde_json::to_vec(&setup)?)
+}
+
 pub fn read(dir: &Path) -> Option<Value> {
     serde_json::from_slice::<Value>(&fs::read(dir.join(RECORD)).ok()?)
         .ok()

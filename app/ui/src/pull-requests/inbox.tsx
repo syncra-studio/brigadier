@@ -56,9 +56,9 @@ export function PrInbox({ tab }: { tab?: InboxTab }) {
   const set = (next: Partial<Filters>) => setFilters({ ...filters, ...next });
   const [view, setView] = useStored<View>("pullRequests.view", "detailed");
   const pinnedRows = pinned.use();
-  // A kept Merged, from before the state was Open or Closed, reads as Open.
-  const state: State = filters.state === "closed" ? "closed" : "open";
   const show = filters.show ?? "all";
+  // Merged PRs live under Closed: a kept Merged state, from before Open or Closed, and Show's Recently merged read as Closed.
+  const state: State = filters.state === "closed" || (filters.state as string) === "merged" || show === "merged" ? "closed" : "open";
   const scopes = useScopes();
   const words = useSettled(filters.words.trim());
   // A kept pick that's gone (a project removed, an account signed out) reads as all.

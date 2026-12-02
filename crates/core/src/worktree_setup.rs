@@ -8,7 +8,7 @@ mod steps;
 use std::fs::{self, File};
 use std::io::{self, Read, Seek, SeekFrom};
 use std::path::Path;
-pub use steps::{Startup, begin, begin_build, finish, finish_build};
+pub use steps::{Startup, begin, begin_build, cut_build, finish, finish_build};
 
 /// Each script's record in its holder's folder: handed over with the worktree, cleared to run again.
 pub const SCRIPT_FILES: [&str; 6] = [

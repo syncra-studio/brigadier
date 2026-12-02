@@ -73,6 +73,7 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
   const [stopError, setStopError] = useState<string | null>(null);
   // A queued message pulled back to edit, which Rust keeps meanwhile (`queue.editing`): sending puts it back in its slot under its id, emptying the field puts the original back.
   const editing = useRef<{ qid: string; slot: number; text: string; to?: string; shell?: boolean } | null>(null);
+  const editAsked = useRef(false);
   // A send into the paused queue, asked about first; its words stay in the field meanwhile.
   const [asking, setAsking] = useState<string | null>(null);
   // What waits above the field for the agent, and the chips the message being asked about carries [D1040].
@@ -209,6 +210,9 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
     // One Rust may not hold goes from there, its words above what's typed, as a new message [D363].
     const mine = lost(qid);
     if (mine) return discard(run, id, mine, true);
+    // One at a time: Rust holds one as edited, and a second puts the first back in the queue, to be sent from there.
+    if (editAsked.current) return;
+    editAsked.current = true;
     const slot = items.findIndex((each) => each.id === qid);
     const message = text(qid);
     const item = row?.queue?.items.find((each) => each.id === qid);
@@ -216,13 +220,17 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
     // Its words come into the field only once Rust holds it as edited: one already on its way (the turn's end sends it)
     // is refused, so it can't be sent a second time from the field; it went, so no error either.
     act({ kind: "remove", qid }, ["edit", qid], (reply) => String(reply.message ?? "").startsWith("no queued message") && setError(null), (reply) => {
+      editAsked.current = false;
       if (!reply.ok) return;
       editing.current = { qid, slot: Math.max(slot, 0), text: message, to: worker, shell: command !== undefined };
       // One for a worker comes back with its To, as the old app's [D3050].
       if (worker) setTo(worker);
-      field.current?.set(editedParts(item, message));
+      // Above what was typed while Rust answered, never over it [D363].
+      const typedNow = field.current?.parts() ?? [];
+      const blank = isEmpty({ parts: typedNow, attachmentIds: [] });
+      field.current?.set(blank ? editedParts(item, message) : [...editedParts(item, message), "\n\n", ...typedNow]);
       files.restore(draft?.attachmentIds ?? []);
-      setEmpty(!message.trim());
+      setEmpty(!message.trim() && blank);
     });
   };
 

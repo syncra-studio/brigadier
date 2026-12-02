@@ -90,6 +90,7 @@ fn found(path: &Path, repo: &Path, picks: &[String], names: &[&str]) -> io::Resu
         .filter_map(|rel| rel.strip_suffix('/'))
         .filter(|rel| rel.rsplit('/').next().is_some_and(|n| names.contains(&n)))
         .filter(|rel| !repo_inside(&path.join(rel), &[]))
+        .filter(|rel| seed::made_by_tool(&path.join(rel)))
         .collect();
     if !found.is_empty() {
         let copied = copy::selected(repo, picks)?;

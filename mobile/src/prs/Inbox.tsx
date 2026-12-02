@@ -43,8 +43,11 @@ export function PrInbox({ onChat }: { onChat: (id: string, title: string) => voi
 function InboxBody({ pc, onChat }: { pc: string; onChat: (id: string, title: string) => void }) {
   const { run } = forMac(pc);
   const [scopes, setScopes] = useState<Scopes | null>(null);
-  const [state, setState] = useState("open");
+  const [picked, setState] = useState("open");
   const [show, setShow] = useState("all");
+  // Merged PRs live under Closed, so Recently merged reads as Closed; Open leaves it.
+  const state = show === "merged" ? "closed" : picked;
+  const pickState = (next: string) => (setState(next), next === "open" && show === "merged" && setShow("all"));
   const [project, setProject] = useState("");
   const [account, setAccount] = useState("");
   const [words, setWords] = useState("");
@@ -108,7 +111,7 @@ function InboxBody({ pc, onChat }: { pc: string; onChat: (id: string, title: str
     <PrDetail key={target} id="@" target={target} onUrl={setUrl} onAsk={setAsking} />
   </>;
   return <>
-    <Segmented label="Pull request state" value={state} options={[{ value: "open", label: "Open" }, { value: "closed", label: "Closed" }]} onChange={setState} />
+    <Segmented label="Pull request state" value={state} options={[{ value: "open", label: "Open" }, { value: "closed", label: "Closed" }]} onChange={pickState} />
     <Field label="Search or paste a pull request link" value={words} onChange={setWords} />
     {pastedRef(words) ? <Action title="Open pull request" onPress={() => setTarget(pastedRef(words))} /> : null}
     <Select label="Show pull requests" value={show} options={[{ value: "all", label: "Everything" }, { value: "pinned", label: "Pinned" }, ...SECTIONS]} onChange={setShow} />
