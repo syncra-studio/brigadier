@@ -41,7 +41,8 @@ pub(super) fn run(
     if s.pid != 0 {
         asks::gate(data, me, s.pid, rows, here)?;
     }
-    if s.window != 0 && !s.snapshot.is_empty() {
+    // A page the lane read is read again at the end, in its own numbers; it needs no baseline.
+    if s.window != 0 && !s.snapshot.is_empty() && s.page.is_none() {
         baseline(data, &mut s, here);
         lock(&SESSIONS).insert(me.to_string(), s);
     }
@@ -82,6 +83,14 @@ pub(super) fn run(
     // A level lowered meanwhile and a no: nothing of the app is read.
     if s.window == 0 || s.snapshot.is_empty() || asks::shut(data, me, s.pid) {
         return Ok(lines.join("\n"));
+    }
+    if s.page.is_some() {
+        let now = match super::lane::read(data, me, &mut s, here) {
+            Ok(page) => format!("Now:\n{page}"),
+            Err(e) => format!("The page couldn't be read after it: {e}"),
+        };
+        lock(&SESSIONS).insert(me.to_string(), s);
+        return Ok(format!("{}\n{now}", lines.join("\n")));
     }
     let (seen, diff) = changes(data, me, &mut s, here);
     let verdict: String = match seen {
