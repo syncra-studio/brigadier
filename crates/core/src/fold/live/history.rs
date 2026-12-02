@@ -24,7 +24,9 @@ pub(super) fn note_jobs(dir: &Path, now: &[Job]) -> bool {
         let lines: Vec<String> = (now.iter().filter(|j| !was.contains(j)))
             .map(|j| {
                 let started = procs::wall_us(j.start_us) / 1000;
-                serde_json::json!({"pid": j.pid, "start_us": j.start_us, "label": j.label, "started": started})
+                // As its row's name (`jobName` in app/shared/rows.ts).
+                let label = if j.copy.is_empty() { j.label.as_str() } else { "Brigadier test copy" };
+                serde_json::json!({"pid": j.pid, "start_us": j.start_us, "label": label, "started": started})
             })
             .chain(
                 (was.iter().filter(|j| {
