@@ -218,7 +218,7 @@ fn left_running(
     };
     let found: Vec<&procs::Proc> = mine.iter().filter(|p| born(p)).collect();
     let pids: BTreeSet<i32> = found.iter().map(|p| p.pid).collect();
-    let mut tops: Vec<&procs::Proc> = (found.into_iter())
+    let mut tops: Vec<&procs::Proc> = (found.iter().copied())
         .filter(|p| !pids.contains(&p.ppid))
         .collect();
     // One row a task, two started at once each their own: its own process, born before a hook that
@@ -260,11 +260,30 @@ fn left_running(
             copy,
         });
     }
+    // A copy's daemon its app started is in the app's tree: the copy's Stop takes it too. Its
+    // earliest process, its daemon, names it, so a host's end leaves its history one run.
+    if !copies.is_empty() {
+        let brigadier = |pid: i32| (all.iter().find(|q| q.pid == pid)).and_then(copy_of);
+        let inner = found
+            .iter()
+            .filter(|p| pids.contains(&p.ppid) && brigadier(p.ppid).is_none());
+        for p in inner {
+            if let Some(&i) = copy_of(p).and_then(|d| copies.get(&d)) {
+                left[i].copy.push((p.pid, p.start_us));
+            }
+        }
+        for j in left.iter_mut().filter(|j| j.copy.len() > 1) {
+            j.copy.sort_by_key(|&(_, s)| s);
+            (j.pid, j.start_us) = j.copy[0];
+            j.label = label(all, j.pid);
+        }
+    }
     left
 }
 
 /// The data folder of a Brigadier daemon or host `shared` left in: a test copy's. A host's first
 /// argument is its session's folder in it; a daemon, and what a host starts, carry BRIGADIER_DATA.
+/// One with neither isn't folded: nothing tells whose it is.
 fn copy_of(p: &procs::Proc) -> Option<std::path::PathBuf> {
     let exe = procs::exe(p.pid)?;
     let name = exe.file_stem().and_then(|n| n.to_str());
@@ -278,7 +297,7 @@ fn copy_of(p: &procs::Proc) -> Option<std::path::PathBuf> {
         .map(Path::new))
     .and_then(|s| s.parent()?.parent());
     let data = env.iter().find_map(|v| v.strip_prefix("BRIGADIER_DATA="));
-    Some(host.or(data.map(Path::new)).unwrap_or(Path::new("")).into())
+    host.or(data.map(Path::new)).map(Path::to_path_buf)
 }
 
 /// Windows: one whose parent Cygwin's exec left gone walks up through the group leader it was put

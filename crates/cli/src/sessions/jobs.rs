@@ -18,16 +18,19 @@ pub(super) fn stop(
     pid: i32,
     start: u64,
 ) -> io::Result<Value> {
-    // One already gone is stopped.
-    if procs::same(pid, start).is_none() {
+    let left = fold::live(f, fold::Owner::Alive, &spec.dir, &procs::all()).left;
+    // A test copy's by any of its processes; one already gone is stopped.
+    let named =
+        |j: &&fold::Job| (j.pid, j.start_us) == (pid, start) || j.copy.contains(&(pid, start));
+    let job = left.iter().find(named);
+    if job.is_none() && procs::same(pid, start).is_none() {
         return Ok(json!({"ok": true}));
     }
-    let left = fold::live(f, fold::Owner::Alive, &spec.dir, &procs::all()).left;
-    let job = (left.iter()).find(|j| (j.pid, j.start_us) == (pid, start));
     let tell = || tell(data, &spec.id, job, None);
     let roots = (job.filter(|j| !j.copy.is_empty())).map_or(vec![(pid, start)], |j| j.copy.clone());
     let why = match core::background::end(&spec.dir, f, Some(&roots), tell) {
         Some(alive) if alive.is_empty() => {
+            let (pid, start) = job.map_or((pid, start), |j| (j.pid, j.start_us));
             fold::note_stop(&spec.dir, pid, start);
             return Ok(json!({"ok": true}));
         }
