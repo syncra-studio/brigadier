@@ -15,7 +15,6 @@ import {
   useState,
 } from "react";
 import { flushSync } from "react-dom";
-
 import { ChevronLeft, ChevronRight, Download, Minus, Plus, X } from "../icons";
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuTrigger } from "./context-menu";
 import { cx } from "./cx";
