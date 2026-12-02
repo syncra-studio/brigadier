@@ -6,7 +6,7 @@ import Security
 /// Curve25519_SHA256_ChachaPoly to the key N, info "brigadier/push/v1" + the device id. Shared by the app, which makes
 /// N, and the notification extension, which opens each push; only Apple's CryptoKit (D74).
 struct Sealed {
-    /// The session's title, its kind ("needs", "done" or "failed"), its id, the Mac's counter and the Mac's id.
+    /// The session's title, its kind ("needs", "done", "failed", or words shown as they are), its id, the Mac's counter and the Mac's id.
     struct Note: Decodable {
         let t: String
         let k: String

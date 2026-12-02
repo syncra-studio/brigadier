@@ -130,9 +130,11 @@ pub(super) fn pass(s: &mut State, data: &Path, rows: &BTreeMap<String, Value>) {
     for row in &new {
         let id = row["id"].as_str().unwrap_or("");
         let kind = match row["notice"]["kind"].as_str() {
-            Some("done") => "done",
-            Some("failed") => "failed",
-            _ => "needs",
+            Some("done") => "done".into(),
+            // A phone shows a kind it has no words for as it is, so every phone shows the limit's words.
+            Some("failed") if row["state"] == "limited" => limited(row, now_ms()),
+            Some("failed") => "failed".into(),
+            _ => "needs".into(),
         };
         let title: String = row["title"]
             .as_str()
@@ -201,6 +203,26 @@ pub(super) fn answer(s: &mut State, bytes: &[u8]) {
     s.push.last = Some(answer);
 }
 
+/// A stop at a usage limit as the desktop's notice says it (app/shared/rows.ts statusWords): when
+/// it carries on by itself, else when the limit resets. shortcut: not why it won't carry on.
+fn limited(row: &Value, now: u64) -> String {
+    let at = |ms: u64| {
+        let tm = brigadier_core::os::local_time((ms / 1000) as i64);
+        format!("{:02}:{:02}", tm.tm_hour, tm.tm_min)
+    };
+    match (row["reset"]["due"].as_u64(), row["resets"].as_u64()) {
+        (Some(due), _) => format!("Usage limit · carries on at {}", at(due)),
+        (None, Some(resets)) if resets > now => format!("Usage limit · resets {}", at(resets)),
+        _ => "Usage limit".into(),
+    }
+}
+
+fn now_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as u64)
+}
+
 /// A note's counter: unix ms, or one past the last when that isn't later (two notes in one ms, a
 /// clock set back), kept in `remote/push-n` so it only grows across restarts too. The phone's
 /// extension takes a counter at or below the last it opened for a replay.
@@ -209,12 +231,29 @@ fn counter(data: &Path) -> u64 {
     let last = std::fs::read_to_string(&path)
         .ok()
         .and_then(|n| n.parse().ok());
-    let now = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_millis() as u64);
+    let now = now_ms();
     let n = last.map_or(now, |last: u64| now.max(last + 1));
     if let Err(e) = brigadier_core::write_atomic(&path, n.to_string().as_bytes()) {
         eprintln!("brigadierd: push: the counter: {e}");
     }
     n
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_limit_says_when_it_carries_on_or_resets() {
+        let words = |row: Value| limited(&row, 1_000);
+        assert!(
+            words(json!({"reset": {"due": 5_000}, "resets": 2_000}))
+                .starts_with("Usage limit · carries on at ")
+        );
+        assert!(
+            words(json!({"reset": null, "resets": 2_000})).starts_with("Usage limit · resets ")
+        );
+        assert_eq!(words(json!({"resets": 500})), "Usage limit");
+        assert_eq!(words(json!({})), "Usage limit");
+    }
 }
