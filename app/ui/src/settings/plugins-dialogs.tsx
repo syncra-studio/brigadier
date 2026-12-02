@@ -48,7 +48,10 @@ function PluginDialog({ onClose, title, description, slot, children }: { onClose
   );
 }
 
-/** One env value or header: its name, and its value hidden as it's typed. Values go to Brigadier's Keychain item, names to the library. */
+/** Where plugin values are kept: the Keychain on a Mac, DPAPI or the Secret Service elsewhere. */
+const VAULT = window.brigadier?.platform === "darwin" ? "Brigadier's Keychain item" : "your system's secure storage";
+
+/** One env value or header: its name, and its value hidden as it's typed. Values go to the system's secure storage, names to the library. */
 type ValueRow = { id: number; name: string; value: string };
 /** The Add form as filled so far. */
 export type AddForm = { kind: "skill" | "server"; remote: boolean; name: string; url: string; command: string; values: ValueRow[]; folder: string | null; from?: { source: string; skill: string } };
@@ -105,7 +108,7 @@ export function AddDialog({
     const draft = draftOf(form);
     const names = Object.keys("env" in draft ? draft.env : {});
     const line = local
-      ? `Your agents start ${form.command.trim()} on this computer, with your permissions, in the projects you pick.${names.length ? ` With ${names.join(", ")} set; their values stay in Brigadier's Keychain item.` : ""}`
+      ? `Your agents start ${form.command.trim()} on this computer, with your permissions, in the projects you pick.${names.length ? ` With ${names.join(", ")} set; their values stay in ${VAULT}.` : ""}`
       : "Every agent gets it, in the projects you pick.";
     // Its maker's mark only from its own address, command or package: anyone can name a server "linear" [D437].
     const mark = first?.mark ?? { detail: form.kind === "skill" ? "" : form.remote ? form.url : form.command };
@@ -222,7 +225,7 @@ function ValueRows({ label, rows, onChange }: { label: "Headers" | "Environment"
           <Plus />
           Add a {one}
         </Button>
-        <p className="text-xs text-faint-foreground">Values stay in Brigadier's Keychain item; the library keeps only their names.</p>
+        <p className="text-xs text-faint-foreground">Values stay in {VAULT}; the library keeps only their names.</p>
       </div>
     </div>
   );
