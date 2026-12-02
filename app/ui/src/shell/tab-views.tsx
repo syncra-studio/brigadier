@@ -67,7 +67,7 @@ function NewTab({ owner, tab, archived, active }: { owner: string; tab: Tab; arc
             <button type="button" disabled={archived} onClick={() => replaceTab(owner, tab.id, "terminal")} className={TOOL}>
               <span className={TOP}>
                 <Dock className={ICON} />
-                <Kbd>{keysOf("terminal")[1]}</Kbd>
+                <Kbd>{keysOf("terminal")[0]}</Kbd>
               </span>
               <span className={LABEL}>Terminal</span>
             </button>
@@ -76,6 +76,7 @@ function NewTab({ owner, tab, archived, active }: { owner: string; tab: Tab; arc
             <button type="button" disabled={archived} onClick={() => replaceTab(owner, tab.id, "note", newId())} className={TOOL}>
               <span className={TOP}>
                 <StickyNote className={ICON} />
+                <Kbd>{keysOf("new-note")[0]}</Kbd>
               </span>
               <span className={LABEL}>New note</span>
             </button>
