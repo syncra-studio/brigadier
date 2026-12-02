@@ -1,6 +1,7 @@
 //! A queued message the user pushes: into the turn that runs, or as the next one where none does.
 
 use super::*;
+use std::time::{Duration, Instant};
 
 /// What a command on a message no longer queued answers: it went, or was deleted, meanwhile, which
 /// is nothing to show the user. Not ok, so a client that doesn't know `gone` takes it as before.
@@ -9,22 +10,37 @@ pub(super) fn gone(qid: &str) -> Value {
 }
 
 /// Whether a refusal only says the session is between states (a turn not begun yet, a summary, a
-/// switch or restart under way): it passes by itself, so it's tried again and never shown.
+/// switch or restart under way, an agent that just exited): it passes by itself, so it's tried
+/// again and never shown.
 pub(super) fn passing(reply: &Value) -> bool {
-    let busy = ["not_running", "busy", "changed", "busy: a turn is running"];
+    let busy = [
+        "not_running",
+        "busy",
+        "changed",
+        "busy: a turn is running",
+        "no_child",
+    ];
     reply["error"].as_str().is_some_and(|e| busy.contains(&e))
 }
 
+/// How long a push between states is tried for: answered within the phone's 30 s deadline.
+const WAIT: Duration = Duration::from_secs(20);
+
 /// `queue <id> steer <qid>`, under its queued id: gone from the queue once the log has it. Between
 /// states nothing takes it yet: it's tried again a second apart, the lock let go between, as the
-/// judge's is. A Stop meanwhile ends it; still refused, it stays queued, and its refusal is answered.
+/// judge's is. A Stop since its first try ends it, a Resume after it too; still refused, it stays
+/// queued, and its refusal is answered. With no turn it starts one, so never beside a `!` command.
 pub(super) fn steer(data: &Path, id: &str, dir: &Path, qid: &str) -> io::Result<Option<Value>> {
-    let once = |tries: u32| {
-        change(dir, |q| {
+    let start = Instant::now();
+    let mut stops = None;
+    loop {
+        let (reply, went) = change(dir, |q| {
             if !q.items.iter().any(|i| i.id == qid) {
                 return Ok((gone(qid), false));
             }
-            if tries > 0 && (q.paused || q.stopping) {
+            let again = stops.is_some();
+            let first = *stops.get_or_insert(q.stops);
+            if again && (q.paused || q.stopping || q.stops != first) {
                 return Ok((json!({"ok": false, "error": "paused"}), false));
             }
             let item = (q.items.iter())
@@ -37,6 +53,13 @@ pub(super) fn steer(data: &Path, id: &str, dir: &Path, qid: &str) -> io::Result<
                     None => (Value::Null, true),
                 });
             }
+            if !q.running.is_empty() && core::fold(dir, true)?.fold.turns.is_empty() {
+                let message = "A command is running: this goes once it ends.";
+                return Ok((
+                    json!({"ok": false, "error": "command_running", "message": message}),
+                    false,
+                ));
+            }
             let origin = item.origin.as_deref().unwrap_or("user");
             let (text, parts) = (item.text.clone(), item.parts.clone());
             let reply = control::steer_as(data, id, &text, &parts, Some(qid), origin, true)?;
@@ -45,17 +68,13 @@ pub(super) fn steer(data: &Path, id: &str, dir: &Path, qid: &str) -> io::Result<
                 q.items.retain(|i| i.id != qid);
             }
             Ok((reply, went))
-        })
-    };
-    for tries in 0.. {
-        let (reply, went) = once(tries)?;
+        })?;
         if went {
-            break;
+            return Ok(None);
         }
-        if tries + 1 == judge::TRIES || !passing(&reply) {
+        if !passing(&reply) || start.elapsed() + Duration::from_secs(1) > WAIT {
             return Ok(Some(reply));
         }
-        thread::sleep(std::time::Duration::from_secs(1));
+        thread::sleep(Duration::from_secs(1));
     }
-    Ok(None)
 }

@@ -52,6 +52,15 @@ export function partsOf(words: string, chips: readonly Named[]): Draft["parts"] 
 /** A reply lost with the link: what it asked may have been done. */
 export const lostReply = (reply: Record<string, any>) => reply.error === "closed" || reply.error === "disconnected";
 /** The failure that came last of `errors`, each a source's own; once it's cleared, any other still there. */
+/** Rust holds `kept` as edited no more: put back or sent from another device. `letGo` is told the one it held. */
+export function useKeptGone(kept: string | undefined, letGo: (qid: string) => void) {
+  const was = useRef(kept);
+  useEffect(() => {
+    if (was.current && was.current !== kept) letGo(was.current);
+    was.current = kept;
+  }, [kept]);
+}
+
 export function useLatest(errors: (string | null)[]): string | null {
   const seen = useRef<(string | null)[]>([]);
   const [latest, setLatest] = useState<string | null>(null);

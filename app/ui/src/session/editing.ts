@@ -1,0 +1,29 @@
+import { type RefObject, useEffect, useRef } from "react";
+import { plainText } from "../components/composer/draft";
+import type { ComposerFieldHandle } from "../components/composer/field";
+
+/** A queued message pulled back to edit, which Rust keeps meanwhile (`queue.editing`): sending puts it back in its slot
+ * under its id, emptying the field puts the original back. */
+export type Pulled = { qid: string; slot: number; text: string; to?: string; shell?: boolean; tiles?: readonly string[] };
+
+/** Rust holds `kept` as edited no more: put back or sent from another client. Answers `letGo`, for an Edit too, which puts
+ * the one before back: the field's copy isn't that message now, so it goes if it's as it came, else it stays as a new
+ * message's draft. Either way it's never sent a second time. */
+export function useLetGo(kept: string | undefined, editing: RefObject<Pulled | null>, field: RefObject<ComposerFieldHandle | null>, files: { tileIds: readonly string[]; sent: () => void }, setEmpty: (blank: boolean) => void) {
+  const letGo = (qid: string) => {
+    const pulled = editing.current;
+    if (pulled?.qid !== qid) return;
+    editing.current = null;
+    const words = plainText(field.current?.parts() ?? []).replace(/^!/, pulled.shell ? "" : "!");
+    if (words !== pulled.text || files.tileIds.some((tile) => !pulled.tiles?.includes(tile))) return;
+    field.current?.set([]);
+    files.sent();
+    setEmpty(true);
+  };
+  const was = useRef(kept);
+  useEffect(() => {
+    if (was.current && was.current !== kept) letGo(was.current);
+    was.current = kept;
+  }, [kept]);
+  return letGo;
+}

@@ -38,6 +38,9 @@ struct Queue {
     /// A Stop is under way: whatever is added meanwhile waits for Resume.
     #[serde(default)]
     stopping: bool,
+    /// Stops so far: a push being retried ends at one, though a Resume came after it.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    stops: u64,
     items: Vec<Item>,
     /// The user's `!` commands running now that their messages wait for, till one ends or is sent to
     /// the background.
@@ -132,6 +135,10 @@ fn read(dir: &Path) -> io::Result<Queue> {
     }
 }
 
+fn is_zero(n: &u64) -> bool {
+    *n == 0
+}
+
 /// Changes the queue under its lock; a change is written as a new file renamed into place.
 fn change<T>(dir: &Path, f: impl FnOnce(&mut Queue) -> io::Result<T>) -> io::Result<T> {
     let _lock = hold(dir)?.0;
@@ -166,7 +173,8 @@ pub fn held_still(dir: &Path) -> io::Result<bool> {
 fn locked<T>(dir: &Path, f: impl FnOnce(&mut Queue) -> io::Result<T>) -> io::Result<T> {
     let (was, mut q) = (read(dir)?, read(dir)?);
     let out = f(&mut q)?;
-    if q.items.is_empty() && !q.stopping {
+    // One being edited still waits for Resume once it's put back.
+    if q.items.is_empty() && q.editing.is_none() && !q.stopping {
         q.paused = false;
     }
     if q != was {
@@ -301,18 +309,26 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
         }
         "remove" => {
             let qid = qid()?;
-            change(&dir, |q| {
+            let there = change(&dir, |q| {
                 let item = q.items.iter().find(|i| i.id == qid);
                 // Its report goes, unless it can't.
                 if item.is_some_and(|i| i.shell.as_deref() == Some("ended") && i.error.is_none()) {
                     return Err(io::Error::other("That command already ran"));
                 }
+                let (was, editing) = (
+                    q.items.len(),
+                    q.editing.as_ref().is_some_and(|e| e.id == qid),
+                );
                 q.items.retain(|i| i.id != qid);
-                if q.editing.as_ref().is_some_and(|e| e.id == qid) {
+                if editing {
                     q.editing = None;
                 }
-                Ok(())
+                Ok(editing || q.items.len() != was)
             })?;
+            // Ok, as before: what's asked is done, and a client that doesn't know `gone` shows nothing.
+            if !there {
+                return Ok(json!({"ok": true, "gone": true}));
+            }
         }
         "edit" => {
             let qid = qid()?;

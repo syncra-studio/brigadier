@@ -129,25 +129,41 @@ export function steerOp(items: readonly QueuedMessage[], qid: string): Omit<Op, 
   return items[at]?.to ? { kind: "remove", qid } : { kind: "steer", qid, draft: items[at]?.draft, ...around(items, at) };
 }
 
-/** What a waiting row's push button does: `steer`, into the turn that runs or its worker's; `now`, as the next turn,
- * when no turn or command runs (`now`), paused or not, or it was judged to wait. None for a `!` command, one Rust may not
- * hold, one the session has, or a worker's that ended: never hidden just because no turn runs, so a waiting row can always be sent. */
+/** What a waiting row's push button does: `steer`, into the turn that runs or its worker's; `now`, as the next turn, where
+ * pushing starts one (`now`), paused or not. None for a `!` command, one Rust may not hold, one the session has, or a
+ * worker's that ended; none either while a `!` command runs, whose report goes to the agent first, or a turn runs that
+ * the agent can't steer: the button is never one that can only fail. */
 export const pushOf = (item: QueuedMessage, steer: boolean, now: boolean, lost: boolean): "steer" | "now" | null =>
-  item.shell || lost || item.to?.ended || item.state === "delivered" ? null : steer || item.to ? "steer" : now || item.waits ? "now" : null;
+  item.shell || lost || item.to?.ended || item.state === "delivered" ? null : steer || item.to ? "steer" : now ? "now" : null;
+
+/** The push buttons' state from the turn's: `steer`, the agent takes it into a turn Rust runs; `now`, pushing starts a
+ * turn, there being none in Rust's log or only a block workers hold open [D521]. Neither beside a running `!` command
+ * when it would start a turn. */
+export const pushes = (row: { running?: boolean; holding?: boolean } | undefined, running: boolean, canSteer: boolean, commands: boolean) => {
+  const starts = row?.running !== true;
+  return { steer: canSteer && running && !(commands && starts), now: !commands && (!running || (starts && row?.holding === true)) };
+};
 
 const lines = new Map<string, Promise<unknown>>();
-/** One session's queue commands, one at a time as they were made: the daemon runs each request on a thread of its
- * own, so two sent together could land either way round. */
-export function inOrder<T>(id: string, call: () => Promise<T>): Promise<T> {
-  const next = (lines.get(id) ?? Promise.resolve()).then(call, call);
-  lines.set(id, next.catch(() => {}));
+/** Past this a command still unanswered lets the next go: a request lost on a connection still open never holds the
+ * line for ever. Above Rust's longest, a push tried for 20 s. */
+const LINE_WAIT_MS = 45_000;
+/** One session's queue commands (`line`: its id, or its steers'), one at a time as they were made: the daemon runs each
+ * request on a thread of its own, so two sent together could land either way round. */
+export function inOrder<T>(line: string, call: () => Promise<T>): Promise<T> {
+  const next = (lines.get(line) ?? Promise.resolve()).then(call, call);
+  lines.set(line, Promise.race([next.catch(() => {}), new Promise((resolve) => setTimeout(resolve, LINE_WAIT_MS))]));
   return next;
 }
+
+/** A queue command on a message no longer queued: it went, or was deleted, meanwhile. A Mac on 0.1.3 says so only in
+ * words. */
+export const goneReply = (reply: Record<string, any>) => reply.gone === true || /^no queued message /.test(String(reply.error ?? ""));
 
 /** A queue action's refusal as its card says it: nothing for a message that went or was deleted meanwhile (`gone`), or
  * a Stop that came first; a session between states (a switch, a restart, a turn not begun) in words, never its code. */
 export const queueFailure = (reply: Record<string, any>): string | null =>
-  reply.gone || reply.error === "paused" ? null : ["not_running", "busy", "changed", "busy: a turn is running"].includes(reply.error) ? QUEUE_WORDS.notReady : failure(reply);
+  goneReply(reply) || reply.error === "paused" ? null : ["not_running", "busy", "changed", "busy: a turn is running", "no_child"].includes(reply.error) ? QUEUE_WORDS.notReady : failure(reply);
 
 /** A move's command: its slot, and on the desktop the row it lands before, which holds its place though the turn's
  * end took the queue's first meanwhile. */

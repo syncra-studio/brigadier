@@ -55,7 +55,7 @@ export function QueueCard({
   resuming?: boolean;
   /** The agent can steer a running turn (offers Steer). */
   steer?: boolean;
-  /** No turn or command runs: a waiting row offers Send now, paused or not. */
+  /** Pushing starts a turn and no `!` command runs: a waiting row offers Send now, paused or not (`pushes`). */
   now?: boolean;
   /** Edit message pulls a message back into the field, so only into an empty one. */
   canEdit: boolean;
@@ -67,8 +67,8 @@ export function QueueCard({
   onEdit: (id: string) => void;
   /** A message for a worker that ended goes to the session instead [D96]. */
   onToSession: (id: string) => void;
-  /** Moves it to `to` in the new order; settles when Rust has it. */
-  onMove: (id: string, to: number) => Promise<unknown> | void;
+  /** Moves it to `to` among the rows as shown (`shown`, a move before maybe still on its way); settles when Rust has it. */
+  onMove: (id: string, to: number, shown: readonly QueuedMessage[]) => Promise<unknown> | void;
   /** A message not added goes again under its id. */
   onAddAgain?: (id: string) => void;
 }) {
@@ -78,7 +78,7 @@ export function QueueCard({
   const shown = held ? items.toSorted((a, b) => (rank.get(a.id) ?? Infinity) - (rank.get(b.id) ?? Infinity)) : items;
   const move = (id: string, to: number) => {
     setHeld((now) => ({ order: moved(shown, id, to).map((each) => each.id), moving: (now?.moving ?? 0) + 1 }));
-    void Promise.resolve(onMove(id, to))
+    void Promise.resolve(onMove(id, to, shown))
       .catch(() => {}) // the failure comes back as `error`
       .finally(() => setHeld((now) => (now && now.moving > 1 ? { ...now, moving: now.moving - 1 } : null)));
   };

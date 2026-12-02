@@ -14,7 +14,7 @@ use std::path::Path;
 pub fn stop(data: &Path, id: &str, by: &str, from: Option<&str>) -> io::Result<Value> {
     let dir = core::session_dir(data, id);
     change(&dir, |q| {
-        (q.paused, q.stopping) = (true, true);
+        (q.paused, q.stopping, q.stops) = (true, true, q.stops + 1);
         Ok(())
     })?;
     let stopped = (|| {
