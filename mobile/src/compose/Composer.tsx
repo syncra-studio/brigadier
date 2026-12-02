@@ -383,7 +383,7 @@ export function Composer({ id }: { id: string }) {
   const [plusOpen, setPlusOpen] = useState(false);
   const shownError = useLatest([powerError, night.error, worker ? null : level.error, items.length === 0 ? error : null].map((each) => (each === NOT_CONNECTED ? null : each)));
   // Idle, as the Claude app's: one glass row, + · the field · mic (· Send); focused or holding anything, the card opens to tiles, the field, then its footer [D45].
-  const [focused, setFocused] = useState(false);
+  const [focused, setFocused] = useState(composerSample === "composer-model");
   const compact = !focused && !words && files.tiles.length === 0 && panel.length === 0 && !toWorker && !shownError && !row?.optimizing;
   // The + and its sheet: attachments, then the level, Overnight and the worker it goes to, then the `/` menu [D76].
   const plus = <PlusButton onPress={() => (setMenu(null), setOpened((times) => times + 1), warmHome(), setPlusOpen(true))} />;
