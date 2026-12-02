@@ -130,11 +130,12 @@ export function steerOp(items: readonly QueuedMessage[], qid: string): Omit<Op, 
 }
 
 /** What a waiting row's push button does: `steer`, into the turn that runs or its worker's; `now`, as the next turn, where
- * pushing starts one (`now`), paused or not. None for a `!` command, one Rust may not hold, one the session has, or a
- * worker's that ended; none either while a `!` command runs, whose report goes to the agent first, or a turn runs that
- * the agent can't steer: the button is never one that can only fail. */
+ * pushing starts one (`now`), paused or not; never for another session's, which only joins a turn that runs. None for a
+ * `!` command, one Rust may not hold, one the session has, or a worker's that ended; none either while a `!` command
+ * runs, whose report goes to the agent first, or a turn runs that the agent can't steer: the button is never one that
+ * can only fail. */
 export const pushOf = (item: QueuedMessage, steer: boolean, now: boolean, lost: boolean): "steer" | "now" | null =>
-  item.shell || lost || item.to?.ended || item.state === "delivered" ? null : steer || item.to ? "steer" : now ? "now" : null;
+  item.shell || lost || item.to?.ended || item.state === "delivered" ? null : steer || item.to ? "steer" : now && !item.peer ? "now" : null;
 
 /** The push buttons' state from the turn's: `steer`, the agent takes it into a turn Rust runs; `now`, pushing starts a
  * turn, there being none in Rust's log or only a block workers hold open [D521]. Neither beside a running `!` command
@@ -158,22 +159,39 @@ export function inOrder<T>(line: string, call: () => Promise<T>): Promise<T> {
   return next;
 }
 
-/** Edits Rust answered, by session, held till its row has caught up with the claim (`at`): the field fills then only if
- * Rust still holds it as edited, so one put back or sent from another client meanwhile never comes back to be sent twice. */
-const claims = new Map<string, { qid: string; at: number; fill: () => void; done: () => void }>();
-const rowsSeen = new Map<string, ComposerRow | undefined>();
-export function claimEdit(id: string, claim: { qid: string; at: number; fill: () => void; done: () => void }) {
-  claims.set(id, claim);
-  settleClaim(id, rowsSeen.get(id));
+/** The message Rust holds as edited, any device's. */
+export type Kept = NonNullable<NonNullable<ComposerRow["queue"]>["editing"]>;
+/** An Edit asked for, by session, till its words are shown: one at a time, though the composer closes and reopens
+ * meanwhile. `at`: Rust's claim, answered. */
+const asked = new Map<string, { qid: string; at?: number }>();
+/** The composer showing each session now: its row, and how it fills its field with what Rust holds as edited. */
+const shown = new Map<string, { row: ComposerRow | undefined; show: (kept: Kept) => void }>();
+export const editAsked = (id: string) => asked.has(id);
+/** The row the composer showing session `id` drew last. */
+export const rowShown = (id: string) => shown.get(id)?.row;
+export const askEdit = (id: string, qid: string) => void asked.set(id, { qid });
+/** Rust's answer to the Edit: refused, it's over; claimed, the field fills once the row has caught up with the claim,
+ * and only from what Rust holds then: one put back, sent or saved again from another client meanwhile never comes back
+ * as it was, to be sent a second time or over the newer words. */
+export function editAnswered(id: string, reply: Record<string, any>) {
+  const claim = asked.get(id);
+  if (!claim) return;
+  if (!reply.ok) return void asked.delete(id);
+  claim.at = reply.at ?? 0;
+  settle(id);
 }
-/** Called with each row the composer draws. */
-export function settleClaim(id: string, row: ComposerRow | undefined) {
-  rowsSeen.set(id, row);
-  const claim = claims.get(id);
-  if (!claim || (row?.touched ?? 0) < claim.at) return;
-  claims.delete(id);
-  claim.done();
-  if (row?.queue?.editing?.id === claim.qid) claim.fill();
+/** Called by the composer showing session `id` as it draws; `null` once it closes. */
+export function showing(id: string, now: { row: ComposerRow | undefined; show: (kept: Kept) => void } | null) {
+  if (!now) return void shown.delete(id);
+  shown.set(id, now);
+  settle(id);
+}
+function settle(id: string) {
+  const [claim, now] = [asked.get(id), shown.get(id)];
+  if (claim?.at === undefined || !now || (now.row?.touched ?? 0) < claim.at) return;
+  asked.delete(id);
+  const kept = now.row?.queue?.editing;
+  if (kept?.id === claim.qid) now.show(kept);
 }
 
 /** A queue command on a message no longer queued: it went, or was deleted, meanwhile. A Mac on 0.1.3 says so only in
@@ -259,4 +277,4 @@ export function queueShown(row: ComposerRow | undefined, rows: readonly Row[], d
 }
 
 /** A queued message's parts as the field takes it back to edit: a command with its `!`, a message's words escaped. */
-export const editedParts = (item: RustQueued | undefined, text: string): Draft["parts"] => (item?.shell ? asShell([text]) : (item?.parts?.parts ?? asWords([text])));
+export const editedParts = (item: { shell?: string; parts?: Draft } | null | undefined, text: string): Draft["parts"] => (item?.shell ? asShell([text]) : (item?.parts?.parts ?? asWords([text])));

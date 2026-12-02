@@ -7,7 +7,7 @@
 //!
 //! `shell <session> stop <command id>`, `output <command id>` (its plain tail and whether it runs),
 //! and `shell settle` at the daemon's start: a command whose end was never noted gets it, or a
-//! waiter again.
+//! waiter again; `shell wait <session> <command id>`, the waiter of one the CLI started.
 
 use super::{lock_sweep, tail};
 use crate::{arg, owner};
@@ -29,6 +29,13 @@ const LIVE: usize = 64 << 10;
 pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
     if arg(args, 1)? == "settle" {
         settle(data);
+        return Ok(json!({"ok": true}));
+    }
+    // A command the CLI started, waited for here past its process.
+    if arg(args, 1)? == "wait" {
+        let (sid, cmd) = (arg(args, 2)?, arg(args, 3)?);
+        core::check_id(cmd)?;
+        wait(data, sid, cmd, None);
         return Ok(json!({"ok": true}));
     }
     let (sid, op, cmd) = (arg(args, 1)?, arg(args, 2)?, arg(args, 3)?);
@@ -85,6 +92,16 @@ pub(crate) fn start(data: &Path, sid: &str, cmd: &str, line: &str) -> io::Result
         Ok(reply) => Some(reply["error"].as_str().unwrap_or("it didn't start").into()),
         Err(e) => Some(e.to_string()),
     };
+    // The CLI is gone once it answers: its wait goes on in a process of its own.
+    if failed.is_none() && crate::ALONE.load(std::sync::atomic::Ordering::Relaxed) {
+        let mut waiter = std::process::Command::new(std::env::current_exe()?);
+        waiter.args(["shell", "wait", sid, cmd]);
+        let null = std::process::Stdio::null;
+        waiter.stdin(null()).stdout(null()).stderr(null());
+        if brigadier_frames::spawn::detached(&mut waiter).is_ok() {
+            return Ok(());
+        }
+    }
     let (data, sid, cmd) = (data.to_path_buf(), sid.to_string(), cmd.to_string());
     thread::spawn(move || wait(&data, &sid, &cmd, failed));
     Ok(())

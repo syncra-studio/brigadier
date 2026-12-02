@@ -231,8 +231,8 @@ export function Composer({ id }: { id: string }) {
     if (tiles.some((each) => each.state === "ready" && each.mime.startsWith("image/")) && !mac.models.takesImages(((toRow as typeof row) ?? row)?.backend, ((toRow as typeof row) ?? row)?.model)) return W.noImages;
     return undefined;
   };
-  const { act, steerQueued, edit, submit, toAgain, toEdit, toDiscard, stop, resume, move, letGo } = sendActions({ id, mac, row, live, connected, worker, to, toWorker, toSending, toGone, inProject, running, canSteer, commands, paused, items, editing, lost, textOf, readyNow, tilesNow, partsNow, fieldParts, setField, waitsFor, words$, setOps, setError, setPowerError, sign, setToSending, setTo, setStopping });
-  useKeptGone(id, row, letGo);
+  const { act, steerQueued, edit, show, submit, toAgain, toEdit, toDiscard, stop, resume, move, letGo } = sendActions({ id, mac, row, live, connected, worker, to, toWorker, toSending, toGone, inProject, running, canSteer, commands, paused, items, editing, lost, textOf, readyNow, tilesNow, partsNow, fieldParts, setField, waitsFor, words$, setOps, setError, setPowerError, sign, setToSending, setTo, setStopping });
+  useKeptGone(id, row, letGo, show);
   const resuming = live.some((op) => op.kind === "resume");
   const stuck = row?.queue?.items.find((each) => each.error);
   /** Typed: kept as the draft; emptied while a queued message was pulled back, that message goes back to its place. */

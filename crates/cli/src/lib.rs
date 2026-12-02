@@ -52,6 +52,9 @@ pub mod usage;
 mod voice;
 pub mod workers;
 pub use brigadier_core::title;
+/// This process is the CLI, gone once it answers: what it would wait for on a thread gets a
+/// process of its own (a `!` command's end).
+pub static ALONE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 use attach::book::unsent;
 use brigadier_core::{self as core, adapters, fold};

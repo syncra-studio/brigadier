@@ -5,7 +5,7 @@ import type { Chip as PanelChip } from "../../../app/shared/chips";
 import { body, type Draft, inlineFiles, isEmpty, payload, plainText, sendMode } from "../../../app/shared/draft";
 import { withChips } from "../../../app/shared/chips";
 import { sessionId, sideArgs } from "../../../app/shared/session/side";
-import { claimEdit, editedParts, goneReply, inOrder, moveArgs, movedOps, type QueuedMessage, queueFailure, steerOp, toArgs } from "../../../app/shared/session/queued";
+import { askEdit, editAnswered, editAsked, editedParts, goneReply, inOrder, type Kept, rowShown, moveArgs, movedOps, type QueuedMessage, queueFailure, steerOp, toArgs } from "../../../app/shared/session/queued";
 import { pausedWords } from "../../../app/shared/session/composer";
 import { failure } from "../../../app/shared/session/run";
 import { addArgs, draftArgs, sendOp } from "../../../app/shared/session/sent";
@@ -18,7 +18,6 @@ import { type ComposerRow, isNew, isWide, lostReply, type Op, type Pulled, type 
 import { type forMac, newId, type ToLost } from "./state";
 
 /** The sessions with an Edit the Mac hasn't answered yet. */
-const pulling = new Set<string>();
 
 /** What the composer's actions read from its render, each render's own. */
 type Scope = {
@@ -60,11 +59,17 @@ type Scope = {
 
 export function sendActions({ id, mac, row, live, connected, worker, to, toWorker, toSending, toGone, inProject, running, canSteer, commands, paused, items, editing, lost, textOf, readyNow, tilesNow, partsNow, fieldParts, setField, waitsFor, words$, setOps, setError, setPowerError, sign, setToSending, setTo, setStopping }: Scope) {
   const { run, drafts, sends: sending, chips: waitingChips, files: fileStore } = mac;
-  const act = (op: Omit<Op, "key">, args: string[], fail?: (reply: Record<string, any>) => void, then?: (reply: Record<string, any>) => void) => {
+  /** `old`: the form a Mac before 0.1.4 takes, which refuses this one from the phone; sent in its place in line, or
+   * nothing (null) once it no longer applies. */
+  const act = (op: Omit<Op, "key">, args: string[], fail?: (reply: Record<string, any>) => void, then?: (reply: Record<string, any>) => void, old?: () => string[] | null) => {
     const key = newId();
     setOps((now) => [...now, { ...op, key }]);
     setError(null);
-    const send = () => waitingChips.written(id).then(() => run(["queue", id, ...args]));
+    const older = (reply: Record<string, any>) => {
+      const instead = reply.error === "Not from the phone" ? old?.() : undefined;
+      return instead === undefined ? reply : instead === null ? { ok: false, error: "paused" } : run(["queue", id, ...instead]);
+    };
+    const send = () => waitingChips.written(id).then(() => run(["queue", id, ...args])).then(older);
     // A steer may wait out a switch or a restart in Rust: steers keep their order on a line of their own, never holding the others up.
     void inOrder(op.kind === "steer" ? `${id} steer` : id, send).then((reply) => {
       then?.(reply);
@@ -112,39 +117,33 @@ export function sendActions({ id, mac, row, live, connected, worker, to, toWorke
     void sending.go((args) => waitingChips.written(id).then(() => run(args)), id, { cid, kind: "send", op: sendOp(id, message, cid, { parts, steer, chips: sub.chips }), draft: sub.draft, chips: sub.chips, at: Date.now() }, sub.rev);
     if (pulled) act({ kind: "remove", qid: pulled.qid }, ["remove", pulled.qid]);
   };
-  /** A Mac before 0.1.4 refuses the new form from the phone ("Not from the phone"): `old`, then, as it took it. */
-  const newer = (fail?: (reply: Record<string, any>) => void, old?: () => void) => (reply: Record<string, any>) => (old && reply.error === "Not from the phone" ? old() : fail?.(reply));
-  // One tapped before a Stop never goes, though it waits behind another steer till after it [D373].
+  // One tapped before a Stop never goes, though it waits behind another steer till after it [D373]. An older Mac can't
+  // tell: the stops its row shows now stand in.
   const steerQueued = (qid: string) => {
-    const op = steerOp(items, qid);
-    act(op, ["steer", qid, "--stops", String(row?.queue?.stops ?? 0)], newer(undefined, () => act(op, ["steer", qid])));
+    const stops = row?.queue?.stops ?? 0;
+    const unstopped = () => ((rowShown(id)?.queue?.stops ?? 0) === stops ? ["steer", qid] : null);
+    act(steerOp(items, qid), ["steer", qid, "--stops", String(stops)], undefined, undefined, unstopped);
   };
   const edit = (qid: string) => {
     // One Rust may not hold goes from there, its words above what's typed, as a new message [D363].
     const mine = lost(qid);
     if (mine) return sending.discard(run, id, mine, true);
-    const slot = items.findIndex((each) => each.id === qid);
-    const message = textOf(qid);
-    const parts = editedParts(row?.queue?.items.find((each) => each.id === qid), message);
     // One at a time: a second pull would put the first back in the queue with its words still in the field.
-    if (pulling.has(id)) return;
-    pulling.add(id);
+    if (editAsked(id)) return;
+    askEdit(id, qid);
     // Its words come into the field only once Rust holds it as edited: one the turn's end is sending is refused, so
     // the field never holds a message that also goes by itself, to be sent a second time.
-    act({ kind: "remove", qid }, ["edit", qid], undefined, (reply) => {
-      if (!reply.ok) return void pulling.delete(id);
-      claimEdit(id, { qid, at: reply.at ?? 0, done: () => void pulling.delete(id), fill: () => fill(reply.slot ?? Math.max(slot, 0)) });
-    });
-    const fill = (slot: number) => {
-      if (editing.get()?.qid === qid) return;
-      // The one being edited before is back in its slot in Rust's queue.
-      const before = editing.get();
-      if (before) letGo(before.qid);
-      editing.set({ qid, slot, text: message });
-      // Above what was typed while the Mac was asked, never over it [D363].
-      const typed = partsNow();
-      setField(isEmpty({ parts: typed, attachmentIds: [] }) ? parts : [...parts, "\n\n", ...typed]);
-    };
+    act({ kind: "remove", qid }, ["edit", qid], undefined, (reply) => editAnswered(id, reply));
+  };
+  /** What the Mac holds as edited for an Edit of this session's, in the field above what's typed since, never over it [D363]. */
+  const show = (kept: Kept) => {
+    if (editing.get()?.qid === kept.id) return;
+    // The one being edited before is back in its slot in Rust's queue.
+    const before = editing.get();
+    if (before) letGo(before.qid);
+    editing.set({ qid: kept.id, slot: kept.slot, text: kept.text });
+    const [typed, parts] = [partsNow(), editedParts(kept, kept.text)];
+    setField(isEmpty({ parts: typed, attachmentIds: [] }) ? parts : [...parts, "\n\n", ...typed]);
   };
   /** Sends the field as it is now; `chosen`, the paused queue's answer, read again from the field when it comes. */
   const submit = (other: boolean, chosen?: "now" | "queue"): void => {
@@ -358,10 +357,7 @@ export function sendActions({ id, mac, row, live, connected, worker, to, toWorke
     // Named by the row it lands before, which holds its place though the turn's end took the first meanwhile.
     const [named, bySlot] = [moveArgs(order, live, qid, to, true), moveArgs(order, live, qid, to, false)];
     setOps((now) => movedOps(now, order, qid, to));
-    return new Promise<void>((resolve, reject) => {
-      const op = { kind: "move" as const, qid, done: resolve };
-      act(op, named, newer(reject, named.length > bySlot.length ? () => act(op, bySlot, reject) : undefined));
-    });
+    return new Promise<void>((resolve, reject) => act({ kind: "move", qid, done: resolve }, named, reject, undefined, () => bySlot));
   };
-  return { act, steerQueued, edit, submit, toAgain, toEdit, toDiscard, stop, resume, move, letGo };
+  return { act, steerQueued, edit, show, submit, toAgain, toEdit, toDiscard, stop, resume, move, letGo };
 }

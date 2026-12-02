@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import { SharedComposer } from "../components/composer/composer";
-import { body, type Draft, inlineFiles, isEmpty, plainText, sendMode, swapWords } from "../components/composer/draft";
+import { body, type Draft, isEmpty, plainText, sendMode, swapWords } from "../components/composer/draft";
 import { asShell, asWords, commandOf, isShell } from "../../../shared/shell";
 import { ComposerField, type ComposerFieldHandle } from "../components/composer/field";
 import { QueueCard } from "../components/composer/queue";
@@ -27,12 +27,12 @@ import { useComposerCommands } from "./commands";
 import { payload, useComposerFiles } from "./files";
 import { NEW_SESSION, sendAsNew, usePutBack } from "./side";
 import { newId } from "./store";
-import { claimEdit, type ComposerRow, editedParts, goneReply, inThread, JUDGED_HOLD_MS, judgedGone, inOrder, liveOps, moveArgs, movedOps, type Op, pushes, type QueuedMessage, queueFailure, queueShown, settleClaim, steerOp, type Sub, toArgs } from "./queued";
+import { askEdit, type ComposerRow, editAnswered, editAsked, editedParts, goneReply, inThread, JUDGED_HOLD_MS, judgedGone, inOrder, liveOps, moveArgs, movedOps, type Op, pushes, type QueuedMessage, queueFailure, queueShown, showing, steerOp, type Kept, type Sub, toArgs } from "./queued";
 export type { ComposerRow };
 import { addArgs, again, answered, discard, draftArgs, go, keep, sendOp, useHanding, useOnItsWay } from "./sent";
 import { useGoingOf } from "./uncertain";
 import { useTurn } from "./turn";
-import { type Pulled, useLetGo } from "./editing";
+import { type Pulled, pulledOf, useLetGo } from "./editing";
 import { OVERNIGHT, overnight, useOvernight } from "../sessions/overnight";
 import { NightReady, nightLook, OvernightStrip, SessionOvernight, StartNight } from "../sessions/overnight-parts";
 
@@ -73,7 +73,6 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
   const [error, setError] = useState<string | null>(() => givenError(id));
   const [stopError, setStopError] = useState<string | null>(null);
   const editing = useRef<Pulled | null>(null);
-  const pulling = useRef(false); // An Edit Rust hasn't answered yet.
   // A send into the paused queue, asked about first; its words stay in the field meanwhile.
   const [asking, setAsking] = useState<string | null>(null);
   // What waits above the field for the agent, and the chips the message being asked about carries [D1040].
@@ -91,14 +90,13 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
     hadKeyboard = false;
   }, []);
   const kept = row?.queue?.editing;
-  useEffect(() => settleClaim(id, row), [row?.touched]);
   const letGo = useLetGo(kept?.id, editing, field, files, setEmpty);
   // Reopened (or after a restart), the message being edited is in the field again: as last typed if its draft came back.
   useEffect(() => {
     const now = field.current;
     // This composer's own Edit fills the field once answered, above what's typed meanwhile: never claimed here unseen.
-    if (!kept || pulling.current || editing.current?.qid === kept.id || !now) return;
-    editing.current = { qid: kept.id, slot: kept.slot, text: kept.text, to: kept.to, shell: kept.shell !== undefined, tiles: [...(kept.parts?.attachmentIds ?? []), ...inlineFiles(kept.parts?.parts ?? [])] };
+    if (!kept || editAsked(id) || editing.current?.qid === kept.id || !now) return;
+    editing.current = pulledOf(kept);
     if (!isEmpty({ parts: now.parts(), attachmentIds: [] })) return;
     if (kept.to) setTo(kept.to);
     now.set(kept.shell ? asShell([kept.text]) : (kept.parts?.parts ?? asWords([kept.text])));
@@ -218,33 +216,28 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
     // One Rust may not hold goes from there, its words above what's typed, as a new message [D363].
     const mine = lost(qid);
     if (mine) return discard(run, id, mine, true);
-    const slot = items.findIndex((each) => each.id === qid);
-    const message = text(qid);
-    const item = row?.queue?.items.find((each) => each.id === qid);
-    const { parts: draft, to: worker, shell: command } = item ?? {};
     // One at a time: a second pull would put the first back in the queue with its words still in the field.
-    if (pulling.current) return;
-    pulling.current = true;
+    if (editAsked(id)) return;
+    askEdit(id, qid);
     // Its words come into the field only once Rust holds it as edited: one the turn's end is sending is refused, so
     // the field never holds a message that also goes by itself, to be sent a second time.
-    act({ kind: "remove", qid }, ["edit", qid], undefined, (reply) => {
-      if (!reply.ok) return void (pulling.current = false);
-      claimEdit(id, { qid, at: reply.at ?? 0, done: () => void (pulling.current = false), fill: () => fill(reply.slot ?? Math.max(slot, 0)) });
-    });
-    const fill = (slot: number) => {
-      if (editing.current?.qid === qid) return;
-      if (editing.current) letGo(editing.current.qid); // back in its slot in Rust's queue
-      editing.current = { qid, slot, text: message, to: worker, shell: command !== undefined, tiles: [...(draft?.attachmentIds ?? []), ...inlineFiles(draft?.parts ?? [])] };
-      // One for a worker comes back with its To, as the old app's [D3050].
-      if (worker) setTo(worker);
-      // Above what was typed while Rust was asked, never over it [D363].
-      const typed = field.current?.parts() ?? [];
-      const back = editedParts(item, message);
-      field.current?.set(blank(typed) ? back : [...back, "\n\n", ...typed]);
-      files.restore(draft?.attachmentIds ?? []);
-      setEmpty(!message.trim() && blank(typed));
-    };
+    act({ kind: "remove", qid }, ["edit", qid], undefined, (reply) => editAnswered(id, reply));
   };
+  /** What Rust holds as edited for an Edit of this session's, in the field above what's typed since, never over it [D363]. */
+  const show = (kept: Kept) => {
+    if (editing.current?.qid === kept.id) return;
+    if (editing.current) letGo(editing.current.qid); // back in its slot in Rust's queue
+    editing.current = pulledOf(kept);
+    // One for a worker comes back with its To, as the old app's [D3050].
+    if (kept.to) setTo(kept.to);
+    const typed = field.current?.parts() ?? [];
+    const back = editedParts(kept, kept.text);
+    field.current?.set(blank(typed) ? back : [...back, "\n\n", ...typed]);
+    files.restore(kept.parts?.attachmentIds ?? []);
+    setEmpty(!kept.text.trim() && blank(typed));
+  };
+  useEffect(() => showing(id, { row, show }));
+  useEffect(() => () => showing(id, null), [id]);
 
   // Send as new, from a project session only: ⌥⌘⏎, ⌘-click on Send, or the /new chip in the text [D183, D204].
   const inProject = Boolean(row?.project) && !worker;

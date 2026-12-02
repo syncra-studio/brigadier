@@ -67,8 +67,11 @@ fn main() {
     }
     let args = typed(args);
     let out = match agent_call(&data, &args) {
-        None => brigadier::run(&data, &args)
-            .unwrap_or_else(|e| json!({"ok": false, "error": e.to_string()})),
+        None => {
+            brigadier::ALONE.store(true, std::sync::atomic::Ordering::Relaxed);
+            brigadier::run(&data, &args)
+                .unwrap_or_else(|e| json!({"ok": false, "error": e.to_string()}))
+        }
         Some(mut reply) => {
             reply.as_object_mut().map(|o| o.remove("re"));
             match reply["text"].as_str() {
@@ -180,11 +183,10 @@ fn agent_call(data: &Path, args: &[String]) -> Option<Value> {
     // So do computer use's, the browser's and mockup offers' cards: answered elsewhere, they'd go
     // without a decision.
     // Computer use's switch too: Off lands under the daemon's start guard and ends its helper.
-    // Voice's download and loaded model too [D151]. The queue's too: a `!` command it starts is
-    // waited for past this process, so its end is noted and what waits behind it goes.
+    // Voice's download and loaded model too [D151].
     let held = args
         .first()
-        .is_some_and(|a| a == "computer" || a == "voice" || a == "queue")
+        .is_some_and(|a| a == "computer" || a == "voice")
         || args.first().is_some_and(|a| a == "settings")
             && args
                 .get(1)
