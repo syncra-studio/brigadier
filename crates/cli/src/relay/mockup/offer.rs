@@ -127,7 +127,7 @@ pub(super) fn offer(
         }
     }
     WAITERS.lock().unwrap().remove(&wait_key(me, &id));
-    json!({"ok": true, "text": "No pick yet: the card stays up and the pick comes as a message. End your turn; don't build the change or ask about it until then."})
+    json!({"ok": true, "text": "No pick yet: the card stays up and the pick comes as a message. End your turn; don't build the change or ask about it until then, and don't tell the user to pick: they may do it before you finish."})
 }
 
 /// The user's pick on offer `request` of session `id`: Yes starts the mockup worker, Skip says

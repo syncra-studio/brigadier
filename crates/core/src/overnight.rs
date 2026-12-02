@@ -145,7 +145,7 @@ impl Overnight {
             "total": self.items.len(), "decided": self.decided.len(), "words": words.trim()})
     }
 
-    /// What each message of its user's or Brigadier's starts with, for its agent only.
+    /// What each message of its user's or Brigadier's, and each worker's result, starts with, for its agent only.
     pub fn lead(&self) -> Option<String> {
         Some(match self.state.as_str() {
             "asking" => "[Overnight is on: the user goes soon and this job is yours till they're back. Run `brigadier help overnight` and follow it: ask everything still open with your question tool, in one round, then run `brigadier overnight ready`. The night hasn't started: only the user starts it.]".into(),

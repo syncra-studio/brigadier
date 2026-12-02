@@ -11,8 +11,10 @@ pub(super) fn led(spec: &Spec, origin: &str, text: &str) -> (Option<String>, Opt
         let reads = spec.opts.get("reads").map(String::as_str);
         format!("{}\n\n{text}", crate::message::notes::lead(note, reads))
     });
+    // A worker's result too: it may be the first thing its lead hears after Start night.
     let night = match origin {
         "user" | "system" => crate::overnight::led(&spec.dir),
+        o if o.starts_with("result:") => crate::overnight::led(&spec.dir),
         _ => None,
     };
     match (&night, led.as_deref().unwrap_or(text)) {

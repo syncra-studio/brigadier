@@ -142,7 +142,7 @@ fn ready(dir: &Path, call: &Call) -> io::Result<String> {
             return Ok("Kept. The night runs: go on.".into());
         }
         o.state = "ready".into();
-        Ok("Kept, and shown to the user with Start night. End your turn: only they start it. If they change the job, run it again with the whole list.".into())
+        Ok("Kept, and shown to the user with Start night. End your turn with one line on what the night covers: only they start it, and they may press it before you finish, so don't say it waits or tell them to press anything. If they change the job, run it again with the whole list.".into())
     })
 }
 
