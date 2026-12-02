@@ -449,6 +449,16 @@ pub(super) fn read(
     } else if thin(&found) && !dialog(&found) {
         text.push_str(&format!("\n{}'s window shows little to accessibility yet: read again in a few seconds, or `brigadier computer screenshot` to look at it.", s.app));
     }
+    // The page through the page lane where it reaches, in place of accessibility's rows.
+    #[cfg(not(windows))]
+    if chromium(data, s.pid, here) && !menus_too {
+        match super::lane::read(data, me, s, here) {
+            Ok(page) => text = format!("{}\n{page}", text.lines().next().unwrap_or_default()),
+            Err(why) => text.push_str(&format!(
+                "\n(Page lane: {why} Until it reaches the page, typing with --submit, keys and drags are refused here.)"
+            )),
+        }
+    }
     Ok(text)
 }
 

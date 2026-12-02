@@ -16,9 +16,7 @@ menus; another profile's tabs show after `menu \"Window > <this window's profile
                                 --query searches the window, --menus adds the menu bar's items
   click <n> [--double|--right]  clicks control [n] of your last read; click --at X,Y clicks a point of your last screenshot
   type <n> [--submit]           types the text on stdin into control [n]: echo \"…\" | brigadier computer type 4; --submit presses Return
-  key <keys>                    presses keys in the app: return, escape, tab, cmd+s, cmd+shift+t; key and --submit are
-                                refused in Chromium and Electron apps, where background keys aren't proved and no app is
-                                brought to the front: use `menu`, a button, or `open <browser> <url>`
+  key <keys>                    presses keys in the app: return, escape, tab, cmd+s, cmd+shift+t
   scroll <n> up|down [--pages N]
   drag <n> <m>                  drags control [n] onto control [m]; to move a file in Finder, menu \"Edit > Copy “<file>”\",
                                 then, in the folder, menu \"Edit > Move Item Here\"
@@ -28,6 +26,11 @@ menus; another profile's tabs show after `menu \"Window > <this window's profile
                                 fails, then one diff; a type step takes stdin
   screenshot [--region X,Y,W,H] a picture of the window, 1280 px at most, or a part of it, saved in your session's
                                 folder; only its path comes back
+
+Chromium and Electron apps: started with --remote-debugging-port=0 (a test copy is), a read gives the page itself, and
+click, type, type --submit and scroll act on it in the background; key, click --at and drag are refused there. Started
+without it, the read says so, and key, --submit, click --at and drag are refused: use `menu`, a button, or `open
+<browser> <url>`, or ask the user to reopen the app with that flag.
 
 Each action says what changed in the window since your last read, or \"no change seen\" and what to try, or that it
 can't tell, as when a Chromium page can't be read; only `type` says done, when the field reads the text back. Read

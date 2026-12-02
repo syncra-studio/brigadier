@@ -15,6 +15,7 @@ mod diff;
 #[cfg(not(windows))]
 mod help;
 mod holder;
+mod lane;
 #[cfg(windows)]
 pub(crate) use actions_windows::HELP;
 #[cfg(not(windows))]
@@ -89,6 +90,8 @@ struct Sess {
     windows_capture: Option<(u64, [f64; 4], [f64; 2])>,
     /// The app's windows (id, title) just before the last action.
     wins: Vec<(u64, String)>,
+    /// The window's page, as the page lane last read it: its controls go there.
+    page: Option<lane::Page>,
 }
 
 pub(super) const OFF: &str =
@@ -251,7 +254,11 @@ fn checked(
     };
     // In the page: a control inside its frame, or a key that isn't a ⌘ or ⌃ shortcut, as those
     // reach the browser itself (⌘Q, ⌘L, ⌘T).
+    // A page the lane read is all page: its numbers aren't accessibility's.
     let inside = |n: u64| {
+        if s.page.is_some() {
+            return true;
+        }
         let (Some(f), Some(p)) = (s.frames.get(&n), s.web) else {
             return false;
         };
@@ -275,6 +282,17 @@ fn checked(
         return action.inspect(|_| {
             lock(&SESSIONS).insert(me.to_string(), s);
         });
+    }
+    // A page the lane read takes clicks, typing, scrolls and keys [lane.rs].
+    if s.page.is_some()
+        && ["click", "type", "scroll", "key"].contains(&w.verb)
+        && !w.values.contains_key("--at")
+    {
+        let done = lane::act(data, me, &mut s, w, &n, here);
+        if done.is_ok() {
+            lock(&SESSIONS).insert(me.to_string(), s);
+        }
+        return done;
     }
     let text = match w.verb {
         "apps" => apps(data, here)?,
