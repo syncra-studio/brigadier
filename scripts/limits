@@ -149,7 +149,7 @@ found="$(files | grep -iE '\.p8$|(^|/)\.dev\.vars$|(^|/)\.env$')" && {
   fail "a key or secrets file in the tree"
   echo "$found"
 }
-found="$(files | grep -iE '\.md$' | grep -vxE 'README\.md|SECURITY\.md|CODE_OF_CONDUCT\.md|AGENTS\.md|CLAUDE\.md|CONTRIBUTING\.md|ARCHITECTURE\.md|THIRD_PARTY_NOTICES\.md|\.github/pull_request_template\.md')" && {
+found="$(files | grep -iE '\.md$' | grep -vxE 'README\.md|SECURITY\.md|CODE_OF_CONDUCT\.md|AGENTS\.md|CLAUDE\.md|CONTRIBUTING\.md|ARCHITECTURE\.md|\.claude/skills/triage/SKILL\.md|THIRD_PARTY_NOTICES\.md|\.github/pull_request_template\.md')" && {
   fail ".md file not on the allowed list"
   echo "$found"
 }
