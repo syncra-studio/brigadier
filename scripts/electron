@@ -31,6 +31,8 @@ done
 # A test copy, on a data folder of its own, opens its page to computer use's page lane on loopback;
 # agents' shells set BRIGADIER_DATA to the user's own folder, which never gets it.
 own="$(cd "$HOME/Library/Application Support/Brigadier" 2>/dev/null && pwd -P || true)"
+# A fresh copy's folder isn't there yet: made here, so its first start gets the flag too.
+[ -z "${BRIGADIER_DATA:-}" ] || mkdir -p "$BRIGADIER_DATA"
 given="$(cd "${BRIGADIER_DATA:-/nonexistent}" 2>/dev/null && pwd -P || true)"
 [ -z "$given" ] || [ "$given" = "$own" ] || set -- "$@" --remote-debugging-port=0
 exec "$app/Contents/MacOS/Electron" "$@"
