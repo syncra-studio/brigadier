@@ -49,7 +49,7 @@ export function BackgroundCard({ owner }: { owner: string }) {
     ...family.flatMap(({ worker, row }) => (row.background ?? []).map((job) => ({ ...job, session: row.id, owner: worker }))),
   ]
     .flatMap(rowsOf)
-    .filter((job) => !stopping.has(keyOf(job)) && (left(job) || job.apps.length || job.ports.length || job.command));
+    .filter((job) => !stopping.has(keyOf(job)) && (left(job) || job.apps.length || job.ports.length || job.command || job.copy));
   const now = useSecond(jobs.length > 0);
   const ran = row?.background_ran || family.some((each) => each.row.background_ran);
   if (jobs.length === 0 && !ran) return null;
@@ -119,7 +119,7 @@ export function BackgroundCard({ owner }: { owner: string }) {
               <Line
                 key={keyOf(job)}
                 icon={<WorkerGlyph id={job.owner!.id} />}
-                title={`${job.label}\n${job.owner!.name}, ${ranFor(job, now)}`}
+                title={`${job.copy ? nameOf(job) : job.label}\n${job.owner!.name}, ${ranFor(job, now)}`}
                 end={
                   <>
                     <span className="max-w-20 truncate">{job.owner!.name}</span>
@@ -127,7 +127,7 @@ export function BackgroundCard({ owner }: { owner: string }) {
                   </>
                 }
               >
-                {job.label}
+                {job.copy ? nameOf(job) : job.label}
               </Line>
             )}
           </Rows>

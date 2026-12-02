@@ -25,7 +25,8 @@ pub(super) fn stop(
     let left = fold::live(f, fold::Owner::Alive, &spec.dir, &procs::all()).left;
     let job = (left.iter()).find(|j| (j.pid, j.start_us) == (pid, start));
     let tell = || tell(data, &spec.id, job, None);
-    let why = match core::background::end(&spec.dir, f, Some(&[(pid, start)]), tell) {
+    let roots = (job.filter(|j| !j.copy.is_empty())).map_or(vec![(pid, start)], |j| j.copy.clone());
+    let why = match core::background::end(&spec.dir, f, Some(&roots), tell) {
         Some(alive) if alive.is_empty() => {
             fold::note_stop(&spec.dir, pid, start);
             return Ok(json!({"ok": true}));

@@ -127,10 +127,13 @@ export const planEnded = (done: number, ended: number) => [done && `${done} done
 type Tree = { pid: number; start_us: number; started?: number; label: string; ports: number[] };
 /** When a tree began (ms): a daemon from before `started` sent only its start, then by the wall clock. */
 export const startedAt = (tree: Tree) => tree.started ?? tree.start_us / 1000;
-/** One process tree a turn left running, and the open apps in it; `command`, a `!` command the user sent to the background, by its id. */
-export type Job = Tree & { apps: Tree[]; command?: string };
-/** A job's name: its one app's, else its command's. */
-export const jobName = (job: Job) => (job.apps.length === 1 ? job.apps[0]!.label : job.label);
+/**
+ * One process tree a turn left running, and the open apps in it; `command`, a `!` command the user sent to the background, by its id;
+ * `copy`, a Brigadier test copy's daemon and hosts, one job, each by its topmost process.
+ */
+export type Job = Tree & { apps: Tree[]; command?: string; copy?: [number, number][] };
+/** A job's name: a test copy's, its one app's, else its command's. */
+export const jobName = (job: Job) => (job.copy ? "Brigadier test copy" : job.apps.length === 1 ? job.apps[0]!.label : job.label);
 export const jobPorts = (job: Job) => job.ports.map((port) => `:${port}`);
 
 /**
