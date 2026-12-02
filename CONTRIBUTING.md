@@ -46,10 +46,9 @@ lengths come only from `app/ui/src/theme.css`, and your commit messages.
 
 ## What happens next
 
-- A bot labels each new issue and pull request within minutes. It closes clear duplicates with a
-  link to the older issue (say so if it got it wrong and it will be reopened), asks for what a
-  bug report is missing, and posts a first review of each pull request. A maintainer still reads
-  everything and makes every merge call.
+- A bot labels each new issue and pull request within minutes. A maintainer then reproduces the
+  bug or checks the change before answering, so a reply can take a few days; every comment,
+  close and merge call is a maintainer's.
 - On your first pull request, CI waits until a maintainer approves the run; after that it runs
   by itself.
 - `main` takes changes only through pull requests with `check` and `mobile` green.

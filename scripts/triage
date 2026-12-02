@@ -1,35 +1,15 @@
 #!/usr/bin/env bash
-# The triage bot's only way to change GitHub. It acts on the one issue or PR the workflow names in
-# $NUMBER, never on a number from the issue's text, so an injected instruction can't reach others.
+# The triage bot's only way to change GitHub: labels on the one issue or PR the workflow names in
+# $NUMBER. Comments, closes and reviews are the maintainer's, after they verify [triage rule].
 set -euo pipefail
 : "${REPO:?}" "${NUMBER:?}"
-api() { gh api "repos/$REPO/$1" "${@:2}"; }
 
-case "${1:-}" in
-  label)
-    shift
-    known="$(gh label list -R "$REPO" --limit 300 --json name --jq '.[].name')"
-    args=()
-    for l in "$@"; do
-      grep -qxF -- "$l" <<<"$known" || { echo "no such label: $l" >&2; exit 1; }
-      args+=(-f "labels[]=$l")
-    done
-    if [ ${#args[@]} -gt 0 ]; then api "issues/$NUMBER/labels" "${args[@]}" >/dev/null; fi ;;
-  comment)
-    # One comment per run, so a loop can't flood the thread.
-    mark="${RUNNER_TEMP:-/tmp}/triage-commented-$NUMBER"
-    [ -e "$mark" ] && { echo "already commented on #$NUMBER this run" >&2; exit 1; }
-    body="${2:?comment text}"
-    api "issues/$NUMBER/comments" -f body="$body" >/dev/null
-    touch "$mark" ;;
-  close-duplicate)
-    orig="${2:?number of the older issue}"
-    [[ "$orig" =~ ^[0-9]+$ ]] && [ "$orig" -lt "$NUMBER" ] || { echo "the original must be an older issue" >&2; exit 1; }
-    [ "$(api "issues/$NUMBER" --jq 'has("pull_request")')" = false ] || { echo "pull requests aren't closed as duplicates" >&2; exit 1; }
-    [ "$(api "issues/$orig" --jq 'has("pull_request")')" = false ] || { echo "#$orig is a pull request" >&2; exit 1; }
-    api "issues/$NUMBER/labels" -f "labels[]=duplicate" >/dev/null
-    api "issues/$NUMBER/comments" -f body="Closing as a duplicate of #$orig; please follow and add to that one. If this is a different problem, say how and a maintainer will reopen it." >/dev/null
-    api "issues/$NUMBER" -X PATCH -f state=closed -f state_reason=not_planned >/dev/null ;;
-  *)
-    echo "usage: triage label <name>... | comment <text> | close-duplicate <older issue>" >&2; exit 2 ;;
-esac
+[ "${1:-}" = label ] && [ $# -gt 1 ] || { echo "usage: triage label <name>..." >&2; exit 2; }
+shift
+known="$(gh label list -R "$REPO" --limit 300 --json name --jq '.[].name')"
+args=()
+for l in "$@"; do
+  grep -qxF -- "$l" <<<"$known" || { echo "no such label: $l" >&2; exit 1; }
+  args+=(-f "labels[]=$l")
+done
+gh api "repos/$REPO/issues/$NUMBER/labels" "${args[@]}" >/dev/null
