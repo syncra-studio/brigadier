@@ -27,10 +27,11 @@ menus; another profile's tabs show after `menu \"Window > <this window's profile
   screenshot [--region X,Y,W,H] a picture of the window, 1280 px at most, or a part of it, saved in your session's
                                 folder; only its path comes back
 
-Chromium and Electron apps: started with --remote-debugging-port=0 (a test copy is), a read gives the page itself, and
-click, type, type --submit and scroll act on it in the background; key, click --at and drag are refused there. Started
-without it, the read says so, and key, --submit, click --at and drag are refused: use `menu`, a button, or `open
-<browser> <url>`, or ask the user to reopen the app with that flag.
+Electron apps started with --remote-debugging-port=0 (a test copy is): a read gives the page itself, and click, type
+(into a dropdown it picks the option so named), type --submit, key return and scroll act on it in the background;
+other keys, click --at and drag are refused there. Other Chromium and Electron apps, browsers included: the read says
+why the page can't be reached, and key, --submit, click --at and drag are refused: use `menu`, a button, or `open
+<browser> <url>`, or ask the user to reopen the Electron app with that flag.
 
 Each action says what changed in the window since your last read, or \"no change seen\" and what to try, or that it
 can't tell, as when a Chromium page can't be read; only `type` says done, when the field reads the text back. Read
