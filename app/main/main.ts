@@ -56,6 +56,9 @@ app.setName(APP_NAME);
 // Windows ties notices and the taskbar's badge to the app by this id [D2].
 if (process.platform === "win32") app.setAppUserModelId(APP_ID);
 mkdirSync(dataDir, { recursive: true, mode: 0o700 });
+// A test copy, on a data folder not the user's own (scripts/electron's), never takes the front: it opens behind their windows.
+const real = (folder: string): string => (existsSync(folder) ? realpathSync(folder) : path.resolve(folder));
+const testCopy = process.env.BRIGADIER_DATA !== undefined && real(dataDir) !== real(path.join(dataRoot, APP_NAME));
 app.setPath("userData", path.join(dataDir, "chromium"));
 // macOS keeps one copy of the app itself; elsewhere a second launch shows the first one's window instead (tray.ts), one per data folder.
 if (process.platform !== "darwin" && !app.requestSingleInstanceLock()) app.exit(0);
@@ -223,7 +226,7 @@ function serveUi(): void {
 
 function openWindow(): void {
   // On macOS a first launch holds the window clear for the intro, which needs it transparent from birth.
-  const hold = process.platform === "darwin" && !introSeen(dataDir);
+  const hold = process.platform === "darwin" && !introSeen(dataDir) && !testCopy;
   const window = new BrowserWindow({
     width: 1280,
     height: 820,
@@ -317,7 +320,10 @@ function openWindow(): void {
     // One that never paints still shows, once.
     let pending = true;
     const show = (): void => {
-      if (pending && !window.isDestroyed()) window.show();
+      // A test copy shows inactive, then blur sends it behind every other window on macOS.
+      if (pending && !window.isDestroyed() && !testCopy) window.show();
+      if (pending && !window.isDestroyed() && testCopy) window.showInactive();
+      if (pending && !window.isDestroyed() && testCopy) window.blur();
       pending = false;
     };
     window.once("ready-to-show", show);
