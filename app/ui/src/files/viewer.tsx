@@ -17,6 +17,7 @@ import "../thread/markdown.css";
 import { CodeLines } from "./code-lines";
 import { baseName, dirName } from "./tree";
 import type { FileRead } from "./types";
+import { fileManager } from "../../../shared/files";
 
 /**
  * A file tab, ported from the old FileTabView [D48, D1002]: one of the checkout's files, read only, with its line
@@ -170,7 +171,7 @@ export function CodeFileHeader({ path, gone, onReveal, children, actions }: { pa
       {children}
       <CopyButton text={path} tooltip="Copy path" size="icon-sm" />
       {onReveal && (
-        <TooltipIconButton tooltip="Reveal in Finder" size="icon-sm" disabled={gone} onClick={onReveal}>
+        <TooltipIconButton tooltip={`Reveal in ${fileManager(window.brigadier?.platform)}`} size="icon-sm" disabled={gone} onClick={onReveal}>
           <FolderOpen />
         </TooltipIconButton>
       )}

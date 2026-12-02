@@ -25,6 +25,7 @@ import { pin } from "./actions";
 import { LabelMenu } from "./labels";
 import { useBranchPreview } from "./rename-branch";
 import type { Project, SessionRow } from "./words";
+import { fileManager } from "../../../shared/files";
 
 /** A row's actions, in its ⋯ menu and its right-click menu alike, as the old app worded and grouped them [D185]; with `project`, its settings too, where no row of the project's own has them. */
 export function RowMenuItems({ row, project, canPin = true, onRename, onFork }: { row: SessionRow; project?: Project; canPin?: boolean; onRename: () => void; onFork?: () => void }) {
@@ -70,7 +71,7 @@ export function RowMenuItems({ row, project, canPin = true, onRename, onFork }: 
       {row.project && row.folder && !folder && (
         <DropdownMenuItem onClick={() => ask({ op: "run", args: ["source", row.id, "reveal", ""] }, (reply) => !reply.ok && showToast(`Couldn't reveal ${row.title}: ${String(reply.error)}`, { tone: "error" }))}>
           <FolderOpen />
-          Reveal in Finder
+          Reveal in {fileManager(window.brigadier?.platform)}
         </DropdownMenuItem>
       )}
       <DropdownMenuSeparator />

@@ -12,6 +12,7 @@ import { ImageContextMenu, ImagePreview } from "../image-viewer";
 import { showToast } from "../toast";
 import { IMAGE_WORDS } from "../../../../shared/words";
 import { pathOf } from "../../../../shared/markdown";
+import { fileManager } from "../../../../shared/files";
 
 type Size = { width: number; height: number };
 type Made = Extract<Item, { kind: "image" }>;
@@ -23,7 +24,7 @@ function widthOf(size: Size | null): string {
 }
 
 const revealIn = (owner: string, file: string) =>
-  void daemonRun(["attach", owner, "reveal", file]).then((reply) => !reply.ok && showToast(String(reply.error ?? "Couldn't show the image in Finder"), { tone: "error" }));
+  void daemonRun(["attach", owner, "reveal", file]).then((reply) => !reply.ok && showToast(String(reply.error ?? `Couldn't show the image in ${fileManager(window.brigadier?.platform)}`), { tone: "error" }));
 
 /**
  * An image the agent makes [D289, D299, D300]: while it's made, "Creating image" over a square

@@ -2,6 +2,7 @@ import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react
 
 import { commentPick, newComment } from "../../../shared/chips";
 import { couldntReadDiff, REVIEW_WORDS } from "../../../shared/words";
+import { fileManager } from "../../../shared/files";
 import { ChevronDown, ChevronRight, ExternalLink, FolderOpen, Folders, Spinner } from "../icons";
 import { FileIcon } from "../icons/file-types";
 import { Button } from "../components/button";
@@ -16,7 +17,7 @@ import { fileFact } from "./brief";
 import { Counts } from "./hunks";
 import type { DiffComment, FileContents, PatchContents, ReviewFile } from "./types";
 
-/** Where Open in sends a file: a file tab, its default app, or Finder. */
+/** Where Open in sends a file: a file tab, its default app, or the file manager (Finder). */
 export type OpenIn = "tab" | "app" | "finder";
 
 /** What one file's section is told and can ask (ReviewTab passes it on). */
@@ -68,7 +69,7 @@ function OpenInMenu({ file, onOpenIn }: { file: ReviewFile; onOpenIn: NonNullabl
         </DropdownMenuItem>
         <DropdownMenuItem onClick={() => onOpenIn(file.path, "finder")}>
           <FolderOpen />
-          Finder
+          {fileManager(window.brigadier?.platform).replace(/^f/, "F")}
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>

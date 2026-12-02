@@ -26,6 +26,7 @@ import { type Project, setProject, useProjects } from "./projects";
 import { openRemoveProject, plural } from "./remove";
 import { closeProject, daemonSource, type FolderCheck, useProjectSettings } from "./store";
 import { githubWords, PROJECT_WORDS } from "../../../shared/projects";
+import { fileManager } from "../../../shared/files";
 
 /*
  * A project's settings, a dialog over the page in front [D176 D780 D782]: everything set for one project in one list, no Plugins (Settings › Plugins, D185),
@@ -255,7 +256,7 @@ function ProjectSettings({ project, source }: { project: Project; source: Settin
         </Row>
         <Row label="Folder" line={sessions > 0 ? `Where it is on ${HERE}; it has ${plural(sessions, "session", "sessions")}, so it can't move` : `Where it is on ${HERE}; a new folder is asked about trust again`} error={errors.folder}>
           <span className="min-w-0 flex-1 truncate text-end font-mono text-xs text-foreground">{shortPath(project.folder)}</span>
-          <TooltipIconButton tooltip="Reveal in Finder" size="icon-sm" onClick={() => void run(["projects", "reveal", project.id]).catch((cause) => showToast(`Couldn't reveal ${project.name}: ${errorText(cause)}`, { tone: "error" }))}>
+          <TooltipIconButton tooltip={`Reveal in ${fileManager(window.brigadier?.platform)}`} size="icon-sm" onClick={() => void run(["projects", "reveal", project.id]).catch((cause) => showToast(`Couldn't reveal ${project.name}: ${errorText(cause)}`, { tone: "error" }))}>
             <FolderOpen />
           </TooltipIconButton>
           <TooltipIconButton tooltip="Copy path" size="icon-sm" onClick={() => copyWithToast(project.folder, "path")}>
