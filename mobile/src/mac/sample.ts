@@ -139,6 +139,9 @@ const IMAGE = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABgAAAAYCAIAAABvFaq
  */
 export function loadComposerSample(name: string) {
   loadSample(false);
+  // The thread's waiting approval takes the composer card's place (Cards.tsx): these screens show the composer.
+  const shown = thread.get();
+  if (shown?.session) thread.set({ ...shown, session: { ...shown.session, approvals: [], questions: [] } });
   const mac = forMac();
   mac.models.keep(GROUPS);
   const queue = name === "composer-queue" ? { paused: false, items: [{ id: "q1", text: "Then update the changelog" }, { id: "q2", text: "And add a test for the expired session" }] } : null;
