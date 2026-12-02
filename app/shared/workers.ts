@@ -1,6 +1,7 @@
 // The words a session's workers and subagents read in, for both apps [D58].
 import type { Item, Progress } from "./thread";
 import type { WorkerStateKind } from "./rows";
+import { actionWords, toolObject, VERBS } from "./words";
 
 /** A worker as a sentence names it: its name, and its state's kind and word ("Needs you"). */
 type Named = { name: string; kind: WorkerStateKind; word: string };
@@ -79,8 +80,22 @@ const SUBAGENT_STATES: Record<Progress, [WorkerStateKind, string]> = {
   cancelled: ["stopped", "Stopped"],
 };
 
+/** A subagent's live step: its log's last step, as the thread's row for it reads ("Reading blocks.ts", "Ran: build it"). */
+function lastStep(log: readonly Item[] | undefined): string | undefined {
+  const step = log?.findLast((item) => item.kind === "tool");
+  if (step?.kind !== "tool") return undefined;
+  const kind = step.step ?? "other";
+  const object = toolObject(kind, step.name, step.input, step.server);
+  const command = kind === "run" || Boolean(step.command);
+  const said = command && step.description ? step.description : null;
+  const running = step.progress === "running" || step.progress === "pending";
+  if (running && step.server) return `${object}: ${actionWords(step.name)}`;
+  const [doing, done] = VERBS[kind];
+  return `${running ? doing : done}${said ? ":" : ""} ${said ?? (step.progress === "failed" && !command ? `${object} — failed` : object)}`;
+}
+
 /** A subagent's row as a worker: its row's id (its glyph never changes as its own id comes in), its task as its name [D78, D115]. */
 export function subagentOf(item: Extract<Item, { kind: "childAgent" }>) {
   const [kind, word] = SUBAGENT_STATES[item.progress];
-  return { id: item.id, name: item.title || "A subagent", kind, word, startedAt: item.startedAt ?? 0, lastAt: item.endedAt ?? undefined };
+  return { id: item.id, name: item.title || "A subagent", kind, word, startedAt: item.startedAt ?? 0, lastAt: item.endedAt ?? undefined, now: lastStep(item.log) };
 }

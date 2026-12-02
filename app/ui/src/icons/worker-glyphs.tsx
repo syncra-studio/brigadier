@@ -86,16 +86,17 @@ function glyphFor(id: string): Glyph {
 
 /**
  * A worker's own two-tone avatar, the same wherever it appears: 1em square in its own colour unless sized or coloured
- * by the caller.
+ * by the caller. `outline` draws the same shapes stroked, not filled: an agent CLI's subagent, never a worker.
  */
-export function WorkerGlyph({ id, className }: { id: string; className?: string }) {
+export function WorkerGlyph({ id, outline = false, className }: { id: string; outline?: boolean; className?: string }) {
   const glyph = glyphFor(id);
   return (
     <svg
       viewBox="0 0 16 16"
       aria-hidden
-      fill="currentColor"
-      className={cx("shrink-0", glyph.color, className ?? "size-icon-md")}
+      data-outline={outline || undefined}
+      {...(outline ? { fill: "none", stroke: "currentColor", strokeWidth: 1.25, strokeLinejoin: "round" as const } : { fill: "currentColor" })}
+      className={cx("shrink-0 overflow-visible", glyph.color, className ?? "size-icon-md")}
     >
       <path d={glyph.base} className="opacity-45" />
       <path d={glyph.mark} />
