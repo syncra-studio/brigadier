@@ -29,13 +29,63 @@ pub fn finish(dir: &Path, error: Option<String>) -> io::Result<()> {
     write_atomic(&dir.join(RECORD), &serde_json::to_vec(&setup)?)
 }
 
+/// The build output shared in after the worktree is made, its own step (`share_built`).
+pub fn begin_build(dir: &Path) -> io::Result<()> {
+    let Some(mut setup) = read(dir) else {
+        return Ok(());
+    };
+    let at = brigadier_frames::log::now_ms();
+    setup["steps"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"kind": "build", "state": "running", "error": null, "at": at}));
+    write_atomic(&dir.join(RECORD), &serde_json::to_vec(&setup)?)
+}
+
+/// Done, or gone when it shared nothing.
+pub fn finish_build(dir: &Path, shared: usize) -> io::Result<()> {
+    let Some(mut setup) = read(dir) else {
+        return Ok(());
+    };
+    let steps = setup["steps"].as_array_mut().unwrap();
+    match shared {
+        0 => steps.retain(|s| s["kind"] != "build"),
+        _ => {
+            for s in steps.iter_mut().filter(|s| s["kind"] == "build") {
+                s["state"] = "done".into();
+                s["ms"] = (s["at"].as_u64())
+                    .map(|at| brigadier_frames::log::now_ms().saturating_sub(at))
+                    .into();
+            }
+        }
+    }
+    write_atomic(&dir.join(RECORD), &serde_json::to_vec(&setup)?)
+}
+
+/// A build step left running by a start cut short, under the session's lock: failed, interrupted.
+pub fn cut_build(dir: &Path) -> io::Result<()> {
+    let Some(mut setup) = read(dir) else {
+        return Ok(());
+    };
+    let steps = setup["steps"].as_array_mut().unwrap();
+    let cut = |s: &&mut Value| s["kind"] == "build" && s["state"] == "running";
+    if !steps.iter_mut().any(|s| cut(&s)) {
+        return Ok(());
+    }
+    for s in steps.iter_mut().filter(cut) {
+        s["state"] = "failed".into();
+        s["interrupted"] = true.into();
+    }
+    write_atomic(&dir.join(RECORD), &serde_json::to_vec(&setup)?)
+}
+
 pub fn read(dir: &Path) -> Option<Value> {
     serde_json::from_slice::<Value>(&fs::read(dir.join(RECORD)).ok()?)
         .ok()
         .filter(|setup| {
             setup["steps"]
                 .as_array()
-                .is_some_and(|steps| steps.len() == 1 && steps[0]["kind"] == "worktree")
+                .is_some_and(|steps| !steps.is_empty() && steps[0]["kind"] == "worktree")
         })
 }
 

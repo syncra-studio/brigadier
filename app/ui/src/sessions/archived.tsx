@@ -143,14 +143,20 @@ export function DeleteForm({ rows, onClose }: { rows: Deleted[]; onClose: () => 
   const confirm = () => {
     onClose();
     leaveIfOpen(rows.map((row) => row.id));
-    for (const row of rows) {
-      hideDeleting(row.id, true);
+    for (const row of rows) hideDeleting(row.id, true);
+    // One after another: a chat's delete takes its workers, so one also in the list deleted alongside would race it for its host's lock.
+    const next = (at: number) => {
+      const row = rows[at];
+      if (!row) return;
       ask({ op: "run", args: ["delete", row.id, "--branch", "keep"] }, (reply) => {
-        if (reply.ok) return;
-        hideDeleting(row.id, false);
-        showToast(deleteFailed(row, reply), { tone: "error" });
+        if (!reply.ok) {
+          hideDeleting(row.id, false);
+          showToast(deleteFailed(row, reply), { tone: "error" });
+        }
+        next(at + 1);
       });
-    }
+    };
+    next(0);
   };
   return (
     <ConfirmForm

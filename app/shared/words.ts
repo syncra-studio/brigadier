@@ -102,6 +102,9 @@ export function setupStepWords(step: SetupStep): string {
     case "worktree":
       // Its name only once made: it's Rust's to pick, so the words never change while it's being made [D85].
       return state === "running" ? `Creating the branch from ${step.base ?? "branch"}` : state === "done" ? `Created ${step.branch ?? "the branch"} from ${step.base ?? "branch"}` : "Couldn't create the worktree";
+    case "build":
+      // The base checkout's build folders, cloned in so the agent's first build isn't from nothing.
+      return state === "running" ? "Sharing the build output" : state === "done" ? "Shared the build output" : "Couldn't share the build output";
     case "setupScript":
     case "background": {
       const script = step.kind === "setupScript" ? "setup script" : "background script";

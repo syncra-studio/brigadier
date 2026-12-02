@@ -5,7 +5,7 @@ pub use super::inner::repo_inside;
 mod seed;
 use super::{copy, git, inner, live, read};
 use crate::{Spec, load, session, share};
-pub(super) use seed::seed;
+pub(crate) use seed::seed;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
@@ -90,6 +90,7 @@ fn found(path: &Path, repo: &Path, picks: &[String], names: &[&str]) -> io::Resu
         .filter_map(|rel| rel.strip_suffix('/'))
         .filter(|rel| rel.rsplit('/').next().is_some_and(|n| names.contains(&n)))
         .filter(|rel| !repo_inside(&path.join(rel), &[]))
+        .filter(|rel| seed::made_by_tool(&path.join(rel)))
         .collect();
     if !found.is_empty() {
         let copied = copy::selected(repo, picks)?;

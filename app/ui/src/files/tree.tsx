@@ -9,7 +9,7 @@ import { ChevronDown, ChevronRight, FolderOpen, MagnifyingGlassSmSearch } from "
 import { FileIcon } from "../icons/file-types";
 import { LETTERS, type FileStatus } from "../panel/status";
 import { PLAIN_FIELD } from "./field";
-import { baseName, buildTree, dirName, FILES_WORDS, type Folder, type Tree } from "../../../shared/files";
+import { baseName, buildTree, dirName, FILES_WORDS, fileManager, type Folder, type Tree } from "../../../shared/files";
 import type { ChangeMarks, FolderEntry, Listing } from "./types";
 
 /**
@@ -30,7 +30,7 @@ function Revealable({ path, onReveal, children }: { path: string; onReveal: (pat
       <ContextMenuContent>
         <ContextMenuItem onClick={() => onReveal(path)}>
           <FolderOpen />
-          Reveal in Finder
+          Reveal in {fileManager(window.brigadier?.platform)}
         </ContextMenuItem>
       </ContextMenuContent>
     </ContextMenu>

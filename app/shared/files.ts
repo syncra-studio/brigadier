@@ -26,6 +26,8 @@ export const FILES_WORDS = {
 export const thisMac = (mac = true) => (mac ? "This Mac" : "This computer");
 /** The paired computer in the phone's sentences ("on your Mac"): macOS's word unless it's another computer. */
 export const macWord = (mac = true) => (mac ? "Mac" : "computer");
+/** The system's file manager by Node's `platform`, as "Reveal in …" names it. */
+export const fileManager = (platform?: string) => (platform === "win32" ? "File Explorer" : platform === "linux" ? "file manager" : "Finder");
 
 /** A Windows path: a drive letter and a slash either way, or a share's "\\" (a slash either way after the first). */
 const windows = (path: string) => /^([A-Za-z]:[\\/]|\\[\\/])/.test(path);

@@ -23,17 +23,12 @@ import { AgentMark, CheckAgainButton, OVERVIEW_ROWS, PlanChip, ROW_TITLE, SetupL
 import { UsageMeter, tightest } from "./usage";
 import { AT_LIMIT, SWITCH_ASKS } from "../../../shared/accounts";
 
-/** The page's rows, for Settings search. */
+/** The page's rows, for Settings search: only those drawn on it, not on an agent's own page. */
 export const PROVIDERS_ROWS = {
   atLimit: AT_LIMIT,
   agents: { label: "Agents", description: "The coding agents Brigadier runs: how each stands, and its switch" },
   notSetUp: { label: "Not set up", description: `${OVERVIEW_ROWS.notSetUp}, with Set up` },
   addAgent: { label: "Add another agent", description: "Set up another agent Brigadier can run" },
-  installation: { label: "Installation", description: "Each agent's CLI: its version, and where it runs from" },
-  accounts: { label: "Accounts", description: "Each agent's accounts: who is signed in, Sign in and Remove" },
-  switchAccounts: OVERVIEW_ROWS.switchAccounts,
-  add: { label: "Add account", description: "Sign in to another account of any agent" },
-  models: { label: "Models", description: "Each agent's models" },
 } as const;
 
 /** What turning a switch on, or removing an account, asks first [D51]. */
@@ -258,6 +253,7 @@ function Overview({
           ))}
           <DropdownMenu modal={false}>
             <DropdownMenuTrigger
+              data-setting={PROVIDERS_ROWS.addAgent.label}
               disabled={list === undefined}
               className="flex w-full cursor-pointer items-center gap-2 px-4 py-3 text-label font-medium text-link hover:underline focus-visible:focus-ring"
             >

@@ -211,9 +211,15 @@ pub fn tool_end(b: &Value, result: &Value, parent: Option<String>) -> Vec<Event>
         None => text(&b["content"]),
     };
     // A command sent to the background or interrupted hasn't ended here. One that ended and
-    // failed names its code on its first line, as the old app read it; success names none [D74].
+    // failed names its code on its first line, as the old app read it [D74]. One that passed
+    // names none: its shell result (`stdout`) without a code read otherwise (grep's 1 as "no
+    // matches") exited 0.
     let failed = b["is_error"].as_bool() == Some(true);
     let cut = result["interrupted"] == true || result["backgroundTaskId"].is_string();
+    let passed = !failed
+        && !cut
+        && result["stdout"].is_string()
+        && result["returnCodeInterpretation"].is_null();
     let exit = (failed && !cut)
         .then(|| {
             output
@@ -224,7 +230,8 @@ pub fn tool_end(b: &Value, result: &Value, parent: Option<String>) -> Vec<Event>
                 .parse()
                 .ok()
         })
-        .flatten();
+        .flatten()
+        .or(passed.then_some(0));
     vec![Event::ToolEnd(Done {
         id: id.into(),
         output,
@@ -244,4 +251,29 @@ pub fn cwd(v: &Value) -> Option<Event> {
     let (tool, cwd) = (s(&input, &["tool_use_id"]), s(&input, &["cwd"]));
     (v["hook_event"] == "PreToolUse" && !tool.is_empty() && !cwd.is_empty())
         .then(|| Event::Cwd(tool.into(), cwd.into()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn exit(b: Value, result: Value) -> Option<i64> {
+        match tool_end(&b, &result, None).pop() {
+            Some(Event::ToolEnd(d)) => d.exit,
+            _ => panic!("no end"),
+        }
+    }
+
+    #[test]
+    fn a_passing_shell_command_exits_0_and_an_unread_or_cut_one_stays_unreported() {
+        let ok = json!({"tool_use_id": "t", "content": "fine"});
+        let shell = json!({"stdout": "fine", "stderr": "", "interrupted": false});
+        assert_eq!(exit(ok.clone(), shell), Some(0));
+        let grep = json!({"stdout": "", "interrupted": false, "returnCodeInterpretation": "No matches found"});
+        assert_eq!(exit(ok.clone(), grep), None);
+        let cut = json!({"stdout": "", "interrupted": true});
+        assert_eq!(exit(ok, cut), None);
+        let failed = json!({"tool_use_id": "t", "is_error": true, "content": "Exit code 1\nboom"});
+        assert_eq!(exit(failed, json!("Error: Exit code 1")), Some(1));
+    }
 }

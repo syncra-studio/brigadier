@@ -39,6 +39,8 @@ public class LinkModule: Module {
 
         Constant("screen") { UserDefaults.standard.string(forKey: "screen") }
         Constant("build") { Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "" }
+        // TestFlight (and Xcode) installs carry a sandbox receipt; the App Store's is "receipt".
+        Constant("store") { Bundle.main.appStoreReceiptURL?.lastPathComponent == "sandboxReceipt" ? "TestFlight" : "App Store" }
         // biometryType is only set once canEvaluatePolicy has run.
         Constant("biometry") { () -> String in
             let c = LAContext()

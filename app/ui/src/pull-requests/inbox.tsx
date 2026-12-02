@@ -56,9 +56,9 @@ export function PrInbox({ tab }: { tab?: InboxTab }) {
   const set = (next: Partial<Filters>) => setFilters({ ...filters, ...next });
   const [view, setView] = useStored<View>("pullRequests.view", "detailed");
   const pinnedRows = pinned.use();
-  // A kept Merged, from before the state was Open or Closed, reads as Open.
-  const state: State = filters.state === "closed" ? "closed" : "open";
   const show = filters.show ?? "all";
+  // Merged PRs live under Closed: a kept Merged state, from before Open or Closed, and Show's Recently merged read as Closed.
+  const state: State = filters.state === "closed" || (filters.state as string) === "merged" || show === "merged" ? "closed" : "open";
   const scopes = useScopes();
   const words = useSettled(filters.words.trim());
   // A kept pick that's gone (a project removed, an account signed out) reads as all.
@@ -67,16 +67,16 @@ export function PrInbox({ tab }: { tab?: InboxTab }) {
   const account = !picked || (scopes && !scopes.accounts.includes(picked)) ? ALL : picked;
   const repos = project ? project.repos.map((repo) => `repo:${repo}`).join(" ") : "";
   const scoped = !project || project.repos.length > 0;
-  // Recently merged is merged PRs, so under Open only. Words search every PR you're in, as one section, unless one is picked.
-  const searched = words && (show === "all" || show === "pinned") ? [FOUND] : SECTIONS.filter((each) => (each.id !== "merged" || state === "open") && (show === "all" || show === each.id));
+  // Recently merged is merged PRs, so under Closed only, beside the closed unmerged. Words search every PR you're in, as one section, unless one is picked.
+  const searched = words && (show === "all" || show === "pinned") ? [FOUND] : SECTIONS.filter((each) => (each.id !== "merged" || state === "closed") && (show === "all" || show === each.id));
   const queries = scopes && scoped ? searched.map((each) => [each.id !== "merged" && STATES[state], each.query, repos, words].filter(Boolean).join(" ")) : [];
   const { daemon } = useDaemon();
   const { read, reading, again } = useSections(queries, account === ALL ? [] : ["--as", account]);
   const busy = reading || (Boolean(daemon) && !scopes);
   // A PR that's in an earlier section isn't listed again (two accounts: authored by one, asked of the other); Pinned first.
   const seen = new Set<string>();
-  // Open with the merged, as Recently merged is; none while words search.
-  const pinnedHere = pinnedRows.filter((row) => !words && (row.state === "closed") === (state === "closed") && (!project || project.repos.includes(row.ref.split("#")[0]!.split("/").slice(1).join("/"))));
+  // Closed with the merged, as Recently merged is; none while words search.
+  const pinnedHere = pinnedRows.filter((row) => !words && (row.state !== "open") === (state === "closed") && (!project || project.repos.includes(row.ref.split("#")[0]!.split("/").slice(1).join("/"))));
   const pins = show === "all" || show === "pinned" ? [{ id: "pinned", title: "Pinned", rows: pinnedHere.filter((row) => seen.add(row.ref)), more: false, error: null }] : [];
   const found = searched.map((each, i) => {
     const got = read?.found[queries[i]!];
@@ -105,7 +105,7 @@ export function PrInbox({ tab }: { tab?: InboxTab }) {
             <Segmented
               label="State"
               value={state}
-              onChange={(next) => set({ state: next })}
+              onChange={(next) => set({ state: next, ...(next === "open" && show === "merged" && { show: "all" }) })}
               options={[
                 { value: "open", label: "Open" },
                 { value: "closed", label: "Closed" },
@@ -116,7 +116,7 @@ export function PrInbox({ tab }: { tab?: InboxTab }) {
               <DropdownMenuTrigger render={<TooltipIconButton size="icon-sm" tooltip="Filter and view" className={cx(show !== "all" && "text-link")}><SettingsSlider /></TooltipIconButton>} />
               <DropdownMenuContent align="end" className="w-56">
                 <DropdownMenuLabel variant="heading">Show</DropdownMenuLabel>
-                <DropdownMenuRadioGroup value={show} onValueChange={(next: Show) => set({ show: next })}>
+                <DropdownMenuRadioGroup value={show} onValueChange={(next: Show) => set({ show: next, ...(next === "merged" && { state: "closed" }) })}>
                   {SHOWS.map((each) => (
                     <DropdownMenuRadioItem key={each.value} value={each.value} indicator={<Check className="size-icon-md" />}>
                       {each.label}

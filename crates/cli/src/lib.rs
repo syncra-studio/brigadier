@@ -82,6 +82,15 @@ pub(crate) fn open(target: impl AsRef<std::ffi::OsStr>) -> io::Result<std::proce
     std::process::Command::new(opener).arg(target).status()
 }
 
+/// What [`reveal`] shows things in, as each system names it.
+pub(crate) const FILE_MANAGER: &str = if cfg!(windows) {
+    "File Explorer"
+} else if cfg!(target_os = "macos") {
+    "Finder"
+} else {
+    "the file manager"
+};
+
 /// Shows a file or folder in the file manager, selected in its folder.
 /// shortcut: Linux opens the folder it's in without selecting it; use the file manager's D-Bus
 /// ShowItems if users miss it.
@@ -201,7 +210,8 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
     let page = cmd == "host" && args.get(1).is_some_and(|a| a == core::host::REVIEW);
     let checked = |a: &&String| {
         *a != "--all"
-            && !(cmd == "archive" && (*a == "--check" || a.starts_with("--named=")))
+            && !(cmd == "archive"
+                && (*a == "--check" || *a == "--lossless" || a.starts_with("--named=")))
             && !(home && *a == HOME_DRAFT)
             && !page
     };

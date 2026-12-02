@@ -66,8 +66,9 @@ export function sessionActions(run: Runner, tell: (words: string, error: boolean
     /** Gives the session a label, or takes it off [D3101, D3103]. */
     label: (row: Marked, name: string, on: boolean) =>
       queue(row.id, ["label", row.id, name, ...(on ? [] : ["--off"])], { label: { name, on } }, on ? `Couldn't add the label “${name}”` : `Couldn't remove the label “${name}”`),
-    /** `workers`: those whose losses archive's confirm named [D1197]. */
-    archive: (row: Marked, workers: string[] = []) => queue(row.id, ["archive", row.id, `--named=${workers.join(",")}`], { archived: Date.now() }, `Couldn't archive ${named(row)}`),
+    /** `workers`: those whose losses archive's confirm named [D1197]; none given, no confirm was shown, so nothing is lost: what would be stays in its folder. */
+    archive: (row: Marked, workers?: string[]) =>
+      queue(row.id, ["archive", row.id, ...(workers ? [`--named=${workers.join(",")}`] : ["--named=", "--lossless"])], { archived: Date.now() }, `Couldn't archive ${named(row)}`),
     restore: (row: Marked) => queue(row.id, ["restore", row.id], { archived: null }, `Couldn't bring back ${named(row)}`),
     /** `branch`: the name Rust's preview gave, `-` for none, pinned so a changed preview refuses [D1217]. */
     rename: (row: Marked, title: string, branch?: string) => queue(row.id, ["rename", row.id, title, ...(branch === undefined ? [] : ["--branch", branch])], { title }, "Couldn't rename"),

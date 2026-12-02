@@ -47,7 +47,7 @@ import { type Chip, type Draft, EMPTY_DRAFT, isEmpty, plainText } from "./draft"
 import { CommandChips } from "./command-chips";
 import { asShell, asWords, bare, isShell } from "../../../../shared/shell";
 import { registerArrowKeys } from "./arrow-keys";
-import { $caretItem, ITEM, MarkdownKeys, UrlNode } from "./markdown-keys";
+import { ITEM, MarkdownKeys, UrlNode } from "./markdown-keys";
 import { OVERLAYS } from "./decision-parts";
 import { type Commands, MentionPlugin, type Mentions, SlashPlugin } from "./menus";
 import { COMPOSER_WORDS } from "../../../../shared/session/composer";
@@ -376,8 +376,8 @@ function Keys({
   const submit = useEffectEvent((event: KeyboardEvent | null) => {
     if (!event || event.isComposing || !onSubmit) return false;
     const action = enterAction(event);
-    // ⏎ in a list adds an item; ⌘⏎ still sends.
-    if (!action || (action === "new" && !onSubmitNew) || (action === "send" && $caretItem())) return false;
+    // ⏎ sends in a list too; ⇧⏎ adds an item, and in an empty one ends the list (markdown-keys).
+    if (!action || (action === "new" && !onSubmitNew)) return false;
     event.preventDefault();
     // A held Enter is one press: it can't send twice or answer the next card.
     if (event.repeat) return true;

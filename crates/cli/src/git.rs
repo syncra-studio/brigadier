@@ -149,7 +149,7 @@ fn source_of(data: &Path, args: &[String]) -> io::Result<Value> {
         Target::Session(id)
             if matches!(
                 arg(args, at)?,
-                "files" | "find" | "folder" | "file" | "image" | "reveal"
+                "files" | "find" | "folder" | "file" | "image" | "reveal" | "open"
             ) && folder::chat(&brigadier_core::load(data, id)?) =>
         {
             let names = folder::seen(data, id)?;
@@ -178,7 +178,7 @@ fn source_of(data: &Path, args: &[String]) -> io::Result<Value> {
         }
         // A file opens where its links point: a plain folder's too, a no-project worker's in the
         // folder its edits go to [D388, C70].
-        _ if matches!(arg(args, at)?, "file" | "image" | "reveal") => {
+        _ if matches!(arg(args, at)?, "file" | "image" | "reveal" | "open") => {
             (git::files_of(data, &target)?, args)
         }
         _ => (git::checkout(data, &target)?, args),
@@ -233,6 +233,13 @@ fn source_of(data: &Path, args: &[String]) -> io::Result<Value> {
             };
             if !crate::reveal(&path)?.success() {
                 return Err(io::Error::other(format!("Couldn't reveal {}", word(1)?)));
+            }
+            done
+        }
+        // Review's Open in → Default app: the file with its own app, kept inside the checkout as `reveal` is.
+        "open" => {
+            if !crate::open(git::inside(&checkout, word(1)?)?)?.success() {
+                return Err(io::Error::other(format!("Couldn't open {}", word(1)?)));
             }
             done
         }

@@ -23,6 +23,7 @@ import { archiveRows } from "../sessions/archive";
 import { HIDE_ON_HOVER, ProjectBadge, ROOM_FOR_TWO, SidebarMark } from "./row";
 import type { SessionRow } from "./words";
 import { newSessionIn, SIDEBAR_WORDS } from "../../../shared/words";
+import { fileManager } from "../../../shared/files";
 
 /** The project a rename or an Archive chats asks about, with the chats it would archive. */
 const asking = store<{ project: Project; archive?: SessionRow[] } | null>(null);
@@ -116,7 +117,7 @@ export function ProjectMenuItems({ project, chats }: { project: Project; chats: 
       <DropdownMenuSeparator />
       <DropdownMenuItem onClick={reveal}>
         <FolderOpen />
-        Reveal in Finder
+        Reveal in {fileManager(window.brigadier?.platform)}
       </DropdownMenuItem>
       <DropdownMenuSeparator />
       <DropdownMenuItem disabled={chats.length === 0} onClick={() => asking.set({ project, archive: chats })}>

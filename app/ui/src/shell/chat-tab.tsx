@@ -32,7 +32,7 @@ export const TITLE_CLOSABLE = "group-hover/tab:me-5 group-data-active/tab:me-5";
 // ×: a 20 square 7 from the end, its 14 glyph, its own hover square; on the front tab always, others on hover [D44].
 const CLOSE_AT_REST = "pointer-events-none absolute end-1.75 inset-y-0 my-auto flex size-5 cursor-pointer items-center justify-center rounded-sm opacity-0 hover:bg-fill hover:text-foreground focus-visible:focus-ring focus-visible:opacity-100";
 export const CLOSE = cx(CLOSE_AT_REST, "group-hover/tab:pointer-events-auto group-hover/tab:opacity-100 group-data-active/tab:pointer-events-auto group-data-active/tab:opacity-100");
-// Working, the chat's spinner and its "…" share the ×'s slot: the "…" on hover, keyboard focus or while its menu is open, else the spinner [D287].
+// Working or unread, the chat's spinner or dot and its "…" share the ×'s slot: the "…" on hover, keyboard focus or while its menu is open, else the spinner [D287].
 const SWAP_IN = "group-hover/tab:pointer-events-auto group-hover/tab:opacity-100 group-has-focus-visible/tab:pointer-events-auto group-has-focus-visible/tab:opacity-100 data-popup-open:pointer-events-auto data-popup-open:opacity-100";
 const SWAP_OUT = "group-hover/tab:invisible group-has-data-popup-open/tab:invisible group-has-focus-visible/tab:invisible";
 export const noAutoscroll = (event: ReactMouseEvent) => event.button === 1 && event.preventDefault();
@@ -117,7 +117,9 @@ export function ChatTab({ owner, row, active, plain, separator, order, keycap }:
   const archived = Boolean(row.archived);
   // A start Rust hasn't titled yet shows no name, not "Chat", for the moment until its title lands [D102].
   const title = row.title || (row.state === "starting" ? "" : CHAT_TAB_WORDS.untitled);
-  const working = useMark(row, true) === "working" && !archived;
+  // Its spinner, or its dot while a reply or a question waits behind another tab.
+  const mark = useMark(row, true);
+  const shown = !archived && (mark === "working" || mark === "unread" || mark === "needs") ? mark : null;
   const startRename = archived ? undefined : () => setRenaming(true);
   const label = archived ? `${title} (Archived)` : words ? [title, words].filter(Boolean).join(" · ") : title;
   const icon = archived ? <Archive className="size-icon-md shrink-0" /> : row.mark === "amber" ? <SidebarError className="size-icon-md shrink-0 rotate-180 text-warning" /> : <ProjectIcon project={row.project} />;
@@ -161,22 +163,22 @@ export function ChatTab({ owner, row, active, plain, separator, order, keycap }:
           className={cx(BUTTON, plain && "cursor-default!", settingsButton && "ps-1")}
         >
           {!settingsButton && icon}
-          <span className={cx(TITLE, !plain && !archived && !keycap && (working ? "me-5" : TITLE_CLOSABLE))}>{title}</span>
+          <span className={cx(TITLE, !plain && !archived && !keycap && (shown ? "me-5" : TITLE_CLOSABLE))}>{title}</span>
           <Keycap keycap={keycap} />
         </button>
         {/* Never at the row's end [D200]: its own toggle right after the plain title [D222], or in the tab where another's × is. */}
         {!archived && !keycap && (
           <DropdownMenu modal={false}>
-            <DropdownMenuTrigger render={plain ? <TooltipIconButton look="bar" tooltip={CHAT_TAB_WORDS.actions} className={cx("shrink-0", working && cx("opacity-0", SWAP_IN))} /> : <button type="button" aria-label={CHAT_TAB_WORDS.actions} className={working ? cx(CLOSE_AT_REST, SWAP_IN) : CLOSE} />}>
+            <DropdownMenuTrigger render={plain ? <TooltipIconButton look="bar" tooltip={CHAT_TAB_WORDS.actions} className={cx("shrink-0", shown && cx("opacity-0", SWAP_IN))} /> : <button type="button" aria-label={CHAT_TAB_WORDS.actions} className={shown ? cx(CLOSE_AT_REST, SWAP_IN) : CLOSE} />}>
               <DotsHorizontal className={plain ? undefined : "size-icon-sm"} />
             </DropdownMenuTrigger>
             {actions}
           </DropdownMenu>
         )}
         {/* Over the "…"'s own square, so the title's width holds as they swap. */}
-        {working && !keycap && (
+        {shown && !keycap && (
           <span className={cx("pointer-events-none absolute inset-y-0 flex items-center justify-center", plain ? "end-0 w-7" : "end-1.75 w-5", SWAP_OUT)}>
-            <RowMark mark="working" label={words ?? ""} />
+            <RowMark mark={shown} label={words ?? ""} />
           </span>
         )}
       </ContextMenuTrigger>

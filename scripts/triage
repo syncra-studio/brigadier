@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# The triage bot's only way to change GitHub: labels on the one issue or PR the workflow names in
+# $NUMBER. Comments, closes and reviews are the maintainer's, after they verify [triage rule].
+set -euo pipefail
+: "${REPO:?}" "${NUMBER:?}"
+
+[ "${1:-}" = label ] && [ $# -gt 1 ] || { echo "usage: triage label <name>..." >&2; exit 2; }
+shift
+known="$(gh label list -R "$REPO" --limit 300 --json name --jq '.[].name')"
+args=()
+for l in "$@"; do
+  grep -qxF -- "$l" <<<"$known" || { echo "no such label: $l" >&2; exit 1; }
+  args+=(-f "labels[]=$l")
+done
+gh api "repos/$REPO/issues/$NUMBER/labels" "${args[@]}" >/dev/null

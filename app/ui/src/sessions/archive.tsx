@@ -1,7 +1,5 @@
 import { useEffect } from "react";
 
-import { ConfirmForm } from "../components/confirm-dialog";
-import { Dialog, DialogContent } from "../components/dialog";
 import { ErrorLine } from "../components/error-line";
 import { DropdownMenuItem, DropdownMenuShortcut } from "../components/menu";
 import { RowAction } from "../components/row-action";
@@ -9,9 +7,9 @@ import { named } from "../components/thread/rewind";
 import { toastManager } from "../components/toast";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../components/tooltip";
 import { Archive } from "../icons";
-import { errorText, run, store } from "../onboarding/api";
+import { store } from "../onboarding/api";
 import { keysOf, matches } from "../shortcuts";
-import { archiveAsk, archivedOf, closed, deleting as underWay, type Lost, lostLead, lostText, unchecked } from "../../../shared/session/actions";
+import { archivedOf, closed, deleting as underWay, type Lost, lostLead, lostText } from "../../../shared/session/actions";
 import { archive, restore } from "../sidebar/actions";
 import type { SessionRow } from "../sidebar/words";
 
@@ -54,63 +52,15 @@ let typedSinceArchive = false;
 /** The open session and the way Home, kept by `useArchiveKeys`. */
 let view: { active: string | null; onHome: () => void } = { active: null, onHome: () => {} };
 
-/**
- * Rust's check before archiving [D1197]: whose agent is working, and per folder the batch frees, the ignored files
- * it deletes for good (or why they couldn't be listed).
- */
-export type ArchiveCheck = { running: string[]; lost: Lost[]; named?: string[] };
-type Asking = { rows: SessionRow[]; focus: Element | null; check?: ArchiveCheck; error?: string };
-const asking = store<Asking | null>(null);
-/** Rows Rust checks or the confirm asks about: hidden at once [D198], back on Cancel or a failed check. */
-const pending = new Set<string>();
-function hold(rows: SessionRow[], on: boolean) {
-  if (on) leaveIfOpen(rows.map((row) => row.id));
-  for (const row of rows) {
-    if (on) pending.add(row.id);
-    else pending.delete(row.id);
-    hideDeleting(row.id, on);
-  }
-}
-/** A confirm another check's would replace is its Cancel. */
-function ask(next: Asking) {
-  const was = asking.get();
-  if (was) hold(was.rows, false);
-  asking.set(next);
-}
-
-/**
- * Archives the rows; an open one goes Home. Rust checks the batch first: with nothing to say it goes at once, with
- * Undo (and ⌘Z while it shows) [D198]; else the confirm says it first [D1197].
- */
-export function archiveRows(chosen: SessionRow[]) {
-  // A row already under way isn't checked twice, so a stale answer can't archive it again after an Undo.
-  const rows = chosen.filter((row) => !pending.has(row.id));
+/** Archives the rows at once, with Undo (and ⌘Z while it shows) [D198]; an open one goes Home. No confirm: what it would lose stays in its folder till delete. */
+export function archiveRows(rows: SessionRow[]) {
   if (rows.length === 0) return;
-  hold(rows, true);
-  const focus = document.activeElement;
-  let asked = false;
-  run(["archive", ...rows.map((row) => row.id), "--check"])
-    .then(
-      (reply) => {
-        const check = { running: reply.running ?? [], lost: reply.lost ?? [], named: reply.named ?? [] };
-        if (check.running.length + check.lost.length === 0) return archiveNow(rows, focus, check.named);
-        ask({ rows, focus, check });
-        asked = true;
-      },
-      (cause) => ask({ rows, focus, error: errorText(cause) }),
-    )
-    .finally(() => !asked && hold(rows, false));
-}
-
-/** `named`: the workers whose losses the check listed; only those lose them [D1197]. */
-function archiveNow(rows: SessionRow[], focus: Element | null, named: string[]) {
   const { active, onHome } = view;
-  undoFocus = focus;
+  undoFocus = document.activeElement;
   typedSinceArchive = false;
   clearPicked();
-  for (const row of rows) archive(row, named);
+  for (const row of rows) archive(row);
   if (rows.some((row) => row.id === active)) onHome();
-  left = null;
   const back = () => {
     undo = null;
     toastManager.close(id);
@@ -134,49 +84,6 @@ export function LostLine({ lost, whose }: { lost: Lost; whose: string }) {
       {whose}
       {lostLead(lost)}: <span className="text-foreground">{named(lost.repos ?? lost.files ?? [])}</span>.
     </p>
-  );
-}
-
-/** Archive's confirm, from Rust's check: one line, as delete-from-archive's [D47]. */
-export function ArchiveForm({ rows, check, error, onConfirm, onCancel }: { rows: SessionRow[]; check?: ArchiveCheck; error?: string; onConfirm: () => void; onCancel: () => void }) {
-  const loses = (check?.lost.length ?? 0) > 0;
-  const words = archiveAsk(rows, check?.running.length, loses);
-  return (
-    <ConfirmForm title={words.title} description={words.description} confirm={words.confirm} destructive={loses} onConfirm={onConfirm} onCancel={onCancel}>
-      <ErrorLine error={error && unchecked(error)} />
-    </ConfirmForm>
-  );
-}
-
-/** Where archive's confirm shows, mounted once by the sidebar. */
-export function ArchiveAsk() {
-  const now = asking.use();
-  const close = () => {
-    if (now) hold(now.rows, false);
-    asking.set(null);
-  };
-  const cancel = () => {
-    if (left && now?.rows.some((row) => row.id === left)) window.location.hash = `#thread/${encodeURIComponent(left)}`;
-    left = null;
-    close();
-  };
-  return (
-    <Dialog open={now !== null} onOpenChange={(next) => !next && cancel()}>
-      <DialogContent showCloseButton={false}>
-        {now && (
-          <ArchiveForm
-            rows={now.rows}
-            check={now.check}
-            error={now.error}
-            onConfirm={() => {
-              archiveNow(now.rows, now.focus, now.check?.named ?? []);
-              close();
-            }}
-            onCancel={cancel}
-          />
-        )}
-      </DialogContent>
-    </Dialog>
   );
 }
 
@@ -256,12 +163,9 @@ export function ArchiveRowAction({ row }: { row: SessionRow }) {
   );
 }
 
-/** The open session a hidden row was, left at once rather than when Rust is done [D198]; back to it on Cancel. */
-let left: string | null = null;
+/** The open session a hidden row was, left at once rather than when Rust is done [D198]. */
 export function leaveIfOpen(ids: string[]) {
-  if (!view.active || !ids.includes(view.active)) return;
-  left = view.active;
-  view.onHome();
+  if (view.active && ids.includes(view.active)) view.onHome();
 }
 
 const deleting = store<ReadonlySet<string>>(new Set());

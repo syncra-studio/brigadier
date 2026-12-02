@@ -180,7 +180,7 @@ function rewindRetry(run: Runner, id: string, entry: Retrying) {
   }, () => keepRetry(id, { ...entry, asking: false, unknown: true }));
 }
 
-const STEP: Record<SetupStep["kind"], string> = { worktree: "the worktree", setupScript: "the setup script", background: "the background script", cli: "the agent's install" };
+const STEP: Record<SetupStep["kind"], string> = { worktree: "the worktree", build: "the build output", setupScript: "the setup script", background: "the background script", cli: "the agent's install" };
 
 /**
  * The session's notices on the composer's rail (D64, D487), from what Rust and the daemon already report: the

@@ -68,7 +68,7 @@ const AFTER = "import { login } from './auth';\n\ntest('logs in', async () => {\
 const FILE = { path: "src/auth/login.test.ts", from: null, status: "modified", insertions: 3, deletions: 2 };
 const REPLIES: [string, Record<string, any>][] = [
   ["draft @home:p1", { ok: true, rev: 1, draft: JSON.stringify({ parts: ["Add a dark mode switch to Settings, and remember the choice"], attachmentIds: [] }) }],
-  ["models --project p1", { ok: true, groups: [{ provider: "claude", label: "Claude Code", short: "Claude", mark: null, unavailable: null, models: [{ id: "opus", name: "Opus 4.5", efforts: ["low", "medium", "high"], default_effort: "high", fast: null, legacy: false }, { id: "sonnet", name: "Sonnet 4.5", efforts: [], default_effort: null, fast: null, legacy: false }] }] }],
+  ["models --project p1", { ok: true, groups: [{ provider: "claude", label: "Claude Code", short: "Claude", mark: null, unavailable: null, models: [{ id: "opus", name: "Opus 5.5", efforts: ["low", "medium", "high"], default_effort: "high", fast: null, legacy: false }, { id: "sonnet", name: "Sonnet 5.5", efforts: [], default_effort: null, fast: null, legacy: false }] }] }],
   ["projects branches p1", { ok: true, repo: { current: "main", branches: ["fix/login-redirect", "main", "release/1.4"], worktrees: [] } }],
   ["source s1 status", { ok: true, git: { head: { branch: "brigadier/fix-the-failing-login-test" } } }],
   ["source s1 review last", { ok: true, review: { scope: "last", files: [FILE, { ...FILE, path: "src/auth/login.ts", insertions: 1, deletions: 1 }], insertions: 4, deletions: 3, turn: { before: "a1", after: "b2" } } }],
@@ -123,9 +123,9 @@ const GROUPS: ModelGroup[] = [
     label: "Claude Code",
     mark: null,
     models: [
-      { id: "opus", name: "Opus 4.5", efforts: ["low", "medium", "high", "xhigh"], defaultEffort: "high", fast: "Faster output at a higher cost" },
-      { id: "sonnet", name: "Sonnet 4.5", efforts: ["low", "medium", "high"], defaultEffort: "medium" },
-      { id: "haiku", name: "Haiku 4.5", efforts: [], legacy: true },
+      { id: "opus", name: "Opus 5.5", efforts: ["low", "medium", "high", "xhigh"], defaultEffort: "high", fast: "Faster output at a higher cost" },
+      { id: "sonnet", name: "Sonnet 5.5", efforts: ["low", "medium", "high"], defaultEffort: "medium" },
+      { id: "haiku", name: "Haiku 5.5", efforts: [] },
     ],
   },
 ];
@@ -139,6 +139,9 @@ const IMAGE = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABgAAAAYCAIAAABvFaq
  */
 export function loadComposerSample(name: string) {
   loadSample(false);
+  // The thread's waiting approval takes the composer card's place (Cards.tsx): these screens show the composer.
+  const shown = thread.get();
+  if (shown?.session) thread.set({ ...shown, session: { ...shown.session, approvals: [], questions: [] } });
   const mac = forMac();
   mac.models.keep(GROUPS);
   const queue = name === "composer-queue" ? { paused: false, items: [{ id: "q1", text: "Then update the changelog" }, { id: "q2", text: "And add a test for the expired session" }] } : null;

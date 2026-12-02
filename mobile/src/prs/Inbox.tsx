@@ -43,8 +43,11 @@ export function PrInbox({ onChat }: { onChat: (id: string, title: string) => voi
 function InboxBody({ pc, onChat }: { pc: string; onChat: (id: string, title: string) => void }) {
   const { run } = forMac(pc);
   const [scopes, setScopes] = useState<Scopes | null>(null);
-  const [state, setState] = useState("open");
+  const [picked, setState] = useState("open");
   const [show, setShow] = useState("all");
+  // Merged PRs live under Closed, so Recently merged reads as Closed; Open leaves it.
+  const state = show === "merged" ? "closed" : picked;
+  const pickState = (next: string) => (setState(next), next === "open" && show === "merged" && setShow("all"));
   const [project, setProject] = useState("");
   const [account, setAccount] = useState("");
   const [words, setWords] = useState("");
@@ -60,7 +63,7 @@ function InboxBody({ pc, onChat }: { pc: string; onChat: (id: string, title: str
   useEffect(() => { let live = true; void run(["host", "@", "scopes"]).then((r) => live && (r.ok ? setScopes({ accounts: r.accounts, projects: r.projects }) : setError(failure(r)))); return () => void (live = false); }, [pc, tick]);
   const scope = scopes?.projects.find((p) => p.id === project);
   const repos = scope?.repos.map((r) => `repo:${r}`).join(" ") ?? "";
-  const sections = words.trim() && (show === "all" || show === "pinned") ? [{ value: "found", label: "Found", query: "involves:@me" }] : SECTIONS.filter((s) => (s.value !== "merged" || state === "open") && (show === "all" || show === s.value));
+  const sections = words.trim() && (show === "all" || show === "pinned") ? [{ value: "found", label: "Found", query: "involves:@me" }] : SECTIONS.filter((s) => (s.value !== "merged" || state === "closed") && (show === "all" || show === s.value));
   const queries = sections.map((s) => [s.value === "merged" ? "" : state === "closed" ? "is:closed is:unmerged" : "is:open", s.query, repos, words.trim()].filter(Boolean).join(" "));
   const key = JSON.stringify([queries, account, scope?.repos]);
   useEffect(() => setFound({}), [key]);
@@ -108,7 +111,7 @@ function InboxBody({ pc, onChat }: { pc: string; onChat: (id: string, title: str
     <PrDetail key={target} id="@" target={target} onUrl={setUrl} onAsk={setAsking} />
   </>;
   return <>
-    <Segmented label="Pull request state" value={state} options={[{ value: "open", label: "Open" }, { value: "closed", label: "Closed" }]} onChange={setState} />
+    <Segmented label="Pull request state" value={state} options={[{ value: "open", label: "Open" }, { value: "closed", label: "Closed" }]} onChange={pickState} />
     <Field label="Search or paste a pull request link" value={words} onChange={setWords} />
     {pastedRef(words) ? <Action title="Open pull request" onPress={() => setTarget(pastedRef(words))} /> : null}
     <Select label="Show pull requests" value={show} options={[{ value: "all", label: "Everything" }, { value: "pinned", label: "Pinned" }, ...SECTIONS]} onChange={setShow} />
@@ -121,7 +124,7 @@ function InboxBody({ pc, onChat }: { pc: string; onChat: (id: string, title: str
     {waiting && (Object.keys(found).length ? <Spinning words="Checking…" /> : <Skeleton words="Reading pull requests…" />)}
     {!words.trim() && (show === "all" || show === "pinned") ? <>
       <Text style={group.heading}>Pinned</Text>
-      <Card>{savedPins.filter((p) => (p.state === "closed") === (state === "closed") && (!scope || scope.repos.includes(p.ref.split("#")[0].split("/").slice(1).join("/")))).map(row)}</Card>
+      <Card>{savedPins.filter((p) => (p.state !== "open") === (state === "closed") && (!scope || scope.repos.includes(p.ref.split("#")[0].split("/").slice(1).join("/")))).map(row)}</Card>
       {!savedPins.length ? <Text style={st.muted}>No pinned pull requests.</Text> : null}
     </> : null}
     {sections.map((s, i) => <View key={s.value} style={{ gap: 12 }}>

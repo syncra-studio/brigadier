@@ -37,7 +37,11 @@ import { SettingsPage, SettingsSection } from "./parts";
 export const BROWSER_IMPORT_ROWS = {
   import: {
     label: "Import from your browser",
-    description: "Bring your sign-ins from Safari, Chrome, Arc, Dia, Brave, Edge and other Chromium browsers",
+    // Off the Mac only the Chromium catalog is searched (browser-data's discover_layout).
+    description:
+      window.brigadier?.platform === "darwin"
+        ? "Bring your sign-ins from Safari, Chrome, Arc, Dia, Brave, Edge and other Chromium browsers"
+        : "Bring your sign-ins from Chrome, Brave, Edge and other Chromium browsers",
   },
 } as const;
 

@@ -53,18 +53,24 @@ fn skill_md(data: &Path, i: &Value) -> PathBuf {
     library::skill_dir(data, i).join("SKILL.md")
 }
 
-/// A skill's SKILL.md in Finder: only one the user added, to edit it in their own editor [D600].
+/// A skill's SKILL.md in the file manager: only one the user added, to edit it in their own editor [D600].
 pub(super) fn reveal(data: &Path, key: &str) -> io::Result<Value> {
     let items = library::items(data);
     let i = (items.iter())
         .find(|i| i["key"] == key && i["kind"] == "skill" && catalog::id(i).is_null())
-        .ok_or_else(|| refuse("Only a skill you added shows in Finder."))?;
+        .ok_or_else(|| {
+            refuse(&format!(
+                "Only a skill you added shows in {}.",
+                crate::FILE_MANAGER
+            ))
+        })?;
     let shown = crate::reveal(skill_md(data, i))?;
     match shown.success() {
         true => Ok(json!({"ok": true})),
         false => Err(refuse(&format!(
-            "Couldn't show {} in Finder.",
-            str(&i["name"])
+            "Couldn't show {} in {}.",
+            str(&i["name"]),
+            crate::FILE_MANAGER
         ))),
     }
 }

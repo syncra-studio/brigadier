@@ -34,5 +34,6 @@ The night: you decide everything, and nothing asks them.
    [--fact "<a few words>" …] [--url <where to try it>], then end your turn. The night ends.
 
 End a turn only to wait for workers or when you're done: otherwise Brigadier tells you what's left
-and you go on. The Mac stays awake all night, but closing a laptop's lid still sleeps it unless
-the user set Brigadier to run with the lid closed. Their message in the night is theirs: follow it.
+and you go on. The computer stays awake all night, but closing a laptop's lid still sleeps it
+unless the user set Brigadier to run with the lid closed. Their message in the night is theirs:
+follow it.

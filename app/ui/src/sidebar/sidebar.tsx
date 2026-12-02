@@ -10,7 +10,7 @@ import { Skeleton } from "../components/skeleton";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../components/tooltip";
 import { ComposeEditSquare, MagnifyingGlassSearch, Plugin, Plus, PullRequestOpen } from "../icons";
 import { openSearch } from "../palette/palette";
-import { ArchiveAsk, clickRow, useArchiveKeys, useArchiveSplit, usePicked } from "../sessions/archive";
+import { clickRow, useArchiveKeys, useArchiveSplit, usePicked } from "../sessions/archive";
 import { ArchivedSection, DeleteAsk } from "../sessions/archived";
 import { openSettings } from "../settings/shell";
 import { StickyNote } from "../icons/tab";
@@ -381,7 +381,6 @@ export function AppSidebar({
       </div>
       {/* The strip's foot as one row, so it never moves [D226 D227]; Settings' nav goes without it [D326]. */}
       {!nav && <StripFoot row />}
-      <ArchiveAsk />
       <DeleteAsk />
       <LabelAsk />
       <ProjectAsk />
