@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { KeyboardAvoidingView, Linking, ScrollView, StyleSheet, Text, View } from "react-native";
+import Link from "../modules/link";
 import { DialogButton } from "./Button";
 import { type Problem } from "./pair/pair";
 import { color, space, text } from "./theme";
@@ -29,7 +30,7 @@ export const PROBLEMS: Record<Problem, { title: string; body: string }> = {
     title: "Brigadier can't use the local network",
     body: "Allow it in Settings › Privacy & Security › Local Network, then try again.",
   },
-  updatePhone: { title: "Update Brigadier on this iPhone", body: `Your computer runs a newer Brigadier than this app. Install the latest build from TestFlight.` },
+  updatePhone: { title: "Update Brigadier on this iPhone", body: `Your computer runs a newer Brigadier than this app. ${Link.store === "TestFlight" ? "Install the latest build from TestFlight." : "Update it from the App Store."}` },
   updateMac: { title: `Update Brigadier on your computer`, body: `This app is newer than your computer's Brigadier. Update Brigadier on your computer, then try again.` },
   lost: { title: "The connection was lost", body: "Try again in a moment." },
   keychain: { title: `Can't read your saved computers`, body: "The iPhone's Keychain didn't answer. Try again; if it keeps happening, restart the iPhone." },
