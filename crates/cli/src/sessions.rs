@@ -206,9 +206,7 @@ fn archive(
     // Before its stop: one refused leaves its agent and terminals as they were.
     crate::rewind::settled(data, spec)
         .and_then(|()| core::git::recover::settled(data, id))
-        .and_then(|()| {
-            session::begin_archive(spec, with, guard, || stop(data, id, "archive"))
-        })?;
+        .and_then(|()| session::begin_archive(spec, with, guard, || stop(data, id, "archive")))?;
     // Its tab groups go, its own and a worker's in its parent's row: the tabs stay the user's [D901 D909].
     let parent = crate::workers::link(data, id).map(|l| l.parent);
     for owner in [Some(id.to_string()), parent].into_iter().flatten() {
