@@ -284,6 +284,8 @@ fn end(data: &Path, sid: &str, cmd: &str, failed: Option<&str>) -> io::Result<()
         let line = kept["line"].as_str().unwrap_or_default();
         // Under the queue's lock, so an add asking what ran never reads it half written; in place, as
         // its birth orders the commands.
+        // shortcut: a crash mid-write leaves it empty, so a lost reply's retry is answered gone and may
+        // run again; write it whole once the list orders by something else.
         let _queue = crate::queue::hold(&core::session_dir(data, sid))?.0;
         fs::write(mark_of(data, sid, cmd), format!("ended\n{line}"))?;
     }
