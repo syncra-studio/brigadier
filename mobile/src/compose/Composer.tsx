@@ -35,7 +35,7 @@ import { PlusButton, PlusSheet } from "./Plus";
 import { ModelPill } from "./Model";
 import { QueueCard } from "./Queue";
 import { useRail } from "./Rail";
-import { ChipTile, type ComposerRow, Field, LostTo, type Named, named, NightSky, OnItsWay, type Op, partsOf, type Pulled, st, Tile, tilesOf, type To, useKeptGone, useLatest } from "./parts";
+import { ChipTile, type ComposerRow, Field, LostTo, type Named, named, NightSky, type Op, partsOf, type Pulled, st, Tile, tilesOf, type To, useKeptGone, useLatest } from "./parts";
 import { spliceAt, useMic } from "./Mic";
 import { sendActions } from "./send";
 import { type Attachment, chipInto, forMac, pasteClipboard, type Picked, withWords, wordsInto } from "./state";
@@ -336,8 +336,6 @@ export function Composer({ id }: { id: string }) {
   const runs = state === "send" && shell;
   const tip = state === "stop" ? W.stop : state === "resume" ? W.resume : (blocked ?? (runs ? (running || commands ? W.runAfter : W.runNow) : toWorker ? sendTo(toWorker.name) : verb));
   const off = (state === "send" && (blank || blocked !== undefined)) || (state === "stop" && stopping) || (state === "resume" && (resuming || !connected));
-  // Rust's queue may show a send it queued instead before its answer comes: the queue's row, never both [D30].
-  const shownSends = sends(going).filter((each) => !delivered.has(each.cid) && !row?.queue?.items.some((item) => item.id === each.cid));
   const pulled = foreign && !live.some((op) => op.qid === foreign.id) ? { text: foreign.parts ? plainText(foreign.parts.parts) : foreign.text, onPutBack: () => act({ kind: "add", qid: foreign.id, text: foreign.text, slot: foreign.slot }, ["restore"]) } : null;
   const queue =
     items.length > 0 || runningCommands.length > 0 || pulled ? (
@@ -417,7 +415,6 @@ export function Composer({ id }: { id: string }) {
   return (
     <View>
       <SafeAreaView edges={{ bottom: "maximum" }} style={[st.column, cap]}>
-        {shownSends.map((each) => <OnItsWay key={each.cid} entry={each} id={id} />)}
         {toLost.map((lost) => <LostTo key={lost.cid} lost={lost} editable={empty} onEdit={toEdit} onAgain={toAgain} onDiscard={toDiscard} />)}
         {/* A menu takes the rail's place, just over the card. */}
         {menu?.kind === "/" ? (
