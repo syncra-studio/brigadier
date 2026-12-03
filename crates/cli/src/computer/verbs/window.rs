@@ -1,7 +1,6 @@
 //! One window as the agent reads it: its rows with password fields hidden, what changed since the
 //! last read (Cua's own `since`), and a picture of it.
 
-use super::SECURE;
 #[cfg(not(windows))]
 use super::apps::{menu_bar, menus};
 use super::diff::{controls, live};
@@ -101,10 +100,7 @@ pub(super) fn learn(s: &mut Sess, found: &Value) {
         let Some(n) = e["element_index"].as_u64() else {
             continue;
         };
-        #[cfg(not(windows))]
-        let secure = e["subrole"] == SECURE;
-        #[cfg(windows)]
-        let secure = roles::secure(e);
+        let secure = super::secure(e);
         match secure {
             true => drop(s.secure.insert(n)),
             false => drop(s.secure.remove(&n)),
@@ -233,7 +229,8 @@ pub(super) fn read(
     if all.is_empty() {
         #[cfg(windows)]
         if roles::minimized(s.window) {
-            return Err(refuse(roles::MINIMIZED));
+            return super::page::minimized(data, me, s, here)
+                .ok_or_else(|| refuse(roles::MINIMIZED));
         }
         (s.window, s.snapshot, s.secure, s.frames) = Default::default();
         #[cfg(windows)]
@@ -307,7 +304,8 @@ pub(super) fn read(
         #[cfg(windows)]
         {
             if all[i]["minimized"] == true || roles::minimized(s.window) {
-                return Err(refuse(roles::MINIMIZED));
+                return super::page::minimized(data, me, s, here)
+                    .ok_or_else(|| refuse(roles::MINIMIZED));
             }
             if roles::msaa(s.window) {
                 (
@@ -476,7 +474,6 @@ pub(super) fn read(
     }
     // The page through the page lane where it reaches, in place of accessibility's rows; a native
     // sheet or dialog over it keeps them, as the page's read leaves it out.
-    #[cfg(not(windows))]
     if chromium(data, s.pid, here) && !menus_too && !dialog(&found) {
         match super::lane::read(data, me, s, here) {
             Ok(page) => text = format!("{}\n{page}", text.lines().next().unwrap_or_default()),

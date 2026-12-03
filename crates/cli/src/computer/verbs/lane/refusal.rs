@@ -46,9 +46,13 @@ pub(super) fn why(s: &Sess, r: &Value) -> String {
         "browser_requires_setup"
             if r["detail"]["reason"] == "embedded_application_endpoint_closed" =>
         {
+            #[cfg(not(windows))]
+            let again = format!("open -a \"{}\" --args --remote-debugging-port=0", s.app);
+            #[cfg(windows)]
+            let again = format!("\"{}\" --remote-debugging-port=0", s.app);
             format!(
-                "{} wasn't started with --remote-debugging-port=0, so its page can't be reached in the background. Ask the user to quit it and reopen it with that flag: open -a \"{}\" --args --remote-debugging-port=0",
-                s.app, s.app
+                "{} wasn't started with --remote-debugging-port=0, so its page can't be reached in the background. Ask the user to quit it and reopen it with that flag: {again}",
+                s.app
             )
         }
         "browser_ref_stale" | "browser_binding_stale" | "browser_tab_not_found" => {

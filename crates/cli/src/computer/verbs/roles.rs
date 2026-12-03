@@ -81,7 +81,7 @@ pub(crate) fn hosted_app(window: u64) -> Option<String> {
 
 pub(crate) fn secure(row: &Value) -> bool {
     row["is_password"] == true
-        || row["subrole"] == super::SECURE
+        || row["subrole"] == super::super::SECURE
         || (row["role"] == "Edit" && row["is_password"] != false)
 }
 

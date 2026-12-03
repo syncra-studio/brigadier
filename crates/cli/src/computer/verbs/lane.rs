@@ -1,8 +1,6 @@
 //! The page lane: an Electron app's page through Cua's typed browser tools, over the app's own
 //! DevTools endpoint, so clicks, typing and Return reach it in the background, where
 //! accessibility input refuses web content. Its actions are steps of the run engine (engine.rs).
-// Its read is macOS's only (window.rs): elsewhere no page is ever bound.
-#![cfg_attr(windows, allow(dead_code))]
 
 use super::{Sess, call};
 use serde_json::{Value, json};

@@ -64,6 +64,14 @@ const BUSY: f64 = 2.0;
 const PAUSE_WAIT: std::time::Duration = std::time::Duration::from_secs(50);
 const SECURE: &str = "AXSecureTextField";
 
+/// Whether a read's row is a password field.
+fn secure(e: &Value) -> bool {
+    #[cfg(windows)]
+    return window::roles::secure(e);
+    #[cfg(not(windows))]
+    (e["subrole"] == SECURE)
+}
+
 /// A session's window: the app, the read the numbers belong to and which rows are password fields.
 #[derive(Clone, Default)]
 struct Sess {
@@ -251,17 +259,17 @@ fn leased(
     }
     asks::check(data, me, w, &s, rows, here)?;
     holder::fresh(me, &s, w)?; // again: a card's wait let the computer go meanwhile
-    #[cfg(windows)]
-    if let Some(action) = actions_windows::dispatch(data, me, &mut s, w, &n, here) {
-        return action.inspect(|_| {
-            lock(&SESSIONS).insert(me.to_string(), s);
-        });
-    }
     // A page the lane read takes a run and its steps alone, through the engine [engine.rs].
     if lane::paged(&s) && engine::takes(w) {
         let done = engine::verb(data, me, &mut s, w, rows, here);
         lock(&SESSIONS).insert(me.to_string(), s);
         return done;
+    }
+    #[cfg(windows)]
+    if let Some(action) = actions_windows::dispatch(data, me, &mut s, w, &n, here) {
+        return action.inspect(|_| {
+            lock(&SESSIONS).insert(me.to_string(), s);
+        });
     }
     let text = match w.verb {
         "apps" => apps(data, here)?,

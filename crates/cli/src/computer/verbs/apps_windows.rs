@@ -288,18 +288,31 @@ pub(in crate::computer::verbs) fn find(
     here: &dyn Fn() -> bool,
 ) -> Result<(i64, String), Value> {
     let (front_pid, front_window) = foreground();
+    // A pid names one app exactly.
+    let fits = |a: &App| match name.trim().parse::<i64>() {
+        Ok(p) => 3 * u8::from(a.pid == p),
+        Err(_) => matches_name(&a.name, &a.path, name),
+    };
     let mut all = running(&entries(data, here)?);
     all.sort_by_key(|a| {
         std::cmp::Reverse((
-            matches_name(&a.name, &a.path, name),
+            fits(a),
             a.pid == front_pid && (a.window == 0 || a.window == front_window),
         ))
     });
+    // One exe open twice, as test copies of Brigadier are: none is picked for the agent.
+    let both = twins(&all, &fits);
+    if let [first, _, ..] = both[..] {
+        let pids = (both.iter().map(i64::to_string))
+            .collect::<Vec<_>>()
+            .join(", ");
+        return Err(refuse(&format!(
+            "{name} is open {} times, as pids {pids}: name one by its pid, as `brigadier computer read {first}`.",
+            both.len()
+        )));
+    }
     let mut refused = None;
-    for app in all
-        .into_iter()
-        .filter(|a| matches_name(&a.name, &a.path, name) > 0)
-    {
+    for app in all.into_iter().filter(|a| fits(a) > 0) {
         if let Err(why) = check_path(data, &app.path, Some(app.app_pid)) {
             refused.get_or_insert(why);
             continue;
@@ -311,6 +324,16 @@ pub(in crate::computer::verbs) fn find(
         || refuse(&format!("No running app is named {name}. `brigadier computer apps` lists them; `open` starts one.")),
         refuse,
     ))
+}
+
+/// The pids of the best fit's exe, each once, when it fits as well more than once.
+fn twins(all: &[App], fits: &dyn Fn(&App) -> u8) -> Vec<i64> {
+    let best = all.first().map_or(0, fits);
+    let pids: std::collections::BTreeSet<i64> = (all.iter())
+        .filter(|a| best > 0 && fits(a) == best && a.path == all[0].path)
+        .map(|a| a.pid)
+        .collect();
+    pids.into_iter().collect()
 }
 
 fn powershell(script: &str, value: &OsStr) -> Option<PathBuf> {
@@ -471,3 +494,7 @@ pub(in crate::computer::verbs) fn windows_for_launch(
         })
         .collect())
 }
+
+#[cfg(test)]
+#[path = "apps_windows_tests.rs"]
+mod tests;

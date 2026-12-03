@@ -1,11 +1,10 @@
 //! A run on a page the lane binds: each step's target looked up just before it, what covers the
 //! window looked for first, the step sent once and said as `Done:`, `Sent:` or `Not sent:`, then
 //! one diff against the page as it was before the run (plan 4.23, engine).
-#![cfg_attr(windows, allow(dead_code))]
 
 use super::lane::{self, Snap, browser, on};
 use super::window::state_args;
-use super::{SECURE, Sess, Words, call};
+use super::{Sess, Words, call};
 use serde_json::{Value, json};
 use std::cell::Cell;
 use std::path::Path;
@@ -323,7 +322,7 @@ impl Ctx<'_> {
         };
         // Password fields as the window has them now: Cua's page refs don't mark them.
         s.secure = (found["elements"].as_array().into_iter().flatten())
-            .filter(|e| e["subrole"] == SECURE)
+            .filter(|e| super::secure(e))
             .filter_map(|e| e["element_index"].as_u64())
             .collect();
         if let Some(why) = sheet(s, &found) {

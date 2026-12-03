@@ -154,6 +154,26 @@ pub(super) fn offscreen(
     None
 }
 
+/// A minimized Chromium window read through its page, which stays live over DevTools.
+#[cfg(windows)]
+pub(super) fn minimized(
+    data: &std::path::Path,
+    me: &str,
+    s: &mut super::Sess,
+    here: &dyn Fn() -> bool,
+) -> Option<String> {
+    if !super::window::chromium(data, s.pid, here) {
+        return None;
+    }
+    let page = super::lane::read(data, me, s, here).ok()?;
+    Some(format!(
+        "{} (pid {}) · --window {} · minimized: its page reads in the background, and steps on it are sent where the page takes them.\n{page}",
+        roles::quoted(&s.app),
+        s.pid,
+        s.window
+    ))
+}
+
 /// A hidden app's window `asked` by --window, or the first that reads when none is: never another.
 #[cfg(not(windows))]
 pub(super) fn hidden(
