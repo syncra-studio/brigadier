@@ -95,7 +95,7 @@ pub(super) fn run(
                 lock(&SESSIONS).insert(me.to_string(), s);
                 format!("Not sent: {cover}")
             }
-            None => "Not sent: pick and wait are steps on a page Brigadier reads in the background (an Electron app started with --remote-debugging-port=0). Here, read after the run.".into(),
+            None => PAGELESS.into(),
         }));
     }
     // A page the lane read is read again at the end, in its own numbers; it needs no baseline.
@@ -220,6 +220,13 @@ fn bad_for(step: &[String]) -> Option<String> {
     let ok = v.parse::<f64>().is_ok_and(|s| s > 0.0 && s <= 100.0);
     (!ok).then(|| format!("\"{v}\""))
 }
+
+/// A run's pick or wait where no page is bound. Windows binds none: its Electron apps read through
+/// accessibility, whatever flag they started with (lane.rs).
+#[cfg(not(windows))]
+const PAGELESS: &str = "Not sent: pick and wait are steps on a page Brigadier reads in the background (an Electron app started with --remote-debugging-port=0). Here, read after the run.";
+#[cfg(windows)]
+const PAGELESS: &str = "Not sent: pick and wait are steps on a page Brigadier reads in the background, which it doesn't do on Windows. Read after the run instead.";
 
 #[cfg(test)]
 mod tests {
