@@ -1,6 +1,6 @@
 //! A call's step and app for its Live work strip row, in words.
 
-use super::super::{Sess, apps};
+use super::super::{Sess, apps, lane};
 
 /// A call's step in words for its row, "clicking Send": its verb, and its control's name in the
 /// last read. A typed text is never said.
@@ -8,9 +8,12 @@ pub(super) fn words(s: &Sess, step: &str) -> String {
     let rest: Vec<&str> = step.split(' ').skip(1).collect();
     let name = (rest.first())
         .and_then(|r| r.trim_matches(['[', ']']).parse::<u64>().ok())
-        .and_then(|n| match &s.page {
-            Some(p) => p.names.get(&n).cloned(),
-            None => (s.controls.iter().find(|c| c.n == n).map(|c| c.name.clone()))
+        .and_then(|n| match (&s.page, lane::paged(s)) {
+            (Some(p), true) => p
+                .shown
+                .get((n as usize).wrapping_sub(1))
+                .map(|c| c.name.clone()),
+            _ => (s.controls.iter().find(|c| c.n == n).map(|c| c.name.clone()))
                 .or_else(|| s.items.get(&n).cloned()),
         })
         .filter(|n| !n.trim().is_empty())

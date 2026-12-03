@@ -28,7 +28,7 @@ use start::{launch, relaunch};
 pub(crate) use status::grants;
 
 pub(crate) use verbs::asks::{answered, ours};
-pub use verbs::{ANY, idle, pause, poked, shown, turn_ended};
+pub use verbs::{ANY, idle, pause, poked, shown, step_words, turn_ended};
 pub(crate) use verbs::{HELP, VERBS};
 
 use serde_json::{Value, json};
@@ -215,11 +215,16 @@ fn send(
         link.waiting.insert(id, to);
         id
     };
+    let tool = params["name"].as_str().unwrap_or(method).to_string();
     push(json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params}))?;
-    let until = Instant::now() + wait;
+    let start = Instant::now();
+    let until = start + wait;
     loop {
         match answer.recv_timeout(Duration::from_millis(250)) {
-            Ok(a) => return Ok(a),
+            Ok(a) => {
+                verbs::timed(&tool, start.elapsed().as_millis());
+                return Ok(a);
+            }
             Err(mpsc::RecvTimeoutError::Disconnected) => return Err(Fail::Unknown),
             Err(mpsc::RecvTimeoutError::Timeout) if Instant::now() < until && !cancel() => {}
             // The caller went: the driver may still be at it, so its lease waits for the answer.

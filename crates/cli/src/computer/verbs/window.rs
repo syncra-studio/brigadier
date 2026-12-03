@@ -94,7 +94,7 @@ fn built_on_chromium(exe: &Path) -> bool {
 /// Keeps what a read says of its rows: password fields and frames, by number.
 pub(super) fn learn(s: &mut Sess, found: &Value) {
     // Accessibility's numbers now: the page's, if any, are void.
-    s.page = None;
+    super::lane::off(s);
     #[cfg(windows)]
     let browser = roles::chromium(s.pid);
     for e in found["elements"].as_array().into_iter().flatten() {

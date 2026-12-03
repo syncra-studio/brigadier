@@ -12,6 +12,7 @@ mod apps;
 pub(super) mod asks;
 mod calls;
 mod diff;
+mod engine;
 mod front;
 #[cfg(not(windows))]
 mod help;
@@ -37,11 +38,13 @@ use crate::agent::refuse;
 pub use act::{ANY, idle};
 use act::{act, key, need, token};
 use apps::{apps, find, menu_path};
+pub(super) use calls::timed;
 use calls::{UNLOGGED, call, cap, sent};
 use holder::{doing, take};
 pub(super) use holder::{holder, release_all, test_done, test_take, testing};
 pub use holder::{pause, poked, shown, turn_ended};
 use open::press;
+pub use run::split as step_words;
 use serde_json::{Value, json};
 use shot::{drag, screenshot};
 use std::collections::{HashMap, HashSet};
@@ -155,6 +158,7 @@ pub fn agent(
         return json!({"ok": true, "text": HELP});
     }
     still::begin(data, me);
+    let _ = calls::spent(); // a run counts its own calls only
     // What the launch watch saw since, said once.
     let verb = match w.verb {
         "run" => run::run(data, me, &w, rows, here),
@@ -173,7 +177,8 @@ pub fn agent(
 }
 
 /// What `brigadier computer` does, as its calls log names them.
-pub(crate) const VERBS: [&str; 10] = [
+pub(crate) const VERBS: [&str; 11] = [
+    "run",
     "apps",
     "open",
     "read",
@@ -259,7 +264,7 @@ fn leased(
     // reach the browser itself (⌘Q, ⌘L, ⌘T).
     // A page the lane read is all page: its numbers aren't accessibility's.
     let inside = |n: u64| {
-        if s.page.is_some() {
+        if lane::paged(&s) {
             return true;
         }
         let (Some(f), Some(p)) = (s.frames.get(&n), s.web) else {
@@ -287,15 +292,10 @@ fn leased(
             lock(&SESSIONS).insert(me.to_string(), s);
         });
     }
-    // A page the lane read takes clicks, typing, scrolls and keys [lane.rs].
-    if s.page.is_some()
-        && ["click", "type", "scroll", "key"].contains(&w.verb)
-        && !w.values.contains_key("--at")
-    {
-        let done = lane::act(data, me, &mut s, w, &n, here);
-        if done.is_ok() {
-            lock(&SESSIONS).insert(me.to_string(), s);
-        }
+    // A page the lane read takes a run and its steps alone, through the engine [engine.rs].
+    if lane::paged(&s) && engine::takes(w) {
+        let done = engine::verb(data, me, &mut s, w, rows, here);
+        lock(&SESSIONS).insert(me.to_string(), s);
         return done;
     }
     let text = match w.verb {

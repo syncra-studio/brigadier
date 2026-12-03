@@ -22,16 +22,22 @@ menus; another profile's tabs show after `menu \"Window > <this window's profile
                                 then, in the folder, menu \"Edit > Move Item Here\"
   menu \"File > Save As…\"        picks an item in the app's menu bar, with or without a window;
                                 one name (menu Close) picks it from the menu open now, after a click --right
-  run '<step>' '<step>' …        a few actions in one call: run 'click 4' 'type 5' 'key return'; stops at the first that
-                                fails, then one diff; a type step takes stdin
+  run '<step>' '<step>' …        up to 32 actions in one call, each step a command above, pick or wait:
+                                run 'click \"Settings\"' 'type \"Message input\" \"hi\" --submit' 'wait \"hi\"'; a type step
+                                takes its text in quotes, else stdin; stops at the first that isn't done, then one diff
   screenshot [--region X,Y,W,H] a picture of the window, 1280 px at most, or a part of it, saved in your session's
                                 folder; only its path comes back
 
-Electron apps started with --remote-debugging-port=0 (a test copy is): a read gives the page itself, and click, type
-(into a dropdown it picks the option so named), type --submit, key return and scroll act on it in the background;
-other keys, click --at and drag are refused there. Other Chromium and Electron apps, browsers included: the read says
-why the page can't be reached, and key, --submit, click --at and drag are refused: use `menu`, a button, or `open
-<browser> <url>`, or ask the user to reopen the Electron app with that flag.
+Electron apps started with --remote-debugging-port=0 (a test copy is): a read gives the page itself, and click, type,
+type --submit, key return, scroll and run act on it in the background. A control goes by its number in your last read,
+refused once the page changed, or by its name in quotes, which must name one. In a run: pick \"<item>\" picks an item of
+the menu open in the page, pick <n> \"<option>\" a dropdown's; wait \"<text>\", wait gone \"<text>\" and wait enabled
+\"<name>\" read the page until then, 10 s or --for <s>; a run has 100 s. Each step's line starts Done: (its effect read
+back), Sent: (sent, the effect not seen: read before going on, never send it twice) or Not sent: (refused, nothing
+sent). A dialog over the page comes first in a read, and a step aimed under it isn't sent. Other keys, click --at and
+drag are refused there. Other Chromium and Electron apps, browsers included: the read says why the page can't be
+reached, and key, --submit, click --at and drag are refused: use `menu`, a button, or `open <browser> <url>`, or ask
+the user to reopen the Electron app with that flag.
 
 Each action says what changed in the window since your last read, or \"no change seen\" and what to try, or that it
 can't tell, as when a Chromium page can't be read; only `type` says done, when the field reads the text back. Read
