@@ -32,6 +32,7 @@ mod tree;
 mod typing;
 mod web;
 mod window;
+mod words;
 
 use super::{Fail, HUB, lock, tool};
 use crate::agent::refuse;
@@ -52,6 +53,8 @@ use std::path::Path;
 use std::sync::{LazyLock, Mutex};
 use web::web_page;
 use window::read;
+pub(super) use words::asks_help;
+use words::{Words, words};
 
 /// How many rows a read gives, and how deep; `--full` gives more.
 const ROWS: (u64, u64) = (300, 12);
@@ -105,44 +108,6 @@ pub(super) const OFF: &str =
 
 static SESSIONS: LazyLock<Mutex<HashMap<String, Sess>>> = LazyLock::new(Mutex::default);
 
-struct Words<'a> {
-    verb: &'a str,
-    rest: Vec<&'a str>,
-    values: HashMap<&'a str, &'a str>,
-    flags: HashSet<&'a str>,
-}
-
-fn words(args: &[String]) -> Result<Words<'_>, Value> {
-    let mut w = Words {
-        verb: args.get(1).map_or("help", String::as_str),
-        rest: vec![],
-        values: HashMap::new(),
-        flags: HashSet::new(),
-    };
-    let mut it = args.iter().skip(2).map(String::as_str);
-    while let Some(a) = it.next() {
-        match a {
-            "--window" | "--query" | "--pages" | "--stdin" | "--at" | "--region" => {
-                let v = it
-                    .next()
-                    .ok_or_else(|| refuse(&format!("{a} needs a value.")))?;
-                w.values.insert(a, v);
-            }
-            "--full" | "--menus" | "--double" | "--right" | "--submit" | "--json" | "--help" => {
-                w.flags.insert(a);
-            }
-            _ if a.starts_with("--") => {
-                return Err(refuse(&format!(
-                    "`{a}` isn't an option of `brigadier computer {}`. `brigadier computer --help` lists them.",
-                    w.verb
-                )));
-            }
-            _ => w.rest.push(a),
-        }
-    }
-    Ok(w)
-}
-
 pub fn agent(
     data: &Path,
     me: &str,
@@ -154,7 +119,7 @@ pub fn agent(
         Ok(w) => w,
         Err(e) => return e,
     };
-    if ["help", "--help"].contains(&w.verb) || w.flags.contains("--help") {
+    if w.help() {
         return json!({"ok": true, "text": HELP});
     }
     let Some(here) = holder::begun(me, rows, here) else {

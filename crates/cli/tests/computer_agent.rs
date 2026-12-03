@@ -21,6 +21,17 @@ fn its_help_stays_open() {
     }
 }
 
+#[test]
+fn a_value_that_reads_help_asks_for_none() {
+    for args in [
+        &["computer", "run", "type 3", "--stdin", "--help"][..],
+        &["computer", "read", "Files", "--query", "--help"],
+    ] {
+        let reply = call(args);
+        assert_ne!(reply["ok"], true, "{args:?}: {reply}");
+    }
+}
+
 #[cfg(target_os = "linux")]
 #[test]
 fn a_call_on_linux_says_it_isnt_there() {
@@ -28,6 +39,10 @@ fn a_call_on_linux_says_it_isnt_there() {
         &["computer", "read", "Files"][..],
         &["computer", "run", "click 3"],
         &["computer", "apps"],
+        // A value that reads `--help` asks for no help: the text typed, a query.
+        &["computer", "run", "type 3", "--stdin", "--help"],
+        &["computer", "read", "Files", "--query", "--help"],
+        &["computer", "read", "--bogus"],
     ] {
         let reply = call(args);
         assert!(
