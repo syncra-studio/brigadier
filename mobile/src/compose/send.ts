@@ -5,7 +5,7 @@ import type { Chip as PanelChip } from "../../../app/shared/chips";
 import { body, type Draft, inlineFiles, isEmpty, payload, plainText, sendMode } from "../../../app/shared/draft";
 import { withChips } from "../../../app/shared/chips";
 import { sessionId, sideArgs } from "../../../app/shared/session/side";
-import { askEdit, editAnswered, editAsked, editedParts, goneReply, inOrder, type Kept, rowShown, moveArgs, movedOps, type QueuedMessage, queueFailure, steerOp, toArgs } from "../../../app/shared/session/queued";
+import { askEdit, editAnswered, editAsked, editedParts, goneReply, inOrder, type Kept, pausesSeen, rowShown, moveArgs, movedOps, type QueuedMessage, queueFailure, steerOp, toArgs } from "../../../app/shared/session/queued";
 import { pausedWords } from "../../../app/shared/session/composer";
 import { failure } from "../../../app/shared/session/run";
 import { addArgs, draftArgs, sendOp } from "../../../app/shared/session/sent";
@@ -118,13 +118,13 @@ export function sendActions({ id, mac, row, live, connected, worker, to, toWorke
     if (pulled) act({ kind: "remove", qid: pulled.qid }, ["remove", pulled.qid]);
   };
   // One tapped before a Stop never goes, though it waits behind another steer till after it [D373]. An older Mac can't
-  // tell: the row shown now stands in, gone if it isn't shown, paused since or stopped again.
+  // tell: the row shown now stands in, gone if it isn't shown, paused since or stopped again, or paused and resumed.
   // shortcut: a Stop the phone's row doesn't show yet still lets it go; drop the fallback once 0.1.3 Macs are gone.
   const steerQueued = (qid: string) => {
-    const [stops, paused] = [row?.queue?.stops ?? 0, row?.queue?.paused === true];
+    const [stops, paused, seen] = [row?.queue?.stops ?? 0, row?.queue?.paused === true, pausesSeen(id)];
     const unstopped = () => {
       const now = rowShown(id)?.queue;
-      return now && (now.stops ?? 0) === stops && (!now.paused || paused) ? ["steer", qid] : null;
+      return now && (now.stops ?? 0) === stops && (!now.paused || paused) && pausesSeen(id) === seen ? ["steer", qid] : null;
     };
     act(steerOp(items, qid), ["steer", qid, "--stops", String(stops)], undefined, undefined, unstopped);
   };

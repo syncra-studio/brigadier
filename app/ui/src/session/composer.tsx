@@ -90,13 +90,16 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
     hadKeyboard = false;
   }, []);
   const kept = row?.queue?.editing;
-  const letGo = useLetGo(kept?.id, editing, field, files, setEmpty);
+  const draftIn = useRef(false); // Rust's draft is in the field.
+  const { letGo, settle } = useLetGo(row, editing, draftIn, field, files, setEmpty);
   // Reopened (or after a restart), the message being edited is in the field again: as last typed if its draft came back.
   useEffect(() => {
     const now = field.current;
     // This composer's own Edit fills the field once answered, above what's typed meanwhile: never claimed here unseen.
-    if (!kept || editAsked(id) || editing.current?.qid === kept.id || !now) return;
-    editing.current = pulledOf(kept);
+    if (!kept || editAsked(id) || !now) return;
+    // Its To comes back with it [D3050].
+    if (editing.current?.qid === kept.id) return void (kept.to && setTo(kept.to));
+    editing.current = pulledOf(kept, row?.touched);
     if (!isEmpty({ parts: now.parts(), attachmentIds: [] })) return;
     if (kept.to) setTo(kept.to);
     now.set(kept.shell ? asShell([kept.text]) : (kept.parts?.parts ?? asWords([kept.text])));
@@ -107,19 +110,17 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
   // the session was closed brings its tiles.
   useEffect(() => {
     if (initial?.attachmentIds.some((tile) => !files.tileIds.includes(tile))) files.restore(initial.attachmentIds);
-    void loadDraft(run, id).then((saved) => {
-      const now = field.current;
-      const parts = now?.parts() ?? [];
-      if (saved && now && (isEmpty({ parts, attachmentIds: [] }) || plainText(parts).replace(/^!/, editing.current?.shell ? "" : "!") === editing.current?.text)) {
+    void loadDraft(run, id)
+      .then((saved) => {
+        const now = field.current;
+        const parts = now?.parts() ?? [];
+        if (!saved || !now || (!isEmpty({ parts, attachmentIds: [] }) && plainText(parts).replace(/^!/, editing.current?.shell ? "" : "!") !== editing.current?.text)) return;
         now.set(saved.parts);
         files.restore(saved.attachmentIds);
         setEmpty(false);
-      }
+      }, () => {})
       // Put back or sent from another client while this was closed: the field's copy is let go, as it is open.
-      const was = editing.current;
-      const shown = rowShown(id);
-      if (was && shown && shown.queue?.editing?.id !== was.qid) letGo(was.qid);
-    });
+      .then(() => ((draftIn.current = true), settle()));
   }, []);
   const { running, busy, resumable, stopping } = useTurn(id, row, source, useOnItsWay(id));
   const canSteer = row?.steer === true;
@@ -231,7 +232,7 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
   const show = (kept: Kept) => {
     if (editing.current?.qid === kept.id) return;
     if (editing.current) letGo(editing.current.qid); // back in its slot in Rust's queue
-    editing.current = pulledOf(kept);
+    editing.current = pulledOf(kept, rowShown(id)?.touched);
     // One for a worker comes back with its To, as the old app's [D3050].
     if (kept.to) setTo(kept.to);
     const typed = field.current?.parts() ?? [];

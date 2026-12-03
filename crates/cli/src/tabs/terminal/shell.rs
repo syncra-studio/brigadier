@@ -52,7 +52,10 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
         "output" => {
             let dir = core::session_dir(data, &id);
             let text = plain(&tail(&dir, LIVE));
-            Ok(json!({"ok": true, "output": text, "running": ended(&dir).is_none()}))
+            // One that never started has no end of its own: its mark says it's over.
+            let marked =
+                fs::read_to_string(mark_of(data, sid, cmd)).is_ok_and(|m| m.starts_with('!'));
+            Ok(json!({"ok": true, "output": text, "running": marked && ended(&dir).is_none()}))
         }
         _ => Err(io::Error::other(format!("unknown shell command {op}"))),
     }

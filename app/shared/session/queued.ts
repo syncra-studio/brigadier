@@ -169,6 +169,9 @@ const shown = new Map<string, { row: ComposerRow | undefined; show: (kept: Kept)
 export const editAsked = (id: string) => asked.has(id);
 /** The row the composer showing session `id` drew last. */
 export const rowShown = (id: string) => shown.get(id)?.row;
+/** The pauses (Stops) each session's rows have shown so far: an older Mac's row counts none itself. */
+const pauses = new Map<string, number>();
+export const pausesSeen = (id: string) => pauses.get(id) ?? 0;
 export const askEdit = (id: string, qid: string) => void asked.set(id, { qid });
 /** Rust's answer to the Edit: refused, it's over; claimed, the field fills once the row has caught up with the claim,
  * and only from what Rust holds then: one put back, sent or saved again from another client meanwhile never comes back
@@ -183,6 +186,7 @@ export function editAnswered(id: string, reply: Record<string, any>) {
 /** Called by the composer showing session `id` as it draws; `null` once it closes. */
 export function showing(id: string, now: { row: ComposerRow | undefined; show: (kept: Kept) => void } | null) {
   if (!now) return void shown.delete(id);
+  if (now.row?.queue?.paused && !shown.get(id)?.row?.queue?.paused) pauses.set(id, pausesSeen(id) + 1);
   shown.set(id, now);
   settle(id);
 }
