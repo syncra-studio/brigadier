@@ -8,7 +8,8 @@ macOS prompts in Brigadier's name. If this can't do it, say so. In a browser, it
 menus; another profile's tabs show after `menu \"Window > <this window's profile> > <name>\"` (switch back after):
 `read Dia --query jira` then finds a page you have no address for; `open Dia <url>` opens one.
 
-  apps                          the running apps; (front) is the one in front
+  apps                          the running apps; (front) is the one in front; apps of one name show their pid, start and path:
+                                name such a twin by its pid (read 4242), and check the pid on a read's first line
   open <app> [<url>|<path>]     starts an app in the background, or hands it a url or path, and reads its window
   read [<app>] [--window ID] [--query WORDS] [--menus] [--full]
                                 one window as text, each control as [n] role \"name\" = \"value\"; about 300 rows, --full for more;

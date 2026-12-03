@@ -225,7 +225,8 @@ function serveUi(): void {
 
 function openWindow(): void {
   // On macOS a first launch holds the window clear for the intro, which needs it transparent from birth.
-  const hold = process.platform === "darwin" && !introSeen(dataDir);
+  // Not behind: the intro's stage comes to the front above every window, so a test copy's intro shows unstaged.
+  const hold = process.platform === "darwin" && !introSeen(dataDir) && !behind;
   const window = new BrowserWindow({
     width: 1280,
     height: 820,

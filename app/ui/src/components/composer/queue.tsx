@@ -199,36 +199,36 @@ function QueueRow({
     >
       <span className="relative flex size-control-xs shrink-0 items-center justify-center text-queue-glyph">
         {deciding ? <Spinner className={cx(glyph, "animate-spin motion-reduce:animate-none")} /> : item.shell ? <Terminal role="img" aria-hidden={undefined} aria-label="Shell command" className={glyph} /> : <QueueGlyph className={glyph} />}
-        {draggable && (
-          <span
+        {/* Always mounted: with no handle dnd-kit makes the whole row a disabled button, so its Steer, Delete and ⋯ read disabled. */}
+        <span
+          className={cx(
+            "absolute inset-0",
+            draggable ? "flex" : "hidden",
+            grabbed ? "opacity-100" : "opacity-0 group-hover/queue-item:opacity-100 group-focus-within/queue-item:opacity-100",
+          )}
+        >
+          <BaseButton
+            aria-label="Drag to reorder"
+            title="Drag to reorder"
             className={cx(
-              "absolute inset-0 flex",
-              grabbed ? "opacity-100" : "opacity-0 group-hover/queue-item:opacity-100 group-focus-within/queue-item:opacity-100",
+              "flex size-full cursor-grab touch-none items-center justify-center rounded-control transition-all hover:bg-fill hover:text-foreground focus-visible:focus-ring",
+              grabbed && "bg-fill text-foreground",
             )}
+            ref={handleRef}
+            onKeyDown={(event) => {
+              // ↑/↓ move it one step; Space starts the library's keyboard drag, which owns the arrows meanwhile.
+              const to = index + (event.key === "ArrowUp" ? -1 : event.key === "ArrowDown" ? 1 : 0);
+              if (isDragging || to === index || to < 0 || to > last) return;
+              event.preventDefault();
+              onMove(item.id, to);
+              // Moving the row takes focus from it; give it back so ↑/↓ keep going.
+              const grip = event.currentTarget;
+              requestAnimationFrame(() => grip.focus());
+            }}
           >
-            <BaseButton
-              aria-label="Drag to reorder"
-              title="Drag to reorder"
-              className={cx(
-                "flex size-full cursor-grab touch-none items-center justify-center rounded-control transition-all hover:bg-fill hover:text-foreground focus-visible:focus-ring",
-                grabbed && "bg-fill text-foreground",
-              )}
-              ref={handleRef}
-              onKeyDown={(event) => {
-                // ↑/↓ move it one step; Space starts the library's keyboard drag, which owns the arrows meanwhile.
-                const to = index + (event.key === "ArrowUp" ? -1 : event.key === "ArrowDown" ? 1 : 0);
-                if (isDragging || to === index || to < 0 || to > last) return;
-                event.preventDefault();
-                onMove(item.id, to);
-                // Moving the row takes focus from it; give it back so ↑/↓ keep going.
-                const grip = event.currentTarget;
-                requestAnimationFrame(() => grip.focus());
-              }}
-            >
-              <ChevronUpDown className="size-icon-sm" />
-            </BaseButton>
-          </span>
-        )}
+            <ChevronUpDown className="size-icon-sm" />
+          </BaseButton>
+        </span>
       </span>
       <Words draft={item.draft} shell={item.shell} />
       {item.peer && <FromPeer title={item.peer.title} />}
