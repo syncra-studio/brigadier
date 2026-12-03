@@ -170,3 +170,17 @@ fn bad_for(step: &[String]) -> Option<String> {
     let ok = v.parse::<f64>().is_ok_and(|s| s > 0.0 && s <= 100.0);
     (!ok).then(|| format!("\"{v}\""))
 }
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_wait_takes_seconds_in_0_to_100() {
+        let bad = |s: &str| super::bad_for(&super::split(s));
+        assert_eq!(bad("wait \"x\" --for 20"), None);
+        assert_eq!(bad("wait \"x\""), None);
+        for v in ["banana", "NaN", "-1", "0", "101", "inf"] {
+            assert!(bad(&format!("wait \"x\" --for {v}")).is_some(), "{v}");
+        }
+        assert_eq!(bad("wait \"x\" --for").as_deref(), Some("nothing"));
+    }
+}
