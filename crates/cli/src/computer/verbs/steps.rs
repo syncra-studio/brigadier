@@ -72,7 +72,7 @@ impl Ctx<'_> {
         }
     }
 
-    pub(super) fn select(&self, s: &Sess, r: &str, label: &str, what: &str) -> Out {
+    pub(super) fn select(&self, s: &mut Sess, r: &str, label: &str, what: &str) -> Out {
         let line = format!("Picked \"{label}\" in {what}");
         match self.send(s, "browser_select", json!({"ref": r, "label": label})) {
             Ok(_) => Out::Done(line),
@@ -105,21 +105,33 @@ impl Ctx<'_> {
             Ok(_) => {}
             Err(e) => return failed(&line, e),
         }
-        let was = cur.clone();
-        let after = self.snap(s, json!({}));
-        self.stale.set(after.is_err());
-        let Ok(after) = after else {
-            return Out::Sent(format!(
-                "{line}, but the page couldn't be read after it. Read it before going on."
-            ));
+        let field = cur.ctls[i].clone();
+        // The typed node itself, read alone: another field of its name never stands in for it.
+        let own = |s: &mut Sess, r: &str| -> Result<Option<lane::Ctl>, String> {
+            let n = self.snap(s, json!({"scope_ref": r}))?;
+            Ok(n.root(field.shape())
+                .filter(|f| holds(f, &n, text))
+                .cloned())
         };
-        *cur = after;
-        let Some(f) = cur.again(&was, i).filter(|f| holds(f, cur, text)).cloned() else {
-            return Out::Sent(format!(
-                "{line}, but the field doesn't read it back exactly. Read it before going on."
-            ));
+        // The whole page again, for the steps after it: a scoped read is no page.
+        let full = |s: &mut Sess, cur: &mut Snap| {
+            let a = self.snap(s, json!({}));
+            self.stale.set(a.is_err());
+            a.map(|a| *cur = a).ok();
+        };
+        let f = match own(s, &r) {
+            Ok(Some(f)) => f,
+            got => {
+                full(s, cur);
+                let why = match got {
+                    Ok(_) => "the field doesn't read it back exactly",
+                    Err(_) => "the page couldn't be read after it",
+                };
+                return Out::Sent(format!("{line}, but {why}. Read it before going on."));
+            }
         };
         if !submit {
+            full(s, cur);
             return Out::Done(format!("{line}: it reads back exactly."));
         }
         // A newline as a key is a real Return even in a contenteditable, where inserted it's a line break.
@@ -128,32 +140,24 @@ impl Ctx<'_> {
             "browser_type",
             json!({"ref": f.r, "text": "\n", "mode": "keystrokes"}),
         ) {
-            return Out::Sent(format!(
-                "{line}: it reads back, but Return wasn't pressed: {e}"
-            ));
+            full(s, cur);
+            // A Return sent and unanswered went: say so, as `key Return` does.
+            return Out::Sent(match e.starts_with("Sent") {
+                true => format!("{line} and pressed Return: {e}"),
+                false => format!("{line}: it reads back, but Return wasn't pressed: {e}"),
+            });
         }
         line.push_str(" and pressed Return");
-        let typed = cur.clone();
-        match self.snap(s, json!({})) {
-            Ok(now) => {
-                let k = typed.ctls.iter().position(|c| c.r == f.r);
-                let gone = k
-                    .and_then(|k| now.again(&typed, k))
-                    .is_none_or(|g| !holds(g, &now, text));
-                *cur = now;
-                match gone {
-                    true => Out::Done(format!("{line}: submitted, the field let the text go.")),
-                    false => Out::Sent(format!(
-                        "{line}, but the field still holds the text: read to see whether it went."
-                    )),
-                }
-            }
-            Err(e) => {
-                self.stale.set(true);
-                Out::Sent(format!(
-                    "{line}, but the page couldn't be read after it: {e}"
-                ))
-            }
+        let kept = own(s, &f.r);
+        full(s, cur);
+        match kept {
+            Ok(None) => Out::Done(format!("{line}: submitted, the field let the text go.")),
+            Ok(Some(_)) => Out::Sent(format!(
+                "{line}, but the field still holds the text: read to see whether it went."
+            )),
+            Err(e) => Out::Sent(format!(
+                "{line}, but the page couldn't be read after it: {e}"
+            )),
         }
     }
 
@@ -371,7 +375,7 @@ impl Ctx<'_> {
 /// A step whose call failed: Sent when it went with no answer, else Not sent.
 fn failed(line: &str, e: String) -> Out {
     match e.starts_with("Sent") {
-        true => Out::Sent(format!("{line}: {e}")),
+        true => Out::Sent(format!("{line}: {}", e.trim_start_matches("Sent: "))),
         false => Out::No(format!("{line}: {e}")),
     }
 }
@@ -412,74 +416,32 @@ fn inside(outline: &str, f: &lane::Ctl) -> String {
         .join("\n")
 }
 
+/// Whether the page changed, focus aside: a click that only focused its control did nothing, and
+/// Cua lists a focused control first, so focus reorders them.
 fn changed(a: &Snap, b: &Snap) -> bool {
-    a.outline != b.outline || !same(&a.ctls, &b.ctls)
+    let outline = |s: &Snap| {
+        (s.outline.replace(" [focused=true]", ""))
+            .replace(",focused=true", "")
+            .replace("focused=true,", "")
+    };
+    let keys = |s: &Snap| {
+        let mut k: Vec<String> = s.ctls.iter().map(key).collect();
+        k.sort();
+        k
+    };
+    outline(a) != outline(b) || keys(a) != keys(b)
+}
+
+/// A control as it reads, focus aside.
+fn key(c: &lane::Ctl) -> String {
+    let mut st = c.states.clone();
+    if let Some(o) = st.as_object_mut() {
+        o.remove("focused");
+    }
+    format!("{} {} {:?} {}", c.role, c.name, c.value, st)
 }
 
 /// Whether two reads show the same controls, in order, each as it was.
 pub(super) fn same(a: &[lane::Ctl], b: &[lane::Ctl]) -> bool {
-    let key = |c: &lane::Ctl| format!("{} {} {:?} {}", c.role, c.name, c.value, c.states);
     a.len() == b.len() && a.iter().zip(b).all(|(x, y)| key(x) == key(y))
-}
-
-/// The page's change over the run: controls come and gone, and text; by name, as numbers need a read.
-pub(super) fn diff(before: &Snap, after: &Snap, secret: bool) -> String {
-    const CAP: usize = 40;
-    let plain = |c: &lane::Ctl| c.row(0, secret).trim_start_matches("[0] ").to_string();
-    let gone_from = |a: &[String], b: &[String]| -> Vec<usize> {
-        let mut left: Vec<Option<&String>> = b.iter().map(Some).collect();
-        (0..a.len())
-            .filter(|&i| match left.iter().position(|x| *x == Some(&a[i])) {
-                Some(j) => {
-                    left[j] = None;
-                    false
-                }
-                None => true,
-            })
-            .collect()
-    };
-    let (b, a): (Vec<String>, Vec<String>) = (
-        before.ctls.iter().map(plain).collect(),
-        after.ctls.iter().map(plain).collect(),
-    );
-    let mut out: Vec<String> = gone_from(&a, &b)
-        .into_iter()
-        .map(|i| format!("+ {}", a[i]))
-        .collect();
-    out.extend(gone_from(&b, &a).into_iter().map(|i| format!("- {}", b[i])));
-    let text = |s: &Snap| -> Vec<String> {
-        const TEXT: [&str; 7] = [
-            "statictext",
-            "heading",
-            "alert",
-            "status",
-            "dialog",
-            "menu",
-            "image",
-        ];
-        (s.outline.lines())
-            .map(|l| l.trim().trim_start_matches("- "))
-            .filter(|l| TEXT.iter().any(|t| l.starts_with(&format!("{t} \""))))
-            .map(|l| l.split(" [").next().unwrap_or(l).to_string())
-            .collect()
-    };
-    let (tb, ta) = (text(before), text(after));
-    out.extend(
-        gone_from(&ta, &tb)
-            .into_iter()
-            .map(|i| format!("+ {}", ta[i])),
-    );
-    out.extend(
-        gone_from(&tb, &ta)
-            .into_iter()
-            .map(|i| format!("- {}", tb[i])),
-    );
-    match out.len() {
-        0 => "Nothing on the page changed over the run.".into(),
-        n if n > CAP => format!(
-            "Changed since the run began ({n} lines, the first {CAP}; read for the rest):\n{}",
-            out[..CAP].join("\n")
-        ),
-        _ => format!("Changed since the run began:\n{}", out.join("\n")),
-    }
 }

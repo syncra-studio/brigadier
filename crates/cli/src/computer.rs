@@ -219,13 +219,14 @@ fn send(
     let start = Instant::now();
     let until = start + wait;
     loop {
-        match answer.recv_timeout(Duration::from_millis(250)) {
+        let left = until.saturating_duration_since(Instant::now());
+        match answer.recv_timeout(left.min(Duration::from_millis(250))) {
             Ok(a) => {
                 verbs::timed(&tool, start.elapsed().as_millis());
                 return Ok(a);
             }
             Err(mpsc::RecvTimeoutError::Timeout) if Instant::now() < until && !cancel() => {}
-            // Sent, unanswered, logged for its wait; a caller gone early leaves it to its lease.
+            // Unanswered by `until`, never waited past: logged; a caller gone early leaves it.
             Err(e) => {
                 verbs::timed(&tool, start.elapsed().as_millis());
                 if Instant::now() >= until {
@@ -239,8 +240,7 @@ fn send(
     }
 }
 
-/// A call past its wait could still land later: its helper is ended, so the line can't move on
-/// under it.
+/// A call past its wait could still land later: its helper is ended, so the line can't move on.
 fn give_up(id: u64) {
     let late = lock(&HUB.link).waiting.remove(&id).is_some();
     if late {

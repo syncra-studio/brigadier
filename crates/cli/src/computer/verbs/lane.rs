@@ -9,6 +9,9 @@ use serde_json::{Value, json};
 use std::path::Path;
 use std::time::Instant;
 
+mod refusal;
+use refusal::{alert, covered_at, refusal, why};
+
 /// The page bound to the session's window, kept between reads, and the controls of the read the
 /// caller was last shown: a numbered step means those.
 #[derive(Clone, Default)]
@@ -22,6 +25,8 @@ pub(super) struct Page {
     /// That read, while it's still the tab's last snapshot, so its refs hold: a numbered step
     /// right after it needs no snapshot of its own.
     pub(super) seen: Option<Snap>,
+    /// The tab's last snapshot's controls: what each ref that still holds was.
+    last: Vec<Ctl>,
 }
 
 /// Whether the session's numbers are its page's: actions on it go through the engine.
@@ -91,6 +96,8 @@ pub(super) struct Snap {
     pub(super) alert: bool,
     /// The --query it read, when it holds only that part of the page.
     pub(super) part: Option<String>,
+    /// How many nodes it holds, controls and content: a scoped read's other rows are ancestors.
+    pub(super) nodes: usize,
 }
 
 impl Snap {
@@ -121,16 +128,29 @@ impl Snap {
         .unwrap_or_default()
     }
 
-    /// Control `c` again in this snapshot: the same role and name, the same of its like in order.
-    pub(super) fn again(&self, was: &Snap, i: usize) -> Option<&Ctl> {
-        let like = |s: &Snap, c: &Ctl| -> Vec<usize> {
-            (0..s.ctls.len())
-                .filter(|&j| s.ctls[j].shape() == c.shape())
-                .collect()
+    /// The control a read scoped to one node is of, while that node is still `want`, by role and
+    /// name. Cua outlines the node's ancestors too, one row each at depths 0, 1, …, and the node
+    /// and what's in it as refs or content refs, deeper; so the node is the one row as deep as
+    /// it has ancestors (rows aren't all in document order: an input's editor may come first).
+    /// No other control in it may read the same, so a group round a new one of that name fails.
+    pub(super) fn root(&self, want: (&str, &str)) -> Option<&Ctl> {
+        let rows: Vec<&str> = self.outline.lines().collect();
+        let deep = rows.len().checked_sub(self.nodes)?;
+        let mut at = rows.iter().filter_map(|l| {
+            let row = l.trim_start();
+            ((l.len() - row.len()) / 2 == deep).then_some(row.strip_prefix("- ")?)
+        });
+        let (row, None) = (at.next()?, at.next()) else {
+            return None;
         };
-        let c = was.ctls.get(i)?;
-        let nth = like(was, c).iter().position(|&j| j == i)?;
-        like(self, c).get(nth).map(|&j| &self.ctls[j])
+        let (role, tail) = row.split_once(' ').unwrap_or((row, ""));
+        let name = (serde_json::Deserializer::from_str(tail).into_iter::<String>())
+            .next()
+            .and_then(Result::ok)
+            .unwrap_or_default();
+        let mut like = self.ctls.iter().filter(|c| c.shape() == want);
+        let c = like.next()?;
+        ((role, name.as_str()) == want && like.next().is_none()).then_some(c)
     }
 }
 
@@ -141,7 +161,7 @@ pub(super) type No = (String, String);
 pub(super) fn browser(
     data: &Path,
     me: &str,
-    s: &Sess,
+    s: &mut Sess,
     name: &str,
     mut args: Value,
     here: &dyn Fn() -> bool,
@@ -158,6 +178,7 @@ pub(super) fn browser(
         })
     };
     let mut done = once(args.clone())?;
+    let mut hovered = false;
     // A row's hover-only control takes no pointer until its row is hovered, so Cua finds it
     // covered and sends nothing: hover its point, then click once more. Still covered: a real cover.
     let room = || {
@@ -169,86 +190,42 @@ pub(super) fn browser(
         .and_then(|r| covered_at(&r))
         .filter(|_| name == "browser_click" && room())
     {
+        let was = (s.page.as_ref())
+            .and_then(|p| p.last.iter().find(|c| args["ref"] == c.r.as_str()))
+            .cloned();
         let mut hover = args.clone();
         hover.as_object_mut().map(|a| a.remove("ref"));
         (hover["action"], hover["x"], hover["y"]) = ("hover".into(), x.into(), y.into());
-        if call(data, "browser_pointer", hover, here).is_ok_and(|h| refusal(&h).is_none()) && room()
-        {
-            done = once(args)?;
+        if call(data, "browser_pointer", hover, here).is_ok_and(|h| refusal(&h).is_none()) {
+            hovered = true;
+            // A hover may change the control under it: click only the node still so named.
+            let scope = json!({"scope_ref": args["ref"]});
+            let now = was.and_then(|w| {
+                snap(data, me, s, scope, here)
+                    .ok()?
+                    .root(w.shape())
+                    .cloned()
+            });
+            let Some(c) = now else {
+                return Err((String::new(), "Sent: only a hover went to its point, to show it, and the control there changed under it, so nothing was clicked. Read again.".into()));
+            };
+            if room() {
+                let mut again = args.clone();
+                again["ref"] = c.r.into();
+                done = once(again)?;
+            }
         }
     }
     if let Some(r) = refusal(&done) {
-        return Err((r["code"].as_str().unwrap_or("").into(), why(s, &r)));
+        let why = why(s, &r);
+        // The hover was input, though the click wasn't.
+        let why = match hovered {
+            true => format!("Sent: only a hover to its point; the click wasn't: {why}"),
+            false => why,
+        };
+        return Err((r["code"].as_str().unwrap_or("").into(), why));
     }
     Ok(done)
-}
-
-/// The driver's refusal in a result, either shape: `status` with the refusal, or the helper's
-/// `effect` with its code and words, which drops the detail.
-fn refusal(done: &Value) -> Option<Value> {
-    if done["status"] == "refused" {
-        return Some(done["refusal"].clone());
-    }
-    let message = done["summary"].as_str().unwrap_or("");
-    let covered = message.contains("another element covers it");
-    (done["effect"] == "refused").then(|| {
-        json!({"code": done["error"]["code"], "message": message,
-            "detail": {"hit_test": if covered { "covered" } else { "" }}})
-    })
-}
-
-/// The point a refused click was aimed at when something covered it, from the driver's words:
-/// "the ref's trusted input point (250, 275) does not hit…".
-fn covered_at(r: &Value) -> Option<(f64, f64)> {
-    if r["detail"]["hit_test"] != "covered" {
-        return None;
-    }
-    if let (Some(x), Some(y)) = (r["detail"]["x"].as_f64(), r["detail"]["y"].as_f64()) {
-        return Some((x, y));
-    }
-    let m = r["message"].as_str()?;
-    let (x, y) = m
-        .split_once("point (")?
-        .1
-        .split_once(')')?
-        .0
-        .split_once(", ")?;
-    Some((x.parse().ok()?, y.parse().ok()?))
-}
-
-/// A browser refusal in plain words, with what to do next.
-fn why(s: &Sess, r: &Value) -> String {
-    let (code, message) = (
-        r["code"].as_str().unwrap_or(""),
-        r["message"].as_str().unwrap_or(""),
-    );
-    match code {
-        "browser_requires_setup"
-            if r["detail"]["reason"] == "embedded_application_endpoint_closed" =>
-        {
-            format!(
-                "{} wasn't started with --remote-debugging-port=0, so its page can't be reached in the background. Ask the user to quit it and reopen it with that flag: open -a \"{}\" --args --remote-debugging-port=0",
-                s.app, s.app
-            )
-        }
-        "browser_ref_stale" | "browser_binding_stale" | "browser_tab_not_found" => {
-            "The page changed since your read: read it again.".into()
-        }
-        _ if r["detail"]["hit_test"] == "covered" => {
-            "Something on the page covers it, such as a dialog: read again and answer that first."
-                .into()
-        }
-        _ if !r["detail"]["dialog"].is_null() => alert(&r["detail"]["dialog"]),
-        _ => format!("{}'s page refused ({code}): {message}", s.app),
-    }
-}
-
-fn alert(d: &Value) -> String {
-    format!(
-        "The page's own {} \"{}\" is open, which computer use can't answer: ask the user to.",
-        d["type"].as_str().unwrap_or("dialog"),
-        d["message"].as_str().unwrap_or("")
-    )
 }
 
 /// Binds the session's window to its page once; later reads reuse it until Cua says it's stale.
@@ -285,6 +262,7 @@ fn bind(data: &Path, me: &str, s: &mut Sess, here: &dyn Fn() -> bool) -> Result<
         shown: vec![],
         on: false,
         seen: None,
+        last: vec![],
     });
     Ok(())
 }
@@ -364,6 +342,9 @@ pub(super) fn snap(
         .flatten()
         .map(ctl)
         .collect();
+    if let Some(p) = s.page.as_mut() {
+        p.last = ctls.clone();
+    }
     // Content outside a modal dialog is inert, so its refs are the dialog's own. Cua lists a dialog
     // in the outline, where it isn't a control: `- dialog "Trust this folder?" [focused=true]`.
     let outline = got["outline"].as_str().unwrap_or("");
@@ -392,6 +373,10 @@ pub(super) fn snap(
         }),
         alert: false,
         part: extra["query"].as_str().map(String::from),
+        nodes: ["refs", "content_refs"]
+            .map(|k| got[k].as_array().map_or(0, Vec::len))
+            .iter()
+            .sum(),
     })
 }
 
@@ -472,22 +457,4 @@ impl Merged for Value {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::{covered_at, refusal};
-    use serde_json::json;
-
-    #[test]
-    fn a_covered_click_gives_its_point_in_either_shape() {
-        let helper = json!({"effect": "refused", "error": {"code": "browser_input_trust_unavailable"},
-            "summary": "refused (browser_input_trust_unavailable): the ref's trusted input point (250, 275) does not hit the ref's element (another element covers it), so a trusted event would land elsewhere"});
-        assert_eq!(
-            refusal(&helper).and_then(|r| covered_at(&r)),
-            Some((250.0, 275.0))
-        );
-        let own = json!({"status": "refused", "refusal": {"detail": {"hit_test": "covered", "x": 3.0, "y": 4.0}}});
-        assert_eq!(refusal(&own).and_then(|r| covered_at(&r)), Some((3.0, 4.0)));
-        let other = json!({"effect": "refused", "error": {"code": "x"}, "summary": "refused: a dialog is open"});
-        assert!(refusal(&other).is_some_and(|r| covered_at(&r).is_none()));
-        assert!(refusal(&json!({"effect": "clicked"})).is_none());
-    }
-}
+mod tests;

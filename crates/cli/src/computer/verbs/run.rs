@@ -36,7 +36,11 @@ pub(super) fn run(
             "Not sent: a step gives {o} twice; give it once."
         )));
     }
-    if let Some(v) = steps.iter().filter(|s| s[0] == "wait").find_map(|s| bad_for(s)) {
+    if let Some(v) = steps
+        .iter()
+        .filter(|s| s[0] == "wait")
+        .find_map(|s| bad_for(s))
+    {
         return Err(refuse(&format!(
             "Not sent: a wait's --for takes seconds, more than 0 and at most 100, as --for 20, not {v}."
         )));
@@ -68,7 +72,15 @@ pub(super) fn run(
     // A native sheet over a page is why its read went this way: it is answered first.
     if verbs.iter().any(|v| ["pick", "wait"].contains(v)) {
         let found = (s.window != 0)
-            .then(|| super::call(data, "get_window_state", super::window::state_args(&s, me), here).ok())
+            .then(|| {
+                super::call(
+                    data,
+                    "get_window_state",
+                    super::window::state_args(&s, me),
+                    here,
+                )
+                .ok()
+            })
             .flatten();
         return Err(refuse(&match found.as_ref().and_then(super::page::sheet) {
             Some((cover, _)) => {
@@ -183,7 +195,8 @@ pub fn split(step: &str) -> Vec<String> {
 
 /// An option a step gives more than once.
 fn twice(step: &[String]) -> Option<&String> {
-    (step.iter().enumerate()).find_map(|(i, w)| (w.starts_with("--") && step[..i].contains(w)).then_some(w))
+    (step.iter().enumerate())
+        .find_map(|(i, w)| (w.starts_with("--") && step[..i].contains(w)).then_some(w))
 }
 
 /// A wait step's `--for` that isn't a number of seconds in (0, 100], in words.
@@ -204,7 +217,10 @@ mod tests {
         assert_eq!(bad("wait \"x\" --for 20"), None);
         assert_eq!(bad("wait \"x\""), None);
         let twice = |s: &str| super::twice(&super::split(s)).cloned();
-        assert_eq!(twice("wait \"x\" --for 1 --for NaN").as_deref(), Some("--for"));
+        assert_eq!(
+            twice("wait \"x\" --for 1 --for NaN").as_deref(),
+            Some("--for")
+        );
         assert_eq!(twice("type 3 \"a\" --submit"), None);
         for v in ["banana", "NaN", "-1", "0", "101", "inf"] {
             assert!(bad(&format!("wait \"x\" --for {v}")).is_some(), "{v}");

@@ -11,6 +11,9 @@ use std::cell::Cell;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
+#[path = "change.rs"]
+mod change;
+use change::{covered, listed, sheet};
 #[path = "steps.rs"]
 mod steps;
 
@@ -196,7 +199,7 @@ pub(super) fn run(
     // A part against the whole reads as all changed: past the deadline the part can't be read.
     let diff = match cur.part != before.part && cur.cover.is_none() {
         true => "The page couldn't be read again as your read was before the run's 100 s ended: read the window before anything else.".to_string(),
-        false => steps::diff(&before, &cur, !s.secure.is_empty()),
+        false => change::diff(&before, &cur, !s.secure.is_empty()),
     };
     // What covers the page comes first, as in a read: a native sheet or dialog before its own.
     let diff = match &cur.cover {
@@ -248,7 +251,7 @@ impl Ctx<'_> {
     }
 
     /// An acting call: it starts only with time left for it, and can't land after the run.
-    fn send(&self, s: &Sess, tool: &str, args: Value) -> Result<Value, String> {
+    fn send(&self, s: &mut Sess, tool: &str, args: Value) -> Result<Value, String> {
         if self.until.saturating_duration_since(Instant::now()) < ACT {
             return Err("too little of the run's 100 s is left for it to end in them.".into());
         }
@@ -403,7 +406,9 @@ impl Ctx<'_> {
                 let live = p.is_some_and(|p| p.seen.is_some());
                 let shown = p.map(|p| p.shown.clone()).unwrap_or_default();
                 let Some(was) = shown.get(n.wrapping_sub(1)).cloned() else {
-                    return Err(Out::No(format!("[{n}] isn't in your last read: read again.")));
+                    return Err(Out::No(format!(
+                        "[{n}] isn't in your last read: read again."
+                    )));
                 };
                 if super::holder::stale(self.me, s.pid) {
                     return Err(Out::No(format!(
@@ -417,12 +422,13 @@ impl Ctx<'_> {
                 // An earlier step's read voided the refs: the page, read as the caller read it,
                 // must read the same, control for control, for its numbers to name their controls.
                 let q = s.query.clone();
-                let again = (!live).then(|| lane::part(self.data, self.me, s, q.as_deref(), self.here).ok());
+                let again = (!live)
+                    .then(|| lane::part(self.data, self.me, s, q.as_deref(), self.here).ok());
                 if let Some(a) = again.flatten().filter(|a| steps::same(&a.ctls, &shown)) {
                     *cur = a;
                     return Ok(n - 1);
                 }
-                match now.and_then(|n| n.ctls.into_iter().find(|c| c.shape() == was.shape())) {
+                match now.and_then(|n| n.root(was.shape()).cloned()) {
                     Some(c) if cur.ctls.get(n - 1).is_some_and(|k| k.shape() == c.shape()) => {
                         cur.ctls[n - 1].r = c.r;
                         Ok(n - 1)
@@ -468,31 +474,4 @@ impl Ctx<'_> {
             }
         }
     }
-}
-
-/// A native sheet or dialog over the window, with its rows: their numbers are accessibility's now,
-/// so its controls take a click, and the page's are void.
-fn sheet(s: &mut Sess, found: &Value) -> Option<String> {
-    let (cover, _) = super::page::sheet(found)?;
-    super::window::learn(s, found);
-    s.page = None;
-    Some(cover)
-}
-
-/// What covers the page and its controls, as a read shows them, or nothing.
-fn covered(s: &mut Sess, cur: &Snap) -> String {
-    match &cur.cover {
-        Some(c) => format!(" {c}\n{}", listed(s, cur, &(0..cur.ctls.len()).collect::<Vec<_>>())),
-        None => String::new(),
-    }
-}
-
-/// Controls `which` of `cur`, numbered as the caller now may use them.
-fn listed(s: &mut Sess, cur: &Snap, which: &[usize]) -> String {
-    lane::show(s, cur);
-    let secret = !s.secure.is_empty();
-    (which.iter())
-        .map(|&i| cur.ctls[i].row(i + 1, secret))
-        .collect::<Vec<_>>()
-        .join("\n")
 }

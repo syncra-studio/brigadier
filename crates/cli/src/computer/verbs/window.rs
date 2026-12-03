@@ -239,8 +239,9 @@ pub(super) fn read(
         #[cfg(windows)]
         return Ok(format!("{} has no window open.", s.app));
         #[cfg(not(windows))]
-        if let Some(page) = super::page::offscreen(data, me, s, None, here) {
-            return Ok(page);
+        if let Some(got) = super::page::hidden(data, me, s, w.values.get("--window").copied(), here)
+        {
+            return got.map_err(|e| refuse(&e));
         }
         #[cfg(not(windows))]
         // A query searches a window's content; the menu bar only when asked, as with a window.

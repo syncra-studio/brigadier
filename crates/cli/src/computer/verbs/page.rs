@@ -64,7 +64,10 @@ pub(super) fn sheet(found: &Value) -> Option<(String, String)> {
     // A row reads "- AXSheet" or, numbered, "- [86] AXSheet (open)".
     let is_sheet = |l: &str| {
         let r = l.trim_start().trim_start_matches("- ");
-        let r = r.strip_prefix('[').and_then(|r| r.split_once("] ")).map_or(r, |(_, r)| r);
+        let r = r
+            .strip_prefix('[')
+            .and_then(|r| r.split_once("] "))
+            .map_or(r, |(_, r)| r);
         r.starts_with("AXSheet")
     };
     let (own, rest) = match lines.iter().position(|l| is_sheet(l)) {
@@ -78,7 +81,9 @@ pub(super) fn sheet(found: &Value) -> Option<(String, String)> {
         None => (tree.to_string(), String::new()),
     };
     Some((
-        format!("A native sheet or dialog covers the window, first: answer it with its controls below.\n{own}"),
+        format!(
+            "A native sheet or dialog covers the window, first: answer it with its controls below.\n{own}"
+        ),
         rest,
     ))
 }
@@ -116,7 +121,13 @@ pub(super) fn offscreen(
     if !super::window::chromium(data, s.pid, here) {
         return None;
     }
-    let found = super::call(data, "list_windows", serde_json::json!({"pid": s.pid}), here).ok()?;
+    let found = super::call(
+        data,
+        "list_windows",
+        serde_json::json!({"pid": s.pid}),
+        here,
+    )
+    .ok()?;
     let size = |w: &Value, k: &str| w["bounds"][k].as_f64().unwrap_or(0.0) >= 40.0;
     let off = (found["windows"].as_array().into_iter().flatten()).filter(|w| {
         w["layer"] == 0
@@ -143,6 +154,30 @@ pub(super) fn offscreen(
     None
 }
 
+/// A hidden app's window `asked` by --window, or the first that reads when none is: never another.
+#[cfg(not(windows))]
+pub(super) fn hidden(
+    data: &std::path::Path,
+    me: &str,
+    s: &mut super::Sess,
+    asked: Option<&str>,
+    here: &dyn Fn() -> bool,
+) -> Option<Result<String, String>> {
+    let want = asked.and_then(|n| n.parse().ok());
+    if let Some(page) = (asked.is_none() || want.is_some())
+        .then(|| offscreen(data, me, s, want, here))
+        .flatten()
+    {
+        return Some(Ok(page));
+    }
+    asked.map(|n| {
+        Err(format!(
+            "{} has no window {n} that reads: read without --window to see its windows.",
+            s.app
+        ))
+    })
+}
+
 #[cfg(all(test, not(windows)))]
 mod tests {
     #[test]
@@ -150,7 +185,13 @@ mod tests {
         let tree = "- [0] AXWindow \"B\"\n  - [1] AXWebArea \"B\"\n    - [2] AXButton \"Home\"\n  - [86] AXSheet (open)\n    - [119] AXButton \"Cancel\"\n- [3] AXButton \"Tail\"";
         let found = serde_json::json!({"tree_markdown": tree, "elements": [{"role": "AXSheet"}, {"role": "AXButton"}]});
         let (cover, rest) = super::sheet(&found).unwrap();
-        assert!(cover.contains("Cancel") && !cover.contains("Home"), "{cover}");
-        assert!(rest.contains("Home") && rest.contains("Tail") && !rest.contains("Cancel"), "{rest}");
+        assert!(
+            cover.contains("Cancel") && !cover.contains("Home"),
+            "{cover}"
+        );
+        assert!(
+            rest.contains("Home") && rest.contains("Tail") && !rest.contains("Cancel"),
+            "{rest}"
+        );
     }
 }
