@@ -71,6 +71,11 @@ pub(super) fn diff(before: &Snap, after: &Snap, secret: bool) -> String {
 pub(super) fn sheet(s: &mut Sess, found: &Value) -> Option<String> {
     let (cover, _) = super::super::page::sheet(found)?;
     super::super::window::learn(s, found);
+    // Windows checks a click's control against the read's list: the dialog's is that list now.
+    #[cfg(windows)]
+    {
+        (s.controls, s.moved) = (super::super::diff::controls(found), false);
+    }
     s.page = None;
     Some(cover)
 }

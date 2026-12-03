@@ -93,13 +93,7 @@ pub(super) fn verb(
 ) -> Result<String, Value> {
     let steps: Vec<Vec<String>> = match w.verb {
         "run" => w.rest.iter().map(|t| super::run::split(t)).collect(),
-        _ => vec![
-            (std::iter::once(&w.verb)
-                .chain(&w.rest)
-                .chain(w.flags.iter().filter(|f| **f != "--json")))
-            .map(|t| t.to_string())
-            .collect(),
-        ],
+        _ => vec![super::run::alone(w)],
     };
     let stdin = w.values.get("--stdin").map(|t| t.to_string());
     let text = run(data, me, s, &steps, stdin, rows, here);
@@ -304,6 +298,10 @@ impl Ctx<'_> {
             self.fresh(s, cur);
         }
         // What covers the window, afresh: a native sheet or dialog, then the page's own.
+        #[cfg(windows)]
+        if let Some(d) = super::window::roles::popup(s.window) {
+            s.window = d;
+        }
         let found = match call(
             self.data,
             "get_window_state",

@@ -6,7 +6,7 @@ use std::fmt::Write;
 use windows_sys::Win32::Foundation::HWND;
 use windows_sys::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    EnumChildWindows, GetClassNameW, GetWindowThreadProcessId, IsIconic,
+    EnumChildWindows, GW_ENABLEDPOPUP, GetClassNameW, GetWindow, GetWindowThreadProcessId, IsIconic,
 };
 
 pub(crate) const MINIMIZED: &str =
@@ -38,6 +38,12 @@ pub(crate) const MSAA: &str = "This window's accessibility provider cannot ident
 
 pub(crate) fn dialog(window: u64) -> bool {
     class(window as HWND) == "#32770"
+}
+
+/// The native dialog `window` owns and waits on, as a message box over it: it comes first.
+pub(crate) fn popup(window: u64) -> Option<u64> {
+    let p = unsafe { GetWindow(window as HWND, GW_ENABLEDPOPUP) } as u64;
+    (p != 0 && p != window && dialog(p)).then_some(p)
 }
 
 pub(crate) fn chromium(pid: i64) -> bool {

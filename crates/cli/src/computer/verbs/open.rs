@@ -266,7 +266,7 @@ pub(super) fn notes(me: &str) -> String {
 }
 
 /// The app's windows a person could see, its front one first: on this Space, then on others.
-/// Slivers, the zero-size windows apps keep and ordered-out ones are left out.
+/// Slivers, zero-size and ordered-out windows are left out; minimized too, but on Windows.
 pub(super) fn windows(data: &Path, pid: i64, here: &dyn Fn() -> bool) -> Result<Vec<Value>, Value> {
     let found = call(data, "list_windows", json!({"pid": pid}), here)?;
     #[cfg(windows)]
@@ -282,12 +282,12 @@ pub(super) fn windows(data: &Path, pid: i64, here: &dyn Fn() -> bool) -> Result<
             }
             let b = &w["bounds"];
             // Off screen on the Space in view: ordered out (a closed panel apps keep).
-            // shortcut: minimized windows go too; list them if an agent ever needs one.
             let hidden = w["on_current_space"] == true && w["is_on_screen"] == false;
-            w["layer"].as_i64().unwrap_or(0) == 0
-                && !hidden
-                && b["width"].as_f64().unwrap_or(0.0) >= 40.0
-                && b["height"].as_f64().unwrap_or(0.0) >= 40.0
+            (cfg!(windows) && w["minimized"] == true)
+                || w["layer"].as_i64().unwrap_or(0) == 0
+                    && !hidden
+                    && b["width"].as_f64().unwrap_or(0.0) >= 40.0
+                    && b["height"].as_f64().unwrap_or(0.0) >= 40.0
         })
         .collect();
     all.sort_by_key(|w| {

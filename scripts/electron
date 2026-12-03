@@ -10,6 +10,8 @@ MINGW* | MSYS* | CYGWIN*)
   # case doesn't count here.
   key='HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Shell Folders'
   appdata="$(MSYS2_ARG_CONV_EXCL='*' reg query "$key" /v 'Local AppData' | sed -n 's/.*REG_SZ *//p' | tr -d '\r')"
+  # Unknown, the user's folder can't be told apart: no flag.
+  [ -n "$appdata" ] || exec pnpm exec electron "$@"
   canon() { (cd "$1" 2>/dev/null && pwd -P | tr '[:upper:]' '[:lower:]') || true; }
   [ -z "${BRIGADIER_DATA:-}" ] || mkdir -p "$BRIGADIER_DATA"
   own="$(canon "$appdata/Brigadier")"

@@ -228,7 +228,11 @@ pub(super) fn read(
     let all = live(data, s, here)?;
     if all.is_empty() {
         #[cfg(windows)]
-        if roles::minimized(s.window) {
+        if roles::minimized(s.window)
+            && w.values
+                .get("--window")
+                .is_none_or(|n| n.parse() == Ok(s.window))
+        {
             return super::page::minimized(data, me, s, here)
                 .ok_or_else(|| refuse(roles::MINIMIZED));
         }
@@ -307,6 +311,7 @@ pub(super) fn read(
                 return super::page::minimized(data, me, s, here)
                     .ok_or_else(|| refuse(roles::MINIMIZED));
             }
+            s.window = roles::popup(s.window).unwrap_or(s.window);
             if roles::msaa(s.window) {
                 (
                     s.snapshot, s.secure, s.frames, s.controls, s.values, s.items, s.address, s.web,

@@ -190,6 +190,16 @@ fn batch(me: &str, on: bool) {
     lock(&SESSIONS).entry(me.to_string()).or_default().batch = on;
 }
 
+/// One verb given alone, as the step a run would have: its words, flags and `--pages`.
+pub(super) fn alone(w: &super::Words) -> Vec<String> {
+    let pages = w.values.get("--pages").map(|p| ["--pages", p]);
+    (std::iter::once(&w.verb).chain(&w.rest))
+        .chain(w.flags.iter().filter(|f| **f != "--json"))
+        .chain(pages.iter().flatten())
+        .map(|t| t.to_string())
+        .collect()
+}
+
 /// A step's words, split on spaces outside quotes: menu "File > Save As…".
 pub fn split(step: &str) -> Vec<String> {
     let (mut out, mut word, mut quote) = (vec![], String::new(), None);
@@ -241,5 +251,14 @@ mod tests {
             assert!(bad(&format!("wait \"x\" --for {v}")).is_some(), "{v}");
         }
         assert_eq!(bad("wait \"x\" --for").as_deref(), Some("nothing"));
+    }
+
+    #[test]
+    fn a_scroll_alone_keeps_its_pages() {
+        let args: Vec<String> = ["computer", "scroll", "3", "down", "--pages", "3", "--json"]
+            .map(String::from)
+            .into();
+        let w = super::super::words(&args).unwrap();
+        assert_eq!(super::alone(&w), ["scroll", "3", "down", "--pages", "3"]);
     }
 }

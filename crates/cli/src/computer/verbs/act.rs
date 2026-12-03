@@ -2,9 +2,9 @@
 //! what changed.
 
 use super::diff::{Seen, baseline, changes};
-use super::open::{front, own};
+use super::open::own;
 use super::window::ours;
-use super::{BUSY, Fail, PAUSE_WAIT, SESSIONS, Sess, cap, lock, refuse, said, tool};
+use super::{Fail, SESSIONS, Sess, cap, lock, refuse, said, tool};
 use serde_json::{Value, json};
 use std::path::Path;
 use std::thread;
@@ -262,8 +262,10 @@ pub fn idle(_: u32) -> f64 {
 
 /// While the user is in the app (in front, input in the last 2 s), the action waits; it goes on by
 /// itself once they stop, and after 50 s nothing is done [D910].
+#[cfg(not(windows))]
 pub(super) fn wait_for_user(data: &Path, s: &Sess, here: &dyn Fn() -> bool) -> Result<(), Value> {
     let start = Instant::now();
+    use super::{BUSY, PAUSE_WAIT, open::front};
     while idle(ANY) < BUSY {
         if front(data, here) != Some(s.pid) && !super::front::in_front() {
             return Ok(());
@@ -277,6 +279,12 @@ pub(super) fn wait_for_user(data: &Path, s: &Sess, here: &dyn Fn() -> bool) -> R
         thread::sleep(Duration::from_millis(500));
     }
     Ok(())
+}
+
+/// Windows's input age is the helper's, as idle() can't see it there.
+#[cfg(windows)]
+pub(super) fn wait_for_user(data: &Path, s: &Sess, here: &dyn Fn() -> bool) -> Result<(), Value> {
+    super::actions_windows::wait(data, s, Instant::now(), here)
 }
 
 pub(super) fn token(s: &Sess, n: u64) -> String {

@@ -313,7 +313,12 @@ fn user_busy(s: &Sess) -> Value {
     ))
 }
 
-fn wait(data: &Path, s: &Sess, start: Instant, here: &dyn Fn() -> bool) -> Result<(), Value> {
+pub(super) fn wait(
+    data: &Path,
+    s: &Sess,
+    start: Instant,
+    here: &dyn Fn() -> bool,
+) -> Result<(), Value> {
     loop {
         if !here() {
             return Err(refuse("Stopped."));
