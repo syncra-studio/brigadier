@@ -282,11 +282,10 @@ fn end(data: &Path, sid: &str, cmd: &str, failed: Option<&str>) -> io::Result<()
         owner::call(data, sid, json!({"op": "note", "data": kept["note"]}))?;
         crate::queue::ended(data, sid, cmd, &kept)?;
         let line = kept["line"].as_str().unwrap_or_default();
-        // Whole or not at all: a retry reading it meanwhile still finds the line it ran.
-        core::write_atomic(
-            &mark_of(data, sid, cmd),
-            format!("ended\n{line}").as_bytes(),
-        )?;
+        // Under the queue's lock, so an add asking what ran never reads it half written; in place, as
+        // its birth orders the commands.
+        let _queue = crate::queue::hold(&core::session_dir(data, sid))?.0;
+        fs::write(mark_of(data, sid, cmd), format!("ended\n{line}"))?;
     }
     let _ = owner::release(data, &format!("{TERM}{cmd}"));
     Ok(())
