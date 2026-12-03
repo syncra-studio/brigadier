@@ -40,11 +40,7 @@ const byActivity = (a: Row, b: Row) => b.updated - a.updated || b.id.localeCompa
 
 /** What the list shows, picked in the drawer: every connected computer's sessions ("all") or one's [phone-polish D30]. */
 export const showing = store("all");
-/** The space over the heading's letters inside its line (41 tall, 34 type): scrolled that far past its top, they touch the bar. */
-const LEADING = 7;
 /** Settings, open (at a page) or not: from the drawer, a project's menu, or a row's. */
-/** The list's large heading has scrolled under the bar: the bar's title says it instead [D55]. */
-export const headingUnder = store(false);
 
 export const notesAsk = store(false);
 /** A new chat asked for from outside the list: pairing's Start a chat [D112]. */
@@ -58,7 +54,7 @@ export const settingsAsk = store<{ at?: SettingsAt } | null>(null);
  * till Rust's row has it. A search, as the desktop's ⌘K, lists those whose title has the words, then
  * those whose messages do, Rust's best message under each (`search`).
  */
-export function Sessions({ heading, onOpen, onFork, onNew, onChat, paired, onConnect }: { heading: string; onOpen: (row: Listed) => void; onFork: (row: Listed) => void; onNew: (project: ListedProject) => void; onChat: () => void; paired?: { macs: Mac[]; status: Record<string, Status> }; onConnect?: (mac: Mac) => void }) {
+export function Sessions({ onOpen, onFork, onNew, onChat, paired, onConnect }: { onOpen: (row: Listed) => void; onFork: (row: Listed) => void; onNew: (project: ListedProject) => void; onChat: () => void; paired?: { macs: Mac[]; status: Record<string, Status> }; onConnect?: (mac: Mac) => void }) {
   // All the connected computers' sessions, or one computer's [phone-polish D24, D25].
   const notesOpen = useSyncExternalStore(notesAsk.subscribe, notesAsk.get);
   const pc = useSyncExternalStore(showing.subscribe, showing.get);
@@ -130,11 +126,9 @@ export function Sessions({ heading, onOpen, onFork, onNew, onChat, paired, onCon
   };
   // Delete for them all: one confirm each computer, in turn, since each signs its own [phone-polish D41].
   const deleteNext = useRef<Listed[]>([]);
-  // How far the list scrolls before the heading's letters reach the bar's foot: then the bar's title takes its words.
-  const headingTop = useRef(LEADING);
   // The offset counts from under the see-through bar, which iOS insets the list by (not in the event's contentInset).
   const bar = useHeaderHeight();
-  // At rest at the top the list flows from its heading, so one losing a line (Connecting…) leaves no gap the line's
+  // At rest at the top the list flows from its top, so one losing a line (Connecting…) leaves no gap the line's
   // height above it; scrolled, the rows in sight hold [D124].
   const atTop = useRef(true);
   const [top, setTop] = useState(true);
@@ -264,7 +258,6 @@ export function Sessions({ heading, onOpen, onFork, onNew, onChat, paired, onCon
       contentInsetAdjustmentBehavior="automatic"
       onScroll={({ nativeEvent: e }) => {
         if (atTop.current !== e.contentOffset.y + bar < 1) setTop((atTop.current = !atTop.current));
-        if (headingUnder.get() !== e.contentOffset.y + bar > headingTop.current) headingUnder.set(!headingUnder.get());
       }}
       scrollEventThrottle={16}
       sections={sections}
@@ -289,7 +282,6 @@ export function Sessions({ heading, onOpen, onFork, onNew, onChat, paired, onCon
       )}
       ListHeaderComponent={
         <>
-          <Text accessibilityRole="header" style={st.heading} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.6} onLayout={(e) => headingTop.current = e.nativeEvent.layout.y + LEADING}>{heading}</Text>
           {/* Rows of a lost stream stay but are inert: say why, under the title. */}
           {!ready && rows.length ? (standing ?? <View style={st.offline}><Connecting words={CONNECTION_WORDS.connecting} /></View>) : null}
         </>

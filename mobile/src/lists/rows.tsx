@@ -294,7 +294,6 @@ export const st = StyleSheet.create({
   badge: { width: spacing.iconMd, height: spacing.iconMd, borderRadius: radius.badge, overflow: "hidden", alignItems: "center", justifyContent: "center" },
   // Over the room the row leaves it, 5 in, as RowAction's 22 square there.
   badgeAt: { position: "absolute", top: 0, bottom: 0, left: space(1.25), width: space(5.5), alignItems: "center", justifyContent: "center" },
-  heading: { fontSize: 34, lineHeight: 41, fontWeight: "700", color: color.foreground, paddingLeft: space(2) },
   offline: { alignItems: "center", paddingVertical: space(1) },
   empty: { ...text.sm, color: color.faintForeground, minHeight: spacing.navRow, paddingHorizontal: space(2), lineHeight: spacing.navRow },
 });
