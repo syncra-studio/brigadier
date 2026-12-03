@@ -43,7 +43,9 @@ pub(super) fn took(st: &mut State, item: &Value) {
 /// The turn's end is said: what it never took in waits for the next turn, which Brigadier starts
 /// now unless the user (or Brigadier) stopped it.
 pub(super) fn ended(st: &mut State) {
-    let carried = std::mem::take(&mut st.carrying).into_iter().flat_map(|(_, s)| s);
+    let carried = std::mem::take(&mut st.carrying)
+        .into_iter()
+        .flat_map(|(_, s)| s);
     let left: Vec<_> = carried.chain(std::mem::take(&mut st.steers)).collect();
     st.missed.extend(left);
     if st.missed.is_empty() || st.stopped {
@@ -62,7 +64,10 @@ pub(super) fn carry(st: &mut State, params: &mut Value, cid: String) -> Pending 
         return Pending::Reply(cid);
     }
     let missed = std::mem::take(&mut st.missed);
-    let by = params["clientUserMessageId"].as_str().unwrap_or("").to_string();
+    let by = params["clientUserMessageId"]
+        .as_str()
+        .unwrap_or("")
+        .to_string();
     let own = params["input"].as_array().cloned().unwrap_or_default();
     let mut all: Vec<Value> = (missed.iter())
         .flat_map(|(_, i)| i.as_array().cloned().unwrap_or_default())

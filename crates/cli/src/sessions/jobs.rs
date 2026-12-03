@@ -164,7 +164,10 @@ pub(crate) fn quit(data: &Path) -> Value {
             std::thread::sleep(Duration::from_millis(fold::SETTLE_MS + 250));
         }
         for id in core::ids(data) {
-            if core::session::lifecycle(&core::session_dir(data, &id)).0.is_some() {
+            if core::session::lifecycle(&core::session_dir(data, &id))
+                .0
+                .is_some()
+            {
                 continue;
             }
             if let Err(e) = end(data, &id, |_| false) {
