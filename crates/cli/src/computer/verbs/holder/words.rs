@@ -1,11 +1,14 @@
 //! A call's step and app for its Live work strip row, in words.
 
-use super::super::{Sess, apps, lane};
+use super::super::{Sess, Words, apps, lane};
+use super::Doing;
 
 /// A call's step in words for its row, "clicking Send": its verb, and its control's name in the
 /// last read. A typed text is never said.
-pub(super) fn words(s: &Sess, step: &str) -> String {
+fn words(s: &Sess, step: &str) -> String {
     let rest: Vec<&str> = step.split(' ').skip(1).collect();
+    // A control named rather than numbered is said by that name.
+    let named = (rest.first()).filter(|r| r.trim_matches(['[', ']']).parse::<u64>().is_err());
     let name = (rest.first())
         .and_then(|r| r.trim_matches(['[', ']']).parse::<u64>().ok())
         .and_then(|n| match (&s.page, lane::paged(s)) {
@@ -16,6 +19,7 @@ pub(super) fn words(s: &Sess, step: &str) -> String {
             _ => (s.controls.iter().find(|c| c.n == n).map(|c| c.name.clone()))
                 .or_else(|| s.items.get(&n).cloned()),
         })
+        .or_else(|| named.map(|r| r.to_string()))
         .filter(|n| !n.trim().is_empty())
         .map_or(String::new(), |n| format!(" {}", n.trim()));
     match step.split(' ').next().unwrap_or("") {
@@ -24,6 +28,8 @@ pub(super) fn words(s: &Sess, step: &str) -> String {
         "type" => format!("typing into{name}"),
         "scroll" => format!("scrolling{name}"),
         "drag" => "dragging".into(),
+        "pick" => format!("picking{name}"),
+        "wait" => format!("waiting for{name}"),
         "key" => format!("pressing {}", rest.join(" ")),
         "menu" => format!("choosing {}", rest.join(" ")),
         "read" => "reading the window".into(),
@@ -36,9 +42,43 @@ pub(super) fn words(s: &Sess, step: &str) -> String {
 }
 
 /// The app's bundle for the process `pid` (its file on Windows), for its icon.
-pub(super) fn path_of(pid: i64) -> String {
+fn path_of(pid: i64) -> String {
     (pid != 0)
         .then(|| apps::app_of(pid).ok())
         .flatten()
         .map_or(String::new(), |p| p.display().to_string())
+}
+
+/// What `s`'s call is about to do, as its row says it.
+pub(in super::super) fn doing(s: &Sess, step: String) -> Doing {
+    let window = s.wins.iter().find(|w| w.0 == s.window);
+    let mut step = words(s, &step);
+    if step.chars().count() > 60 {
+        step = format!("{}…", step.chars().take(59).collect::<String>());
+    }
+    Doing {
+        app: s.app.clone(),
+        window: window.map_or(s.title.clone(), |w| w.1.clone()),
+        step,
+        path: path_of(s.pid),
+    }
+}
+
+/// `d`, for a `read` or `open` that names its app: that app, whose window isn't read yet; the
+/// pid of the app `s` read keeps it as it is.
+pub(in super::super) fn naming(s: &Sess, mut d: Doing, w: &Words) -> Doing {
+    if w.verb == "run" {
+        let n = w.rest.len();
+        d.step = format!("running {n} step{}", if n == 1 { "" } else { "s" });
+    }
+    if let (true, Some(app)) = (["read", "open"].contains(&w.verb), w.rest.first()) {
+        let pid = app.parse::<i64>().ok();
+        if pid.is_some_and(|p| p == s.pid && !d.app.is_empty()) {
+            return d;
+        }
+        d.app = app.to_string();
+        d.window.clear();
+        d.path = pid.map_or(String::new(), path_of);
+    }
+    d
 }

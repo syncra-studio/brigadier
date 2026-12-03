@@ -3,7 +3,7 @@
 //! shell's; and a session's numbers go stale once another acted in that app since its read.
 
 use super::{SESSIONS, Sess, Words, asks, lock, refuse};
-use words::{path_of, words};
+pub(super) use words::{doing, naming};
 
 mod words;
 use serde_json::{Value, json};
@@ -230,34 +230,29 @@ pub(in crate::computer) fn release_all() {
     l.seen.clear();
 }
 
-/// What `s`'s call is about to do, as its row says it.
-pub(super) fn doing(s: &Sess, step: String) -> Doing {
-    let window = s.wins.iter().find(|w| w.0 == s.window);
-    let mut step = words(s, &step);
-    if step.chars().count() > 60 {
-        step = format!("{}…", step.chars().take(59).collect::<String>());
+/// An engine run's step `words`: its row says it, and it waits while the user paused this chat,
+/// the computer put down, till `until`; false when it isn't sent.
+pub(super) fn step(
+    data: &Path,
+    me: &str,
+    s: &Sess,
+    words: &[String],
+    rows: &dyn Fn() -> Vec<Value>,
+    here: &dyn Fn() -> bool,
+    until: Instant,
+) -> bool {
+    UNTIL.set(Some(until));
+    let go = held(me, here).is_ok() && pick_up(data, me, rows, here).is_ok();
+    // Its verb and target only, a name's spaces kept as one word: a typed text is never said.
+    let target = words
+        .get(1)
+        .map_or(String::new(), |t| t.replace(' ', "\u{a0}"));
+    let d = doing(s, format!("{} {target}", words[0]));
+    if let Some(n) = lock(&LINE).now.as_mut().filter(|n| go && n.1 == me) {
+        n.2 = d;
     }
-    Doing {
-        app: s.app.clone(),
-        window: window.map_or(s.title.clone(), |w| w.1.clone()),
-        step,
-        path: path_of(s.pid),
-    }
-}
-
-/// `d`, for a `read` or `open` that names its app: that app, whose window isn't read yet; the
-/// pid of the app `s` read keeps it as it is.
-pub(super) fn naming(s: &Sess, mut d: Doing, w: &Words) -> Doing {
-    if let (true, Some(app)) = (["read", "open"].contains(&w.verb), w.rest.first()) {
-        let pid = app.parse::<i64>().ok();
-        if pid.is_some_and(|p| p == s.pid && !d.app.is_empty()) {
-            return d;
-        }
-        d.app = app.to_string();
-        d.window.clear();
-        d.path = pid.map_or(String::new(), path_of);
-    }
-    d
+    nudge(me);
+    go
 }
 
 /// The app `me`'s call named, once found: its row says it by name.
