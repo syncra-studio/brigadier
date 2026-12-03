@@ -134,6 +134,8 @@ pub(super) fn run(
     // Right after a read, its snapshot is the page's last, and its refs hold: a number goes to
     // its control without another. A name is looked up afresh, just before its step.
     let seen = s.page.as_ref().and_then(|p| p.seen.clone());
+    // A --query read holds part of the page: the diff ends on the same part, or the rest reads as new.
+    let part = (seen.is_some()).then(|| s.query.clone()).flatten();
     ctx.old.set(seen.is_some());
     let mut cur = match seen.map_or_else(|| ctx.snap(s, json!({})), Ok) {
         Ok(c) => c,
@@ -186,6 +188,9 @@ pub(super) fn run(
         );
     }
     ctx.fresh(s, &mut cur);
+    if let Some(after) = part.and_then(|q| ctx.snap(s, json!({"query": q})).ok()) {
+        cur = after;
+    }
     let diff = diff(&before, &cur, !s.secure.is_empty());
     // Numbers keep meaning the caller's last read: Cua orders controls anew after each action, and
     // a diff shows no whole order, so a number is refused once the page changed under it.
