@@ -57,7 +57,11 @@ impl Ctx<'_> {
             *cur = a.clone();
         }
         match after {
-            Ok(_) if confirmed || moved => Out::Done(format!("{line}: the page changed.")),
+            Ok(_) if moved => Out::Done(format!("{line}: the page changed.")),
+            // The driver saw the control change, yet the page reads as before: a menu that shut again.
+            Ok(_) if confirmed => Out::Sent(format!(
+                "{line}: the control took it, but the page reads as it did before. Read again before relying on it."
+            )),
             Ok(_) => Out::Sent(format!(
                 "{line}: nothing on the page changed. A control that shows only on hover takes no click until it shows: try another way to it, such as its row's menu, then read again."
             )),
@@ -337,7 +341,7 @@ impl Ctx<'_> {
                     ""
                 };
                 return Out::No(format!(
-                    "waited {:.0} s, and \"{what}\" wasn't {}.{why}",
+                    "waited {:.0} s, and \"{what}\" wasn't {}.{why} Read the window to see what it shows now.",
                     until.as_secs_f64(),
                     match kind {
                         "gone" => "gone",

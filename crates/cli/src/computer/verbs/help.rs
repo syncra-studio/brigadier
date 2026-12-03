@@ -40,8 +40,8 @@ drag are refused there. Other Chromium and Electron apps, browsers included: the
 reached, and key, --submit, click --at and drag are refused: use `menu`, a button, or `open <browser> <url>`, or ask
 the user to reopen the Electron app with that flag.
 
-Each action says what changed in the window since your last read, or \"no change seen\" and what to try, or that it
-can't tell, as when a Chromium page can't be read; only `type` says done, when the field reads the text back. Read
+In other apps each action says what changed in the window since your last read, or \"no change seen\" and what to try, or that it
+can't tell, as when a Chromium page can't be read; there only `type` says done, when the field reads the text back. Read
 again when it says the numbers moved. Read first; take a screenshot only when a window reads empty or visual (a
 canvas, a game, a chart). The user keeps their mouse and keyboard: while they're using the app you work in, you wait
 until they stop. At Ask the user says yes to each app once a chat: your first use of one waits for them, and a no is

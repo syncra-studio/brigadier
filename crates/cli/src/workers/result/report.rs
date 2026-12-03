@@ -131,7 +131,7 @@ fn measured(dir: &Path, f: &core::fold::Fold, turn: &str, ended: Option<&Value>)
             at.parse::<u64>()
                 .is_ok_and(|at| spans.iter().any(|s| (s.0..=s.1).contains(&at)))
         })
-        // "<verb> <driver calls> <ms>", or the verb alone in an older line.
+        // "<verb>", with "<driver calls> <ms>" after it in an older line; a "spent …" line is no call.
         .map(|(_, rest)| rest.split(' ').next().unwrap_or(rest))
         .filter(|v| crate::computer::VERBS.contains(v))
         .collect();

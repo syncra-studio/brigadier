@@ -15,6 +15,8 @@ thread_local! {
     static SPENT: RefCell<Vec<(String, u128)>> = const { RefCell::new(Vec::new()) };
     /// This call's driver calls and their ms, for its line in the calls log.
     static TOTAL: RefCell<(usize, u128)> = const { RefCell::new((0, 0)) };
+    /// This call's line once written, for its `spent` line at its end.
+    static LOGGED: RefCell<Option<(PathBuf, &'static str)>> = const { RefCell::new(None) };
 }
 
 /// One driver call's tool and time, which a run's reply counts.
@@ -23,10 +25,24 @@ pub(crate) fn timed(tool: &str, ms: u128) {
     TOTAL.with_borrow_mut(|t| *t = (t.0 + 1, t.1 + ms));
 }
 
-/// The call has ended: nothing of it is left to log.
+/// The call has ended: one that was logged gets its driver calls and their ms, known only now,
+/// as "<ms> spent <verb> <driver calls> <their ms>".
 pub(super) fn unlog() {
     UNLOGGED.set(None);
-    TOTAL.take();
+    let (n, ms) = TOTAL.take();
+    if let Some((calls, verb)) = LOGGED.take().filter(|_| n > 0) {
+        line(&calls, &format!("spent {verb} {n} {ms}"));
+    }
+}
+
+fn line(calls: &Path, words: &str) {
+    let _ = fs::create_dir_all(calls).and_then(|()| {
+        let mut f = fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(calls.join("calls"))?;
+        writeln!(f, "{} {words}", brigadier_frames::log::now_ms())
+    });
 }
 
 /// The driver calls since the last take, as "7 driver calls, 412 ms: get_browser_state 3× 96 ms, …",
@@ -55,19 +71,13 @@ pub(super) fn spent() -> String {
 
 /// Brigadier's own count of the calls that went through or reached the app, not those it refused,
 /// which a worker's result carries so its lead needn't take its word [D2032]. Written as the
-/// action leaves, so a turn stopped while it waits still counts it: "<ms> <verb> <driver calls> <their ms>".
+/// action leaves, so a turn stopped while it waits still counts it: "<ms> <verb>".
 pub(super) fn sent() {
     let Some((calls, verb)) = UNLOGGED.take() else {
         return;
     };
-    let _ = fs::create_dir_all(&calls).and_then(|()| {
-        let mut f = fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(calls.join("calls"))?;
-        let (n, ms) = TOTAL.take();
-        writeln!(f, "{} {verb} {n} {ms}", brigadier_frames::log::now_ms())
-    });
+    line(&calls, verb);
+    LOGGED.set(Some((calls, verb)));
 }
 
 /// Cuts a reply to the agent's cap from its end: its first line names the window and says what
