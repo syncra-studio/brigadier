@@ -28,6 +28,7 @@ use start::{launch, relaunch};
 pub(crate) use status::grants;
 
 pub(crate) use verbs::asks::{answered, ours};
+pub use verbs::step_words;
 pub use verbs::{ANY, idle, poked, shown, turn_ended};
 pub(crate) use verbs::{HELP, VERBS};
 

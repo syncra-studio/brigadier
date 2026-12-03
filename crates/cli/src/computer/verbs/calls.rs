@@ -32,7 +32,10 @@ pub(super) fn spent() -> String {
         }
     }
     by.sort_by_key(|b| std::cmp::Reverse(b.2));
-    let each: Vec<String> = by.iter().map(|(t, n, ms)| format!("{t} {n}× {ms} ms")).collect();
+    let each: Vec<String> = by
+        .iter()
+        .map(|(t, n, ms)| format!("{t} {n}× {ms} ms"))
+        .collect();
     format!(
         "{} driver calls, {} ms: {}",
         all.len(),

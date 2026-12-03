@@ -44,6 +44,7 @@ use holder::{doing, take};
 pub(super) use holder::{holder, release_all, test_done, test_take, testing};
 pub use holder::{poked, shown, turn_ended};
 use open::press;
+pub use run::split as step_words;
 use serde_json::{Value, json};
 use shot::{drag, screenshot};
 use std::collections::{HashMap, HashSet};
@@ -157,14 +158,12 @@ pub fn agent(
         return json!({"ok": true, "text": HELP});
     }
     still::begin(data, me);
-    let _ = calls::spent(); // MEASURE
-    let t0 = std::time::Instant::now(); // MEASURE
+    let _ = calls::spent(); // a run counts its own calls only
     // What the launch watch saw since, said once.
     let verb = match w.verb {
         "run" => run::run(data, me, &w, rows, here),
         _ => verb(data, me, &w, rows, here),
     };
-    let verb = verb.map(|t| format!("{t}\n(MEASURE {} ms total; {})", t0.elapsed().as_millis(), calls::spent()));
     let verb = verb.map(|text| match open::notes(me) {
         n if n.is_empty() => text,
         n => format!("{n}\n{text}"),
@@ -265,7 +264,7 @@ fn leased(
     // reach the browser itself (⌘Q, ⌘L, ⌘T).
     // A page the lane read is all page: its numbers aren't accessibility's.
     let inside = |n: u64| {
-        if s.page.is_some() {
+        if lane::paged(&s) {
             return true;
         }
         let (Some(f), Some(p)) = (s.frames.get(&n), s.web) else {
@@ -294,23 +293,10 @@ fn leased(
         });
     }
     // A page the lane read takes a run and its steps alone, through the engine [engine.rs].
-    if s.page.is_some()
-        && ["run", "click", "type", "scroll", "key", "menu", "drag"].contains(&w.verb)
-        && !w.values.contains_key("--at")
-    {
-        let steps: Vec<Vec<String>> = match w.verb {
-            "run" => w.rest.iter().map(|t| run::split(t)).collect(),
-            _ => vec![(std::iter::once(&w.verb).chain(&w.rest).chain(w.flags.iter().filter(|f| **f != "--json")))
-                .map(|t| t.to_string())
-                .collect()],
-        };
-        let stdin = w.values.get("--stdin").map(|t| t.to_string());
-        let text = engine::run(data, me, &mut s, &steps, stdin, rows, here);
+    if lane::paged(&s) && engine::takes(w) {
+        let done = engine::verb(data, me, &mut s, w, rows, here);
         lock(&SESSIONS).insert(me.to_string(), s);
-        return match text.starts_with("Not sent:") {
-            true => Err(refuse(&text)),
-            false => Ok(text),
-        };
+        return done;
     }
     let text = match w.verb {
         "apps" => apps(data, here)?,

@@ -8,7 +8,9 @@ use super::{SESSIONS, Words, asks, holder, lock, refuse, verb, words};
 use serde_json::Value;
 use std::path::Path;
 
-const STEPS: [&str; 8] = ["click", "type", "key", "scroll", "menu", "drag", "pick", "wait"];
+const STEPS: [&str; 8] = [
+    "click", "type", "key", "scroll", "menu", "drag", "pick", "wait",
+];
 const MOST: usize = 32;
 
 pub(super) fn run(
@@ -29,9 +31,10 @@ pub(super) fn run(
         ));
     }
     // One deadline covers its wait in line and its steps; what was done by then comes back.
-    let until = std::time::Instant::now() + std::time::Duration::from_secs(100);
+    let began = std::time::Instant::now();
+    let until = began + std::time::Duration::from_secs(100);
     // A page the lane read runs on the engine, which looks each step up just before it.
-    if lock(&SESSIONS).get(me).is_some_and(|s| s.page.is_some()) {
+    if lock(&SESSIONS).get(me).is_some_and(super::lane::paged) {
         super::engine::UNTIL.set(Some(until));
         let done = verb(data, me, w, rows, here);
         super::engine::UNTIL.set(None);
@@ -52,7 +55,7 @@ pub(super) fn run(
         asks::gate(data, me, s.pid, rows, here)?;
     }
     // A page the lane read is read again at the end, in its own numbers; it needs no baseline.
-    if s.window != 0 && !s.snapshot.is_empty() && s.page.is_none() {
+    if s.window != 0 && !s.snapshot.is_empty() && !super::lane::paged(&s) {
         baseline(data, &mut s, here);
         lock(&SESSIONS).insert(me.to_string(), s);
     }
@@ -76,8 +79,12 @@ pub(super) fn run(
         let mut args = vec!["computer".to_string()];
         args.extend(step.iter().cloned());
         // A type step's own text, `type 4 "hello"`, else stdin's.
-        let own = (verbs[i] == "type" && step.len() > 2).then(|| args.remove(3));
-        if let (Some(text), "type") = (own.as_deref().or(w.values.get("--stdin").copied()), verbs[i]) {
+        let own = (verbs[i] == "type" && step.get(2).is_some_and(|t| !t.starts_with("--")))
+            .then(|| args.remove(3));
+        if let (Some(text), "type") = (
+            own.as_deref().or(w.values.get("--stdin").copied()),
+            verbs[i],
+        ) {
             args.extend(["--stdin".into(), text.to_string()]);
             #[cfg(not(windows))]
             {
@@ -120,7 +127,12 @@ pub(super) fn run(
         _ => verdict,
     };
     lock(&SESSIONS).insert(me.to_string(), s);
-    Ok(format!("{}\n{verdict}\n{diff}", lines.join("\n")))
+    Ok(format!(
+        "{}\n{verdict}\n{diff}\n({}; {} ms in all.)",
+        lines.join("\n"),
+        super::calls::spent(),
+        began.elapsed().as_millis()
+    ))
 }
 
 /// Marks `me`'s actions as steps of a run: each is sent, and the run reads once at its end.
@@ -129,7 +141,7 @@ fn batch(me: &str, on: bool) {
 }
 
 /// A step's words, split on spaces outside quotes: menu "File > Save As…".
-pub(super) fn split(step: &str) -> Vec<String> {
+pub fn split(step: &str) -> Vec<String> {
     let (mut out, mut word, mut quote) = (vec![], String::new(), None);
     for c in step.chars() {
         match (c, quote) {

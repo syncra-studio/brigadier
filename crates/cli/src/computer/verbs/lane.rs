@@ -16,6 +16,23 @@ pub(super) struct Page {
     pub(super) tab: String,
     window: u64,
     pub(super) shown: Vec<Ctl>,
+    /// The read the caller was last shown is the page's: its numbers are the page's.
+    on: bool,
+    /// That read, while it's still the tab's last snapshot, so its refs hold: a numbered step
+    /// right after it needs no snapshot of its own.
+    pub(super) seen: Option<Snap>,
+}
+
+/// Whether the session's numbers are its page's: actions on it go through the engine.
+pub(super) fn paged(s: &super::Sess) -> bool {
+    s.page.as_ref().is_some_and(|p| p.on)
+}
+
+/// An accessibility read's numbers replace the page's; the page stays bound for the next read.
+pub(super) fn off(s: &mut super::Sess) {
+    if let Some(p) = s.page.as_mut() {
+        (p.shown, p.on, p.seen) = (vec![], false, None);
+    }
 }
 
 /// One control of a snapshot. Its ref holds until the tab's next snapshot.
@@ -42,7 +59,8 @@ impl Ctl {
             row.push_str(&format!(" {}", q(&self.name)));
         }
         // A window with a password field shows no field's value: Cua's refs don't say which it is.
-        let field = ["textbox", "searchbox", "combobox", "spinbutton"].contains(&self.role.as_str());
+        let field =
+            ["textbox", "searchbox", "combobox", "spinbutton"].contains(&self.role.as_str());
         if let Some(v) = self.value.as_deref().filter(|v| *v != self.name) {
             match secret && field {
                 true => row.push_str(" = (hidden: the window holds a password field)"),
@@ -73,18 +91,43 @@ pub(super) struct Snap {
 }
 
 impl Snap {
-    /// Controls a name means: the one so named, any case; else those it starts at a word break.
+    /// Controls a name means: the controls so named, any case, else those it starts at a word
+    /// break; text is taken only where no control has the name, as a button's label is a ref too.
     pub(super) fn named(&self, name: &str) -> Vec<usize> {
+        const TEXT: [&str; 4] = ["statictext", "generic", "image", "paragraph"];
         let name = name.trim().to_lowercase();
-        let all = |f: &dyn Fn(&str) -> bool| -> Vec<usize> {
+        let all = |f: &dyn Fn(&str) -> bool, text: bool| -> Vec<usize> {
             (0..self.ctls.len())
+                .filter(|&i| TEXT.contains(&self.ctls[i].role.as_str()) == text)
                 .filter(|&i| f(&self.ctls[i].name.to_lowercase()))
                 .collect()
         };
-        match all(&|n| n == name) {
-            exact if !exact.is_empty() => exact,
-            _ => all(&|n| n.strip_prefix(&name).is_some_and(|rest| rest.starts_with(' '))),
-        }
+        let exact = |n: &str| n == name;
+        let starts = |n: &str| {
+            n.strip_prefix(&name)
+                .is_some_and(|rest| rest.starts_with(' '))
+        };
+        [
+            all(&exact, false),
+            all(&starts, false),
+            all(&exact, true),
+            all(&starts, true),
+        ]
+        .into_iter()
+        .find(|found| !found.is_empty())
+        .unwrap_or_default()
+    }
+
+    /// Control `c` again in this snapshot: the same role and name, the same of its like in order.
+    pub(super) fn again(&self, was: &Snap, i: usize) -> Option<&Ctl> {
+        let like = |s: &Snap, c: &Ctl| -> Vec<usize> {
+            (0..s.ctls.len())
+                .filter(|&j| s.ctls[j].shape() == c.shape())
+                .collect()
+        };
+        let c = was.ctls.get(i)?;
+        let nth = like(was, c).iter().position(|&j| j == i)?;
+        like(self, c).get(nth).map(|&j| &self.ctls[j])
     }
 }
 
@@ -183,6 +226,8 @@ fn bind(data: &Path, me: &str, s: &mut Sess, here: &dyn Fn() -> bool) -> Result<
         tab: tab["tab_id"].as_str().unwrap_or("").into(),
         window: s.window,
         shown: vec![],
+        on: false,
+        seen: None,
     });
     Ok(())
 }
@@ -206,6 +251,10 @@ pub(super) fn snap(
     here: &dyn Fn() -> bool,
 ) -> Result<Snap, String> {
     bind(data, me, s, here)?;
+    // A new snapshot voids the refs of the last.
+    if let Some(p) = s.page.as_mut() {
+        p.seen = None;
+    }
     let args = |s: &Sess| on(s, json!({"snapshot_format": "semantic_v2"}).merged(&extra));
     let first = browser(data, me, s, "get_browser_state", args(s), here);
     let got = match first {
@@ -220,9 +269,16 @@ pub(super) fn snap(
         Ok(got) => got,
         // A JavaScript dialog holds the page: it's what covers it.
         Err((_, words)) => {
-            let open = browser(data, me, s, "browser_dialog", on(s, json!({"action": "inspect"})), here)
-                .ok()
-                .filter(|d| d["dialog"].is_object());
+            let open = browser(
+                data,
+                me,
+                s,
+                "browser_dialog",
+                on(s, json!({"action": "inspect"})),
+                here,
+            )
+            .ok()
+            .filter(|d| d["dialog"].is_object());
             return match open {
                 Some(d) => Ok(Snap {
                     cover: Some(alert(&d["dialog"])),
@@ -240,21 +296,28 @@ pub(super) fn snap(
         value: r["value"].as_str().map(String::from),
         states: r["states"].clone(),
     };
-    let ctls: Vec<Ctl> = got["refs"].as_array().into_iter().flatten().map(ctl).collect();
-    // Content outside a modal dialog is inert, so its refs are the dialog's own.
-    let modal = (got["content_refs"].as_array().into_iter().flatten())
-        .chain(got["refs"].as_array().into_iter().flatten())
-        .find(|r| ["dialog", "alertdialog"].contains(&r["role"].as_str().unwrap_or("")));
+    let ctls: Vec<Ctl> = got["refs"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(ctl)
+        .collect();
+    // Content outside a modal dialog is inert, so its refs are the dialog's own. Cua lists a dialog
+    // in the outline, where it isn't a control: `- dialog "Trust this folder?" [focused=true]`.
+    let outline = got["outline"].as_str().unwrap_or("");
+    let modal = (outline.lines().map(str::trim_start))
+        .find_map(|l| {
+            l.strip_prefix("- dialog \"")
+                .or(l.strip_prefix("- alertdialog \""))
+        })
+        .map(|l| l.split('"').next().unwrap_or("").to_string());
     Ok(Snap {
         ctls,
         outline: got["outline"].as_str().unwrap_or("").into(),
         title: got["page"]["title"].as_str().unwrap_or("").into(),
         complete: got["snapshot"]["complete"] != false,
         cover: modal.map(|d| {
-            format!(
-                "The page shows a dialog, \"{}\": its controls are the ones below; what's under it takes nothing.",
-                d["name"].as_str().unwrap_or("")
-            )
+            format!("The page shows a dialog, \"{d}\", first: answer it with its controls below.")
         }),
         alert: false,
     })
@@ -268,7 +331,7 @@ pub(super) fn show(s: &mut Sess, snap: &Snap) -> String {
         .map(|(i, c)| c.row(i + 1, secret))
         .collect();
     if let Some(p) = s.page.as_mut() {
-        p.shown = snap.ctls.clone();
+        (p.shown, p.on, p.seen) = (snap.ctls.clone(), true, Some(snap.clone()));
     }
     let mut text = String::new();
     if let Some(cover) = &snap.cover {

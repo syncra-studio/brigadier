@@ -108,9 +108,12 @@ fn typed(mut args: Vec<String>) -> Vec<String> {
     let typing = args.first().is_some_and(|a| a == "computer")
         && match args.get(1).map(String::as_str) {
             Some("type") => true,
-            Some("run") => args[2..]
-                .iter()
-                .any(|s| s.trim_start().starts_with("type ")),
+            // Only a type step that gives no text of its own: `type 4`, not `type 4 "hi"`.
+            Some("run") => args[2..].iter().any(|s| {
+                let w = brigadier::computer::step_words(s);
+                w.first().is_some_and(|v| v == "type")
+                    && w.iter().filter(|a| !a.starts_with("--")).count() < 3
+            }),
             _ => false,
         };
     if !typing {

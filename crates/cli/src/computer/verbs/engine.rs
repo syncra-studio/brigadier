@@ -6,15 +6,19 @@
 use super::lane::{self, Snap, browser, on};
 use super::page::dialog;
 use super::window::state_args;
-use super::{SECURE, SESSIONS, Sess, call, lock, words};
+use super::{SECURE, Sess, Words, call};
 use serde_json::{Value, json};
 use std::cell::Cell;
 use std::path::Path;
-use std::thread;
 use std::time::{Duration, Instant};
+
+#[path = "steps.rs"]
+mod steps;
 
 /// One run's whole time, its wait in line, waits and steps; and one wait's, unless `--for <s>`.
 const DEADLINE: Duration = Duration::from_secs(100);
+/// The roles a type step goes into; a contenteditable says it's editable.
+const FIELDS: [&str; 4] = ["textbox", "searchbox", "combobox", "spinbutton"];
 const WAIT: Duration = Duration::from_secs(10);
 /// Between two looks of a wait: the page is read, never slept on blind.
 const POLL: Duration = Duration::from_millis(100);
@@ -69,6 +73,39 @@ fn aim(word: &str) -> Aim {
     }
 }
 
+/// Whether the engine takes `w` on a page: a run, or one step alone.
+pub(super) fn takes(w: &Words) -> bool {
+    ["run", "click", "type", "scroll", "key", "menu", "drag"].contains(&w.verb)
+        && !w.values.contains_key("--at")
+}
+
+/// `w`, a run or one step, on the session's page; a reply that sent nothing is a refusal.
+pub(super) fn verb(
+    data: &Path,
+    me: &str,
+    s: &mut Sess,
+    w: &Words,
+    rows: &dyn Fn() -> Vec<Value>,
+    here: &dyn Fn() -> bool,
+) -> Result<String, Value> {
+    let steps: Vec<Vec<String>> = match w.verb {
+        "run" => w.rest.iter().map(|t| super::run::split(t)).collect(),
+        _ => vec![
+            (std::iter::once(&w.verb)
+                .chain(&w.rest)
+                .chain(w.flags.iter().filter(|f| **f != "--json")))
+            .map(|t| t.to_string())
+            .collect(),
+        ],
+    };
+    let stdin = w.values.get("--stdin").map(|t| t.to_string());
+    let text = run(data, me, s, &steps, stdin, rows, here);
+    match text.starts_with("Not sent:") {
+        true => Err(super::refuse(&text)),
+        false => Ok(text),
+    }
+}
+
 /// Runs `steps` on the session's page. `stdin` is the text of a type step that gives none.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn run(
@@ -92,8 +129,13 @@ pub(super) fn run(
         stop: here,
         until,
         stale: Cell::new(false),
+        old: Cell::new(false),
     };
-    let mut cur = match ctx.snap(s, json!({})) {
+    // Right after a read, its snapshot is the page's last, and its refs hold: a number goes to
+    // its control without another. A name is looked up afresh, just before its step.
+    let seen = s.page.as_ref().and_then(|p| p.seen.clone());
+    ctx.old.set(seen.is_some());
+    let mut cur = match seen.map_or_else(|| ctx.snap(s, json!({})), Ok) {
         Ok(c) => c,
         Err(e) => return format!("Not sent: the page couldn't be read: {e}"),
     };
@@ -110,7 +152,7 @@ pub(super) fn run(
             lines.push(format!("Not sent: step {} on: {why}.", i + 1));
             break;
         }
-        let out = ctx.one(s, &st, &mut cur, &mut stdin);
+        let out = ctx.one(s, &st, &mut cur, &before, &mut stdin);
         let next_waits = steps.get(i + 1).is_some_and(|w| w[0] == "wait");
         let (line, go) = match out {
             Out::Done(l) => (format!("Done: {l}"), true),
@@ -125,12 +167,22 @@ pub(super) fn run(
             break;
         }
     }
+    // Nothing sent, nothing to diff.
+    if lines
+        .iter()
+        .all(|l| l.starts_with("Not sent:") || l.starts_with("Steps "))
+    {
+        return format!(
+            "{}\n({}; {} ms in all.)",
+            lines.join("\n"),
+            super::calls::spent(),
+            start.elapsed().as_millis()
+        );
+    }
     ctx.fresh(s, &mut cur);
     let diff = diff(&before, &cur);
-    // The page as it ends is the read the caller was shown: numbers mean its controls.
-    if s.page.is_some() {
-        lane::show(s, &cur);
-    }
+    // Numbers keep meaning the caller's last read: Cua orders controls anew after each action, and
+    // a diff shows no whole order, so a number is refused once the page changed under it.
     format!(
         "{}\n{diff}\n({}; {} ms in all.)",
         lines.join("\n"),
@@ -150,6 +202,8 @@ struct Ctx<'a> {
     until: Instant,
     /// The page changed since `cur` was read: read it before it's next needed.
     stale: Cell<bool>,
+    /// `cur` is the caller's last read, not a snapshot of this run's.
+    old: Cell<bool>,
 }
 
 impl Ctx<'_> {
@@ -159,6 +213,7 @@ impl Ctx<'_> {
 
     fn fresh(&self, s: &mut Sess, cur: &mut Snap) {
         if self.stale.take() {
+            self.old.set(false);
             if let Ok(now) = self.snap(s, json!({})) {
                 *cur = now;
             }
@@ -169,16 +224,44 @@ impl Ctx<'_> {
         browser(self.data, self.me, s, tool, on(s, args), self.here).map_err(|e| e.1)
     }
 
-    fn one(&self, s: &mut Sess, st: &Step, cur: &mut Snap, stdin: &mut Option<String>) -> Out {
+    fn one(
+        &self,
+        s: &mut Sess,
+        st: &Step,
+        cur: &mut Snap,
+        before: &Snap,
+        stdin: &mut Option<String>,
+    ) -> Out {
         if st.verb == "wait" {
             self.stale.set(false);
-            return self.wait(s, st, cur);
+            self.old.set(false);
+            return self.wait(s, st, cur, before);
+        }
+        let named = st
+            .pos
+            .first()
+            .is_some_and(|w| matches!(aim(w), Aim::Name(_)));
+        if self.old.get() && (named || !["click", "type", "scroll", "pick"].contains(&st.verb)) {
+            self.stale.set(true);
+            self.old.set(false);
         }
         self.fresh(s, cur);
         // What covers the window, afresh: a native sheet or dialog, then the page's own.
-        let found = match call(self.data, "get_window_state", state_args(s, self.me), self.here) {
+        let found = match call(
+            self.data,
+            "get_window_state",
+            state_args(s, self.me),
+            self.here,
+        ) {
             Ok(f) => f,
-            Err(e) => return Out::No(e["error"].as_str().unwrap_or("The window couldn't be read.").into()),
+            Err(e) => {
+                return Out::No(
+                    e["error"]
+                        .as_str()
+                        .unwrap_or("The window couldn't be read.")
+                        .into(),
+                );
+            }
         };
         if dialog(&found) {
             s.page = None;
@@ -205,7 +288,10 @@ impl Ctx<'_> {
         // `pick "<item>"` opens nothing: it names an item of an open menu.
         let menu_pick = st.verb == "pick" && st.pos.len() == 1;
         let Some(word) = st.pos.first() else {
-            return Out::No(format!("{}: say which control, by number or \"name\".", st.verb));
+            return Out::No(format!(
+                "{}: say which control, by number or \"name\".",
+                st.verb
+            ));
         };
         let i = match self.target(s, cur, aim(word), menu_pick) {
             Ok(i) => i,
@@ -219,61 +305,90 @@ impl Ctx<'_> {
             "type" => {
                 let tree = found["tree_markdown"].as_str().unwrap_or("");
                 if !s.secure.is_empty() || tree.contains(SECURE) {
-                    return Out::No("this window holds a password field: ask the user to type in it.".into());
+                    return Out::No(
+                        "this window holds a password field: ask the user to type in it.".into(),
+                    );
                 }
                 let text = match st.pos.get(1).map(|t| t.to_string()).or_else(|| stdin.take()) {
                     Some(t) if !t.trim_end_matches(['\n', '\r']).is_empty() => t,
                     _ => return Out::No("type: give the text, as 'type 4 \"hello\"', or pipe it in for one type step.".into()),
                 };
                 let text = text.trim_end_matches(['\n', '\r']).to_string();
-                // A native dropdown picks the option so named; Cua refuses any other before changing it.
-                if c.role == "combobox" && !st.flags.contains(&"--submit") {
-                    if let Out::Done(l) = self.select(s, &c.r, &text, &what) {
-                        self.stale.set(true);
-                        return Out::Done(l);
-                    }
+                // Typing goes into a field only: Cua would type into a button too.
+                if !FIELDS.contains(&c.role.as_str()) && !(c.states["editable"].is_string()) {
+                    return Out::No(format!(
+                        "{what} isn't a field to type into. Read again and give the field's number or name."
+                    ));
                 }
-                self.typed(s, &c.r, &text, st.flags.contains(&"--submit"), &what)
+                // A native dropdown picks the option so named; Cua refuses any other before changing it.
+                if c.role == "combobox"
+                    && !st.flags.contains(&"--submit")
+                    && let Out::Done(l) = self.select(s, &c.r, &text, &what)
+                {
+                    self.stale.set(true);
+                    return Out::Done(l);
+                }
+                self.typed(s, cur, i, &text, st.flags.contains(&"--submit"), &what)
             }
             _ => self.scroll(s, st, &c.r, &what),
         };
         // The page after the step is the next one's, and the run's end; a click read it already.
-        self.stale.set(!["click", "pick"].contains(&st.verb) || st.pos.len() > 1);
+        self.stale.set(
+            !["click", "pick", "type"].contains(&st.verb)
+                || (st.verb == "pick" && st.pos.len() > 1),
+        );
         out
     }
 
     /// Control `a` on the page now: a number holds while the page has the controls it was read
     /// with; a name must match one.
     fn target(&self, s: &mut Sess, cur: &Snap, a: Aim, items: bool) -> Result<usize, Out> {
-        let cover = cur.cover.clone().map(|c| format!(" {c}")).unwrap_or_default();
+        let cover = cur
+            .cover
+            .clone()
+            .map(|c| format!(" {c}"))
+            .unwrap_or_default();
         match a {
             Aim::Num(n) => {
                 let shown = s.page.as_ref().map(|p| p.shown.clone()).unwrap_or_default();
                 let same = shown.len() == cur.ctls.len()
-                    && shown.iter().zip(&cur.ctls).all(|(a, b)| a.shape() == b.shape());
+                    && shown
+                        .iter()
+                        .zip(&cur.ctls)
+                        .all(|(a, b)| a.shape() == b.shape());
                 match (n >= 1 && n <= shown.len(), same) {
                     (true, true) => Ok(n - 1),
-                    (false, _) => Err(Out::No(format!("[{n}] isn't in your last read: read again."))),
+                    (false, _) => Err(Out::No(format!(
+                        "[{n}] isn't in your last read: read again."
+                    ))),
                     (true, false) if !cover.is_empty() => Err(Out::No(format!(
                         "[{n}] is under what covers the page.{cover}\n{}",
                         listed(s, cur, &(0..cur.ctls.len()).collect::<Vec<_>>())
                     ))),
                     _ => Err(Out::No(format!(
-                        "[{n}]: the page changed since your read, so nothing was sent. Read again, or name the control in quotes."
+                        "[{n}]: the page changed since your read, so nothing was sent. Read again, or name the control in quotes, as click \"Send\"."
                     ))),
                 }
             }
             Aim::Name(name) => {
-                const ITEMS: [&str; 4] = ["menuitem", "menuitemradio", "menuitemcheckbox", "option"];
+                const ITEMS: [&str; 4] =
+                    ["menuitem", "menuitemradio", "menuitemcheckbox", "option"];
                 let all = cur.named(&name);
                 let found: Vec<usize> = match items {
-                    true => all.into_iter().filter(|&i| ITEMS.contains(&cur.ctls[i].role.as_str())).collect(),
+                    true => all
+                        .into_iter()
+                        .filter(|&i| ITEMS.contains(&cur.ctls[i].role.as_str()))
+                        .collect(),
                     false => all,
                 };
                 match found.len() {
                     1 => Ok(found[0]),
-                    0 if items => Err(Out::No(format!("no open menu shows \"{name}\": open it first.{cover}"))),
-                    0 => Err(Out::No(format!("no control on the page is named \"{name}\".{cover} Read it to see what is."))),
+                    0 if items => Err(Out::No(format!(
+                        "no open menu shows \"{name}\": open it first.{cover}"
+                    ))),
+                    0 => Err(Out::No(format!(
+                        "no control on the page is named \"{name}\".{cover} Read it to see what is."
+                    ))),
                     n => Err(Out::No(format!(
                         "\"{name}\" names {n} controls; say which by number:\n{}",
                         listed(s, cur, &found)
@@ -282,218 +397,6 @@ impl Ctx<'_> {
             }
         }
     }
-
-    fn click(&self, s: &mut Sess, st: &Step, r: &str, what: &str, cur: &mut Snap) -> Out {
-        let (verb, tool, args) = match (st.flags.contains(&"--double"), st.flags.contains(&"--right")) {
-            (true, _) => ("Double-clicked", "browser_pointer", json!({"ref": r, "action": "double_click"})),
-            (_, true) => ("Right-clicked", "browser_pointer", json!({"ref": r, "action": "right_click"})),
-            _ => ("Clicked", "browser_click", json!({"ref": r})),
-        };
-        let line = format!("{verb} {what}");
-        if let Err(no) = super::act::wait_for_user(self.data, s, self.here) {
-            return Out::No(no["error"].as_str().unwrap_or("").into());
-        }
-        let done = match self.send(s, tool, args) {
-            Ok(d) => d,
-            Err(e) if e.starts_with("Sent") => return Out::Sent(format!("{line}: {e}")),
-            Err(e) => return Out::No(format!("{line}: {e}")),
-        };
-        if done["dialog"]["present"] == true {
-            return Out::Sent(format!(
-                "{line}: the page opened its own alert, which computer use can't answer: ask the user to."
-            ));
-        }
-        let confirmed = done["_text"].as_str().is_some_and(|t| t.contains("confirmed a target-state change"));
-        let after = self.snap(s, json!({}));
-        let moved = after.as_ref().is_ok_and(|a| changed(cur, a));
-        if let Ok(a) = &after {
-            *cur = a.clone();
-        }
-        match after {
-            Ok(_) if confirmed || moved => Out::Done(format!("{line}: the page changed.")),
-            Ok(_) => Out::Sent(format!(
-                "{line}: nothing on the page changed. A control that shows only on hover takes no click until it shows: try another way to it, such as its row's menu, then read again."
-            )),
-            Err(e) => Out::Sent(format!("{line}, but the page couldn't be read after it: {e}")),
-        }
-    }
-
-    fn select(&self, s: &Sess, r: &str, label: &str, what: &str) -> Out {
-        let line = format!("Picked \"{label}\" in {what}");
-        match self.send(s, "browser_select", json!({"ref": r, "label": label})) {
-            Ok(_) => Out::Done(line),
-            Err(e) => Out::No(format!("{line}: {e}")),
-        }
-    }
-
-    /// Types `text` into ref `r`; Done once the field reads it back exactly, and a submit only
-    /// once the field then empties.
-    fn typed(&self, s: &mut Sess, r: &str, text: &str, submit: bool, what: &str) -> Out {
-        let mut line = format!("Typed {} characters into {what}", text.chars().count());
-        if let Err(no) = super::act::wait_for_user(self.data, s, self.here) {
-            return Out::No(no["error"].as_str().unwrap_or("").into());
-        }
-        match self.send(s, "browser_type", json!({"ref": r, "text": text, "replace": true})) {
-            Ok(_) => {}
-            Err(e) if e.starts_with("Sent") => return Out::Sent(format!("{line}: {e}")),
-            Err(e) => return Out::No(format!("{line}: {e}")),
-        }
-        let field = |s: &mut Sess, r: &str| self.snap(s, json!({"scope_ref": r})).ok();
-        let Some(f) = field(s, r).filter(|f| holds(f, text)) else {
-            return Out::Sent(format!("{line}, but the field doesn't read it back exactly. Read it before going on."));
-        };
-        if !submit {
-            return Out::Done(format!("{line}: it reads back exactly."));
-        }
-        let Some(r) = f.ctls.first().map(|c| c.r.clone()) else {
-            return Out::Sent(format!("{line}: it reads back, but Return wasn't pressed: the field can't be found again."));
-        };
-        // A newline as a key is a real Return even in a contenteditable, where inserted it's a line break.
-        if let Err(e) = self.send(s, "browser_type", json!({"ref": r, "text": "\n", "mode": "keystrokes"})) {
-            return Out::Sent(format!("{line}: it reads back, but Return wasn't pressed: {e}"));
-        }
-        line.push_str(" and pressed Return");
-        match field(s, &r) {
-            Some(f) if !holds(&f, text) => Out::Done(format!("{line}: submitted, the field emptied.")),
-            _ => Out::Sent(format!("{line}, but the field still holds the text: read to see whether it went.")),
-        }
-    }
-
-    fn scroll(&self, s: &Sess, st: &Step, r: &str, what: &str) -> Out {
-        let Some(way) = st.pos.get(1).filter(|d| ["up", "down", "left", "right"].contains(*d)) else {
-            return Out::No("scroll: say which way, up, down, left or right.".into());
-        };
-        let pages: f64 = st.value.filter(|v| v.0 == "--pages").and_then(|v| v.1.parse().ok()).unwrap_or(1.0f64).clamp(1.0, 10.0);
-        // shortcut: a page is taken as 600 CSS px; read its viewport once Cua returns it on scroll.
-        let d = 600.0 * pages * if ["up", "left"].contains(way) { -1.0 } else { 1.0 };
-        let axis = if ["left", "right"].contains(way) { "delta_x" } else { "delta_y" };
-        let line = format!("Scrolled {what} {way}");
-        match self.send(s, "browser_pointer", json!({"ref": r, "action": "scroll", axis: d})) {
-            Ok(_) => Out::Sent(line),
-            Err(e) => Out::No(format!("{line}: {e}")),
-        }
-    }
-
-    /// Return alone goes to a page, to the control that has focus.
-    fn key(&self, s: &mut Sess, st: &Step, cur: &mut Snap) -> Out {
-        let key = st.pos.first().copied().unwrap_or("");
-        if !["return", "enter"].contains(&key.to_lowercase().as_str()) {
-            let no = super::refuse(&format!(
-                "{key}: {}'s page takes Return alone in the background. Click a button or pick a menu item instead.",
-                s.app
-            ));
-            // The front lane sends it with the app in front, once the user says yes.
-            return match super::front::key(self.data, self.me, s, key, no, self.here) {
-                Ok(text) => Out::Sent(text.lines().next().unwrap_or("").to_string()),
-                Err(e) => Out::No(e["error"].as_str().or(e["text"].as_str()).unwrap_or("").into()),
-            };
-        }
-        let Some(c) = cur.ctls.iter().find(|c| c.states["focused"] == true).cloned() else {
-            return Out::No("Return: nothing on the page has focus. Type into the field with --submit.".into());
-        };
-        if let Err(no) = super::act::wait_for_user(self.data, s, self.here) {
-            return Out::No(no["error"].as_str().unwrap_or("").into());
-        }
-        let line = format!("Pressed Return in {} {}", c.role, json!(c.name));
-        if let Err(e) = self.send(s, "browser_type", json!({"ref": c.r, "text": "\n", "mode": "keystrokes"})) {
-            return Out::No(format!("{line}: {e}"));
-        }
-        match self.snap(s, json!({})) {
-            Ok(after) => {
-                let how = if changed(cur, &after) { "the page changed" } else { "nothing on the page changed" };
-                *cur = after;
-                Out::Sent(format!("{line}: {how}."))
-            }
-            Err(e) => Out::Sent(format!("{line}, but the page couldn't be read after it: {e}")),
-        }
-    }
-
-    /// A menu bar item goes through accessibility, by the app's pid, as a lone `menu` does.
-    fn menu(&self, s: &mut Sess, st: &Step, cur: &mut Snap) -> Out {
-        let mut args = vec!["computer".to_string(), "menu".to_string()];
-        args.extend(st.pos.iter().map(|p| p.to_string()));
-        lock(&SESSIONS).insert(self.me.to_string(), Sess { batch: true, ..s.clone() });
-        let done = words(&args).and_then(|w| super::verb(self.data, self.me, &w, self.rows, self.here));
-        let page = s.page.take();
-        *s = lock(&SESSIONS).get(self.me).cloned().unwrap_or_default();
-        (s.page, s.batch) = (page, false);
-        if let Ok(after) = self.snap(s, json!({})) {
-            *cur = after;
-        }
-        match done {
-            Ok(text) => Out::Sent(text.lines().next().unwrap_or("").to_string()),
-            Err(e) => Out::No(e["error"].as_str().unwrap_or("").into()),
-        }
-    }
-
-    /// `wait "<text>"`, `wait gone "<text>"`, `wait enabled "<name>"`: the page read until it
-    /// shows that, to `--for <s>` (10 s) or the run's end.
-    fn wait(&self, s: &mut Sess, st: &Step, cur: &mut Snap) -> Out {
-        let (kind, what) = match st.pos[..] {
-            ["gone", t] => ("gone", t),
-            ["enabled", t] => ("enabled", t),
-            [t] => ("text", t),
-            _ => return Out::No("wait: say what for, as wait \"Sent\", wait gone \"Loading\" or wait enabled \"Send\".".into()),
-        };
-        let secs = st.value.filter(|v| v.0 == "--for").and_then(|v| v.1.parse::<f64>().ok()).unwrap_or(WAIT.as_secs_f64());
-        let left = self.until.saturating_duration_since(Instant::now());
-        let until = Duration::from_secs_f64(secs.clamp(0.0, 100.0)).min(left);
-        let began = Instant::now();
-        let mut cut = false;
-        loop {
-            if let Ok(now) = self.snap(s, json!({})) {
-                let has = shows(&now, what);
-                let met = match kind {
-                    "gone" => now.complete && !has,
-                    "enabled" => now.named(what).iter().any(|&i| now.ctls[i].states["disabled"] != true),
-                    _ => has,
-                };
-                cut |= kind == "gone" && !now.complete;
-                *cur = now;
-                if met {
-                    let t = began.elapsed().as_secs_f64();
-                    return Out::Done(match kind {
-                        "gone" => format!("\"{what}\" is gone ({t:.1} s)."),
-                        "enabled" => format!("\"{what}\" is enabled ({t:.1} s)."),
-                        _ => format!("\"{what}\" is there ({t:.1} s)."),
-                    });
-                }
-            }
-            if began.elapsed() >= until || !(self.here)() || !(self.stop)() {
-                let why = if cut { " The page reads only in part, so its going can't be proved." } else { "" };
-                return Out::No(format!("waited {:.0} s, and \"{what}\" wasn't {}.{why}", until.as_secs_f64(), match kind {
-                    "gone" => "gone",
-                    "enabled" => "enabled",
-                    _ => "there",
-                }));
-            }
-            thread::sleep(POLL);
-        }
-    }
-}
-
-/// Whether the page shows `text`: in its text or a control's name or value.
-fn shows(snap: &Snap, text: &str) -> bool {
-    snap.outline.contains(text)
-        || (snap.ctls.iter()).any(|c| c.name.contains(text) || c.value.as_deref().is_some_and(|v| v.contains(text)))
-}
-
-/// Whether a field's own snapshot holds exactly `text`: as its value, or each line as its text.
-fn holds(field: &Snap, text: &str) -> bool {
-    let value = field.ctls.first().and_then(|c| c.value.as_deref());
-    value == Some(text)
-        || text.lines().filter(|l| !l.trim().is_empty()).all(|l| {
-            field.outline.contains(&serde_json::to_string(l.trim()).unwrap_or_default())
-        })
-}
-
-fn changed(a: &Snap, b: &Snap) -> bool {
-    let key = |s: &Snap| {
-        (s.ctls.iter())
-            .map(|c| format!("{} {} {:?} {}", c.role, c.name, c.value, c.states))
-            .collect::<Vec<_>>()
-    };
-    a.outline != b.outline || key(a) != key(b)
 }
 
 /// Controls `which` of `cur`, numbered as the caller now may use them.
@@ -506,7 +409,7 @@ fn listed(s: &mut Sess, cur: &Snap, which: &[usize]) -> String {
         .join("\n")
 }
 
-/// The page's change over the run: controls come and gone, with the end's numbers, and text.
+/// The page's change over the run: controls come and gone, and text; by name, as numbers need a read.
 fn diff(before: &Snap, after: &Snap) -> String {
     const CAP: usize = 40;
     let plain = |c: &lane::Ctl| c.row(0, true).trim_start_matches("[0] ").to_string();
@@ -528,11 +431,19 @@ fn diff(before: &Snap, after: &Snap) -> String {
     );
     let mut out: Vec<String> = gone_from(&a, &b)
         .into_iter()
-        .map(|i| format!("+ [{}] {}", i + 1, a[i]))
+        .map(|i| format!("+ {}", a[i]))
         .collect();
     out.extend(gone_from(&b, &a).into_iter().map(|i| format!("- {}", b[i])));
     let text = |s: &Snap| -> Vec<String> {
-        const TEXT: [&str; 7] = ["statictext", "heading", "alert", "status", "dialog", "menu", "image"];
+        const TEXT: [&str; 7] = [
+            "statictext",
+            "heading",
+            "alert",
+            "status",
+            "dialog",
+            "menu",
+            "image",
+        ];
         (s.outline.lines())
             .map(|l| l.trim().trim_start_matches("- "))
             .filter(|l| TEXT.iter().any(|t| l.starts_with(&format!("{t} \""))))
@@ -540,8 +451,16 @@ fn diff(before: &Snap, after: &Snap) -> String {
             .collect()
     };
     let (tb, ta) = (text(before), text(after));
-    out.extend(gone_from(&ta, &tb).into_iter().map(|i| format!("+ {}", ta[i])));
-    out.extend(gone_from(&tb, &ta).into_iter().map(|i| format!("- {}", tb[i])));
+    out.extend(
+        gone_from(&ta, &tb)
+            .into_iter()
+            .map(|i| format!("+ {}", ta[i])),
+    );
+    out.extend(
+        gone_from(&tb, &ta)
+            .into_iter()
+            .map(|i| format!("- {}", tb[i])),
+    );
     match out.len() {
         0 => "Nothing on the page changed over the run.".into(),
         n if n > CAP => format!(
