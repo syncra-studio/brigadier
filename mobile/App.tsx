@@ -131,8 +131,8 @@ export default function App() {
   // undefined until the link the app was opened with (if any) is known, so the sign-in on opening waits for it.
   const [link, setLink] = useState<string | null | undefined>(sample ? null : undefined);
 
-  // Computer `pk`'s stream ended while hushed, and the screens still show it live.
-  const held = (pk: string) => linkOf(pk).streamNow() < 0 && linkOf(pk).shownNow() >= 0;
+  // Computer `pk`'s stream ended while hushed, and the screens still show it live till a sign-in settles.
+  const held = (pk: string) => linkOf(pk).shownNow() >= 0 && linkOf(pk).shownNow() !== linkOf(pk).streamNow();
   /** A hushed end that didn't come back in time shows now, as any lost stream. */
   function reveal(pk: string) {
     if (!linkOf(pk).reveal()) return;

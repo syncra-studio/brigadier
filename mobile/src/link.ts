@@ -163,11 +163,14 @@ function make(pk: string) {
     /** The open stream's number, -1 when none: a flow that saw it change is on another stream, or none. */
     streamNow: () => stream,
     /** The stream the screens take as live (`shown`), -1 when none. */
-    shownNow: () => (stream >= 0 ? stream : shown),
+    shownNow: () => shown,
+    /** Signed in on the open stream: the screens take it as live, and only now ask on it (a request sent before the
+     * sign-in would be read as one, and refused). */
+    settle: () => void (shown = stream),
     /** A hushed end shows now; whether there was one. */
     reveal() {
-      const was = stream < 0 && shown >= 0;
-      if (stream < 0) shown = -1;
+      const was = shown >= 0 && shown !== stream;
+      if (was) shown = -1;
       return was;
     },
     /** Keeps the open stream from moving to a better way until the returned release is called [D11]. */
@@ -194,7 +197,8 @@ function make(pk: string) {
       if (mine !== attempt) return { error: "closed" as const };
       live = r.stream !== undefined;
       stream = r.stream ?? -1;
-      if (live) shown = stream;
+      // A hushed end keeps showing its stream until the sign-in on this one (`settle`).
+      if (live && shown < 0) shown = stream;
       setWay(pk, { via: r.via ?? null });
       return r;
     },

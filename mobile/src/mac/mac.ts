@@ -110,6 +110,7 @@ function send(pk: string, req: object, onReply: (f: Frame) => void): number {
 
 /** Computer `pk` (named `name`) signed in: its lists, and the open thread if it is on it, start again from fresh snapshots. */
 export function start(pk: string, name: string) {
+  linkOf(pk).settle();
   put(pk, { name });
   linkOf(pk).onPush((frame) => {
     // A push that can't be applied is asked for again whole, once per push: the list's snapshot, or the thread's.
