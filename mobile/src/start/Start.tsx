@@ -126,8 +126,8 @@ export function Start({ project, folder, name, onStarted, onProject, paired, onC
   const place = project ? ["--project", project] : folder ? ["--cwd", folder] : ["--scratch"];
   const lift = useLift();
   const keyboard = useReanimatedKeyboardAnimation();
-  // It fades as the keyboard comes up: under the composer's glass it only showed through blurred.
-  const rise = useAnimatedStyle(() => ({ opacity: 1 - keyboard.progress.value, transform: [{ translateY: (keyboard.height.value + lift * keyboard.progress.value) / 2 }] }));
+  // It stays as the keyboard comes up, a little smaller, centred in the space left above the composer.
+  const rise = useAnimatedStyle(() => ({ transform: [{ translateY: (keyboard.height.value + lift * keyboard.progress.value) / 2 }, { scale: 1 - 0.2 * keyboard.progress.value }] }));
   const { height } = useWindowDimensions();
   const conn = useSyncExternalStore(lists.subscribe, () => (lists.get().ready ? shownStream() : -1));
   // A sample screen's canned replies stand in for the Mac.
@@ -341,8 +341,9 @@ export function Start({ project, folder, name, onStarted, onProject, paired, onC
       {/* A tap on the space above puts the keyboard away, as the Claude app's. */}
       <Pressable style={{ flex: 1 }} onPress={Keyboard.dismiss} accessible={false}>
         <Reanimated.View style={[st.hero, rise]}>
-          <BrigadierMark className="size-16 text-foreground opacity-60" />
-          <Text style={st.heroText}>{name ? `${HOME_WORDS.buildIn} ${name}?` : HOME_WORDS.build}</Text>
+          <BrigadierMark className="size-16 text-foreground" />
+          {/* The project's name opens the project picker, as the desktop hero's dotted name. */}
+          <Text style={st.heroText}>{name ? <>{HOME_WORDS.buildIn} <Text accessibilityRole="button" accessibilityLabel={`Project: ${name}`} onPress={pickProject} style={st.heroName}>{name}</Text>?</> : HOME_WORDS.build}</Text>
         </Reanimated.View>
       </Pressable>
       <KeyboardStickyView offset={{ opened: lift }}>
@@ -453,6 +454,7 @@ export function Start({ project, folder, name, onStarted, onProject, paired, onC
 const st = StyleSheet.create({
   // The hero: items-center gap-6 px-4; its words text-hero, normal, tracking-hero.
   hero: { flex: 1, justifyContent: "center", alignItems: "center", gap: space(6), paddingHorizontal: space(4) },
+  heroName: { textDecorationLine: "underline", textDecorationStyle: "dotted", textDecorationColor: color.mutedForeground },
   heroText: { ...text.hero, fontWeight: fontWeight.normal, letterSpacing: tracking.hero * text.hero.fontSize, color: color.foreground, textAlign: "center" },
   // UtilityBar: px-1 py-1.25, its pills gap-2.
   bar: { flexDirection: "row", alignItems: "center", gap: space(2), paddingHorizontal: space(1), paddingVertical: space(1.25) },
