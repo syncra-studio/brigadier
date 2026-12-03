@@ -396,7 +396,7 @@ export function Start({ project, folder, name, onStarted, onProject }: { project
           </ScrollView>
         </Glass>
         {/* The session's composer card, as the Claude app's [D45]: the field, then the model, the mic and Send. */}
-        <Glass style={[cs.card, under && { opacity: 0 }]}>
+        <Glass style={cs.card}>
           {home.tiles.length > 0 ? (
             <View style={cs.tiles}>
               {home.tiles.map((each) => {
@@ -420,7 +420,7 @@ export function Start({ project, folder, name, onStarted, onProject }: { project
               {!error && groups && !choice ? <Text style={cs.status} numberOfLines={2}>{HOME_WORDS.noModel}</Text> : null}
               {voice.mic}
               {/* Nothing typed: the mic alone, as the session composer [D164]. */}
-              {blank ? null : <Pressable accessibilityRole="button" accessibilityLabel={waits ?? "Start"} accessibilityState={{ disabled: off }} disabled={off} onPress={start} hitSlop={(touch - 36) / 2} style={({ pressed }) => [cs.send, off ? { opacity: opacity.disabled } : pressed && { opacity: 0.8 }]}>
+              {blank ? null : <Pressable accessibilityRole="button" accessibilityLabel={waits ?? "Start"} accessibilityState={{ disabled: off }} disabled={off} onPress={start} hitSlop={(touch - 36) / 2} style={({ pressed }) => [cs.send, off ? { opacity: opacity.disabled } : pressed && { opacity: 0.8 }, under && { opacity: 0 }]}>
                 <ArrowUp className="size-icon-md text-primary-fg" />
               </Pressable>}
             </View>

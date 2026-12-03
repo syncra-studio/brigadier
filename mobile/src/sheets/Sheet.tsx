@@ -25,7 +25,8 @@ export function Native({ open = true, onClose, fit, fade, top = 24, fill, rest, 
   const under = useContext(Under);
   const wait = useRef(fit && open && !!under?.low.current);
   const [shown, setShown] = useState(open && !wait.current);
-  useEffect(() => (shown ? (sheetsUp.set(sheetsUp.get() + 1), () => sheetsUp.set(sheetsUp.get() - 1)) : undefined), [shown]);
+  // Only glass shows what is under it; a solid sheet hides nothing, so nothing waits on its slow close.
+  useEffect(() => (shown && !fill ? (sheetsUp.set(sheetsUp.get() + 1), () => sheetsUp.set(sheetsUp.get() - 1)) : undefined), [shown, fill]);
   const [detent, setDetent] = useState<"medium" | "large">("medium");
   const [over, setOver] = useState(0);
   const low = rest ? { height: rest } : "medium";
@@ -93,8 +94,8 @@ export function Native({ open = true, onClose, fit, fade, top = 24, fill, rest, 
 const sheetsUp = store(0);
 const InSheet = createContext(false);
 /**
- * A sheet is up over this page's control: a white one there shines through the glass as a bright blur, so it hides
- * till the sheet has gone [phone-polish D185]. Inside a sheet, false.
+ * A glass sheet is up over this page's control: a white one there shines through as a bright blur, so it hides till
+ * the sheet has gone [phone-polish D185]. Inside a sheet, false.
  */
 export function useUnderSheet() {
   const inside = useContext(InSheet);

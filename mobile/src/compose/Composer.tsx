@@ -408,7 +408,7 @@ export function Composer({ id }: { id: string }) {
       onPress={press}
       onLongPress={hold}
       hitSlop={(touch - 36) / 2}
-      style={({ pressed }) => [runs ? st.run : st.send, off ? { opacity: opacity.disabled } : pressed && { opacity: 0.8 }]}
+      style={({ pressed }) => [runs ? st.run : st.send, off ? { opacity: opacity.disabled } : pressed && { opacity: 0.8 }, under && { opacity: 0 }]}
     >
       {state === "stop" ? <Stop width={14} height={14} color={color.primaryFg} /> : state === "resume" ? <PlayTriangle width={14} height={14} color={color.primaryFg} /> : runs ? <Text style={st.runText}>{W.run}</Text> : <ArrowUp width={17} height={17} color={color.primaryFg} />}
     </Pressable>
@@ -438,7 +438,7 @@ export function Composer({ id }: { id: string }) {
         ) : null}
         {cards}
         {/* Kept, hidden, while a card has its place, so the draft stays. */}
-        <Glass style={[st.card, compact && st.cardLine, look, cards ? { display: "none" } : under ? { opacity: 0 } : null]}>
+        <Glass style={[st.card, compact && st.cardLine, look, cards ? { display: "none" } : null]}>
           {look === st.night ? <NightSky /> : null}
           {files.tiles.length > 0 ? (
             <View style={st.tiles}>
