@@ -151,8 +151,8 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
     setOps((now) => [...now, { ...op, key }]);
     setError(null);
     const send = () => Promise.resolve(behind).then((first) => (first && (!first.ok || first.gone) ? { ok: false, gone: true } : chipsWritten(id).then(() => run(["queue", id, ...args]))));
-    // A steer may wait out a switch or a restart in Rust: steers keep their order on a line of their own, never holding the others up.
-    const done = inOrder(op.kind === "steer" ? `${id} steer` : id, send);
+    // A steer (a worker's too) may wait out a switch or restart in Rust: steers keep their own line, holding no others up.
+    const done = inOrder(args[0] === "steer" ? `${id} steer` : id, send);
     void done.then((reply) => {
       then?.(reply);
       if (reply.ok) return setOps((now) => now.map((each) => (each.key === key ? { ...each, at: reply.at ?? 0 } : each)));

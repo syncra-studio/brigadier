@@ -71,8 +71,8 @@ export function sendActions({ id, mac, row, live, connected, worker, to, toWorke
     };
     // `behind`: the add it goes only after, though it keeps its place in its own line; nothing goes if that didn't.
     const send = () => Promise.resolve(behind).then((first) => (first && (!first.ok || first.gone) ? { ok: false, gone: true } : waitingChips.written(id).then(() => run(["queue", id, ...args])).then(older)));
-    // A steer may wait out a switch or a restart in Rust: steers keep their order on a line of their own, never holding the others up.
-    const done = inOrder(op.kind === "steer" ? `${id} steer` : id, send);
+    // A steer (a worker's too) may wait out a switch or restart in Rust: steers keep their own line, holding no others up.
+    const done = inOrder(args[0] === "steer" ? `${id} steer` : id, send);
     void done.then((reply) => {
       then?.(reply);
       if (reply.ok) return setOps((now) => now.map((each) => (each.key === key ? { ...each, at: reply.at ?? 0 } : each)));
@@ -182,9 +182,8 @@ export function sendActions({ id, mac, row, live, connected, worker, to, toWorke
       const spent = (qid: string) => [...mac.shells].some(([key, kept]) => kept === qid && key !== shellKey);
       if (editing.get() && spent(editing.get()!.qid)) editing.set(null);
       const pulled = editing.get();
-      // A try again of this line after a lost reply: gone then is its own first try, which ran.
-      const again = mac.shells.has(shellKey);
-      const qid = mac.shells.get(shellKey) ?? pulled?.qid ?? `c-${newId()}`;
+      // The edit's own id first: another command with the same line is another message.
+      const qid = pulled?.qid ?? mac.shells.get(shellKey) ?? `c-${newId()}`;
       const typed = words$.current;
       return sign({
         args: shellArgs(id, line, qid, pulled?.slot),
@@ -196,7 +195,7 @@ export function sendActions({ id, mac, row, live, connected, worker, to, toWorke
           if (!reply.ok) return setPowerError(refusal(reply));
           if (editing.get()?.qid === qid) editing.set(null);
           // Run or deleted from another device meanwhile: nothing ran, and a changed line stays.
-          if (reply.gone && pulled && !again && typed !== `${pulled.shell ? "!" : ""}${pulled.text}`) return;
+          if (reply.gone && pulled && typed !== `${pulled.shell ? "!" : ""}${pulled.text}`) return;
           // Only the command leaves the field: a message given back above it while the sheet was open stays.
           const now = words$.current;
           if (now === typed) setField([]);
