@@ -6,11 +6,14 @@ import { cx } from "../components/cx";
 import { ErrorLine } from "../components/error-line";
 import { TooltipIconButton } from "../components/icon-button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../components/tooltip";
-import { ChevronRight, PauseCircle, PlayCircle, X } from "../icons";
+import { ChevronRight, Cursor, PauseCircle, PlayCircle, X } from "../icons";
 import { WorkerGlyph } from "../icons/worker-glyphs";
 import { Counts } from "../panel/source/rows";
 import { duration, useSecond } from "../thread/words";
 import { finished, onHand, type Worker, WorkersPanel, waiting } from "./chip";
+import { run } from "../onboarding/api";
+import { stopComputer } from "../settings/notices";
+import type { Row } from "../daemon";
 
 /*
  * The Workers strip above the composer, never under it [D388], as the old app's WorkersStrip, StripRow, StopWorker
@@ -182,6 +185,66 @@ export const StripRow: FC<{ worker: Worker; lone?: boolean; act: Act; icon?: Rea
   );
 };
 
+/** A session's place at the computer: its row's `computerUse`, Rust's. */
+export type ComputerUse = NonNullable<Row["computerUse"]>;
+
+/** Its step in words, or "Waiting for the computer · 1 ahead", or "Paused". */
+export const computerStep = (use: ComputerUse) =>
+  use.state === "paused" ? "Paused" : use.state === "queued" ? ["Waiting for the computer", use.ahead ? `${use.ahead} ahead` : ""].filter(Boolean).join(" · ") : use.step;
+
+/**
+ * While the session uses the computer, its one row [4.23]: `[cursor] App · window · Clicking Send · 1m 2s`, Pause
+ * (Resume once paused), which holds its next calls, and Stop, the menu bar's, which ends its turn. `chat` names it.
+ */
+export function ComputerRow({ id, chat, use }: { id: string; chat: string; use: ComputerUse }) {
+  const toggle = useAction();
+  const stop = useAction();
+  const now = useSecond(true);
+  const paused = use.state === "paused";
+  const step = computerStep(use);
+  return (
+    <ul data-slot="computer-strip" className="flex flex-col px-1 py-1">
+      <li className="flex min-h-8 min-w-0 items-center gap-1.5 px-2 text-sm" data-slot="computer-strip-row" data-state={use.state}>
+        <Cursor className="size-4 shrink-0 text-row-foreground" />
+        <span className="max-w-1/3 shrink-0 truncate text-tool-box-text">{use.app}</span>
+        {use.window && (
+          <>
+            <span aria-hidden className="text-row-object">·</span>
+            <span className="max-w-1/3 shrink-0 truncate text-row-foreground">{use.window}</span>
+          </>
+        )}
+        <span aria-hidden className="text-row-object">·</span>
+        <span className={cx("min-w-0 flex-1 truncate", use.state === "running" ? "shimmer" : "text-row-foreground")}>{step.charAt(0).toUpperCase() + step.slice(1)}</span>
+        {use.since > 0 && <span className="shrink-0 text-faint-foreground tabular-nums">{duration(now - use.since)}</span>}
+        <span className="flex h-8 shrink-0 items-center">
+          <TooltipIconButton
+            tooltip={paused ? "Resume computer use" : "Pause computer use · its next step waits"}
+            aria-label={`${paused ? "Resume" : "Pause"} computer use in “${chat}”`}
+            data-slot="computer-pause"
+            data-state={paused ? "paused" : "running"}
+            disabled={toggle.busy}
+            onClick={() => toggle.run(() => run(["computer", paused ? "resume" : "pause", id]))}
+            className={BUTTON}
+          >
+            {paused ? <PlayCircle /> : <PauseCircle />}
+          </TooltipIconButton>
+          <TooltipIconButton
+            tooltip={`Stop “${chat}”`}
+            aria-label={`Stop “${chat}”`}
+            data-slot="computer-stop"
+            disabled={stop.busy}
+            onClick={() => stop.run(() => stopComputer(id))}
+            className={BUTTON}
+          >
+            <X />
+          </TooltipIconButton>
+        </span>
+      </li>
+      <ErrorLine error={toggle.error} className="px-2" />
+    </ul>
+  );
+}
+
 /** "2 workers working · 1 waiting · 1 paused · 2 subagents working": each kind's first count names it, zeros are left out. */
 export function stripWords(workers: readonly Worker[], subagents = 0): string {
   const held = workers.filter(waiting).length;
@@ -205,6 +268,8 @@ type StripProps = {
   /** The session's subagents still running, oldest first, after the workers; `openSubagent` opens one's view. */
   subagents?: readonly Worker[];
   openSubagent?: (id: string) => void;
+  /** The session's own place at the computer, its row first [4.23]. */
+  computer?: ReactNode;
 };
 
 /**
@@ -212,11 +277,13 @@ type StripProps = {
  * nothing when none are. A card of the composer rail, as the old ComposerStatusSlot's.
  */
 export const WorkersStrip: FC<StripProps> = (props) => {
-  if (!props.workers.some(onHand) && !props.subagents?.length) return null;
+  const others = props.workers.some(onHand) || Boolean(props.subagents?.length);
+  if (!others && !props.computer) return null;
   return (
     <RailItem label="Live work">
       <div data-slot="composer-status-slot">
-        <Strip {...props} />
+        {props.computer}
+        {others && <Strip {...props} />}
       </div>
     </RailItem>
   );

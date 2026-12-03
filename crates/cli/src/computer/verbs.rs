@@ -40,7 +40,7 @@ use apps::{apps, find, menu_path};
 use calls::{UNLOGGED, call, cap, sent};
 use holder::{doing, take};
 pub(super) use holder::{holder, release_all, test_done, test_take, testing};
-pub use holder::{poked, shown, turn_ended};
+pub use holder::{pause, poked, shown, turn_ended};
 use open::press;
 use serde_json::{Value, json};
 use shot::{drag, screenshot};

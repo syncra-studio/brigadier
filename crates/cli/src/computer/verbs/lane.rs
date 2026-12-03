@@ -17,6 +17,7 @@ pub(super) struct Page {
     target: String,
     tab: String,
     refs: HashMap<u64, (String, String)>,
+    pub(super) names: HashMap<u64, String>,
 }
 
 /// One driver call; a browser refusal comes back as a result, so it's turned into its words here.
@@ -123,7 +124,7 @@ pub(super) fn read(
     let mut page = Page {
         target: bound["target_id"].as_str().unwrap_or("").into(),
         tab: tab["tab_id"].as_str().unwrap_or("").into(),
-        refs: HashMap::new(),
+        ..Page::default()
     };
     let query = s.query.as_ref().map_or(json!({}), |q| json!({"query": q}));
     let snap = snapshot(data, me, s, &page, query, here)?;
@@ -133,6 +134,7 @@ pub(super) fn read(
     for (i, r) in snap["refs"].as_array().into_iter().flatten().enumerate() {
         let n = i as u64 + 1;
         let role = r["role"].as_str().unwrap_or("");
+        page.names.insert(n, r["name"].as_str().unwrap_or("").into());
         page.refs
             .insert(n, (r["ref"].as_str().unwrap_or("").into(), role.into()));
         let mut row = format!("[{n}] {role}");
