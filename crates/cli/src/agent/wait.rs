@@ -109,10 +109,15 @@ fn until(
 
 /// A result or ask taken by a wait, led by Overnight's line as one delivered is (core's send).
 pub(crate) fn led(data: &Path, me: &str, text: &str) -> String {
-    match brigadier_core::overnight::load(&brigadier_core::session_dir(data, me)).lead() {
-        // A long one is cut from its start, so there the line ends it.
-        Some(line) if line.len() + text.len() + 2 > super::CAP => format!("{text}\n\n{line}"),
-        Some(line) => format!("{line}\n\n{text}"),
-        None => text.into(),
+    let dir = brigadier_core::session_dir(data, me);
+    let Some(line) = brigadier_core::overnight::load(&dir).lead() else {
+        return text.into();
+    };
+    // Taken is told: the reminder doesn't say it again.
+    brigadier_core::overnight::told(&dir);
+    // A long one is cut from its start, so there the line ends it.
+    match line.len() + text.len() + 2 > super::CAP {
+        true => format!("{text}\n\n{line}"),
+        false => format!("{line}\n\n{text}"),
     }
 }

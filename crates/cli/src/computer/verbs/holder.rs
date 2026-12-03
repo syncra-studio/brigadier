@@ -3,7 +3,11 @@
 //! shell's; and a session's numbers go stale once another acted in that app since its read.
 
 use super::{SESSIONS, Sess, Words, asks, lock, refuse};
+pub(super) use ends::begun;
+use ends::now_ms;
 pub(super) use words::{doing, naming};
+
+mod ends;
 
 mod words;
 use serde_json::{Value, json};
@@ -133,7 +137,8 @@ pub(in crate::computer) fn test_done() {
 }
 
 /// A turn of `id`'s ended: its asks go; its calls let the computer go as they end [D907].
-pub fn turn_ended(id: &str, _finished: u64) {
+pub fn turn_ended(id: &str, finished: u64) {
+    ends::ended(id, finished);
     asks::ended(id);
     let mut l = lock(&LINE);
     l.ahead.remove(id);
@@ -201,7 +206,11 @@ pub(in crate::computer) fn holder() -> Option<String> {
 /// its last; null when its turn has no call there.
 pub fn shown(id: &str) -> Value {
     let l = lock(&LINE);
-    let (paused, since) = (l.paused.contains(id), l.used.get(id).map_or(0, |u| u.1));
+    // Its turn ended: no row, though a stopped call still lets the computer go.
+    let Some(&(_, since)) = l.used.get(id) else {
+        return Value::Null;
+    };
+    let paused = l.paused.contains(id);
     let row = |state: &str, d: &Doing| {
         let state = if paused { "paused" } else { state };
         json!({"state": state, "app": d.app, "window": d.window, "step": d.step, "path": d.path, "since": since})
@@ -216,8 +225,9 @@ pub fn shown(id: &str) -> Value {
             r
         }
         // A paused one keeps its row, its Resume with it, before any app is known.
+        // Between its calls: idle, its last app and window.
         None => match l.used.get(id).filter(|u| paused || !u.0.app.is_empty()) {
-            Some((d, _)) => row("running", d),
+            Some((d, _)) => row("idle", d),
             None => Value::Null,
         },
     }
@@ -291,14 +301,15 @@ pub(super) fn take(
     }
     l.next += 1;
     let ticket = l.next;
-    let ms = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_millis() as u64);
+    let ms = now_ms();
     l.used.entry(me.into()).or_insert((Doing::default(), ms));
     l.waiting.push((ticket, me.into(), what));
     drop(l);
     nudge(me);
-    let mut start = Instant::now();
+    // It waits in line while its deadline leaves time for its work: a run till its end, a lone
+    // call keeping 10 s of its 100 (the engine's) for its act.
+    let until = (UNTIL.get().or_else(|| super::engine::UNTIL.get()))
+        .unwrap_or_else(|| ends::began() + Duration::from_secs(90));
     let mut l = lock(&LINE);
     loop {
         // Paused in line: it steps out so the line moves on, and comes back at its end on Resume.
@@ -312,7 +323,6 @@ pub(super) fn take(
             held(me, here)?;
             l = lock(&LINE);
             l.waiting.push(w);
-            start = Instant::now();
             drop(l);
             nudge(me);
             l = lock(&LINE);
@@ -330,7 +340,7 @@ pub(super) fn take(
         let why = match () {
             _ if gone => Some(Err(refuse("Stopped."))),
             _ if !super::super::on(data) => Some(Err(refuse(super::OFF))),
-            _ if start.elapsed() >= crate::cards::WAIT => Some(Ok(())),
+            _ if Instant::now() >= until => Some(Ok(())),
             _ => None,
         };
         if let Some(why) = why {

@@ -7,8 +7,11 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::time::{Duration, Instant};
 
+mod copy;
 mod history;
 pub(super) mod own;
+pub use copy::in_copy;
+use copy::{copy_of, data_env};
 use history::note_jobs;
 pub use history::{HISTORY, history, note_stop};
 use own::{mcp_lines, runs, server};
@@ -275,32 +278,6 @@ fn left_running(
         }
     }
     folded
-}
-
-/// The data folder of a Brigadier daemon or host `shared` left in: a test copy's. A host's first
-/// argument is its session's folder in it, a daemon's BRIGADIER_DATA names it. A watchdog, or a
-/// daemon with neither, isn't folded: what it inherited doesn't tell whose it is.
-fn copy_of(p: &procs::Proc) -> Option<std::path::PathBuf> {
-    if brigadier(p.pid)? != "brigadier-host" {
-        return data_env(p.pid);
-    }
-    let argv = procs::args(p.pid)?.0;
-    let session = argv.get(1).map(Path::new).filter(|s| s.is_absolute());
-    session
-        .and_then(|s| s.parent()?.parent())
-        .map(Path::to_path_buf)
-}
-
-/// The data folder a process's BRIGADIER_DATA names.
-fn data_env(pid: i32) -> Option<std::path::PathBuf> {
-    let env = procs::args(pid)?.1;
-    env.iter()
-        .find_map(|v| v.strip_prefix("BRIGADIER_DATA=").map(Into::into))
-}
-
-/// Whether a process is that test copy's: its daemon or host, or what carries its data folder.
-pub fn in_copy(p: &procs::Proc, copy: &Path) -> bool {
-    copy_of(p).as_deref() == Some(copy) || data_env(p.pid).as_deref() == Some(copy)
 }
 
 /// A Brigadier daemon or host, by its program's name.

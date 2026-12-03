@@ -157,12 +157,15 @@ pub fn agent(
     if ["help", "--help"].contains(&w.verb) || w.flags.contains("--help") {
         return json!({"ok": true, "text": HELP});
     }
+    let Some(here) = holder::begun(me, rows, here) else {
+        return refuse("Stopped: no turn of this chat is running.");
+    };
     still::begin(data, me);
     let _ = calls::spent(); // a run counts its own calls only
     // What the launch watch saw since, said once.
     let verb = match w.verb {
-        "run" => run::run(data, me, &w, rows, here),
-        _ => verb(data, me, &w, rows, here),
+        "run" => run::run(data, me, &w, rows, &here),
+        _ => verb(data, me, &w, rows, &here),
     };
     let verb = verb.map(|text| match open::notes(me) {
         n if n.is_empty() => text,
