@@ -63,6 +63,19 @@ const STATUS_MS = 1000;
 const REFRESH_MS = 60_000;
 const AUTO_MS = 10_000;
 const FIRST_MS = 50;
+// A warning or a failed read shows once it has held this long: a state that flips back sooner never flickers the page.
+const HOLD_MS = 3000;
+
+/** `value`, but while `hold` only once it has stayed the same (by `key`) for HOLD_MS; the last one shown until then. */
+function useSteady<T>(value: T, hold: boolean, key = String(value)): T {
+  const [shown, setShown] = useState(value);
+  useEffect(() => {
+    if (!hold) return setShown(value);
+    const timer = window.setTimeout(() => setShown(value), HOLD_MS);
+    return () => clearTimeout(timer);
+  }, [key, hold]);
+  return hold ? shown : value;
+}
 
 const remote = (...args: string[]) => run(["remote", ...args]);
 
@@ -75,7 +88,8 @@ function reach({ on, port, addresses, relay, tailscale, tailscale_on, unable, fi
   if (port === null) return ["needs", CONNECTION_WORDS.connecting];
   // Windows without its firewall rule (D132): this Wi-Fi and the tailnet are kept out, the relay isn't.
   if (firewall === false) {
-    const relayUp = relay.on && relay.ready && !(relay.usage && current(relay.usage).paused !== null);
+    // Still connecting counts as up, as below: the line doesn't flip on each relay try.
+    const relayUp = relay.on && (relay.ready || relay.closed === null) && !(relay.usage && current(relay.usage).paused !== null);
     return relayUp ? ["ready", REACH_WORDS.relayOnly] : ["needs", REACH_WORDS.firewallBlocked];
   }
   // No address to be found at, and no relay carrying it: no phone can reach it.
@@ -101,7 +115,9 @@ const TILE = { ready: "bg-success-wash text-success", needs: "bg-warning-wash te
  */
 export function ConnectionsPage() {
   const [status, setStatus] = useState<Status | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [failed, setError] = useState<string | null>(null);
+  // A read that fails once (the daemon busy a moment) keeps the last status; one failing for HOLD_MS says so.
+  const error = useSteady(failed, failed !== null, failed === null ? "" : "failed");
   const [wanted, setWanted] = useState<boolean | null>(null);
   const [step, setStep] = useState<Step | null>(null);
   const [opened, setOpened] = useState<string | null>(null);
@@ -153,7 +169,7 @@ export function ConnectionsPage() {
   // switch turned off stays off (even once its last phone is removed).
   const opening = useRef(false);
   useEffect(() => {
-    if (!status || error || opening.current) return;
+    if (!status || failed || opening.current) return;
     opening.current = true;
     if (none && !status.on) allow(true);
   });
@@ -178,8 +194,10 @@ export function ConnectionsPage() {
     pushSave.run(() => remote("push", next ? "on" : "off").then(load).finally(() => setPushing(null)));
   };
   // While status can't be read the last glance would be stale: the error line says what is wrong instead.
-  const glance = status && !error ? reach(status) : null;
+  const read = status && !error ? reach(status) : null;
+  const glance = useSteady(read, read?.[0] === "needs", read?.join());
   const tone = glance && on ? glance[0] : "off";
+  const unannounced = useSteady(on && status?.port != null && status.announced === false, true);
   const live = devices.filter((device) => liveNow(device)).length;
   const offline = error !== null;
   // The card stays on the page from the first code until its "connected" is dismissed.
@@ -194,14 +212,15 @@ export function ConnectionsPage() {
   return (
     <SettingsPage title="Connections">
       <SettingsSection setting={CONNECTIONS_ROWS.allow.label}>
-        <ErrorLine error={error} />
+        {/* Before any phone the pair card says it, once. */}
+        {!(status && page) && <ErrorLine error={error} />}
         {status && page && (
           <SettingsCard>
             <PairCard status={on ? status : { ...status, offer: null }} step={step} setStep={setStep} load={load} error={error ?? save.error} page />
             {/* Why no phone can reach it yet (the gateway starting, no network, a Linux reason), under the code. */}
             {tone === "needs" && glance && <p className="px-5 pb-4 text-label text-warning">{glance[1]}</p>}
             {/* No Bonjour here (Linux without Avahi): a typed code can't find it, so the QR or the relay must. */}
-            {on && status.port !== null && status.announced === false && <p className="px-5 pb-4 text-label text-warning">{REACH_WORDS.unannounced}</p>}
+            {unannounced && <p className="px-5 pb-4 text-label text-warning">{REACH_WORDS.unannounced}</p>}
             {/* Turning on failed: the switch isn't on this card, so its own Try again. */}
             {!on && save.error && (
               <div className="px-5 pb-4">
@@ -223,7 +242,7 @@ export function ConnectionsPage() {
                 <div className="text-base font-medium">{on ? (glance?.[1] ?? REACH_WORDS.emptyTitle(MAC)) : REACH_WORDS.offTitle}</div>
                 <div className="text-label text-quiet-foreground">
                   {!on ? REACH_WORDS.offHint : status.relay.on || status.tailscale_on ? REACH_WORDS.awayLine : REACH_WORDS.counted(live, devices.length)}
-                  {on && status.port !== null && status.announced === false && <span className="block">{REACH_WORDS.unannounced}</span>}
+                  {unannounced && <span className="block">{REACH_WORDS.unannounced}</span>}
                 </div>
                 <ErrorLine error={save.error} />
               </div>

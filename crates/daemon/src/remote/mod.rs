@@ -166,7 +166,7 @@ impl Remote {
                 GATEWAY.store(started.pid(), Ordering::SeqCst);
                 // Read before the lock: PowerShell takes a moment.
                 #[cfg(windows)]
-                let firewall = Some(firewall::allowed());
+                let firewall = Some(firewall::allowed().unwrap_or(false));
                 #[cfg(not(windows))]
                 let firewall = None;
                 let mut s = STATE.lock().unwrap();
@@ -239,7 +239,9 @@ pub(super) fn cli(data: &Path, args: &[String]) -> Value {
     #[cfg(windows)]
     if args.len() == 2 && args[1] == "firewall" {
         let done = firewall::allow();
-        STATE.lock().unwrap().firewall = Some(firewall::allowed());
+        if let Some(allowed) = firewall::allowed() {
+            STATE.lock().unwrap().firewall = Some(allowed);
+        }
         return match done {
             Ok(()) => serde_json::json!({"ok": true}),
             Err(e) => serde_json::json!({"ok": false, "error": e}),
@@ -249,13 +251,16 @@ pub(super) fn cli(data: &Path, args: &[String]) -> Value {
     // most every 5 s: the page asks each second, and PowerShell takes a moment.
     #[cfg(windows)]
     if args.len() == 2 && args[1] == "status" {
+        // A poll while another reads answers at once, with the last answer.
         static READ: Mutex<Option<Instant>> = Mutex::new(None);
-        let mut at = READ.lock().unwrap();
-        if at.is_none_or(|t| t.elapsed() > Duration::from_secs(5))
+        if let Ok(mut at) = READ.try_lock()
+            && at.is_none_or(|t| t.elapsed() > Duration::from_secs(5))
             && STATE.lock().unwrap().firewall.is_some()
         {
             *at = Some(Instant::now());
-            STATE.lock().unwrap().firewall = Some(firewall::allowed());
+            if let Some(allowed) = firewall::allowed() {
+                STATE.lock().unwrap().firewall = Some(allowed);
+            }
         }
     }
     let answer = pair::cli(data, args);
@@ -264,7 +269,9 @@ pub(super) fn cli(data: &Path, args: &[String]) -> Value {
     #[cfg(windows)]
     if args.len() == 2 && args[1] == "off" && answer["ok"] == true && firewall::present() {
         let done = firewall::remove();
-        STATE.lock().unwrap().firewall = Some(firewall::allowed());
+        if let Some(allowed) = firewall::allowed() {
+            STATE.lock().unwrap().firewall = Some(allowed);
+        }
         if let Err(e) = done {
             return serde_json::json!({"ok": false, "error": e});
         }

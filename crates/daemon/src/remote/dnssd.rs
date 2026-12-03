@@ -157,7 +157,6 @@ fn stop(live: Live) {
     unsafe { &*live.context }
         .withdrawing
         .store(true, Ordering::SeqCst);
-    ANNOUNCED.store(false, Ordering::SeqCst);
     // Freed only once every answer came, the registration's and the withdrawal's if it went: after
     // them no callback reaches them.
     let mut due = match unsafe { DnsServiceDeRegister(&live.request, null_mut()) } {
@@ -203,13 +202,18 @@ impl Registration {
         if let Some(live) = self.live.take() {
             stop(live);
         }
+        // Still announced while a new TXT replaces the old: Windows' answer, or a failure, says otherwise.
         self.live = start(self.port, txt).ok();
+        if self.live.is_none() {
+            ANNOUNCED.store(false, Ordering::SeqCst);
+        }
         self.live.is_some()
     }
 }
 
 impl Drop for Registration {
     fn drop(&mut self) {
+        ANNOUNCED.store(false, Ordering::SeqCst);
         if let Some(live) = self.live.take() {
             stop(live);
         }

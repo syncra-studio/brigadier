@@ -30,8 +30,9 @@ fn system(name: &str) -> PathBuf {
 /// Whether an enabled rule lets phones in to this gateway: inbound, allow, on the Private profile
 /// (or every one), for the gateway's AppContainer. Read from the rules' fields, not words shown,
 /// which are the system's language.
-/// Its output is UTF-8, as it is read, whatever the system's code page.
-pub(super) fn allowed() -> bool {
+/// Its output is UTF-8, as it is read, whatever the system's code page. None when PowerShell
+/// couldn't say: the last answer stands, so a slow or failed read never flips the page.
+pub(super) fn allowed() -> Option<bool> {
     let script = format!(
         "[Console]::OutputEncoding = New-Object Text.UTF8Encoding $false; \
          Get-NetFirewallRule -DisplayName '{RULE}' -ErrorAction SilentlyContinue | Where-Object {{ \
@@ -45,10 +46,13 @@ pub(super) fn allowed() -> bool {
             .args(["-NoProfile", "-NonInteractive", "-Command", &script])
             .output(),
     ) else {
-        return false;
+        return None;
     };
+    if !out.status.success() {
+        return None;
+    }
     let package = package.to_lowercase();
-    (String::from_utf8_lossy(&out.stdout).lines()).any(|p| p.trim().to_lowercase() == package)
+    Some((String::from_utf8_lossy(&out.stdout).lines()).any(|p| p.trim().to_lowercase() == package))
 }
 
 /// Whether a rule of Brigadier's name is there at all, enabled or not: Off takes it away even when
