@@ -1,135 +1,111 @@
-// The drawer's cross-project PR inbox uses the desktop's searches, scopes and cursors, one computer at a time.
-import { Skeleton, Spinning } from "../Loader";
+// The drawer's PR page on the phone: what needs you and where yours stand, one computer at a time; the rest is the
+// desktop's [D16]. One read per pull to refresh, the desktop's searches, one calm line when GitHub can't be read.
+import { Skeleton } from "../Loader";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { Linking, ScrollView, Text, View } from "react-native";
+import { Linking, RefreshControl, ScrollView, Text } from "react-native";
 import { useHeaderHeight } from "@react-navigation/elements";
 import type { PullRequest } from "../../../app/shared/pull-requests";
 import type { PrRow } from "../../../app/shared/pull-requests";
 import { pastedRef } from "../../../app/shared/prs";
 import { failure } from "../../../app/shared/session/run";
+import { PR_LOOK } from "../../../app/ui/src/icons";
 import { forMac } from "../compose/state";
 import { focus, macNow } from "../link";
 import { computers } from "../mac/mac";
-import { Select, Segmented } from "../kit";
-import { Card, group } from "../sheets/group";
-import { Line, st } from "../sheets/Sheet";
-import { ErrorLine } from "../thread/rows/parts";
+import { Select } from "../kit";
+import { Card, group, ListRow } from "../sheets/group";
+import { color, colorOf } from "../theme";
 import { AskPr } from "./Ask";
 import { PrDetail } from "./Detail";
-import { Action, Field } from "./parts";
-import { Reload } from "../../../app/ui/src/icons/review";
-import { pins } from "./pins";
+import { Back, calm, Field } from "./parts";
 
-type Scopes = { accounts: string[]; projects: { id: string; name: string; repos: string[] }[] };
-type Found = { prs: PrRow[]; next?: string | null; error?: string | null };
+type Found = { prs: PrRow[]; error?: string | null };
+// GitHub's review-requested covers you and your teams; merged ones are only the last few.
 const SECTIONS = [
-  { value: "authored", label: "Authored by me", query: "author:@me" },
-  { value: "review", label: "Needs my review", query: "user-review-requested:@me" },
-  { value: "team", label: "Needs my team's review", query: "review-requested:@me -user-review-requested:@me" },
-  { value: "merged", label: "Recently merged", query: "is:merged involves:@me" },
+  { value: "review", label: "Needs your review", query: "is:open review-requested:@me", max: 30 },
+  { value: "authored", label: "Yours", query: "is:open author:@me", max: 30 },
+  { value: "merged", label: "Recently merged", query: "is:merged involves:@me", max: 5 },
 ];
 
 export function PrInbox({ onChat }: { onChat: (id: string, title: string) => void }) {
   const pcs = useSyncExternalStore(computers.subscribe, computers.get);
   const [pc, setPc] = useState(macNow);
-  const under = useHeaderHeight();
-  return <ScrollView contentContainerStyle={{ padding: 20, paddingTop: under + 20, paddingBottom: 40, gap: 16 }} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>
-    {Object.keys(pcs).length > 1 ? <Select label="Computer" value={pc} options={Object.entries(pcs).map(([value, p]) => ({ value, label: p.name }))} onChange={(key) => { focus(key); setPc(key); }} /> : null}
-    <InboxBody key={pc} pc={pc} onChat={onChat} />
-  </ScrollView>;
+  const picker = Object.keys(pcs).length > 1 ? <Select label="Computer" value={pc} options={Object.entries(pcs).map(([value, p]) => ({ value, label: p.name }))} onChange={(key) => { focus(key); setPc(key); }} /> : null;
+  return <InboxBody key={pc} pc={pc} picker={picker} onChat={onChat} />;
 }
 
-function InboxBody({ pc, onChat }: { pc: string; onChat: (id: string, title: string) => void }) {
+/** A row's one word: what stops it, or nothing when nothing does. */
+function word(pr: PrRow): { words: string; tint: string } | null {
+  if (pr.state !== "open") return null;
+  if (pr.draft) return { words: "Draft", tint: color.mutedForeground };
+  if (pr.checks === "failure" || pr.checks === "error") return { words: "Failing", tint: color.destructive };
+  if (pr.checks === "pending" || pr.checks === "expected") return { words: "Running", tint: color.mutedForeground };
+  return null;
+}
+
+function InboxBody({ pc, picker, onChat }: { pc: string; picker: React.ReactNode; onChat: (id: string, title: string) => void }) {
   const { run } = forMac(pc);
-  const [scopes, setScopes] = useState<Scopes | null>(null);
-  const [picked, setState] = useState("open");
-  const [show, setShow] = useState("all");
-  // Merged PRs live under Closed, so Recently merged reads as Closed; Open leaves it.
-  const state = show === "merged" ? "closed" : picked;
-  const pickState = (next: string) => (setState(next), next === "open" && show === "merged" && setShow("all"));
-  const [project, setProject] = useState("");
-  const [account, setAccount] = useState("");
+  const under = useHeaderHeight();
   const [words, setWords] = useState("");
-  const [found, setFound] = useState<Record<string, Found>>({});
+  const [found, setFound] = useState<Record<string, Found> | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [tick, setTick] = useState(0);
   const [target, setTarget] = useState<string | null>(null);
   const [asking, setAsking] = useState<PullRequest | null>(null);
-  const savedPins = useSyncExternalStore(pins.subscribe, pins.get)[pc] ?? [];
   const serial = useRef(0);
-  useEffect(() => { let live = true; void run(["host", "@", "scopes"]).then((r) => live && (r.ok ? setScopes({ accounts: r.accounts, projects: r.projects }) : setError(failure(r)))); return () => void (live = false); }, [pc, tick]);
-  const scope = scopes?.projects.find((p) => p.id === project);
-  const repos = scope?.repos.map((r) => `repo:${r}`).join(" ") ?? "";
-  const sections = words.trim() && (show === "all" || show === "pinned") ? [{ value: "found", label: "Found", query: "involves:@me" }] : SECTIONS.filter((s) => (s.value !== "merged" || state === "closed") && (show === "all" || show === s.value));
-  const queries = sections.map((s) => [s.value === "merged" ? "" : state === "closed" ? "is:closed is:unmerged" : "is:open", s.query, repos, words.trim()].filter(Boolean).join(" "));
-  const key = JSON.stringify([queries, account, scope?.repos]);
-  useEffect(() => setFound({}), [key]);
+  const sought = words.trim();
+  const sections = sought ? [{ value: "found", label: "Found", query: `involves:@me ${sought}`, max: 30 }] : SECTIONS;
+  const key = JSON.stringify(sections.map((s) => s.query));
   useEffect(() => {
     const at = ++serial.current;
-    setError(null);
-    setBusy(false);
-    if (!scopes || show === "pinned" && !words.trim() || scope && !scope.repos.length) return;
     let live = true;
     const timer = setTimeout(() => {
       setBusy(true);
-      void run(["host", "@", "search", ...queries, ...(account ? ["--as", account] : [])]).then((r) => {
+      void run(["host", "@", "search", ...sections.map((s) => s.query)]).then((r) => {
         if (!live || at !== serial.current) return;
         setBusy(false);
         if (!r.ok) return setError(failure(r));
-        setFound(Object.fromEntries(sections.map((s, i) => [s.value, r.found?.[i] ?? { prs: [] }])));
+        const next: Record<string, Found> = Object.fromEntries(sections.map((s, i) => [s.value, r.found?.[i] ?? { prs: [] }]));
+        setFound(next);
+        // Every section is one read: its one why is the page's.
+        setError(Object.values(next).find((f) => f.error)?.error ?? null);
       });
-    }, words.trim() ? 350 : 0);
+    }, sought ? 350 : 0);
     return () => { live = false; clearTimeout(timer); };
-  }, [key, tick, Boolean(scopes)]);
-  const more = async (section: string, query: string) => {
-    const after = found[section]?.next;
-    if (!after) return;
-    setBusy(true);
-    const at = serial.current;
-    const r = await run(["host", "@", "search", query, "--after", after, ...(account ? ["--as", account] : [])]);
-    if (at !== serial.current) return;
-    setBusy(false);
-    if (!r.ok) return setError(failure(r));
-    const next: Found | undefined = r.found?.[0];
-    if (!next || next.error) return setError(next?.error ?? "Nothing more came back.");
-    setFound((old) => ({ ...old, [section]: { ...next, prs: [...(old[section]?.prs ?? []), ...(next.prs ?? [])] } }));
-  };
-  const waiting = busy || (!scopes && !error);
+  }, [key, tick]);
   const seen = new Set<string>();
   const row = (pr: PrRow) => {
     if (seen.has(pr.ref)) return null;
     seen.add(pr.ref);
-    return <Line key={pr.ref} onPressIn={() => void run(["host", "@", "view", pr.ref])} onPress={() => setTarget(pr.ref)} end={<Text style={st.muted}>{pr.draft ? "Draft" : pr.state}</Text>}><Text style={st.lineText}>{pr.title}</Text><Text style={st.note}>{pr.ref} · {pr.author ?? ""}{pr.checks ? ` · Checks ${pr.checks}` : ""}</Text></Line>;
+    const look = PR_LOOK[pr.state === "open" && pr.draft ? "draft" : pr.state] ?? PR_LOOK.open;
+    const end = word(pr);
+    const repo = pr.ref.split("#")[0].split("/").pop();
+    return <ListRow key={pr.ref} label={pr.title} icon={<look.Icon width={17} height={17} color={colorOf(look.tint.replace("text-", ""))} />} title={pr.title}
+      line={[`${repo} #${pr.number}`, pr.author].filter(Boolean).join(" · ")}
+      end={end ? <Text style={{ fontSize: 15, color: end.tint }}>{end.words}</Text> : null}
+      onPress={() => setTarget(pr.ref)} />;
   };
-  if (asking) return <AskPr pr={asking} onOpen={onChat} onCancel={() => setAsking(null)} />;
-  if (target) return <>
-    <Action title="All pull requests" onPress={() => setTarget(null)} />
-    <PrDetail key={target} id="@" target={target} onUrl={(url) => void Linking.openURL(url)} onAsk={setAsking} />
-  </>;
-  return <>
-    <Segmented label="Pull request state" value={state} options={[{ value: "open", label: "Open" }, { value: "closed", label: "Closed" }]} onChange={pickState} />
-    <Field label="Search or paste a pull request link" value={words} onChange={setWords} />
-    {pastedRef(words) ? <Action title="Open pull request" onPress={() => setTarget(pastedRef(words))} /> : null}
-    <Select label="Show pull requests" value={show} options={[{ value: "all", label: "Everything" }, { value: "pinned", label: "Pinned" }, ...SECTIONS]} onChange={setShow} />
-    <View style={{ flexDirection: "row", gap: 12 }}>
-      <Select label="Project" value={project} options={[{ value: "", label: "All projects" }, ...(scopes?.projects ?? []).map((p) => ({ value: p.id, label: p.name }))]} onChange={setProject} />
-      <Select label="Account" value={account} options={[{ value: "", label: "All accounts" }, ...(scopes?.accounts ?? []).map((a) => ({ value: a, label: a }))]} onChange={setAccount} />
-    </View>
-    <Action title={busy ? "Checking…" : "Check again"} Icon={Reload} disabled={busy} onPress={() => setTick((n) => n + 1)} />
-    <ErrorLine error={error} xs />
-    {waiting && (Object.keys(found).length ? <Spinning words="Checking…" /> : <Skeleton words="Reading pull requests…" />)}
-    {!words.trim() && (show === "all" || show === "pinned") ? <>
-      <Text style={group.heading}>Pinned</Text>
-      <Card>{savedPins.filter((p) => (p.state !== "open") === (state === "closed") && (!scope || scope.repos.includes(p.ref.split("#")[0].split("/").slice(1).join("/")))).map(row)}</Card>
-      {!savedPins.length ? <Text style={st.muted}>No pinned pull requests.</Text> : null}
-    </> : null}
-    {sections.map((s, i) => <View key={s.value} style={{ gap: 12 }}>
-      <Text style={st.heading}>{s.label}</Text>
-      <ErrorLine error={found[s.value]?.error ?? null} xs />
-      <Card>{found[s.value]?.prs?.map(row)}</Card>
-      {!busy && found[s.value]?.prs?.length === 0 ? <Text style={st.muted}>No pull requests.</Text> : null}
-      {found[s.value]?.next ? <Action title="Load more" disabled={busy} onPress={() => void more(s.value, queries[i])} /> : null}
-    </View>)}
-  </>;
+  const shown = sections.map((s) => ({ ...s, prs: (found?.[s.value]?.prs ?? []).slice(0, s.max) })).filter((s) => s.prs.length);
+  const pasted = pastedRef(words);
+  return <ScrollView contentContainerStyle={{ padding: 20, paddingTop: under + 20, paddingBottom: 40, gap: 16 }} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets
+    refreshControl={target || asking ? undefined : <RefreshControl refreshing={busy && found !== null} onRefresh={() => setTick((n) => n + 1)} tintColor={color.mutedForeground} />}>
+    {asking ? <AskPr pr={asking} onOpen={onChat} onCancel={() => setAsking(null)} /> : target ? <>
+      <Back title="Pull requests" onPress={() => setTarget(null)} />
+      <PrDetail key={target} id="@" target={target} onUrl={(url) => void Linking.openURL(url)} onAsk={setAsking} />
+    </> : <>
+      {picker}
+      <Field label="Search or paste a link" value={words} onChange={setWords} />
+      {error ? <Text style={group.detail}>{calm(error, shown.length > 0)}</Text> : null}
+      {pasted ? <Card><ListRow title="Open this pull request" line={pasted} onPress={() => setTarget(pasted)} /></Card> : null}
+      {!found && !error ? <Skeleton words="Reading pull requests…" /> : null}
+      {shown.map((s) => <Section key={s.value} label={s.label}>{s.prs.map(row)}</Section>)}
+      {found && !shown.length && !error && !busy ? <Text style={group.empty}>{sought ? "No pull requests found." : "Nothing needs you right now."}</Text> : null}
+    </>}
+  </ScrollView>;
 }
+
+const Section = ({ label, children }: { label: string; children: React.ReactNode }) => <>
+  <Text style={group.heading}>{label}</Text>
+  <Card>{children}</Card>
+</>;

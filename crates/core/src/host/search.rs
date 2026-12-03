@@ -120,7 +120,8 @@ impl Pr {
         self.search_as(&gh, repo, &scope, queries, after, many_hosts)
     }
 
-    /// Every query in one GraphQL read as `gh`, each under `scope`.
+    /// Every query as `gh`, each under `scope`: one GraphQL read each, side by side, since GitHub
+    /// ends a read past ten seconds with a 502 and four searches in one came close.
     fn search_as(
         &self,
         gh: &Gh,
@@ -133,33 +134,45 @@ impl Pr {
         let from = after
             .map(|a| format!(", after: {}", json!(a)))
             .unwrap_or_default();
-        let (mut vars, mut declared, mut asks) = (Vec::new(), Vec::new(), String::new());
         let cursors = if many_hosts { "edges { cursor }" } else { "" };
-        for (i, query) in queries.iter().enumerate() {
-            let sort = if query.contains("sort:") {
-                ""
-            } else {
-                " sort:updated-desc"
-            };
-            vars.push((format!("q{i}"), format!("{scope} {query}{sort}")));
-            declared.push(format!("$q{i}: String!"));
-            asks.push_str(&format!(" l{i}: search(query: $q{i}, type: ISSUE, first: {PAGE}{from}) {{ pageInfo {{ endCursor hasNextPage }} {cursors} nodes {{ ...R }} }}"));
-        }
         let counts = if many_hosts {
             "comments { totalCount } reactions { totalCount } reactionGroups { content users { totalCount } }"
         } else {
             ""
         };
         let ask = format!(
-            "query({}) {{{asks} }} fragment R on PullRequest {{ {ROW} {counts} }}",
-            declared.join(", ")
+            "query($q: String!) {{ l: search(query: $q, type: ISSUE, first: {PAGE}{from}) {{ pageInfo {{ endCursor hasNextPage }} {cursors} nodes {{ ...R }} }} }} fragment R on PullRequest {{ {ROW} {counts} }}"
         );
-        let pairs: Vec<(&str, &str)> = vars.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
-        let read = graphql(gh, repo, &ask, &pairs);
-        if let Ok((data, _)) = &read {
-            super::avatars::keep(&self.avatars, data);
+        let reads: Vec<_> = std::thread::scope(|threads| {
+            let asks: Vec<_> = (queries.iter())
+                .map(|query| {
+                    let sort = if query.contains("sort:") {
+                        ""
+                    } else {
+                        " sort:updated-desc"
+                    };
+                    let words = format!("{scope} {query}{sort}");
+                    let ask = &ask;
+                    threads.spawn(move || graphql(gh, repo, ask, &[("q", &words)]))
+                })
+                .collect();
+            (asks.into_iter())
+                .map(|read| {
+                    read.join()
+                        .unwrap_or_else(|_| Err("The search stopped.".into()))
+                })
+                .collect()
+        });
+        // Any query unread fails the whole read, as one request did, so the rows kept stay.
+        let (mut data, mut why) = (json!({}), Vec::new());
+        for (i, read) in reads.into_iter().enumerate() {
+            let (mut one, partial) = read?;
+            super::avatars::keep(&self.avatars, &one);
+            why.extend(partial);
+            data[format!("l{i}")] = one["l"].take();
         }
-        read
+        why.dedup();
+        Ok((data, (!why.is_empty()).then(|| why.join("\n"))))
     }
 
     fn search_hosts(

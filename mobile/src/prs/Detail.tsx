@@ -1,57 +1,48 @@
-// The PR page and session sheet share the same host read, actions and content.
+// The PR page and session sheet share the same host read: on the phone, where it stands, the one or two things to do
+// about it, and what was said; edits, reviewers, files and the rest are the desktop's [D16].
 import { Skeleton } from "../Loader";
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Text, View } from "react-native";
 import { confirm } from "../ask";
-import type { PullRequest } from "../../../app/shared/pull-requests";
-import type { PrRow } from "../../../app/shared/pull-requests";
-import { STATE_WORDS } from "../../../app/shared/prs";
+import type { PrStatus, PullRequest } from "../../../app/shared/pull-requests";
 import { failure } from "../../../app/shared/session/run";
 import { signed } from "../act/act";
+import { DialogButton } from "../Button";
 import { forMac } from "../compose/state";
-import { macNow } from "../link";
-import { Select, Segmented } from "../kit";
-import { Card, group } from "../sheets/group";
+import { Card, group, ListRow } from "../sheets/group";
 import { st } from "../sheets/Sheet";
+import { color, colorOf } from "../theme";
 import { Markdown } from "../thread/Markdown";
-import { ErrorLine } from "../thread/rows/parts";
-import { CI } from "./CI";
-import { Conversation, Reactions } from "./Conversation";
-import { PrFiles } from "./Files";
-import { Action, type Act, Field, Writer } from "./parts";
-import { Reload } from "../../../app/ui/src/icons/review";
-import { pins, refreshPin, togglePin } from "./pins";
+import { Action, calm, Writer } from "./parts";
 
-const METHODS = [{ value: "squash", label: "Squash" }, { value: "merge", label: "Merge commit" }, { value: "rebase", label: "Do not squash" }];
+/** Where it stands, in a few words, as Rust ranks it [D1017]. */
+function standing(pr: PullRequest): { words: string; tint: string } {
+  const failed = pr.blockers?.failedChecks ?? pr.checks.filter((c) => c.state === "failed").length;
+  const words: Record<PrStatus, string> = {
+    merged: "Merged", closed: "Closed", draft: "Draft", ready: "Ready to merge", review_needed: "Waiting for review",
+    checks_failed: failed === 1 ? "1 check failing" : `${failed} checks failing`, checks_running: "Checks running",
+    changes_requested: `Changes requested${pr.blockers?.changesBy.length ? ` by ${pr.blockers.changesBy.join(", ")}` : ""}`,
+    conflicts: "Has conflicts",
+  };
+  const tint = pr.status === "merged" ? colorOf("pr-purple") : pr.status === "ready" ? color.success : ["checks_failed", "conflicts", "changes_requested", "closed"].includes(pr.status) ? color.destructive : color.mutedForeground;
+  return { words: words[pr.status] ?? pr.status, tint };
+}
+
 export function PrDetail({ id, target, onUrl, onAsk, onDetached }: { id: string; target: string; onDetached?: () => void; onUrl: (url: string) => void; onAsk: (pr: PullRequest) => void }) {
   const { run } = forMac();
   const [pr, setPr] = useState<PullRequest | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [reading, setReading] = useState(false);
   const [fresh, setFresh] = useState(false);
-  const [tab, setTab] = useState("summary");
-  const [mode, setMode] = useState("");
-  const [title, setTitle] = useState("");
-  const [method, setMethod] = useState("squash");
-  const [decision, setDecision] = useState("comment");
-  const [tick, setTick] = useState(0);
   const reads = useRef(0);
-  const savedPins = useSyncExternalStore(pins.subscribe, pins.get);
-  const pinned = savedPins[macNow()]?.some((p) => p.ref === target) ?? false;
   const read = async () => {
     const at = ++reads.current;
-    setReading(true);
     const r = await run(["host", id, "view", target]);
     if (at !== reads.current) return;
-    setReading(false);
     setFresh(Boolean(r.ok && r.pr && !r.pr.problem));
     if (!r.ok || !r.pr) return setError(failure(r));
     setPr(r.pr);
     setError(r.pr.problem ?? null);
-    try {
-      refreshPin({ ref: target, number: r.pr.number, title: r.pr.title, url: r.pr.url, state: r.pr.state === "draft" ? "open" : r.pr.state, draft: r.pr.state === "draft" });
-    } catch { setError("Couldn't update this pin."); }
   };
   useEffect(() => {
     let live = true;
@@ -60,102 +51,51 @@ export function PrDetail({ id, target, onUrl, onAsk, onDetached }: { id: string;
     const timer = setInterval(() => void read(), 30_000);
     return () => { live = false; reads.current++; clearInterval(timer); };
   }, [id, target]);
-  const act: Act = async (verb, ...rest) => {
+  const act = async (verb: string, ...rest: string[]) => {
     if (busy || !fresh) return false;
     setBusy(true);
     setError(null);
     const r = await signed(["host", id, verb, target, ...rest]);
     setBusy(false);
     if (!r.ok) { setError(failure(r)); return false; }
-    setTick((n) => n + 1);
     await read();
     return true;
   };
-  const off = busy || reading || !fresh;
-  const options = [{ value: "", label: "Actions" }, { value: "review", label: "Submit review" },
-    ...(pr?.canEdit ? [{ value: "title", label: "Edit title" }, { value: "body", label: "Edit description" }] : []),
-    ...(pr?.state === "open" ? [{ value: "merge", label: "Merge…" }, { value: "automerge", label: pr.autoMerge ? "Disable auto-merge" : "Enable auto-merge" }, ...(pr.canEdit ? [{ value: "draft", label: "Convert to draft" }, { value: "close", label: "Close pull request" }] : [])] : []),
-    ...(pr?.state === "draft" && pr.canEdit ? [{ value: "ready", label: "Mark ready" }, { value: "close", label: "Close pull request" }] : []),
-    ...(pr?.state === "closed" && pr.canEdit ? [{ value: "reopen", label: "Reopen pull request" }] : []),
-    ...(id !== "@" ? [{ value: "detach", label: "Detach from this chat" }] : []),
-  ];
-  const choose = (value: string) => {
-    if (["title", "body", "merge", "review"].includes(value)) {
-      setMode(value);
-      setTitle(pr?.title ?? "");
-      setDecision(pr?.authored ? "comment" : "approve");
-    } else if (value === "automerge") {
-      if (pr?.autoMerge) void act("automerge", "off");
-      else setMode("automerge");
-    } else if (value) void act(value).then((ok) => ok && value === "detach" && onDetached?.());
-  };
-  const blocked = !pr || pr.state !== "open" || pr.checks.some((c) => c.state === "failed" || c.state === "running") || Boolean(pr.blockers?.conflicts) || ["dirty", "blocked", "unknown"].includes(pr.mergeState ?? "unknown");
-  return <View style={{ gap: 16 }}>
-    <ErrorLine error={error} xs />
-    {!pr ? (!error && <Skeleton />) : <>
-      <Text style={st.heading}>{pr.title}</Text>
-      <Text style={st.muted}>#{pr.number} · {STATE_WORDS[pr.state] ?? pr.state} · {pr.openedBy} · {pr.branch} → {pr.base}</Text>
-      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 16 }}>
-        <Action title={reading ? "Checking…" : "Check again"} Icon={Reload} disabled={busy || reading} onPress={() => void read()} />
-        <Action title={pinned ? "Unpin" : "Pin"} onPress={() => {
-          const row: PrRow = { ref: target, number: pr.number, title: pr.title, url: pr.url, state: pr.state === "draft" ? "open" : pr.state, draft: pr.state === "draft" };
-          try { togglePin(row); } catch { setError("Couldn't save this pin."); }
-        }} />
-        <Action title={`Open on ${pr.host}`} onPress={() => onUrl(pr.url)} />
-        <Action title="Ask in chat" onPress={() => onAsk(pr)} />
-      </View>
-      <Select label="Pull request actions" value={mode} options={options} disabled={off} onChange={choose} />
-      {mode ? <View style={{ gap: 12 }}>
-        <Action title="Back to pull request" disabled={busy} onPress={() => setMode("")} />
-        {mode === "title" ? <><Field label="Title" value={title} onChange={setTitle} disabled={off} /><Action title="Save title" disabled={off || !title.trim()} onPress={() => void act("edit", "--title", title.trim()).then((ok) => ok && setMode(""))} /></> : null}
-        {mode === "body" ? <Writer label="Save description" initial={pr.body ?? ""} busy={off} optional onSend={async (text) => { const ok = await act("edit", "--body", "--text", text); if (ok) setMode(""); return ok; }} /> : null}
-        {mode === "merge" || mode === "automerge" ? <>
-          <Select label="Merge method" value={method} options={METHODS} onChange={setMethod} disabled={off} />
-          <Text style={st.muted}>{mode === "merge" ? `Merges only the displayed head ${pr.head.slice(0, 7)}. ${blocked ? "Wait for passing checks and resolve blockers before merging." : ""}` : "The host merges automatically when its requirements pass."}</Text>
-          <Action title={mode === "merge" ? "Confirm merge" : "Enable auto-merge"} disabled={off || (mode === "merge" && blocked)} onPress={() => void (mode === "merge" ? act("merge", method, "--head", pr.head) : act("automerge", "on", method)).then((ok) => ok && setMode(""))} />
-        </> : null}
-        {mode === "review" ? <>
-          {pr.pending?.count ? <Text style={st.muted}>{pr.pending.count} pending comments, visible to you until submitted.</Text> : null}
-          <Select label="Review decision" value={decision} options={[...(!pr.authored ? [{ value: "approve", label: "Approve" }, { value: "changes", label: "Request changes" }] : []), { value: "comment", label: "Comment" }]} disabled={off} onChange={setDecision} />
-          <Writer label="Submit review" busy={off} optional={decision === "approve"} onSend={async (text) => { const ok = await act("review", decision, "--text", text); if (ok) setMode(""); return ok; }} />
-          {pr.pending ? <Action title="Discard pending review" disabled={off} onPress={() => void confirm({ title: "Discard review?", body: "Permanently deletes every pending comment.", confirm: "Discard review", destructive: true }).then((ok) => ok && void act("review-discard").then((done) => done && setMode("")))} /> : null}
-        </> : null}
-      </View> : <>
-        <Segmented label="Pull request content" value={tab} options={[{ value: "summary", label: "Summary" }, { value: "files", label: "Files" }, { value: "ci", label: "Checks" }]} onChange={setTab} />
-        {tab === "summary" ? <>
-          <Markdown text={pr.body ?? "No description provided."} keep={`${target}:body`} />
-          {pr.node ? <Reactions subject={pr.node} reactions={pr.reactions} act={act} busy={off} /> : null}
-          <Reviewers id={id} target={target} pr={pr} act={act} busy={off} />
-          <Conversation pr={pr} act={act} busy={off} />
-        </> : tab === "files" ? <PrFiles id={id} target={target} head={pr.head} tick={tick} onChanged={() => void read()} /> : <>
-          {pr.checks.map((c) => <Text key={c.id} style={st.muted}>{c.name} · {c.state}</Text>)}
-          <CI id={id} target={target} branch={pr.branch} />
-        </>}
-      </>}
-    </>}
-    {!pr && error ? <Action title="Try again" onPress={() => void read()} /> : null}
+  if (!pr) return <View style={{ gap: 16 }}>
+    {error ? <><Text style={group.detail}>{calm(error, false)}</Text><Action title="Try again" onPress={() => void read()} /></> : <Skeleton />}
   </View>;
-}
-
-function Reviewers({ id, target, pr, act, busy }: { id: string; target: string; pr: PullRequest; act: Act; busy: boolean }) {
-  const { run } = forMac();
-  const [users, setUsers] = useState<{ login: string; name: string | null }[]>([]);
-  const [login, setLogin] = useState("");
-  useEffect(() => {
-    if (!login.trim()) return void setUsers([]);
-    let live = true;
-    const timer = setTimeout(() => void run(["host", id, "users", target, login.trim()]).then((r) => live && setUsers(r.ok ? r.users : [])), 250);
-    return () => { live = false; clearTimeout(timer); };
-  }, [id, target, login]);
-  return <View style={{ gap: 8 }}>
-    <Text style={group.heading}>Reviewers</Text>
-    {pr.reviewers.map((r) => <Card key={r.login}><View style={{ paddingHorizontal: 12, paddingVertical: 8 }}>
-      <Text style={st.muted}>{r.login} · {r.state}</Text>
-      {pr.canEdit ? <View style={{ flexDirection: "row", gap: 16 }}>
-        <Action title="Re-request" disabled={busy} onPress={() => void act("reviewers", "rerequest", r.login)} />
-        <Action title="Remove" disabled={busy} onPress={() => void act("reviewers", "remove", r.login)} />
-      </View> : null}
+  const off = busy || !fresh;
+  const now = standing(pr);
+  const mergeable = pr.state === "open" && pr.status === "ready" && !pr.blockers && !["dirty", "blocked", "unknown"].includes(pr.mergeState ?? "unknown");
+  const approvable = pr.state === "open" && !pr.authored && !pr.reviewers.some((r) => r.login === pr.viewer && r.state === "approved");
+  const unfinished = pr.checks.filter((c) => c.state === "failed" || c.state === "running");
+  const merge = () => void confirm({ title: `Squash and merge #${pr.number}?`, body: `It lands in ${pr.base} as one commit.`, confirm: "Squash and merge" }).then((ok) => ok && act("merge", "squash", "--head", pr.head));
+  return <View style={{ gap: 16 }}>
+    <View style={{ gap: 6 }}>
+      <Text style={{ fontSize: 22, lineHeight: 28, fontWeight: "700", color: color.foreground }}>{pr.title}</Text>
+      <Text style={group.detail}>{[`${pr.repo?.split("/").pop() ?? ""} #${pr.number}`, pr.openedBy].join(" · ")}</Text>
+      <Text style={{ fontSize: 17, fontWeight: "600", color: now.tint }}>{now.words}</Text>
+    </View>
+    {error ? <Text style={group.detail}>{calm(error, true)}</Text> : null}
+    {mergeable || approvable ? <View style={{ gap: 8 }}>
+      {mergeable ? <DialogButton title="Squash and merge" size="lg" busy={busy} disabled={off} onPress={merge} /> : null}
+      {approvable ? <DialogButton title="Approve" size="lg" variant={mergeable ? "secondary" : "default"} busy={busy && !mergeable} disabled={off} onPress={() => void act("review", "approve", "--text", "")} /> : null}
+    </View> : null}
+    <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 12 }}>
+      <Action title={`Open on ${pr.host}`} onPress={() => onUrl(pr.url)} />
+      <Action title="Ask in chat" onPress={() => onAsk(pr)} />
+      {id !== "@" ? <Action title="Detach from this chat" disabled={off} onPress={() => void act("detach").then((ok) => ok && onDetached?.())} /> : null}
+    </View>
+    {unfinished.length ? <>
+      <Text style={group.heading}>Checks</Text>
+      <Card>{unfinished.map((c) => <ListRow key={c.id} title={c.name} line={c.state === "failed" ? "Failed" : "Running"} tone={c.state === "failed" ? color.destructive : undefined} onPress={c.url ? () => onUrl(c.url!) : undefined} />)}</Card>
+    </> : null}
+    {pr.body?.trim() ? <Markdown text={pr.body} keep={`${target}:body`} /> : <Text style={group.detail}>No description.</Text>}
+    {pr.comments.filter((c) => !c.minimized && !c.bot && !c.pending).map((c) => <Card key={c.id}><View style={{ padding: 12, gap: 6 }}>
+      <Text style={st.heading}>{c.author}</Text>
+      {c.path ? <Text style={st.note}>{c.path}{c.line ? `:${c.line}` : ""}</Text> : null}
+      <Markdown text={c.body} keep={`${target}:${c.id}`} />
     </View></Card>)}
-    {pr.canEdit ? <><Field label="Reviewer login or team" value={login} onChange={setLogin} disabled={busy} />{users.filter((user) => user.login !== pr.openedBy && !pr.reviewers.some((r) => r.login === user.login)).slice(0, 10).map((user) => <Action key={user.login} title={`Request ${user.login}${user.name ? ` · ${user.name}` : ""}`} disabled={busy} onPress={() => void act("reviewers", "add", user.login).then((ok) => ok && setLogin(""))} />)}<Action title="Request review" disabled={busy || !login.trim()} onPress={() => void act("reviewers", "add", login.trim()).then((ok) => ok && setLogin(""))} /></> : null}
+    {pr.state === "open" || pr.state === "draft" ? <Writer label="Comment" busy={off} onSend={(text) => act("comment", "--text", text)} /> : null}
   </View>;
 }

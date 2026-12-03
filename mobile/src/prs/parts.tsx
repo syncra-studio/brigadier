@@ -1,10 +1,12 @@
 // The phone's PR controls use the same card, field and button kit as its other sheets.
 import { type ComponentProps, useState } from "react";
-import { View } from "react-native";
+import { Pressable, Text, View } from "react-native";
 import { Input } from "../kit";
 import type { Frame } from "../../../app/shared/client";
 import { DialogButton } from "../Button";
-import { space } from "../theme";
+import { color, opacity, space } from "../theme";
+import { ChevronLeft } from "../../../app/ui/src/icons";
+import { group } from "../sheets/group";
 
 export type Act = (verb: string, ...rest: string[]) => Promise<boolean>;
 export type Read = (args: string[]) => Promise<Frame>;
@@ -26,4 +28,18 @@ export function Writer({ label, initial = "", busy, optional, onSend, onCancel }
       <DialogButton title={label} busy={busy} disabled={!optional && !text.trim()} onPress={() => void onSend(text).then((ok) => ok && setText(""))} />
     </View>
   </View>;
+}
+
+/** The way back from a PR, as a sheet's ‹. */
+export function Back({ title, onPress }: { title: string; onPress: () => void }) {
+  return <Pressable accessibilityRole="button" onPress={onPress} style={({ pressed }) => [group.back, pressed && { opacity: opacity.dialogClose }]}>
+    <ChevronLeft width={17} height={17} color={color.link} />
+    <Text style={group.backText}>{title}</Text>
+  </Pressable>;
+}
+
+/** A read that failed, as one quiet line: GitHub or the network not answering reads as that, anything else as itself. */
+export function calm(error: string, kept: boolean) {
+  const away = /HTTP 5\d\d|timed? ?out|could not resolve|connection|network|offline/i.test(error);
+  return `${away ? "GitHub isn't answering right now." : error.split("\n")[0]} ${kept ? "Showing the last read; pull down to try again." : "Pull down to try again."}`;
 }
