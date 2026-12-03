@@ -2,10 +2,11 @@
 // (settings/pages.ts) that mean something away from the Mac, each a native page over the last, Back to it, Done to
 // leave; and each project's settings. The sheet's bar is iOS 26's: round glass Back and Close, the page's title between. With Settings and accounts off for this iPhone (Settings › Connections, on the
 // Mac only) none is read. Not here: Connections itself (pairing and the powers stay the Mac's), Keyboard shortcuts (no
-// keyboard), Import Browser Data (other browsers on the Mac), and Archived (the sessions list's own dock).
+// keyboard), Import Browser Data (other browsers on the Mac), Archived (the sessions list's own dock), and
+// Routing, Plugins and Storage (set up on the computer).
 import { pick } from "../ask";
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useState, useSyncExternalStore } from "react";
-import { Branch, ChevronUpDown, Cursor, Folder, Globe, Plugin, RobotHead, SettingsCog, Shuffle, Storage as StorageIcon } from "../../../app/ui/src/icons";
+import { Branch, ChevronUpDown, Cursor, Folder, Globe, RobotHead, SettingsCog } from "../../../app/ui/src/icons";
 import { SettingsSlider } from "../../../app/ui/src/icons/sidebar";
 import { Lock } from "../../../app/ui/src/icons/browser";
 import { Platform, Pressable, StyleSheet, View } from "react-native";
@@ -16,9 +17,6 @@ import { refusal } from "../powers/powers";
 import { color } from "../theme";
 import { Browser, ComputerUse, Configuration, General, Git } from "./General";
 import { Project, Projects } from "./Projects";
-import { Storage } from "./Storage";
-import { Plugins } from "./Plugins";
-import { Routing, RoutingJob } from "./Routing";
 import { Chevron, Page, PageTitle, Pushed, Row, Section, st, Toggle } from "./parts";
 import { faceId, requireFaceId, requireWords } from "../Lock";
 import { Agent, forget, Providers, reload, useProviders } from "./Providers";
@@ -36,7 +34,7 @@ import { Skeleton } from "../Loader";
 import { ComputerArt } from "../mac/Computer";
 import { showing } from "../lists/Sessions";
 
-export type At = { page: "home" | "general" | "configuration" | "providers" | "plugins" | "routing" | "git" | "computerUse" | "browser" | "storage" | "projects" } | { page: "agent"; name: string } | { page: "project"; id: string } | { page: "job"; name: string };
+export type At = { page: "home" | "general" | "configuration" | "providers" | "git" | "computerUse" | "browser" | "projects" } | { page: "agent"; name: string } | { page: "project"; id: string };
 export type Go = (at: At) => void;
 
 /** iOS Settings' order [D52]: the most used first, the rarely used lower, each group under a small heading [D122]. */
@@ -48,15 +46,12 @@ const GROUPS = [
     { page: "projects", label: "Projects", Icon: Folder },
   ],
   [
-    { page: "routing", label: "Routing", Icon: Shuffle },
-    { page: "plugins", label: "Plugins", Icon: Plugin },
     { page: "configuration", label: "Configuration", Icon: SettingsSlider },
     { page: "git", label: "Git", Icon: Branch },
   ],
   [
     { page: "computerUse", label: "Computer use", Icon: Cursor },
     { page: "browser", label: "Browser", Icon: Globe },
-    { page: "storage", label: "Storage", Icon: StorageIcon },
   ],
 ] as const;
 /** The pages the computer signed in to has: computer use is macOS's alone, as on the desktop [D146]. */
@@ -98,13 +93,9 @@ export function Settings({ computers, at = { page: "home" }, inner, go }: { comp
         {at.page === "configuration" ? <Configuration /> : null}
         {at.page === "providers" ? <Providers go={go} /> : null}
         {at.page === "agent" ? <Agent name={at.name} /> : null}
-        {at.page === "plugins" ? <Plugins /> : null}
-        {at.page === "routing" ? <Routing go={go} /> : null}
-        {at.page === "job" ? <RoutingJob name={at.name} /> : null}
         {at.page === "git" ? <Git /> : null}
         {at.page === "computerUse" ? <ComputerUse /> : null}
         {at.page === "browser" ? <Browser /> : null}
-        {at.page === "storage" ? <Storage /> : null}
         {at.page === "projects" ? <Projects go={go} /> : null}
         {at.page === "project" ? <Project id={at.id} /> : null}
         </PageTitle.Provider>
