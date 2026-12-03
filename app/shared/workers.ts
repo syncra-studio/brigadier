@@ -80,10 +80,16 @@ const SUBAGENT_STATES: Record<Progress, [WorkerStateKind, string]> = {
   cancelled: ["stopped", "Stopped"],
 };
 
+/** The step a subagent is at: the last one still going or held, of those run side by side, else its last. */
+function liveStep(log: readonly Item[] | undefined) {
+  const tools = log?.filter((item) => item.kind === "tool");
+  return tools?.findLast((tool) => tool.progress === "running" || tool.progress === "pending") ?? tools?.at(-1);
+}
+
 /** A subagent's live step: its log's last step, as the thread's row for it reads ("Reading blocks.ts", "Ran: build it"). */
 function lastStep(log: readonly Item[] | undefined): string | undefined {
-  const step = log?.findLast((item) => item.kind === "tool");
-  if (step?.kind !== "tool") return undefined;
+  const step = liveStep(log);
+  if (!step) return undefined;
   const kind = step.step ?? "other";
   const object = toolObject(kind, step.name, step.input, step.server);
   const command = kind === "run" || Boolean(step.command);
@@ -98,6 +104,8 @@ function lastStep(log: readonly Item[] | undefined): string | undefined {
 
 /** A subagent's row as a worker: its row's id (its glyph never changes as its own id comes in), its task as its name [D78, D115]. */
 export function subagentOf(item: Extract<Item, { kind: "childAgent" }>) {
-  const [kind, word] = SUBAGENT_STATES[item.progress];
+  // One at work whose step is held for an approval waits, as its row's step says.
+  const held = item.progress === "running" && liveStep(item.log)?.progress === "pending";
+  const [kind, word] = SUBAGENT_STATES[held ? "pending" : item.progress];
   return { id: item.id, name: item.title || "A subagent", kind, word, startedAt: item.startedAt ?? 0, lastAt: item.endedAt ?? undefined, now: lastStep(item.log) };
 }

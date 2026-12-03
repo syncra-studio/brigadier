@@ -254,8 +254,10 @@ export function ComputerRow({ id, chat, use }: { id: string; chat: string; use: 
   );
 }
 
-/** "2 workers working · 1 waiting · 1 paused · 2 subagents working": each kind's first count names it, zeros are left out. */
-export function stripWords(workers: readonly Worker[], subagents = 0): string {
+/** "2 workers working · 1 waiting · 1 paused · 2 subagents working · 1 waiting": each kind's first count names it, zeros are left out. */
+export function stripWords(workers: readonly Worker[], subagents: readonly Pick<Worker, "word">[] = []): string {
+  const stuck = subagents.filter((subagent) => subagent.word === "Waiting").length;
+  const helpers = ([[subagents.length - stuck, "working"], [stuck, "waiting"]] as const).filter(([count]) => count > 0);
   const held = workers.filter(waiting).length;
   const paused = workers.filter((worker) => worker.kind === "paused").length;
   const counts = [
@@ -266,7 +268,7 @@ export function stripWords(workers: readonly Worker[], subagents = 0): string {
   return counts
     .filter(([count]) => count > 0)
     .map(([count, word], index) => (index === 0 ? `${count} ${count === 1 ? "worker" : "workers"} ${word}` : `${count} ${word}`))
-    .concat(subagents > 0 ? [`${subagents} ${subagents === 1 ? "subagent" : "subagents"} working`] : [])
+    .concat(helpers.map(([count, word], index) => (index === 0 ? `${count} ${count === 1 ? "subagent" : "subagents"} ${word}` : `${count} ${word}`)))
     .join(" · ");
 }
 
@@ -347,7 +349,7 @@ const Strip: FC<StripProps> = ({ workers, act, initiallyOpen = false, subagents 
           </span>
           {/* Its chevron right after the words, in a 24px box: right while closed, down open. */}
           <span className="flex min-w-0 items-center">
-            <span className="min-w-0 truncate">{stripWords(live, subagents.length)}</span>
+            <span className="min-w-0 truncate">{stripWords(live, subagents)}</span>
             <span aria-hidden className="flex size-icon-button-sm shrink-0 items-center justify-center">
               <ChevronRight
                 data-slot="workers-strip-chevron"
