@@ -95,7 +95,7 @@ export function NoticeRow({ notice }: { notice: Notice & { dismiss: () => void }
   return (
     <View style={st.row} accessibilityRole={notice.level === "info" ? undefined : "alert"}>
       {ICONS[notice.level]}
-      <Text style={[st.words, notice.level === "error" && { color: color.destructive }]}>{notice.text}</Text>
+      <Text style={[st.words, notice.level === "error" && { color: color.destructive }]} numberOfLines={1}>{notice.text}</Text>
       <Pressable accessibilityRole="button" accessibilityLabel="Dismiss notice" hitSlop={(touch - 16) / 2} onPress={notice.dismiss}>
         <X width={16} height={16} color={color.mutedForeground} />
       </Pressable>
