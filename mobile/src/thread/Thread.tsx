@@ -229,7 +229,7 @@ export function Rows({ session, onOlder = older, pad, head = 0 }: { session: Ses
   // What's sent shows at once where its row will be, as the desktop's; not in the composer, which would grow and shrink under the rows.
   const sent = (
     <>
-      <SentBubbles session={session} />
+      <SentBubbles session={session} onSent={() => newest()} />
       {done}
     </>
   );

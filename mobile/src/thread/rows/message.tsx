@@ -1,6 +1,6 @@
 // The messages, after the desktop's components/thread/message.tsx and peers/message.tsx.
 import type { ReactNode } from "react";
-import { useMemo, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Alert, Pressable, StyleSheet, Text, View } from "react-native";
 import { PASTE_LABEL, PR_FIX } from "../../../../app/shared/chips";
 import { UNKNOWN_SESSION, sentByCaption } from "../../../../app/shared/peers";
@@ -37,13 +37,19 @@ const FOLD_LINES = 20;
  * Messages on their way, after the thread's last row, as the desktop's SentBubbles: in their row's gap, dated as it
  * will be, so the row takes a bubble's place without a shift [D30]. Rust's queue may show one instead: never both.
  */
-export function SentBubbles({ session }: { session: Session }) {
+export function SentBubbles({ session, onSent }: { session: Session; onSent: () => void }) {
   const id = session.id;
   const { uncertain } = forMac();
   const going = useSyncExternalStore(uncertain.subscribe, () => uncertain.goingOf(id));
   const queued = useSyncExternalStore(lists.subscribe, () => (lists.get().rows.find((each) => each.id === id) as ComposerRow | undefined)?.queue?.items);
   const delivered = inThread(session);
   const shown = sends(going).filter((each) => !delivered.has(each.cid) && !queued?.some((item) => item.id === each.cid));
+  // A new one sent here is brought into view, as the desktop's follow.ts glides to a send.
+  const count = useRef(shown.length);
+  useEffect(() => {
+    if (shown.length > count.current) onSent();
+    count.current = shown.length;
+  });
   let previous: { sentAt?: number } | undefined = session.items.findLast((item) => item.kind === "message");
   return shown.map((each) => {
     const dated = datedAfter(previous, each.at);
