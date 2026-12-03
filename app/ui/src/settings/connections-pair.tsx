@@ -7,11 +7,13 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle } f
 import { ErrorLine } from "../components/error-line";
 import { Skeleton } from "../components/skeleton";
 import { StateDot } from "../components/state-dot";
-import { Globe, Phone, Reload } from "../icons";
+import { Phone, Reload } from "../icons";
 import { MAC } from "../onboarding/parts";
 import { REACH_WORDS } from "../../../shared/away";
 import { checkWords, codeWords, CONNECTION_WORDS } from "../../../shared/words";
 import { useSave } from "./general";
+import { AwayChoices, goAway, type Way } from "./connections-away";
+import { SettingsCard } from "../components/settings-card";
 import type { Done, Glance, Remote, Status } from "./connections";
 
 // A fresh offer this long before the shown one expires.
@@ -48,7 +50,10 @@ export function PairDialog({ open, first, status, glance, standing, done: doneNo
   const [held, setHeld] = useState({ done: doneNow, pending: pendingNow });
   if (open && (held.done !== doneNow || held.pending !== pendingNow)) setHeld({ done: doneNow, pending: pendingNow });
   const { done, pending } = open ? { done: doneNow, pending: pendingNow } : held;
-  const at = done ? 3 : pending ? 2 : 1;
+  const at = done ? (done.choose ? 4 : 3) : pending ? 2 : 1;
+  // A fourth step, away from home, only while neither way is on: fixed at the Allow, so turning one on doesn't renumber.
+  const of = (done ? done.ask : !status.relay.on && !status.tailscale_on) ? 4 : 3;
+  const [way, setWay] = useState<Way>("relay");
   // The step moves on before the status is read again, so the check never shows the code in between.
   const answer = (yes: boolean) =>
     act.run(() =>
@@ -74,16 +79,32 @@ export function PairDialog({ open, first, status, glance, standing, done: doneNo
     <Dialog open={open} onOpenChange={(next) => !next && !pending && close()}>
       <DialogContent data-dialog="remote-pair" showCloseButton={!pending} frame="max-w-import-dialog gap-5 p-6">
         <div className="flex flex-col gap-2">
-          <span className="text-xs text-link">{REACH_WORDS.step(at)}</span>
+          <span className="text-xs text-link">{REACH_WORDS.step(at, of)}</span>
           <div className="flex gap-1">
-            {[1, 2, 3].map((n) => (
+            {[1, 2, 3, 4].slice(0, of).map((n) => (
               <span key={n} className={cx("h-0.5 w-8 rounded-capsule", n <= at ? "bg-link" : "bg-fill-hover")} />
             ))}
           </div>
         </div>
-        {done ? (
+        {done?.choose ? (
           <>
-            {words(REACH_WORDS.connectedTitle, done.ask ? REACH_WORDS.isConnected(done.phone) : REACH_WORDS.connectedLine)}
+            {words(REACH_WORDS.awayAsk, REACH_WORDS.awayWhat(MAC))}
+            <SettingsCard>
+              <AwayChoices value={way} onChange={setWay} relay={status.relay} tailscale={status.tailscale} />
+            </SettingsCard>
+            <ErrorLine error={act.error} />
+            <DialogFooter>
+              <Button variant="secondary" onClick={close}>
+                {REACH_WORDS.onlyHome}
+              </Button>
+              <Button autoFocus onClick={() => act.run(() => goAway(remote, way).then(close).then(load))}>
+                {REACH_WORDS.awayOn}
+              </Button>
+            </DialogFooter>
+          </>
+        ) : done ? (
+          <>
+            {words(REACH_WORDS.connectedTitle, REACH_WORDS.connectedLine)}
             {phoneCard(
               done.phone,
               <span className="flex items-center gap-1.5 text-xs">
@@ -91,31 +112,10 @@ export function PairDialog({ open, first, status, glance, standing, done: doneNo
                 {CONNECTION_WORDS.ready}
               </span>,
             )}
-            {done.ask && (
-              <div className="flex gap-3">
-                <Globe aria-hidden className="mt-0.5 size-icon-md shrink-0 text-link" />
-                <div className="flex flex-col gap-1">
-                  <div className="text-base font-medium">{REACH_WORDS.awayAsk}</div>
-                  <div className="text-label text-quiet-foreground">{REACH_WORDS.awayAskLine(MAC)}</div>
-                </div>
-              </div>
-            )}
-            <ErrorLine error={act.error} />
             <DialogFooter>
-              {done.ask ? (
-                <>
-                  <Button variant="secondary" onClick={close}>
-                    {REACH_WORDS.onlyHome}
-                  </Button>
-                  <Button autoFocus onClick={() => act.run(() => remote("relay", "on").then(load).then(close))}>
-                    {REACH_WORDS.awayOn}
-                  </Button>
-                </>
-              ) : (
-                <Button autoFocus onClick={close}>
-                  {CONNECTION_WORDS.done}
-                </Button>
-              )}
+              <Button autoFocus onClick={done.ask ? () => setDone({ ...done, choose: true }) : close}>
+                {done.ask ? REACH_WORDS.next : CONNECTION_WORDS.done}
+              </Button>
             </DialogFooter>
           </>
         ) : pending ? (

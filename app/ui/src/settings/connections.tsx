@@ -77,7 +77,7 @@ function useSteady<T>(value: T, hold: boolean, key = String(value)): T {
 
 export type Fix = "retry" | "reinstall" | "firewall" | "tailscale";
 /** Where phone access stands: its tone and line, the way the card draws, the fixes for what's wrong, and the system's own reason. */
-export type Glance = { tone: "ready" | "needs" | "off"; line: string; fixes: Fix[]; raw?: string; stopsPairing?: boolean };
+export type Glance = { tone: "ready" | "needs" | "off"; line: string; fixes: Fix[]; raw?: string; stopsPairing?: boolean; away?: boolean };
 
 /** Whether a phone can reach this computer now, and if not why and what fixes it, in the order it matters. */
 function glanceOf(s: Status | null, on: boolean, error: string | null): Glance | null {
@@ -93,17 +93,17 @@ function glanceOf(s: Status | null, on: boolean, error: string | null): Glance |
   // Still connecting counts as up: the line doesn't flip on each relay try.
   const relayUp = relay.on && (relay.ready || relay.closed === null) && !paused;
   // Windows without its firewall rule (D132): this Wi-Fi and the tailnet are kept out, the relay isn't.
-  if (s.firewall === false) return relayUp ? { tone: "ready", line: REACH_WORDS.relayOnly, fixes: ["firewall"] } : { tone: "needs", line: REACH_WORDS.firewallBlocked, fixes: ["firewall"] };
+  if (s.firewall === false) return relayUp ? { tone: "ready", line: REACH_WORDS.relayOnly, fixes: ["firewall"], away: true } : { tone: "needs", line: REACH_WORDS.firewallBlocked, fixes: ["firewall"] };
   if (s.addresses.length === 0 && !(relay.on && relay.ready)) return { tone: "needs", line: REACH_WORDS.noNetwork(MAC), fixes: [] };
   // Tailscale connected is a way from anywhere even while the relay is paused or down.
-  if ((s.tailscale_on && tailscale.address) || relayUp) return { tone: "ready", line: REACH_WORDS.reachable(true, MAC), fixes: [] };
+  if ((s.tailscale_on && tailscale.address) || relayUp) return { tone: "ready", line: REACH_WORDS.reachable(true, MAC), fixes: [], away: true };
   if (relay.on) return { tone: "needs", line: paused ? REACH_WORDS.relayPaused : REACH_WORDS.relayDown, fixes: s.tailscale_on ? [] : ["tailscale"] };
   if (s.tailscale_on) return { tone: "needs", line: tailscale.installed ? REACH_WORDS.tailscaleOff : REACH_WORDS.tailscaleMissing(MAC), fixes: tailscale.installed ? [] : ["tailscale"] };
   return { tone: "ready", line: REACH_WORDS.reachable(false, MAC), fixes: [] };
 }
 
-/** Where the pair dialog is past the code: the phone just allowed, and whether to offer away from home. */
-export type Done = { phone: string; ask: boolean };
+/** Where the pair dialog is past the code: the phone just allowed, whether to offer away from home, and whether that step shows (`choose`). */
+export type Done = { phone: string; ask: boolean; choose?: boolean };
 
 /**
  * Settings › Connections, the reference's plain rows in our cards (D52, D53): iPhones that can control this Mac,
@@ -234,6 +234,8 @@ export function ConnectionsPage({ remote = daemon }: { detail?: string; remote?:
       error={error}
     />
   );
+  // Where the phones work now: away too only while a way from away is up.
+  const works = glance?.away === true && on;
   const addButton = (
     <Button size="sm" disabled={offline} onClick={connect}>
       <Plus aria-hidden />
@@ -258,10 +260,15 @@ export function ConnectionsPage({ remote = daemon }: { detail?: string; remote?:
             <Switch aria-label={CONNECTIONS_ROWS.allow.label} checked={on} disabled={!status || wanted !== null || offline} onCheckedChange={allow} />
           </SettingsRow>
           {devices.map((each) => (
-            <DeviceRow key={each.id} device={each} off={!on} remote={remote} load={load} />
+            <DeviceRow key={each.id} device={each} off={!on} away={works} remote={remote} load={load} />
           ))}
         </SettingsCard>
       </SettingsSection>
+      {status && (
+        <SettingsSection setting={AWAY_ROW.label}>
+          <AwaySection relay={status.relay} tailscale={status.tailscale} tailscaleOn={status.tailscale_on} remote={remote} load={load} offline={offline} off={!on} works={works} />
+        </SettingsSection>
+      )}
       {status && (
         <SettingsSection title={REACH_WORDS.prefs} setting={REACH_WORDS.prefs}>
           <SettingsCard>
@@ -282,7 +289,6 @@ export function ConnectionsPage({ remote = daemon }: { detail?: string; remote?:
             >
               <Switch aria-label={CONNECTIONS_ROWS.notifications.label} checked={pushing ?? status.push.on} disabled={offline} onCheckedChange={togglePush} />
             </SettingsRow>
-            <AwaySection relay={status.relay} tailscale={status.tailscale} tailscaleOn={status.tailscale_on} remote={remote} load={load} offline={offline} off={!on} />
           </SettingsCard>
         </SettingsSection>
       )}

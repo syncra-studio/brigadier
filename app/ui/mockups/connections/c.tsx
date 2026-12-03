@@ -31,6 +31,8 @@ const CASES: Record<string, Case> = {
   "check-home": { title: "Check six digits, then Allow offers away from home", devices: [PERSONAL], pending: { device: "Work iPhone", check: "042917" } },
   reused: { title: "Used code renewed", devices: [PERSONAL], warning: "reused" },
   one: { title: "One paired iPhone", devices: [PERSONAL] },
+  "relay-on": { title: "One iPhone, away from home through the relay", devices: [PERSONAL], relay: { on: true }, used: 36e6 },
+  "tailscale-on": { title: "One iPhone, away from home through Tailscale", devices: [PERSONAL], tailscale_on: true, tailscale: { installed: true, address: "100.101.7.12" } },
   overview: { title: "Three iPhones, relay on", devices: THREE, relay: { on: true }, used: 36e6 },
   add: { title: "Add another iPhone (click Connect iPhone)", devices: THREE, relay: { on: true }, used: 36e6, next: "Field iPhone" },
   many: { title: "Six iPhones, relay and Tailscale", devices: SIX, relay: { on: true }, used: 36e6, tailscale_on: true, tailscale: { installed: true, address: "100.101.7.12" } },

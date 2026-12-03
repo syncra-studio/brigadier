@@ -34,10 +34,10 @@ export const liveNow = (device: Device, now = Date.now()) => !!device.via || (de
 const lastSeen = (device: Device) => `Last connected ${ago(device.seen ?? device.paired, Date.now())}`;
 
 /**
- * One device as a row, as plain as the page (D53): its name, how it is connected or when it last was, and Revoke access
+ * One device as a row, as plain as the page (D53): its name, how it is connected or when it last was and where it works now (`away`: a way from away is up; D57), and Revoke access
  * after a short confirm. Nothing else: every paired phone has every power (D55). `off`: connections are off.
  */
-export function DeviceRow({ device, off, remote, load }: { device: Device; off: boolean; remote: Remote; load: () => Promise<unknown> }) {
+export function DeviceRow({ device, off, away, remote, load }: { device: Device; off: boolean; away: boolean; remote: Remote; load: () => Promise<unknown> }) {
   const live = liveNow(device) && !off;
   const [asking, setAsking] = useState(false);
   const revoke = useSave();
@@ -50,6 +50,7 @@ export function DeviceRow({ device, off, remote, load }: { device: Device; off: 
           <span className="flex items-center gap-1.5 text-xs text-quiet-foreground">
             {live && <StateDot tone="ready" />}
             {live ? (device.via ? REACH_WORDS.via(device.via) : REACH_WORDS.connectedNow) : `Last connected ${ago(device.seen ?? device.paired, Date.now())}`}
+            {` · ${away && device.learned ? REACH_WORDS.rowAway : REACH_WORDS.rowHome}`}
           </span>
           {!device.learned && <span className="text-xs text-warning">{REACH_WORDS.notLearnedTitle}</span>}
         </div>
