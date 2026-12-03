@@ -58,7 +58,6 @@ const daemon: Remote = (...args) => run(["remote", ...args]);
 
 const LINUX = navigator.userAgent.includes("Linux");
 const RELEASES = "https://github.com/syncra-studio/brigadier/releases/latest";
-const TAILSCALE = "https://tailscale.com/download";
 
 const STATUS_MS = 1000;
 // A warning or a failed read shows once it has held this long: a state that flips back sooner never flickers the page.
@@ -75,7 +74,7 @@ function useSteady<T>(value: T, hold: boolean, key = String(value)): T {
   return hold ? shown : value;
 }
 
-export type Fix = "retry" | "reinstall" | "firewall" | "tailscale";
+export type Fix = "retry" | "reinstall" | "firewall";
 /** Where phone access stands: its tone and line, the way the card draws, the fixes for what's wrong, and the system's own reason. */
 export type Glance = { tone: "ready" | "needs" | "off"; line: string; fixes: Fix[]; raw?: string; stopsPairing?: boolean; away?: boolean };
 
@@ -97,8 +96,7 @@ function glanceOf(s: Status | null, on: boolean, error: string | null): Glance |
   if (s.addresses.length === 0 && !(relay.on && relay.ready)) return { tone: "needs", line: REACH_WORDS.noNetwork(MAC), fixes: [] };
   // Tailscale connected is a way from anywhere even while the relay is paused or down.
   if ((s.tailscale_on && tailscale.address) || relayUp) return { tone: "ready", line: REACH_WORDS.reachable(MAC), fixes: [], away: true };
-  if (relay.on) return { tone: "needs", line: paused ? REACH_WORDS.relayPaused : REACH_WORDS.relayDown, fixes: s.tailscale_on ? [] : ["tailscale"] };
-  if (s.tailscale_on) return { tone: "needs", line: tailscale.installed ? REACH_WORDS.tailscaleOff : REACH_WORDS.tailscaleMissing(MAC), fixes: tailscale.installed ? [] : ["tailscale"] };
+  // A relay or Tailscale that isn't working yet is the away card's to say, with its fix (D57); this Wi-Fi still works.
   return { tone: "ready", line: REACH_WORDS.reachable(MAC), fixes: [] };
 }
 
@@ -193,10 +191,10 @@ export function ConnectionsPage({ remote = daemon }: { detail?: string; remote?:
   /** A problem's fix as a button, the first one filled. */
   const fixButton = (fix: Fix, first: boolean) => {
     const variant = first ? "default" : "secondary";
-    if (fix === "reinstall" || (fix === "tailscale" && !status?.tailscale.installed))
+    if (fix === "reinstall")
       return (
-        <Button key={fix} size="sm" variant={variant} nativeButton={false} render={<a href={fix === "reinstall" ? RELEASES : TAILSCALE} target="_blank" rel="noreferrer" />}>
-          {fix === "reinstall" ? REACH_WORDS.reinstall : REACH_WORDS.setUpTailscale}
+        <Button key={fix} size="sm" variant={variant} nativeButton={false} render={<a href={RELEASES} target="_blank" rel="noreferrer" />}>
+          {REACH_WORDS.reinstall}
         </Button>
       );
     const act = {
@@ -209,16 +207,15 @@ export function ConnectionsPage({ remote = daemon }: { detail?: string; remote?:
             .finally(() => setAsking(false)),
         );
       },
-      tailscale: () => fixSave.run(() => remote("tailscale", "on").then(load)),
     }[fix];
     return (
       <Button key={fix} size="sm" variant={variant} disabled={fix === "firewall" && asking} onClick={act}>
-        {{ retry: REACH_WORDS.retry, firewall: REACH_WORDS.firewallAllow, tailscale: REACH_WORDS.setUpTailscale }[fix]}
+        {fix === "retry" ? REACH_WORDS.retry : REACH_WORDS.firewallAllow}
       </Button>
     );
   };
   const standing = glance && <Standing glance={glance} fixButton={fixButton} error={fixSave.error ?? save.error} extra={unannounced && REACH_WORDS.unannounced} />;
-  // On a phone's own page too: another phone may scan a code still up and wait for Allow.
+  // Another phone may scan a code still up and wait for Allow.
   const pairDialog = status && (
     <PairDialog
       open={pairing || (!error && status.pending !== null) || done !== null}

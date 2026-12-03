@@ -64,10 +64,6 @@ export const REACH_WORDS = {
   noAnswer: "Brigadier's background service isn't answering. It comes back by itself.",
   unable: (mac = true) => `Phone connections couldn't start on ${here(mac)}. Try again, and if it keeps failing, reinstall Brigadier.`,
   noNetwork: (mac = true) => `Not on a network: phones can't reach ${here(mac)}`,
-  relayPaused: "Reachable on this Wi-Fi only: Brigadier's relay is paused",
-  relayDown: "Reachable on this Wi-Fi only: Brigadier's relay can't be reached",
-  tailscaleMissing: (mac = true) => `Reachable on this Wi-Fi only: Tailscale isn't on ${here(mac)}`,
-  tailscaleOff: "Reachable on this Wi-Fi only: Tailscale isn't connected",
   relayOnly: "Reachable through Brigadier's relay only: Windows Firewall keeps this Wi-Fi out",
   firewallBlocked: "Windows Firewall keeps phones out. Allow it once; Brigadier's relay works without it.",
   // Off macOS only: no same-network announce (Linux without Avahi), and no telling whether the owner is at the computer.
@@ -76,7 +72,6 @@ export const REACH_WORDS = {
   retry: "Try again",
   reinstall: "Reinstall Brigadier",
   firewallAllow: "Allow",
-  setUpTailscale: "Set up Tailscale",
   // Away from home: one switch, then the relay or Tailscale; a phone takes Wi-Fi, then Tailscale, then the relay [D2, D11, D57].
   relay: "Brigadier relay",
   awayTitle: "Use your iPhone away from home",
