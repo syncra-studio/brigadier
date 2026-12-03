@@ -212,11 +212,16 @@ fn send(
         link.waiting.insert(id, to);
         id
     };
+    let tool = params["name"].as_str().unwrap_or(method).to_string();
     push(json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params}))?;
-    let until = Instant::now() + wait;
+    let start = Instant::now();
+    let until = start + wait;
     loop {
         match answer.recv_timeout(Duration::from_millis(250)) {
-            Ok(a) => return Ok(a),
+            Ok(a) => {
+                verbs::timed(&tool, start.elapsed().as_millis());
+                return Ok(a);
+            }
             Err(mpsc::RecvTimeoutError::Disconnected) => return Err(Fail::Unknown),
             Err(mpsc::RecvTimeoutError::Timeout) if Instant::now() < until && !cancel() => {}
             Err(_) => {

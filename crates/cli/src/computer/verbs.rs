@@ -12,6 +12,7 @@ mod apps;
 pub(super) mod asks;
 mod calls;
 mod diff;
+mod engine;
 #[cfg(not(windows))]
 mod help;
 mod holder;
@@ -36,6 +37,7 @@ use crate::agent::refuse;
 pub use act::{ANY, idle};
 use act::{act, key, need, token};
 use apps::{apps, find, menu_path};
+pub(super) use calls::timed;
 use calls::{UNLOGGED, sent};
 use holder::take;
 pub use holder::turn_ended;
@@ -152,11 +154,14 @@ pub fn agent(
         return json!({"ok": true, "text": HELP});
     }
     still::begin(data, me);
+    let _ = calls::spent(); // MEASURE
+    let t0 = std::time::Instant::now(); // MEASURE
     // What the launch watch saw since, said once.
     let verb = match w.verb {
         "run" => run::run(data, me, &w, rows, here),
         _ => verb(data, me, &w, rows, here),
     };
+    let verb = verb.map(|t| format!("{t}\n(MEASURE {} ms total; {})", t0.elapsed().as_millis(), calls::spent()));
     let verb = verb.map(|text| match open::notes(me) {
         n if n.is_empty() => text,
         n => format!("{n}\n{text}"),
@@ -188,7 +193,8 @@ fn cap(text: &str) -> String {
 }
 
 /// What `brigadier computer` does, as its calls log names them.
-pub(crate) const VERBS: [&str; 10] = [
+pub(crate) const VERBS: [&str; 11] = [
+    "run",
     "apps",
     "open",
     "read",
@@ -283,16 +289,24 @@ fn checked(
             lock(&SESSIONS).insert(me.to_string(), s);
         });
     }
-    // A page the lane read takes clicks, typing, scrolls and keys [lane.rs].
+    // A page the lane read takes a run and its steps alone, through the engine [engine.rs].
     if s.page.is_some()
-        && ["click", "type", "scroll", "key"].contains(&w.verb)
+        && ["run", "click", "type", "scroll", "key", "menu", "drag"].contains(&w.verb)
         && !w.values.contains_key("--at")
     {
-        let done = lane::act(data, me, &mut s, w, &n, here);
-        if done.is_ok() {
-            lock(&SESSIONS).insert(me.to_string(), s);
-        }
-        return done;
+        let steps: Vec<Vec<String>> = match w.verb {
+            "run" => w.rest.iter().map(|t| run::split(t)).collect(),
+            _ => vec![(std::iter::once(&w.verb).chain(&w.rest).chain(w.flags.iter().filter(|f| **f != "--json")))
+                .map(|t| t.to_string())
+                .collect()],
+        };
+        let stdin = w.values.get("--stdin").map(|t| t.to_string());
+        let text = engine::run(data, me, &mut s, &steps, stdin, rows, here);
+        lock(&SESSIONS).insert(me.to_string(), s);
+        return match text.starts_with("Not sent:") {
+            true => Err(refuse(&text)),
+            false => Ok(text),
+        };
     }
     let text = match w.verb {
         "apps" => apps(data, here)?,
