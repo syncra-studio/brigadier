@@ -18,9 +18,9 @@ pub mod images;
 pub mod keeps;
 mod kept;
 pub mod library;
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", windows))]
 pub mod lid;
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", windows)))]
 #[cfg_attr(target_os = "linux", path = "lid/linux.rs")]
 #[cfg_attr(not(target_os = "linux"), path = "lid/hidden.rs")]
 pub mod lid;

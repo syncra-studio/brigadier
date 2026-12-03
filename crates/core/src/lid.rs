@@ -1,31 +1,31 @@
-//! Keeping going with the lid closed, the old app's way [D333, D336]: no sleep assertion stops a
-//! closed lid sleeping a Mac, so while it is wanted the daemon sets `pmset disablesleep 1` through
-//! `sudo -n`, allowed by a sudoers rule for those two commands alone. That's Brigadier's own,
-//! installed once behind an administrator prompt, or any other keep-awake app's rule. The setting
-//! outlives the daemon and a reboot, so a marker in the data folder records it before it is set:
-//! a guard process restores sleep when the daemon dies, and a starting daemon restores what a
-//! crash or reboot left behind. Sleep another app disabled is that app's: never turned back on.
+//! Keeping going with the lid closed, the old app's way [D333, D336]. No sleep assertion stops a
+//! closed lid sleeping a Mac or a Windows laptop, so while it is wanted the daemon turns the
+//! system's own lever: `pmset disablesleep 1` on macOS (lid/mac.rs), the power plan's lid action set
+//! to Do nothing on Windows (lid/windows.rs, D1 of #868). The setting outlives the daemon and a
+//! reboot, so a marker in the data folder records it before it is set: a guard process restores
+//! it when the daemon dies, and a starting daemon restores what a crash or reboot left behind. A
+//! lever another app or the user turned already is theirs: never turned back.
 //!
 //! Before the battery is that low, the app warns once per discharge (`warned-low`, so a restart
-//! doesn't warn again); after a low battery slept the Mac, `slept-low` says when and at what charge
-//! until the user has seen it.
+//! doesn't warn again); after a low battery slept the computer, `slept-low` says when and at what
+//! charge until the user has seen it.
 //!
-//! `awake lid` says how it stands, `awake lid-setup` installs the rule, `awake lid-seen` clears the
-//! sleep the user has seen. A debug build started with
-//! `BRIGADIER_LID_DRY_RUN=1` runs neither sudo nor pmset: the marker alone stands for the setting.
+//! `awake lid` says how it stands, `awake lid-setup` sets it up (the Mac's sudoers rule),
+//! `awake lid-seen` clears the sleep the user has seen. A debug build started with
+//! `BRIGADIER_LID_DRY_RUN=1` changes nothing: the marker alone stands for the setting.
 
 use brigadier_frames::log::now_ms;
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::Child;
 use std::time::{Duration, Instant};
 use std::{fs, io, thread};
 
-const SUDO: &str = "/usr/bin/sudo";
-const PMSET: &str = "/usr/bin/pmset";
-/// Sudo skips files in sudoers.d whose name has a dot, so the rule is checked as `RULE.new` first.
-const RULE: &str = "/etc/sudoers.d/brigadier-lid-closed";
-/// On battery at or below this charge the lid sleeps the Mac again, as the old app and Vorssaint.
+#[cfg_attr(target_os = "macos", path = "lid/mac.rs")]
+#[cfg_attr(windows, path = "lid/windows.rs")]
+mod os;
+
+/// On battery at or below this charge the lid sleeps the computer again, as the old app and Vorssaint.
 const MIN_PERCENT: u32 = 10;
 /// On battery at or below this charge, above MIN_PERCENT, the app warns of it.
 const WARN_PERCENT: u32 = 15;
@@ -80,14 +80,17 @@ pub fn seen(data: &Path, at: Option<&String>) -> io::Result<Value> {
     }
 }
 
-/// `awake lid`: `setup` (no rule lets sudo do it without a password), `low` (on battery at or below
-/// MIN_PERCENT), `on` (sleep is off now, by Brigadier or another app) or `ready`.
+/// `awake lid`: `unsupported` (Windows without a lid or a plan this user may change: rows hidden),
+/// `setup` (no rule lets sudo do it without a password), `low` (on battery at or below
+/// MIN_PERCENT), `on` (the lever is turned now, by Brigadier or another app) or `ready`.
 pub fn status(data: &Path) -> io::Result<Value> {
-    let state = if sleep_disabled(data) == Some(true) {
+    let state = if !os::shown() {
+        "unsupported"
+    } else if sleep_disabled(data) == Some(true) {
         "on"
     } else if !authorized() {
         "setup"
-    } else if battery().is_some_and(|b| b.low()) {
+    } else if os::battery().is_some_and(|b| b.low()) {
         "low"
     } else {
         "ready"
@@ -95,121 +98,32 @@ pub fn status(data: &Path) -> io::Result<Value> {
     Ok(json!({"ok": true, "lid": state}))
 }
 
-/// `awake lid-setup`: installs the rule behind one administrator prompt, then says how it stands.
+/// `awake lid-setup`: on macOS installs the rule behind one administrator prompt; then says how it
+/// stands.
 pub fn set_up(data: &Path) -> io::Result<Value> {
-    if !dry_run() && !authorized() {
-        let uid = unsafe { libc::getuid() };
-        let rule =
-            format!("#{uid} ALL=(root) NOPASSWD: {PMSET} disablesleep 1, {PMSET} disablesleep 0");
-        let script = format!(
-            "mkdir -p /etc/sudoers.d && echo '{rule}' > {RULE}.new && chmod 0440 {RULE}.new \
-             && /usr/sbin/visudo -c -q -f {RULE}.new && mv -f {RULE}.new {RULE} || {{ rm -f {RULE}.new; exit 1; }}"
-        );
-        let prompt = "Brigadier wants to keep working with the lid closed. It asks once; after that it can only turn sleep off and on again.";
-        let apple = format!(
-            "do shell script \"{script}\" with administrator privileges with prompt \"{prompt}\""
-        );
-        let out = Command::new("/usr/bin/osascript")
-            .args(["-e", &apple])
-            .stdin(Stdio::null())
-            .output()?;
-        if !out.status.success() {
-            let err = String::from_utf8_lossy(&out.stderr);
-            return Err(io::Error::other(match err.contains("-128") {
-                true => "The administrator password was not given.".to_string(),
-                false => format!("Setting up failed: {}", err.trim()),
-            }));
-        }
+    if !authorized() {
+        os::install()?;
     }
     status(data)
 }
 
-/// Whether sudo lets this user run both commands without a password: Brigadier's rule or another's.
 fn authorized() -> bool {
-    if dry_run() {
-        return true;
-    }
-    let Ok(out) = Command::new(SUDO)
-        .args(["-n", "-l"])
-        .stdin(Stdio::null())
-        .output()
-    else {
-        return false;
-    };
-    out.status.success() && allows(&String::from_utf8_lossy(&out.stdout))
+    dry_run() || os::authorized()
 }
 
-/// Reads `sudo -l`: an entry, wrapped lines joined, `(root|ALL) NOPASSWD: …` whose commands include
-/// both `pmset disablesleep` values, the bare program, or `ALL`.
-fn allows(listing: &str) -> bool {
-    let Some((_, rules)) = listing.split_once("may run the following commands") else {
-        return false;
-    };
-    let mut entries: Vec<String> = Vec::new();
-    for line in rules.lines().skip(1) {
-        match entries.last_mut() {
-            Some(entry) if line.starts_with("        ") => entry.extend([" ", line.trim()]),
-            _ if line.starts_with("    ") => entries.push(line.trim().to_string()),
-            _ => {}
-        }
-    }
-    entries.iter().any(|entry| {
-        let Some((runas, commands)) = entry.strip_prefix('(').and_then(|e| e.split_once(')'))
-        else {
-            return false;
-        };
-        let users = runas.split(':').next().unwrap_or_default();
-        if !users.split(',').any(|u| matches!(u.trim(), "root" | "ALL")) {
-            return false;
-        }
-        let Some((_, commands)) = commands.split_once("NOPASSWD:") else {
-            return false;
-        };
-        let specs: Vec<String> = commands
-            .split(',')
-            .map(|c| c.split_whitespace().collect::<Vec<_>>().join(" "))
-            .collect();
-        ["1", "0"].iter().all(|v| {
-            specs
-                .iter()
-                .any(|s| s == "ALL" || s == PMSET || *s == format!("{PMSET} disablesleep {v}"))
-        })
-    })
-}
-
-/// `SleepDisabled` in `pmset -g`; a dry run reads the marker instead.
+/// Whether the lever is turned now; a dry run reads the marker instead.
 fn sleep_disabled(data: &Path) -> Option<bool> {
     if dry_run() {
         return Some(marker(data).exists());
     }
-    let out = Command::new(PMSET).arg("-g").output().ok()?;
-    String::from_utf8_lossy(&out.stdout)
-        .lines()
-        .find_map(|line| {
-            let mut words = line.split_whitespace();
-            (words.next()? == "SleepDisabled").then(|| words.next() == Some("1"))
-        })
+    os::sleep_disabled()
 }
 
-fn pmset_disablesleep(on: bool) -> io::Result<()> {
-    if dry_run() {
-        eprintln!(
-            "brigadierd: dry run: would run sudo -n pmset disablesleep {}",
-            on as u8
-        );
-        return Ok(());
-    }
-    let v = if on { "1" } else { "0" };
-    let out = Command::new(SUDO)
-        .args(["-n", PMSET, "disablesleep", v])
-        .stdin(Stdio::null())
-        .output()?;
-    match out.status.success() {
-        true => Ok(()),
-        false => Err(io::Error::other(
-            String::from_utf8_lossy(&out.stderr).trim().to_string(),
-        )),
-    }
+/// Puts back what the marker stands for, then removes it; a failure keeps it for the next try.
+fn restore(data: &Path) -> io::Result<()> {
+    os::restore(data)?;
+    let _ = fs::remove_file(marker(data));
+    Ok(())
 }
 
 #[derive(Clone, Copy)]
@@ -231,19 +145,6 @@ impl Battery {
     }
 }
 
-/// From `pmset -g batt`; none on a Mac with no battery.
-fn battery() -> Option<Battery> {
-    let out = Command::new(PMSET).args(["-g", "batt"]).output().ok()?;
-    let report = String::from_utf8_lossy(&out.stdout);
-    let percent = report
-        .split_whitespace()
-        .find_map(|w| w.strip_suffix("%;")?.parse().ok())?;
-    Some(Battery {
-        percent,
-        used: report.contains("'Battery Power'"),
-    })
-}
-
 /// Whether keeping awake should hold with the lid closed too: Settings' `awake_lid`, off by default.
 pub fn wanted(data: &Path) -> bool {
     let saved: Value = fs::read(data.join("settings.json"))
@@ -253,14 +154,13 @@ pub fn wanted(data: &Path) -> bool {
     saved["awake_lid"] == "true"
 }
 
-/// A starting daemon restores sleep a crash or reboot left disabled; only its own, by the marker.
+/// A starting daemon restores the sleep a crash or reboot left disabled; only its own, by the marker.
 pub fn recover(data: &Path) {
     if !marker(data).exists() {
         return;
     }
-    match pmset_disablesleep(false) {
+    match restore(data) {
         Ok(()) => {
-            let _ = fs::remove_file(marker(data));
             eprintln!("brigadierd: restored sleep left disabled by an earlier run");
         }
         Err(e) => eprintln!("brigadierd: can't restore sleep left disabled: {e}"),
@@ -297,7 +197,7 @@ impl Lid {
             let due = self.look.is_none_or(|look| Instant::now() >= look);
             if due && warned(data).exists() {
                 self.look = Some(Instant::now() + CHECK_EVERY);
-                self.warn(data, battery());
+                self.warn(data, os::battery());
             }
             return;
         }
@@ -305,11 +205,18 @@ impl Lid {
             return;
         }
         self.next = Some(Instant::now() + CHECK_EVERY);
-        let battery = battery();
+        let battery = os::battery();
         if let Some(low) = battery.filter(|b| b.low()) {
             self.warn(data, battery);
             self.release(data, Some(low.percent));
             return;
+        }
+        // A plan switched while held is let go and the new one taken (Windows).
+        if self.owned()
+            && !dry_run()
+            && let Err(e) = os::follow(data)
+        {
+            eprintln!("brigadierd: can't follow the power plan: {e}");
         }
         // Borrowed from another app that has since let sleep back on: take it over.
         if self.held.as_ref().is_some_and(|h| !h.owned) && sleep_disabled(data) == Some(false) {
@@ -362,7 +269,7 @@ impl Lid {
     }
 
     /// Restores sleep if this daemon disabled it, then sleeps now if the lid is shut and that
-    /// sleeps the Mac: macOS looks at the lid only when it opens or closes. A failed restore keeps
+    /// sleeps the computer: macOS and Windows look at the lid only when it opens or closes. A failed restore keeps
     /// the hold, its marker and guard, and is tried again after CHECK_EVERY. Let go at a `low`
     /// charge, the sleep it asked for is kept to tell the user.
     fn release(&mut self, data: &Path, low: Option<u32>) {
@@ -373,7 +280,7 @@ impl Lid {
             if self.retry.is_some_and(|retry| Instant::now() < retry) {
                 return;
             }
-            if let Err(e) = pmset_disablesleep(false) {
+            if let Err(e) = os::restore(data) {
                 eprintln!("brigadierd: can't restore sleep: {e}");
                 self.retry = Some(Instant::now() + CHECK_EVERY);
                 return;
@@ -386,7 +293,7 @@ impl Lid {
             if !dry_run() {
                 let slept = slept(data);
                 thread::spawn(move || {
-                    if let (Some(at), Some(percent)) = (sleep_if_lid_closed(), low) {
+                    if let (Some(at), Some(percent)) = (os::sleep_if_lid_closed(), low) {
                         write_note(&slept, at, percent);
                     }
                 });
@@ -399,74 +306,18 @@ impl Lid {
 
 /// Disables sleep, the marker first so that it is undone even after a crash.
 fn hold(data: &Path) -> io::Result<Held> {
+    // A take that failed part way, or a recover that failed, left its record: put that back first.
+    if marker(data).exists() {
+        restore(data)?;
+    }
     if sleep_disabled(data) == Some(true) {
         return Ok(Held {
             owned: false,
             guard: None,
         });
     }
-    let pid = std::process::id().to_string();
-    fs::write(marker(data), &pid)?;
-    if let Err(e) = pmset_disablesleep(true) {
-        let _ = fs::remove_file(marker(data));
-        return Err(e);
-    }
     Ok(Held {
         owned: true,
-        guard: guard(&pid, &marker(data)),
+        guard: os::take(data)?,
     })
-}
-
-/// A process of its own that restores sleep once the daemon is gone, unless a newer daemon took
-/// the marker over.
-fn guard(pid: &str, marker: &Path) -> Option<Child> {
-    use std::os::unix::process::CommandExt;
-    let restore = if dry_run() {
-        ":"
-    } else {
-        "/usr/bin/sudo -n /usr/bin/pmset disablesleep 0"
-    };
-    let script = format!(
-        r#"while kill -0 "$1" 2>/dev/null; do sleep 5; done
-if [ "$(cat "$2" 2>/dev/null)" = "$1" ]; then {restore} && rm -f "$2"; fi"#
-    );
-    Command::new("/bin/sh")
-        .args(["-c", &script, "brigadier-sleep-guard", pid])
-        .arg(marker)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .process_group(0)
-        .spawn()
-        .inspect_err(|e| eprintln!("brigadierd: can't start the sleep guard: {e}"))
-        .ok()
-}
-
-/// powerd takes a moment to apply sleep coming back on and refuses until then, so a few tries.
-/// Says when it asked, once macOS took it.
-fn sleep_if_lid_closed() -> Option<u64> {
-    for _ in 0..10 {
-        let out = Command::new("/usr/sbin/ioreg")
-            .args(["-r", "-k", "AppleClamshellState", "-d", "1"])
-            .output()
-            .ok()?;
-        let report = String::from_utf8_lossy(&out.stdout);
-        // Open, or plugged in with an external display (the closed lid doesn't sleep it): leave it.
-        if !report.contains("\"AppleClamshellState\" = Yes")
-            || !report.contains("\"AppleClamshellCausesSleep\" = Yes")
-        {
-            return None;
-        }
-        let at = now_ms();
-        if Command::new(PMSET)
-            .arg("sleepnow")
-            .stdout(Stdio::null())
-            .status()
-            .is_ok_and(|s| s.success())
-        {
-            return Some(at);
-        }
-        thread::sleep(Duration::from_millis(500));
-    }
-    None
 }

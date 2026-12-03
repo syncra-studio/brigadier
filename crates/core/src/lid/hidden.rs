@@ -1,5 +1,5 @@
-//! Working with the lid closed stays hidden off macOS [D170], Linux's too until logind's lid hold
-//! is built (proposed): nothing to hold or set up.
+//! Working with the lid closed stays hidden where no lever is built (any system but macOS,
+//! Windows and Linux): nothing to hold or set up.
 
 use serde_json::{Value, json};
 use std::io;
