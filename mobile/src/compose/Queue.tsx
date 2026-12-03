@@ -1,10 +1,10 @@
 // The queue on the composer's rail, as the desktop's composer/queue.tsx: what waits for the running turn, one row each
-// in sending order (its glyph, its words, Steer, Delete and ⋯ with Edit, and Move up and Move down in place of the
-// drag), the list scrolling past 30% of the screen; over them, each `!` command they wait for, with Run in background.
+// in sending order (its glyph, its words and ⋯ with Steer, Edit, Move up and Move down in place of the drag, and Delete),
+// the list scrolling past 30% of the screen; over them, each `!` command they wait for, with Run in background.
 import { choose } from "../ask";
 import { type ComponentType, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
-import { ArrowCurvedRight, DotsHorizontal, type IconProps, Play, QueueGlyph, Terminal, Trash } from "../../../app/ui/src/icons";
+import { DotsHorizontal, type IconProps, Play, QueueGlyph, Terminal } from "../../../app/ui/src/icons";
 import type { Draft } from "../../../app/shared/draft";
 import { preview, pushOf, type QueuedMessage } from "../../../app/shared/session/queued";
 import { attached, QUEUE_WORDS } from "../../../app/shared/session/composer";
@@ -92,14 +92,21 @@ export function QueueCard({ items, running, paused, resuming, steer, now, canEdi
           const push = pushOf(item, steer, now, lost);
           const movable = items.length > 1 && !local && !lost && item.state !== "delivered";
           const editable = lost || (canEdit && !local && item.state !== "delivered" && !item.peer && !item.note && !item.shell && !item.to && !hasFiles(item.draft));
+          // The row is its words and ⋯ [mobile-fixes D31]: what it waits on and every action are in the menu.
+          const note = lost ? (unadded ? QUEUE_WORDS.notAdded : QUEUE_WORDS.maybeNotAdded) : [item.peer && `From ${item.peer.title ?? "another session"}`, item.note && QUEUE_WORDS[item.note], item.to && `To ${item.to.name ?? "a worker"}`].filter(Boolean).join(" · ") || undefined;
           const more = () => {
             const actions = [
+              ...(lost ? [{ title: QUEUE_WORDS.addAgain, go: () => onAddAgain(item.id), off: false }] : []),
+              // One for a worker steers into that worker's turn, while it has one.
+              ...(push ? [{ title: push === "steer" ? QUEUE_WORDS.steer : QUEUE_WORDS.sendNow, go: () => onSteer(item.id), off: local }] : []),
+              ...(paused && onResume ? [{ title: "Resume", go: onResume, off: resuming }] : []),
               { title: "Edit", go: () => onEdit(item.id), off: !editable },
               ...(item.to?.ended ? [{ title: "Send to the session instead", go: () => onToSession(item.id), off: false }] : []),
               ...(movable && index > 0 ? [{ title: "Move up", go: () => move(item.id, index - 1), off: false }] : []),
               ...(movable && index < shown.length - 1 ? [{ title: "Move down", go: () => move(item.id, index + 1), off: false }] : []),
+              { title: item.shell ? QUEUE_WORDS.deleteCommand : QUEUE_WORDS.deleteMessage, go: () => onRemove(item.id), off: local || (item.state === "delivered" && !item.refused) },
             ];
-            choose(undefined, actions.map((each) => each.title), { disabledButtonIndices: actions.flatMap((each, at) => (each.off ? [at] : [])) }).then((at) => at !== null && !actions[at]?.off && actions[at]?.go());
+            choose(undefined, actions.map((each) => each.title), { message: note, destructiveButtonIndex: actions.length - 1, disabledButtonIndices: actions.flatMap((each, at) => (each.off ? [at] : [])) }).then((at) => at !== null && !actions[at]?.off && actions[at]?.go());
           };
           const words = preview(item.draft);
           const files = attached(item.draft);
@@ -117,20 +124,7 @@ export function QueueCard({ items, running, paused, resuming, steer, now, canEdi
                     <Text style={st.faded}>{files}</Text>
                   )}
                 </Text>
-                {item.peer ? <Text style={st.note} numberOfLines={1}>From {item.peer.title ?? "another session"}</Text> : null}
-                {item.note ? <Text style={st.note} numberOfLines={1}>{QUEUE_WORDS[item.note]}</Text> : null}
-                {lost ? (
-                  <Text style={st.note} numberOfLines={1}>{unadded ? QUEUE_WORDS.notAdded : QUEUE_WORDS.maybeNotAdded}</Text>
-                ) : item.to ? (
-                  <Text style={st.note} numberOfLines={1}>To {item.to.name ?? "a worker"}</Text>
-                ) : null}
-                {lost ? <Small title={QUEUE_WORDS.addAgain} onPress={() => onAddAgain(item.id)} /> : null}
-                {/* One for a worker steers into that worker's turn, while it has one. */}
-                {push ? <Small title={push === "steer" ? QUEUE_WORDS.steer : QUEUE_WORDS.sendNow} icon={ArrowCurvedRight} accessibilityLabel={push === "steer" ? `${QUEUE_WORDS.steer}: ${QUEUE_WORDS.steerTip}` : QUEUE_WORDS.sendNowTip} disabled={local} onPress={() => onSteer(item.id)} /> : null}
-                <Icon accessibilityLabel={item.shell ? QUEUE_WORDS.deleteCommand : QUEUE_WORDS.deleteMessage} disabled={local || (item.state === "delivered" && !item.refused)} onPress={() => onRemove(item.id)}>
-                  <Trash width={17} height={17} color={color.mutedForeground} />
-                </Icon>
-                <Icon accessibilityLabel={QUEUE_WORDS.actions} onPress={more}>
+                <Icon accessibilityLabel={note ? `${QUEUE_WORDS.actions}: ${note}` : QUEUE_WORDS.actions} onPress={more}>
                   <DotsHorizontal width={17} height={17} color={color.mutedForeground} />
                 </Icon>
               </View>
