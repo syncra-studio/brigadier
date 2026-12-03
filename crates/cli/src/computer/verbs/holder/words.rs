@@ -2,6 +2,7 @@
 
 use super::super::{Sess, Words, apps, lane};
 use super::Doing;
+use std::path::Path;
 
 /// A call's step in words for its row, "clicking Send": its verb, and its control's name in the
 /// last read. A typed text is never said.
@@ -51,21 +52,52 @@ fn words(s: &Sess, step: &str) -> String {
     }
 }
 
-/// `name` is a control's in the last read, a page's, the accessibility tree's or a menu's: text
-/// on it (a reply that quotes what was typed) is none.
+/// The call sends input to its app: a read, a screenshot, the app list, an open or a run of waits
+/// only sends none, so it leaves another chat's numbers as they were.
+pub(super) fn acts(w: &Words) -> bool {
+    let waits = |step: &&str| step.split_whitespace().next() == Some("wait");
+    match w.verb {
+        "apps" | "open" | "read" | "screenshot" => false,
+        "run" => !w.rest.iter().all(waits),
+        _ => true,
+    }
+}
+
+/// `name` is an interactive control's in the last read, a page's, the accessibility tree's or a
+/// menu's item: anything else may be text on the page, a reply quoting what was typed. Digits
+/// alone are never said.
 fn known(s: &Sess, name: &str) -> bool {
-    const TEXT: [&str; 8] = [
-        "statictext",
-        "text",
-        "generic",
-        "image",
-        "paragraph",
-        "heading",
-        "alert",
-        "status",
+    const CONTROLS: [&str; 18] = [
+        "button",
+        "popupbutton",
+        "menubutton",
+        "link",
+        "textbox",
+        "textfield",
+        "textarea",
+        "searchbox",
+        "searchfield",
+        "checkbox",
+        "radio",
+        "radiobutton",
+        "tab",
+        "menuitem",
+        "combobox",
+        "switch",
+        "slider",
+        "spinbutton",
     ];
     let name = name.replace('\u{a0}', " ");
-    let control = |role: &str, n: &str| n == name && !TEXT.contains(&&*role.to_lowercase());
+    if name
+        .chars()
+        .all(|c| c.is_ascii_digit() || c.is_whitespace())
+    {
+        return false;
+    }
+    let control = |role: &str, n: &str| {
+        let role = role.to_lowercase().replace([' ', '_', '-'], "");
+        n == name && CONTROLS.contains(&role.strip_prefix("ax").unwrap_or(&role))
+    };
     let page = (s.page.iter()).any(|p| p.shown.iter().any(|c| control(&c.role, &c.name)));
     page || s.controls.iter().any(|c| control(&c.role, &c.name))
         || s.items.values().any(|i| *i == name)
@@ -106,9 +138,11 @@ pub(in super::super) fn naming(s: &Sess, mut d: Doing, w: &Words) -> Doing {
         if pid.is_some_and(|p| p == s.pid && !d.app.is_empty()) {
             return d;
         }
-        d.app = app.to_string();
-        d.window.clear();
         d.path = pid.map_or(String::new(), path_of);
+        // A pid is said by its app's name, as once its call runs.
+        let named = Path::new(&d.path).file_stem().and_then(|n| n.to_str());
+        d.app = named.filter(|_| pid.is_some()).unwrap_or(app).to_string();
+        d.window.clear();
     }
     d
 }
@@ -116,6 +150,28 @@ pub(in super::super) fn naming(s: &Sess, mut d: Doing, w: &Words) -> Doing {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_run_of_waits_only_acts_in_no_app() {
+        let acts = |args: &[&str]| {
+            let args: Vec<String> = args.iter().map(|a| a.to_string()).collect();
+            super::acts(&super::super::super::words(&args).unwrap_or_else(|e| panic!("{e}")))
+        };
+        assert!(!acts(&[
+            "computer",
+            "run",
+            "wait \"Hide sidebar\" --for 2",
+            "wait gone \"x\""
+        ]));
+        assert!(acts(&[
+            "computer",
+            "run",
+            "wait \"Hide sidebar\"",
+            "click 28"
+        ]));
+        assert!(acts(&["computer", "click", "28"]));
+        assert!(!acts(&["computer", "read", "4242"]));
+    }
 
     #[test]
     fn a_wait_names_what_it_waits_for() {
@@ -148,7 +204,20 @@ mod tests {
         let gone = "wait gone ok\u{a0}proof-9157";
         assert_eq!(words(&s, gone), "waiting for text to go");
         page.shown = vec![said("button")];
-        s.page = Some(page);
+        s.page = Some(page.clone());
         assert_eq!(words(&s, gone), "waiting for ok\u{a0}proof-9157 to go");
+        // Only a control with an interactive role is named: not a row, a cell or a list item.
+        page.shown = vec![said("row"), said("listitem")];
+        s.page = Some(page.clone());
+        assert_eq!(words(&s, gone), "waiting for text to go");
+        // Nor a number, though a control is so named.
+        page.shown = vec![lane::Ctl {
+            role: "button".into(),
+            name: "44871".into(),
+            ..Default::default()
+        }];
+        s.page = Some(page);
+        assert_eq!(words(&s, "wait gone 44871"), "waiting for text to go");
+        assert_eq!(words(&s, "wait 44871"), "waiting for the page");
     }
 }

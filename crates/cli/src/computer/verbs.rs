@@ -237,7 +237,7 @@ fn checked(
     let _lease = take(data, me, what, rows, here)?;
     let done = leased(data, me, w, rows, here);
     let pid = lock(&SESSIONS).get(me).map_or(0, |s| s.pid);
-    holder::after(me, w.verb, pid, &done);
+    holder::after(me, w, pid, &done);
     done
 }
 

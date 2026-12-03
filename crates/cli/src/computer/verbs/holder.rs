@@ -449,7 +449,7 @@ pub(super) fn pick_up(
 
 /// After `me`'s call on the app with `pid`: its numbers are fresh, and another session's go stale
 /// once it acted there [D907].
-pub(super) fn after(me: &str, verb: &str, pid: i64, done: &Result<String, Value>) {
+pub(super) fn after(me: &str, w: &Words, pid: i64, done: &Result<String, Value>) {
     // shortcut: an error is taken as input sent by its words; upgrade once outcomes carry a field.
     let said = done.as_ref().err().and_then(|e| e["error"].as_str());
     let said = said.map(str::to_lowercase);
@@ -461,11 +461,11 @@ pub(super) fn after(me: &str, verb: &str, pid: i64, done: &Result<String, Value>
     let mut l = lock(&LINE);
     l.count += 1;
     let at = l.count;
-    if !["apps", "open", "read", "screenshot"].contains(&verb) {
+    if words::acts(w) {
         l.acted.insert(pid, (me.into(), at));
     }
     // A screenshot or the app list gives no numbers: they stay as stale as they were.
-    if !["apps", "screenshot"].contains(&verb) {
+    if !["apps", "screenshot"].contains(&w.verb) {
         l.seen.insert((me.into(), pid), at);
     }
 }
