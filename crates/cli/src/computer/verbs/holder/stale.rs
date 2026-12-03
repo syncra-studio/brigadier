@@ -17,7 +17,7 @@ pub(super) fn sending(me: &str, pid: i64) {
         let mut l = lock(&LINE);
         l.count += 1;
         let at = l.count;
-        l.acted.insert(pid, (me.into(), at));
+        l.acted.insert((me.into(), pid), at);
     }
 }
 
@@ -50,17 +50,19 @@ pub(in super::super) fn after(me: &str, w: &Words, pid: i64, done: &Result<Strin
         _ => words::acts(w),
     };
     if acted {
-        l.acted.insert(pid, (me.into(), at));
+        l.acted.insert((me.into(), pid), at);
     }
-    // A screenshot or the app list gives no numbers: they stay as stale as they were.
-    if !["apps", "screenshot"].contains(&w.verb) {
+    // A screenshot, the app list or a run gives no numbers: they stay as stale as they were.
+    if !["apps", "screenshot", "run"].contains(&w.verb) {
         l.seen.insert((me.into(), pid), at);
     }
 }
 
 /// Refused when another session acted in `s`'s app since `me` last read it: its numbers are stale.
 pub(in super::super) fn fresh(me: &str, s: &Sess, w: &Words) -> Result<(), Value> {
-    let numbered = ["click", "type", "scroll", "drag"].contains(&w.verb);
+    // A name is found afresh in the window; only a number means the caller's last read.
+    let numbered = ["click", "type", "scroll", "drag"].contains(&w.verb)
+        && w.rest.first().is_some_and(|n| n.parse::<usize>().is_ok());
     if !numbered || w.values.contains_key("--at") || s.pid == 0 {
         return Ok(());
     }
@@ -77,7 +79,41 @@ pub(in super::super) fn fresh(me: &str, s: &Sess, w: &Words) -> Result<(), Value
 pub(in super::super) fn stale(me: &str, pid: i64) -> bool {
     let l = lock(&LINE);
     let seen = l.seen.get(&(me.to_string(), pid)).copied().unwrap_or(0);
-    l.acted
-        .get(&pid)
-        .is_some_and(|(who, at)| who != me && *at > seen)
+    (l.acted.iter()).any(|((who, p), at)| *p == pid && who != me && *at > seen)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::super::Words;
+    use super::{LINE, after, lock, stale};
+    use std::collections::{HashMap, HashSet};
+
+    fn w<'a>(verb: &'a str, rest: &[&'a str]) -> Words<'a> {
+        Words {
+            verb,
+            rest: rest.to_vec(),
+            values: HashMap::new(),
+            flags: HashSet::new(),
+        }
+    }
+
+    #[test]
+    fn a_run_makes_no_number_fresh_and_each_chat_keeps_its_act() {
+        let pid = 990_001;
+        after("b", &w("read", &[]), pid, &Ok(String::new()));
+        after("a", &w("click", &["3"]), pid, &Ok(String::new()));
+        assert!(stale("b", pid));
+        // B's run reads, but shows no numbers: its old ones stay stale.
+        after("b", &w("run", &[]), pid, &Ok(String::new()));
+        assert!(stale("b", pid));
+        // B acting by name after A doesn't hide A's act from B, nor from C.
+        after("c", &w("read", &[]), pid, &Ok(String::new()));
+        after("a", &w("click", &["3"]), pid, &Ok(String::new()));
+        after("b", &w("click", &["Go"]), pid, &Ok(String::new()));
+        assert!(stale("c", pid));
+        after("b", &w("read", &[]), pid, &Ok(String::new()));
+        assert!(!stale("b", pid) && stale("a", pid));
+        let mut l = lock(&LINE);
+        l.acted.retain(|(_, p), _| *p != pid);
+    }
 }

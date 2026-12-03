@@ -37,9 +37,9 @@ struct Line {
     now: Option<(u64, String, Doing)>,
     /// The calls waiting, in the order they came.
     waiting: Vec<(u64, String, Doing)>,
-    /// Actions so far; each app's last, by pid, with its session; each session's last read.
+    /// Actions so far; each session's last act and last read in each app, by session and pid.
     count: u64,
-    acted: HashMap<i64, (String, u64)>,
+    acted: HashMap<(String, i64), u64>,
     seen: HashMap<(String, i64), u64>,
     /// A session's calls in a row told someone is ahead.
     ahead: HashMap<String, u32>,
