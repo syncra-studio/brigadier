@@ -282,8 +282,10 @@ export function ConnectionsPage({ detail, remote = daemon }: { detail?: string; 
                 )}
               </SettingsCard>
             </SettingsSection>
-            <SettingsSection title={AWAY_ROW.label} setting={AWAY_ROW.label} description={(status.relay.on || status.tailscale_on) && REACH_WORDS.awayLine}>
+            {/* The line sits under the card, so both headers are one line and the two cards' tops are level (D49). */}
+            <SettingsSection title={AWAY_ROW.label} setting={AWAY_ROW.label}>
               <AwaySection relay={status.relay} tailscale={status.tailscale} tailscaleOn={status.tailscale_on} remote={remote} load={load} offline={offline} off={!on} />
+              {(status.relay.on || status.tailscale_on) && <p className="px-1 text-label text-quiet-foreground">{REACH_WORDS.awayLine}</p>}
             </SettingsSection>
           </div>
         )}
