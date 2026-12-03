@@ -12,7 +12,7 @@ import { PR_LOOK } from "../../../app/ui/src/icons";
 import { forMac } from "../compose/state";
 import { focus, macNow } from "../link";
 import { computers } from "../mac/mac";
-import { Select } from "../kit";
+import { Segmented, Select } from "../kit";
 import { Card, group, ListRow } from "../sheets/group";
 import { color, colorOf } from "../theme";
 import { AskPr } from "./Ask";
@@ -20,12 +20,11 @@ import { PrDetail } from "./Detail";
 import { Back, calm, Field } from "./parts";
 
 type Found = { prs: PrRow[]; error?: string | null };
-// GitHub's review-requested covers you and your teams; merged ones are only the last few.
-const SECTIONS = [
-  { value: "review", label: "Needs your review", query: "is:open review-requested:@me", max: 30 },
-  { value: "authored", label: "Yours", query: "is:open author:@me", max: 30 },
-  { value: "merged", label: "Recently merged", query: "is:merged involves:@me", max: 5 },
-];
+// GitHub's review-requested covers you and your teams; merged PRs sit under Closed, as the desktop's [#909].
+const SECTIONS = {
+  open: [{ value: "review", label: "Needs your review", query: "is:open review-requested:@me" }, { value: "authored", label: "Yours", query: "is:open author:@me" }],
+  closed: [{ value: "merged", label: "Recently merged", query: "is:merged involves:@me" }, { value: "closed", label: "Closed", query: "is:closed is:unmerged involves:@me" }],
+};
 
 export function PrInbox({ onChat }: { onChat: (id: string, title: string) => void }) {
   const pcs = useSyncExternalStore(computers.subscribe, computers.get);
@@ -46,6 +45,7 @@ function word(pr: PrRow): { words: string; tint: string } | null {
 function InboxBody({ pc, picker, onChat }: { pc: string; picker: React.ReactNode; onChat: (id: string, title: string) => void }) {
   const { run } = forMac(pc);
   const under = useHeaderHeight();
+  const [state, setState] = useState<"open" | "closed">("open");
   const [words, setWords] = useState("");
   const [found, setFound] = useState<Record<string, Found> | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -55,8 +55,10 @@ function InboxBody({ pc, picker, onChat }: { pc: string; picker: React.ReactNode
   const [asking, setAsking] = useState<PullRequest | null>(null);
   const serial = useRef(0);
   const sought = words.trim();
-  const sections = sought ? [{ value: "found", label: "Found", query: `involves:@me ${sought}`, max: 30 }] : SECTIONS;
+  const sections = sought ? [{ value: "found", label: "Found", query: `is:${state} involves:@me ${sought}` }] : SECTIONS[state];
   const key = JSON.stringify(sections.map((s) => s.query));
+  // Another state or search starts blank, not on the last one's rows.
+  useEffect(() => (setFound(null), setError(null)), [key]);
   useEffect(() => {
     const at = ++serial.current;
     let live = true;
@@ -86,7 +88,7 @@ function InboxBody({ pc, picker, onChat }: { pc: string; picker: React.ReactNode
       end={end ? <Text style={{ fontSize: 15, color: end.tint }}>{end.words}</Text> : null}
       onPress={() => setTarget(pr.ref)} />;
   };
-  const shown = sections.map((s) => ({ ...s, prs: (found?.[s.value]?.prs ?? []).slice(0, s.max) })).filter((s) => s.prs.length);
+  const shown = sections.map((s) => ({ ...s, prs: found?.[s.value]?.prs ?? [] })).filter((s) => s.prs.length);
   const pasted = pastedRef(words);
   return <ScrollView contentContainerStyle={{ padding: 20, paddingTop: under + 20, paddingBottom: 40, gap: 16 }} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets
     refreshControl={target || asking ? undefined : <RefreshControl refreshing={busy && found !== null} onRefresh={() => setTick((n) => n + 1)} tintColor={color.mutedForeground} />}>
@@ -95,12 +97,13 @@ function InboxBody({ pc, picker, onChat }: { pc: string; picker: React.ReactNode
       <PrDetail key={target} id="@" target={target} onUrl={(url) => void Linking.openURL(url)} onAsk={setAsking} />
     </> : <>
       {picker}
+      <Segmented label="Pull request state" value={state} options={[{ value: "open", label: "Open" }, { value: "closed", label: "Closed" }]} onChange={setState} />
       <Field label="Search or paste a link" value={words} onChange={setWords} />
       {error ? <Text style={group.detail}>{calm(error, shown.length > 0)}</Text> : null}
       {pasted ? <Card><ListRow title="Open this pull request" line={pasted} onPress={() => setTarget(pasted)} /></Card> : null}
       {!found && !error ? <Skeleton words="Reading pull requests…" /> : null}
       {shown.map((s) => <Section key={s.value} label={s.label}>{s.prs.map(row)}</Section>)}
-      {found && !shown.length && !error && !busy ? <Text style={group.empty}>{sought ? "No pull requests found." : "Nothing needs you right now."}</Text> : null}
+      {found && !shown.length && !error && !busy ? <Text style={group.empty}>{sought ? "No pull requests found." : state === "open" ? "Nothing needs you right now." : "No closed pull requests."}</Text> : null}
     </>}
   </ScrollView>;
 }
