@@ -61,6 +61,14 @@ function openSession(id: string): void {
   main?.webContents.send("notice-click", id);
 }
 
+/** Stops clicked while the page loads, when nothing hears them: sent once it says who uses the computer, its listener up. */
+const stops: string[] = [];
+
+function stopComputer(id: string): void {
+  if (main?.webContents.isLoading()) stops.push(id);
+  else main?.webContents.send("computer-stop", id);
+}
+
 function setMenu(): void {
   if (icons) tray?.setImage(using.length > 0 || (needs > 0 && process.platform !== "win32") ? icons.using : icons.idle);
   if (process.platform === "darwin") tray?.setTitle(needs > 0 ? String(needs) : "", { fontType: "monospacedDigit" });
@@ -69,7 +77,7 @@ function setMenu(): void {
       ...using.flatMap((user) => [
         { label: cut(`${user.queued ? "Waiting for your computer" : "Using your computer"} · ${user.title}`), enabled: false },
         // The page stops it, as the composer's Stop: the turn ends and lets the computer go [D907].
-        { label: cut(`Stop “${user.title}”`), click: () => main?.webContents.send("computer-stop", user.id) },
+        { label: cut(`Stop “${user.title}”`), click: () => stopComputer(user.id) },
         { label: "Open chat", click: () => openSession(user.chat) },
       ]),
       ...(using.length > 0 ? [{ type: "separator" as const }] : []),
@@ -96,7 +104,11 @@ export function serveTray(): void {
   app.on("activate", showMain);
   app.on("second-instance", showMain);
   ipcMain.on("running", (_event, sessions: typeof running) => ((running = sessions), setMenu()));
-  ipcMain.on("using-computer", (_event, users: typeof using) => ((using = users), setMenu()));
+  ipcMain.on("using-computer", (event, users: typeof using) => {
+    using = users;
+    setMenu();
+    for (const id of stops.splice(0)) event.sender.send("computer-stop", id);
+  });
   ipcMain.on("badge", (_event, count: number) => ((needs = count), setMenu()));
   try {
     const icon = (name: string) => {
