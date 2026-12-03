@@ -189,9 +189,9 @@ export const StripRow: FC<{ worker: Worker; lone?: boolean; act: Act; icon?: Rea
 /** A session's place at the computer: its row's `computerUse`, Rust's. */
 export type ComputerUse = NonNullable<Row["computerUse"]>;
 
-/** Its step in words, or "Waiting for the computer · 1 ahead", or "Paused". */
+/** Its step in words, or "Waiting for the computer · 1 ahead", "Paused", or "idle" between its calls. */
 export const computerStep = (use: ComputerUse) =>
-  use.state === "paused" ? "Paused" : use.state === "queued" ? ["Waiting for the computer", use.ahead ? `${use.ahead} ahead` : ""].filter(Boolean).join(" · ") : use.step;
+  use.state === "paused" || use.state === "idle" ? use.state : use.state === "queued" ? ["Waiting for the computer", use.ahead ? `${use.ahead} ahead` : ""].filter(Boolean).join(" · ") : use.step;
 
 /**
  * While the session uses the computer, its one row [4.23]: `[cursor] App · window · Clicking Send · 1m 2s`, Pause

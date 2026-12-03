@@ -29,10 +29,17 @@ fn words(s: &Sess, step: &str) -> String {
         "scroll" => format!("scrolling{name}"),
         "drag" => "dragging".into(),
         "pick" => format!("picking{name}"),
+        // A wait's words are said only when they name a control of the last read: else they may
+        // be a text just typed.
         "wait" => match rest[..] {
-            ["gone", n] => format!("waiting for {n} to go"),
-            ["enabled", n] => format!("waiting for {n} to be enabled"),
-            _ => format!("waiting for{name}"),
+            ["gone", n] if known(s, n) => format!("waiting for {n} to go"),
+            ["gone", _] => "waiting for text to go".into(),
+            ["enabled", n] if known(s, n) => format!("waiting for {n} to be enabled"),
+            ["enabled", _] => "waiting for a control to be enabled".into(),
+            [n, ..] if known(s, n) || n.parse::<u64>().is_ok() && !name.is_empty() => {
+                format!("waiting for{name}")
+            }
+            _ => "waiting for the page".into(),
         },
         "key" => format!("pressing {}", rest.join(" ")),
         "menu" => format!("choosing {}", rest.join(" ")),
@@ -43,6 +50,13 @@ fn words(s: &Sess, step: &str) -> String {
         "run" => step.replacen("run of", "running", 1),
         _ => step.into(),
     }
+}
+
+/// `name` is a control's in the last read, a page's, the accessibility tree's or a menu's.
+fn known(s: &Sess, name: &str) -> bool {
+    let name = name.replace('\u{a0}', " ");
+    let page = (s.page.iter()).any(|p| p.shown.iter().any(|c| c.name == name));
+    page || s.controls.iter().any(|c| c.name == name) || s.items.values().any(|i| *i == name)
 }
 
 /// The app's bundle for the process `pid` (its file on Windows), for its icon.
@@ -93,9 +107,20 @@ mod tests {
 
     #[test]
     fn a_wait_names_what_it_waits_for() {
-        let s = Sess::default();
+        let mut s = Sess::default();
+        s.items.insert(1, "Loading".into());
+        s.items.insert(2, "Send".into());
         assert_eq!(words(&s, "wait gone Loading"), "waiting for Loading to go");
-        assert_eq!(words(&s, "wait enabled Send"), "waiting for Send to be enabled");
-        assert_eq!(words(&s, "wait gone"), "waiting for gone");
+        assert_eq!(
+            words(&s, "wait enabled Send"),
+            "waiting for Send to be enabled"
+        );
+        // A text that names no control, one just typed maybe, is never said.
+        assert_eq!(
+            words(&s, "wait ok\u{a0}strip-proof-9157"),
+            "waiting for the page"
+        );
+        assert_eq!(words(&s, "wait gone secret"), "waiting for text to go");
+        assert_eq!(words(&s, "wait Send"), "waiting for Send");
     }
 }

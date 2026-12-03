@@ -201,12 +201,11 @@ export function SessionWorkersStrip({ id }: { id: string }) {
     .filter((worker) => !mockups.has(worker.id))
     .map((worker) => {
       const at = use(worker.id);
-      return at ? { ...worker, now: at.state === "queued" ? computerStep(at) : `${at.app}: ${at.state === "paused" ? "paused" : at.step}` } : worker;
+      return at ? { ...worker, now: at.state === "queued" ? computerStep(at) : `${at.app}: ${computerStep(at)}` } : worker;
     });
   const mine = use(id);
-  const row = rows.find((each) => each.id === id);
-  // Named as the menu bar names it: a worker by its lead's chat.
-  const chat = rows.find((each) => each.id === row?.worker?.root) ?? row;
+  // Its Stop is named by the session it stops, a worker's by its own title.
+  const chat = rows.find((each) => each.id === id);
   const agents = useAgents(id);
   const subagents = useMemo(
     () => agents.filter((agent) => agent.progress === "pending" || agent.progress === "running").map(asSubagent).toSorted((a, b) => a.startedAt - b.startedAt),

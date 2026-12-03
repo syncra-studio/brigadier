@@ -36,7 +36,7 @@ export type Row = {
   error: string | null;
   /** It uses the computer now, its call holding it [D907, D957]. */ computer?: boolean;
   /** Its call at the computer or in line for it, with the app, window and step in words: the menu bar item and Live work say so [D907]. */
-  computerUse?: { state: "running" | "queued" | "paused"; app: string; window: string; step: string; path: string; since: number; ahead?: number } | null;
+  computerUse?: { state: "running" | "queued" | "paused" | "idle"; app: string; window: string; step: string; path: string; since: number; ahead?: number } | null;
   /** An agent is working in it now: what keeps the computer awake "while agents work". */
   works?: boolean;
   /** What its ended turns left running (a dev server, a watcher), each with the TCP ports it listens on and the open app in it, by which the card's Background lists it [D105, D145]. */

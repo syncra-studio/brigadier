@@ -157,6 +157,8 @@ pub fn agent(
     if ["help", "--help"].contains(&w.verb) || w.flags.contains("--help") {
         return json!({"ok": true, "text": HELP});
     }
+    let turn = holder::begun(me);
+    let here: &dyn Fn() -> bool = &|| here() && turn();
     still::begin(data, me);
     let _ = calls::spent(); // a run counts its own calls only
     // What the launch watch saw since, said once.
