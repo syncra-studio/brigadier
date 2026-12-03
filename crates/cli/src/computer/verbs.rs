@@ -39,7 +39,7 @@ pub use act::{ANY, idle};
 use act::{act, key, need, token};
 use apps::{apps, find, menu_path};
 pub(super) use calls::timed;
-use calls::{UNLOGGED, call, cap, sent};
+use calls::{UNLOGGED, call, cap, sent, unlog};
 use holder::{doing, take};
 pub(super) use holder::{holder, release_all, test_done, test_take, testing};
 pub use holder::{pause, poked, shown, turn_ended};
@@ -207,7 +207,7 @@ fn verb(
     if done.is_ok() {
         sent();
     }
-    UNLOGGED.set(None);
+    unlog();
     done
 }
 
