@@ -39,9 +39,10 @@ export function Drawer({ navigation, paired, onConnect, onForget, onAdd }: Drawe
   const pc = useSyncExternalStore(showing.subscribe, showing.get);
   const line = useStanding();
   const names = namesOf(paired.macs);
-  // On the tap's frame. The grown line moves to the new front row in one native step; picking All only moves the ring.
+  // On the tap's frame, one native step: the list's rows that leave fade as the rest close up over them, those that
+  // come fade in as the rest open, and the grown line moves to the new front row. scaleY showed rows' swipe actions.
   const pick = (key: string) => {
-    if (key !== "all" && key !== macNow()) LayoutAnimation.configureNext(LayoutAnimation.create(200, "easeInEaseOut", "opacity"));
+    if (key !== pc) LayoutAnimation.configureNext(LayoutAnimation.create(250, "easeInEaseOut", "opacity"));
     if (key !== "all") focus(key);
     showing.set(key);
   };
