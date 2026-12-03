@@ -37,8 +37,8 @@ const FOLD_LINES = 20;
  * Messages on their way, after the thread's last row, as the desktop's SentBubbles: in their row's gap, dated as it
  * will be, so the row takes a bubble's place without a shift [D30]. Rust's queue may show one instead: never both.
  */
-export function SentBubbles({ session, onSent }: { session: Session; onSent: () => void }) {
-  const id = session.id;
+/** `session` is null before the thread's first rows come: what's sent meanwhile still shows. */
+export function SentBubbles({ id, session, onSent }: { id: string; session: Session | null; onSent: () => void }) {
   const { uncertain } = forMac();
   const going = useSyncExternalStore(uncertain.subscribe, () => uncertain.goingOf(id));
   const queued = useSyncExternalStore(lists.subscribe, () => (lists.get().rows.find((each) => each.id === id) as ComposerRow | undefined)?.queue?.items);
@@ -50,7 +50,7 @@ export function SentBubbles({ session, onSent }: { session: Session; onSent: () 
     if (shown.length > count.current) onSent();
     count.current = shown.length;
   });
-  let previous: { sentAt?: number } | undefined = session.items.findLast((item) => item.kind === "message");
+  let previous: { sentAt?: number } | undefined = session?.items.findLast((item) => item.kind === "message");
   return shown.map((each) => {
     const dated = datedAfter(previous, each.at);
     previous = { sentAt: each.at };

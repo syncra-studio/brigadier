@@ -69,6 +69,8 @@ export function Thread({ navigation, route, paired, onConnect }: NativeStackScre
   useDown(id, pk, paired, onConnect);
   const problem = status === "missing" ? `This session is no longer on your computer.` : status === "error" ? "Couldn't open this session." : null;
   const retry = status === "error" ? () => openThread(id, pk) : null;
+  // Sent before the first rows came, it shows over the composer still.
+  const over = useAnimatedStyle(() => ({ paddingBottom: pad.value }));
   const again = retry && <DialogButton title="Try again" variant="soft" onPress={retry} />;
   // Still opening, the composer and the ⋯ sheets are there already: what's typed waits for the computer [D98].
   return (
@@ -86,7 +88,10 @@ export function Thread({ navigation, route, paired, onConnect }: NativeStackScre
           {problem ? null : <TopFade top={top} head={head} />}
         </>
       ) : status === "loading" ? (
-        <View style={[styles.fill, { paddingTop: head }]}><Skeleton words="Opening session" /></View>
+        <View style={[styles.fill, { paddingTop: head }]}>
+          <Skeleton words="Opening session" />
+          <Reanimated.View style={[styles.float, styles.content, over]}><SentBubbles id={id} session={null} onSent={() => {}} /></Reanimated.View>
+        </View>
       ) : (
         <Centered>
           <Trouble title={problem!}>{retry && <DialogButton title="Try again" size="lg" onPress={retry} />}</Trouble>
@@ -226,7 +231,7 @@ export function Rows({ session, onOlder = older, pad, head = 0 }: { session: Ses
   // What's sent shows at once where its row will be, as the desktop's; not in the composer, which would grow and shrink under the rows.
   const sent = (
     <>
-      <SentBubbles session={session} onSent={() => newest()} />
+      <SentBubbles id={session.id} session={session} onSent={() => newest()} />
       {done}
     </>
   );
