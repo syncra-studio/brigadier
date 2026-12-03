@@ -306,7 +306,10 @@ pub(super) fn take(
     l.waiting.push((ticket, me.into(), what));
     drop(l);
     nudge(me);
-    let mut start = Instant::now();
+    // It waits in line while its deadline leaves time for its work: a run till its end, a lone
+    // call keeping 10 s of its 100 (the engine's) for its act.
+    let until = (UNTIL.get().or_else(|| super::engine::UNTIL.get()))
+        .unwrap_or_else(|| ends::began() + Duration::from_secs(90));
     let mut l = lock(&LINE);
     loop {
         // Paused in line: it steps out so the line moves on, and comes back at its end on Resume.
@@ -320,7 +323,6 @@ pub(super) fn take(
             held(me, here)?;
             l = lock(&LINE);
             l.waiting.push(w);
-            start = Instant::now();
             drop(l);
             nudge(me);
             l = lock(&LINE);
@@ -338,7 +340,7 @@ pub(super) fn take(
         let why = match () {
             _ if gone => Some(Err(refuse("Stopped."))),
             _ if !super::super::on(data) => Some(Err(refuse(super::OFF))),
-            _ if start.elapsed() >= crate::cards::WAIT => Some(Ok(())),
+            _ if Instant::now() >= until => Some(Ok(())),
             _ => None,
         };
         if let Some(why) = why {
