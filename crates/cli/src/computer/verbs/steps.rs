@@ -388,7 +388,10 @@ impl Ctx<'_> {
 /// A step whose call failed: Sent when it went with no answer, else Not sent.
 fn failed(line: &str, e: String) -> Out {
     match e.starts_with("Sent") {
-        true => Out::Sent(format!("{line}: {}", e.trim_start_matches("Sent: "))),
+        true => Out::Sent(match e.strip_prefix("Sent, but ") {
+            Some(rest) => format!("{line}, but {rest}"),
+            None => format!("{line}: {}", e.trim_start_matches("Sent: ")),
+        }),
         false => Out::No(format!("{line}: {e}")),
     }
 }

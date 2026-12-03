@@ -133,6 +133,7 @@ pub(super) fn run(
         stop: here,
         until,
         stale: Cell::new(false),
+        mute: Cell::new(false),
         old: Cell::new(false),
     };
     // Right after a read, its snapshot is the page's last, and its refs hold: a number goes to
@@ -205,6 +206,12 @@ pub(super) fn run(
         (_, true) => "The page couldn't be read again as your read was before the run's 100 s ended: read the window before anything else.".to_string(),
         _ => change::diff(&before, &cur, !s.secure.is_empty()),
     };
+    let diff = match ctx.mute.get() && read {
+        true => format!(
+            "A step's call went unanswered, so this read may be from before the page took it: read the window before anything else.\n{diff}"
+        ),
+        false => diff,
+    };
     // What covers the page comes first, as in a read: a native sheet or dialog before its own.
     let diff = match &cur.cover {
         Some(c) if !cur.alert => format!("{c}\n{diff}"),
@@ -236,6 +243,8 @@ struct Ctx<'a> {
     until: Instant,
     /// The page changed since `cur` was read: read it before it's next needed.
     stale: Cell<bool>,
+    /// A step's call went unanswered: a read after it may be from before the page took it.
+    mute: Cell<bool>,
     /// `cur` is the caller's last read, not a snapshot of this run's.
     old: Cell<bool>,
 }
@@ -269,6 +278,9 @@ impl Ctx<'_> {
         crate::computer::BY.set(Some(self.until));
         let done = browser(self.data, self.me, s, tool, on(s, args), &here).map_err(|e| e.1);
         crate::computer::BY.set(None);
+        if done.as_ref().is_err_and(|e| e.starts_with("Sent")) {
+            self.mute.set(true);
+        }
         // Input a page took can't be called back: a call still unanswered at the end may yet land.
         match done {
             Err(e) if e.starts_with("Sent") && Instant::now() >= self.until => Err(
@@ -394,8 +406,12 @@ impl Ctx<'_> {
         };
         // The page after the step is the next one's, and the run's end; a click read it already.
         // A part a query read is no step's page.
+        // A step whose own read after it failed left it unread too, as does one that wasn't Done:
+        // its call may have gone unanswered, with no read after it.
         self.stale.set(
-            !["click", "pick", "type", "scroll"].contains(&st.verb)
+            self.stale.get()
+                || !matches!(out, Out::Done(_))
+                || !["click", "pick", "type", "scroll"].contains(&st.verb)
                 || (st.verb == "pick" && st.pos.len() > 1)
                 || cur.part.is_some(),
         );
