@@ -40,8 +40,11 @@ export type ListedSource = {
 const imports = (args: string[]) => run(["browser", "-", "imports", ...args]);
 const shell = (op: string, args: Record<string, unknown> = {}) => window.brigadierShell.browserImport(op, args);
 
+/** An app's icon by its bundle's path, from main, kept there; null when it has none. */
+export const appIcon = (path: string): Promise<string | null> => shell("icon", { path }) as Promise<string | null>;
+
 /** A browser's app icon, from main; null: a globe in a tile. */
-export const iconOf = (source: ListedSource): Promise<string | null> => shell("icon", { path: source.appPath }) as Promise<string | null>;
+export const iconOf = (source: ListedSource): Promise<string | null> => appIcon(source.appPath);
 
 /** The browsers as last listed, and when: the page shows them at once when it opens again. */
 export type ListedSources = { sources: ListedSource[]; atMs: number };

@@ -134,7 +134,8 @@ pub(super) fn read(
     for (i, r) in snap["refs"].as_array().into_iter().flatten().enumerate() {
         let n = i as u64 + 1;
         let role = r["role"].as_str().unwrap_or("");
-        page.names.insert(n, r["name"].as_str().unwrap_or("").into());
+        page.names
+            .insert(n, r["name"].as_str().unwrap_or("").into());
         page.refs
             .insert(n, (r["ref"].as_str().unwrap_or("").into(), role.into()));
         let mut row = format!("[{n}] {role}");
