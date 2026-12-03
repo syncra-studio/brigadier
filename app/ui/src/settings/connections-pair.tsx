@@ -40,16 +40,21 @@ type Props = {
  * screens show, connected with the offer of away from home. The daemon's pending check opens it wherever it was left;
  * left unanswered for 2 minutes the daemon denies it, and the code shows again.
  */
-export function PairDialog({ open, first, status, glance, standing, done, setDone, close, remote, load, error }: Props) {
+export function PairDialog({ open, first, status, glance, standing, done: doneNow, setDone, close, remote, load, error }: Props) {
   const act = useSave();
   // A check from before the daemon stopped answering can't be answered.
-  const pending = error ? null : status.pending;
+  const pendingNow = error ? null : status.pending;
+  // Closing, it keeps the step it showed: its fade never drops back to the code, which would ask for a fresh one.
+  const [held, setHeld] = useState({ done: doneNow, pending: pendingNow });
+  if (open && (held.done !== doneNow || held.pending !== pendingNow)) setHeld({ done: doneNow, pending: pendingNow });
+  const { done, pending } = open ? { done: doneNow, pending: pendingNow } : held;
   const at = done ? 3 : pending ? 2 : 1;
+  // The step moves on before the status is read again, so the check never shows the code in between.
   const answer = (yes: boolean) =>
     act.run(() =>
       remote(yes ? "allow" : "deny")
-        .then(load)
-        .then(() => (yes && pending ? setDone({ phone: pending.device, ask: !status.relay.on && !status.tailscale_on }) : close())),
+        .then(() => (yes && pending ? setDone({ phone: pending.device, ask: !status.relay.on && !status.tailscale_on }) : close()))
+        .then(load),
     );
   const words = (title: string, line: string) => (
     <div className="flex flex-col gap-1.5">
