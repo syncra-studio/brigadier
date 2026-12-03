@@ -52,15 +52,10 @@ fn words(s: &Sess, step: &str) -> String {
     }
 }
 
-/// The call sends input to its app: a read, a screenshot, the app list, an open or a run of waits
-/// only sends none, so it leaves another chat's numbers as they were.
+/// The call sends input to its app: a read, a screenshot, the app list or an open sends none, so
+/// it leaves another chat's numbers as they were. A run's steps say it as they go.
 pub(super) fn acts(w: &Words) -> bool {
-    let waits = |step: &&str| step.split_whitespace().next() == Some("wait");
-    match w.verb {
-        "apps" | "open" | "read" | "screenshot" => false,
-        "run" => !w.rest.iter().all(waits),
-        _ => true,
-    }
+    !["apps", "open", "read", "screenshot"].contains(&w.verb)
 }
 
 /// `name` is an interactive control's in the last read, a page's, the accessibility tree's or a
@@ -88,10 +83,7 @@ fn known(s: &Sess, name: &str) -> bool {
         "spinbutton",
     ];
     let name = name.replace('\u{a0}', " ");
-    if name
-        .chars()
-        .all(|c| c.is_ascii_digit() || c.is_whitespace())
-    {
+    if name.chars().all(|c| c.is_numeric() || c.is_whitespace()) {
         return false;
     }
     let control = |role: &str, n: &str| {
@@ -101,6 +93,19 @@ fn known(s: &Sess, name: &str) -> bool {
     let page = (s.page.iter()).any(|p| p.shown.iter().any(|c| control(&c.role, &c.name)));
     page || s.controls.iter().any(|c| control(&c.role, &c.name))
         || s.items.values().any(|i| *i == name)
+}
+
+/// The app's name in its bundle (a renamed bundle keeps it), else its file's.
+fn bundle_name(path: &str) -> Option<String> {
+    let plist = Path::new(path).join("Contents/Info.plist");
+    let out = std::process::Command::new("/usr/bin/plutil")
+        .args(["-extract", "CFBundleName", "raw", "-o", "-"])
+        .arg(plist)
+        .output();
+    let out = out.ok().filter(|o| o.status.success());
+    out.map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+        .filter(|n| !n.is_empty())
+        .or_else(|| Some(Path::new(path).file_stem()?.to_str()?.to_string()))
 }
 
 /// The app's bundle for the process `pid` (its file on Windows), for its icon.
@@ -140,8 +145,9 @@ pub(in super::super) fn naming(s: &Sess, mut d: Doing, w: &Words) -> Doing {
         }
         d.path = pid.map_or(String::new(), path_of);
         // A pid is said by its app's name, as once its call runs.
-        let named = Path::new(&d.path).file_stem().and_then(|n| n.to_str());
-        d.app = named.filter(|_| pid.is_some()).unwrap_or(app).to_string();
+        d.app = pid
+            .and(bundle_name(&d.path))
+            .unwrap_or_else(|| app.to_string());
         d.window.clear();
     }
     d
@@ -152,23 +158,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_run_of_waits_only_acts_in_no_app() {
+    fn a_read_acts_in_no_app() {
         let acts = |args: &[&str]| {
             let args: Vec<String> = args.iter().map(|a| a.to_string()).collect();
             super::acts(&super::super::super::words(&args).unwrap_or_else(|e| panic!("{e}")))
         };
-        assert!(!acts(&[
-            "computer",
-            "run",
-            "wait \"Hide sidebar\" --for 2",
-            "wait gone \"x\""
-        ]));
-        assert!(acts(&[
-            "computer",
-            "run",
-            "wait \"Hide sidebar\"",
-            "click 28"
-        ]));
         assert!(acts(&["computer", "click", "28"]));
         assert!(!acts(&["computer", "read", "4242"]));
     }
@@ -219,5 +213,6 @@ mod tests {
         s.page = Some(page);
         assert_eq!(words(&s, "wait gone 44871"), "waiting for text to go");
         assert_eq!(words(&s, "wait 44871"), "waiting for the page");
+        assert_eq!(words(&s, "wait gone ４４８７１"), "waiting for text to go");
     }
 }
