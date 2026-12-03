@@ -101,6 +101,7 @@ export async function screenCall(guest: WebContents, op: Record<string, unknown>
   watch.end = () => ending ??= (async () => {
     watch.ended = true;
     clearInterval(watch.awake);
+    if (!guest.isDestroyed()) guest.setBackgroundThrottling(true);
     if (requested.get(guest.id) === watch.token) requested.delete(guest.id);
     clearTimeout(watch.timer);
     watch.next?.({ ended: true });
@@ -119,6 +120,8 @@ export async function screenCall(guest: WebContents, op: Record<string, unknown>
   watches.set(guest.id, watch);
   // A hidden, covered or minimised window draws nothing: kept drawing while the phone watches, as for an agent.
   keepAwake(guest);
+  // keepAwake spares the window only; a minimised window still hides the tab's own page.
+  guest.setBackgroundThrottling(false);
   watch.awake = setInterval(() => { if (!guest.isDestroyed()) keepAwake(guest); }, 2000);
   guest.debugger.on("message", message);
   guest.debugger.once("detach", watch.end);
