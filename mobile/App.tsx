@@ -1,11 +1,12 @@
 import * as SplashScreen from "expo-splash-screen";
 import { StatusBar } from "expo-status-bar";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { AppState, Keyboard, Linking, Modal, View } from "react-native";
+import { AppState, Keyboard, Linking, Modal, StyleSheet, View } from "react-native";
 import { KeyboardProvider } from "react-native-keyboard-controller";
 import { initialWindowMetrics, SafeAreaProvider } from "react-native-safe-area-context";
 import Link, { type Mac } from "./modules/link";
 import { PROTO } from "../app/shared/proto";
+import { CONNECTION_WORDS } from "../app/shared/words";
 import { focus, hush, linkOf, onEnded, ways } from "./src/link";
 import { forgetCache } from "./src/cache";
 import { forgetMac } from "./src/compose/state";
@@ -18,7 +19,7 @@ import type { Power } from "./src/powers/powers";
 import { Asks } from "./src/Asks";
 import type { Status } from "./src/macs/Macs";
 import { warmModels } from "./src/compose/Model";
-import { Loader } from "./src/Loader";
+import { covering, Loader } from "./src/Loader";
 import { color } from "./src/theme";
 import { Lock, locked } from "./src/Lock";
 import { Notice, PROBLEMS } from "./src/Notice";
@@ -298,7 +299,7 @@ export default function App() {
       try {
         const list = await Link.macs();
         setMacs(list);
-        // The computer in front's saved list shows at once, under "Connecting…" [D108].
+        // The computer in front's saved list is ready under the loader while it signs in [D108 D20].
         const next = home(list);
         if (next.at === "mac") focus(next.mac.pk);
         setAt(next);
@@ -458,6 +459,7 @@ export default function App() {
   const help = () => setAt({ at: "help", back: at });
   const shownMac = at.at === "mac" ? at.mac : under.current;
   const isLocked = useSyncExternalStore(locked.subscribe, locked.get);
+  const cover = useSyncExternalStore(covering.subscribe, covering.get);
   const steps = (
     <>
       {base === "connect" && (
@@ -513,6 +515,7 @@ export default function App() {
       {at.at === "loading" && <Loader />}
       {/* A screen that throws shows a line, not a blank app [A9 B1]. */}
       {shownMac && <DrawBoundary summary="This screen couldn’t be shown"><MacScreens name={shownMac.name} paired={{ macs: macs ?? [shownMac], status }} onConnect={connect} onForget={forget} onAdd={() => setAt({ at: "connect" })} open={sample === "thread" || sample === "markdown" ? "thread" : sample?.startsWith("start") ? "start" : powers || composerSample || SHEETS.includes(sample!) ? "thread" : undefined} /></DrawBoundary>}
+      {cover && at.at === "mac" && <View style={StyleSheet.absoluteFill}><Loader words={CONNECTION_WORDS.connecting} /></View>}
       {under.current && at.at !== "loading" ? (
         <Modal visible={at.at !== "mac" && !isLocked} presentationStyle="pageSheet" animationType="slide" onRequestClose={close}>
           <Sheeted.Provider value>{steps}</Sheeted.Provider>

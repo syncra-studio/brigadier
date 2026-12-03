@@ -8,8 +8,11 @@ import Svg, { Circle } from "react-native-svg";
 import { store } from "../../app/shared/store";
 import { BrigadierMark } from "../../app/ui/src/onboarding/mark";
 import { color, space } from "./theme";
+import { Shimmer } from "./compose/motion";
 
 export const loaderLook = store<"breathe" | "ring">("breathe");
+/** Home waits on its computer: the big loader covers the whole app, as the launch screen left it [D20]. */
+export const covering = store(false);
 
 function useStill() {
   const [still, setStill] = useState(true);
@@ -59,7 +62,7 @@ export function Loader({ words }: { words?: string }) {
       <Pressable disabled={!__DEV__} onPress={() => loaderLook.set(loaderLook.get() === "breathe" ? "ring" : "breathe")} style={st.markBox}>
         <Mark size={56} />
       </Pressable>
-      {words && <Text style={st.words}>{words}</Text>}
+      {words && <Shimmer style={st.words}>{words}</Shimmer>}
     </View>
   );
 }

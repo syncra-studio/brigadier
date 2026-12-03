@@ -5,7 +5,7 @@
 import { useEffect, useLayoutEffect, useReducer, useRef, useState, useSyncExternalStore } from "react";
 import { useHeaderHeight } from "@react-navigation/elements";
 import { Alert, Pressable, SectionList, Text, useWindowDimensions, View } from "react-native";
-import { StackActions, useNavigation } from "@react-navigation/native";
+import { StackActions, useIsFocused, useNavigation } from "@react-navigation/native";
 import { Button as UIButton, Host, Image as UIImage, Menu, Section as UISection, Toggle, accessibilityLabel, aspectRatio, buttonStyle, controlSize, frame, resizable } from "../menu";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { attentionOf, type Hit, type Row } from "../../../app/shared/rows";
@@ -25,7 +25,7 @@ import { color, space, touch } from "../theme";
 import { actionsOf, archived as justArchived, archiveRows, askDelete, deleting, noted, type Opens, projectChoices, undoArchive } from "./actions";
 import { Glass } from "../Glass";
 import { barIcon, DeskLabel } from "../desk";
-import { Connecting, Loader } from "../Loader";
+import { Connecting, covering, Loader } from "../Loader";
 import { DialogButton } from "../Button";
 import type { Mac } from "../../modules/link";
 import { type Status, useNames, useStanding } from "../macs/Macs";
@@ -71,6 +71,16 @@ export function Sessions({ onOpen, onFork, onNew, onChat, paired, onConnect }: {
       {onConnect ? <DialogButton title="Try again" variant="soft" onPress={() => onConnect(down)} /> : null}
     </View>
   ) : null;
+  // Not yet in, and nothing failed this time (launch, a long time away, a cut): the big loader covers it all [D20]. Once
+  // a sign-in fails, its retries show under the standing line instead, so the cover never flickers.
+  const up = (s: Status | undefined) => s === undefined || coming(s) || s === "lost";
+  const trying = !!paired && (pc !== "all" ? up(paired.status[pc]) : paired.macs.some((mac) => up(paired.status[mac.pk])));
+  const failed = useRef(false);
+  if (ready) failed.current = false;
+  else if (!trying) failed.current = true;
+  const cover = useIsFocused() && !ready && trying && !failed.current;
+  useLayoutEffect(() => covering.set(cover), [cover]);
+  useEffect(() => () => covering.set(false), []);
   const tall = useWindowDimensions().height;
   // A computer whose stream ended stays shown, its rows inert under how it stands, so nothing moves under the finger [D108 D124].
   const chatOpen = useSyncExternalStore(chatAsk.subscribe, chatAsk.get);
