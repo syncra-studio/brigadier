@@ -1,7 +1,7 @@
 // The sessions list's rows (Sessions.tsx): a project's, a session's, iOS's swipe on one, and the styles both share.
 import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Animated, Image, PanResponder, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
-import { SvgXml } from "react-native-svg";
+import { SvgCss } from "react-native-svg/css";
 import { ContextMenu, Host, menuOf, RNHostView, Section as UISection, disabled } from "../menu";
 import { hueOf, type Project, projectInitials, type Row, statusWords } from "../../../app/shared/rows";
 import { closed } from "../../../app/shared/session/actions";
@@ -22,6 +22,18 @@ type Logo = { kind: string; data: string } | null;
 // Per computer, project and pick: keep the logo on device too, and retry a failed read when its live list returns.
 const logos = new Map<string, Promise<Logo>>();
 const MIME: Record<string, string> = { jpg: "jpeg", ico: "x-icon" };
+
+/**
+ * An SVG logo as the desktop's <img> draws it, which react-native-svg doesn't on its own: a root sized but with no
+ * viewBox scales to fit rather than being cut to its corner, and a dark scheme's rules win, the app being dark.
+ */
+function asImage(xml: string) {
+  const root = /<svg\b[^>]*>/i.exec(xml)?.[0] ?? "";
+  const [w, h] = ["width", "height"].map((name) => new RegExp(`\\s${name}\\s*=\\s*["']?([\\d.]+)`, "i").exec(root)?.[1]);
+  const sized = !/\sviewBox\s*=/i.test(root) && w && h;
+  // Only when added: an undefined viewBox would override the root's own.
+  return { xml: xml.replace(/@media\s*\(\s*prefers-color-scheme\s*:\s*dark\s*\)\s*\{((?:[^{}]*\{[^{}]*\})*)\s*\}/gi, "$1"), ...(sized && { viewBox: `0 0 ${w} ${h}` }) };
+}
 
 /** A project's logo, as the desktop's `/project-icon/` gives it: a picked image, else one its folder has [D27]. */
 function useLogo(project: Pick<Project, "id" | "icon"> & { mac?: string } | undefined) {
@@ -58,7 +70,7 @@ export function ProjectBadge({ project }: { project: Pick<Project, "id" | "name"
   if (!project) return <Chat className="size-icon-md" />;
   if (logo?.kind === "svg") {
     try {
-      return <View style={st.badge}><SvgXml xml={atob(logo.data)} width={spacing.iconMd} height={spacing.iconMd} /></View>;
+      return <View style={st.badge}><SvgCss {...asImage(atob(logo.data))} width={spacing.iconMd} height={spacing.iconMd} /></View>;
     } catch {
       // An unreadable logo falls back to the project's badge.
     }
