@@ -99,10 +99,7 @@ pub(super) fn run(
         return Ok(lines.join("\n"));
     }
     if s.page.is_some() {
-        let now = match super::lane::read(data, me, &mut s, here) {
-            Ok(page) => format!("Now:\n{page}"),
-            Err(e) => format!("The page couldn't be read after it: {e}"),
-        };
+        let now = super::lane::now(data, me, &mut s, here);
         lock(&SESSIONS).insert(me.to_string(), s);
         return Ok(format!("{}\n{now}", lines.join("\n")));
     }
