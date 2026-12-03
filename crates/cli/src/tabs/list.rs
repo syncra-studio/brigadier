@@ -42,6 +42,7 @@ impl super::Tabs {
         self.closed.push(Closed {
             tab: tab.clone(),
             index: at,
+            at: brigadier_frames::log::now_ms(),
         });
         let over = self.closed.len().saturating_sub(CLOSED_KEPT);
         self.closed.drain(..over);

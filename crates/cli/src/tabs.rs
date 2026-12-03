@@ -85,6 +85,9 @@ struct Tab {
 struct Closed {
     tab: Tab,
     index: usize,
+    /// When it closed, in ms: the phone's Tabs sheet says how long ago.
+    #[serde(default)]
+    at: u64,
 }
 
 #[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -215,7 +218,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
     let mut now = was.clone();
     match op {
         "reopen" => {
-            if let Some(Closed { mut tab, index }) = now.closed.pop()
+            if let Some(Closed { mut tab, index, .. }) = now.closed.pop()
                 && !now.exists(&tab.id)
                 && allowed(&tab.kind).is_ok()
             {
@@ -463,6 +466,24 @@ pub(crate) fn gone(data: &Path, owner: &str, kind: &str, target: &str) -> io::Re
     now.regroup(owner);
     now.rev += 1;
     write(&path, &now)
+}
+
+/// Session `id`'s tabs as the phone lists them: the open ones in the strip's order, then those
+/// closed, newest first. The phone writes their words; a New tab shows nothing yet, so it's left out.
+pub fn phone(data: &Path, id: &str) -> Value {
+    let tabs = read(&file(data, id));
+    let shown = |t: &Tab| t.kind != NEW;
+    let row = |t: &Tab| json!({"id": t.id, "kind": t.kind, "target": t.target, "driver": t.driver});
+    let open: Vec<Value> = tabs.tabs.iter().filter(|t| shown(t)).map(row).collect();
+    let closed: Vec<Value> = (tabs.closed.iter().rev())
+        .filter(|c| shown(&c.tab) && !tabs.exists(&c.tab.id))
+        .map(|c| {
+            let mut closed = row(&c.tab);
+            closed["at"] = c.at.into();
+            closed
+        })
+        .collect();
+    json!({"open": open, "closed": closed})
 }
 
 /// Session `session`'s browser tabs on a web page, for the `@` menu: id, address and who works it.
