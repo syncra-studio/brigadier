@@ -143,10 +143,18 @@ impl Ctx<'_> {
         ) {
             full(s, cur);
             // A Return sent and unanswered went: say so, as `key Return` does.
-            return Out::Sent(match e.starts_with("Sent") {
-                true => format!("{line} and pressed Return: {e}"),
-                false => format!("{line}: it reads back, but Return wasn't pressed: {e}"),
-            });
+            return match e.starts_with("Sent") {
+                true if e.contains("100 s") => Out::Sent(format!(
+                    "{line} and sent Return, but {}",
+                    e.trim_start_matches("Sent, but ")
+                )),
+                true => Out::Sent(format!(
+                    "{line} and sent Return, but the page didn't answer in time: read the window before anything else."
+                )),
+                false => Out::Sent(format!(
+                    "{line}: it reads back, but Return wasn't pressed: {e}"
+                )),
+            };
         }
         line.push_str(" and pressed Return");
         let kept = own(s, &f.r);
@@ -425,9 +433,36 @@ fn changed(a: &Snap, b: &Snap) -> bool {
     clockless(&a.outline) != clockless(&b.outline) || !same(&a.ctls, &b.ctls)
 }
 
+/// Whether control `i` of `ctls` has a twin there: another of its role and name.
+pub(super) fn twinned(ctls: &[lane::Ctl], i: usize) -> bool {
+    (ctls.get(i)).is_some_and(|c| ctls.iter().filter(|k| k.shape() == c.shape()).count() > 1)
+}
+
 /// Whether two reads show the same controls, in order, each as it was.
 pub(super) fn same(a: &[lane::Ctl], b: &[lane::Ctl]) -> bool {
     let key =
         |c: &lane::Ctl| clockless(&format!("{} {} {:?} {}", c.role, c.name, c.value, c.states));
     a.len() == b.len() && a.iter().zip(b).all(|(x, y)| key(x) == key(y))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::lane;
+
+    #[test]
+    fn a_number_with_a_twin_cant_be_matched_by_place() {
+        let ctl = |role: &str, name: &str| lane::Ctl {
+            role: role.into(),
+            name: name.into(),
+            ..lane::Ctl::default()
+        };
+        let rows = [
+            ctl("button", "Archive session"),
+            ctl("button", "New chat"),
+            ctl("button", "Archive session"),
+        ];
+        assert!(super::twinned(&rows, 0));
+        assert!(super::twinned(&rows, 2));
+        assert!(!super::twinned(&rows, 1));
+    }
 }

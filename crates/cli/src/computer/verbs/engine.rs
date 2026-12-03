@@ -192,14 +192,18 @@ pub(super) fn run(
         );
     }
     // The diff ends on the part the run began on, unless a dialog now covers the page.
-    match part.and_then(|q| lane::part(data, me, s, Some(&q), &left).ok()) {
-        Some(after) => cur = after,
+    let read = match part.and_then(|q| lane::part(data, me, s, Some(&q), &left).ok()) {
+        Some(after) => {
+            cur = after;
+            true
+        }
         None => ctx.fresh(s, &mut cur),
-    }
+    };
     // A part against the whole reads as all changed: past the deadline the part can't be read.
-    let diff = match cur.part != before.part && cur.cover.is_none() {
-        true => "The page couldn't be read again as your read was before the run's 100 s ended: read the window before anything else.".to_string(),
-        false => change::diff(&before, &cur, !s.secure.is_empty()),
+    let diff = match (read, cur.part != before.part && cur.cover.is_none()) {
+        (false, _) => "The page couldn't be read again after the run: read the window before anything else.".to_string(),
+        (_, true) => "The page couldn't be read again as your read was before the run's 100 s ended: read the window before anything else.".to_string(),
+        _ => change::diff(&before, &cur, !s.secure.is_empty()),
     };
     // What covers the page comes first, as in a read: a native sheet or dialog before its own.
     let diff = match &cur.cover {
@@ -241,13 +245,14 @@ impl Ctx<'_> {
         lane::snap(self.data, self.me, s, extra, self.here)
     }
 
-    fn fresh(&self, s: &mut Sess, cur: &mut Snap) {
-        if self.stale.take() {
-            self.old.set(false);
-            if let Ok(now) = self.snap(s, json!({})) {
-                *cur = now;
-            }
+    /// Reads the page again when the last step left it unread; false when that read failed, so
+    /// `cur` is from before the step.
+    fn fresh(&self, s: &mut Sess, cur: &mut Snap) -> bool {
+        if !self.stale.take() {
+            return true;
         }
+        self.old.set(false);
+        self.snap(s, json!({})).map(|now| *cur = now).is_ok()
     }
 
     /// An acting call: it starts only with time left for it, and can't land after the run.
@@ -425,6 +430,13 @@ impl Ctx<'_> {
                 let again = (!live)
                     .then(|| lane::part(self.data, self.me, s, q.as_deref(), self.here).ok());
                 if let Some(a) = again.flatten().filter(|a| steps::same(&a.ctls, &shown)) {
+                    // Rows match by place there, and twins that swapped places read the same.
+                    if steps::twinned(&a.ctls, n - 1) {
+                        return Err(Out::No(format!(
+                            "[{n}]: a step before it in this run read the page anew, and another control there is also {} \"{}\", so the number can't be matched to its control. Read again, and start the next run with the click.",
+                            was.role, was.name
+                        )));
+                    }
                     *cur = a;
                     return Ok(n - 1);
                 }
