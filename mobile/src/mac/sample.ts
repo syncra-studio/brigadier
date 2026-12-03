@@ -72,7 +72,7 @@ export function loadComputers() {
 }
 
 /** `-screen <one>` of P4a's: New chat, the thread's ⋯ menu, or one of its sheets, on canned replies. */
-export const SHEETS = ["start", "menu", "changes", "files", "file", "mac-files", "background", "shell-output", "plan", "fork", "rewind", "sites"];
+export const SHEETS = ["start", "menu", "changes", "files", "file", "mac-files", "background", "shell-output", "plan", "fork", "rewind", "sites", "workers"];
 const BEFORE = "import { login } from './auth';\n\ntest('logs in', async () => {\n  const user = await login('a@b.c', 'pw');\n  expect(user).toBeTruthy();\n});\n";
 const AFTER = "import { login } from './auth';\n\ntest('logs in', async () => {\n  const user = await login('a@b.c', 'secret');\n  expect(user.id).toBe('u1');\n  expect(user.name).toBe('Ada');\n});\n";
 const FILE = { path: "src/auth/login.test.ts", from: null, status: "modified", insertions: 3, deletions: 2 };
@@ -107,7 +107,17 @@ export function loadSheets(screen: string) {
     background: [{ pid: 4242, start_us: (Date.now() - 40 * 60_000) * 1000, started: Date.now() - 40 * 60_000, label: "pnpm dev", ports: [5173], apps: [] }],
     plan: [{ text: "Reproduce the failing login test", status: "completed" }, { text: "Fix the password check in login.ts", status: "in_progress" }, { text: "Run the whole suite", status: "pending" }],
   };
-  lists.set({ ...lists.get(), rows: [{ ...s1, ...extra } as Row, ...lists.get().rows.slice(1)] });
+  // s1's workers (`-screen workers`): at work, waiting, paused and done.
+  const worker = (id: string, title: string, kind: string, word: string, ago: number) =>
+    ({ ...row(id, title, "p1", null, ago), worker: { parent: "s1", root: "s1", depth: 1, brief: "", started: Date.now() - ago * 60_000, kind, word, ended: kind === "done" ? Date.now() - 60_000 : null, model: "", receipt: "" } }) as Row;
+  const team = [
+    worker("w1", "Outline review of the sync plan", "working", "Working", 3),
+    worker("w2", "Fix the flaky login redirect test", "working", "Working", 7),
+    worker("w3", "Write the release notes for 1.4", "paused", "Paused", 12),
+    worker("w4", "Audit", "needsYou", "Needs you", 20),
+    worker("w5", "Rename the settings keys", "done", "Done", 40),
+  ];
+  lists.set({ ...lists.get(), rows: [{ ...s1, ...extra } as Row, ...lists.get().rows.slice(1), ...team] });
   const open = thread.get()!;
   if (open.session) thread.set({ ...open, session: { ...open.session, items: [...open.session.items, ...(shell.items as Item[])] } });
   const at = { id: "s1" };
@@ -119,6 +129,12 @@ export function loadSheets(screen: string) {
   if (screen === "background") sheet.set({ ...at, kind: "background" });
   if (screen === "shell-output") sheet.set({ ...at, kind: "shell", cmd: "c-sh2", command: "pnpm test" });
   if (screen === "sites") sheet.set({ ...at, kind: "sites" });
+  if (screen === "workers") {
+    // No card in the composer's place, so it shows when the sheet goes.
+    const now = thread.get()!;
+    if (now.session) thread.set({ ...now, session: { ...now.session, approvals: [], questions: [] } });
+    sheet.set({ ...at, kind: "workers" });
+  }
   if (screen === "plan") sheet.set({ ...at, kind: "plan" });
   if (screen === "fork") sheet.set({ ...at, kind: "fork" });
   if (screen === "rewind") sheet.set({ ...at, kind: "rewind", cid: "c1", text: "The login test fails on CI, can you fix it?" });

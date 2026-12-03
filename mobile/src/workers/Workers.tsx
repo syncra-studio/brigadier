@@ -7,7 +7,7 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import type { Row as ListRow, WorkerRow } from "../../../app/shared/rows";
 import { failure } from "../../../app/shared/session/run";
 import type { Item } from "../../../app/shared/thread";
-import { duration, toolObject, VERBS } from "../../../app/shared/words";
+import { duration } from "../../../app/shared/words";
 import { finished, onHand, subagentOf } from "../../../app/shared/workers";
 import { ChevronLeft, PauseCircle, PlayCircle, X } from "../../../app/ui/src/icons";
 import { WorkerGlyph } from "../../../app/ui/src/icons/worker-glyphs";
@@ -23,11 +23,7 @@ import { ErrorLine } from "../thread/rows/parts";
 import { useSecond } from "../thread/rows/work";
 
 type Agent = Extract<Item, { kind: "childAgent" }>;
-export type Worker = { id: string; name: string; kind: WorkerRow["kind"]; word: string; startedAt: number; lastAt?: number; now?: string };
-
-/** Its call at work in words, as the desktop's nowOf. */
-const nowOf = ({ step, name, input, description }: NonNullable<WorkerRow["now"]>) =>
-  step === "run" && description ? `${VERBS.run[0]}: ${description}` : step === "run" && /[;&|<>`$(]/.test(input) ? "Running a command" : `${VERBS[step][0]} ${toolObject(step, name, input)}`;
+export type Worker = { id: string; name: string; kind: WorkerRow["kind"]; word: string; startedAt: number; lastAt?: number };
 
 const asWorker = (row: ListRow & { worker: WorkerRow }): Worker => ({
   id: row.id,
@@ -36,7 +32,6 @@ const asWorker = (row: ListRow & { worker: WorkerRow }): Worker => ({
   word: row.worker.word,
   startedAt: row.worker.started,
   lastAt: row.worker.ended ?? row.updated,
-  now: row.worker.now ? nowOf(row.worker.now) : undefined,
 });
 
 /** Session `parent`'s own workers, newest first, as the desktop's tab lists them. */
@@ -115,12 +110,11 @@ export function Workers({ id, agent: first, onOpen, onClose }: { id: string; /**
   );
 }
 
-/** A worker: its glyph, name and time, what it does now under them while at work; Pause or Resume and End while on hand. */
+/** A worker on one line: its glyph, name and time; Pause or Resume and End while on hand. What it does stays off the phone [mobile-fixes D6]. */
 export function WorkerLine({ worker, busy = false, onOpen, onAct }: { worker: Worker; busy?: boolean; onOpen: () => void; onAct?: (how: How) => void }) {
   const done = finished(worker);
   const tick = useSecond(!done);
   const time = done ? (worker.lastAt ? ago(worker.lastAt, tick) : null) : duration(tick - worker.startedAt);
-  const now = done ? null : (worker.now ?? worker.word);
   const paused = worker.kind === "paused";
   const controls = onAct && onHand(worker) && (
     <View style={styles.controls}>
@@ -134,7 +128,6 @@ export function WorkerLine({ worker, busy = false, onOpen, onAct }: { worker: Wo
         <Text style={[st.lineText, styles.shrink]} numberOfLines={1}>{worker.name}</Text>
         {time ? <Text style={styles.time}>{time}</Text> : null}
       </View>
-      {now ? <Text style={group.detail} numberOfLines={1}>{now}</Text> : null}
     </Line>
   );
 }
@@ -142,7 +135,7 @@ export function WorkerLine({ worker, busy = false, onOpen, onAct }: { worker: Wo
 type IconType = typeof X;
 
 const Icon = ({ label, icon: Glyph, busy, onPress }: { label: string; icon: IconType; busy: boolean; onPress: () => void }) => (
-  <Pressable accessibilityRole="button" accessibilityLabel={label} disabled={busy} onPress={onPress} style={styles.icon}>
+  <Pressable accessibilityRole="button" accessibilityLabel={label} disabled={busy} onPress={onPress} hitSlop={{ left: SLOP, right: SLOP }} style={({ pressed }) => [styles.icon, pressed && { backgroundColor: color.fill }]}>
     <Glyph width={20} height={20} color={busy ? color.placeholder : color.mutedForeground} />
   </Pressable>
 );
@@ -170,13 +163,16 @@ function Subagent({ item, onBack, onClose }: { item: Agent; onBack: () => void; 
   );
 }
 
+const SLOP = 4;
 const NO_TURNS = new Map();
 const NO_WORK = new Map();
 
 const styles = StyleSheet.create({
   all: { flexDirection: "row", gap: space(2), flexWrap: "wrap" },
-  controls: { flexDirection: "row", alignItems: "center", marginEnd: -space(2) },
-  icon: { width: touch, height: touch, alignItems: "center", justifyContent: "center", borderRadius: radius.sm },
+  // The buttons' padding takes the row's gaps, so the glyphs sit close to the time and the row's edge.
+  controls: { flexDirection: "row", alignItems: "center", marginStart: -space(2), marginEnd: -space(2) },
+  // Narrower than a finger, the slop makes it one: the name gets the width.
+  icon: { width: touch - 2 * SLOP, height: touch, alignItems: "center", justifyContent: "center", borderRadius: radius.sm },
   top: { flexDirection: "row", alignItems: "center", gap: space(2) },
   shrink: { flexShrink: 1, flex: 1 },
   time: { fontSize: 13, color: color.mutedForeground, fontVariant: ["tabular-nums"] },
