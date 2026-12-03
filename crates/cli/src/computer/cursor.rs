@@ -2,7 +2,10 @@
 
 use super::{CALL_WAIT, CURSOR, HUB, lock, on, send, verbs};
 use serde_json::{Value, json};
+use std::collections::HashMap;
 use std::path::Path;
+use std::sync::{LazyLock, Mutex};
+use std::time::{Duration, Instant};
 
 /// Cua's switch for one session's agent cursor.
 pub(super) const SHOW_CURSOR: &str = "set_agent_cursor_enabled";
@@ -31,21 +34,50 @@ pub(crate) fn cursor_switched(data: &Path) {
 pub(super) fn sync_cursor(data: &Path, session: &Value, cancel: &dyn Fn() -> bool) {
     let show = cursor(data);
     let key = session.as_str().unwrap_or("").to_string();
-    {
+    let tell = {
         let mut hidden = lock(&HUB.hidden);
         match show {
-            true if !hidden.remove(&key) => return,
-            true => {}
+            true => hidden.remove(&key),
             false => {
-                hidden.insert(key);
+                hidden.insert(key.clone());
+                true
             }
         }
+    };
+    let call = |name: &str, args: Value| {
+        let _ = send(
+            "tools/call",
+            json!({"name": name, "arguments": args}),
+            CALL_WAIT,
+            cancel,
+        );
+    };
+    if tell {
+        call(SHOW_CURSOR, json!({"session": session, "enabled": show}));
     }
-    let args = json!({"session": session, "enabled": show});
-    let _ = send(
-        "tools/call",
-        json!({"name": SHOW_CURSOR, "arguments": args}),
-        CALL_WAIT,
-        cancel,
-    );
+    if show && unset(&key) {
+        call(
+            MOTION,
+            json!({"session": session, "timing": "fixed", "glide_duration_ms": GLIDE_MS, "dwell_after_click_ms": 0}),
+        );
+    }
+}
+
+/// Cua's glide takes 600 ms or more by default, and each action waits for it to land: ours is
+/// short, the cursor still seen moving to the control [D956].
+const MOTION: &str = "set_agent_cursor_motion";
+const GLIDE_MS: u64 = 80;
+/// Cua forgets an idle session's cursor, its motion too, after 5 minutes.
+const FORGOT: Duration = Duration::from_secs(4 * 60);
+
+/// Each session's last call with the cursor shown.
+static MOVED: LazyLock<Mutex<HashMap<String, Instant>>> = LazyLock::new(Mutex::default);
+
+/// Whether `key`'s cursor may have Cua's default motion: new, idle long enough that Cua forgot
+/// it, or a helper launched since.
+fn unset(key: &str) -> bool {
+    let helper = *lock(&HUB.launched);
+    let now = Instant::now();
+    let before = lock(&MOVED).insert(key.to_string(), now);
+    before.is_none_or(|at| now - at >= FORGOT || helper.is_some_and(|l| l > at))
 }
