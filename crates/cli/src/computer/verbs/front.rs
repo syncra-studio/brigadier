@@ -161,7 +161,16 @@ fn lane(
         Some(yes) => yes,
         None if night_copy(data, &chat, &app) => true,
         None => {
+            let was = covers(data, me, s, here);
             let yes = ask(data, me, &chat, &app, here)?;
+            // A dialog that came up while the user was asked would take the step instead.
+            if let Some((_, words)) = covers(data, me, s, here)
+                .filter(|c| yes && Some(&c.0) != was.as_ref().map(|w| &w.0))
+            {
+                return Err(refuse(&format!(
+                    "Not sent: the user said yes, but a dialog came up while they were asked, and the step would go to it.\n{words}"
+                )));
+            }
             // Its wait let the computer go: another chat may have acted there meanwhile.
             if yes && holder::stale(me, s.pid) {
                 return Err(refuse(&format!(
@@ -218,6 +227,36 @@ fn lane(
             Err(e)
         }
     }
+}
+
+/// What covers `s`'s window now, by what it is and in words with its controls: a native sheet or
+/// dialog, else a dialog drawn in its page.
+#[cfg(not(windows))]
+fn covers(
+    data: &Path,
+    me: &str,
+    s: &mut Sess,
+    here: &dyn Fn() -> bool,
+) -> Option<(String, String)> {
+    let found = call(
+        data,
+        "get_window_state",
+        super::window::state_args(s, me),
+        here,
+    )
+    .ok();
+    if let Some((cover, _)) = found.as_ref().and_then(super::page::sheet) {
+        return Some((cover.lines().next().unwrap_or("").into(), cover));
+    }
+    s.page.as_ref()?;
+    let snap = super::lane::snap(data, me, s, json!({}), here).ok()?;
+    let key = snap.cover.clone()?;
+    Some((key, super::lane::show(s, &snap)))
+}
+
+#[cfg(windows)]
+fn covers(_: &Path, _: &str, _: &mut Sess, _: &dyn Fn() -> bool) -> Option<(String, String)> {
+    None
 }
 
 /// The user's app `pid` back in front, unless they picked another since (a click, ⌘-Tab).
