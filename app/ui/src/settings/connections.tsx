@@ -8,11 +8,11 @@ import { SettingsRow } from "../components/settings-row";
 import { StateDot } from "../components/state-dot";
 import { Switch } from "../components/switch";
 import { current, REACH_WORDS } from "../../../shared/away";
-import { Plus } from "../icons";
+import { Plus, Reload } from "../icons";
 import { errorText, run } from "../onboarding/api";
 import { useSave } from "./general";
 import { AWAY_ROW, AwaySection, type Push, type Relay, type Tailscale } from "./connections-away";
-import { type Device, DevicePage, DeviceRow, liveNow } from "./connections-device";
+import { type Device, DeviceRow } from "./connections-device";
 import { PairDialog } from "./connections-pair";
 import { HERE, MAC } from "../onboarding/parts";
 import { SettingsPage, SettingsSection } from "./parts";
@@ -56,7 +56,6 @@ export type Status = {
 export type Remote = (...args: string[]) => Promise<Record<string, any>>;
 const daemon: Remote = (...args) => run(["remote", ...args]);
 
-export const HREF = "#settings/connections";
 const LINUX = navigator.userAgent.includes("Linux");
 const RELEASES = "https://github.com/syncra-studio/brigadier/releases/latest";
 const TAILSCALE = "https://tailscale.com/download";
@@ -107,13 +106,14 @@ function glanceOf(s: Status | null, on: boolean, error: string | null): Glance |
 export type Done = { phone: string; ask: boolean };
 
 /**
- * Settings › Connections, plain rows (D52): the phones, with Allow phone connections and where it stands (a problem is
- * its line and fix), then Other settings. Add opens the pair dialog: the code, the six digits, connected. Before any
- * phone, opening the page turns connections on and opens it, code already up [D111]. A phone's row opens its page
- * (`detail`): its permissions, activity log and Remove. The
+ * Settings › Connections, the reference's plain rows in our cards (D52, D53): iPhones that can control this Mac,
+ * with Add iPhone, Allow connections and where it stands (a problem is its line and fix), each phone with Revoke
+ * access; then Other settings. Add opens the pair dialog: the code, the six digits, connected. Before any phone,
+ * opening the page turns connections on and opens it, code already up [D111]. Refresh, beside the title, reads the
+ * status at once. The
  * daemon's status, read every second while the page shows; it pushes nothing.
  */
-export function ConnectionsPage({ detail, remote = daemon }: { detail?: string; remote?: Remote }) {
+export function ConnectionsPage({ remote = daemon }: { detail?: string; remote?: Remote }) {
   const [status, setStatus] = useState<Status | null>(null);
   const [failed, setError] = useState<string | null>(null);
   // A read that fails once (the daemon busy a moment) keeps the last status; one failing for HOLD_MS says so.
@@ -169,7 +169,7 @@ export function ConnectionsPage({ detail, remote = daemon }: { detail?: string; 
   // switch turned off stays off (even once its last phone is removed).
   const opening = useRef(false);
   useEffect(() => {
-    if (!status || failed || opening.current || detail) return;
+    if (!status || failed || opening.current) return;
     opening.current = true;
     if (none && !status.on) connect();
   });
@@ -234,40 +234,42 @@ export function ConnectionsPage({ detail, remote = daemon }: { detail?: string; 
       error={error}
     />
   );
-  const device = detail ? devices.find((each) => each.id === detail) : undefined;
-  // A phone gone (removed, or from an old link): back to the page.
-  useEffect(() => {
-    if (detail && status && !device) window.location.hash = HREF;
-  });
-  if (detail && device)
-    return (
-      <>
-        <DevicePage device={device} off={!on} remote={remote} load={load} />
-        {pairDialog}
-      </>
-    );
-
   const addButton = (
-    <Button size="sm" variant="secondary" disabled={offline} onClick={connect}>
+    <Button size="sm" disabled={offline} onClick={connect}>
       <Plus aria-hidden />
       {REACH_WORDS.add}
     </Button>
   );
-  // Plain rows, no cards in cards (D52): the switch with where it stands, the phones, then the rest.
+  // The reference's own rows, in our cards (D52, D53): Allow and the phones, then Other settings.
   return (
-    <SettingsPage title="Connections" description={REACH_WORDS.lead}>
+    <SettingsPage
+      title="Connections"
+      description={REACH_WORDS.lead}
+      actions={
+        <Button variant="soft" size="sm" onClick={() => void load()}>
+          <Reload aria-hidden />
+          {REACH_WORDS.refresh}
+        </Button>
+      }
+    >
       <SettingsSection title={CONNECTIONS_ROWS.devices.label} setting={CONNECTIONS_ROWS.devices.label} actions={status && addButton}>
         <SettingsCard>
           <SettingsRow label={REACH_WORDS.allow} description={standing}>
             <Switch aria-label={CONNECTIONS_ROWS.allow.label} checked={on} disabled={!status || wanted !== null || offline} onCheckedChange={allow} />
           </SettingsRow>
-          {status && (none ? <SettingsRow label={REACH_WORDS.firstTitle} description={REACH_WORDS.firstLine(MAC)} /> : devices.map((each) => <DeviceRow key={each.id} device={each} off={!on} />))}
+          {devices.map((each) => (
+            <DeviceRow key={each.id} device={each} off={!on} remote={remote} load={load} />
+          ))}
         </SettingsCard>
       </SettingsSection>
       {status && (
         <SettingsSection title={REACH_WORDS.prefs} setting={REACH_WORDS.prefs}>
           <SettingsCard>
-            <AwaySection relay={status.relay} tailscale={status.tailscale} tailscaleOn={status.tailscale_on} remote={remote} load={load} offline={offline} off={!on} />
+            {status.awake !== null && (
+              <SettingsRow label={CONNECTIONS_ROWS.awake.label} description={CONNECTIONS_ROWS.awake.description} error={awakeSave.error}>
+                <Switch aria-label={CONNECTIONS_ROWS.awake.label} checked={status.awake} disabled={offline} onCheckedChange={(next) => awakeSave.run(() => remote("awake", next ? "on" : "off").then(load))} />
+              </SettingsRow>
+            )}
             <SettingsRow
               label={CONNECTIONS_ROWS.notifications.label}
               description={
@@ -280,11 +282,7 @@ export function ConnectionsPage({ detail, remote = daemon }: { detail?: string; 
             >
               <Switch aria-label={CONNECTIONS_ROWS.notifications.label} checked={pushing ?? status.push.on} disabled={offline} onCheckedChange={togglePush} />
             </SettingsRow>
-            {status.awake !== null && (
-              <SettingsRow label={CONNECTIONS_ROWS.awake.label} description={CONNECTIONS_ROWS.awake.description} error={awakeSave.error}>
-                <Switch aria-label={CONNECTIONS_ROWS.awake.label} checked={status.awake} disabled={offline} onCheckedChange={(next) => awakeSave.run(() => remote("awake", next ? "on" : "off").then(load))} />
-              </SettingsRow>
-            )}
+            <AwaySection relay={status.relay} tailscale={status.tailscale} tailscaleOn={status.tailscale_on} remote={remote} load={load} offline={offline} off={!on} />
           </SettingsCard>
         </SettingsSection>
       )}

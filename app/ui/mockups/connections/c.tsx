@@ -1,21 +1,19 @@
 // Settings › Connections, the real page on a fake daemon, one state per ?s=<case>; with none, a list of them. Not the
 // app: nothing here reaches a daemon. A row opens its phone's page by the hash, as in Settings. In `first` and `add`
 // a phone scans the code 3 s in, and Allow pairs it.
-import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 
 import "./mockup.css";
 import { TooltipProvider } from "../../src/components/tooltip";
 // Settings' pages first, as the app loads them: their imports go round.
 import "../../src/settings/shell";
-import { ConnectionsPage, HREF, type Status } from "../../src/settings/connections";
+import { ConnectionsPage, type Status } from "../../src/settings/connections";
 import type { Device } from "../../src/settings/connections-device";
 // A QR-like grid of squares.
 import QR from "./qr.svg?raw";
 
 const HOUR = 3600_000;
-const POWERS = { shell: true, level: false, overnight: true, settings: false, paths: false, site: true };
-const phone = (id: string, name: string, seen: number, via: Device["via"], model = "iPhone 17 Pro", learned = true): Device => ({ id, via, name, model, os: "iOS 27.2", paired: Date.now() - 30 * 24 * HOUR, seen, powers: POWERS, learned });
+const phone = (id: string, name: string, seen: number, via: Device["via"], model = "iPhone 17 Pro", learned = true): Device => ({ id, via, name, model, os: "iOS 27.2", paired: Date.now() - 30 * 24 * HOUR, seen, learned });
 const PERSONAL = phone("p1", "Personal iPhone", Date.now(), "wifi");
 const WORK = phone("p2", "Work iPhone", Date.now(), "relay", "iPhone 16");
 const TRAVEL = phone("p3", "Travel iPhone", Date.now() - 20 * HOUR, null, "iPhone 13 mini");
@@ -25,7 +23,7 @@ const SIX = [...THREE, phone("p4", "Studio iPhone", Date.now(), "tailscale", "iP
 const month = new Date().toISOString().slice(0, 7);
 const until = Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth() + 1, 1) / 1000;
 
-type Case = Partial<Omit<Status, "relay">> & { relay?: Partial<Status["relay"]>; used?: number; next?: string; fail?: string[]; log?: boolean; title: string };
+type Case = Partial<Omit<Status, "relay">> & { relay?: Partial<Status["relay"]>; used?: number; next?: string; fail?: string[]; title: string };
 const CASES: Record<string, Case> = {
   first: { title: "First iPhone: the code opens by itself, a phone scans 3 s in", devices: [], on: false, port: null, next: "Personal iPhone" },
   "first-closed": { title: "First iPhone, the dialog closed", devices: [], on: true },
@@ -38,7 +36,7 @@ const CASES: Record<string, Case> = {
   many: { title: "Six iPhones, relay and Tailscale", devices: SIX, relay: { on: true }, used: 36e6, tailscale_on: true, tailscale: { installed: true, address: "100.101.7.12" } },
   off: { title: "Phone access off", devices: THREE, on: false, relay: { on: true }, used: 36e6 },
   starting: { title: "Starting", devices: [PERSONAL], port: null },
-  "not-learned": { title: "A phone that hasn't learned the way from away", devices: [PERSONAL, NEW], relay: { on: true }, used: 12e6, log: true },
+  "not-learned": { title: "A phone that hasn't learned the way from away", devices: [PERSONAL, NEW], relay: { on: true }, used: 12e6 },
   firewall: { title: "Windows Firewall", devices: [PERSONAL], firewall: false, name: "Studio PC" },
   gateway: { title: "Gateway can't start (macOS)", devices: [PERSONAL], port: null, unable: "brigadier-remote: No such file or directory (os error 2)" },
   "gateway-first": { title: "Gateway can't start, first iPhone: the reason where the code would be", devices: [], on: false, port: null, unable: "brigadier-remote: No such file or directory (os error 2)" },
@@ -102,18 +100,6 @@ function fake(scene: Case) {
     if (verb === "revoke") status.devices = status.devices.filter((device) => device.id !== args[0]);
     if (verb === "push") status.push.on = args[0] === "on";
     if (verb === "awake") status.awake = args[0] === "on";
-    if (verb === "device") status.devices = status.devices.map((d) => (d.id === args[0] && d.powers ? { ...d, powers: { ...d.powers, [args[2]!]: args[3] === "on" } } : d));
-    if (verb === "log")
-      return {
-        entries: scene.log
-          ? []
-          : [
-              { at: Date.now() - 2 * 60_000, power: "shell", argv: ["pnpm", "test"] },
-              { at: Date.now() - 9 * 60_000, power: "git", argv: ["git", "push", "origin", "fix/login"] },
-              { at: Date.now() - 31 * 60_000, power: "site", argv: ["take-over", "localhost:5173"] },
-              { at: Date.now() - 26 * HOUR, power: "paths", argv: ["~/Downloads/spec final.pdf"] },
-            ],
-      };
     return structuredClone(status);
   };
 }
@@ -121,18 +107,10 @@ function fake(scene: Case) {
 const shown = new URLSearchParams(location.search).get("s") ?? "";
 const at = CASES[shown];
 const remote = at && fake(at);
-const detailOf = () => (location.hash.startsWith(`${HREF}/`) ? decodeURIComponent(location.hash.slice(HREF.length + 1)) : undefined);
-
 function Gallery() {
-  const [detail, setDetail] = useState(detailOf);
-  useEffect(() => {
-    const onHash = () => setDetail(detailOf());
-    window.addEventListener("hashchange", onHash);
-    return () => window.removeEventListener("hashchange", onHash);
-  }, []);
   return at ? (
     <div className="flex h-screen flex-col pt-4">
-      <ConnectionsPage key={detail ?? ""} detail={detail} remote={remote} />
+      <ConnectionsPage remote={remote} />
     </div>
   ) : (
     <ul className="flex flex-col gap-1 p-6 text-sm">

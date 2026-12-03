@@ -51,12 +51,12 @@ const here = (mac: boolean) => thisMac(mac).replace("This", "this");
 export const REACH_WORDS = {
   // The page, the designer's layout (D46): phone access, the phones beside Away from home, then Preferences.
   lead: "Follow your agents and answer them from your iPhone.",
-  allow: "Allow phone connections",
-  phones: "Paired iPhones",
+  allow: "Allow connections",
+  phones: "iPhones that can control this Mac",
   // The phone's own steps say to click this [mobile/src/pair/Connect.tsx].
-  add: "Connect iPhone",
-  firstTitle: "Connect your first iPhone",
-  firstLine: (mac = true) => `Pair once, and your phone finds ${here(mac)} by itself after that.`,
+  add: "Add iPhone",
+  refresh: "Refresh",
+  revoke: "Revoke access",
   // The status line while on: from anywhere once the relay or Tailscale is on [D11].
   reachable: (anywhere: boolean, mac = true) => (anywhere ? `Your phones can reach ${here(mac)} anywhere` : `Your phones reach ${here(mac)} on the same Wi-Fi`),
   offTitle: "Phones can't connect right now. Turn on to let them in again.",
@@ -73,7 +73,6 @@ export const REACH_WORDS = {
   // Off macOS only: no same-network announce (Linux without Avahi), and no telling whether the owner is at the computer.
   unannounced: "This Wi-Fi isn't told this computer is here: pair with the QR code, or a typed code works only through Brigadier's relay.",
   // The way between this computer and a phone, as the status card draws it.
-  iphone: "iPhone",
   // Each problem's fix.
   retry: "Try again",
   reinstall: "Reinstall Brigadier",
@@ -127,12 +126,6 @@ export const REACH_WORDS = {
   onlyHome: "Only at home",
   // A phone's page.
   notLearnedTitle: "Open Brigadier once on this Wi-Fi",
-  notLearned: (phone: string) => `So ${phone} learns the way in from away.`,
-  permissions: "Permissions",
-  activity: "Activity log",
-  powersLine: (mac = true) => `What this iPhone may also do on ${here(mac)}. Each use is signed by the phone.`,
-  activityEmpty: "Nothing yet. Signed Git actions and each use of a power from this device show here.",
-  remove: "Remove phone",
-  removeLine: (phone: string) => `${phone} loses its access at once, and must pair again to connect.`,
-  removeAsk: (phone: string) => `Remove ${phone}?`,
+  revokeLine: (phone: string) => `${phone} loses its access at once, and must pair again to connect.`,
+  revokeAsk: (phone: string) => `Revoke ${phone}'s access?`,
 } as const;
