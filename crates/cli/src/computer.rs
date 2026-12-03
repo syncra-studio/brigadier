@@ -21,7 +21,6 @@ mod status;
 mod verbs;
 
 pub(crate) use cursor::cursor_switched;
-use cursor::{SHOW_CURSOR, sync_cursor};
 pub use fetch::started;
 pub(crate) use start::start_guard;
 use start::{launch, relaunch};
@@ -294,29 +293,12 @@ pub(crate) fn waited(
     kept: bool,
 ) -> Result<Result<Value, String>, Fail> {
     ready(data, cancel)?;
-    if let Some(session) = args.get("session").filter(|_| name != SHOW_CURSOR) {
-        sync_cursor(data, session, cancel);
-        // The caller went while it waited: the action isn't sent.
-        if cancel() {
-            return Err(Fail::NotSent("Stopped.".into()));
-        }
-    }
+    cursor::synced(data, name, &args, cancel).map_err(Fail::NotSent)?;
     if let Some(why) = verbs::still::closed(name, &args) {
         return Err(Fail::NotSent(why));
     }
     // A paused chat's input holds here, the last check before it's sent, as Stop's does above.
-    const LOOKS: [&str; 9] = [
-        "list_apps",
-        "list_windows",
-        "check_permissions",
-        "get_window_state",
-        "get_browser_state",
-        "browser_dialog",
-        "screenshot",
-        "move_cursor",
-        SHOW_CURSOR,
-    ];
-    if let Some(me) = args["session"].as_str().filter(|_| !LOOKS.contains(&name)) {
+    if let Some(me) = args["session"].as_str().filter(|_| !cursor::looks(name)) {
         verbs::holder::hold(data, me, &|| !cancel()).map_err(Fail::NotSent)?;
     }
     let answer = send(

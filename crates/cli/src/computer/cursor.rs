@@ -31,7 +31,40 @@ pub(crate) fn cursor_switched(data: &Path) {
 
 /// Cua's cursor for `session` as Show cursor says [D956]. Cua's sessions forget a hidden cursor
 /// after 5 minutes idle, so a hide goes with each call; a show goes once, after a hide.
-pub(super) fn sync_cursor(data: &Path, session: &Value, cancel: &dyn Fn() -> bool) {
+/// Before `name` goes for `args`' session its cursor is synced; the caller gone meanwhile, the
+/// action isn't sent.
+pub(super) fn synced(
+    data: &Path,
+    name: &str,
+    args: &Value,
+    cancel: &dyn Fn() -> bool,
+) -> Result<(), String> {
+    if let Some(session) = args.get("session").filter(|_| name != SHOW_CURSOR) {
+        sync_cursor(data, session, cancel);
+        if cancel() {
+            return Err("Stopped.".into());
+        }
+    }
+    Ok(())
+}
+
+/// A driver call that only looks or sets the cursor: no input, so a pause doesn't hold it.
+pub(super) fn looks(name: &str) -> bool {
+    [
+        "list_apps",
+        "list_windows",
+        "check_permissions",
+        "get_window_state",
+        "get_browser_state",
+        "browser_dialog",
+        "screenshot",
+        "move_cursor",
+        SHOW_CURSOR,
+    ]
+    .contains(&name)
+}
+
+fn sync_cursor(data: &Path, session: &Value, cancel: &dyn Fn() -> bool) {
     let show = cursor(data);
     let key = session.as_str().unwrap_or("").to_string();
     let tell = {

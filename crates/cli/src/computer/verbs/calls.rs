@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 
 thread_local! {
     /// This call's line for the calls log, until it is written.
-    pub(super) static UNLOGGED: RefCell<Option<(PathBuf, &'static str)>> = const { RefCell::new(None) };
+    static UNLOGGED: RefCell<Option<(PathBuf, &'static str)>> = const { RefCell::new(None) };
     /// The driver calls this thread made since `spent` last took them: tool and ms.
     static SPENT: RefCell<Vec<(String, u128)>> = const { RefCell::new(Vec::new()) };
     /// This call's driver calls and their ms, for its line in the calls log.
@@ -31,9 +31,12 @@ pub(super) fn run(dir: PathBuf, on: bool) {
     }
 }
 
-/// Whether this thread's call is a step of a native run, which logs for it.
-pub(super) fn in_run() -> bool {
-    RUN.get()
+/// A call begins, to be logged as `verb` once it reaches the app; a native run's step is logged
+/// by its run.
+pub(super) fn begin(dir: PathBuf, verb: &'static str) {
+    if !RUN.get() {
+        UNLOGGED.set(Some((dir, verb)));
+    }
 }
 
 /// One driver call's tool and time, which a run's reply counts.
@@ -45,6 +48,9 @@ pub(crate) fn timed(tool: &str, ms: u128) {
 /// The call has ended: one that was logged gets its driver calls and their ms, known only now,
 /// as "<ms> spent <verb> <driver calls> <their ms>".
 pub(super) fn unlog() {
+    if RUN.get() {
+        return;
+    }
     UNLOGGED.set(None);
     let (n, ms) = TOTAL.take();
     if let Some((calls, verb)) = LOGGED.take().filter(|_| n > 0) {

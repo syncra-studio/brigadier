@@ -193,25 +193,16 @@ pub(super) fn run(
         );
     }
     // The diff ends on the part the run began on, unless a dialog now covers the page.
-    let read = match part.and_then(|q| lane::part(data, me, s, Some(&q), &left).ok()) {
-        Some(after) => {
-            cur = after;
-            true
-        }
-        None => ctx.fresh(s, &mut cur),
-    };
+    let after = part.and_then(|q| lane::part(data, me, s, Some(&q), &left).ok());
+    let read = after.map(|a| cur = a).is_some() || ctx.fresh(s, &mut cur);
     // A part against the whole reads as all changed: past the deadline the part can't be read.
     let diff = match (read, cur.part != before.part && cur.cover.is_none()) {
         (false, _) => "The page couldn't be read again after the run: read the window before anything else.".to_string(),
         (_, true) => "The page couldn't be read again as your read was before the run's 100 s ended: read the window before anything else.".to_string(),
         _ => change::diff(&before, &cur, !s.secure.is_empty()),
     };
-    let diff = match ctx.mute.get() && read {
-        true => format!(
-            "A step's call went unanswered, so this read may be from before the page took it: read the window before anything else.\n{diff}"
-        ),
-        false => diff,
-    };
+    let mute = "A step's call went unanswered, so this read may be from before the page took it: read the window before anything else.\n";
+    let diff = format!("{}{diff}", if ctx.mute.get() && read { mute } else { "" });
     // What covers the page comes first, as in a read: a native sheet or dialog before its own.
     let diff = match &cur.cover {
         Some(c) if !cur.alert => format!("{c}\n{diff}"),

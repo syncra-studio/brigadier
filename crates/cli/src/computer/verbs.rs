@@ -39,7 +39,7 @@ pub use act::{ANY, idle};
 use act::{act, key, need, token};
 use apps::{apps, find, menu_path};
 pub(super) use calls::timed;
-use calls::{UNLOGGED, call, cap, sent, unlog};
+use calls::{call, cap, sent, unlog};
 use holder::{doing, take};
 pub(super) use holder::{holder, release_all, test_done, test_take, testing};
 pub use holder::{pause, poked, shown, turn_ended};
@@ -202,14 +202,7 @@ fn verb(
     here: &dyn Fn() -> bool,
 ) -> Result<String, Value> {
     let verb = VERBS.iter().find(|v| **v == w.verb).copied().unwrap_or("");
-    // A native run's step: the run's own line counts it.
-    if calls::in_run() {
-        return checked(data, me, w, rows, here).inspect(|_| sent());
-    }
-    UNLOGGED.set(Some((
-        brigadier_core::session_dir(data, me).join("computer"),
-        verb,
-    )));
+    calls::begin(brigadier_core::session_dir(data, me).join("computer"), verb);
     let done = checked(data, me, w, rows, here);
     if done.is_ok() {
         sent();
