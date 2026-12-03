@@ -1,12 +1,10 @@
-// Project settings mirror the desktop's (projects/settings.tsx) in iOS Settings' look: its name and icon, its folder,
-// how its sessions work, secret files, scripts, and Remove last, apart. Computer paths are picked in This computer.
+// Project settings: the phone's few from the desktop's (projects/settings.tsx), in iOS Settings' look: its name and icon,
+// trust, browser profile and GitHub account, and Remove last, apart. Folder, branch prefix, secret files and scripts stay on the computer.
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { Alert, Pressable, View } from "react-native";
+import { Pressable, View } from "react-native";
 import { baseName } from "../../../app/shared/files";
 import { githubWords, PROJECT_ICONS, PROJECT_WORDS } from "../../../app/shared/projects";
-import { plural } from "../../../app/shared/words";
-import { Plus } from "../../../app/ui/src/icons";
-import { CopyButton, DialogButton } from "../Button";
+import { DialogButton } from "../Button";
 import { forMac } from "../compose/state";
 import { Input } from "../kit";
 import { macNow } from "../link";
@@ -14,9 +12,8 @@ import { askRemove } from "../lists/actions";
 import { Folders } from "../lists/Folders";
 import { ProjectBadge } from "../lists/rows";
 import { computers, lists, showProject } from "../mac/mac";
-import { color, space } from "../theme";
-import { Chevron, Choice, Page, Row, Section, shown, st, Toggle, TextSetting, useChanges } from "./parts";
-import { change, keepSettings, settings } from "./state";
+import { Chevron, Choice, Page, Row, Section, shown, st, Toggle, useChanges } from "./parts";
+import { change } from "./state";
 import type { Go } from "./Settings";
 
 const W = PROJECT_WORDS;
@@ -59,22 +56,18 @@ export function Projects({ go }: { go: Go }) {
 /** One project's settings; Rust's project row says each as it lands. */
 export function Project({ id }: { id: string }) {
   const { run } = forMac();
-  const { projects, rows } = useSyncExternalStore(lists.subscribe, lists.get);
+  const { projects } = useSyncExternalStore(lists.subscribe, lists.get);
   const project = projects.find((each) => each.id === id);
   const { ask, failed, sheet } = useChanges();
-  const [pickPath, setPickPath] = useState<"folder" | "icon" | "include" | "setup" | "background" | null>(null);
+  const [pickIcon, setPickIcon] = useState(false);
   const [profiles, setProfiles] = useState<{ id: string; name: string }[]>([]);
   const [name, setName] = useState<string | null>(null);
-  const [file, setFile] = useState("");
-  // With none of its own, a project's branches start with Settings › Git's prefix.
-  const inherited = useSyncExternalStore(settings.subscribe, settings.get)?.branch_prefix ?? W.branchPrefix.default;
   useEffect(() => void run(["browser", "-", "profiles", "list"]).then((r) => r.ok && setProfiles(r.profiles ?? [])), []);
-  useEffect(() => void run(["settings"]).then(keepSettings(macNow())), []);
   // Which of gh's logins can see its repositories, as the desktop's asks on open.
   useEffect(() => void run(["projects", "accounts", id]), [id]);
   if (!project) return <Page title="Project" line="It's no longer on your computer.">{null}</Page>;
   // Shown at once in the project's own type for it, till Rust's row says [D98].
-  const typed = (key: string, value: string) => (key === "trusted" ? value === "true" : key === "include" ? value.split("\n").filter(Boolean) : key === "setup_minutes" ? Number(value) : value);
+  const typed = (key: string, value: string) => (key === "trusted" ? value === "true" : value);
   // Shown at once, as `shown`; the next list push says either way.
   const show = (key: string, value: unknown) => () => {
     const pk = macNow();
@@ -86,15 +79,6 @@ export function Project({ id }: { id: string }) {
     setName(null);
     if (next && next !== project.name) set("name", W.name.label, "--name", next);
   };
-  const include = project.include ?? [];
-  const saveFiles = (next: string[]) => set("include", W.secrets.label, "--include", next.join("\n"), next.join(", ") || "None");
-  const addFile = () => {
-    const typed = file.trim();
-    setFile("");
-    if (typed && !include.includes(typed)) saveFiles([...include, typed]);
-  };
-  // Rust refuses a new folder while the project has sessions (D234 P11): don't lead there.
-  const sessions = rows.filter((row) => row.project === id).length;
   const github = project.github;
   const account = project.github_account ?? "";
   const { sees, line } = githubWords(github ?? null, false);
@@ -109,19 +93,12 @@ export function Project({ id }: { id: string }) {
         <Row label="Icon" error={failed.icon}>
           <Choice label="Icon" value={icon} options={ICONS.some((each) => each.value === icon) ? ICONS : [...ICONS, { value: icon, label: icon.startsWith("image:") ? "Your image" : icon.replace(/^emoji:/, "") }]} onChange={(v) => set("icon", "Icon", "--icon", v, ICONS.find((each) => each.value === v)?.label ?? v)} />
         </Row>
-        <Pick label="Use an image from your computer" onPress={() => setPickPath("icon")} />
-      </Section>
-      <Section title="Folder" aside={sessions ? `It has ${plural(sessions, "session")}, so it can't move.` : undefined}>
-        <Row label={baseName(project.folder) || project.folder} line={project.folder} error={failed.folder}>
-          <CopyButton text={project.folder} copied="Path copied" size="code" tint={color.mutedForeground} />
-          <DialogButton title="Change" variant="soft" size="sm" disabled={sessions > 0} onPress={() => setPickPath("folder")} />
-        </Row>
+        <Pick label="Use an image from your computer" onPress={() => setPickIcon(true)} />
       </Section>
       <Section title="Sessions">
         <Row label={W.trust.label} line={W.trust.line} error={failed.trusted}>
           <Toggle label={W.trust.label} on={project.trusted === true} onChange={(on) => set("trusted", W.trust.label, "--trusted", String(on), on ? "On" : "Off")} />
         </Row>
-        <TextSetting label={W.branchPrefix.label} line={W.branchPrefix.line} value={project.branch_prefix ?? inherited} error={failed.branch_prefix} onSave={(prefix) => set("branch_prefix", W.branchPrefix.label, "--branch-prefix", prefix, prefix || W.branchPrefix.none)} />
         <Row label={W.browserProfile.label} line={W.browserProfile.line} error={failed.browser_profile}>
           <Choice label={W.browserProfile.label} value={profiles.some((p) => p.id === project.browser_profile) ? project.browser_profile! : ""} options={[{ value: "", label: "Default" }, ...profiles.map((p) => ({ value: p.id, label: p.name }))]} onChange={(v) => set("browser_profile", W.browserProfile.label, "--browser-profile", v, profiles.find((p) => p.id === v)?.name ?? "Default")} />
         </Row>
@@ -135,28 +112,6 @@ export function Project({ id }: { id: string }) {
             />
           </Row>
         ) : null}
-        <Row label="Pinned" line="Shown first in the sidebar" error={failed.pin}>
-          <Toggle label="Pinned" on={Boolean(project.pinned)} onChange={(on) => ask("pin", change(`${project.name}: pinned`, on ? "On" : "Off", ["projects", "pin", id, ...(on ? [] : ["--off"])]), undefined, show("pinned", on ? Date.now() : null))} />
-        </Row>
-      </Section>
-      <Section title={W.secrets.label} aside={W.secrets.line}>
-        {include.map((each, at) => (
-          <Row key={each} label={each}>
-            <DialogButton title="Remove" variant="secondary-destructive" size="sm" onPress={() => saveFiles(include.filter((_, i) => i !== at))} />
-          </Row>
-        ))}
-        <View style={[st.rowBox, { flexDirection: "row", alignItems: "center", gap: space(3) }]}>
-          <Input bare style={{ flex: 1 }} label={W.secrets.add} placeholder={`${W.secrets.add}, such as ${W.secrets.placeholder}`} value={file} icon={<Plus width={18} height={18} color={color.mutedForeground} />} error={failed.include} autoCapitalize="none" autoCorrect={false} returnKeyType="done" onChange={setFile} onSubmitEditing={addFile} />
-          {file.trim() ? <DialogButton title="Add" size="sm" onPress={addFile} /> : null}
-        </View>
-        <Pick label="Choose a file in the project" onPress={() => setPickPath("include")} />
-      </Section>
-      <Section title="Scripts">
-        <TextSetting label={W.setup.label} line={W.setup.line} multiline value={project.setup ?? ""} error={failed.setup} onSave={(v) => set("setup", W.setup.label, "--setup", v)} />
-        <Pick label="Use a script file for setup" onPress={() => setPickPath("setup")} />
-        <TextSetting label={`${W.minutes.label}, in ${W.minutes.unit}`} line={W.minutes.line} value={String(project.setup_minutes ?? W.minutes.default)} error={failed.setup_minutes} onSave={(v) => set("setup_minutes", W.minutes.label, "--setup-minutes", v.trim(), `${v.trim()} ${W.minutes.unit}`)} />
-        <TextSetting label={W.background.label} line={W.background.line} multiline value={project.background ?? ""} error={failed.background} onSave={(v) => set("background", W.background.label, "--background", v)} />
-        <Pick label="Use a script file in the background" onPress={() => setPickPath("background")} />
       </Section>
       {/* Apart, last: nothing above it can lose anything [D782]. */}
       <Section>
@@ -164,17 +119,9 @@ export function Project({ id }: { id: string }) {
           <DialogButton title="Remove…" variant="destructive" size="sm" onPress={() => void askRemove(project, macNow())} />
         </Row>
       </Section>
-      {pickPath ? <Folders title="This computer" initial={pickPath === "icon" ? "~" : project.folder} files={pickPath !== "folder"} onClose={() => setPickPath(null)} onPick={(path) => {
-        const kind = pickPath;
-        setPickPath(null);
-        if (kind === "include") {
-          const root = `${project.folder.replace(/\/$/, "")}/`;
-          if (!path.startsWith(root)) return Alert.alert("Choose a file inside this project.");
-          if (!include.includes(path.slice(root.length))) saveFiles([...include, path.slice(root.length)]);
-        } else if (kind === "folder") set("folder", "Folder", "--folder", path);
-        else if (kind === "icon") set("icon", "Icon", "--icon", `image:${path}`, baseName(path));
-        // A script file runs by its path, quoted for the shell.
-        else set(kind, kind === "setup" ? W.setup.label : W.background.label, `--${kind}`, `'${path.replace(/'/g, "'\\''")}'`);
+      {pickIcon ? <Folders title="This computer" initial="~" files onClose={() => setPickIcon(false)} onPick={(path) => {
+        setPickIcon(false);
+        set("icon", "Icon", "--icon", `image:${path}`, baseName(path));
       }} /> : null}
       {sheet}
     </Page>
