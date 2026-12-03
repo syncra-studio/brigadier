@@ -96,10 +96,10 @@ function glanceOf(s: Status | null, on: boolean, error: string | null): Glance |
   if (s.firewall === false) return relayUp ? { tone: "ready", line: REACH_WORDS.relayOnly, fixes: ["firewall"], away: true } : { tone: "needs", line: REACH_WORDS.firewallBlocked, fixes: ["firewall"] };
   if (s.addresses.length === 0 && !(relay.on && relay.ready)) return { tone: "needs", line: REACH_WORDS.noNetwork(MAC), fixes: [] };
   // Tailscale connected is a way from anywhere even while the relay is paused or down.
-  if ((s.tailscale_on && tailscale.address) || relayUp) return { tone: "ready", line: REACH_WORDS.reachable(true, MAC), fixes: [], away: true };
+  if ((s.tailscale_on && tailscale.address) || relayUp) return { tone: "ready", line: REACH_WORDS.reachable(MAC), fixes: [], away: true };
   if (relay.on) return { tone: "needs", line: paused ? REACH_WORDS.relayPaused : REACH_WORDS.relayDown, fixes: s.tailscale_on ? [] : ["tailscale"] };
   if (s.tailscale_on) return { tone: "needs", line: tailscale.installed ? REACH_WORDS.tailscaleOff : REACH_WORDS.tailscaleMissing(MAC), fixes: tailscale.installed ? [] : ["tailscale"] };
-  return { tone: "ready", line: REACH_WORDS.reachable(false, MAC), fixes: [] };
+  return { tone: "ready", line: REACH_WORDS.reachable(MAC), fixes: [] };
 }
 
 /** Where the pair dialog is past the code: the phone just allowed, whether to offer away from home, and whether that step shows (`choose`). */

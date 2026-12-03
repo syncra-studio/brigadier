@@ -49,7 +49,7 @@ const here = (mac: boolean) => thisMac(mac).replace("This", "this");
  * this computer is a Mac (D131: "this computer" elsewhere).
  */
 export const REACH_WORDS = {
-  // The page, the designer's layout (D46): phone access, the phones beside Away from home, then Preferences.
+  // The page (D53, D57): the phones, then Away from home, then Other settings.
   lead: "Follow your agents and answer them from your iPhone.",
   allow: "Allow connections",
   phones: "iPhones that can control this Mac",
@@ -57,8 +57,8 @@ export const REACH_WORDS = {
   add: "Add iPhone",
   refresh: "Refresh",
   revoke: "Revoke access",
-  // The status line while on: from anywhere once the relay or Tailscale is on [D11].
-  reachable: (anywhere: boolean, mac = true) => (anywhere ? `Your phones can reach ${here(mac)} anywhere` : `Your phones reach ${here(mac)} on the same Wi-Fi`),
+  // The Allow line while all is well; home or away is the away card's to say (D57).
+  reachable: (mac = true) => `Your iPhones can connect to ${here(mac)}`,
   offTitle: "Phones can't connect right now. Turn on to let them in again.",
   starting: "Starting phone connections…",
   noAnswer: "Brigadier's background service isn't answering. It comes back by itself.",
@@ -72,13 +72,12 @@ export const REACH_WORDS = {
   firewallBlocked: "Windows Firewall keeps phones out. Allow it once; Brigadier's relay works without it.",
   // Off macOS only: no same-network announce (Linux without Avahi), and no telling whether the owner is at the computer.
   unannounced: "This Wi-Fi isn't told this computer is here: pair with the QR code, or a typed code works only through Brigadier's relay.",
-  // The way between this computer and a phone, as the status card draws it.
   // Each problem's fix.
   retry: "Try again",
   reinstall: "Reinstall Brigadier",
   firewallAllow: "Allow",
   setUpTailscale: "Set up Tailscale",
-  // Away from home: two switches, both off the same Wi-Fi only; a phone takes Wi-Fi, then Tailscale, then the relay [D2, D11].
+  // Away from home: one switch, then the relay or Tailscale; a phone takes Wi-Fi, then Tailscale, then the relay [D2, D11, D57].
   relay: "Brigadier relay",
   awayTitle: "Use your iPhone away from home",
   awayWhat: (mac = true) => `Control ${here(mac)} from anywhere, not just on this Wi-Fi.`,
