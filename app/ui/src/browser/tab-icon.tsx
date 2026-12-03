@@ -43,10 +43,10 @@ export function useTabGroup(tabs: readonly { id: string; driver?: string }[]): {
   return { name: name ?? "", state };
 }
 
-/** Your turn, inside the group, on the agent's tab that waits for the user. */
+/** Your turn, inside the group, on the agent's tab that waits for the user. Its title gives way first, then it does. */
 export function BrowserYourTurn({ tabId }: { tabId: string }) {
   if (!(tabId in useAgentPause().paused)) return null;
-  return <span data-slot="browser-your-turn" className="shrink-0 text-xs font-medium whitespace-nowrap text-warning">Your turn</span>;
+  return <span data-slot="browser-your-turn" className="min-w-0 truncate text-xs font-medium text-warning">Your turn</span>;
 }
 
 /**

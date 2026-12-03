@@ -29,6 +29,8 @@ export const BUTTON = "flex h-full min-w-0 flex-1 cursor-pointer items-center ga
 export const TITLE = "tab-title min-w-0 flex-1 text-start";
 // Room for × where it shows: in front always, in back on hover [D44].
 export const TITLE_CLOSABLE = "group-hover/tab:me-5 group-data-active/tab:me-5";
+// The same room at the button's end, for a face with something after its title, so that keeps clear of × too.
+export const BUTTON_CLOSABLE = "group-hover/tab:pe-6.75 group-data-active/tab:pe-6.75";
 // ×: a 20 square 7 from the end, its 14 glyph, its own hover square; on the front tab always, others on hover [D44].
 const CLOSE_AT_REST = "pointer-events-none absolute end-1.75 inset-y-0 my-auto flex size-5 cursor-pointer items-center justify-center rounded-sm opacity-0 hover:bg-fill hover:text-foreground focus-visible:focus-ring focus-visible:opacity-100";
 export const CLOSE = cx(CLOSE_AT_REST, "group-hover/tab:pointer-events-auto group-hover/tab:opacity-100 group-data-active/tab:pointer-events-auto group-data-active/tab:opacity-100");

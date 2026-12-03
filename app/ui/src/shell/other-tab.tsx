@@ -12,7 +12,7 @@ import { baseName } from "../files/tree";
 import { Pin, X } from "../icons";
 import { FileIcon } from "../icons/file-types";
 import { EndMockupItem, LiveMockupTabIcon, useMockup } from "../mockup/live";
-import { BUTTON, CLOSE, Keycap, LOOK, noAutoscroll, TAB, TabMenuItems, TITLE, TITLE_CLOSABLE } from "./chat-tab";
+import { BUTTON, BUTTON_CLOSABLE, CLOSE, Keycap, LOOK, noAutoscroll, TAB, TabMenuItems, TITLE, TITLE_CLOSABLE } from "./chat-tab";
 import { useNoteTitle } from "./note-tab";
 import { SLIDE, TabGroupItems } from "./tab-group";
 import { justOpened, keepTab, selectTab, type Tab, type TabGroup, TAB_KINDS } from "./tab-store";
@@ -66,10 +66,10 @@ function TabFace({ id, name, icon, after, selected, separator, closing, fresh, o
         onClick={onSelect}
         onDoubleClick={onDoubleClick}
         onKeyDown={onKeyDown}
-        className={BUTTON}
+        className={cx(BUTTON, !keycap && BUTTON_CLOSABLE)}
       >
         {icon}
-        <span className={cx(TITLE, !keycap && TITLE_CLOSABLE, italic && "italic")}>{name}</span>
+        <span className={cx(TITLE, italic && "italic")}>{name}</span>
         {after}
         <Keycap keycap={keycap} />
       </button>
