@@ -20,6 +20,17 @@ let started = false;
 
 const titleOf = (row: Row) => row.title || "Untitled";
 
+/**
+ * The menu bar's and the Live work strip's Stop of a session's computer use, as the composer's: the turn ends, and
+ * the computer with it [D907]. A Stop that fails says so in a notice, as the window may be hidden.
+ */
+export const stopComputer = (id: string) =>
+  run(["stop", id])
+    .then((reply) => {
+      if (reply.ok !== true) throw new Error(typeof reply.error === "string" ? reply.error : "The daemon refused.");
+    })
+    .catch((cause: unknown) => sendNotice({ title: "Couldn't stop computer use", body: errorText(cause), session: id }).catch((error: unknown) => console.error(error)));
+
 // The words are the UI's; Rust sends what happened [D64].
 function words(row: Row, notice: Notice): { title: string; body: string } {
   switch (notice.kind) {
@@ -104,15 +115,7 @@ export function useNotices(open: string | null): void {
     }),
   );
   useEffect(() => window.brigadier?.usingComputer(JSON.parse(using)), [using]);
-  // Its Stop is the composer's: the turn ends, and the computer with it [D907].
-  // A Stop that fails says so in a notice, as the window may be hidden.
-  const stop = (id: string) =>
-    run(["stop", id])
-      .then((reply) => {
-        if (reply.ok !== true) throw new Error(typeof reply.error === "string" ? reply.error : "The daemon refused.");
-      })
-      .catch((cause: unknown) => sendNotice({ title: "Couldn't stop computer use", body: errorText(cause), session: id }).catch((error: unknown) => console.error(error)));
-  useEffect(() => window.brigadier?.onComputerStop((id) => void stop(id)), []);
+  useEffect(() => window.brigadier?.onComputerStop((id) => void stopComputer(id)), []);
   // A click on a notice opens its session.
   useEffect(() => window.brigadier?.onNoticeClick((id) => (window.location.hash = `#thread/${encodeURIComponent(id)}`)), []);
 }

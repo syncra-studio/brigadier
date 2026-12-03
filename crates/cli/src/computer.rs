@@ -29,7 +29,7 @@ pub(crate) use status::grants;
 
 pub(crate) use verbs::asks::{answered, ours};
 pub use verbs::step_words;
-pub use verbs::{ANY, idle, poked, shown, turn_ended};
+pub use verbs::{ANY, idle, pause, poked, shown, turn_ended};
 pub(crate) use verbs::{HELP, VERBS};
 
 use serde_json::{Value, json};
@@ -467,6 +467,11 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
             {
                 launch(data, "all")?;
             }
+            Ok(json!({"ok": true}))
+        }
+        // The Live work strip's Pause and Resume of a chat's calls.
+        p @ ("pause" | "resume") => {
+            pause(arg(2), p == "pause");
             Ok(json!({"ok": true}))
         }
         "grant" if cfg!(windows) => Err(io::Error::other(NO_GRANTS)),

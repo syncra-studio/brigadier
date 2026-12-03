@@ -32,6 +32,11 @@ struct Line {
     seen: HashMap<(String, i64), u64>,
     /// A session's calls in a row told someone is ahead.
     ahead: HashMap<String, u32>,
+    /// This turn's last call of each session at the computer, and when its first came (ms): its
+    /// Live work strip row stays between calls.
+    used: HashMap<String, (Doing, u64)>,
+    /// The sessions whose calls the user paused till Resume or their turn's end.
+    paused: BTreeSet<String>,
 }
 
 static LINE: LazyLock<Mutex<Line>> = LazyLock::new(Mutex::default);
@@ -63,9 +68,16 @@ impl Drop for Lease {
 /// Lets the computer go once the last input of `ticket` can no longer land.
 fn free(me: &str, ticket: u64) {
     crate::computer::settle();
+    // The app and window its call read: its row says them till its next call.
+    let read = lock(&SESSIONS).get(me).map(|s| doing(s, String::new()));
     let mut l = lock(&LINE);
-    if l.now.as_ref().is_some_and(|n| n.0 == ticket) {
-        l.now = None;
+    if let Some(n) = l.now.take_if(|n| n.0 == ticket) {
+        if let Some(u) = l.used.get_mut(&n.1) {
+            u.0 = n.2;
+            if let Some(r) = read.filter(|r| !r.app.is_empty()) {
+                (u.0.app, u.0.window) = (r.app, r.window);
+            }
+        }
         FREED.notify_all();
     }
     drop(l);
@@ -110,7 +122,56 @@ pub(in crate::computer) fn test_done() {
 /// A turn of `id`'s ended: its asks go; its calls let the computer go as they end [D907].
 pub fn turn_ended(id: &str, _finished: u64) {
     asks::ended(id);
-    lock(&LINE).ahead.remove(id);
+    let mut l = lock(&LINE);
+    l.ahead.remove(id);
+    l.used.remove(id);
+    l.paused.remove(id);
+    FREED.notify_all();
+    drop(l);
+    nudge(id);
+}
+
+/// The user's Pause or Resume of `id`'s calls, from its Live work strip row: only while its turn
+/// uses the computer.
+pub fn pause(id: &str, on: bool) {
+    let mut l = lock(&LINE);
+    if !on {
+        l.paused.remove(id);
+    } else if l.used.contains_key(id) {
+        l.paused.insert(id.into());
+    }
+    FREED.notify_all();
+    drop(l);
+    nudge(id);
+}
+
+/// While the user paused `me`'s calls, this one waits out of line, the computer put down, so the
+/// line moves on; after the user's own pause's 50 s nothing is done [D910].
+fn held(me: &str, here: &dyn Fn() -> bool) -> Result<(), Value> {
+    let start = Instant::now();
+    let mut l = lock(&LINE);
+    let was = l.paused.contains(me);
+    while l.paused.contains(me) {
+        if start.elapsed() >= super::PAUSE_WAIT || !here() {
+            return Err(refuse(
+                "Not sent: the user paused computer use in this chat; nothing was done. Try again later.",
+            ));
+        }
+        if MINE.get().0 != 0 {
+            drop(l);
+            put_down(me);
+            l = lock(&LINE);
+            continue;
+        }
+        l = FREED
+            .wait_timeout(l, Duration::from_millis(250))
+            .map_or_else(|e| e.into_inner().0, |r| r.0);
+    }
+    // Its turn ended meanwhile, the user's Stop: a run's step waiting here never goes.
+    match was && !l.used.contains_key(me) {
+        true => Err(refuse("Stopped.")),
+        false => Ok(()),
+    }
 }
 
 /// The session whose call has the computer now.
@@ -118,11 +179,16 @@ pub(in crate::computer) fn holder() -> Option<String> {
     lock(&LINE).now.as_ref().map(|n| n.1.clone())
 }
 
-/// Session `id`'s place at the computer for its row: running or queued, with the app, window and
-/// step in words; null when it has no call there.
+/// Session `id`'s place at the computer for its row: running or queued, or paused by the user,
+/// with the app, window and step in words and since when this turn uses it; between its calls,
+/// its last; null when its turn has no call there.
 pub fn shown(id: &str) -> Value {
     let l = lock(&LINE);
-    let row = |state: &str, d: &Doing| json!({"state": state, "app": d.app, "window": d.window, "step": d.step});
+    let (paused, since) = (l.paused.contains(id), l.used.get(id).map_or(0, |u| u.1));
+    let row = |state: &str, d: &Doing| {
+        let state = if paused { "paused" } else { state };
+        json!({"state": state, "app": d.app, "window": d.window, "step": d.step, "since": since})
+    };
     if let Some((_, _, d)) = l.now.as_ref().filter(|n| n.1 == id) {
         return row("running", d);
     }
@@ -132,7 +198,10 @@ pub fn shown(id: &str) -> Value {
             r["ahead"] = (at + usize::from(l.now.is_some())).into();
             r
         }
-        None => Value::Null,
+        None => match l.used.get(id).filter(|u| !u.0.app.is_empty()) {
+            Some((d, _)) => row("running", d),
+            None => Value::Null,
+        },
     }
 }
 
@@ -146,7 +215,7 @@ pub(in crate::computer) fn release_all() {
 /// What `s`'s call is about to do, as its row says it.
 pub(super) fn doing(s: &Sess, step: String) -> Doing {
     let window = s.wins.iter().find(|w| w.0 == s.window);
-    let mut step = step;
+    let mut step = words(s, &step);
     if step.chars().count() > 60 {
         step = format!("{}…", step.chars().take(59).collect::<String>());
     }
@@ -154,6 +223,36 @@ pub(super) fn doing(s: &Sess, step: String) -> Doing {
         app: s.app.clone(),
         window: window.map_or(s.title.clone(), |w| w.1.clone()),
         step,
+    }
+}
+
+/// A call's step in words for its row, "clicking Send": its verb, and its control's name in the
+/// last read. A typed text is never said.
+fn words(s: &Sess, step: &str) -> String {
+    let rest: Vec<&str> = step.split(' ').skip(1).collect();
+    let name = (rest.first())
+        .and_then(|r| r.trim_matches(['[', ']']).parse::<u64>().ok())
+        .and_then(|n| match (&s.page, super::lane::paged(s)) {
+            (Some(p), true) => p.shown.get((n as usize).wrapping_sub(1)).map(|c| c.name.clone()),
+            _ => (s.controls.iter().find(|c| c.n == n).map(|c| c.name.clone()))
+                .or_else(|| s.items.get(&n).cloned()),
+        })
+        .filter(|n| !n.trim().is_empty())
+        .map_or(String::new(), |n| format!(" {}", n.trim()));
+    match step.split(' ').next().unwrap_or("") {
+        "click" => format!("clicking{name}"),
+        "type" if name.is_empty() => "typing".into(),
+        "type" => format!("typing into{name}"),
+        "scroll" => format!("scrolling{name}"),
+        "drag" => "dragging".into(),
+        "key" => format!("pressing {}", rest.join(" ")),
+        "menu" => format!("choosing {}", rest.join(" ")),
+        "read" => "reading the window".into(),
+        "open" => "opening the app".into(),
+        "apps" => "listing the apps".into(),
+        "screenshot" => "looking at the window".into(),
+        "run" => step.replacen("run of", "running", 1),
+        _ => step.into(),
     }
 }
 
@@ -186,6 +285,7 @@ pub(super) fn take(
     here: &dyn Fn() -> bool,
 ) -> Result<Lease, Value> {
     let lease = || Lease { me: me.into() };
+    held(me, here)?;
     let (mine, depth) = MINE.get();
     let mut l = lock(&LINE);
     if let Some(now) = l.now.as_mut().filter(|n| mine != 0 && n.0 == mine) {
@@ -199,6 +299,10 @@ pub(super) fn take(
     }
     l.next += 1;
     let ticket = l.next;
+    let ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as u64);
+    l.used.entry(me.into()).or_insert((Doing::default(), ms));
     l.waiting.push((ticket, me.into(), what));
     drop(l);
     nudge(me);
@@ -268,7 +372,7 @@ fn ahead(
                 .unwrap_or_default();
             let step = match d.step.is_empty() {
                 true => String::new(),
-                false => format!(", doing `{}` in {}", d.step, d.app),
+                false => format!(", {} in {}", d.step, d.app),
             };
             format!(
                 "{} in \"{}\" (session {id}){step}",
