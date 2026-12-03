@@ -86,9 +86,11 @@ export function DeviceRow({ device, off }: { device: Device; off: boolean }) {
 }
 
 /** A phone's page under Connections: how it is connected, its permissions or its activity log, and Remove phone. */
-export function DevicePage({ device, off, remote, load, revoke }: { device: Device; off: boolean; remote: Remote; load: () => Promise<unknown>; revoke: (id: string) => void }) {
+export function DevicePage({ device, off, remote, load }: { device: Device; off: boolean; remote: Remote; load: () => Promise<unknown> }) {
   const [tab, setTab] = useState<"powers" | "log">("powers");
   const [removing, setRemoving] = useState(false);
+  // Back to the list only once it's gone: the list is another page, so a failure is told here, under Remove.
+  const removal = useSave();
   const live = liveNow(device) && !off;
   return (
     <SettingsPage
@@ -128,14 +130,14 @@ export function DevicePage({ device, off, remote, load, revoke }: { device: Devi
       />
       {tab === "powers" ? device.powers && <Powers device={device} powers={device.powers} remote={remote} load={load} /> : <Activity device={device} remote={remote} />}
       <SettingsCard>
-        <SettingsRow label={REACH_WORDS.remove} description={REACH_WORDS.removeLine(device.name)}>
+        <SettingsRow label={REACH_WORDS.remove} description={REACH_WORDS.removeLine(device.name)} error={removal.error}>
           <Button variant="soft-destructive" size="sm" onClick={() => setRemoving(true)}>
             <Trash aria-hidden />
             {REACH_WORDS.remove}
           </Button>
         </SettingsRow>
       </SettingsCard>
-      <ConfirmDialog open={removing} onOpenChange={setRemoving} title={REACH_WORDS.removeAsk(device.name)} description={REACH_WORDS.removeLine(device.name)} confirm={REACH_WORDS.remove} destructive onConfirm={() => revoke(device.id)} />
+      <ConfirmDialog open={removing} onOpenChange={setRemoving} title={REACH_WORDS.removeAsk(device.name)} description={REACH_WORDS.removeLine(device.name)} confirm={REACH_WORDS.remove} destructive onConfirm={() => removal.run(() => remote("revoke", device.id).then(() => void (window.location.hash = HREF)))} />
     </SettingsPage>
   );
 }

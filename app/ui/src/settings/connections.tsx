@@ -82,8 +82,10 @@ export type Fix = "retry" | "reinstall" | "firewall" | "tailscale";
 export type Glance = { tone: "ready" | "needs" | "off"; line: string; route: keyof typeof REACH_WORDS.route; fixes: Fix[]; raw?: string; stopsPairing?: boolean };
 
 /** Whether a phone can reach this computer now, and if not why and what fixes it, in the order it matters. */
-function glanceOf(s: Status, on: boolean, error: string | null): Glance {
+function glanceOf(s: Status | null, on: boolean, error: string | null): Glance | null {
+  // Not answering shows even before the first status of the visit.
   if (error) return { tone: "needs", line: REACH_WORDS.noAnswer, route: "unavailable", fixes: ["retry"], raw: error, stopsPairing: true };
+  if (!s) return null;
   if (!on) return { tone: "off", line: REACH_WORDS.offTitle, route: "offline", fixes: [], stopsPairing: true };
   // Why the gateway can't start, on every system: on macOS too, where D131 once left a blank code forever (D42, D46).
   if (s.port === null && s.unable) return { tone: "needs", line: REACH_WORDS.unable(MAC), route: "unavailable", fixes: LINUX ? ["retry"] : ["retry", "reinstall"], raw: s.unable, stopsPairing: true };
@@ -120,8 +122,6 @@ export function ConnectionsPage({ detail, remote = daemon }: { detail?: string; 
   const [wanted, setWanted] = useState<boolean | null>(null);
   const [pairing, setPairing] = useState(false);
   const [done, setDone] = useState<Done | null>(null);
-  // Revoked here, hidden until the daemon's list drops them.
-  const [revoked, setRevoked] = useState<ReadonlySet<string>>(new Set());
   const save = useSave();
   const awakeSave = useSave();
   const fixSave = useSave();
@@ -139,11 +139,8 @@ export function ConnectionsPage({ detail, remote = daemon }: { detail?: string; 
     return remote("status").then(
       (reply) => {
         if (!fresh(n)) return;
-        const next = reply as Status;
-        setStatus(next);
+        setStatus(reply as Status);
         setError(null);
-        // Once the daemon's list drops a revoked device, stop hiding its id: the same phone may pair again.
-        setRevoked((last) => (last.size ? new Set([...last].filter((id) => next.devices.some((device) => device.id === id))) : last));
       },
       (cause: unknown) => fresh(n) && setError(errorText(cause)),
     );
@@ -154,7 +151,7 @@ export function ConnectionsPage({ detail, remote = daemon }: { detail?: string; 
     return () => clearInterval(timer);
   }, []);
   const on = wanted ?? status?.on ?? false;
-  const devices = (status?.devices ?? []).filter((device) => !revoked.has(device.id));
+  const devices = status?.devices ?? [];
   const none = devices.length === 0;
   const allow = (next: boolean) => {
     setWanted(next);
@@ -177,18 +174,6 @@ export function ConnectionsPage({ detail, remote = daemon }: { detail?: string; 
     opening.current = true;
     if (none && !status.on) connect();
   });
-  const revoke = (id: string) => {
-    setRevoked((last) => new Set(last).add(id));
-    window.location.hash = HREF;
-    save.run(() =>
-      remote("revoke", id)
-        .then(load)
-        .catch((cause: unknown) => {
-          setRevoked((last) => new Set([...last].filter((each) => each !== id)));
-          throw cause;
-        }),
-    );
-  };
   const togglePush = (next: boolean) => {
     setPushing(next);
     pushSave.run(() =>
@@ -197,7 +182,7 @@ export function ConnectionsPage({ detail, remote = daemon }: { detail?: string; 
         .finally(() => setPushing(null)),
     );
   };
-  const read = status ? glanceOf(status, on, error) : null;
+  const read = glanceOf(status, on, error);
   // Only a fine line turning into a warning waits (a phone pairing on Windows flickered it); off or starting into a
   // problem shows at once, and the daemon not answering has waited already.
   const lastTone = useRef<Glance["tone"]>(undefined);
@@ -205,13 +190,6 @@ export function ConnectionsPage({ detail, remote = daemon }: { detail?: string; 
   lastTone.current = glance?.tone;
   const unannounced = useSteady(on && status?.port != null && status.announced === false, true);
   const offline = error !== null;
-
-  const device = detail ? devices.find((each) => each.id === detail) : undefined;
-  // A phone gone (removed, or from an old link): back to the page.
-  useEffect(() => {
-    if (detail && status && !device) window.location.hash = HREF;
-  });
-  if (detail && device) return <DevicePage device={device} off={!on} remote={remote} load={load} revoke={revoke} />;
 
   /** A problem's fix as a button, the first one filled. */
   const fixButton = (fix: Fix, first: boolean) => {
@@ -241,6 +219,35 @@ export function ConnectionsPage({ detail, remote = daemon }: { detail?: string; 
     );
   };
   const standing = glance && <Standing glance={glance} fixButton={fixButton} error={fixSave.error ?? save.error} extra={unannounced && REACH_WORDS.unannounced} />;
+  // On a phone's own page too: another phone may scan a code still up and wait for Allow.
+  const pairDialog = status && (
+    <PairDialog
+      open={pairing || (!error && status.pending !== null) || done !== null}
+      first={none}
+      status={status}
+      glance={glance}
+      standing={standing}
+      done={done}
+      setDone={setDone}
+      close={() => (setPairing(false), setDone(null))}
+      remote={remote}
+      load={load}
+      error={error}
+    />
+  );
+  const device = detail ? devices.find((each) => each.id === detail) : undefined;
+  // A phone gone (removed, or from an old link): back to the page.
+  useEffect(() => {
+    if (detail && status && !device) window.location.hash = HREF;
+  });
+  if (detail && device)
+    return (
+      <>
+        <DevicePage device={device} off={!on} remote={remote} load={load} />
+        {pairDialog}
+      </>
+    );
+
   const live = devices.filter((each) => liveNow(each)).length;
   const addButton = (
     <Button disabled={offline} onClick={connect}>
@@ -314,21 +321,7 @@ export function ConnectionsPage({ detail, remote = daemon }: { detail?: string; 
           </SettingsSection>
         )}
       </div>
-      {status && (
-        <PairDialog
-          open={pairing || (!error && status.pending !== null) || done !== null}
-          first={none}
-          status={status}
-          glance={glance}
-          standing={standing}
-          done={done}
-          setDone={setDone}
-          close={() => (setPairing(false), setDone(null))}
-          remote={remote}
-          load={load}
-          error={error}
-        />
-      )}
+      {pairDialog}
     </SettingsPage>
   );
 }
