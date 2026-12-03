@@ -60,3 +60,23 @@ fn runs(me: &str, rows: &dyn Fn() -> Vec<Value>) -> bool {
         std::thread::sleep(Duration::from_millis(100));
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::super::{Doing, LINE, lock, turn_ended};
+
+    /// A session's Stop, a worker's Pause or End among them, pauses its calls before its turn
+    /// ends: the step after the one going now waits, so nothing lands after the click.
+    #[test]
+    fn a_stop_pauses_the_sessions_calls_first() {
+        let id = "w-stop-pauses-first";
+        lock(&LINE).used.insert(id.into(), (Doing::default(), 1));
+        let data = std::env::temp_dir().join(format!("holder-stop-{}", std::process::id()));
+        let _ = crate::queue::stop(&data, id, "pause", None);
+        let paused = lock(&LINE).paused.contains(id);
+        turn_ended(id, 0);
+        let _ = std::fs::remove_dir_all(&data);
+        assert!(paused);
+        assert!(!lock(&LINE).paused.contains(id));
+    }
+}

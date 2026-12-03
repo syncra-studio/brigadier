@@ -12,6 +12,9 @@ use std::path::Path;
 /// kill only when it has none or it didn't stop in time. `by`: "user", "pause" for a worker's Pause,
 /// or "lead" for its lead's stop, `from` naming that session [C76].
 pub fn stop(data: &Path, id: &str, by: &str, from: Option<&str>) -> io::Result<Value> {
+    // Its computer calls before all: their next step waits at once, not till the daemon sees the
+    // turn end, then answers Stopped; a worker's Pause and End too, not only the strip's Stop [D907].
+    crate::computer::pause(id, true);
     let dir = core::session_dir(data, id);
     change(&dir, |q| {
         (q.paused, q.stopping) = (true, true);
