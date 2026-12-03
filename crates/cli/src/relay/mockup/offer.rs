@@ -166,7 +166,7 @@ pub(crate) fn answered(data: &Path, id: &str, request: &str, choice: &str) -> io
             // The lead starts it from the words, with the count they name: the offer was only theirs.
             let _ = fs::remove_file(record::path(&dir, &m.id));
             format!(
-                "The user answered \"Want a mockup first?\" with their own words: \"{words}\". If they want no mockup, build the change now. Otherwise start the mockup from them now: `brigadier mockup \"<the change, with what else they asked for>\" --title \"{}\" --count <the number of variants they name, at most 6, else 3>`.",
+                "The user answered \"Want a mockup first?\" with their own words: \"{words}\". If they ask something or didn't follow the offer, answer that first, in plain words, and offer it again. If they want no mockup, build the change now. Otherwise start the mockup from them now: `brigadier mockup \"<the change, with what else they asked for>\" --title \"{}\" --count <the number of variants they name, at most 6, else 3>`.",
                 m.title
             )
         }

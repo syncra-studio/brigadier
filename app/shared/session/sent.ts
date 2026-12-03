@@ -94,8 +94,10 @@ export function sendState(uncertain: Uncertain, drafts: Drafts, { connection, se
 
   /** Try again or Add again: Rust runs the message's own command again under its id (`retry`), once its book has it. */
   async function again(run: Runner, id: string, entry: Going): Promise<void> {
-    markGoing(id, entry.cid, { stuck: undefined, offline: undefined });
-    if (entry.peer) return go(run, id, { ...entry, stuck: undefined }, null);
+    // Sent again now: its bubble's time and its row's place are this try's, not the failed one's.
+    const at = entry.at && Date.now();
+    markGoing(id, entry.cid, { stuck: undefined, offline: undefined, at });
+    if (entry.peer) return go(run, id, { ...entry, stuck: undefined, at }, null);
     const adopted = entry.booked ? { kept: true } : await adopt(run, id, entry);
     if (adopted.kept) return answered(run, id, { ...entry, booked: true }, await run(["draft", id, "retry", entry.cid]));
     if (!adopted.ok) markGoing(id, entry.cid, { stuck: failure(adopted), ...away(entry, adopted) });

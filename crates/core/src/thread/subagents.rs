@@ -66,6 +66,15 @@ impl Thread {
         items.iter().for_each(|item| from.push(item));
         from.fold.workers.clear();
         from.settle_held(false);
+        // A subagent still at work in the source never ends in the copy, which has none running.
+        for at in 0..from.items.len() {
+            let row = &from.items[at];
+            if row["kind"] == "childAgent"
+                && matches!(row["progress"].as_str(), Some("pending" | "running"))
+            {
+                from.items[at]["progress"] = "cancelled".into();
+            }
+        }
         from
     }
 

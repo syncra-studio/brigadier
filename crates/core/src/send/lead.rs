@@ -14,7 +14,8 @@ pub(super) fn led(spec: &Spec, origin: &str, text: &str) -> (Option<String>, Opt
     // A worker's result too: it may be the first thing its lead hears after Start night.
     let night = match origin {
         "user" | "system" => crate::overnight::led(&spec.dir),
-        o if o.starts_with("result:") => crate::overnight::led(&spec.dir),
+        // Not marked told: a result may be refused, and the user's own line still comes.
+        o if o.starts_with("result:") => crate::overnight::load(&spec.dir).lead(),
         _ => None,
     };
     match (&night, led.as_deref().unwrap_or(text)) {

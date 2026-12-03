@@ -60,7 +60,7 @@ fn until(
             }
             // Its worker's ask comes at once, though the worker is still at work [D131].
             if let Some(ask) = workers::take_ask(data, me, id) {
-                return json!({"ok": true, "done": true, "id": id, "state": "asking", "result": ask, "text": ask});
+                return json!({"ok": true, "done": true, "id": id, "state": "asking", "result": ask, "text": led(data, me, &ask)});
             }
             let cut = state == "interrupted" && !crate::queue::goes_on(data, id);
             let idle = row["running"] != true
@@ -74,7 +74,7 @@ fn until(
                 let last = last.map(|e| e.text).unwrap_or_default();
                 // Its parent's own wait takes the worker's result, which then isn't sent again.
                 if let Some(result) = workers::take(data, me, id, None, state == "interrupted") {
-                    return json!({"ok": true, "done": true, "id": id, "state": state, "last": last, "result": result, "text": result});
+                    return json!({"ok": true, "done": true, "id": id, "state": state, "last": last, "result": result, "text": led(data, me, &result)});
                 }
                 let text = (state == "waiting_answer")
                     .then(|| workers::for_user(data, me, id))
@@ -102,5 +102,13 @@ fn until(
             return json!({"ok": true, "done": false, "state": state, "text": text});
         }
         thread::sleep(Duration::from_millis(500));
+    }
+}
+
+/// A result or ask taken by a wait, led by Overnight's line as one delivered is (core's send).
+fn led(data: &Path, me: &str, text: &str) -> String {
+    match brigadier_core::overnight::load(&brigadier_core::session_dir(data, me)).lead() {
+        Some(line) => format!("{line}\n\n{text}"),
+        None => text.into(),
     }
 }

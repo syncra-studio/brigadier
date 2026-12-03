@@ -119,7 +119,7 @@ pub(super) fn run(
         .find(|m| m.status == Status::Offered)
     {
         return refuse(&format!(
-            "The user's \"Want a mockup first?\" card for {} is still up: their pick comes as a message. End your turn.",
+            "The user's \"Want a mockup first?\" card for {} is still up: their pick comes as a message, maybe before your reply is in, so don't tell them to pick. End your turn.",
             up.title
         ));
     }
