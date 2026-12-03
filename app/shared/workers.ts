@@ -80,10 +80,11 @@ const SUBAGENT_STATES: Record<Progress, [WorkerStateKind, string]> = {
   cancelled: ["stopped", "Stopped"],
 };
 
-/** The step a subagent is at: the last one still going or held, of those run side by side, else its last. */
+/** The step a subagent is at, of those run side by side: one held for the user first (its header counts it as waiting), else the last still going, else its last. */
 function liveStep(log: readonly Item[] | undefined) {
   const tools = log?.filter((item) => item.kind === "tool");
-  return tools?.findLast((tool) => tool.progress === "running" || tool.progress === "pending") ?? tools?.at(-1);
+  const last = (progress: Progress) => tools?.findLast((tool) => tool.progress === progress);
+  return last("pending") ?? last("running") ?? tools?.at(-1);
 }
 
 /** A subagent's live step: its log's last step, as the thread's row for it reads ("Reading blocks.ts", "Ran: build it"). */
