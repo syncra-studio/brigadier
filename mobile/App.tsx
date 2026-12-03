@@ -1,4 +1,5 @@
 import * as SplashScreen from "expo-splash-screen";
+import * as Haptics from "expo-haptics";
 import { StatusBar } from "expo-status-bar";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { AppState, Keyboard, Linking, Modal, StyleSheet, View } from "react-native";
@@ -244,6 +245,7 @@ export default function App() {
     try {
       if (typeof r === "string") {
         if (r === "updatePhone" || r === "updateMac") setMacs(await Link.macs());
+        void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
         return setAt({ at: "notice", problem: r, retry: r === "unreachable" ? () => run(how) : undefined });
       }
       setMacs(await Link.macs());
@@ -253,8 +255,10 @@ export default function App() {
       start(r.pk, r.name);
       warmModels(r.pk);
       focus(r.pk);
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       setAt({ at: "connected", mac: r });
     } catch {
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
       setAt({ at: "notice", problem: "lost" });
     }
   }

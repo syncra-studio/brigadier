@@ -1,5 +1,6 @@
 import { type ComponentType, useRef, useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
+import * as Haptics from "expo-haptics";
 import type { Frame } from "../../../app/shared/client";
 import { type IconProps, ShieldExclamation, Trash } from "../../../app/ui/src/icons";
 import { DialogButton } from "../Button";
@@ -58,6 +59,7 @@ export function Confirm({ title, body, confirm = "Confirm", destructive, disable
     }
     going.current = false;
     setBusy(false);
+    void Haptics.notificationAsync(reply.ok ? Haptics.NotificationFeedbackType.Success : Haptics.NotificationFeedbackType.Error);
     // Nothing was sent: the sheet stays, so the user can try again or cancel.
     if (reply.error === "notSigned") return setError(String(reply.message));
     onDone(reply, Math.min(done.current, all.length - 1));

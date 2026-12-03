@@ -322,7 +322,7 @@ export function Composer({ id }: { id: string }) {
   const state = canStop && blank && !shell ? "stop" : !running && blank && resumable && !worker && !shell ? "resume" : "send";
   /** The light tap Send, Queue and Steer give as they go. */
   const tap = () => void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-  const press = () => (state === "stop" ? stop() : state === "resume" ? resume() : (tap(), submit(false)));
+  const press = () => (state === "stop" ? (void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning), stop()) : state === "resume" ? resume() : (tap(), submit(false)));
   // Held, Send steers, into the running turn or a To: worker's; always set, so the release after a long press isn't
   // also a tap (a steer turns the button into Stop meanwhile).
   const steers = state === "send" && !shell && (toWorker !== null || (running && canSteer));

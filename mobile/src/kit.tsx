@@ -2,6 +2,7 @@
 // the phone, its shapes, colours and states at a touch size, one place every page takes them from [phone-polish D62 D89 D90].
 import React, { Children, Fragment, isValidElement, type ReactNode, type Ref, useEffect, useRef, useState } from "react";
 import { Animated, Easing, Modal, Pressable, StyleSheet, Text, TextInput, type TextInputProps, type TextStyle, useWindowDimensions, View, type ViewStyle } from "react-native";
+import * as Haptics from "expo-haptics";
 import { Check, ChevronDown } from "../../app/ui/src/icons";
 import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
 import { StateDot } from "./StateDot";
@@ -14,7 +15,7 @@ export function Switch({ label, on, disabled, onChange }: { label: string; on: b
   const at = useRef(new Animated.Value(on ? 1 : 0)).current;
   useEffect(() => Animated.timing(at, { toValue: on ? 1 : 0, duration: 150, easing: EASE, useNativeDriver: false }).start(), [on]);
   return (
-    <Pressable accessibilityRole="switch" accessibilityLabel={label} accessibilityState={{ checked: on, disabled }} disabled={disabled} hitSlop={8} onPress={() => onChange(!on)} style={disabled && { opacity: opacity.switchDisabled }}>
+    <Pressable accessibilityRole="switch" accessibilityLabel={label} accessibilityState={{ checked: on, disabled }} disabled={disabled} hitSlop={8} onPress={() => (void Haptics.selectionAsync(), onChange(!on))} style={disabled && { opacity: opacity.switchDisabled }}>
       <Animated.View style={[k.track, { backgroundColor: at.interpolate({ inputRange: [0, 1], outputRange: [color.fillHover, color.toggleOn] }) }]}>
         <Animated.View style={[k.thumb, { transform: [{ translateX: at.interpolate({ inputRange: [0, 1], outputRange: [THUMB_GAP, TRACK.width - THUMB - THUMB_GAP] }) }] }]} />
       </Animated.View>
@@ -36,7 +37,7 @@ export function Select<V extends string>({ label, value, options, disabled, onCh
         <Text style={k.value} numberOfLines={1}>{shown}</Text>
         <ChevronDown width={14} height={14} color={color.mutedForeground} />
       </Pressable>
-      {at ? <Menu anchor={at} options={options} value={value} onClose={() => setAt(null)} onPick={(picked) => (setAt(null), picked !== value && onChange(picked))} /> : null}
+      {at ? <Menu anchor={at} options={options} value={value} onClose={() => setAt(null)} onPick={(picked) => (setAt(null), picked !== value && (void Haptics.selectionAsync(), onChange(picked)))} /> : null}
     </>
   );
 }
@@ -75,7 +76,7 @@ export function Segmented<V extends string>({ label, value, options, disabled, o
       {options.map((each) => {
         const on = each.value === value;
         return (
-          <Pressable key={each.value} accessibilityRole="radio" accessibilityState={{ checked: on, disabled }} disabled={disabled} onPress={() => !on && onChange(each.value)} style={[k.segment, on && k.segmentOn]}>
+          <Pressable key={each.value} accessibilityRole="radio" accessibilityState={{ checked: on, disabled }} disabled={disabled} onPress={() => !on && (void Haptics.selectionAsync(), onChange(each.value))} style={[k.segment, on && k.segmentOn]}>
             <Text style={[k.segmentText, on && { color: color.foreground }]} numberOfLines={1}>{each.label}</Text>
           </Pressable>
         );

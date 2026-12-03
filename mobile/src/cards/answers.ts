@@ -3,6 +3,7 @@
 import { type PendingApproval, type PendingQuestion, refusalWords } from "../../../app/shared/cards";
 import type { Frame } from "../../../app/shared/client";
 import { store } from "../../../app/shared/store";
+import * as Haptics from "expo-haptics";
 import { ask } from "../link";
 
 export type Card = PendingApproval | PendingQuestion;
@@ -32,6 +33,7 @@ export const begin = (session: string, card: Card) => put(session, card.id, { ca
 
 /** The Mac's reply to an answer: taken, it stays hidden; refused, the card comes back with why. */
 export function settle(session: string, card: Card, reply: Frame) {
+  void Haptics.notificationAsync(reply.ok ? Haptics.NotificationFeedbackType.Success : Haptics.NotificationFeedbackType.Error);
   if (reply.ok) return put(session, card.id, { card });
   const error = refusal(reply);
   // A held worker's card drawn again: the refusal shows on the new card.

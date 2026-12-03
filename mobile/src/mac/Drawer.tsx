@@ -8,6 +8,7 @@
 import { type DrawerContentComponentProps, useDrawerProgress, useDrawerStatus } from "@react-navigation/drawer";
 import { type ComponentType, type ReactNode, useEffect, useSyncExternalStore } from "react";
 import { LayoutAnimation, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import * as Haptics from "expo-haptics";
 import Reanimated, { interpolate, useAnimatedStyle } from "react-native-reanimated";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { type IconProps, Plus, PullRequestOpen, Settings, StickyNote, ThumbMixed } from "../../../app/ui/src/icons";
@@ -42,7 +43,10 @@ export function Drawer({ navigation, paired, onConnect, onForget, onAdd }: Drawe
   // On the tap's frame, one native step: the list's rows that leave fade as the rest close up over them, those that
   // come fade in as the rest open, and the grown line moves to the new front row. scaleY showed rows' swipe actions.
   const pick = (key: string) => {
-    if (key !== pc) LayoutAnimation.configureNext(LayoutAnimation.create(250, "easeInEaseOut", "opacity"));
+    if (key !== pc) {
+      void Haptics.selectionAsync();
+      LayoutAnimation.configureNext(LayoutAnimation.create(250, "easeInEaseOut", "opacity"));
+    }
     if (key !== "all") focus(key);
     showing.set(key);
   };

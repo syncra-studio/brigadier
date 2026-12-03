@@ -5,6 +5,7 @@
 // blur, as the desktop's [D109].
 import { BottomSheet, Button as UIButton, Group, Host, Mask, Rectangle, RNHostView, VStack, ZStack } from "@expo/ui/swift-ui";
 import { buttonBorderShape, buttonStyle, controlSize, foregroundStyle, frame, labelStyle, presentationBackground, presentationDetents, presentationDragIndicator } from "@expo/ui/swift-ui/modifiers";
+import * as Haptics from "expo-haptics";
 import { isGlassEffectAPIAvailable, isLiquidGlassAvailable } from "expo-glass-effect";
 import { type ComponentType, createContext, type ReactNode, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { store } from "../../../app/shared/store";
@@ -30,6 +31,8 @@ export function Native({ open = true, onClose, fit, fade, top = 24, fill, rest, 
   const [detent, setDetent] = useState<"medium" | "large">("medium");
   const [over, setOver] = useState(0);
   const low = rest ? { height: rest } : "medium";
+  // A light tap as a drag settles on the other detent; the selection the sheet is given back also reports, silently.
+  const snap = (to: "medium" | "large") => to !== detent && (void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light), setDetent(to));
   const lowNow = useRef(true);
   lowNow.current = !over && detent !== "large";
   // Let go a moment late, so a confirm right after a menu finds it still up.
@@ -61,7 +64,7 @@ export function Native({ open = true, onClose, fit, fade, top = 24, fill, rest, 
   return (
     <Host style={st.host} pointerEvents="none">
       <BottomSheet isPresented={shown} onIsPresentedChange={setShown} onDismiss={dismissed} fitToContents={fit}>
-        <Group modifiers={[...(fit ? [] : [presentationDetents([low, "large"], { selection: over || detent === "large" ? "large" : low, onSelectionChange: (to) => over || setDetent(to === "large" ? "large" : "medium") })]), presentationDragIndicator("visible"), ...(fill ? [presentationBackground(fill)] : [])]}>
+        <Group modifiers={[...(fit ? [] : [presentationDetents([low, "large"], { selection: over || detent === "large" ? "large" : low, onSelectionChange: (to) => over || snap(to === "large" ? "large" : "medium") })]), presentationDragIndicator("visible"), ...(fill ? [presentationBackground(fill)] : [])]}>
           {fade ? (
             // What scrolls fades out at the sheet's top and foot, on its glass [phone-polish D31].
             <ZStack alignment="top">

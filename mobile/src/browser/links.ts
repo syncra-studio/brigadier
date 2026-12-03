@@ -3,6 +3,7 @@
 // mail in Mail. Touch and hold: Open in Safari, Copy link, Share; a local page instead offers to open on the computer,
 // as Safari can't reach it.
 import { choose } from "../ask";
+import * as Haptics from "expo-haptics";
 import * as Clipboard from "expo-clipboard";
 import { Alert, Linking, Share } from "react-native";
 import { pastedRef } from "../../../app/shared/prs";
@@ -39,6 +40,7 @@ export function openOnComputer(url: string, id = thread.get()?.id): void {
 /** A link's touch and hold. */
 export function holdLink(url: string, id = thread.get()?.id): void {
   if (!/^https?:\/\//i.test(url)) return;
+  void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
   const local = localUrl(url);
   const options = local ? ["Open on the computer", "Copy link", "Share"] : ["Open in Safari", "Copy link", "Share"];
   choose(url, options).then((at) => {

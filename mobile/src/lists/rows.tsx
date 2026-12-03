@@ -1,6 +1,7 @@
 // The sessions list's rows (Sessions.tsx): a project's, a session's, iOS's swipe on one, and the styles both share.
 import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Animated, Image, PanResponder, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import * as Haptics from "expo-haptics";
 import { SvgCss } from "react-native-svg/css";
 import { ContextMenu, Host, menuOf, RNHostView, Section as UISection, disabled } from "../menu";
 import { hueOf, type Project, projectInitials, type Row, statusWords } from "../../../app/shared/rows";
@@ -210,6 +211,7 @@ function Swipe({ onArchive, children }: { onArchive?: () => void; children: Reac
   const [width, setWidth] = useState(useWindowDimensions().width);
   const x = useRef(new Animated.Value(0)).current;
   const open = useRef(false);
+  const past = useRef(false);
   // The responder is made once: it reads these as they are now.
   const latest = useRef({ onArchive, width });
   latest.current = { onArchive, width };
@@ -218,15 +220,23 @@ function Swipe({ onArchive, children }: { onArchive?: () => void; children: Reac
   const pan = useRef(
     PanResponder.create({
       onMoveShouldSetPanResponder: (_, g) => Boolean(latest.current.onArchive) && Math.abs(g.dx) > 12 && Math.abs(g.dx) > Math.abs(g.dy) * 2,
-      onPanResponderMove: (_, g) => x.setValue(at(g.dx)),
+      onPanResponderMove: (_, g) => {
+        x.setValue(at(g.dx));
+        // A tick as the row crosses the point past which letting go archives, either way.
+        const beyond = at(g.dx) <= -latest.current.width / 2;
+        if (beyond === past.current) return;
+        past.current = beyond;
+        void Haptics.selectionAsync();
+      },
       onPanResponderRelease: (_, g) => {
+        past.current = false;
         const end = at(g.dx);
         const half = -latest.current.width / 2;
         open.current = end > half && end < -ACTION / 2;
         to(open.current ? -ACTION : 0);
         if (end <= half) latest.current.onArchive?.();
       },
-      onPanResponderTerminate: () => ((open.current = false), to(0)),
+      onPanResponderTerminate: () => ((open.current = past.current = false), to(0)),
     }),
   ).current;
   useEffect(() => {

@@ -6,6 +6,7 @@
 import { createContext, type ReactNode, useContext, useLayoutEffect, useState } from "react";
 import { Host, Picker, Text as UIText } from "@expo/ui/swift-ui";
 import { disabled as off, labelsHidden, pickerStyle, tag, tint } from "@expo/ui/swift-ui/modifiers";
+import * as Haptics from "expo-haptics";
 import { ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { DialogButton } from "../Button";
 import { Card, Heading, Hero, Input, Switch, TopFade } from "../kit";
@@ -104,7 +105,7 @@ export const Toggle = Switch;
 export function Choice<V extends string>({ label, value, options, disabled, onChange }: { label: string; value: V; options: readonly { value: V; label: string; hint?: string }[]; disabled?: boolean; onChange: (value: V) => void }) {
   return (
     <Host matchContents>
-      <Picker<string> label={label} selection={value} onSelectionChange={(picked) => picked !== value && onChange(picked as V)} modifiers={[pickerStyle("menu"), labelsHidden(), tint(color.mutedForeground), off(Boolean(disabled))]}>
+      <Picker<string> label={label} selection={value} onSelectionChange={(picked) => picked !== value && (void Haptics.selectionAsync(), onChange(picked as V))} modifiers={[pickerStyle("menu"), labelsHidden(), tint(color.mutedForeground), off(Boolean(disabled))]}>
         {options.map((each) => <UIText key={each.value} modifiers={[tag(each.value)]}>{each.label}</UIText>)}
       </Picker>
     </Host>
