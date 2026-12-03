@@ -258,7 +258,12 @@ pub(super) fn snap(
     let args = |s: &Sess| on(s, json!({"snapshot_format": "semantic_v2"}).merged(&extra));
     let first = browser(data, me, s, "get_browser_state", args(s), here);
     let got = match first {
-        Err((code, _)) if code == "browser_binding_stale" || code == "browser_tab_not_found" => {
+        // A helper that started again knows no binding, and says so as an error, with no code.
+        Err((code, words))
+            if code == "browser_binding_stale"
+                || code == "browser_tab_not_found"
+                || words.contains("is not a live binding") =>
+        {
             s.page = None;
             bind(data, me, s, here)?;
             browser(data, me, s, "get_browser_state", args(s), here)
@@ -311,10 +316,19 @@ pub(super) fn snap(
                 .or(l.strip_prefix("- alertdialog \""))
         })
         .map(|l| l.split('"').next().unwrap_or("").to_string());
+    // The row says the window by its title as each read of a run finds it: an Electron window's is its page's.
+    let title = got["page"]["title"].as_str().unwrap_or("").to_string();
+    if !title.is_empty() {
+        s.title = title.clone();
+        let window = s.window;
+        if let Some(w) = s.wins.iter_mut().find(|w| w.0 == window) {
+            w.1 = title.clone();
+        }
+    }
     Ok(Snap {
         ctls,
         outline: got["outline"].as_str().unwrap_or("").into(),
-        title: got["page"]["title"].as_str().unwrap_or("").into(),
+        title,
         complete: got["snapshot"]["complete"] != false,
         cover: modal.map(|d| {
             format!("The page shows a dialog, \"{d}\", first: answer it with its controls below.")
@@ -356,8 +370,16 @@ pub(super) fn read(
     s: &mut Sess,
     here: &dyn Fn() -> bool,
 ) -> Result<String, String> {
-    let query = s.query.as_ref().map_or(json!({}), |q| json!({"query": q}));
-    match snap(data, me, s, query, here) {
+    // A dialog comes first whatever the query: the part a query reads leaves it out.
+    let mut got = snap(data, me, s, json!({}), here);
+    match (&s.query, &got) {
+        (Some(q), Ok(g)) if g.cover.is_none() => {
+            let q = json!({"query": q});
+            got = snap(data, me, s, q, here);
+        }
+        _ => s.query = None,
+    }
+    match got {
         Ok(snap) => Ok(show(s, &snap)),
         Err(e) => {
             s.page = None;

@@ -225,6 +225,10 @@ pub(super) fn read(
     w: &Words,
     here: &dyn Fn() -> bool,
 ) -> Result<String, Value> {
+    (s.query, s.full) = (
+        w.values.get("--query").map(|q| q.to_string()),
+        w.flags.contains("--full"),
+    );
     let all = live(data, s, here)?;
     if all.is_empty() {
         #[cfg(windows)]
@@ -234,6 +238,10 @@ pub(super) fn read(
         (s.window, s.snapshot, s.secure, s.frames) = Default::default();
         #[cfg(windows)]
         return Ok(format!("{} has no window open.", s.app));
+        #[cfg(not(windows))]
+        if let Some(page) = super::page::offscreen(data, me, s, None, here) {
+            return Ok(page);
+        }
         #[cfg(not(windows))]
         // A query searches a window's content; the menu bar only when asked, as with a window.
         return match (w.values.get("--query"), w.flags.contains("--menus")) {
@@ -252,6 +260,12 @@ pub(super) fn read(
         Some(n) => match all.iter().position(|w| n.parse() == Ok(id(w))) {
             Some(i) => Some(i + 1),
             None => {
+                #[cfg(not(windows))]
+                if let Some(page) = (n.parse().ok())
+                    .and_then(|n| super::page::offscreen(data, me, s, Some(n), here))
+                {
+                    return Ok(page);
+                }
                 #[cfg(not(windows))]
                 let list: Vec<String> = (all.iter())
                     .map(|w| format!("{} \"{}\"", id(w), w["title"].as_str().unwrap_or("")))
@@ -275,10 +289,6 @@ pub(super) fn read(
             }
         },
     };
-    (s.query, s.full) = (
-        w.values.get("--query").map(|q| q.to_string()),
-        w.flags.contains("--full"),
-    );
     // Unasked, the window last read or acted on, else the first accessibility knows: list_windows keeps closed ones a while (Cua
     // #4038), and those read as nothing.
     // The window the session is in comes first.

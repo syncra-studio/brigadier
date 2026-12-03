@@ -71,3 +71,43 @@ pub(super) fn no_page(app: &str) -> String {
         "If {app}'s window is minimized, ask the user to restore it. If the page is still loading, wait a few seconds and read again."
     )
 }
+
+/// A Chromium app's window off screen, minimized or in a hidden app, read through its page, which
+/// stays live over DevTools: window `want`, else the first that binds. None where none reads.
+#[cfg(not(windows))]
+pub(super) fn offscreen(
+    data: &std::path::Path,
+    me: &str,
+    s: &mut super::Sess,
+    want: Option<u64>,
+    here: &dyn Fn() -> bool,
+) -> Option<String> {
+    if !super::window::chromium(data, s.pid, here) {
+        return None;
+    }
+    let found = super::call(data, "list_windows", serde_json::json!({"pid": s.pid}), here).ok()?;
+    let size = |w: &Value, k: &str| w["bounds"][k].as_f64().unwrap_or(0.0) >= 40.0;
+    let off = (found["windows"].as_array().into_iter().flatten()).filter(|w| {
+        w["layer"] == 0
+            && w["is_on_screen"] == false
+            && size(w, "width")
+            && size(w, "height")
+            && want.is_none_or(|id| w["window_id"] == id)
+    });
+    let was = s.window;
+    for w in off {
+        s.window = w["window_id"].as_u64().unwrap_or(0);
+        if let Ok(page) = super::lane::read(data, me, s, here) {
+            return Some(format!(
+                "{} (pid {}) · \"{}\" · --window {} · minimized, or {} is hidden: its page reads in the background, and steps on it are sent where the page takes them.\n{page}",
+                s.app,
+                s.pid,
+                w["title"].as_str().unwrap_or(""),
+                s.window,
+                s.app
+            ));
+        }
+    }
+    s.window = was;
+    None
+}
