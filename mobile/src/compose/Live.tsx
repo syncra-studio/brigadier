@@ -1,6 +1,6 @@
 // Two of the composer rail's items, after the desktop's: Live work (workers/strip.tsx) and the session's notices
 // (session/notices.tsx, components/composer/rail.tsx's NoticeRow) [D104].
-import { useState, useSyncExternalStore } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { failure } from "../../../app/shared/session/run";
 import type { SetupStep } from "../../../app/shared/thread";
@@ -12,6 +12,9 @@ import { store } from "../../../app/shared/store";
 import { sheet } from "../sheets/open";
 import { color, space, touch } from "../theme";
 import { ErrorLine } from "../thread/rows/parts";
+import { Link } from "./parts";
+import type { Mac } from "../../modules/link";
+import { type Status, useStanding } from "../macs/Macs";
 import { actOn, type How } from "../workers/act";
 import { useWorkers, waiting, type Worker, WorkerLine } from "../workers/Workers";
 
@@ -69,10 +72,20 @@ const ICONS = {
   warning: <Warning width={17} height={17} color={color.warning} />,
   error: <ExclamationMarkCircle width={17} height={17} color={color.destructive} />,
 };
-type Notice = { id: string; level: keyof typeof ICONS; text: string };
+type Notice = { id: string; level: keyof typeof ICONS; text: string; retry?: () => void };
 
-/** The session whose page already says why its computer isn't live (Can't reach…, doesn't know this iPhone…): its strip doesn't too [D180]. */
-export const toldOffline = store<string | null>(null);
+// Page `id`'s computer stopped trying (Can't reach…, doesn't know this iPhone…): its strip says so with Try again.
+const down = store<{ id: string; words: string; retry: () => void } | null>(null);
+
+/** Page `id`'s computer `pk` as its strip tells it: Reconnecting while it tries, then in place how it stands [D32]. */
+export function useDown(id: string, pk: string, paired: { macs: Mac[]; status: Record<string, Status> }, onConnect: (mac: Mac) => void) {
+  const line = useStanding();
+  const s = paired.status[pk] ?? "cancelled";
+  // A lost stream always tries again: still Reconnecting.
+  const mac = s !== "connecting" && s !== "connected" && s !== "lost" ? paired.macs.find((each) => each.pk === pk) : undefined;
+  const words = mac ? line(s, mac) : null;
+  useEffect(() => (mac && words ? (down.set({ id, words, retry: () => onConnect(mac) }), () => down.set(null)) : undefined), [id, words, mac]);
+}
 
 /**
  * The session's notices the phone can tell, as the desktop's: its link to the computer coming back, and a setup that
@@ -82,11 +95,11 @@ export const toldOffline = store<string | null>(null);
 export function useNotices(id: string, connected: boolean): (Notice & { dismiss: () => void })[] {
   const session = useSyncExternalStore(thread.subscribe, () => (thread.get()?.id === id ? thread.get()?.session : null));
   const [gone, setGone] = useState<ReadonlySet<string>>(new Set());
-  const told = useSyncExternalStore(toldOffline.subscribe, toldOffline.get) === id;
+  const standing = useSyncExternalStore(down.subscribe, down.get);
   const failed = session?.setup?.steps.find((step) => step.state === "failed");
   const notices: Notice[] = [];
   if (failed) notices.push({ id: "setup", level: "warning", text: `Setup didn’t finish: ${STEP[failed.kind]} failed. Its step above says why.` });
-  if (!connected && !told) notices.push({ id: "offline", level: "info", text: "Reconnecting to your computer…" });
+  if (!connected) notices.push(standing?.id === id ? { id: "down", level: "info", text: standing.words, retry: standing.retry } : { id: "offline", level: "info", text: "Reconnecting to your computer…" });
   return notices.filter((notice) => !gone.has(notice.id)).map((notice) => ({ ...notice, dismiss: () => setGone(new Set(gone).add(notice.id)) }));
 }
 
@@ -96,6 +109,7 @@ export function NoticeRow({ notice }: { notice: Notice & { dismiss: () => void }
     <View style={st.row} accessibilityRole={notice.level === "info" ? undefined : "alert"}>
       {ICONS[notice.level]}
       <Text style={[st.words, notice.level === "error" && { color: color.destructive }]} numberOfLines={1}>{notice.text}</Text>
+      {notice.retry ? <Link title="Try again" onPress={notice.retry} /> : null}
       <Pressable accessibilityRole="button" accessibilityLabel="Dismiss notice" hitSlop={(touch - 16) / 2} onPress={notice.dismiss}>
         <X width={16} height={16} color={color.mutedForeground} />
       </Pressable>

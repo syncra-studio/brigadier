@@ -9,7 +9,7 @@ import { DialogButton } from "../Button";
 import { TopFade } from "../kit";
 import { Glass } from "../Glass";
 import type { Session } from "../../../app/shared/thread";
-import { CONNECTION_WORDS, datedMessages } from "../../../app/shared/words";
+import { datedMessages } from "../../../app/shared/words";
 import { lists, older, openThread, thread } from "../mac/mac";
 import { macNow, request, shownStream } from "../link";
 import { Composer } from "../compose/Composer";
@@ -18,8 +18,7 @@ import type { Screens } from "../mac/MacScreens";
 import { useReduceTransparency } from "../sheets/Sheet";
 import { Sheets } from "../sheets/Sheets";
 import type { Paired } from "../mac/Drawer";
-import { useStanding } from "../macs/Macs";
-import { toldOffline } from "../compose/Live";
+import { useDown } from "../compose/Live";
 import type { Mac } from "../../modules/link";
 import { color, space, text } from "../theme";
 import { type Line, lineMaker, withSetup, workKey } from "../../../app/shared/lines";
@@ -64,14 +63,11 @@ export function Thread({ navigation, route, paired, onConnect }: NativeStackScre
   const find = useSyncExternalStore(finding.subscribe, finding.get) === id;
   const status = open?.status ?? "loading";
   const session = open?.session ?? null;
-  // A lost link that doesn't sign in again by itself says so with its Try again here too, as the list and the drawer do.
+  // A lost link says so in the strip over the composer, Reconnecting and then, if it doesn't come back, Try again [D32].
   const pk = mac ?? macNow();
-  const line = useStanding();
-  const link = paired.status[pk] ?? "cancelled";
-  const down = status !== "missing" && status !== "error" && link !== "connecting" && link !== "connected" ? paired.macs.find((each) => each.pk === pk) : undefined;
-  const problem = status === "missing" ? `This session is no longer on your computer.` : status === "error" ? "Couldn't open this session." : down ? line(link, down) : status === "loading" && session ? CONNECTION_WORDS.connecting : null;
-  useEffect(() => (problem ? (toldOffline.set(id), () => toldOffline.set(null)) : undefined), [problem, id]);
-  const again = status === "error" ? <DialogButton title="Try again" variant="soft" onPress={() => openThread(id, pk)} /> : down ? <DialogButton title="Try again" variant="soft" onPress={() => onConnect(down)} /> : null;
+  useDown(id, pk, paired, onConnect);
+  const problem = status === "missing" ? `This session is no longer on your computer.` : status === "error" ? "Couldn't open this session." : null;
+  const again = status === "error" ? <DialogButton title="Try again" variant="soft" onPress={() => openThread(id, pk)} /> : null;
   // Still opening, the composer and the ⋯ sheets are there already: what's typed waits for the computer [D98].
   return (
     <View style={styles.fill}>
@@ -87,7 +83,7 @@ export function Thread({ navigation, route, paired, onConnect }: NativeStackScre
           <Rows session={session} pad={pad} head={problem ? 0 : head} />
           {problem ? null : <TopFade top={top} head={head} />}
         </>
-      ) : status === "loading" && !down ? (
+      ) : status === "loading" ? (
         <View style={[styles.fill, { paddingTop: head }]}><Skeleton words="Opening session" /></View>
       ) : (
         <Centered>

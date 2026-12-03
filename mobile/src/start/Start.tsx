@@ -30,7 +30,9 @@ import { COMPOSER_WORDS, effortLabel, type PermissionLevel, waitingFor } from ".
 import { PlusButton, PlusSheet } from "../compose/Plus";
 import { useLevel } from "../powers/Level";
 import { NOT_CONNECTED } from "../powers/powers";
-import { NoticeRow, useNotices } from "../compose/Live";
+import { NoticeRow, useDown, useNotices } from "../compose/Live";
+import type { Mac } from "../../modules/link";
+import type { Status } from "../macs/Macs";
 import { HOME_WORDS } from "../../../app/shared/words";
 import { Link, lostReply, st as cs, Tile } from "../compose/parts";
 import { spliceAt, useMic } from "../compose/Mic";
@@ -115,7 +117,7 @@ const filesOf = (draft: Pick<Draft, "parts" | "attachmentIds"> | undefined): Fil
 
 
 /** `onProject`: another project picked on the page, or none (a chat of its own), as the desktop's project pill [D47]. */
-export function Start({ project, folder, name, onStarted, onProject }: { project?: string; folder?: string; name: string; onStarted: (id: string, title: string) => void; onProject: (picked: { id: string; name: string } | null) => void }) {
+export function Start({ project, folder, name, onStarted, onProject, paired, onConnect }: { project?: string; folder?: string; name: string; onStarted: (id: string, title: string) => void; onProject: (picked: { id: string; name: string } | null) => void; paired: { macs: Mac[]; status: Record<string, Status> }; onConnect: (mac: Mac) => void }) {
   const { run, drafts, unsaved, uncertain, files: fileStore, models } = forMac();
   // Home's files are the device's for every project, kept under bare `@home` as the desktop's [D50].
   const home = useSyncExternalStore(fileStore.owners.subscribe, () => fileStore.of(HOME_DRAFT));
@@ -130,6 +132,7 @@ export function Start({ project, folder, name, onStarted, onProject }: { project
   const conn = useSyncExternalStore(lists.subscribe, () => (lists.get().ready ? shownStream() : -1));
   // A sample screen's canned replies stand in for the Mac.
   const connected = conn >= 0 || !!canned.reply;
+  useDown(key, macNow(), paired, onConnect);
   const notices = useNotices(key, connected);
   const [words, setWords] = useState(() => plainText(drafts.draftOf(key)?.parts ?? []));
   const words$ = useRef(words);

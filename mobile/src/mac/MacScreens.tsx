@@ -121,6 +121,8 @@ export function MacScreens({ name, paired, onConnect, onForget, onAdd, open }: {
               project={route.params.project}
               folder={route.params.folder}
               name={route.params.name}
+              paired={paired}
+              onConnect={onConnect}
               onProject={(picked) => navigation.setParams({ project: picked?.id, folder: undefined, name: picked?.name ?? "" })}
               onStarted={(id, title) => {
                 openThread(id);
