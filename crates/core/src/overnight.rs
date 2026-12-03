@@ -198,8 +198,15 @@ pub fn any_night(data: &Path) -> bool {
         .any(|id| load(&crate::session_dir(data, id)).night())
 }
 
+/// Overnight's line for a message of this origin, which starts with it: the user's, Brigadier's
+/// and a worker's result.
+pub fn line(dir: &Path, origin: &str) -> Option<String> {
+    let leads = matches!(origin, "user" | "system") || origin.starts_with("result:");
+    leads.then(|| load(dir).lead()).flatten()
+}
+
 /// Its agent got its line, in a message that went through.
-pub(crate) fn told(dir: &Path) {
+pub fn told(dir: &Path) {
     let o = load(dir);
     if o.lead().is_some()
         && !o.told
@@ -215,4 +222,28 @@ pub(crate) fn told(dir: &Path) {
 /// The session's own level, a night's Full access aside: what a fork or a session it starts takes.
 pub fn own_level(dir: &Path, level: &Option<String>) -> Option<String> {
     load(dir).before.map_or(level.clone(), |b| b.level)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_line_leads_a_users_brigadiers_and_a_results_message_only() {
+        let dir = std::env::temp_dir().join(format!("overnight-line-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        assert_eq!(line(&dir, "user"), None, "off says nothing");
+        let on = |o: &mut Overnight| {
+            o.state = "asking".into();
+            Ok(())
+        };
+        change(&dir, on).unwrap();
+        for origin in ["user", "system", "result:w1"] {
+            assert!(line(&dir, origin).is_some(), "{origin}");
+        }
+        assert_eq!(line(&dir, "peer:s1"), None);
+        told(&dir);
+        assert!(load(&dir).told);
+        fs::remove_dir_all(&dir).unwrap();
+    }
 }

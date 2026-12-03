@@ -12,23 +12,17 @@ pub(super) fn led(spec: &Spec, origin: &str, text: &str) -> (Option<String>, Opt
         format!("{}\n\n{text}", crate::message::notes::lead(note, reads))
     });
     // A worker's result too: it may be the first thing its lead hears after Start night.
-    let night = night(origin).then(|| crate::overnight::load(&spec.dir).lead());
-    let night = night.flatten();
+    let night = crate::overnight::line(&spec.dir, origin);
     match (&night, led.as_deref().unwrap_or(text)) {
         (Some(line), all) if !all.is_empty() => (Some(format!("{line}\n\n{all}")), night),
         _ => (led, night),
     }
 }
 
-/// Whether a message of this origin starts with Overnight's line.
-fn night(origin: &str) -> bool {
-    matches!(origin, "user" | "system") || origin.starts_with("result:")
-}
-
-/// Overnight's line counts as told once a message that carried it wasn't refused: a refused one
-/// leaves the reminder and the next message to carry it.
+/// Overnight's line counts as told once a message that carried it went through: a refused or
+/// failed one leaves the reminder and the next message to carry it.
 pub(super) fn told(spec: &Spec, origin: &str, reply: &serde_json::Value) {
-    if night(origin) && reply["result"] != "refused" {
+    if reply["ok"] == true && crate::overnight::line(&spec.dir, origin).is_some() {
         crate::overnight::told(&spec.dir);
     }
 }

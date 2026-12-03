@@ -81,13 +81,14 @@ export function sendState(uncertain: Uncertain, drafts: Drafts, { connection, se
   }
 
   /** The app's copy to Rust (`adopt`): Rust's from now on, unless the draft or the session has it already. */
-  function adopt(run: Runner, id: string, entry: Going): Promise<Record<string, any>> {
+  function adopt(run: Runner, id: string, entry: Going, retrying = false): Promise<Record<string, any>> {
     return run(["draft", id, "adopt", entry.cid, "--kind", entry.kind, "--op", JSON.stringify(entry.op), "--draft", JSON.stringify(entry.draft), ...(typeof entry.rev === "number" ? ["--draft-rev", String(entry.rev)] : [])]).then((reply) => {
       // Given back, its chips wait again: the draft's read can't release them once it's forgotten.
       if (reply.given_back) keptChipsBack(id, entry);
       if (reply.ok && !reply.kept) forget(id, entry.cid);
       if (reply.given_back) resyncDraft(run, id);
-      if (reply.kept) markGoing(id, entry.cid, { booked: true, reached: reply.reached === true, stuck: entry.stuck || UNCONFIRMED });
+      // Kept by Rust's book it's unconfirmed; one being tried again is on its way, with no Try again till Rust answers, not even for a frame.
+      if (reply.kept) markGoing(id, entry.cid, { booked: true, reached: reply.reached === true, stuck: retrying ? undefined : entry.stuck || UNCONFIRMED });
       return reply;
     });
   }
@@ -99,9 +100,7 @@ export function sendState(uncertain: Uncertain, drafts: Drafts, { connection, se
     const at = entry.kind === "send" ? Date.now() : entry.at;
     markGoing(id, entry.cid, { stuck: undefined, offline: undefined, at });
     if (entry.peer) return go(run, id, { ...entry, stuck: undefined, at }, null);
-    const adopted = entry.booked ? { kept: true } : await adopt(run, id, entry);
-    // Kept by Rust's book, `adopt` marked it unconfirmed: it's on its way again, with no Try again till Rust answers.
-    if (adopted.kept) markGoing(id, entry.cid, { stuck: undefined });
+    const adopted = entry.booked ? { kept: true } : await adopt(run, id, entry, true);
     if (adopted.kept) return answered(run, id, { ...entry, booked: true }, await run(["draft", id, "retry", entry.cid]));
     if (!adopted.ok) markGoing(id, entry.cid, { stuck: failure(adopted), ...away(entry, adopted) });
   }

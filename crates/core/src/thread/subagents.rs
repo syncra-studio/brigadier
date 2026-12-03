@@ -345,7 +345,9 @@ pub(super) fn counts<'a>(rows: impl Iterator<Item = &'a Value>) -> Vec<Value> {
 pub(super) fn settle(row: &mut Value, progress: &str) {
     let open = |s: &&mut Value| matches!(s["progress"].as_str(), Some("running" | "pending"));
     for s in log(row).iter_mut().filter(open) {
-        s["progress"] = progress.into();
+        // One still held never ran, however its subagent ended.
+        let held = s["progress"] == "pending";
+        s["progress"] = if held { "cancelled" } else { progress }.into();
     }
     count(row);
 }
@@ -421,4 +423,25 @@ pub(super) fn joined(cut: &str, next: &str) -> String {
         _ => " ",
     };
     format!("{cut}{gap}{next}")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_held_step_never_reads_as_run_however_its_subagent_ended() {
+        for end in ["done", "failed", "cancelled"] {
+            let mut row = json!({"log": [
+                {"kind": "tool", "progress": "pending"},
+                {"kind": "tool", "progress": "running"},
+                {"kind": "tool", "progress": "done"},
+            ]});
+            settle(&mut row, end);
+            let got: Vec<_> = (row["log"].as_array().unwrap().iter())
+                .map(|s| s["progress"].as_str().unwrap())
+                .collect();
+            assert_eq!(got, ["cancelled", end, "done"]);
+        }
+    }
 }
