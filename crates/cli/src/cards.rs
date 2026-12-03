@@ -24,7 +24,7 @@ pub(crate) fn waiting(question: &str, then: &str) -> Value {
 
 /// What a call hears at once when its card is still up from before it.
 pub(crate) fn still(question: &str) -> Value {
-    json!({"ok": true, "text": format!("Still waiting for the user's yes: {question} Nothing was done. Don't call again: their answer comes to you as a message.")})
+    json!({"ok": true, "text": format!("Still waiting for the user's yes: {question} Nothing was done. Don't call again: their answer comes to you as a message, and may be in before your reply is: don't write that it waits on them.")})
 }
 
 /// A daemon's first look at each session that needs the user or works: a card the daemon before it
