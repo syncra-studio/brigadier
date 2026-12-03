@@ -27,6 +27,7 @@ import { Glass } from "../Glass";
 import { barIcon, DeskLabel } from "../desk";
 import { Connecting, covering, Loader } from "../Loader";
 import { DialogButton } from "../Button";
+import { Trouble } from "../pair/PairCard";
 import type { Mac } from "../../modules/link";
 import { type Status, useNames, useStanding } from "../macs/Macs";
 import { setView, view } from "./view";
@@ -43,8 +44,6 @@ export const showing = store("all");
 /** Settings, open (at a page) or not: from the drawer, a project's menu, or a row's. */
 
 export const notesAsk = store(false);
-/** A new chat asked for from outside the list: pairing's Start a chat [D112]. */
-export const chatAsk = store(false);
 
 export const settingsAsk = store<{ at?: SettingsAt } | null>(null);
 
@@ -83,8 +82,6 @@ export function Sessions({ onOpen, onFork, onNew, onChat, paired, onConnect }: {
   useEffect(() => () => covering.set(false), []);
   const tall = useWindowDimensions().height;
   // A computer whose stream ended stays shown, its rows inert under how it stands, so nothing moves under the finger [D108 D124].
-  const chatOpen = useSyncExternalStore(chatAsk.subscribe, chatAsk.get);
-  useEffect(() => void (chatOpen && (chatAsk.set(false), onChat())), [chatOpen]);
   // Rows of a computer no longer connected (shown till its next snapshot comes) are inert.
   const macOf = (row: Listed) => (pcs.some((each) => each.pk === row.mac) ? row.mac : undefined);
   // Each connected computer's queue lays its actions over its rows, and waits on its own rows, whichever are shown.
@@ -319,7 +316,7 @@ export function Sessions({ onOpen, onFork, onNew, onChat, paired, onConnect }: {
         )
       }
       // Nothing to show yet: the loader fills where the rows will come, as the launch screen left it.
-      ListEmptyComponent={needle ? <Text style={st.empty}>{`No sessions match “${needle}”`}</Text> : (standing ?? <View style={{ height: tall * 0.6 }}><Loader words={CONNECTION_WORDS.connecting} /></View>)}
+      ListEmptyComponent={needle ? <Text style={st.empty}>{`No sessions match “${needle}”`}</Text> : <View style={[{ height: tall * 0.6 }, down && st.trouble]}>{down ? <Trouble title={line(paired!.status[down.pk] ?? "cancelled", down)}>{onConnect ? <DialogButton title="Try again" size="lg" onPress={() => onConnect(down)} /> : null}</Trouble> : <Loader words={CONNECTION_WORDS.connecting} />}</View>}
       // Room for the floating New chat.
       ListFooterComponent={<View style={{ height: 96 }} />}
     />

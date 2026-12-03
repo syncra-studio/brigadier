@@ -1,10 +1,9 @@
-import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Linking, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { REACH_WORDS } from "../../../app/shared/away";
 import { Desktop, X } from "../../../app/ui/src/icons";
 import { Camera } from "../../../app/ui/src/icons/browser";
 import { DialogButton } from "../Button";
-import { Card } from "../kit";
-import { Legal } from "../Notice";
+import { Card, TopFade } from "../kit";
 import { color, space } from "../theme";
 import { Art, Bar, BAR, Round, useEdges } from "./art";
 
@@ -50,11 +49,24 @@ export function Connect({ onScan, onCode, onHelp, onClose, found, paused }: { on
           </Card>
         </View>
       </ScrollView>
+      {/* The rows fade under the bar, as the thread's do. */}
+      <TopFade top={top} head={top + BAR + space(2)} />
       <View style={[st.foot, { paddingBottom: bottom, opacity: paused ? 0 : 1 }]}>
         <DialogButton title="Scan code" Icon={Camera} size="lg" onPress={onScan} />
         <DialogButton title="Enter code instead" variant="link-blue" size="lg" onPress={onCode} />
         <Legal />
       </View>
+    </View>
+  );
+}
+
+/** The site's Privacy policy and Terms, opened in Safari (App Review 5.1.1(i) asks for the first inside the app). */
+function Legal() {
+  return (
+    <View style={st.legal}>
+      {[["Privacy policy", "https://brigadier.sh/privacy"], ["Terms", "https://brigadier.sh/terms"]].map(([words, url]) => (
+        <DialogButton key={url} title={words!} variant="link-blue" size="inline" onPress={() => void Linking.openURL(url!)} />
+      ))}
     </View>
   );
 }
@@ -75,5 +87,7 @@ export const st = StyleSheet.create({
   foundName: { fontSize: 15, fontWeight: "600", color: color.foreground },
   small: { fontSize: 13, color: color.mutedForeground },
   live: { width: 8, height: 8, borderRadius: 4, backgroundColor: color.success },
+  // Faint, at the Enter code link's text-xs, side by side.
+  legal: { flexDirection: "row", justifyContent: "center", gap: space(4) },
   foot: { paddingHorizontal: space(5), paddingTop: space(3), gap: space(1), backgroundColor: color.background },
 });

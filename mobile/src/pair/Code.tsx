@@ -1,6 +1,7 @@
 import * as Clipboard from "expo-clipboard";
 import { useState } from "react";
-import { KeyboardAvoidingView, ScrollView, Text, View } from "react-native";
+import { ScrollView, Text, View } from "react-native";
+import { KeyboardStickyView } from "react-native-keyboard-controller";
 import { codeWords, CONNECTION_WORDS } from "../../../app/shared/words";
 import { ChevronLeft, Copy } from "../../../app/ui/src/icons";
 import { DialogButton } from "../Button";
@@ -22,7 +23,7 @@ export function Code({ onCode, onBack, paused }: { onCode: (code: string) => voi
     if (whole) onCode(whole);
   };
   return (
-    <KeyboardAvoidingView behavior="padding" style={st.fill}>
+    <View style={st.fill}>
       <Bar left={<Round Icon={ChevronLeft} label="Back" onPress={onBack} />} title={CONNECTION_WORDS.enterCode} />
       <ScrollView contentContainerStyle={[st.page, { paddingTop: top + BAR + space(8) }]} keyboardShouldPersistTaps="handled">
         <Text style={st.line}>Type the 16 characters under the code on your computer.</Text>
@@ -43,9 +44,12 @@ export function Code({ onCode, onBack, paused }: { onCode: (code: string) => voi
           <DialogButton title="Paste" Icon={Copy} variant="secondary" onPress={() => void Clipboard.getStringAsync().then(take)} />
         </View>
       </ScrollView>
-      <View style={[st.foot, { paddingBottom: bottom, opacity: paused ? 0 : 1 }]}>
-        <DialogButton title="Connect" size="lg" onPress={() => code && onCode(code)} disabled={!code} />
-      </View>
-    </KeyboardAvoidingView>
+      {/* On the keyboard's own track as the composer, 8 over it: a sheet's frame threw KeyboardAvoidingView's sums off. */}
+      <KeyboardStickyView offset={{ opened: bottom - space(2) }}>
+        <View style={[st.foot, { paddingBottom: bottom, opacity: paused ? 0 : 1 }]}>
+          <DialogButton title="Connect" size="lg" onPress={() => code && onCode(code)} disabled={!code} />
+        </View>
+      </KeyboardStickyView>
+    </View>
   );
 }

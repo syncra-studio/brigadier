@@ -305,5 +305,7 @@ export const st = StyleSheet.create({
   // Over the room the row leaves it, 5 in, as RowAction's 22 square there.
   badgeAt: { position: "absolute", top: 0, bottom: 0, left: space(1.25), width: space(5.5), alignItems: "center", justifyContent: "center" },
   offline: { alignItems: "center", paddingVertical: space(1) },
+  // Nothing to show and its computer down: what went wrong as pairing's card has it, in the middle.
+  trouble: { alignItems: "center", justifyContent: "center", gap: space(2), paddingHorizontal: space(6) },
   empty: { ...text.sm, color: color.faintForeground, minHeight: spacing.navRow, paddingHorizontal: space(2), lineHeight: spacing.navRow },
 });

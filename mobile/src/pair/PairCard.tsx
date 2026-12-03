@@ -1,4 +1,7 @@
-import { ActivityIndicator, Linking, Pressable, StyleSheet, Text, View } from "react-native";
+import { type ReactNode, useEffect } from "react";
+import * as Haptics from "expo-haptics";
+import Reanimated, { FadeIn, FadeInDown, FadeOutDown } from "react-native-reanimated";
+import { AccessibilityInfo, ActivityIndicator, Linking, Pressable, StyleSheet, Text, View } from "react-native";
 import { checkWords } from "../../../app/shared/words";
 import { Globe, Warning, X } from "../../../app/ui/src/icons";
 import type { Mac } from "../../modules/link";
@@ -22,14 +25,14 @@ const FIX_WORDS: Record<Fix, string> = { again: "Try again", scan: "Scan again",
 
 /**
  * Pairing's card at the bottom, over the scanner or the code, as iOS's own pairing cards (AirPods, Apple TV): the steps
- * after a code was read, each in the same glass card [D105 D112]. `onFix`: a problem's way on; `onChat`: Connected's.
+ * after a code was read, each in the same glass card [D105 D112]. `onFix`: a problem's way on; `onClose` also ends Connected once it has played.
  */
-export function PairCard({ card, onClose, onFix, onHelp, onChat }: { card: Card; onClose: () => void; onFix: (fix: Fix) => void; onHelp: () => void; onChat: () => void }) {
+export function PairCard({ card, onClose, onFix, onHelp }: { card: Card; onClose: () => void; onFix: (fix: Fix) => void; onHelp: () => void }) {
   const { bottom } = useEdges();
   const fix = card.at === "problem" ? FIX[card.problem] : null;
   return (
     // The step under it takes no touches: its Back can't leave a pairing that is still under way.
-    <View style={[s.wrap, { paddingBottom: Math.max(bottom - 8, 8) }]}>
+    <Reanimated.View exiting={FadeOutDown.duration(300)} style={[s.wrap, { paddingBottom: Math.max(bottom - 8, 8) }]}>
       <Glass style={s.card}>
         <Pressable accessibilityRole="button" accessibilityLabel={card.at === "finishing" ? "Cancel" : "Close"} hitSlop={8} onPress={onClose} style={s.x}>
           <X width={14} height={14} color={color.mutedForeground} />
@@ -46,37 +49,56 @@ export function PairCard({ card, onClose, onFix, onHelp, onChat }: { card: Card;
             <View style={s.waiting}><ActivityIndicator size="small" color={color.mutedForeground} /><Text style={s.line}>Waiting for Allow…</Text></View>
           </>
         )}
-        {card.at === "connected" && (
-          <>
-            <View style={s.art}><Art mode="ok" width={200} /></View>
-            <Text accessibilityRole="header" style={s.title}>Connected</Text>
-            <Text style={s.line}>{`${card.mac.name} is on this iPhone. From now on Brigadier finds it by itself.`}</Text>
-            {/* No relay on that computer yet: it's reached at home only till Away from home is on there. */}
-            {!card.mac.relay && (
-              <View style={s.note}>
-                <Globe width={20} height={20} color={color.foreground} />
-                <View style={{ flex: 1 }}>
-                  <Text style={s.noteTitle}>Only at home for now</Text>
-                  <Text style={s.noteLine}>To use it anywhere, click Turn on away from home on your computer.</Text>
-                </View>
-              </View>
-            )}
-            <View style={s.actions}><DialogButton title="Start a chat" size="lg" onPress={onChat} /></View>
-          </>
-        )}
+        {card.at === "connected" && <Connected mac={card.mac} onDone={onClose} />}
         {card.at === "problem" && fix && (
-          <>
-            <View style={s.art}><Warning width={44} height={44} color={color.warning} /></View>
-            <Text accessibilityRole="header" style={s.title}>{PROBLEMS[card.problem].title}</Text>
-            <Text style={s.line}>{PROBLEMS[card.problem].body}</Text>
-            <View style={s.actions}>
-              <DialogButton title={FIX_WORDS[fix]} size="lg" onPress={() => (fix === "settings" ? void Linking.openSettings() : onFix(fix))} />
-              <DialogButton title="What else can I check?" variant="link-blue" size="lg" onPress={onHelp} />
-            </View>
-          </>
+          <Trouble title={PROBLEMS[card.problem].title} line={PROBLEMS[card.problem].body}>
+            <DialogButton title={FIX_WORDS[fix]} size="lg" onPress={() => (fix === "settings" ? void Linking.openSettings() : onFix(fix))} />
+            <DialogButton title="What else can I check?" variant="link-blue" size="lg" onPress={onHelp} />
+          </Trouble>
         )}
       </Glass>
-    </View>
+    </Reanimated.View>
+  );
+}
+
+/** Connected as an outro, no button: the check draws in with a success tap, the words come in, and it goes on home by itself. */
+function Connected({ mac, onDone }: { mac: Mac; onDone: () => void }) {
+  const line = `${mac.name} is on this iPhone. From now on Brigadier finds it by itself.`;
+  useEffect(() => {
+    void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    AccessibilityInfo.announceForAccessibility(`Connected. ${line}`);
+    // 1.5 s held after the check; the away-from-home note gets time to be read.
+    const done = setTimeout(onDone, mac.relay ? 2200 : 3700);
+    return () => clearTimeout(done);
+  }, []);
+  return (
+    <>
+      <View style={s.art}><Art mode="ok" width={200} /></View>
+      <Reanimated.Text entering={FadeInDown.delay(250).duration(350)} accessibilityRole="header" style={s.title}>Connected</Reanimated.Text>
+      <Reanimated.Text entering={FadeInDown.delay(350).duration(350)} style={s.line}>{line}</Reanimated.Text>
+      {/* No relay on that computer yet: it's reached at home only till Away from home is on there. */}
+      {!mac.relay && (
+        <Reanimated.View entering={FadeIn.delay(600).duration(300)} style={s.note}>
+          <Globe width={20} height={20} color={color.foreground} />
+          <View style={{ flex: 1 }}>
+            <Text style={s.noteTitle}>Only at home for now</Text>
+            <Text style={s.noteLine}>To use it anywhere, click Turn on away from home on your computer.</Text>
+          </View>
+        </Reanimated.View>
+      )}
+    </>
+  );
+}
+
+/** What went wrong as this card shows it, also on a page with nothing else to show: the warning, its title and words, then its ways on. */
+export function Trouble({ title, line, children }: { title: string; line?: string; children?: ReactNode }) {
+  return (
+    <>
+      <View style={s.art}><Warning width={44} height={44} color={color.warning} /></View>
+      <Text accessibilityRole="header" style={s.title}>{title}</Text>
+      {line ? <Text style={s.line}>{line}</Text> : null}
+      {children ? <View style={s.actions}>{children}</View> : null}
+    </>
   );
 }
 

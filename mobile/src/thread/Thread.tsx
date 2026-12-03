@@ -26,6 +26,7 @@ import { FindBar, findGoTo, finding } from "./Find";
 import { DrawBoundary, Row } from "./Row";
 import { SentBubbles } from "./rows/message";
 import { DoneLine } from "./rows/moments";
+import { Trouble } from "../pair/PairCard";
 
 /** The open session's thread, read only: its rows as the desktop draws them; what waits on you is in the composer's place [D104]. */
 export function Thread({ navigation, route, paired, onConnect }: NativeStackScreenProps<Screens, "thread"> & { paired: Paired; onConnect: (mac: Mac) => void }) {
@@ -67,7 +68,8 @@ export function Thread({ navigation, route, paired, onConnect }: NativeStackScre
   const pk = mac ?? macNow();
   useDown(id, pk, paired, onConnect);
   const problem = status === "missing" ? `This session is no longer on your computer.` : status === "error" ? "Couldn't open this session." : null;
-  const again = status === "error" ? <DialogButton title="Try again" variant="soft" onPress={() => openThread(id, pk)} /> : null;
+  const retry = status === "error" ? () => openThread(id, pk) : null;
+  const again = retry && <DialogButton title="Try again" variant="soft" onPress={retry} />;
   // Still opening, the composer and the ⋯ sheets are there already: what's typed waits for the computer [D98].
   return (
     <View style={styles.fill}>
@@ -87,8 +89,7 @@ export function Thread({ navigation, route, paired, onConnect }: NativeStackScre
         <View style={[styles.fill, { paddingTop: head }]}><Skeleton words="Opening session" /></View>
       ) : (
         <Centered>
-          <Text style={styles.muted}>{problem}</Text>
-          {again}
+          <Trouble title={problem!}>{retry && <DialogButton title="Try again" size="lg" onPress={retry} />}</Trouble>
         </Centered>
       )}
       {/* The composer floats over the thread's end, glass, the rows scrolling under it; it rides the keyboard frame by frame. */}

@@ -3,7 +3,7 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { ChevronDown, ChevronLeft, Desktop, Globe, Phone, type IconProps } from "../../../app/ui/src/icons";
 import { Camera, Lock } from "../../../app/ui/src/icons/browser";
 import { Moon } from "../../../app/ui/src/icons/composer";
-import { Card } from "../kit";
+import { Card, TopFade } from "../kit";
 import { color, space } from "../theme";
 import { Art, Bar, BAR, Round, useEdges } from "./art";
 import { st } from "./Connect";
@@ -63,6 +63,8 @@ export function Help({ onBack }: { onBack: () => void }) {
           ))}
         </Card>
       </ScrollView>
+      {/* The rows fade under the bar, as the thread's do. */}
+      <TopFade top={top} head={top + BAR + space(2)} />
     </View>
   );
 }

@@ -1,9 +1,11 @@
-import type { ReactNode } from "react";
-import { KeyboardAvoidingView, Linking, ScrollView, StyleSheet, Text, View } from "react-native";
+import { ScrollView, Text, View } from "react-native";
+import { Warning } from "../../app/ui/src/icons";
 import Link from "../modules/link";
 import { DialogButton } from "./Button";
+import { BAR, useEdges } from "./pair/art";
+import { st } from "./pair/Connect";
 import { type Problem } from "./pair/pair";
-import { color, space, text } from "./theme";
+import { color, space } from "./theme";
 
 /** What went wrong, saying "computer" whatever it runs [phone-polish D32]. */
 export const PROBLEMS: Record<Problem, { title: string; body: string }> = {
@@ -37,56 +39,19 @@ export const PROBLEMS: Record<Problem, { title: string; body: string }> = {
   badQr: { title: "That isn't a Brigadier code", body: `Scan the code in Brigadier › Settings › Connections on your computer.` },
 };
 
-/**
- * A pairing step as the whole screen: the desktop's Add dialog (settings/connections.tsx) without its card, as the
- * screen is the dialog: an icon, its Head, what the step shows, then its buttons, centred and 20 apart (gap-5 p-6
- * text-center). A field in it stays above the keyboard; at a Larger Text size it scrolls, clear of the status bar, and its
- * buttons wrap.
- */
-export function Screen({ icon, title, line, children, actions }: { icon?: ReactNode; title: string; line?: string; children?: ReactNode; /** The dialog's buttons, secondary first. */ actions?: ReactNode }) {
+/** A whole-screen message with one way on, as pairing's first step has it: its mark up top, its title and words, the button at the foot. */
+export function Notice({ title, body, action, onPress }: { title: string; body: string; action: string; onPress: () => void }) {
+  const { top, bottom } = useEdges();
   return (
-    <KeyboardAvoidingView behavior="padding" style={st.fill}>
-      <ScrollView contentContainerStyle={st.page} contentInsetAdjustmentBehavior="automatic" keyboardShouldPersistTaps="handled">
-        {icon ? <View style={st.icon}>{icon}</View> : null}
-        <View style={st.head}>
-          <Text accessibilityRole="header" style={st.title}>{title}</Text>
-          {line ? <Text style={st.line}>{line}</Text> : null}
-        </View>
-        {children}
-        {actions ? <View style={st.actions}>{actions}</View> : null}
+    <View style={st.fill}>
+      <ScrollView contentContainerStyle={[st.page, { paddingTop: top + BAR + space(6) }]}>
+        <View style={st.art}><Warning width={44} height={44} color={color.warning} /></View>
+        <Text accessibilityRole="header" style={st.title}>{title}</Text>
+        <Text style={st.line}>{body}</Text>
       </ScrollView>
-    </KeyboardAvoidingView>
-  );
-}
-
-/** The site's Privacy policy and Terms, opened in Safari (App Review 5.1.1(i) asks for the first inside the app). */
-export function Legal() {
-  return (
-    <View style={st.legal}>
-      {[["Privacy policy", "https://brigadier.sh/privacy"], ["Terms", "https://brigadier.sh/terms"]].map(([words, url]) => (
-        <DialogButton key={url} title={words!} variant="link-blue" size="inline" onPress={() => void Linking.openURL(url!)} />
-      ))}
+      <View style={[st.foot, { paddingBottom: bottom }]}>
+        <DialogButton title={action} size="lg" onPress={onPress} />
+      </View>
     </View>
   );
 }
-
-/** A whole-screen message with one way on. */
-export function Notice({ icon, title, body, action, onPress }: { icon?: ReactNode; title: string; body: string; action: string; onPress: () => void }) {
-  return <Screen icon={icon} title={title} line={body} actions={<DialogButton title={action} onPress={onPress} />} />;
-}
-
-export const st = StyleSheet.create({
-  fill: { flex: 1, backgroundColor: color.background },
-  page: { flexGrow: 1, justifyContent: "center", gap: space(5), padding: space(6), backgroundColor: color.background },
-  icon: { alignSelf: "center" },
-  // Head as iOS's own setup screens [D4]: a 28 pt bold title over 17 pt grey words, 8 apart.
-  head: { gap: space(2) },
-  title: { fontSize: 28, lineHeight: 34, fontWeight: "700", color: color.foreground, textAlign: "center" },
-  line: { fontSize: 17, lineHeight: 22, color: color.mutedForeground, textAlign: "center" },
-  // A warning over what the step shows (text-label text-warning).
-  warning: { ...text.label, color: color.warning, textAlign: "center" },
-  // Faint, at the Enter code link's text-xs, side by side.
-  legal: { flexDirection: "row", justifyContent: "center", gap: space(4) },
-  // Full-width capsules stacked, the main one (given last) on top, as iOS's setup screens have them.
-  actions: { flexDirection: "column-reverse", alignSelf: "stretch", gap: space(3) },
-});

@@ -11,7 +11,7 @@ import { CONNECTION_WORDS } from "../app/shared/words";
 import { focus, hush, linkOf, onEnded, ways } from "./src/link";
 import { forgetCache } from "./src/cache";
 import { forgetMac } from "./src/compose/state";
-import { drop, seed, start, stop } from "./src/mac/mac";
+import { drop, seed, start, stop, thread } from "./src/mac/mac";
 import { MacScreens } from "./src/mac/MacScreens";
 import { composerSample, loadComposerSample, loadComputers, loadSample, loadSheets, SHEETS } from "./src/mac/sample";
 import { Confirm } from "./src/act/Confirm";
@@ -29,7 +29,7 @@ import { Code } from "./src/pair/Code";
 import { Connect } from "./src/pair/Connect";
 import { Help } from "./src/pair/Help";
 import { type Card, PairCard } from "./src/pair/PairCard";
-import { chatAsk } from "./src/lists/Sessions";
+import { showing } from "./src/lists/Sessions";
 import { cancelPairing, hello, look, pair, readQr, signIn, type Offer, type Problem } from "./src/pair/pair";
 import { Scan } from "./src/pair/Scan";
 import { DrawBoundary } from "./src/thread/Row";
@@ -67,7 +67,9 @@ type At =
 
 // `-screen <name>` opens one screen with sample data and no network, for simulator screenshots.
 const sample = Link.screen;
-const SAMPLE_MAC: Mac = { pk: "sample", name: "MacBook Pro", device: "", addresses: [] };
+// `-screen thread-offline`, `sessions-offline`: its computer offline; keyed as the sample's rows are ("").
+const offline = !!sample?.endsWith("-offline");
+const SAMPLE_MAC: Mac = { pk: offline ? "" : "sample", name: "MacBook Pro", device: "", addresses: [] };
 const SAMPLE_MACS = sample === "computers" ? [SAMPLE_MAC, { ...SAMPLE_MAC, pk: "win", name: "Windows PC" }] : [SAMPLE_MAC];
 /** `-screen power-full`: Full access's confirm over the sample thread (`-screen powers`), with sample args. */
 const POWER_SHEETS: Record<string, Power> = {
@@ -90,6 +92,13 @@ function sampleAt(): At {
     if (SHEETS.includes(sample!)) loadSheets(sample!);
     return { at: "mac", mac: SAMPLE_MAC };
   }
+  // What a thread with no rows shows when it's gone or its computer is offline, and the list with none while offline.
+  if (sample === "thread-missing" || sample === "thread-offline") {
+    loadSample();
+    thread.set({ id: "s1", status: sample === "thread-missing" ? "missing" : "loading", session: null });
+    return { at: "mac", mac: SAMPLE_MAC };
+  }
+  if (sample === "sessions-offline") return { at: "mac", mac: SAMPLE_MAC };
   if (sample?.startsWith("notice-")) return { at: "notice", problem: sample.slice(7) as Problem };
   if (sample === "scan" || sample === "code") return { at: sample };
   if (sample === "help") return { at: "help", back: { at: "connect" } };
@@ -100,7 +109,7 @@ function sampleAt(): At {
 export default function App() {
   const [ready, setReady] = useState(!!sample);
   const [macs, setMacsState] = useState<Mac[] | null>(sample ? SAMPLE_MACS : null);
-  const [status, setStatus] = useState<Record<string, Status>>(sample ? { sample: "connected", win: "connected" } : {});
+  const [status, setStatus] = useState<Record<string, Status>>(offline ? { "": { seen: Math.floor(Date.now() / 1000) - 300 } } : sample ? { sample: "connected", win: "connected" } : {});
   const [at, setAt] = useState<At>(sample ? sampleAt() : { at: "loading" });
   // The paired computers, every one kept linked, and what shows and how each stands: for the listeners set up once.
   const kept = useRef<Mac[]>([]);
@@ -490,13 +499,8 @@ export default function App() {
       {card && (
         <PairCard
           card={card}
-          onClose={card.at === "connected" ? () => setAt({ at: "mac", mac: card.mac }) : close}
+          onClose={card.at === "connected" ? () => (showing.set(card.mac.pk), setAt({ at: "mac", mac: card.mac })) : close}
           onHelp={help}
-          onChat={() => {
-            if (card.at !== "connected") return;
-            chatAsk.set(true);
-            setAt({ at: "mac", mac: card.mac });
-          }}
           onFix={(fix) => {
             const retry = at.at === "notice" ? at.retry : undefined;
             if (fix === "again" && retry) return retry();
@@ -518,7 +522,7 @@ export default function App() {
       {/* Opening, until the paired computers are read: the launch screen's black, the mark moving on it. */}
       {at.at === "loading" && <Loader />}
       {/* A screen that throws shows a line, not a blank app [A9 B1]. */}
-      {shownMac && <DrawBoundary summary="This screen couldn’t be shown"><MacScreens name={shownMac.name} paired={{ macs: macs ?? [shownMac], status }} onConnect={connect} onForget={forget} onAdd={() => setAt({ at: "connect" })} open={sample === "thread" || sample === "markdown" ? "thread" : sample?.startsWith("start") ? "start" : powers || composerSample || SHEETS.includes(sample!) ? "thread" : undefined} /></DrawBoundary>}
+      {shownMac && <DrawBoundary summary="This screen couldn’t be shown"><MacScreens name={shownMac.name} paired={{ macs: macs ?? [shownMac], status }} onConnect={connect} onForget={forget} onAdd={() => setAt({ at: "connect" })} open={sample?.startsWith("thread") || sample === "markdown" ? "thread" : sample?.startsWith("start") ? "start" : powers || composerSample || SHEETS.includes(sample!) ? "thread" : undefined} /></DrawBoundary>}
       {cover && at.at === "mac" && <View style={StyleSheet.absoluteFill}><Loader words={CONNECTION_WORDS.connecting} /></View>}
       {under.current && at.at !== "loading" ? (
         <Modal visible={at.at !== "mac" && !isLocked} presentationStyle="pageSheet" animationType="slide" onRequestClose={close}>

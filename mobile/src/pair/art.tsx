@@ -1,6 +1,7 @@
-import { createContext, type ComponentType, type ReactNode, useContext } from "react";
+import { createContext, type ComponentType, type ReactNode, useContext, useEffect } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import Reanimated, { Easing, useAnimatedProps, useSharedValue, withTiming } from "react-native-reanimated";
 import Svg, { Circle, G, Path, Rect } from "react-native-svg";
 import type { IconProps } from "../../../app/ui/src/icons";
 import { Glass } from "../Glass";
@@ -16,6 +17,25 @@ export function useEdges() {
 }
 
 const INK = color.foreground;
+const DrawnCircle = Reanimated.createAnimatedComponent(Circle);
+const DrawnPath = Reanimated.createAnimatedComponent(Path);
+// The ring's and the tick's lengths, drawn in one after the other.
+const RING = 2 * Math.PI * 14;
+const TICK = 19;
+
+/** Paired's check on the phone, drawing itself in (still with Reduce Motion: Reanimated skips to the end). */
+function Check() {
+  const drawn = useSharedValue(0);
+  useEffect(() => void (drawn.value = withTiming(1, { duration: 700, easing: Easing.out(Easing.cubic) })), []);
+  const ring = useAnimatedProps(() => ({ strokeDashoffset: RING * (1 - Math.min(1, drawn.value * 1.6)) }));
+  const tick = useAnimatedProps(() => ({ strokeDashoffset: TICK * (1 - Math.max(0, drawn.value * 2.5 - 1.5)) }));
+  return (
+    <>
+      <DrawnCircle cx={45} cy={74} r={14} stroke={color.success} strokeDasharray={RING} animatedProps={ring} />
+      <DrawnPath d="M39 74l4.5 4.5L52 70" stroke={color.success} strokeDasharray={TICK} animatedProps={tick} />
+    </>
+  );
+}
 
 /** The line-art of this iPhone and the computer: the code between them ("qr"), or paired ("ok") [D105]. */
 export function Art({ mode = "qr", width = 250 }: { mode?: "qr" | "ok"; width?: number }) {
@@ -38,8 +58,7 @@ export function Art({ mode = "qr", width = 250 }: { mode?: "qr" | "ok"; width?: 
         </>
       ) : (
         <>
-          <Circle cx={45} cy={74} r={14} stroke={color.success} />
-          <Path d="M39 74l4.5 4.5L52 70" stroke={color.success} />
+          <Check />
           <Circle cx={170} cy={58} r={12} fill={INK} stroke="none" />
         </>
       )}

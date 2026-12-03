@@ -6,7 +6,7 @@
 // computer, the relay's use while on it, and a dock of Pull requests, Notes, Feedback and Settings, each pushed over
 // it [phone-polish D31 D38 D120 D135 D136].
 import { type DrawerContentComponentProps, useDrawerProgress, useDrawerStatus } from "@react-navigation/drawer";
-import { type ComponentType, type ReactNode, useEffect, useSyncExternalStore } from "react";
+import { type ComponentType, type ReactNode, useSyncExternalStore } from "react";
 import { LayoutAnimation, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import * as Haptics from "expo-haptics";
 import Reanimated, { interpolate, useAnimatedStyle } from "react-native-reanimated";
@@ -16,7 +16,7 @@ import { Feedback, openFeedback } from "../feedback/Feedback";
 import { ComputerCard, ROW_TEXT } from "./Computer";
 import { Foot } from "./Foot";
 import type { Mac } from "../../modules/link";
-import { chatAsk, notesAsk, settingsAsk, showing } from "../lists/Sessions";
+import { notesAsk, settingsAsk, showing } from "../lists/Sessions";
 import { prPage } from "../prs/open";
 import { RelayUse, renameComputer, type Status, useNames, useStanding } from "../macs/Macs";
 import { focus, macNow } from "../link";
@@ -53,9 +53,6 @@ export function Drawer({ navigation, paired, onConnect, onForget, onAdd }: Drawe
   const connected = paired.macs.filter((mac) => paired.status[mac.pk] === "connected").length;
   // A page from the drawer pushes over it, still open, and back shows it again as it was [D136].
   const away = (go: () => void) => (pc !== "all" && focus(pc), go());
-  // Pairing's Start a chat opens a chat on the page: the drawer left open under the sheet shuts [D112].
-  const chat = useSyncExternalStore(chatAsk.subscribe, chatAsk.get);
-  useEffect(() => void (chat && navigation.closeDrawer()), [chat]);
   // The grown row's computer: the one in front, which its Usage and Keep awake read and change.
   const front = paired.macs.find((mac) => mac.pk === macNow() && paired.status[mac.pk] === "connected");
   return (
