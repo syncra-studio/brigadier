@@ -32,7 +32,7 @@ export type { ComposerRow };
 import { addArgs, again, answered, discard, draftArgs, go, keep, sendOp, useHanding, useOnItsWay } from "./sent";
 import { useGoingOf } from "./uncertain";
 import { useTurn } from "./turn";
-import { pulledOf, pulledRef, useLetGo } from "./editing";
+import { asIs, fromHold, pulledOf, pulledRef, useLetGo } from "./editing";
 import { OVERNIGHT, overnight, useOvernight } from "../sessions/overnight";
 import { NightReady, nightLook, OvernightStrip, SessionOvernight, StartNight } from "../sessions/overnight-parts";
 
@@ -79,7 +79,8 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
   const chips = useChips(id);
   const askingChips = useRef<readonly Chip[]>([]);
   // The To: the worker the next message goes to alone (@ › Message directly); leaving the session takes it away.
-  const [to, setTo] = useState<string | null>(null);
+  // A reopened edit's To comes back before its row does [D3050].
+  const [to, setTo] = useState<string | null>(() => pulledRef(id).current?.to ?? null);
   const [toSending, setToSending] = useState(false);
   const { daemon, rows: shown } = useDaemon();
   const rows = shown ?? [];
@@ -91,7 +92,8 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
   }, []);
   const kept = row?.queue?.editing;
   const draftIn = useRef(false); // Rust's draft is in the field.
-  const { letGo, settle } = useLetGo(row, editing, draftIn, field, files, setEmpty);
+  // Emptied, its To goes with it: the next message isn't the worker's.
+  const { letGo, settle } = useLetGo(row, editing, draftIn, field, files, (pulled) => (setEmpty(true), pulled.to && setTo((now) => (now === pulled.to ? null : now))));
   // Reopened (or after a restart), the message being edited is in the field again: as last typed if its draft came back.
   useEffect(() => {
     const now = field.current;
@@ -99,9 +101,12 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
     if (!kept || editAsked(id) || !now) return;
     // Its To comes back with it [D3050].
     if (editing.current?.qid === kept.id) return void (kept.to && setTo(kept.to));
+    // Taken over only into an empty field or one showing it as it is: other words never go under its id.
+    const parts = now.parts();
+    if (editing.current || !(isEmpty({ parts, attachmentIds: [] }) || asIs(parts, kept))) return;
     editing.current = pulledOf(kept, row?.touched);
-    if (!isEmpty({ parts: now.parts(), attachmentIds: [] })) return;
     if (kept.to) setTo(kept.to);
+    if (!isEmpty({ parts, attachmentIds: [] })) return;
     now.set(kept.shell ? asShell([kept.text]) : (kept.parts?.parts ?? asWords([kept.text])));
     files.restore(kept.parts?.attachmentIds ?? []);
     setEmpty(!kept.text.trim());
@@ -114,7 +119,7 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
       .then((saved) => {
         const now = field.current;
         const parts = now?.parts() ?? [];
-        if (!saved || !now || (!isEmpty({ parts, attachmentIds: [] }) && plainText(parts).replace(/^!/, editing.current?.shell ? "" : "!") !== editing.current?.text)) return;
+        if (!saved || !now || (!isEmpty({ parts, attachmentIds: [] }) && !(editing.current && asIs(parts, editing.current)))) return;
         now.set(saved.parts);
         files.restore(saved.attachmentIds);
         setEmpty(false);
@@ -183,7 +188,9 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
   const gave = (pulled: typeof editing.current) => (reply: Record<string, any>) => reply.given_back && pulled && act({ kind: "remove", qid: pulled.qid }, ["remove", pulled.qid]);
   /** The field and the chips leave at once, the message kept first (uncertain.ts), so a reload loses nothing; `send` sends it with its chips [D30,
    * D1174, D1195, D363]. Send as new (`into`: the session it starts) hands its chips over first; refused, all come back above what's typed since. */
-  const going = (sent: readonly Chip[], msg: string, send: (pulled: typeof editing.current, sub: Sub) => void, into?: string) => {
+  const going = (sent: readonly Chip[], msg: string, send: (pulled: typeof editing.current, sub: Sub) => void, into?: string) =>
+    fromHold(editing, (qid, then) => act({ kind: "remove", qid }, ["remove", qid], undefined, then), letGo, () => goes(sent, msg, send, into));
+  const goes = (sent: readonly Chip[], msg: string, send: (pulled: typeof editing.current, sub: Sub) => void, into?: string) => {
     const sub: Sub = { draft: { parts: field.current?.parts() ?? [], attachmentIds: [...files.tileIds] }, rev: revOf(id), chips: sent };
     const pulled = editing.current;
     files.sent(into ? [] : sub.draft.parts); // Its tabs are its agent's before it goes [D775].
@@ -348,12 +355,7 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
     }
     const msg = (mode === "queue" && editing.current?.qid) || newId();
     const draft = body(parts, tiles, chips);
-    going(chips, msg, (pulled, sub) => (mode === "queue" ? queue(message, msg, pulled?.slot, gave(pulled), draft, sub) : sendNow(message, pulled, mode === "steer", msg, draft, sub)));
-  };
-  // Sent at once or steered, an edited message's kept copy goes.
-  const sendNow = (message: string, pulled: typeof editing.current, steer: boolean, cid: string, parts: string | undefined, sub: Sub) => {
-    now(message, steer, cid, parts, sub);
-    if (pulled) act({ kind: "remove", qid: pulled.qid }, ["remove", pulled.qid]);
+    going(chips, msg, (pulled, sub) => (mode === "queue" ? queue(message, msg, pulled?.slot, gave(pulled), draft, sub) : now(message, mode === "steer", msg, draft, sub)));
   };
   const changed = (blank: boolean) => {
     setEmpty(blank);
@@ -448,7 +450,7 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
           onSendNow={() => {
             if (asking !== null) {
               const [text, msg, draft] = [asking, newId(), body(field.current?.parts() ?? [], files.tiles(), askingChips.current)];
-              going(askingChips.current, msg, (pulled, sub) => sendNow(text, pulled, false, msg, draft, sub));
+              going(askingChips.current, msg, (_, sub) => now(text, false, msg, draft, sub));
             }
             setAsking(null);
           }}

@@ -59,7 +59,9 @@ pub(super) fn steer(
                 let n = q.items.len();
                 return Ok(match to::give(data, id, q, qid, true)? {
                     Some(reply) => (reply, q.items.len() < n),
-                    None => (Value::Null, true),
+                    None if q.items.len() < n => (Value::Null, true),
+                    // Its worker is paused: it waits for Resume, said so rather than as sent.
+                    None => (json!({"ok": false, "error": "paused"}), false),
                 });
             }
             if !q.running.is_empty() && core::fold(dir, true)?.fold.turns.is_empty() {

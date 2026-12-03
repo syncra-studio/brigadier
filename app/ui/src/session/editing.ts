@@ -1,6 +1,6 @@
 import { type RefObject, useEffect, useRef } from "react";
-import { inlineFiles, plainText } from "../components/composer/draft";
-import type { ComposerRow, Kept } from "./queued";
+import { type Draft, inlineFiles, plainText } from "../components/composer/draft";
+import { type ComposerRow, goneReply, type Kept } from "./queued";
 import type { ComposerFieldHandle } from "../components/composer/field";
 
 /** A queued message pulled back to edit, which Rust keeps meanwhile (`queue.editing`): sending puts it back in its slot
@@ -21,22 +21,42 @@ export const pulledRef = (id: string): RefObject<Pulled | null> => ({
 
 export const pulledOf = (kept: Kept, at: number | undefined): Pulled => ({ at, qid: kept.id, slot: kept.slot, text: kept.text, to: kept.to, shell: kept.shell !== undefined, tiles: [...(kept.parts?.attachmentIds ?? []), ...inlineFiles(kept.parts?.parts ?? [])] });
 
+/** The field shows `kept`'s words as they are. */
+export const asIs = (parts: Draft["parts"], kept: { text: string; shell?: unknown }) => plainText(parts).replace(/^!/, kept.shell ? "" : "!") === kept.text;
+
+const taking = new WeakSet<object>();
+/** An edited message goes only once taken from Rust's hold (`remove`): one sent or deleted from another client meanwhile,
+ * though a late row still shows it held, is let go, never sent a second time. Nothing lets it go meanwhile. */
+export function fromHold(editing: RefObject<Pulled | null>, remove: (qid: string, then: (reply: Record<string, any>) => void) => void, letGo: (qid: string) => void, go: () => void) {
+  const pulled = editing.current;
+  // A second send meanwhile, its words still in the field, is the same message.
+  if (taking.has(editing)) return;
+  if (!pulled) return go();
+  editing.current = null;
+  taking.add(editing);
+  remove(pulled.qid, (reply) => {
+    taking.delete(editing);
+    editing.current = pulled;
+    if (goneReply(reply)) return letGo(pulled.qid);
+    if (reply.ok) go();
+  });
+}
+
 /** Rust holds `kept` as edited no more: put back or sent from another client. Answers `letGo`, for an Edit too, which puts
  * the one before back: the field's copy isn't that message now, so it goes if it's as it came, else it stays as a new
  * message's draft. Either way it's never sent a second time. */
-export function useLetGo(row: ComposerRow | undefined, editing: RefObject<Pulled | null>, ready: RefObject<boolean>, field: RefObject<ComposerFieldHandle | null>, files: { tileIds: readonly string[]; sent: () => void }, setEmpty: (blank: boolean) => void) {
+export function useLetGo(row: ComposerRow | undefined, editing: RefObject<Pulled | null>, ready: RefObject<boolean>, field: RefObject<ComposerFieldHandle | null>, files: { tileIds: readonly string[]; sent: () => void }, emptied: (pulled: Pulled) => void) {
   const letGo = (qid: string) => {
     const pulled = editing.current;
     if (pulled?.qid !== qid) return;
     editing.current = null;
     const parts = field.current?.parts() ?? [];
-    const words = plainText(parts).replace(/^!/, pulled.shell ? "" : "!");
     // Changed: words, or a file added or taken away.
     const same = (a: readonly string[], b: readonly string[]) => [...a].sort().join("\n") === [...b].sort().join("\n");
-    if (words !== pulled.text || !same([...files.tileIds, ...inlineFiles(parts)], pulled.tiles ?? [])) return;
+    if (!asIs(parts, pulled) || !same([...files.tileIds, ...inlineFiles(parts)], pulled.tiles ?? [])) return;
     field.current?.set([]);
     files.sent();
-    setEmpty(true);
+    emptied(pulled);
   };
   // Gone from Rust's hold by a row caught up with when it was taken: a late or stale row never lets go one still held.
   // Only once the draft is in the field (`ready`), which would bring the words back.

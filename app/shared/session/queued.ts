@@ -24,7 +24,7 @@ export type QueuedMessage = {
   peer?: { title: string | null };
   /** The user's message for one of the session's workers, held until its turn is over: that worker's name; `ended`:
    * it can't go to that worker any more [D96]. */
-  to?: { name: string | null; ended?: boolean };
+  to?: { name: string | null; ended?: boolean; /** Its worker is paused: nothing reaches it till Resume. */ paused?: boolean };
   /** A `!` command, run in its turn; never steered. */
   shell?: boolean;
   /** Why it waits, once the session decided so. */
@@ -48,9 +48,10 @@ export function queuedOf(items: readonly RustQueued[], rows: readonly Row[]): Qu
     const row = rows.find((r) => r.id === id);
     return row ? row.title || "New session" : null;
   };
+  const paused = (id: string) => rows.find((r) => r.id === id)?.worker?.kind === "paused";
   return items.map((each) => {
     // Rust's error on one for a worker: that worker has ended [D96].
-    const to = each.to ? { to: { name: title(each.to), ended: each.error !== undefined } } : {};
+    const to = each.to ? { to: { name: title(each.to), ended: each.error !== undefined, paused: paused(each.to) } } : {};
     if (each.shell) {
       const line = each.shell === "ended" ? (each.parts?.shell ?? each.text) : each.text;
       return { id: each.id, draft: { parts: [line], attachmentIds: [] }, state: each.shell === "ended" ? "delivered" : "queued", shell: true, refused: each.error !== undefined };
@@ -98,7 +99,7 @@ export const preview = (draft: Draft): string =>
 /** A session's row with what the composer needs from Rust: its queue, whether its agent can steer, whether a turn is open. */
 export type ComposerRow = ModelRow & {
   /** `error`: why Rust couldn't send it; the queue waits on it. `editing`: the message pulled back to edit, kept by Rust; any device's. */
-  queue?: { paused: boolean; items: RustQueued[]; editing?: { id: string; text: string; parts?: Draft; slot: number; to?: string; shell?: string } | null; /** The `!` commands what waits here goes after. */ running?: string[]; /** Stops so far: a push clicked before one never goes. */ stops?: number } | null;
+  queue?: { paused: boolean; items: RustQueued[]; editing?: { id: string; text: string; parts?: Draft; slot: number; to?: string; shell?: string } | null; /** The `!` commands what waits here goes after. */ running?: string[]; /** Stops so far: a push clicked before one never goes. */ stops?: number; /** A Stop is under way. */ stopping?: boolean } | null;
   steer?: boolean;
   running?: boolean;
   /** The last turn was the user's Stop: Resume carries it on, from Send or the queue [D373]. */
@@ -131,11 +132,11 @@ export function steerOp(items: readonly QueuedMessage[], qid: string): Omit<Op, 
 
 /** What a waiting row's push button does: `steer`, into the turn that runs or its worker's; `now`, as the next turn, where
  * pushing starts one (`now`), paused or not; never for another session's, which only joins a turn that runs. None for a
- * `!` command, one Rust may not hold, one the session has, or a worker's that ended; none either while a `!` command
+ * `!` command, one Rust may not hold, one the session has, or a worker's that ended or is paused; none either while a `!` command
  * runs, whose report goes to the agent first, or a turn runs that the agent can't steer: the button is never one that
  * can only fail. */
 export const pushOf = (item: QueuedMessage, steer: boolean, now: boolean, lost: boolean): "steer" | "now" | null =>
-  item.shell || lost || item.to?.ended || item.state === "delivered" ? null : steer || item.to ? "steer" : now && !item.peer ? "now" : null;
+  item.shell || lost || item.to?.ended || item.to?.paused || item.state === "delivered" ? null : steer || item.to ? "steer" : now && !item.peer ? "now" : null;
 
 /** The push buttons' state from the turn's: `steer`, the agent takes it into a turn Rust runs; `now`, pushing starts a
  * turn, there being none in Rust's log or only a block workers hold open [D521]. Neither beside a running `!` command
@@ -186,7 +187,9 @@ export function editAnswered(id: string, reply: Record<string, any>) {
 /** Called by the composer showing session `id` as it draws; `null` once it closes. */
 export function showing(id: string, now: { row: ComposerRow | undefined; show: (kept: Kept) => void } | null) {
   if (!now) return void shown.delete(id);
-  if (now.row?.queue?.paused && !shown.get(id)?.row?.queue?.paused) pauses.set(id, pausesSeen(id) + 1);
+  // A Stop while paused already shows only as `stopping`.
+  const [was, queue] = [shown.get(id)?.row?.queue, now.row?.queue];
+  if ((queue?.paused && !was?.paused) || (queue?.stopping && !was?.stopping)) pauses.set(id, pausesSeen(id) + 1);
   shown.set(id, now);
   settle(id);
 }
