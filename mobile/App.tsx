@@ -11,12 +11,10 @@ import { CONNECTION_WORDS } from "../app/shared/words";
 import { focus, hush, linkOf, onEnded, ways } from "./src/link";
 import { forgetCache } from "./src/cache";
 import { forgetMac } from "./src/compose/state";
-import { drop, seed, start, stop, thread } from "./src/mac/mac";
+import { drop, seed, start, stop } from "./src/mac/mac";
 import { MacScreens } from "./src/mac/MacScreens";
-import { composerSample, loadComposerSample, loadComputers, loadSample, loadSheets, SHEETS } from "./src/mac/sample";
+import { composerSample, offline, POWER_SHEETS, powers, sample, SAMPLE_MAC, SAMPLE_MACS, sampleAt, SHEETS } from "./src/mac/sample";
 import { Confirm } from "./src/act/Confirm";
-import { FULL_ACCESS } from "./src/powers/Level";
-import type { Power } from "./src/powers/powers";
 import { Asks } from "./src/Asks";
 import type { Status } from "./src/macs/Macs";
 import { warmModels } from "./src/compose/Model";
@@ -57,54 +55,13 @@ type How = "open" | "launch" | "again" | "quiet";
  */
 type Per = { busy: boolean; again: boolean; woke: boolean; reaching: number; retryAt: number; delay: number };
 
-type At =
+export type At =
   | { at: "loading" | "connect" | "scan" | "code" }
   | { at: "help"; back: At }
   | { at: "finishing"; check?: string }
   | { at: "connected"; mac: Mac }
   | { at: "mac"; mac: Mac }
   | { at: "notice"; problem: Problem; retry?: () => void };
-
-// `-screen <name>` opens one screen with sample data and no network, for simulator screenshots.
-const sample = Link.screen;
-// `-screen thread-offline`, `sessions-offline`: its computer offline; keyed as the sample's rows are ("").
-const offline = !!sample?.endsWith("-offline");
-const SAMPLE_MAC: Mac = { pk: offline ? "" : "sample", name: "MacBook Pro", device: "", addresses: [] };
-const SAMPLE_MACS = sample === "computers" ? [SAMPLE_MAC, { ...SAMPLE_MAC, pk: "win", name: "Windows PC" }] : [SAMPLE_MAC];
-/** `-screen power-full`: Full access's confirm over the sample thread (`-screen powers`), with sample args. */
-const POWER_SHEETS: Record<string, Power> = {
-  "power-full": { ...FULL_ACCESS, args: ["level", "s1", "full", "--op", "o1"] },
-};
-const powers = sample === "powers" || (sample !== null && sample in POWER_SHEETS);
-function sampleAt(): At {
-  if (sample === "finishing") return { at: "finishing", check: "042917" };
-  if (sample === "connected") return { at: "connected", mac: SAMPLE_MAC };
-  if (composerSample) {
-    loadComposerSample(composerSample);
-    return { at: "mac", mac: SAMPLE_MAC };
-  }
-  if (sample === "computers") {
-    loadComputers();
-    return { at: "mac", mac: SAMPLE_MAC };
-  }
-  if (sample === "sessions" || sample === "thread" || sample === "markdown" || powers || SHEETS.includes(sample!)) {
-    loadSample(powers, sample === "markdown");
-    if (SHEETS.includes(sample!)) loadSheets(sample!);
-    return { at: "mac", mac: SAMPLE_MAC };
-  }
-  // What a thread with no rows shows when it's gone or its computer is offline, and the list with none while offline.
-  if (sample === "thread-missing" || sample === "thread-offline") {
-    loadSample();
-    thread.set({ id: "s1", status: sample === "thread-missing" ? "missing" : "loading", session: null });
-    return { at: "mac", mac: SAMPLE_MAC };
-  }
-  if (sample === "sessions-offline") return { at: "mac", mac: SAMPLE_MAC };
-  if (sample?.startsWith("notice-")) return { at: "notice", problem: sample.slice(7) as Problem };
-  if (sample === "scan" || sample === "code") return { at: sample };
-  if (sample === "help") return { at: "help", back: { at: "connect" } };
-  if (sample === "loading") return { at: "loading" };
-  return { at: "connect" };
-}
 
 export default function App() {
   const [ready, setReady] = useState(!!sample);

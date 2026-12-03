@@ -1,6 +1,10 @@
 // Sample lists and a thread for `-screen sessions`, `-screen thread`, the powers', P4a's sheets and the composer's
 // (simulator screenshots: no Mac, no network).
-import Link from "../../modules/link";
+import Link, { type Mac } from "../../modules/link";
+import type { At } from "../../App";
+import type { Problem } from "../pair/pair";
+import { FULL_ACCESS } from "../powers/Level";
+import type { Power } from "../powers/powers";
 import type { Row } from "../../../app/shared/rows";
 import type { ModelGroup } from "../../../app/shared/session/model";
 import approvals from "../../../app/shared/samples/approval-cards.json";
@@ -209,4 +213,45 @@ export function loadComposerSample(name: string) {
     );
     mac.drafts.keepDraft(mac.run, "s1", { parts: ["What's wrong in this screenshot?"], attachmentIds: ["a1", "a2"] });
   }
+}
+
+// `-screen <name>` opens one screen with sample data and no network, for simulator screenshots.
+export const sample = Link.screen;
+// `-screen thread-offline`, `sessions-offline`: its computer offline; keyed as the sample's rows are ("").
+export const offline = !!sample?.endsWith("-offline");
+export const SAMPLE_MAC: Mac = { pk: offline ? "" : "sample", name: "MacBook Pro", device: "", addresses: [] };
+export const SAMPLE_MACS = sample === "computers" ? [SAMPLE_MAC, { ...SAMPLE_MAC, pk: "win", name: "Windows PC" }] : [SAMPLE_MAC];
+/** `-screen power-full`: Full access's confirm over the sample thread (`-screen powers`), with sample args. */
+export const POWER_SHEETS: Record<string, Power> = {
+  "power-full": { ...FULL_ACCESS, args: ["level", "s1", "full", "--op", "o1"] },
+};
+export const powers = sample === "powers" || (sample !== null && sample in POWER_SHEETS);
+export function sampleAt(): At {
+  if (sample === "finishing") return { at: "finishing", check: "042917" };
+  if (sample === "connected") return { at: "connected", mac: SAMPLE_MAC };
+  if (composerSample) {
+    loadComposerSample(composerSample);
+    return { at: "mac", mac: SAMPLE_MAC };
+  }
+  if (sample === "computers") {
+    loadComputers();
+    return { at: "mac", mac: SAMPLE_MAC };
+  }
+  if (sample === "sessions" || sample === "thread" || sample === "markdown" || powers || SHEETS.includes(sample!)) {
+    loadSample(powers, sample === "markdown");
+    if (SHEETS.includes(sample!)) loadSheets(sample!);
+    return { at: "mac", mac: SAMPLE_MAC };
+  }
+  // What a thread with no rows shows when it's gone or its computer is offline, and the list with none while offline.
+  if (sample === "thread-missing" || sample === "thread-offline") {
+    loadSample();
+    thread.set({ id: "s1", status: sample === "thread-missing" ? "missing" : "loading", session: null });
+    return { at: "mac", mac: SAMPLE_MAC };
+  }
+  if (sample === "sessions-offline") return { at: "mac", mac: SAMPLE_MAC };
+  if (sample?.startsWith("notice-")) return { at: "notice", problem: sample.slice(7) as Problem };
+  if (sample === "scan" || sample === "code") return { at: sample };
+  if (sample === "help") return { at: "help", back: { at: "connect" } };
+  if (sample === "loading") return { at: "loading" };
+  return { at: "connect" };
 }
