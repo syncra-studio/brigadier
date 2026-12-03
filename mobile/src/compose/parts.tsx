@@ -239,16 +239,18 @@ export function ChipTile({ chip, onRemove }: { chip: PanelChip; onRemove: () => 
   );
 }
 
-/** Under a message on its way (the thread's SentBubbles): sending, or why not with Try again, Discard and Edit. */
+/** Under a message on its way (the thread's SentBubbles): nothing while it goes, as the desktop's; why not with Try again, Discard and Edit. */
 export function OnItsWay({ id, entry }: { id: string; entry: Going }) {
   const { run, sends: sending } = forMac();
   const failed = entry.stuck;
   // One that may have reached its agent is only tried again, under its id [C75].
   const maybe = entry.reached !== false;
+  // Only one refused, lost on the wire or waiting for its computer says so (sent.ts).
+  if (!failed && !entry.offline) return null;
   return (
     <View style={{ gap: 4, flexShrink: 1 }}>
       {/* One sent with no connection waits for its computer, delivered by itself [D98]. */}
-      <Text style={failed && !entry.offline ? st.error : st.muted}>{entry.offline ? waitingFor(computers.get()[macNow()]?.name ?? "") : failed ? failedWords(maybe, failed) : "Sending…"}</Text>
+      <Text style={failed && !entry.offline ? st.error : st.muted}>{entry.offline ? waitingFor(computers.get()[macNow()]?.name ?? "") : failedWords(maybe, failed!)}</Text>
       {failed ? (
         <View style={st.actions}>
           {entry.op.length > 0 ? <Link title="Try again" onPress={() => void sending.again(run, id, entry)} /> : null}
