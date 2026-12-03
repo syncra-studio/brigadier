@@ -65,7 +65,12 @@ fn stop_copy(data: &Path, spec: &core::Spec, f: &Fold, copy: &Path) -> io::Resul
         let left = fold::live(f, fold::Owner::Alive, &spec.dir, &all).left;
         let row = left.iter().find(|j| j.copy.as_deref() == Some(copy));
         let roots = row.map_or(&[][..], |j| &j.roots[..]);
-        let mine = core::background::proven(&spec.dir, f, &all);
+        // A preview's data folder is the session's own: what runs on it is the copy's, whoever
+        // started it. Elsewhere only what is proven the session's goes.
+        let mine = match of_preview {
+            true => all.clone(),
+            false => core::background::proven(&spec.dir, f, &all),
+        };
         let ours = |p: &procs::Proc| roots.contains(&(p.pid, p.start_us)) || fold::in_copy(p, copy);
         let found = (mine.iter()).filter(|p| !p.zombie && ours(p));
         let mut tree: Vec<(i32, u64)> = vec![];
