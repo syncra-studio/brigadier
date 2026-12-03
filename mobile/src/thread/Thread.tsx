@@ -33,7 +33,10 @@ export function Thread({ navigation, route, paired, onConnect }: NativeStackScre
   // The computer follows one thread: a page come back to (from a session it opened) asks for its own again [D60].
   useEffect(() => navigation.addListener("focus", () => openThread(id, mac ?? macNow())), [id]);
   const now = useSyncExternalStore(thread.subscribe, thread.get);
-  const open = now?.id === id ? now : null;
+  // Its rows as last held stay while the computer follows another thread over it (a worker's, in the Workers sheet).
+  const held = useRef<typeof now>(null);
+  if (now?.id === id) held.current = now;
+  const open = held.current;
   // iOS's band under the bar goes once the rows' list is there (and again when it's remade flat or inverted): react-native-
   // screens hides a screen's edge effects only on the scroll view it finds when they change [D52 D91].
   const flat = useReduceTransparency();

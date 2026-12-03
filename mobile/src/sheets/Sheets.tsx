@@ -202,7 +202,7 @@ export function Sheets({ id, onOpen }: { id: string; onOpen: (id: string, title:
     case "sources":
       return <Sources id={id} onClose={close} />;
     case "workers":
-      return <SheetFlow key="workers"><Workers id={id} agent={open.agent} onOpen={onOpen} onClose={close} /></SheetFlow>;
+      return <SheetFlow key="workers"><Workers id={id} agent={open.agent} worker={open.worker} onClose={close} /></SheetFlow>;
     case "mockup":
       return <Mockup worker={open.worker} onClose={close} />;
     case "menu":

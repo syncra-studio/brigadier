@@ -8,7 +8,7 @@ import { buttonBorderShape, buttonStyle, controlSize, foregroundStyle, frame, la
 import { isGlassEffectAPIAvailable, isLiquidGlassAvailable } from "expo-glass-effect";
 import { type ComponentType, createContext, type ReactNode, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { store } from "../../../app/shared/store";
-import { AccessibilityInfo, type LayoutChangeEvent, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { AccessibilityInfo, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent, Pressable, ScrollView, type ScrollViewInstance, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import type { IconProps } from "../../../app/ui/src/icons";
 import { DeskLabel } from "../desk";
@@ -127,7 +127,7 @@ const Edge = ({ down, height = 24 }: { down: boolean; height?: number }) => (
  * tall as what it holds (a confirm, a prompt); else iOS's half and full heights. `hero`: a confirm's coloured icon over
  * a big centred question instead of the small title. ✕ or a drag down cancels, so no Cancel button.
  */
-export function Sheet({ title, description, hero, footer, fit, pin, shut, onClose, children }: { title: string; description?: ReactNode; hero?: { Icon: ComponentType<IconProps>; tone: string; tint: string }; /** Its one button. */ footer?: ReactNode; fit?: boolean; /** Its button stays in sight under what scrolls, at half height too [D166]. */ pin?: boolean; /** Slides it down, as ✕ does: `onClose` once it has gone. */ shut?: boolean; onClose: () => void; children?: ReactNode }) {
+export function Sheet({ title, description, hero, footer, fit, pin, shut, follow, onClose, children }: { title: string; description?: ReactNode; hero?: { Icon: ComponentType<IconProps>; tone: string; tint: string }; /** Its one button. */ footer?: ReactNode; fit?: boolean; /** Its button stays in sight under what scrolls, at half height too [D166]. */ pin?: boolean; /** Slides it down, as ✕ does: `onClose` once it has gone. */ shut?: boolean; /** Opens at its end and stays there as rows come, while the reader is there (a live thread). */ follow?: boolean; onClose: () => void; children?: ReactNode }) {
   const { height } = useWindowDimensions();
   const top = useSafeAreaInsets().top;
   const glassy = useGlassy();
@@ -143,6 +143,13 @@ export function Sheet({ title, description, hero, footer, fit, pin, shut, onClos
     if (inFlow && shut) inFlow.shut();
   }, [inFlow, shut]);
   const foot = footer ? <View style={st.footer}>{footer}</View> : null;
+  const scroll = useRef<ScrollViewInstance>(null);
+  const atEnd = useRef(true);
+  const following = follow && {
+    scrollEventThrottle: 100,
+    onScroll: ({ nativeEvent: e }: NativeSyntheticEvent<NativeScrollEvent>) => void (atEnd.current = e.contentSize.height - e.contentOffset.y - e.layoutMeasurement.height < 40),
+    onContentSizeChange: () => atEnd.current && scroll.current?.scrollToEnd({ animated: false }),
+  };
   const pinned = pin && !fit;
   const body = (
     <>
@@ -167,7 +174,7 @@ export function Sheet({ title, description, hero, footer, fit, pin, shut, onClos
           </ScrollView>
         </Wide>
       ) : (
-        <ScrollView style={st.page} contentContainerStyle={[st.card, hero && st.cardHero]} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>{body}</ScrollView>
+        <ScrollView ref={scroll} {...following} style={st.page} contentContainerStyle={[st.card, hero && st.cardHero]} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>{body}</ScrollView>
       )}
       {pinned && foot ? <SafeAreaView edges={["bottom"]} style={st.pinned}>{foot}</SafeAreaView> : null}
       <SheetBar title={hero ? "" : title} onClose={() => (inFlow ? inFlow.shut() : setOpen(false))} />

@@ -1,5 +1,4 @@
 // Subagents and workers in the thread, after the desktop's workers/{subagents,sentence,live,chip}.tsx.
-import { useNavigation } from "@react-navigation/native";
 import { useState, useSyncExternalStore } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import type { Row, WorkerStateKind } from "../../../../app/shared/rows";
@@ -7,7 +6,7 @@ import type { Item } from "../../../../app/shared/thread";
 import { batchNames, batchSplit, batchWords, finished, moreWords, nameJoin, outcomeWords, stillRunning, subagentOf, teamStepVerb, UNKNOWN_WORKER } from "../../../../app/shared/workers";
 import { WorkerGlyph } from "../../../../app/ui/src/icons/worker-glyphs";
 import { DialogButton } from "../../Button";
-import { lists, openThread, thread } from "../../mac/mac";
+import { lists, thread } from "../../mac/mac";
 import { sheet } from "../../sheets/open";
 import { actOn } from "../../workers/act";
 import { color, radius, space, text } from "../../theme";
@@ -71,13 +70,11 @@ export function SubagentRow({ items }: { items: readonly Agent[] }) {
   return <BatchRow keep={items[0]!.id} workers={items.map(subagentOf)} onOpen={open} />;
 }
 
-/** Opens a worker's own thread, pushed so back returns to this one [D60]; one gone opens nothing. */
+/** Opens a worker's thread in the Workers sheet [mobile-fixes D7]; one gone opens nothing. */
 function useOpenWorker() {
-  const navigation = useNavigation<{ push: (screen: "thread", params: { id: string; title: string }) => void }>();
   return (worker: Worker) => {
-    if (!lists.get().rows.some((row) => row.id === worker.id)) return;
-    openThread(worker.id);
-    navigation.push("thread", { id: worker.id, title: worker.name });
+    const id = thread.get()?.id;
+    if (id && lists.get().rows.some((row) => row.id === worker.id)) sheet.set({ kind: "workers", id, worker: worker.id });
   };
 }
 
