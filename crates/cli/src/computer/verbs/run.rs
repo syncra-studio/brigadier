@@ -4,7 +4,7 @@
 use super::diff::{Seen, baseline, changes};
 #[cfg(not(windows))]
 use super::window::shows;
-use super::{SESSIONS, Words, asks, lock, refuse, verb, words};
+use super::{SESSIONS, Words, asks, holder, lock, refuse, verb, words};
 use serde_json::Value;
 use std::path::Path;
 
@@ -28,15 +28,25 @@ pub(super) fn run(
             "Give 1 to 32 steps, each in quotes: brigadier computer run 'click \"Settings\"' 'type 5 \"hello\" --submit' 'wait \"hello\"'. A step is click, type, key, scroll, menu, drag, pick or wait.",
         ));
     }
+    // One deadline covers its wait in line and its steps; what was done by then comes back.
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(100);
     // A page the lane read runs on the engine, which looks each step up just before it.
     if lock(&SESSIONS).get(me).is_some_and(|s| s.page.is_some()) {
-        return verb(data, me, w, rows, here);
+        super::engine::UNTIL.set(Some(until));
+        let done = verb(data, me, w, rows, here);
+        super::engine::UNTIL.set(None);
+        return done;
     }
     if verbs.iter().any(|v| ["pick", "wait"].contains(v)) {
         return Err(refuse(
             "Not sent: pick and wait are steps on a page Brigadier reads in the background (an Electron app started with --remote-debugging-port=0). Here, read after the run.",
         ));
     }
+    let was = lock(&SESSIONS).get(me).cloned().unwrap_or_default();
+    // The whole run has the computer, its steps one after another [D907].
+    let what = holder::doing(&was, format!("run of {} steps", steps.len()));
+    let _lease = holder::take(data, me, what, rows, here)?;
+    // Its own calls ahead of it in line may have read another window meanwhile.
     let mut s = lock(&SESSIONS).get(me).cloned().unwrap_or_default();
     if s.pid != 0 {
         asks::gate(data, me, s.pid, rows, here)?;
@@ -51,6 +61,18 @@ pub(super) fn run(
     #[cfg(not(windows))]
     let mut typed = None;
     for (i, step) in steps.iter().enumerate() {
+        // Stop ends a run between steps: the one under way goes on to its end.
+        if !here() {
+            lines.push(format!("Stopped before step {}.", i + 1));
+            break;
+        }
+        if std::time::Instant::now() >= until {
+            lines.push(format!(
+                "Stopped before step {}: the run's 100 s were up.",
+                i + 1
+            ));
+            break;
+        }
         let mut args = vec!["computer".to_string()];
         args.extend(step.iter().cloned());
         // A type step's own text, `type 4 "hello"`, else stdin's.
@@ -65,11 +87,16 @@ pub(super) fn run(
                     .zip(Some(text.to_string()));
             }
         }
-        let done = words(&args).and_then(|sw| verb(data, me, &sw, rows, here));
+        // A step's calls take what is left of the deadline; Stop waits for the step's end.
+        let left = || std::time::Instant::now() < until;
+        let done = words(&args).and_then(|sw| verb(data, me, &sw, rows, &left));
         match done {
             Ok(text) => lines.push(text.lines().next().unwrap_or("").to_string()),
             Err(e) => {
-                let why = e["error"].as_str().unwrap_or("it failed");
+                // A card's wait answers in `text`: the user is asked, nothing was done.
+                let why = (e["error"].as_str())
+                    .or(e["text"].as_str())
+                    .unwrap_or("it failed");
                 lines.push(format!("Step {} stopped the run: {why}", i + 1));
                 break;
             }

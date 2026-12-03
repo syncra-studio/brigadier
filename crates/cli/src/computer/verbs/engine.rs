@@ -8,15 +8,21 @@ use super::page::dialog;
 use super::window::state_args;
 use super::{SECURE, SESSIONS, Sess, call, lock, words};
 use serde_json::{Value, json};
+use std::cell::Cell;
 use std::path::Path;
 use std::thread;
 use std::time::{Duration, Instant};
 
-/// One run's whole time, its waits and steps; and one wait's, unless `--for <s>`.
-pub(super) const DEADLINE: Duration = Duration::from_secs(100);
+/// One run's whole time, its wait in line, waits and steps; and one wait's, unless `--for <s>`.
+const DEADLINE: Duration = Duration::from_secs(100);
 const WAIT: Duration = Duration::from_secs(10);
 /// Between two looks of a wait: the page is read, never slept on blind.
 const POLL: Duration = Duration::from_millis(100);
+
+thread_local! {
+    /// The run's deadline, set before its wait in line: a lone step has its own 100 s.
+    pub(super) static UNTIL: Cell<Option<Instant>> = const { Cell::new(None) };
+}
 
 enum Out {
     Done(String),
@@ -75,7 +81,19 @@ pub(super) fn run(
     here: &dyn Fn() -> bool,
 ) -> String {
     let start = Instant::now();
-    let mut cur = match lane::snap(data, me, s, json!({}), here) {
+    let until = UNTIL.take().unwrap_or(start + DEADLINE);
+    // Each call of a step takes what is left of the deadline; Stop waits for the step's end.
+    let left = || Instant::now() < until;
+    let ctx = Ctx {
+        data,
+        me,
+        rows,
+        here: &left,
+        stop: here,
+        until,
+        stale: Cell::new(false),
+    };
+    let mut cur = match ctx.snap(s, json!({})) {
         Ok(c) => c,
         Err(e) => return format!("Not sent: the page couldn't be read: {e}"),
     };
@@ -83,20 +101,15 @@ pub(super) fn run(
     let mut lines = vec![];
     for (i, words) in steps.iter().enumerate() {
         let st = step(words);
-        if start.elapsed() >= DEADLINE {
-            lines.push(format!(
-                "Not sent: step {} on: the run's 100 s were up.",
-                i + 1
-            ));
+        let why = match (here(), left()) {
+            (false, _) => "Stop was pressed",
+            (_, false) => "the run's 100 s were up",
+            _ => "",
+        };
+        if !why.is_empty() {
+            lines.push(format!("Not sent: step {} on: {why}.", i + 1));
             break;
         }
-        let ctx = Ctx {
-            data,
-            me,
-            rows,
-            here,
-            start,
-        };
         let out = ctx.one(s, &st, &mut cur, &mut stdin);
         let next_waits = steps.get(i + 1).is_some_and(|w| w[0] == "wait");
         let (line, go) = match out {
@@ -112,6 +125,7 @@ pub(super) fn run(
             break;
         }
     }
+    ctx.fresh(s, &mut cur);
     let diff = diff(&before, &cur);
     // The page as it ends is the read the caller was shown: numbers mean its controls.
     if s.page.is_some() {
@@ -129,13 +143,26 @@ struct Ctx<'a> {
     data: &'a Path,
     me: &'a str,
     rows: &'a dyn Fn() -> Vec<Value>,
+    /// False once the run's deadline passed.
     here: &'a dyn Fn() -> bool,
-    start: Instant,
+    /// False once the user pressed Stop.
+    stop: &'a dyn Fn() -> bool,
+    until: Instant,
+    /// The page changed since `cur` was read: read it before it's next needed.
+    stale: Cell<bool>,
 }
 
 impl Ctx<'_> {
     fn snap(&self, s: &mut Sess, extra: Value) -> Result<Snap, String> {
         lane::snap(self.data, self.me, s, extra, self.here)
+    }
+
+    fn fresh(&self, s: &mut Sess, cur: &mut Snap) {
+        if self.stale.take() {
+            if let Ok(now) = self.snap(s, json!({})) {
+                *cur = now;
+            }
+        }
     }
 
     fn send(&self, s: &Sess, tool: &str, args: Value) -> Result<Value, String> {
@@ -144,8 +171,10 @@ impl Ctx<'_> {
 
     fn one(&self, s: &mut Sess, st: &Step, cur: &mut Snap, stdin: &mut Option<String>) -> Out {
         if st.verb == "wait" {
+            self.stale.set(false);
             return self.wait(s, st, cur);
         }
+        self.fresh(s, cur);
         // What covers the window, afresh: a native sheet or dialog, then the page's own.
         let found = match call(self.data, "get_window_state", state_args(s, self.me), self.here) {
             Ok(f) => f,
@@ -197,14 +226,19 @@ impl Ctx<'_> {
                     _ => return Out::No("type: give the text, as 'type 4 \"hello\"', or pipe it in for one type step.".into()),
                 };
                 let text = text.trim_end_matches(['\n', '\r']).to_string();
+                // A native dropdown picks the option so named; Cua refuses any other before changing it.
+                if c.role == "combobox" && !st.flags.contains(&"--submit") {
+                    if let Out::Done(l) = self.select(s, &c.r, &text, &what) {
+                        self.stale.set(true);
+                        return Out::Done(l);
+                    }
+                }
                 self.typed(s, &c.r, &text, st.flags.contains(&"--submit"), &what)
             }
             _ => self.scroll(s, st, &c.r, &what),
         };
-        // The page after the step is the next one's, and the run's end.
-        if let Ok(after) = self.snap(s, json!({})) {
-            *cur = after;
-        }
+        // The page after the step is the next one's, and the run's end; a click read it already.
+        self.stale.set(!["click", "pick"].contains(&st.verb) || st.pos.len() > 1);
         out
     }
 
@@ -249,7 +283,7 @@ impl Ctx<'_> {
         }
     }
 
-    fn click(&self, s: &mut Sess, st: &Step, r: &str, what: &str, cur: &Snap) -> Out {
+    fn click(&self, s: &mut Sess, st: &Step, r: &str, what: &str, cur: &mut Snap) -> Out {
         let (verb, tool, args) = match (st.flags.contains(&"--double"), st.flags.contains(&"--right")) {
             (true, _) => ("Double-clicked", "browser_pointer", json!({"ref": r, "action": "double_click"})),
             (_, true) => ("Right-clicked", "browser_pointer", json!({"ref": r, "action": "right_click"})),
@@ -270,8 +304,13 @@ impl Ctx<'_> {
             ));
         }
         let confirmed = done["_text"].as_str().is_some_and(|t| t.contains("confirmed a target-state change"));
-        match self.snap(s, json!({})) {
-            Ok(after) if confirmed || changed(cur, &after) => Out::Done(format!("{line}: the page changed.")),
+        let after = self.snap(s, json!({}));
+        let moved = after.as_ref().is_ok_and(|a| changed(cur, a));
+        if let Ok(a) = &after {
+            *cur = a.clone();
+        }
+        match after {
+            Ok(_) if confirmed || moved => Out::Done(format!("{line}: the page changed.")),
             Ok(_) => Out::Sent(format!(
                 "{line}: nothing on the page changed. A control that shows only on hover takes no click until it shows: try another way to it, such as its row's menu, then read again."
             )),
@@ -339,10 +378,15 @@ impl Ctx<'_> {
     fn key(&self, s: &mut Sess, st: &Step, cur: &mut Snap) -> Out {
         let key = st.pos.first().copied().unwrap_or("");
         if !["return", "enter"].contains(&key.to_lowercase().as_str()) {
-            return Out::No(format!(
+            let no = super::refuse(&format!(
                 "{key}: {}'s page takes Return alone in the background. Click a button or pick a menu item instead.",
                 s.app
             ));
+            // The front lane sends it with the app in front, once the user says yes.
+            return match super::front::key(self.data, self.me, s, key, no, self.here) {
+                Ok(text) => Out::Sent(text.lines().next().unwrap_or("").to_string()),
+                Err(e) => Out::No(e["error"].as_str().or(e["text"].as_str()).unwrap_or("").into()),
+            };
         }
         let Some(c) = cur.ctls.iter().find(|c| c.states["focused"] == true).cloned() else {
             return Out::No("Return: nothing on the page has focus. Type into the field with --submit.".into());
@@ -392,7 +436,7 @@ impl Ctx<'_> {
             _ => return Out::No("wait: say what for, as wait \"Sent\", wait gone \"Loading\" or wait enabled \"Send\".".into()),
         };
         let secs = st.value.filter(|v| v.0 == "--for").and_then(|v| v.1.parse::<f64>().ok()).unwrap_or(WAIT.as_secs_f64());
-        let left = DEADLINE.saturating_sub(self.start.elapsed());
+        let left = self.until.saturating_duration_since(Instant::now());
         let until = Duration::from_secs_f64(secs.clamp(0.0, 100.0)).min(left);
         let began = Instant::now();
         let mut cut = false;
@@ -415,7 +459,7 @@ impl Ctx<'_> {
                     });
                 }
             }
-            if began.elapsed() >= until || !(self.here)() {
+            if began.elapsed() >= until || !(self.here)() || !(self.stop)() {
                 let why = if cut { " The page reads only in part, so its going can't be proved." } else { "" };
                 return Out::No(format!("waited {:.0} s, and \"{what}\" wasn't {}.{why}", until.as_secs_f64(), match kind {
                     "gone" => "gone",

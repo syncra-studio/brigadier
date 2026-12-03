@@ -19,7 +19,7 @@ import { useFootPlacement } from "./foot";
  * The update pill at the foot, after Usage in the row and above it in the strip [D57]: one, whatever kinds of update
  * there are, and what to update is chosen in its list [D41]. It holds the agents whose own updater has a newer version, as Rust found it: checked a minute
  * after launch and every six hours, as the old app did; Update runs the agent's own, as its page's does. Brigadier's own
- * shows once main finds it: Download fetches it, then "Restart to update", which waits while an agent uses the computer (app/main/update.ts) [D2003, D1].
+ * shows once main finds it: Download fetches it, then "Restart to update", which waits while an agent uses the computer or waits in line for it (app/main/update.ts) [D2003, D1].
  */
 
 type UpdateItem = {
@@ -191,7 +191,7 @@ function UpdateRow({ item, onUpdate, onSkip }: { item: UpdateItem; onUpdate: () 
           </div>
         </div>
       )}
-      {action.type === "restart" && action.waiting && <span className="ps-7 text-xs text-muted-foreground">Waits until no agent is using your computer.</span>}
+      {action.type === "restart" && action.waiting && <span className="ps-7 text-xs text-muted-foreground">Waits until no agent is using your computer or waiting for it.</span>}
       {progress.type === "failed" && (
         <div role="alert" className="ps-7">
           <ErrorLine error={progress.error} />

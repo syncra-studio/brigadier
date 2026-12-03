@@ -10,6 +10,7 @@
 //! (fetch_windows.rs, start_windows.rs), and there are no grants: it's ready once the driver can
 //! reach UI Automation.
 
+mod cursor;
 mod fetch;
 #[cfg(windows)]
 mod fetch_windows;
@@ -19,13 +20,15 @@ mod start_windows;
 mod status;
 mod verbs;
 
+pub(crate) use cursor::cursor_switched;
+use cursor::{SHOW_CURSOR, sync_cursor};
 pub use fetch::started;
 pub(crate) use start::start_guard;
 use start::{launch, relaunch};
 pub(crate) use status::grants;
 
 pub(crate) use verbs::asks::{answered, ours};
-pub use verbs::{ANY, idle, turn_ended};
+pub use verbs::{ANY, idle, poked, shown, turn_ended};
 pub(crate) use verbs::{HELP, VERBS};
 
 use serde_json::{Value, json};
@@ -224,11 +227,47 @@ fn send(
             }
             Err(mpsc::RecvTimeoutError::Disconnected) => return Err(Fail::Unknown),
             Err(mpsc::RecvTimeoutError::Timeout) if Instant::now() < until && !cancel() => {}
+            // The caller went: the driver may still be at it, so its lease waits for the answer.
+            Err(_) if Instant::now() < until => {
+                UNANSWERED.with_borrow_mut(|u| u.push((id, until)));
+                return Err(Fail::Unknown);
+            }
             Err(_) => {
-                lock(&HUB.link).waiting.remove(&id);
+                give_up(id);
                 return Err(Fail::Unknown);
             }
         }
+    }
+}
+
+/// A call past its wait could still land later: its helper is ended, so the line can't move on
+/// under it.
+fn give_up(id: u64) {
+    let late = lock(&HUB.link).waiting.remove(&id).is_some();
+    if late {
+        stop_helper();
+    }
+}
+
+thread_local! {
+    /// The driver's last answer on this thread refused the background before any input [D909].
+    static BACKGROUND_ONLY: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// This thread's calls its caller left before their answer, and how long each may still take.
+    static UNANSWERED: std::cell::RefCell<Vec<(u64, Instant)>> = const { std::cell::RefCell::new(vec![]) };
+}
+
+/// Whether this thread's last driver call was refused as impossible in the background, nothing sent.
+pub(crate) fn background_only() -> bool {
+    BACKGROUND_ONLY.get()
+}
+
+/// Waits until the calls this thread left can no longer land: answered, or past their wait.
+pub(crate) fn settle() {
+    for (id, until) in UNANSWERED.take() {
+        while lock(&HUB.link).waiting.contains_key(&id) && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        give_up(id);
     }
 }
 
@@ -279,6 +318,8 @@ pub(crate) fn waited(
         .filter_map(|c| c["text"].as_str())
         .collect();
     let mut structured = result["structuredContent"].clone();
+    let only = result["isError"] == true && structured["code"] == "background_unavailable";
+    BACKGROUND_ONLY.set(only);
     if result["isError"] == true {
         return Ok(Err(text.join("\n")));
     }
@@ -364,49 +405,7 @@ pub(crate) fn on(data: &Path) -> bool {
     crate::settings::get(data, SETTING) == "true"
 }
 
-/// Cua's switch for one session's agent cursor.
-const SHOW_CURSOR: &str = "set_agent_cursor_enabled";
-
-fn cursor(data: &Path) -> bool {
-    crate::settings::get(data, CURSOR) == "true"
-}
-
-/// Show cursor was switched: the session using the computer now sees it at once [D956]. Never
-/// starts the helper for it.
-pub(crate) fn cursor_switched(data: &Path) {
-    let Some(me) = verbs::holder() else { return };
-    if !on(data) || !lock(&HUB.link).ready {
-        return;
-    }
-    let data = data.to_path_buf();
-    std::thread::spawn(move || sync_cursor(&data, &json!(me), &|| false));
-}
-
-/// Cua's cursor for `session` as Show cursor says [D956]. Cua's sessions forget a hidden cursor
-/// after 5 minutes idle, so a hide goes with each call; a show goes once, after a hide.
-fn sync_cursor(data: &Path, session: &Value, cancel: &dyn Fn() -> bool) {
-    let show = cursor(data);
-    let key = session.as_str().unwrap_or("").to_string();
-    {
-        let mut hidden = lock(&HUB.hidden);
-        match show {
-            true if !hidden.remove(&key) => return,
-            true => {}
-            false => {
-                hidden.insert(key);
-            }
-        }
-    }
-    let args = json!({"session": session, "enabled": show});
-    let _ = send(
-        "tools/call",
-        json!({"name": SHOW_CURSOR, "arguments": args}),
-        CALL_WAIT,
-        cancel,
-    );
-}
-
-/// Session `id` is using the computer now: it holds the lock [D907].
+/// Session `id` is using the computer now: its call has it [D907].
 pub fn holds(id: &str) -> bool {
     verbs::holder().as_deref() == Some(id)
 }

@@ -3,7 +3,8 @@
 // window keep the app running, out of the Dock until the window shows again. Windows' notification area has it too, and
 // closing hides there as well; on Linux closing quits, since a desktop without a tray host (GNOME without AppIndicator)
 // would leave no way back, and the work runs on in the daemon either way.
-// While an agent uses the computer, the icon wears a dot and the menu says who, with Stop and Open chat [D957].
+// While agents use the computer or wait in line for it, the icon wears a dot and the menu names each one's chat, with
+// Stop and Open chat [D907, D957].
 // While sessions need you, it wears the dot and their count, the Dock badge's (notices.ts).
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -39,7 +40,7 @@ let main: BrowserWindow | null = null;
 let quitting = false;
 let icons: { idle: Electron.NativeImage; using: Electron.NativeImage } | null = null;
 let running: { id: string; title: string }[] = [];
-let using: { id: string; chat: string; title: string } | null = null;
+let using: { id: string; chat: string; title: string; queued: boolean }[] = [];
 let needs = 0;
 
 const cut = (text: string) => {
@@ -61,20 +62,17 @@ function openSession(id: string): void {
 }
 
 function setMenu(): void {
-  if (icons) tray?.setImage(using || (needs > 0 && process.platform !== "win32") ? icons.using : icons.idle);
+  if (icons) tray?.setImage(using.length > 0 || (needs > 0 && process.platform !== "win32") ? icons.using : icons.idle);
   if (process.platform === "darwin") tray?.setTitle(needs > 0 ? String(needs) : "", { fontType: "monospacedDigit" });
-  const computer = using;
   tray?.setContextMenu(
     Menu.buildFromTemplate([
-      ...(computer
-        ? [
-            { label: cut(`Using your computer · ${computer.title}`), enabled: false },
-            // The page stops it, as the composer's Stop: the turn ends and lets the computer go [D907].
-            { label: "Stop", click: () => main?.webContents.send("computer-stop", computer.id) },
-            { label: "Open chat", click: () => openSession(computer.chat) },
-            { type: "separator" as const },
-          ]
-        : []),
+      ...using.flatMap((user) => [
+        { label: cut(`${user.queued ? "Waiting for your computer" : "Using your computer"} · ${user.title}`), enabled: false },
+        // The page stops it, as the composer's Stop: the turn ends and lets the computer go [D907].
+        { label: cut(`Stop “${user.title}”`), click: () => main?.webContents.send("computer-stop", user.id) },
+        { label: "Open chat", click: () => openSession(user.chat) },
+      ]),
+      ...(using.length > 0 ? [{ type: "separator" as const }] : []),
       { label: "Open Brigadier", click: showMain },
       { type: "separator" },
       ...(running.length === 0
@@ -98,7 +96,7 @@ export function serveTray(): void {
   app.on("activate", showMain);
   app.on("second-instance", showMain);
   ipcMain.on("running", (_event, sessions: typeof running) => ((running = sessions), setMenu()));
-  ipcMain.on("using-computer", (_event, holder: typeof using) => ((using = holder), setMenu()));
+  ipcMain.on("using-computer", (_event, users: typeof using) => ((using = users), setMenu()));
   ipcMain.on("badge", (_event, count: number) => ((needs = count), setMenu()));
   try {
     const icon = (name: string) => {
