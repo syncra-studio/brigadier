@@ -174,7 +174,11 @@ pub fn follow(data: &Path) -> io::Result<()> {
     let now = active()?;
     let (mut note, scheme, ac, dc) = record(data)?;
     if text(&scheme) == text(&now) {
-        return Ok(());
+        // A write that failed after the marker moved here, or one undone while held, is done again.
+        return match read(&now)? {
+            (0, 0) => Ok(()),
+            _ => write(&now, 0, 0),
+        };
     }
     write(&scheme, ac, dc)?;
     let (ac, dc) = read(&now)?;

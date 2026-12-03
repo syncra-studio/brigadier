@@ -273,6 +273,13 @@ impl Lid {
     /// the hold, its marker and guard, and is tried again after CHECK_EVERY. Let go at a `low`
     /// charge, the sleep it asked for is kept to tell the user.
     fn release(&mut self, data: &Path, low: Option<u32>) {
+        // A take that failed part way, or a failed recover, left its marker: still ours to restore.
+        if self.held.is_none() && marker(data).exists() {
+            self.held = Some(Held {
+                owned: true,
+                guard: None,
+            });
+        }
         let Some(held) = &mut self.held else {
             return;
         };
