@@ -30,6 +30,12 @@ pub(super) fn run(
             "Give 1 to 32 steps, each in quotes: brigadier computer run 'click \"Settings\"' 'type 5 \"hello\" --submit' 'wait \"hello\"'. A step is click, type, key, scroll, menu, drag, pick or wait.",
         ));
     }
+    // Each option once: the check and the step would read different ones.
+    if let Some(o) = steps.iter().find_map(|s| twice(s)) {
+        return Err(refuse(&format!(
+            "Not sent: a step gives {o} twice; give it once."
+        )));
+    }
     if let Some(v) = steps.iter().filter(|s| s[0] == "wait").find_map(|s| bad_for(s)) {
         return Err(refuse(&format!(
             "Not sent: a wait's --for takes seconds, more than 0 and at most 100, as --for 20, not {v}."
@@ -45,20 +51,34 @@ pub(super) fn run(
         super::engine::UNTIL.set(None);
         return done;
     }
-    if verbs.iter().any(|v| ["pick", "wait"].contains(v)) {
-        return Err(refuse(
-            "Not sent: pick and wait are steps on a page Brigadier reads in the background (an Electron app started with --remote-debugging-port=0). Here, read after the run.",
-        ));
-    }
     let was = lock(&SESSIONS).get(me).cloned().unwrap_or_default();
     // The whole run has the computer, its steps one after another [D907].
     let what = holder::doing(&was, format!("run of {} steps", steps.len()));
-    let _lease = holder::take(data, me, what, rows, here)?;
+    // Its wait in line ends at the run's own deadline, as a page run's does.
+    super::engine::UNTIL.set(Some(until));
+    let lease = holder::take(data, me, what, rows, here);
+    super::engine::UNTIL.set(None);
+    let _lease = lease?;
     holder::deadline(until);
     // Its own calls ahead of it in line may have read another window meanwhile.
     let mut s = lock(&SESSIONS).get(me).cloned().unwrap_or_default();
     if s.pid != 0 {
         asks::gate(data, me, s.pid, rows, here)?;
+    }
+    // A native sheet over a page is why its read went this way: it is answered first.
+    if verbs.iter().any(|v| ["pick", "wait"].contains(v)) {
+        let found = (s.window != 0)
+            .then(|| super::call(data, "get_window_state", super::window::state_args(&s, me), here).ok())
+            .flatten();
+        return Err(refuse(&match found.as_ref().and_then(super::page::sheet) {
+            Some((cover, _)) => {
+                // Its numbers are this read's now, as a read's would be.
+                super::window::learn(&mut s, found.as_ref().unwrap_or(&Value::Null));
+                lock(&SESSIONS).insert(me.to_string(), s);
+                format!("Not sent: {cover}")
+            }
+            None => "Not sent: pick and wait are steps on a page Brigadier reads in the background (an Electron app started with --remote-debugging-port=0). Here, read after the run.".into(),
+        }));
     }
     // A page the lane read is read again at the end, in its own numbers; it needs no baseline.
     if s.window != 0 && !s.snapshot.is_empty() && !super::lane::paged(&s) {
@@ -161,6 +181,11 @@ pub fn split(step: &str) -> Vec<String> {
     out
 }
 
+/// An option a step gives more than once.
+fn twice(step: &[String]) -> Option<&String> {
+    (step.iter().enumerate()).find_map(|(i, w)| (w.starts_with("--") && step[..i].contains(w)).then_some(w))
+}
+
 /// A wait step's `--for` that isn't a number of seconds in (0, 100], in words.
 fn bad_for(step: &[String]) -> Option<String> {
     let at = step.iter().position(|w| w == "--for")?;
@@ -178,6 +203,9 @@ mod tests {
         let bad = |s: &str| super::bad_for(&super::split(s));
         assert_eq!(bad("wait \"x\" --for 20"), None);
         assert_eq!(bad("wait \"x\""), None);
+        let twice = |s: &str| super::twice(&super::split(s)).cloned();
+        assert_eq!(twice("wait \"x\" --for 1 --for NaN").as_deref(), Some("--for"));
+        assert_eq!(twice("type 3 \"a\" --submit"), None);
         for v in ["banana", "NaN", "-1", "0", "101", "inf"] {
             assert!(bad(&format!("wait \"x\" --for {v}")).is_some(), "{v}");
         }

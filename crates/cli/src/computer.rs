@@ -224,15 +224,15 @@ fn send(
                 verbs::timed(&tool, start.elapsed().as_millis());
                 return Ok(a);
             }
-            Err(mpsc::RecvTimeoutError::Disconnected) => return Err(Fail::Unknown),
             Err(mpsc::RecvTimeoutError::Timeout) if Instant::now() < until && !cancel() => {}
-            // The caller went: the driver may still be at it, so its lease waits for the answer.
-            Err(_) if Instant::now() < until => {
-                UNANSWERED.with_borrow_mut(|u| u.push((id, until)));
-                return Err(Fail::Unknown);
-            }
-            Err(_) => {
-                give_up(id);
+            // Sent, unanswered, logged for its wait; a caller gone early leaves it to its lease.
+            Err(e) => {
+                verbs::timed(&tool, start.elapsed().as_millis());
+                if Instant::now() >= until {
+                    give_up(id);
+                } else if e == mpsc::RecvTimeoutError::Timeout {
+                    UNANSWERED.with_borrow_mut(|u| u.push((id, until)));
+                }
                 return Err(Fail::Unknown);
             }
         }

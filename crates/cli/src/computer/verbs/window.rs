@@ -388,6 +388,11 @@ pub(super) fn read(
         .unwrap_or("untitled");
     s.title = title.to_string();
     let total = found["total_element_count"].as_u64().unwrap_or(0);
+    // A native sheet or dialog comes first whatever the query, as a page's own dialog does.
+    #[cfg(not(windows))]
+    let sheet = super::page::sheet(&found);
+    #[cfg(not(windows))]
+    let tree = sheet.as_ref().map_or(tree, |s| s.1.as_str());
     // The window's content only: the menu bar's items drowned a page's rows [D2032].
     let menus_too = w.flags.contains("--menus");
     #[cfg(not(windows))]
@@ -414,6 +419,10 @@ pub(super) fn read(
             true => "\nNo menu item holds it.".to_string(),
             false => format!("\nThe menu bar:\n{}", items.join("\n")),
         });
+    }
+    #[cfg(not(windows))]
+    if let Some((cover, _)) = &sheet {
+        shown = format!("{cover}\n{shown}");
     }
     #[cfg(windows)]
     let shown = {

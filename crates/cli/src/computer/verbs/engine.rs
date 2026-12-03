@@ -4,7 +4,6 @@
 #![cfg_attr(windows, allow(dead_code))]
 
 use super::lane::{self, Snap, browser, on};
-use super::page::dialog;
 use super::window::state_args;
 use super::{SECURE, Sess, Words, call};
 use serde_json::{Value, json};
@@ -189,11 +188,26 @@ pub(super) fn run(
             start.elapsed().as_millis()
         );
     }
-    ctx.fresh(s, &mut cur);
-    if let Some(after) = part.and_then(|q| ctx.snap(s, json!({"query": q})).ok()) {
-        cur = after;
+    // The diff ends on the part the run began on, unless a dialog now covers the page.
+    match part.and_then(|q| lane::part(data, me, s, Some(&q), &left).ok()) {
+        Some(after) => cur = after,
+        None => ctx.fresh(s, &mut cur),
     }
-    let diff = steps::diff(&before, &cur, !s.secure.is_empty());
+    // A part against the whole reads as all changed: past the deadline the part can't be read.
+    let diff = match cur.part != before.part && cur.cover.is_none() {
+        true => "The page couldn't be read again as your read was before the run's 100 s ended: read the window before anything else.".to_string(),
+        false => steps::diff(&before, &cur, !s.secure.is_empty()),
+    };
+    // What covers the page comes first, as in a read: a native sheet or dialog before its own.
+    let diff = match &cur.cover {
+        Some(c) if !cur.alert => format!("{c}\n{diff}"),
+        _ => diff,
+    };
+    let over = call(data, "get_window_state", state_args(s, me), &left).ok();
+    let diff = match over.and_then(|f| sheet(s, &f)) {
+        Some(c) => format!("{c}\n{diff}"),
+        None => diff,
+    };
     // Numbers keep meaning the caller's last read: Cua orders controls anew after each action, and
     // a diff shows no whole order, so a number is refused once the page changed under it.
     format!(
@@ -238,10 +252,22 @@ impl Ctx<'_> {
         if self.until.saturating_duration_since(Instant::now()) < ACT {
             return Err("too little of the run's 100 s is left for it to end in them.".into());
         }
+        // Stop holds for each call that acts, its hover and its Return too: the driver checks it
+        // last just before it sends.
+        let here = || (self.stop)() && (self.here)();
+        if !here() {
+            return Err("Stopped.".into());
+        }
         crate::computer::BY.set(Some(self.until));
-        let done = browser(self.data, self.me, s, tool, on(s, args), self.here).map_err(|e| e.1);
+        let done = browser(self.data, self.me, s, tool, on(s, args), &here).map_err(|e| e.1);
         crate::computer::BY.set(None);
-        done
+        // Input a page took can't be called back: a call still unanswered at the end may yet land.
+        match done {
+            Err(e) if e.starts_with("Sent") && Instant::now() >= self.until => Err(
+                "Sent, but the run's 100 s ended before the page answered, so it may still take effect: read the window before anything else.".into(),
+            ),
+            d => d,
+        }
     }
 
     fn one(
@@ -252,20 +278,21 @@ impl Ctx<'_> {
         before: &Snap,
         stdin: &mut Option<String>,
     ) -> Out {
-        if st.verb == "wait" {
-            self.stale.set(false);
-            self.old.set(false);
-            return self.wait(s, st, cur, before);
-        }
         let named = st
             .pos
             .first()
             .is_some_and(|w| matches!(aim(w), Aim::Name(_)));
-        if self.old.get() && (named || !["click", "type", "scroll", "pick"].contains(&st.verb)) {
+        let wait = st.verb == "wait";
+        if !wait
+            && self.old.get()
+            && (named || !["click", "type", "scroll", "pick"].contains(&st.verb))
+        {
             self.stale.set(true);
             self.old.set(false);
         }
-        self.fresh(s, cur);
+        if !wait {
+            self.fresh(s, cur);
+        }
         // What covers the window, afresh: a native sheet or dialog, then the page's own.
         let found = match call(
             self.data,
@@ -288,12 +315,13 @@ impl Ctx<'_> {
             .filter(|e| e["subrole"] == SECURE)
             .filter_map(|e| e["element_index"].as_u64())
             .collect();
-        if dialog(&found) {
-            s.page = None;
-            return Out::No(format!(
-                "{}: a native sheet or dialog covers the window. Read it (`brigadier computer read`) and answer it first.",
-                st.verb
-            ));
+        if let Some(why) = sheet(s, &found) {
+            return Out::No(format!("{}: {why}", st.verb));
+        }
+        if wait {
+            self.stale.set(false);
+            self.old.set(false);
+            return self.wait(s, st, cur, before);
         }
         if cur.alert {
             return Out::No(cur.cover.clone().unwrap_or_default());
@@ -357,9 +385,11 @@ impl Ctx<'_> {
             _ => self.scroll(s, st, &c.r, &what, cur),
         };
         // The page after the step is the next one's, and the run's end; a click read it already.
+        // A part a query read is no step's page.
         self.stale.set(
             !["click", "pick", "type", "scroll"].contains(&st.verb)
-                || (st.verb == "pick" && st.pos.len() > 1),
+                || (st.verb == "pick" && st.pos.len() > 1)
+                || cur.part.is_some(),
         );
         out
     }
@@ -371,7 +401,8 @@ impl Ctx<'_> {
             Aim::Num(n) => {
                 let p = s.page.as_ref();
                 let live = p.is_some_and(|p| p.seen.is_some());
-                let Some(was) = p.and_then(|p| p.shown.get(n.wrapping_sub(1))).cloned() else {
+                let shown = p.map(|p| p.shown.clone()).unwrap_or_default();
+                let Some(was) = shown.get(n.wrapping_sub(1)).cloned() else {
                     return Err(Out::No(format!("[{n}] isn't in your last read: read again.")));
                 };
                 if super::holder::stale(self.me, s.pid) {
@@ -383,6 +414,14 @@ impl Ctx<'_> {
                 // Cua acts on a ref's node whatever it became, and its refs die at the next
                 // snapshot: the node, read alone, must still be the control so named.
                 let now = (live.then(|| self.snap(s, json!({"scope_ref": was.r})).ok())).flatten();
+                // An earlier step's read voided the refs: the page, read as the caller read it,
+                // must read the same, control for control, for its numbers to name their controls.
+                let q = s.query.clone();
+                let again = (!live).then(|| lane::part(self.data, self.me, s, q.as_deref(), self.here).ok());
+                if let Some(a) = again.flatten().filter(|a| steps::same(&a.ctls, &shown)) {
+                    *cur = a;
+                    return Ok(n - 1);
+                }
                 match now.and_then(|n| n.ctls.into_iter().find(|c| c.shape() == was.shape())) {
                     Some(c) if cur.ctls.get(n - 1).is_some_and(|k| k.shape() == c.shape()) => {
                         cur.ctls[n - 1].r = c.r;
@@ -429,6 +468,15 @@ impl Ctx<'_> {
             }
         }
     }
+}
+
+/// A native sheet or dialog over the window, with its rows: their numbers are accessibility's now,
+/// so its controls take a click, and the page's are void.
+fn sheet(s: &mut Sess, found: &Value) -> Option<String> {
+    let (cover, _) = super::page::sheet(found)?;
+    super::window::learn(s, found);
+    s.page = None;
+    Some(cover)
 }
 
 /// What covers the page and its controls, as a read shows them, or nothing.

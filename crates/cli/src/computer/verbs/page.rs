@@ -52,6 +52,37 @@ pub(super) fn dialog(found: &Value) -> bool {
         && has("AXButton", &|s| !BAR.contains(&s))
 }
 
+/// A native sheet or dialog over the window: what covers it, its own rows first, then the rest of
+/// the tree. A dialog window is all its own.
+pub(super) fn sheet(found: &Value) -> Option<(String, String)> {
+    if !dialog(found) {
+        return None;
+    }
+    let tree = found["tree_markdown"].as_str().unwrap_or("");
+    let lines: Vec<&str> = tree.lines().collect();
+    let indent = |l: &str| l.len() - l.trim_start().len();
+    // A row reads "- AXSheet" or, numbered, "- [86] AXSheet (open)".
+    let is_sheet = |l: &str| {
+        let r = l.trim_start().trim_start_matches("- ");
+        let r = r.strip_prefix('[').and_then(|r| r.split_once("] ")).map_or(r, |(_, r)| r);
+        r.starts_with("AXSheet")
+    };
+    let (own, rest) = match lines.iter().position(|l| is_sheet(l)) {
+        Some(i) => {
+            let end = (i + 1..lines.len())
+                .find(|&j| indent(lines[j]) <= indent(lines[i]))
+                .unwrap_or(lines.len());
+            let rest = [&lines[..i], &lines[end..]].concat();
+            (lines[i..end].join("\n"), rest.join("\n"))
+        }
+        None => (tree.to_string(), String::new()),
+    };
+    Some((
+        format!("A native sheet or dialog covers the window, first: answer it with its controls below.\n{own}"),
+        rest,
+    ))
+}
+
 #[cfg(windows)]
 pub(super) fn dialog(found: &Value) -> bool {
     found["window_id"].as_u64().is_some_and(roles::dialog)
@@ -110,4 +141,16 @@ pub(super) fn offscreen(
     }
     s.window = was;
     None
+}
+
+#[cfg(all(test, not(windows)))]
+mod tests {
+    #[test]
+    fn a_numbered_sheet_comes_first_with_its_own_rows() {
+        let tree = "- [0] AXWindow \"B\"\n  - [1] AXWebArea \"B\"\n    - [2] AXButton \"Home\"\n  - [86] AXSheet (open)\n    - [119] AXButton \"Cancel\"\n- [3] AXButton \"Tail\"";
+        let found = serde_json::json!({"tree_markdown": tree, "elements": [{"role": "AXSheet"}, {"role": "AXButton"}]});
+        let (cover, rest) = super::sheet(&found).unwrap();
+        assert!(cover.contains("Cancel") && !cover.contains("Home"), "{cover}");
+        assert!(rest.contains("Home") && rest.contains("Tail") && !rest.contains("Cancel"), "{rest}");
+    }
 }

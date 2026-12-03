@@ -26,6 +26,7 @@ menus; another profile's tabs show after `menu \"Window > <this window's profile
   run '<step>' '<step>' …        up to 32 actions in one call, each step a command above, pick or wait:
                                 run 'click \"Settings\"' 'type \"Message input\" \"hi\" --submit' 'wait \"hi\"'; a type step
                                 takes its text in quotes, else stdin; stops at the first that isn't done, then one diff
+                                run names no app: like each action, it acts in the window of your last read (read 4242 first)
   screenshot [--region X,Y,W,H] a picture of the window, 1280 px at most, or a part of it, saved in your session's
                                 folder; only its path comes back
 

@@ -50,7 +50,9 @@ impl Ctx<'_> {
         let confirmed = done["_text"]
             .as_str()
             .is_some_and(|t| t.contains("confirmed a target-state change"));
-        let after = self.snap(s, json!({}));
+        // The same kind of read as before it: a part a query read against the whole reads as changed.
+        let q = cur.part.clone();
+        let after = lane::part(self.data, self.me, s, q.as_deref(), self.here);
         let moved = after.as_ref().is_ok_and(|a| changed(cur, a));
         if let Ok(a) = &after {
             *cur = a.clone();
@@ -226,8 +228,18 @@ impl Ctx<'_> {
                 s.app
             ));
             // The front lane sends it with the app in front, once the user says yes.
-            return match super::super::front::key(self.data, self.me, s, key, no, self.here) {
+            // Its card may wait past the turn's end: then nothing is sent.
+            let here = || (self.stop)() && (self.here)();
+            // The accessibility read that checks a step in front voids the page's numbers: the
+            // window stays paged, its numbers the caller's read, still checked control by control.
+            let page = s.page.clone();
+            let sent = super::super::front::key(self.data, self.me, s, key, no, &here);
+            if page.is_some() {
+                s.page = page;
+            }
+            return match sent {
                 Ok(text) => Out::Sent(text.lines().next().unwrap_or("").to_string()),
+                Err(_) if !(self.here)() => Out::No("the run's 100 s were up.".into()),
                 Err(e) => Out::No(
                     e["error"]
                         .as_str()
@@ -401,12 +413,13 @@ fn inside(outline: &str, f: &lane::Ctl) -> String {
 }
 
 fn changed(a: &Snap, b: &Snap) -> bool {
-    let key = |s: &Snap| {
-        (s.ctls.iter())
-            .map(|c| format!("{} {} {:?} {}", c.role, c.name, c.value, c.states))
-            .collect::<Vec<_>>()
-    };
-    a.outline != b.outline || key(a) != key(b)
+    a.outline != b.outline || !same(&a.ctls, &b.ctls)
+}
+
+/// Whether two reads show the same controls, in order, each as it was.
+pub(super) fn same(a: &[lane::Ctl], b: &[lane::Ctl]) -> bool {
+    let key = |c: &lane::Ctl| format!("{} {} {:?} {}", c.role, c.name, c.value, c.states);
+    a.len() == b.len() && a.iter().zip(b).all(|(x, y)| key(x) == key(y))
 }
 
 /// The page's change over the run: controls come and gone, and text; by name, as numbers need a read.

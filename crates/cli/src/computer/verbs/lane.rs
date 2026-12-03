@@ -89,6 +89,8 @@ pub(super) struct Snap {
     pub(super) cover: Option<String>,
     /// A JavaScript dialog, which only the user answers: nothing is sent under it.
     pub(super) alert: bool,
+    /// The --query it read, when it holds only that part of the page.
+    pub(super) part: Option<String>,
 }
 
 impl Snap {
@@ -389,6 +391,7 @@ pub(super) fn snap(
             format!("The page shows a dialog, \"{d}\", first: answer it with its controls below.")
         }),
         alert: false,
+        part: extra["query"].as_str().map(String::from),
     })
 }
 
@@ -418,6 +421,22 @@ pub(super) fn show(s: &mut Sess, snap: &Snap) -> String {
     text
 }
 
+/// The page as a read takes it: the part `q` names, or the whole while a dialog covers it, as the
+/// part a query reads leaves the dialog out.
+pub(super) fn part(
+    data: &Path,
+    me: &str,
+    s: &mut Sess,
+    q: Option<&str>,
+    here: &dyn Fn() -> bool,
+) -> Result<Snap, String> {
+    let whole = snap(data, me, s, json!({}), here)?;
+    match q {
+        Some(q) if whole.cover.is_none() => snap(data, me, s, json!({"query": q}), here),
+        _ => Ok(whole),
+    }
+}
+
 /// The page of the session's window, its controls numbered, or why the lane can't reach it.
 pub(super) fn read(
     data: &Path,
@@ -425,14 +444,10 @@ pub(super) fn read(
     s: &mut Sess,
     here: &dyn Fn() -> bool,
 ) -> Result<String, String> {
-    // A dialog comes first whatever the query: the part a query reads leaves it out.
-    let mut got = snap(data, me, s, json!({}), here);
-    match (&s.query, &got) {
-        (Some(q), Ok(g)) if g.cover.is_none() => {
-            let q = json!({"query": q});
-            got = snap(data, me, s, q, here);
-        }
-        _ => s.query = None,
+    let q = s.query.clone();
+    let got = part(data, me, s, q.as_deref(), here);
+    if !matches!(&got, Ok(g) if g.part.is_some()) {
+        s.query = None;
     }
     match got {
         Ok(snap) => Ok(show(s, &snap)),

@@ -334,6 +334,10 @@ fn ask(
         c.waiting -= 1;
     }
     drop(f);
+    // The turn ended while the card was up: a yes stays the chat's, but this call sends nothing.
+    if !here() {
+        return Err(refuse("Stopped."));
+    }
     let Some(yes) = answer else {
         return Err(crate::cards::waiting(
             &question,
