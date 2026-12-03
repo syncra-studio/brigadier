@@ -281,12 +281,12 @@ pub fn paths_in(
     json!({"ok": true, "found": found})
 }
 
-#[cfg(test)]
+// Its one test links files as Unix does: elsewhere the module would hold only an unused import.
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
 
     #[test]
-    #[cfg(unix)]
     fn dots_after_a_link_read_as_the_disk_and_a_dotted_name_is_the_roots_own() {
         let top = std::env::temp_dir().join(format!("brigadier-paths-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&top);
