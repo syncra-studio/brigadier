@@ -28,7 +28,7 @@ import { barIcon, DeskLabel } from "../desk";
 import { Connecting, Loader } from "../Loader";
 import { DialogButton } from "../Button";
 import type { Mac } from "../../modules/link";
-import { namesOf, type Status, useStanding } from "../macs/Macs";
+import { type Status, useNames, useStanding } from "../macs/Macs";
 import { setView, view } from "./view";
 import { Fold, ProjectRow, SessionRow, st } from "./rows";
 
@@ -80,7 +80,7 @@ export function Sessions({ onOpen, onFork, onNew, onChat, paired, onConnect }: {
   // Each connected computer's queue lays its actions over its rows, and waits on its own rows, whichever are shown.
   const all = useSyncExternalStore(computers.subscribe, computers.get);
   // The drawer's names: two of one name get "2" [D166].
-  const names = namesOf(paired?.macs ?? []);
+  const names = useNames(paired?.macs ?? []);
   const connected = pcs.map((each) => each.pk).join();
   const [, redraw] = useReducer((n: number) => n + 1, 0);
   useEffect(() => {

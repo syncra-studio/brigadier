@@ -4,7 +4,9 @@
 import { useSyncExternalStore } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import { current, nearly, pausedLine, REACH_WORDS, used } from "../../../app/shared/away";
+import { store } from "../../../app/shared/store";
 import { CONNECTION_WORDS, sentAt } from "../../../app/shared/words";
+import { askText } from "../ask";
 import type { Mac } from "../../modules/link";
 import { macNow, way, ways } from "../link";
 import { Card } from "../kit";
@@ -27,15 +29,34 @@ const said = (s: Status, name: string) =>
  * after it in the order they were paired, the same in the drawer, the title and here [phone-polish D29].
  */
 export function namesOf(list: { pk: string; name: string }[]): Record<string, string> {
+  const own = renamed.get();
+  list = list.map((each) => ({ pk: each.pk, name: own[each.pk] ?? each.name }));
   const seen: Record<string, number> = {};
   const total = (name: string) => list.filter((each) => each.name === name).length;
   return Object.fromEntries(list.map((each) => [each.pk, total(each.name) > 1 ? `${each.name} ${(seen[each.name] = (seen[each.name] ?? 0) + 1)}` : each.name]));
 }
 
+/** The phone's own names for its computers, by key, kept across launches; the computer's own stays as it is [D23]. */
+const renamed = store<Record<string, string>>(JSON.parse(localStorage.getItem("computer-names") ?? "{}"));
+
+/** `namesOf`, drawn again when one is renamed. */
+export const useNames = (list: { pk: string; name: string }[]) => (useSyncExternalStore(renamed.subscribe, renamed.get), namesOf(list));
+
+/** Asks for a new name for computer `pk`; an empty one goes back to the computer's own. */
+export function renameComputer(pk: string, shown: string) {
+  void askText("Rename computer", shown, { message: "Only this iPhone uses this name.", confirm: "Rename" }).then((typed) => {
+    if (typed === null) return;
+    const { [pk]: _, ...next } = renamed.get();
+    if (typed.trim()) next[pk] = typed.trim();
+    localStorage.setItem("computer-names", JSON.stringify(next));
+    renamed.set(next);
+  });
+}
+
 /** How a paired computer stands, in one line: Connected · Wi-Fi, Connecting…, Offline · last online …, or what went wrong. */
 export function useStanding() {
   const routes = useSyncExternalStore(ways.subscribe, ways.get);
-  return (s: Status, mac: Mac) => (s === "connected" && routes[mac.pk]?.via ? `${CONNECTION_WORDS.ready} · ${REACH_WORDS.routeNames[routes[mac.pk].via!]}` : said(s, mac.name));
+  return (s: Status, mac: Mac) => (s === "connected" && routes[mac.pk]?.via ? `${CONNECTION_WORDS.ready} · ${REACH_WORDS.routeNames[routes[mac.pk].via!]}` : said(s, renamed.get()[mac.pk] ?? mac.name));
 }
 
 /** The relay use of the computer in front, only while it is on the relay; changed only on the computer [D11, D18]. */

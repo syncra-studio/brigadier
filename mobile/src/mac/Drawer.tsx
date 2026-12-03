@@ -17,7 +17,7 @@ import { Foot } from "./Foot";
 import type { Mac } from "../../modules/link";
 import { chatAsk, notesAsk, settingsAsk, showing } from "../lists/Sessions";
 import { prPage } from "../prs/open";
-import { namesOf, RelayUse, type Status, useStanding } from "../macs/Macs";
+import { RelayUse, renameComputer, type Status, useNames, useStanding } from "../macs/Macs";
 import { focus, macNow } from "../link";
 import { color } from "../theme";
 
@@ -38,7 +38,7 @@ export function Drawer({ navigation, paired, onConnect, onForget, onAdd }: Drawe
   const w = drawerWidth(useWindowDimensions().width);
   const pc = useSyncExternalStore(showing.subscribe, showing.get);
   const line = useStanding();
-  const names = namesOf(paired.macs);
+  const names = useNames(paired.macs);
   // On the tap's frame, one native step: the list's rows that leave fade as the rest close up over them, those that
   // come fade in as the rest open, and the grown line moves to the new front row. scaleY showed rows' swipe actions.
   const pick = (key: string) => {
@@ -76,6 +76,7 @@ export function Drawer({ navigation, paired, onConnect, onForget, onAdd }: Drawe
                 again={again}
                 onPress={() => (s === "connected" ? pick(mac.pk) : again ? onConnect(mac) : undefined)}
                 onConnect={() => onConnect(mac)}
+                onRename={() => renameComputer(mac.pk, names[mac.pk]!)}
                 onForget={() => onForget(mac)}
                 grown={mac.pk === front?.pk ? <Foot pk={mac.pk} open={open} away={away} /> : undefined}
               />

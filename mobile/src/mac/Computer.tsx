@@ -39,10 +39,11 @@ export function RouteLine({ dot, line, lines = 1 }: { dot: string; line: string;
 }
 
 /** A computer's row: a tap picks it (or tries it again). All computers has no `onForget`, so no menu. */
-export function ComputerCard({ name, kind, line, dot, width, lit, again, onPress, onConnect, onForget, grown }: { name: string; kind?: Kind; line: string; dot: string; width: number; lit: boolean; again: boolean; onPress: () => void; onConnect?: () => void; onForget?: () => void; grown?: ReactNode }) {
+export function ComputerCard({ name, kind, line, dot, width, lit, again, onPress, onConnect, onRename, onForget, grown }: { name: string; kind?: Kind; line: string; dot: string; width: number; lit: boolean; again: boolean; onPress: () => void; onConnect?: () => void; onRename?: () => void; onForget?: () => void; grown?: ReactNode }) {
   const actions = onForget ? (
     <>
       {again && onConnect ? <UIButton onPress={onConnect}><DeskLabel title="Try again" icon="Reload" /></UIButton> : null}
+      {onRename ? <UIButton onPress={onRename}><DeskLabel title="Rename" icon="Pencil" /></UIButton> : null}
       <UIButton role="destructive" onPress={onForget}><DeskLabel title="Forget this computer" icon="Trash" /></UIButton>
     </>
   ) : null;
@@ -55,8 +56,8 @@ export function ComputerCard({ name, kind, line, dot, width, lit, again, onPress
         accessibilityState={{ selected: lit }}
         accessibilityLabel={`${name}, ${line}`}
         accessibilityHint={again ? "Try again" : undefined}
-        accessibilityActions={onForget ? [{ name: "forget", label: "Forget this computer" }] : undefined}
-        onAccessibilityAction={onForget}
+        accessibilityActions={onForget ? [...(onRename ? [{ name: "rename", label: "Rename" }] : []), { name: "forget", label: "Forget this computer" }] : undefined}
+        onAccessibilityAction={(e) => (e.nativeEvent.actionName === "rename" ? onRename : onForget)?.()}
         onPress={onPress}
         // No press highlight: the ring and the grown line change on the tap, and a dim would read as a flash [D135].
         style={c.row}

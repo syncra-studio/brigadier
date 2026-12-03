@@ -11,7 +11,7 @@ import { Archive, SidebarError } from "../../../app/ui/src/icons";
 import { Spin } from "../compose/motion";
 import { Sessions, showing } from "../lists/Sessions";
 import { ProjectBadge } from "../lists/rows";
-import { namesOf } from "../macs/Macs";
+import { useNames } from "../macs/Macs";
 import type { Mac } from "../../modules/link";
 import { Drawer, drawerWidth, type Paired, Pushed } from "./Drawer";
 import { rewindsOf } from "../sheets/Sheets";
@@ -47,7 +47,7 @@ export function MacScreens({ name, paired, onConnect, onForget, onAdd, open }: {
   const { width } = useWindowDimensions();
   // What the list shows, its large heading: one computer's name, or All computers once there are several [phone-polish D30, D31, D55].
   const pc = useSyncExternalStore(showing.subscribe, showing.get);
-  const names = namesOf(paired.macs);
+  const names = useNames(paired.macs);
   const named = pc !== "all" ? (names[pc] ?? name) : paired.macs.length > 1 ? `All computers` : (names[paired.macs[0]?.pk ?? ""] ?? name);
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
