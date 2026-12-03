@@ -1,9 +1,9 @@
 // The open thread's sheets, one at a time: from the header's ⋯ (changes, files, notes, terminal, background, plan, pull
-// requests, sources), a message's Edit (rewind to it) or an answer's Fork [D66], a `!` command's row (its output), a reply's file
+// requests, sources, tabs), a message's Edit (rewind to it) or an answer's Fork [D66], a `!` command's row (its output), a reply's file
 // (it, read only) or a mockup's row (its tab, read only). A held message selects its
 // text, so nothing hangs on that.
 import { useState, useSyncExternalStore } from "react";
-import { Alert, Dimensions } from "react-native";
+import { Alert } from "react-native";
 import type { Frame } from "../../../app/shared/client";
 import type { Draft } from "../../../app/shared/draft";
 import { failure } from "../../../app/shared/session/run";
@@ -17,7 +17,7 @@ import { Clock } from "../../../app/ui/src/landing/icons";
 import { Fork } from "../fork/Fork";
 import { thread } from "../mac/mac";
 import { macNow } from "../link";
-import { type Power, refusal, terminalArgs, terminalStart } from "../powers/powers";
+import { type Power, refusal } from "../powers/powers";
 import { lostRewinds, Rewind } from "../rewind/Rewind";
 import { Background } from "./Background";
 import { Changes, FileSheet } from "./Changes";
@@ -25,7 +25,7 @@ import { Files } from "./Files";
 import { Mockup } from "./Mockup";
 import { Notes } from "./Notes";
 import { Plan } from "./Plan";
-import { SitePreview, Sites } from "./Site";
+import { openTerminal, Tabs } from "./Tabs";
 import { AttachPr, CreatePr, Prs, PrView } from "./Prs";
 import { MenuItem, MenuLabel, MenuSheet, SheetFlow } from "./Sheet";
 import { ShellOutput } from "./Shell";
@@ -34,7 +34,7 @@ import { Workers } from "../workers/Workers";
 import { TeamGlyph } from "../../../app/ui/src/icons/worker-glyphs";
 import { Search } from "../../../app/ui/src/icons/tab";
 import { finding } from "../thread/Find";
-import { phoneSize, TerminalScreen, Terminals } from "./Terminal";
+import { TerminalScreen, Terminals } from "./Terminal";
 
 import { type Open, sheet } from "./open";
 import { Live } from "../browser/Live";
@@ -96,7 +96,7 @@ function SessionMenu({ id, rewinds }: { id: string; rewinds: boolean }) {
           <MenuItem icon={<StickyNote className={ICON} />} title="Notes" onPress={() => go({ kind: "notes" })} />
           <MenuItem icon={<Dock className={ICON} />} title={TERMINAL_WORDS.name} onPress={() => go({ kind: "terminals" })} />
           <MenuItem icon={<Clock className={ICON} />} title="Background" onPress={() => go({ kind: "background" })} />
-          <MenuItem icon={<Globe className={ICON} />} title="Browser" onPress={() => go({ kind: "sites" })} />
+          <MenuItem icon={<Globe className={ICON} />} title="Tabs" onPress={() => go({ kind: "tabs" })} />
           <MenuItem icon={<Tasks className={ICON} />} title="Plan" onPress={() => go({ kind: "plan" })} />
           <MenuItem icon={<PullRequestOpen className={ICON} />} title="Pull requests" onPress={() => go({ kind: "prs" })} />
           <MenuItem icon={<Link className={ICON} />} title="Sources" onPress={() => go({ kind: "sources" })} />
@@ -145,14 +145,7 @@ export function Sheets({ id, onOpen }: { id: string; onOpen: (id: string, title:
           <Terminals
             id={id}
             onClose={close}
-            onOpen={(tab) => {
-              const size = phoneSize(Dimensions.get("window"));
-              void signed(terminalArgs(id, tab.id, size, tab.fresh)).then((reply) => {
-                if (!reply.ok) return Alert.alert("Couldn't open the terminal", refusal(reply));
-                // A new tab is granted as it is made: its shell then starts unsigned, in the terminal's sheet, which gives the grant up if left first.
-                sheet.set({ id, kind: "terminal", tab: tab.id, name: tab.name, start: tab.fresh ? terminalStart(id, tab.id, size) : undefined });
-              });
-            }}
+            onOpen={(tab) => openTerminal(id, tab)}
           />
         </SheetFlow>
       );
@@ -162,12 +155,10 @@ export function Sheets({ id, onOpen }: { id: string; onOpen: (id: string, title:
       return <Background id={id} onClose={close} />;
     case "plan":
       return <Plan id={id} onClose={close} />;
-    case "sites":
-      return <Sites id={id} onClose={close} onPick={(url) => sheet.set({ id, kind: "site", url, list: true })} onWatch={(tab) => sheet.set({ id, kind: "screen", tab })} />;
+    case "tabs":
+      return <Tabs id={id} onClose={close} />;
     case "screen":
-      return <Live key={open.tab} id={id} tab={open.tab} onBack={() => sheet.set({ id, kind: "sites" })} onClose={close} />;
-    case "site":
-      return <SitePreview key={open.url} id={id} url={open.url} onClose={open.list ? () => sheet.set({ id, kind: "sites" }) : close} />;
+      return <Live key={open.tab} id={id} tab={open.tab} onBack={() => sheet.set({ id, kind: "tabs" })} onClose={close} />;
     case "shell":
       return <ShellOutput key={open.cmd} id={id} cmd={open.cmd} command={open.command} onClose={close} />;
     case "rewind":

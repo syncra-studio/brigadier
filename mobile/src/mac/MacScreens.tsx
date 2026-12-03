@@ -202,7 +202,7 @@ const SHEETS = [
   ["Notes", "StickyNote", "notes"],
   [TERMINAL_WORDS.name, "Dock", "terminals"],
   ["Background", "Clock", "background"],
-  ["Browser", "Globe", "sites"],
+  ["Tabs", "Globe", "tabs"],
   ["Plan", "Tasks", "plan"],
   ["Pull requests", "PullRequestOpen", "prs"],
   ["Sources", "Link", "sources"],

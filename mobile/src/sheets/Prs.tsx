@@ -4,7 +4,7 @@
 // message whole before it's confirmed: it publishes to GitHub as written, so the Mac's message writer isn't asked. A chat on its
 // base needs a new branch first, whose own remote may be another repository: that one is made on the Mac.
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { StyleSheet, Text, View } from "react-native";
+import { Linking, StyleSheet, Text, View } from "react-native";
 import { pastedRef, PR_WORDS, STATE_WORDS } from "../../../app/shared/prs";
 import { ago, type Pr } from "../../../app/shared/rows";
 import { failure } from "../../../app/shared/session/run";
@@ -80,7 +80,7 @@ export function PrView({ id, pr, onClose }: { id: string; pr: Pr; onClose: () =>
     {!target ? <ErrorLine error="This pull request has no address to read it by." xs /> : asking ? <AskPr pr={asking} session={id} onCancel={() => setAsking(null)} onOpen={(chat, title) => {
       sheet.set(null);
       if (chat !== id) prChat.set({ id: chat, title });
-    }} /> : <PrDetail id={id} target={target} onUrl={(url) => sheet.set({ id, kind: "site", url })} onAsk={setAsking} onDetached={onClose} />}
+    }} /> : <PrDetail id={id} target={target} onUrl={(url) => void Linking.openURL(url)} onAsk={setAsking} onDetached={onClose} />}
   </Sheet>;
 }
 

@@ -6,7 +6,7 @@
 // And a file a reply names or Files opens, read whole (FileSheet, FileBody), as the desktop's preview tab.
 import { Skeleton, Spinning } from "../Loader";
 import { useEffect, useState } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Linking, Pressable, StyleSheet, Text, View } from "react-native";
 import { failure } from "../../../app/shared/session/run";
 import { couldntReadDiff, NO_TURN_WORDS, plural, REVIEW_WORDS } from "../../../app/shared/words";
 import { Branch, ChevronLeft } from "../../../app/ui/src/icons";
@@ -85,7 +85,7 @@ export function Changes({ id, file: opened, scope: first, onClose }: { id: strin
   return (
     // One sheet throughout, its file's diff in place of the list: a sheet can't give way to another as it goes.
     <Sheet title="Changes" onClose={onClose}>
-      <Branches id={id} onChanged={() => setReads((n) => n + 1)} onCompare={(url) => openSheet.set({ id, kind: "site", url })} />
+      <Branches id={id} onChanged={() => setReads((n) => n + 1)} onCompare={(url) => void Linking.openURL(url)} />
       {prSource ? <>
         <Select label="Pull request" value={sourcePr?.ref ?? ""} options={[{ value: "", label: "Choose a pull request" }, ...prs.map((pr) => ({ value: pr.ref, label: `#${pr.number} ${pr.head} → ${pr.base}` }))]} onChange={(ref) => setSourcePr(prs.find((pr) => pr.ref === ref) ?? null)} />
         {sourcePr ? <PrFiles key={sourcePr.ref} id={id} target={sourcePr.ref} toAgent /> : <Text style={sheet.muted}>{prs.length ? "Choose a pull request to review its files." : "No open pull requests."}</Text>}

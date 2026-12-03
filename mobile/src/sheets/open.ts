@@ -11,8 +11,7 @@ export type Open =
   | { kind: "file"; path: string; shut?: boolean }
   | { kind: "notes"; note?: string }
   | { kind: "files"; file?: string; mac?: string }
-  | { kind: "background" | "plan" | "sites" }
-  | { kind: "site"; url: string; list?: boolean }
+  | { kind: "background" | "plan" | "tabs" }
   | { kind: "screen"; tab: string }
   | { kind: "shell"; cmd: string; command: string }
   | { kind: "terminals" }

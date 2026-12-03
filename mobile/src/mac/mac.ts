@@ -235,7 +235,9 @@ function applyThread(frame: Frame) {
   // No island here: the phone holds its newest rows. Applied before its number is taken, as the list's.
   const session = applyThreadFrame(open.session, frame, open.session.before ?? null, null);
   threadN = frame.n;
-  thread.set({ ...open, session: frame.mockups ? { ...session, mockups: frame.mockups as Session["mockups"] } : session });
+  const mockups = frame.mockups ? { mockups: frame.mockups as Session["mockups"] } : {};
+  const tabs = frame.tabs ? { tabs: frame.tabs as Session["tabs"] } : {};
+  thread.set({ ...open, session: { ...session, ...mockups, ...tabs } });
 }
 
 /** The live rows the lists show: not closed (archived, or a delete under way or left unfinished: the Archived dock's), not a note's side chat, not a worker (those sit in their lead's thread). */

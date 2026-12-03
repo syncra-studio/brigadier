@@ -1,7 +1,7 @@
 // The drawer's cross-project PR inbox uses the desktop's searches, scopes and cursors, one computer at a time.
 import { Skeleton, Spinning } from "../Loader";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { ScrollView, Text, View } from "react-native";
+import { Linking, ScrollView, Text, View } from "react-native";
 import { useHeaderHeight } from "@react-navigation/elements";
 import type { PullRequest } from "../../../app/shared/pull-requests";
 import type { PrRow } from "../../../app/shared/pull-requests";
@@ -16,7 +16,6 @@ import { Line, st } from "../sheets/Sheet";
 import { ErrorLine } from "../thread/rows/parts";
 import { AskPr } from "./Ask";
 import { PrDetail } from "./Detail";
-import { Browser } from "../browser/Browser";
 import { Action, Field } from "./parts";
 import { Reload } from "../../../app/ui/src/icons/review";
 import { pins } from "./pins";
@@ -56,7 +55,6 @@ function InboxBody({ pc, onChat }: { pc: string; onChat: (id: string, title: str
   const [busy, setBusy] = useState(false);
   const [tick, setTick] = useState(0);
   const [target, setTarget] = useState<string | null>(null);
-  const [url, setUrl] = useState<string | null>(null);
   const [asking, setAsking] = useState<PullRequest | null>(null);
   const savedPins = useSyncExternalStore(pins.subscribe, pins.get)[pc] ?? [];
   const serial = useRef(0);
@@ -104,11 +102,10 @@ function InboxBody({ pc, onChat }: { pc: string; onChat: (id: string, title: str
     seen.add(pr.ref);
     return <Line key={pr.ref} onPressIn={() => void run(["host", "@", "view", pr.ref])} onPress={() => setTarget(pr.ref)} end={<Text style={st.muted}>{pr.draft ? "Draft" : pr.state}</Text>}><Text style={st.lineText}>{pr.title}</Text><Text style={st.note}>{pr.ref} · {pr.author ?? ""}{pr.checks ? ` · Checks ${pr.checks}` : ""}</Text></Line>;
   };
-  if (url) return <Browser id="@" url={url} onClose={() => setUrl(null)} />;
   if (asking) return <AskPr pr={asking} onOpen={onChat} onCancel={() => setAsking(null)} />;
   if (target) return <>
     <Action title="All pull requests" onPress={() => setTarget(null)} />
-    <PrDetail key={target} id="@" target={target} onUrl={setUrl} onAsk={setAsking} />
+    <PrDetail key={target} id="@" target={target} onUrl={(url) => void Linking.openURL(url)} onAsk={setAsking} />
   </>;
   return <>
     <Segmented label="Pull request state" value={state} options={[{ value: "open", label: "Open" }, { value: "closed", label: "Closed" }]} onChange={pickState} />

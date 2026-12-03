@@ -72,7 +72,7 @@ export function loadComputers() {
 }
 
 /** `-screen <one>` of P4a's: New chat, the thread's ⋯ menu, or one of its sheets, on canned replies. */
-export const SHEETS = ["start", "menu", "changes", "files", "file", "mac-files", "background", "shell-output", "plan", "fork", "rewind", "sites", "workers"];
+export const SHEETS = ["start", "menu", "changes", "files", "file", "mac-files", "background", "shell-output", "plan", "fork", "rewind", "tabs", "workers"];
 const BEFORE = "import { login } from './auth';\n\ntest('logs in', async () => {\n  const user = await login('a@b.c', 'pw');\n  expect(user).toBeTruthy();\n});\n";
 const AFTER = "import { login } from './auth';\n\ntest('logs in', async () => {\n  const user = await login('a@b.c', 'secret');\n  expect(user.id).toBe('u1');\n  expect(user.name).toBe('Ada');\n});\n";
 const FILE = { path: "src/auth/login.test.ts", from: null, status: "modified", insertions: 3, deletions: 2 };
@@ -128,7 +128,17 @@ export function loadSheets(screen: string) {
   if (screen === "mac-files") sheet.set({ ...at, kind: "files", mac: "~" });
   if (screen === "background") sheet.set({ ...at, kind: "background" });
   if (screen === "shell-output") sheet.set({ ...at, kind: "shell", cmd: "c-sh2", command: "pnpm test" });
-  if (screen === "sites") sheet.set({ ...at, kind: "sites" });
+  if (screen === "tabs") {
+    // s1's tabs on the computer, as Rust pushes them with its thread.
+    const now = thread.get()!;
+    const tab = (id: string, kind: string, target?: string, driver?: string, at?: number) => ({ id, kind, target, driver, at });
+    const tabs = {
+      open: [tab("b1", "browser", "http://localhost:5173/login", "s1"), tab("m1", "mockup", "w9"), tab("t1", "terminal"), tab("t2", "terminal"), tab("p1", "pr", "12"), tab("f1", "file", "src/auth/login.test.ts"), tab("d1", "device")],
+      closed: [tab("b2", "browser", "http://localhost:5173/signup-with-a-much-longer-path?next=/settings", undefined, Date.now() - 2 * 60_000)],
+    };
+    if (now.session) thread.set({ ...now, session: { ...now.session, approvals: [], questions: [], tabs } });
+    sheet.set({ ...at, kind: "tabs" });
+  }
   if (screen === "workers") {
     // No card in the composer's place, so it shows when the sheet goes.
     const now = thread.get()!;

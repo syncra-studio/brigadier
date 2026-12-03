@@ -30,7 +30,13 @@ export type Session = {
   rewind?: string[];
   /** The mockups this session shows, whole, as Rust keeps them; a frame's own `mockups` replaces them [mockup-rebuild D7]. */
   mockups?: Mockup[];
+  /** Its tabs on the computer, as Rust lists them for the phone; a frame's own `tabs` replaces them. */
+  tabs?: { open: SessionTab[]; closed: SessionTab[] };
 };
+
+/** One tab of a session on the computer: `target` what it shows (an address, a path, a worker), `driver` the agent's
+ *  session working it, `at` when a closed one closed. */
+export type SessionTab = { id: string; kind: string; target?: string | null; driver?: string | null; at?: number };
 
 /** Rust owns the reached steps, their order, state and placement; the UI writes their words. */
 export type Setup = {
