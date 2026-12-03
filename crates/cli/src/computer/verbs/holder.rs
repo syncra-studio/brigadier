@@ -233,7 +233,10 @@ fn words(s: &Sess, step: &str) -> String {
     let name = (rest.first())
         .and_then(|r| r.trim_matches(['[', ']']).parse::<u64>().ok())
         .and_then(|n| match (&s.page, super::lane::paged(s)) {
-            (Some(p), true) => p.shown.get((n as usize).wrapping_sub(1)).map(|c| c.name.clone()),
+            (Some(p), true) => p
+                .shown
+                .get((n as usize).wrapping_sub(1))
+                .map(|c| c.name.clone()),
             _ => (s.controls.iter().find(|c| c.n == n).map(|c| c.name.clone()))
                 .or_else(|| s.items.get(&n).cloned()),
         })
