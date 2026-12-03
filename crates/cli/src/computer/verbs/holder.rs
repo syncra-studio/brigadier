@@ -244,10 +244,12 @@ pub(super) fn step(
     UNTIL.set(Some(until));
     let go = held(me, here).is_ok() && pick_up(data, me, rows, here).is_ok();
     // Its verb and target only, a name's spaces kept as one word: a typed text is never said.
-    let target = words
-        .get(1)
-        .map_or(String::new(), |t| t.replace(' ', "\u{a0}"));
-    let d = doing(s, format!("{} {target}", words[0]));
+    // `wait gone "X"` and `wait enabled "X"` wait for X, their second word.
+    let kind = words[0] == "wait" && words.len() > 2 && ["gone", "enabled"].contains(&&*words[1]);
+    let target: Vec<String> = (words.iter().skip(1).take(1 + kind as usize))
+        .map(|t| t.replace(' ', "\u{a0}"))
+        .collect();
+    let d = doing(s, format!("{} {}", words[0], target.join(" ")));
     if let Some(n) = lock(&LINE).now.as_mut().filter(|n| go && n.1 == me) {
         n.2 = d;
     }

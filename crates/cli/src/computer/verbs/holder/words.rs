@@ -29,7 +29,11 @@ fn words(s: &Sess, step: &str) -> String {
         "scroll" => format!("scrolling{name}"),
         "drag" => "dragging".into(),
         "pick" => format!("picking{name}"),
-        "wait" => format!("waiting for{name}"),
+        "wait" => match rest[..] {
+            ["gone", n] => format!("waiting for {n} to go"),
+            ["enabled", n] => format!("waiting for {n} to be enabled"),
+            _ => format!("waiting for{name}"),
+        },
         "key" => format!("pressing {}", rest.join(" ")),
         "menu" => format!("choosing {}", rest.join(" ")),
         "read" => "reading the window".into(),
@@ -81,4 +85,17 @@ pub(in super::super) fn naming(s: &Sess, mut d: Doing, w: &Words) -> Doing {
         d.path = pid.map_or(String::new(), path_of);
     }
     d
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_wait_names_what_it_waits_for() {
+        let s = Sess::default();
+        assert_eq!(words(&s, "wait gone Loading"), "waiting for Loading to go");
+        assert_eq!(words(&s, "wait enabled Send"), "waiting for Send to be enabled");
+        assert_eq!(words(&s, "wait gone"), "waiting for gone");
+    }
 }
