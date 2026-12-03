@@ -106,12 +106,12 @@ function SidebarMark({ mark, label, done }: { mark: Row["mark"]; label: string; 
 }
 
 /** A project's row, the desktop's ProjectRow: its badge, its name, a dot while folded over a session that needs you, and its New session; held, the desktop's project menu. */
-export function ProjectRow({ project, open, dot, onToggle, onNew, menu }: { project: Project; open: boolean; dot: boolean; onToggle: () => void; onNew: () => void; menu?: Choice[] }) {
+export function ProjectRow({ project, computer, open, dot, onToggle, onNew, menu }: { project: Project; computer?: string; open: boolean; dot: boolean; onToggle: () => void; onNew: () => void; menu?: Choice[] }) {
   const line = (
     <View>
-      <Pressable accessibilityRole="button" accessibilityLabel={project.name} accessibilityState={{ expanded: open }} onPress={onToggle} style={({ pressed }) => [st.row, st.indent, st.projectRow, pressed && st.pressed]}>
+      <Pressable accessibilityRole="button" accessibilityLabel={computer ? `${project.name}, ${computer}` : project.name} accessibilityState={{ expanded: open }} onPress={onToggle} style={({ pressed }) => [st.row, st.indent, st.projectRow, pressed && st.pressed]}>
         {/* The desktop's project row: its badge, its name, no chevron; a tap folds it [D51]. */}
-        <Text style={st.title} numberOfLines={1}>{project.name}</Text>
+        <Text style={st.title} numberOfLines={1}>{project.name}{computer ? <Text style={st.computer}>{` · ${computer}`}</Text> : null}</Text>
         <View style={{ flex: 1 }} />
         {dot && <SidebarMark mark="unread" label={SIDEBAR_WORDS.attention} />}
       </Pressable>
@@ -286,6 +286,7 @@ export const st = StyleSheet.create({
   title: { fontSize: 16, color: color.foreground, flexShrink: 1 },
   chatTitle: { fontSize: 16, color: color.foreground },
   snippet: { fontSize: 13, color: color.mutedForeground, marginTop: 2 },
+  computer: { fontSize: 13, color: color.mutedForeground },
   slot: { width: space(5.25), height: space(5), alignItems: "center", justifyContent: "center" },
   dot: { width: space(1.5), height: space(1.5), borderRadius: radius.capsule, backgroundColor: color.link },
   // RowAction: 21×20, its 14 glyph.

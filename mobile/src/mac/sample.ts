@@ -61,6 +61,16 @@ export function loadSample(powers = false, reply = false) {
   thread.set({ id: "s1", status: "ready", session: { id: "s1", title: "Fix the failing login test", before: null, turns: [], items, work: [], approvals: (reply ? [] : [approvals[0]]) as PendingApproval[], questions: (reply ? [] : [questions[2]]) as PendingQuestion[] } });
 }
 
+/** `-screen computers`: two computers, brigadier on both, for the drawer's switch and All's computer names. */
+export function loadComputers() {
+  loadSample();
+  const mac = lists.get();
+  computers.set({
+    sample: { ...mac, name: "MacBook Pro" },
+    win: { ...mac, name: "Windows PC", projects: mac.projects.slice(0, 1), rows: [row("w1", "Port the launcher to Windows", "p1", "working", 3), row("w2", "Fix the path separators", "p1", null, 90)] },
+  });
+}
+
 /** `-screen <one>` of P4a's: New chat, the thread's ⋯ menu, or one of its sheets, on canned replies. */
 export const SHEETS = ["start", "menu", "changes", "files", "file", "mac-files", "background", "shell-output", "plan", "fork", "rewind", "sites"];
 const BEFORE = "import { login } from './auth';\n\ntest('logs in', async () => {\n  const user = await login('a@b.c', 'pw');\n  expect(user).toBeTruthy();\n});\n";

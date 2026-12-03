@@ -180,6 +180,8 @@ export function Sessions({ heading, onOpen, onFork, onNew, onChat, paired, onCon
   const homeless = live.filter((row) => !inProject(row));
   const everyProject = [...projects].filter((p) => !p.removing || chatsIn(p).length > 0).sort((a, b) => a.name.localeCompare(b.name));
   const byName = everyProject.filter((p) => !hidden.has(`${p.mac}:${p.id}`));
+  // All computers: a project of the same name on another computer says which computer each is on.
+  const onTwo = new Set(pc === "all" ? projects.filter((p) => projects.some((o) => o.name === p.name && o.mac !== p.mac)).map((p) => p.name) : []);
   const projectLines = (list: ListedProject[]) =>
     list.flatMap((project): Line[] => {
       const key = `project:${project.mac}:${project.id}`;
@@ -294,7 +296,7 @@ export function Sessions({ heading, onOpen, onFork, onNew, onChat, paired, onCon
       }
       renderItem={({ item }) =>
         item.kind === "project" ? (
-          <ProjectRow project={item.project} open={item.open} dot={item.dot} onToggle={() => toggle(`project:${item.project.mac}:${item.project.id}`)} onNew={() => onNew(item.project)} menu={connected.includes(item.project.mac) ? projectChoices(item.project, chatsIn(item.project), item.project.mac, { chat: () => onNew(item.project), settings: () => setSettings({ at: { page: "project", id: item.project.id } }) }) : undefined} />
+          <ProjectRow project={item.project} computer={onTwo.has(item.project.name) ? (names[item.project.mac] ?? all[item.project.mac]?.name) : undefined} open={item.open} dot={item.dot} onToggle={() => toggle(`project:${item.project.mac}:${item.project.id}`)} onNew={() => onNew(item.project)} menu={connected.includes(item.project.mac) ? projectChoices(item.project, chatsIn(item.project), item.project.mac, { chat: () => onNew(item.project), settings: () => setSettings({ at: { page: "project", id: item.project.id } }) }) : undefined} />
         ) : item.kind === "row" ? (
           <SessionRow
             row={item.row}

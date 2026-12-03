@@ -11,7 +11,7 @@ import { forgetCache } from "./src/cache";
 import { forgetMac } from "./src/compose/state";
 import { drop, seed, start, stop } from "./src/mac/mac";
 import { MacScreens } from "./src/mac/MacScreens";
-import { composerSample, loadComposerSample, loadSample, loadSheets, SHEETS } from "./src/mac/sample";
+import { composerSample, loadComposerSample, loadComputers, loadSample, loadSheets, SHEETS } from "./src/mac/sample";
 import { Confirm } from "./src/act/Confirm";
 import { FULL_ACCESS } from "./src/powers/Level";
 import type { Power } from "./src/powers/powers";
@@ -61,6 +61,7 @@ type At =
 // `-screen <name>` opens one screen with sample data and no network, for simulator screenshots.
 const sample = Link.screen;
 const SAMPLE_MAC: Mac = { pk: "sample", name: "MacBook Pro", device: "", addresses: [] };
+const SAMPLE_MACS = sample === "computers" ? [SAMPLE_MAC, { ...SAMPLE_MAC, pk: "win", name: "Windows PC" }] : [SAMPLE_MAC];
 /** `-screen power-full`: Full access's confirm over the sample thread (`-screen powers`), with sample args. */
 const POWER_SHEETS: Record<string, Power> = {
   "power-full": { ...FULL_ACCESS, args: ["level", "s1", "full", "--op", "o1"] },
@@ -71,6 +72,10 @@ function sampleAt(): At {
   if (sample === "connected") return { at: "connected", mac: SAMPLE_MAC };
   if (composerSample) {
     loadComposerSample(composerSample);
+    return { at: "mac", mac: SAMPLE_MAC };
+  }
+  if (sample === "computers") {
+    loadComputers();
     return { at: "mac", mac: SAMPLE_MAC };
   }
   if (sample === "sessions" || sample === "thread" || sample === "markdown" || powers || SHEETS.includes(sample!)) {
@@ -87,8 +92,8 @@ function sampleAt(): At {
 
 export default function App() {
   const [ready, setReady] = useState(!!sample);
-  const [macs, setMacsState] = useState<Mac[] | null>(sample ? [SAMPLE_MAC] : null);
-  const [status, setStatus] = useState<Record<string, Status>>(sample ? { sample: "connected" } : {});
+  const [macs, setMacsState] = useState<Mac[] | null>(sample ? SAMPLE_MACS : null);
+  const [status, setStatus] = useState<Record<string, Status>>(sample ? { sample: "connected", win: "connected" } : {});
   const [at, setAt] = useState<At>(sample ? sampleAt() : { at: "loading" });
   // The paired computers, every one kept linked, and what shows and how each stands: for the listeners set up once.
   const kept = useRef<Mac[]>([]);
