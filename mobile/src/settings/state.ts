@@ -1,6 +1,6 @@
 // The Mac's Settings and accounts on the phone, power (d) (D57, crates/daemon/src/remote/settings.rs): reads go as they
-// are while the Mac has the power on for this iPhone; every change is signed by this iPhone's key over the exact command,
-// with no prompt.
+// are; every change is signed by this iPhone's key over the exact command, with no prompt. Every paired iPhone has the
+// power (D55).
 import type { Runner } from "../../../app/shared/session/run";
 import type { Settings } from "../../../app/shared/settings";
 import { store } from "../../../app/shared/store";

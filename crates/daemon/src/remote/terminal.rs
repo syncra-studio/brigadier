@@ -1,16 +1,14 @@
 //! The session's terminal tabs from the phone, power (a) (remote design §4.1 "Terminal tab", §4.7;
-//! D57) [beat-competitors D51]. Listing and closing a terminal tab need the device's Shell switch
-//! on. Typing into one is the power's use: `terminal <id> start|restart <tab>` (or a new tab's
+//! D57) [beat-competitors D51], every paired phone's [D55]. Typing into one is the power's use: `terminal <id> start|restart <tab>` (or a new tab's
 //! `tabs <id> open`) signed afresh over what the phone showed ("Terminal in ‹folder›") grants this
 //! stream that one terminal. Under the grant alone the stream may watch it (`terminal`), type (`keys`), size it
 //! (`resize`) and ack what it drew (`term_ack`); its output reaches the phone only under it too
-//! (`pass`). A grant ends when the phone leaves the terminal (`stop`), signs another, the switch
-//! goes off (`ended`) or the stream ends. A keystroke can't each be signed: the grant is one use.
+//! (`pass`). A grant ends when the phone leaves the terminal (`stop`), signs another or the stream
+//! ends. A keystroke can't each be signed: the grant is one use.
 
 use super::allow::{Checked, Ctx, Fail, REFUSED, plain};
 use super::fresh::{self, Need};
 use super::link::Stream;
-use super::{devices, powers};
 use brigadier_core::TERM;
 use serde_json::{Map, Value};
 use std::collections::HashSet;
@@ -50,11 +48,6 @@ fn held(stream: &Stream, signed: Option<Instant>) -> Option<&Grant> {
     stream.term.as_ref().filter(|g| signed == Some(g.signed))
 }
 
-fn switched_on(cx: &Ctx) -> Result<(), Fail> {
-    let device = devices::find(cx.data, cx.device).ok_or(REFUSED)?;
-    powers::on(&device, "shell").then_some(()).ok_or(fresh::OFF)
-}
-
 /// Whether `owner`'s tabs hold `tab`, and as a terminal: as Rust keeps them, never the phone's say.
 fn tab_of(cx: &Ctx, owner: &str, tab: &str) -> Result<bool, Fail> {
     plain(tab)?;
@@ -76,8 +69,6 @@ pub(super) fn row(cx: &Ctx, args: &[String]) -> Result<Option<Need>, Fail> {
     let a = |i: usize| args.get(i).map(String::as_str).ok_or(REFUSED);
     let owner = a(1)?;
     cx.visible(owner)?;
-    // Before any tab is read, so with the switch off nothing about them is said.
-    switched_on(cx)?;
     let host = |tab: &str| format!("{TERM}{tab}");
     match (a(0)?, a(2).ok(), args.len()) {
         ("tabs", None, 2) => Ok(None),

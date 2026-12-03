@@ -108,9 +108,8 @@ fn pump(mut from: wire::Stream, id: u32, n: u64) {
             if let Some(signs) = (key.split_once(' ')).and_then(|(k, _)| super::settings::kind(k)) {
                 super::settings::passed(&data, stream, &mut frame, signs);
             } else {
-                let device = stream.device.clone();
                 no_paths(&data, &mut frame);
-                super::rows::found(&data, &device, &mut frame);
+                super::rows::found(&mut frame);
             }
         }
         if link::reply(&mut s, id, &frame).is_err() {

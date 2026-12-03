@@ -1,10 +1,10 @@
 //! What names a Mac path (remote design §4.1 "The parts rule" and "Paths outside the project";
 //! D57): a message's parts, the folders the phone's file browser lists (`browse`), and power (e)'s
 //! check of any path outside the project, which is signed only as its own resolved form
-//! [beat-competitors D51]. With the power off, nothing about such a path is read or said.
+//! [beat-competitors D51]. Every paired phone has the power [D55].
 
 use super::allow::{Ctx, Fail, REFUSED, json_of, plain};
-use super::{devices, fresh, powers};
+use super::{devices, powers};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 
@@ -19,14 +19,11 @@ pub(super) const CUTS: &[char] = if cfg!(windows) {
 /// Proposed: the most entries one `browse` lists.
 const ENTRIES: usize = 2000;
 
-/// `path` resolved with its links followed, power (e) on (checked before the path is touched), and
+/// `path` resolved with its links followed, for a paired device (checked before the path is touched), and
 /// never in the data folder but for `own` (the session's checkout): the Mac's drafts, the devices'
 /// records and its pairing keys are there.
 fn resolve(cx: &Ctx, path: &Path, own: Option<PathBuf>) -> Result<PathBuf, Fail> {
-    let device = devices::find(cx.data, cx.device).ok_or(REFUSED)?;
-    if !powers::on(&device, "paths") {
-        return Err(fresh::OFF);
-    }
+    devices::find(cx.data, cx.device).ok_or(REFUSED)?;
     let real = brigadier_frames::canonical(path).map_err(|_| REFUSED)?;
     // A verbatim `\\?\C:\data.` resolves as typed, but its plain form `C:\data.` is `C:\data`.
     let again = brigadier_frames::canonical(&real).map_err(|_| REFUSED)?;

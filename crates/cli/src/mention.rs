@@ -166,7 +166,7 @@ pub fn paths(data: &Path, req: &Value) -> Value {
 
 /// `paths` over `listed`, the checkout's listing (none: a plain folder's). A phone's (`phone`) says
 /// too whether `review-file` reads that same file (`opens`); `only` answers from `listed` alone,
-/// reading no path of ours (a phone's with its `paths` power off) [D81, D115].
+/// reading no path of ours (no caller asks it since every phone has `paths`, D55) [D81, D115].
 pub fn paths_in(
     data: &Path,
     req: &Value,

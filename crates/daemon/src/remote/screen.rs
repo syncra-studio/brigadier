@@ -1,7 +1,7 @@
 //! One chat browser tab on one phone stream; CDP is acknowledged only after the phone draws it.
 use super::allow::{Ctx, Fail, REFUSED, plain};
 use super::fresh::{self, Need};
-use super::{STATE, State, devices, link, powers};
+use super::{STATE, State, link};
 use serde_json::{Value, json};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -43,9 +43,6 @@ pub(super) fn ours_req(req: &Value) -> bool {
     req["args"][0] == "screen"
         || req["args"][0] == "tabs" && matches!(req["args"][2].as_str(), Some("user" | "drive"))
 }
-fn on(data: &std::path::Path, device: &str) -> bool {
-    devices::find(data, device).is_some_and(|d| powers::on(&d, "site"))
-}
 fn tab(cx: &Ctx, owner: &str, id: &str) -> Result<Value, Fail> {
     cx.visible(owner)?;
     plain(id)?;
@@ -64,9 +61,6 @@ fn finite(s: &str) -> bool {
 }
 
 pub(super) fn row(cx: &Ctx, args: &[String]) -> Result<Option<Need>, Fail> {
-    if !on(cx.data, cx.device) {
-        return Err(fresh::OFF);
-    }
     let a = |i: usize| args.get(i).map(String::as_str).ok_or(REFUSED);
     let is_tabs = a(0)? == "tabs";
     let found = tab(cx, a(1)?, a(if is_tabs { 3 } else { 2 })?)?;
@@ -117,11 +111,8 @@ fn fail(s: &mut State, id: u32, re: &Value, why: &str) -> Result<(), String> {
 }
 fn live(s: &State, id: u32, token: &str) -> bool {
     let st = s.streams.get(&id);
-    st.and_then(|st| st.screen.as_ref()).is_some_and(|g| {
-        g.token == token
-            && super::terminal::signed_in(s, st) == Some(g.signed)
-            && on(&s.data, &st.unwrap().device)
-    })
+    st.and_then(|st| st.screen.as_ref())
+        .is_some_and(|g| g.token == token && super::terminal::signed_in(s, st) == Some(g.signed))
 }
 
 pub(super) fn request(s: &mut State, id: u32, req: &Value) -> Result<(), String> {
@@ -395,11 +386,5 @@ fn pump(
         .is_some_and(|g| g.token == token)
     {
         s.streams.get_mut(&id).unwrap().screen = None;
-    }
-}
-
-pub(super) fn off(s: &mut State, device: &str) {
-    for st in s.streams.values_mut().filter(|st| st.device == device) {
-        st.screen = None;
     }
 }

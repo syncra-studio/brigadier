@@ -377,28 +377,11 @@ fn command(s: &mut State, data: &Path, args: &[String]) -> Value {
         (Some("allow"), None) => answer(s, true),
         (Some("deny"), None) => answer(s, false),
         (Some("revoke"), Some(device)) => revoke(s, data, device),
-        (Some("device"), Some(id)) if args.len() == 6 && args[3] == "power" => {
-            let set = super::powers::set(data, id, &args[4], &args[5]);
-            // Shell off ends at once each terminal its streams were granted (power (a)).
-            if set["ok"] == true && args[4] == "shell" && args[5] == "off" {
-                for stream in s.streams.values_mut().filter(|st| st.device == *id) {
-                    let stop = super::terminal::ended(stream);
-                    if let (Some(stop), Some(bridge)) = (stop, stream.bridge.as_mut()) {
-                        let _ = bridge.send(stop, None);
-                    }
-                }
-            }
-            // Live tabs off ends each grant and its connections at once [D16].
-            if set["ok"] == true && args[4] == "site" && args[5] == "off" {
-                super::site::off(s, id);
-            }
-            set
-        }
         (Some("log"), Some(device)) if args.len() == 3 => super::powers::entries(data, device),
         (Some("relay" | "tailscale"), Some(_)) => super::relay::set(data, args),
         (Some("push"), Some(_)) => super::push::set(data, args),
         _ => {
-            json!({"ok": false, "error": "usage: remote status|on|off|awake on|off|offer|allow|deny|revoke <device>|device <id> power <p> on|off|log <device>|relay on|off|tailscale on|off|push on|off"})
+            json!({"ok": false, "error": "usage: remote status|on|off|awake on|off|offer|allow|deny|revoke <device>|log <device>|relay on|off|tailscale on|off|push on|off"})
         }
     }
 }

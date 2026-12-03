@@ -1,7 +1,7 @@
 // The Mac's Settings on the phone, from the sessions list's foot as the desktop's sidebar has it: the desktop's pages
 // (settings/pages.ts) that mean something away from the Mac, each a native page over the last, Back to it, Done to
-// leave; and each project's settings. The sheet's bar is iOS 26's: round glass Back and Close, the page's title between. With Settings and accounts off for this iPhone (Settings › Connections, on the
-// Mac only) none is read. Not here: Connections itself (pairing and the powers stay the Mac's), Keyboard shortcuts (no
+// leave; and each project's settings. The sheet's bar is iOS 26's: round glass Back and Close, the page's title between. Not
+// here: Connections itself (pairing stays the Mac's), Keyboard shortcuts (no
 // keyboard), Import Browser Data (other browsers on the Mac), Archived (the sessions list's own dock), and
 // Routing, Plugins and Storage (set up on the computer).
 import { pick } from "../ask";
@@ -112,7 +112,7 @@ const choose = (label: string, value: string, options: { value: string; label: s
     if (picked && picked.value !== value) onChange(picked.value);
   });
 
-/** The pages, once the Mac has said Settings and accounts is on for this iPhone; else its words alone. */
+/** The pages, once the Mac has read its settings; else its words alone. */
 function Home({ computers, go }: { computers: Record<string, string>; go: Go }) {
   const [pk, setPk] = useState(macNow);
   const { run } = forMac(pk);
@@ -160,7 +160,7 @@ function Home({ computers, go }: { computers: Record<string, string>; go: Go }) 
     >
       {off ? (
         <Section>
-          <Row label={off} line={`Settings and accounts is turned on or off for each iPhone in Settings › Connections on your computer.`}>
+          <Row label={off}>
             <DialogButton title="Try again" variant="soft" size="sm" onPress={read} />
           </Row>
         </Section>
@@ -177,7 +177,7 @@ function Home({ computers, go }: { computers: Record<string, string>; go: Go }) 
           </Section>
         ))
       ) : <Skeleton words="Reading your computer's settings…" />}
-      {/* This phone's own, there even when the computer's Settings are off. */}
+      {/* This phone's own, there even when the computer's Settings can't be read. */}
       <Section title={Platform.OS === "ios" && Platform.isPad ? "This iPad" : "This iPhone"}>
         <Row label={requireWords} line="Asks when Brigadier opens and when you come back to it." icon={tile(Lock)}>
           <Toggle label={requireWords} on={locks} onChange={requireFaceId} />

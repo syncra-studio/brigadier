@@ -8,7 +8,6 @@
 use super::allow::{Ctx, Fail, Flags, REFUSED, draft_target, ids, json_of, plain, words};
 use super::fresh::{self, Need};
 use super::paths::outside;
-use super::{devices, powers};
 use brigadier_core::git::{self, Target, files};
 use brigadier_core::{projects, worktrees};
 use serde_json::{Map, Value, json};
@@ -88,8 +87,8 @@ fn comment(raw: &str) -> Result<(), Fail> {
 }
 
 /// `paths {owner, paths}` (D81): which of an answer's words are the session's files and folders, for
-/// the desktop's chips [D251]. A path outside its checkout (whole, `~`, or one leading out of it) is
-/// asked only with power (e) on; else dropped here, unasked. Each asked once, no git here: this runs
+/// the desktop's chips [D251], a path outside its checkout (whole, `~`, or one leading out of it)
+/// too: power (e), every paired phone's [D55]. Each asked once, no git here: this runs
 /// under the remote's lock.
 pub(super) fn paths(
     cx: &Ctx,
@@ -99,13 +98,9 @@ pub(super) fn paths(
     let owner = req["owner"].as_str().ok_or(REFUSED)?;
     cx.visible(owner)?;
     let asked = (req["paths"].as_array().filter(|l| l.len() <= 200)).ok_or(REFUSED)?;
-    let wide = devices::find(cx.data, cx.device).is_some_and(|d| powers::on(&d, "paths"));
     let mut kept = std::collections::BTreeSet::new();
     for p in asked {
-        let p = p.as_str().ok_or(REFUSED)?;
-        if wide || inside(p).is_ok() {
-            kept.insert(p);
-        }
+        kept.insert(p.as_str().ok_or(REFUSED)?);
     }
     out.insert("paths".into(), Value::from_iter(kept));
     out.insert("phone".into(), true.into());
@@ -122,9 +117,7 @@ static LISTED: LazyLock<Mutex<HashMap<PathBuf, (Instant, Listing)>>> =
 /// The devices with a `paths` lookup running, until its thread ends: a closed stream frees nothing.
 static LOOKING: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(Mutex::default);
 
-/// A phone's `paths`, on its lookup's thread, one at a time per device [D115]. Its power is read
-/// once any wait for the checkout's lock is over: off, the answer is git's listing alone (file
-/// names, folders, a bare name's one match) and no path is read, a link in it a hit by its name.
+/// A phone's `paths`, on its lookup's thread, one at a time per device [D115].
 pub(crate) fn lookup(data: &Path, device: &str, req: &Value) -> Value {
     struct Held(String);
     impl Drop for Held {
@@ -139,11 +132,8 @@ pub(crate) fn lookup(data: &Path, device: &str, req: &Value) -> Value {
     let target = Target::Session(req["owner"].as_str().unwrap_or(""));
     let checkout = git::files_of(data, &target).ok();
     let listed = checkout.as_ref().and_then(listing);
-    let wide = devices::find(data, device).is_some_and(|d| powers::on(&d, "paths"));
     let listed = listed.as_ref().map(|l| l.as_slice());
-    let mut reply = brigadier::mention::paths_in(data, req, checkout.as_ref(), listed, !wide);
-    reply["listed"] = (!wide).into();
-    reply
+    brigadier::mention::paths_in(data, req, checkout.as_ref(), listed, false)
 }
 
 /// `checkout`'s listing, as the `@` menu's, listed again once `LISTING` old.
@@ -160,27 +150,20 @@ fn listing(checkout: &git::Checkout) -> Option<Listing> {
     Some(listed)
 }
 
-/// A `paths` reply as the phone gets it: no hit's Mac path (`at`); with power (e) off now, only a
-/// listing-only lookup's hits (`listed`), none read on disk here [D81, D115].
-pub(super) fn found(data: &Path, device: &str, frame: &mut Value) {
-    let wide = devices::find(data, device).is_some_and(|d| powers::on(&d, "paths"));
-    let listed = (frame.as_object_mut()).and_then(|f| f.remove("listed")) == Some(true.into());
+/// A `paths` reply as the phone gets it: no hit's Mac path (`at`) [D81, D115].
+pub(super) fn found(frame: &mut Value) {
     let Some(found) = frame.get_mut("found").and_then(Value::as_object_mut) else {
         return;
     };
-    found.retain(|_, hit| {
+    for hit in found.values_mut() {
         let at = (hit.as_object_mut()).and_then(|h| h.remove("at"));
-        if !wide {
-            return listed;
-        }
         let at = at.as_ref().and_then(Value::as_str).unwrap_or("");
         let root = at.strip_suffix(hit["path"].as_str().unwrap_or("-"));
         let real = |p: &str| std::fs::canonicalize(p).ok();
         if (root.and_then(real).zip(real(at))).is_some_and(|(r, a)| !a.starts_with(r)) {
             hit["outside"] = true.into();
         }
-        true
-    });
+    }
 }
 
 fn folder_chat(cx: &Ctx, id: &str) -> bool {

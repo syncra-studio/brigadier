@@ -1,16 +1,13 @@
 //! Settings and accounts from the phone, power (d) (remote design §4.1 "Settings and accounts",
 //! §4.7; D57) [beat-competitors D51]: the forms the desktop's Settings sends, each field fixed here.
-//! Every one needs the device's Settings and accounts switch on, read before anything else, so
-//! with it off nothing of them is said. Reads go unsigned; each write is the power's use, signed
-//! afresh over the exact command. The device switches themselves (`remote device … power …`) are no form here, nor
-//! anything else of Settings › Connections: those stay the Mac's.
+//! Every paired phone has it [D55]. Reads go unsigned; each write is the power's use, signed afresh
+//! over the exact command. Nothing of Settings › Connections is a form here: that stays the Mac's.
 
 use super::allow::{Ctx, Fail, Flags, REFUSED, json_of, plain, words};
 use super::fresh::{self, Need};
 use super::link::Stream;
-use super::{devices, powers};
 use brigadier_core::adapters;
-use serde_json::{Value, json};
+use serde_json::Value;
 use std::collections::HashMap;
 use std::path::Path;
 
@@ -74,23 +71,9 @@ pub(super) fn kind(mark: &str) -> Option<bool> {
     }
 }
 
-fn on(data: &Path, device: &str) -> bool {
-    devices::find(data, device).is_some_and(|d| powers::on(&d, "settings"))
-}
-
-/// The device's Settings and accounts switch, on the Mac.
-pub(super) fn switched_on(cx: &Ctx) -> Result<(), Fail> {
-    on(cx.data, cx.device).then_some(()).ok_or(fresh::OFF)
-}
-
-/// An answer to one of this file's commands, as it reaches the phone: refused if the switch went
-/// off while it ran; a sign-in's code and page (with which any browser could finish it) only for
+/// An answer to one of this file's commands, as it reaches the phone: a sign-in's code and page (with which any browser could finish it) only for
 /// the very run this stream started, signed: the answer to its `signs` start names it, as made then.
 pub(super) fn passed(data: &Path, stream: &mut Stream, frame: &mut Value, signs: bool) {
-    if !on(data, &stream.device) {
-        *frame = json!({"re": frame["re"], "ok": false, "error": fresh::OFF});
-        return;
-    }
     // A sign-in's start answers with its run (one already running, whatever it does, included).
     if let Some(run) = frame["id"]
         .as_str()
@@ -189,7 +172,6 @@ fn writer(raw: &str) -> Result<(), Fail> {
 /// Configuration, Providers, Plugins, Routing, Git, Computer use, Storage and a project's settings
 /// send them. Returns the signature a write needs.
 pub(super) fn row(cx: &Ctx, args: &[String]) -> Result<Option<Need>, Fail> {
-    switched_on(cx)?;
     let a = |i: usize| args.get(i).map(String::as_str).ok_or(REFUSED);
     let n = args.len();
     let rest = |from: usize| args.get(from..).unwrap_or(&[]);

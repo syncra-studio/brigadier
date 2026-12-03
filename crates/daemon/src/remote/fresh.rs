@@ -21,10 +21,6 @@ use std::time::{Duration, Instant};
 
 /// The wire word for "not freshly signed", kept as phones already in use read it.
 pub(super) const NEEDS: &str = "Needs Face ID";
-#[cfg(target_os = "macos")]
-pub(super) const OFF: &str = "Turned off for this iPhone on your Mac";
-#[cfg(not(target_os = "macos"))]
-pub(super) const OFF: &str = "Turned off for this iPhone on your computer";
 const LIFE: Duration = Duration::from_secs(60);
 /// Proposed: nonces a stream may hold at once; the oldest goes first.
 const HELD: usize = 16;
@@ -61,12 +57,12 @@ pub(super) fn signed(args: &[String]) -> Option<Need> {
     Some(need(None, args, "", &args[0]))
 }
 
-/// A power's command: the command itself, signed, and its switch on.
+/// A power's command: the command itself, signed.
 pub(super) fn power(p: &'static str, args: &[String]) -> Option<Need> {
     powers(vec![p], args)
 }
 
-/// A command using several powers, a start's (none: only signed): each switch on.
+/// A command using several powers, a start's (none: only signed).
 pub(super) fn powers(ps: Vec<&'static str>, args: &[String]) -> Option<Need> {
     Some(Need {
         powers: ps,
@@ -180,9 +176,6 @@ pub(super) fn verify(
         return Err(NEEDS);
     }
     let device = devices::find(data, &stream.device).ok_or(NEEDS)?;
-    if need.powers.iter().any(|p| !powers::on(&device, p)) {
-        return Err(OFF);
-    }
     let mut msg = b"brigadier/act/v1".to_vec();
     msg.extend(&stream.h);
     msg.extend(nonce.bytes);

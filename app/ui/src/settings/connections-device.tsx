@@ -35,7 +35,7 @@ const lastSeen = (device: Device) => `Last connected ${ago(device.seen ?? device
 
 /**
  * One device as a row, as plain as the page (D53): its name, how it is connected or when it last was, and Revoke access
- * after a short confirm. Nothing else: its powers stay as the daemon saved them. `off`: connections are off.
+ * after a short confirm. Nothing else: every paired phone has every power (D55). `off`: connections are off.
  */
 export function DeviceRow({ device, off, remote, load }: { device: Device; off: boolean; remote: Remote; load: () => Promise<unknown> }) {
   const live = liveNow(device) && !off;

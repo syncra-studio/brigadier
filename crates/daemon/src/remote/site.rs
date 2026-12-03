@@ -1,20 +1,20 @@
 //! A mockup's page on the phone, live [D5, D9, D12, D16]: the phone's mockup viewer reaches the
 //! pages its record names through this stream, as a preview tunnel does; a session's other pages
 //! it watches live in their tabs on the computer instead (screen.rs) [w08]. `run ["site", <session>,
-//! <port>]` (power "site", Live tabs, on unless switched off on the computer) adds that port to this stream's grant; under it the phone
+//! <port>]` (power "site", Live tabs, every paired phone's [D55]) adds that port to this stream's grant; under it the phone
 //! opens TCP connections, each naming its port (`tcp_open {cid, port}`), writes (`tcp {cid, d}`),
 //! acks what it took (`tcp_ack {cid, n}`) and closes them (`tcp_close {cid}`). The daemon connects
 //! only to loopback on a granted port and sends what it reads as `{tcp: cid, n, z|d}` (`n` bytes,
 //! raw deflate when smaller) and `{tcp: cid, end}`. A grant ends when the phone leaves
-//! (`site_stop`), the switch goes off, its sign-in ends or the stream does: its connections are shut
+//! (`site_stop`), its sign-in ends or the stream does: its connections are shut
 //! with it (`Drop`). `run ["site", <session>, "open", <url>]` opens a local page in a browser tab on
-//! the computer, answering its id for the phone to watch. Opening needs no Face ID, only the switch
+//! the computer, answering its id for the phone to watch. Opening needs no Face ID
 //! [D19, D20]; each grant and opened tab goes into the device's Activity.
 
 use super::allow::{Ctx, REFUSED, plain};
 use super::fresh;
 use super::link::{self, Stream};
-use super::{STATE, State, devices, powers};
+use super::{STATE, State, powers};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as B64;
 use serde_json::{Value, json};
@@ -126,9 +126,6 @@ pub(super) fn port(cx: &Ctx, args: &[String]) -> Result<u16, &'static str> {
     cx.visible(owner)?;
     plain(port)?;
     let port: u16 = port.parse().map_err(|_| REFUSED)?;
-    if !switched_on(cx.data, cx.device) {
-        return Err(fresh::OFF);
-    }
     if !listed(cx, owner, port) {
         return Err("That site isn't running now");
     }
@@ -144,9 +141,6 @@ pub(super) fn open(cx: &Ctx, args: &[String]) -> Result<Vec<String>, &'static st
         return Err(REFUSED);
     };
     cx.visible(owner)?;
-    if !switched_on(cx.data, cx.device) {
-        return Err(fresh::OFF);
-    }
     local(url).ok_or(REFUSED)?;
     let mut n = [0u8; 8];
     getrandom::fill(&mut n).map_err(|_| REFUSED)?;
@@ -220,13 +214,8 @@ pub(super) fn shown(s: &State, id: u32) -> Value {
     json!({"via": via, "usage": s.relay.usage})
 }
 
-fn switched_on(data: &std::path::Path, device: &str) -> bool {
-    devices::find(data, device).is_some_and(|d| powers::on(&d, "site"))
-}
-
 /// `site_stop`, `tcp_open`, `tcp`, `tcp_ack` and `tcp_close`. Returns the reply, if one is owed.
 pub(super) fn op(s: &mut State, id: u32, req: &Value) -> Option<Value> {
-    let data = s.data.clone();
     let signed = super::terminal::signed_in(s, s.streams.get(&id));
     let stream = s.streams.get_mut(&id)?;
     let op = req["op"].as_str().unwrap_or("");
@@ -248,10 +237,6 @@ pub(super) fn op(s: &mut State, id: u32, req: &Value) -> Option<Value> {
     };
     match (op, cid) {
         ("tcp_open", Some(cid)) => {
-            if !switched_on(&data, &stream.device) {
-                stream.site = None;
-                return Some(json!({"ok": false, "error": fresh::OFF}));
-            }
             if grant.conns.len() >= CONNS || grant.conns.contains_key(&cid) {
                 return Some(json!({"ok": false, "error": "busy"}));
             }
@@ -371,20 +356,6 @@ fn pump(id: u32, cid: u64, key: u64, mut tcp: TcpStream, flow: Arc<(Mutex<Flow>,
         if link::reply(&mut s, id, &frame).is_err() || n == 0 {
             return;
         }
-    }
-}
-
-/// The switch went off on the computer: each of the device's streams gives up its grant, and the
-/// phone hears each open connection end, so no page waits on it.
-pub(super) fn off(s: &mut State, device: &str) {
-    super::screen::off(s, device);
-    let ended: Vec<(u32, u64)> = (s.streams.iter_mut())
-        .filter(|(_, st)| st.device == device)
-        .filter_map(|(id, st)| Some((*id, st.site.take()?)))
-        .flat_map(|(id, grant)| grant.conns.into_keys().map(move |cid| (id, cid)))
-        .collect();
-    for (id, cid) in ended {
-        let _ = link::reply(s, id, &json!({"tcp": cid, "end": true}));
     }
 }
 
