@@ -17,7 +17,7 @@ export async function screenCall(owner: string, op: Record<string, any>, take: (
   if (!current()) throw new Error("This live view ended.");
   await tabsRead(owner, !["screen_ack", "screen_stop"].includes(op.op));
   if (!current()) throw new Error("This live view ended.");
-  const tab = tabsOf(owner).tabs.find((tab) => tab.id === op.tab && tab.kind === "browser" && !tab.id.startsWith("phone-"));
+  const tab = tabsOf(owner).tabs.find((tab) => tab.id === op.tab && tab.kind === "browser");
   if (!tab) throw new Error("This tab closed.");
   if (!browserPage(tab.id)) {
     if (op.op !== "screen_watch") throw new Error("This live view ended.");

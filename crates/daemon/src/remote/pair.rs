@@ -388,7 +388,7 @@ fn command(s: &mut State, data: &Path, args: &[String]) -> Value {
                     }
                 }
             }
-            // Site preview off ends each grant and its connections at once [D16].
+            // Live tabs off ends each grant and its connections at once [D16].
             if set["ok"] == true && args[4] == "site" && args[5] == "off" {
                 super::site::off(s, id);
             }

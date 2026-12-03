@@ -220,9 +220,8 @@ pub(super) fn request(
             .map(|a| a.as_str().map(String::from).ok_or(allow::REFUSED))
             .collect::<Result<_, _>>()
             .unwrap_or_default();
-        // Its browser tabs, and "Open on the computer", answered here too.
+        // "Open on the computer", answered here too.
         let answer = match args.get(2).map(String::as_str) {
-            Some("tabs") => super::site::tabs(&cx, &args),
             Some("open") => match (super::site::open(&cx, &args), signed) {
                 (Ok(argv), Some(signed)) => {
                     let (device, re) = (device.to_string(), req["id"].clone());

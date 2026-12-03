@@ -39,8 +39,8 @@ const POWERS: readonly { power: Power; label: string; description: string }[] = 
   { power: "overnight", label: "Overnight", description: "Can hand a session to its agent to run alone until someone turns it off." },
   { power: "settings", label: "Settings and accounts", description: "Can change which program Brigadier runs for an agent, or which account it uses." },
   { power: "paths", label: "Paths outside projects", description: `Can hand any file you can read on ${HERE} to an agent.` },
-  // [D16]: a session's local site, live on the phone; it can click and send forms there as you.
-  { power: "site", label: "Site preview", description: `Opens a session's local site on the phone, which can click and send forms there as you.` },
+  // [D16, w08]: a session's tabs on the computer, live on the phone; after Take over it clicks and types there as you.
+  { power: "site", label: "Live tabs", description: "Watches a session's tabs live on the phone, which can take one over to click and type there as you." },
 ];
 
 const LABEL: Record<string, string> = { ...Object.fromEntries(POWERS.map((each) => [each.power, each.label])), git: "Git and pull requests" };

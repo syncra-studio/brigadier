@@ -49,9 +49,6 @@ fn on(data: &std::path::Path, device: &str) -> bool {
 fn tab(cx: &Ctx, owner: &str, id: &str) -> Result<Value, Fail> {
     cx.visible(owner)?;
     plain(id)?;
-    if id.starts_with("phone-") {
-        return Err(REFUSED);
-    }
     let tabs = brigadier::run(cx.data, &["tabs".into(), owner.into()]).map_err(|_| REFUSED)?;
     tabs["tabs"]
         .as_array()

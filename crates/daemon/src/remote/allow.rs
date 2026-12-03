@@ -473,8 +473,7 @@ fn run(
         "jobs" => {
             cx.visible(a(1)?)?;
             match (a(2)?, n) {
-                // The session's Local servers, for its site preview [D16].
-                ("history" | "servers", 3) => {}
+                ("history", 3) => {}
                 ("stop", 5) => {
                     number(a(3)?)?;
                     number(a(4)?)?;
