@@ -427,16 +427,18 @@ pub(super) fn read(
     };
     #[cfg(windows)]
     let mut text = format!(
-        "{} · {} · --window {} ({nth} of {}) · {total} elements\n{shown}",
+        "{} (pid {}) · {} · --window {} ({nth} of {}) · {total} elements\n{shown}",
         roles::quoted(&app),
+        s.pid,
         roles::quoted(title),
         s.window,
         all.len(),
     );
     #[cfg(not(windows))]
     let mut text = format!(
-        "{} · \"{title}\" · --window {} ({nth} of {}) · {total} elements\n{}",
+        "{} (pid {}) · \"{title}\" · --window {} ({nth} of {}) · {total} elements\n{}",
         s.app,
+        s.pid,
         s.window,
         all.len(),
         tidy(&mask(&shown, &s.secure))

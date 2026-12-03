@@ -147,6 +147,19 @@ fn unbundled(pid: i64) -> Option<String> {
     (!name.is_empty()).then_some(name)
 }
 
+/// What tells apart apps of one name: when each started ("Thu Dec  3 03:31:18 2026": its clock), and its path.
+#[cfg(not(windows))]
+fn twin(pid: i64) -> String {
+    let ps = std::process::Command::new("/bin/ps")
+        .args(["-o", "lstart=", "-p", &pid.to_string()])
+        .output();
+    let lstart = ps.map_or(String::new(), |o| String::from_utf8_lossy(&o.stdout).into());
+    let started =
+        (lstart.split_whitespace().nth(3)).map_or(String::new(), |t| format!(", started {t}"));
+    let place = app_of(pid).map_or(String::new(), |a| format!(", {}", a.display()));
+    started + &place
+}
+
 #[cfg(not(windows))]
 pub(super) fn apps(data: &Path, here: &dyn Fn() -> bool) -> Result<String, Value> {
     let front = front(data, here);
@@ -168,16 +181,9 @@ pub(super) fn apps(data: &Path, here: &dyn Fn() -> bool) -> Result<String, Value
         .map(|a| {
             let twins = lines.iter().filter(|b| name(b) == name(a)).count() > 1;
             let pid = a["pid"].as_i64().unwrap_or(0);
-            format!(
-                "{}{}{}",
-                name(a),
-                if twins {
-                    format!(" (pid {pid})")
-                } else {
-                    String::new()
-                },
-                if Some(pid) == front { " (front)" } else { "" }
-            )
+            let twin = twins.then(|| format!(" (pid {pid}{})", twin(pid)));
+            let front = if Some(pid) == front { " (front)" } else { "" };
+            format!("{}{}{front}", name(a), twin.unwrap_or_default())
         })
         .collect();
     Ok(format!("Running apps:\n{}", once.join("\n")))
