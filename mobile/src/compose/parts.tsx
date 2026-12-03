@@ -18,7 +18,7 @@ import { ThreadImage } from "../thread/Image";
 import { type Attachment, forMac, type ToLost } from "./state";
 
 export type { ComposerRow, Op, Sub } from "../../../app/shared/session/queued";
-export type Pulled = { qid: string; slot: number; text: string } | null;
+export type Pulled = { qid: string; slot: number; text: string; /** A `!` command. */ shell?: boolean } | null;
 
 /** A chip in the text, which shows there as its label. */
 export type Named = Extract<Chip, { label: string }>;

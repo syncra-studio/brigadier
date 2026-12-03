@@ -145,14 +145,15 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
   });
   const text = (qid: string) => row?.queue?.items.find((each) => each.id === qid)?.text ?? live.find((op) => op.qid === qid)?.text ?? "";
 
-  /** `behind`: what it goes only after, though it keeps its place in its own line. */
-  const act = (op: Omit<Op, "key">, args: string[], fail?: (reply: Record<string, any>) => void, then?: (reply: Record<string, any>) => void, behind?: Promise<unknown>) => {
+  /** `behind`: the add it goes only after, though it keeps its place in its own line; nothing goes if that didn't. */
+  const act = (op: Omit<Op, "key">, args: string[], fail?: (reply: Record<string, any>) => void, then?: (reply: Record<string, any>) => void, behind?: Promise<Record<string, any>>): Promise<Record<string, any>> => {
     const key = newId();
     setOps((now) => [...now, { ...op, key }]);
     setError(null);
-    const send = () => Promise.resolve(behind).then(() => chipsWritten(id)).then(() => run(["queue", id, ...args]));
+    const send = () => Promise.resolve(behind).then((first) => (first && (!first.ok || first.gone) ? { ok: false, gone: true } : chipsWritten(id).then(() => run(["queue", id, ...args]))));
     // A steer may wait out a switch or a restart in Rust: steers keep their order on a line of their own, never holding the others up.
-    return inOrder(op.kind === "steer" ? `${id} steer` : id, send).then((reply) => {
+    const done = inOrder(op.kind === "steer" ? `${id} steer` : id, send);
+    void done.then((reply) => {
       then?.(reply);
       if (reply.ok) return setOps((now) => now.map((each) => (each.key === key ? { ...each, at: reply.at ?? 0 } : each)));
       setOps((now) => now.filter((each) => each.key !== key));
@@ -161,6 +162,7 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
       setError(queueFailure(reply));
       fail?.(reply);
     });
+    return done;
   };
   /** With `sub`, the field's own message: kept first, it takes its chips as it goes, and Rust gives it back if it's refused. */
   /** An edited one (`pulled`) goes in its slot only while Rust holds it: sent or deleted from another client
@@ -195,7 +197,7 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
     void go((args) => chipsWritten(id).then(() => run(args)), id, { cid, kind: "send", op: sendOp(id, message, cid, { parts, steer, chips: sub.chips }), draft: sub.draft, chips: sub.chips, at: Date.now() }, sub.rev);
   };
   // One clicked before a Stop never goes, though it waits behind another steer till after it [D373].
-  const steerQueued = (qid: string, slot?: number, behind?: Promise<unknown>) => act(steerOp(items, qid, slot), ["steer", qid, "--stops", String(row?.queue?.stops ?? 0)], undefined, undefined, behind);
+  const steerQueued = (qid: string, slot?: number, behind?: Promise<Record<string, any>>) => act(steerOp(items, qid, slot), ["steer", qid, "--stops", String(row?.queue?.stops ?? 0)], undefined, undefined, behind);
   // What waits behind a command that runs goes after it, as behind a turn.
   const commands = (row?.queue?.running?.length ?? 0) > 0 || live.some((op) => op.kind === "command");
   /** A `!` command, through Rust's queue: at once between turns, else in its turn. Refused, its words come back, under what's typed since. */
@@ -307,11 +309,13 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
     // An edited one goes in its slot only while Rust holds it, then steered as its row's button does: sent from another
     // client meanwhile, it isn't sent again; changed, its words come back.
     const args = back ? [...toArgs(id, worker, message, back, false, draft), "--edited"] : toArgs(id, worker, message, { qid: cid }, steer, draft);
-    void run(args).then((reply) => {
+    const added = run(args);
+    // Its push is in line as it's clicked, after its add, so a later one never goes first.
+    if (steer && back) act({ kind: "remove", qid: back.qid }, ["steer", back.qid, "--stops", String(row?.queue?.stops ?? 0)], undefined, undefined, added);
+    void added.then((reply) => {
       setToSending(false);
       if (back && reply.gone) return changedFrom(back, parts, tiles) ? takeBack(run, id, { cid: back.qid, parts, attachmentIds: tiles }) : setTo((now) => (now === worker ? null : now));
       if (reply.ok || reply.result === "logged") {
-        if (steer && back) act({ kind: "remove", qid: back.qid }, ["steer", back.qid, "--stops", String(row?.queue?.stops ?? 0)]);
         setTo((now) => (now === worker ? null : now));
         return openWorker(id, worker);
       }

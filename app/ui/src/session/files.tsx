@@ -232,7 +232,9 @@ export function useComposerFiles({ owner, draft = owner, run, field, backend, pr
     attachers.set(owner, attach);
     fields.set(owner, field);
   }
-  return { attachments: files.all, tileIds: files.tiles, tiles, attach, sent, restore, mentions, hold, onDrop, onDragOver, tilesRow };
+  // The tiles as they are now, before a draw shows a restore.
+  const tilesNow = () => filesOf(draft).tiles;
+  return { attachments: files.all, tileIds: files.tiles, tilesNow, tiles, attach, sent, restore, mentions, hold, onDrop, onDragOver, tilesRow };
 }
 
 /** What a drop holds: each folder by its path, each file to attach. */
