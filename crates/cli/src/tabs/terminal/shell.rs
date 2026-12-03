@@ -72,7 +72,9 @@ pub(crate) fn begun(data: &Path, sid: &str, cmd: &str) -> bool {
     mark_of(data, sid, cmd).exists()
 }
 
-/// The line `cmd` ran, once begun; none from a Mac before ended kept it.
+/// The line `cmd` ran, once begun.
+/// shortcut: a mark ended before marks kept their line has none, so a retry across that upgrade is
+/// answered gone and may run again; fine once those commands are past.
 pub(crate) fn ran(data: &Path, sid: &str, cmd: &str) -> Option<String> {
     let mark = fs::read_to_string(mark_of(data, sid, cmd)).ok()?;
     let line = mark
@@ -280,7 +282,11 @@ fn end(data: &Path, sid: &str, cmd: &str, failed: Option<&str>) -> io::Result<()
         owner::call(data, sid, json!({"op": "note", "data": kept["note"]}))?;
         crate::queue::ended(data, sid, cmd, &kept)?;
         let line = kept["line"].as_str().unwrap_or_default();
-        fs::write(mark_of(data, sid, cmd), format!("ended\n{line}"))?;
+        // Whole or not at all: a retry reading it meanwhile still finds the line it ran.
+        core::write_atomic(
+            &mark_of(data, sid, cmd),
+            format!("ended\n{line}").as_bytes(),
+        )?;
     }
     let _ = owner::release(data, &format!("{TERM}{cmd}"));
     Ok(())
