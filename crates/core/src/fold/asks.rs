@@ -309,6 +309,10 @@ impl Fold {
                     t.took |= item["took"] == true;
                     t.quiet &= item["origin"] != "user";
                 }
+                // The user's steer is a message they sent: its row's place is this one's, as a turn's.
+                if joins && item["origin"] == "user" {
+                    self.sent = item["ts"].as_u64().unwrap_or(self.sent);
+                }
                 joins
             }
         }
@@ -371,5 +375,25 @@ impl Fold {
         if let Some(request) = self.granting.remove(cid) {
             self.grants.push(request);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_users_steer_into_a_running_turn_is_its_rows_last_send() {
+        let mut f = Fold::default();
+        let input = |ts: u64, cid: &str, steer: bool| json!({"kind": "input", "ts": ts, "cid": cid, "origin": "user", "text": "hi", "backend": "fake", "steer": steer});
+        f.take(&input(10, "a", false));
+        f.take(&json!({"kind": "turn_start", "ts": 11}));
+        assert_eq!((f.sent, f.turns.len()), (10, 1));
+        f.take(&input(20, "b", true));
+        assert_eq!(
+            (f.sent, f.turns.len()),
+            (20, 1),
+            "it joins the turn and moves the row"
+        );
     }
 }
