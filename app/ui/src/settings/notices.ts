@@ -25,7 +25,10 @@ const titleOf = (row: Row) => row.title || "Untitled";
  * the computer with it [D907]. A Stop that fails says so in a notice, as the window may be hidden.
  */
 export const stopComputer = (id: string) =>
-  run(["stop", id])
+  // Paused first: its next step waits at once, not till the daemon sees the turn end, and then answers Stopped.
+  run(["computer", "pause", id])
+    .catch(() => undefined)
+    .then(() => run(["stop", id]))
     .then((reply) => {
       if (reply.ok !== true) throw new Error(typeof reply.error === "string" ? reply.error : "The daemon refused.");
     })

@@ -36,9 +36,8 @@ fn words(s: &Sess, step: &str) -> String {
             ["gone", _] => "waiting for text to go".into(),
             ["enabled", n] if known(s, n) => format!("waiting for {n} to be enabled"),
             ["enabled", _] => "waiting for a control to be enabled".into(),
-            [n, ..] if known(s, n) || n.parse::<u64>().is_ok() && !name.is_empty() => {
-                format!("waiting for{name}")
-            }
+            // Its word is a text, never a control's number.
+            [n] if known(s, n) => format!("waiting for {n}"),
             _ => "waiting for the page".into(),
         },
         "key" => format!("pressing {}", rest.join(" ")),
@@ -52,11 +51,24 @@ fn words(s: &Sess, step: &str) -> String {
     }
 }
 
-/// `name` is a control's in the last read, a page's, the accessibility tree's or a menu's.
+/// `name` is a control's in the last read, a page's, the accessibility tree's or a menu's: text
+/// on it (a reply that quotes what was typed) is none.
 fn known(s: &Sess, name: &str) -> bool {
+    const TEXT: [&str; 8] = [
+        "statictext",
+        "text",
+        "generic",
+        "image",
+        "paragraph",
+        "heading",
+        "alert",
+        "status",
+    ];
     let name = name.replace('\u{a0}', " ");
-    let page = (s.page.iter()).any(|p| p.shown.iter().any(|c| c.name == name));
-    page || s.controls.iter().any(|c| c.name == name) || s.items.values().any(|i| *i == name)
+    let control = |role: &str, n: &str| n == name && !TEXT.contains(&&*role.to_lowercase());
+    let page = (s.page.iter()).any(|p| p.shown.iter().any(|c| control(&c.role, &c.name)));
+    page || s.controls.iter().any(|c| control(&c.role, &c.name))
+        || s.items.values().any(|i| *i == name)
 }
 
 /// The app's bundle for the process `pid` (its file on Windows), for its icon.
@@ -122,5 +134,21 @@ mod tests {
         );
         assert_eq!(words(&s, "wait gone secret"), "waiting for text to go");
         assert_eq!(words(&s, "wait Send"), "waiting for Send");
+        // A number is a text to wait for, not control 1's name.
+        assert_eq!(words(&s, "wait 1"), "waiting for the page");
+        // Text on the page, a reply quoting what was typed, names no control.
+        let mut page = lane::Page::default();
+        let said = |role: &str| lane::Ctl {
+            role: role.into(),
+            name: "ok proof-9157".into(),
+            ..Default::default()
+        };
+        page.shown = vec![said("StaticText")];
+        s.page = Some(page.clone());
+        let gone = "wait gone ok\u{a0}proof-9157";
+        assert_eq!(words(&s, gone), "waiting for text to go");
+        page.shown = vec![said("button")];
+        s.page = Some(page);
+        assert_eq!(words(&s, gone), "waiting for ok\u{a0}proof-9157 to go");
     }
 }
