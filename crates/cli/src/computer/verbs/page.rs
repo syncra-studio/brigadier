@@ -170,12 +170,32 @@ pub(super) fn hidden(
     {
         return Some(Ok(page));
     }
-    asked.map(|n| {
-        Err(format!(
-            "{} has no window {n} that reads: read without --window to see its windows.",
-            s.app
-        ))
-    })
+    let asked = asked?;
+    // Its windows, hidden or not, so the next call names one of them.
+    let found = super::call(
+        data,
+        "list_windows",
+        serde_json::json!({"pid": s.pid}),
+        here,
+    );
+    let all: Vec<String> = (found.iter().flat_map(|f| f["windows"].as_array()).flatten())
+        .filter(|w| w["layer"] == 0)
+        .map(|w| {
+            format!(
+                "--window {} \"{}\"",
+                w["window_id"],
+                w["title"].as_str().unwrap_or("")
+            )
+        })
+        .collect();
+    let all = match all.is_empty() {
+        true => "none that reads".to_string(),
+        false => all.join(", "),
+    };
+    Some(Err(format!(
+        "{} has no window {asked}: its windows are {all}.",
+        s.app
+    )))
 }
 
 /// Text with its clocks blanked ("2m 17s", "1:05"): a clock ticks by itself, so it is no step's effect.
