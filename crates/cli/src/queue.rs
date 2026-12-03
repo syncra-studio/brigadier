@@ -91,7 +91,7 @@ impl Item {
     }
 }
 
-#[derive(Serialize, Deserialize, Clone, PartialEq)]
+#[derive(Serialize, Deserialize, Default, Clone, PartialEq)]
 struct Editing {
     id: String,
     text: String,
@@ -104,6 +104,21 @@ struct Editing {
     to: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     shell: Option<String>,
+    /// The messages ahead of it when it was pulled: it goes back after the last of them still queued, though one before
+    /// it left meanwhile.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    ahead: Vec<String>,
+}
+
+impl Editing {
+    /// Where it goes back.
+    fn place(&self, q: &Queue) -> usize {
+        if self.ahead.is_empty() {
+            return self.slot.min(q.items.len());
+        }
+        let last = q.items.iter().rposition(|i| self.ahead.contains(&i.id));
+        last.map_or(0, |at| at + 1)
+    }
 }
 
 impl Queue {
@@ -297,6 +312,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
                     origin: item.origin,
                     to: item.to,
                     shell: item.shell,
+                    ahead: q.items[..slot].iter().map(|i| i.id.clone()).collect(),
                 });
                 Ok(Some(slot))
             })?;
@@ -419,7 +435,7 @@ fn go_on(q: &mut Queue) {
 /// The message being edited goes back to its place, unchanged.
 fn restore(q: &mut Queue) {
     if let Some(e) = q.editing.take() {
-        let slot = e.slot.min(q.items.len());
+        let slot = e.place(q);
         let at = brigadier_frames::log::now_ms();
         let item = Item {
             id: e.id,
@@ -442,4 +458,35 @@ fn went(dir: &Path, reply: &Value, cid: &str) -> bool {
         reply["result"].as_str(),
         Some("delivered" | "logged" | "sent")
     ) || core::fold(dir, true).is_ok_and(|f| f.fold.cids.contains_key(cid))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn queue(ids: &[&str]) -> Queue {
+        let item = |id: &&str| Item {
+            id: id.to_string(),
+            ..Item::default()
+        };
+        Queue {
+            items: ids.iter().map(item).collect(),
+            ..Queue::default()
+        }
+    }
+
+    #[test]
+    fn an_edit_goes_back_after_what_was_ahead_of_it() {
+        let edit = |slot, ahead: &[&str]| Editing {
+            slot,
+            ahead: ahead.iter().map(|a| a.to_string()).collect(),
+            ..Editing::default()
+        };
+        // [A,B,C], B pulled: A left meanwhile, D came after.
+        assert_eq!(edit(1, &["A"]).place(&queue(&["C", "D"])), 0);
+        assert_eq!(edit(1, &["A"]).place(&queue(&["A", "C", "D"])), 1);
+        // The first one, or a file from before `ahead`: its slot.
+        assert_eq!(edit(0, &[]).place(&queue(&["C"])), 0);
+        assert_eq!(edit(5, &[]).place(&queue(&["C"])), 1);
+    }
 }

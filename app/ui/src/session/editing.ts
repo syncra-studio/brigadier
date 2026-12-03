@@ -59,7 +59,7 @@ export function useLetGo(row: ComposerRow | undefined, editing: RefObject<Pulled
 
 /** Reopened (or after a restart), the message being edited is in the field again: as last typed if its draft came back,
  * so only once the draft is in (`ready`), never over it. Answers the take-over, for the draft's load to run. */
-export function useTakeOver(id: string, row: ComposerRow | undefined, editing: RefObject<Pulled | null>, ready: RefObject<boolean>, field: RefObject<ComposerFieldHandle | null>, files: { restore: (tiles: readonly string[]) => void }, setTo: (to: string) => void, setEmpty: (blank: boolean) => void) {
+export function useTakeOver(id: string, row: ComposerRow | undefined, editing: RefObject<Pulled | null>, ready: RefObject<boolean>, field: RefObject<ComposerFieldHandle | null>, files: { tileIds: readonly string[]; restore: (tiles: readonly string[]) => void }, setTo: (to: string) => void, setEmpty: (blank: boolean) => void) {
   const rowNow = useRef(row);
   rowNow.current = row;
   const takeOver = () => {
@@ -69,11 +69,12 @@ export function useTakeOver(id: string, row: ComposerRow | undefined, editing: R
     // Its To comes back with it [D3050].
     if (editing.current?.qid === kept.id) return void (kept.to && setTo(kept.to));
     // Taken over only into an empty field or one showing it as it is: other words never go under its id.
-    const parts = now.parts();
-    if (editing.current || !(isEmpty({ parts, attachmentIds: [] }) || asIs(parts, kept))) return;
+    // A draft of files alone is no empty field.
+    const [parts, blank] = [now.parts(), isEmpty({ parts: now.parts(), attachmentIds: [...files.tileIds] })];
+    if (editing.current || !(blank || !changedFrom(pulledOf(kept, 0), parts, files.tileIds))) return;
     editing.current = pulledOf(kept, rowNow.current?.touched);
     if (kept.to) setTo(kept.to);
-    if (!isEmpty({ parts, attachmentIds: [] })) return;
+    if (!blank) return;
     now.set(kept.shell ? asShell([kept.text]) : (kept.parts?.parts ?? asWords([kept.text])));
     files.restore(kept.parts?.attachmentIds ?? []);
     setEmpty(!kept.text.trim());

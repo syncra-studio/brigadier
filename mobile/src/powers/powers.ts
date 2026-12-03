@@ -22,7 +22,8 @@ export const refusal = (reply: Record<string, any>) =>
 export type Signing = { args: string[]; then: (reply: Frame) => void };
 
 /** A `!` command through the session's queue: at once between turns, else in its turn; only ever with these flags. */
-export const shellArgs = (id: string, line: string, qid: string, slot?: number) => ["queue", id, "add", line, "--qid", qid, "--shell", ...(slot === undefined ? [] : ["--at", String(slot)])];
+/** With `slot`, an edited command: it goes only while the Mac holds it (`--edited`), never run a second time. */
+export const shellArgs = (id: string, line: string, qid: string, slot?: number) => ["queue", id, "add", line, "--qid", qid, "--shell", ...(slot === undefined ? [] : ["--at", String(slot), "--edited"])];
 
 /**
  * Typing into one of the session's terminal tabs (power (a)): one signature for as long as the phone stays in it. Its

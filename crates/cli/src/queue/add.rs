@@ -28,12 +28,18 @@ pub(super) fn add(data: &Path, id: &str, dir: &Path, args: &[String]) -> io::Res
     let is_shell = shell.is_some();
     let begun = || is_shell && crate::tabs::terminal::shell::begun(data, id, qid);
     let there = change(dir, |q| {
-        // Sending an edited message puts it back: the edit is over.
-        if q.editing.as_ref().is_some_and(|e| e.id == qid) {
-            q.editing = None;
-        // `--edited`: one sent, run or deleted from another client meanwhile isn't made again. One put back
-        // since takes these words in its place.
-        } else if crate::has(args, "--edited") && (begun() || !q.items.iter().any(|i| i.id == qid))
+        let mut at = at;
+        // Sending an edited message puts it back, where it was: the edit is over.
+        if let Some(e) = q.editing.take_if(|e| e.id == qid) {
+            at = Some(e.place(q));
+        // `--edited`: one sent, run or deleted from another client meanwhile isn't made again, nor a command's
+        // report replaced. One put back since takes these words in its place.
+        } else if crate::has(args, "--edited")
+            && (begun()
+                || !q
+                    .items
+                    .iter()
+                    .any(|i| i.id == qid && i.shell.as_deref() != Some("ended")))
         {
             return Ok(false);
         }
