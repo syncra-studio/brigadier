@@ -77,6 +77,8 @@ export function openTerminal(id: string, tab: { id: string; name: string; fresh?
 export function Tabs({ id, onClose }: { id: string; onClose: () => void }) {
   const open = useSyncExternalStore(thread.subscribe, thread.get);
   const tabs = open?.id === id ? open.session?.tabs : undefined;
+  // A computer from before the Tabs sheet sends no tabs with its snapshot; today's always sends them, empty or not.
+  const older = open?.id === id && open.status === "ready" && !open.session.tabs;
   // A tab's page or sheet opens once this one has slid down: iOS shows a full-screen one only then [D86].
   const [then, setThen] = useState<() => void>();
   const pick = (tab: SessionTab, all: SessionTab[]) => {
@@ -113,8 +115,7 @@ export function Tabs({ id, onClose }: { id: string; onClose: () => void }) {
   const closed = (tabs?.closed ?? []).slice(0, 5);
   return (
     <Sheet title="Tabs" description="Live from your computer, as they are there." shut={then !== undefined} onClose={then ?? onClose}>
-      {/* An older computer sends no tabs: none listed, no error. */}
-      {shown.length === 0 ? <Text style={group.empty}>No tabs are open in this chat on your computer.</Text> : <Card>{shown.map((tab) => row(tab, shown, false))}</Card>}
+      {shown.length === 0 ? <Text style={group.empty}>{older ? "Update Brigadier on your computer to see its tabs here." : "No tabs are open in this chat on your computer."}</Text> : <Card>{shown.map((tab) => row(tab, shown, false))}</Card>}
       {closed.length > 0 && (
         <>
           <Text style={group.heading}>Closed</Text>
