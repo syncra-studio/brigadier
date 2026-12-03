@@ -62,7 +62,13 @@ pub fn steer_turn(
         req["parts"] = msg.parts;
     }
     let images = msg.images;
-    written(data, &spec.id, req, false, |f| {
+    // A steer is a message as a send is: Overnight's line leads it, and counts as told once in.
+    let night = core::overnight::line(&spec.dir, origin);
+    let agent = match &night {
+        Some(line) => format!("{line}\n\n{}", msg.agent),
+        None => msg.agent,
+    };
+    let reply = written(data, &spec.id, req, false, |f| {
         let running = f.turns.first().is_some_and(|t| t.began);
         let can = adapters::get(&f.backend).is_some_and(|a| a.can().steer);
         // A summary turn takes nothing: the message waits, then goes to the fresh one [rev 3 §2.2].
@@ -72,10 +78,14 @@ pub fn steer_turn(
             (false, _) => Err(refused("not_running", Value::Null)),
             (_, false) => Err(refused("unsupported", Value::Null)),
             _ => Ok(
-                json!({"kind": "steer", "text": msg.agent, "images": images, "commands": msg.commands}),
+                json!({"kind": "steer", "text": agent, "images": images, "commands": msg.commands}),
             ),
         }
-    })
+    })?;
+    if night.is_some() && reply["ok"] == true {
+        core::overnight::told(&spec.dir);
+    }
+    Ok(reply)
 }
 
 /// Brigadier's word to session `id`, once by `cid`: into the turn that runs, else, with `wake`, as
