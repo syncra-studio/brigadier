@@ -120,7 +120,7 @@ async fn run(
         rcgen::generate_simple_self_signed(vec!["brigadier".into()]).map_err(io::Error::other)?;
     let der = cert.cert.der().to_vec();
     let pin = hex(ring::digest::digest(&ring::digest::SHA256, &der).as_ref());
-    let config = server(der, cert.key_pair.serialize_der(), shared.clone())?;
+    let config = server(der, cert.signing_key.serialize_der(), shared.clone())?;
     let runtime = Arc::new(quinn::TokioRuntime);
     let inner = quinn::Runtime::wrap_udp_socket(&*runtime, sock)?;
     let tap = Arc::new(Tap {
