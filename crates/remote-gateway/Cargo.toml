@@ -18,7 +18,7 @@ webpki-roots = "=1.0.12"
 # Direct (direct.rs): QUIC on a hole-punched UDP path, its certificate made at start.
 quinn = { version = "=0.11.12", default-features = false, features = ["runtime-tokio", "rustls-ring"] }
 tokio = { version = "=1.54.1", default-features = false, features = ["rt", "net", "time", "sync", "macros"] }
-rcgen = { version = "=0.13.2", default-features = false, features = ["ring", "crypto"] }
+rcgen = { version = "=0.14.10", default-features = false, features = ["ring", "crypto"] }
 ring = "=0.17.14"
 
 # Its own confinement: Landlock and seccomp through raw system calls.
