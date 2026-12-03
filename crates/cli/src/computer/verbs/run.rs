@@ -6,7 +6,7 @@ use super::diff::{Seen, baseline, changes};
 use super::window::shows;
 use super::{SESSIONS, Words, asks, holder, lock, refuse, verb, words};
 use serde_json::Value;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 const STEPS: [&str; 8] = [
     "click", "type", "key", "scroll", "menu", "drag", "pick", "wait",
@@ -48,21 +48,27 @@ pub(super) fn run(
     // One deadline covers its wait in line and its steps; what was done by then comes back.
     let began = std::time::Instant::now();
     let until = began + std::time::Duration::from_secs(100);
-    // A page the lane read runs on the engine, which looks each step up just before it.
+    let was = lock(&SESSIONS).get(me).cloned().unwrap_or_default();
+    // The whole run has the computer, its steps one after another [D907].
+    let what = holder::doing(&was, format!("run of {} steps", steps.len()));
+    // Its wait in line ends at the run's own deadline.
+    super::engine::UNTIL.set(Some(until));
+    let lease = holder::take(data, me, what, rows, here);
+    let _lease = match lease {
+        Ok(l) => l,
+        Err(e) => {
+            super::engine::UNTIL.set(None);
+            return Err(e);
+        }
+    };
+    // A page the lane read runs on the engine, which looks each step up just before it. Its
+    // lane is the one its own calls ahead in line left, so it's chosen once the line is its.
     if lock(&SESSIONS).get(me).is_some_and(super::lane::paged) {
-        super::engine::UNTIL.set(Some(until));
         let done = verb(data, me, w, rows, here);
         super::engine::UNTIL.set(None);
         return done;
     }
-    let was = lock(&SESSIONS).get(me).cloned().unwrap_or_default();
-    // The whole run has the computer, its steps one after another [D907].
-    let what = holder::doing(&was, format!("run of {} steps", steps.len()));
-    // Its wait in line ends at the run's own deadline, as a page run's does.
-    super::engine::UNTIL.set(Some(until));
-    let lease = holder::take(data, me, what, rows, here);
     super::engine::UNTIL.set(None);
-    let _lease = lease?;
     holder::deadline(until);
     // Its own calls ahead of it in line may have read another window meanwhile.
     let mut s = lock(&SESSIONS).get(me).cloned().unwrap_or_default();
@@ -98,6 +104,7 @@ pub(super) fn run(
         lock(&SESSIONS).insert(me.to_string(), s);
     }
     batch(me, true);
+    super::calls::run(brigadier_core::session_dir(data, me).join("computer"), true);
     let mut lines = vec![];
     #[cfg(not(windows))]
     let mut typed = None;
@@ -148,10 +155,15 @@ pub(super) fn run(
         }
     }
     batch(me, false);
+    // Its end's read is the run's too: the run's spent line is written after it.
+    let end = |text: String| {
+        super::calls::run(PathBuf::new(), false);
+        Ok(text)
+    };
     let mut s = lock(&SESSIONS).get(me).cloned().unwrap_or_default();
     // A level lowered meanwhile and a no: nothing of the app is read.
     if s.window == 0 || s.snapshot.is_empty() || asks::shut(data, me, s.pid) {
-        return Ok(lines.join("\n"));
+        return end(lines.join("\n"));
     }
     let (seen, diff) = changes(data, me, &mut s, here);
     let verdict: String = match seen {
@@ -165,7 +177,7 @@ pub(super) fn run(
         _ => verdict,
     };
     lock(&SESSIONS).insert(me.to_string(), s);
-    Ok(format!(
+    end(format!(
         "{}\n{verdict}\n{diff}\n({}; {} ms in all.)",
         lines.join("\n"),
         super::calls::spent(),

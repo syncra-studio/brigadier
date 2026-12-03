@@ -3,7 +3,7 @@
 use super::{said, tool, window::ours};
 use crate::agent::refuse;
 use serde_json::Value;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -17,6 +17,23 @@ thread_local! {
     static TOTAL: RefCell<(usize, u128)> = const { RefCell::new((0, 0)) };
     /// This call's line once written, for its `spent` line at its end.
     static LOGGED: RefCell<Option<(PathBuf, &'static str)>> = const { RefCell::new(None) };
+    /// A native run is logged whole, as one call: its steps aren't logged apart.
+    static RUN: Cell<bool> = const { Cell::new(false) };
+}
+
+/// A native run begins (`on`) or ends: one "run" line once it reaches the app, then its "spent"
+/// line with all its driver calls, as a page run's.
+pub(super) fn run(dir: PathBuf, on: bool) {
+    RUN.set(on);
+    match on {
+        true => UNLOGGED.set(Some((dir, "run"))),
+        false => unlog(),
+    }
+}
+
+/// Whether this thread's call is a step of a native run, which logs for it.
+pub(super) fn in_run() -> bool {
+    RUN.get()
 }
 
 /// One driver call's tool and time, which a run's reply counts.
