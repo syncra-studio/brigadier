@@ -178,6 +178,24 @@ pub(super) fn hidden(
     })
 }
 
+/// Text with its clocks blanked ("2m 17s", "1:05"): a clock ticks by itself, so it is no step's effect.
+pub(super) fn clockless(text: &str) -> String {
+    let clock = |w: &str| {
+        let w = w.trim_matches(|c: char| !c.is_alphanumeric());
+        let d = w.trim_end_matches(['s', 'm', 'h']);
+        !d.is_empty()
+            && d.len() + 1 >= w.len()
+            && d.chars().all(|c| c.is_ascii_digit() || c == ':')
+            && (d.len() < w.len() || d.contains(':'))
+    };
+    let line = |l: &str| {
+        (l.split(' ').map(|w| if clock(w) { "#" } else { w }))
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
+    text.lines().map(line).collect::<Vec<_>>().join("\n")
+}
+
 #[cfg(all(test, not(windows)))]
 mod tests {
     #[test]
@@ -193,5 +211,18 @@ mod tests {
             rest.contains("Home") && rest.contains("Tail") && !rest.contains("Cancel"),
             "{rest}"
         );
+    }
+
+    #[test]
+    fn a_ticking_clock_is_no_change_but_a_counter_is() {
+        let same = |a: &str, b: &str| super::clockless(a) == super::clockless(b);
+        assert!(same(
+            "- text \"Working for 2m 17s\"",
+            "- text \"Working for 2m 20s\""
+        ));
+        assert!(same("Idle | 41s\n- 0:59", "Idle | 42s\n- 1:00"));
+        assert!(!same("Clicks 0", "Clicks 1"));
+        assert!(!same("- button \"3 items\"", "- button \"4 items\""));
+        assert!(!same("5ms", "6ms"));
     }
 }

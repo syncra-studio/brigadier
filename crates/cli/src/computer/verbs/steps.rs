@@ -1,6 +1,7 @@
 //! The steps of a run on a page (engine.rs): each sent once, its outcome read back.
 
 use super::super::lane::{self, Snap};
+use super::super::page::clockless;
 use super::super::{SESSIONS, Sess, lock, words};
 use super::{Ctx, Out, POLL, Step, WAIT};
 use serde_json::json;
@@ -208,14 +209,18 @@ impl Ctx<'_> {
 
     /// A step's outcome by the page after it: Done once it changed, else Sent, as it may yet.
     fn seen(&self, s: &mut Sess, cur: &mut Snap, line: String) -> Out {
-        match self.snap(s, json!({})) {
+        // The same kind of read as before it, as a click's: a part against the whole reads as changed.
+        let q = cur.part.clone();
+        match lane::part(self.data, self.me, s, q.as_deref(), self.here) {
             Ok(after) if changed(cur, &after) => {
                 *cur = after;
                 Out::Done(format!("{line}: the page changed."))
             }
             Ok(after) => {
                 *cur = after;
-                Out::Sent(format!("{line}: nothing on the page changed."))
+                Out::Sent(format!(
+                    "{line}: nothing on the page changed. Read again before relying on it."
+                ))
             }
             Err(e) => Out::Sent(format!(
                 "{line}, but the page couldn't be read after it: {e}"
@@ -416,32 +421,13 @@ fn inside(outline: &str, f: &lane::Ctl) -> String {
         .join("\n")
 }
 
-/// Whether the page changed, focus aside: a click that only focused its control did nothing, and
-/// Cua lists a focused control first, so focus reorders them.
 fn changed(a: &Snap, b: &Snap) -> bool {
-    let outline = |s: &Snap| {
-        (s.outline.replace(" [focused=true]", ""))
-            .replace(",focused=true", "")
-            .replace("focused=true,", "")
-    };
-    let keys = |s: &Snap| {
-        let mut k: Vec<String> = s.ctls.iter().map(key).collect();
-        k.sort();
-        k
-    };
-    outline(a) != outline(b) || keys(a) != keys(b)
-}
-
-/// A control as it reads, focus aside.
-fn key(c: &lane::Ctl) -> String {
-    let mut st = c.states.clone();
-    if let Some(o) = st.as_object_mut() {
-        o.remove("focused");
-    }
-    format!("{} {} {:?} {}", c.role, c.name, c.value, st)
+    clockless(&a.outline) != clockless(&b.outline) || !same(&a.ctls, &b.ctls)
 }
 
 /// Whether two reads show the same controls, in order, each as it was.
 pub(super) fn same(a: &[lane::Ctl], b: &[lane::Ctl]) -> bool {
+    let key =
+        |c: &lane::Ctl| clockless(&format!("{} {} {:?} {}", c.role, c.name, c.value, c.states));
     a.len() == b.len() && a.iter().zip(b).all(|(x, y)| key(x) == key(y))
 }
