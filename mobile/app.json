@@ -2,7 +2,7 @@
   "expo": {
     "name": "Brigadier",
     "slug": "brigadier",
-    "version": "1.0.2",
+    "version": "1.0.3",
     "platforms": [
       "ios"
     ],
@@ -13,7 +13,7 @@
     "ios": {
       "bundleIdentifier": "sh.brigadier.mobile",
       "appleTeamId": "7JQSPMWT79",
-      "buildNumber": "9",
+      "buildNumber": "10",
       "supportsTablet": true,
       "requireFullScreen": true,
       "associatedDomains": [
