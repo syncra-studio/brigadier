@@ -164,7 +164,8 @@ pub(super) fn waited(
             let mine = || workers::take(data, me, to, Some(&turn), false);
             let reply = sent.or_else(mine);
             let reply = reply.or_else(|| workers::last_of_turn(data, to, &turn));
-            let reply = reply.unwrap_or_default();
+            // A worker's result taken here isn't sent again: Overnight's line comes with it.
+            let reply = crate::agent::wait::led(data, me, &reply.unwrap_or_default());
             note(data, me, json!({"phase": "replied", "mid": out.mid}));
             let text = format!("{to} answered:\n{}", reply.trim_end());
             return json!({"ok": true, "mid": out.mid, "done": true, "reply": reply, "text": text});

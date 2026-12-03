@@ -38,6 +38,23 @@ pub fn send(
     backend: Option<&str>,
     retry_of: Option<&str>,
 ) -> Value {
+    let reply = sent(spec, f, child, call, cid, origin, msg, backend, retry_of);
+    lead::told(spec, origin, &reply);
+    reply
+}
+
+#[allow(clippy::too_many_arguments)]
+fn sent(
+    spec: &Spec,
+    f: &Fold,
+    child: Running,
+    call: Call,
+    cid: &str,
+    origin: &str,
+    msg: &Message,
+    backend: Option<&str>,
+    retry_of: Option<&str>,
+) -> Value {
     crate::handoff::remember(spec, f);
     let (led, night) = lead::led(spec, origin, &msg.agent);
     let text = led.as_deref().unwrap_or(msg.agent.as_str());

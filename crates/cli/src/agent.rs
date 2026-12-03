@@ -7,7 +7,7 @@
 mod keep;
 pub(crate) mod new;
 pub(crate) mod read;
-mod wait;
+pub(crate) mod wait;
 use crate::{models, peers, workers};
 use brigadier_core::{self as core, agent::COMMANDS};
 use serde_json::{Value, json};
