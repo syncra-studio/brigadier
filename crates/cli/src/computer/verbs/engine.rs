@@ -21,7 +21,7 @@ const DEADLINE: Duration = Duration::from_secs(100);
 const FIELDS: [&str; 4] = ["textbox", "searchbox", "combobox", "spinbutton"];
 const WAIT: Duration = Duration::from_secs(10);
 /// The least time an acting call starts with: a warm click takes under 1 s, a cold one 5.
-const ACT: Duration = Duration::from_secs(3);
+pub(super) const ACT: Duration = Duration::from_secs(3);
 /// Between two looks of a wait: the page is read, never slept on blind.
 const POLL: Duration = Duration::from_millis(100);
 

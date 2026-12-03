@@ -62,7 +62,7 @@ impl Ctx<'_> {
                 "{line}: the control took it, but the page reads as it did before. Read again before relying on it."
             )),
             Ok(_) => Out::Sent(format!(
-                "{line}: nothing on the page changed. A control that shows only on hover takes no click until it shows: try another way to it, such as its row's menu, then read again."
+                "{line}: nothing on the page changed. Read again before relying on it."
             )),
             Err(e) => Out::Sent(format!(
                 "{line}, but the page couldn't be read after it: {e}"

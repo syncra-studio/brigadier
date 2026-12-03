@@ -7,6 +7,7 @@
 use super::{Sess, call};
 use serde_json::{Value, json};
 use std::path::Path;
+use std::time::Instant;
 
 /// The page bound to the session's window, kept between reads, and the controls of the read the
 /// caller was last shown: a numbered step means those.
@@ -148,15 +149,69 @@ pub(super) fn browser(
         return Err((String::new(), why));
     }
     args["session"] = me.into();
-    let done = call(data, name, args, here).map_err(|e| {
-        let words = e["error"].as_str().unwrap_or("The driver refused.");
-        (String::new(), words.to_string())
-    })?;
-    if done["status"] == "refused" {
-        let r = &done["refusal"];
-        return Err((r["code"].as_str().unwrap_or("").into(), why(s, r)));
+    let once = |args: Value| {
+        call(data, name, args, here).map_err(|e| {
+            let words = e["error"].as_str().unwrap_or("The driver refused.");
+            (String::new(), words.to_string())
+        })
+    };
+    let mut done = once(args.clone())?;
+    // A row's hover-only control takes no pointer until its row is hovered, so Cua finds it
+    // covered and sends nothing: hover its point, then click once more. Still covered: a real cover.
+    let room = || {
+        super::super::BY
+            .get()
+            .is_none_or(|b| b.saturating_duration_since(Instant::now()) >= super::engine::ACT)
+    };
+    if let Some((x, y)) = refusal(&done)
+        .and_then(|r| covered_at(&r))
+        .filter(|_| name == "browser_click" && room())
+    {
+        let mut hover = args.clone();
+        hover.as_object_mut().map(|a| a.remove("ref"));
+        (hover["action"], hover["x"], hover["y"]) = ("hover".into(), x.into(), y.into());
+        if call(data, "browser_pointer", hover, here).is_ok_and(|h| refusal(&h).is_none()) && room()
+        {
+            done = once(args)?;
+        }
+    }
+    if let Some(r) = refusal(&done) {
+        return Err((r["code"].as_str().unwrap_or("").into(), why(s, &r)));
     }
     Ok(done)
+}
+
+/// The driver's refusal in a result, either shape: `status` with the refusal, or the helper's
+/// `effect` with its code and words, which drops the detail.
+fn refusal(done: &Value) -> Option<Value> {
+    if done["status"] == "refused" {
+        return Some(done["refusal"].clone());
+    }
+    let message = done["summary"].as_str().unwrap_or("");
+    let covered = message.contains("another element covers it");
+    (done["effect"] == "refused").then(|| {
+        json!({"code": done["error"]["code"], "message": message,
+            "detail": {"hit_test": if covered { "covered" } else { "" }}})
+    })
+}
+
+/// The point a refused click was aimed at when something covered it, from the driver's words:
+/// "the ref's trusted input point (250, 275) does not hit…".
+fn covered_at(r: &Value) -> Option<(f64, f64)> {
+    if r["detail"]["hit_test"] != "covered" {
+        return None;
+    }
+    if let (Some(x), Some(y)) = (r["detail"]["x"].as_f64(), r["detail"]["y"].as_f64()) {
+        return Some((x, y));
+    }
+    let m = r["message"].as_str()?;
+    let (x, y) = m
+        .split_once("point (")?
+        .1
+        .split_once(')')?
+        .0
+        .split_once(", ")?;
+    Some((x.parse().ok()?, y.parse().ok()?))
 }
 
 /// A browser refusal in plain words, with what to do next.
@@ -398,5 +453,26 @@ impl Merged for Value {
             a.extend(b.clone());
         }
         self
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{covered_at, refusal};
+    use serde_json::json;
+
+    #[test]
+    fn a_covered_click_gives_its_point_in_either_shape() {
+        let helper = json!({"effect": "refused", "error": {"code": "browser_input_trust_unavailable"},
+            "summary": "refused (browser_input_trust_unavailable): the ref's trusted input point (250, 275) does not hit the ref's element (another element covers it), so a trusted event would land elsewhere"});
+        assert_eq!(
+            refusal(&helper).and_then(|r| covered_at(&r)),
+            Some((250.0, 275.0))
+        );
+        let own = json!({"status": "refused", "refusal": {"detail": {"hit_test": "covered", "x": 3.0, "y": 4.0}}});
+        assert_eq!(refusal(&own).and_then(|r| covered_at(&r)), Some((3.0, 4.0)));
+        let other = json!({"effect": "refused", "error": {"code": "x"}, "summary": "refused: a dialog is open"});
+        assert!(refusal(&other).is_some_and(|r| covered_at(&r).is_none()));
+        assert!(refusal(&json!({"effect": "clicked"})).is_none());
     }
 }
