@@ -20,7 +20,7 @@ import { PrDetail } from "./Detail";
 import { Back, calm, Field } from "./parts";
 
 type Found = { prs: PrRow[]; error?: string | null };
-// GitHub's review-requested covers you and your teams; merged PRs sit under Closed, as the desktop's [#909].
+// GitHub's review-requested covers you and your teams; merged PRs sit under Closed, as the desktop's (PR 909).
 const SECTIONS = {
   open: [{ value: "review", label: "Needs your review", query: "is:open review-requested:@me" }, { value: "authored", label: "Yours", query: "is:open author:@me" }],
   closed: [{ value: "merged", label: "Recently merged", query: "is:merged involves:@me" }, { value: "closed", label: "Closed", query: "is:closed is:unmerged involves:@me" }],
