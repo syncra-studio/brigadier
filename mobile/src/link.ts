@@ -122,6 +122,8 @@ function make(pk: string) {
     const was = live;
     Link.close(pk);
     lost();
+    // Only a cut iOS made is hushed, never a close of our own (a forget, a stream found dead).
+    shown = -1;
     // Its native `closed` event is dropped now (the stream's number is gone), so the open stream's end is told here.
     if (was) tellClosed();
   }

@@ -318,6 +318,19 @@ export default function App() {
         else of(mac.pk).again = true;
       }
     });
+    // Idle sockets can silently stall too, on any route: hello's request timeout ends the dead stream, and a socket iOS
+    // cut fails its write at once. `quiet`: a write that throws leaves the end to the native event already on its way, hushed.
+    const ping = (quiet = false) => {
+      for (const mac of kept.current) {
+        if (of(mac.pk).busy || statusNow.current[mac.pk] !== "connected") continue;
+        const link = linkOf(mac.pk), n = link.streamNow();
+        try {
+          link.request({ op: "hello", proto: PROTO, build: Link.build }, (r) => r.ok || link.close(n));
+        } catch {
+          if (!quiet) link.close(n);
+        }
+      }
+    };
     let left = 0;
     let quiet: ReturnType<typeof setTimeout> | undefined;
     const wake = AppState.addEventListener("change", (state) => {
@@ -338,6 +351,7 @@ export default function App() {
         of(mac.pk).woke = true;
         if (linkOf(mac.pk).streamNow() < 0) again(mac);
       }
+      if (now.current.shown) ping(true);
       void better();
     });
     const retries = setInterval(() => {
@@ -349,16 +363,7 @@ export default function App() {
     }, 1000);
     const tick = setInterval(() => {
       if (AppState.currentState !== "active" || !now.current.shown) return;
-      // Idle sockets can silently stall too, on any route: hello's request timeout ends the dead stream.
-      for (const mac of kept.current) {
-        if (of(mac.pk).busy || statusNow.current[mac.pk] !== "connected") continue;
-        const link = linkOf(mac.pk), n = link.streamNow();
-        try {
-          link.request({ op: "hello", proto: PROTO, build: Link.build }, (r) => r.ok || link.close(n));
-        } catch {
-          link.close(n);
-        }
-      }
+      ping();
       void better();
     }, BETTER_MS);
     const unsubscribe = onEnded((pk, paused) => {
