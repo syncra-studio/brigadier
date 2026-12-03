@@ -25,6 +25,7 @@ import { color, space, text } from "../theme";
 import { type Line, lineMaker, withSetup, workKey } from "../../../app/shared/lines";
 import { FindBar, findGoTo, finding } from "./Find";
 import { DrawBoundary, Row } from "./Row";
+import { SentBubbles } from "./rows/message";
 import { DoneLine } from "./rows/moments";
 
 /** The open session's thread, read only: its rows as the desktop draws them; what waits on you is in the composer's place [D104]. */
@@ -175,7 +176,24 @@ export function Rows({ session, onOlder = older, pad, head = 0 }: { session: Ses
   const view = useRef(0);
   // The list's inset at the newest end, the keyboard's and the composer's, as the list last set it.
   const inset = useRef(0);
-  const onInset = useCallback((e: { top: number; bottom: number }) => void (inset.current = flat ? e.bottom : e.top), [flat]);
+  // Inverted: following the newest row, which only the reader's own scroll (or the jump, or Find) changes, as the
+  // desktop's follow.ts; and the list moving under a finger or a glide.
+  const follow = useRef(true);
+  const held = useRef(false);
+  // At the newest row as the inset changes (the composer measured, or grown, after the list): still there after.
+  const onInset = useCallback(
+    (e: { top: number; bottom: number }) => {
+      inset.current = flat ? e.bottom : e.top;
+      if (flat ? atEnd.current : follow.current && !held.current) toEnd();
+    },
+    [flat],
+  );
+  const settle = ({ nativeEvent: e }: NativeSyntheticEvent<NativeScrollEvent>) => {
+    held.current = false;
+    follow.current = e.contentOffset.y + e.contentInset.top < 40;
+  };
+  // Inverted, it opens above the composer measured already: the list's own shift skips the first inset it sees.
+  const opening = useMemo(() => ({ x: 0, y: -pad.value }), [flat]);
   // Inverted, at the newest: it follows new rows by itself, so the list doesn't hold the row read in place.
   const [pinned, setPinned] = useState(true);
   // Not before the reader scrolls: the flat list opens at its top for a moment, before it is at its end.
@@ -185,6 +203,7 @@ export function Rows({ session, onOlder = older, pad, head = 0 }: { session: Ses
   // A list remade for the setting opens at its end, not where the other one was.
   useLayoutEffect(() => {
     atEnd.current = true;
+    follow.current = true;
     setPinned(true);
     setScrolled(false);
   }, [flat]);
@@ -194,7 +213,7 @@ export function Rows({ session, onOlder = older, pad, head = 0 }: { session: Ses
   const toEnd = () => list.current?.scrollToOffset({ offset: end(), animated: false });
   // Inverted, so it opens at the newest row and stays there as rows come.
   const data = useMemo(() => (flat ? lines : lines.slice().reverse()), [lines, flat]);
-  useFindGoTo(session.id, lines, flat, list, setOpened);
+  useFindGoTo(session.id, lines, flat, list, setOpened, () => (follow.current = false));
   // One function for the list's life, so a row whose line is the same skips a redraw as a reply streams.
   const toggle = useCallback(
     (id: string) =>
@@ -207,6 +226,13 @@ export function Rows({ session, onOlder = older, pad, head = 0 }: { session: Ses
   );
   const done = <DoneLine id={session.id} />;
   const loading = session.before != null ? <Spinning style={{ padding: space(4) }} words="Loading older messages…" /> : undefined;
+  // What's sent shows at once where its row will be, as the desktop's; not in the composer, which would grow and shrink under the rows.
+  const sent = (
+    <>
+      <SentBubbles session={session} />
+      {done}
+    </>
+  );
   // shortcut: two list paths because iOS 27.2 does not draw a flipped scroll view under Reduce Transparency, move to one non-inverted path when the thread list is next reworked
   const shape = flat
     ? {
@@ -244,15 +270,23 @@ export function Rows({ session, onOlder = older, pad, head = 0 }: { session: Ses
         onStartReached: scrolled ? () => void onOlder() : undefined,
         onStartReachedThreshold: 0.5,
         ListHeaderComponent: loading,
-        ListFooterComponent: done,
+        ListFooterComponent: sent,
       }
     : {
         inverted: true,
         onScroll: ({ nativeEvent: e }: NativeSyntheticEvent<NativeScrollEvent>) => {
-          const left = e.contentOffset.y + inset.current;
+          // The inset as this offset saw it: the one held may not have come yet.
+          const left = e.contentOffset.y + e.contentInset.top;
           setPinned(left < 40);
           setAway(left > AWAY);
+          // Following, the list moved by anything but the reader (its shift for the composer's height reckoned from an
+          // offset it hadn't seen yet, as one opens) goes back to the newest row.
+          if (follow.current && !held.current && Math.abs(left) > 1) list.current?.scrollToOffset({ offset: -e.contentInset.top, animated: false });
         },
+        onScrollBeginDrag: () => void (held.current = true),
+        // A lift with no fling settles now; a fling once it stops.
+        onScrollEndDrag: (e: NativeSyntheticEvent<NativeScrollEvent>) => void (e.nativeEvent.velocity?.y ? undefined : settle(e)),
+        onMomentumScrollEnd: settle,
         contentContainerStyle: [styles.content, { paddingBottom: head }],
         // Rows coming in keep the one being read in place. Not at the newest: iOS's autoscroll there goes to offset 0, under the inset.
         maintainVisibleContentPosition: pinned ? undefined : { minIndexForVisible: 0 },
@@ -260,9 +294,14 @@ export function Rows({ session, onOlder = older, pad, head = 0 }: { session: Ses
         onEndReachedThreshold: 0.5,
         // Inverted: the footer is at the top, over the oldest row; the header at the newest end.
         ListFooterComponent: loading,
-        ListHeaderComponent: done,
+        ListHeaderComponent: sent,
       };
-  const newest = () => list.current?.scrollToOffset({ offset: end(), animated: true });
+  const newest = () => {
+    // Followed from here; held while it glides there.
+    [follow.current, held.current] = [true, true];
+    setTimeout(() => (held.current = false), 600);
+    list.current?.scrollToOffset({ offset: end(), animated: true });
+  };
   const gap = space(2);
   const jumpAt = useAnimatedStyle(() => ({ transform: [{ translateY: -pad.value - gap }] }));
   return (
@@ -289,7 +328,7 @@ export function Rows({ session, onOlder = older, pad, head = 0 }: { session: Ses
         }}
         // The keyboard and the composer inset the list, so its first row stays reachable; it lifts the rows on the
         // composer's own track (the keyboard less the home indicator's inset), frame by frame [D48 D64].
-        renderScrollComponent={(props) => <KeyboardChatScrollView {...props} inverted={!flat} offset={lift} extraContentPadding={pad} onContentInsetChange={onInset} />}
+        renderScrollComponent={(props) => <KeyboardChatScrollView {...props} contentOffset={flat ? undefined : opening} inverted={!flat} offset={lift} extraContentPadding={pad} onContentInsetChange={onInset} />}
         {...shape}
       />
       {away && (
@@ -312,7 +351,7 @@ export function Rows({ session, onOlder = older, pad, head = 0 }: { session: Ses
  * Find's go-to (Find.tsx): the row that holds the item, its work fold or group opened first where it is shut away,
  * brought to the middle of the list.
  */
-function useFindGoTo(id: string, lines: Line[], flat: boolean, list: React.RefObject<FlatList<Line> | null>, setOpened: (open: (was: ReadonlySet<string>) => ReadonlySet<string>) => void) {
+function useFindGoTo(id: string, lines: Line[], flat: boolean, list: React.RefObject<FlatList<Line> | null>, setOpened: (open: (was: ReadonlySet<string>) => ReadonlySet<string>) => void, away: () => void) {
   const target = useSyncExternalStore(findGoTo.subscribe, findGoTo.get);
   const done = useRef(0);
   useEffect(() => {
@@ -328,6 +367,7 @@ function useFindGoTo(id: string, lines: Line[], flat: boolean, list: React.RefOb
       return;
     }
     done.current = target.at;
+    away();
     const index = flat ? at : lines.length - 1 - at;
     list.current?.scrollToIndex({ index, viewPosition: 0.5, animated: true });
   }, [target, lines]);
