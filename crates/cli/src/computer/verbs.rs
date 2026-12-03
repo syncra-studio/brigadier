@@ -230,7 +230,7 @@ fn checked(
     super::fetch::need(data, here).map_err(|e| refuse(&e))?; // first: a failed call never holds it
     let s = lock(&SESSIONS).get(me).cloned().unwrap_or_default();
     let step = format!("{} {}", w.verb, w.rest.join(" "));
-    let what = holder::naming(doing(&s, step.trim().into()), w);
+    let what = holder::naming(&s, doing(&s, step.trim().into()), w);
     let _lease = take(data, me, what, rows, here)?;
     let done = leased(data, me, w, rows, here);
     let pid = lock(&SESSIONS).get(me).map_or(0, |s| s.pid);

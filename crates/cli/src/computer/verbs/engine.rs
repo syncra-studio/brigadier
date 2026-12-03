@@ -143,9 +143,14 @@ pub(super) fn run(
     let mut lines = vec![];
     for (i, words) in steps.iter().enumerate() {
         let st = step(words);
-        let why = match (here(), left()) {
-            (false, _) => "Stop was pressed",
-            (_, false) => "the run's 100 s were up",
+        let why = match (
+            super::holder::step(data, me, s, words, rows, here, until),
+            here(),
+            left(),
+        ) {
+            (_, false, _) => "Stop was pressed",
+            (_, _, false) => "the run's 100 s were up",
+            (false, ..) => "the user paused computer use in this chat",
             _ => "",
         };
         if !why.is_empty() {

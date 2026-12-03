@@ -1,4 +1,4 @@
-import { type FC, type ReactNode, useCallback, useContext, useState } from "react";
+import { type FC, type ReactNode, useCallback, useContext, useEffect, useState } from "react";
 
 import { RailItem } from "../components/composer/rail";
 import { Button } from "../components/button";
@@ -12,6 +12,7 @@ import { Counts } from "../panel/source/rows";
 import { duration, useSecond } from "../thread/words";
 import { finished, onHand, type Worker, WorkersPanel, waiting } from "./chip";
 import { run } from "../onboarding/api";
+import { appIcon } from "../browser/imports";
 import { stopComputer } from "../settings/notices";
 import type { Row } from "../daemon";
 
@@ -202,11 +203,19 @@ export function ComputerRow({ id, chat, use }: { id: string; chat: string; use: 
   const now = useSecond(true);
   const paused = use.state === "paused";
   const step = computerStep(use);
+  // The app's own icon, main's cached lookup; the cursor till it comes, or where it has none.
+  const [icon, setIcon] = useState<string | null>(null);
+  useEffect(() => {
+    let live = true;
+    setIcon(null);
+    if (use.path) void appIcon(use.path).then((url) => live && setIcon(url), () => {});
+    return () => void (live = false);
+  }, [use.path]);
   return (
     <ul data-slot="computer-strip" className="flex flex-col px-1 py-1">
       <li className="flex min-h-8 min-w-0 items-center gap-1.5 px-2 text-sm" data-slot="computer-strip-row" data-state={use.state}>
-        <Cursor className="size-4 shrink-0 text-row-foreground" />
-        <span className="max-w-1/3 shrink-0 truncate text-tool-box-text">{use.app}</span>
+        {icon ? <img src={icon} alt="" className="size-4 shrink-0" /> : <Cursor className="size-4 shrink-0 text-row-foreground" />}
+        <span className="max-w-1/3 shrink-0 truncate text-tool-box-text">{use.app || "Computer use"}</span>
         {use.window && (
           <>
             <span aria-hidden className="text-row-object">·</span>

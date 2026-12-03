@@ -49,6 +49,7 @@ pub(super) fn run(
     // The whole run has the computer, its steps one after another [D907].
     let what = holder::doing(&was, format!("run of {} steps", steps.len()));
     let _lease = holder::take(data, me, what, rows, here)?;
+    holder::deadline(until);
     // Its own calls ahead of it in line may have read another window meanwhile.
     let mut s = lock(&SESSIONS).get(me).cloned().unwrap_or_default();
     if s.pid != 0 {

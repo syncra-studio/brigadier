@@ -107,7 +107,8 @@ export function useNotices(open: string | null): void {
   useEffect(() => window.brigadier?.running(JSON.parse(running)), [running]);
   // Who uses the computer now and who waits in line for it, each named by the chat it's in (a worker's lead chat), for
   // the menu bar item and the update's wait [D907, D957].
-  const users = (all ?? []).filter((row) => row.computerUse).sort((a, b) => Number(b.computerUse?.state === "running") - Number(a.computerUse?.state === "running"));
+  // Not between a turn's calls, where its Live work row stays: only a call at the computer or in line for it.
+  const users = (all ?? []).filter((row) => row.computerUse && (row.computer || row.computerUse.state === "queued")).sort((a, b) => Number(b.computerUse?.state === "running") - Number(a.computerUse?.state === "running"));
   const using = JSON.stringify(
     users.map((row) => {
       const chat = all?.find((other) => other.id === row.worker?.root) ?? row;

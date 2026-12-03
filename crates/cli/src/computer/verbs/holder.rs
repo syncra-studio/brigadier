@@ -3,6 +3,9 @@
 //! shell's; and a session's numbers go stale once another acted in that app since its read.
 
 use super::{SESSIONS, Sess, Words, asks, lock, refuse};
+pub(super) use words::{doing, naming};
+
+mod words;
 use serde_json::{Value, json};
 use std::cell::Cell;
 use std::collections::{BTreeSet, HashMap};
@@ -17,6 +20,8 @@ pub(super) struct Doing {
     app: String,
     window: String,
     step: String,
+    /// The app's bundle (its file on Windows), for its icon.
+    path: String,
 }
 
 #[derive(Default)]
@@ -47,6 +52,13 @@ static TESTING: AtomicBool = AtomicBool::new(false);
 thread_local! {
     /// This thread's lease, its ticket, and how many calls deep: a run's steps take it again.
     static MINE: Cell<(u64, u32)> = const { Cell::new((0, 0)) };
+    /// This thread's run's deadline: a step the user paused never goes after it.
+    static UNTIL: Cell<Option<Instant>> = const { Cell::new(None) };
+}
+
+/// The run on this thread ends at `until`, for its paused steps.
+pub(super) fn deadline(until: Instant) {
+    UNTIL.set(Some(until));
 }
 
 /// The computer, for as long as this call holds it.
@@ -60,6 +72,7 @@ impl Drop for Lease {
         MINE.set((ticket, depth.saturating_sub(1)));
         if depth <= 1 {
             MINE.set((0, 0));
+            UNTIL.set(None);
             free(&self.me, ticket);
         }
     }
@@ -75,7 +88,7 @@ fn free(me: &str, ticket: u64) {
         if let Some(u) = l.used.get_mut(&n.1) {
             u.0 = n.2;
             if let Some(r) = read.filter(|r| !r.app.is_empty()) {
-                (u.0.app, u.0.window) = (r.app, r.window);
+                (u.0.app, u.0.window, u.0.path) = (r.app, r.window, r.path);
             }
         }
         FREED.notify_all();
@@ -149,10 +162,11 @@ pub fn pause(id: &str, on: bool) {
 /// line moves on; after the user's own pause's 50 s nothing is done [D910].
 fn held(me: &str, here: &dyn Fn() -> bool) -> Result<(), Value> {
     let start = Instant::now();
+    let late = || UNTIL.get().is_some_and(|u| Instant::now() >= u);
     let mut l = lock(&LINE);
     let was = l.paused.contains(me);
     while l.paused.contains(me) {
-        if start.elapsed() >= super::PAUSE_WAIT || !here() {
+        if start.elapsed() >= super::PAUSE_WAIT || !here() || late() {
             return Err(refuse(
                 "Not sent: the user paused computer use in this chat; nothing was done. Try again later.",
             ));
@@ -168,9 +182,12 @@ fn held(me: &str, here: &dyn Fn() -> bool) -> Result<(), Value> {
             .map_or_else(|e| e.into_inner().0, |r| r.0);
     }
     // Its turn ended meanwhile, the user's Stop: a run's step waiting here never goes.
-    match was && !l.used.contains_key(me) {
-        true => Err(refuse("Stopped.")),
-        false => Ok(()),
+    match was {
+        true if !l.used.contains_key(me) => Err(refuse("Stopped.")),
+        true if late() => Err(refuse(
+            "Not sent: the run's 100 s were up while the user paused computer use in this chat; nothing was done.",
+        )),
+        _ => Ok(()),
     }
 }
 
@@ -187,7 +204,7 @@ pub fn shown(id: &str) -> Value {
     let (paused, since) = (l.paused.contains(id), l.used.get(id).map_or(0, |u| u.1));
     let row = |state: &str, d: &Doing| {
         let state = if paused { "paused" } else { state };
-        json!({"state": state, "app": d.app, "window": d.window, "step": d.step, "since": since})
+        json!({"state": state, "app": d.app, "window": d.window, "step": d.step, "path": d.path, "since": since})
     };
     if let Some((_, _, d)) = l.now.as_ref().filter(|n| n.1 == id) {
         return row("running", d);
@@ -198,7 +215,8 @@ pub fn shown(id: &str) -> Value {
             r["ahead"] = (at + usize::from(l.now.is_some())).into();
             r
         }
-        None => match l.used.get(id).filter(|u| !u.0.app.is_empty()) {
+        // A paused one keeps its row, its Resume with it, before any app is known.
+        None => match l.used.get(id).filter(|u| paused || !u.0.app.is_empty()) {
             Some((d, _)) => row("running", d),
             None => Value::Null,
         },
@@ -212,60 +230,29 @@ pub(in crate::computer) fn release_all() {
     l.seen.clear();
 }
 
-/// What `s`'s call is about to do, as its row says it.
-pub(super) fn doing(s: &Sess, step: String) -> Doing {
-    let window = s.wins.iter().find(|w| w.0 == s.window);
-    let mut step = words(s, &step);
-    if step.chars().count() > 60 {
-        step = format!("{}…", step.chars().take(59).collect::<String>());
+/// An engine run's step `words`: its row says it, and it waits while the user paused this chat,
+/// the computer put down, till `until`; false when it isn't sent.
+pub(super) fn step(
+    data: &Path,
+    me: &str,
+    s: &Sess,
+    words: &[String],
+    rows: &dyn Fn() -> Vec<Value>,
+    here: &dyn Fn() -> bool,
+    until: Instant,
+) -> bool {
+    UNTIL.set(Some(until));
+    let go = held(me, here).is_ok() && pick_up(data, me, rows, here).is_ok();
+    // Its verb and target only, a name's spaces kept as one word: a typed text is never said.
+    let target = words
+        .get(1)
+        .map_or(String::new(), |t| t.replace(' ', "\u{a0}"));
+    let d = doing(s, format!("{} {target}", words[0]));
+    if let Some(n) = lock(&LINE).now.as_mut().filter(|n| go && n.1 == me) {
+        n.2 = d;
     }
-    Doing {
-        app: s.app.clone(),
-        window: window.map_or(s.title.clone(), |w| w.1.clone()),
-        step,
-    }
-}
-
-/// A call's step in words for its row, "clicking Send": its verb, and its control's name in the
-/// last read. A typed text is never said.
-fn words(s: &Sess, step: &str) -> String {
-    let rest: Vec<&str> = step.split(' ').skip(1).collect();
-    let name = (rest.first())
-        .and_then(|r| r.trim_matches(['[', ']']).parse::<u64>().ok())
-        .and_then(|n| match (&s.page, super::lane::paged(s)) {
-            (Some(p), true) => p
-                .shown
-                .get((n as usize).wrapping_sub(1))
-                .map(|c| c.name.clone()),
-            _ => (s.controls.iter().find(|c| c.n == n).map(|c| c.name.clone()))
-                .or_else(|| s.items.get(&n).cloned()),
-        })
-        .filter(|n| !n.trim().is_empty())
-        .map_or(String::new(), |n| format!(" {}", n.trim()));
-    match step.split(' ').next().unwrap_or("") {
-        "click" => format!("clicking{name}"),
-        "type" if name.is_empty() => "typing".into(),
-        "type" => format!("typing into{name}"),
-        "scroll" => format!("scrolling{name}"),
-        "drag" => "dragging".into(),
-        "key" => format!("pressing {}", rest.join(" ")),
-        "menu" => format!("choosing {}", rest.join(" ")),
-        "read" => "reading the window".into(),
-        "open" => "opening the app".into(),
-        "apps" => "listing the apps".into(),
-        "screenshot" => "looking at the window".into(),
-        "run" => step.replacen("run of", "running", 1),
-        _ => step.into(),
-    }
-}
-
-/// `d`, for a `read` or `open` that names its app: that app, whose window isn't read yet.
-pub(super) fn naming(mut d: Doing, w: &Words) -> Doing {
-    if let (true, Some(app)) = (["read", "open"].contains(&w.verb), w.rest.first()) {
-        d.app = app.to_string();
-        d.window.clear();
-    }
-    d
+    nudge(me);
+    go
 }
 
 /// The app `me`'s call named, once found: its row says it by name.
@@ -309,9 +296,26 @@ pub(super) fn take(
     l.waiting.push((ticket, me.into(), what));
     drop(l);
     nudge(me);
-    let start = Instant::now();
+    let mut start = Instant::now();
     let mut l = lock(&LINE);
     loop {
+        // Paused in line: it steps out so the line moves on, and comes back at its end on Resume.
+        if l.paused.contains(me)
+            && let Some(at) = l.waiting.iter().position(|w| w.0 == ticket)
+        {
+            let w = l.waiting.remove(at);
+            FREED.notify_all();
+            drop(l);
+            nudge(me);
+            held(me, here)?;
+            l = lock(&LINE);
+            l.waiting.push(w);
+            start = Instant::now();
+            drop(l);
+            nudge(me);
+            l = lock(&LINE);
+            continue;
+        }
         let first = l.waiting.first().is_some_and(|w| w.0 == ticket);
         // A caller that went never gets it, even as it comes free.
         let gone = !here();
