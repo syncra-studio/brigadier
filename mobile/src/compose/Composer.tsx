@@ -17,7 +17,7 @@ import { sends } from "../../../app/shared/session/sent";
 import { COMPACTION } from "../../../app/shared/words";
 import { COMPOSER_WORDS as W, messageTo, nightPlaceholder, sendTo, stuckWords } from "../../../app/shared/session/composer";
 import { signed } from "../act/act";
-import { streamNow } from "../link";
+import { shownStream } from "../link";
 import { lists, thread } from "../mac/mac";
 import { loadThreadSettings } from "../settings/state";
 import { color, spacing, opacity, touch } from "../theme";
@@ -46,7 +46,7 @@ export function Composer({ id }: { id: string }) {
   const mac = forMac();
   const { run, unsaved, drafts, sends: sending, uncertain, chips: waitingChips, edits, files: fileStore } = mac;
   const row = useSyncExternalStore(lists.subscribe, () => lists.get().rows.find((each) => each.id === id)) as ComposerRow | undefined;
-  const conn = useSyncExternalStore(lists.subscribe, () => (lists.get().ready ? streamNow() : -1));
+  const conn = useSyncExternalStore(lists.subscribe, () => (lists.get().ready ? shownStream() : -1));
   // The Mac's thread settings, read again at each thread and sign-in, as the desktop reads them at each connect.
   useEffect(() => void (conn >= 0 && loadThreadSettings(run)), [id, conn]);
   // A sample screen draws as if connected: nothing it asks goes anywhere.

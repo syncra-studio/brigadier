@@ -6,7 +6,7 @@ import { KeyboardProvider } from "react-native-keyboard-controller";
 import { initialWindowMetrics, SafeAreaProvider } from "react-native-safe-area-context";
 import Link, { type Mac } from "./modules/link";
 import { PROTO } from "../app/shared/proto";
-import { focus, linkOf, onEnded, ways } from "./src/link";
+import { focus, hush, linkOf, onEnded, ways } from "./src/link";
 import { forgetCache } from "./src/cache";
 import { forgetMac } from "./src/compose/state";
 import { drop, seed, start, stop } from "./src/mac/mac";
@@ -36,6 +36,11 @@ import { DrawBoundary } from "./src/thread/Row";
 const tailnet = (a: string) => /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(a);
 // How often a stream on Tailscale or the relay looks for a better way beside it.
 const BETTER_MS = 30_000;
+// Back within this, a stream iOS cut while the app was suspended signs in again quietly; the computer keeps its sign-in
+// that long (`IDLE` in crates/daemon/src/remote/devices.rs), so it resumes. Longer away, it shows as it reconnects.
+const AWAY_MS = 15 * 60_000;
+// How long, once back, the quiet sign-in has before the screens say it is reconnecting.
+const QUIET_MS = 5_000;
 
 /**
  * How a sign-in came about: the user's Open or Try again (shows the computer once in), the one on opening (the first
@@ -126,6 +131,15 @@ export default function App() {
   // undefined until the link the app was opened with (if any) is known, so the sign-in on opening waits for it.
   const [link, setLink] = useState<string | null | undefined>(sample ? null : undefined);
 
+  // Computer `pk`'s stream ended while hushed, and the screens still show it live.
+  const held = (pk: string) => linkOf(pk).streamNow() < 0 && linkOf(pk).shownNow() >= 0;
+  /** A hushed end that didn't come back in time shows now, as any lost stream. */
+  function reveal(pk: string) {
+    if (!linkOf(pk).reveal()) return;
+    stop(pk);
+    setStatus((s) => (s[pk] === "connected" ? { ...s, [pk]: of(pk).busy ? "connecting" : "lost" } : s));
+  }
+
   function retry(pk: string) {
     const p = of(pk);
     if (p.busy || p.retryAt) return;
@@ -138,7 +152,7 @@ export default function App() {
     const p = of(mac.pk);
     const mine = ++p.reaching;
     Object.assign(p, { busy: true, again: false, retryAt: 0 });
-    setStatus((s) => ({ ...s, [mac.pk]: "connecting" }));
+    if (!held(mac.pk)) setStatus((s) => ({ ...s, [mac.pk]: "connecting" }));
     const r = await signIn(mac, () => mine === p.reaching);
     if (mine !== p.reaching) return;
     p.busy = false;
@@ -146,6 +160,7 @@ export default function App() {
     if (p.again && now.current.shown) return void reach(mac, how);
     // The app came back while a sign-in it didn't start ran: a failure there gets the one try of its own.
     if (r !== "ok" && r !== "cancelled" && p.woke && now.current.shown) return again(mac, how);
+    if (r !== "ok") reveal(mac.pk);
     setStatus((s) => ({ ...s, [mac.pk]: r === "ok" ? "connected" : r }));
     // It refuses this phone (revoked): what was kept of it leaves the device.
     if (r === "notPaired") (forgetCache(mac.pk), forgetMac(mac.pk));
@@ -303,10 +318,22 @@ export default function App() {
         else of(mac.pk).again = true;
       }
     });
+    let left = 0;
+    let quiet: ReturnType<typeof setTimeout> | undefined;
     const wake = AppState.addEventListener("change", (state) => {
-      if (state === "background") now.current.away = true;
+      if (state === "background") {
+        now.current.away = true;
+        left = Date.now();
+        clearTimeout(quiet);
+        hush(Infinity);
+      }
       if (state !== "active" || !now.current.away) return;
       now.current.away = false;
+      const short = Date.now() - left < AWAY_MS;
+      hush(short ? Date.now() + QUIET_MS : 0);
+      const revealAll = () => kept.current.forEach((mac) => reveal(mac.pk));
+      if (short) quiet = setTimeout(revealAll, QUIET_MS);
+      else revealAll();
       for (const mac of kept.current) {
         of(mac.pk).woke = true;
         if (linkOf(mac.pk).streamNow() < 0) again(mac);
@@ -337,8 +364,12 @@ export default function App() {
     const unsubscribe = onEnded((pk, paused) => {
       // Every lost stream retries, including a foreground timeout with no native network-change event.
       const mac = kept.current.find((each) => each.pk === pk);
-      if (mac) retry(pk);
+      // The relay's pause is no cut to hush.
+      if (paused !== undefined) linkOf(pk).reveal();
       stop(pk);
+      // Cut while hushed (away, or just back): signed in again quietly, shown only if that fails.
+      if (mac && held(pk)) return void (AppState.currentState === "active" && again(mac, "quiet"));
+      if (mac) retry(pk);
       const ended: Status = paused === undefined ? "lost" : { paused };
       setStatus((s) => (s[pk] === "connected" ? { ...s, [pk]: ended } : s));
     });
@@ -349,6 +380,7 @@ export default function App() {
     return () => {
       path.remove();
       wake.remove();
+      clearTimeout(quiet);
       clearInterval(tick);
       clearInterval(retries);
       unsubscribe();

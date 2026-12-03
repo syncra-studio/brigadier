@@ -5,7 +5,7 @@ import { type Account, maskEmails, OWN_LOGIN, type SwitchAgent } from "../../../
 import { Confirm } from "../../act/Confirm";
 import { DialogButton } from "../../Button";
 import { forMac, newId } from "../../compose/state";
-import { streamNow } from "../../link";
+import { shownStream } from "../../link";
 import { failure } from "../../../../app/shared/session/run";
 import type { Draft } from "../../../../app/shared/draft";
 import { store } from "../../../../app/shared/store";
@@ -131,7 +131,7 @@ function useAt() {
   const id = useSyncExternalStore(thread.subscribe, () => thread.get()?.id);
   const session = useSyncExternalStore(thread.subscribe, () => thread.get()?.session ?? null);
   const row = useSyncExternalStore(lists.subscribe, () => lists.get().rows.find((each) => each.id === id)) as Rowish | undefined;
-  const online = useSyncExternalStore(lists.subscribe, () => lists.get().ready && streamNow() >= 0);
+  const online = useSyncExternalStore(lists.subscribe, () => lists.get().ready && shownStream() >= 0);
   return { id: online ? id : undefined, session: session?.id === id ? session : null, row };
 }
 

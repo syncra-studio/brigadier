@@ -10,7 +10,7 @@ import Site, { SiteView, type SiteViewHandle } from "../../modules/site";
 import { localUrl } from "../browser/links";
 import { DialogButton } from "../Button";
 import { forMac } from "../compose/state";
-import { send, streamNow } from "../link";
+import { send, shownStream } from "../link";
 import { lists } from "../mac/mac";
 import { color, fontWeight, radius, space, text } from "../theme";
 import { ThreadImage } from "../thread/Image";
@@ -88,7 +88,7 @@ export function Frame({
     return () => void (live = false);
   }, [worker, url, tries]);
   // A new stream holds no grant: ask again, then load the page afresh.
-  const conn = useSyncExternalStore(lists.subscribe, () => (lists.get().ready ? streamNow() : -1));
+  const conn = useSyncExternalStore(lists.subscribe, () => (lists.get().ready ? shownStream() : -1));
   const was = useRef(conn);
   useEffect(() => {
     if (conn < 0 || was.current === conn) return;

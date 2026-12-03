@@ -127,12 +127,12 @@ export function start(pk: string, name: string) {
   if (open && threadMac === pk) watch(open.id, open.session, pk);
 }
 
-/** Computer `pk`'s stream ended: what is shown stays, marked not live, until its next sign-in. */
+/** Computer `pk`'s stream ended: what is shown stays, marked not live (unless its end is hushed), until its next sign-in. */
 export function stop(pk: string) {
   linkOf(pk).onPush(null);
   subOf(pk).n = undefined;
   if (threadMac === pk) [threadN, olderRe] = [undefined, 0];
-  if (computers.get()[pk]) put(pk, { ready: false });
+  if (computers.get()[pk] && linkOf(pk).shownNow() < 0) put(pk, { ready: false });
 }
 
 /** Computer `pk` was forgotten: nothing of it stays shown. */

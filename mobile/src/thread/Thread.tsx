@@ -11,7 +11,7 @@ import { Glass } from "../Glass";
 import type { Session } from "../../../app/shared/thread";
 import { CONNECTION_WORDS, datedMessages } from "../../../app/shared/words";
 import { lists, older, openThread, thread } from "../mac/mac";
-import { macNow, request, streamNow } from "../link";
+import { macNow, request, shownStream } from "../link";
 import { Composer } from "../compose/Composer";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import type { Screens } from "../mac/MacScreens";
@@ -131,7 +131,7 @@ function useSeen(id: string | undefined) {
     // A mockup's news is seen in its tab on the Mac, as the desktop's sidebar/seen.ts [mockup-rebuild D7].
     return row ? (row.finished ?? 0) : -1;
   });
-  const conn = useSyncExternalStore(lists.subscribe, () => (lists.get().ready ? streamNow() : -1));
+  const conn = useSyncExternalStore(lists.subscribe, () => (lists.get().ready ? shownStream() : -1));
   useEffect(() => {
     if (id && finished >= 0 && conn >= 0) seen(id, finished);
   }, [id, finished, conn]);

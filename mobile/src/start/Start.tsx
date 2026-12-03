@@ -21,7 +21,7 @@ import { flagOf, type Going, loggedWhy, startOutcome, UNCONFIRMED } from "../../
 import { HOME_DRAFT } from "../../../app/shared/session/draft";
 import { sessionId } from "../../../app/shared/session/side";
 import { signed } from "../act/act";
-import { macNow, streamNow } from "../link";
+import { macNow, shownStream } from "../link";
 import { ArrowUp, Bolt, Branch, Folder } from "../../../app/ui/src/icons";
 import { Glass, useUnderSheet } from "../Glass";
 import { BrigadierMark } from "../../../app/ui/src/onboarding/mark";
@@ -127,7 +127,7 @@ export function Start({ project, folder, name, onStarted, onProject }: { project
   // It fades as the keyboard comes up: under the composer's glass it only showed through blurred.
   const rise = useAnimatedStyle(() => ({ opacity: 1 - keyboard.progress.value, transform: [{ translateY: (keyboard.height.value + lift * keyboard.progress.value) / 2 }] }));
   const { height } = useWindowDimensions();
-  const conn = useSyncExternalStore(lists.subscribe, () => (lists.get().ready ? streamNow() : -1));
+  const conn = useSyncExternalStore(lists.subscribe, () => (lists.get().ready ? shownStream() : -1));
   // A sample screen's canned replies stand in for the Mac.
   const connected = conn >= 0 || !!canned.reply;
   const notices = useNotices(key, connected);

@@ -12,7 +12,7 @@ import Site, { HOST, type Page, SiteView, type SiteViewHandle } from "../../modu
 import { DialogButton } from "../Button";
 import { forMac } from "../compose/state";
 import { Input } from "../kit";
-import { send, streamNow } from "../link";
+import { send, shownStream } from "../link";
 import { lists } from "../mac/mac";
 import { refusal } from "../powers/powers";
 import { type Way, wayWords } from "../site/site";
@@ -69,7 +69,7 @@ export function Browser({ id, url, onClose }: { id: string; url: string; onClose
   useEffect(() => void open(url), [id, url]);
 
   // A new stream holds no grant: ask again for each port on it, and reload the page once they're back.
-  const conn = useSyncExternalStore(lists.subscribe, () => (lists.get().ready ? streamNow() : -1));
+  const conn = useSyncExternalStore(lists.subscribe, () => (lists.get().ready ? shownStream() : -1));
   const was = useRef(conn);
   useEffect(() => {
     if (conn < 0 || was.current === conn) return;

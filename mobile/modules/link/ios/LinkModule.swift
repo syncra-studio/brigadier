@@ -33,6 +33,7 @@ public class LinkModule: Module {
             }
             self.monitor.start(queue: DispatchQueue(label: "sh.brigadier.path"))
             Cover.watch()
+            Away.watch()
             Cover.onUnlock = { self.sendEvent("unlockTap", [:]) }
         }
         OnDestroy { self.monitor.cancel() }
@@ -299,5 +300,25 @@ public class LinkModule: Module {
     private static func base64url(_ b: [UInt8]) -> String {
         Data(b).base64EncodedString().replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_")
             .replacingOccurrences(of: "=", with: "")
+    }
+}
+
+/// Leaving the app: a finishing task keeps the streams read for the time iOS gives one (about 30 s); once suspended,
+/// iOS cuts their sockets and JS signs in again quietly on the way back. No background mode, which this app isn't.
+enum Away {
+    private static var task = UIBackgroundTaskIdentifier.invalid
+
+    static func watch() {
+        NotificationCenter.default.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { _ in
+            guard task == .invalid else { return }
+            task = UIApplication.shared.beginBackgroundTask(withName: "streams") { end() }
+        }
+        NotificationCenter.default.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main) { _ in end() }
+    }
+
+    private static func end() {
+        guard task != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(task)
+        task = .invalid
     }
 }
