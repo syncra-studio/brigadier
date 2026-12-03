@@ -4,7 +4,6 @@ import { current, nearly, nearlyLine, pausedLine, REACH_WORDS, type Usage, used 
 import { CONNECTION_WORDS } from "../../../shared/words";
 import { Button } from "../components/button";
 import { cx } from "../components/cx";
-import { SettingsCard } from "../components/settings-card";
 import { SettingsRow } from "../components/settings-row";
 import { Switch } from "../components/switch";
 import { UsageBar } from "../components/usage-bar";
@@ -22,7 +21,7 @@ export type Tailscale = { installed: boolean; address: string | null };
 export type Push = { on: boolean; knows_away: boolean };
 
 /** Away from home, for Settings search: its switches' names find it. */
-export const AWAY_ROW = { label: REACH_WORDS.away, description: `${REACH_WORDS.relay}, ${REACH_WORDS.tailscale}`, section: REACH_WORDS.away } as const;
+export const AWAY_ROW = { label: REACH_WORDS.away, description: `${REACH_WORDS.relay}, ${REACH_WORDS.tailscale}`, section: REACH_WORDS.prefs } as const;
 
 /** The relay's close codes the computer can do something about; 0 is the gateway's own, for no answer. */
 const CLOSED: Record<number, string> = {
@@ -33,7 +32,7 @@ const CLOSED: Record<number, string> = {
 };
 
 /**
- * Settings › Connections › Away from home [D2, D11]: Brigadier relay and Tailscale, each its own switch; both off is the
+ * Settings › Connections › Other settings [D2, D11, D52]: Brigadier relay and Tailscale, each its own switch, as rows; both off is the
  * same Wi-Fi only. The relay's row carries this month's use, and from 80% and at the ceiling its notice; Tailscale's its
  * address, or how to get it. `offline`: the daemon's status can't be read now, so the last one isn't shown as current.
  */
@@ -80,7 +79,7 @@ export function AwaySection({ relay, tailscale, tailscaleOn, remote, load, offli
     REACH_WORDS.noTailscale(MAC)
   );
   return (
-    <SettingsCard className={cx(off && "opacity-disabled")}>
+    <>
       <div>
         <SettingsRow label={REACH_WORDS.relay} description={relayLine} error={save.error}>
           <Switch aria-label={REACH_WORDS.relay} checked={relayOn} disabled={relayWanted !== null || offline || off} onCheckedChange={(next) => flip("relay", next, setRelayWanted)} />
@@ -102,6 +101,6 @@ export function AwaySection({ relay, tailscale, tailscaleOn, remote, load, offli
           </Button>
         )}
       </SettingsRow>
-    </SettingsCard>
+    </>
   );
 }

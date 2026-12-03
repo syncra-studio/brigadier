@@ -68,9 +68,7 @@ export function DeviceRow({ device, off }: { device: Device; off: boolean }) {
   const live = liveNow(device) && !off;
   return (
     <a data-slot="remote-device" href={`${HREF}/${encodeURIComponent(device.id)}`} className="flex w-full items-center gap-3 px-4 py-3 hover:bg-fill-subtle focus-visible:focus-ring">
-      <span className="flex size-8 shrink-0 items-center justify-center rounded-control bg-fill-subtle">
-        <Phone className="size-icon-sm" />
-      </span>
+      <Phone aria-hidden className="size-icon-md shrink-0 text-quiet-foreground" />
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
         <span className="truncate text-label font-medium">{device.name}</span>
         <span className="truncate text-xs text-quiet-foreground">{device.model}</span>

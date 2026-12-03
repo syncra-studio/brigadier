@@ -1,4 +1,4 @@
-import { type ComponentType, type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 
 import { Button } from "../components/button";
 import { cx } from "../components/cx";
@@ -8,8 +8,7 @@ import { SettingsRow } from "../components/settings-row";
 import { StateDot } from "../components/state-dot";
 import { Switch } from "../components/switch";
 import { current, REACH_WORDS } from "../../../shared/away";
-import { Desktop, Globe, Phone, Plug, Plus, Spinner, Warning } from "../icons";
-import { House } from "../icons/tab";
+import { Plus } from "../icons";
 import { errorText, run } from "../onboarding/api";
 import { useSave } from "./general";
 import { AWAY_ROW, AwaySection, type Push, type Relay, type Tailscale } from "./connections-away";
@@ -79,39 +78,39 @@ function useSteady<T>(value: T, hold: boolean, key = String(value)): T {
 
 export type Fix = "retry" | "reinstall" | "firewall" | "tailscale";
 /** Where phone access stands: its tone and line, the way the card draws, the fixes for what's wrong, and the system's own reason. */
-export type Glance = { tone: "ready" | "needs" | "off"; line: string; route: keyof typeof REACH_WORDS.route; fixes: Fix[]; raw?: string; stopsPairing?: boolean };
+export type Glance = { tone: "ready" | "needs" | "off"; line: string; fixes: Fix[]; raw?: string; stopsPairing?: boolean };
 
 /** Whether a phone can reach this computer now, and if not why and what fixes it, in the order it matters. */
 function glanceOf(s: Status | null, on: boolean, error: string | null): Glance | null {
   // Not answering shows even before the first status of the visit.
-  if (error) return { tone: "needs", line: REACH_WORDS.noAnswer, route: "unavailable", fixes: ["retry"], raw: error, stopsPairing: true };
+  if (error) return { tone: "needs", line: REACH_WORDS.noAnswer, fixes: ["retry"], raw: error, stopsPairing: true };
   if (!s) return null;
-  if (!on) return { tone: "off", line: REACH_WORDS.offTitle, route: "offline", fixes: [], stopsPairing: true };
+  if (!on) return { tone: "off", line: REACH_WORDS.offTitle, fixes: [], stopsPairing: true };
   // Why the gateway can't start, on every system: on macOS too, where D131 once left a blank code forever (D42, D46).
-  if (s.port === null && s.unable) return { tone: "needs", line: REACH_WORDS.unable(MAC), route: "unavailable", fixes: LINUX ? ["retry"] : ["retry", "reinstall"], raw: s.unable, stopsPairing: true };
-  if (s.port === null) return { tone: "needs", line: REACH_WORDS.starting, route: "starting", fixes: [] };
+  if (s.port === null && s.unable) return { tone: "needs", line: REACH_WORDS.unable(MAC), fixes: LINUX ? ["retry"] : ["retry", "reinstall"], raw: s.unable, stopsPairing: true };
+  if (s.port === null) return { tone: "needs", line: REACH_WORDS.starting, fixes: [] };
   const { relay, tailscale } = s;
   const paused = !!relay.usage && current(relay.usage).paused !== null;
   // Still connecting counts as up: the line doesn't flip on each relay try.
   const relayUp = relay.on && (relay.ready || relay.closed === null) && !paused;
   // Windows without its firewall rule (D132): this Wi-Fi and the tailnet are kept out, the relay isn't.
-  if (s.firewall === false) return relayUp ? { tone: "ready", line: REACH_WORDS.relayOnly, route: "internet", fixes: ["firewall"] } : { tone: "needs", line: REACH_WORDS.firewallBlocked, route: "unavailable", fixes: ["firewall"] };
-  if (s.addresses.length === 0 && !(relay.on && relay.ready)) return { tone: "needs", line: REACH_WORDS.noNetwork(MAC), route: "unavailable", fixes: [] };
+  if (s.firewall === false) return relayUp ? { tone: "ready", line: REACH_WORDS.relayOnly, fixes: ["firewall"] } : { tone: "needs", line: REACH_WORDS.firewallBlocked, fixes: ["firewall"] };
+  if (s.addresses.length === 0 && !(relay.on && relay.ready)) return { tone: "needs", line: REACH_WORDS.noNetwork(MAC), fixes: [] };
   // Tailscale connected is a way from anywhere even while the relay is paused or down.
-  if ((s.tailscale_on && tailscale.address) || relayUp) return { tone: "ready", line: REACH_WORDS.reachable(true, MAC), route: "internet", fixes: [] };
-  if (relay.on) return { tone: "needs", line: paused ? REACH_WORDS.relayPaused : REACH_WORDS.relayDown, route: "home", fixes: s.tailscale_on ? [] : ["tailscale"] };
-  if (s.tailscale_on) return { tone: "needs", line: tailscale.installed ? REACH_WORDS.tailscaleOff : REACH_WORDS.tailscaleMissing(MAC), route: "home", fixes: tailscale.installed ? [] : ["tailscale"] };
-  return { tone: "ready", line: REACH_WORDS.reachable(false, MAC), route: "home", fixes: [] };
+  if ((s.tailscale_on && tailscale.address) || relayUp) return { tone: "ready", line: REACH_WORDS.reachable(true, MAC), fixes: [] };
+  if (relay.on) return { tone: "needs", line: paused ? REACH_WORDS.relayPaused : REACH_WORDS.relayDown, fixes: s.tailscale_on ? [] : ["tailscale"] };
+  if (s.tailscale_on) return { tone: "needs", line: tailscale.installed ? REACH_WORDS.tailscaleOff : REACH_WORDS.tailscaleMissing(MAC), fixes: tailscale.installed ? [] : ["tailscale"] };
+  return { tone: "ready", line: REACH_WORDS.reachable(false, MAC), fixes: [] };
 }
 
 /** Where the pair dialog is past the code: the phone just allowed, and whether to offer away from home. */
 export type Done = { phone: string; ask: boolean };
 
 /**
- * Settings › Connections, the designer's page (D46) in the kit: Allow phone connections with where it stands and the
- * way between this computer and a phone; the phones beside Away from home; Preferences. Connect iPhone opens the pair
- * dialog: the code, the six digits, connected. Before any phone, opening the page turns connections on and opens it,
- * code already up [D111]. A phone's row opens its page (`detail`): its permissions, activity log and Remove. The
+ * Settings › Connections, plain rows (D52): the phones, with Allow phone connections and where it stands (a problem is
+ * its line and fix), then Other settings. Add opens the pair dialog: the code, the six digits, connected. Before any
+ * phone, opening the page turns connections on and opens it, code already up [D111]. A phone's row opens its page
+ * (`detail`): its permissions, activity log and Remove. The
  * daemon's status, read every second while the page shows; it pushes nothing.
  */
 export function ConnectionsPage({ detail, remote = daemon }: { detail?: string; remote?: Remote }) {
@@ -248,79 +247,47 @@ export function ConnectionsPage({ detail, remote = daemon }: { detail?: string; 
       </>
     );
 
-  const live = devices.filter((each) => liveNow(each)).length;
   const addButton = (
-    <Button disabled={offline} onClick={connect}>
+    <Button size="sm" variant="secondary" disabled={offline} onClick={connect}>
       <Plus aria-hidden />
       {REACH_WORDS.add}
     </Button>
   );
+  // Plain rows, no cards in cards (D52): the switch with where it stands, the phones, then the rest.
   return (
-    <SettingsPage title="Connections" description={REACH_WORDS.lead} actions={status && !none && addButton}>
-      {/* The phones beside Away from home where there's room, as the designer drew them (D46). */}
-      <div className="@container flex flex-col gap-10">
-        <SettingsSection setting={CONNECTIONS_ROWS.allow.label}>
-          <SettingsCard split={false} className="flex-row gap-5 p-4">
-            <div className="flex min-w-0 flex-1 flex-col gap-3">
-              <div className="flex items-center justify-between gap-4">
-                <h2 className="text-lg font-medium">{REACH_WORDS.allow}</h2>
-                <Switch aria-label={CONNECTIONS_ROWS.allow.label} checked={on} disabled={!status || wanted !== null || offline} onCheckedChange={allow} />
-              </div>
-              {standing}
-            </div>
-            <Route name={status?.name ?? ""} glance={glance} />
+    <SettingsPage title="Connections" description={REACH_WORDS.lead}>
+      <SettingsSection title={CONNECTIONS_ROWS.devices.label} setting={CONNECTIONS_ROWS.devices.label} actions={status && addButton}>
+        <SettingsCard>
+          <SettingsRow label={REACH_WORDS.allow} description={standing}>
+            <Switch aria-label={CONNECTIONS_ROWS.allow.label} checked={on} disabled={!status || wanted !== null || offline} onCheckedChange={allow} />
+          </SettingsRow>
+          {status && (none ? <SettingsRow label={REACH_WORDS.firstTitle} description={REACH_WORDS.firstLine(MAC)} /> : devices.map((each) => <DeviceRow key={each.id} device={each} off={!on} />))}
+        </SettingsCard>
+      </SettingsSection>
+      {status && (
+        <SettingsSection title={REACH_WORDS.prefs} setting={REACH_WORDS.prefs}>
+          <SettingsCard>
+            <AwaySection relay={status.relay} tailscale={status.tailscale} tailscaleOn={status.tailscale_on} remote={remote} load={load} offline={offline} off={!on} />
+            <SettingsRow
+              label={CONNECTIONS_ROWS.notifications.label}
+              description={
+                <>
+                  {CONNECTIONS_ROWS.notifications.description}
+                  {status.push.knows_away === false && <span className="block">{REACH_WORDS.pushAlways}</span>}
+                </>
+              }
+              error={pushSave.error}
+            >
+              <Switch aria-label={CONNECTIONS_ROWS.notifications.label} checked={pushing ?? status.push.on} disabled={offline} onCheckedChange={togglePush} />
+            </SettingsRow>
+            {status.awake !== null && (
+              <SettingsRow label={CONNECTIONS_ROWS.awake.label} description={CONNECTIONS_ROWS.awake.description} error={awakeSave.error}>
+                <Switch aria-label={CONNECTIONS_ROWS.awake.label} checked={status.awake} disabled={offline} onCheckedChange={(next) => awakeSave.run(() => remote("awake", next ? "on" : "off").then(load))} />
+              </SettingsRow>
+            )}
           </SettingsCard>
         </SettingsSection>
-        {status && (
-          <div className="grid items-start gap-10 @reading:grid-cols-2 @reading:gap-5">
-            <SettingsSection title={CONNECTIONS_ROWS.devices.label} setting={CONNECTIONS_ROWS.devices.label} aside={!none && REACH_WORDS.counted(live, devices.length)}>
-              <SettingsCard className={cx(!on && !none && "opacity-disabled")}>
-                {none ? (
-                  <div className="flex flex-col items-start gap-3 p-4">
-                    <Phone aria-hidden className="size-icon-lg text-link" />
-                    <div className="flex flex-col gap-1">
-                      <div className="text-base font-medium">{REACH_WORDS.firstTitle}</div>
-                      <div className="text-label text-quiet-foreground">{REACH_WORDS.firstLine(MAC)}</div>
-                    </div>
-                    {addButton}
-                  </div>
-                ) : (
-                  devices.map((each) => <DeviceRow key={each.id} device={each} off={!on} />)
-                )}
-              </SettingsCard>
-            </SettingsSection>
-            {/* The line sits under the card, so both headers are one line and the two cards' tops are level (D49). */}
-            <SettingsSection title={AWAY_ROW.label} setting={AWAY_ROW.label}>
-              <AwaySection relay={status.relay} tailscale={status.tailscale} tailscaleOn={status.tailscale_on} remote={remote} load={load} offline={offline} off={!on} />
-              {(status.relay.on || status.tailscale_on) && <p className="px-1 text-label text-quiet-foreground">{REACH_WORDS.awayLine}</p>}
-            </SettingsSection>
-          </div>
-        )}
-        {status && (
-          <SettingsSection title={REACH_WORDS.prefs} setting={REACH_WORDS.prefs}>
-            <SettingsCard split={false} className={cx("grid gap-px bg-divider", status.awake !== null && "grid-cols-2")}>
-              <SettingsRow
-                className="bg-card"
-                label={CONNECTIONS_ROWS.notifications.label}
-                description={
-                  <>
-                    {CONNECTIONS_ROWS.notifications.description}
-                    {status.push.knows_away === false && <span className="block">{REACH_WORDS.pushAlways}</span>}
-                  </>
-                }
-                error={pushSave.error}
-              >
-                <Switch aria-label={CONNECTIONS_ROWS.notifications.label} checked={pushing ?? status.push.on} disabled={offline} onCheckedChange={togglePush} />
-              </SettingsRow>
-              {status.awake !== null && (
-                <SettingsRow className="bg-card" label={CONNECTIONS_ROWS.awake.label} description={CONNECTIONS_ROWS.awake.description} error={awakeSave.error}>
-                  <Switch aria-label={CONNECTIONS_ROWS.awake.label} checked={status.awake} disabled={offline} onCheckedChange={(next) => awakeSave.run(() => remote("awake", next ? "on" : "off").then(load))} />
-                </SettingsRow>
-              )}
-            </SettingsCard>
-          </SettingsSection>
-        )}
-      </div>
+      )}
       {pairDialog}
     </SettingsPage>
   );
@@ -338,32 +305,6 @@ function Standing({ glance, fixButton, error, extra }: { glance: Glance; fixButt
       {extra && <p className="text-xs text-warning">{extra}</p>}
       {glance.fixes.length > 0 && <div className="flex flex-wrap gap-2">{glance.fixes.map((fix, at) => fixButton(fix, at === 0))}</div>}
       <ErrorLine error={error} />
-    </div>
-  );
-}
-
-const ROUTE_ICON: Record<Glance["route"], ComponentType<{ className?: string }>> = { home: House, internet: Globe, offline: Plug, unavailable: Warning, starting: Spinner };
-
-/** The way between this computer and a phone: this computer, how (home Wi-Fi, the internet, off, unavailable, starting), the iPhone. */
-function Route({ name, glance }: { name: string; glance: Glance | null }) {
-  const way = glance?.route ?? "starting";
-  const up = glance?.tone === "ready";
-  const node = (Icon: ComponentType<{ className?: string }>, label: string, tint?: string) => (
-    <div className="flex w-24 flex-col items-center gap-2">
-      <span className={cx("flex size-10 items-center justify-center rounded-control border border-divider bg-card", tint)}>
-        <Icon className="size-icon-md" />
-      </span>
-      <span className="w-full truncate text-center text-xs">{label}</span>
-    </div>
-  );
-  const line = <span className={cx("mb-6 h-px flex-1", up ? "bg-link" : "bg-divider")} />;
-  return (
-    <div aria-hidden className="flex basis-2/5 items-center rounded-surface bg-surface-under px-3 py-5">
-      {node(Desktop, name)}
-      {line}
-      {node(ROUTE_ICON[way], REACH_WORDS.route[way], up ? "text-link" : glance?.tone === "needs" ? "text-warning" : "text-quiet-foreground")}
-      {line}
-      {node(Phone, REACH_WORDS.iphone)}
     </div>
   );
 }

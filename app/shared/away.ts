@@ -57,7 +57,6 @@ export const REACH_WORDS = {
   add: "Connect iPhone",
   firstTitle: "Connect your first iPhone",
   firstLine: (mac = true) => `Pair once, and your phone finds ${here(mac)} by itself after that.`,
-  counted: (live: number, all: number) => `${live} connected now · ${all} allowed`,
   // The status line while on: from anywhere once the relay or Tailscale is on [D11].
   reachable: (anywhere: boolean, mac = true) => (anywhere ? `Your phones can reach ${here(mac)} anywhere` : `Your phones reach ${here(mac)} on the same Wi-Fi`),
   offTitle: "Phones can't connect right now. Turn on to let them in again.",
@@ -74,7 +73,6 @@ export const REACH_WORDS = {
   // Off macOS only: no same-network announce (Linux without Avahi), and no telling whether the owner is at the computer.
   unannounced: "This Wi-Fi isn't told this computer is here: pair with the QR code, or a typed code works only through Brigadier's relay.",
   // The way between this computer and a phone, as the status card draws it.
-  route: { home: "Home Wi-Fi", internet: "Internet", offline: "Off", unavailable: "Unavailable", starting: "Starting" },
   iphone: "iPhone",
   // Each problem's fix.
   retry: "Try again",
@@ -83,7 +81,6 @@ export const REACH_WORDS = {
   setUpTailscale: "Set up Tailscale",
   // Away from home: two switches, both off the same Wi-Fi only; a phone takes Wi-Fi, then Tailscale, then the relay [D2, D11].
   away: "Away from home",
-  awayLine: "Wi-Fi when you're home, the rest only when you're away. It switches by itself.",
   relay: "Brigadier relay",
   relayLine: "Free, 150 MB a month, encrypted end to end. Used only when your phone can't reach this computer directly.",
   relayUse: "Relay use this month",
@@ -93,7 +90,7 @@ export const REACH_WORDS = {
   noTailscale: (mac = true) => `Tailscale isn't on ${here(mac)}. Install it here and on your phone, and sign in to the same tailnet on both.`,
   tailscaleSignIn: "Open Tailscale and sign in, here and on your phone, to the same tailnet.",
   getTailscale: "Get Tailscale",
-  prefs: "Preferences",
+  prefs: "Other settings",
   pushLabel: "Notifications on your phone",
   notificationsLine: "When an agent needs you or finishes",
   pushAlways: "This computer can't tell whether you're at it, so they come even while you are.",
