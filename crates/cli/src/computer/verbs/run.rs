@@ -34,10 +34,14 @@ pub(super) fn run(
             "A run has one type step, its text on stdin, and no --submit: add 'key return' as a step.",
         ));
     }
-    let mut s = lock(&SESSIONS).get(me).cloned().unwrap_or_default();
+    // One deadline covers its wait in line and its steps; what was done by then comes back.
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(100);
+    let was = lock(&SESSIONS).get(me).cloned().unwrap_or_default();
     // The whole run has the computer, its steps one after another [D907].
-    let what = holder::doing(&s, format!("run of {} steps", steps.len()));
+    let what = holder::doing(&was, format!("run of {} steps", steps.len()));
     let _lease = holder::take(data, me, what, rows, here)?;
+    // Its own calls ahead of it in line may have read another window meanwhile.
+    let mut s = lock(&SESSIONS).get(me).cloned().unwrap_or_default();
     if s.pid != 0 {
         asks::gate(data, me, s.pid, rows, here)?;
     }
@@ -56,6 +60,13 @@ pub(super) fn run(
             lines.push(format!("Stopped before step {}.", i + 1));
             break;
         }
+        if std::time::Instant::now() >= until {
+            lines.push(format!(
+                "Stopped before step {}: the run's 100 s were up.",
+                i + 1
+            ));
+            break;
+        }
         let mut args = vec!["computer".to_string()];
         args.extend(step.iter().cloned());
         if let (Some(text), "type") = (w.values.get("--stdin"), verbs[i]) {
@@ -72,7 +83,10 @@ pub(super) fn run(
         match done {
             Ok(text) => lines.push(text.lines().next().unwrap_or("").to_string()),
             Err(e) => {
-                let why = e["error"].as_str().unwrap_or("it failed");
+                // A card's wait answers in `text`: the user is asked, nothing was done.
+                let why = (e["error"].as_str())
+                    .or(e["text"].as_str())
+                    .unwrap_or("it failed");
                 lines.push(format!("Step {} stopped the run: {why}", i + 1));
                 break;
             }

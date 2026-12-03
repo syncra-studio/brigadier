@@ -69,20 +69,25 @@ pub(super) fn key(
 }
 
 /// A click on [n] its app refused in the background, nothing but the app over it: a real click
-/// on its centre, with the app in front.
+/// on its centre with the same `button`, with the app in front.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn click(
     data: &Path,
     me: &str,
     s: &mut Sess,
     line: &str,
     n: u64,
+    button: &Value,
     no: Value,
     here: &dyn Fn() -> bool,
 ) -> Result<String, Value> {
     lane(data, me, s, no, here, &mut |s| {
         let at = super::shot::drag(data, me, s, n, n, here)?;
-        let args = json!({"pid": s.pid, "window_id": s.window, "x": at["from_x"], "y": at["from_y"],
+        let mut args = json!({"pid": s.pid, "window_id": s.window, "x": at["from_x"], "y": at["from_y"],
             "session": me, "delivery_mode": "foreground"});
+        if !button.is_null() {
+            args["button"] = button.clone();
+        }
         act(data, me, s, line, "click", args, here)
     })
 }
@@ -99,7 +104,8 @@ pub(super) fn again(
     no: Value,
     here: &dyn Fn() -> bool,
 ) -> Result<String, Value> {
-    if tool == "drag" || args.get("delivery_mode").is_some() {
+    // Typing is never sent in front: its field was emptied first, and it'd stay so through a card.
+    if ["drag", "type_text"].contains(&tool) || args.get("delivery_mode").is_some() {
         return Err(no);
     }
     args["delivery_mode"] = "foreground".into();
@@ -121,6 +127,10 @@ pub(super) fn menu(
     here: &dyn Fn() -> bool,
     press: &mut dyn FnMut(&mut Sess) -> Result<String, Value>,
 ) -> Result<String, Value> {
+    // Greyed with its app in front already is greyed for good: no card for it.
+    if front(data, here) == Some(s.pid) {
+        return Err(no);
+    }
     lane(data, me, s, no, here, &mut |s| {
         raise(data, s, here)?;
         press(s)
@@ -150,7 +160,17 @@ fn lane(
     let yes = match said(data, &chat, &app) {
         Some(yes) => yes,
         None if night_copy(data, &chat, &app) => true,
-        None => ask(data, me, &chat, &app, here)?,
+        None => {
+            let yes = ask(data, me, &chat, &app, here)?;
+            // Its wait let the computer go: another chat may have acted there meanwhile.
+            if yes && holder::stale(me, s.pid) {
+                return Err(refuse(&format!(
+                    "Not sent: the user said yes, but another chat acted in {} while they were asked, so your numbers may point elsewhere now: read it again, then make this call again.",
+                    s.app
+                )));
+            }
+            yes
+        }
     };
     if !yes {
         let why = no["error"].as_str().unwrap_or("");
@@ -159,9 +179,18 @@ fn lane(
             s.app
         )));
     }
+    // The user's app, looked up before their stillness is checked, not after; again if they moved.
+    let users = || {
+        let user = front(data, here).filter(|p| *p != s.pid);
+        let window =
+            user.and_then(|p| Some(windows(data, p, here).ok()?.first()?["window_id"].clone()));
+        (user, window)
+    };
+    let (mut user, mut window) = users();
     // Only while the user's keyboard and mouse are still, anywhere.
     let start = Instant::now();
     while idle(ANY) < BUSY {
+        (user, window) = users();
         if start.elapsed() >= crate::cards::WAIT || !here() {
             return Err(refuse(&format!(
                 "Not sent: {} would have to come to the front, and the user is typing or moving the mouse. Make this same call again in a moment.",
@@ -170,9 +199,6 @@ fn lane(
         }
         thread::sleep(Duration::from_millis(250));
     }
-    let user = front(data, here).filter(|p| *p != s.pid);
-    let window =
-        user.and_then(|p| Some(windows(data, p, here).ok()?.first()?["window_id"].clone()));
     let since = Instant::now();
     IN_FRONT.set(true);
     let done = send(s);
@@ -198,11 +224,22 @@ fn lane(
 fn give_back(data: &Path, s: &Sess, pid: i64, window: Option<Value>, since: Instant) -> String {
     let always = || true;
     let came = format!("{} came to the front for it", s.app);
-    if front(data, &always) == Some(pid) {
-        return format!("({came}, and the user's app is back in front.)");
-    }
-    if idle(CLICK).min(idle(MODIFIER)) < since.elapsed().as_secs_f64() {
-        return format!("({came}; the user switched apps meanwhile, so it stays as they have it.)");
+    let switched = idle(CLICK).min(idle(MODIFIER)) < since.elapsed().as_secs_f64();
+    // shortcut: the driver puts back the app it found in front, which can undo a switch the user
+    // made while it sent; upgrade if the driver reports the app the user picked meanwhile.
+    match (front(data, &always) == Some(pid), switched) {
+        (true, false) => return format!("({came}, and the user's app is back in front.)"),
+        (true, true) => {
+            return format!(
+                "({came}; the user clicked or switched apps as it was sent, and their earlier app is in front again: tell the user, in case they meant another.)"
+            );
+        }
+        (false, true) => {
+            return format!(
+                "({came}; the user switched apps meanwhile, so it stays as they have it.)"
+            );
+        }
+        (false, false) => {}
     }
     let back = window.is_some_and(|w| {
         let args = json!({"pid": pid, "window": w});
@@ -240,8 +277,14 @@ fn ask(
     here: &dyn Fn() -> bool,
 ) -> Result<bool, Value> {
     let question = format!("Bring {} to the front when a step needs it?", name(app));
+    let born = born(data, chat);
     let up = {
         let mut f = lock(&FRONT);
+        // Answered since the caller looked: under this lock, so no card goes up after its answer.
+        let said = f.said.get(&(chat.into(), app.into())).copied();
+        if let Some((yes, _)) = said.filter(|s| Some(s.1) == born) {
+            return Ok(yes);
+        }
         let card = (f.cards.iter_mut()).find(|(_, c)| c.chat == chat && c.app == app);
         match card {
             Some((_, c)) => {
@@ -299,6 +342,11 @@ fn ask(
     };
     holder::pick_up(data, me, &Vec::new, here)?;
     Ok(yes)
+}
+
+/// This thread is sending a step with its app in front.
+pub(super) fn in_front() -> bool {
+    IN_FRONT.get()
 }
 
 pub(super) fn ours(id: &str) -> bool {

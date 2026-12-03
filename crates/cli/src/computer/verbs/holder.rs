@@ -157,6 +157,25 @@ pub(super) fn doing(s: &Sess, step: String) -> Doing {
     }
 }
 
+/// `d`, for a `read` or `open` that names its app: that app, whose window isn't read yet.
+pub(super) fn naming(mut d: Doing, w: &Words) -> Doing {
+    if let (true, Some(app)) = (["read", "open"].contains(&w.verb), w.rest.first()) {
+        d.app = app.to_string();
+        d.window.clear();
+    }
+    d
+}
+
+/// The app `me`'s call named, once found: its row says it by name.
+pub(super) fn found(me: &str, app: &str) {
+    let mut l = lock(&LINE);
+    if let Some(n) = l.now.as_mut().filter(|n| n.1 == me) {
+        n.2.app = app.into();
+    }
+    drop(l);
+    nudge(me);
+}
+
 /// Takes the computer for `me`'s call, waiting in line behind the calls before it, or says who is
 /// ahead once its wait is over. A call that holds it already (a run's step) goes on.
 pub(super) fn take(
@@ -187,14 +206,16 @@ pub(super) fn take(
     let mut l = lock(&LINE);
     loop {
         let first = l.waiting.first().is_some_and(|w| w.0 == ticket);
-        if first && l.now.is_none() && !testing() {
+        // A caller that went never gets it, even as it comes free.
+        let gone = !here();
+        if first && l.now.is_none() && !testing() && !gone {
             let (_, _, what) = l.waiting.remove(0);
             l.now = Some((ticket, me.into(), what));
             l.ahead.remove(me);
             break;
         }
         let why = match () {
-            _ if !here() => Some(Err(refuse("Stopped."))),
+            _ if gone => Some(Err(refuse("Stopped."))),
             _ if !super::super::on(data) => Some(Err(refuse(super::OFF))),
             _ if start.elapsed() >= crate::cards::WAIT => Some(Ok(())),
             _ => None,
@@ -320,7 +341,10 @@ pub(super) fn after(me: &str, verb: &str, pid: i64, done: &Result<String, Value>
     if !["apps", "open", "read", "screenshot"].contains(&verb) {
         l.acted.insert(pid, (me.into(), at));
     }
-    l.seen.insert((me.into(), pid), at);
+    // A screenshot or the app list gives no numbers: they stay as stale as they were.
+    if !["apps", "screenshot"].contains(&verb) {
+        l.seen.insert((me.into(), pid), at);
+    }
 }
 
 /// Refused when another session acted in `s`'s app since `me` last read it: its numbers are stale.
@@ -329,13 +353,20 @@ pub(super) fn fresh(me: &str, s: &Sess, w: &Words) -> Result<(), Value> {
     if !numbered || w.values.contains_key("--at") || s.pid == 0 {
         return Ok(());
     }
-    let l = lock(&LINE);
-    let seen = l.seen.get(&(me.to_string(), s.pid)).copied().unwrap_or(0);
-    match l.acted.get(&s.pid) {
-        Some((who, at)) if who != me && *at > seen => Err(refuse(&format!(
+    match stale(me, s.pid) {
+        true => Err(refuse(&format!(
             "Not sent: another chat acted in {} since your last read, so your numbers may point elsewhere now: read it again.",
             s.app
         ))),
-        _ => Ok(()),
+        false => Ok(()),
     }
+}
+
+/// Another session acted in the app with `pid` since `me` last read it.
+pub(super) fn stale(me: &str, pid: i64) -> bool {
+    let l = lock(&LINE);
+    let seen = l.seen.get(&(me.to_string(), pid)).copied().unwrap_or(0);
+    l.acted
+        .get(&pid)
+        .is_some_and(|(who, at)| who != me && *at > seen)
 }

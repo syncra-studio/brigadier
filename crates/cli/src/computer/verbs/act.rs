@@ -40,6 +40,10 @@ pub(super) fn act(
     }
     // Alive now: only then can the app's going be this click's doing.
     let alive = name == "click" && !quit(s.pid, false);
+    // In front, the user's input anywhere counts, up to the moment it's sent.
+    if super::front::in_front() {
+        wait_for_user(data, s, here)?;
+    }
     super::sent();
     let done = tool(data, name, args, &|| !here());
     // Once sent, whatever came back (an answer, none in time, an error), the numbers are void,
@@ -101,7 +105,7 @@ pub(super) fn act(
             // Nothing over it but the app itself: a real click in front lands [front.rs].
             let own = over.is_empty() || over.contains("covered by AXApplication");
             return match target.filter(|_| own && name == "click") {
-                Some(n) => super::front::click(data, me, s, line, n, no, here),
+                Some(n) => super::front::click(data, me, s, line, n, &asked["button"], no, here),
                 None => Err(no),
             };
         }
@@ -261,7 +265,7 @@ pub fn idle(_: u32) -> f64 {
 pub(super) fn wait_for_user(data: &Path, s: &Sess, here: &dyn Fn() -> bool) -> Result<(), Value> {
     let start = Instant::now();
     while idle(ANY) < BUSY {
-        if front(data, here) != Some(s.pid) {
+        if front(data, here) != Some(s.pid) && !super::front::in_front() {
             return Ok(());
         }
         if start.elapsed() >= PAUSE_WAIT || !here() {

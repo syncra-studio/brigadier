@@ -225,7 +225,8 @@ fn checked(
     super::fetch::need(data, here).map_err(|e| refuse(&e))?; // first: a failed call never holds it
     let s = lock(&SESSIONS).get(me).cloned().unwrap_or_default();
     let step = format!("{} {}", w.verb, w.rest.join(" "));
-    let _lease = take(data, me, doing(&s, step.trim().into()), rows, here)?;
+    let what = holder::naming(doing(&s, step.trim().into()), w);
+    let _lease = take(data, me, what, rows, here)?;
     let done = leased(data, me, w, rows, here);
     let pid = lock(&SESSIONS).get(me).map_or(0, |s| s.pid);
     holder::after(me, w.verb, pid, &done);
@@ -279,6 +280,7 @@ fn leased(
         return Err(refuse(&no));
     }
     asks::check(data, me, w, &s, rows, here)?;
+    holder::fresh(me, &s, w)?; // again: a card's wait let the computer go meanwhile
     #[cfg(windows)]
     if let Some(action) = actions_windows::dispatch(data, me, &mut s, w, &n, here) {
         return action.inspect(|_| {
@@ -302,6 +304,7 @@ fn leased(
         "read" => {
             if !w.rest.is_empty() {
                 let (pid, app) = find(data, &w.rest.join(" "), here)?;
+                holder::found(me, &app);
                 asks::gate(data, me, pid, rows, here)?;
                 // The same app keeps its session's window: naming it again moves nothing.
                 if pid != s.pid {

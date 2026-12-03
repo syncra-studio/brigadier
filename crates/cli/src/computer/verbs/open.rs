@@ -119,6 +119,7 @@ pub(super) fn open(
     if listed.is_none_or(|a| a["running"] == false) {
         launch.arg("--args").args(windowed(bundle));
     }
+    here().then_some(()).ok_or_else(|| refuse("Stopped."))?;
     super::still::start(data, me, asked.as_deref())?;
     super::sent();
     let sent = launch.output();

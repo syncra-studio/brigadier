@@ -228,10 +228,19 @@ fn send(
                 return Err(Fail::Unknown);
             }
             Err(_) => {
-                lock(&HUB.link).waiting.remove(&id);
+                give_up(id);
                 return Err(Fail::Unknown);
             }
         }
+    }
+}
+
+/// A call past its wait could still land later: its helper is ended, so the line can't move on
+/// under it.
+fn give_up(id: u64) {
+    let late = lock(&HUB.link).waiting.remove(&id).is_some();
+    if late {
+        stop_helper();
     }
 }
 
@@ -253,7 +262,7 @@ pub(crate) fn settle() {
         while lock(&HUB.link).waiting.contains_key(&id) && Instant::now() < until {
             std::thread::sleep(Duration::from_millis(50));
         }
-        lock(&HUB.link).waiting.remove(&id);
+        give_up(id);
     }
 }
 
