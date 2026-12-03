@@ -4,6 +4,7 @@ import { sends, sendState } from "../../../shared/session/sent";
 import { type Draft, plainText } from "../components/composer/draft";
 import { ThinkingLine, UserBubble, datedAfter } from "../components/thread/message";
 import { threadSource, useDaemon, view } from "../daemon";
+import { sendDropped } from "../sidebar/actions";
 import { sendFailed } from "../thread/follow";
 import type { Source } from "../thread/thread";
 import { daemonRun, type Runner } from "./composer";
@@ -14,7 +15,7 @@ import { flagOf, forget, type Going, uncertain, useGoingOf } from "./uncertain";
 export { addArgs, chipArgs, draftArgs, sendOp } from "../../../shared/session/sent";
 
 /** This Mac's sends (app/shared/session/sent.ts), each on the connection it went on. */
-const sending = sendState(uncertain, drafts, { connection: () => view.daemon, sendFailed });
+const sending = sendState(uncertain, drafts, { connection: () => view.daemon, sendFailed: (cid) => (sendFailed(cid), sendDropped(cid)) });
 export const { keep, go, answered, adopt, again, discard, sendMessage } = sending;
 
 /** Session `id`'s messages Rust may not hold, handed to it on each new connection (app/shared/session/sent.ts). */
