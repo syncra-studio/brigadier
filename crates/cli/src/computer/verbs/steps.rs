@@ -258,10 +258,9 @@ impl Ctx<'_> {
                 Ok(text) => Out::Sent(text.lines().next().unwrap_or("").to_string()),
                 Err(_) if !(self.here)() => Out::No("the run's 100 s were up.".into()),
                 Err(e) => Out::No(
-                    e["error"]
-                        .as_str()
-                        .or(e["text"].as_str())
+                    (e["error"].as_str().or(e["text"].as_str()))
                         .unwrap_or("")
+                        .trim_start_matches("Not sent: ")
                         .into(),
                 ),
             };

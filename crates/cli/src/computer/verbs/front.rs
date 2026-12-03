@@ -251,7 +251,14 @@ fn covers(
     s.page.as_ref()?;
     let snap = super::lane::snap(data, me, s, json!({}), here).ok()?;
     let key = snap.cover.clone()?;
-    Some((key, super::lane::show(s, &snap)))
+    // Its controls are numbered as the caller may now use them, as a read would.
+    super::lane::show(s, &snap);
+    let secret = !s.secure.is_empty();
+    let rows = (snap.ctls.iter().enumerate()).map(|(i, c)| c.row(i + 1, secret));
+    Some((
+        key.clone(),
+        [key].into_iter().chain(rows).collect::<Vec<_>>().join("\n"),
+    ))
 }
 
 #[cfg(windows)]
