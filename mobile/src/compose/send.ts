@@ -82,10 +82,20 @@ export function sendActions({ id, mac, row, live, connected, worker, to, toWorke
     });
   };
   /** With `sub`, the field's own message: kept first, it takes its chips as it goes, and Rust gives it back if it's refused. */
-  const queue = (message: string, qid: string, slot: number | undefined, fail: ((reply: Record<string, any>) => void) | undefined, parts: string | undefined, sub: Sub) => {
-    const args = addArgs(message, qid, slot, parts, sub.chips);
-    const entry = sending.keep(id, { cid: qid, kind: "queue", op: ["queue", id, ...args], draft: sub.draft, rev: sub.rev, chips: sub.chips, at: Date.now() });
-    act({ kind: "add", qid, text: message, slot }, [...args, ...draftArgs(sub.draft, sub.rev)], fail, (reply) => sending.answered(run, id, entry, reply));
+  /** An edited one (`pulled`) goes in its slot only while the Mac holds it, then `after`: sent or deleted from another
+   * device meanwhile, it isn't made again, and only changed words come back [D363]. */
+  const queue = (message: string, qid: string, pulled: Pulled, parts: string | undefined, sub: Sub, after?: () => void) => {
+    const args = addArgs(message, qid, pulled?.slot, parts, sub.chips);
+    const edited = pulled ? ["--edited"] : [];
+    const entry = sending.keep(id, { cid: qid, kind: "queue", op: ["queue", id, ...args, ...edited], draft: sub.draft, rev: sub.rev, chips: sub.chips, at: Date.now() });
+    const changed = (draft: Sub["draft"]) => plainText(draft.parts) !== pulled?.text || draft.attachmentIds.length > 0 || inlineFiles(draft.parts).length > 0;
+    const answered = (reply: Record<string, any>) => {
+      sending.answered(run, id, entry, reply);
+      if (reply.gone) return pulled && changed(sub.draft) && drafts.takeBack(run, id, { cid: qid, ...sub.draft, chips: sub.chips });
+      if (reply.ok) after?.();
+    };
+    // shortcut: an older Mac takes it only without --edited, so one sent elsewhere meanwhile can go twice; drop with them.
+    act({ kind: "add", qid, text: message, slot: pulled?.slot }, [...args, ...edited, ...draftArgs(sub.draft, sub.rev)], pulled ? gave(pulled) : undefined, answered, pulled ? () => [...args, ...draftArgs(sub.draft, sub.rev)] : undefined);
   };
   /** Given back, an edited message's kept copy goes: its words come back as a new draft, never under the refused id. */
   const gave = (pulled: Pulled) => (reply: Record<string, any>) => reply.given_back && pulled && act({ kind: "remove", qid: pulled.qid }, ["remove", pulled.qid]);
@@ -112,21 +122,21 @@ export function sendActions({ id, mac, row, live, connected, worker, to, toWorke
     take();
     waitingChips.leave(id, sent);
   };
-  // Sent at once or steered, an edited message's kept copy goes.
+  // An edited one sent at once or steered is saved in its slot while the Mac holds it, then pushed, as its row's button does.
   const sendNow = (message: string, pulled: Pulled, steer: boolean, cid: string, parts: string | undefined, sub: Sub) => {
+    if (pulled) return queue(message, pulled.qid, pulled, parts, sub, () => steerQueued(pulled.qid, pulled.slot));
     void sending.go((args) => waitingChips.written(id).then(() => run(args)), id, { cid, kind: "send", op: sendOp(id, message, cid, { parts, steer, chips: sub.chips }), draft: sub.draft, chips: sub.chips, at: Date.now() }, sub.rev);
-    if (pulled) act({ kind: "remove", qid: pulled.qid }, ["remove", pulled.qid]);
   };
   // One tapped before a Stop never goes, though it waits behind another steer till after it [D373]. An older Mac can't
   // tell: the row shown now stands in, gone if it isn't shown, paused since or stopped again, or paused and resumed.
   // shortcut: a Stop the phone's row doesn't show yet still lets it go; drop the fallback once 0.1.3 Macs are gone.
-  const steerQueued = (qid: string) => {
+  const steerQueued = (qid: string, slot?: number) => {
     const [stops, paused, seen] = [row?.queue?.stops ?? 0, row?.queue?.paused === true, pausesSeen(id)];
     const unstopped = () => {
       const now = rowShown(id)?.queue;
       return now && (now.stops ?? 0) === stops && (!now.paused || paused) && pausesSeen(id) === seen ? ["steer", qid] : null;
     };
-    act(steerOp(items, qid), ["steer", qid, "--stops", String(stops)], undefined, undefined, unstopped);
+    act(steerOp(items, qid, slot), ["steer", qid, "--stops", String(stops)], undefined, undefined, unstopped);
   };
   const edit = (qid: string) => {
     // One Rust may not hold goes from there, its words above what's typed, as a new message [D363].
@@ -213,7 +223,7 @@ export function sendActions({ id, mac, row, live, connected, worker, to, toWorke
       ]);
     }
     const msg = (mode === "queue" && editing.get()?.qid) || newId();
-    goes(parts, sent, (pulled, sub) => (mode === "queue" ? queue(message, msg, pulled?.slot, gave(pulled), draft, sub) : sendNow(message, pulled, mode === "steer", msg, draft, sub)));
+    goes(parts, sent, (pulled, sub) => (mode === "queue" ? queue(message, msg, pulled, draft, sub) : sendNow(message, pulled, mode === "steer", msg, draft, sub)));
   };
   /**
    * To the worker alone, as the user's own message: steered (Send held, where it can) into its turn; else Rust gives it

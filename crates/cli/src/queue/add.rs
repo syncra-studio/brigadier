@@ -1,0 +1,83 @@
+//! `queue <id> add`: a message or `!` command into the session's queue, or an edited one back in its slot.
+
+use super::{Item, at_once, change, judge, to};
+use crate::{arg, flag};
+use brigadier_core::{self as core, check_id};
+use serde_json::{Value, json};
+use std::io;
+use std::path::Path;
+
+/// Adds it; a reply other than the folder's time where there is one.
+pub(super) fn add(data: &Path, id: &str, dir: &Path, args: &[String]) -> io::Result<Option<Value>> {
+    let text = arg(args, 3)?.to_string();
+    let qid = flag(args, "--qid").ok_or_else(|| io::Error::other(crate::USAGE))?;
+    check_id(qid)?;
+    let at = flag(args, "--at").and_then(|n| n.parse().ok());
+    let (parts, from) = (crate::parts(args)?, flag(args, "--from"));
+    let parts = core::message::notes::taken(data, dir, parts, from)?;
+    // Only another session's message names its sender; anything else is the user's [D2034].
+    let origin = flag(args, "--origin").map(String::from);
+    if origin.as_ref().is_some_and(|o| !o.starts_with("peer:")) {
+        return Err(io::Error::other("--origin takes only peer:<id>"));
+    }
+    let to = flag(args, "--to").map(String::from);
+    if let Some(wid) = &to {
+        to::check(data, id, wid)?;
+    }
+    let shell = crate::has(args, "--shell").then(|| "wait".to_string());
+    let is_shell = shell.is_some();
+    let begun = || is_shell && crate::tabs::terminal::shell::begun(data, id, qid);
+    let there = change(dir, |q| {
+        // Sending an edited message puts it back: the edit is over.
+        if q.editing.as_ref().is_some_and(|e| e.id == qid) {
+            q.editing = None;
+        // `--edited`: one sent, run or deleted from another client meanwhile isn't made again. One put back
+        // since takes these words in its place.
+        } else if crate::has(args, "--edited") && (begun() || !q.items.iter().any(|i| i.id == qid))
+        {
+            return Ok(false);
+        }
+        if begun() {
+            return Ok(true);
+        }
+        // A command it's put back as never ran.
+        if shell.is_some() && at.is_none() && at_once(data, id, q)? {
+            crate::tabs::terminal::shell::start(data, id, qid, &text)?;
+            q.running.push(qid.into());
+            return Ok(true);
+        }
+        let item = Item {
+            id: qid.into(),
+            text,
+            parts,
+            at: brigadier_frames::log::now_ms(),
+            deciding: origin.is_none()
+                && to.is_none()
+                && shell.is_none()
+                && judge::judges(data, id, q, qid, at),
+            shell,
+            origin,
+            to: to.clone(),
+            ..Item::default()
+        };
+        // The same id again (a retry) replaces it in place.
+        match q.items.iter_mut().find(|i| i.id == qid) {
+            Some(old) => *old = item,
+            None => {
+                let slot = at.unwrap_or(q.items.len()).min(q.items.len());
+                q.items.insert(slot, item);
+            }
+        }
+        q.paused |= q.stopping;
+        // A worker between turns takes it at once.
+        match to.as_deref().and_then(|wid| to::first(q, wid)) {
+            Some(first) => to::give(data, id, q, &first, false).map(|_| true),
+            None => Ok(true),
+        }
+    })?;
+    // Done, as asked: nothing goes a second time, and it's never given back to be sent again.
+    if !there {
+        return Ok(Some(json!({"ok": true, "gone": true})));
+    }
+    Ok(None)
+}

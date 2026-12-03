@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalS
 
 import { SharedComposer } from "../components/composer/composer";
 import { body, type Draft, isEmpty, plainText, sendMode, swapWords } from "../components/composer/draft";
-import { asShell, asWords, commandOf, isShell } from "../../../shared/shell";
+import { asWords, commandOf, isShell } from "../../../shared/shell";
 import { ComposerField, type ComposerFieldHandle } from "../components/composer/field";
 import { QueueCard } from "../components/composer/queue";
 import { PausedSendDialog } from "../components/composer/rail";
@@ -32,7 +32,7 @@ export type { ComposerRow };
 import { addArgs, again, answered, discard, draftArgs, go, keep, sendOp, useHanding, useOnItsWay } from "./sent";
 import { useGoingOf } from "./uncertain";
 import { useTurn } from "./turn";
-import { asIs, fromHold, pulledOf, pulledRef, useLetGo } from "./editing";
+import { asIs, changedFrom, type Pulled, pulledOf, pulledRef, useLetGo, useTakeOver } from "./editing";
 import { OVERNIGHT, overnight, useOvernight } from "../sessions/overnight";
 import { NightReady, nightLook, OvernightStrip, SessionOvernight, StartNight } from "../sessions/overnight-parts";
 
@@ -90,27 +90,10 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
     if (hadKeyboard) field.current?.focus();
     hadKeyboard = false;
   }, []);
-  const kept = row?.queue?.editing;
   const draftIn = useRef(false); // Rust's draft is in the field.
-  // Emptied, its To goes with it: the next message isn't the worker's.
-  const { letGo, settle } = useLetGo(row, editing, draftIn, field, files, (pulled) => (setEmpty(true), pulled.to && setTo((now) => (now === pulled.to ? null : now))));
-  // Reopened (or after a restart), the message being edited is in the field again: as last typed if its draft came back.
-  useEffect(() => {
-    const now = field.current;
-    // This composer's own Edit fills the field once answered, above what's typed meanwhile: never claimed here unseen.
-    if (!kept || editAsked(id) || !now) return;
-    // Its To comes back with it [D3050].
-    if (editing.current?.qid === kept.id) return void (kept.to && setTo(kept.to));
-    // Taken over only into an empty field or one showing it as it is: other words never go under its id.
-    const parts = now.parts();
-    if (editing.current || !(isEmpty({ parts, attachmentIds: [] }) || asIs(parts, kept))) return;
-    editing.current = pulledOf(kept, row?.touched);
-    if (kept.to) setTo(kept.to);
-    if (!isEmpty({ parts, attachmentIds: [] })) return;
-    now.set(kept.shell ? asShell([kept.text]) : (kept.parts?.parts ?? asWords([kept.text])));
-    files.restore(kept.parts?.attachmentIds ?? []);
-    setEmpty(!kept.text.trim());
-  }, [kept?.id]);
+  // Emptied, its To and a question about sending it go with it: the next message isn't the worker's, nor this one again.
+  const { letGo, settle } = useLetGo(row, editing, draftIn, field, files, (pulled) => (setEmpty(true), setAsking(null), pulled.to && setTo((now) => (now === pulled.to ? null : now))));
+  const takeOver = useTakeOver(id, row, editing, draftIn, field, files, setTo, setEmpty);
   // After a restart the draft is Rust's alone: it comes back unless something was typed first. One given back while
   // the session was closed brings its tiles.
   useEffect(() => {
@@ -125,7 +108,7 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
         setEmpty(false);
       }, () => {})
       // Put back or sent from another client while this was closed: the field's copy is let go, as it is open.
-      .then(() => ((draftIn.current = true), settle()));
+      .then(() => ((draftIn.current = true), settle(), takeOver()));
   }, []);
   const { running, busy, resumable, stopping } = useTurn(id, row, source, useOnItsWay(id));
   const canSteer = row?.steer === true;
@@ -179,18 +162,23 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
     });
   };
   /** With `sub`, the field's own message: kept first, it takes its chips as it goes, and Rust gives it back if it's refused. */
-  const queue = (message: string, qid = newId(), slot?: number, fail?: (reply: Record<string, any>) => void, parts?: string, sub?: Sub) => {
-    const args = addArgs(message, qid, slot, parts, sub?.chips);
+  /** An edited one (`pulled`) goes in its slot only while Rust holds it, then `after`: sent or deleted from another client
+   * meanwhile, though a late row still shows it held, it isn't made again, and only changed words come back [D363]. */
+  const queue = (message: string, qid = newId(), pulled?: Pulled | null, parts?: string, sub?: Sub, after?: () => void) => {
+    const args = [...addArgs(message, qid, pulled?.slot, parts, sub?.chips), ...(pulled ? ["--edited"] : [])];
     const entry = sub && keep(id, { cid: qid, kind: "queue", op: ["queue", id, ...args], draft: sub.draft, rev: sub.rev, chips: sub.chips, at: Date.now() });
-    act({ kind: "add", qid, text: message, slot }, [...args, ...draftArgs(sub?.draft, sub?.rev ?? null)], fail, entry && ((reply) => answered(run, id, entry, reply)));
+    act({ kind: "add", qid, text: message, slot: pulled?.slot }, [...args, ...draftArgs(sub?.draft, sub?.rev ?? null)], gave(pulled ?? null), (reply) => {
+      if (entry) answered(run, id, entry, reply);
+      if (reply.gone) return pulled && sub && wentElsewhere(pulled, qid, sub.draft, sub.chips);
+      if (reply.ok) after?.();
+    });
   };
+  const wentElsewhere = (pulled: Pulled, cid: string, draft: Draft, chips: readonly Chip[]) => changedFrom(pulled, draft.parts, draft.attachmentIds) && takeBack(run, id, { cid, ...draft, chips });
   /** Given back, an edited message's kept copy goes: its words come back as a new draft, never under the refused id. */
   const gave = (pulled: typeof editing.current) => (reply: Record<string, any>) => reply.given_back && pulled && act({ kind: "remove", qid: pulled.qid }, ["remove", pulled.qid]);
   /** The field and the chips leave at once, the message kept first (uncertain.ts), so a reload loses nothing; `send` sends it with its chips [D30,
    * D1174, D1195, D363]. Send as new (`into`: the session it starts) hands its chips over first; refused, all come back above what's typed since. */
-  const going = (sent: readonly Chip[], msg: string, send: (pulled: typeof editing.current, sub: Sub) => void, into?: string) =>
-    fromHold(editing, (qid, then) => act({ kind: "remove", qid }, ["remove", qid], undefined, then), letGo, () => goes(sent, msg, send, into));
-  const goes = (sent: readonly Chip[], msg: string, send: (pulled: typeof editing.current, sub: Sub) => void, into?: string) => {
+  const going = (sent: readonly Chip[], msg: string, send: (pulled: typeof editing.current, sub: Sub) => void, into?: string) => {
     const sub: Sub = { draft: { parts: field.current?.parts() ?? [], attachmentIds: [...files.tileIds] }, rev: revOf(id), chips: sent };
     const pulled = editing.current;
     files.sent(into ? [] : sub.draft.parts); // Its tabs are its agent's before it goes [D775].
@@ -207,21 +195,21 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
     void go((args) => chipsWritten(id).then(() => run(args)), id, { cid, kind: "send", op: sendOp(id, message, cid, { parts, steer, chips: sub.chips }), draft: sub.draft, chips: sub.chips, at: Date.now() }, sub.rev);
   };
   // One clicked before a Stop never goes, though it waits behind another steer till after it [D373].
-  const steerQueued = (qid: string) => act(steerOp(items, qid), ["steer", qid, "--stops", String(row?.queue?.stops ?? 0)]);
+  const steerQueued = (qid: string, slot?: number) => act(steerOp(items, qid, slot), ["steer", qid, "--stops", String(row?.queue?.stops ?? 0)]);
   // What waits behind a command that runs goes after it, as behind a turn.
   const commands = (row?.queue?.running?.length ?? 0) > 0 || live.some((op) => op.kind === "command");
   /** A `!` command, through Rust's queue: at once between turns, else in its turn. Refused, its words come back, under what's typed since. */
   const runCommand = (line: string, parts: Draft["parts"]) => {
     const pulled = take();
     const qid = pulled?.qid ?? `c-${newId()}`;
-    const at = pulled ? ["--at", String(pulled.slot)] : [];
     const waits = running || commands || items.length > 0;
-    act({ kind: waits ? "add" : "command", qid, text: line, slot: pulled?.slot, shell: true }, ["add", line, "--qid", qid, "--shell", ...at], () => {
-      sendFailed(qid);
+    const back = () => {
       const since = field.current?.parts() ?? [];
       field.current?.set(blank(since) ? parts : [...since, "\n\n", ...parts]);
-      editing.current ??= pulled;
-    });
+    };
+    // An edited one run or deleted from another client meanwhile isn't run again; changed, its words come back.
+    const edited = pulled ? ["--at", String(pulled.slot), "--edited"] : [];
+    act({ kind: waits ? "add" : "command", qid, text: line, slot: pulled?.slot, shell: true }, ["add", line, "--qid", qid, "--shell", ...edited], () => (sendFailed(qid), back(), (editing.current ??= pulled)), (reply) => reply.gone && pulled && changedFrom(pulled, parts, []) && back());
     if (!waits) onSent?.(qid);
   };
   const edit = (qid: string) => {
@@ -316,10 +304,14 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
     files.sent();
     setToSending(true);
     setError(null);
-    void run(toArgs(id, worker, message, back && !steer ? back : { qid: cid }, steer, draft)).then((reply) => {
+    // An edited one goes in its slot only while Rust holds it, then steered as its row's button does: sent from another
+    // client meanwhile, it isn't sent again; changed, its words come back.
+    const args = back ? [...toArgs(id, worker, message, back, false, draft), "--edited"] : toArgs(id, worker, message, { qid: cid }, steer, draft);
+    void run(args).then((reply) => {
       setToSending(false);
+      if (back && reply.gone) return changedFrom(back, parts, tiles) ? takeBack(run, id, { cid: back.qid, parts, attachmentIds: tiles }) : setTo((now) => (now === worker ? null : now));
       if (reply.ok || reply.result === "logged") {
-        if (steer && back) act({ kind: "remove", qid: back.qid }, ["remove", back.qid]);
+        if (steer && back) act({ kind: "remove", qid: back.qid }, ["steer", back.qid, "--stops", String(row?.queue?.stops ?? 0)]);
         setTo((now) => (now === worker ? null : now));
         return openWorker(id, worker);
       }
@@ -355,8 +347,11 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
     }
     const msg = (mode === "queue" && editing.current?.qid) || newId();
     const draft = body(parts, tiles, chips);
-    going(chips, msg, (pulled, sub) => (mode === "queue" ? queue(message, msg, pulled?.slot, gave(pulled), draft, sub) : now(message, mode === "steer", msg, draft, sub)));
+    going(chips, msg, (pulled, sub) => (mode === "queue" ? queue(message, msg, pulled, draft, sub) : sendNow(message, pulled, mode === "steer", msg, draft, sub)));
   };
+  // An edited one sent at once or steered is saved in its slot while Rust holds it, then pushed, as its row's button does.
+  const sendNow = (message: string, pulled: Pulled | null, steer: boolean, cid: string, parts: string | undefined, sub: Sub) =>
+    pulled ? queue(message, pulled.qid, pulled, parts, sub, () => steerQueued(pulled.qid, pulled.slot)) : now(message, steer, cid, parts, sub);
   const changed = (blank: boolean) => {
     setEmpty(blank);
     const pulled = editing.current;
@@ -402,7 +397,7 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
             onRemove={(qid) => (lost(qid) ? discard(run, id, lost(qid)!) : act({ kind: "remove", qid }, ["remove", qid]))}
             onEdit={edit}
             onAddAgain={(qid) => void again(run, id, lost(qid)!)}
-            onToSession={(qid) => queue(text(qid), qid, undefined, undefined, JSON.stringify(row?.queue?.items.find((each) => each.id === qid)?.parts))}
+            onToSession={(qid) => queue(text(qid), qid, undefined, JSON.stringify(row?.queue?.items.find((each) => each.id === qid)?.parts))}
             onMove={move}
           />
           <SessionQuestions id={id} run={run} source={source} backend={row?.backend} images={takesImages(row?.backend, row?.model)} night={night?.state === "asking" ? (round) => <StartNight id={id} label={NIGHT_WORDS.startNow} {...round} /> : undefined} />
@@ -450,14 +445,14 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
           onSendNow={() => {
             if (asking !== null) {
               const [text, msg, draft] = [asking, newId(), body(field.current?.parts() ?? [], files.tiles(), askingChips.current)];
-              going(askingChips.current, msg, (_, sub) => now(text, false, msg, draft, sub));
+              going(askingChips.current, msg, (pulled, sub) => sendNow(text, pulled, false, msg, draft, sub));
             }
             setAsking(null);
           }}
           onKeepPaused={() => {
             if (asking !== null) {
               const [text, msg, draft] = [asking, editing.current?.qid ?? newId(), body(field.current?.parts() ?? [], files.tiles(), askingChips.current)];
-              going(askingChips.current, msg, (pulled, sub) => queue(text, msg, pulled?.slot, gave(pulled), draft, sub));
+              going(askingChips.current, msg, (pulled, sub) => queue(text, msg, pulled, draft, sub));
             }
             setAsking(null);
           }}

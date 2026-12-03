@@ -24,7 +24,7 @@ export type QueuedMessage = {
   peer?: { title: string | null };
   /** The user's message for one of the session's workers, held until its turn is over: that worker's name; `ended`:
    * it can't go to that worker any more [D96]. */
-  to?: { name: string | null; ended?: boolean; /** Its worker is paused: nothing reaches it till Resume. */ paused?: boolean };
+  to?: { name: string | null; ended?: boolean; /** Its worker can't take it now: paused till Resume, or in a turn it can't steer. */ paused?: boolean };
   /** A `!` command, run in its turn; never steered. */
   shell?: boolean;
   /** Why it waits, once the session decided so. */
@@ -48,7 +48,10 @@ export function queuedOf(items: readonly RustQueued[], rows: readonly Row[]): Qu
     const row = rows.find((r) => r.id === id);
     return row ? row.title || "New session" : null;
   };
-  const paused = (id: string) => rows.find((r) => r.id === id)?.worker?.kind === "paused";
+  const paused = (id: string) => {
+    const row = rows.find((r) => r.id === id) as (Row & ComposerRow) | undefined;
+    return row?.worker?.kind === "paused" || (row?.running === true && row.steer !== true);
+  };
   return items.map((each) => {
     // Rust's error on one for a worker: that worker has ended [D96].
     const to = each.to ? { to: { name: title(each.to), ended: each.error !== undefined, paused: paused(each.to) } } : {};
@@ -125,8 +128,11 @@ export function liveOps(ops: readonly Op[], row: ComposerRow | undefined, sessio
 }
 /** The action for the row's Steer: held in its place till the thread shows it; one for a worker goes into that worker's
  * turn, not this thread, so it leaves at once. */
-export function steerOp(items: readonly QueuedMessage[], qid: string): Omit<Op, "key"> {
+export function steerOp(items: readonly QueuedMessage[], qid: string, slot?: number): Omit<Op, "key"> {
   const at = items.findIndex((each) => each.id === qid);
+  // One not shown yet (an edited one just put back): in its slot.
+  const n = slot ?? items.length;
+  if (at < 0) return { kind: "steer", qid, ahead: items.slice(0, n).map((each) => each.id), behind: items.slice(n).map((each) => each.id) };
   return items[at]?.to ? { kind: "remove", qid } : { kind: "steer", qid, draft: items[at]?.draft, ...around(items, at) };
 }
 

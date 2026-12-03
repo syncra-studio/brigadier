@@ -14,8 +14,9 @@ pub(super) const SEND: [(&str, bool); 8] = [
     ("--draft-rev", true),
     ("--from", true),
 ];
-pub(super) const QUEUE_ADD: [(&str, bool); 8] = [
+pub(super) const QUEUE_ADD: [(&str, bool); 9] = [
     ("--shell", false),
+    ("--edited", false),
     ("--qid", true),
     ("--at", true),
     ("--parts", true),

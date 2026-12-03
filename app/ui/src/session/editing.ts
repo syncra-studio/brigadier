@@ -1,6 +1,7 @@
 import { type RefObject, useEffect, useRef } from "react";
-import { type Draft, inlineFiles, plainText } from "../components/composer/draft";
-import { type ComposerRow, goneReply, type Kept } from "./queued";
+import { type Draft, inlineFiles, isEmpty, plainText } from "../components/composer/draft";
+import { asShell, asWords } from "../../../shared/shell";
+import { type ComposerRow, editAsked, type Kept } from "./queued";
 import type { ComposerFieldHandle } from "../components/composer/field";
 
 /** A queued message pulled back to edit, which Rust keeps meanwhile (`queue.editing`): sending puts it back in its slot
@@ -24,23 +25,11 @@ export const pulledOf = (kept: Kept, at: number | undefined): Pulled => ({ at, q
 /** The field shows `kept`'s words as they are. */
 export const asIs = (parts: Draft["parts"], kept: { text: string; shell?: unknown }) => plainText(parts).replace(/^!/, kept.shell ? "" : "!") === kept.text;
 
-const taking = new WeakSet<object>();
-/** An edited message goes only once taken from Rust's hold (`remove`): one sent or deleted from another client meanwhile,
- * though a late row still shows it held, is let go, never sent a second time. Nothing lets it go meanwhile. */
-export function fromHold(editing: RefObject<Pulled | null>, remove: (qid: string, then: (reply: Record<string, any>) => void) => void, letGo: (qid: string) => void, go: () => void) {
-  const pulled = editing.current;
-  // A second send meanwhile, its words still in the field, is the same message.
-  if (taking.has(editing)) return;
-  if (!pulled) return go();
-  editing.current = null;
-  taking.add(editing);
-  remove(pulled.qid, (reply) => {
-    taking.delete(editing);
-    editing.current = pulled;
-    if (goneReply(reply)) return letGo(pulled.qid);
-    if (reply.ok) go();
-  });
-}
+/** The field's message differs from `pulled`: its words, or a file added or taken away. */
+export const changedFrom = (pulled: Pulled, parts: Draft["parts"], tiles: readonly string[]) => {
+  const same = (a: readonly string[], b: readonly string[]) => [...a].sort().join("\n") === [...b].sort().join("\n");
+  return !asIs(parts, pulled) || !same([...tiles, ...inlineFiles(parts)], pulled.tiles ?? []);
+};
 
 /** Rust holds `kept` as edited no more: put back or sent from another client. Answers `letGo`, for an Edit too, which puts
  * the one before back: the field's copy isn't that message now, so it goes if it's as it came, else it stays as a new
@@ -51,9 +40,7 @@ export function useLetGo(row: ComposerRow | undefined, editing: RefObject<Pulled
     if (pulled?.qid !== qid) return;
     editing.current = null;
     const parts = field.current?.parts() ?? [];
-    // Changed: words, or a file added or taken away.
-    const same = (a: readonly string[], b: readonly string[]) => [...a].sort().join("\n") === [...b].sort().join("\n");
-    if (!asIs(parts, pulled) || !same([...files.tileIds, ...inlineFiles(parts)], pulled.tiles ?? [])) return;
+    if (changedFrom(pulled, parts, files.tileIds)) return;
     field.current?.set([]);
     files.sent();
     emptied(pulled);
@@ -68,4 +55,29 @@ export function useLetGo(row: ComposerRow | undefined, editing: RefObject<Pulled
   };
   useEffect(settle, [row?.touched, row?.queue?.editing?.id]);
   return { letGo, settle };
+}
+
+/** Reopened (or after a restart), the message being edited is in the field again: as last typed if its draft came back,
+ * so only once the draft is in (`ready`), never over it. Answers the take-over, for the draft's load to run. */
+export function useTakeOver(id: string, row: ComposerRow | undefined, editing: RefObject<Pulled | null>, ready: RefObject<boolean>, field: RefObject<ComposerFieldHandle | null>, files: { restore: (tiles: readonly string[]) => void }, setTo: (to: string) => void, setEmpty: (blank: boolean) => void) {
+  const rowNow = useRef(row);
+  rowNow.current = row;
+  const takeOver = () => {
+    const [now, kept] = [field.current, rowNow.current?.queue?.editing];
+    // This composer's own Edit fills the field once answered, above what's typed meanwhile: never claimed here unseen.
+    if (!kept || editAsked(id) || !now || !ready.current) return;
+    // Its To comes back with it [D3050].
+    if (editing.current?.qid === kept.id) return void (kept.to && setTo(kept.to));
+    // Taken over only into an empty field or one showing it as it is: other words never go under its id.
+    const parts = now.parts();
+    if (editing.current || !(isEmpty({ parts, attachmentIds: [] }) || asIs(parts, kept))) return;
+    editing.current = pulledOf(kept, rowNow.current?.touched);
+    if (kept.to) setTo(kept.to);
+    if (!isEmpty({ parts, attachmentIds: [] })) return;
+    now.set(kept.shell ? asShell([kept.text]) : (kept.parts?.parts ?? asWords([kept.text])));
+    files.restore(kept.parts?.attachmentIds ?? []);
+    setEmpty(!kept.text.trim());
+  };
+  useEffect(takeOver, [row?.queue?.editing?.id]);
+  return takeOver;
 }

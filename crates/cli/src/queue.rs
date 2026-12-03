@@ -4,8 +4,8 @@
 //! own id as its command id, so the log proves whether it went and nothing is sent twice [D54].
 
 use crate::{arg, control, flag, index, owner};
+use brigadier_core as core;
 use brigadier_core::fold::{self, Owner};
-use brigadier_core::{self as core, check_id};
 use brigadier_frames::{procs, take_lock};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -15,6 +15,7 @@ use std::io;
 use std::path::Path;
 use std::thread;
 
+mod add;
 mod cut;
 mod drain;
 mod judge;
@@ -211,7 +212,7 @@ fn missing(what: &str) -> io::Error {
     io::Error::other(format!("no queued message {what}"))
 }
 
-/// `queue <id> add <text> --qid Q [--at N] [--to W | --shell] | move <qid> <to> [<before qid>] | remove <qid> | edit <qid> |
+/// `queue <id> add <text> --qid Q [--at N] [--to W | --shell] [--edited] | move <qid> <to> [<before qid>] | remove <qid> | edit <qid> |
 /// restore | steer <qid> [--stops N] | resume | background <command id>`. Each answers the folder's time after
 /// its write, which the row reaches once it shows the change [D30].
 pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
@@ -221,65 +222,9 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
     let qid = || arg(args, 3).map(String::from);
     match arg(args, 2)? {
         "add" => {
-            let text = arg(args, 3)?.to_string();
-            let qid = flag(args, "--qid").ok_or_else(|| io::Error::other(crate::USAGE))?;
-            check_id(qid)?;
-            let at = flag(args, "--at").and_then(|n| n.parse().ok());
-            let (parts, from) = (crate::parts(args)?, flag(args, "--from"));
-            let parts = core::message::notes::taken(data, &dir, parts, from)?;
-            // Only another session's message names its sender; anything else is the user's [D2034].
-            let origin = flag(args, "--origin").map(String::from);
-            if origin.as_ref().is_some_and(|o| !o.starts_with("peer:")) {
-                return Err(io::Error::other("--origin takes only peer:<id>"));
+            if let Some(reply) = add::add(data, id, &dir, args)? {
+                return Ok(reply);
             }
-            let to = flag(args, "--to").map(String::from);
-            if let Some(wid) = &to {
-                to::check(data, id, wid)?;
-            }
-            let shell = crate::has(args, "--shell").then(|| "wait".to_string());
-            change(&dir, |q| {
-                // Sending an edited message puts it back: the edit is over.
-                if q.editing.as_ref().is_some_and(|e| e.id == qid) {
-                    q.editing = None;
-                }
-                if shell.is_some() && crate::tabs::terminal::shell::begun(data, id, qid) {
-                    return Ok(());
-                }
-                // A command it's put back as never ran.
-                if shell.is_some() && at.is_none() && at_once(data, id, q)? {
-                    crate::tabs::terminal::shell::start(data, id, qid, &text)?;
-                    q.running.push(qid.into());
-                    return Ok(());
-                }
-                let item = Item {
-                    id: qid.into(),
-                    text,
-                    parts,
-                    at: brigadier_frames::log::now_ms(),
-                    deciding: origin.is_none()
-                        && to.is_none()
-                        && shell.is_none()
-                        && judge::judges(data, id, q, qid, at),
-                    shell,
-                    origin,
-                    to: to.clone(),
-                    ..Item::default()
-                };
-                // The same id again (a retry) replaces it in place.
-                match q.items.iter_mut().find(|i| i.id == qid) {
-                    Some(old) => *old = item,
-                    None => {
-                        let slot = at.unwrap_or(q.items.len()).min(q.items.len());
-                        q.items.insert(slot, item);
-                    }
-                }
-                q.paused |= q.stopping;
-                // A worker between turns takes it at once.
-                match to.as_deref().and_then(|wid| to::first(q, wid)) {
-                    Some(first) => to::give(data, id, q, &first, false).map(drop),
-                    None => Ok(()),
-                }
-            })?;
         }
         "move" => {
             let (qid, to) = (qid()?, arg(args, 4)?);
