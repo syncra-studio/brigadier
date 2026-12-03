@@ -408,7 +408,7 @@ pub fn holds(id: &str) -> bool {
 }
 
 /// An agent's `brigadier computer …`. A chat's lead hands it to a worker [D931]: refused here,
-/// as the words alone didn't hold [D941]; its help stays open.
+/// as the words alone didn't hold [D941]; its help stays open. Linux has no helper: said first.
 pub fn agent(
     data: &Path,
     me: &str,
@@ -419,6 +419,9 @@ pub fn agent(
     let help = args.get(1).is_none_or(|v| v == "help") || args.iter().any(|a| a == "--help");
     let lead = !help && brigadier_core::load(data, me).is_ok_and(|s| !s.naked);
     match lead.then(|| crate::routing::computer_job(data)).flatten() {
+        _ if cfg!(target_os = "linux") => crate::agent::refuse(
+            "Computer use isn't on Linux, only on macOS and Windows: use files, the shell or `brigadier browser`.",
+        ),
         Some(job) => crate::agent::refuse(&format!(
             "Computer use runs in a worker: brigadier start --job \"{job}\" \"<brief>\""
         )),
