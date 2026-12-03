@@ -8,9 +8,9 @@ import { SettingsCard } from "../components/settings-card";
 import { SettingsRow } from "../components/settings-row";
 import { Switch } from "../components/switch";
 import { UsageBar } from "../components/usage-bar";
-import { run } from "../onboarding/api";
 import { MAC } from "../onboarding/parts";
 import { useSave } from "./general";
+import type { Remote } from "./connections";
 
 /** `remote status`'s relay: whether it is on, the address the gateway was given, and how its socket is. `closed` is null until it closes once; `usage` until the relay first says it. */
 export type Relay = { on: boolean; url: string | null; ready: boolean; room: string | null; seen: number; closed: number | null; usage: Usage | null };
@@ -37,7 +37,7 @@ const CLOSED: Record<number, string> = {
  * same Wi-Fi only. The relay's row carries this month's use, and from 80% and at the ceiling its notice; Tailscale's its
  * address, or how to get it. `offline`: the daemon's status can't be read now, so the last one isn't shown as current.
  */
-export function AwaySection({ relay, tailscale, tailscaleOn, load, offline, off }: { relay: Relay; tailscale: Tailscale; tailscaleOn: boolean; load: () => Promise<unknown>; offline: boolean; off: boolean }) {
+export function AwaySection({ relay, tailscale, tailscaleOn, remote, load, offline, off }: { relay: Relay; tailscale: Tailscale; tailscaleOn: boolean; remote: Remote; load: () => Promise<unknown>; offline: boolean; off: boolean }) {
   // A switch shows its new place at once, until the daemon's status has it.
   const [relayWanted, setRelayWanted] = useState<boolean | null>(null);
   const [tailWanted, setTailWanted] = useState<boolean | null>(null);
@@ -47,7 +47,7 @@ export function AwaySection({ relay, tailscale, tailscaleOn, load, offline, off 
   const flip = (which: "relay" | "tailscale", next: boolean, set: (v: boolean | null) => void) => {
     set(next);
     save.run(() =>
-      run(["remote", which, next ? "on" : "off"])
+      remote(which, next ? "on" : "off")
         .then(load)
         .finally(() => set(null)),
     );
@@ -65,9 +65,7 @@ export function AwaySection({ relay, tailscale, tailscaleOn, load, offline, off 
       </span>
     ) : notice ? (
       <span className={cx(paused && "text-warning")}>{notice}</span>
-    ) : usage ? (
-      used(usage)
-    ) : relay.ready ? (
+    ) : relay.ready || usage ? (
       REACH_WORDS.relayLine
     ) : (
       CONNECTION_WORDS.connecting
@@ -83,12 +81,18 @@ export function AwaySection({ relay, tailscale, tailscaleOn, load, offline, off 
   );
   return (
     <SettingsCard className={cx(off && "opacity-disabled")}>
-      <SettingsRow label={REACH_WORDS.relay} description={relayLine} error={save.error}>
-        <div className="flex items-center gap-4">
-          {relayOn && usage && usage.ceiling > 0 && <UsageBar value={share} fill={paused || share >= 80 ? "bg-warning" : "bg-foreground"} label="Used this month" className="w-32" />}
+      <div>
+        <SettingsRow label={REACH_WORDS.relay} description={relayLine} error={save.error}>
           <Switch aria-label={REACH_WORDS.relay} checked={relayOn} disabled={relayWanted !== null || offline || off} onCheckedChange={(next) => flip("relay", next, setRelayWanted)} />
-        </div>
-      </SettingsRow>
+        </SettingsRow>
+        {/* This month's use under the relay's row, the designer's meter (D46). */}
+        {relayOn && usage && usage.ceiling > 0 && (
+          <div className="flex flex-col gap-1.5 px-4 pb-3">
+            <UsageBar value={share} fill={paused || share >= 80 ? "bg-warning" : "bg-link"} label={REACH_WORDS.relayUse} className="w-full" />
+            <span className="text-xs text-quiet-foreground">{used(usage)}</span>
+          </div>
+        )}
+      </div>
       <SettingsRow label={REACH_WORDS.tailscale} description={tailLine}>
         {tailscale.installed || tailOn ? (
           <Switch aria-label={REACH_WORDS.tailscale} checked={tailOn} disabled={tailWanted !== null || offline || off} onCheckedChange={(next) => flip("tailscale", next, setTailWanted)} />

@@ -1,18 +1,26 @@
-import { useEffect, useState } from "react";
+import { type ComponentType, useEffect, useState } from "react";
 
 import { Button } from "../components/button";
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from "../components/dialog";
+import { ConfirmDialog } from "../components/confirm-dialog";
+import { EmptyState } from "../components/empty-state";
 import { ErrorLine } from "../components/error-line";
+import { Segmented } from "../components/segmented";
 import { SettingsCard } from "../components/settings-card";
 import { SettingsRow } from "../components/settings-row";
 import { StateDot } from "../components/state-dot";
 import { Switch } from "../components/switch";
-import { ChevronRight, Phone } from "../icons";
-import { errorText, run } from "../onboarding/api";
-import { HERE } from "../onboarding/parts";
+import { ChevronRight, FolderOpen, Phone, SettingsCog, ShieldExclamation, Trash } from "../icons";
+import { Moon } from "../icons/composer";
+import { History } from "../icons/note";
+import { Grid, House } from "../icons/tab";
+import { Terminal } from "../icons/thread";
+import { errorText } from "../onboarding/api";
+import { HERE, MAC } from "../onboarding/parts";
 import { ago, clock } from "../panel/words";
 import { REACH_WORDS, type Via } from "../../../shared/away";
 import { useSave } from "./general";
+import { HREF, type Remote } from "./connections";
+import { SettingsPage, SettingsSection } from "./parts";
 
 /** A paired device, as `remote status` lists it. `powers` is null until the daemon checks them (M3). */
 export type Device = {
@@ -33,14 +41,14 @@ export type Device = {
 type Power = "shell" | "level" | "overnight" | "settings" | "paths" | "site";
 
 /** The powers a phone may use, each act signed by its key with no prompt, switched per device on this Mac only, and what each risks (design §4.7) [D57, phone-polish D20]. */
-const POWERS: readonly { power: Power; label: string; description: string }[] = [
-  { power: "shell", label: "Shell", description: `Runs any command on ${HERE} as you.` },
-  { power: "level", label: "Permission level", description: "Can set a session to Full access, so its agent then acts without asking." },
-  { power: "overnight", label: "Overnight", description: "Can hand a session to its agent to run alone until someone turns it off." },
-  { power: "settings", label: "Settings and accounts", description: "Can change which program Brigadier runs for an agent, or which account it uses." },
-  { power: "paths", label: "Paths outside projects", description: `Can hand any file you can read on ${HERE} to an agent.` },
+const POWERS: readonly { power: Power; label: string; description: string; icon: ComponentType<{ className?: string }> }[] = [
+  { power: "shell", label: "Shell", description: `Runs any command on ${HERE} as you.`, icon: Terminal },
+  { power: "level", label: "Permission level", description: "Can set a session to Full access, so its agent then acts without asking.", icon: ShieldExclamation },
+  { power: "overnight", label: "Overnight", description: "Can hand a session to its agent to run alone until someone turns it off.", icon: Moon },
+  { power: "settings", label: "Settings and accounts", description: "Can change which program Brigadier runs for an agent, or which account it uses.", icon: SettingsCog },
+  { power: "paths", label: "Paths outside projects", description: `Can hand any file you can read on ${HERE} to an agent.`, icon: FolderOpen },
   // [D16, w08]: a session's tabs on the computer, live on the phone; after Take over it clicks and types there as you.
-  { power: "site", label: "Live tabs", description: "Watches a session's tabs live on the phone, which can take one over to click and type there as you." },
+  { power: "site", label: "Live tabs", description: "Watches a session's tabs live on the phone, which can take one over to click and type there as you.", icon: Grid },
 ];
 
 const LABEL: Record<string, string> = { ...Object.fromEntries(POWERS.map((each) => [each.power, each.label])), git: "Git and pull requests" };
@@ -53,75 +61,126 @@ const LIVE_MS = 60_000;
 /** Signed in on a way now (a phone idle on a page asks nothing), or heard from lately. */
 export const liveNow = (device: Device, now = Date.now()) => !!device.via || (device.seen !== null && now - device.seen < LIVE_MS);
 
-/** "Connected on Wi-Fi" (how, when the computer knows) or "Last connected 2 h ago". */
-const seenWords = (device: Device) =>
-  liveNow(device) ? (device.via ? REACH_WORDS.via(device.via) : REACH_WORDS.connectedNow) : `Last connected ${ago(device.seen ?? device.paired, Date.now())}`;
+const lastSeen = (device: Device) => `Last connected ${ago(device.seen ?? device.paired, Date.now())}`;
 
-/** One device as a row: its name, how it is connected or when it last was, and its model; it opens the device's dialog. `off`: the gateway is off. */
-export function DeviceRow({ device, off, onOpen }: { device: Device; off: boolean; onOpen: () => void }) {
+/** One device as a row: its name and model, how it is connected or when it last was; it opens the device's page. `off`: connections are off. */
+export function DeviceRow({ device, off }: { device: Device; off: boolean }) {
+  const live = liveNow(device) && !off;
   return (
-    <button
-      type="button"
-      data-slot="remote-device"
-      onClick={onOpen}
-      className="flex w-full cursor-pointer items-center gap-3 px-4 py-3 text-start hover:bg-fill-subtle focus-visible:focus-ring"
-    >
+    <a data-slot="remote-device" href={`${HREF}/${encodeURIComponent(device.id)}`} className="flex w-full items-center gap-3 px-4 py-3 hover:bg-fill-subtle focus-visible:focus-ring">
       <span className="flex size-8 shrink-0 items-center justify-center rounded-control bg-fill-subtle">
         <Phone className="size-icon-sm" />
       </span>
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
         <span className="truncate text-label font-medium">{device.name}</span>
-        <span className="flex items-center gap-1.5 text-xs text-quiet-foreground">
-          {liveNow(device) && !off && <StateDot tone="ready" />}
-          {`${seenWords(device)} · ${device.model}`}
-        </span>
-        {!device.learned && <span className="text-xs text-warning">{REACH_WORDS.notLearned(device.name)}</span>}
+        <span className="truncate text-xs text-quiet-foreground">{device.model}</span>
+        {!device.learned && <span className="text-xs text-warning">{REACH_WORDS.notLearnedTitle}</span>}
+      </span>
+      <span className="flex shrink-0 items-center gap-1.5 text-xs text-quiet-foreground">
+        {live && <StateDot tone="ready" />}
+        {live ? (device.via ? REACH_WORDS.routeNames[device.via] : REACH_WORDS.connectedNow) : lastSeen(device)}
       </span>
       <ChevronRight aria-hidden className="size-icon-xs shrink-0 text-quiet-foreground" />
-    </button>
+    </a>
   );
 }
 
-/** A device opened: what it is, the powers it may also use and their Activity, Remove. */
-export function DeviceDialog({ device, onClose, revoke, load }: { device: Device | null; onClose: () => void; revoke: (id: string) => void; load: () => Promise<unknown> }) {
+/** A phone's page under Connections: how it is connected, its permissions or its activity log, and Remove phone. */
+export function DevicePage({ device, off, remote, load, revoke }: { device: Device; off: boolean; remote: Remote; load: () => Promise<unknown>; revoke: (id: string) => void }) {
+  const [tab, setTab] = useState<"powers" | "log">("powers");
+  const [removing, setRemoving] = useState(false);
+  const live = liveNow(device) && !off;
   return (
-    <Dialog open={device !== null} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent data-dialog="remote-device" frame="max-w-project-dialog gap-4 p-5">
-        {device && (
-          <>
-            <div className="flex items-center gap-3">
-              <span className="flex size-10 items-center justify-center rounded-control bg-fill-subtle">
-                <Phone className="size-icon-md" />
-              </span>
-              <div className="flex flex-col gap-0.5">
-                <DialogTitle className="text-base">{device.name}</DialogTitle>
-                <DialogDescription className="text-xs">{`${device.os} ${device.model} · ${seenWords(device)}`}</DialogDescription>
-              </div>
+    <SettingsPage
+      mark={
+        <span className="flex size-12 items-center justify-center rounded-surface border border-divider bg-card text-link">
+          <Phone className="size-icon-lg" />
+        </span>
+      }
+      title={device.name}
+      description={`${device.os} · ${device.model}`}
+      actions={
+        <span data-slot="remote-device-state" className="flex items-center gap-2 text-label">
+          <StateDot tone={live ? "ready" : "off"} />
+          {live ? (device.via ? REACH_WORDS.via(device.via) : REACH_WORDS.connectedNow) : lastSeen(device)}
+        </span>
+      }
+    >
+      {!device.learned && (
+        <SettingsCard>
+          <div className="flex items-center gap-3 px-4 py-3">
+            <House aria-hidden className="size-icon-md shrink-0 text-warning" />
+            <div className="flex flex-col gap-0.5">
+              <div className="text-label font-medium">{REACH_WORDS.notLearnedTitle}</div>
+              <div className="text-xs text-quiet-foreground">{REACH_WORDS.notLearned(device.name)}</div>
             </div>
-            {device.powers && <Powers device={device} powers={device.powers} load={load} />}
-            <div className="flex justify-between">
-              <Button variant="soft-destructive" size="sm" onClick={() => (revoke(device.id), onClose())}>
-                {REACH_WORDS.remove}
-              </Button>
-              <Button size="sm" onClick={onClose}>
-                Done
-              </Button>
-            </div>
-          </>
-        )}
-      </DialogContent>
-    </Dialog>
+          </div>
+        </SettingsCard>
+      )}
+      <Segmented
+        label={device.name}
+        value={tab}
+        onChange={setTab}
+        options={[
+          { value: "powers", label: REACH_WORDS.permissions },
+          { value: "log", label: REACH_WORDS.activity },
+        ]}
+      />
+      {tab === "powers" ? device.powers && <Powers device={device} powers={device.powers} remote={remote} load={load} /> : <Activity device={device} remote={remote} />}
+      <SettingsCard>
+        <SettingsRow label={REACH_WORDS.remove} description={REACH_WORDS.removeLine(device.name)}>
+          <Button variant="soft-destructive" size="sm" onClick={() => setRemoving(true)}>
+            <Trash aria-hidden />
+            {REACH_WORDS.remove}
+          </Button>
+        </SettingsRow>
+      </SettingsCard>
+      <ConfirmDialog open={removing} onOpenChange={setRemoving} title={REACH_WORDS.removeAsk(device.name)} description={REACH_WORDS.removeLine(device.name)} confirm={REACH_WORDS.remove} destructive onConfirm={() => revoke(device.id)} />
+    </SettingsPage>
   );
 }
 
-function Powers({ device, powers, load }: { device: Device; powers: Record<Power, boolean>; load: () => Promise<unknown> }) {
+function Powers({ device, powers, remote, load }: { device: Device; powers: Record<Power, boolean>; remote: Remote; load: () => Promise<unknown> }) {
   const [wanted, setWanted] = useState<Partial<Record<Power, boolean>>>({});
-  const [log, setLog] = useState<{ entries?: Entry[]; error?: string }>({});
   const save = useSave();
-  // Read again each second while open, as the page reads its status.
+  const turn = (power: Power, next: boolean) => {
+    setWanted((last) => ({ ...last, [power]: next }));
+    save.run(() =>
+      remote("device", device.id, "power", power, next ? "on" : "off")
+        .then(load)
+        .finally(() => setWanted(({ [power]: _, ...rest }) => rest)),
+    );
+  };
+  return (
+    <SettingsSection title={REACH_WORDS.permissions} description={REACH_WORDS.powersLine(MAC)}>
+      <ErrorLine error={save.error} />
+      <SettingsCard split={false} className="grid grid-cols-2 gap-px bg-divider">
+        {POWERS.map(({ power, label, description, icon: Icon }) => (
+          <SettingsRow
+            key={power}
+            className="items-start bg-card"
+            label={
+              <span className="flex items-center gap-2">
+                <Icon aria-hidden className="size-icon-sm shrink-0 text-quiet-foreground" />
+                {label}
+              </span>
+            }
+            description={description}
+          >
+            <Switch aria-label={`${label} from ${device.name}`} checked={wanted[power] ?? powers[power]} disabled={power in wanted} onCheckedChange={(next) => turn(power, next)} />
+          </SettingsRow>
+        ))}
+      </SettingsCard>
+    </SettingsSection>
+  );
+}
+
+/** What the phone did here, read again each second while shown, as the page reads its status. */
+function Activity({ device, remote }: { device: Device; remote: Remote }) {
+  const [log, setLog] = useState<{ entries?: Entry[]; error?: string }>({});
   useEffect(() => {
     const read = () =>
-      run(["remote", "log", device.id]).then(
+      remote("log", device.id).then(
         (reply) => setLog({ entries: reply.entries as Entry[] }),
         (cause: unknown) => setLog((last) => ({ ...last, error: errorText(cause) })),
       );
@@ -129,42 +188,22 @@ function Powers({ device, powers, load }: { device: Device; powers: Record<Power
     const timer = window.setInterval(() => void read(), 1000);
     return () => clearInterval(timer);
   }, [device.id]);
-  const turn = (power: Power, next: boolean) => {
-    setWanted((last) => ({ ...last, [power]: next }));
-    save.run(() =>
-      run(["remote", "device", device.id, "power", power, next ? "on" : "off"])
-        .then(load)
-        .finally(() => setWanted(({ [power]: _, ...rest }) => rest)),
-    );
-  };
   return (
-    <>
-      <div className="flex flex-col gap-1.5">
-        <div className="text-label font-medium">{REACH_WORDS.powers}</div>
-        <ErrorLine error={save.error} />
-        <SettingsCard>
-          {POWERS.map(({ power, label, description }) => (
-            <SettingsRow key={power} label={label} description={description}>
-              <Switch aria-label={`${label} from ${device.name}`} checked={wanted[power] ?? powers[power]} disabled={power in wanted} onCheckedChange={(next) => turn(power, next)} />
-            </SettingsRow>
-          ))}
-        </SettingsCard>
-      </div>
-      <div data-slot="remote-activity" className="flex max-h-40 flex-col gap-1.5 overflow-y-auto">
-        <div className="text-label font-medium">Activity</div>
-        <ErrorLine error={log.error} />
-        {log.entries?.length === 0 && <p className="text-xs text-quiet-foreground">Nothing yet. Signed Git actions and each use of a power from this device show here.</p>}
+    <SettingsSection title={REACH_WORDS.activity}>
+      <ErrorLine error={log.error} />
+      <SettingsCard data-slot="remote-activity">
+        {log.entries?.length === 0 && <EmptyState variant="card" title={REACH_WORDS.activityEmpty} />}
         {log.entries?.map((entry, index) => (
-          <div key={`${entry.at}-${index}`} className="flex min-w-0 items-baseline gap-3 text-xs">
-            <span className="shrink-0 text-quiet-foreground tabular-nums">
+          <div key={`${entry.at}-${index}`} className="flex min-w-0 items-baseline gap-4 px-4 py-3 text-xs">
+            <span className="w-28 shrink-0 font-mono text-quiet-foreground tabular-nums">
               {new Date(entry.at).toLocaleDateString([], { month: "short", day: "numeric" })} {clock(entry.at)}
             </span>
-            <span className="shrink-0 text-quiet-foreground">{LABEL[entry.power] ?? "File"}</span>
             {/* Whole and unshortened, as the phone signed it. */}
-            <code className="min-w-0 font-mono break-all whitespace-pre-wrap">{entry.argv.map((arg) => (/^[\w@%+=:,./!-]+$/.test(arg) ? arg : JSON.stringify(arg))).join(" ")}</code>
+            <code className="min-w-0 flex-1 font-mono break-all whitespace-pre-wrap text-foreground">{entry.argv.map((arg) => (/^[\w@%+=:,./!-]+$/.test(arg) ? arg : JSON.stringify(arg))).join(" ")}</code>
+            <span className="shrink-0 text-quiet-foreground">{LABEL[entry.power] ?? "File"}</span>
           </div>
         ))}
-      </div>
-    </>
+      </SettingsCard>
+    </SettingsSection>
   );
 }
