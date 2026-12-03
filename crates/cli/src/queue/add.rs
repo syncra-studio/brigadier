@@ -32,6 +32,11 @@ pub(super) fn add(data: &Path, id: &str, dir: &Path, args: &[String]) -> io::Res
         // Sending an edited message puts it back, where it was: the edit is over.
         if let Some(e) = q.editing.take_if(|e| e.id == qid) {
             at = Some(e.place(q));
+        // Its own try again after a lost reply: this very line ran under this id, so it isn't gone.
+        } else if is_shell
+            && crate::tabs::terminal::shell::ran(data, id, qid).as_ref() == Some(&text)
+        {
+            return Ok(true);
         // `--edited`: one sent, run or deleted from another client meanwhile isn't made again, nor a command's
         // report replaced. One put back since takes these words in its place.
         } else if crate::has(args, "--edited")

@@ -62,7 +62,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
 }
 
 /// Its file in the session's `commands/`: `!` and its line while it runs, its end's note (JSON) till
-/// that is logged, then `ended`.
+/// that is logged, then `ended` and its line on the next.
 fn mark_of(data: &Path, sid: &str, cmd: &str) -> PathBuf {
     core::session_dir(data, sid).join("commands").join(cmd)
 }
@@ -70,6 +70,19 @@ fn mark_of(data: &Path, sid: &str, cmd: &str) -> PathBuf {
 /// Whether `cmd` was started: an add of it again changes nothing.
 pub(crate) fn begun(data: &Path, sid: &str, cmd: &str) -> bool {
     mark_of(data, sid, cmd).exists()
+}
+
+/// The line `cmd` ran, once begun; none from a Mac before ended kept it.
+pub(crate) fn ran(data: &Path, sid: &str, cmd: &str) -> Option<String> {
+    let mark = fs::read_to_string(mark_of(data, sid, cmd)).ok()?;
+    let line = mark
+        .strip_prefix('!')
+        .or_else(|| mark.strip_prefix("ended\n"));
+    line.map(String::from).or_else(|| {
+        serde_json::from_str::<Value>(&mark).ok()?["line"]
+            .as_str()
+            .map(String::from)
+    })
 }
 
 /// Runs queued command `cmd`, once: safe to ask again. Its own failure to start is its end; an
@@ -266,7 +279,8 @@ fn end(data: &Path, sid: &str, cmd: &str, failed: Option<&str>) -> io::Result<()
         owner::ensure(data, &core::load(data, sid)?)?;
         owner::call(data, sid, json!({"op": "note", "data": kept["note"]}))?;
         crate::queue::ended(data, sid, cmd, &kept)?;
-        fs::write(mark_of(data, sid, cmd), "ended")?;
+        let line = kept["line"].as_str().unwrap_or_default();
+        fs::write(mark_of(data, sid, cmd), format!("ended\n{line}"))?;
     }
     let _ = owner::release(data, &format!("{TERM}{cmd}"));
     Ok(())
@@ -278,7 +292,8 @@ fn settle(data: &Path) {
         let dir = core::session_dir(data, &sid).join("commands");
         for entry in fs::read_dir(&dir).into_iter().flatten().flatten() {
             let cmd = entry.file_name().to_string_lossy().to_string();
-            if fs::read_to_string(entry.path()).is_ok_and(|m| m == "ended")
+            if fs::read_to_string(entry.path())
+                .is_ok_and(|m| m == "ended" || m.starts_with("ended\n"))
                 || core::check_id(&cmd).is_err()
             {
                 continue;
