@@ -10,27 +10,27 @@ use std::time::{Duration, Instant};
 
 /// Stops one process tree proven the session's; its agent hears first, through its CLI's own channel
 /// or its adapter's note: else it reads an unexplained kill and may wake to start it again [D117].
-/// One out of its agent's tree it doesn't follow.
+/// One out of its agent's tree it doesn't follow. `copy`: a test copy's data folder, all of it.
 pub(super) fn stop(
     data: &Path,
     spec: &core::Spec,
     f: &Fold,
     pid: i32,
     start: u64,
+    copy: Option<&Path>,
 ) -> io::Result<Value> {
-    let left = fold::live(f, fold::Owner::Alive, &spec.dir, &procs::all()).left;
-    // A test copy's by any of its processes; one already gone is stopped.
-    let named =
-        |j: &&fold::Job| (j.pid, j.start_us) == (pid, start) || j.copy.contains(&(pid, start));
-    let job = left.iter().find(named);
-    if job.is_none() && procs::same(pid, start).is_none() {
+    if let Some(copy) = copy {
+        return stop_copy(data, spec, f, copy);
+    }
+    // One already gone is stopped.
+    if procs::same(pid, start).is_none() {
         return Ok(json!({"ok": true}));
     }
+    let left = fold::live(f, fold::Owner::Alive, &spec.dir, &procs::all()).left;
+    let job = (left.iter()).find(|j| (j.pid, j.start_us) == (pid, start));
     let tell = || tell(data, &spec.id, job, None);
-    let roots = (job.filter(|j| !j.copy.is_empty())).map_or(vec![(pid, start)], |j| j.copy.clone());
-    let why = match core::background::end(&spec.dir, f, Some(&roots), tell) {
+    let why = match core::background::end(&spec.dir, f, Some(&[(pid, start)]), tell) {
         Some(alive) if alive.is_empty() => {
-            let (pid, start) = job.map_or((pid, start), |j| (j.pid, j.start_us));
             fold::note_stop(&spec.dir, pid, start);
             return Ok(json!({"ok": true}));
         }
@@ -38,6 +38,43 @@ pub(super) fn stop(
         None => "it's running, but isn't known to be this session's.".into(),
     };
     Err(io::Error::other(why))
+}
+
+/// A test copy's every process, listed again by its data folder till none is left, once more after
+/// a new one would show: a host it started meanwhile, a daemon respawned. Its app goes before its
+/// daemon and hosts, so nothing is left to respawn one.
+fn stop_copy(data: &Path, spec: &core::Spec, f: &Fold, copy: &Path) -> io::Result<Value> {
+    let settle = Duration::from_millis(fold::SETTLE_MS + 250);
+    let mut named = None;
+    let mut last = Instant::now();
+    for _ in 0..5 {
+        let left = fold::live(f, fold::Owner::Alive, &spec.dir, &procs::all()).left;
+        let Some(job) = left.iter().find(|j| j.copy.as_deref() == Some(copy)) else {
+            if last.elapsed() < settle {
+                std::thread::sleep(settle - last.elapsed());
+                continue;
+            }
+            if let Some((pid, start)) = named {
+                fold::note_stop(&spec.dir, pid, start);
+            }
+            return Ok(json!({"ok": true}));
+        };
+        named.get_or_insert((job.pid, job.start_us));
+        let (own, app): (Vec<_>, Vec<_>) = job
+            .roots
+            .iter()
+            .partition(|r| fold::brigadier(r.0).is_some());
+        tell(data, &spec.id, Some(job), None);
+        for roots in [app, own].iter().filter(|r| !r.is_empty()) {
+            if core::background::end(&spec.dir, f, Some(roots), || ()).is_none() {
+                return Err(io::Error::other(
+                    "it's running, but isn't known to be this session's.",
+                ));
+            }
+        }
+        last = Instant::now();
+    }
+    Err(io::Error::other("its processes kept starting again."))
 }
 
 /// Tells the live agent of those under it, through its CLI's own channel, and waits till it ends them;

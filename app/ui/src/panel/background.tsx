@@ -57,7 +57,7 @@ export function BackgroundCard({ owner }: { owner: string }) {
   const stop = (job: Process) => {
     const key = keyOf(job);
     setStopping((was) => new Set(was).add(key));
-    run(job.command ? ["shell", job.session, "stop", job.command] : ["jobs", job.session, "stop", String(job.pid), String(job.start_us)]).catch((cause: unknown) => {
+    run(job.command ? ["shell", job.session, "stop", job.command] : ["jobs", job.session, "stop", String(job.pid), String(job.start_us), ...(job.copy ? ["--copy", job.copy] : [])]).catch((cause: unknown) => {
       setStopping((was) => new Set([...was].filter((each) => each !== key)));
       showToast(`Couldn't stop ${nameOf(job)}: ${errorText(cause)}`, { tone: "error" });
     });

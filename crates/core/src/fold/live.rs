@@ -58,10 +58,13 @@ pub struct Job {
     /// The id its CLI gave it, under the live agent.
     #[serde(skip)]
     pub task: Option<String>,
-    /// A Brigadier test copy's daemon and hosts, folded into one job by its data folder: each of
-    /// their topmost processes, this one first. Its Stop ends them all.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub copy: Vec<(i32, u64)>,
+    /// A Brigadier test copy's data folder: its app, daemon and hosts are one job, whatever started
+    /// each, its Stop's [D145].
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub copy: Option<std::path::PathBuf>,
+    /// A copy's topmost processes, this one first.
+    #[serde(skip)]
+    pub roots: Vec<(i32, u64)>,
 }
 
 /// What the live child's CLI runs in the background, by id, as it last listed it: each one's end
@@ -115,7 +118,7 @@ impl Pending {
 /// A tool's process can start just before its step reaches the log, or after its turn's end does.
 const SLACK_MS: u64 = 1000;
 /// The CLI's own hooks run as its children around a tool and at a turn's end, and end within this.
-const SETTLE_MS: u64 = 2000;
+pub const SETTLE_MS: u64 = 2000;
 const SHELLS: [&str; 5] = ["sh", "bash", "zsh", "dash", "fish"];
 
 /// Each topmost process proven the session's and born in one of its ended turns' tool windows, still
@@ -237,19 +240,17 @@ fn left_running(
         }
         let task = task.map(|(_, t)| t.clone());
         taken.extend(task.clone());
-        let copy = match copy_of(p) {
-            Some(data) => match copies.get(&data) {
-                Some(&i) => {
-                    left[i].copy.push((p.pid, p.start_us));
-                    continue;
-                }
-                None => {
-                    copies.insert(data, left.len());
-                    vec![(p.pid, p.start_us)]
-                }
-            },
-            None => vec![],
-        };
+        // Its tree's Brigadier daemon or host of a data folder not this one's makes it a test copy's.
+        let tree = std::iter::once(*p).chain(procs::descendants(mine, p.pid));
+        let copy = tree.filter_map(|q| copy_of(&q)).next();
+        if let Some(&i) = copy.as_ref().and_then(|d| copies.get(d)) {
+            left[i].roots.push((p.pid, p.start_us));
+            continue;
+        }
+        if let Some(d) = &copy {
+            copies.insert(d.clone(), left.len());
+        }
+        let roots = copy.iter().map(|_| (p.pid, p.start_us)).collect();
         left.push(Job {
             pid: p.pid,
             start_us: p.start_us,
@@ -258,46 +259,36 @@ fn left_running(
             under,
             task,
             copy,
+            roots,
         });
-    }
-    // A copy's daemon its app started is in the app's tree: the copy's Stop takes it too. Its
-    // earliest process, its daemon, names it, so a host's end leaves its history one run.
-    if !copies.is_empty() {
-        let brigadier = |pid: i32| (all.iter().find(|q| q.pid == pid)).and_then(copy_of);
-        let inner = found
-            .iter()
-            .filter(|p| pids.contains(&p.ppid) && brigadier(p.ppid).is_none());
-        for p in inner {
-            if let Some(&i) = copy_of(p).and_then(|d| copies.get(&d)) {
-                left[i].copy.push((p.pid, p.start_us));
-            }
-        }
-        for j in left.iter_mut().filter(|j| j.copy.len() > 1) {
-            j.copy.sort_by_key(|&(_, s)| s);
-            (j.pid, j.start_us) = j.copy[0];
-            j.label = label(all, j.pid);
-        }
     }
     left
 }
 
 /// The data folder of a Brigadier daemon or host `shared` left in: a test copy's. A host's first
-/// argument is its session's folder in it; a daemon, and what a host starts, carry BRIGADIER_DATA.
-/// One with neither isn't folded: nothing tells whose it is.
+/// argument is its session's folder in it, a daemon's BRIGADIER_DATA names it. A watchdog, or a
+/// daemon with neither, isn't folded: what it inherited doesn't tell whose it is.
 fn copy_of(p: &procs::Proc) -> Option<std::path::PathBuf> {
-    let exe = procs::exe(p.pid)?;
-    let name = exe.file_stem().and_then(|n| n.to_str());
-    if !matches!(name, Some("brigadierd" | "brigadier-host")) {
-        return None;
-    }
+    let host = brigadier(p.pid)? == "brigadier-host";
     let (argv, env) = procs::args(p.pid).unwrap_or_default();
-    let host = (argv
-        .get(1)
-        .filter(|_| name == Some("brigadier-host"))
-        .map(Path::new))
-    .and_then(|s| s.parent()?.parent());
-    let data = env.iter().find_map(|v| v.strip_prefix("BRIGADIER_DATA="));
-    host.or(data.map(Path::new)).map(Path::to_path_buf)
+    let data = match host {
+        true => (argv.get(1).map(Path::new).filter(|s| s.is_absolute()))
+            .and_then(|s| s.parent()?.parent()),
+        false => env
+            .iter()
+            .find_map(|v| v.strip_prefix("BRIGADIER_DATA="))
+            .map(Path::new),
+    };
+    data.map(Path::to_path_buf)
+}
+
+/// A Brigadier daemon or host, by its program's name.
+pub fn brigadier(pid: i32) -> Option<&'static str> {
+    let exe = procs::exe(pid)?;
+    let name = exe.file_stem().and_then(|n| n.to_str());
+    ["brigadierd", "brigadier-host"]
+        .into_iter()
+        .find(|n| name == Some(n))
 }
 
 /// Windows: one whose parent Cygwin's exec left gone walks up through the group leader it was put
@@ -447,7 +438,7 @@ pub fn background_row(row: &mut serde_json::Value, dir: &Path, live: &Live) {
             .collect();
         let mut job = serde_json::json!(j);
         // A test copy's ports are its own sessions' proxies, and its app has its own row.
-        let copy = !j.copy.is_empty();
+        let copy = j.copy.is_some();
         job["ports"] = serde_json::json!(if copy { BTreeSet::new() } else { ports(&all) });
         job["started"] = (procs::wall_us(j.start_us) / 1000).into();
         job["apps"] = if copy { vec![] } else { apps }.into();

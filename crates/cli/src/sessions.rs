@@ -98,12 +98,14 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
             let servers = servers::of(&spec.dir, !left.is_empty(), shells);
             return Ok(json!({"ok": true, "servers": servers}));
         }
-        // `jobs <id> stop <pid> <start_us>`: one process tree its turns left running [D105].
+        // `jobs <id> stop <pid> <start_us> [--copy <data>]`: one process tree its turns left running, or a
+        // test copy's every one [D105].
         "jobs" => {
             let f = core::fold(&spec.dir, true)?;
             let num = |i| arg(args, i)?.parse().map_err(io::Error::other);
             let (pid, start_us) = (num(3)? as i32, num(4)?);
-            return jobs::stop(data, &spec, &f.fold, pid, start_us);
+            let copy = flag(args, "--copy").map(Path::new);
+            return jobs::stop(data, &spec, &f.fold, pid, start_us, copy);
         }
         // Its terminals go too, also those of one cut short before [repo D35].
         _ => {
