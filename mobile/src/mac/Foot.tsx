@@ -34,6 +34,12 @@ function usageEntries(accounts: readonly SwitchAgent[], agents: readonly Agent[]
   return entries.sort((a, b) => (b.limit?.used ?? Infinity) - (a.limit?.used ?? Infinity));
 }
 
+// When each computer's Usage and Settings were last read: tapping through the computers shows the kept ones at once.
+const read = new Map<string, number>();
+const FRESH_MS = 60_000;
+// Taps through the computers faster than this ask nothing; the one left in front is read.
+const SETTLE_MS = 300;
+
 /** `pk`: the computer in front, whose row this grows. */
 export function Foot({ pk, open, away }: { pk: string; open: boolean; away: (go: () => void) => void }) {
   const { run } = forMac();
@@ -44,15 +50,19 @@ export function Foot({ pk, open, away }: { pk: string; open: boolean; away: (go:
   const rows = useSyncExternalStore(computers.subscribe, computers.get)[pk]?.rows ?? [];
   // Read as it opens, as the desktop's Usage reads as its menu opens.
   useEffect(() => {
-    if (!open) return;
-    const current = readOrder(pk, "usage");
-    void Promise.all([run(["accounts", "--cached"]).then((reply) => reply.error === "Not from the phone" ? run(["accounts"]) : reply), run(["agents", "--cached"])]).then(([accounts, agents]) => {
-      if (!current() || !accounts.ok) return;
-      const next = usageEntries(accounts.agents, agents.ok ? agents.agents : []);
-      keep(pk, "usage", next);
-      setEntries(next);
-    });
-    void run(["settings"]).then(keepSettings(pk));
+    if (!open || Date.now() - (read.get(pk) ?? 0) < FRESH_MS) return;
+    const settle = setTimeout(() => {
+      const current = readOrder(pk, "usage");
+      void Promise.all([run(["accounts", "--cached"]).then((reply) => reply.error === "Not from the phone" ? run(["accounts"]) : reply), run(["agents", "--cached"])]).then(([accounts, agents]) => {
+        if (!current() || !accounts.ok) return;
+        read.set(pk, Date.now());
+        const next = usageEntries(accounts.agents, agents.ok ? agents.agents : []);
+        keep(pk, "usage", next);
+        setEntries(next);
+      });
+      void run(["settings"]).then(keepSettings(pk));
+    }, SETTLE_MS);
+    return () => clearTimeout(settle);
   }, [open, pk]);
   const top = entries[0];
   const used = top?.limit?.used ?? 0;
