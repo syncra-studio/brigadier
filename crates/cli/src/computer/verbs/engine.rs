@@ -153,7 +153,8 @@ pub(super) fn run(
             break;
         }
         let out = ctx.one(s, &st, &mut cur, &before, &mut stdin);
-        let next_waits = steps.get(i + 1).is_some_and(|w| w[0] == "wait");
+        // A wait next reads what the step did; steps aim by ref or name, so none hangs on a scroll.
+        let next_waits = steps.get(i + 1).is_some_and(|w| w[0] == "wait") || st.verb == "scroll";
         let (line, go) = match out {
             Out::Done(l) => (format!("Done: {l}"), true),
             Out::Sent(l) => (format!("Sent: {l}"), next_waits),
@@ -180,7 +181,7 @@ pub(super) fn run(
         );
     }
     ctx.fresh(s, &mut cur);
-    let diff = diff(&before, &cur);
+    let diff = diff(&before, &cur, !s.secure.is_empty());
     // Numbers keep meaning the caller's last read: Cua orders controls anew after each action, and
     // a diff shows no whole order, so a number is refused once the page changed under it.
     format!(
@@ -263,6 +264,11 @@ impl Ctx<'_> {
                 );
             }
         };
+        // Password fields as the window has them now: Cua's page refs don't mark them.
+        s.secure = (found["elements"].as_array().into_iter().flatten())
+            .filter(|e| e["subrole"] == SECURE)
+            .filter_map(|e| e["element_index"].as_u64())
+            .collect();
         if dialog(&found) {
             s.page = None;
             return Out::No(format!(
@@ -303,8 +309,7 @@ impl Ctx<'_> {
             "click" | "pick" if st.pos.len() < 2 => self.click(s, st, &c.r, &what, cur),
             "pick" => self.select(s, &c.r, st.pos[1], &what),
             "type" => {
-                let tree = found["tree_markdown"].as_str().unwrap_or("");
-                if !s.secure.is_empty() || tree.contains(SECURE) {
+                if !s.secure.is_empty() {
                     return Out::No(
                         "this window holds a password field: ask the user to type in it.".into(),
                     );
@@ -330,11 +335,11 @@ impl Ctx<'_> {
                 }
                 self.typed(s, cur, i, &text, st.flags.contains(&"--submit"), &what)
             }
-            _ => self.scroll(s, st, &c.r, &what),
+            _ => self.scroll(s, st, &c.r, &what, cur),
         };
         // The page after the step is the next one's, and the run's end; a click read it already.
         self.stale.set(
-            !["click", "pick", "type"].contains(&st.verb)
+            !["click", "pick", "type", "scroll"].contains(&st.verb)
                 || (st.verb == "pick" && st.pos.len() > 1),
         );
         out
@@ -410,9 +415,9 @@ fn listed(s: &mut Sess, cur: &Snap, which: &[usize]) -> String {
 }
 
 /// The page's change over the run: controls come and gone, and text; by name, as numbers need a read.
-fn diff(before: &Snap, after: &Snap) -> String {
+fn diff(before: &Snap, after: &Snap, secret: bool) -> String {
     const CAP: usize = 40;
-    let plain = |c: &lane::Ctl| c.row(0, true).trim_start_matches("[0] ").to_string();
+    let plain = |c: &lane::Ctl| c.row(0, secret).trim_start_matches("[0] ").to_string();
     let gone_from = |a: &[String], b: &[String]| -> Vec<usize> {
         let mut left: Vec<Option<&String>> = b.iter().map(Some).collect();
         (0..a.len())

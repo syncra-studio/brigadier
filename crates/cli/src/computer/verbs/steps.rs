@@ -153,7 +153,14 @@ impl Ctx<'_> {
         }
     }
 
-    pub(super) fn scroll(&self, s: &Sess, st: &Step, r: &str, what: &str) -> Out {
+    pub(super) fn scroll(
+        &self,
+        s: &mut Sess,
+        st: &Step,
+        r: &str,
+        what: &str,
+        cur: &mut Snap,
+    ) -> Out {
         let Some(way) = st
             .pos
             .get(1)
@@ -186,8 +193,25 @@ impl Ctx<'_> {
             "browser_pointer",
             json!({"ref": r, "action": "scroll", axis: d}),
         ) {
-            Ok(_) => Out::Sent(line),
+            Ok(_) => self.seen(s, cur, line),
             Err(e) => Out::No(format!("{line}: {e}")),
+        }
+    }
+
+    /// A step's outcome by the page after it: Done once it changed, else Sent, as it may yet.
+    fn seen(&self, s: &mut Sess, cur: &mut Snap, line: String) -> Out {
+        match self.snap(s, json!({})) {
+            Ok(after) if changed(cur, &after) => {
+                *cur = after;
+                Out::Done(format!("{line}: the page changed."))
+            }
+            Ok(after) => {
+                *cur = after;
+                Out::Sent(format!("{line}: nothing on the page changed."))
+            }
+            Err(e) => Out::Sent(format!(
+                "{line}, but the page couldn't be read after it: {e}"
+            )),
         }
     }
 
@@ -232,20 +256,7 @@ impl Ctx<'_> {
         ) {
             return Out::No(format!("{line}: {e}"));
         }
-        match self.snap(s, json!({})) {
-            Ok(after) => {
-                let how = if changed(cur, &after) {
-                    "the page changed"
-                } else {
-                    "nothing on the page changed"
-                };
-                *cur = after;
-                Out::Sent(format!("{line}: {how}."))
-            }
-            Err(e) => Out::Sent(format!(
-                "{line}, but the page couldn't be read after it: {e}"
-            )),
-        }
+        self.seen(s, cur, line)
     }
 
     /// A menu bar item goes through accessibility, by the app's pid, as a lone `menu` does.
@@ -265,11 +276,11 @@ impl Ctx<'_> {
             .and_then(|w| super::super::verb(self.data, self.me, &w, self.rows, self.here));
         *s = lock(&SESSIONS).get(self.me).cloned().unwrap_or_default();
         (s.page, s.batch) = (page, false);
-        if let Ok(after) = self.snap(s, json!({})) {
-            *cur = after;
-        }
         match done {
-            Ok(text) => Out::Sent(text.lines().next().unwrap_or("").to_string()),
+            Ok(text) => {
+                let line = text.lines().next().unwrap_or("").trim_end_matches('.');
+                self.seen(s, cur, line.to_string())
+            }
             Err(e) => Out::No(e["error"].as_str().unwrap_or("").into()),
         }
     }
@@ -287,6 +298,7 @@ impl Ctx<'_> {
             .value
             .filter(|v| v.0 == "--for")
             .and_then(|v| v.1.parse::<f64>().ok())
+            .filter(|v| v.is_finite())
             .unwrap_or(WAIT.as_secs_f64());
         let left = self.until.saturating_duration_since(Instant::now());
         let until = Duration::from_secs_f64(secs.clamp(0.0, 100.0)).min(left);
