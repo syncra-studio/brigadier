@@ -229,7 +229,6 @@ fn left_running(
     tops.sort_by_key(|p| p.start_us);
     let mut taken = BTreeSet::new();
     let mut left: Vec<Job> = vec![];
-    let mut copies: BTreeMap<std::path::PathBuf, usize> = BTreeMap::new();
     for p in tops {
         let under = below.contains(&p.pid);
         let near: Vec<_> = said_by(fold, wall(p)).filter(|_| under).collect();
@@ -242,15 +241,9 @@ fn left_running(
         taken.extend(task.clone());
         // Its tree's Brigadier daemon or host of a data folder not this one's makes it a test copy's.
         let tree = std::iter::once(*p).chain(procs::descendants(mine, p.pid));
-        let copy = tree.filter_map(|q| copy_of(&q)).next();
-        if let Some(&i) = copy.as_ref().and_then(|d| copies.get(d)) {
-            left[i].roots.push((p.pid, p.start_us));
-            continue;
-        }
-        if let Some(d) = &copy {
-            copies.insert(d.clone(), left.len());
-        }
-        let roots = copy.iter().map(|_| (p.pid, p.start_us)).collect();
+        let keys: BTreeSet<_> = tree.filter_map(|q| copy_of(&q)).collect();
+        // Two copies' under one launcher are neither's: one's Stop would end the other.
+        let copy = (keys.len() == 1).then(|| keys.into_iter().next()).flatten();
         left.push(Job {
             pid: p.pid,
             start_us: p.start_us,
@@ -259,27 +252,55 @@ fn left_running(
             under,
             task,
             copy,
-            roots,
+            roots: vec![],
         });
     }
-    left
+    // One job a copy, named by its earliest; its app joins by its data folder, its daemon gone too.
+    let keys: BTreeSet<_> = left.iter().filter_map(|j| j.copy.clone()).collect();
+    let mut folded: Vec<Job> = vec![];
+    for mut j in left {
+        if j.copy.is_none() && !keys.is_empty() {
+            j.copy = data_env(j.pid).filter(|d| keys.contains(d));
+        }
+        let Some(d) = j.copy.clone() else {
+            folded.push(j);
+            continue;
+        };
+        match folded.iter_mut().find(|o| o.copy.as_ref() == Some(&d)) {
+            Some(o) => o.roots.push((j.pid, j.start_us)),
+            None => {
+                j.roots = vec![(j.pid, j.start_us)];
+                folded.push(j);
+            }
+        }
+    }
+    folded
 }
 
 /// The data folder of a Brigadier daemon or host `shared` left in: a test copy's. A host's first
 /// argument is its session's folder in it, a daemon's BRIGADIER_DATA names it. A watchdog, or a
 /// daemon with neither, isn't folded: what it inherited doesn't tell whose it is.
 fn copy_of(p: &procs::Proc) -> Option<std::path::PathBuf> {
-    let host = brigadier(p.pid)? == "brigadier-host";
-    let (argv, env) = procs::args(p.pid).unwrap_or_default();
-    let data = match host {
-        true => (argv.get(1).map(Path::new).filter(|s| s.is_absolute()))
-            .and_then(|s| s.parent()?.parent()),
-        false => env
-            .iter()
-            .find_map(|v| v.strip_prefix("BRIGADIER_DATA="))
-            .map(Path::new),
-    };
-    data.map(Path::to_path_buf)
+    if brigadier(p.pid)? != "brigadier-host" {
+        return data_env(p.pid);
+    }
+    let argv = procs::args(p.pid)?.0;
+    let session = argv.get(1).map(Path::new).filter(|s| s.is_absolute());
+    session
+        .and_then(|s| s.parent()?.parent())
+        .map(Path::to_path_buf)
+}
+
+/// The data folder a process's BRIGADIER_DATA names.
+fn data_env(pid: i32) -> Option<std::path::PathBuf> {
+    let env = procs::args(pid)?.1;
+    env.iter()
+        .find_map(|v| v.strip_prefix("BRIGADIER_DATA=").map(Into::into))
+}
+
+/// Whether a process is that test copy's: its daemon or host, or what carries its data folder.
+pub fn in_copy(p: &procs::Proc, copy: &Path) -> bool {
+    copy_of(p).as_deref() == Some(copy) || data_env(p.pid).as_deref() == Some(copy)
 }
 
 /// A Brigadier daemon or host, by its program's name.

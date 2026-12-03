@@ -71,18 +71,21 @@ pub fn shared(dir: &Path, p: &Proc) -> bool {
         return false;
     }
     let data = dir.parent().and_then(Path::parent).unwrap_or(dir);
+    let (argv, env) = procs::args(p.pid).unwrap_or_default();
+    // The data folder it names decides, whatever build it runs: a test copy may run this one's.
+    let session =
+        (argv.get(1).map(Path::new)).filter(|a| name == "brigadier-host" && a.is_absolute());
+    let named = (session.and_then(|s| s.parent()?.parent()))
+        .or_else(|| (env.iter()).find_map(|v| v.strip_prefix("BRIGADIER_DATA=").map(Path::new)));
+    if let Some(named) = named {
+        let real = |p: &Path| crate::canonical(p).unwrap_or_else(|_| p.into());
+        return real(named) == real(data);
+    }
     let beside = std::env::current_exe().ok();
     let build = exe.parent();
-    if exe.starts_with(data.join("bin"))
+    exe.starts_with(data.join("bin"))
         || beside.as_deref().and_then(Path::parent) == build
         || build.is_some_and(|b| b.ends_with("Contents/Resources/bin"))
-    {
-        return true;
-    }
-    let (argv, env) = procs::args(p.pid).unwrap_or_default();
-    argv.get(1).is_some_and(|a| Path::new(a).starts_with(data))
-        || (env.iter().filter_map(|v| v.strip_prefix("BRIGADIER_DATA=")))
-            .any(|d| Path::new(d) == data)
 }
 
 /// The session's own host: its process session holds only what it started.
