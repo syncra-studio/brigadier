@@ -190,7 +190,10 @@ export function sendActions({ id, mac, row, live, connected, worker, to, toWorke
         then: (reply) => {
           // Kept through refusals too ("Turned off…"): only the Mac taking this id lets it go.
           if (reply.error === "closed") mac.shells.set(shellKey, qid);
-          else if (reply.ok && mac.shells.get(shellKey) === qid) mac.shells.delete(shellKey);
+          // Gone, its id stays with the line: sent again, the Mac never runs that id twice.
+          else if (reply.ok && reply.gone) mac.shells.set(shellKey, qid);
+          // Run: an id of this line still waiting on a lost reply is spent with it.
+          else if (reply.ok) mac.shells.delete(shellKey);
           // shortcut: an older Mac refuses an edited command from the phone (--edited); drop with them.
           if (!reply.ok) return setPowerError(refusal(reply));
           if (editing.get()?.qid === qid) editing.set(null);
