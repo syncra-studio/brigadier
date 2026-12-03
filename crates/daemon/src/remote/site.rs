@@ -171,7 +171,14 @@ pub(super) fn open_behind(at: Behind, args: Vec<String>, argv: Vec<String>) {
         let answer = match brigadier::run(&at.data, &argv) {
             Ok(done) => {
                 powers::log(&at.data, &at.device, "site", &args);
-                json!({"ok": done["ok"] == true, "tab": argv[3], "re": at.re})
+                // A page already open keeps its own tab, not the id asked for: answer the one it's in.
+                let tab = (done["tabs"].as_array().into_iter().flatten())
+                    .find(|t| {
+                        t["id"] == argv[3] || (t["kind"] == "browser" && t["target"] == argv[5])
+                    })
+                    .and_then(|t| t["id"].as_str())
+                    .unwrap_or(&argv[3]);
+                json!({"ok": done["ok"] == true, "tab": tab, "re": at.re})
             }
             Err(_) => {
                 json!({"ok": false, "error": "Couldn't open it on the computer", "re": at.re})
