@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { TooltipIconButton } from "../components/icon-button";
 import { showToast } from "../components/toast";
@@ -44,12 +44,19 @@ export function BackgroundCard({ owner }: { owner: string }) {
   const row = useDaemon().rows?.find((each) => each.id === owner);
   const family = useFamily(owner);
   const [stopping, setStopping] = useState<ReadonlySet<string>>(new Set());
-  const jobs: Process[] = [
+  const all: Process[] = [
     ...(row?.background ?? []).map((job) => ({ ...job, session: owner, owner: null })),
     ...family.flatMap(({ worker, row }) => (row.background ?? []).map((job) => ({ ...job, session: row.id, owner: worker }))),
   ]
     .flatMap(rowsOf)
-    .filter((job) => !stopping.has(keyOf(job)) && (left(job) || job.apps.length || job.ports.length || job.command || job.copy));
+    .filter((job) => left(job) || job.apps.length || job.ports.length || job.command || job.copy);
+  // A stopped row Rust no longer has is forgotten: started again under the same process, it shows again.
+  const there = all.map(keyOf).join(" ");
+  useEffect(() => {
+    const keys = new Set(there.split(" "));
+    setStopping((was) => ([...was].every((key) => keys.has(key)) ? was : new Set([...was].filter((key) => keys.has(key)))));
+  }, [there]);
+  const jobs = all.filter((job) => !stopping.has(keyOf(job)));
   const now = useSecond(jobs.length > 0);
   const ran = row?.background_ran || family.some((each) => each.row.background_ran);
   if (jobs.length === 0 && !ran) return null;
