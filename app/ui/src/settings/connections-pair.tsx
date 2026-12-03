@@ -185,7 +185,7 @@ function Offer({ first, status, glance, standing, remote, load, error, close }: 
     const timer = window.setTimeout(() => void load(), FIRST_MS);
     return () => clearTimeout(timer);
   });
-  // Something stops pairing (off, the gateway not starting, the daemon not answering): it shows where the code would.
+  // Something stops pairing (off, the gateway not starting, the daemon not answering, the firewall with no relay): it shows where the code would, with its fix.
   const stopped = glance?.stopsPairing === true;
   const code = offer?.code && typed;
   return (

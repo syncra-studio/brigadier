@@ -92,7 +92,7 @@ function glanceOf(s: Status | null, on: boolean, error: string | null): Glance |
   // Still connecting counts as up: the line doesn't flip on each relay try.
   const relayUp = relay.on && (relay.ready || relay.closed === null) && !paused;
   // Windows without its firewall rule (D132): this Wi-Fi and the tailnet are kept out, the relay isn't.
-  if (s.firewall === false) return relayUp ? { tone: "ready", line: REACH_WORDS.relayOnly, fixes: ["firewall"], away: true } : { tone: "needs", line: REACH_WORDS.firewallBlocked, fixes: ["firewall"] };
+  if (s.firewall === false) return relayUp ? { tone: "ready", line: REACH_WORDS.relayOnly, fixes: ["firewall"], away: true } : { tone: "needs", line: REACH_WORDS.firewallBlocked, fixes: ["firewall"], stopsPairing: true };
   if (s.addresses.length === 0 && !(relay.on && relay.ready)) return { tone: "needs", line: REACH_WORDS.noNetwork(MAC), fixes: [] };
   // Tailscale connected is a way from anywhere even while the relay is paused or down.
   if ((s.tailscale_on && tailscale.address) || relayUp) return { tone: "ready", line: REACH_WORDS.reachable(MAC), fixes: [], away: true };
