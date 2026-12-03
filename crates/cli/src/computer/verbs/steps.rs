@@ -38,8 +38,7 @@ impl Ctx<'_> {
         }
         let done = match self.send(s, tool, args) {
             Ok(d) => d,
-            Err(e) if e.starts_with("Sent") => return Out::Sent(format!("{line}: {e}")),
-            Err(e) => return Out::No(format!("{line}: {e}")),
+            Err(e) => return failed(&line, e),
         };
         if done["dialog"]["present"] == true {
             return Out::Sent(format!(
@@ -75,7 +74,7 @@ impl Ctx<'_> {
         let line = format!("Picked \"{label}\" in {what}");
         match self.send(s, "browser_select", json!({"ref": r, "label": label})) {
             Ok(_) => Out::Done(line),
-            Err(e) => Out::No(format!("{line}: {e}")),
+            Err(e) => failed(&line, e),
         }
     }
 
@@ -102,8 +101,7 @@ impl Ctx<'_> {
             json!({"ref": r, "text": text, "replace": true}),
         ) {
             Ok(_) => {}
-            Err(e) if e.starts_with("Sent") => return Out::Sent(format!("{line}: {e}")),
-            Err(e) => return Out::No(format!("{line}: {e}")),
+            Err(e) => return failed(&line, e),
         }
         let was = cur.clone();
         let after = self.snap(s, json!({}));
@@ -198,7 +196,7 @@ impl Ctx<'_> {
             json!({"ref": r, "action": "scroll", axis: d}),
         ) {
             Ok(_) => self.seen(s, cur, line),
-            Err(e) => Out::No(format!("{line}: {e}")),
+            Err(e) => failed(&line, e),
         }
     }
 
@@ -258,7 +256,7 @@ impl Ctx<'_> {
             "browser_type",
             json!({"ref": c.r, "text": "\n", "mode": "keystrokes"}),
         ) {
-            return Out::No(format!("{line}: {e}"));
+            return failed(&line, e);
         }
         self.seen(s, cur, line)
     }
@@ -334,7 +332,10 @@ impl Ctx<'_> {
                     });
                 }
             }
-            if began.elapsed() >= until || !(self.here)() || !(self.stop)() {
+            if !(self.stop)() {
+                return Out::No(format!("Stopped while waiting for \"{what}\"."));
+            }
+            if began.elapsed() >= until || !(self.here)() {
                 let why = if cut {
                     " The page reads only in part, so its going can't be proved."
                 } else {
@@ -352,6 +353,14 @@ impl Ctx<'_> {
             }
             thread::sleep(POLL);
         }
+    }
+}
+
+/// A step whose call failed: Sent when it went with no answer, else Not sent.
+fn failed(line: &str, e: String) -> Out {
+    match e.starts_with("Sent") {
+        true => Out::Sent(format!("{line}: {e}")),
+        false => Out::No(format!("{line}: {e}")),
     }
 }
 
@@ -398,4 +407,66 @@ fn changed(a: &Snap, b: &Snap) -> bool {
             .collect::<Vec<_>>()
     };
     a.outline != b.outline || key(a) != key(b)
+}
+
+/// The page's change over the run: controls come and gone, and text; by name, as numbers need a read.
+pub(super) fn diff(before: &Snap, after: &Snap, secret: bool) -> String {
+    const CAP: usize = 40;
+    let plain = |c: &lane::Ctl| c.row(0, secret).trim_start_matches("[0] ").to_string();
+    let gone_from = |a: &[String], b: &[String]| -> Vec<usize> {
+        let mut left: Vec<Option<&String>> = b.iter().map(Some).collect();
+        (0..a.len())
+            .filter(|&i| match left.iter().position(|x| *x == Some(&a[i])) {
+                Some(j) => {
+                    left[j] = None;
+                    false
+                }
+                None => true,
+            })
+            .collect()
+    };
+    let (b, a): (Vec<String>, Vec<String>) = (
+        before.ctls.iter().map(plain).collect(),
+        after.ctls.iter().map(plain).collect(),
+    );
+    let mut out: Vec<String> = gone_from(&a, &b)
+        .into_iter()
+        .map(|i| format!("+ {}", a[i]))
+        .collect();
+    out.extend(gone_from(&b, &a).into_iter().map(|i| format!("- {}", b[i])));
+    let text = |s: &Snap| -> Vec<String> {
+        const TEXT: [&str; 7] = [
+            "statictext",
+            "heading",
+            "alert",
+            "status",
+            "dialog",
+            "menu",
+            "image",
+        ];
+        (s.outline.lines())
+            .map(|l| l.trim().trim_start_matches("- "))
+            .filter(|l| TEXT.iter().any(|t| l.starts_with(&format!("{t} \""))))
+            .map(|l| l.split(" [").next().unwrap_or(l).to_string())
+            .collect()
+    };
+    let (tb, ta) = (text(before), text(after));
+    out.extend(
+        gone_from(&ta, &tb)
+            .into_iter()
+            .map(|i| format!("+ {}", ta[i])),
+    );
+    out.extend(
+        gone_from(&tb, &ta)
+            .into_iter()
+            .map(|i| format!("- {}", tb[i])),
+    );
+    match out.len() {
+        0 => "Nothing on the page changed over the run.".into(),
+        n if n > CAP => format!(
+            "Changed since the run began ({n} lines, the first {CAP}; read for the rest):\n{}",
+            out[..CAP].join("\n")
+        ),
+        _ => format!("Changed since the run began:\n{}", out.join("\n")),
+    }
 }

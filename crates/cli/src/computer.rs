@@ -161,9 +161,8 @@ pub fn reply(conn: u64, answer: Value) {
         link.no_cursor = Some(why);
         return;
     }
-    let Some(id) = answer["id"].as_u64() else {
-        return;
-    };
+    // Ids start at 1: a notice with none waits on nothing.
+    let id = answer["id"].as_u64().unwrap_or(0);
     if let Some(to) = link.waiting.remove(&id) {
         let _ = to.send(answer);
     }
@@ -254,6 +253,7 @@ thread_local! {
     static BACKGROUND_ONLY: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     /// This thread's calls its caller left before their answer, and how long each may still take.
     static UNANSWERED: std::cell::RefCell<Vec<(u64, Instant)>> = const { std::cell::RefCell::new(vec![]) };
+    pub(crate) static BY: std::cell::Cell<Option<Instant>> = const { std::cell::Cell::new(None) };
 }
 
 /// Whether this thread's last driver call was refused as impossible in the background, nothing sent.
@@ -278,7 +278,10 @@ pub(crate) fn tool(
     args: Value,
     cancel: &dyn Fn() -> bool,
 ) -> Result<Result<Value, String>, Fail> {
-    waited(data, name, args, CALL_WAIT, cancel, false)
+    // A run's acting step (engine.rs) is answered by its `BY`, or its helper ends: none lands after.
+    let by = BY.get().map(|b| b.duration_since(Instant::now()));
+    let wait = by.map_or(CALL_WAIT, |b| b.min(CALL_WAIT));
+    waited(data, name, args, wait, cancel, by.is_some())
 }
 
 /// `tool`, waiting at most `wait` for the answer; `kept`: once sent, whatever `cancel` says.
@@ -322,9 +325,6 @@ pub(crate) fn waited(
     BACKGROUND_ONLY.set(only);
     if result["isError"] == true {
         return Ok(Err(text.join("\n")));
-    }
-    if structured.is_null() {
-        structured = json!({});
     }
     structured["_text"] = text.join("\n").into();
     Ok(Ok(structured))

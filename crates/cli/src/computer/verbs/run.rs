@@ -30,6 +30,11 @@ pub(super) fn run(
             "Give 1 to 32 steps, each in quotes: brigadier computer run 'click \"Settings\"' 'type 5 \"hello\" --submit' 'wait \"hello\"'. A step is click, type, key, scroll, menu, drag, pick or wait.",
         ));
     }
+    if let Some(v) = steps.iter().filter(|s| s[0] == "wait").find_map(|s| bad_for(s)) {
+        return Err(refuse(&format!(
+            "Not sent: a wait's --for takes seconds, more than 0 and at most 100, as --for 20, not {v}."
+        )));
+    }
     // One deadline covers its wait in line and its steps; what was done by then comes back.
     let began = std::time::Instant::now();
     let until = began + std::time::Duration::from_secs(100);
@@ -154,4 +159,14 @@ pub fn split(step: &str) -> Vec<String> {
     }
     out.extend((!word.is_empty()).then_some(word));
     out
+}
+
+/// A wait step's `--for` that isn't a number of seconds in (0, 100], in words.
+fn bad_for(step: &[String]) -> Option<String> {
+    let at = step.iter().position(|w| w == "--for")?;
+    let Some(v) = step.get(at + 1) else {
+        return Some("nothing".into());
+    };
+    let ok = v.parse::<f64>().is_ok_and(|s| s > 0.0 && s <= 100.0);
+    (!ok).then(|| format!("\"{v}\""))
 }

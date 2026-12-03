@@ -20,6 +20,8 @@ const DEADLINE: Duration = Duration::from_secs(100);
 /// The roles a type step goes into; a contenteditable says it's editable.
 const FIELDS: [&str; 4] = ["textbox", "searchbox", "combobox", "spinbutton"];
 const WAIT: Duration = Duration::from_secs(10);
+/// The least time an acting call starts with: a warm click takes under 1 s, a cold one 5.
+const ACT: Duration = Duration::from_secs(3);
 /// Between two looks of a wait: the page is read, never slept on blind.
 const POLL: Duration = Duration::from_millis(100);
 
@@ -191,7 +193,7 @@ pub(super) fn run(
     if let Some(after) = part.and_then(|q| ctx.snap(s, json!({"query": q})).ok()) {
         cur = after;
     }
-    let diff = diff(&before, &cur, !s.secure.is_empty());
+    let diff = steps::diff(&before, &cur, !s.secure.is_empty());
     // Numbers keep meaning the caller's last read: Cua orders controls anew after each action, and
     // a diff shows no whole order, so a number is refused once the page changed under it.
     format!(
@@ -231,8 +233,15 @@ impl Ctx<'_> {
         }
     }
 
+    /// An acting call: it starts only with time left for it, and can't land after the run.
     fn send(&self, s: &Sess, tool: &str, args: Value) -> Result<Value, String> {
-        browser(self.data, self.me, s, tool, on(s, args), self.here).map_err(|e| e.1)
+        if self.until.saturating_duration_since(Instant::now()) < ACT {
+            return Err("too little of the run's 100 s is left for it to end in them.".into());
+        }
+        crate::computer::BY.set(Some(self.until));
+        let done = browser(self.data, self.me, s, tool, on(s, args), self.here).map_err(|e| e.1);
+        crate::computer::BY.set(None);
+        done
     }
 
     fn one(
@@ -355,30 +364,33 @@ impl Ctx<'_> {
         out
     }
 
-    /// Control `a` on the page now: a number holds while the page has the controls it was read
-    /// with; a name must match one.
-    fn target(&self, s: &mut Sess, cur: &Snap, a: Aim, items: bool) -> Result<usize, Out> {
-        let cover = cur
-            .cover
-            .clone()
-            .map(|c| format!(" {c}"))
-            .unwrap_or_default();
+    /// Control `a` on the page now: a number is the control the caller's read showed, still that
+    /// control; a name must match one.
+    fn target(&self, s: &mut Sess, cur: &mut Snap, a: Aim, items: bool) -> Result<usize, Out> {
         match a {
             Aim::Num(n) => {
-                let shown = s.page.as_ref().map(|p| p.shown.clone()).unwrap_or_default();
-                let same = shown.len() == cur.ctls.len()
-                    && shown
-                        .iter()
-                        .zip(&cur.ctls)
-                        .all(|(a, b)| a.shape() == b.shape());
-                match (n >= 1 && n <= shown.len(), same) {
-                    (true, true) => Ok(n - 1),
-                    (false, _) => Err(Out::No(format!(
-                        "[{n}] isn't in your last read: read again."
-                    ))),
-                    (true, false) if !cover.is_empty() => Err(Out::No(format!(
-                        "[{n}] is under what covers the page.{cover}\n{}",
-                        listed(s, cur, &(0..cur.ctls.len()).collect::<Vec<_>>())
+                let p = s.page.as_ref();
+                let live = p.is_some_and(|p| p.seen.is_some());
+                let Some(was) = p.and_then(|p| p.shown.get(n.wrapping_sub(1))).cloned() else {
+                    return Err(Out::No(format!("[{n}] isn't in your last read: read again.")));
+                };
+                if super::holder::stale(self.me, s.pid) {
+                    return Err(Out::No(format!(
+                        "[{n}]: another chat acted in {} since your last read, so your numbers may point elsewhere now: read it again.",
+                        s.app
+                    )));
+                }
+                // Cua acts on a ref's node whatever it became, and its refs die at the next
+                // snapshot: the node, read alone, must still be the control so named.
+                let now = (live.then(|| self.snap(s, json!({"scope_ref": was.r})).ok())).flatten();
+                match now.and_then(|n| n.ctls.into_iter().find(|c| c.shape() == was.shape())) {
+                    Some(c) if cur.ctls.get(n - 1).is_some_and(|k| k.shape() == c.shape()) => {
+                        cur.ctls[n - 1].r = c.r;
+                        Ok(n - 1)
+                    }
+                    _ if cur.cover.is_some() => Err(Out::No(format!(
+                        "[{n}] is under what covers the page.{}",
+                        covered(s, cur)
                     ))),
                     _ => Err(Out::No(format!(
                         "[{n}]: the page changed since your read, so nothing was sent. Read again, or name the control in quotes, as click \"Send\"."
@@ -399,10 +411,15 @@ impl Ctx<'_> {
                 match found.len() {
                     1 => Ok(found[0]),
                     0 if items => Err(Out::No(format!(
-                        "no open menu shows \"{name}\": open it first.{cover}"
+                        "no open menu shows \"{name}\": open it first.{}",
+                        covered(s, cur)
                     ))),
                     0 => Err(Out::No(format!(
-                        "no control on the page is named \"{name}\".{cover} Read it to see what is."
+                        "no control on the page is named \"{name}\".{}",
+                        match cur.cover {
+                            Some(_) => covered(s, cur),
+                            None => " Read it to see what is.".into(),
+                        }
                     ))),
                     n => Err(Out::No(format!(
                         "\"{name}\" names {n} controls; say which by number:\n{}",
@@ -414,6 +431,14 @@ impl Ctx<'_> {
     }
 }
 
+/// What covers the page and its controls, as a read shows them, or nothing.
+fn covered(s: &mut Sess, cur: &Snap) -> String {
+    match &cur.cover {
+        Some(c) => format!(" {c}\n{}", listed(s, cur, &(0..cur.ctls.len()).collect::<Vec<_>>())),
+        None => String::new(),
+    }
+}
+
 /// Controls `which` of `cur`, numbered as the caller now may use them.
 fn listed(s: &mut Sess, cur: &Snap, which: &[usize]) -> String {
     lane::show(s, cur);
@@ -422,66 +447,4 @@ fn listed(s: &mut Sess, cur: &Snap, which: &[usize]) -> String {
         .map(|&i| cur.ctls[i].row(i + 1, secret))
         .collect::<Vec<_>>()
         .join("\n")
-}
-
-/// The page's change over the run: controls come and gone, and text; by name, as numbers need a read.
-fn diff(before: &Snap, after: &Snap, secret: bool) -> String {
-    const CAP: usize = 40;
-    let plain = |c: &lane::Ctl| c.row(0, secret).trim_start_matches("[0] ").to_string();
-    let gone_from = |a: &[String], b: &[String]| -> Vec<usize> {
-        let mut left: Vec<Option<&String>> = b.iter().map(Some).collect();
-        (0..a.len())
-            .filter(|&i| match left.iter().position(|x| *x == Some(&a[i])) {
-                Some(j) => {
-                    left[j] = None;
-                    false
-                }
-                None => true,
-            })
-            .collect()
-    };
-    let (b, a): (Vec<String>, Vec<String>) = (
-        before.ctls.iter().map(plain).collect(),
-        after.ctls.iter().map(plain).collect(),
-    );
-    let mut out: Vec<String> = gone_from(&a, &b)
-        .into_iter()
-        .map(|i| format!("+ {}", a[i]))
-        .collect();
-    out.extend(gone_from(&b, &a).into_iter().map(|i| format!("- {}", b[i])));
-    let text = |s: &Snap| -> Vec<String> {
-        const TEXT: [&str; 7] = [
-            "statictext",
-            "heading",
-            "alert",
-            "status",
-            "dialog",
-            "menu",
-            "image",
-        ];
-        (s.outline.lines())
-            .map(|l| l.trim().trim_start_matches("- "))
-            .filter(|l| TEXT.iter().any(|t| l.starts_with(&format!("{t} \""))))
-            .map(|l| l.split(" [").next().unwrap_or(l).to_string())
-            .collect()
-    };
-    let (tb, ta) = (text(before), text(after));
-    out.extend(
-        gone_from(&ta, &tb)
-            .into_iter()
-            .map(|i| format!("+ {}", ta[i])),
-    );
-    out.extend(
-        gone_from(&tb, &ta)
-            .into_iter()
-            .map(|i| format!("- {}", tb[i])),
-    );
-    match out.len() {
-        0 => "Nothing on the page changed over the run.".into(),
-        n if n > CAP => format!(
-            "Changed since the run began ({n} lines, the first {CAP}; read for the rest):\n{}",
-            out[..CAP].join("\n")
-        ),
-        _ => format!("Changed since the run began:\n{}", out.join("\n")),
-    }
 }
