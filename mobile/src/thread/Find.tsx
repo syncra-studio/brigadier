@@ -5,7 +5,8 @@
 // group that holds it, and brings its row to the middle.
 // shortcut: no wash over the matched words in a row, only the row brought into view; add marks when the rows' text can take them.
 import { useEffect, useMemo, useState } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
 import type { Session } from "../../../app/shared/thread";
 import { store } from "../../../app/shared/store";
 import { ChevronLeft, ChevronRight } from "../../../app/ui/src/icons";
@@ -95,7 +96,8 @@ export function FindBar({ id, session }: { id: string; session: Session }) {
   const note = older$ === "searching" ? "Searching older…" : older$ === "failed" ? "Older not searched" : loading !== null ? "Loading…" : null;
   const none = hits.all.length === 0;
   return (
-    <View style={st.wrap}>
+    // The composer's bottom: the home indicator's inset, which the keyboard's lift takes back, so 8 over the keyboard.
+    <SafeAreaView edges={{ bottom: "maximum" }} style={st.wrap}>
       <Glass style={st.bar}>
         <Input
           bare
@@ -127,12 +129,12 @@ export function FindBar({ id, session }: { id: string; session: Session }) {
         </Pressable>
       </Glass>
       <DialogButton title="Done" variant="link-blue" size="lg" onPress={() => finding.set(null)} />
-    </View>
+    </SafeAreaView>
   );
 }
 
 const st = StyleSheet.create({
-  wrap: { flexDirection: "row", alignItems: "center", gap: space(2), paddingHorizontal: space(3), paddingTop: space(2), paddingBottom: space(4) },
+  wrap: { flexDirection: "row", alignItems: "center", gap: space(2), paddingHorizontal: space(3), paddingTop: space(2), paddingBottom: space(2) },
   bar: { flex: 1, flexDirection: "row", alignItems: "center", gap: space(1.5), minHeight: touch, borderRadius: 999, paddingStart: space(3.5), paddingEnd: space(1), overflow: "hidden" },
   field: { flex: 1, minWidth: 0 },
   count: { flexShrink: 0, maxWidth: "45%", fontSize: 13, color: color.mutedForeground, fontVariant: ["tabular-nums"] },
