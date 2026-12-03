@@ -16,7 +16,7 @@ mod engine;
 mod front;
 #[cfg(not(windows))]
 mod help;
-mod holder;
+pub(super) mod holder;
 mod lane;
 #[cfg(windows)]
 pub(crate) use actions_windows::HELP;

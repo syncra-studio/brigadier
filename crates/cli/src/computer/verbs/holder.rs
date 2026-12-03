@@ -174,7 +174,11 @@ fn held(me: &str, here: &dyn Fn() -> bool) -> Result<(), Value> {
     let mut l = lock(&LINE);
     let was = l.paused.contains(me);
     while l.paused.contains(me) {
-        if start.elapsed() >= super::PAUSE_WAIT || !here() || late() {
+        // Stop pauses first, then ends the turn: what waits here is never sent.
+        if !here() {
+            return Err(refuse("Stopped."));
+        }
+        if start.elapsed() >= super::PAUSE_WAIT || late() {
             return Err(refuse(
                 "Not sent: the user paused computer use in this chat; nothing was done. Try again later.",
             ));
@@ -197,6 +201,24 @@ fn held(me: &str, here: &dyn Fn() -> bool) -> Result<(), Value> {
         )),
         _ => Ok(()),
     }
+}
+
+/// Right before `me`'s driver call that acts: while the user paused it, it holds out of line as a
+/// step's start does, till Resume, its turn's end or the pause's 50 s; the words when not sent.
+pub(in crate::computer) fn hold(
+    data: &Path,
+    me: &str,
+    here: &dyn Fn() -> bool,
+) -> Result<(), String> {
+    if !lock(&LINE).paused.contains(me) {
+        return Ok(());
+    }
+    // shortcut: no strip rows here, so a line still busy at the deadline names its holder by
+    // session id; pass the rows down if that's ever seen.
+    (held(me, here).and_then(|_| pick_up(data, me, &Vec::new, here))).map_err(|e| {
+        let e = e["error"].as_str().unwrap_or("Not sent.");
+        e.trim_start_matches("Not sent: ").to_string()
+    })
 }
 
 /// The session whose call has the computer now.
@@ -323,7 +345,12 @@ pub(super) fn take(
         {
             let w = l.waiting.remove(at);
             // Its row keeps the app it waits for, before any call of its ran.
-            if let Some(u) = l.used.get_mut(me).filter(|u| u.0.app.is_empty()) {
+            // Its row says the app and window it waits for, the window blank till it's read.
+            if let Some(u) = l
+                .used
+                .get_mut(me)
+                .filter(|u| u.0.app.is_empty() || !w.2.app.is_empty())
+            {
                 u.0 = w.2.clone();
             }
             FREED.notify_all();
@@ -449,8 +476,16 @@ pub(super) fn pick_up(
     if ticket != 0 || depth == 0 {
         return Ok(());
     }
+    // Back in line, its row keeps the step it was at.
+    let was = lock(&LINE).used.get(me).map(|u| u.0.clone());
     let s = lock(&SESSIONS).get(me).cloned().unwrap_or_default();
-    let lease = take(data, me, doing(&s, String::new()), rows, here)?;
+    let lease = take(
+        data,
+        me,
+        was.unwrap_or_else(|| doing(&s, String::new())),
+        rows,
+        here,
+    )?;
     std::mem::forget(lease);
     MINE.set((MINE.get().0, depth));
     Ok(())

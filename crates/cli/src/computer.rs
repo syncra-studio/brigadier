@@ -304,6 +304,21 @@ pub(crate) fn waited(
     if let Some(why) = verbs::still::closed(name, &args) {
         return Err(Fail::NotSent(why));
     }
+    // A paused chat's input holds here, the last check before it's sent, as Stop's does above.
+    const LOOKS: [&str; 9] = [
+        "list_apps",
+        "list_windows",
+        "check_permissions",
+        "get_window_state",
+        "get_browser_state",
+        "browser_dialog",
+        "screenshot",
+        "move_cursor",
+        SHOW_CURSOR,
+    ];
+    if let Some(me) = args["session"].as_str().filter(|_| !LOOKS.contains(&name)) {
+        verbs::holder::hold(data, me, &|| !cancel()).map_err(Fail::NotSent)?;
+    }
     let answer = send(
         "tools/call",
         json!({"name": name, "arguments": args}),
