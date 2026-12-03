@@ -12,8 +12,14 @@ pub(super) fn copy_of(p: &procs::Proc) -> Option<PathBuf> {
         return data_env(p.pid);
     }
     let argv = procs::args(p.pid)?.0;
-    let session = real(p.pid, Path::new(argv.get(1)?));
+    let session = real(p.pid, session_arg(&argv)?);
     Some(session.parent()?.parent()?.to_path_buf())
+}
+
+/// A host's session folder as its arguments name it; none for its watchdog, whose `--watchdog`
+/// read from where it works would name a folder of its own and split its host's copy in two.
+fn session_arg(argv: &[String]) -> Option<&Path> {
+    argv.get(1).filter(|a| *a != "--watchdog").map(Path::new)
 }
 
 /// The data folder a process's BRIGADIER_DATA names.
@@ -53,6 +59,23 @@ pub fn in_copy(p: &procs::Proc, copy: &Path) -> bool {
 
 #[cfg(all(test, unix))]
 mod tests {
+    #[test]
+    fn a_watchdog_names_no_session_but_its_host_does() {
+        let argv = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        let host = argv(&["brigadier-host", "/d/sessions/b1"]);
+        let dog = argv(&["brigadier-host", "--watchdog"]);
+        assert_eq!(
+            super::session_arg(&host),
+            Some(std::path::Path::new("/d/sessions/b1"))
+        );
+        assert_eq!(
+            super::session_arg(&argv(&["brigadier-host", "d/sessions/b1"])),
+            Some(std::path::Path::new("d/sessions/b1"))
+        );
+        assert_eq!(super::session_arg(&dog), None);
+        assert_eq!(super::session_arg(&argv(&["brigadier-host"])), None);
+    }
+
     #[test]
     fn a_linked_and_a_deleted_folder_keep_one_name() {
         let dir = std::env::temp_dir().join(format!("live-canon-{}", std::process::id()));
