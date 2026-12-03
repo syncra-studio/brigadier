@@ -419,7 +419,7 @@ pub fn agent(
     let help = args.get(1).is_none_or(|v| v == "help") || args.iter().any(|a| a == "--help");
     let lead = !help && brigadier_core::load(data, me).is_ok_and(|s| !s.naked);
     match lead.then(|| crate::routing::computer_job(data)).flatten() {
-        _ if cfg!(target_os = "linux") => crate::agent::refuse(
+        _ if cfg!(target_os = "linux") && !help => crate::agent::refuse(
             "Computer use isn't on Linux, only on macOS and Windows: use files, the shell or `brigadier browser`.",
         ),
         Some(job) => crate::agent::refuse(&format!(
