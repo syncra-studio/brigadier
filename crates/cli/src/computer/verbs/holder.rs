@@ -2,12 +2,14 @@
 //! that finds it taken waits in line, a session's own second call too, up to a deadline inside its
 //! shell's; and a session's numbers go stale once another acted in that app since its read.
 
-use super::{SESSIONS, Sess, Words, asks, lock, refuse};
+use super::{SESSIONS, Sess, asks, lock, refuse};
 pub(super) use ends::begun;
 use ends::now_ms;
+pub(super) use stale::{after, fresh, stale};
 pub(super) use words::{doing, naming};
 
 mod ends;
+mod stale;
 
 mod words;
 use serde_json::{Value, json};
@@ -77,6 +79,7 @@ impl Drop for Lease {
         if depth <= 1 {
             MINE.set((0, 0));
             UNTIL.set(None);
+            stale::step_reset();
             free(&self.me, ticket);
         }
     }
@@ -251,8 +254,10 @@ pub(super) fn step(
     here: &dyn Fn() -> bool,
     until: Instant,
 ) -> bool {
+    stale::sending(me, s.pid);
     UNTIL.set(Some(until));
     let go = held(me, here).is_ok() && pick_up(data, me, rows, here).is_ok();
+    stale::step(go && words[0] != "wait");
     // Its verb and target only, a name's spaces kept as one word: a typed text is never said.
     // `wait gone "X"` and `wait enabled "X"` wait for X, their second word.
     let kind = words[0] == "wait" && words.len() > 2 && ["gone", "enabled"].contains(&&*words[1]);
@@ -317,6 +322,10 @@ pub(super) fn take(
             && let Some(at) = l.waiting.iter().position(|w| w.0 == ticket)
         {
             let w = l.waiting.remove(at);
+            // Its row keeps the app it waits for, before any call of its ran.
+            if let Some(u) = l.used.get_mut(me).filter(|u| u.0.app.is_empty()) {
+                u.0 = w.2.clone();
+            }
             FREED.notify_all();
             drop(l);
             nudge(me);
@@ -445,51 +454,4 @@ pub(super) fn pick_up(
     std::mem::forget(lease);
     MINE.set((MINE.get().0, depth));
     Ok(())
-}
-
-/// After `me`'s call on the app with `pid`: its numbers are fresh, and another session's go stale
-/// once it acted there [D907].
-pub(super) fn after(me: &str, verb: &str, pid: i64, done: &Result<String, Value>) {
-    // shortcut: an error is taken as input sent by its words; upgrade once outcomes carry a field.
-    let said = done.as_ref().err().and_then(|e| e["error"].as_str());
-    let said = said.map(str::to_lowercase);
-    let sent = said
-        .is_none_or(|e| e.contains("unknown") || (e.contains("sent") && !e.contains("not sent")));
-    if pid == 0 || !sent {
-        return;
-    }
-    let mut l = lock(&LINE);
-    l.count += 1;
-    let at = l.count;
-    if !["apps", "open", "read", "screenshot"].contains(&verb) {
-        l.acted.insert(pid, (me.into(), at));
-    }
-    // A screenshot or the app list gives no numbers: they stay as stale as they were.
-    if !["apps", "screenshot"].contains(&verb) {
-        l.seen.insert((me.into(), pid), at);
-    }
-}
-
-/// Refused when another session acted in `s`'s app since `me` last read it: its numbers are stale.
-pub(super) fn fresh(me: &str, s: &Sess, w: &Words) -> Result<(), Value> {
-    let numbered = ["click", "type", "scroll", "drag"].contains(&w.verb);
-    if !numbered || w.values.contains_key("--at") || s.pid == 0 {
-        return Ok(());
-    }
-    match stale(me, s.pid) {
-        true => Err(refuse(&format!(
-            "Not sent: another chat acted in {} since your last read, so your numbers may point elsewhere now: read it again.",
-            s.app
-        ))),
-        false => Ok(()),
-    }
-}
-
-/// Another session acted in the app with `pid` since `me` last read it.
-pub(super) fn stale(me: &str, pid: i64) -> bool {
-    let l = lock(&LINE);
-    let seen = l.seen.get(&(me.to_string(), pid)).copied().unwrap_or(0);
-    l.acted
-        .get(&pid)
-        .is_some_and(|(who, at)| who != me && *at > seen)
 }
