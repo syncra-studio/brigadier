@@ -2,6 +2,7 @@
 import type { FileChange, Item, Progress, SetupStep, StepKind, Turn, Work } from "./thread";
 import type { Reset, Row } from "./rows";
 import { maskEmails } from "./accounts";
+import { effortLabel } from "./session/composer";
 
 /** A step's verb while it runs, once done and while it waits to start ("Reading", "Read", "read"), by kind. */
 export const VERBS: Record<StepKind, [string, string, string]> = {
@@ -378,14 +379,18 @@ type Switch = Extract<Item, { kind: "switch" }>;
  * One state's words of a switch divider [D51, D132]: `status`, the limit's, after its warning; `words`, the rest, with
  * `tip` on its ⓘ. `from` names the side that hit it; `carries`, the session's carry-on at the reset.
  */
-export function switchWords(change: Switch, state: Switch["state"], from: string, carries?: Reset | null): { status?: string; words?: string; tip?: string } {
+export function switchWords(change: Switch, state: Switch["state"], from: string, carries?: Reset | null): { status?: string; words?: string; tip?: string; mark?: { backend: string; agent: string } } {
   const { status, words, tip } = switchParts(change, state, maskEmails(from), carries);
+  // The side switched to shows its logo in place of its agent's name, as the model pill does (D231).
+  const mark = change.agent && change.toBackend ? { backend: change.toBackend, agent: change.agent } : undefined;
   // An account's label may be an email: half hidden, as everywhere but Providers' eye [D133].
-  return { status: status && maskEmails(status), words: words && maskEmails(words), tip: tip && maskEmails(tip) };
+  return { status: status && maskEmails(status), words: words && maskEmails(words), tip: tip && maskEmails(tip), mark };
 }
 
 function switchParts(change: Switch, state: Switch["state"], from: string, carries?: Reset | null): { status?: string; words?: string; tip?: string } {
-  const to = change.model ? `${change.to} · ${change.model}` : (change.to ?? "");
+  // Agent, the login it names, then model and effort: "Claude Code · Sonnet 5.5 High" (D133, D231); a row from before, Rust's names.
+  const run = [change.model, change.effort && effortLabel(change.effort)].filter(Boolean).join(" ");
+  const to = change.agent ? [change.agent, change.login, run].filter(Boolean).join(" · ") : change.model ? `${change.to} · ${change.model}` : (change.to ?? "");
   const refused = change.reason === "unresumable";
   const hit = refused ? `${from} couldn’t resume this conversation` : change.reason === "credits" ? `Out of credits on ${from}` : `Usage limit on ${from}`;
   // When it comes back, as its CLI said; a reset already past, or none said, is "later" [D74, D379].

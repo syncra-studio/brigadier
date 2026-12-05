@@ -344,9 +344,16 @@ fn set(data: &Path, args: &[String]) -> io::Result<Value> {
         .get(b)
         .cloned()
         .or_else(|| spec.model.clone().filter(|_| *b == spec.backend));
+    // Another agent picked between turns writes its hand-off's summary at once, as rebirth's `due`
+    // reads it: its row runs till then [D98, D229].
+    let summary = b != current
+        && latest.turn.is_none()
+        && (latest.last.as_ref())
+            .is_some_and(|l| l["origin"] != "summary" && core::summary::runs(&latest, l))
+        && core::summary::applies(&spec, &latest);
     let note = json!({"event": "setup", "op": op, "backend": b, "model": m, "effort": effort,
         "fast": fast, "pick": b != current, "name": model["name"], "was": now.and_then(|n| name(&n)),
-        "from_label": label(current), "to_label": label(b)});
+        "from_label": label(current), "to_label": label(b), "summary": summary});
     owner::ensure(data, &spec)?;
     owner::call(data, id, json!({"op": "note", "data": note}))?;
     // Its own agent's running turn takes it live [D17]; one that can't, from its next turn start.

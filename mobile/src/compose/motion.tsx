@@ -25,7 +25,7 @@ export function usePulse() {
 }
 
 /** Words that pulse while something is under way ("Optimizing context…"). */
-export function Shimmer({ style, children }: { style?: StyleProp<TextStyle>; children: string }) {
+export function Shimmer({ style, children }: { style?: StyleProp<TextStyle>; children: ReactNode }) {
   return <Animated.Text numberOfLines={1} style={[style, { opacity: usePulse() }]}>{children}</Animated.Text>;
 }
 

@@ -5,6 +5,7 @@ import { accountName, type SwitchAgent } from "../../../../app/shared/accounts";
 import { Confirm } from "../../act/Confirm";
 import { DialogButton } from "../../Button";
 import { forMac, newId } from "../../compose/state";
+import { ProviderMark } from "../../compose/KindIcons";
 import { shownStream } from "../../link";
 import { failure } from "../../../../app/shared/session/run";
 import type { Draft } from "../../../../app/shared/draft";
@@ -89,17 +90,21 @@ export function SwitchRow({ item: change }: { item: Switch }) {
   // At its limit, or past an automatic switch that couldn't happen: its carry-on at the reset, as the session's row says.
   const live = change.state === "limit" || change.state === "failed";
   const carries = live ? rows.find((row) => row.id === open)?.reset : null;
-  const { run } = forMac();
+  const { run, models } = forMac();
   const [agents, setAgents] = useState<SwitchAgent[] | null>(null);
   useEffect(() => void (live && open && run(["accounts"]).then((reply) => reply.ok !== false && setAgents(reply.agents ?? []))), [open, live]);
   const agent = agents?.find((each) => each.name === change.backend);
   const login = agent?.accounts?.list.find((each) => each.id === (change.account ?? ""));
   // At its limit Rust names no side: the login as the desktop names it, by its email when known [D129, D133].
   const from = change.from || (login && agent ? `${accountName(login)} (${agent.label})` : change.backend) || (change.reason === "unresumable" ? "The agent" : "this account");
-  const { status, words = "", tip } = switchWords(change, change.state, from, carries);
+  const { status, words = "", tip, mark } = switchWords(change, change.state, from, carries);
+  // The agent switched to by its logo, as the model pill shows it (D231); its name where none is listed.
+  const logo = mark && models.last()?.find((group) => group.provider === mark.backend)?.mark;
+  const at = logo && mark ? words.indexOf(mark.agent) : -1;
+  const shown = at < 0 || !mark ? words : <>{words.slice(0, at)}<ProviderMark mark={logo} size={13} />{words.slice(at + mark.agent.length)}</>;
   const after = live && open ? <SwitchPast id={open} change={change} agents={agents} /> : undefined;
-  if (status !== undefined) return <Divider icon={Warning} iconGap={space(1.5)} tip={tip || undefined} after={after}>{words ? `${status} ${words}` : status}</Divider>;
-  return <Divider tip={tip || undefined} live={change.state === "switching"} after={after}>{words}</Divider>;
+  if (status !== undefined) return <Divider icon={Warning} iconGap={space(1.5)} tip={tip || undefined} after={after}>{words ? <>{`${status} `}{shown}</> : status}</Divider>;
+  return <Divider tip={tip || undefined} live={change.state === "switching"} after={after}>{shown}</Divider>;
 }
 
 /** The switch's links; none while the Mac keeps its accounts from this iPhone (Settings and accounts off). */

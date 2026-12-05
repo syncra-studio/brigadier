@@ -50,7 +50,7 @@ export function ModelLine({ row, className }: { row: object; className?: string 
 }
 
 /** A model's pick, by session, until Rust's line for it is in [D76]: `agent` names another agent picked. */
-type Pick = { op: string; from: string | null; to: string; agent?: string };
+type Pick = { op: string; from: string | null; to: string; agent?: string; backend?: string; effort?: string | null };
 const picks = store<ReadonlyMap<string, Pick>>(new Map());
 const pick = (id: string, line: Pick | null) => {
   const next = new Map(picks.get());
@@ -86,7 +86,10 @@ export function PendingModelLine({ id }: { id: string }) {
   return (
     <div className="pt-2">
       {line.agent ? (
-        <SwitchDivider change={{ id: line.op, turnId: "", kind: "switch", state: "switching", reason: "picked", from: line.from, to: line.agent, model: line.to, handoff: true, automatic: false, text: "" }} />
+        <SwitchDivider
+          change={{ id: line.op, turnId: "", kind: "switch", state: "switching", reason: "picked", from: line.from, to: line.agent, model: line.to, handoff: true, automatic: false, text: "", agent: line.agent, toBackend: line.backend, effort: line.effort }}
+          logo={modelLists.last()?.find((group) => group.provider === line.backend)?.mark}
+        />
       ) : (
         <ChangeLine item={{ id: line.op, turnId: "", kind: "line", reason: "model", why: "changed", from: line.from, to: line.to, live: true }} />
       )}

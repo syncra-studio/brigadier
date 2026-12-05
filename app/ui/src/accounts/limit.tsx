@@ -4,6 +4,7 @@ import { Button } from "../components/button";
 import { ErrorLine } from "../components/error-line";
 import { SwitchDivider } from "../components/thread/cards";
 import { errorText } from "../onboarding/api";
+import { listOf } from "../session/model";
 import type { Reset } from "../sidebar/words";
 import type { Item } from "../thread/item";
 import { switchSession, useAccounts } from "./api";
@@ -80,6 +81,7 @@ export function SwitchRow({ item }: { item: Switch }) {
         from={named(item.account ?? "")}
         actions={actions}
         carries={live ? session?.reset : null}
+        logo={listOf()?.find((group) => group.provider === row.toBackend)?.mark}
         onRetry={() => (pending ? go(pending.account, pending.to, pending.auto) : go(undefined, item.to ?? "", true))}
       />
       {live && agents === undefined && <ErrorLine error={error} />}

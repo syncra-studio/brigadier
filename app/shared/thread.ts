@@ -254,6 +254,11 @@ export type Item = Base &
         resets?: number | null;
         /** `op`: the app's pick it came from, to take its pending line's place [D76]. */
         op?: string;
+        /** The side switched to, for its logo in place of `agent`, its name (D231); `login` where it names one (D133). */
+        agent?: string | null;
+        toBackend?: string | null;
+        effort?: string | null;
+        login?: string | null;
       }
     /** Where a fork starts, after its inherited rows [D48, D1063]; `where` null for a chat's. */
     | { kind: "forked"; source: string; where: "worktree" | null; summary: boolean; leftOut: string[] }

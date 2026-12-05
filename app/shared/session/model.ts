@@ -138,13 +138,13 @@ export function setArgs(id: string, choice: ModelChoice, op: string): string[] {
 }
 
 /** A pick's pending line, named as the picker names them: another agent, or this one picked back, as a switch; none when nothing changes [D76]. */
-export function pickLine(groups: ModelGroup[] | null, row: ModelRow | undefined, choice: ModelChoice, op: string): { op: string; from: string | null; to: string; agent?: string } | null {
+export function pickLine(groups: ModelGroup[] | null, row: ModelRow | undefined, choice: ModelChoice, op: string): { op: string; from: string | null; to: string; agent?: string; backend?: string; effort?: string | null } | null {
   const shown = choiceOf(row);
   const group = (provider?: string) => groups?.find((each) => each.provider === provider);
   const name = (provider?: string, model?: string | null) => group(provider)?.models.find((each) => each.id === model)?.name ?? model ?? null;
   const to = name(choice.provider, choice.model) ?? choice.model;
   const agent = choice.provider !== row?.backend || row?.picked ? (group(choice.provider)?.label ?? choice.provider) : undefined;
-  return agent || choice.model !== shown?.model ? { op, from: agent ? (group(shown?.provider)?.label ?? null) : name(shown?.provider, shown?.model), to, agent } : null;
+  return agent || choice.model !== shown?.model ? { op, from: agent ? (group(shown?.provider)?.label ?? null) : name(shown?.provider, shown?.model), to, agent, backend: choice.provider, effort: choice.effort } : null;
 }
 
 /**
