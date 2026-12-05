@@ -41,6 +41,7 @@ pub(super) fn steer(
     args: &[String],
 ) -> io::Result<Option<Value>> {
     let start = Instant::now();
+    let spec = core::load(data, id)?;
     let mut stops = flag(args, "--stops").and_then(|n| n.parse().ok());
     loop {
         let (reply, went) = change(dir, |q| {
@@ -55,7 +56,13 @@ pub(super) fn steer(
             // A command never steers in: it waits for the turn's end [D54].
             let running = || core::fold(dir, true).map(|f| f.fold.turn.is_some());
             let item = q.items.iter().find(|i| i.id == qid);
-            if item.is_some_and(|i| core::message::commands_in(&i.parts)) && running()? {
+            // One typed out in full is the session's own agent's: a worker's row is the worker's to take.
+            let command = match item {
+                Some(i) if core::message::commands_in(&i.parts) => true,
+                Some(i) => i.to.is_none() && core::message::typed_in(&spec, &i.text, &i.parts)?,
+                None => false,
+            };
+            if command && running()? {
                 let message = "A command waits for the turn to end.";
                 return Ok((
                     json!({"ok": false, "error": "command_waits", "message": message}),
@@ -92,7 +99,14 @@ pub(super) fn steer(
             let origin = item.origin.as_deref().unwrap_or("user");
             let (text, parts) = (item.text.clone(), item.parts.clone());
             let cid = item.cid();
-            let reply = control::steer_as(data, id, &text, &parts, Some(&cid), origin, true)?;
+            // A retry queued behind its hand-off keeps its link; a command, it never steers in [D219].
+            let reply = match item.retry_of.as_deref() {
+                Some(of) => {
+                    core::message::take(data, dir, &parts, None)?;
+                    control::send(data, &spec, &text, parts, Some(&cid), None, Some(of), true)?
+                }
+                None => control::steer_as(data, id, &text, &parts, Some(&cid), origin, true)?,
+            };
             let went = went(dir, &reply, &cid);
             if went {
                 q.items.retain(|i| i.id != qid);

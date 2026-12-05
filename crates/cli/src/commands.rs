@@ -5,21 +5,12 @@
 //! shows a listed one's file in Finder.
 
 use super::{HOME_DRAFT, arg, flag};
-use brigadier_core::{self as core, adapters, check_id, projects};
+use brigadier_core::message::kept;
+use brigadier_core::{self as core, adapters, projects};
 use serde_json::{Value, json};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
-
-fn kept(data: &Path, backend: &str, project: Option<&str>) -> Option<PathBuf> {
-    let project = project.filter(|p| check_id(p).is_ok())?;
-    check_id(backend).ok()?;
-    Some(
-        data.join("commands")
-            .join(backend)
-            .join(format!("{project}.json")),
-    )
-}
 
 pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
     let owner = arg(args, 1)?;

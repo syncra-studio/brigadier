@@ -1,9 +1,10 @@
 //! What a message's command chips ask: a Brigadier tool's line, another agent's command run
 //! there, or the agent's own command in its own form [D164, D2009, D54].
 
-use crate::Spec;
+use crate::{Spec, check_id};
 use serde_json::Value;
 use std::io;
+use std::path::{Path, PathBuf};
 
 /// What a tool chip asks of the agent, by its id in app/ui/src/components/composer/tools.tsx.
 pub(super) fn tool(id: &str) -> &'static str {
@@ -68,4 +69,63 @@ pub(super) fn commands(spec: &Spec, parts: &Value, to: Option<&str>) -> io::Resu
             )
         })
         .collect())
+}
+
+/// A command typed out in full, not picked from the menu: `/name …`, which the agent the message
+/// goes to (`to`, else the one its next turn goes to) lists as its own; other `/` text is words [D219].
+pub(super) fn typed(spec: &Spec, text: &str, to: Option<&str>) -> io::Result<Vec<Value>> {
+    let Some(name) = (text.trim_start().strip_prefix('/'))
+        .and_then(|t| t.split_whitespace().next().filter(|n| t.starts_with(n)))
+    else {
+        return Ok(vec![]);
+    };
+    let f = crate::fold(&spec.dir, true)?.fold;
+    let backend = to.unwrap_or(crate::rebirth::next(spec, &f));
+    // Its own list, else the one the composer kept for the project, else its fixed one.
+    let kept = kept(&crate::data_of(spec), backend, spec.project.as_deref())
+        .and_then(|at| std::fs::read(at).ok())
+        .and_then(|b| serde_json::from_slice::<Vec<Value>>(&b).ok());
+    let listed = (f.commands.get(backend).and_then(Value::as_array).cloned())
+        .or(kept)
+        .unwrap_or_else(|| {
+            let a = crate::adapters::get(backend);
+            a.map(|a| a.fixed_commands(Some(Path::new(&spec.cwd)), None))
+                .unwrap_or_default()
+        });
+    Ok((listed.into_iter())
+        .filter(|c| {
+            let alias = (c["aliases"].as_array().into_iter().flatten()).any(|a| a == name);
+            (c["name"] == name || alias) && c["kind"] == "command" && c["instant"] != true
+        })
+        .take(1)
+        .collect())
+}
+
+/// Whether its words start with a command the agent its next turn goes to lists, typed out in full [D219].
+pub fn typed_in(spec: &Spec, text: &str, parts: &Value) -> io::Result<bool> {
+    Ok(!lead(spec, text, parts, None)?.is_empty())
+}
+
+/// Where an agent's command list is kept for a project, as the composer last asked for it.
+pub fn kept(data: &Path, backend: &str, project: Option<&str>) -> Option<PathBuf> {
+    let project = project.filter(|p| check_id(p).is_ok())?;
+    check_id(backend).ok()?;
+    Some(
+        data.join("commands")
+            .join(backend)
+            .join(format!("{project}.json")),
+    )
+}
+
+/// A command typed out in full: from the message's leading words, never a chip's label (D219).
+pub(super) fn lead(
+    spec: &Spec,
+    text: &str,
+    parts: &Value,
+    to: Option<&str>,
+) -> io::Result<Vec<Value>> {
+    match parts.is_null() {
+        true => typed(spec, text, to),
+        false => typed(spec, parts["parts"][0].as_str().unwrap_or(""), to),
+    }
 }

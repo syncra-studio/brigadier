@@ -156,8 +156,12 @@ pub fn run(data: &Path, id: &str) -> io::Result<Value> {
     let backend = served["backend"].as_str().unwrap_or(&spec.backend);
     let review = core::adapters::review::command(backend, "", "", None, "")
         .map(|(name, _)| format!("command:{name}"));
-    let rerun = core::message::command(&served["parts"])
-        .is_some_and(|c| review.is_some() && c["id"].as_str() == review.as_deref());
+    // Picked from the menu, or typed out in full (D219).
+    let typed = (served["text"].as_str())
+        .and_then(|t| t.trim_start().strip_prefix('/')?.split_whitespace().next())
+        .map(|name| format!("command:{name}"));
+    let chip = core::message::command(&served["parts"]).map(|c| c["id"].as_str().map(String::from));
+    let rerun = review.is_some() && chip.unwrap_or(typed) == review;
     let msg = match why == "switch" && f.picked.is_none() {
         true if rerun => core::message::again(
             &spec,

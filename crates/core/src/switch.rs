@@ -251,7 +251,7 @@ pub fn picked(
 
 /// A fork's first message with no conversation of its own: the hand-off from its inherited copy,
 /// then the user's own words, which alone the log keeps [D90, D1063].
-pub fn forked(spec: &Spec, f: &Fold, text: &str) -> std::io::Result<String> {
+pub fn forked(spec: &Spec, f: &Fold, text: &str, alone: bool) -> std::io::Result<String> {
     // The agent the thread came from, which a fork to another agent doesn't run on [D1081].
     let source = crate::fork::record(&spec.dir).map(|r| r["backend"].clone());
     let from = (source.as_ref().and_then(Value::as_str))
@@ -259,6 +259,11 @@ pub fn forked(spec: &Spec, f: &Fold, text: &str) -> std::io::Result<String> {
         .map_or("the agent", |a| a.label());
     let last = (f.last.clone()).unwrap_or_else(|| json!({"ts": brigadier_frames::log::now_ms()}));
     let to = crate::rebirth::backend(spec, f);
-    let seed = crate::handoff::build(spec, f, "forked", &last, from, to, None, text, false)?;
-    Ok(format!("{seed}\n\n{text}"))
+    let seed = crate::handoff::build(spec, f, "forked", &last, from, to, None, text, alone)?;
+    // `alone`: the hand-off goes ahead of the user's command, which follows as its own input [D219].
+    Ok(if alone {
+        seed
+    } else {
+        format!("{seed}\n\n{text}")
+    })
 }

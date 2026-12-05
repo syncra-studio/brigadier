@@ -211,6 +211,9 @@ impl Fold {
             } else if let Some(id) = self.resume.get(to) {
                 self.convs.insert((to.into(), account.into(), id.clone()));
             }
+        } else if switch["why"] == "forked" {
+            // A fork's hand-off ahead of a command begins its own conversation: one switch more (D219).
+            self.generation += 1;
         }
         // An input while the agent waits on a question is its answer, not a new turn.
         if let Some(t) = self.turn.as_mut().filter(|t| t.question.is_some()) {

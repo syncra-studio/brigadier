@@ -10,6 +10,7 @@ pub mod notes;
 pub use again::again;
 
 use crate::{Spec, check_id, data_of, session_dir};
+pub use chips::{kept, typed_in};
 use serde_json::Value;
 use std::fs;
 use std::io;
@@ -198,7 +199,11 @@ fn compose_on(
     mut images: Vec<PathBuf>,
 ) -> io::Result<Message> {
     if parts.is_null() {
-        return Ok(Message::plain(text));
+        let commands = chips::lead(spec, text, &parts, backend)?;
+        return Ok(Message {
+            commands,
+            ..Message::plain(text)
+        });
     }
     let data = data_of(spec);
     notes::freeze(&data, &spec.dir, &mut parts)?;
@@ -336,7 +341,11 @@ fn compose_on(
             serde_json::json!({"id": id, "name": name, "mime": mime(&path), "bytes": bytes, "pasted": pasted(&id)})
         })
         .collect();
-    let commands = chips::commands(spec, &parts, backend)?;
+    let mut commands = chips::commands(spec, &parts, backend)?;
+    if commands.is_empty() && !(parts["parts"].as_array().into_iter().flatten()).any(chips::native)
+    {
+        commands = chips::lead(spec, text, &parts, backend)?;
+    }
     parts["files"] = files.into();
     Ok(Message {
         text: text.into(),

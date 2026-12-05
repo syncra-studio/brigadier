@@ -217,7 +217,7 @@ fn try_first(data: &Path, id: &str, last: bool) -> io::Result<bool> {
             item.origin.as_deref().unwrap_or("user"),
             &msg,
             None,
-            None,
+            item.retry_of.as_deref(),
         );
         if went(&dir, &reply, &cid) {
             crate::workers::went_with(data, id, held);
