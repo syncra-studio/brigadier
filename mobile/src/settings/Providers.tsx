@@ -61,7 +61,7 @@ export function reload(run: ReturnType<typeof forMac>["run"], name?: string, cac
   const agentsCurrent = readOrder(pk, "agents");
   const accountsCurrent = readOrder(pk, "accounts");
   keep(pk, { ...read.get(), error: null });
-  void run(name ? ["agents", name] : cached ? ["agents", "--cached"] : ["agents"]).then((reply) => {
+  void run(cached ? ["agents", "--cached"] : name ? ["agents", name] : ["agents"]).then((reply) => {
     if (!agentsCurrent()) return;
     if (!reply.ok || !Array.isArray(reply.agents)) return keep(pk, { ...read.get(), error: reply.message ?? reply.error ?? "Couldn't read your agents" });
     const fresh = reply.agents as AgentRow[];

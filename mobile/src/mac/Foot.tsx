@@ -59,10 +59,15 @@ export function Foot({ pk, open, away }: { pk: string; open: boolean; away: (go:
         keep(pk, "usage", next);
         setEntries(next);
       });
-      void run(["settings"]).then(keepSettings(pk));
     }, SETTLE_MS);
     return () => clearTimeout(settle);
   }, [open, pk, stamp]);
+  // Keep awake lives outside the accounts stamp: read on every open.
+  useEffect(() => {
+    if (!open) return;
+    const settle = setTimeout(() => void run(["settings"]).then(keepSettings(pk)), SETTLE_MS);
+    return () => clearTimeout(settle);
+  }, [open, pk]);
   const top = entries[0];
   const used = top?.limit?.used ?? 0;
   const alert = top && !top.limit ? color.warning : used >= 90 ? color.destructive : used >= 80 ? color.warning : undefined;

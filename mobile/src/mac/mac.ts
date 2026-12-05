@@ -154,7 +154,7 @@ function subscribe(pk: string) {
     sub.rows = new Map((Array.isArray(reply.rows) ? (reply.rows as Row[]) : []).map((row) => [row.id, row]));
     sub.projects = new Map((Array.isArray(reply.projects) ? (reply.projects as Project[]) : []).map((p) => [p.id, p]));
     sub.n = reply.n;
-    put(pk, { rows: [...sub.rows.values()], projects: [...sub.projects.values()], ready: true });
+    put(pk, { rows: [...sub.rows.values()], projects: [...sub.projects.values()], ready: true, usage: reply.usage as number | undefined });
   });
 }
 
