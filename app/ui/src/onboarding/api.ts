@@ -139,6 +139,9 @@ function check(args: string[], name = "*", quiet = false): Promise<void> {
   const mine = ++seq;
   // A quiet read shows no "checking" while it goes.
   const count = quiet ? 0 : 1;
+  const live = () => [...inFlight.values()].some((each) => each > 0);
+  // One begun while a live check went may hold the card from before it.
+  const late = quiet && live();
   inFlight.set(name, (inFlight.get(name) ?? 0) + count);
   const checking = () => new Set([...inFlight].filter(([, count]) => count > 0).map(([each]) => each));
   agents.set({ ...agents.get(), checking: checking() });
@@ -149,7 +152,7 @@ function check(args: string[], name = "*", quiet = false): Promise<void> {
   return run(args).then(
     (reply) => {
       // A quiet read never lands over a live check still going, nor holds back one that lands after it.
-      if (quiet && ([...inFlight.values()].some((each) => each > 0) || mine < quietShown)) return done({});
+      if (quiet && (late || live() || mine < quietShown)) return done({});
       if (quiet) quietShown = mine;
       const before = profile.get().value;
       if (before && !before.git_writer && reply.git_writer) {
