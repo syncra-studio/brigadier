@@ -22,7 +22,8 @@ pub(crate) static STORE: Mutex<()> = Mutex::new(());
 /// `accounts.json`: the extra accounts, whether agents
 /// switch, when each account last hit a limit, the account each agent's new sessions start on
 /// (`use`, none: the computer's login), the name given to each agent's computer login [D2082] and
-/// when each removed account went (`removed`, by id) [C40].
+/// when each removed account went (`removed`, by id) [C40], and the last settle's note per agent
+/// (`notes`) [D221].
 pub(crate) fn load(data: &Path) -> Value {
     let v: Value = fs::read(data.join("accounts.json"))
         .ok()
@@ -31,7 +32,7 @@ pub(crate) fn load(data: &Path) -> Value {
     let list = |k: &str| v[k].as_array().cloned().unwrap_or_default();
     let map = |k: &str| v[k].as_object().cloned().unwrap_or_default();
     json!({"accounts": list("accounts"), "agents": v["agents"] == true,
-        "limited": map("limited"), "limited_at": map("limited_at"), "use": map("use"), "names": map("names"), "removed": map("removed")})
+        "limited": map("limited"), "limited_at": map("limited_at"), "use": map("use"), "names": map("names"), "removed": map("removed"), "notes": map("notes")})
 }
 
 pub(crate) fn save(data: &Path, v: &Value) -> io::Result<()> {
@@ -236,7 +237,10 @@ fn list(data: &Path, fresh: impl Fn(&dyn Adapter) -> bool + Sync) -> Value {
                             }
                         }
                         let in_use = rows.iter().any(|r| r["id"] == picked.as_str() && (usable(&r["check"]) || r["external"] == true));
-                        json!({"vendor": acc.vendor, "list": rows,
+                        // What the last settle said, for a screen that didn't close it (the phone).
+                        let note = &v["notes"][a.name()];
+                        let fresh = note["at"].as_u64().unwrap_or(0) + 10 * 60 * 1000 > brigadier_frames::log::now_ms();
+                        json!({"vendor": acc.vendor, "list": rows, "note": if fresh { note["text"].clone() } else { Value::Null },
                             "use": if in_use { picked.as_str() } else { "" }})
                     });
                     json!({"name": a.name(), "label": a.label(), "installed": a.exe().is_some(), "accounts": rows})
@@ -383,17 +387,22 @@ pub(crate) fn settle(data: &Path, a: &dyn Adapter, id: &str) -> io::Result<Optio
     let mut before = (accounts_of(&list, a.name()).into_iter().map(|(x, _)| x))
         .take_while(|x| x != id)
         .filter(|x| !x.is_empty() && external_home(data, x).is_none());
-    // A twin signed out keeps this one: it's the login that works.
+    // A twin signed out keeps this one: it's the login that works; checked now, not as last kept.
     let twin = me.0.is_some()
         && before.any(|x| {
-            let t = usage::last_check(data, a.name(), &x);
-            t["signed_in"] == true && who(&t) == me
+            let same = |t: &Value| t["signed_in"] == true && who(t) == me;
+            same(&usage::last_check(data, a.name(), &x)) && same(&check(a, data, &x, &home))
         });
-    if twin {
-        take(Some("That account is already added."))
-    } else {
-        Ok(None)
+    if !twin {
+        return Ok(None);
     }
+    let note = "That account is already added.";
+    take(Some(note))?;
+    let _one = STORE.lock().unwrap();
+    let mut v = load(data);
+    v["notes"][a.name()] = json!({"text": note, "at": brigadier_frames::log::now_ms()});
+    save(data, &v)?;
+    Ok(Some(note))
 }
 
 fn remove(data: &Path, id: &str, check_only: bool) -> io::Result<Value> {

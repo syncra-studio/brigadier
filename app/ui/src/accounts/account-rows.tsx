@@ -170,6 +170,7 @@ export function AccountRows({
           />
         ))
       )}
+      {accounts?.accounts?.note && <p className="px-4 py-2 text-sm text-quiet-foreground">{accounts.accounts.note}</p>}
       {signing && run ? (
         <SetupLine
           agent={agent}

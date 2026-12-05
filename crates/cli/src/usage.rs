@@ -128,8 +128,9 @@ fn record(
     let entry = &mut v[key(agent, account)];
     if let Some((signed_in, email, usable)) = who {
         entry["signed_in"] = signed_in.into();
-        // A login gone (expired, revoked) keeps who it was, so its row still says which to sign in again.
-        if email.is_some() {
+        // A login gone (expired, revoked) keeps who it was, so its row still says which to sign in again;
+        // one signed in is who it says, none when it names nobody (an API key).
+        if email.is_some() || signed_in == Some(true) {
             entry["email"] = email.into();
         }
         // Signed in once: a later Cancel of its sign-in never takes it for an abandoned add.

@@ -98,7 +98,8 @@ export type SwitchAgent = {
   name: string;
   label: string;
   installed: boolean;
-  accounts: { vendor: string; use: string; list: Account[] } | null;
+  /** `note`: what Rust's last settle of a sign-in said, for 10 min (an account already added) [D221]. */
+  accounts: { vendor: string; use: string; list: Account[]; note?: string | null } | null;
 };
 
 export type State = "checking" | "running" | "error" | "install" | "signIn" | "noModel" | "ready";
