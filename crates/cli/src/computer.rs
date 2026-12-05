@@ -358,7 +358,6 @@ fn ready(data: &Path, cancel: &dyn Fn() -> bool) -> Result<(), Fail> {
         if link.ready {
             return Ok(());
         }
-        // Before a relaunch: one this call made, or saw made, gets one start's wait, never another.
         if started.elapsed() > START_WAIT {
             return Err(Fail::NotSent(
                 "Brigadier Computer Use didn't start. Try again in a moment.".into(),
