@@ -159,7 +159,8 @@ pub fn claim(data: &Path, id: &str, qid: &str, cid: &str) -> io::Result<bool> {
         }
         let held = q.editing.take_if(|e| e.id == qid).is_some();
         let was = q.items.len();
-        q.items.retain(|i| i.id != qid);
+        // Never a `!` command's: an edited one goes as a command, not a send.
+        q.items.retain(|i| i.id != qid || i.shell.is_some());
         if !held && q.items.len() == was {
             return Ok(false);
         }

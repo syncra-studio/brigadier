@@ -60,7 +60,7 @@ export function sendActions({ id, mac, row, live, connected, worker, to, toWorke
   const { run, drafts, sends: sending, chips: waitingChips, files: fileStore } = mac;
   /** `old`: the form a Mac before 0.1.4 takes, which refuses this one from the phone; sent in its place in line, or
    * nothing (null) once it no longer applies. */
-  const act = (op: Omit<Op, "key">, args: string[], fail?: (reply: Record<string, any>) => void, then?: (reply: Record<string, any>) => void, old?: () => string[] | null): Promise<Record<string, any>> => {
+  const act = (op: Omit<Op, "key">, args: string[], fail?: (reply: Record<string, any>) => void, then?: (reply: Record<string, any>) => void, old?: () => string[] | null, behind?: Promise<Record<string, any>>): Promise<Record<string, any>> => {
     const key = newId();
     setOps((now) => [...now, { ...op, key }]);
     setError(null);
@@ -68,7 +68,8 @@ export function sendActions({ id, mac, row, live, connected, worker, to, toWorke
       const instead = reply.error === "Not from the phone" ? old?.() : undefined;
       return instead === undefined ? reply : instead === null ? { ok: false, error: "paused" } : run(["queue", id, ...instead]);
     };
-    const send = () => waitingChips.written(id).then(() => run(["queue", id, ...args])).then(older);
+    // `behind`: the add it goes only after, though it keeps its place in its own line; nothing goes if that didn't.
+    const send = () => Promise.resolve(behind).then((first) => (first && (!first.ok || first.gone) ? { ok: false, gone: true } : waitingChips.written(id).then(() => run(["queue", id, ...args])).then(older)));
     // A steer (a worker's too) may wait out a switch or restart in Rust: steers keep their own line, holding no others up.
     const done = inOrder(args[0] === "steer" ? `${id} steer` : id, send);
     void done.then((reply) => {
@@ -125,11 +126,12 @@ export function sendActions({ id, mac, row, live, connected, worker, to, toWorke
   // An edited one sent at once or steered goes as any message does, its bubble in the thread: the Mac drops its held copy as
   // it sends, so its row never comes back to the queue [D75 T2]; sent or deleted elsewhere meanwhile, only changed words come back [D363].
   const sendNow = (message: string, pulled: Pulled, steer: boolean, cid: string, parts: string | undefined, sub: Sub) => {
-    // shortcut: a Mac before 0.1.5 refuses --edited from the phone: its copy is removed first, then it's sent; drop with them.
-    const older = (args: string[], qid: string) => run(["queue", id, "remove", qid]).then((reply) => (reply.ok && !reply.gone ? run(args.filter((each, at) => each !== "--edited" && args[at - 1] !== "--edited")) : reply));
+    // shortcut: a Mac before 0.1.5 refuses --edited from the phone: it goes as before, saved in its slot then pushed, its row
+    // back in the queue meanwhile; the bubble goes as for a send Rust queued. Drop with them.
+    const older = (pulled: NonNullable<Pulled>) => (steerQueued(pulled.qid, pulled.slot, queue(message, pulled.qid, pulled, parts, sub)), ({ ok: true, result: "queued" }) as Record<string, any>);
     const changed = plainText(sub.draft.parts) !== pulled?.text || sub.draft.attachmentIds.length > 0 || inlineFiles(sub.draft.parts).length > 0;
     const send = (args: string[]) =>
-      waitingChips.written(id).then(() => run(args)).then((reply) => (pulled && reply.error === "Not from the phone" ? older(args, pulled.qid) : reply)).then((reply) => {
+      waitingChips.written(id).then(() => run(args)).then((reply) => (pulled && reply.error === "Not from the phone" ? older(pulled) : reply)).then((reply) => {
         if (reply.gone && pulled && changed) drafts.takeBack(run, id, { cid, ...sub.draft, chips: sub.chips });
         return reply;
       });
@@ -138,13 +140,13 @@ export function sendActions({ id, mac, row, live, connected, worker, to, toWorke
   // One tapped before a Stop never goes, though it waits behind another steer till after it [D373]. An older Mac can't
   // tell: the row shown now stands in, gone if it isn't shown, paused since or stopped again, or paused and resumed.
   // shortcut: a Stop the phone's row doesn't show yet still lets it go; drop the fallback once 0.1.3 Macs are gone.
-  const steerQueued = (qid: string) => {
+  const steerQueued = (qid: string, slot?: number, behind?: Promise<Record<string, any>>) => {
     const [stops, paused, seen] = [row?.queue?.stops ?? 0, row?.queue?.paused === true, pausesSeen(id)];
     const unstopped = () => {
       const now = rowShown(id)?.queue;
       return now && (now.stops ?? 0) === stops && (!now.paused || paused) && pausesSeen(id) === seen ? ["steer", qid] : null;
     };
-    void act(steerOp(items, qid), ["steer", qid, "--stops", String(stops)], undefined, undefined, unstopped);
+    void act(steerOp(items, qid, slot), ["steer", qid, "--stops", String(stops)], undefined, undefined, unstopped, behind);
   };
   const edit = (qid: string) => {
     // One Rust may not hold goes from there, its words above what's typed, as a new message [D363].

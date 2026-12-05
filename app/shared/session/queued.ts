@@ -130,9 +130,11 @@ export function liveOps(ops: readonly Op[], row: ComposerRow | undefined, sessio
 }
 /** The action for the row's Steer: held in its place till the thread shows it; one for a worker goes into that worker's
  * turn, not this thread, so it leaves at once. */
-export function steerOp(items: readonly QueuedMessage[], qid: string): Omit<Op, "key"> {
+export function steerOp(items: readonly QueuedMessage[], qid: string, slot?: number): Omit<Op, "key"> {
   const at = items.findIndex((each) => each.id === qid);
-  if (at < 0) return { kind: "steer", qid, ahead: items.map((each) => each.id), behind: [] };
+  // One not shown yet (an edited one just put back, by a phone's older Mac): in its slot.
+  const n = slot ?? items.length;
+  if (at < 0) return { kind: "steer", qid, ahead: items.slice(0, n).map((each) => each.id), behind: items.slice(n).map((each) => each.id) };
   return items[at]?.to ? { kind: "remove", qid } : { kind: "steer", qid, draft: items[at]?.draft, ...around(items, at) };
 }
 
