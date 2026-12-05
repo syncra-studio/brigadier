@@ -8,6 +8,9 @@ use serde_json::json;
 use std::thread;
 use std::time::{Duration, Instant};
 
+/// The longest text typed key by key, about 4 s of keys.
+const TYPED_KEYS: usize = 200;
+
 impl Ctx<'_> {
     pub(super) fn click(
         &self,
@@ -98,10 +101,17 @@ impl Ctx<'_> {
             return Out::No(no["error"].as_str().unwrap_or("").into());
         }
         let r = cur.ctls[i].r.clone();
+        // Key by key, as a user types, so an editor's typing rules run (`- ` starts a list) [D241];
+        // a long text, or one with a newline, which would press Return, goes in at once: each key
+        // takes about 20 ms.
+        let mode = match text.contains('\n') || text.chars().count() > TYPED_KEYS {
+            true => "insert_text",
+            false => "keystrokes",
+        };
         match self.send(
             s,
             "browser_type",
-            json!({"ref": r, "text": text, "replace": true}),
+            json!({"ref": r, "text": text, "replace": true, "mode": mode}),
         ) {
             Ok(_) => {}
             Err(e) => return failed(&line, e),

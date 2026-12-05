@@ -36,7 +36,8 @@ menus; another profile's tabs show after `menu \"Window > <this window's profile
                                 folder, and one of each popover or panel of the app over it; only their paths come back
 
 Electron apps started with --remote-debugging-port=0 (a test copy is): a read gives the page itself, and click, type,
-type --submit, key return, scroll and run act on it in the background. A control goes by its number in your last read,
+type --submit, key return, scroll and run act on it in the background; type sends a short text key by key, as a user
+types, so the page's typing rules run. A control goes by its number in your last read,
 refused once the page changed, or by its name in quotes, which must name one. In a run: pick \"<item>\" picks an item of
 the menu open in the page, pick <n> \"<option>\" a dropdown's; wait \"<text>\", wait gone \"<text>\" and wait enabled
 \"<name>\" read the page until then, 10 s or --for <s>; a run has 100 s. Each step's line starts Done: (its effect read

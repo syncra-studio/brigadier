@@ -191,14 +191,22 @@ const NO_DROP: &str = "No drag-and-drop session started, so nothing was dropped.
 /// What a step that changed nothing in the window says first.
 pub(super) const UNSEEN: &str = "no change seen.";
 
-/// Keys that move only the caret or the selection: a read may show nothing of one even when it
-/// lands, so it's never sent again in front, where it would move twice [D241].
+/// Keys that move only the caret or the selection, arrows, select-all and the text fields' ctrl
+/// keys: a read may show nothing of one even when it lands, so it's never sent again in front,
+/// where it would move twice [D241].
 pub(super) fn caret(keys: &str) -> bool {
-    let last = keys.rsplit('+').next().unwrap_or("").trim().to_lowercase();
+    let parts: Vec<String> = keys.split('+').map(|k| k.trim().to_lowercase()).collect();
+    let Some((last, mods)) = parts.split_last() else {
+        return false;
+    };
+    let ctrl = mods.iter().any(|m| m == "ctrl" || m == "control");
+    let cmd = mods.iter().any(|m| m == "cmd" || m == "command");
     [
         "up", "down", "left", "right", "home", "end", "pageup", "pagedown",
     ]
     .contains(&last.as_str())
+        || (ctrl && ["a", "b", "e", "f", "n", "p", "v"].contains(&last.as_str()))
+        || (cmd && last == "a")
 }
 
 /// What sits on control [n]'s centre when it isn't [n] itself: a dialog or a banner over it.

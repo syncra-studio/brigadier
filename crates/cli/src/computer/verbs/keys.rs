@@ -42,7 +42,12 @@ impl Ctx<'_> {
             s.page = page.clone();
         }
         if let Err(e) = sent {
-            return Out::No(why(e));
+            // Sent with no answer back: it may have landed, so it's never said as not sent.
+            let e = why(e);
+            return match e.contains("the outcome is unknown") || e.contains("outcome unknown") {
+                true => Out::Sent(e),
+                false => Out::No(e),
+            };
         }
         // The page draws a key a moment after it's posted: read until it shows, a second at most,
         // so a key that landed is never sent twice.
