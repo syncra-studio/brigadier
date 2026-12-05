@@ -98,8 +98,13 @@ pub(super) fn typed(spec: &Spec, text: &str, to: Option<&str>) -> io::Result<Vec
         .filter(|_| !other)
         .or(kept)
         .unwrap_or_else(|| {
+            // A picked login's own home: its commands, not the computer's login's [D226].
+            let login = (f.picked.as_ref())
+                .and_then(|p| p.account.as_deref())
+                .filter(|_| other);
+            let run = login.map(|id| crate::as_run(spec, &f, backend, Some(id)));
             let a = crate::adapters::get(backend);
-            a.map(|a| a.fixed_commands(Some(Path::new(&spec.cwd)), None))
+            a.map(|a| a.fixed_commands(Some(Path::new(&spec.cwd)), run.as_ref()))
                 .unwrap_or_default()
         });
     Ok((listed.into_iter())

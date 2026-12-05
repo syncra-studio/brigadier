@@ -58,9 +58,10 @@ export function SwitchRow({ item }: { item: Switch }) {
   const ask = (account: string) => {
     if (!session) return;
     const mine = ++looked.current;
-    setPending(null);
+    // Shown at once as switching while its connections are read, as a click always was [D30].
+    setPending({ account, to: named(account) });
     lookSwitch(session.id, account, item.backend ?? "").then(
-      (c) => mine === looked.current && (c.gained.length || c.lost.length ? setAsking({ account, connections: c }) : go(account, named(account))),
+      (c) => mine === looked.current && (c.gained.length || c.lost.length ? (setPending(null), setAsking({ account, connections: c })) : go(account, named(account))),
       (cause) => mine === looked.current && setPending({ account, to: named(account), error: errorText(cause), look: true }),
     );
   };
