@@ -132,6 +132,8 @@ export const useAgentLabel = (name: string | undefined) => useAgents().list?.fin
 const shown = new Map<string, number>();
 const inFlight = new Map<string, number>();
 let seq = 0;
+// The last quiet read shown: an older one landing after it doesn't.
+let quietShown = 0;
 
 function check(args: string[], name = "*", quiet = false): Promise<void> {
   const mine = ++seq;
@@ -147,7 +149,8 @@ function check(args: string[], name = "*", quiet = false): Promise<void> {
   return run(args).then(
     (reply) => {
       // A quiet read never lands over a live check still going, nor holds back one that lands after it.
-      if (quiet && [...inFlight.values()].some((each) => each > 0)) return done({});
+      if (quiet && ([...inFlight.values()].some((each) => each > 0) || mine < quietShown)) return done({});
+      if (quiet) quietShown = mine;
       const before = profile.get().value;
       if (before && !before.git_writer && reply.git_writer) {
         profile.set({ value: { ...before, git_writer: reply.git_writer } });
