@@ -75,7 +75,12 @@ impl Adapter for Fake {
                                 home.file_name().unwrap_or_default().display()
                             )
                         }),
-                    None => "you@example.com".into(),
+                    // Drills: `accounts/own-email` is a login changed in the terminal (`/login`).
+                    None => {
+                        std::fs::read_to_string(crate::data_of(spec).join("accounts/own-email"))
+                            .map(|e| e.trim().to_string())
+                            .unwrap_or_else(|_| "you@example.com".into())
+                    }
                 }),
                 plan: signed_in.then(|| "pro".into()),
                 org: None,

@@ -1,7 +1,7 @@
 //! The daemon keeps every account's check current, so Providers, the sidebar's Usage and the
 //! picker read `usage.json` at once and are right when they do [D213]. An account is checked again
 //! once its last check is old (`IN_USE` for the one new work starts on, which the sidebar shows,
-//! `OTHER` for the rest), a turn on it ended since, or one of its windows reset since: use spent
+//! and the computer's login, `OTHER` for the rest), a turn on it ended since, or one of its windows reset since: use spent
 //! outside Brigadier (the CLI in a terminal) has no event, so only a check finds it. Each agent's
 //! own card (installed, signed in, its models: `agents --cached`) is checked again every `OTHER`.
 
@@ -93,7 +93,12 @@ fn due(data: &Path, rows: &BTreeMap<String, Value>, now: u64) -> Vec<(String, Op
             None => vec![String::new()],
         };
         for id in ids {
-            let every = if id == in_use { IN_USE } else { OTHER };
+            // The computer's login too: the terminal changes it (`/login`) with no event to hear.
+            let every = if id == in_use || id.is_empty() {
+                IN_USE
+            } else {
+                OTHER
+            };
             let k = key(a.name(), &id);
             let e = &kept[&k];
             let last =
