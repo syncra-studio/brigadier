@@ -232,6 +232,19 @@ const MARK_WORDS: Record<NonNullable<Mark>, string> = { working: "Working", need
 /** Whether a limit's reset time is still to come; once it has passed the words stop naming it [D379]. */
 export const resetAhead = (resets: number | null): resets is number => resets !== null && resets > Date.now();
 
+/**
+ * The agent's own retry: "Rate-limited · retrying · try 2 of 5 · next at 09:41" when its CLI says its provider is
+ * rate-limiting it, else "Reconnecting · try 2 of 5"; each part only where the CLI said it, `brief` the first alone
+ * [D74, D209].
+ */
+export function retryWords(reason: unknown, brief = false): string {
+  const { attempt, max, at, limited } = (reason ?? {}) as { attempt?: number | null; max?: number | null; at?: number | null; limited?: boolean };
+  const head = limited ? "Rate-limited · retrying" : "Reconnecting";
+  if (brief) return head;
+  const tries = attempt ? ` · try ${attempt}${max ? ` of ${max}` : ""}` : "";
+  return `${head}${tries}${at && at > Date.now() ? ` · next at ${hhmm(at)}` : ""}`;
+}
+
 /** What a row's mark means, in plain words ("Needs you · sign-in", "Usage limit · resets 14:10"); null for nothing. */
 export function statusWords(row: Pick<Row, "mark" | "state" | "resets" | "reset" | "switching"> & { reason?: unknown }): string | null {
   if (row.mark === "unread") return MARK_WORDS.unread;
@@ -248,6 +261,7 @@ export function statusWords(row: Pick<Row, "mark" | "state" | "resets" | "reset"
   if (row.state === "waiting_answer" && typeof row.reason === "object" && row.reason !== null && "approval" in row.reason) return "Needs you · approval";
   // Answered, but its block stays open on its subagents [D118], or its mockup card waits on you.
   if ((row.mark === "working" || row.mark === "needs") && (row.state === "idle" || row.state === "idle_jobs")) return MARK_WORDS[row.mark];
+  if (row.state === "retrying") return retryWords(row.reason, true);
   if (Object.hasOwn(STATE_WORDS, row.state)) return STATE_WORDS[row.state];
   return row.mark && MARK_WORDS[row.mark];
 }

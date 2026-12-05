@@ -48,7 +48,7 @@ export type PluginActions = {
   add: (draft: Draft & { on: true; scope: Scope }) => Promise<Plugins & { added?: string }>;
   /** Installs a catalog entry, with its skills, on where picked [D571, D572], signing in with the user's own app's `clientId` where it needs one [D591]; null turns its agent's own plugin on there instead [D608]. `added` is its key. */
   install: (id: string, scope: Scope, clientId?: string | null) => Promise<Plugins & { added?: string }>;
-  set: (key: string, change: { on?: boolean; scope?: Scope; relay?: boolean }) => Promise<Plugins>;
+  set: (key: string, change: { on?: boolean; scope?: Scope }) => Promise<Plugins>;
   remove: (key: string) => Promise<Plugins>;
   /** Reads the page again, what the agents have on this machine brought in first [D721]. */
   refresh: () => Promise<Plugins>;
@@ -150,7 +150,7 @@ function PluginsPage({
   // `skillset:<id>` is every skill that came with that service [D580].
   const withItem = (key: string, patch: Partial<Item>) =>
     shown && { ...shown, items: shown.items.map((item) => (item.key === key || (item.kind === "skill" && key === `skillset:${item.with ?? item.set}`) ? { ...item, ...patch } : item)) };
-  const set = (key: string, patch: { on?: boolean; scope?: Scope; relay?: boolean }) => void change(withItem(key, patch)!, () => actions.set(key, patch));
+  const set = (key: string, patch: { on?: boolean; scope?: Scope }) => void change(withItem(key, patch)!, () => actions.set(key, patch));
   // A project's own server names a program: switching it on asks first, as adding one does [D418].
   const onSwitch = (key: string, on: boolean) => (on && shown?.items.find((each) => each.key === key)?.repo ? setOpen({ type: "start", key }) : set(key, { on }));
   const remove = (key: string) => {
@@ -289,7 +289,7 @@ function PluginsPage({
           ) : tab === "browse" ? (
             <BrowseTab value={shown} onEntry={onEntry} onCategory={(name) => toCategory(name)()} />
           ) : (
-            <MyTab value={shown} kind={tab} onOpen={onDetail} onSwitch={onSwitch} onRelay={(key, relay) => set(key, { relay })} onBrowse={() => setTab((lastTab = "browse"))} onAdd={() => toAdd(tab)} />
+            <MyTab value={shown} kind={tab} onOpen={onDetail} onSwitch={onSwitch} onBrowse={() => setTab((lastTab = "browse"))} onAdd={() => toAdd(tab)} />
           )}
         </div>
       </SettingsPage>

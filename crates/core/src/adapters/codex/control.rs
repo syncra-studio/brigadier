@@ -133,16 +133,14 @@ const SEALED: &[&str] = &[
 ];
 
 /// Every launch's naked overrides, a lead's too [D58]: its plugins (computer use among them) and
-/// apps off [D89, D28], and its own servers but those the library gives it as Codex has them
-/// [D62]; its plugins' go with `features.plugins`. Its skills listed to it, Codex's bundled ones
-/// among them [D63].
-fn naked(config: &mut Value, own: &[Value], kit: &[Value]) {
+/// apps off [D89, D28], and each of `own` [D209]; its plugins' go with
+/// `features.plugins`. Its skills listed to it, Codex's bundled ones among them [D63].
+fn naked(config: &mut Value, own: &[Value]) {
     (config["features.plugins"], config["features.apps"]) = (false.into(), false.into());
-    let kept = |o: &&Value| {
-        kit.iter()
-            .any(|s| crate::library::keeps(s) && crate::library::same(o, s))
-    };
-    for server in own.iter().filter(|s| !kept(s)) {
+    for server in own
+        .iter()
+        .filter(|s| !s["name"].as_str().is_some_and(|n| n.starts_with("plugin:")))
+    {
         config[format!(
             "mcp_servers.{}.enabled",
             server["name"].as_str().unwrap_or("")
@@ -150,61 +148,32 @@ fn naked(config: &mut Value, own: &[Value], kit: &[Value]) {
     }
 }
 
-/// The library for every thread [D2043, D62]: its skills' folder as an extra
-/// root, which the helper sets, its local servers by their Brigadier names, and the user's own copy
-/// of each, a server by name and a skill by its file, off for this thread [D407].
+/// The library for every thread [D2043, D62]: its skills' folder as an extra root, which the helper
+/// sets, and the user's own copy of a skill by its file off for this thread [D407]. No MCP server,
+/// its own or the library's, but one only it signs in to: each is reached only through
+/// `brigadier mcp` [D209].
 fn library(spec: &Spec, open: &mut Value) -> Value {
     let mut config = json!({});
     let (home, cwd) = (
         super::super::cli_home(spec, ".codex", ""),
         std::path::Path::new(&spec.cwd),
     );
-    // Its own servers the library holds off here; a plugin's by its plugin's own switch for it
-    // (config reference, `plugins.<plugin>.mcp_servers.<server>`).
-    let data = crate::data_of(spec);
-    let own = servers(spec);
-    let held = crate::library::own_off(&data, crate::library::scope(spec), &own);
-    for s in own
-        .iter()
-        .filter(|s| held.iter().any(|n| s["name"] == n.as_str()))
-    {
-        let name = s["name"].as_str().unwrap_or("");
-        let plugin = s["source"].as_str().and_then(|p| p.strip_prefix("plugin "));
-        let key = match (plugin, name.rsplit(':').next()) {
-            (Some(p), Some(server)) => format!("plugins.{p}.mcp_servers.{server}.enabled"),
-            _ => format!("mcp_servers.{name}.enabled"),
-        };
-        config[key] = false.into();
-    }
-    let kit = crate::library::kit(spec, &[]);
+    let kit = crate::library::kit(spec, &[], false);
     let names = kit.as_ref().map_or(vec![], |k| k.names.clone());
     skills_off(spec, open, &names, &home, cwd);
-    // Its plugins are off, so the library gives it its own copy of a plugin's server.
-    let own: Vec<Value> = (own.into_iter())
-        .filter(|s| !s["name"].as_str().is_some_and(|n| n.starts_with("plugin:")))
+    // One only each agent signs in to stays Codex's own: brigadier reaches such a server only
+    // through Claude, never with Codex's sign-in [D209, wave4 D2045].
+    let data = crate::data_of(spec);
+    let theirs: Vec<Value> = (crate::library::on_for(&data, crate::library::scope(spec))
+        .into_iter())
+    .filter(|i| i["kind"] == "server" && i["sign_in"] == "cli")
+    .collect();
+    let own: Vec<Value> = (servers(spec).into_iter())
+        .filter(|s| !theirs.iter().any(|i| crate::library::same(s, i)))
         .collect();
-    naked(&mut config, &own, kit.as_ref().map_or(&[], |k| &k.servers));
-    let Some(kit) = kit else {
-        return config;
-    };
-    open["skillRoots"] = json!([kit.skills]);
-    let (given, off) = crate::library::split(&kit.servers, &own);
-    for s in &given {
-        let name = crate::library::named(s["name"].as_str().unwrap_or(""));
-        // A remote one at its `to`, with its headers (the proxy's bearer) [wave4 D2043].
-        let keys: &[(&str, &str)] = match s["to"].is_string() {
-            true => &[("to", "url"), ("headers", "http_headers")],
-            false => &[("command", "command"), ("args", "args"), ("env", "env")],
-        };
-        for (from, key) in keys {
-            if !s[*from].is_null() {
-                config[format!("mcp_servers.{name}.{key}")] = s[*from].clone();
-            }
-        }
-    }
-    // shortcut: a plugin's own copy stays on, as only its whole plugin turns off; upgrade if asked.
-    for name in off.iter().filter(|n| !n.starts_with("plugin:")) {
-        config[format!("mcp_servers.{name}.enabled")] = false.into();
+    naked(&mut config, &own);
+    if let Some(kit) = kit {
+        open["skillRoots"] = json!([kit.skills]);
     }
     config
 }

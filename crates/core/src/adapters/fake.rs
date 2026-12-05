@@ -288,6 +288,7 @@ impl Adapter for Fake {
                 attempt: v["attempt"].as_u64(),
                 max: v["max"].as_u64(),
                 at: v["at"].as_u64(),
+                limited: v["limited"] == true,
             }],
             "reroute" => vec![Event::Rerouted(
                 v["from"].as_str().map(String::from),

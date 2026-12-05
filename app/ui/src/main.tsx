@@ -10,7 +10,7 @@ import { WorkingLine } from "./components/thread/work";
 import { DrawBoundary } from "./components/thread/error-state";
 import { ParentName } from "./components/thread/cards";
 import { PARENT } from "../../shared/cards";
-import { hhmm } from "./thread/words";
+import { retryWords } from "../../shared/rows";
 import { showToast, Toaster, toastManager } from "./components/toast";
 import { TooltipProvider } from "./components/tooltip";
 import { openThread, peekThread, type Row, useDaemon, useThread } from "./daemon";
@@ -379,13 +379,6 @@ function SessionThread({ id, rows, offline, docked }: { id: string; rows: Row[] 
       {body}
     </TabbedMain>
   );
-}
-
-/** "Reconnecting · try 2 of 5 · next at 09:41", each part only where the agent's CLI said it [D74]. */
-function retryWords(reason: unknown): string {
-  const { attempt, max, at } = (reason ?? {}) as { attempt?: number | null; max?: number | null; at?: number | null };
-  const tries = attempt ? ` · try ${attempt}${max ? ` of ${max}` : ""}` : "";
-  return `Reconnecting${tries}${at && at > Date.now() ? ` · next at ${hhmm(at)}` : ""}`;
 }
 
 // View › Add project… and File › Open Folder… (⌘O) [D165].

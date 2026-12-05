@@ -85,10 +85,14 @@ pub fn retune(last: &Spec, next: &Spec) -> Retune {
 /// Brigadier and shows in the thread [D2035]: none come in, and it can't list or message the
 /// others. A subagent's final result comes back without `SendMessage` [D311].
 /// Every launch is naked, a lead's too [D58]: no MCP servers or user settings, only the project's
-/// [D89], Claude's own commands and skills kept [D60], and `servers`, Slack's when its project has
-/// it on [D586]. `standing` turns its Workflow tool off [D29].
-pub fn naked(argv: &mut Vec<String>, config: &str) {
-    let flags = ["--strict-mcp-config", "--mcp-config", config];
+/// [D89], Claude's own commands and skills kept [D60]; every server only through `brigadier mcp`
+/// [D209]. `standing` turns its Workflow tool off [D29].
+pub fn naked(argv: &mut Vec<String>) {
+    let flags = [
+        "--strict-mcp-config",
+        "--mcp-config",
+        r#"{"mcpServers":{}}"#,
+    ];
     let more = ["--setting-sources", "project,local"];
     argv.extend(flags.into_iter().chain(more).map(String::from));
 }

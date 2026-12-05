@@ -300,7 +300,7 @@ impl Fold {
         match kind {
             "retrying" => {
                 if let Some(t) = self.turn.as_mut() {
-                    t.retry = json!({"attempt": item["attempt"], "max": item["max"], "at": item["at"], "ts": ts});
+                    t.retry = json!({"attempt": item["attempt"], "max": item["max"], "at": item["at"], "limited": item["limited"], "ts": ts});
                 }
             }
             "checking" | "text" | "text_delta" => {

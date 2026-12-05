@@ -1,11 +1,13 @@
-//! claude.ai connectors in `brigadier mcp` [D60]: listed among the servers, and each `tools` or
-//! `call` made by a cheap child on the caller's account and level, which has that connector's
-//! tools and ToolSearch alone (`claude/connector.rs`), started as a skill run is.
+//! claude.ai connectors in `brigadier mcp` [D60], and a server only Claude holds the sign-in for
+//! [D209]: listed among the servers, and each `tools` or `call` made by a cheap child on the
+//! caller's account and level, which has that connector's tools and ToolSearch alone
+//! (`claude/connector.rs`), started as a skill run is.
 //! Codex's apps aren't here: Codex keeps an app's tools to a list only by config
 //! (`apps.<id>.enabled`, `apps.<id>.tools.<tool>.enabled`) and lists apps only on its app-server.
 
 use brigadier_core::adapters::{self, claude::connector};
 use brigadier_core::{self as core};
+pub(super) use connector::AGENT;
 use serde_json::{Value, json};
 use std::path::Path;
 
@@ -35,7 +37,11 @@ pub fn run(
     let words: Vec<&str> = (args.iter().skip(1).map(String::as_str))
         .filter(|a| *a != "--json")
         .collect();
-    let named = |s: &str| listed(data, me).iter().any(|c| c["name"] == s);
+    // A server only Claude holds the sign-in for is called the same way [D209].
+    let named = |s: &str| {
+        let (all, _) = super::servers(data, me);
+        all.iter().any(|c| c["name"] == s && c["connector"] == true)
+    };
     let ask = match words.as_slice() {
         ["tools", s, only @ ..] if only.len() <= 1 && named(s) => match only.first() {
             Some(t) => format!(

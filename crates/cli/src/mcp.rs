@@ -118,7 +118,7 @@ fn servers(data: &Path, me: &str) -> (Vec<Value>, PathBuf) {
         .as_ref()
         .and_then(|s| core::library::scope(s).map(String::from));
     let project = id.as_ref().and_then(|p| projects::get(data, p).ok());
-    let cwd = PathBuf::from(spec.map(|s| s.cwd).unwrap_or_default());
+    let cwd = PathBuf::from(spec.as_ref().map(|s| s.cwd.clone()).unwrap_or_default());
     // A project's own files (`.mcp.json`, `.codex/config.toml`) name programs: read only once it's
     // trusted, as Settings › Plugins reads them; else each agent's home alone.
     let folder = (project.filter(|p| p.trusted == Some(true)))
@@ -132,18 +132,45 @@ fn servers(data: &Path, me: &str) -> (Vec<Value>, PathBuf) {
         .collect();
     core::library::with_secrets(data, &mut all);
     let library = |x: &Value, s: &Value| x["key"].is_string() && core::library::same(s, x);
+    // The caller as it runs: its account, which its saved spec doesn't hold.
+    let run = spec.as_ref().and_then(|s| {
+        let f = core::fold(&s.dir, true).ok()?.fold;
+        Some(core::as_run(s, &f, &s.backend, None))
+    });
     for a in adapters::all() {
-        let own = a.mcp_servers(&folder);
+        // The caller's own agent on an added account: that account's config, as it would load it.
+        let own = match run.as_ref() {
+            Some(s) if s.backend == a.name() && s.account.is_some() => {
+                a.mcp_profile(s, Some(&folder))
+            }
+            _ => a.mcp_servers(&folder),
+        };
         // One the library found and holds off here stays out, as Settings › Plugins says.
-        let off = core::library::own_held(data, id.as_deref(), &own);
+        let off = core::library::own_off(data, id.as_deref(), &own);
         let held = |s: &Value| off.iter().any(|n| s["name"] == n.as_str());
         for mut s in own.into_iter().filter(|s| !held(s)) {
             s["agent"] = a.label().into();
-            // One found on this machine runs as the agent has it, with its env [D721].
-            let found = |x: &Value| x["found"].is_array() && library(x, &s);
+            // One found on this machine runs as the agent has it, with its env [D721]; so does one
+            // only each agent signs in to, added by hand too [wave4 D2045].
+            let found =
+                |x: &Value| (x["found"].is_array() || x["sign_in"] == "cli") && library(x, &s);
             if s["enabled"] != false
                 && let Some(x) = all.iter_mut().find(|x| found(x))
             {
+                // One Brigadier signed in to keeps its sign-in. One Brigadier can't reach as the
+                // agent would goes through that agent's child, as a claude.ai connector does: a
+                // sign-in only it holds, legacy SSE, a `${VAR}` it expands. No agent loads it
+                // itself any more [D209].
+                let ours = crate::signin::signed_in(data, str(&x["key"]));
+                if x["url"].is_string() && x["sign_in"] == "brigadier" && ours {
+                    continue;
+                }
+                let theirs = x["url"].is_string() && !x["sign_in"].is_null()
+                    || s["type"] == "sse"
+                    || s.to_string().contains("${");
+                if theirs && a.name() == connectors::AGENT {
+                    s["connector"] = true.into();
+                }
                 *x = s;
                 continue;
             }

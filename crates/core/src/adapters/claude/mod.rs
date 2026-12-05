@@ -362,12 +362,12 @@ impl Adapter for Claude {
             ("system", "task_notification") if !s(&v, &["tool_use_id"]).is_empty() => {
                 vec![Event::ToolEnd(tools::notified(&v))]
             }
-            // Its own retries, its reroute past a refusal, a reply withheld, an action its rule turned
-            // down: as its SDK types them [D487].
+            // Retries, a reroute past a refusal, a withheld reply, a denied action: as its SDK has them [D487].
             ("system", "api_retry") => vec![Event::Retrying {
                 attempt: v["attempt"].as_u64(),
                 max: v["max_retries"].as_u64(),
                 at: None,
+                limited: v["error_status"] == 429 || v["error"] == "rate_limit",
             }],
             ("system", "model_refusal_fallback") if v["scope"] != "local" => vec![Event::Rerouted(
                 v["original_model"].as_str().map(String::from),

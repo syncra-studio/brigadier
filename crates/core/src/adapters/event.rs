@@ -69,12 +69,13 @@ pub enum Event {
     Answer(String, Option<String>),
     /// "running" or "done".
     Compaction(&'static str),
-    /// The CLI tries a request again by itself: which try, of how many, and when the next goes (ms),
-    /// each where it says [D487].
+    /// The CLI tries a request again by itself: which try, of how many, when the next goes (ms), each
+    /// where it says, and whether it says its provider is rate-limiting it [D487, D209].
     Retrying {
         attempt: Option<u64>,
         max: Option<u64>,
         at: Option<u64>,
+        limited: bool,
     },
     /// The CLI ran this request on another model than the one asked: from (where it says), to [D487].
     Rerouted(Option<String>, String),
