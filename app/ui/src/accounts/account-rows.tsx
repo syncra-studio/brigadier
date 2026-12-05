@@ -71,10 +71,12 @@ export function AccountRows({
     if (open) setSigning({ id: open.id, fresh: !open.check.email && open.check.signed_in !== true });
   }, [open?.id]);
   const account = signing ? list?.find((each) => each.id === signing.id) : undefined;
-  // One closed elsewhere (the phone's Stop, which takes a never signed-in account away) lets go here too.
+  // One closed elsewhere (the phone's Stop: a never signed-in account goes, another loses its run) lets go here too.
   const listed = useRef<string | null>(null);
+  const ran = useRef<string | null>(null);
   if (account) listed.current = account.id;
-  const gone = Boolean(signing && !account && listed.current === signing.id);
+  if (account?.sign_in) ran.current = account.id;
+  const gone = Boolean(signing && (account ? !account.sign_in && ran.current === signing.id : listed.current === signing.id));
   useEffect(() => {
     if (gone) setSigning(null);
   }, [gone]);

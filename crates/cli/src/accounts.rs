@@ -390,19 +390,28 @@ pub(crate) fn settle(data: &Path, a: &dyn Adapter, id: &str) -> io::Result<Optio
     // A twin signed out keeps this one: it's the login that works; checked now, not as last kept.
     let twin = me.0.is_some()
         && before.any(|x| {
-            let same = |t: &Value| t["signed_in"] == true && who(t) == me;
-            same(&usage::last_check(data, a.name(), &x)) && same(&check(a, data, &x, &home))
+            // Its last known identity picks it; only its check now decides.
+            let now = || check(a, data, &x, &home);
+            who(&usage::last_check(data, a.name(), &x)) == me && {
+                let t = now();
+                t["signed_in"] == true && who(&t) == me
+            }
         });
     if !twin {
         return Ok(None);
     }
     let note = "That account is already added.";
     take(Some(note))?;
+    noted(data, a.name(), note)?;
+    Ok(Some(note))
+}
+
+/// Keeps a settle's word for an agent's accounts, shown for 10 min by every screen [D221].
+pub(crate) fn noted(data: &Path, agent: &str, text: &str) -> io::Result<()> {
     let _one = STORE.lock().unwrap();
     let mut v = load(data);
-    v["notes"][a.name()] = json!({"text": note, "at": brigadier_frames::log::now_ms()});
-    save(data, &v)?;
-    Ok(Some(note))
+    v["notes"][agent] = json!({"text": text, "at": brigadier_frames::log::now_ms()});
+    save(data, &v)
 }
 
 fn remove(data: &Path, id: &str, check_only: bool) -> io::Result<Value> {

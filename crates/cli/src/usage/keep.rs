@@ -68,11 +68,19 @@ pub fn pass(data: &Path, rows: &BTreeMap<String, Value>) {
                             drop(accounts::check(a, data, id, &home.display().to_string()))
                         }
                         Job::Card => drop(crate::setup::agents(data, home, vec![a], false)),
-                        Job::Settle(id) => {
-                            if crate::setup::close(data, &accounts::sign_in_id(agent, id)).is_ok() {
-                                drop(accounts::settle(data, a, id));
+                        Job::Settle(id) if ended_well(data, a, id) => {
+                            if crate::setup::close(data, &accounts::sign_in_id(agent, id)).is_ok()
+                                && let Err(e) = accounts::settle(data, a, id)
+                            {
+                                // Its run is gone, so no screen would say: the note does.
+                                let _ = accounts::noted(
+                                    data,
+                                    agent,
+                                    &format!("A new account couldn't be settled: {e}"),
+                                );
                             }
                         }
+                        Job::Settle(_) => {}
                     }
                 });
             }
@@ -122,6 +130,7 @@ fn due(data: &Path, rows: &BTreeMap<String, Value>, now: u64) -> Vec<(String, Jo
                 OTHER
             };
             let k = key(a.name(), &id);
+            let s = format!("settle:{k}");
             let e = &kept[&k];
             let last =
                 (e["usable_at"].as_u64().unwrap_or(0)).max(tried.get(&k).copied().unwrap_or(0));
@@ -135,7 +144,12 @@ fn due(data: &Path, rows: &BTreeMap<String, Value>, now: u64) -> Vec<(String, Jo
                 tried.insert(k, now);
                 due.push((a.name().to_string(), Job::Check(id.clone())));
             }
-            if !id.is_empty() && unclosed(data, a, &id, now) {
+            // Asked of its host off the pass (a ping can wait seconds), at most every `UNCLOSED`.
+            if !id.is_empty()
+                && unclosed(data, a, &id, now)
+                && now.saturating_sub(tried.get(&s).copied().unwrap_or(0)) >= UNCLOSED
+            {
+                tried.insert(s, now);
                 due.push((a.name().to_string(), Job::Settle(id)));
             }
         }
@@ -143,7 +157,8 @@ fn due(data: &Path, rows: &BTreeMap<String, Value>, now: u64) -> Vec<(String, Jo
     due
 }
 
-/// Whether an account's sign-in ended well over `UNCLOSED` ago and is still open.
+/// Whether an account's sign-in is still open with nothing written for `UNCLOSED`: a file's age
+/// only, cheap on the pass.
 fn unclosed(data: &Path, a: &dyn adapters::Adapter, id: &str, now: u64) -> bool {
     let run = accounts::sign_in_id(a.name(), id);
     let log = brigadier_core::session_dir(data, &run).join("log");
@@ -153,9 +168,11 @@ fn unclosed(data: &Path, a: &dyn adapters::Adapter, id: &str, now: u64) -> bool 
     let at = at
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_millis() as u64);
-    if now.saturating_sub(at) < UNCLOSED {
-        return false;
-    }
-    let state = crate::setup::run_state(data, &run, Some(a));
+    now.saturating_sub(at) >= UNCLOSED
+}
+
+/// Whether that sign-in ended well, asked of its host (off the pass).
+fn ended_well(data: &Path, a: &dyn adapters::Adapter, id: &str) -> bool {
+    let state = crate::setup::run_state(data, &accounts::sign_in_id(a.name(), id), Some(a));
     state["running"] == false && state["code"] == 0
 }
