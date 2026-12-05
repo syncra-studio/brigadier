@@ -468,7 +468,11 @@ fn send(data: &Path, args: &[String]) -> io::Result<Value> {
     let mut queued = vec!["queue".into(), id.into(), "add".into(), text.into()];
     queued.extend(["--qid".into(), cid.clone()]);
     queued.extend(args.iter().skip_while(|a| *a != "--parts").take(2).cloned());
-    queue::run(data, &queued)?;
+    // Refused for the agent the next turn goes to: said, not reported as queued [D175].
+    let added = queue::run(data, &queued)?;
+    if added["result"] == "refused" {
+        return Ok(added);
+    }
     Ok(json!({"ok": true, "result": "queued", "cid": cid}))
 }
 

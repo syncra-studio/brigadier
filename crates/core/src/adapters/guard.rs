@@ -20,23 +20,23 @@ const SHELL_VALUES: [&str; 6] = ["-o", "+o", "-O", "+O", "--rcfile", "--init-fil
 const SHELLS: [&str; 5] = ["sh", "bash", "zsh", "dash", "fish"];
 
 /// Words that run the next word as the program, each with its options that take a value.
+// Long options too: GNU's take their value as the next word as well as after `=`.
+#[rustfmt::skip]
 const BEFORE: [(&str, &[&str]); 19] = [
-    ("env", &["-u", "-C", "-P", "-S"]),
+    ("env", &["-u", "-C", "-P", "-S", "--unset", "--chdir", "--split-string"]),
     ("exec", &["-a"]),
     ("nohup", &[]),
-    ("time", &["-f", "-o"]),
-    (
-        "sudo",
-        &[
-            "-u", "-g", "-C", "-D", "-h", "-p", "-R", "-T", "-U", "-r", "-t",
-        ],
-    ),
-    ("nice", &["-n"]),
+    ("time", &["-f", "-o", "--format", "--output"]),
+    ("sudo", &["-u", "-g", "-C", "-D", "-h", "-p", "-R", "-T", "-U", "-r", "-t", "--user", "--group",
+        "--close-from", "--chdir", "--host", "--prompt", "--chroot", "--command-timeout", "--other-user",
+        "--role", "--type"]),
+    ("nice", &["-n", "--adjustment"]),
     ("caffeinate", &["-t", "-w"]),
-    ("xargs", &["-I", "-L", "-n", "-P", "-s", "-d", "-E", "-a"]),
-    ("timeout", &["-s", "-k"]),
-    ("gtimeout", &["-s", "-k"]),
-    ("stdbuf", &["-i", "-o", "-e"]),
+    ("xargs", &["-I", "-L", "-n", "-P", "-s", "-d", "-E", "-a", "--max-args", "--max-procs", "--max-chars",
+        "--delimiter", "--arg-file"]),
+    ("timeout", &["-s", "-k", "--signal", "--kill-after"]),
+    ("gtimeout", &["-s", "-k", "--signal", "--kill-after"]),
+    ("stdbuf", &["-i", "-o", "-e", "--input", "--output", "--error"]),
     ("if", &[]),
     ("elif", &[]),
     ("while", &[]),
@@ -83,19 +83,24 @@ fn started(command: &str, names: &[String], depth: u8) -> Option<String> {
                 }
                 continue;
             }
-            // `env -S`'s string is a command line of its own.
+            // `env -S`'s string is more of env's own words: its options, then the command line.
             if let Some(line) = (takes == BEFORE[0].1)
-                .then(|| word.strip_prefix("-S"))
+                .then(|| {
+                    (word.strip_prefix("-S"))
+                        .or(word.strip_prefix("--split-string="))
+                        .or((word == "--split-string").then_some(""))
+                })
                 .flatten()
             {
-                let script = [line.to_string()]
-                    .into_iter()
-                    .chain(words)
-                    .collect::<Vec<_>>()
-                    .join(" ");
-                return (depth < 4)
-                    .then(|| started(&script, names, depth + 1))
-                    .flatten();
+                // Its string is the next word when not attached (`-S 'claude -p x'`).
+                let line = match line {
+                    "" => words.next().unwrap_or_default(),
+                    l => l.to_string(),
+                };
+                let mut more = split_string(&line);
+                more.extend(words);
+                words = more.into_iter();
+                continue;
             }
             let file = word.rsplit('/').next().unwrap_or(&word).to_string();
             let assigns = word.find('=').is_some_and(|at| !word[..at].contains('/'));
@@ -150,6 +155,43 @@ fn started(command: &str, names: &[String], depth: u8) -> Option<String> {
 }
 
 /// A redirection word (`2>/dev/null`, `>`): whether its target is the next word.
+/// `env -S`'s words as env splits them: at spaces outside quotes, the quotes dropped; `;` and the
+/// like are plain characters there, not a command's end.
+fn split_string(line: &str) -> Vec<String> {
+    let (mut words, mut word, mut quote, mut any) = (vec![], String::new(), None, false);
+    let mut chars = line.chars();
+    while let Some(c) = chars.next() {
+        match (quote, c) {
+            // env's escapes: `\\` and `\'` only inside single quotes; `\_` a space, `\c` the end.
+            (Some('\''), '\\') => match chars.next() {
+                Some(n @ ('\\' | '\'')) => word.push(n),
+                Some(n) => word.extend(['\\', n]),
+                None => word.push('\\'),
+            },
+            (_, '\\') => match chars.next() {
+                Some('c') | None => break,
+                Some('_') => word.push(' '),
+                Some('n') => word.push('\n'),
+                Some('t') => word.push('\t'),
+                Some(n) => word.push(n),
+            },
+            (None, '\'' | '"') => (quote, any) = (Some(c), true),
+            (Some(q), c) if c == q => quote = None,
+            (None, c) if c.is_whitespace() => {
+                if any || !word.is_empty() {
+                    words.push(std::mem::take(&mut word));
+                }
+                any = false;
+            }
+            (_, c) => word.push(c),
+        }
+    }
+    if any || !word.is_empty() {
+        words.push(word);
+    }
+    words
+}
+
 fn redirection(word: &str) -> Option<bool> {
     let op = word.trim_start_matches(|c: char| c.is_ascii_digit());
     op.starts_with(['<', '>'])

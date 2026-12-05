@@ -436,7 +436,7 @@ pub(crate) fn send(
     queued: bool,
 ) -> io::Result<Value> {
     let refused = (crate::routing::refuses(data, spec, cid).map(|why| ("held", why)))
-        .or_else(|| crate::commands::others_own(data, spec, backend, text));
+        .or_else(|| crate::commands::others_own(data, spec, backend, text, false));
     if let Some((error, why)) = refused {
         return Ok(
             json!({"ok": false, "result": "refused", "error": error, "logged": false, "message": why}),

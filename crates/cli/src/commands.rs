@@ -191,18 +191,22 @@ fn listed(
 /// `text` as another installed agent's own built-in command the chat's agent (`on`, else the one
 /// it runs now) doesn't have: why it isn't sent there, as a refusal's `error` and message [D160, D175]. A command
 /// no list names (Claude's terminal-only ones) isn't known here; the shell guard stops its CLI.
+/// The agent picked for the next turn is the chat's, as `core::send` takes it: when idle, or for a `queued` message.
 pub(crate) fn others_own(
     data: &Path,
     spec: &core::Spec,
     on: Option<&str>,
     text: &str,
+    queued: bool,
 ) -> Option<(&'static str, String)> {
     let name = text.strip_prefix('/')?.split_whitespace().next()?;
     if OWN.contains(&name) {
         return None;
     }
     let f = core::fold(&spec.dir, true).ok()?;
+    let picked = (f.fold.picked.as_ref()).filter(|_| queued || f.fold.turn.is_none());
     let me = on
+        .or(picked.map(|p| p.backend.as_str()))
         .or(Some(f.fold.backend.as_str()).filter(|b| !b.is_empty()))
         .unwrap_or(&spec.backend);
     let run = core::as_run(spec, &f.fold, me, None);

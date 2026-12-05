@@ -20,7 +20,7 @@ pub fn steer_as(
     let spec = core::load(data, id).map_err(unsent)?;
     // The user's hand-typed command of another CLI's own, refused as a send refuses it [D175].
     let elsewhere =
-        (origin == "user").then(|| crate::commands::others_own(data, &spec, None, text));
+        (origin == "user").then(|| crate::commands::others_own(data, &spec, None, text, false));
     if let Some((error, why)) = elsewhere.flatten() {
         return Ok(
             json!({"ok": false, "result": "refused", "error": error, "logged": false, "message": why}),

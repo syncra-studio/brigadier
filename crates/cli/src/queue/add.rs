@@ -29,7 +29,7 @@ pub(super) fn add(data: &Path, id: &str, dir: &Path, args: &[String]) -> io::Res
     // The user's hand-typed command of another CLI's own, refused as a send refuses it [D175].
     if origin.is_none() && to.is_none() && !is_shell {
         let spec = core::load(data, id)?;
-        if let Some((error, why)) = crate::commands::others_own(data, &spec, None, &text) {
+        if let Some((error, why)) = crate::commands::others_own(data, &spec, None, &text, true) {
             return Ok(Some(
                 json!({"ok": false, "result": "refused", "error": error, "message": why}),
             ));
