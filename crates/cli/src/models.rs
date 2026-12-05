@@ -339,10 +339,11 @@ fn set(data: &Path, args: &[String]) -> io::Result<Value> {
     if fast && model["fast"].is_null() {
         return refuse("no_fast", "This model has no fast tier.");
     }
-    if let Some(a) = login.filter(|_| args.iter().any(|a| a == "--look")) {
-        return Ok(
-            json!({"ok": true, "op": op, "connections": crate::mcp::connectors::changes(data, id, b, a)}),
-        );
+    // A look never writes: the chat's own login changes nothing.
+    if args.iter().any(|a| a == "--look") {
+        let none = json!({"gained": [], "lost": []});
+        let c = login.map_or(none, |a| crate::mcp::connectors::changes(data, id, b, a));
+        return Ok(json!({"ok": true, "op": op, "connections": c}));
     }
     let latest = core::fold(&spec.dir, true)?.fold;
     // `--same`: a phone's unsigned pick, only of the agent and login the session is on now (remote `set`).

@@ -28,7 +28,8 @@ type Switch = Extract<Item, { kind: "switch" }>;
 export function SwitchRow({ item }: { item: Switch }) {
   const session = useContext(SessionOfThread);
   const { agents, error } = useAccounts();
-  const [pending, setPending] = useState<{ account: string | undefined; to: string; auto?: boolean; error?: string } | null>(null);
+  // `look`: its connections couldn't be read, so Try again asks again rather than switching unasked [D225].
+  const [pending, setPending] = useState<{ account: string | undefined; to: string; auto?: boolean; error?: string; look?: boolean } | null>(null);
   // At its limit, or past an automatic switch that couldn't happen (Rust's `failed`): still the user's to move on.
   const live = (item.state === "limit" || item.state === "failed") && session !== null;
 
@@ -53,9 +54,10 @@ export function SwitchRow({ item }: { item: Switch }) {
   // A login the user picks whose connections differ asks first, naming them [D225].
   const ask = (account: string) => {
     if (!session) return;
+    setPending(null);
     lookSwitch(session.id, account, item.backend ?? "").then(
       (c) => (c.gained.length || c.lost.length ? setAsking({ account, connections: c }) : go(account, named(account))),
-      (cause) => setPending({ account, to: named(account), error: errorText(cause) }),
+      (cause) => setPending({ account, to: named(account), error: errorText(cause), look: true }),
     );
   };
   const link = (key: string, text: string, onClick: () => void) => (
@@ -93,7 +95,7 @@ export function SwitchRow({ item }: { item: Switch }) {
         actions={actions}
         carries={live ? session?.reset : null}
         logo={listOf()?.find((group) => group.provider === row.toBackend)?.mark}
-        onRetry={() => (pending ? go(pending.account, pending.to, pending.auto) : go(undefined, item.to ?? "", true))}
+        onRetry={() => (pending?.look && pending.account !== undefined ? ask(pending.account) : pending ? go(pending.account, pending.to, pending.auto) : go(undefined, item.to ?? "", true))}
       />
       {live && agents === undefined && <ErrorLine error={error} />}
       <SwitchAgentDialog
