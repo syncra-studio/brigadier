@@ -384,10 +384,7 @@ export function gainsLoses(c: Connections | null | undefined, done = false): str
   return parts.length ? maskEmails(parts.join(" and ")) : null;
 }
 /** The one quiet line under an automatic switch whose login reaches other connections [D225]. */
-export const movedConnections = (c: Connections | null | undefined) => {
-  const words = gainsLoses(c, true);
-  return words && `Connections changed: the chat ${words}`;
-};
+export const movedConnections = (c: Connections | null | undefined) => (gainsLoses(c, true) ? `Connections changed: the chat ${gainsLoses(c, true)}` : null);
 
 /**
  * One state's words of a switch divider [D51, D132]: `status`, the limit's, after its warning; `words`, the rest, with
