@@ -356,8 +356,9 @@ await build({
       description: "Run all your AI coding agents side by side, in one app.",
     },
     // Removing the package stops each user's background service [D233].
-    deb: { beforeRemove: "build/linux/before-remove.sh", afterRemove: "build/linux/after-remove.sh" },
-    rpm: { beforeRemove: "build/linux/before-remove.sh", afterRemove: "build/linux/after-remove.sh" },
+    // electron-builder 26.18.1 has no beforeRemove, so fpm gets it as is, untemplated.
+    deb: { fpm: ["--before-remove", path.resolve("build/linux/before-remove.sh")], afterRemove: "build/linux/after-remove.sh" },
+    rpm: { fpm: ["--before-remove", path.resolve("build/linux/before-remove.sh")], afterRemove: "build/linux/after-remove.sh" },
   },
 });
 EOF
