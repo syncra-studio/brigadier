@@ -317,19 +317,39 @@ fn leased(
             };
             press(data, me, &mut s, what, cua, w, here)?
         }
-        // A native app in the background gets a key equivalent as its menu item, in the window
-        // named, as only that works.
+        // Keys go to the window in the background, as the driver posts them to the app, Chromium
+        // and Electron's too [D241]; a native app's key equivalent goes to its menu item, in the
+        // window named, as only that works. Only a key the window showed nothing of goes again
+        // with the app in front; never a caret move, which shows nothing even when it lands.
         "key" => match key(&s, me, w.rest.first().copied().unwrap_or(""))? {
             (name, args) if s.window != 0 && !s.snapshot.is_empty() => {
-                if window::chromium(data, s.pid, here) {
-                    let no = act::no_keys(&s, &format!("{} not sent", w.rest[0]));
-                    return front::key(data, me, &mut s, w.rest[0], no, here);
-                }
-                let line = format!("Pressed {}", w.rest[0]);
-                if let Some(no) = save::scripted(data, &s, &args, here) {
+                let keys = w.rest[0];
+                let line = format!("Pressed {keys}");
+                // Cua saves through Apple Events only in a native app (its invoke_menu.rs).
+                if !window::chromium(data, s.pid, here)
+                    && let Some(no) = save::scripted(data, &s, &args, here)
+                {
                     return Err(refuse(&format!("{line}: not sent. {no}")));
                 }
-                act(data, me, &mut s, &line, name, args, here)?
+                let text = act(data, me, &mut s, &line, name, args, here)?;
+                if !text.starts_with(&format!("{line}: {}", act::UNSEEN)) || act::caret(keys) {
+                    text
+                } else {
+                    let no = refuse(&format!(
+                        "{line} in the background, and nothing in the window changed."
+                    ));
+                    match front::key(data, me, &mut s, keys, no, here) {
+                        Ok(again) => again,
+                        Err(e) => format!(
+                            "{}\nIt wasn't sent again in front: {}",
+                            text.trim_end(),
+                            e["error"]
+                                .as_str()
+                                .unwrap_or("")
+                                .trim_start_matches("Not sent: ")
+                        ),
+                    }
+                }
             }
             _ => {
                 return Err(refuse(&format!(

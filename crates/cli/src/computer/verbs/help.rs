@@ -41,10 +41,11 @@ refused once the page changed, or by its name in quotes, which must name one. In
 the menu open in the page, pick <n> \"<option>\" a dropdown's; wait \"<text>\", wait gone \"<text>\" and wait enabled
 \"<name>\" read the page until then, 10 s or --for <s>; a run has 100 s. Each step's line starts Done: (its effect read
 back), Sent: (sent, the effect not seen: read before going on, never send it twice) or Not sent: (refused, nothing
-sent). A dialog over the page comes first in a read, and a step aimed under it isn't sent. Other keys, click --at and
-drag are refused there. Other Chromium and Electron apps, browsers included: the read says why the page can't be
-reached, and key, --submit, click --at and drag are refused: use `menu`, a button, or `open <browser> <url>`, or ask
-the user to reopen the Electron app with that flag.
+sent). A dialog over the page comes first in a read, and a step aimed under it isn't sent. Other keys (shift+return,
+cmd+return, arrows…) go to its window in the background; click --at and drag are refused there. Other Chromium and
+Electron apps, browsers included: the read says why the page can't be reached; key goes to the window, and --submit,
+click --at and drag are refused: use `key return`, `menu`, a button, or `open <browser> <url>`, or ask the user to
+reopen the Electron app with that flag.
 
 In other apps each action says what changed in the window since your last read, or \"no change seen\" and what to try, or that it
 can't tell, as when a Chromium page can't be read; there only `type` says done, when the field reads the text back. Read

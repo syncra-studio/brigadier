@@ -146,7 +146,7 @@ pub(super) fn act(
             ours(&format!(" {}", done["hint"].as_str().unwrap_or("")))
         ),
         _ if seen == Seen::No => format!(
-            "no change seen.{} Try another way: a key, a menu item, `click N --double`, or read again.",
+            "{UNSEEN}{} Try another way: a key, a menu item, `click N --double`, or read again.",
             target.map_or(String::new(), |n| covered(data, s, n, here))
         ),
         Some("partial") => "partly done.".into(),
@@ -188,13 +188,17 @@ fn moved(me: &str) {
 
 const NO_DROP: &str = "No drag-and-drop session started, so nothing was dropped. To move a file in Finder: select it, `menu \"Edit > Copy “<file>”\"`, open the folder, then `menu \"Edit > Move Item Here\"`.";
 
-/// Cua's background keys aren't proved in Chromium, and no app is brought to the front for them
-/// [D909 D2032].
-pub(super) fn no_keys(s: &Sess, what: &str) -> Value {
-    refuse(&format!(
-        "{what}: {} is built on Chromium or Electron, where background keys aren't proved, and no app is brought to the front for one. Pick its menu item instead (`brigadier computer menu \"File > …\"`, read --menus lists them), click a button, or, in a browser, `brigadier computer open {} <url>`.",
-        s.app, s.app
-    ))
+/// What a step that changed nothing in the window says first.
+pub(super) const UNSEEN: &str = "no change seen.";
+
+/// Keys that move only the caret or the selection: a read may show nothing of one even when it
+/// lands, so it's never sent again in front, where it would move twice [D241].
+pub(super) fn caret(keys: &str) -> bool {
+    let last = keys.rsplit('+').next().unwrap_or("").trim().to_lowercase();
+    [
+        "up", "down", "left", "right", "home", "end", "pageup", "pagedown",
+    ]
+    .contains(&last.as_str())
 }
 
 /// What sits on control [n]'s centre when it isn't [n] itself: a dialog or a banner over it.

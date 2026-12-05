@@ -13,6 +13,8 @@ use std::time::{Duration, Instant};
 #[path = "change.rs"]
 mod change;
 use change::{covered, listed, sheet};
+#[path = "keys.rs"]
+mod keys;
 #[path = "steps.rs"]
 mod steps;
 
