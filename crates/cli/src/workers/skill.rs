@@ -164,10 +164,17 @@ fn helper_lock(data: &Path, me: &str, server: &str, wait: bool) -> std::io::Resu
     Ok(file)
 }
 
-/// The chat's kept helper for `server`: started, its last call ended well, not paused.
+/// The chat's kept helper for `server`: started on the account a new one would run on now (the
+/// caller's own), its last call ended well, not paused, not retired.
 fn helper(data: &Path, me: &str, server: &str) -> Option<String> {
+    use brigadier_core::adapters::claude::connector::AGENT;
+    let spec = brigadier_core::load(data, me).ok()?;
+    let f = brigadier_core::fold(&spec.dir, true).ok()?.fold;
+    let account = crate::routing::account_for(data, &spec, &f, AGENT);
     (records(data, me).into_iter())
         .filter(|r| r.asked["skill"]["connector"] == server && r.state == "started")
+        .filter(|r| r.asked["skill"]["retired"] != true)
+        .filter(|r| r.account.as_deref().unwrap_or("") == account)
         .filter(|r| {
             link(data, &r.wid).is_some_and(|l| {
                 let bad = ["stopped", "failed", "refused", "limit", "context"];
@@ -205,7 +212,7 @@ fn again(
     let sent = crate::run(data, &["send", wid, ask, "--cid", &cid].map(String::from)).ok()?;
     if !matches!(
         sent["result"].as_str(),
-        Some("delivered" | "logged" | "sent")
+        Some("delivered" | "logged" | "sent" | "queued") // queued behind a call it stopped waiting for: next, never twice
     ) {
         return None;
     }
@@ -220,7 +227,16 @@ fn refresh(data: &Path, me: &str, wid: &str) {
     let f = brigadier_core::fold(&brigadier_core::session_dir(data, wid), true);
     let used = f.ok().and_then(|f| f.fold.context?["used"].as_u64());
     if used.is_some_and(|u| u > HELPER_CAP) {
+        retire(data, me, wid);
         let _ = end(data, me, wid, "user");
+    }
+}
+
+/// Never reused again: the next call starts a fresh helper.
+fn retire(data: &Path, me: &str, wid: &str) {
+    if let Some(mut r) = record(data, me, wid) {
+        r.asked["skill"]["retired"] = true.into();
+        let _ = super::save(data, me, &r);
     }
 }
 
@@ -237,14 +253,15 @@ pub(crate) fn helper_of(data: &Path, pid: &str, wid: &str) -> bool {
     record(data, pid, wid).is_some_and(|r| r.asked["skill"]["connector"].is_string())
 }
 
-/// The chat ends, as what its turns left running does [D100]: its kept helpers close, each a later
-/// call would start again; one in a call now is left to finish it.
+/// The chat ends, as what its turns left running does [D100]: its kept helpers close, the next
+/// call starting a fresh one; one in a call now is left to finish it.
 pub(crate) fn close_helpers(data: &Path, id: &str) {
     for r in records(data, id) {
         let Some(server) = r.asked["skill"]["connector"].as_str() else {
             continue;
         };
         if let Ok(_one) = helper_lock(data, id, server, false) {
+            retire(data, id, &r.wid);
             let _ = crate::owner::call(data, &r.wid, json!({"op": "stop", "by": "idle"}));
         }
     }
