@@ -112,6 +112,10 @@ pub fn connector(data: &Path, me: &str, server: &str, ask: &str, rows: Rows, her
     let Ok(_one) = helper_lock(data, me, server, true) else {
         return refuse("Couldn't take this connector's turn: its lock didn't open.");
     };
+    // Its caller stopped while it waited for the lock: nothing starts for it.
+    if !here() {
+        return refuse("Stopped before this call started.");
+    }
     let since = brigadier_frames::log::now_ms();
     let kept = helper(data, me, server).and_then(|w| again(data, me, &w, server, ask, rows, here));
     let (reply, wid) = kept.unwrap_or_else(|| {
@@ -198,22 +202,26 @@ fn again(
     here: Here,
 ) -> Option<(Value, Option<String>)> {
     let cid = crate::control::new_cid();
-    let mut r = record(data, me, wid)?;
-    let mut l = link(data, wid)?;
+    let (was, mut r) = (record(data, me, wid)?, record(data, me, wid)?);
+    let (had, mut l) = (link(data, wid)?, link(data, wid)?);
+    let dir = brigadier_core::session_dir(data, wid);
     r.cid = cid.clone();
     l.report.push(cid.clone());
     l.last = Value::Null;
     super::save(data, me, &r).ok()?;
-    super::write_json(
-        &brigadier_core::session_dir(data, wid).join("worker.json"),
-        &l,
-    )
-    .ok()?;
-    let sent = crate::run(data, &["send", wid, ask, "--cid", &cid].map(String::from)).ok()?;
-    if !matches!(
-        sent["result"].as_str(),
-        Some("delivered" | "logged" | "sent" | "queued") // queued behind a call it stopped waiting for: next, never twice
-    ) {
+    super::write_json(&dir.join("worker.json"), &l).ok()?;
+    let sent = crate::run(data, &["send", wid, ask, "--cid", &cid].map(String::from));
+    // Queued behind a call its caller stopped waiting for goes next, never twice. One not sent
+    // leaves the helper as it was, and a fresh one takes the call.
+    let took = |v: &Value| {
+        matches!(
+            v["result"].as_str(),
+            Some("delivered" | "logged" | "sent" | "queued")
+        )
+    };
+    if !sent.as_ref().is_ok_and(took) {
+        let _ = super::save(data, me, &was);
+        let _ = super::write_json(&dir.join("worker.json"), &had);
         return None;
     }
     Some((
@@ -226,7 +234,7 @@ fn again(
 fn refresh(data: &Path, me: &str, wid: &str) {
     let f = brigadier_core::fold(&brigadier_core::session_dir(data, wid), true);
     let used = f.ok().and_then(|f| f.fold.context?["used"].as_u64());
-    if used.is_some_and(|u| u > HELPER_CAP) {
+    if used.is_some_and(|u| u > HELPER_CAP) && !at_work(data, wid, &procs::all()) {
         retire(data, me, wid);
         let _ = end(data, me, wid, "user");
     }
@@ -260,7 +268,10 @@ pub(crate) fn close_helpers(data: &Path, id: &str) {
         let Some(server) = r.asked["skill"]["connector"].as_str() else {
             continue;
         };
-        if let Ok(_one) = helper_lock(data, id, server, false) {
+        // One still on a call its caller stopped waiting for finishes it; its idle close ends it.
+        if let Ok(_one) = helper_lock(data, id, server, false)
+            && !at_work(data, &r.wid, &procs::all())
+        {
             retire(data, id, &r.wid);
             let _ = crate::owner::call(data, &r.wid, json!({"op": "stop", "by": "idle"}));
         }
