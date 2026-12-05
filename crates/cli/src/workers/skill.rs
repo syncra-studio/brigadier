@@ -117,13 +117,21 @@ pub fn connector(data: &Path, me: &str, server: &str, ask: &str, rows: Rows, her
         return refuse("Stopped before this call started.");
     }
     let since = brigadier_frames::log::now_ms();
-    let kept = helper(data, me, server).and_then(|w| again(data, me, &w, server, ask, rows, here));
+    // The caller's conversation now: a renewal or a new one gets a fresh helper.
+    let conv = brigadier_core::fold(&brigadier_core::session_dir(data, me), true)
+        .ok()
+        .and_then(|f| f.fold.resume.get(&f.fold.backend).cloned());
+    let kept = helper(data, me, server, conv.as_deref())
+        .and_then(|w| again(data, me, &w, server, ask, rows, here));
     let (reply, wid) = kept.unwrap_or_else(|| {
         let flags = [
             ("--agent", AGENT.to_string()),
             ("--model", MODEL.into()),
             ("--title", server.into()),
-            ("--skill", json!({ "connector": server }).to_string()),
+            (
+                "--skill",
+                json!({ "connector": server, "conv": conv }).to_string(),
+            ),
             ("pinned", String::new()),
         ];
         go(data, me, &flags, ask, WAIT, rows, here)
@@ -169,15 +177,16 @@ fn helper_lock(data: &Path, me: &str, server: &str, wait: bool) -> std::io::Resu
 }
 
 /// The chat's kept helper for `server`: started on the account a new one would run on now (the
-/// caller's own), its last call ended well, not paused, not retired.
-fn helper(data: &Path, me: &str, server: &str) -> Option<String> {
+/// caller's own), in the caller's conversation `conv`, its last call ended well, not paused, not
+/// retired.
+fn helper(data: &Path, me: &str, server: &str, conv: Option<&str>) -> Option<String> {
     use brigadier_core::adapters::claude::connector::AGENT;
     let spec = brigadier_core::load(data, me).ok()?;
     let f = brigadier_core::fold(&spec.dir, true).ok()?.fold;
     let account = crate::routing::account_for(data, &spec, &f, AGENT);
     (records(data, me).into_iter())
         .filter(|r| r.asked["skill"]["connector"] == server && r.state == "started")
-        .filter(|r| r.asked["skill"]["retired"] != true)
+        .filter(|r| r.asked["skill"]["retired"] != true && r.asked["skill"]["conv"] == json!(conv))
         // Its live account, which a switch at a limit moves, not the one it started on.
         .filter(|r| {
             let now = brigadier_core::fold(&brigadier_core::session_dir(data, &r.wid), true);
@@ -224,6 +233,11 @@ fn again(
             Some("delivered" | "logged" | "sent" | "queued")
         )
     };
+    // Its host never answered: it may still run, so it's neither rolled back nor sent again.
+    if sent.as_ref().is_ok_and(|v| v["answered"] == false) {
+        let why = "This call may not have reached the connector. Check before calling it again.";
+        return Some((refuse(why), Some(wid.into())));
+    }
     if !sent.as_ref().is_ok_and(took) {
         let _ = super::save(data, me, &was);
         let _ = super::write_json(&dir.join("worker.json"), &had);
