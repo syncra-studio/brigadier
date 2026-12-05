@@ -1,5 +1,5 @@
 // Notices, lines across the thread, compaction and the limit's switch, after the desktop's components/thread/{body,cards,line}.tsx and accounts/limit.tsx.
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Text, View } from "react-native";
 import { accountName, type SwitchAgent } from "../../../../app/shared/accounts";
 import { Confirm } from "../../act/Confirm";
@@ -119,6 +119,7 @@ export function SwitchRow({ item: change }: { item: Switch }) {
 /** The switch's links; none while the Mac keeps its accounts from this iPhone (Settings and accounts off). */
 function SwitchPast({ id, change, agents }: { id: string; change: Switch; agents: SwitchAgent[] | null }) {
   const [ask, setAsk] = useState<{ to: string; args: string[]; connections?: Connections } | null>(null);
+  const looked = useRef(0);
   const [error, setError] = useState<string | null>(null);
   const agent = agents?.find((each) => each.name === change.backend);
   const others = (agent?.accounts?.list ?? []).filter((each) => each.id !== (change.account ?? "") && each.check.signed_in === true && each.check.kept_apart !== false);
@@ -128,10 +129,12 @@ function SwitchPast({ id, change, agents }: { id: string; change: Switch; agents
         ? [{ to: "Start a new conversation", args: ["switch", id, "--agent", change.backend ?? ""] }]
         : others.map((each) => ({ to: `Switch to ${accountName(each)}`, args: ["switch", id, "--account", each.id, "--agent", change.backend ?? ""] }));
   // Another login: what it changes of the chat's connections first, named in the signed ask [D225].
-  const open = (link: (typeof links)[number]) =>
-    link.args.includes("--account")
-      ? void forMac().run([...link.args, "--look"]).then((reply) => (reply.ok ? setAsk({ ...link, connections: reply.connections }) : setError(refusal(reply))))
-      : setAsk(link);
+  const open = (link: (typeof links)[number]) => {
+    // Only the newest tap's look counts; an older one's late reply is dropped.
+    const mine = ++looked.current;
+    if (!link.args.includes("--account")) return setAsk(link);
+    void forMac().run([...link.args, "--look"]).then((reply) => mine === looked.current && (reply.ok ? setAsk({ ...link, connections: reply.connections }) : setError(refusal(reply))));
+  };
   const differ = gainsLoses(ask?.connections);
   if (!agents || !change.backend) return null;
   return (

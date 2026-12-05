@@ -29,10 +29,19 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
         let f = core::fold(&spec.dir, true)?;
         // The agent its next turn goes to: one picked, else the one it runs on now [D90, D210].
         let backend = core::rebirth::next(&spec, &f.fold).to_string();
-        let run = core::as_run(&spec, &f.fold, &backend, None);
-        let mut listed = f.fold.commands.get(&backend).cloned();
+        // Another login picked: its own home's commands, not the running login's list [D226].
+        let login = (f.fold.picked.as_ref())
+            .filter(|p| p.backend == backend)
+            .and_then(|p| p.account.as_deref());
+        let run = core::as_run(&spec, &f.fold, &backend, login);
+        let mut listed = f
+            .fold
+            .commands
+            .get(&backend)
+            .cloned()
+            .filter(|_| login.is_none());
         // A picked agent isn't running yet: this list isn't the one kept for the project.
-        picked = backend != core::rebirth::backend(&spec, &f.fold);
+        picked = backend != core::rebirth::backend(&spec, &f.fold) || login.is_some();
         if let (Some(list), Some(a)) = (
             listed.as_mut().and_then(Value::as_array_mut),
             adapters::get(&backend),
@@ -210,7 +219,8 @@ pub(crate) fn others_own(
         .or(picked.map(|p| p.backend.as_str()))
         .or(Some(f.fold.backend.as_str()).filter(|b| !b.is_empty()))
         .unwrap_or(&spec.backend);
-    let run = core::as_run(spec, &f.fold, me, None);
+    let login = (picked.filter(|p| p.backend == me)).and_then(|p| p.account.as_deref());
+    let run = core::as_run(spec, &f.fold, me, login);
     let cwd = PathBuf::from(&run.cwd);
     // By its name or an alias (Claude's `/review` is its `/code-review`).
     let named = |c: &Value| {
