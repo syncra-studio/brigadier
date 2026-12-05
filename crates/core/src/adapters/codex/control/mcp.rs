@@ -89,7 +89,8 @@ fn skill_roots(cwd: Option<&Path>, run: Option<&crate::Spec>) -> Vec<(PathBuf, S
     use crate::adapters::{cli_home, home_path, own_home};
     let home = run.map_or_else(|| own_home(".codex"), |s| cli_home(s, ".codex", ""));
     let data = run.map_or_else(crate::data_dir, crate::data_of);
-    let own = (cwd.map(|c| c.join(".agents/skills")).into_iter())
+    let own = (cwd.into_iter().flat_map(crate::adapters::files::up_to_repo))
+        .map(|c| c.join(".agents/skills"))
         // Its bundled skills (imagegen, openai-docs, …) are in `skills/.system`, listed before any chat.
         .chain([
             home.join("skills"),

@@ -11,6 +11,13 @@ pub fn question(id: &str, text: &str, options: &[String]) -> super::Event {
         {"text": text, "options": options, "recommended": null, "multiSelect": false}]}))
 }
 
+/// `dir` and each folder above it up to its repo's root, where every CLI looks for a project's
+/// commands and skills; `dir` alone outside a repo.
+pub fn up_to_repo(dir: &Path) -> impl Iterator<Item = &Path> {
+    let up = (dir.ancestors().position(|d| d.join(".git").exists())).map_or(1, |above| above + 1);
+    dir.ancestors().take(up)
+}
+
 /// The skills a CLI keeps as `<folder>/<name>/SKILL.md`, each named with its folder's prefix (a
 /// plugin's `plugin:`), by name once, the first folder's first [D100], the others' files its `also`.
 pub fn skills_in(folders: impl IntoIterator<Item = (PathBuf, String)>) -> Vec<Value> {
