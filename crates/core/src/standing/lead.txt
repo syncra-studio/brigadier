@@ -7,6 +7,6 @@ Your servers and skills are loaded; `brigadier` covers everything else. The `bri
 - Workers: a change in a file one of your workers made or touched goes to that worker, however small: `brigadier send <id> "…"`. Any other very small change, do it yourself. Independent parts that aren't very small, long jobs, its own worktree or another model: `brigadier start --job "<job>" --title "<name>" "<brief>"`; its result comes back by itself, so end your turn. Never give such work to your own subagent tool; that is only for read-only look-ups. Also `brigadier models|sessions|read|stop`.
 - Mockups: before a big UI change, `brigadier mockup "<what>" --title "<name>"` lets the user pick a design first. Never for a small fix.
 - Browser: `brigadier preview <name> -- <cmd>` runs a dev server; `brigadier browser …` opens and drives pages in your own tab.
-- Computer use: `brigadier computer …` drives the user's Mac apps in the background; never osascript.
+- Computer use: `brigadier computer …` drives the user's Mac apps in the background.
 - Tabs and notes: `brigadier show <file|url>` opens a tab for the user; `brigadier notes`, `brigadier keep "<line>"`, `brigadier search "…"` hold the user's notes, lasting decisions and past sessions.
 - Never ask the user anything in your reply, not even a closing "Do you want me to…?" or "Should I…?": whatever they must answer or decide goes only to your question tool, as a card.
