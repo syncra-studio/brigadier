@@ -59,7 +59,8 @@ pub fn pass(data: &Path, rows: &BTreeMap<String, Value>) {
     });
 }
 
-/// Each enabled, installed agent's accounts that are due, marked tried now; `None` for its card.
+/// Each enabled agent's card and installed agent's accounts that are due, marked tried now; `None`
+/// for its card.
 fn due(data: &Path, rows: &BTreeMap<String, Value>, now: u64) -> Vec<(String, Option<String>)> {
     let (kept, list) = (load(data), accounts::load(data));
     // The last turn end on each account.
@@ -74,12 +75,16 @@ fn due(data: &Path, rows: &BTreeMap<String, Value>, now: u64) -> Vec<(String, Op
     }
     let (mut tried, mut cards) = (TRIED.lock().unwrap(), CARDS.lock().unwrap());
     let mut due = vec![];
-    for a in accounts::agents().filter(|a| a.exe().is_some() && settings::enabled(data, a.name())) {
-        let in_use = list["use"][a.name()].as_str().unwrap_or("");
+    for a in accounts::agents().filter(|a| settings::enabled(data, a.name())) {
+        // A card is checked installed or not, so one removed or installed outside Brigadier shows.
         if now.saturating_sub(cards.get(a.name()).copied().unwrap_or(0)) >= OTHER {
             cards.insert(a.name().to_string(), now);
             due.push((a.name().to_string(), None));
         }
+        if a.exe().is_none() {
+            continue;
+        }
+        let in_use = list["use"][a.name()].as_str().unwrap_or("");
         let ids = match a.accounts() {
             Some(_) => accounts::accounts_of(&list, a.name())
                 .into_iter()

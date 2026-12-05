@@ -167,14 +167,15 @@ fn locked(data: &Path) -> io::Result<File> {
     Ok(lock)
 }
 
-/// When the accounts as kept last changed: the newest of `usage.json`'s, `accounts.json`'s and
-/// `settings.json`'s (an agent turned off) writes, in ms; 0 before any.
+/// When the accounts as kept last changed: the newest of `usage.json`'s, `accounts.json`'s,
+/// `settings.json`'s (an agent turned off) and `agents/`'s (a card saved, written by a rename) writes,
+/// in ms; 0 before any.
 pub fn stamp(data: &Path) -> u64 {
     let at = |f: &str| {
         let t = fs::metadata(data.join(f)).and_then(|m| m.modified()).ok()?;
         Some(t.duration_since(std::time::UNIX_EPOCH).ok()?.as_millis() as u64)
     };
-    ["usage.json", "accounts.json", "settings.json"]
+    ["usage.json", "accounts.json", "settings.json", "agents"]
         .into_iter()
         .filter_map(at)
         .max()

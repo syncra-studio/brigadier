@@ -88,10 +88,14 @@ function useAgents(name?: string) {
     const keepReply = keepSettings(pk);
     void run(["settings"]).then((reply) => keepReply(reply) && !reply.ok && keep(pk, { ...read.get(), error: reply.message ?? reply.error }));
   };
-  useEffect(() => again(true), [name, pk]);
+  // A Mac whose daemon sends no stamp keeps nothing current: checked on opening and every five minutes, as before.
+  const kept = stamp !== undefined;
+  useEffect(() => again(kept), [name, pk]);
   useEffect(() => {
-    if (stamp !== undefined) reload(run, name, true, pk);
-  }, [stamp]);
+    if (kept) return reload(run, name, true, pk);
+    const every = setInterval(() => reload(run, name, false, pk), 5 * 60_000);
+    return () => clearInterval(every);
+  }, [stamp, name, pk]);
   const running = (now.agents ?? []).some((each) => each.setup?.running) || now.accounts.some((each) => each.accounts?.list.some((account) => account.sign_in?.running));
   useEffect(() => {
     if (!running) return;

@@ -146,12 +146,14 @@ function check(args: string[], name = "*", quiet = false): Promise<void> {
   };
   return run(args).then(
     (reply) => {
+      // A quiet read never lands over a live check still going, nor holds back one that lands after it.
+      if (quiet && [...inFlight.values()].some((each) => each > 0)) return done({});
       const before = profile.get().value;
       if (before && !before.git_writer && reply.git_writer) {
         profile.set({ value: { ...before, git_writer: reply.git_writer } });
       }
       const fresh = (reply.agents as Agent[]).filter((agent) => mine > (shown.get(agent.name) ?? 0));
-      for (const agent of fresh) shown.set(agent.name, mine);
+      if (!quiet) for (const agent of fresh) shown.set(agent.name, mine);
       const list = agents.get().list;
       if (name === "*") {
         // A full check keeps Rust's order; a newer reply keeps its last card.
