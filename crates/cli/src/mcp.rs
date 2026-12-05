@@ -132,22 +132,9 @@ fn servers(data: &Path, me: &str) -> (Vec<Value>, PathBuf) {
         .collect();
     core::library::with_secrets(data, &mut all);
     let library = |x: &Value, s: &Value| x["key"].is_string() && core::library::same(s, x);
-    // The caller as it runs: its account, which its saved spec doesn't hold.
-    let run = spec.as_ref().and_then(|s| {
-        let f = core::fold(&s.dir, true).ok()?.fold;
-        let agent = crate::models::next_agent(s, &f).to_string();
-        let mut run = core::as_run(s, &f, &agent, None);
-        run.backend = agent;
-        Some(run)
-    });
+    let runs = connectors::runs(data, spec.as_ref());
     for a in adapters::all() {
-        // The caller's own agent on an added account: that account's config, as it would load it.
-        let own = match run.as_ref() {
-            Some(s) if s.backend == a.name() && s.account.is_some() => {
-                a.mcp_profile(s, Some(&folder))
-            }
-            _ => a.mcp_servers(&folder),
-        };
+        let own = connectors::own(&runs, a, &folder);
         // One the library found and holds off here stays out, as Settings › Plugins says.
         let off = core::library::own_off(data, id.as_deref(), &own);
         let held = |s: &Value| off.iter().any(|n| s["name"] == n.as_str());
@@ -173,6 +160,8 @@ fn servers(data: &Path, me: &str) -> (Vec<Value>, PathBuf) {
                     || s.to_string().contains("${");
                 if theirs && a.name() == connectors::AGENT {
                     s["connector"] = true.into();
+                } else if x["sign_in"] == "cli" && x["agent"] == "library" {
+                    continue; // only Claude's child reaches it, at its url, with Claude's sign-in
                 }
                 *x = s;
                 continue;

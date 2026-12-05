@@ -232,6 +232,18 @@ fn signs(e: &str) -> bool {
     .any(|w| e.contains(w))
 }
 
+/// Where a skill run runs: its caller's folder. A connector call's server is read where
+/// `brigadier mcp` listed it, the project's root, not a worktree's, whose own entry in Claude's
+/// config is another [D209].
+pub(super) fn cwd(data: &Path, parent: &brigadier_core::Spec, r: &Record) -> String {
+    let root = (r.asked["skill"]["connector"].is_string())
+        .then(|| brigadier_core::library::scope(parent))
+        .flatten()
+        .and_then(|p| brigadier_core::projects::get(data, p).ok())
+        .filter(|p| p.trusted == Some(true));
+    root.map_or_else(|| parent.cwd.clone(), |p| p.folder)
+}
+
 /// A skill run's launch options: a connector call's connector, a skill's file (its adapter loads
 /// it where the child's own folders may not have it).
 pub(super) fn opts(r: &Record) -> Vec<(String, String)> {
