@@ -189,7 +189,10 @@ pub(super) fn write_ended(data: &Path, wid: &str, cut: bool) -> io::Result<bool>
             let off = (f.last.as_ref())
                 .filter(|l| l["origin"] == "summary" && f.renewing.is_none() && f.turn.is_none());
             // Its own end says it ended done, where a summary turn since is the fold's last.
-            let on = f.cut.as_deref() == Some(turn)
+            // A wake that carried a reported turn on was cut by its own id; the report moved to the
+            // fresh turn. A direct turn's carry-on isn't tracked, so its cut wake still reports.
+            let reborn = (f.cut.as_deref()).is_some_and(|c| c == turn || (!*direct && c == end.id));
+            let on = reborn
                 && !last.is_some_and(|l| l["outcome"] == "done")
                 && end.how != "done"
                 && off.is_none();
@@ -206,7 +209,7 @@ pub(super) fn write_ended(data: &Path, wid: &str, cut: bool) -> io::Result<bool>
                 reason.filter(|_| end.how == "stopped")
             });
             // A cut whose renewal was called off reads as the Stop, Pause or lead's stop that did it.
-            let by = match off.filter(|_| f.cut.as_deref() == Some(turn)) {
+            let by = match off.filter(|_| reborn) {
                 Some(l) if matches!(l["reason"].as_str(), Some("pause" | "lead")) => {
                     l["reason"].as_str().map(Into::into)
                 }

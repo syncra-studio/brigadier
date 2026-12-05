@@ -103,12 +103,24 @@ pub fn run(data: &Path, id: &str) -> io::Result<Value> {
         None => format!("rb-{}", served["id"].as_str().unwrap_or("")),
     };
     // A worker's cut turn would have reported to its parent: the fresh one does instead, so a
-    // second cut can't leave the first reading as finished.
-    let turn = served["id"].as_str().unwrap_or("");
+    // second cut can't leave the first reading as finished. A wake serves the turn it carries on.
+    let turn = served[if served["origin"] == "agent" {
+        "of"
+    } else {
+        "id"
+    }]
+    .as_str()
+    .unwrap_or("");
     // A renewal after a turn's end carries no task on: the ended turn's answer stays the report.
     let worker = workers::link(data, id).filter(|_| summary.is_none() && why != "renew");
-    if let Some(mut l) = worker.filter(|l| l.report.iter().any(|r| r == turn)) {
-        l.report.retain(|r| r != turn);
+    // By the turn each report reads now, past a reconnect or switch that carried it on.
+    let on = |l: &workers::Link| workers::reported(l, &f);
+    if let Some(mut l) = worker.filter(|l| on(l).iter().any(|r| r == turn)) {
+        let now = on(&l);
+        l.report = (l.report.iter().zip(&now))
+            .filter(|(_, n)| *n != turn)
+            .map(|(r, _)| r.clone())
+            .collect();
         l.report.push(cid.clone());
         workers::write_json(&spec.dir.join("worker.json"), &l)?;
     }
