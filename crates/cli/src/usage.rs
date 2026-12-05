@@ -167,14 +167,18 @@ fn locked(data: &Path) -> io::Result<File> {
     Ok(lock)
 }
 
-/// When the accounts as kept last changed: the newer of `usage.json`'s and `accounts.json`'s
-/// writes, in ms; 0 before either.
+/// When the accounts as kept last changed: the newest of `usage.json`'s, `accounts.json`'s and
+/// `settings.json`'s (an agent turned off) writes, in ms; 0 before any.
 pub fn stamp(data: &Path) -> u64 {
     let at = |f: &str| {
         let t = fs::metadata(data.join(f)).and_then(|m| m.modified()).ok()?;
         Some(t.duration_since(std::time::UNIX_EPOCH).ok()?.as_millis() as u64)
     };
-    at("usage.json").max(at("accounts.json")).unwrap_or(0)
+    ["usage.json", "accounts.json", "settings.json"]
+        .into_iter()
+        .filter_map(at)
+        .max()
+        .unwrap_or(0)
 }
 
 /// Drops a removed account's entry [C40].

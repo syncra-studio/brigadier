@@ -1,7 +1,7 @@
 import { useEffect, useSyncExternalStore } from "react";
 
 import type { Account, SwitchAgent } from "../../../shared/accounts";
-import { errorText, run } from "../onboarding/api";
+import { errorText, readAgents, run } from "../onboarding/api";
 
 export type { Account, Limit, SwitchAgent } from "../../../shared/accounts";
 
@@ -134,7 +134,7 @@ async function changing<T>(show: (seen: Seen) => Seen, work: () => Promise<T>): 
  */
 export function useFreshAccounts(stamp: number | undefined): void {
   useEffect(() => {
-    if (stamp !== undefined) void readAccounts();
+    if (stamp !== undefined) void Promise.all([readAccounts(), readAgents()]);
   }, [stamp]);
 }
 

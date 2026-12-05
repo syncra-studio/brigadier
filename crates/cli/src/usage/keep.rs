@@ -2,7 +2,8 @@
 //! picker read `usage.json` at once and are right when they do [D213]. An account is checked again
 //! once its last check is old (`IN_USE` for the one new work starts on, which the sidebar shows,
 //! `OTHER` for the rest), a turn on it ended since, or one of its windows reset since: use spent
-//! outside Brigadier (the CLI in a terminal) has no event, so only a check finds it.
+//! outside Brigadier (the CLI in a terminal) has no event, so only a check finds it. Each agent's
+//! own card (installed, signed in, its models: `agents --cached`) is checked again every `OTHER`.
 
 use super::{key, load};
 use crate::{accounts, settings};
@@ -24,6 +25,8 @@ static BUSY: AtomicBool = AtomicBool::new(false);
 /// When the keeper last checked each account, kept or not: a check that fails isn't asked again
 /// at every pass.
 static TRIED: Mutex<BTreeMap<String, u64>> = Mutex::new(BTreeMap::new());
+/// When the keeper last checked each agent's card.
+static CARDS: Mutex<BTreeMap<String, u64>> = Mutex::new(BTreeMap::new());
 
 /// Starts a keeper off the pass for the accounts due a check, unless one still runs.
 pub fn pass(data: &Path, rows: &BTreeMap<String, Value>) {
@@ -37,13 +40,17 @@ pub fn pass(data: &Path, rows: &BTreeMap<String, Value>) {
     }
     let data: PathBuf = data.into();
     thread::spawn(move || {
-        let home = adapters::home_path("").display().to_string();
+        let home = adapters::home_path("");
         thread::scope(|s| {
             for (agent, id) in &due {
                 let (data, home) = (&data, &home);
                 s.spawn(move || {
-                    if let Ok(a) = accounts::agent(agent) {
-                        accounts::check(a, data, id, home);
+                    let Ok(a) = accounts::agent(agent) else {
+                        return;
+                    };
+                    match id {
+                        Some(id) => drop(accounts::check(a, data, id, &home.display().to_string())),
+                        None => drop(crate::setup::agents(data, home, vec![a], false)),
                     }
                 });
             }
@@ -52,8 +59,8 @@ pub fn pass(data: &Path, rows: &BTreeMap<String, Value>) {
     });
 }
 
-/// Each enabled, installed agent's accounts that are due, marked tried now.
-fn due(data: &Path, rows: &BTreeMap<String, Value>, now: u64) -> Vec<(String, String)> {
+/// Each enabled, installed agent's accounts that are due, marked tried now; `None` for its card.
+fn due(data: &Path, rows: &BTreeMap<String, Value>, now: u64) -> Vec<(String, Option<String>)> {
     let (kept, list) = (load(data), accounts::load(data));
     // The last turn end on each account.
     let mut ended: HashMap<String, u64> = HashMap::new();
@@ -65,9 +72,14 @@ fn due(data: &Path, rows: &BTreeMap<String, Value>, now: u64) -> Vec<(String, St
         let at = ended.entry(key(agent, id)).or_default();
         *at = (*at).max(row["finished"].as_u64().unwrap_or(0));
     }
-    let mut tried = TRIED.lock().unwrap();
+    let (mut tried, mut cards) = (TRIED.lock().unwrap(), CARDS.lock().unwrap());
     let mut due = vec![];
     for a in accounts::agents().filter(|a| a.exe().is_some() && settings::enabled(data, a.name())) {
+        let in_use = list["use"][a.name()].as_str().unwrap_or("");
+        if now.saturating_sub(cards.get(a.name()).copied().unwrap_or(0)) >= OTHER {
+            cards.insert(a.name().to_string(), now);
+            due.push((a.name().to_string(), None));
+        }
         let ids = match a.accounts() {
             Some(_) => accounts::accounts_of(&list, a.name())
                 .into_iter()
@@ -76,10 +88,7 @@ fn due(data: &Path, rows: &BTreeMap<String, Value>, now: u64) -> Vec<(String, St
             None => vec![String::new()],
         };
         for id in ids {
-            let every = match list["use"][a.name()].as_str().unwrap_or("") == id {
-                true => IN_USE,
-                false => OTHER,
-            };
+            let every = if id == in_use { IN_USE } else { OTHER };
             let k = key(a.name(), &id);
             let e = &kept[&k];
             let last =
@@ -92,7 +101,7 @@ fn due(data: &Path, rows: &BTreeMap<String, Value>, now: u64) -> Vec<(String, St
                 || reset
             {
                 tried.insert(k, now);
-                due.push((a.name().to_string(), id));
+                due.push((a.name().to_string(), Some(id)));
             }
         }
     }

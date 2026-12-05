@@ -133,13 +133,15 @@ const shown = new Map<string, number>();
 const inFlight = new Map<string, number>();
 let seq = 0;
 
-function check(args: string[], name = "*"): Promise<void> {
+function check(args: string[], name = "*", quiet = false): Promise<void> {
   const mine = ++seq;
-  inFlight.set(name, (inFlight.get(name) ?? 0) + 1);
+  // A quiet read shows no "checking" while it goes.
+  const count = quiet ? 0 : 1;
+  inFlight.set(name, (inFlight.get(name) ?? 0) + count);
   const checking = () => new Set([...inFlight].filter(([, count]) => count > 0).map(([each]) => each));
   agents.set({ ...agents.get(), checking: checking() });
   const done = (next: Partial<Agents>) => {
-    inFlight.set(name, inFlight.get(name)! - 1);
+    inFlight.set(name, inFlight.get(name)! - count);
     agents.set({ ...agents.get(), ...next, checking: checking() });
   };
   return run(args).then(
@@ -169,6 +171,8 @@ function check(args: string[], name = "*"): Promise<void> {
  */
 export const checkAll = (cached = false) =>
   cached ? Promise.all([check(["agents", "--cached"]), check(["agents"])]).then(() => {}) : check(["agents"]);
+/** Every agent's card as Rust last kept it, which its keeper checks in the background: no probe, nothing shown checking [D213]. */
+export const readAgents = () => check(["agents", "--cached"], "*", true);
 /** Checks one agent again: after its setup run moves, or Retry. `cached`: its last check, and its setup run as it is now, at once. */
 export const checkOne = (name: string, cached = false) => check(["agents", name, ...(cached ? ["--cached"] : [])], name);
 
