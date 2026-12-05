@@ -224,6 +224,14 @@ fn refresh(data: &Path, me: &str, wid: &str) {
     }
 }
 
+/// Its parent's "started working" row, but a connector's helper's: the caller's tool row draws it.
+pub(super) fn started(data: &Path, me: &str, r: &Record, receipt: &str) {
+    if !r.asked["skill"]["connector"].is_string() {
+        let note = json!({"event": "worker", "phase": "started", "id": r.wid, "title": r.title, "on": receipt});
+        let _ = crate::owner::call(data, me, json!({"op": "note", "data": note}));
+    }
+}
+
 /// Whether worker `wid` of `pid` is a connector's helper: no worker row or note draws it [D215].
 pub(crate) fn helper_of(data: &Path, pid: &str, wid: &str) -> bool {
     record(data, pid, wid).is_some_and(|r| r.asked["skill"]["connector"].is_string())

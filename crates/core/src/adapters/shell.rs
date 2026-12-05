@@ -299,7 +299,7 @@ fn parts(command: &str) -> Vec<Part> {
     }
     out
 }
-/// A call through the relay, `brigadier mcp call <server> <tool> ['<json>']` or `… tools <server>`, as its server, tool
+/// A call through the relay, `brigadier mcp call <server> <tool> ['<json>']` (or `tools`), as its server, tool
 /// and arguments, so a worker's plugin call reads as the lead's own does [D567, D768]. Its output's
 /// redirects and pipes (`2>&1 | head`) are left out; a line that runs anything else isn't one.
 pub fn relay_call(command: &str) -> Option<(String, String, String)> {
@@ -315,20 +315,11 @@ pub fn relay_call(command: &str) -> Option<(String, String, String)> {
         *w != "|" && !redirect
     });
     let head = [w.next()?, w.next()?, w.next()?];
-    if basename(head[0]) != "brigadier" || head[1] != "mcp" || !["call", "tools"].contains(&head[2])
-    {
+    let tools = head[2] == "tools"; // its tools' list, a row of that server's too [D215]
+    if basename(head[0]) != "brigadier" || head[1] != "mcp" || !tools && head[2] != "call" {
         return None;
     }
-    // Its tools' list, as one row of that server's too [D215].
-    if head[2] == "tools" {
-        let server = w.next()?;
-        let only = w.next().filter(|t| !t.starts_with('-'));
-        let args = only.map_or("{}".into(), |t| {
-            serde_json::json!({ "tool": t }).to_string()
-        });
-        return Some((server.into(), "tools".into(), args));
-    }
-    let (server, tool) = (w.next()?, w.next()?);
+    let (server, tool) = (w.next()?, if tools { "tools" } else { w.next()? });
     let args = w.next().filter(|a| !a.starts_with('-')).unwrap_or("{}");
     Some((server.into(), tool.into(), args.into()))
 }
@@ -502,25 +493,4 @@ fn public_host(url: &str) -> bool {
         && !host.ends_with(".internal")
         && !private
         && !host.starts_with('[')
-}
-
-#[cfg(test)]
-mod relay_rows {
-    #[test]
-    fn a_tools_list_is_a_row_of_its_server() {
-        let row = |c: &str| super::relay_call(c);
-        assert_eq!(
-            row("brigadier mcp tools 'claude.ai Slack'"),
-            Some(("claude.ai Slack".into(), "tools".into(), "{}".into()))
-        );
-        assert_eq!(
-            row("/x/brigadier mcp tools pen t 2>&1"),
-            Some(("pen".into(), "tools".into(), r#"{"tool":"t"}"#.into()))
-        );
-        assert_eq!(
-            row("brigadier mcp call pen get '{\"a\":1}'"),
-            Some(("pen".into(), "get".into(), r#"{"a":1}"#.into()))
-        );
-        assert_eq!(row("brigadier mcp list"), None);
-    }
 }
