@@ -137,7 +137,12 @@ fn account_picks(
 ) -> io::Result<BTreeMap<String, String>> {
     if let Some((spec, fold)) = session {
         let backend = active_agent(spec, fold);
-        let id = fold.accounts.get(backend).cloned().unwrap_or_default();
+        // A login picked for the next turn offers its own models [D226].
+        let picked = (fold.picked.as_ref())
+            .filter(|p| p.backend == backend)
+            .and_then(|p| p.account.clone());
+        let id = picked.or_else(|| fold.accounts.get(backend).cloned());
+        let id = id.unwrap_or_default();
         return Ok(adapters::get(backend)
             .filter(|a| a.accounts().is_some())
             .map_or_else(BTreeMap::new, |_| {

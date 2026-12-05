@@ -111,7 +111,12 @@ pub fn leaving(dir: &Path) -> bool {
     let Some(data) = dir.parent().and_then(Path::parent) else {
         return false;
     };
-    crate::fold(dir, true).is_ok_and(|f| taken(data, &f.fold.accounts))
+    crate::fold(dir, true).is_ok_and(|f| {
+        // The login picked for its next turn too [D226].
+        let picked =
+            (f.fold.picked.as_ref()).and_then(|p| Some((p.backend.clone(), p.account.clone()?)));
+        taken(data, &f.fold.accounts) || picked.is_some_and(|p| taken(data, &BTreeMap::from([p])))
+    })
 }
 
 /// Whether Remove is taking away one of `accounts` (agent → id), which a run is about to use.

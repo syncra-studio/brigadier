@@ -143,6 +143,8 @@ export function useSessionModel(id: string, row: ModelRow | undefined, offline: 
   const [pending, setPending] = useState<{ op: string; choice: ModelChoice; account?: string } | null>(null);
   // Another login whose connections differ, asked about first [D225].
   const [asking, setAsking] = useState<{ account: string; connections: Connections } | null>(null);
+  // The newest login pick's look; an older one's late reply is dropped.
+  const looked = useRef(0);
   const own = useAccounts().agents?.find((each) => each.name === row?.backend && each.accounts);
   const logins = own ? accountChoices(own) : [];
   const [error, setError] = useState<string | null>(null);
@@ -218,12 +220,14 @@ export function useSessionModel(id: string, row: ModelRow | undefined, offline: 
   /** Another login picked: one whose servers and connectors differ asks first, naming them [D225]. */
   const pickLogin = (account: string) => {
     if (!value) return;
+    const mine = ++looked.current;
     if (account === (row?.account ?? "")) return change(value, account);
     run(setArgs(id, value, newId(), account, true)).then((reply) => {
+      if (mine !== looked.current) return;
       const connections = reply.connections as Connections;
       if (connections.gained.length || connections.lost.length) setAsking({ account, connections });
       else change(value, account);
-    }, (cause) => setError(errorText(cause)));
+    }, (cause) => mine === looked.current && setError(errorText(cause)));
   };
   // The chat's own agent's logins, while no other agent is picked; one login, it's only named [D127, D133].
   const switchable = logins.length > 1 && !locked && !(row?.picked && row.picked.backend !== row.backend);

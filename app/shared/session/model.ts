@@ -98,7 +98,9 @@ export const asGroups = (groups: Rust[]): ModelGroup[] =>
 
 /** One Mac's last model list, which names a session's model before its own list comes [D58]. */
 /** A chat's own list: its agent's models on its login, which another login's may not match. */
-export const modelScope = (id: string, row?: { backend?: string; account?: string | null }) => JSON.stringify([id, row?.backend, row?.account]);
+/** A login picked for the next turn has its own list [D226]. */
+export const modelScope = (id: string, row?: { backend?: string; account?: string | null; picked?: { backend: string; account?: string | null } | null }) =>
+  JSON.stringify([id, row?.backend, row?.picked?.backend === row?.backend && row?.picked?.account != null ? row.picked.account : row?.account]);
 
 export function modelState() {
   let lastGroups: ModelGroup[] | null = null;

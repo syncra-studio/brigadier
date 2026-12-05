@@ -349,9 +349,13 @@ fn add(
 /// a login outside the home.
 fn remove(data: &Path, id: &str, check_only: bool) -> io::Result<Value> {
     let (a, id) = find(data, id)?;
+    // On it, or picked for its next turn [D226].
     let on = |s: &String| {
-        core::fold(&core::session_dir(data, s), true)
-            .is_ok_and(|f| f.fold.accounts.get(a.name()) == Some(&id))
+        core::fold(&core::session_dir(data, s), true).is_ok_and(|f| {
+            let picked = f.fold.picked.as_ref().filter(|p| p.backend == a.name());
+            f.fold.accounts.get(a.name()) == Some(&id)
+                || picked.is_some_and(|p| p.account.as_ref() == Some(&id))
+        })
     };
     if check_only {
         let chats = core::ids(data).iter().filter(|s| on(s)).count();
