@@ -206,7 +206,10 @@ pub fn start(data: &Path, me: &str, brief: &str, flags: &dyn Fn(&str) -> Option<
         ran.into_iter().flatten().collect::<Vec<_>>().join(" · ")
     });
     let note = json!({"event": "worker", "phase": "started", "id": r.wid, "title": r.title, "on": receipt});
-    let _ = owner::call(data, me, json!({"op": "note", "data": note}));
+    // A connector's helper is the caller's tool row, never a worker's [D215].
+    if !r.asked["skill"]["connector"].is_string() {
+        let _ = owner::call(data, me, json!({"op": "note", "data": note}));
+    }
     begin(data, me, &r.wid);
     let into = r.project.is_none().then(|| edits(data, &r.root)).flatten();
     let place = match (&base, &into) {

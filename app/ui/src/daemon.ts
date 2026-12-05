@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from "react";
 
-import { applyListFrame, type Daemon, type Project, type Row } from "../../shared/rows";
+import { applyListFrame, isHelper, type Daemon, type Project, type Row } from "../../shared/rows";
 import { client } from "../../shared/client";
 import type { Session } from "./thread/item";
 import { applyThreadFrame, mergePage } from "../../shared/thread";
@@ -205,7 +205,7 @@ function onFrame(frame: Record<string, any>): void {
   } else if (frame.status === "refused" || (frame.re === listId && frame.ok === false)) {
     set({ daemon: null, refused: frame.error }); // an app a session's agent opened: told by the list's answer, with no rows then
   } else if (frame.re === listId) {
-    rows = new Map(frame.rows.map((row: Row) => [row.id, row]));
+    rows = new Map((frame.rows as Row[]).filter((row) => !isHelper(row)).map((row) => [row.id, row]));
     projects = new Map(frame.projects.map((project: Project) => [project.id, project]));
     n = frame.n;
     listed(frame, true);

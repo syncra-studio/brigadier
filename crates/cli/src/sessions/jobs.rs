@@ -170,6 +170,9 @@ pub(crate) fn quit(data: &Path) -> Value {
             {
                 continue;
             }
+            if pass == 0 {
+                workers::skill::close_helpers(data, &id);
+            }
             if let Err(e) = end(data, &id, |_| false) {
                 eprintln!("brigadier quit: what session {id} left running: {e}");
             }

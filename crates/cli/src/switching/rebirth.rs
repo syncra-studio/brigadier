@@ -86,6 +86,8 @@ pub fn run(data: &Path, id: &str) -> io::Result<Value> {
     let Some(why) = core::rebirth::due(&spec, &f) else {
         return Ok(not_due);
     };
+    // A fresh conversation's connector calls start fresh helpers, as its background ones end [D100, D215].
+    crate::workers::skill::close_helpers(data, id);
     // A turn ended done past its line, or one this cut stopped, first writes its summary in the
     // old conversation, once per renewal [D92; rev 3 §2.2].
     let cut = f.cut.as_deref() == last["id"].as_str() && last["outcome"] != "done";
