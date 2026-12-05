@@ -1,5 +1,6 @@
 //! Sending a message to a session's agent, and the one recovery for a turn that didn't finish.
 
+mod applied;
 mod lead;
 mod level;
 pub use level::level;
@@ -9,6 +10,8 @@ pub(crate) use recover::{RECONNECT, RESUME};
 pub use recover::{reconnect, recover, with_back};
 pub use setup::relevel;
 pub mod warm;
+pub(crate) use applied::CONFIRM_WAIT;
+pub use applied::applied;
 use setup::{idle, retuned};
 
 use crate::adapters::{Delivery, Retune};
@@ -16,7 +19,6 @@ use crate::fold::Fold;
 use crate::message::Message;
 use crate::{Spec, adapters, as_run, cli_version};
 use serde_json::{Value, json};
-use std::time::{Duration, Instant};
 use std::{io, thread};
 
 pub type Call<'a> = &'a dyn Fn(Value) -> io::Result<Value>;
@@ -61,6 +63,8 @@ fn sent(
     // Brigadier's renewal right after a turn ended past its line: its own input, never a cut [D10, D76].
     let renew = origin == "renew";
     let origin = if renew { "system" } else { origin };
+    // The hand-off sent alone ahead of a native command (below) [D210].
+    let ahead = renew && cid.starts_with("ho-");
     let (led, night) = lead::led(spec, origin, &msg.agent);
     let text = led.as_deref().unwrap_or(msg.agent.as_str());
     // The user's next turn or Resume, including a resent brief, uses their pick; a message into a
@@ -86,6 +90,41 @@ fn sent(
         && f.turn.is_none()
         && crate::rebirth::lost(spec, f, backend);
     let command = (msg.commands.iter()).any(|c| c["kind"] == "command" && c["instant"] != true);
+    // So a pick's or a lost record's hand-off goes alone first, its reply kept out, and the command
+    // waits in the queue for that turn's end, as any command does [D210, D54, D76].
+    // shortcut: a retry (`retry_of`) still sends the two joined, as no queue keeps its retry; upgrade if one hits it.
+    if command && !renew && retry_of.is_none() && (picking || lost) {
+        // One per transition: a pick after it hands off again under a new id.
+        let first = format!("ho-{}-{cid}", f.generation);
+        let reply = sent(
+            spec,
+            f,
+            child,
+            call,
+            &first,
+            "renew",
+            // No words of the user's in the record; the hand-off knows the command comes next.
+            &Message {
+                agent: msg.agent.clone(),
+                ..Message::default()
+            },
+            backend,
+            None,
+        );
+        // With no hand-off to give, a lost conversation starts fresh from the command, as before.
+        if reply["error"] != "no_handoff" {
+            // Between states for every caller: never steered in, it waits as a command does.
+            // The hand-off's own delivery isn't the command's: refused or not, the command is unsent.
+            let result = match reply["ok"] == true {
+                true => "handed_off",
+                false if reply["result"] == "refused" => "refused",
+                false => "not_logged",
+            };
+            let error = reply["error"].as_str().filter(|_| result != "handed_off");
+            return json!({"ok": false, "result": result, "error": error.unwrap_or("busy"),
+                "message": reply["message"], "handed_off": result == "handed_off"});
+        }
+    }
     // A summary input is past the line by definition: it goes to the old conversation [rev 3 §2.2].
     let reborn = !picking
         && origin != "summary"
@@ -162,8 +201,13 @@ fn sent(
         run.model = Some(p.model.clone());
         run.effort = p.effort.clone();
         run.fast = p.fast;
-        match crate::switch::picked(spec, f, &b, p, text) {
-            Ok((change, sent)) => (Some(change), sent),
+        match crate::switch::picked(spec, f, &b, p, text, ahead) {
+            Ok((mut change, sent)) => {
+                if ahead {
+                    change["quiet"] = true.into(); // a hand-off ahead of a command [D210]
+                }
+                (Some(change), sent)
+            }
             Err(e) => return json!({"ok": false, "result": "refused", "error": e.to_string()}),
         }
     } else if reborn {
@@ -181,19 +225,24 @@ fn sent(
         let reason = if lost && !cut { "lost" } else { why };
         let built = match command {
             true => Err(io::Error::other("a command carries no hand-off")),
-            false => crate::handoff::build(spec, f, reason, &last, a.label(), &b, None, after),
+            false => {
+                crate::handoff::build(spec, f, reason, &last, a.label(), &b, None, after, ahead)
+            }
         };
         match built {
             Ok(seed) => {
-                let sent = match after.is_empty() {
+                let sent = match after.is_empty() || ahead {
                     true => seed,
                     false => format!("{seed}\n\n{after}"),
                 };
                 let mut change = crate::rebirth::record(spec, f, why, &sent);
-                change["quiet"] = (!cut && after.is_empty()).into(); // its reply kept out, as a summary's (proposed) [D76]
+                change["quiet"] = (!cut && (after.is_empty() || ahead)).into(); // its reply kept out, as a summary's (proposed) [D76]
                 (Some(change), sent)
             }
             // With no hand-off, a lost conversation starts fresh, a command whole, and its row says so (D87).
+            Err(_) if lost && ahead => {
+                return json!({"ok": false, "error": "no_handoff"});
+            }
             Err(_) if lost => crate::rebirth::unresumed(spec, f, a.label(), after),
             Err(e) => return json!({"ok": false, "result": "refused", "error": e.to_string()}),
         }
@@ -410,84 +459,6 @@ pub(crate) fn unanswered(e: std::io::Error) -> Value {
     json!({"ok": false, "error": e.to_string(), "answered": false})
 }
 
-/// An input written to an agent that acks is applied only once its reply names the command id
-/// [D222]: delivered on success, refused with the agent's reason on an error, and with its agent
-/// gone, or no reply in time from one not answering, logged, so uncertain and never sent again by
-/// itself. Any other reply is returned as is.
-pub fn applied(dir: &std::path::Path, cid: &str, mut reply: Value) -> Value {
-    if reply["result"] != "sent" {
-        return reply;
-    }
-    let started = Instant::now();
-    let f = crate::fold(dir, true).ok();
-    let wait = (f.and_then(|f| adapters::get(&f.fold.backend)))
-        .map_or(CONFIRM_WAIT, |a| Duration::from_millis(a.confirm_ms()));
-    let (result, error, why) = loop {
-        let f = crate::fold(dir, true).ok();
-        // Given back with a Recover's or a switch's message, that one's reply is its own [D66].
-        let mut cid = cid;
-        for _ in 0..16 {
-            let link = f.as_ref().and_then(|f| f.fold.replies.get(cid));
-            match link
-                .filter(|r| r["how"] == "resent")
-                .and_then(|r| r["as"].as_str())
-            {
-                Some(next) => cid = next,
-                None => break,
-            }
-        }
-        if let Some(r) = f.as_ref().and_then(|f| f.fold.replies.get(cid)) {
-            break match r["error"].as_str() {
-                None => ("delivered", Value::Null, Value::Null),
-                // Settled by a Recover that couldn't tell: not the agent's refusal.
-                Some(_) if !r["how"].is_null() => {
-                    ("logged", "the agent didn't confirm it".into(), Value::Null)
-                }
-                Some(e) => ("refused", "agent".into(), e.into()),
-            };
-        }
-        if let Some(l) = f.as_ref().and_then(|f| f.fold.last.as_ref())
-            && l["cid"] == cid
-            && l["outcome"] == "failed"
-        {
-            break ("logged", "the agent couldn't start".into(), Value::Null);
-        }
-        // Its agent or its host is gone without confirming it: no reply can come now [D66].
-        if let Some(f) = f.as_ref().map(|f| &f.fold)
-            && f.acking.contains_key(cid)
-            && (f.child.as_ref().is_some_and(|c| c.exited)
-                || f.turns()
-                    .any(|t| t.orphaned && t.cid.as_deref() == Some(cid))
-                || !brigadier_frames::lock_held(&dir.join("owner.lock")))
-        {
-            break (
-                "logged",
-                "the agent stopped before confirming it".into(),
-                Value::Null,
-            );
-        }
-        // A turn of its own not begun, its host alive (checked above) and its agent not ended: the
-        // agent's reply settles it, however long its start takes (its servers, a loaded Mac)
-        // [D186]. A steer keeps the clock: one held by a Stop is answered only on Resume.
-        let answering = f.as_ref().is_some_and(|f| {
-            let f = &f.fold;
-            f.acking.contains_key(cid)
-                && f.child.as_ref().is_none_or(|c| !c.exited)
-                && f.turns()
-                    .any(|t| t.cid.as_deref() == Some(cid) && t.delivered.is_none())
-        });
-        if started.elapsed() > wait && !answering {
-            break ("logged", "the agent didn't confirm it".into(), Value::Null);
-        }
-        thread::sleep(Duration::from_millis(50));
-    };
-    reply["ok"] = (result != "refused").into();
-    (reply["result"], reply["error"], reply["why"]) = (result.into(), error, why);
-    reply
-}
-
-/// How long an agent may take to confirm an input or new setup (proposed).
-pub(crate) const CONFIRM_WAIT: Duration = Duration::from_secs(10);
 /// A given setup without its marks: being held or a lead's level changes no model, effort or level
 /// by itself, so it never retunes.
 fn unheld(given: &Value) -> Value {

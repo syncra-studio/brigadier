@@ -462,7 +462,9 @@ fn send(data: &Path, args: &[String]) -> io::Result<Value> {
             false,
         )?,
     };
-    if has(args, "--retry-of") || reply["error"] != "busy: a turn is running" {
+    // A command after a pick's hand-off waits for that turn's end too [D210].
+    let busy = reply["error"] == "busy: a turn is running" || reply["handed_off"] == true;
+    if has(args, "--retry-of") || !busy {
         return Ok(core::applied(&spec.dir, &cid, reply));
     }
     let mut queued = vec!["queue".into(), id.into(), "add".into(), text.into()];

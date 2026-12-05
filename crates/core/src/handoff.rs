@@ -237,6 +237,7 @@ pub fn renewal(spec: &Spec, f: &Fold, why: &str, last: &Value, from: &str) -> io
         crate::rebirth::backend(spec, f),
         None,
         "",
+        false,
     )
 }
 
@@ -244,7 +245,8 @@ pub fn renewal(spec: &Spec, f: &Fold, why: &str, last: &Value, from: &str) -> io
 /// (its last turn was stopped mid-way for a fresh context, or its window filled), limited,
 /// unresumable, picked, switched (picked mid-turn, which it carries on) or forked; `from` names where it came from; `last` is its last turn.
 /// `to` is the agent the fresh conversation runs on, `model` the one picked there if any, and
-/// `pending` what's sent after the hand-off: together they set its room [§2.6].
+/// `pending` what's sent after the hand-off: together they set its room [§2.6]. `ahead`: pending is
+/// a native command that goes as its own input after this one [D210].
 #[allow(clippy::too_many_arguments)]
 pub fn build(
     spec: &Spec,
@@ -255,6 +257,7 @@ pub fn build(
     to: &str,
     model: Option<&str>,
     pending: &str,
+    ahead: bool,
 ) -> io::Result<String> {
     let id = spec.id.as_str();
     // An output's end goes only to the same agent's fresh conversation [D485].
@@ -396,6 +399,8 @@ pub fn build(
             let cut = if cut { " A step it stopped while starting is listed as stopped: redo it if still needed." } else { "" };
             format!("{cause}; nobody refused anything.{cut} Any other that failed is listed as failed, the rest went through. {check} with the next step{asked}; don't redo what's done, nor what an older message asked. A step above that returned output gives its size and reference: take what you need from it, or for a file read only the lines you need, rather than running it again.")
         }
+        // A native command goes alone, after this, or its CLI never runs it [D210].
+        "lost" | "picked" if ahead => "The user's command comes next, as its own message: say only that you're ready for it, and start nothing before it.".into(),
         "rebirth" | "lost" | "picked" | "forked" if !pending.is_empty() => "The new message follows: take it from here.".into(),
         _ if last["outcome"] == "done" => "Your last turn was done. Read what's under \"Must read\" below, then say only that you're ready for the next message.".into(),
         _ if last["began"] == true => "The last turn stopped early. Check the files, carry on from where it stopped, and don't redo anything already done.".into(),

@@ -101,7 +101,9 @@ pub fn switch(
         && last["began"] == false
         && (last_origin == "user" || last_origin.starts_with("peer:"));
     let (origin, text) = if fresh {
-        match crate::handoff::build(spec, f, why, &last, to.from, to.backend, to.model, "") {
+        match crate::handoff::build(
+            spec, f, why, &last, to.from, to.backend, to.model, "", false,
+        ) {
             Ok(t) => ("system", t),
             Err(e) => {
                 return json!({"ok": false, "error": format!("couldn't start the new conversation: {e}")});
@@ -202,6 +204,7 @@ pub fn picked(
     to: &str,
     p: &crate::fold::Picked,
     text: &str,
+    alone: bool,
 ) -> std::io::Result<(Value, String)> {
     let model = &p.model;
     let from = if f.backend.is_empty() {
@@ -219,7 +222,17 @@ pub fn picked(
     };
     // The turn a held renewal serves, not its summary turn.
     let last = (crate::summary::served(f).or(f.last.clone())).unwrap_or_default();
-    let seed = crate::handoff::build(spec, f, why, &last, &from_label, to, Some(model), text)?;
+    let seed = crate::handoff::build(
+        spec,
+        f,
+        why,
+        &last,
+        &from_label,
+        to,
+        Some(model),
+        text,
+        alone,
+    )?;
     let mut switch = json!({"from": {"backend": from, "account": f.accounts.get(from)},
         "to": {"backend": to, "account": f.accounts.get(to).map_or("", String::as_str), "model": model, "name": p.name, "effort": p.effort, "fast": p.fast},
         "auto": false, "fresh": true, "why": "picked", "note": format!("Switched to {to_label} · {}", p.name),
@@ -227,7 +240,8 @@ pub fn picked(
         // Only the reply to a hand-off after a turn ended done is kept out; one that carries on
         // unfinished work owes the user its answer [D76].
         "quiet": text.is_empty() && last["outcome"] == "done"});
-    let sent = match text.is_empty() {
+    // `alone`: the hand-off goes ahead of the user's command, which follows as its own input [D210].
+    let sent = match text.is_empty() || alone {
         true => seed,
         false => format!("{seed}\n\n{text}"),
     };
@@ -245,6 +259,6 @@ pub fn forked(spec: &Spec, f: &Fold, text: &str) -> std::io::Result<String> {
         .map_or("the agent", |a| a.label());
     let last = (f.last.clone()).unwrap_or_else(|| json!({"ts": brigadier_frames::log::now_ms()}));
     let to = crate::rebirth::backend(spec, f);
-    let seed = crate::handoff::build(spec, f, "forked", &last, from, to, None, text)?;
+    let seed = crate::handoff::build(spec, f, "forked", &last, from, to, None, text, false)?;
     Ok(format!("{seed}\n\n{text}"))
 }
