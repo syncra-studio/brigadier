@@ -349,19 +349,24 @@ fn set(data: &Path, args: &[String]) -> io::Result<Value> {
     };
     let model = &model;
     let m = model["id"].as_str().unwrap_or(m);
+    // Another login asked for drops an effort or Fast its model lacks there: the CLI's own [D226].
+    let effort = effort.filter(|e| asked.is_none() || has_effort(model, e));
     // No effort: the CLI's own default.
     if effort.is_some_and(|e| !has_effort(model, e)) {
         return refuse("no_effort", "That effort isn't one this model has.");
     }
     let fast = same && args.iter().any(|a| a == "--fast");
+    let fast = fast && (asked.is_none() || !model["fast"].is_null());
     if fast && model["fast"].is_null() {
         return refuse("no_fast", "This model has no fast tier.");
     }
-    // A look never writes: the chat's own login changes nothing.
+    // A look never writes: the chat's own login changes nothing. It names what the pick would
+    // run, so the confirm shows that [D225].
     if args.iter().any(|a| a == "--look") {
         let none = json!({"gained": [], "lost": []});
         let c = login.map_or(none, |a| crate::mcp::connectors::changes(data, id, b, a));
-        return Ok(json!({"ok": true, "op": op, "connections": c}));
+        let choice = json!({"provider": b, "model": m, "effort": effort, "fast": fast});
+        return Ok(json!({"ok": true, "op": op, "connections": c, "choice": choice}));
     }
     let latest = core::fold(&spec.dir, true)?.fold;
     // `--same`: a phone's unsigned pick, only of the agent and login the session is on now (remote `set`).

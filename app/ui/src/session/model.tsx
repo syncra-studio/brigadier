@@ -142,7 +142,9 @@ export function useSessionModel(id: string, row: ModelRow | undefined, offline: 
   const [listError, setListError] = useState<string | null>(null);
   const [pending, setPending] = useState<{ op: string; choice: ModelChoice; account?: string } | null>(null);
   // Another login whose connections differ, asked about first [D225].
-  const [asking, setAsking] = useState<{ account: string; connections: Connections } | null>(null);
+  const [asking, setAsking] = useState<{ account: string; connections: Connections; choice: ModelChoice } | null>(null);
+  // A login's look on its way: said, so a slow one isn't a lost click.
+  const [checking, setChecking] = useState(false);
   // The newest login pick's look; an older one's late reply is dropped.
   const looked = useRef(0);
   const own = useAccounts().agents?.find((each) => each.name === row?.backend && each.accounts);
@@ -204,6 +206,7 @@ export function useSessionModel(id: string, row: ModelRow | undefined, offline: 
   const change = (choice: ModelChoice, account?: string) => {
     // Any newer pick outdates a look still on its way.
     looked.current++;
+    setChecking(false);
     const op = newId();
     setPending({ op, choice, account });
     setError(null);
@@ -224,12 +227,16 @@ export function useSessionModel(id: string, row: ModelRow | undefined, offline: 
     if (!value) return;
     const mine = ++looked.current;
     if (account === (row?.account ?? "")) return change(value, account);
+    setChecking(true);
     run(setArgs(id, value, newId(), account, true)).then((reply) => {
       if (mine !== looked.current) return;
+      setChecking(false);
+      // What the pick runs there: that login's model, effort and Fast where this one's aren't [D226].
+      const choice = (reply.choice as ModelChoice | undefined) ?? value;
       const connections = reply.connections as Connections;
-      if (connections.gained.length || connections.lost.length) setAsking({ account, connections });
-      else change(value, account);
-    }, (cause) => mine === looked.current && setError(errorText(cause)));
+      if (connections.gained.length || connections.lost.length) setAsking({ account, connections, choice });
+      else change(choice, account);
+    }, (cause) => mine === looked.current && (setChecking(false), setError(errorText(cause))));
   };
   // The chat's own agent's logins, while no other agent is picked; one login, it's only named [D127, D133].
   const switchable = logins.length > 1 && !locked && !(row?.picked && row.picked.backend !== row.backend);
@@ -244,7 +251,7 @@ export function useSessionModel(id: string, row: ModelRow | undefined, offline: 
               connections={asking?.connections}
               onCancel={() => setAsking(null)}
               onConfirm={() => {
-                if (asking && value) change(value, asking.account);
+                if (asking) change(asking.choice, asking.account);
                 setAsking(null);
               }}
             />
@@ -256,6 +263,7 @@ export function useSessionModel(id: string, row: ModelRow | undefined, offline: 
   if (!value) return null;
   return (
     <div className="flex min-w-0 items-center justify-end gap-2">
+      {checking ? <span className="truncate text-sm text-muted-foreground">{MODEL_WORDS.checking}</span> : null}
       {picked && row?.running ? <span className="truncate text-sm text-muted-foreground">{afterTurn(picked.account != null && picked.backend === row.backend ? loginName(picked.account) : (groups?.find((group) => group.provider === picked.backend)?.label ?? picked.backend))}</span> : null}
       <ModelPill groups={groups ?? []} value={value} onChange={(choice) => change(choice)} onSetUp={setSetUp} disabled={disabled} asked={chooseAsked} accountPicker={accountPicker} login={!accountPicker && row?.backend && row.account_label ? { provider: row.backend, name: maskEmails(row.account_label) } : undefined} />
       <SetUpAgentDialog

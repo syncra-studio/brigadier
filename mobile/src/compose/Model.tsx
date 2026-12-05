@@ -111,7 +111,7 @@ export function ModelPill({ id, row, connected, open: opened = false }: { id: st
     void run(setArgs(id, value, op, account, true)).then((reply) => {
       if (mine !== looked.current) return;
       setChecking(false);
-      if (reply.ok) setSwitching({ op, choice: value, account, connections: reply.connections });
+      if (reply.ok) setSwitching({ op, choice: reply.choice ?? value, account, connections: reply.connections });
       else setError(failure(reply));
     });
   };
