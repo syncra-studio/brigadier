@@ -442,11 +442,9 @@ fn main() {
             let mark = Path::new(&home).join("login");
             // Drills: `accounts/fake-login` beside the homes says how the next sign-in goes: `hang`,
             // `fail` (refused), or an email it signs in as (another account picked).
-            let mode = Path::new(&home).parent().map(|p| p.join("fake-login"));
-            let mode = mode
-                .and_then(|m| fs::read_to_string(m).ok())
-                .unwrap_or_default();
-            let mode = mode.trim();
+            let mode = (Path::new(&home).parent())
+                .and_then(|p| fs::read_to_string(p.join("fake-login")).ok());
+            let mode = mode.as_deref().unwrap_or_default().trim();
             if cmd == "login" && mode == "hang" {
                 println!("Finish signing in in your browser.");
                 thread::sleep(Duration::from_secs(600));
