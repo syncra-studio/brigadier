@@ -71,6 +71,13 @@ export function AccountRows({
     if (open) setSigning({ id: open.id, fresh: !open.check.email && open.check.signed_in !== true });
   }, [open?.id]);
   const account = signing ? list?.find((each) => each.id === signing.id) : undefined;
+  // One closed elsewhere (the phone's Stop, which takes a never signed-in account away) lets go here too.
+  const listed = useRef<string | null>(null);
+  if (account) listed.current = account.id;
+  const gone = Boolean(signing && !account && listed.current === signing.id);
+  useEffect(() => {
+    if (gone) setSigning(null);
+  }, [gone]);
   // Until the list has it, the sign-in just asked for.
   const run = signing && (account?.sign_in ?? { id: signInRun(agent.name, signing.id), action: "sign-in", running: true, code: null, signal: null, code_page: null, reason: null });
   // A sign-in that ended well closes by itself.

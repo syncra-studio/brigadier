@@ -348,6 +348,19 @@ fn add(
 /// `check`: only how many chats it ran, for the confirm. A sign-in kind the home keeps apart is
 /// signed out by the CLI itself first; any other is left alone, since signing it out could reach
 /// a login outside the home.
+/// An added account whose sign-in closed before it ever signed in (no email ever read): removed, as
+/// Remove would, so a cancelled or abandoned add leaves no row behind.
+pub(crate) fn drop_unsigned(data: &Path, a: &dyn Adapter, id: &str) {
+    if usage::email(&usage::load(data), a.name(), id).is_some() || external_home(data, id).is_some()
+    {
+        return;
+    }
+    let home = adapters::home_path("").display().to_string();
+    if check(a, data, id, &home)["signed_in"] != true {
+        let _ = remove(data, id, false);
+    }
+}
+
 fn remove(data: &Path, id: &str, check_only: bool) -> io::Result<Value> {
     let (a, id) = find(data, id)?;
     let on = |s: &String| {
