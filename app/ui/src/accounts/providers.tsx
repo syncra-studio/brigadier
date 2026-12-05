@@ -1,4 +1,4 @@
-import { type MouseEvent, useEffect, useState } from "react";
+import { type MouseEvent, useState } from "react";
 
 import { Button } from "../components/button";
 import { ConfirmDialog } from "../components/confirm-dialog";
@@ -33,9 +33,6 @@ export const PROVIDERS_ROWS = {
 /** What turning a switch on, or removing an account, asks first [D51]. */
 export type Ask = { kind: "agents" } | { kind: "remove"; agent: SwitchAgent; account: Account; chats?: number | null };
 
-/** How often the accounts, and so their usage, are read again while Providers is open. */
-const USAGE_MS = 5 * 60_000;
-
 /** An agent's page's route, under Providers. */
 export const agentHref = (name: string) => `#settings/providers/${encodeURIComponent(name)}`;
 
@@ -55,15 +52,7 @@ export function ProvidersPage({ detail }: { detail?: string }) {
   const [busy, setBusy] = useState(false);
   const [rechecking, setRechecking] = useState(false);
 
-  // Opening shows the last check; the agents are checked at launch, on a schedule, after a setup run and on Check again.
-  useEffect(() => {
-    if (!online) return;
-    void loadAccounts();
-    // Usage is read with the accounts: again every few minutes while the page is open.
-    const timer = window.setInterval(() => void loadAccounts(), USAGE_MS);
-    return () => clearInterval(timer);
-  }, [online]);
-
+  // Opening shows what Rust keeps current in the background; only Check again checks now [D213].
   const checkAgain = async () => {
     setRechecking(true);
     await act("check", () => Promise.all([checkAll(), loadAccounts()]));

@@ -14,6 +14,9 @@ use std::io;
 use std::path::Path;
 use std::sync::Mutex;
 
+mod keep;
+pub use keep::pass as keep;
+
 /// A sample older than this says nothing of now (proposed).
 pub(crate) const STALE_MS: u64 = 60 * 60 * 1000;
 
@@ -164,6 +167,16 @@ fn locked(data: &Path) -> io::Result<File> {
     Ok(lock)
 }
 
+/// When the accounts as kept last changed: the newer of `usage.json`'s and `accounts.json`'s
+/// writes, in ms; 0 before either.
+pub fn stamp(data: &Path) -> u64 {
+    let at = |f: &str| {
+        let t = fs::metadata(data.join(f)).and_then(|m| m.modified()).ok()?;
+        Some(t.duration_since(std::time::UNIX_EPOCH).ok()?.as_millis() as u64)
+    };
+    at("usage.json").max(at("accounts.json")).unwrap_or(0)
+}
+
 /// Drops a removed account's entry [C40].
 pub(crate) fn forget(data: &Path, agent: &str, account: &str) -> io::Result<()> {
     let _lock = locked(data)?;
@@ -232,7 +245,7 @@ pub(crate) fn checked(data: &Path, agent: &str, account: &str, c: &Check) {
 /// The UI's limits: `[{name, used, resets}]`, `used` null when unknown.
 pub(crate) fn limits(windows: &[Window]) -> Value {
     (windows.iter())
-        .map(|w| json!({"name": w.name, "used": w.used, "resets": w.resets}))
+        .map(|w| json!({"name": w.name, "used": w.used, "resets": w.resets, "at": w.at}))
         .collect()
 }
 

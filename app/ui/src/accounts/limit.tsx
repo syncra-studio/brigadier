@@ -1,4 +1,4 @@
-import { createContext, type ReactNode, useContext, useEffect, useState } from "react";
+import { createContext, type ReactNode, useContext, useState } from "react";
 
 import { Button } from "../components/button";
 import { ErrorLine } from "../components/error-line";
@@ -6,7 +6,7 @@ import { SwitchDivider } from "../components/thread/cards";
 import { errorText } from "../onboarding/api";
 import type { Reset } from "../sidebar/words";
 import type { Item } from "../thread/item";
-import { loadAccounts, switchSession, useAccounts } from "./api";
+import { switchSession, useAccounts } from "./api";
 import { maskEmails } from "./parts";
 import { agentHref } from "./providers";
 
@@ -28,10 +28,6 @@ export function SwitchRow({ item }: { item: Switch }) {
   const [pending, setPending] = useState<{ account: string | undefined; to: string; auto?: boolean; error?: string } | null>(null);
   // At its limit, or past an automatic switch that couldn't happen (Rust's `failed`): still the user's to move on.
   const live = (item.state === "limit" || item.state === "failed") && session !== null;
-
-  useEffect(() => {
-    if (live && !session.offline) void loadAccounts();
-  }, [live, session?.offline]);
 
   const agent = agents?.find((a) => a.name === item.backend);
   const label = agent?.label ?? item.backend ?? "";

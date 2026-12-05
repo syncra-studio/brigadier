@@ -157,7 +157,15 @@ pub(super) fn serve(
                 let partial = req["partial"] == true;
                 let ready = s.ready && (partial || !s.indexing);
                 if ready {
-                    let _ = out.send(snapshot(&re, s.n, &s.rows, &s.projects, &s.lid, s.indexing));
+                    let _ = out.send(snapshot(
+                        &re,
+                        s.n,
+                        &s.rows,
+                        &s.projects,
+                        &s.lid,
+                        s.indexing,
+                        s.usage,
+                    ));
                 }
                 let waiting = (!ready).then_some(re);
                 s.subs.insert(

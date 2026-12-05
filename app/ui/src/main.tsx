@@ -3,7 +3,7 @@ import { lazy, type ReactNode, Suspense, useEffect, useLayoutEffect, useRef, use
 import { createPortal } from "react-dom";
 import { createRoot } from "react-dom/client";
 
-import { loadAccounts, useFreshAccounts } from "./accounts/api";
+import { readAccounts, useFreshAccounts } from "./accounts/api";
 import { SessionOfThread } from "./accounts/limit";
 import { SidebarProvider } from "./components/sidebar";
 import { WorkingLine } from "./components/thread/work";
@@ -82,7 +82,7 @@ if (window.location.hash.startsWith("#project/")) window.location.hash = "";
 window.addEventListener("hashchange", () => window.location.hash.startsWith("#settings") || localStorage.setItem("route", window.location.hash));
 
 function App() {
-  const { daemon, refused, projects, rows: saved } = useDaemon();
+  const { daemon, refused, projects, rows: saved, usage } = useDaemon();
   const hash = useHash();
   // Where it started: a page entered while it loads is told from one it launched on.
   const [launched] = useState(hash);
@@ -109,13 +109,13 @@ function App() {
   // Loaded at start, so a limit line opens with its last words, not after a reload [D460].
   useEffect(() => {
     if (daemon) {
-      void loadAccounts();
+      void readAccounts();
       loadSettings();
       // Routing's first paint [D321].
       preloadRouting();
     }
   }, [daemon]);
-  useFreshAccounts(saved);
+  useFreshAccounts(usage);
   // Notices and the Dock badge for the app's lifetime [D200, D2012].
   useNotices(open);
   // A window held clear for the first launch's intro (main's intro.ts) shows at once when there's none.

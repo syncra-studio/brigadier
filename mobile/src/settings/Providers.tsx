@@ -12,6 +12,7 @@ import { ProviderMark } from "../compose/KindIcons";
 import { cached as onDevice, keep as cache } from "../cache";
 import { forMac } from "../compose/state";
 import { macNow } from "../link";
+import { computers } from "../mac/mac";
 import { StateDot } from "../StateDot";
 import { Live } from "../kit";
 import { Skeleton } from "../Loader";
@@ -79,25 +80,25 @@ function useAgents(name?: string) {
   const pk = macNow();
   const { run } = forMac(pk);
   const now = useSyncExternalStore(read.subscribe, read.get);
-  const again = () => {
-    reload(run, name, false, pk);
+  // Opening shows what the Mac keeps current, read again each time it says it changed; only the page's refresh checks now [D213].
+  const stamp = useSyncExternalStore(computers.subscribe, computers.get)[pk]?.usage;
+  const again = (cached = false) => {
+    reload(run, name, cached, pk);
     if (keptOf(pk)) return;
     const keepReply = keepSettings(pk);
     void run(["settings"]).then((reply) => keepReply(reply) && !reply.ok && keep(pk, { ...read.get(), error: reply.message ?? reply.error }));
   };
-  useEffect(again, [name, pk]);
-  // As the desktop's page: read again every five minutes while it's open, for the usage.
+  useEffect(() => again(true), [name, pk]);
   useEffect(() => {
-    const every = setInterval(() => reload(run, name, false, pk), 5 * 60_000);
-    return () => clearInterval(every);
-  }, [name, pk]);
+    if (stamp !== undefined) reload(run, name, true, pk);
+  }, [stamp]);
   const running = (now.agents ?? []).some((each) => each.setup?.running) || now.accounts.some((each) => each.accounts?.list.some((account) => account.sign_in?.running));
   useEffect(() => {
     if (!running) return;
     const again = setInterval(() => reload(run, name, false, pk), RECHECK_MS);
     return () => clearInterval(again);
   }, [running, name, pk]);
-  return { ...now, reload: again };
+  return { ...now, reload: () => again() };
 }
 
 export function Providers({ go }: { go: Go }) {

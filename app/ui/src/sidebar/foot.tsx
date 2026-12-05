@@ -18,9 +18,10 @@ import { BarChart, ChevronRight, Lightbulb, Settings, ThumbMixed } from "../icon
 import { openFeedback } from "../feedback/dialog";
 import { keysOf } from "../shortcuts";
 import { UpdatesRow } from "./updates";
-import { type Limit, type SwitchAgent, loadAccounts, useAccounts } from "../accounts/api";
+import { type Limit, type SwitchAgent, useAccounts } from "../accounts/api";
 import { agentHref } from "../accounts/providers";
 import { Share, countdown, tightest } from "../accounts/usage";
+import { readAgo } from "../../../shared/accounts";
 import { Button } from "../components/button";
 import { ProviderMark } from "../components/composer/model-picker";
 import { stateOf } from "../onboarding/agents";
@@ -160,10 +161,7 @@ function UsageMenu() {
   return (
     <Popover
       open={open}
-      onOpenChange={(next) => {
-        setOpen(next);
-        if (next) void loadAccounts();
-      }}
+      onOpenChange={setOpen}
     >
       <PopoverTrigger
         render={
@@ -201,7 +199,7 @@ function UsageMenu() {
                 <ProviderMark mark={mark} className="size-icon-md" />
                 <span className="truncate">{label}</span>
                 <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
-                  {[limit.used >= 100 ? "At limit" : limit.name, limit.resets !== null && `resets in ${countdown(limit.resets, now)}`].filter(Boolean).join(" · ")}
+                  {[limit.used >= 100 ? "At limit" : limit.name, readAgo(limit, now) ?? (limit.resets !== null && `resets in ${countdown(limit.resets, now)}`)].filter(Boolean).join(" · ")}
                 </span>
                 <Share limit={limit} />
               </button>

@@ -1,0 +1,100 @@
+//! The daemon keeps every account's check current, so Providers, the sidebar's Usage and the
+//! picker read `usage.json` at once and are right when they do [D213]. An account is checked again
+//! once its last check is old (`IN_USE` for the one new work starts on, which the sidebar shows,
+//! `OTHER` for the rest), a turn on it ended since, or one of its windows reset since: use spent
+//! outside Brigadier (the CLI in a terminal) has no event, so only a check finds it.
+
+use super::{key, load};
+use crate::{accounts, settings};
+use brigadier_core::adapters;
+use brigadier_frames::log::now_ms;
+use serde_json::Value;
+use std::collections::{BTreeMap, HashMap};
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::thread;
+
+/// How old a check may get before the keeper takes it again (proposed).
+const IN_USE: u64 = 60 * 1000;
+const OTHER: u64 = 5 * 60 * 1000;
+
+/// One keeper at a time.
+static BUSY: AtomicBool = AtomicBool::new(false);
+/// When the keeper last checked each account, kept or not: a check that fails isn't asked again
+/// at every pass.
+static TRIED: Mutex<BTreeMap<String, u64>> = Mutex::new(BTreeMap::new());
+
+/// Starts a keeper off the pass for the accounts due a check, unless one still runs.
+pub fn pass(data: &Path, rows: &BTreeMap<String, Value>) {
+    if BUSY.swap(true, Ordering::AcqRel) {
+        return;
+    }
+    let due = due(data, rows, now_ms());
+    if due.is_empty() {
+        BUSY.store(false, Ordering::Release);
+        return;
+    }
+    let data: PathBuf = data.into();
+    thread::spawn(move || {
+        let home = adapters::home_path("").display().to_string();
+        thread::scope(|s| {
+            for (agent, id) in &due {
+                let (data, home) = (&data, &home);
+                s.spawn(move || {
+                    if let Ok(a) = accounts::agent(agent) {
+                        accounts::check(a, data, id, home);
+                    }
+                });
+            }
+        });
+        BUSY.store(false, Ordering::Release);
+    });
+}
+
+/// Each enabled, installed agent's accounts that are due, marked tried now.
+fn due(data: &Path, rows: &BTreeMap<String, Value>, now: u64) -> Vec<(String, String)> {
+    let (kept, list) = (load(data), accounts::load(data));
+    // The last turn end on each account.
+    let mut ended: HashMap<String, u64> = HashMap::new();
+    for row in rows.values() {
+        let (agent, id) = (
+            row["backend"].as_str().unwrap_or(""),
+            row["account"].as_str().unwrap_or(""),
+        );
+        let at = ended.entry(key(agent, id)).or_default();
+        *at = (*at).max(row["finished"].as_u64().unwrap_or(0));
+    }
+    let mut tried = TRIED.lock().unwrap();
+    let mut due = vec![];
+    for a in accounts::agents().filter(|a| a.exe().is_some() && settings::enabled(data, a.name())) {
+        let ids = match a.accounts() {
+            Some(_) => accounts::accounts_of(&list, a.name())
+                .into_iter()
+                .map(|(id, _)| id)
+                .collect(),
+            None => vec![String::new()],
+        };
+        for id in ids {
+            let every = match list["use"][a.name()].as_str().unwrap_or("") == id {
+                true => IN_USE,
+                false => OTHER,
+            };
+            let k = key(a.name(), &id);
+            let e = &kept[&k];
+            let last =
+                (e["usable_at"].as_u64().unwrap_or(0)).max(tried.get(&k).copied().unwrap_or(0));
+            let reset = (e["windows"].as_array().into_iter().flatten())
+                .filter_map(|w| w["resets"].as_u64())
+                .any(|r| r > last && r <= now);
+            if now.saturating_sub(last) >= every
+                || ended.get(&k).is_some_and(|&t| t > last)
+                || reset
+            {
+                tried.insert(k, now);
+                due.push((a.name().to_string(), id));
+            }
+        }
+    }
+    due
+}
