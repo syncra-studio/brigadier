@@ -135,7 +135,8 @@ fn servers(data: &Path, me: &str) -> (Vec<Value>, PathBuf) {
     // The caller as it runs: its account, which its saved spec doesn't hold.
     let run = spec.as_ref().and_then(|s| {
         let f = core::fold(&s.dir, true).ok()?.fold;
-        Some(core::as_run(s, &f, &s.backend, None))
+        let agent = crate::models::next_agent(s, &f).to_string();
+        Some(core::as_run(s, &f, &agent, None))
     });
     for a in adapters::all() {
         // The caller's own agent on an added account: that account's config, as it would load it.

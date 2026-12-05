@@ -301,6 +301,13 @@ fn make(data: &Path, pid: &str, r: &Record) -> io::Result<()> {
     let dir = core::session_dir(data, &r.wid);
     let cwd = match &r.project {
         Some(_) => core::worktrees::path(data, &r.wid),
+        // A connector call's server is read where `brigadier mcp` listed it: the project's root,
+        // not a worktree's, whose own entry in Claude's config is another [D209].
+        None if r.asked["skill"]["connector"].is_string() => (core::library::scope(&parent)
+            .and_then(|p| core::projects::get(data, p).ok()))
+        .filter(|p| p.trusted == Some(true))
+        .map_or_else(|| parent.cwd.clone(), |p| p.folder)
+        .into(),
         None if r.asked["skill"].is_object() => parent.cwd.clone().into(),
         None => dir.join("scratch"),
     };

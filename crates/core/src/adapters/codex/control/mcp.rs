@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 /// Its MCP servers in the folder's `.codex/config.toml` and its home's, read only, each as the
 /// relay takes it [D100], and those of the plugins on in them, each with the file or plugin it
 /// comes from [D565].
-// shortcut: `env_vars` and `bearer_token_env_var` aren't passed; upgrade with the library (4.12).
+// shortcut: `env_vars` isn't passed (the relay fills `bearer_token_env_var`, `mcp/reach.rs`); upgrade with the library (4.12).
 pub(super) fn read(data: &Path, home: &Path, folder: Option<&Path>) -> Vec<Value> {
     let mut all = vec![];
     for (doc, file) in docs(data, home, folder) {

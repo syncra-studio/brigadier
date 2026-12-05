@@ -168,10 +168,22 @@ fn library(spec: &Spec, open: &mut Value) -> Value {
         .into_iter())
     .filter(|i| i["kind"] == "server" && i["sign_in"] == "cli")
     .collect();
-    let own: Vec<Value> = (servers(spec).into_iter())
+    let all = servers(spec);
+    let own: Vec<Value> = (all.iter())
         .filter(|s| !theirs.iter().any(|i| crate::library::same(s, i)))
+        .cloned()
         .collect();
     naked(&mut config, &own);
+    // One added by hand with no copy of Codex's own: Codex signs in to it at its url, as before.
+    for i in theirs
+        .iter()
+        .filter(|i| !all.iter().any(|s| crate::library::same(s, i)))
+    {
+        if let Some(url) = i["url"].as_str() {
+            let name = crate::library::named(i["name"].as_str().unwrap_or(""));
+            config[format!("mcp_servers.{name}.url")] = url.into();
+        }
+    }
     if let Some(kit) = kit {
         open["skillRoots"] = json!([kit.skills]);
     }
