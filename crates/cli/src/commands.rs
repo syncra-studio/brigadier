@@ -237,9 +237,16 @@ pub(crate) fn others_own(
         .commands
         .get(me)
         .and_then(Value::as_array)
-        .filter(|l| !l.is_empty())
+        .filter(|l| !l.is_empty() && login.is_none())
         .cloned())
-    .or_else(|| adapters::get(me).map(|a| listed(data, a, project, Some(&cwd), Some(&run))));
+    .or_else(|| {
+        // A picked login's own home, past the running login's and the project's kept lists [D226].
+        let a = adapters::get(me)?;
+        Some(match login {
+            Some(_) => a.fixed_commands(Some(&cwd), Some(&run)),
+            None => listed(data, a, project, Some(&cwd), Some(&run)),
+        })
+    });
     // The library's skills on for the project are the chat's own too, listed by its CLI or not yet.
     let library = core::library::on_for(data, project);
     if mine.is_none_or(|l| has(&l))

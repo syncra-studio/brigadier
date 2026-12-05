@@ -8,6 +8,7 @@ import { forMac, newId } from "../../compose/state";
 import { ProviderMark } from "../../compose/KindIcons";
 import { shownStream } from "../../link";
 import { failure } from "../../../../app/shared/session/run";
+import { MODEL_WORDS } from "../../../../app/shared/session/composer";
 import type { Draft } from "../../../../app/shared/draft";
 import { store } from "../../../../app/shared/store";
 import { refusal } from "../../powers/powers";
@@ -120,6 +121,8 @@ export function SwitchRow({ item: change }: { item: Switch }) {
 function SwitchPast({ id, change, agents }: { id: string; change: Switch; agents: SwitchAgent[] | null }) {
   const [ask, setAsk] = useState<{ to: string; args: string[]; connections?: Connections } | null>(null);
   const looked = useRef(0);
+  // A tap's look on its way: said, and the links wait, so a slow link isn't a lost tap.
+  const [checking, setChecking] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const agent = agents?.find((each) => each.name === change.backend);
   const others = (agent?.accounts?.list ?? []).filter((each) => each.id !== (change.account ?? "") && each.check.signed_in === true && each.check.kept_apart !== false);
@@ -133,15 +136,22 @@ function SwitchPast({ id, change, agents }: { id: string; change: Switch; agents
     // Only the newest tap's look counts; an older one's late reply is dropped.
     const mine = ++looked.current;
     if (!link.args.includes("--account")) return setAsk(link);
-    void forMac().run([...link.args, "--look"]).then((reply) => mine === looked.current && (reply.ok ? setAsk({ ...link, connections: reply.connections }) : setError(refusal(reply))));
+    setChecking(true);
+    void forMac().run([...link.args, "--look"]).then((reply) => {
+      if (mine !== looked.current) return;
+      setChecking(false);
+      if (reply.ok) setAsk({ ...link, connections: reply.connections });
+      else setError(refusal(reply));
+    });
   };
   const differ = gainsLoses(ask?.connections);
   if (!agents || !change.backend) return null;
   return (
     <>
       {links.map((link) => (
-        <DialogButton key={link.to} title={link.to} variant="link-blue" size="inline" onPress={() => open(link)} />
+        <DialogButton key={link.to} title={link.to} variant="link-blue" size="inline" disabled={checking} onPress={() => open(link)} />
       ))}
+      {checking ? <Live>{MODEL_WORDS.checking}</Live> : null}
       {error ? <Text style={[s.row, { color: color.destructive }]}>{error}</Text> : null}
       {ask ? <Confirm title={`${ask.to}?`} body={`This chat goes on past its limit as shown.${differ ? ` Its connections differ: there the chat ${differ}.` : ""}`} confirm="Switch" shown={ask.to.replace(/^Switch to /, "")} args={ask.args} onDone={(reply) => (setAsk(null), setError(reply && !reply.ok ? refusal(reply) : null))} /> : null}
     </>
