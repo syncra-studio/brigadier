@@ -80,6 +80,13 @@ pub(super) fn open_helper(
     if !on(data) {
         return Err(io::Error::other(verbs::OFF));
     }
+    // A helper signed by a team takes only a daemon that team signed (its `ours`), so one started
+    // by a dev build would refuse it and never connect.
+    if crate::download::TEAM.is_none() && crate::download::team(app).is_some() {
+        return Err(io::Error::other(
+            "Brigadier Computer Use works only with a Brigadier signed by the same developer, and this build isn't. Use the released app, or sign this build's brigadierd with that Developer ID.",
+        ));
+    }
     end_helpers(data);
     *lock(&HUB.launched) = Some(Instant::now());
     *lock(&LAST_ASK) = ask.map(String::from);
