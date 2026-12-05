@@ -64,6 +64,8 @@ export function ModelPill({ id, row, connected, open: opened = false }: { id: st
   const [switching, setSwitching] = useState<{ op: string; choice: ModelChoice; account?: string; connections?: Connections } | null>(null);
   // The chat's agent's logins on the Mac, read as the sheet opens [D226].
   const [accounts, setAccounts] = useState<SwitchAgent[] | null>(null);
+  // A login's look on its way: said, so a slow one isn't a lost tap.
+  const [checking, setChecking] = useState(false);
   useEffect(() => {
     if (!connected) return;
     let live = true;
@@ -105,14 +107,17 @@ export function ModelPill({ id, row, connected, open: opened = false }: { id: st
     const op = newId();
     const mine = ++looked.current;
     setOpen(false);
+    setChecking(true);
     void run(setArgs(id, value, op, account, true)).then((reply) => {
       if (mine !== looked.current) return;
+      setChecking(false);
       if (reply.ok) setSwitching({ op, choice: value, account, connections: reply.connections });
       else setError(failure(reply));
     });
   };
   const change = (choice: ModelChoice) => {
     looked.current++;
+    setChecking(false);
     const op = newId();
     if (choice.provider !== row?.backend) return (setOpen(false), setSwitching({ op, choice }));
     setPending({ op, choice });
@@ -141,6 +146,7 @@ export function ModelPill({ id, row, connected, open: opened = false }: { id: st
     <>
       {connected && !ownGroups && !error ? <Spinning words="Loading models…" /> : null}
       {error ? <Text style={st.error} numberOfLines={2}>{error}</Text> : null}
+      {checking ? <Text style={st.muted} numberOfLines={1}>{MODEL_WORDS.checking}</Text> : null}
       {picked && row?.running ? <Text style={st.muted} numberOfLines={1}>{afterTurn(picked.account != null && picked.backend === row.backend ? loginName(picked.account) : (groups?.find((group) => group.provider === picked.backend)?.label ?? picked.backend))}</Text> : null}
       <Pill label={`Model: ${modelName}${fast ? ", Fast" : ""}${effort ? `, ${effort}` : ""}`} open={open} disabled={!connected || !ownGroups || Boolean(row?.worker)} onPress={show} style={st.pill}>
         <ProviderMark mark={groups?.find((group) => group.provider === value.provider)?.mark} />

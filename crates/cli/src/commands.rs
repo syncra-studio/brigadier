@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 
 pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
     let owner = arg(args, 1)?;
-    let mut picked = false;
+    let (mut picked, mut login_picked) = (false, false);
     let (backend, project, listed, run, keep) = if owner == HOME_DRAFT {
         let backend = flag(args, "--backend").unwrap_or_default().to_string();
         (
@@ -41,7 +41,8 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
             .cloned()
             .filter(|_| login.is_none());
         // A picked agent isn't running yet: this list isn't the one kept for the project.
-        picked = backend != core::rebirth::backend(&spec, &f.fold) || login.is_some();
+        login_picked = login.is_some();
+        picked = backend != core::rebirth::backend(&spec, &f.fold) || login_picked;
         if let (Some(list), Some(a)) = (
             listed.as_mut().and_then(Value::as_array_mut),
             adapters::get(&backend),
@@ -59,7 +60,8 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
             !spec.naked && !picked,
         )
     };
-    let at = kept(data, &backend, project.as_deref());
+    // The project's kept list is the running login's: another login picked reads its own [D226].
+    let at = kept(data, &backend, project.as_deref()).filter(|_| !login_picked);
     let mut commands = match (listed, &at) {
         (Some(list), Some(at)) if keep => {
             // shortcut: written as it's asked for; a list no composer asks for stays stale until one does.

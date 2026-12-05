@@ -135,6 +135,8 @@ export const QUEUE_WORDS = {
 export const MODEL_WORDS = {
   title: "Model",
   account: "Account",
+  /** While another login's connections are read, before its "Switch to X?" [D225]. */
+  checking: "Checking its connections…",
   noneListed: "No models listed yet",
   noEfforts: "No effort levels",
   search: "Search all models",
