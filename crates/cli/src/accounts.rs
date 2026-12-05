@@ -348,24 +348,34 @@ fn add(
 /// `check`: only how many chats it ran, for the confirm. A sign-in kind the home keeps apart is
 /// signed out by the CLI itself first; any other is left alone, since signing it out could reach
 /// a login outside the home.
-/// An added account once its sign-in closed: removed, as Remove would, if it never signed in (no
-/// email ever read), so a cancelled or abandoned add leaves no row behind; or if it signed in as an
-/// account added before it (same email and org), with the note saying so [D218, D221].
-pub(crate) fn settle(data: &Path, a: &dyn Adapter, id: &str) -> Option<&'static str> {
+/// An added account once its sign-in closed: removed, as Remove would, if its check says signed out
+/// and it never signed in, so a cancelled or abandoned add leaves no row behind; or if it signed in
+/// as a signed-in account added before it (same email and org), with the note saying so [D218,
+/// D221]. A removal refused or failed is the caller's error.
+pub(crate) fn settle(data: &Path, a: &dyn Adapter, id: &str) -> io::Result<Option<&'static str>> {
     if external_home(data, id).is_some() {
-        return None;
+        return Ok(None);
     }
     // Signed in before (one from before `ever` was kept has an email or a usable word).
     let e = &usage::load(data)[usage::key(a.name(), id)];
     let known = e["ever"] == true || e["email"].is_string() || e["usable"] == true;
     let home = adapters::home_path("").display().to_string();
     let c = check(a, data, id, &home);
+    let take = |note| match remove(data, id, false)? {
+        v if v["ok"] == true => Ok(note),
+        v => Err(io::Error::other(
+            v["message"]
+                .as_str()
+                .unwrap_or("It couldn't be removed.")
+                .to_string(),
+        )),
+    };
     if c["signed_in"] != true {
         // Only a check that says signed out: one that failed or timed out may hide a good login.
-        if !known && c["signed_in"] == false {
-            let _ = remove(data, id, false);
-        }
-        return None;
+        return match !known && c["signed_in"] == false {
+            true => take(None),
+            false => Ok(None),
+        };
     }
     let who = |c: &Value| (c["email"].as_str().map(str::to_lowercase), c["org"].clone());
     let me = who(&c);
@@ -373,9 +383,17 @@ pub(crate) fn settle(data: &Path, a: &dyn Adapter, id: &str) -> Option<&'static 
     let mut before = (accounts_of(&list, a.name()).into_iter().map(|(x, _)| x))
         .take_while(|x| x != id)
         .filter(|x| !x.is_empty() && external_home(data, x).is_none());
-    let twin = me.0.is_some() && before.any(|x| who(&usage::last_check(data, a.name(), &x)) == me);
-    (twin && remove(data, id, false).is_ok_and(|v| v["ok"] == true))
-        .then_some("That account is already added.")
+    // A twin signed out keeps this one: it's the login that works.
+    let twin = me.0.is_some()
+        && before.any(|x| {
+            let t = usage::last_check(data, a.name(), &x);
+            t["signed_in"] == true && who(&t) == me
+        });
+    if twin {
+        take(Some("That account is already added."))
+    } else {
+        Ok(None)
+    }
 }
 
 fn remove(data: &Path, id: &str, check_only: bool) -> io::Result<Value> {

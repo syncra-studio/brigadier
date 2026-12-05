@@ -11,6 +11,7 @@ use brigadier_core::adapters;
 use brigadier_frames::log::now_ms;
 use serde_json::Value;
 use std::collections::{BTreeMap, HashMap};
+use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -25,6 +26,20 @@ static BUSY: AtomicBool = AtomicBool::new(false);
 /// When the keeper last checked each account, kept or not: a check that fails isn't asked again
 /// at every pass.
 static TRIED: Mutex<BTreeMap<String, u64>> = Mutex::new(BTreeMap::new());
+/// What the keeper does for an agent.
+enum Job {
+    /// Its card checked again.
+    Card,
+    /// An account checked again.
+    Check(String),
+    /// An account's sign-in that ended well but no screen closed (the phone shows none once it
+    /// has): closed and the account settled, as the desktop's close would [D221].
+    Settle(String),
+}
+
+/// How long an ended sign-in waits for a screen to close it (and show its note) first.
+const UNCLOSED: u64 = 30 * 1000;
+
 /// When the keeper last checked each agent's card.
 static CARDS: Mutex<BTreeMap<String, u64>> = Mutex::new(BTreeMap::new());
 
@@ -49,8 +64,15 @@ pub fn pass(data: &Path, rows: &BTreeMap<String, Value>) {
                         return;
                     };
                     match id {
-                        Some(id) => drop(accounts::check(a, data, id, &home.display().to_string())),
-                        None => drop(crate::setup::agents(data, home, vec![a], false)),
+                        Job::Check(id) => {
+                            drop(accounts::check(a, data, id, &home.display().to_string()))
+                        }
+                        Job::Card => drop(crate::setup::agents(data, home, vec![a], false)),
+                        Job::Settle(id) => {
+                            if crate::setup::close(data, &accounts::sign_in_id(agent, id)).is_ok() {
+                                drop(accounts::settle(data, a, id));
+                            }
+                        }
                     }
                 });
             }
@@ -59,9 +81,9 @@ pub fn pass(data: &Path, rows: &BTreeMap<String, Value>) {
     });
 }
 
-/// Each enabled agent's card and installed agent's accounts that are due, marked tried now; `None`
-/// for its card.
-fn due(data: &Path, rows: &BTreeMap<String, Value>, now: u64) -> Vec<(String, Option<String>)> {
+/// Each enabled agent's card and installed agent's accounts that are due, marked tried now, and its
+/// sign-ins ended well but left unclosed.
+fn due(data: &Path, rows: &BTreeMap<String, Value>, now: u64) -> Vec<(String, Job)> {
     let (kept, list) = (load(data), accounts::load(data));
     // The last turn end on each account.
     let mut ended: HashMap<String, u64> = HashMap::new();
@@ -79,7 +101,7 @@ fn due(data: &Path, rows: &BTreeMap<String, Value>, now: u64) -> Vec<(String, Op
         // A card is checked installed or not, so one removed or installed outside Brigadier shows.
         if now.saturating_sub(cards.get(a.name()).copied().unwrap_or(0)) >= OTHER {
             cards.insert(a.name().to_string(), now);
-            due.push((a.name().to_string(), None));
+            due.push((a.name().to_string(), Job::Card));
         }
         if a.exe().is_none() {
             continue;
@@ -111,9 +133,29 @@ fn due(data: &Path, rows: &BTreeMap<String, Value>, now: u64) -> Vec<(String, Op
                 || reset
             {
                 tried.insert(k, now);
-                due.push((a.name().to_string(), Some(id)));
+                due.push((a.name().to_string(), Job::Check(id.clone())));
+            }
+            if !id.is_empty() && unclosed(data, a, &id, now) {
+                due.push((a.name().to_string(), Job::Settle(id)));
             }
         }
     }
     due
+}
+
+/// Whether an account's sign-in ended well over `UNCLOSED` ago and is still open.
+fn unclosed(data: &Path, a: &dyn adapters::Adapter, id: &str, now: u64) -> bool {
+    let run = accounts::sign_in_id(a.name(), id);
+    let log = brigadier_core::session_dir(data, &run).join("log");
+    let Some(at) = fs::metadata(&log).and_then(|m| m.modified()).ok() else {
+        return false;
+    };
+    let at = at
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as u64);
+    if now.saturating_sub(at) < UNCLOSED {
+        return false;
+    }
+    let state = crate::setup::run_state(data, &run, Some(a));
+    state["running"] == false && state["code"] == 0
 }
