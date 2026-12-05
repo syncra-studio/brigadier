@@ -152,7 +152,8 @@ fn servers(data: &Path, me: &str) -> (Vec<Value>, PathBuf) {
                 // sign-in only it holds, legacy SSE, a `${VAR}` it expands. No agent loads it
                 // itself any more [D209].
                 let ours = crate::signin::signed_in(data, str(&x["key"]));
-                if x["url"].is_string() && x["sign_in"] == "brigadier" && ours {
+                if x["url"].is_string() && x["sign_in"] == "brigadier" && ours && s["type"] != "sse"
+                {
                     continue;
                 }
                 let theirs = x["url"].is_string() && !x["sign_in"].is_null()

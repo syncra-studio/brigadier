@@ -22,10 +22,9 @@ pub(super) fn runs(data: &Path, spec: Option<&core::Spec>) -> [Option<core::Spec
     let mut run = core::as_run(s, &f, &agent, None);
     run.backend = agent;
     let id = crate::routing::account_for(data, s, &f, connector::AGENT);
-    [
-        Some(run),
-        Some(core::as_run(s, &f, connector::AGENT, Some(&id))),
-    ]
+    let mut child = core::as_run(s, &f, connector::AGENT, Some(&id));
+    child.backend = connector::AGENT.into();
+    [Some(run), Some(child)]
 }
 
 /// Agent `a`'s servers as the account it runs on here has them: an added one's config as it
