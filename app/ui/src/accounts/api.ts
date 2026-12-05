@@ -1,6 +1,7 @@
 import { useEffect, useSyncExternalStore } from "react";
 
 import type { Account, SwitchAgent } from "../../../shared/accounts";
+import type { Connections } from "../../../shared/words";
 import { showToast } from "../components/toast";
 import { errorText, readAgents, run } from "../onboarding/api";
 
@@ -219,3 +220,6 @@ export const removeAccount = (id: string) =>
  */
 export const switchSession = (session: string, account?: string, auto = false) =>
   run(["switch", session, ...(account === undefined ? [] : ["--account", account]), ...(auto ? ["--auto"] : [])]);
+/** What a switch to `account` of `agent` would gain and lose of the session's connections, nothing moved [D225]. */
+export const lookSwitch = (session: string, account: string, agent: string) =>
+  run(["switch", session, "--account", account, "--agent", agent, "--look"]).then((reply) => reply.connections as Connections);

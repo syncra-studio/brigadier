@@ -58,6 +58,25 @@ pub(crate) fn label(data: &Path, v: &Value, a: &dyn Adapter, id: &str) -> String
     format!("{name} ({})", a.label())
 }
 
+/// `switch <session> [--account A] [--auto] [--agent B] [--retry]`; with `--look` it moves nothing
+/// and says which servers and connectors login A of agent B gains and loses, for the user's yes
+/// first [D225].
+pub fn cli(data: &Path, id: &str, args: &[String]) -> io::Result<Value> {
+    let (pick, agent) = (flag(args, "--account"), flag(args, "--agent"));
+    if crate::has(args, "--look") {
+        let (Some(a), Some(b)) = (pick, agent) else {
+            return Err(io::Error::other(
+                "usage: brigadier switch <session> --account A --agent B --look",
+            ));
+        };
+        return Ok(
+            json!({"ok": true, "connections": crate::mcp::connectors::changes(data, id, b, a)}),
+        );
+    }
+    let auto = crate::has(args, "--auto");
+    switch_session(data, id, pick, auto, agent, crate::has(args, "--retry"))
+}
+
 /// Switches a session at its limit [D51]: to the account the user picked (`--account`, "" for the
 /// computer's login), or, with `--auto`, to the one the settings allow, if any. A refused resume
 /// starts a new conversation with a hand-off on the same account (D90 Q4).
@@ -319,14 +338,12 @@ fn attempt(
         ms,
         connections: Value::Null,
     };
-    // An automatic move goes on by itself and then says which connections changed with it; none
-    // changed, nothing [D225]. Read before it moves, while the chat is on the login it leaves.
-    if auto {
-        let c = crate::mcp::connectors::changes(data, id, to.name(), &account);
-        let some = |k: &str| c[k].as_array().is_some_and(|l| !l.is_empty());
-        if some("gained") || some("lost") {
-            target.connections = c;
-        }
+    // The move then says which connections changed with it, an automatic one's only word of them,
+    // a picked one's after its yes; none changed, nothing [D225]. Read while still on the login it leaves.
+    let c = crate::mcp::connectors::changes(data, id, to.name(), &account);
+    let some = |k: &str| c[k].as_array().is_some_and(|l| !l.is_empty());
+    if some("gained") || some("lost") {
+        target.connections = c;
     }
     let (_fence, again) = match fenced(data, &spec, id, &ping)? {
         Ok(fenced) => fenced,

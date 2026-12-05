@@ -174,14 +174,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
         ("reconnect", Some(id)) => {
             switching::reconnect::run(data, id, args.iter().any(|a| a == "--now"))
         }
-        ("switch", Some(id)) => switching::switch_session(
-            data,
-            id,
-            flag(args, "--account"),
-            args.iter().any(|a| a == "--auto"),
-            flag(args, "--agent"),
-            args.iter().any(|a| a == "--retry"),
-        ),
+        ("switch", Some(id)) => switching::cli(data, id, args),
         _ => Err(io::Error::other(crate::USAGE)),
     }
 }
