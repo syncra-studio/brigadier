@@ -440,8 +440,24 @@ fn main() {
                 process::exit(1);
             };
             let mark = Path::new(&home).join("login");
+            // Drills: `accounts/fake-login` beside the homes says how the next sign-in goes: `hang`,
+            // `fail` (refused), or an email it signs in as (another account picked).
+            let mode = Path::new(&home).parent().map(|p| p.join("fake-login"));
+            let mode = mode
+                .and_then(|m| fs::read_to_string(m).ok())
+                .unwrap_or_default();
+            let mode = mode.trim();
+            if cmd == "login" && mode == "hang" {
+                println!("Finish signing in in your browser.");
+                thread::sleep(Duration::from_secs(600));
+                process::exit(1);
+            }
+            if cmd == "login" && mode == "fail" {
+                eprintln!("login: the fake vendor refused the sign-in");
+                process::exit(1);
+            }
             let done = if cmd == "login" {
-                fs::write(&mark, "fake\n")
+                fs::write(&mark, if mode.contains('@') { mode } else { "fake" })
             } else {
                 fs::remove_file(&mark)
             };

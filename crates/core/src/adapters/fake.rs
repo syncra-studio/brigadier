@@ -64,10 +64,17 @@ impl Adapter for Fake {
             // Who each signed-in account is, named by its home, for the accounts' demo.
             who: Who {
                 email: signed_in.then(|| match &spec.account {
-                    Some((_, home)) => format!(
-                        "{}@example.com",
-                        home.file_name().unwrap_or_default().display()
-                    ),
+                    // The email its sign-in picked, else one named by its home.
+                    Some((_, home)) => std::fs::read_to_string(home.join("login"))
+                        .ok()
+                        .filter(|e| e.contains('@'))
+                        .map(|e| e.trim().to_string())
+                        .unwrap_or_else(|| {
+                            format!(
+                                "{}@example.com",
+                                home.file_name().unwrap_or_default().display()
+                            )
+                        }),
                     None => "you@example.com".into(),
                 }),
                 plan: signed_in.then(|| "pro".into()),

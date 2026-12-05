@@ -63,6 +63,13 @@ export function AccountRows({
       void loadAccounts(agent.name);
     };
   }, [watching, online]);
+  // A sign-in still open once the page was left or the app restarted is picked up again, its line and Cancel back;
+  // an account never signed in (no email ever read) is a new one, which Cancel removes.
+  const closing = useRef<string | null>(null);
+  const open = signing ? undefined : list?.find((each) => each.sign_in && each.id !== closing.current);
+  useEffect(() => {
+    if (open) setSigning({ id: open.id, fresh: !open.check.email && open.check.signed_in !== true });
+  }, [open?.id]);
   const account = signing ? list?.find((each) => each.id === signing.id) : undefined;
   // Until the list has it, the sign-in just asked for.
   const run = signing && (account?.sign_in ?? { id: signInRun(agent.name, signing.id), action: "sign-in", running: true, code: null, signal: null, code_page: null, reason: null });
@@ -76,11 +83,13 @@ export function AccountRows({
   const finish = (ending: { id: string; fresh: boolean }) =>
     act(ending.id, async () => {
       setLeaving(ending.fresh ? ending.id : null);
+      closing.current = ending.id;
       setSigning(null);
       try {
         await closeSignIn(agent.name, ending.id);
         if (ending.fresh && (await signedOut(agent.name, ending.id))) await removeAccount(ending.id);
       } finally {
+        closing.current = null;
         setLeaving(null);
       }
     });

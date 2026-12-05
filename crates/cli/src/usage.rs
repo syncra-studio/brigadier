@@ -128,7 +128,10 @@ fn record(
     let entry = &mut v[key(agent, account)];
     if let Some((signed_in, email, usable)) = who {
         entry["signed_in"] = signed_in.into();
-        entry["email"] = email.into();
+        // A login gone (expired, revoked) keeps who it was, so its row still says which to sign in again.
+        if email.is_some() {
+            entry["email"] = email.into();
+        }
         entry["usable"] = usable.into();
         // When it was read: an old word is unknown to placement, which checks again [C97].
         entry["usable_at"] = at.into();
@@ -228,6 +231,9 @@ pub(crate) fn last_check(data: &Path, agent: &str, account: &str) -> Value {
 pub(crate) fn with_known(data: &Path, agent: &str, account: &str, mut c: Value) -> Value {
     if c["signed_in"] == false {
         c["usage"] = Value::Null;
+        if c["email"].is_null() {
+            c["email"] = load(data)[key(agent, account)]["email"].clone();
+        }
         return c;
     }
     let known: Vec<_> = (of(data, agent, account).into_iter())
