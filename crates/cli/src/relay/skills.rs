@@ -78,7 +78,9 @@ pub(crate) fn all(data: &Path, me: &str) -> (Vec<Value>, Hidden) {
             let own = json!({"kind": k["kind"], "path": k["path"]});
             match all.iter_mut().find(|x| x["name"] == k["name"]) {
                 Some(x) => {
-                    x["on"].as_array_mut().map(|on| on.push(a.name().into()));
+                    if let Some(on) = x["on"].as_array_mut() {
+                        on.push(a.name().into());
+                    }
                     x["by"][a.name()] = own;
                     if x["path"].is_null() {
                         x["path"] = k["path"].take();

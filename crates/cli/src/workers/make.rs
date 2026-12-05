@@ -22,7 +22,6 @@ use std::thread;
 static MAKING: Mutex<Option<HashSet<String>>> = Mutex::new(None);
 
 /// How deep workers may start workers of their own; a worker at this depth can't [D2026, D3038].
-
 /// `brigadier start --job J "<brief>" [--agent A] [--model M] [--effort E] [--title T]`, for session `me`'s
 /// agent: reserves the worker under its family's lock and answers at once [D3000]; the worker is
 /// made and launched off this call.
