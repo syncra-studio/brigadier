@@ -338,7 +338,7 @@ fn add(
         v["accounts"]
             .as_array_mut()
             .unwrap()
-            .push(json!({"id": id, "agent": a.name(), "name": name}));
+            .push(json!({"id": id, "agent": a.name(), "name": name, "new": true}));
         save(data, &v)?;
     }
     let run = sign_in_id(a.name(), &id);
@@ -360,9 +360,11 @@ pub(crate) fn settle(data: &Path, a: &dyn Adapter, id: &str) -> io::Result<Optio
     if external_home(data, id).is_some() {
         return Ok(None);
     }
-    // Signed in before (one from before `ever` was kept has an email or a usable word).
-    let e = &usage::load(data)[usage::key(a.name(), id)];
-    let known = e["ever"] == true || e["email"].is_string() || e["usable"] == true;
+    // Only an add made since `new` was kept can be abandoned: an older account's signed-out check may
+    // have wiped who it was, so it's kept.
+    let new = (load(data)["accounts"].as_array().into_iter().flatten())
+        .any(|e| e["id"] == id && e["new"] == true);
+    let known = !new || usage::load(data)[usage::key(a.name(), id)]["ever"] == true;
     let home = adapters::home_path("").display().to_string();
     let c = check(a, data, id, &home);
     let take = |note| match remove(data, id, false)? {
@@ -390,12 +392,9 @@ pub(crate) fn settle(data: &Path, a: &dyn Adapter, id: &str) -> io::Result<Optio
     // A twin signed out keeps this one: it's the login that works; checked now, not as last kept.
     let twin = me.0.is_some()
         && before.any(|x| {
-            // Its last known identity picks it; only its check now decides.
-            let now = || check(a, data, &x, &home);
-            who(&usage::last_check(data, a.name(), &x)) == me && {
-                let t = now();
-                t["signed_in"] == true && who(&t) == me
-            }
+            // Its check now, not its last kept identity: a login changed since may be this one.
+            let t = check(a, data, &x, &home);
+            t["signed_in"] == true && who(&t) == me
         });
     if !twin {
         return Ok(None);
