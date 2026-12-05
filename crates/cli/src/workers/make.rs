@@ -301,7 +301,7 @@ fn make(data: &Path, pid: &str, r: &Record) -> io::Result<()> {
     let dir = core::session_dir(data, &r.wid);
     let cwd = match &r.project {
         Some(_) => core::worktrees::path(data, &r.wid),
-        None if r.asked["skill"].is_object() => super::skill::cwd(data, &parent, r).into(),
+        None if r.asked["skill"].is_object() => parent.cwd.clone().into(),
         None => dir.join("scratch"),
     };
     // Under the family's lock, so a lead's level change can't fall between its read and the write [D91].
