@@ -9,7 +9,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { ChevronDown, ChevronRight, DotsHorizontal, Eye, EyeOff, Plus, Spinner } from "../icons";
 import type { useAgentSetup } from "../onboarding/agents";
 import type { Agent } from "../onboarding/api";
-import { type Account, type SwitchAgent, addAccount, closeSignIn, linkAccount, loadAccounts, readAccounts, removeAccount, renameAccount, signIn, signInRun, signedOut, startOn } from "./api";
+import { type Account, type SwitchAgent, addAccount, closeSignIn, linkAccount, loadAccounts, readAccounts, renameAccount, signIn, signInRun, startOn } from "./api";
 import { ROW_LINE, ROW_TITLE, SetupLine, hasEmail, maskEmails, planName, useFailed } from "./parts";
 import { LimitLine, TightestUsage, tightest } from "./usage";
 import { OWN_LOGIN, PROFILE_UNAVAILABLE } from "../../../shared/accounts";
@@ -93,8 +93,8 @@ export function AccountRows({
       closing.current = ending.id;
       setSigning(null);
       try {
+        // Rust takes a never signed-in one away as it closes [D218].
         await closeSignIn(agent.name, ending.id);
-        if (ending.fresh && (await signedOut(agent.name, ending.id))) await removeAccount(ending.id);
       } finally {
         closing.current = null;
         setLeaving(null);

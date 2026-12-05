@@ -355,11 +355,14 @@ pub(crate) fn settle(data: &Path, a: &dyn Adapter, id: &str) -> Option<&'static 
     if external_home(data, id).is_some() {
         return None;
     }
-    let known = usage::email(&usage::load(data), a.name(), id).is_some();
+    // Signed in before (one from before `ever` was kept has an email or a usable word).
+    let e = &usage::load(data)[usage::key(a.name(), id)];
+    let known = e["ever"] == true || e["email"].is_string() || e["usable"] == true;
     let home = adapters::home_path("").display().to_string();
     let c = check(a, data, id, &home);
     if c["signed_in"] != true {
-        if !known {
+        // Only a check that says signed out: one that failed or timed out may hide a good login.
+        if !known && c["signed_in"] == false {
             let _ = remove(data, id, false);
         }
         return None;

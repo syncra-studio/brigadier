@@ -36,7 +36,7 @@ pub(crate) struct Window {
     pub at: u64,
 }
 
-fn key(agent: &str, account: &str) -> String {
+pub(crate) fn key(agent: &str, account: &str) -> String {
     format!("{agent}/{account}")
 }
 
@@ -131,6 +131,10 @@ fn record(
         // A login gone (expired, revoked) keeps who it was, so its row still says which to sign in again.
         if email.is_some() {
             entry["email"] = email.into();
+        }
+        // Signed in once: a later Cancel of its sign-in never takes it for an abandoned add.
+        if signed_in == Some(true) {
+            entry["ever"] = true.into();
         }
         entry["usable"] = usable.into();
         // When it was read: an old word is unknown to placement, which checks again [C97].
@@ -272,7 +276,11 @@ pub(crate) fn of_agent(data: &Path, agent: &str) -> Value {
     // The computer's login signed in to an account also added: one entry, the added one's.
     let own = email("");
     let twin = |id: &str| {
-        id.is_empty() && own.is_some() && rows.iter().any(|(x, _)| !x.is_empty() && email(x) == own)
+        id.is_empty()
+            && own.is_some()
+            && (rows.iter()).any(|(x, _)| {
+                !x.is_empty() && email(x) == own && v[key(agent, x)]["signed_in"] == true
+            })
     };
     let found: Vec<Value> = (rows.iter())
         .filter(|(id, _)| v[key(agent, id)]["signed_in"] == true && !twin(id))

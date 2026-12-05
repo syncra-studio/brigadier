@@ -197,12 +197,6 @@ export const closeSignIn = (agent: string, id: string) =>
     return readAccounts();
   });
 
-/** Whether an account's agent, checked again first, says it isn't signed in; an error or no word is no such word. */
-export async function signedOut(agent: string, id: string): Promise<boolean> {
-  await loadAccounts(agent);
-  return state.agents?.find((each) => each.name === agent)?.accounts?.list.find((account) => account.id === id)?.check.signed_in === false;
-}
-
 /** How many chats ran on an account, which go on with this computer's login once it's removed [C40]. */
 export const accountChats = (id: string) => run(["accounts", "remove", id, "--check"]).then((reply) => (reply.chats as number) ?? 0);
 
