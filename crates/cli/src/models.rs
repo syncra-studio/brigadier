@@ -328,13 +328,26 @@ fn set(data: &Path, args: &[String]) -> io::Result<Value> {
             &format!("{} isn't set up.", g["label"].as_str().unwrap_or(b)),
         );
     }
-    let models = g["models"].as_array().cloned().unwrap_or_default();
-    // Another login without this model takes its first, at that one's own effort [D226].
-    let (model, effort, same) = match models.iter().find(|x| x["id"] == m) {
-        Some(x) => (x, effort, true),
-        None if login.is_some() && !models.is_empty() => (&models[0], None, false),
-        None => return refuse("no_model", "That model isn't available here."),
+    // A login asked for that lacks this model (picked, or back to the chat's own): back, the one
+    // the chat runs there; else the first the routing rules allow; at its own effort [D226, D376].
+    let fallback = || {
+        let mut gs = [g.clone()];
+        crate::routing::picks(data, &mut gs);
+        let allowed = gs[0]["models"].as_array().cloned().unwrap_or_default();
+        let back = f.models.get(b).cloned().or(spec.model.clone());
+        let back = back.filter(|_| asked == Some(own) && login.is_none());
+        (back.and_then(|n| allowed.iter().find(|x| x["id"] == n.as_str()).cloned()))
+            .or_else(|| allowed.first().cloned())
     };
+    let found = (g["models"].as_array().into_iter().flatten()).find(|x| x["id"] == m);
+    let (model, effort, same) = match found.cloned() {
+        Some(x) => (x, effort, true),
+        None => match fallback().filter(|_| asked.is_some()) {
+            Some(x) => (x, None, false),
+            None => return refuse("no_model", "That model isn't available here."),
+        },
+    };
+    let model = &model;
     let m = model["id"].as_str().unwrap_or(m);
     // No effort: the CLI's own default.
     if effort.is_some_and(|e| !has_effort(model, e)) {

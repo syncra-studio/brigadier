@@ -79,6 +79,8 @@ export function ModelPill({ id, row, connected, open: opened = false }: { id: st
   const value = pending?.choice ?? choiceOf(row);
   // The chat's /model, /effort or /fast opens the sheet where it can open; registered before any return, as hooks must be.
   const opener = useRef<(() => void) | null>(null);
+  // The newest pick's look; an older one's late reply is dropped.
+  const looked = useRef(0);
   useEffect(() => {
     const off = askModel.subscribe(() => opener.current?.());
     return () => void off();
@@ -101,13 +103,16 @@ export function ModelPill({ id, row, connected, open: opened = false }: { id: st
   /** Another login of the chat's agent: what its connections change, then "Switch to X?" signed, as another agent [D225, D226]. */
   const pickLogin = (account: string) => {
     const op = newId();
+    const mine = ++looked.current;
     setOpen(false);
     void run(setArgs(id, value, op, account, true)).then((reply) => {
+      if (mine !== looked.current) return;
       if (reply.ok) setSwitching({ op, choice: value, account, connections: reply.connections });
       else setError(failure(reply));
     });
   };
   const change = (choice: ModelChoice) => {
+    looked.current++;
     const op = newId();
     if (choice.provider !== row?.backend) return (setOpen(false), setSwitching({ op, choice }));
     setPending({ op, choice });
