@@ -40,8 +40,12 @@ jobs:
           NUMBER: ${{ github.event.issue.number || github.event.pull_request.number || inputs.number }}
         run: |
           [[ "$NUMBER" =~ ^[0-9]+$ ]]
+          # Text from strangers drives the model [D155]: it reads only this checkout, and reaches
+          # GitHub only through scripts/triage, tied to $REPO/$NUMBER on github.com.
           claude -p "$(cat .github/triage-prompt.txt)
 
           Repository: $REPO. Number: $NUMBER." \
-            --model claude-sonnet-5-5 --max-turns 20 \
-            --allowedTools "Read,Grep,Glob,Bash(gh issue view:*),Bash(gh pr view:*),Bash(gh pr diff:*),Bash(gh label list:*),Bash(scripts/triage:*),Bash(./scripts/triage:*)"
+            --model claude-sonnet-5-5 --max-turns 20 --permission-mode dontAsk \
+            --settings '{"permissions":{"blockReadsOutsideWorkingDirectories":true}}' \
+            --allowedTools "Read(./**),Grep(./**),Glob(./**),Bash(scripts/triage:*),Bash(./scripts/triage:*)" \
+            --disallowedTools "Read(//proc/**),Read(//sys/**),Read(//dev/**),Read(//etc/**)"
