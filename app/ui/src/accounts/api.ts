@@ -1,6 +1,7 @@
 import { useEffect, useSyncExternalStore } from "react";
 
 import type { Account, SwitchAgent } from "../../../shared/accounts";
+import { showToast } from "../components/toast";
 import { errorText, readAgents, run } from "../onboarding/api";
 
 export type { Account, Limit, SwitchAgent } from "../../../shared/accounts";
@@ -189,7 +190,12 @@ export async function signIn(agent: string, id: string): Promise<void> {
   void readAccounts();
 }
 
-export const closeSignIn = (agent: string, id: string) => run(["setup", agent, "close", "--account", id]).then(() => readAccounts());
+/** Ends an account's sign-in; Rust takes the account away if it never signed in or is one already added, and says so. */
+export const closeSignIn = (agent: string, id: string) =>
+  run(["setup", agent, "close", "--account", id]).then((reply) => {
+    if (typeof reply.note === "string") showToast(reply.note);
+    return readAccounts();
+  });
 
 /** Whether an account's agent, checked again first, says it isn't signed in; an error or no word is no such word. */
 export async function signedOut(agent: string, id: string): Promise<boolean> {

@@ -3,7 +3,7 @@
 // gives one, to finish on any device; else its code page and a field for the code it shows; else, as it runs in a
 // terminal or browser on the Mac, "Finish on your Mac". Cancel, Try again, and a code sent, each signed.
 import { useState } from "react";
-import { Linking, Text, View } from "react-native";
+import { Alert, Linking, Text, View } from "react-native";
 import { type Agent, type Run, runFailure, setupWords } from "../../../app/shared/accounts";
 import { CopyButton, DialogButton } from "../Button";
 import { Input } from "../kit";
@@ -24,7 +24,7 @@ export function SetupBlock({ agent, run, account, changes, onRetry, onChanged }:
   if (!run || (!run.running && !problem)) return <ErrorLine error={changes.failed[key]} xs />;
   const signIn = run.action === "sign-in";
   const cancel = () =>
-    changes.ask(key, { title: `Stop this on your computer?`, body: `${agent.label}'s ${signIn ? "sign-in" : run.action} on your computer stops.`, shown: setupWords(run, agent.label), args: closeArgs(agent.name, account) }, onChanged);
+    changes.ask(key, { title: `Stop this on your computer?`, body: `${agent.label}'s ${signIn ? "sign-in" : run.action} on your computer stops.`, shown: setupWords(run, agent.label), args: closeArgs(agent.name, account) }, (reply) => (typeof reply.note === "string" && Alert.alert(reply.note), onChanged()));
   const send = () =>
     changes.ask(key, { title: `Send this code to your computer?`, body: `It is typed into ${agent.label}'s sign-in there.`, shown: code.trim(), args: ["setup", agent.name, "code", code.trim(), ...(account ? ["--account", account] : [])] }, () => (setCode(""), onChanged()));
   const page = run.code_page;

@@ -348,17 +348,31 @@ fn add(
 /// `check`: only how many chats it ran, for the confirm. A sign-in kind the home keeps apart is
 /// signed out by the CLI itself first; any other is left alone, since signing it out could reach
 /// a login outside the home.
-/// An added account whose sign-in closed before it ever signed in (no email ever read): removed, as
-/// Remove would, so a cancelled or abandoned add leaves no row behind.
-pub(crate) fn drop_unsigned(data: &Path, a: &dyn Adapter, id: &str) {
-    if usage::email(&usage::load(data), a.name(), id).is_some() || external_home(data, id).is_some()
-    {
-        return;
+/// An added account once its sign-in closed: removed, as Remove would, if it never signed in (no
+/// email ever read), so a cancelled or abandoned add leaves no row behind; or if it signed in as an
+/// account added before it (same email and org), with the note saying so [D218, D221].
+pub(crate) fn settle(data: &Path, a: &dyn Adapter, id: &str) -> Option<&'static str> {
+    if external_home(data, id).is_some() {
+        return None;
     }
+    let known = usage::email(&usage::load(data), a.name(), id).is_some();
     let home = adapters::home_path("").display().to_string();
-    if check(a, data, id, &home)["signed_in"] != true {
-        let _ = remove(data, id, false);
+    let c = check(a, data, id, &home);
+    if c["signed_in"] != true {
+        if !known {
+            let _ = remove(data, id, false);
+        }
+        return None;
     }
+    let who = |c: &Value| (c["email"].as_str().map(str::to_lowercase), c["org"].clone());
+    let me = who(&c);
+    let list = load(data);
+    let mut before = (accounts_of(&list, a.name()).into_iter().map(|(x, _)| x))
+        .take_while(|x| x != id)
+        .filter(|x| !x.is_empty() && external_home(data, x).is_none());
+    let twin = me.0.is_some() && before.any(|x| who(&usage::last_check(data, a.name(), &x)) == me);
+    (twin && remove(data, id, false).is_ok_and(|v| v["ok"] == true))
+        .then_some("That account is already added.")
 }
 
 fn remove(data: &Path, id: &str, check_only: bool) -> io::Result<Value> {

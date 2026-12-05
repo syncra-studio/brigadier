@@ -67,12 +67,9 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
             match args.get(2).map(String::as_str) {
                 Some("close") => {
                     close(data, &id)?;
-                    // An account added here that never signed in goes with its sign-in, whichever
-                    // screen closed it, or one cancelled on the phone stays as a dead row [D218].
-                    if let Some(acc) = &account {
-                        crate::accounts::drop_unsigned(data, a, acc);
-                    }
-                    Ok(json!({"ok": true}))
+                    // Settled whichever screen closed it [D218, D221].
+                    let note = account.and_then(|acc| crate::accounts::settle(data, a, &acc));
+                    Ok(json!({"ok": true, "note": note}))
                 }
                 // `setup <agent> code <code>`: a code pasted from its sign-in's code page.
                 Some("code") => send_code(data, a, &id, args.get(3).map_or("", String::as_str)),
