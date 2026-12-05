@@ -9,9 +9,7 @@ use brigadier_core::{self as core};
 use brigadier_frames::log;
 use serde_json::{Value, json};
 use std::collections::HashSet;
-use std::fs;
-use std::io;
-use std::path::Path;
+use std::{fs, io, path::Path};
 
 fn git_lines(dir: &str, args: &[&str], most: usize) -> Vec<String> {
     let out = git(dir, args).unwrap_or_default();
@@ -414,9 +412,11 @@ pub(in crate::workers) fn write_as(
         how: how.into(),
         text,
         at: log::now_ms(),
-        // A stopped task's result never wakes the parent: it goes with its next turn [D314].
+        // A stopped task's result never wakes the parent: it goes with its next turn [D314]. A
+        // connector's helper's is never sent: its caller reads its log [D215].
         state: match how {
             _ if direct => "quiet",
+            _ if crate::workers::skill::helper_of(data, &l.parent, wid) => "taken",
             _ if review::ours(l) => "review",
             "stopped" => "held",
             _ => "written",

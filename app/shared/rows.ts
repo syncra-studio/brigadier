@@ -191,8 +191,8 @@ export const baseBranches = (info: RepoInfo) => [...info.branches].sort((a, b) =
 export type Hit = { id: string; snippet: string; at: [number, number][] };
 
 /** A list push put into the rows and projects held, by id. */
-/** A connector's helper: its caller's tool row, never a worker or a chat of its own [D215]. */
-export const isHelper = (row: Row): boolean => Boolean((row as { worker?: { connector?: boolean } }).worker?.connector);
+/** A connector's helper: its caller's tool row, never a worker or a chat of its own [D215]; shown while a card in it waits on the user. */
+export const isHelper = (row: Row): boolean => Boolean((row as { worker?: { connector?: boolean } }).worker?.connector) && row.mark !== "needs";
 
 export function applyListFrame(frame: Record<string, any>, rows: Map<string, Row>, projects: Map<string, Project>): void {
   for (const row of frame.rows as Row[]) {

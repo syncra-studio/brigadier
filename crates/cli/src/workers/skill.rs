@@ -178,7 +178,12 @@ fn helper(data: &Path, me: &str, server: &str) -> Option<String> {
     (records(data, me).into_iter())
         .filter(|r| r.asked["skill"]["connector"] == server && r.state == "started")
         .filter(|r| r.asked["skill"]["retired"] != true)
-        .filter(|r| r.account.as_deref().unwrap_or("") == account)
+        // Its live account, which a switch at a limit moves, not the one it started on.
+        .filter(|r| {
+            let now = brigadier_core::fold(&brigadier_core::session_dir(data, &r.wid), true);
+            let now = now.ok().and_then(|f| f.fold.accounts.get(AGENT).cloned());
+            now.or_else(|| r.account.clone()).unwrap_or_default() == account
+        })
         .filter(|r| {
             link(data, &r.wid).is_some_and(|l| {
                 let bad = ["stopped", "failed", "refused", "limit", "context"];
