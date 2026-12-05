@@ -63,6 +63,31 @@ fn read(path: &Path) -> Value {
     serde_json::from_slice(&std::fs::read(path).unwrap_or_default()).unwrap_or_default()
 }
 
+/// Whether it bills an API key: the computer's login last checked as one, by the catalogue or
+/// Accounts (an added account is a Claude account), the user's key helper (carried at launch), or
+/// the project's helper or `env` key. A doubt leaves it untagged, slower but never refused.
+pub fn api_key(spec: &Spec) -> bool {
+    let cwd = Path::new(&spec.cwd);
+    let data = crate::data_of(spec);
+    let checked = crate::checked::kept_on(&data, "claude", Some(""), cwd).unwrap_or_default();
+    let kept = &read(&data.join("usage.json"))["claude/"]["check"];
+    if spec.account.is_none() && (checked["how"] == "API key" || kept["how"] == "API key") {
+        return true;
+    }
+    // Its local file is at the main checkout's root, the starting folder's still read too
+    // (code.claude.com/docs/en/settings).
+    let root = crate::projects::root(cwd).map(|r| r.join(".claude/settings.local.json"));
+    let project = cwd.join(".claude");
+    let files = [
+        project.join("settings.json"),
+        project.join("settings.local.json"),
+    ];
+    let set = |v: &Value| v.as_str().is_some_and(|v| !v.is_empty());
+    let keyed = |s: Value| set(&s["apiKeyHelper"]) || set(&s["env"]["ANTHROPIC_API_KEY"]);
+    set(&read(&cli_home(spec, ".claude", "settings.json"))["apiKeyHelper"])
+        || files.into_iter().chain(root).any(|f| keyed(read(&f)))
+}
+
 /// Whether Claude Code has plugin `key` installed, at home or for a project [D608].
 pub fn has_plugin(key: &str) -> bool {
     let installed = read(&home_path(".claude/plugins/installed_plugins.json"));

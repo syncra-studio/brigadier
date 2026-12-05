@@ -97,18 +97,27 @@ pub fn naked(argv: &mut Vec<String>) {
     argv.extend(flags.into_iter().chain(more).map(String::from));
 }
 
-/// Claude's tag for its caller. Untagged, `-p` is sdk-cli, whose 5-hour limit drains about twice as
-/// fast; tagged `brigadier`, Claude 2.1.332 also loads its Artifact tools on every request (about
-/// 15k tokens) and turns MCP Tasks off, so it waits for the owner [beat-competitors D28, D53].
+/// Claude's tag for its caller [D235]. Untagged, `-p` is `sdk-cli`, whose 5-hour limit drains about
+/// twice as fast as the terminal's; tagged `brigadier`, at the terminal's rate (Claude Code 2.1.337).
+/// It is undocumented, so the documented app name goes with it, which only names it in the
+/// User-Agent. MCP Tasks fail under either, as untagged.
 pub const ENTRYPOINT: &str = "CLAUDE_CODE_ENTRYPOINT";
-/// Set in the login shell, or the daemon's env that shell inherits, it turns the tag on.
+/// `0` or `off` in the login shell, or the daemon's env that shell inherits, takes the tag off.
 pub const SWITCH: &str = "BRIGADIER_ENTRYPOINT";
 
-/// A `claude` process's env, tagged when the switch is on; an inherited tag (`cli`) never passes.
+/// A `claude` process's env, tagged unless the switch is off; an inherited tag never passes.
 pub fn env(spec: &Spec, exe: &Path) -> Vec<(String, String)> {
     let mut env = super::super::base_env(spec, exe, &[]);
-    if super::super::setup::login().vars.contains_key(SWITCH) {
+    let app = format!("brigadier/{}", env!("CARGO_PKG_VERSION"));
+    env.push(("CLAUDE_AGENT_SDK_CLIENT_APP".into(), app));
+    let login = super::super::setup::login();
+    let off = (login.vars.get(SWITCH)).is_some_and(|v| matches!(v.as_str(), "0" | "off"));
+    // An API key's subscriber credits refuse a tag Claude doesn't know [D235].
+    if !off && !super::mcp::api_key(spec) {
         env.push((ENTRYPOINT.into(), "brigadier".into()));
+        // Tagged, it loads its Artifact tools and SendFeedback on every request: about 14k tokens.
+        env.push(("CLAUDE_CODE_DISABLE_ARTIFACT".into(), "1".into()));
+        env.push(("CLAUDE_CODE_SEND_FEEDBACK".into(), "0".into()));
     }
     env
 }

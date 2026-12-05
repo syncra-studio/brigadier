@@ -35,7 +35,7 @@ impl Adapter for Claude {
         "Claude Code"
     }
 
-    /// The tag's switch, read from the login shell.
+    /// The tag's off switch, read from the login shell.
     fn keys(&self) -> Vec<String> {
         vec![control::SWITCH.into()]
     }
