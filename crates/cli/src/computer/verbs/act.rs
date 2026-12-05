@@ -192,8 +192,8 @@ const NO_DROP: &str = "No drag-and-drop session started, so nothing was dropped.
 pub(super) const UNSEEN: &str = "no change seen.";
 
 /// Keys that move only the caret or the selection, arrows, select-all and the text fields' ctrl
-/// keys: a read may show nothing of one even when it lands, so it's never sent again in front,
-/// where it would move twice [D241].
+/// keys, or toggle the format of what's typed next (cmd+b/i/u at a caret): a read may show nothing
+/// of one even when it lands, so it's never sent again in front, where it would act twice [D241].
 pub(super) fn caret(keys: &str) -> bool {
     let parts: Vec<String> = keys.split('+').map(|k| k.trim().to_lowercase()).collect();
     let Some((last, mods)) = parts.split_last() else {
@@ -206,7 +206,7 @@ pub(super) fn caret(keys: &str) -> bool {
     ]
     .contains(&last.as_str())
         || (ctrl && ["a", "b", "e", "f", "n", "p", "v"].contains(&last.as_str()))
-        || (cmd && last == "a")
+        || (cmd && ["a", "b", "i", "u"].contains(&last.as_str()))
 }
 
 /// What sits on control [n]'s centre when it isn't [n] itself: a dialog or a banner over it.
