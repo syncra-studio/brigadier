@@ -336,7 +336,7 @@ fn compose_on(
             serde_json::json!({"id": id, "name": name, "mime": mime(&path), "bytes": bytes, "pasted": pasted(&id)})
         })
         .collect();
-    let commands = chips::commands(spec, &parts)?;
+    let commands = chips::commands(spec, &parts, backend)?;
     parts["files"] = files.into();
     Ok(Message {
         text: text.into(),

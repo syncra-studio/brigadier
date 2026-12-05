@@ -23,6 +23,7 @@ fn kept(data: &Path, backend: &str, project: Option<&str>) -> Option<PathBuf> {
 
 pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
     let owner = arg(args, 1)?;
+    let mut picked = false;
     let (backend, project, listed, run, keep) = if owner == HOME_DRAFT {
         let backend = flag(args, "--backend").unwrap_or_default().to_string();
         (
@@ -35,13 +36,12 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
     } else {
         let spec = core::load(data, owner)?;
         let f = core::fold(&spec.dir, true)?;
-        // The agent the session runs on now, after any switch; the spec's before the first turn.
-        let backend = match f.fold.backend.as_str() {
-            "" => spec.backend.clone(),
-            b => b.to_string(),
-        };
+        // The agent its next turn goes to: one picked, else the one it runs on now [D90, D210].
+        let backend = core::rebirth::next(&spec, &f.fold).to_string();
         let run = core::as_run(&spec, &f.fold, &backend, None);
         let mut listed = f.fold.commands.get(&backend).cloned();
+        // A picked agent isn't running yet: this list isn't the one kept for the project.
+        picked = backend != core::rebirth::backend(&spec, &f.fold);
         if let (Some(list), Some(a)) = (
             listed.as_mut().and_then(Value::as_array_mut),
             adapters::get(&backend),
@@ -51,7 +51,13 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
         // An empty list reads the kept one, and only a lead's is kept for the project: a worker's
         // would wipe what Home shows [D60].
         let listed = listed.filter(|l| l.as_array().is_some_and(|l| !l.is_empty()));
-        (backend, spec.project, listed, Some(run), !spec.naked)
+        (
+            backend,
+            spec.project,
+            listed,
+            Some(run),
+            !spec.naked && !picked,
+        )
     };
     let at = kept(data, &backend, project.as_deref());
     let mut commands = match (listed, &at) {
@@ -83,6 +89,10 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
                 json!(fixed.unwrap_or_default())
             }),
     };
+    // Nor is it running yet: its instant ones (compact) have no conversation to act on [D210].
+    if let Some(l) = commands.as_array_mut().filter(|_| picked) {
+        l.retain(|c| c["instant"] != true);
+    }
     // The user's skills removed or not on for the project, whichever agent lists them; Brigadier's
     // own controls, whose CLI text never goes; servers, which are `/mcp`'s, not rows [D54].
     let hidden = core::library::hidden(data, project.as_deref());

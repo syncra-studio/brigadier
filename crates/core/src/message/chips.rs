@@ -41,7 +41,8 @@ pub(super) fn native(part: &Value) -> bool {
 /// Each command chip the message sends natively, as its agent last listed it, so its adapter can
 /// send it in the agent's own form: the first, then any later skill (one command a message) [D54];
 /// one not listed keeps its name, kind and file (a `skill run` child's, listed later) [D60].
-pub(super) fn commands(spec: &Spec, parts: &Value) -> io::Result<Vec<Value>> {
+/// `to`: the agent a send names, over the one picked for the next turn.
+pub(super) fn commands(spec: &Spec, parts: &Value, to: Option<&str>) -> io::Result<Vec<Value>> {
     let chips: Vec<&Value> = (parts["parts"].as_array().into_iter().flatten())
         .filter(|p| native(p))
         .enumerate()
@@ -52,11 +53,7 @@ pub(super) fn commands(spec: &Spec, parts: &Value) -> io::Result<Vec<Value>> {
         return Ok(vec![]);
     }
     let f = crate::fold(&spec.dir, true)?.fold;
-    let backend = if f.backend.is_empty() {
-        &spec.backend
-    } else {
-        &f.backend
-    };
+    let backend = to.unwrap_or(crate::rebirth::next(spec, &f));
     let listed = f.commands.get(backend).and_then(Value::as_array);
     Ok((chips.iter())
         .map(|c| {
