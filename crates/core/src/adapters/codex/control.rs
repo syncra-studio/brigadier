@@ -174,10 +174,12 @@ fn library(spec: &Spec, open: &mut Value) -> Value {
         .cloned()
         .collect();
     naked(&mut config, &own);
-    // One added by hand with no copy of Codex's own: Codex signs in to it at its url, as before.
+    // One with no copy of Codex's own that stays on (its plugins' are off): Codex signs in to it
+    // at its url, as before.
+    let kept = |s: &&Value| !s["name"].as_str().is_some_and(|n| n.starts_with("plugin:"));
     for i in theirs
         .iter()
-        .filter(|i| !all.iter().any(|s| crate::library::same(s, i)))
+        .filter(|i| !all.iter().filter(kept).any(|s| crate::library::same(s, i)))
     {
         if let Some(url) = i["url"].as_str() {
             let name = crate::library::named(i["name"].as_str().unwrap_or(""));

@@ -136,7 +136,9 @@ fn servers(data: &Path, me: &str) -> (Vec<Value>, PathBuf) {
     let run = spec.as_ref().and_then(|s| {
         let f = core::fold(&s.dir, true).ok()?.fold;
         let agent = crate::models::next_agent(s, &f).to_string();
-        Some(core::as_run(s, &f, &agent, None))
+        let mut run = core::as_run(s, &f, &agent, None);
+        run.backend = agent;
+        Some(run)
     });
     for a in adapters::all() {
         // The caller's own agent on an added account: that account's config, as it would load it.
@@ -180,6 +182,13 @@ fn servers(data: &Path, me: &str) -> (Vec<Value>, PathBuf) {
                 continue;
             }
             all.push(s);
+        }
+    }
+    // One added by hand that only an agent signs in to, with no copy of an agent's own: Claude's
+    // child loads it at its url with Claude's sign-in, as Claude itself did [D209].
+    for x in all.iter_mut() {
+        if x["agent"] == "library" && x["sign_in"] == "cli" && x["url"].is_string() {
+            x["connector"] = true.into();
         }
     }
     all.extend(connectors::listed(data, me));
