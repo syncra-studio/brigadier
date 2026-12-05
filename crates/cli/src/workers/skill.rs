@@ -5,6 +5,12 @@
 //! questions come to it [D83], and its stop, or its shell gone, stops the child. A claude.ai
 //! connector's call (`mcp/connectors.rs`) is one of these on Claude's cheap model.
 
+mod helper;
+
+pub(super) use helper::started;
+use helper::{again, helper, helper_lock, refresh};
+pub(crate) use helper::{close_helpers, helper_of};
+
 use super::{Record, at_work, end, ended, link, record, records, refuse};
 use crate::relay::skills::{self, NEVER};
 use brigadier_core::adapters;
@@ -15,7 +21,7 @@ use std::path::Path;
 use std::sync::Mutex;
 
 /// A run's wait, and its longest: a review takes minutes.
-const WAIT: u64 = 600;
+pub(super) const WAIT: u64 = 600;
 
 /// The skill runs a caller's wait is on now: their results come to it, not into its turn.
 static WAITING: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
@@ -154,149 +160,6 @@ pub fn connector(data: &Path, me: &str, server: &str, ask: &str, rows: Rows, her
     }
 }
 
-/// The most of its context a kept helper fills before the next call starts a fresh one: each call
-/// adds its whole result.
-const HELPER_CAP: u64 = 100_000;
-
-/// Held while a chat's call to one connector runs; `wait` false: None while another holds it.
-fn helper_lock(data: &Path, me: &str, server: &str, wait: bool) -> std::io::Result<std::fs::File> {
-    let name: String = (server.chars())
-        .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
-        .collect();
-    let path = brigadier_core::session_dir(data, me).join(format!("connector-{name}.lock"));
-    let file = (std::fs::OpenOptions::new()
-        .create(true)
-        .truncate(false)
-        .write(true))
-    .open(path)?;
-    match wait {
-        true => file.lock()?,
-        false => file.try_lock().map_err(std::io::Error::other)?,
-    }
-    Ok(file)
-}
-
-/// The chat's kept helper for `server`: started on the account a new one would run on now (the
-/// caller's own), in the caller's conversation `conv`, its last call ended well, not paused, not
-/// retired.
-fn helper(data: &Path, me: &str, server: &str, conv: Option<&str>) -> Option<String> {
-    use brigadier_core::adapters::claude::connector::AGENT;
-    let spec = brigadier_core::load(data, me).ok()?;
-    let f = brigadier_core::fold(&spec.dir, true).ok()?.fold;
-    let account = crate::routing::account_for(data, &spec, &f, AGENT);
-    (records(data, me).into_iter())
-        .filter(|r| r.asked["skill"]["connector"] == server && r.state == "started")
-        .filter(|r| r.asked["skill"]["retired"] != true && r.asked["skill"]["conv"] == json!(conv))
-        // Its live account, which a switch at a limit moves, not the one it started on.
-        .filter(|r| {
-            let now = brigadier_core::fold(&brigadier_core::session_dir(data, &r.wid), true);
-            let now = now.ok().and_then(|f| f.fold.accounts.get(AGENT).cloned());
-            now.or_else(|| r.account.clone()).unwrap_or_default() == account
-        })
-        .filter(|r| {
-            link(data, &r.wid).is_some_and(|l| {
-                let bad = ["stopped", "failed", "refused", "limit", "context"];
-                !l.paused && !bad.iter().any(|b| l.last["how"] == *b)
-            })
-        })
-        .max_by_key(|r| r.at)
-        .map(|r| r.wid)
-}
-
-/// The next call on kept helper `wid`, as the lead's message its result reports to: its reply, or
-/// None where it couldn't be sent (a fresh helper takes it). One that died starts again on its
-/// own conversation, as any worker's next message does.
-fn again(
-    data: &Path,
-    me: &str,
-    wid: &str,
-    server: &str,
-    ask: &str,
-    rows: Rows,
-    here: Here,
-) -> Option<(Value, Option<String>)> {
-    let cid = crate::control::new_cid();
-    let (was, mut r) = (record(data, me, wid)?, record(data, me, wid)?);
-    let (had, mut l) = (link(data, wid)?, link(data, wid)?);
-    let dir = brigadier_core::session_dir(data, wid);
-    r.cid = cid.clone();
-    l.report.push(cid.clone());
-    l.last = Value::Null;
-    super::save(data, me, &r).ok()?;
-    super::write_json(&dir.join("worker.json"), &l).ok()?;
-    let sent = crate::run(data, &["send", wid, ask, "--cid", &cid].map(String::from));
-    // Queued behind a call its caller stopped waiting for goes next, never twice. One not sent
-    // leaves the helper as it was, and a fresh one takes the call.
-    let took = |v: &Value| {
-        matches!(
-            v["result"].as_str(),
-            Some("delivered" | "logged" | "sent" | "queued")
-        )
-    };
-    // Its host never answered: it may still run, so it's neither rolled back nor sent again.
-    if sent.as_ref().is_ok_and(|v| v["answered"] == false) {
-        let why = "This call may not have reached the connector. Check before calling it again.";
-        return Some((refuse(why), Some(wid.into())));
-    }
-    if !sent.as_ref().is_ok_and(took) {
-        let _ = super::save(data, me, &was);
-        let _ = super::write_json(&dir.join("worker.json"), &had);
-        return None;
-    }
-    Some((
-        after(data, me, wid, server, WAIT, rows, here),
-        Some(wid.into()),
-    ))
-}
-
-/// A kept helper whose context passed the cap ends, so the next call starts a fresh one.
-fn refresh(data: &Path, me: &str, wid: &str) {
-    let f = brigadier_core::fold(&brigadier_core::session_dir(data, wid), true);
-    let used = f.ok().and_then(|f| f.fold.context?["used"].as_u64());
-    if used.is_some_and(|u| u > HELPER_CAP) && !at_work(data, wid, &procs::all()) {
-        retire(data, me, wid);
-        let _ = end(data, me, wid, "user");
-    }
-}
-
-/// Never reused again: the next call starts a fresh helper.
-fn retire(data: &Path, me: &str, wid: &str) {
-    if let Some(mut r) = record(data, me, wid) {
-        r.asked["skill"]["retired"] = true.into();
-        let _ = super::save(data, me, &r);
-    }
-}
-
-/// Its parent's "started working" row, but a connector's helper's: the caller's tool row draws it.
-pub(super) fn started(data: &Path, me: &str, r: &Record, receipt: &str) {
-    if !r.asked["skill"]["connector"].is_string() {
-        let note = json!({"event": "worker", "phase": "started", "id": r.wid, "title": r.title, "on": receipt});
-        let _ = crate::owner::call(data, me, json!({"op": "note", "data": note}));
-    }
-}
-
-/// Whether worker `wid` of `pid` is a connector's helper: no worker row or note draws it [D215].
-pub(crate) fn helper_of(data: &Path, pid: &str, wid: &str) -> bool {
-    record(data, pid, wid).is_some_and(|r| r.asked["skill"]["connector"].is_string())
-}
-
-/// The chat ends, as what its turns left running does [D100]: its kept helpers close, the next
-/// call starting a fresh one; one in a call now is left to finish it.
-pub(crate) fn close_helpers(data: &Path, id: &str) {
-    for r in records(data, id) {
-        let Some(server) = r.asked["skill"]["connector"].as_str() else {
-            continue;
-        };
-        // One still on a call its caller stopped waiting for finishes it; its idle close ends it.
-        if let Ok(_one) = helper_lock(data, id, server, false)
-            && !at_work(data, &r.wid, &procs::all())
-        {
-            retire(data, id, &r.wid);
-            let _ = crate::owner::call(data, &r.wid, json!({"op": "stop", "by": "idle"}));
-        }
-    }
-}
-
 /// Whether `agent` can run one now: installed, with a model the user lets work run on (else it
 /// isn't signed in); that model.
 fn ready(data: &Path, me: &str, agent: &str, what: &str) -> Result<String, Value> {
@@ -355,7 +218,15 @@ fn go(
 }
 
 /// Waits for started child `wid`, `what` by its title: its result, its ask, or still working.
-fn after(data: &Path, me: &str, wid: &str, what: &str, secs: u64, rows: Rows, here: Here) -> Value {
+pub(super) fn after(
+    data: &Path,
+    me: &str,
+    wid: &str,
+    what: &str,
+    secs: u64,
+    rows: Rows,
+    here: Here,
+) -> Value {
     let reply = crate::agent::wait::wait(data, me, &[wid.to_string()], secs, rows, here);
     // A caller whose shell call ended (its timeout) gets the result later like any worker's; the
     // user's Stop and the session's end still stop the run (`still`, the family delete).
