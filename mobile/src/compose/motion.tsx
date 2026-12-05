@@ -25,8 +25,8 @@ export function usePulse() {
 }
 
 /** Words that pulse while something is under way ("Optimizing context…"). */
-export function Shimmer({ style, children }: { style?: StyleProp<TextStyle>; children: ReactNode }) {
-  return <Animated.Text numberOfLines={1} style={[style, { opacity: usePulse() }]}>{children}</Animated.Text>;
+export function Shimmer({ style, children, label }: { style?: StyleProp<TextStyle>; children: ReactNode; label?: string }) {
+  return <Animated.Text numberOfLines={1} accessibilityLabel={label} style={[style, { opacity: usePulse() }]}>{children}</Animated.Text>;
 }
 
 /** Fades in once as it comes, as the desktop's `animate-fade-in`. */

@@ -103,8 +103,10 @@ export function SwitchRow({ item: change }: { item: Switch }) {
   const at = logo && mark ? words.indexOf(mark.agent) : -1;
   const shown = at < 0 || !mark ? words : <>{words.slice(0, at)}<ProviderMark mark={logo} size={13} />{words.slice(at + mark.agent.length)}</>;
   const after = live && open ? <SwitchPast id={open} change={change} agents={agents} /> : undefined;
-  if (status !== undefined) return <Divider icon={Warning} iconGap={space(1.5)} tip={tip || undefined} after={after}>{words ? <>{`${status} `}{shown}</> : status}</Divider>;
-  return <Divider tip={tip || undefined} live={change.state === "switching"} after={after}>{shown}</Divider>;
+  // VoiceOver reads the agent's name where its logo stands.
+  const label = shown === words ? undefined : status !== undefined ? `${status} ${words}` : words;
+  if (status !== undefined) return <Divider icon={Warning} iconGap={space(1.5)} tip={tip || undefined} after={after} label={label}>{words ? <>{`${status} `}{shown}</> : status}</Divider>;
+  return <Divider tip={tip || undefined} live={change.state === "switching"} after={after} label={label}>{shown}</Divider>;
 }
 
 /** The switch's links; none while the Mac keeps its accounts from this iPhone (Settings and accounts off). */

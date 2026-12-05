@@ -18,7 +18,7 @@ export function useKept(key: string, initial = false): [boolean, (open: boolean)
 }
 
 /** Live words, as the desktop's `shimmer`: the live text's colour, pulsing. */
-export const Live = ({ children, style }: { children: ReactNode; style?: StyleProp<TextStyle> }) => <Shimmer style={[s.row, style, { color: color.liveText }]}>{children}</Shimmer>;
+export const Live = ({ children, style, label }: { children: ReactNode; style?: StyleProp<TextStyle>; label?: string }) => <Shimmer label={label} style={[s.row, style, { color: color.liveText }]}>{children}</Shimmer>;
 
 /** "Read" in the row's colour, then its object ("blocks.ts") quieter; one line, cut at the column's edge; a live one shimmers. */
 export function Words({ verb, object, live = false }: { verb: string; object?: string | null; live?: boolean }) {
@@ -111,7 +111,7 @@ function Tip({ tip, shown, onPress }: { tip: string; shown: boolean; onPress: ()
  * A line across the thread between two hairlines, the desktop's ThreadLine (or InlineStatus, `inline`): its icon held to
  * the first line, the words, an ⓘ showing the rest under it; `live` shimmers.
  */
-export function Divider({ icon, children, tip, live = false, inline = false, after, iconGap = space(2) }: { icon?: IconType; children: ReactNode; tip?: string | null; live?: boolean; inline?: boolean; after?: ReactNode; /** After the icon: a ThreadLine's 8, a compaction's 12, a switch's 6. */ iconGap?: number }) {
+export function Divider({ icon, children, tip, live = false, inline = false, after, iconGap = space(2), label }: { icon?: IconType; children: ReactNode; tip?: string | null; live?: boolean; inline?: boolean; after?: ReactNode; /** After the icon: a ThreadLine's 8, a compaction's 12, a switch's 6. */ iconGap?: number; /** What VoiceOver reads where the words hold a logo. */ label?: string }) {
   const [shown, setShown] = useState(false);
   return (
     <View>
@@ -119,7 +119,7 @@ export function Divider({ icon, children, tip, live = false, inline = false, aft
         <View style={s.hair} />
         <View style={[s.middle, inline && { maxWidth: "80%" }]}>
           {icon && <View style={[s.glyphSm, { marginRight: iconGap }]}><RowIcon icon={icon} size={13} /></View>}
-          {live ? <Live style={[s.label, s.center]}>{children}</Live> : <Text style={[s.row, s.label, s.center]}>{children}</Text>}
+          {live ? <Live style={[s.label, s.center]} label={label}>{children}</Live> : <Text style={[s.row, s.label, s.center]} accessibilityLabel={label}>{children}</Text>}
           {tip ? <Tip tip={tip} shown={shown} onPress={() => setShown(!shown)} /> : null}
           {after}
         </View>
