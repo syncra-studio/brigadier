@@ -39,6 +39,12 @@ pub(super) fn native(part: &Value) -> bool {
     own && part["kind"] == "command" && elsewhere(part).is_none()
 }
 
+/// Another login of `backend` picked for the next turn: the lists the running login made aren't its
+/// own, so a chip keeps the path it was picked with [D226].
+fn login_picked(f: &crate::Fold, backend: &str) -> bool {
+    (f.picked.as_ref()).is_some_and(|p| p.backend == backend && p.account.is_some())
+}
+
 /// Each command chip the message sends natively, as its agent last listed it, so its adapter can
 /// send it in the agent's own form: the first, then any later skill (one command a message) [D54];
 /// one not listed keeps its name, kind and file (a `skill run` child's, listed later) [D60].
@@ -55,7 +61,8 @@ pub(super) fn commands(spec: &Spec, parts: &Value, to: Option<&str>) -> io::Resu
     }
     let f = crate::fold(&spec.dir, true)?.fold;
     let backend = to.unwrap_or(crate::rebirth::next(spec, &f));
-    let listed = f.commands.get(backend).and_then(Value::as_array);
+    let listed =
+        (f.commands.get(backend).and_then(Value::as_array)).filter(|_| !login_picked(&f, backend));
     Ok((chips.iter())
         .map(|c| {
             let id = c["id"].as_str().unwrap_or("");
@@ -82,10 +89,13 @@ pub(super) fn typed(spec: &Spec, text: &str, to: Option<&str>) -> io::Result<Vec
     let f = crate::fold(&spec.dir, true)?.fold;
     let backend = to.unwrap_or(crate::rebirth::next(spec, &f));
     // Its own list, else the one the composer kept for the project, else its fixed one.
+    let other = login_picked(&f, backend);
     let kept = kept(&crate::data_of(spec), backend, spec.project.as_deref())
+        .filter(|_| !other)
         .and_then(|at| std::fs::read(at).ok())
         .and_then(|b| serde_json::from_slice::<Vec<Value>>(&b).ok());
     let listed = (f.commands.get(backend).and_then(Value::as_array).cloned())
+        .filter(|_| !other)
         .or(kept)
         .unwrap_or_else(|| {
             let a = crate::adapters::get(backend);
