@@ -1,4 +1,4 @@
-import { createContext, type ReactNode, useContext, useState } from "react";
+import { createContext, type ReactNode, useContext, useRef, useState } from "react";
 
 import { Button } from "../components/button";
 import { ErrorLine } from "../components/error-line";
@@ -44,8 +44,11 @@ export function SwitchRow({ item }: { item: Switch }) {
   // Named as Rust names a side once switched: the account and its agent, or the agent alone with one login.
   const named = (id: string) => (agent?.accounts ? `${name(id)} (${label})` : label);
   const others = list.filter((a) => a.id !== (item.account ?? "") && a.check.signed_in === true && a.check.kept_apart !== false);
+  // Only the newest choice's look counts; an older one's late reply is dropped.
+  const looked = useRef(0);
   const go = (account: string | undefined, to: string, auto = false) => {
     if (!session) return;
+    looked.current++;
     setPending({ account, to, auto });
     // Done when Rust's row turns switched; only a refusal comes back here.
     switchSession(session.id, account, auto).catch((cause) => setPending({ account, to, auto, error: errorText(cause) }));
@@ -54,10 +57,11 @@ export function SwitchRow({ item }: { item: Switch }) {
   // A login the user picks whose connections differ asks first, naming them [D225].
   const ask = (account: string) => {
     if (!session) return;
+    const mine = ++looked.current;
     setPending(null);
     lookSwitch(session.id, account, item.backend ?? "").then(
-      (c) => (c.gained.length || c.lost.length ? setAsking({ account, connections: c }) : go(account, named(account))),
-      (cause) => setPending({ account, to: named(account), error: errorText(cause), look: true }),
+      (c) => mine === looked.current && (c.gained.length || c.lost.length ? setAsking({ account, connections: c }) : go(account, named(account))),
+      (cause) => mine === looked.current && setPending({ account, to: named(account), error: errorText(cause), look: true }),
     );
   };
   const link = (key: string, text: string, onClick: () => void) => (

@@ -202,6 +202,8 @@ export function useSessionModel(id: string, row: ModelRow | undefined, offline: 
   const loginName = (account: string) => `${logins.find((each) => each.value === account)?.label ?? maskEmails(row?.account_label ?? "")} (${groups?.find((group) => group.provider === row?.backend)?.label ?? row?.backend})`;
   /** A model, or `account`, another login of the chat's agent; Rust keeps a login picked for its models [D226]. */
   const change = (choice: ModelChoice, account?: string) => {
+    // Any newer pick outdates a look still on its way.
+    looked.current++;
     const op = newId();
     setPending({ op, choice, account });
     setError(null);

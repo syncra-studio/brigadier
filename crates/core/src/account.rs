@@ -50,6 +50,12 @@ pub(crate) fn require_available(spec: &Spec) -> Result<(), &'static str> {
 pub fn drop_gone(dir: &Path, f: &mut Fold) {
     if let Some(data) = dir.parent().and_then(Path::parent) {
         f.drop_accounts(|id| gone(data, id));
+        // A login picked for the next turn that Remove took: the pick goes, the chat stays on its own [D226, C40].
+        if (f.picked.as_ref())
+            .is_some_and(|p| p.account.as_deref().is_some_and(|id| gone(data, id)))
+        {
+            f.picked = None;
+        }
     }
 }
 

@@ -328,19 +328,19 @@ fn set(data: &Path, args: &[String]) -> io::Result<Value> {
             &format!("{} isn't set up.", g["label"].as_str().unwrap_or(b)),
         );
     }
-    let Some(model) = g["models"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .find(|x| x["id"] == m)
-    else {
-        return refuse("no_model", "That model isn't available here.");
+    let models = g["models"].as_array().cloned().unwrap_or_default();
+    // Another login without this model takes its first, at that one's own effort [D226].
+    let (model, effort, same) = match models.iter().find(|x| x["id"] == m) {
+        Some(x) => (x, effort, true),
+        None if login.is_some() && !models.is_empty() => (&models[0], None, false),
+        None => return refuse("no_model", "That model isn't available here."),
     };
+    let m = model["id"].as_str().unwrap_or(m);
     // No effort: the CLI's own default.
     if effort.is_some_and(|e| !has_effort(model, e)) {
         return refuse("no_effort", "That effort isn't one this model has.");
     }
-    let fast = args.iter().any(|a| a == "--fast");
+    let fast = same && args.iter().any(|a| a == "--fast");
     if fast && model["fast"].is_null() {
         return refuse("no_fast", "This model has no fast tier.");
     }
