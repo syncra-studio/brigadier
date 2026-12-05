@@ -68,11 +68,14 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
                 Some("close") => {
                     close(data, &id)?;
                     // Settled whichever screen closed it [D218, D221].
-                    let note = match account {
-                        Some(acc) => crate::accounts::settle(data, a, &acc)?,
+                    let note = match &account {
+                        Some(acc) => crate::accounts::settle(data, a, acc)?,
                         None => None,
                     };
-                    Ok(json!({"ok": true, "note": note}))
+                    // Gone: the screen keeps it gone over any reply asked before.
+                    let removed = (account.as_ref())
+                        .is_some_and(|acc| crate::accounts::find(data, acc).is_err());
+                    Ok(json!({"ok": true, "note": note, "removed": removed}))
                 }
                 // `setup <agent> code <code>`: a code pasted from its sign-in's code page.
                 Some("code") => send_code(data, a, &id, args.get(3).map_or("", String::as_str)),

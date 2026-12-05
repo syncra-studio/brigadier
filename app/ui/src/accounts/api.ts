@@ -190,25 +190,28 @@ export async function signIn(agent: string, id: string): Promise<void> {
   void readAccounts();
 }
 
-/** Ends an account's sign-in; Rust takes the account away if it never signed in or is one already added, and says so. */
-export const closeSignIn = (agent: string, id: string) =>
-  run(["setup", agent, "close", "--account", id]).then((reply) => {
-    if (typeof reply.note === "string") showToast(reply.note);
-    return readAccounts();
-  });
+/** Every agent's list without account `id`. */
+const without = (id: string) => (seen: Seen) => ({
+  ...seen,
+  agents: seen.agents?.map((agent) => (!agent.accounts ? agent : { ...agent, accounts: { ...agent.accounts, list: agent.accounts.list.filter((account) => account.id !== id) } })),
+});
+
+/**
+ * Ends an account's sign-in; Rust takes the account away if it never signed in or is one already added, and says so.
+ * One taken away stays gone over any reply asked before, as Remove's does.
+ */
+export async function closeSignIn(agent: string, id: string): Promise<void> {
+  const reply = await run(["setup", agent, "close", "--account", id]);
+  if (typeof reply.note === "string") showToast(reply.note);
+  await (reply.removed === true ? changing(without(id), async () => {}) : readAccounts());
+}
 
 /** How many chats ran on an account, which go on with this computer's login once it's removed [C40]. */
 export const accountChats = (id: string) => run(["accounts", "remove", id, "--check"]).then((reply) => (reply.chats as number) ?? 0);
 
 /** Removes an account, gone at once; Rust refuses while a chat on it is working and says why, and it comes back. */
 export const removeAccount = (id: string) =>
-  changing(
-    (seen) => ({
-      ...seen,
-      agents: seen.agents?.map((agent) => (!agent.accounts ? agent : { ...agent, accounts: { ...agent.accounts, list: agent.accounts.list.filter((account) => account.id !== id) } })),
-    }),
-    () => run(["accounts", "remove", id]),
-  ).then(() => {});
+  changing(without(id), () => run(["accounts", "remove", id])).then(() => {});
 
 /**
  * Switches a session at its limit to `account` ("" is the computer's login); no account: a new conversation with a
