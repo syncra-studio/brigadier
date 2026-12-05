@@ -375,6 +375,20 @@ export function resetWords(reset: Reset | null | undefined): string | null {
 
 type Switch = Extract<Item, { kind: "switch" }>;
 
+/** Servers and connectors a move to another login gains and loses, by name [D225]. */
+export type Connections = { gained: string[]; lost: string[] };
+const both = (names: string[]) => (names.length < 3 ? names.join(" and ") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`);
+/** "gains Linear and loses Google Drive", or `done`, "gained … lost …"; null when nothing changes. */
+export function gainsLoses(c: Connections | null | undefined, done = false): string | null {
+  const parts = [c?.gained.length ? `${done ? "gained" : "gains"} ${both(c.gained)}` : "", c?.lost.length ? `${done ? "lost" : "loses"} ${both(c.lost)}` : ""].filter(Boolean);
+  return parts.length ? maskEmails(parts.join(" and ")) : null;
+}
+/** The one quiet line under an automatic switch whose login reaches other connections [D225]. */
+export const movedConnections = (c: Connections | null | undefined) => {
+  const words = gainsLoses(c, true);
+  return words && `Connections changed: the chat ${words}`;
+};
+
 /**
  * One state's words of a switch divider [D51, D132]: `status`, the limit's, after its warning; `words`, the rest, with
  * `tip` on its ⓘ. `from` names the side that hit it; `carries`, the session's carry-on at the reset.

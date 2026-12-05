@@ -326,12 +326,11 @@ impl Thread {
             let to_b = sw["to"]["backend"].as_str().unwrap_or("");
             let agent = crate::adapters::get(to_b).map(|a| a.label());
             let to_label = sw["to_label"].as_str().unwrap_or("");
-            let login = agent
-                .and_then(|a| to_label.strip_suffix(&format!(" ({a})")))
-                .filter(|_| sw["why"] != "picked");
+            // Another login picked names it too, as a limit's switch does [D226].
+            let login = agent.and_then(|a| to_label.strip_suffix(&format!(" ({a})")));
             let switched = json!({"state": state, "text": note, "from": sw["from_label"],
                 "to": sw["to_label"], "model": named, "handoff": sw["fresh"],
-                "automatic": sw["auto"], "moved": sw["moved"], "error": null,
+                "automatic": sw["auto"], "moved": sw["moved"], "connections": sw["connections"], "error": null,
                 "agent": agent, "toBackend": to_b, "effort": sw["to"]["effort"], "login": login});
             let at = match picked.or_else(|| self.limit_row.take()) {
                 Some(at) => at,

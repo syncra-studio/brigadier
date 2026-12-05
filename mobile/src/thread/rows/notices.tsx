@@ -12,7 +12,7 @@ import type { Draft } from "../../../../app/shared/draft";
 import { store } from "../../../../app/shared/store";
 import { refusal } from "../../powers/powers";
 import type { Item, Progress } from "../../../../app/shared/thread";
-import { COMPACTION, FAILED_CAUSE, lineWords, NOTICE_WORDS, switchWords, TURN_FAILED } from "../../../../app/shared/words";
+import { COMPACTION, FAILED_CAUSE, lineWords, movedConnections, NOTICE_WORDS, switchWords, TURN_FAILED } from "../../../../app/shared/words";
 import { lists, thread } from "../../mac/mac";
 import { color, space } from "../../theme";
 import { ArrowRotateCw, ExclamationMarkCircle, Info, PauseCircle, Plug, ShieldExclamation, Sparkle, Stop, TextShorterConcise, Warning } from "../../../../app/ui/src/icons";
@@ -106,7 +106,14 @@ export function SwitchRow({ item: change }: { item: Switch }) {
   // VoiceOver reads the agent's name where its logo stands.
   const label = shown === words ? undefined : status !== undefined ? `${status} ${words}` : words;
   if (status !== undefined) return <Divider icon={Warning} iconGap={space(1.5)} tip={tip || undefined} after={after} label={label}>{words ? <>{`${status} `}{shown}</> : status}</Divider>;
-  return <Divider tip={tip || undefined} live={change.state === "switching"} after={after} label={label}>{shown}</Divider>;
+  // What the move's login changed of the chat's connections: one quiet line, none when nothing did [D225].
+  const connections = change.state === "switched" ? movedConnections(change.connections) : null;
+  return (
+    <View>
+      <Divider tip={tip || undefined} live={change.state === "switching"} after={after} label={label}>{shown}</Divider>
+      {connections ? <Text style={[s.small, s.center]}>{connections}</Text> : null}
+    </View>
+  );
 }
 
 /** The switch's links; none while the Mac keeps its accounts from this iPhone (Settings and accounts off). */

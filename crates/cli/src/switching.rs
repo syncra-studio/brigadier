@@ -317,7 +317,17 @@ fn attempt(
         from: &from,
         moved: moved.as_deref(),
         ms,
+        connections: Value::Null,
     };
+    // An automatic move goes on by itself and then says which connections changed with it; none
+    // changed, nothing [D225]. Read before it moves, while the chat is on the login it leaves.
+    if auto {
+        let c = crate::mcp::connectors::changes(data, id, to.name(), &account);
+        let some = |k: &str| c[k].as_array().is_some_and(|l| !l.is_empty());
+        if some("gained") || some("lost") {
+            target.connections = c;
+        }
+    }
     let (_fence, again) = match fenced(data, &spec, id, &ping)? {
         Ok(fenced) => fenced,
         Err(changed) => return Ok(changed),

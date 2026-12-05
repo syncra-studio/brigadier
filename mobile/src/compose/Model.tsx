@@ -3,7 +3,7 @@
 // ID first (switch-agent.tsx, rows.rs `set`); a worker's shown but fixed [D293].
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Pressable, StyleSheet, Switch, Text, View } from "react-native";
-import { asGroups, choiceOf, effortOf, favorites, isOld as old, loadModels, type Model, type ModelChoice, type ModelGroup, type ModelRow, modelScope, setArgs, star } from "../../../app/shared/session/model";
+import { asGroups, choiceOf, effortOf, favorites, isOld as old, loadModels, loginOf, type Model, type ModelChoice, type ModelGroup, type ModelRow, modelScope, setArgs, star } from "../../../app/shared/session/model";
 import { failure } from "../../../app/shared/session/run";
 import { Bolt, Check, ChevronDown, ChevronUp, MagnifyingGlassSmSearch, Star, StarFilled } from "../../../app/ui/src/icons";
 import * as Haptics from "expo-haptics";
@@ -21,7 +21,8 @@ import type { Runner } from "../../../app/shared/session/run";
 import { forMac, newId } from "./state";
 import { afterTurn, effortLabel, MODEL_WORDS, noFast, noMatch, notSetUp, showOlder, switchAsk } from "../../../app/shared/session/composer";
 import { Confirm } from "../act/Confirm";
-import { maskEmails } from "../../../app/shared/accounts";
+import { accountChoices, maskEmails, type SwitchAgent } from "../../../app/shared/accounts";
+import type { Connections } from "../../../app/shared/words";
 import { refusal } from "../powers/powers";
 import { store } from "../../../app/shared/store";
 
@@ -56,11 +57,13 @@ export function ModelPill({ id, row, connected, open: opened = false }: { id: st
   // The composer's image and Auto checks read this chat's own list.
   if (ownGroups) lists.keep(ownGroups, scope);
   const groups = ownGroups ?? lists.last() ?? cached<ModelGroup[]>(pk, "models");
-  const [pending, setPending] = useState<{ op: string; choice: ModelChoice } | null>(null);
+  const [pending, setPending] = useState<{ op: string; choice: ModelChoice; account?: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [open, setOpen] = useState(opened);
   // Another agent's model, waiting on its confirm, as the desktop asks.
-  const [switching, setSwitching] = useState<{ op: string; choice: ModelChoice } | null>(null);
+  const [switching, setSwitching] = useState<{ op: string; choice: ModelChoice; account?: string; connections?: Connections } | null>(null);
+  // The chat's agent's logins on the Mac, read as the sheet opens [D226].
+  const [accounts, setAccounts] = useState<SwitchAgent[] | null>(null);
   useEffect(() => {
     if (!connected) return;
     let live = true;
@@ -85,6 +88,7 @@ export function ModelPill({ id, row, connected, open: opened = false }: { id: st
 
   const show = () => {
     setOpen(true);
+    void run(["accounts", "--cached"]).then((reply) => (reply.error === "Not from the phone" ? run(["accounts"]) : reply)).then((reply) => reply.ok && setAccounts(reply.agents ?? []));
     if (Date.now() - freshAt < 60_000) return;
     freshAt = Date.now();
     loadModels(strict(run), id, {
@@ -92,6 +96,15 @@ export function ModelPill({ id, row, connected, open: opened = false }: { id: st
         if (fresh) setListed((now) => now?.scope === scope ? { scope, groups: list } : now);
       },
       failed: (cause) => setError(String(cause)),
+    });
+  };
+  /** Another login of the chat's agent: what its connections change, then "Switch to X?" signed, as another agent [D225, D226]. */
+  const pickLogin = (account: string) => {
+    const op = newId();
+    setOpen(false);
+    void run(setArgs(id, value, op, account, true)).then((reply) => {
+      if (reply.ok) setSwitching({ op, choice: value, account, connections: reply.connections });
+      else setError(failure(reply));
     });
   };
   const change = (choice: ModelChoice) => {
@@ -112,6 +125,10 @@ export function ModelPill({ id, row, connected, open: opened = false }: { id: st
   const model = group?.models.find((each) => each.id === value.model);
   // The chat's login, as its CLI reports it and half hidden, is in the sheet, never on the pill [D127, D129, D133].
   const login = row?.account_label ? maskEmails(row.account_label) : undefined;
+  const own = accounts?.find((each) => each.name === row?.backend && each.accounts);
+  // While no other agent is picked; one login, it's only named [D127, D133].
+  const logins = own && !(picked && picked.backend !== row?.backend) ? accountChoices(own) : [];
+  const loginName = (account: string) => `${logins.find((each) => each.value === account)?.label ?? login ?? ""} (${groups?.find((each) => each.provider === row?.backend)?.label ?? row?.backend})`;
   const modelName = model?.name ?? value.model;
   const effort = value.effort ? effortLabel(value.effort) : model && model.efforts.length > 0 ? MODEL_WORDS.defaultEffort : null;
   const fast = value.fast === true && Boolean(model?.fast);
@@ -119,19 +136,20 @@ export function ModelPill({ id, row, connected, open: opened = false }: { id: st
     <>
       {connected && !ownGroups && !error ? <Spinning words="Loading models…" /> : null}
       {error ? <Text style={st.error} numberOfLines={2}>{error}</Text> : null}
-      {picked && row?.running ? <Text style={st.muted} numberOfLines={1}>{afterTurn(groups?.find((group) => group.provider === picked.backend)?.label ?? picked.backend)}</Text> : null}
+      {picked && row?.running ? <Text style={st.muted} numberOfLines={1}>{afterTurn(picked.account != null && picked.backend === row.backend ? loginName(picked.account) : (groups?.find((group) => group.provider === picked.backend)?.label ?? picked.backend))}</Text> : null}
       <Pill label={`Model: ${modelName}${fast ? ", Fast" : ""}${effort ? `, ${effort}` : ""}`} open={open} disabled={!connected || !ownGroups || Boolean(row?.worker)} onPress={show} style={st.pill}>
         <ProviderMark mark={groups?.find((group) => group.provider === value.provider)?.mark} />
         <Text style={st.pillText} numberOfLines={1}>{modelName}</Text>
         {fast ? <Bolt width={13} height={13} color={color.glyph5} /> : null}
         {effort ? <Text style={st.effort} numberOfLines={1}>{effort}</Text> : null}
       </Pill>
-      {open && ownGroups ? <Sheet groups={ownGroups} own={row?.backend} login={login} value={value} onPick={change} onClose={() => setOpen(false)} /> : null}
+      {open && ownGroups ? <Sheet groups={ownGroups} own={row?.backend} login={login} logins={logins.length > 1 ? logins : []} on={pending?.account ?? loginOf(row)} onLogin={pickLogin} value={value} onPick={change} onClose={() => setOpen(false)} /> : null}
       {switching ? (
         <SwitchAsk
           id={id}
           to={switching}
           groups={groups}
+          name={switching.account !== undefined ? loginName(switching.account) : undefined}
           onDone={(reply) => {
             setSwitching(null);
             if (reply?.ok) setPending(switching);
@@ -144,13 +162,14 @@ export function ModelPill({ id, row, connected, open: opened = false }: { id: st
 }
 
 /** "Switch to X?" as the desktop asks it, the agent and model named whole, then signed. */
-function SwitchAsk({ id, to, groups, onDone }: { id: string; to: { op: string; choice: ModelChoice }; groups: ModelGroup[] | null; onDone: (reply: Record<string, any> | null) => void }) {
+/** `name`: another login's, whose connections that differ it names [D225]. */
+function SwitchAsk({ id, to, groups, name: login, onDone }: { id: string; to: { op: string; choice: ModelChoice; account?: string; connections?: Connections }; groups: ModelGroup[] | null; name?: string; onDone: (reply: Record<string, any> | null) => void }) {
   const group = groups?.find((each) => each.provider === to.choice.provider);
-  const name = group?.label ?? to.choice.provider;
+  const name = login ?? group?.label ?? to.choice.provider;
   const model = group?.models.find((each) => each.id === to.choice.model)?.name ?? to.choice.model;
-  const ask = switchAsk(name);
+  const ask = switchAsk(name, false, to.connections);
   const effort = to.choice.effort ? `, ${effortLabel(to.choice.effort)}` : "";
-  return <Confirm title={ask.title} body={ask.description} confirm={ask.confirm} shown={`${name} · ${model}${to.choice.fast ? ", Fast" : ""}${effort}`} args={setArgs(id, to.choice, to.op)} onDone={onDone} />;
+  return <Confirm title={ask.title} body={ask.description} confirm={ask.confirm} shown={`${name} · ${model}${to.choice.fast ? ", Fast" : ""}${effort}`} args={setArgs(id, to.choice, to.op, to.account)} onDone={onDone} />;
 }
 
 
@@ -160,7 +179,7 @@ function SwitchAsk({ id, to, groups, onDone }: { id: string; to: { op: string; c
  * picks and closes; Fast and a star keep it open. A new model keeps the effort when it has that level, else takes its
  * own default. The agents set up on the Mac above them, as the desktop's rail: one picked shows its models.
  */
-function Sheet({ groups, own, login, value, onPick, onClose }: { groups: ModelGroup[]; own: string | undefined; login: string | undefined; value: ModelChoice; onPick: (choice: ModelChoice) => void; onClose: () => void }) {
+function Sheet({ groups, own, login, logins, on, onLogin, value, onPick, onClose }: { groups: ModelGroup[]; own: string | undefined; login: string | undefined; /** The chat's agent's logins, where it has more than one [D226]. */ logins: { value: string; label: string; disabled: boolean; hint?: string }[]; on: string; onLogin: (account: string) => void; value: ModelChoice; onPick: (choice: ModelChoice) => void; onClose: () => void }) {
   const stars = useSyncExternalStore(favorites.subscribe, favorites.get);
   // It opens on the chat's agent and model, an older one with Older models open, its level checked [D134].
   const [browsed, setBrowsed] = useState(value.provider);
@@ -232,6 +251,19 @@ function Sheet({ groups, own, login, value, onPick, onClose }: { groups: ModelGr
         </Card>
       ) : null}
       {agents.length <= 1 && login ? <Text style={g.heading}>{group?.label ?? own} · {login}</Text> : null}
+      {browsed === own && logins.length > 0 ? (
+        <>
+          <Text style={g.heading}>{MODEL_WORDS.account}</Text>
+          <Card inset={16}>
+            {logins.map((each) => (
+              <Pressable key={each.value} accessibilityRole="radio" accessibilityState={{ checked: each.value === on, disabled: each.disabled }} disabled={each.disabled} onPress={() => each.value !== on && onLogin(each.value)} style={({ pressed }) => [st.item, pressed && st.pressed]}>
+                <Text style={[st.name, { flex: 1 }, each.disabled && { color: color.placeholder }]} numberOfLines={1}>{each.label}</Text>
+                {each.value === on ? <Check width={17} height={17} color={color.link} /> : each.hint ? <Text style={g.detail}>{each.hint}</Text> : null}
+              </Pressable>
+            ))}
+          </Card>
+        </>
+      ) : null}
       {!group || group.unavailable ? (
         <View style={st.notSetUp}>
           {group ? <View style={{ opacity: opacity.pickerDim }}><ProviderMark mark={group.mark} size={spacing.iconMark} /></View> : null}

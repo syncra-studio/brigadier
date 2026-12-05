@@ -2,6 +2,7 @@ import type { Draft } from "../draft";
 import type { Overnight } from "../rows";
 import { store } from "../store";
 import type { ModelRow } from "./model";
+import { type Connections, gainsLoses } from "../words";
 
 // The composer's words, and the small formatting that picks them, for both apps [D58, D103]; each app draws them.
 
@@ -133,6 +134,7 @@ export const QUEUE_WORDS = {
 /** The model picker's notes; its agent not set up, by why. */
 export const MODEL_WORDS = {
   title: "Model",
+  account: "Account",
   noneListed: "No models listed yet",
   noEfforts: "No effort levels",
   search: "Search all models",
@@ -153,14 +155,20 @@ export const noFast = (name: string) => `${name} has no fast tier`;
 export const showOlder = (hidden: number) => `Older models · ${hidden}`;
 /** Another agent picked while a turn runs: it takes over from the hand-off as the turn ends [D98]. */
 export const afterTurn = (name: string) => `${name} after this turn`;
-/** "Switch to X?": the chat goes on with another agent; `fork`: the same with Fork's words [D90, D162, D1071]. */
-export const switchAsk = (name: string, fork = false) => ({
-  title: fork ? `Fork to ${name}?` : `Switch to ${name}?`,
-  description: fork
-    ? `The fork goes on with ${name} in a new conversation, and it gets everything up to this answer.`
-    : `The chat goes on with ${name} in a new conversation, and it gets everything so far, so nothing is lost.`,
-  confirm: fork ? "Fork" : "Switch",
-});
+/**
+ * "Switch to X?": the chat goes on with another agent, or another login; `fork`: the same with Fork's words
+ * [D90, D162, D1071]. `connections`: what another login's servers and connectors change, said first [D225].
+ */
+export const switchAsk = (name: string, fork = false, connections?: Connections | null) => {
+  const change = gainsLoses(connections);
+  return {
+    title: fork ? `Fork to ${name}?` : `Switch to ${name}?`,
+    description: fork
+      ? `The fork goes on with ${name} in a new conversation, and it gets everything up to this answer.`
+      : `The chat goes on with ${name} in a new conversation, and it gets everything so far, so nothing is lost.${change ? ` Its connections differ: there the chat ${change}.` : ""}`,
+    confirm: fork ? "Fork" : "Switch",
+  };
+};
 
 /** A message on its way that failed: `maybe`, a host was asked, so it may have gone. */
 export const failedWords = (maybe: boolean, why: string) => `${maybe ? "May have been sent" : "Not sent"} · ${why}`;

@@ -19,6 +19,15 @@ pub struct Picked {
     /// picked between turns, with the next message [D98, D10].
     #[serde(default)]
     pub now: bool,
+    /// Another login of the same agent ("" the computer's login): it goes on there in a new
+    /// conversation from the hand-off, as another agent does [D98, D226].
+    #[serde(default)]
+    pub account: Option<String>,
+    /// Both sides as the pick's row named them: the logins, for another login's.
+    #[serde(default)]
+    pub from_label: String,
+    #[serde(default)]
+    pub to_label: String,
 }
 
 impl Fold {
@@ -63,6 +72,9 @@ impl Fold {
                 effort,
                 fast,
                 now: self.turn.is_some(),
+                account: item["account"].as_str().map(String::from),
+                from_label: item["from_label"].as_str().unwrap_or("").into(),
+                to_label: item["to_label"].as_str().unwrap_or("").into(),
             });
             return;
         }

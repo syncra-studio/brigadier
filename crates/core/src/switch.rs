@@ -34,6 +34,9 @@ pub struct Target<'a> {
     pub moved: Option<&'a str>,
     /// How long its steps took so far, for the log.
     pub ms: Value,
+    /// The servers and connectors an automatic move gains and loses, null for none: its row's
+    /// one quiet line [D225].
+    pub connections: Value,
 }
 
 /// Makes the switch, or says why not. `ping` is the host's answer taken before `f` was folded;
@@ -136,7 +139,8 @@ pub fn switch(
     let mut switch = json!({"from": {"backend": from, "account": f.accounts.get(from)},
         "to": {"backend": to.backend, "account": to.account, "model": to.model},
         "auto": auto, "fresh": fresh, "why": why, "note": note,
-        "from_label": to.from, "to_label": to.label, "moved": to.moved});
+        "from_label": to.from, "to_label": to.label, "moved": to.moved,
+        "connections": to.connections});
     if let Some(name) = to.name {
         switch["to"]["name"] = name.into();
     }
@@ -213,7 +217,12 @@ pub fn picked(
         f.backend.as_str()
     };
     let label = |b: &str| adapters::get(b).map_or_else(|| b.to_string(), |a| a.label().into());
-    let (from_label, to_label) = (label(from), label(to));
+    let (mut from_label, mut to_label) = (label(from), label(to));
+    // Another login: both sides by their logins, as its row names them [D226].
+    if p.account.is_some() {
+        (from_label, to_label) = (p.from_label.clone(), p.to_label.clone());
+    }
+    let account = (p.account.as_deref()).or(f.accounts.get(to).map(String::as_str));
     // None of the user's words: picked mid-turn, it takes over right after that turn ended [D98].
     let why = if text.is_empty() {
         "switched"
@@ -234,7 +243,7 @@ pub fn picked(
         alone,
     )?;
     let mut switch = json!({"from": {"backend": from, "account": f.accounts.get(from)},
-        "to": {"backend": to, "account": f.accounts.get(to).map_or("", String::as_str), "model": model, "name": p.name, "effort": p.effort, "fast": p.fast},
+        "to": {"backend": to, "account": account.unwrap_or(""), "model": model, "name": p.name, "effort": p.effort, "fast": p.fast},
         "auto": false, "fresh": true, "why": "picked", "note": format!("Switched to {to_label} · {}", p.name),
         "from_label": from_label, "to_label": to_label,
         // Only the reply to a hand-off after a turn ended done is kept out; one that carries on

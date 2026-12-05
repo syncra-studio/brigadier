@@ -171,7 +171,14 @@ fn sent(
     let Some(a) = adapters::get(&b) else {
         return json!({"ok": false, "error": format!("unknown backend {b}")});
     };
-    let Some(mut run) = crate::account::first_run(spec, f, &b, retry_of) else {
+    // Another login picked goes on there, never on a login Remove takes meanwhile [D226, C40].
+    let login = picked.and_then(|p| p.account.as_deref());
+    let run = match login {
+        Some(id) if !id.is_empty() && crate::gone(&crate::data_of(spec), id) => None,
+        Some(id) => Some(crate::as_run(spec, f, &b, Some(id))),
+        None => crate::account::first_run(spec, f, &b, retry_of),
+    };
+    let Some(mut run) = run else {
         return crate::account::unavailable_login();
     };
     // Its CLI holds the project's trust answer before the turn, "untrusted" included [D182].

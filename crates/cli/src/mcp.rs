@@ -112,7 +112,7 @@ fn refuse(message: &str) -> Value {
 /// The library's servers on for the caller's project, then those every agent's config holds for
 /// its folder (else the caller's own), by name once, the first agent's; switched-off ones left
 /// out, and an agent's own copy of a library one [D407].
-fn servers(data: &Path, me: &str) -> (Vec<Value>, PathBuf) {
+fn servers(data: &Path, me: &str, on: connectors::On) -> (Vec<Value>, PathBuf) {
     let spec = core::load(data, me).ok();
     let id = spec
         .as_ref()
@@ -132,7 +132,7 @@ fn servers(data: &Path, me: &str) -> (Vec<Value>, PathBuf) {
         .collect();
     core::library::with_secrets(data, &mut all);
     let library = |x: &Value, s: &Value| x["key"].is_string() && core::library::same(s, x);
-    let runs = connectors::runs(data, spec.as_ref());
+    let runs = connectors::runs(data, spec.as_ref(), on);
     for a in adapters::all() {
         let own = connectors::own(&runs, a, &folder);
         // One the library found and holds off here stays out, as Settings › Plugins says.
@@ -181,13 +181,13 @@ fn servers(data: &Path, me: &str) -> (Vec<Value>, PathBuf) {
             x["connector"] = true.into();
         }
     }
-    all.extend(connectors::listed(data, me));
+    all.extend(connectors::listed(data, me, on));
     (all, cwd)
 }
 
 /// Runs `list`, `tools <server>` or `call <server> <tool> [<json>]` for session `me`.
 pub fn run(data: &Path, me: &str, words: &[&str]) -> Value {
-    let (all, cwd) = servers(data, me);
+    let (all, cwd) = servers(data, me, None);
     let find = |name: &str| all.iter().find(|s| s["name"] == name);
     match words {
         ["list"] => list(&all),

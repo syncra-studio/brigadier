@@ -11,13 +11,24 @@ pub(super) use connector::AGENT;
 use serde_json::{Value, json};
 use std::path::Path;
 
-/// The caller as it runs, its live agent and account, which its saved spec doesn't hold; then
-/// Claude on the account a connector's child runs on (`routing::account_for`, as it's pinned to).
-pub(super) fn runs(data: &Path, spec: Option<&core::Spec>) -> [Option<core::Spec>; 2] {
+/// A login a chat could go on to: its agent and account ("" the computer's login) [D225].
+pub(super) type On<'a> = Option<(&'a str, &'a str)>;
+
+/// The caller as it runs, its live agent and account, which its saved spec doesn't hold, or as it
+/// would on `on`; then Claude on the account a connector's child runs on (`routing::account_for`,
+/// as it's pinned to).
+pub(super) fn runs(data: &Path, spec: Option<&core::Spec>, on: On) -> [Option<core::Spec>; 2] {
     let f = spec.and_then(|s| Some((s, core::fold(&s.dir, true).ok()?.fold)));
-    let Some((s, f)) = f else {
+    let Some((s, mut f)) = f else {
         return [None, None];
     };
+    if let Some((agent, account)) = on {
+        (f.picked, f.backend) = (None, agent.into());
+        let _ = match account {
+            "" => f.accounts.remove(agent),
+            a => f.accounts.insert(agent.into(), a.into()),
+        };
+    }
     let agent = crate::models::next_agent(s, &f).to_string();
     let mut run = core::as_run(s, &f, &agent, None);
     run.backend = agent;
@@ -25,6 +36,18 @@ pub(super) fn runs(data: &Path, spec: Option<&core::Spec>) -> [Option<core::Spec
     let mut child = core::as_run(s, &f, connector::AGENT, Some(&id));
     child.backend = connector::AGENT.into();
     [Some(run), Some(child)]
+}
+
+/// The servers and connectors session `me` would reach on `agent`'s login `account` and not on its
+/// own (`gained`), and the reverse (`lost`), by name [D225].
+pub fn changes(data: &Path, me: &str, agent: &str, account: &str) -> Value {
+    let names = |on| -> std::collections::BTreeSet<String> {
+        (super::servers(data, me, on).0.iter())
+            .filter_map(|s| s["name"].as_str().map(String::from))
+            .collect()
+    };
+    let (now, then) = (names(None), names(Some((agent, account))));
+    json!({"gained": then.difference(&now).collect::<Vec<_>>(), "lost": now.difference(&then).collect::<Vec<_>>()})
 }
 
 /// Agent `a`'s servers as the account it runs on here has them: an added one's config as it
@@ -42,10 +65,10 @@ pub(super) fn own(
 }
 
 /// The connectors of the account a call runs on, as servers.
-pub(super) fn listed(data: &Path, me: &str) -> Vec<Value> {
+pub(super) fn listed(data: &Path, me: &str, on: On) -> Vec<Value> {
     let run = core::load(data, me)
         .ok()
-        .and_then(|s| runs(data, Some(&s))[1].take());
+        .and_then(|s| runs(data, Some(&s), on)[1].take());
     let by = adapters::get(connector::AGENT).map_or("", |a| a.label());
     (connector::connectors(run.as_ref()).into_iter())
         .map(|name| json!({"name": name, "agent": by, "command": format!("its connector, called through {by}"), "connector": true}))
@@ -66,7 +89,7 @@ pub fn run(
         .collect();
     // A server only Claude holds the sign-in for is called the same way [D209].
     let named = |s: &str| {
-        let (all, _) = super::servers(data, me);
+        let (all, _) = super::servers(data, me, None);
         all.iter().any(|c| c["name"] == s && c["connector"] == true)
     };
     let ask = match words.as_slice() {

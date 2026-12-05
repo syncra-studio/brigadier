@@ -16,7 +16,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "../tooltip";
 import { OpeningRow, ROW, StepIcon, Words } from "./activity-row";
 import { InfoTip, WithTip } from "./tip";
 import { ToolBox } from "./tool";
-import { COMPACTION, switchWords, UNKNOWN_STEP } from "../../../../shared/words";
+import { COMPACTION, movedConnections, switchWords, UNKNOWN_STEP } from "../../../../shared/words";
 import { answersLine, answerWords, approvalWords, PARENT, questionWords } from "../../../../shared/cards";
 
 /** Hangs under a row's words on a hairline, from its icon. */
@@ -276,6 +276,8 @@ function switchLine(change: Switch, state: Switch["state"], from: string, action
  */
 export function SwitchDivider({ change, from, actions, onRetry, carries, logo }: { change: Switch; from?: string; actions?: ReactNode; onRetry?: () => void; carries?: Reset | null; /** The switched-to agent's mark (D231). */ logo?: string | null }) {
   const side = change.from || from || (change.reason === "unresumable" ? "The agent" : "this account");
+  // What an automatic move's login changed of the chat's connections: one quiet line, none when nothing did [D225].
+  const connections = change.state === "switched" ? movedConnections(change.connections) : null;
   return (
     <div role="status" className="grid">
       {SWITCH_STATES.map((state) => (
@@ -285,6 +287,7 @@ export function SwitchDivider({ change, from, actions, onRetry, carries, logo }:
           </span>
         </LabeledDivider>
       ))}
+      {connections && <p className="text-center text-xs text-muted-foreground wrap-break-word">{connections}</p>}
     </div>
   );
 }

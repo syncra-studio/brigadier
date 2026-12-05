@@ -1,6 +1,7 @@
 import type { PendingApproval, PendingQuestion } from "./cards";
 import type { Draft } from "./draft";
 import type { Mockup } from "./mockup";
+import type { Connections } from "./words";
 
 // What the thread view draws, for both apps [D58]. Rust folds provider events into these; the UI only draws them.
 
@@ -245,6 +246,8 @@ export type Item = Base &
         automatic: boolean;
         /** A worker's move to its job's next model, as Rust wrote it [D375]. */
         moved?: string | null;
+        /** The servers and connectors an automatic move gained and lost, by name; null when none changed [D225]. */
+        connections?: Connections | null;
         error?: string;
         /** The whole note as Rust wrote it, for a switch logged before the shape. */
         text: string;

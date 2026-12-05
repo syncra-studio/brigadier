@@ -51,6 +51,22 @@ impl Adapter for Fake {
         })
     }
 
+    /// The servers a demo's login keeps, one name a line in its home's `servers` (the computer's
+    /// login: `~/.brigadier-fake/servers`), so a move between logins shows what it changes [D225].
+    fn mcp_profile(&self, spec: &Spec, _folder: Option<&Path>) -> Vec<Value> {
+        let file = spec.account.as_ref().map_or_else(
+            || super::home_path(".brigadier-fake/servers"),
+            |(_, home)| home.join("servers"),
+        );
+        (std::fs::read_to_string(file).unwrap_or_default().lines())
+            .filter(|n| !n.trim().is_empty())
+            .map(|n| serde_json::json!({"name": n.trim(), "command": "true"}))
+            .collect()
+    }
+    fn mcp_servers(&self, folder: &Path) -> Vec<Value> {
+        self.mcp_profile(&Spec::default(), Some(folder))
+    }
+
     fn check(&self, spec: &Spec, exe: &Path, _cwd: &Path) -> Result<Check, String> {
         // The computer's login is signed in unless a drill left `accounts/signed-out` [C36].
         let signed_in = spec.account.as_ref().map_or_else(

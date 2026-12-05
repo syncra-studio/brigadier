@@ -366,8 +366,12 @@ pub(super) fn row(
             brigadier_core::adapters::get(agent).ok_or(REFUSED)?;
             reference(f.get("--model").ok_or(REFUSED)?)?;
             f.get("--effort").map(plain).transpose()?;
-            // Another agent ("Switch to X?") signed; its own only while still its as it runs.
-            match row["backend"] == agent {
+            let login = f.get("--account").filter(|a| !a.is_empty());
+            login.map(plain).transpose()?;
+            // Another agent or login ("Switch to X?") signed; its own only while still its as it
+            // runs; a look at a login's connections changes nothing [D225, D226].
+            let look = f.has("--look");
+            match row["backend"] == agent && (look || f.get("--account").is_none()) {
                 true => args.push("--same".into()),
                 false => *need = fresh::signed(args),
             }
@@ -453,10 +457,12 @@ const FORK: [(&str, bool); 7] = [
     ("--effort", true),
     ("--fast", false),
 ];
-const SET: [(&str, bool); 5] = [
+const SET: [(&str, bool); 7] = [
     ("--agent", true),
     ("--model", true),
     ("--effort", true),
     ("--fast", false),
     ("--op", true),
+    ("--account", true),
+    ("--look", false),
 ];

@@ -262,7 +262,7 @@ pub fn due(spec: &Spec, f: &Fold) -> Option<&'static str> {
     let other = f
         .picked
         .as_ref()
-        .is_some_and(|p| p.backend != backend(spec, f));
+        .is_some_and(|p| p.backend != backend(spec, f) || p.account.is_some());
     if (other || done && renews(spec, f) && !busy(f))
         && last["origin"] != "summary"
         && crate::summary::runs(f, last)
