@@ -265,6 +265,7 @@ fn run(
             words(a(2)?)?;
             let f = Flags::parse(rest(3), &SEND)?;
             plain(f.get("--cid").ok_or(REFUSED)?)?;
+            f.get("--edited").map(plain).transpose()?;
             if send_flags(cx, id, &f)? {
                 *need = fresh::power("paths", &args);
             }
