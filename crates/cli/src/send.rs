@@ -12,13 +12,8 @@ pub(crate) fn send(data: &Path, args: &[String]) -> io::Result<Value> {
     // An edited message sent from the field (`--edited <qid>`): its held copy leaves the queue in this command, so its
     // row never shows there again; one sent or deleted elsewhere meanwhile isn't sent again, but this one's retry is [D75 T2, D363].
     if let Some(qid) = flag(args, "--edited") {
-        let remove = ["queue", id, "remove", qid].map(String::from);
-        let dropped = queue::run(data, &remove).map_err(unsent)?;
-        let dir = core::session_dir(data, id);
-        let cid = flag(args, "--cid").unwrap_or_default();
-        if dropped["gone"] == true
-            && !core::fold(&dir, true).is_ok_and(|f| f.fold.cids.contains_key(cid))
-        {
+        let cid = flag(args, "--cid").ok_or_else(|| io::Error::other(crate::USAGE))?;
+        if !queue::claim(data, id, qid, cid).map_err(unsent)? {
             return Ok(json!({"ok": true, "gone": true}));
         }
     }

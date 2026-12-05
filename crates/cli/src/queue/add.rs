@@ -143,3 +143,30 @@ pub(super) fn restore(q: &mut Queue) {
         q.items.insert(slot, item);
     }
 }
+
+/// Edited message `qid` sent from the field under `cid` (`send --edited`): its held copy leaves, the claim kept in the
+/// same write, so that send's own retry goes on though nothing is held any more. False for one sent or deleted
+/// elsewhere meanwhile, which isn't sent again [D75 T2, D363].
+pub fn claim(data: &Path, id: &str, qid: &str, cid: &str) -> io::Result<bool> {
+    change(&core::session_dir(data, id), |q| {
+        super::step::mine(q, qid)?;
+        if q.claims.iter().any(|(q, c)| q == qid && c == cid) {
+            return Ok(true);
+        }
+        // Put back by another client into its agent's inbox meanwhile: taken in there first, it went.
+        if super::inbox::cancel(data, id, q, qid)? == Some(false) {
+            return Ok(false);
+        }
+        let held = q.editing.take_if(|e| e.id == qid).is_some();
+        let was = q.items.len();
+        q.items.retain(|i| i.id != qid);
+        if !held && q.items.len() == was {
+            return Ok(false);
+        }
+        q.claims.push((qid.into(), cid.into()));
+        // shortcut: only the last 8 are kept, so a 9th edited send before an older one's retry would lose that retry; a list per send if it's ever seen.
+        let over = q.claims.len().saturating_sub(8);
+        q.claims.drain(..over);
+        Ok(true)
+    })
+}

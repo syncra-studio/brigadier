@@ -26,6 +26,7 @@ mod stop;
 mod to;
 pub mod wake;
 
+pub use add::claim;
 use add::restore;
 pub use cut::{goes_on, off as cut_off, recover};
 pub use drain::{drain, takes, will_go};
@@ -53,6 +54,9 @@ struct Queue {
     /// A message pulled back to edit, kept here until it is put back or sent: the drain skips it.
     #[serde(default)]
     editing: Option<Editing>,
+    /// Edited messages sent from the field, by queued id and the send's command id (`claim`), the last few.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    claims: Vec<(String, String)>,
 }
 
 #[derive(Serialize, Deserialize, Default, Clone, PartialEq)]
