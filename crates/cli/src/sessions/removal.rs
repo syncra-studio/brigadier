@@ -2,6 +2,7 @@
 
 use super::delete;
 use brigadier_core::{self as core, projects, session::Chosen};
+use brigadier_frames::procs;
 use serde_json::{Value, json};
 use std::fs;
 use std::io;
@@ -35,6 +36,22 @@ pub(crate) fn removal(
 ) -> io::Result<Value> {
     let id = project.id.as_str();
     let notes = crate::attach::note::folder(data, Some(id));
+    // New work in it is refused from the mark on, so busy is checked under that [D172]; here, so
+    // one a crash cut short before this check stops no chat that began after its preview either.
+    let all = procs::all();
+    let chats = crate::attach::note::chats_in(&notes);
+    let working = (ids.iter().chain(&chats))
+        .filter(|s| super::busy(data, s, &all))
+        .count();
+    if working > 0 {
+        projects::set_removing(data, id, false)?;
+        return Err(io::Error::other(format!(
+            "{working} of its sessions {} working. Stop {} or let {} finish first.",
+            if working == 1 { "is" } else { "are" },
+            if working == 1 { "it" } else { "them" },
+            if working == 1 { "it" } else { "them" },
+        )));
+    }
     // Each delete stops a host and commits and takes away a worktree, a few hundred ms: run side by
     // side, 16 at a time, as --check's reads [D463]. Sessions that share a folder or claim one hand
     // it on between them [D1080], so those go one by one once the rest are done.

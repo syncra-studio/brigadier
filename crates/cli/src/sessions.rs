@@ -411,18 +411,7 @@ pub fn remove_project(data: &Path, args: &[String]) -> io::Result<Value> {
     }
     // Held through the work, so the daemon's start never resumes this one while it runs.
     let _live = removal::live(data, id, true)?;
-    // New work in it is refused from here on; busy is checked again under that [D172].
+    // New work in it is refused from here on; `removal` checks busy again under that [D172].
     projects::set_removing(data, id, true)?;
-    let all = procs::all();
-    let working = ids.iter().filter(|s| busy(data, s, &all)).count() + chats_busy(&all).len();
-    if working > 0 {
-        projects::set_removing(data, id, false)?;
-        return Err(io::Error::other(format!(
-            "{working} of its sessions {} working. Stop {} or let {} finish first.",
-            if working == 1 { "is" } else { "are" },
-            if working == 1 { "it" } else { "them" },
-            if working == 1 { "it" } else { "them" },
-        )));
-    }
     removal::removal(data, &project, &ids)
 }
