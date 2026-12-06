@@ -109,8 +109,24 @@ pub(crate) fn usable_lately(data: &Path, agent: &str, account: &str) -> Option<b
         .flatten()
 }
 
-/// Keeps a sample read at `at`: each window replaces the one of its name unless that one is newer, and
-/// a check's whole list all but newer ones; `who` (signed in, email, usable) where a check said it. One writer at a time, across processes.
+/// Resets this close name the same window: each CLI rounds its reset its own way (proposed).
+const SAME_WINDOW_MS: u64 = 10 * 60 * 1000;
+
+/// Whether a sample `l` is older than the kept `w` of its name whenever it was read: of an earlier
+/// window, or of the same one reading less, since use only rises inside a window. A CLI may answer a
+/// check from a cache of its own, so a check's time alone doesn't make it newer than a run's report.
+fn behind(l: &Limit, w: &Window) -> bool {
+    match (l.resets, w.resets, w.used) {
+        (Some(new), Some(old), Some(used)) => {
+            new + SAME_WINDOW_MS < old || (new.abs_diff(old) <= SAME_WINDOW_MS && l.used < used)
+        }
+        _ => false,
+    }
+}
+
+/// Keeps a sample read at `at`: each window replaces the one of its name unless that one is newer
+/// or the sample is `behind` it, and a check's whole list all but those; `who` (signed in, email,
+/// usable) where a check said it. One writer at a time, across processes.
 fn record(
     data: &Path,
     agent: &str,
@@ -144,7 +160,10 @@ fn record(
     if let Some(limits) = limits {
         let mut kept = windows(entry);
         let whole = who.is_some();
-        kept.retain(|w| w.at > at || (!whole && !limits.iter().any(|l| l.name == w.name)));
+        kept.retain(|w| {
+            let named = limits.iter().find(|l| l.name == w.name);
+            w.at > at || named.map_or(!whole, |l| behind(l, w))
+        });
         let fresh: Vec<&Limit> = (limits.iter())
             .filter(|l| !kept.iter().any(|w| w.name == l.name))
             .collect();
