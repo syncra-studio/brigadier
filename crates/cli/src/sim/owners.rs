@@ -97,21 +97,23 @@ pub(super) fn forget(data: &Path, device: &str) -> Result<(), String> {
     change(data, |all| Ok(all.remove(device).is_some()))
 }
 
+fn project_avds(data: &Path, project: &str, all: &Owners) -> Vec<String> {
+    super::records::avds_added(data)
+        .into_iter()
+        .filter(|id| all.get(id).is_some_and(|owner| owner == project))
+        .collect()
+}
+
+pub(crate) fn project_avd_count(data: &Path, project: &str) -> usize {
+    project_avds(data, project, &read(data)).len()
+}
+
 pub(super) fn removed(data: &Path, project: &str) -> Result<(), String> {
-    let added = super::records::avds_added(data);
     let mut delete = vec![];
     change(data, |all| {
+        delete = project_avds(data, project, all);
         let before = all.len();
-        all.retain(|id, owner| {
-            if owner != project {
-                return true;
-            }
-            if added.contains(id) {
-                delete.push(id.clone());
-                return true;
-            }
-            false
-        });
+        all.retain(|id, owner| owner != project || delete.contains(id));
         Ok(all.len() != before)
     })?;
     delete
