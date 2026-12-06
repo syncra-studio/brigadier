@@ -148,11 +148,13 @@ fn record(
     let mut v = load(data);
     let entry = &mut v[key(agent, account)];
     // A check naming another login than the kept one, by email or organisation as `same_login`
-    // tells them: the kept windows were that login's.
+    // tells them: the kept windows were that login's. An organisation one side doesn't name
+    // changes nothing.
     let other = who.is_some_and(|(_, email, _, org)| {
-        let kept = entry.get("org").unwrap_or(&entry["check"]["org"]);
+        let kept = entry.get("org").unwrap_or(&entry["check"]["org"]).as_str();
         let mail = |e: &str| !(entry["email"].as_str()).is_some_and(|k| k.eq_ignore_ascii_case(e));
-        email.is_some_and(mail) || (email.is_some() && *kept != Value::from(org))
+        let moved = org.zip(kept).is_some_and(|(o, k)| o != k);
+        email.is_some_and(mail) || (email.is_some() && moved)
     });
     if let Some((signed_in, email, usable, org)) = who {
         entry["signed_in"] = signed_in.into();
