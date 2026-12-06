@@ -29,24 +29,28 @@ command-line tool, unmodified and signed in by you, and shows their work as a ch
 Brigadier account. You start a **session** for each task. A session can start **workers**: sessions of
 their own that take a part of it. In a git project each worker, and each session unless you choose
 otherwise, gets a **worktree**: a separate copy of the project's files on its own git branch, so they
-don't overwrite each other.
+don't overwrite each other. It runs on Mac, Windows and Linux, and a free iPhone app follows and
+drives your sessions from anywhere.
 
 > [!NOTE]
 > Brigadier is in active development and has no stable release yet.
 
 ## Why Brigadier
 
-- **A second agent checks.** Once you turn it on in Settings › Routing, with two agents set up, a
-  worker that ends with commits is reviewed by a different one. It gets the findings and one turn to
-  fix them: one review, never a loop.
+- **A second agent checks.** On by default in Settings › Routing: a worker's risky changes, such as
+  build or dependency files, removed tests or large changes, go to a reviewer on another company's
+  model, told to break them. The worker gets the findings and one turn to fix them: one review,
+  never a loop. Small changes skip it, and each result says why.
 - **Work goes on without the app.** Each session runs in a process of its own. Quitting or
   restarting the app, or a crash of it or its background service, leaves your agents working.
-- **Keep going with the lid closed.** Turn it on once with your administrator password and agents
-  keep working while the Mac is shut; on low battery the Mac sleeps again.
+- **Keep going with the lid closed.** Turn it on and agents keep working while the laptop is shut,
+  on Mac, Windows or Linux; a Mac asks for your administrator password once. On a Mac or Windows
+  laptop, low battery sleeps it again.
 - **The right model for each job.** In Settings › Routing you list which agent, model and effort
-  each kind of work gets, and see how much of each model's work was kept.
-- **One plugin setup for every agent.** Add a skill or MCP server once; its keys are kept in one
-  Keychain item.
+  each kind of work gets. When one runs out of quota the next takes over, even on another agent, and
+  you see how much of each model's work was kept.
+- **One plugin setup for every agent.** Add a skill or MCP server once; its keys are kept in your
+  system's secret store.
 - **Overnight.** Agree on a list and start the night, at Full access. In the morning a card says
   what was done, decided and left out, with a reviewer's proof where there is one.
 
@@ -56,26 +60,39 @@ don't overwrite each other.
   message each one; its agent merges its branch with git.
 - **Sessions talk.** Agents can message other sessions, whatever agent they run on, and search past
   sessions.
-- **Permission levels.** Ask, Auto or Full access, per session. A project you haven't trusted runs
-  at Ask.
+- **Permission levels.** Ask, Auto or Full access, per session, mapped to each agent's own modes. A
+  project you mark untrusted runs at Ask.
 - **Queue or steer.** A message sent while an agent works waits in a list you can edit and reorder,
   or goes into the turn now.
 - **Fork and rewind.** Branch a chat from an earlier answer, even on another agent, or edit an
   earlier message and undo the agent's file changes since, where Brigadier has them recorded.
 - **Switch agents.** Move a chat to another agent mid-way; it starts from a hand-off of the chat's
   own records.
+- **Long chats carry on.** When a chat's context fills up, Brigadier compacts it between turns and,
+  now and then, carries on in a fresh conversation from a hand-off, never cutting a running turn.
 - **Pull requests.** Read diffs and comment on them, open a pull request (which can commit and push
   for you), and review and merge GitHub pull requests, listed in one inbox.
 - **Mockups.** Before a big UI change, have variants drawn as live pages, pin notes on them, and
   pick one to build.
 - **Notes.** Markdown notes per project that you can mention in a chat.
-- **History search.** ⌘K searches everything said in any session, archived ones too.
+- **Terminal.** Terminal tabs in every session, which agents can read.
+- **History search.** ⌘K (Ctrl+K) searches everything said in any session, archived ones too.
+- **Dictation.** Talk instead of typing; the voice model runs on your computer.
 - **Accounts and usage.** Claude Code and Codex can each have several accounts; see what each one
-  has left.
-- **Built-in browser.** Agents read and use web pages in it.
-- **Computer use.** Off until you turn it on. Agents can then use other Mac apps while your mouse and
-  keyboard stay yours; Stop is in the menu bar. At Ask you're asked once per app per chat; at Auto and
-  Full access you aren't asked.
+  has left, and a chat at its limit moves to your next account with room.
+- **Built-in browser.** Agents read and use web pages in it, signed in with profiles you import from
+  your other browsers.
+- **Simulators.** Agents boot, tap and read iOS simulators (on a Mac with Xcode) and Android
+  emulators while you watch, and you can take over at any time.
+- **Computer use.** Off until you turn it on, on Mac and Windows. Agents can then use your other
+  apps in the background while your mouse and keyboard stay yours; Stop is in the menu bar (the
+  tray on Windows). At Ask you're asked once per app per chat, and bringing an app to the front is
+  always asked.
+- **iPhone app.** [Brigadier for iPhone](https://apps.apple.com/app/id6840001253) starts, follows and
+  steers sessions, reviews diffs and merges pull requests. Pair it with a QR code; it connects on your
+  Wi-Fi, or from anywhere through the free relay or Tailscale, end-to-end encrypted.
+- **Updates.** Updates download in the background and install when you click Restart to update;
+  sessions keep running.
 
 ## Install
 
@@ -88,7 +105,7 @@ Download 0.1.5 from the [latest release](https://github.com/syncra-studio/brigad
 - **Linux**, x64: [AppImage](https://github.com/syncra-studio/brigadier/releases/latest/download/Brigadier.AppImage), [.deb](https://github.com/syncra-studio/brigadier/releases/latest/download/brigadier_amd64.deb) or
   [.rpm](https://github.com/syncra-studio/brigadier/releases/latest/download/brigadier.x86_64.rpm).
 
-Computer use is Mac-only for now. To check a download, see [Verify a download](#verify-a-download).
+Computer use is on Mac and Windows. To check a download, see [Verify a download](#verify-a-download).
 
 ### Build from source
 
@@ -114,7 +131,7 @@ only in that build. Brigadier keeps its data in `~/Library/Application Support/B
 
 ## Verify a download
 
-Each release's `SHA256SUMS` is signed with our key, fingerprint
+Each release's `SHA256SUMS` is signed with our key, [release-key.asc](release-key.asc), fingerprint
 `E993E09A5EB47BB3CF28D103E88F38642B4E2693`.
 
 ```sh
