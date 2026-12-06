@@ -6,6 +6,7 @@
 use super::android;
 use super::setup::{REPO, android_cli, cli, curl};
 use sha1::{Digest, Sha1};
+use sha2::Sha512;
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
@@ -91,7 +92,7 @@ pub(super) fn install(
     fs::create_dir_all(&stage).map_err(|e| e.to_string())?;
     let done = thread::scope(|s| {
         let fetches: Vec<_> = (missing.iter())
-            .map(|(_, z)| s.spawn(|| fetch(z, &stage.join(&z.sha1), &got, &stop)))
+            .map(|(_, z)| s.spawn(|| fetch(z, &stage.join(&z.sum), &got, &stop)))
             .collect();
         // Each unpacks once its zip and those before it are in: the image needs the emulator.
         // shortcut: `android sdk install` takes a finished zip from `.sdk/arch/<sha1>`, its own
@@ -118,7 +119,7 @@ pub(super) fn install(
                 }
                 let arch = sdk.join(".sdk/arch");
                 fs::create_dir_all(&arch).map_err(|e| e.to_string())?;
-                fs::rename(stage.join(&z.sha1), arch.join(&z.sha1)).map_err(|e| e.to_string())?;
+                fs::rename(stage.join(&z.sum), arch.join(&z.sum)).map_err(|e| e.to_string())?;
                 step(data, &sdk, &["sdk", "install", p], &tick)?;
             }
             Ok(())
@@ -245,15 +246,15 @@ fn archive(xml: &str, list: &str, path: &str) -> Option<Zip> {
     Some(Zip {
         url: format!("{}/{file}", list.rsplit_once('/')?.0),
         size: tag("<size>")?.parse().ok()?,
-        sha1,
+        sum: sha1,
     })
 }
 
-/// A zip to fetch: where, how long, and its sha1, as Google's list gives them.
-struct Zip {
-    url: String,
-    size: u64,
-    sha1: String,
+/// A file to fetch: where, how long, and its sha1 (Google's lists) or sha512 (jdk.rs's pin).
+pub(super) struct Zip {
+    pub url: String,
+    pub size: u64,
+    pub sum: String,
 }
 
 /// How many ranges of one zip download side by side (one connection gets a fraction of the line),
@@ -263,10 +264,9 @@ const PIECE: u64 = 32 << 20;
 const STOPPED: &str = "Stopped.";
 
 /// Fetches `z` to `to` over RANGES connections, each piece by curl straight into its place, adding
-/// its bytes to `got`; then checks its sha1. A cut-off range picks up where it stopped, three times.
-fn fetch(z: &Zip, to: &Path, got: &AtomicU64, stop: &AtomicBool) -> Result<(), String> {
-    const OFFLINE: &str =
-        "Couldn't download from Google. Check that this computer is online, then try again.";
+/// its bytes to `got`, through a redirect; then checks its sum. A cut-off range picks up where it stopped, three times.
+pub(super) fn fetch(z: &Zip, to: &Path, got: &AtomicU64, stop: &AtomicBool) -> Result<(), String> {
+    const OFFLINE: &str = "Couldn't download. Check that this computer is online, then try again.";
     let curl = brigadier_core::adapters::setup::find("curl", &[]).ok_or("Couldn't find curl.")?;
     let file = fs::File::create(to).map_err(|e| e.to_string())?;
     file.set_len(z.size).map_err(|e| e.to_string())?;
@@ -277,7 +277,7 @@ fn fetch(z: &Zip, to: &Path, got: &AtomicU64, stop: &AtomicBool) -> Result<(), S
         let mut tries = 0;
         while at < end {
             let mut child = brigadier_frames::spawn::windowless(curl.clone())
-                .args(["-fsS", "--connect-timeout", "15", "--speed-limit", "1024"])
+                .args(["-fsSL", "--connect-timeout", "15", "--speed-limit", "1024"])
                 .args(["--speed-time", "30", "-r", &format!("{at}-{}", end - 1)])
                 .arg(&z.url)
                 .stdin(Stdio::null())
@@ -301,7 +301,7 @@ fn fetch(z: &Zip, to: &Path, got: &AtomicU64, stop: &AtomicBool) -> Result<(), S
                 if at + n as u64 > end {
                     let _ = child.kill();
                     let _ = child.wait();
-                    return Err("Google's server sent more than was asked for.".into());
+                    return Err("The server sent more than was asked for.".into());
                 }
                 if let Err(e) = write_at(&file, &buf[..n], at) {
                     let _ = child.kill();
@@ -349,18 +349,25 @@ fn fetch(z: &Zip, to: &Path, got: &AtomicU64, stop: &AtomicBool) -> Result<(), S
         return Err(STOPPED.into());
     }
     let mut file = fs::File::open(to).map_err(|e| e.to_string())?;
-    let mut hash = Sha1::new();
+    let (mut sha1, mut sha512) = (Sha1::new(), Sha512::new());
+    let long = z.sum.len() == 128;
     let mut buf = vec![0; 1 << 16];
     loop {
         match file.read(&mut buf).map_err(|e| e.to_string())? {
             0 => break,
-            n => hash.update(&buf[..n]),
+            n if long => sha512.update(&buf[..n]),
+            n => sha1.update(&buf[..n]),
         }
     }
-    let sha: String = hash.finalize().iter().map(|b| format!("{b:02x}")).collect();
-    match sha == z.sha1 {
+    let hex = |b: &[u8]| b.iter().map(|b| format!("{b:02x}")).collect::<String>();
+    let sum = if long {
+        hex(&sha512.finalize())
+    } else {
+        hex(&sha1.finalize())
+    };
+    match sum == z.sum {
         true => Ok(()),
-        false => Err("A download from Google didn't match its checksum. Try again.".into()),
+        false => Err("A download didn't match its checksum. Try again.".into()),
     }
 }
 

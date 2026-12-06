@@ -2,6 +2,7 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 
 import { Button } from "../components/button";
 import { ConfirmDialog } from "../components/confirm-dialog";
+import { CopyButton } from "../components/copy-button";
 import { Switch } from "../components/switch";
 import { Skeleton } from "../components/skeleton";
 import { ProgressLine } from "../components/progress-line";
@@ -14,9 +15,9 @@ import { type Kept, percent, type Setup, SIMULATOR_WORDS as W } from "../../../s
 import { gb } from "../../../shared/storage";
 
 /** `brigadier sim status`, as Rust says it. `helper` is null in a build without the download. */
-type Status = { helper: Setup | null; size: number; removable: boolean; ios: boolean; xcode: Setup; runtime: Setup; android: Setup; openh264: Setup | null; codec_on: boolean; openh264_owned: boolean; kept: Kept[] };
+type Status = { helper: Setup | null; size: number; removable: boolean; ios: boolean; xcode: Setup; runtime: Setup; android: Setup; jdk: Setup; jdk_home: string | null; openh264: Setup | null; codec_on: boolean; openh264_owned: boolean; kept: Kept[] };
 /** What the page's buttons do; the gallery draws it without them. */
-type Acts = { download: () => void; install: (which: "ios" | "android" | "openh264") => void; remove: () => Promise<unknown>; licence: () => Promise<string>; codec: (on: boolean) => Promise<unknown>; removeCodec: () => Promise<unknown> };
+type Acts = { download: () => void; install: (which: "ios" | "android" | "jdk" | "openh264") => void; remove: () => Promise<unknown>; licence: () => Promise<string>; codec: (on: boolean) => Promise<unknown>; removeCodec: () => Promise<unknown> };
 
 // Read again this often when settled, and this often while something downloads or installs.
 const STATUS_MS = 2000;
@@ -24,8 +25,8 @@ const GOING_MS = 500;
 
 // The last status read, kept across launches: the page paints it at once and reads again quietly, as Computer Use's does [D322].
 const KEPT = "simulators.status";
-const ROWS = ["xcode", "runtime", "android"] as const;
-const CHECKING: Status = { helper: null, size: 0, removable: false, ios: true, xcode: { kind: "checking" }, runtime: { kind: "checking" }, android: { kind: "checking" }, openh264: null, codec_on: true, openh264_owned: false, kept: [] };
+const ROWS = ["xcode", "runtime", "android", "jdk"] as const;
+const CHECKING: Status = { helper: null, size: 0, removable: false, ios: true, xcode: { kind: "checking" }, runtime: { kind: "checking" }, android: { kind: "checking" }, jdk: { kind: "checking" }, jdk_home: null, openh264: null, codec_on: true, openh264_owned: false, kept: [] };
 const keptStatus = (): Status => {
   try {
     return { ...CHECKING, ...(JSON.parse(localStorage.getItem(KEPT) ?? "null") as Partial<Status> | null) };
@@ -45,7 +46,7 @@ export function SimulatorsPage() {
     run(["sim", "status"]).then(
       (reply) => {
         const next = reply as Status;
-        going.current = [next.helper, next.runtime, next.android, next.openh264].some((each) => each?.kind === "going");
+        going.current = [next.helper, next.runtime, next.android, next.jdk, next.openh264].some((each) => each?.kind === "going");
         setStatus((last) => {
           const shown = known(next, last);
           // A bar isn't kept: on the next launch the row reads again.
@@ -69,7 +70,7 @@ export function SimulatorsPage() {
       clearTimeout(timer);
     };
   }, []);
-  const show = (key: "helper" | "runtime" | "android" | "openh264") => setStatus((last) => ({ ...last, [key]: { kind: "going", done: 0, size: 1 } }));
+  const show = (key: "helper" | "runtime" | "android" | "jdk" | "openh264") => setStatus((last) => ({ ...last, [key]: { kind: "going", done: 0, size: 1 } }));
   const fail = (cause: unknown) => setError(errorText(cause));
   const acts: Acts = {
     download: () => (show("helper"), void run(["sim", "download"]).then(load, fail)),
@@ -84,7 +85,7 @@ export function SimulatorsPage() {
   };
   // With no download in this build, the row is there only for Remove of Brigadier's Android tool.
   const helper: Setup | null = status.helper?.kind === "ready" ? { kind: "ready", line: W.helperReady(status.size) } : (status.helper ?? (status.removable ? { kind: "ready", line: W.androidTools } : null));
-  return <SimulatorsView helper={helper} size={status.size} kept={W.kept(status.kept, gb)} xcode={status.xcode} runtime={status.runtime} android={status.android} removable={status.removable} ios={status.ios} codec={window.brigadier?.platform === "linux" ? { setup: status.openh264 ?? { kind: "checking" }, on: status.codec_on, owned: status.openh264_owned } : window.brigadier?.platform === "win32" ? { on: status.codec_on, owned: false } : undefined} error={error} acts={acts} />;
+  return <SimulatorsView helper={helper} size={status.size} kept={W.kept(status.kept, gb)} xcode={status.xcode} runtime={status.runtime} android={status.android} jdk={status.jdk} jdkHome={status.jdk_home} removable={status.removable} ios={status.ios} codec={window.brigadier?.platform === "linux" ? { setup: status.openh264 ?? { kind: "checking" }, on: status.codec_on, owned: status.openh264_owned } : window.brigadier?.platform === "win32" ? { on: status.codec_on, owned: false } : undefined} error={error} acts={acts} />;
 }
 
 /**
@@ -98,6 +99,8 @@ export function SimulatorsView({
   xcode,
   runtime,
   android,
+  jdk = { kind: "absent" },
+  jdkHome = null,
   removable = false,
   ios = true,
   removing = false,
@@ -112,6 +115,10 @@ export function SimulatorsView({
   xcode: Setup;
   runtime: Setup;
   android: Setup;
+  /** A JDK for Gradle: the system's, Brigadier's or missing. */
+  jdk?: Setup;
+  /** Brigadier's JDK's home, for the user's own terminal. */
+  jdkHome?: string | null;
   /** Brigadier's Android tool is there to remove, whatever the helper's row says. */
   removable?: boolean;
   /** False on an Intel build: Xcode 27 doesn't run there. */
@@ -181,6 +188,15 @@ export function SimulatorsView({
       <SettingsSection title="Android">
         <SettingsCard>
           <SetupRow label={W.androidSdk} setup={android} absent={W.androidAbsent} action={W.androidInstall} onClick={readLicence} />
+          <SetupRow
+            label={W.buildTools}
+            setup={jdk}
+            absent={W.buildToolsAbsent}
+            action={W.buildToolsInstall}
+            going={W.buildToolsDownloading}
+            onClick={() => acts?.install("jdk")}
+            note={jdk.kind === "ready" && jdkHome && <JavaHome line={W.javaHome(jdkHome, window.brigadier?.platform === "win32")} />}
+          />
           {codec && <>
             {codec.setup && <SetupRow label={W.openh264} setup={codec.setup} absent={W.openh264Absent} action={W.install} going={W.openh264Downloading} onClick={() => acts?.install("openh264")} keep={codec.owned}>
               {codec.owned && <Button variant="soft-destructive" size="sm" disabled={codecBusy} onClick={() => {
@@ -225,6 +241,7 @@ function SetupRow({
   onClick,
   href,
   keep = false,
+  note,
   children,
 }: {
   label: string;
@@ -239,6 +256,8 @@ function SetupRow({
   href?: string;
   /** Its children show when it isn't ready too. */
   keep?: boolean;
+  /** More under a ready row's line. */
+  note?: ReactNode;
   /** What a ready row offers. */
   children?: ReactNode;
 }) {
@@ -255,7 +274,10 @@ function SetupRow({
             meta={setup.size <= 1 ? undefined : setup.step ? `${gb(setup.done)} of ${gb(setup.size)}` : percent(setup.done, setup.size)}
           />
         ) : setup.kind === "ready" ? (
-          setup.line
+          <>
+            {setup.line}
+            {note}
+          </>
         ) : setup.kind === "checking" ? (
           <Skeleton className="h-lh w-48" />
         ) : (
@@ -273,5 +295,18 @@ function SetupRow({
         </>
       )}
     </SettingsRow>
+  );
+}
+
+/** How the user's own terminal finds Brigadier's JDK: a line to copy, never written to their shell files. */
+function JavaHome({ line }: { line: string }) {
+  return (
+    <span className="mt-1.5 flex flex-col gap-1">
+      {W.buildToolsTerminal}
+      <span className="flex min-w-0 items-center gap-1 rounded-control bg-fill-subtle ps-3 pe-1">
+        <code className="min-w-0 flex-1 overflow-x-auto py-1.5 font-mono text-xs whitespace-nowrap text-muted-foreground select-text">{line}</code>
+        <CopyButton text={line} tooltip={W.copyLine} size="icon-sm" variant="ghost" />
+      </span>
+    </span>
   );
 }

@@ -2,9 +2,11 @@
 //! remove`), polled for progress as computer use's status is. Nothing installs without its click.
 //! Android installs as sdk.rs says, with Google's `android` CLI, which carries its own Java: it lives,
 //! unpacked, under `<data>/android/` and goes with Remove; the SDK goes in the standard folder,
-//! shared with Android Studio, and stays. iOS's runtime comes from `xcodebuild -downloadPlatform`.
+//! shared with Android Studio, and stays. Build tools put a JDK in `<data>/jdk/` only when none is
+//! found (jdk.rs), and it goes with Remove. iOS's runtime comes from `xcodebuild -downloadPlatform`.
 
-use super::{android, emulator, fetch, helper, lock, records, sdk, simctl, verbs};
+use super::{android, emulator, fetch, helper, jdk, lock, records, sdk, simctl, verbs};
+use brigadier_core::adapters::setup::jdk_home;
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::io::{self, Read};
@@ -66,6 +68,10 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
             start("android", data, sdk::install)
         }
         ("install", "android") => fail("Accept the Android SDK licence first.".into()),
+        ("install", "jdk") if jdk_home(data).is_some() || jdk::system().is_some() => {
+            fail("A JDK is already there.".into())
+        }
+        ("install", "jdk") => start("jdk", data, jdk::install),
         #[cfg(target_os = "linux")]
         ("install", "openh264") => start("openh264", data, super::openh264::install),
         #[cfg(any(target_os = "linux", windows))]
@@ -95,7 +101,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
             Err(e) => fail(e),
         },
         _ => {
-            fail("brigadier sim status | download | install android|ios|openh264 | codec true|false | licence | remove [openh264]".into())
+            fail("brigadier sim status | download | install android|jdk|ios|openh264 | codec true|false | licence | remove [openh264]".into())
         }
     }
 }
@@ -147,7 +153,7 @@ fn status(data: &Path) -> Value {
     }
     // Before the first read ends, each row says it's being checked.
     let rows = last.map_or_else(
-        || json!({"xcode": CHECKING(), "runtime": CHECKING(), "android": CHECKING(), "kept": []}),
+        || json!({"xcode": CHECKING(), "runtime": CHECKING(), "android": CHECKING(), "jdk": CHECKING(), "kept": []}),
         |(_, v)| v,
     );
     let row = |which: &str, ready: &Value| match job(which) {
@@ -157,7 +163,7 @@ fn status(data: &Path) -> Value {
         Some(Job::Failed(why)) => json!({"kind": "failed", "reason": why}),
         None => ready.clone(),
     };
-    let removable = ["simulator", "android"]
+    let removable = ["simulator", "android", "jdk"]
         .iter()
         .any(|d| data.join(d).exists());
     json!({
@@ -169,6 +175,8 @@ fn status(data: &Path) -> Value {
         "xcode": rows["xcode"],
         "runtime": row("ios", &rows["runtime"]),
         "android": row("android", &rows["android"]),
+        "jdk": row("jdk", &rows["jdk"]),
+        "jdk_home": jdk_home(data),
         "kept": rows["kept"],
         "openh264": row("openh264", rows.get("openh264").unwrap_or(&CHECKING())),
         "codec_on": crate::settings::get(data, CODEC) == "true",
@@ -222,6 +230,16 @@ fn rows(data: &Path) -> Value {
         }
         _ => ABSENT(),
     };
+    // Brigadier's own JDK, else one the system has: then nothing installs.
+    let jdk = match (jdk_home(data), jdk::system()) {
+        (Some(home), _) => ready(format!(
+            "JetBrains Runtime {} · {}",
+            jdk::VERSION,
+            tilde(&home)
+        )),
+        (None, Some((version, home))) => ready(format!("Java {version} · {}", tilde(&home))),
+        _ => ABSENT(),
+    };
     #[cfg(target_os = "linux")]
     let codec = super::openh264::status(data);
     #[cfg(not(target_os = "linux"))]
@@ -231,6 +249,7 @@ fn rows(data: &Path) -> Value {
         "xcode": xcode.map_or_else(ABSENT, |v| ready(v.lines().next().unwrap_or("Xcode").into())),
         "runtime": runtime.map_or_else(ABSENT, ready),
         "android": android,
+        "jdk": jdk,
         "kept": kept,
     })
 }
@@ -375,11 +394,11 @@ fn install_ios(progress: &dyn Fn(u64, u64)) -> Result<(), String> {
     }
 }
 
-/// Every device the feature booted stops, then Brigadier's own files go: the helper's download and
-/// the `android` CLI, and the phones Add emulator made. The SDK, its images, Install's and the user's AVDs and
+/// Every device the feature booted stops, then Brigadier's own files go: the helper's download,
+/// the `android` CLI, the JDK, and the phones Add emulator made. The SDK, its images, Install's and the user's AVDs and
 /// Xcode's runtimes stay.
 fn remove(data: &Path) -> Result<(), String> {
-    if going("android") || going("ios") || going("openh264") {
+    if going("android") || going("jdk") || going("ios") || going("openh264") {
         return Err("An install is running: let it finish first.".into());
     }
     let all = verbs::devices().unwrap_or_default();
@@ -401,7 +420,7 @@ fn remove(data: &Path) -> Result<(), String> {
     // The phones Add emulator made are Brigadier's (D58); Install's and the user's own stay.
     super::control::remove_added(data).map_err(|e| format!("Nothing more was deleted: {e}"))?;
     helper::stop();
-    for dir in ["simulator", "android", "openh264"] {
+    for dir in ["simulator", "android", "jdk", "openh264"] {
         match fs::remove_dir_all(data.join(dir)) {
             Err(e) if e.kind() != io::ErrorKind::NotFound => {
                 return Err(format!("Couldn't delete {}: {e}", data.join(dir).display()));
