@@ -123,6 +123,7 @@ export function setBrowserHandler(handler: typeof onBrowser): void {
 function setThread(next: ThreadState | undefined, nextSession = session): void {
   thread = next;
   session = nextSession;
+  if (next?.status === "ready" && nextSession) keepReach(next.id, reachOf(nextSession));
   for (const listener of threadListeners) listener();
 }
 
@@ -151,6 +152,24 @@ function paging(result: Paged): void {
 /** The rows a session holds, for its snapshot to reach: from its first (1 once its whole history is in) to its end [D516]. */
 const reachOf = (held: Session | null | undefined): { from?: number; to?: number } =>
   held ? { from: held.before ?? 1, to: held.after ?? undefined } : {};
+
+/**
+ * The rows each session held, in this window's sessionStorage, which outlives the page: reloaded after its renderer
+ * died (main.ts), a session opens on the same rows, so the place kept in thread/left.ts is on them again.
+ */
+const REACH = "thread-reach";
+const reached: Record<string, { from?: number; to?: number }> = (() => {
+  try {
+    return JSON.parse(sessionStorage.getItem(REACH) ?? "{}");
+  } catch {
+    return {};
+  }
+})();
+function keepReach(id: string, reach: { from?: number; to?: number }): void {
+  if (reached[id]?.from === reach.from && reached[id]?.to === reach.to) return;
+  reached[id] = reach;
+  sessionStorage.setItem(REACH, JSON.stringify(reached));
+}
 
 function watch(reach: { from?: number; to?: number } = {}): void {
   threadN = undefined;
@@ -193,7 +212,7 @@ export function openThread(id: string): void {
   [before, after, newerLater] = [kept?.before ?? null, kept?.after ?? null, false];
   showMockups(id);
   setThread({ id, status: "loading" }, kept);
-  watch(reachOf(kept));
+  watch(kept ? reachOf(kept) : reached[id]);
 }
 
 function applyThread(frame: Record<string, any>): void {

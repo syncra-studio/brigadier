@@ -93,8 +93,6 @@ function App() {
   useDeviceWindows();
   // ⌘N and File › New Chat: the draft last open, from anywhere [D184].
   useEffect(() => window.brigadier?.onMenu((command) => command === "new-session" && newChat()), []);
-  // A page that died comes back where it was (thread/left.ts, Rust's tabs and drafts); the work never stopped.
-  useEffect(() => void window.brigadier?.recovered?.().then((yes) => yes && showToast("The window stopped unexpectedly and reloaded. Your chats kept running.")), []);
   useEffect(() => window.brigadier?.onDaemonWarning(daemon?.pid, (warning) => {
     if (warning) showToast("Another daemon is still serving this folder; stop it to load a rebuilt daemon.", { stays: true, id: "daemon-warning" });
     else toastManager.close("daemon-warning");
@@ -133,6 +131,11 @@ function App() {
   useEffect(() => {
     if (loaded) endLaunchScreen(Boolean(playsIntro));
   }, [loaded, playsIntro]);
+  // A page that died comes back where it was (thread/left.ts, Rust's tabs and drafts); the work never stopped. Asked
+  // once the launch screen goes, so the line isn't over before it shows; main keeps it until then.
+  useEffect(() => {
+    if (loaded) void window.brigadier?.recovered?.().then((yes) => yes && showToast("The window stopped unexpectedly and reloaded. Your chats kept running."));
+  }, [loaded]);
   if (hash === "#states") return <Demo />;
   if (!profile.value) return null;
   if (!profile.value.onboarded) return <Onboarding profile={profile.value} />;

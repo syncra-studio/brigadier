@@ -44,11 +44,14 @@ ipcMain.handle("recovered", (event) => recovered.delete(event.sender));
 export function reloadAfterCrash(contents: WebContents): void {
   let reloadedAt = -Infinity;
   let again = 0;
+  let waiting: ReturnType<typeof setTimeout> | undefined;
+  // Reloaded meanwhile (View › Reload), the page is back: no second reload over it.
+  contents.on("did-start-loading", () => clearTimeout(waiting));
   contents.on("render-process-gone", () => {
     again = Date.now() - reloadedAt < SOON_MS ? again + 1 : 0;
     const wait = again === 0 ? 0 : Math.min(WAIT_MAX_MS, 1000 * 2 ** again);
     if (wait) log(`the page died again ${again} time(s) soon after its reload: reloading in ${wait / 1000} s`);
-    setTimeout(() => {
+    waiting = setTimeout(() => {
       if (contents.isDestroyed()) return;
       reloadedAt = Date.now();
       recovered.add(contents);
