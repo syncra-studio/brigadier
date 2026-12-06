@@ -3,6 +3,8 @@
 //! emulator's gRPC. A control a platform hasn't answers so (D53). Screenshots and recordings go to
 //! the Desktop, as Claude Code's do.
 
+use super::create::Booting;
+pub use super::create::create;
 use super::{android, droid, emulator, helper, lock, records, simctl, verbs};
 use serde_json::{Value, json};
 use std::collections::HashMap;
@@ -381,75 +383,6 @@ fn droid(
     }
 }
 
-/// `{"op": "sim_create", "platform"}`: the picker's Add simulator… or Add emulator… (D58): a new
-/// iPhone of the newest type and runtime, the user's like any other; or a new phone AVD, Brigadier's,
-/// listed so Remove deletes it.
-pub fn create(data: &Path, req: &Value) -> Value {
-    // One at a time, so two windows adding at once don't both take the same free name.
-    static CREATING: Mutex<()> = Mutex::new(());
-    let _one = lock(&CREATING);
-    let made = match req["platform"].as_str() {
-        Some("ios") => new_iphone(),
-        Some("android") => {
-            super::sdk::add_phone(data).inspect(|name| records::avd_added(data, name))
-        }
-        _ => Err("iOS or Android.".into()),
-    };
-    match made {
-        Ok(id) => json!({"ok": true, "device": id}),
-        Err(e) => json!({"ok": false, "error": e}),
-    }
-}
-
-/// `simctl create` with the newest regular iPhone type on the newest iOS runtime that has one, named as Xcode names one.
-fn new_iphone() -> Result<String, String> {
-    let read = |args: &[&str]| -> Result<Value, String> {
-        serde_json::from_str(&simctl::run(args, 30)?)
-            .map_err(|e| format!("simctl's list didn't read: {e}"))
-    };
-    let runtimes = read(&["list", "runtimes", "available", "-j"])?;
-    // A regular iPhone, newest first in simctl's list; the foldable stays pickable in the list (D79).
-    // shortcut: foldables told by name, as simctl marks none; upgrade when a device type says it folds.
-    let regular = |t: &Value| {
-        let name = t["name"].as_str().unwrap_or("");
-        t["productFamily"] == "iPhone" && !["SE", "Duo", "Fold"].iter().any(|w| name.contains(w))
-    };
-    let types = |r: &Value| {
-        r["supportedDeviceTypes"]
-            .as_array()
-            .cloned()
-            .unwrap_or_default()
-    };
-    // The newest runtime with a regular iPhone: one made for a single new model (Xcode 27.2's Duo's) has none.
-    let runtime = (runtimes["runtimes"].as_array().into_iter().flatten())
-        .rfind(|r| r["platform"] == "iOS" && types(r).iter().any(regular))
-        .ok_or("No iOS runtime: install one in Xcode › Settings › Components.")?;
-    let types = types(runtime);
-    let phone = (types.iter())
-        .find(|t| regular(t))
-        .ok_or("This iOS runtime has no iPhone.")?;
-    let (name, kind, rt) = (
-        phone["name"].as_str().unwrap_or("iPhone"),
-        phone["identifier"].as_str().unwrap_or(""),
-        runtime["identifier"].as_str().unwrap_or(""),
-    );
-    // A second of a kind gets a number, as Xcode's own.
-    let taken: Vec<String> = simctl::devices()?.into_iter().map(|d| d.name).collect();
-    let free = (1..)
-        .map(|n| {
-            if n == 1 {
-                name.to_string()
-            } else {
-                format!("{name} ({n})")
-            }
-        })
-        .find(|n| !taken.contains(n))
-        .unwrap_or_default();
-    Ok(simctl::run(&["create", &free, kind, rt], 60)?
-        .trim()
-        .to_string())
-}
-
 /// Remove's part: every AVD Add emulator made, stopped if running, and its files deleted (D58).
 pub(super) fn remove_added(data: &Path) -> Result<(), String> {
     let all = android::devices();
@@ -477,6 +410,9 @@ pub(super) fn remove_added(data: &Path) -> Result<(), String> {
 
 /// `{"op": "sim_boot", "device"}`: the owner's Boot, answered once it's up. Recorded, so Remove stops it.
 pub fn boot(data: &Path, device: &str) -> Value {
+    let busy = super::holder::one_at_a_time(device);
+    let _one = lock(&busy);
+    let _booting = Booting::start(device);
     let found = verbs::devices().map(|all| all.into_iter().find(|d| d.udid == device));
     let d = match found {
         Ok(Some(d)) => d,
@@ -486,10 +422,11 @@ pub fn boot(data: &Path, device: &str) -> Value {
     if !d.booted {
         super::records::booted(data, &d.udid);
     }
+    // The helper can stream once bootstatus finishes. Agent commands settle before they run.
     let done = match d.android() {
         true if !d.booted => emulator::boot(data, &d.udid).map(drop),
         true => Ok(()),
-        false => super::simctl::boot(&d.udid),
+        false => simctl::up(&d.udid),
     };
     match done {
         Ok(()) => json!({"ok": true}),

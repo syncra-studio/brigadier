@@ -7,7 +7,6 @@ import { CLOSE_UNPLACED } from "../shell/chat-tab";
 import { EmptyState } from "../components/empty-state";
 import { TooltipIconButton } from "../components/icon-button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuShortcut, DropdownMenuTrigger } from "../components/menu";
-import { showToast } from "../components/toast";
 import { ask, useDaemon } from "../daemon";
 import { RowMark } from "../sidebar/row";
 import { AgentCursor } from "../browser/tab-icon";
@@ -17,7 +16,8 @@ import { SENSORS } from "../shell/tab-bar";
 import { SLIDE } from "../shell/tab-group";
 import { DEVICE_WORDS as W, type Listed, type Platform } from "../../../shared/device";
 import { bootOnShow, DeviceView } from "./live";
-import { MAC, KEEP, MenusShown, SURFACE, Unbooted } from "./menus";
+import { BootingRow, MAC, KEEP, MenusShown, SURFACE, Unbooted } from "./menus";
+import { useAddDevice } from "./add";
 import {
   closeTab,
   windowClosed,
@@ -27,6 +27,7 @@ import {
   reorderTabs,
   setExpanded,
   showTab,
+  swap,
   toPanel,
   toPip,
   heard,
@@ -102,14 +103,19 @@ export function DevicesPanel({ active }: { active: boolean }) {
     return () => sizes.disconnect();
   }, [front, views.tabs]);
   const unopened = devices.filter((each) => !views.tabs.includes(each.id) && !views.pips.some((pip) => pip.device === each.id));
-  const [booted, resting] = [unopened.filter((each) => each.booted), unopened.filter((each) => !each.booted)];
-  // A new device opens here and boots as it shows, as the picker's Add does; with none yet, this is the only Add.
+  const [booting, booted, resting] = [unopened.filter((each) => each.booting), unopened.filter((each) => each.booted && !each.booting), unopened.filter((each) => !each.booted && !each.booting)];
+  // Add's chooser; the new device opens here as Creating and boots as it shows, as the picker's Add does; with none
+  // yet, this is the only Add.
+  const adder = useAddDevice();
   const add = (platform: Platform) =>
-    ask({ op: "sim_create", platform }, (reply) => {
-      if (!reply.ok) return showToast(String(reply.error), { tone: "error" });
-      bootOnShow.add(reply.device);
-      toPanel(reply.device);
-      list();
+    adder.open(platform, {
+      placed: toPanel,
+      made: (temp, real) => {
+        if (!real) return closeTab(temp);
+        bootOnShow.add(real);
+        swap(temp, real);
+        list();
+      },
     });
   return (
     <div ref={panel} data-slot="devices-panel" data-resting={active ? undefined : ""} className="flex min-h-0 flex-1 flex-col">
@@ -149,6 +155,10 @@ export function DevicesPanel({ active }: { active: boolean }) {
             <DropdownMenuContent align="end" collisionAvoidance={KEEP} className={cx("min-w-60", SURFACE)}>
               {unopened.length === 0 && devices.length > 0 && <DropdownMenuLabel>{W.noMore}</DropdownMenuLabel>}
               {/* As the picker: booted ones listed, the rest a submenu per kind (D117). */}
+              {booting.length > 0 && <DropdownMenuLabel>{W.bootingNow}</DropdownMenuLabel>}
+              {booting.map((each) => (
+                <BootingRow key={each.id} device={each} onClick={() => toPanel(each.id)} />
+              ))}
               {booted.length > 0 && <DropdownMenuLabel>{W.booted}</DropdownMenuLabel>}
               {booted.map((each) => (
                 <DropdownMenuItem key={each.id} onClick={() => toPanel(each.id)}>
@@ -168,6 +178,7 @@ export function DevicesPanel({ active }: { active: boolean }) {
           </DropdownMenu>
         </div>
       </DragDropProvider>
+      {adder.dialog}
       {front ? (
         // Each tab's view stays mounted and laid out, the ones behind invisible and paused on their last frame, so a switch
         // never starts one over (D101) nor redraws a resized canvas (D110).
@@ -196,7 +207,7 @@ export function DevicesPanel({ active }: { active: boolean }) {
 function DeviceTab({ id, index, front }: { id: string; index: number; front: boolean }) {
   const { ref, handleRef, isDragging } = useSortable({ id, index, transition: SLIDE });
   // The last name any list told, so a list read afresh (or none yet after a remount) never shows the raw id for a moment.
-  const name = useDeviceName(id) ?? id;
+  const name = useDeviceName(id) ?? W.unnamed;
   const holds = useHolder(id);
   const holder = useDaemon().rows?.find((row) => row.id === holds);
   const task = holder?.title ? `${name} · ${holder.title}` : name;

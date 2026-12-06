@@ -332,7 +332,7 @@ const SpinnerIcon = ({ className }: { className?: string }) => <Spinner classNam
 /** What the screen shows while there's no screen yet: what's happening, or what's wrong and the one thing to do. */
 function Notice({ state, action }: { state: DeviceState; action?: () => void }) {
   if (state.kind === "live" || state.kind === "paused") return null;
-  if (state.kind === "booting") return <EmptyState variant="centered" icon={SpinnerIcon} title={W.booting(state.seconds)} />;
+  if (state.kind === "booting") return <EmptyState variant="centered" icon={SpinnerIcon} title={W.booting(state.seconds, state.step)} />;
   if (state.kind === "starting") return <EmptyState variant="centered" icon={SpinnerIcon} title={W.starting} detail={W.startingLine} />;
   if (state.kind === "downloading") return <ProgressLine title={W.downloading} done={state.done} total={state.size} meta={percent(state.done, state.size)} />;
   if (state.kind === "helperFailed" || state.kind === "downloadFailed") {

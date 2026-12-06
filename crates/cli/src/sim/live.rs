@@ -98,7 +98,7 @@ fn listed() -> Result<Vec<super::simctl::Device>, String> {
 pub fn devices() -> Value {
     match listed() {
         Ok(all) => json!({"ok": true, "devices": all.iter().map(|d| json!({
-            "id": d.udid, "name": d.name, "os": d.os, "booted": d.booted,
+            "id": d.udid, "name": d.name, "os": d.os, "booted": d.booted, "booting": super::create::booting(&d.udid),
             "platform": if d.android() { "android" } else { "ios" },
             "holder": holder::holder(&d.udid),
             "recording": super::control::recording(&d.udid),

@@ -2,7 +2,7 @@ import { createContext, useContext, useEffect, useState, type ComponentProps } f
 
 import { DropdownMenu as Menu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuShortcut, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from "../components/menu";
 import { TooltipIconButton } from "../components/icon-button";
-import { Check, ChevronDown, ExternalLink } from "../icons";
+import { Check, ChevronDown, ExternalLink, Spinner } from "../icons";
 import { PictureInPicture, TabPlace } from "../icons/note";
 import { Undo } from "../icons/thread";
 import { cx } from "../components/cx";
@@ -123,9 +123,23 @@ export function Unbooted({ devices, pick }: { devices: Device[]; pick: (id: stri
   });
 }
 
-export function Picker({ devices, device, place, on }: { devices: (Device & { booted?: boolean })[]; device: Device & { booted?: boolean }; place: Place; on: DeviceActions }) {
-  const booted = devices.filter((each) => each.booted);
-  const rest = devices.filter((each) => !each.booted);
+type Shown = Device & { booted?: boolean; booting?: { seconds: number } | null };
+
+/** A device still booting has a spinner in place of the booted dot. */
+export function BootingRow({ device, onClick }: { device: Device; onClick: () => void }) {
+  return (
+    <DropdownMenuItem onClick={onClick}>
+      <span className="flex w-4 shrink-0 justify-center"><Spinner className="size-icon-xs text-muted-foreground motion-safe:animate-spin" /></span>
+      <span className="min-w-0 flex-1 truncate">{device.name}</span>
+      <DropdownMenuShortcut>{device.os}</DropdownMenuShortcut>
+    </DropdownMenuItem>
+  );
+}
+
+export function Picker({ devices, device, place, on }: { devices: Shown[]; device: Shown; place: Place; on: DeviceActions }) {
+  const booting = devices.filter((each) => each.booting);
+  const booted = devices.filter((each) => each.booted && !each.booting);
+  const rest = devices.filter((each) => !each.booted && !each.booting);
   const row = (each: Device & { booted?: boolean }) => (
     <DropdownMenuItem key={each.id} onClick={() => on.device?.(each.id)}>
       <span className="flex w-4 shrink-0 justify-center">{each.id === device.id ? <Check className="size-icon-sm" /> : each.booted ? <span className="size-1.5 rounded-full bg-success" /> : null}</span>
@@ -141,6 +155,10 @@ export function Picker({ devices, device, place, on }: { devices: (Device & { bo
         <ChevronDown className="size-icon-sm shrink-0 text-muted-foreground" />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" collisionAvoidance={KEEP} className={cx("min-w-64", SURFACE)}>
+        {booting.length > 0 && <DropdownMenuLabel>{W.bootingNow}</DropdownMenuLabel>}
+        {booting.map((each) => (
+          <BootingRow key={each.id} device={each} onClick={() => on.device?.(each.id)} />
+        ))}
         {booted.length > 0 && <DropdownMenuLabel>{W.booted}</DropdownMenuLabel>}
         {booted.map(row)}
         {rest.length > 0 && <DropdownMenuLabel>{W.available}</DropdownMenuLabel>}

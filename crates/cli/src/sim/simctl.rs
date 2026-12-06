@@ -95,14 +95,73 @@ static SETTLED: Mutex<Option<HashSet<String>>> = Mutex::new(None);
 
 /// Boots `udid` and waits until it has finished booting; then `settle`.
 pub(super) fn boot(udid: &str) -> Result<(), String> {
-    // Booted already says so, and isn't a failure.
-    if let Err(e) = run(&["boot", udid], 60)
-        && !e.contains("current state: Booted")
-    {
-        return Err(e);
-    }
-    run(&["bootstatus", udid, "-b"], 240)?;
+    up(udid)?;
     settle(udid)
+}
+
+/// Boots `udid` and waits till bootstatus says it has finished, telling the booting list when a first
+/// boot is in its setup (about 35 s of data migration on Xcode 27.2, 50 with two at once).
+pub(super) fn up(udid: &str) -> Result<(), String> {
+    if NO_IOS {
+        return Err(INTEL.into());
+    }
+    // -b starts a stopped device and follows one whose boot is already under way.
+    let mut c = Command::new("/usr/bin/xcrun");
+    c.args(["simctl", "bootstatus", udid, "-b"])
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped());
+    let mut child = brigadier_frames::spawn::alone(&mut c).map_err(|e| {
+        format!("Couldn't run simctl ({e}): is Xcode installed and chosen in `xcode-select`?")
+    })?;
+    if let Some(out) = child.stdout.take() {
+        let id = udid.to_string();
+        thread::spawn(move || {
+            use std::io::BufRead;
+            for line in std::io::BufReader::new(out).lines().map_while(Result::ok) {
+                if let Some(what) = line.trim().strip_prefix("Waiting on ") {
+                    super::create::booting_step(&id, what.starts_with("Data Migration"));
+                }
+            }
+        });
+    }
+    let (send, errors) = std::sync::mpsc::channel();
+    if let Some(err) = child.stderr.take() {
+        thread::spawn(move || {
+            use std::io::Read;
+            let mut text = String::new();
+            let _ = std::io::BufReader::new(err).read_to_string(&mut text);
+            let _ = send.send(
+                text.lines()
+                    .find(|line| !line.trim().is_empty())
+                    .map(String::from),
+            );
+        });
+    }
+    let until = Instant::now() + Duration::from_secs(240);
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) if status.success() => return Ok(()),
+            Ok(Some(_)) => {
+                let reason = errors
+                    .recv_timeout(Duration::from_millis(250))
+                    .ok()
+                    .flatten();
+                return Err(reason.unwrap_or_else(|| "The simulator stopped while booting.".into()));
+            }
+            Err(e) => {
+                brigadier_frames::spawn::kill_tree(child.id());
+                let _ = child.wait();
+                return Err(format!("Couldn't check the simulator's boot status: {e}"));
+            }
+            Ok(None) if Instant::now() > until => {
+                brigadier_frames::spawn::kill_tree(child.id());
+                let _ = child.wait();
+                return Err("The simulator didn't finish booting in 4 minutes.".into());
+            }
+            Ok(None) => thread::sleep(Duration::from_millis(250)),
+        }
+    }
 }
 
 /// Waits until `udid` answers promptly: right after a boot its calls hang for about a minute.

@@ -12,6 +12,7 @@ import { handed, sizeOf, take, usePainter, type Picture } from "./picture";
 import type { Shape } from "./frame";
 import { captured } from "./capture";
 import { cardKey, DeviceTab, FLAGS, type Flags, type Mod, type Place, type Zoom } from "./tab";
+import { inPlace, making, standIn, useAddDevice, useBootFrom } from "./add";
 import { around, closeTab, heard, setHolder, swap, toMain, toPanel, toPip, toWindow, useHeld, useViews, type Where } from "./views";
 
 /*
@@ -91,6 +92,7 @@ export function DeviceView({ owner, id, place = "tab", active = true, grip, onEx
   const [logs, setLogs] = useState<LogLine[]>([]);
   const [apps, setApps] = useState<{ list: { id: string; name: string }[]; app?: string }>({ list: [] });
   const [bootAt, setBootAt] = useState<number>();
+  const [bootError, setBootError] = useState<{ id: string; reason: string }>();
   const [now, setNow] = useState(0);
   const [attempt, setAttempt] = useState(0);
   const [shape, setShape] = useState<Shape>();
@@ -101,6 +103,7 @@ export function DeviceView({ owner, id, place = "tab", active = true, grip, onEx
   sideNow.current = side;
   // The screen's own size, as the helper said: the frames are sized to the views (D127), so physical size reads this.
   const [full, setFull] = useState<{ w: number; h: number }>();
+  const adder = useAddDevice();
 
   const list = useCallback(
     () =>
@@ -111,11 +114,13 @@ export function DeviceView({ owner, id, place = "tab", active = true, grip, onEx
     [],
   );
   const all = Array.isArray(devices) ? devices : [];
-  // A view of its own device shows that one or none: one deleted outside Brigadier isn't stood in for.
+  // A view of its own device shows that one or none: one deleted outside Brigadier isn't stood in for. One Add is
+  // making, or made but not listed yet, shows as itself (add.tsx).
   const device =
     id !== undefined
-      ? all.find((each) => each.id === id)
+      ? (all.find((each) => each.id === id) ?? making.get(id))
       : (all.find((each) => each.id === picked) ??
+        (picked !== undefined ? making.get(picked) : undefined) ??
         all.find((each) => each.holder === owner) ??
         all.find((each) => each.booted && !each.holder) ??
         all.find((each) => each.platform === "ios") ??
@@ -131,11 +136,15 @@ export function DeviceView({ owner, id, place = "tab", active = true, grip, onEx
   }, [daemon, list, elsewhere]);
   // Its screen's shape, for its frame (D70); an emulator's cut-out is known once it runs.
   useEffect(() => {
-    if (!daemon || !device) return;
+    if (!daemon || !device || standIn(device.id)) return;
     setShape(undefined);
     ask({ op: "sim_shape", device: device.id }, (reply) => reply.ok && setShape(reply.shape));
   }, [daemon, device?.id, device?.booted]);
-  const watching = Boolean(daemon && active && shownPage && device?.booted && !held && !elsewhere);
+  // Booting, whoever asked: a device reads as booted while it still boots, and a stream then would start too soon.
+  const bootFrom = useBootFrom(device, all, id, bootAt);
+  const booting = bootFrom !== undefined;
+  const bootFailed = bootError?.id === device?.id ? bootError : undefined;
+  const watching = Boolean(daemon && active && shownPage && device?.booted && !booting && !bootFailed && !held && !elsewhere);
   // Who drives it now (D75): a watch hears it live, under `live:`; any view's last device list says it too, till a watch hears it let go.
   const agent = watching && (state.kind === "live" || state.kind === "paused") ? (state.driver ?? null) : null;
   const driven = useHeld(device?.id);
@@ -156,9 +165,9 @@ export function DeviceView({ owner, id, place = "tab", active = true, grip, onEx
     if (!daemon || !active || !(held || unwatched)) return;
     // At once too, so a panel opened after a boot or shut down elsewhere never shows the old state for a while.
     list();
-    const again = setInterval(list, held ? 3000 : 5000);
+    const again = setInterval(list, booting ? 1000 : held ? 3000 : 5000);
     return () => clearInterval(again);
-  }, [held, active, unwatched, daemon, list]);
+  }, [held, active, unwatched, daemon, booting, list]);
   const title = (id: string) => rows?.find((row) => row.id === id)?.title || W.agent;
 
   // Remounted in one commit (its panel drawn again), a view renders before the old one hands its frame over below: it takes it here.
@@ -283,10 +292,11 @@ export function DeviceView({ owner, id, place = "tab", active = true, grip, onEx
   }, [watching, daemon, device?.id, attempt, put, replay]);
 
   useEffect(() => {
-    if (bootAt === undefined) return;
+    if (!booting) return;
+    setNow(Date.now());
     const tick = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(tick);
-  }, [bootAt]);
+  }, [booting]);
 
   const send = (input: SimInput) => watch.current && ask({ op: "sim_input", watch: watch.current, ...input });
   useEffect(() => void (side && send({ side })), [side]);
@@ -323,11 +333,12 @@ export function DeviceView({ owner, id, place = "tab", active = true, grip, onEx
 
   const boot = (which = device?.id) => {
     if (!which) return;
+    setBootError(undefined);
     setBootAt(Date.now());
     setNow(Date.now());
     ask({ op: "sim_boot", device: which }, (reply) => {
       setBootAt(undefined);
-      if (!reply.ok) setState({ kind: "helperFailed", reason: String(reply.error) });
+      if (!reply.ok) setBootError({ id: which, reason: String(reply.error) });
       list();
     });
   };
@@ -336,11 +347,11 @@ export function DeviceView({ owner, id, place = "tab", active = true, grip, onEx
   const bootThere = (id: string) => (mine || place === "window" ? boot(id) : void bootOnShow.add(id));
   // Picked from the panel's "+" while shut down: it boots as it shows, as the picker's Available does.
   useEffect(() => {
-    if (device && !device.booted && bootOnShow.delete(device.id)) boot(device.id);
-  }, [device?.id, device?.booted]);
+    if (device && bootOnShow.delete(device.id) && !device.booted && !device.booting) boot(device.id);
+  }, [device?.id, device?.booted, device?.booting]);
 
-  if (!devices) return <EmptyState variant="centered" icon={Phone} title={W.finding} className="m-auto" />;
-  if (!Array.isArray(devices)) return <ErrorLine error={devices.error} wrap className="m-auto px-5" />;
+  if (!devices && !device) return <EmptyState variant="centered" icon={Phone} title={W.finding} className="m-auto" />;
+  if (devices && !Array.isArray(devices)) return <ErrorLine error={devices.error} wrap className="m-auto px-5" />;
   if (!device && id !== undefined) {
     return (
       <div className="m-auto flex flex-col items-center">
@@ -357,8 +368,10 @@ export function DeviceView({ owner, id, place = "tab", active = true, grip, onEx
     ? { kind: "elsewhere", name: device.name }
     : held
     ? { kind: "inUse", session: title(held) }
-    : bootAt !== undefined
-      ? { kind: "booting", seconds: Math.max(0, Math.floor((now - bootAt) / 1000)) }
+    : booting
+      ? { kind: "booting", seconds: Math.max(0, Math.floor((now - bootFrom) / 1000)), step: standIn(device.id) ? "creating" : device.booting?.setup ? "setup" : undefined }
+      : bootFailed
+        ? { kind: "helperFailed", reason: bootFailed.reason }
       : !device.booted
         ? { kind: "off" }
         : state.kind === "helperFailed"
@@ -372,7 +385,7 @@ export function DeviceView({ owner, id, place = "tab", active = true, grip, onEx
   const action =
     shownState.kind === "elsewhere"
       ? () => toPanel(device.id)
-      : shownState.kind === "off"
+      : shownState.kind === "off" || bootFailed
       ? () => boot()
       : shownState.kind === "inUse"
         ? () => void (window.location.hash = `#thread/${encodeURIComponent(held ?? "")}`)
@@ -404,6 +417,8 @@ export function DeviceView({ owner, id, place = "tab", active = true, grip, onEx
   };
 
   return (
+    <>
+    {adder.dialog}
     <DeviceTab
       devices={all}
       device={device}
@@ -453,17 +468,11 @@ export function DeviceView({ owner, id, place = "tab", active = true, grip, onEx
           else swap(device.id, next);
           setState({ kind: "starting" });
           // Available devices boot when picked (D66).
-          if (all.find((each) => each.id === next)?.booted === false) bootThere(next);
+          if (all.some((each) => each.id === next && !each.booted && !each.booting)) bootThere(next);
           else list();
         },
-        add: (platform: Platform) =>
-          ask({ op: "sim_create", platform }, (reply) => {
-            if (!reply.ok) return failed(reply.error);
-            list();
-            if (mine) setPicked(reply.device);
-            else swap(device.id, reply.device);
-            bootThere(reply.device);
-          }),
+        // Add's chooser; the new device takes this card's place at once, as Creating (add.tsx).
+        add: (platform: Platform) => adder.open(platform, inPlace(device.id, mine ? setPicked : place === "window" ? undefined : null, (real) => (list(), bootThere(real)))),
         shutDown: () => control({ control: "shutdown" }, () => list()),
         chord: (key: string, mods: Mod[]) => send({ key: { key, mods } }),
         paste: () => {
@@ -496,5 +505,6 @@ export function DeviceView({ owner, id, place = "tab", active = true, grip, onEx
         action,
       }}
     />
+    </>
   );
 }

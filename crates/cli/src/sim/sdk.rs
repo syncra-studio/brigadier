@@ -5,6 +5,7 @@
 
 use super::android;
 use super::setup::{REPO, android_cli, cli, curl};
+use serde_json::{Value, json};
 use sha1::{Digest, Sha1};
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
@@ -180,33 +181,122 @@ fn phone(name: &str, display: &str, image: &str, abi: &str) -> Result<String, St
     Ok(name.into())
 }
 
-/// Add emulator… (D58): another phone like Install's, on the same image, under the next free name.
-/// With no Install of Brigadier's, an emulator already there (Android Studio's) gives the image.
-pub(super) fn add_phone(data: &Path) -> Result<String, String> {
-    let home = android::avd_home().ok_or("No folder for emulators.")?;
+/// The phone image Install set up, else one an emulator already there (Android Studio's) runs, with its
+/// ABI: `system-images/android-37.0/google_apis/arm64-v8a`.
+fn usual_image(data: &Path, home: &Path) -> Option<String> {
     let install = fs::read_to_string(data.join("sim-records/avd-name")).unwrap_or_default();
-    let install = install.trim();
     let any = || {
-        (fs::read_dir(&home).ok()?.flatten())
+        (fs::read_dir(home).ok()?.flatten())
             .filter(|e| e.path().extension().is_some_and(|x| x == "avd"))
             .filter_map(|e| fs::read_to_string(e.path().join("config.ini")).ok())
             .find(|c| android::ini(c, "image.sysdir.1").is_some())
     };
-    let config = (fs::read_to_string(home.join(format!("{install}.avd/config.ini"))).ok())
-        .or_else(any)
-        .ok_or("Install Android in Settings › Simulators first.")?;
-    let image =
-        android::ini(&config, "image.sysdir.1").ok_or("Install's phone has no system image.")?;
-    let abi = android::ini(&config, "abi.type").unwrap_or("arm64-v8a".into());
-    let n = (2..)
-        .find(|n| !home.join(format!("Brigadier_Phone_{n}.ini")).exists())
-        .unwrap_or(2);
-    phone(
-        &format!("Brigadier_Phone_{n}"),
-        &format!("Phone {n}"),
-        image.trim_end_matches('/'),
-        &abi,
+    let config = (fs::read_to_string(home.join(format!("{}.avd/config.ini", install.trim()))).ok())
+        .or_else(any)?;
+    Some(
+        android::ini(&config, "image.sysdir.1")?
+            .trim_end_matches('/')
+            .to_string(),
     )
+}
+
+/// Add emulator…'s choices: each Google APIs phone image installed, newest first, each with the Pixel 10
+/// Install's phone is (D72); picked to start with, Install's image.
+pub(super) fn phone_choices(data: &Path) -> Result<Value, String> {
+    let sdk = android::sdk().ok_or("Install Android in Settings › Simulators first.")?;
+    let home = android::avd_home().ok_or("No folder for emulators.")?;
+    let mut images = vec![];
+    for level in fs::read_dir(sdk.join("system-images"))
+        .into_iter()
+        .flatten()
+        .flatten()
+    {
+        let name = level.file_name().to_string_lossy().into_owned();
+        let Some(version) = name.strip_prefix("android-") else {
+            continue;
+        };
+        let Ok(number) = version
+            .split('.')
+            .map(str::parse::<u32>)
+            .collect::<Result<Vec<_>, _>>()
+        else {
+            continue;
+        };
+        let abi = if cfg!(target_arch = "aarch64") {
+            "arm64-v8a"
+        } else {
+            "x86_64"
+        };
+        let image = format!("system-images/{name}/google_apis/{abi}");
+        if sdk.join(&image).is_dir() {
+            images.push((number, image, format!("Android {version}")));
+        }
+    }
+    let usual = usual_image(data, &home).filter(|id| {
+        id.starts_with("system-images/")
+            && id.split('/').all(|part| {
+                !part.is_empty()
+                    && part
+                        .bytes()
+                        .all(|byte| byte.is_ascii_alphanumeric() || b"._-".contains(&byte))
+                    && part != "."
+                    && part != ".."
+            })
+            && sdk.join(id).is_dir()
+    });
+    if let Some(id) = &usual
+        && !images.iter().any(|(_, image, _)| image == id)
+        && let Some(version) = id
+            .split('/')
+            .nth(1)
+            .and_then(|level| level.strip_prefix("android-"))
+    {
+        images.push((vec![], id.clone(), format!("Android {version}")));
+    }
+    images.sort_by(|a, b| b.0.cmp(&a.0));
+    let first = images
+        .first()
+        .ok_or("Install Android in Settings › Simulators first.")?
+        .1
+        .clone();
+    let picked = usual
+        .filter(|i| images.iter().any(|(_, id, _)| id == i))
+        .unwrap_or(first);
+    Ok(json!({
+        "runtimes": images.iter().map(|(_, id, name)| json!({"id": id, "name": name, "kinds": [{"id": "pixel_10", "name": "Pixel 10"}]})).collect::<Vec<_>>(),
+        "runtime": picked,
+        "kind": "pixel_10",
+    }))
+}
+
+/// Add emulator… (D58): a Pixel 10 like Install's on `image`, named "Pixel 10",
+/// numbered only when an AVD already has that name; its AVD id and name.
+pub(super) fn add_phone(data: &Path, image: &str) -> Result<(String, String), String> {
+    let home = android::avd_home().ok_or("No folder for emulators.")?;
+    let choices = phone_choices(data)?;
+    if !choices["runtimes"]
+        .as_array()
+        .is_some_and(|runtimes| runtimes.iter().any(|each| each["id"] == image))
+    {
+        return Err("Pick an installed Android OS.".into());
+    }
+    let abi = image.rsplit('/').next().unwrap_or("arm64-v8a");
+    let taken: Vec<String> = android::devices().into_iter().map(|d| d.name).collect();
+    let name = super::create::free_name("Pixel 10", &taken);
+    let id = (1..)
+        .map(|n| {
+            if n == 1 {
+                "Brigadier_Pixel_10".to_string()
+            } else {
+                format!("Brigadier_Pixel_10_{n}")
+            }
+        })
+        .find(|id| {
+            !home.join(format!("{id}.ini")).exists() && !home.join(format!("{id}.avd")).exists()
+        })
+        .ok_or("No free emulator name.")?;
+    let id = phone(&id, &name, image, abi)?;
+    Ok((id, name))
 }
 
 /// One package's zip for this computer, from Google's repository list at `list` (`path` as

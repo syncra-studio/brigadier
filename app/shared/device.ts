@@ -7,7 +7,8 @@ export type Missing = "xcode" | "runtime" | "androidSdk";
 /** Where a Device tab stands. `driver` is the agent at work on it, if one is. */
 export type DeviceState =
   | { kind: "off" }
-  | { kind: "booting"; seconds: number }
+  /** `step`: "creating" while Add makes it; "setup" while a first boot sets the device up (bootstatus's Data Migration). */
+  | { kind: "booting"; seconds: number; step?: "creating" | "setup" }
   | { kind: "starting" }
   | { kind: "live"; driver?: string }
   | { kind: "paused"; driver: string }
@@ -70,7 +71,7 @@ export type Control =
   | { control: "record"; value: boolean }
   | { control: "shutdown" };
 /** What `sim_devices` lists: S.4's device, booted or not, the session holding it. */
-export type Listed = Device & { booted: boolean; holder: string | null; /** When its recording under way started, in ms since 1970. */ recording?: number | null };
+export type Listed = Device & { booted: boolean; holder: string | null; /** While it boots (a booting device can already read as booted): for how long, and whether in a first boot's setup. */ booting?: { seconds: number; setup: boolean } | null; /** When its recording under way started, in ms since 1970. */ recording?: number | null };
 
 /** An Android install's step: its tool, the download in bytes, unpacking it, the phone. */
 export type SetupStep = "tool" | "download" | "unpack" | "phone";
@@ -102,7 +103,10 @@ export const DEVICE_WORDS = {
   off: "Not running",
   offLine: "Boot it to use it here. Agents can use it too.",
   boot: "Boot",
-  booting: (seconds: number) => `Booting · ${seconds} s`,
+  booting: (seconds: number, step?: "creating" | "setup") =>
+    step === "creating" ? "Creating…" : step === "setup" ? `Booting · first-time setup · ${seconds} s` : `Booting · ${seconds} s`,
+  /** A device's tab before any list named it: never its id. */
+  unnamed: "Device",
   starting: "Starting up",
   startingLine: "The device is settling. Agent calls wait until it's ready.",
   working: (driver: string) => `${driver} is working here`,
@@ -132,6 +136,15 @@ export const DEVICE_WORDS = {
   available: "Available (will boot)",
   addSimulator: "Add simulator…",
   addEmulator: "Add emulator…",
+  // Add's chooser: what to make, then Create.
+  newSimulator: "New simulator",
+  newEmulator: "New emulator",
+  newLine: "It boots once it's made.",
+  model: "Model",
+  system: "OS",
+  create: "Create",
+  readingChoices: "Reading what can be made…",
+  bootingNow: "Booting",
   shutDown: (name: string) => `Shut down ${name}`,
   edit: "Edit",
   deviceMenu: "Device",

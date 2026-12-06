@@ -213,9 +213,15 @@ fn verb(
     }
     if w.verb == "boot" {
         let at = std::time::Instant::now();
+        // The owner's boot may have finished while this call waited for the device.
+        let d = devices()?
+            .into_iter()
+            .find(|each| each.udid == d.udid)
+            .ok_or("The device is no longer available.")?;
         if !d.booted {
             records::booted(data, &d.udid);
         }
+        let _booting = super::create::Booting::start(&d.udid);
         match d.android() {
             true if !d.booted => drop(emulator::boot(data, &d.udid)?),
             true => {}
