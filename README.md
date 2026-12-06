@@ -38,38 +38,46 @@ drives your sessions from anywhere.
 
 ## Why Brigadier
 
-An agent in a window is a start. Brigadier gives you a brigade.
+An agent in a window is a start. Brigadier gives you a brigade, and here is where it beats the rest.
 
 - **Every agent, one team.** A vendor's own app runs its own agent. Brigadier runs all of yours side by
   side, and one session hands parts of a job to workers on any of them, each in its own worktree,
   then merges their branches back with plain git.
-- **It doesn't take an agent's word for it.** Adversarial review is on by default: a worker's risky
-  changes go to a reviewer on another company's model than the author's, told to break them. In
-  testing it caught 24 of 24 planted bugs. One review, one fix pass, never a loop.
-- **Never stuck at a limit.** Several accounts each for Claude Code and Codex, and routing picks the model and account for
-  each job by quota. A chat at its limit moves to your next account with room by itself, in seconds,
-  in the same conversation; a worker falls through to the job's next model, even on another agent.
-- **Sessions that never end.** A chat never hits a context wall: Brigadier compacts between turns and,
-  every few rounds, carries on in a fresh conversation from a hand-off that keeps your exact words.
-  Quit, update or crash the app and your agents keep working.
-- **The whole app in your pocket.** Brigadier for iPhone is not a remote control: start sessions,
-  follow their workers, review diffs line by line, drive the agent's browser, type in its terminal
-  and merge the pull request, from anywhere, end-to-end encrypted. Free.
-- **Already signed in.** Bring your profiles in from Safari and the Chromium browsers, cookies and site
-  data, and agents drive the built-in browser signed in as you: your dev server, its console and network, in
-  tabs of their own, while you watch or take over. Password fields stay closed at every level.
-- **Real devices, agents at the wheel.** Agents boot and drive iOS simulators and Android emulators,
-  reading the screen in 38 ms, while you watch live and take over with a click. Android sets up in
-  about 4 minutes, with no Android Studio.
-- **Computer use that leaves you alone.** Agents use your other apps in the background, through each
-  app's accessibility tree: eight clicks and a read in 1.3 s, your pointer never moves, one session at
-  a time, and it waits while you're using the app.
-- **Design before code.** Before a big UI change the lead offers mockups: live variants to click
-  through, pin notes on and pick from.
-- **Give it the night.** It asks every question up front, works through the night, and leaves a Good
-  morning card with proof for each thing it calls done.
-- **Yours, entirely.** Free and MIT-licensed, on Mac, Windows and Linux. No account, no telemetry, the
-  official CLIs unmodified under your own sign-ins, and Brigadier's servers never see your code.
+- **The best phone app of any of them.** Brigadier for iPhone is not a remote: start sessions, follow
+  their workers, watch the agent's browser tab live and take it over, type in its terminal, comment
+  on diff lines, pick a mockup and merge the pull request, from anywhere. Free, end-to-end encrypted.
+- **Your browser's sign-ins, brought in.** Import a profile from Safari, Chrome, Arc, Brave, Edge and
+  more, with its cookies and site data, and agent tabs open already signed in: no signing in again
+  for your agents. (Current Chrome on Windows locks its cookies to itself, so it brings few.)
+- **An agent in your browser, done better.** Like Claude in Chrome, only better: every agent you run,
+  in tabs of its own behind yours, never in the browser you browse in. It opens your dev server,
+  clicks, types and reads the console and the network while you watch, take over, or drive it from
+  your phone. Password fields stay closed at every level.
+- **Computer use, faster and quieter.** Background lanes, so your pointer never moves and your window
+  usually keeps focus. It reads each app as text, about 370 tokens where a screenshot costs 1.9k to
+  4.2k, does eight clicks and a read in 1.3 s, runs 32 steps in one command, pauses at your own
+  input, and lets one session drive at a time.
+- **Simulators your agents drive.** Agents boot iOS simulators and Android emulators, tap, type and
+  read the screen in 38 ms while you watch live and take over with a click. Android sets up in about
+  4 minutes, with no Android Studio.
+- **Mockups before the big change.** Before a big UI change the lead offers live mockups, A, B and C,
+  to click through and pick from. You choose; it builds that one, and has it reviewed.
+- **Reviewed by a rival company.** Adversarial review is on by default: another company's model than
+  the author's tries to break the risky changes before you get them. In testing it caught 24 of 24
+  planted bugs. One review, one fix pass, never a loop.
+- **Routing by quota.** Each job picks its model and account by what's left on their 5-hour and weekly
+  windows, and falls through to the next the moment one runs out, even on another agent.
+- **Switches at a limit by itself.** A Claude Code or Codex chat at its usage limit moves to your next
+  account with room on its own, in the same conversation, in seconds; then it waits for the reset or
+  moves to the next agent, your choice.
+- **Sessions that never end, better than any of them.** Past a full context, a chat compacts between
+  turns, never cutting one, and renews from a hand-off that points back to your exact words, not a
+  summary of a summary. Quit, update or crash the app and your agents keep working.
+- **A night's work, with proof.** Overnight asks everything up front, works on at Full access, and
+  leaves a Good morning card with each result's proof.
+- **Your CLIs, your logins.** The official coding CLIs, unmodified, on your own subscriptions, local
+  models too. Free and MIT-licensed, on Mac, Windows and Linux. No account, no telemetry, and
+  Brigadier's servers never see your code.
 
 ## Features
 

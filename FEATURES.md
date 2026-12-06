@@ -38,7 +38,8 @@ plain git. [Workers](https://brigadier.sh/docs/workers) · [Sessions](https://br
 
 ## Proof, not claims
 
-Agents can sound sure and be wrong, so Brigadier checks. **Adversarial review is on by default**: a
+Reviewed by a rival company. Agents can sound sure and be wrong, so Brigadier checks.
+**Adversarial review is on by default**: a
 worker's risky changes go to a reviewer on **another company's model than the author's**, told to break
 them with a command and its output, or an input and the wrong result. In testing it caught 24 of 24
 planted bugs. [Adversarial review](https://brigadier.sh/docs/routing#adversarial-review) ·
@@ -55,8 +56,10 @@ planted bugs. [Adversarial review](https://brigadier.sh/docs/routing#adversarial
 
 ## Brigadier for iPhone
 
-Not a remote control: [Brigadier for iPhone](https://apps.apple.com/app/id6840001253) is everything
-you need from your desk, in your pocket, and it's free. [Mobile](https://brigadier.sh/docs/mobile) ·
+The best phone app of any of them. [Brigadier for iPhone](https://apps.apple.com/app/id6840001253) is
+not a remote: it's everything you need from your desk, in your pocket, and it's free. Watch the agent's
+browser tab live and take it over, type in its terminal, comment on diff lines and merge the pull
+request, end-to-end encrypted. [Mobile](https://brigadier.sh/docs/mobile) ·
 [Connections and relay](https://brigadier.sh/docs/connections)
 
 - Start a session in a new worktree, your checkout or an existing one; type or dictate the task, and
@@ -75,11 +78,14 @@ you need from your desk, in your pocket, and it's free. [Mobile](https://brigadi
 
 ## Sessions that never end
 
-A chat never hits a context wall. When it fills up, Brigadier compacts the context between turns,
-never in the middle of one, and every few rounds carries the work on in a fresh conversation built
-from a hand-off note, sooner where compacting frees too little room. The note keeps pointers to everything, not summaries of summaries: your first
-message, your newest ones, and every worker's result. **Your exact words survive every hand-off, on
-every agent.** In the thread, that's one line: Context optimized.
+A chat never hits a context wall, and does it better than any of them. When it fills up, Brigadier
+compacts the context between turns, never in the middle of one, and every few rounds carries the work
+on in a fresh conversation built from a hand-off note: on Claude Code and Codex every fourth round, on
+OpenCode, whose own compaction keeps too little, every time, and sooner wherever compacting frees too
+little room. The note keeps pointers to everything, not summaries of summaries: your first message,
+your newest ones, the branch and its commits, and every worker's result. **The fresh conversation
+goes back to your exact words, not a summary of them.** In the thread, that's one line: Context
+optimized.
 [Never-ending sessions](https://brigadier.sh/docs/never-ending)
 
 - Every session runs in its own process, outside the app. Quitting, updating or a crash leaves your
@@ -94,7 +100,8 @@ every agent.** In the thread, that's one line: Context optimized.
 
 The right model for every job. Write code, Look into the codebase, Research the web, Plan and
 orchestrate, Quick actions, Review and Images each get their own ordered list of agent, model and
-effort, and you can add jobs of your own. **Brigadier picks the model and account by quota**: a worker
+effort, and you can add jobs of your own. **Brigadier picks the model and account by quota**, by what's
+left on their 5-hour and weekly windows: a worker
 takes the first entry with an account that has room and falls through to the next, even on another
 agent, the moment one runs out. [Routing](https://brigadier.sh/docs/routing) ·
 [Agents and accounts](https://brigadier.sh/docs/agents)
@@ -115,9 +122,10 @@ agent, the moment one runs out. [Routing](https://brigadier.sh/docs/routing) ·
 
 ## A browser your agents drive
 
-Every session has a built-in browser. Agents open your dev server, click, type, and read the console
-and the network requests, in tabs of their own that never touch the browser you browse in, while you
-watch, stop them or take over. [Browser](https://brigadier.sh/docs/browser)
+An agent in your browser, done better: like Claude in Chrome, only better. Every session has a
+built-in browser, and every agent you run uses it. Agents open your dev server, click, type, and read
+the console and the network requests, in tabs of their own behind yours that never touch the browser
+you browse in, while you watch, stop them, take over, or drive their tabs from your phone. [Browser](https://brigadier.sh/docs/browser)
 
 - **Already signed in.** Import your browser profiles from 10+ browsers, Safari, Chrome, Arc, Brave,
   Edge, Vivaldi, Opera and other Chromium browsers: their cookies and site data come across,
@@ -134,12 +142,12 @@ watch, stop them or take over. [Browser](https://brigadier.sh/docs/browser)
 
 ## Computer use
 
-Agents use the other apps on your Mac or Windows PC, from any of your agents, **in the background**.
-They read each app through its accessibility tree, taking a screenshot only when a window reads empty
-or is visual: your pointer never moves, the window you're in usually keeps focus, and while you're
-using an app, the agent waits for you. Eight clicks and
-a read of the result take 1.3 s, and a read costs about 370 tokens where a screenshot costs 1.9k to
-4.2k. [Computer use](https://brigadier.sh/docs/computer-use)
+Faster and quieter than the rest. Agents use the other apps on your Mac or Windows PC, from any of your
+agents, **in the background**. They read each app through its accessibility tree, taking a screenshot
+only when a window reads empty or is visual: your pointer never moves, the window you're in usually
+keeps focus, and your own input pauses it, so while you're using an app the agent waits for you.
+Eight clicks and a read of the result take 1.3 s, and a read costs about 370 tokens where a screenshot
+costs 1.9k to 4.2k. [Computer use](https://brigadier.sh/docs/computer-use)
 
 - On Windows it works in the background too, which an agent vendor's own computer use there can't.
 - Brigadier picks the quietest lane per window: the page, the accessibility tree, and the front only
@@ -168,7 +176,8 @@ then carries on. [Simulators](https://brigadier.sh/docs/simulators)
 
 ## Mockups
 
-Before a big UI change, the lead offers a mockup first, never for a small fix. You get variants, A, B
+Mockups before the big change. Before a new screen or a redesign, the lead offers a mockup first,
+never for a small fix. You get variants, A, B
 and C, as live pages built from your project's own components, each one you can click through.
 [Mockups](https://brigadier.sh/docs/mockups)
 
