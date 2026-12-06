@@ -16,7 +16,7 @@ use std::thread;
 /// Tauri), app.json's or app.config's `icon` (Expo, React Native), a web manifest's icons, Xcode's
 /// AppIcon beside its project or in ios/ and macos/ (iOS, macOS, React Native, Flutter), and
 /// Android's launcher icons. The largest image wins, an SVG counting as `SVG_PX` [D505].
-const PLACES: [&str; 16] = [
+const PLACES: [&str; 19] = [
     "",
     "public",
     "static",
@@ -33,6 +33,9 @@ const PLACES: [&str; 16] = [
     "src-tauri/icons",
     "public/icons",
     "static/icons",
+    "public/favicon",
+    "static/favicon",
+    "app/favicon",
 ];
 const ANDROID: [&str; 3] = [
     "android/app/src/main/res",
@@ -76,6 +79,13 @@ const PACKAGES: usize = 24;
 const SVG_PX: u32 = 512;
 /// Proposed: an app.json, app.config or manifest is read up to this much.
 const TEXT_BYTES: u64 = 256 << 10;
+/// Proposed: an image claiming more pixels than this a side has a broken header.
+const MAX_PX: u64 = 16384;
+/// Proposed: at most this many entries of one folder are looked at.
+const ENTRIES: usize = 2000;
+
+/// One search at a time, so a daemon's start doesn't walk every project's folder at once.
+static SCAN: Mutex<()> = Mutex::new(());
 
 /// Each project's logo as found, by id: its folder then, and the file's path from it, null while
 /// looked for or when it has none. Looked for once a daemon's run.
@@ -85,6 +95,10 @@ static FOUND: Mutex<BTreeMap<String, (String, Value)>> = Mutex::new(BTreeMap::ne
 /// Project `p`'s logo, its path from its folder, for the list the app gets: null while it's looked
 /// for, in the background on first asking, and when it has none. The list sends it once found.
 pub fn known(p: &Project) -> Value {
+    // An icon picked in its settings shows instead: looked for once it's cleared.
+    if p.icon.is_some() {
+        return Value::Null;
+    }
     let mut found = FOUND.lock().unwrap();
     if let Some((folder, logo)) = found.get(&p.id)
         && *folder == p.folder
@@ -94,8 +108,11 @@ pub fn known(p: &Project) -> Value {
     found.insert(p.id.clone(), (p.folder.clone(), Value::Null));
     let (id, folder) = (p.id.clone(), p.folder.clone());
     thread::spawn(move || {
-        let logo = find(Path::new(&folder))
-            .and_then(|f| Some(f.strip_prefix(&folder).ok()?.to_string_lossy().into_owned()));
+        let one = SCAN.lock().unwrap_or_else(|e| e.into_inner());
+        let root = brigadier_frames::canonical(&folder).ok();
+        let logo = (root.zip(find(Path::new(&folder))))
+            .and_then(|(root, f)| Some(f.strip_prefix(root).ok()?.to_string_lossy().into_owned()));
+        drop(one);
         let mut found = FOUND.lock().unwrap();
         if found.get(&id).is_some_and(|(f, _)| *f == folder) {
             found.insert(id, (folder, json!(logo)));
@@ -108,7 +125,9 @@ pub fn known(p: &Project) -> Value {
 /// as an icon four folders down at most. Plain files and folders only, never a link, and only a
 /// file inside `folder`; `FOLDERS` folders read at most.
 pub(super) fn find(folder: &Path) -> Option<PathBuf> {
+    let folder = &brigadier_frames::canonical(folder).ok()?;
     let mut search = Search {
+        folder: folder.clone(),
         budget: FOLDERS,
         best: None,
     };
@@ -140,12 +159,12 @@ pub(super) fn find(folder: &Path) -> Option<PathBuf> {
         }
         level = next;
     }
-    let (_, best) = search.best?;
-    let best = fs::canonicalize(best).ok()?;
-    best.starts_with(folder).then_some(best)
+    search.best.map(|(_, best)| best)
 }
 
 struct Search {
+    /// The project's folder, canonical: a file outside it, through a link, never counts.
+    folder: PathBuf,
     budget: usize,
     /// The largest image yet, by its longer side in pixels.
     best: Option<(u32, PathBuf)>,
@@ -160,6 +179,7 @@ impl Search {
         self.budget -= 1;
         let entries = fs::read_dir(dir).into_iter().flatten().flatten();
         entries
+            .take(ENTRIES)
             .filter_map(|e| {
                 let kind = e.file_type().ok()?;
                 Some((e.file_name().to_string_lossy().into_owned(), e.path(), kind))
@@ -176,10 +196,14 @@ impl Search {
     }
 
     fn offer(&mut self, file: &Path, half: bool) {
+        let real = brigadier_frames::canonical(file).ok();
+        let Some(real) = real.filter(|r| r.starts_with(&self.folder)) else {
+            return;
+        };
         let Some(px) = pixels(file) else { return };
         let px = if half { px / 2 } else { px };
         if self.best.as_ref().is_none_or(|(best, _)| px > *best) {
-            self.best = Some((px, file.to_path_buf()));
+            self.best = Some((px, real));
         }
     }
 
@@ -187,7 +211,7 @@ impl Search {
     fn top(&mut self, top: &Path) {
         for place in PLACES {
             let dir = top.join(place);
-            let icons = place.ends_with("icons");
+            let icons = place.ends_with("icons") || place.ends_with("favicon");
             for (name, path, kind) in self.list(&dir) {
                 let lower = name.to_ascii_lowercase();
                 if !kind.is_file() {
@@ -195,10 +219,19 @@ impl Search {
                 } else if icons || named(&lower) {
                     self.offer(&path, false);
                 } else if MANIFESTS.contains(&lower.as_str()) {
-                    self.manifest(&dir, &path);
+                    self.manifest(top, &dir, &path);
                 } else if place.is_empty() && CONFIGS.contains(&lower.as_str()) {
-                    let icon = text(&path);
-                    if let Some(icon) = icon.as_deref().and_then(declared) {
+                    let Some(text) = text(&path) else { continue };
+                    // JSON read as such, the app's own `icon`; a script's first `icon:` as text.
+                    let json: Value = match lower.ends_with(".json") {
+                        true => serde_json::from_str(&text).unwrap_or_default(),
+                        false => Value::Null,
+                    };
+                    let icon = match lower.ends_with(".json") {
+                        true => json["expo"]["icon"].as_str().or(json["icon"].as_str()),
+                        false => declared(&text),
+                    };
+                    if let Some(icon) = icon {
                         self.relative(&dir, icon, false);
                     }
                 }
@@ -256,15 +289,24 @@ impl Search {
         }
     }
 
-    /// A web manifest's icons, each from its folder, which serves as the site's top.
-    fn manifest(&mut self, dir: &Path, file: &Path) {
+    /// A web manifest's icons, each from the site's top: its folder when that's served as is
+    /// (public/, static/, web/, the top), else public/ (Next.js serves app/manifest.json at /).
+    fn manifest(&mut self, top: &Path, dir: &Path, file: &Path) {
+        let served = dir == top
+            || (dir.file_name())
+                .is_some_and(|n| ["public", "static", "web"].contains(&&*n.to_string_lossy()));
+        let root = if served {
+            dir.to_path_buf()
+        } else {
+            top.join("public")
+        };
         let manifest: Value = text(file)
             .and_then(|t| serde_json::from_str(&t).ok())
             .unwrap_or_default();
         for icon in manifest["icons"].as_array().into_iter().flatten() {
             if let Some(src) = icon["src"].as_str() {
                 let src = src.split(['?', '#']).next().unwrap_or_default();
-                self.relative(dir, src.trim_start_matches('/'), false);
+                self.relative(&root, src.trim_start_matches('/'), false);
             }
         }
     }
@@ -371,7 +413,7 @@ fn pixels(file: &Path) -> Option<u32> {
         }
         _ => return None,
     };
-    let (long, short) = (sides.0.max(sides.1), sides.0.min(sides.1));
-    // Not square enough for an icon: a share card, a banner, a wordmark.
-    (long * 4 <= short * 5).then_some(long)
+    let (long, short) = (sides.0.max(sides.1) as u64, sides.0.min(sides.1) as u64);
+    // Not square enough for an icon (a share card, a banner, a wordmark), or a broken header.
+    (short > 0 && long <= MAX_PX && long * 4 <= short * 5).then_some(long as u32)
 }

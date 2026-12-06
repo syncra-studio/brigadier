@@ -15,7 +15,7 @@ import { ModelLine } from "../session/model";
 import { RowMenuItems } from "./menu";
 import { hueOf, type Mark, type Project, projectInitials, type SessionRow, useStatusWords } from "./words";
 import { SIDEBAR_WORDS } from "../../../shared/words";
-import { useDaemon } from "../daemon";
+import { useProjectLogo } from "../daemon";
 
 const SLOT = "flex size-icon-lg shrink-0 items-center justify-center";
 
@@ -70,7 +70,7 @@ const BADGE = "shrink-0 overflow-hidden rounded-badge";
  * and its initials' size, larger in the strip [D811].
  */
 export function ProjectBadge({ id, name, icon, size = "size-icon-md text-badge" }: { id?: string; name: string | null; icon?: string | null; size?: string }) {
-  const logo = useDaemon().projects?.find((project) => project.id === id)?.logo;
+  const logo = useProjectLogo(id);
   // An image that won't load, its file gone: drawn as with no icon.
   const [broken, setBroken] = useState<string>();
   // Picked in its settings (Rust's projects/icon.rs): `tag:<n>`, `emoji:<it>` or `image:<file>`.

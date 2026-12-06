@@ -173,12 +173,26 @@ pub fn sync(data: &Path, id: &str, only: Option<(&dyn Adapter, Option<&Path>)>) 
     synced(data, id, only, LOCK_WAIT)
 }
 
-/// `sync` in every config file, never waiting for a CLI's own lock: a running CLI may hold it for
-/// seconds, so a file held now fails at once and is tried again before each turn (`ensure`).
-/// Adding a project calls it, so the add answers at once [D30, D85].
+/// `sync` in every config file, never waiting for a CLI's own lock, which it may hold for long: a
+/// held file is tried again `RETRIES` times `RETRY` apart, holding no lock between, then before
+/// each turn (`ensure`). Adding a project calls it, so the add answers at once [D30, D85].
 pub fn sync_now(data: &Path, id: &str) -> Vec<Value> {
-    synced(data, id, None, Duration::ZERO)
+    let failed = synced(data, id, None, Duration::ZERO);
+    if !failed.is_empty() {
+        let (data, id) = (data.to_path_buf(), id.to_string());
+        std::thread::spawn(move || {
+            (0..RETRIES).any(|_| {
+                std::thread::sleep(RETRY);
+                synced(&data, &id, None, Duration::ZERO).is_empty()
+            })
+        });
+    }
+    failed
 }
+
+/// Proposed: about the edit's old wait.
+const RETRIES: usize = 10;
+const RETRY: Duration = Duration::from_millis(500);
 
 fn synced(
     data: &Path,
