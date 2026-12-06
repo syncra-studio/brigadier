@@ -116,7 +116,7 @@ function Pin({ box, number, note }: { box: BrowserBounds; number: number; note: 
  * the picks waiting in the chat show as numbered pins. The wheel still scrolls the page.
  */
 export function PickLayer({ id, owner, area, active }: { id: string; owner: string; area: RefObject<HTMLElement | null>; active: boolean }) {
-  const { picking } = useBrowserDev(id);
+  const { picking, pickReady } = useBrowserDev(id);
   const page = useBrowserPage(id);
   const zoom = page?.zoom ?? 1;
   const session = owner.startsWith(HOME) ? HOME : owner;
@@ -130,7 +130,7 @@ export function PickLayer({ id, owner, area, active }: { id: string; owner: stri
   const down = useRef<{ x: number; y: number } | null>(null);
   const reading = useRef(false);
   const settle = useRef<ReturnType<typeof setTimeout>>(undefined);
-  const on = picking && active;
+  const on = picking && pickReady && active;
 
   // Over the page's area, wherever it goes; not while the tab is behind another or under a dialog.
   useEffect(() => {
@@ -154,15 +154,15 @@ export function PickLayer({ id, owner, area, active }: { id: string; owner: stri
     void scrollOf(id).then(setScroll, () => {});
   }, [on, id, bounds !== null]);
 
-  // Esc leaves, but for the note's own.
+  // Esc leaves, but for the note's own; while Pick starts too.
   useEffect(() => {
-    if (!on) return;
+    if (!picking || !active) return;
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Escape" && !event.defaultPrevented) pickOff(id);
     };
     addEventListener("keydown", onKey);
     return () => removeEventListener("keydown", onKey);
-  }, [on, id]);
+  }, [picking, active, id]);
 
   // The tab goes: Pick lets go of its page.
   useEffect(() => () => pickOff(id), [id]);

@@ -40,6 +40,7 @@ export async function pickOn(id: string): Promise<void> {
     // Esc or Done while the agent let go.
     if (!devOf(id).picking) return;
     await call("pickOn", id);
+    if (devOf(id).picking) changeDev(id, { pickReady: true });
   } catch (error) {
     changeDev(id, { picking: false });
     throw error;
@@ -48,7 +49,7 @@ export async function pickOn(id: string): Promise<void> {
 
 export function pickOff(id: string): void {
   if (!devOf(id).picking) return;
-  changeDev(id, { picking: false });
+  changeDev(id, { picking: false, pickReady: false });
   void call("pickOff", id).catch(() => {});
 }
 

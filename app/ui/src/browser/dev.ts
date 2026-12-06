@@ -60,10 +60,12 @@ export type TabDev = {
   share: number;
   /** Pick is on (pick.ts). */
   picking: boolean;
+  /** Main's picker is on: until then, as the agent lets go, the layer neither covers the page nor asks it anything. */
+  pickReady: boolean;
   device: DeviceSize | null;
 };
 
-const NONE: TabDev = { devtools: false, dock: "right", share: 0.42, picking: false, device: null };
+const NONE: TabDev = { devtools: false, dock: "right", share: 0.42, picking: false, pickReady: false, device: null };
 
 const tabs = store<Record<string, TabDev>>({});
 
