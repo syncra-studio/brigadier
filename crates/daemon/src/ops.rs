@@ -301,7 +301,7 @@ pub(super) fn serve(
                         (_, "sim_control") => control::control(&data, &req),
                         (_, "sim_create") => control::create(&data, &req),
                         (_, "sim_shape") => shape::shape(&data, device),
-                        (_, "sim_elements") => pointing(&data, device),
+                        (_, "sim_elements") => pointing(&data, device, req["turn"].as_u64().unwrap_or(0)),
                         _ => live::devices(&data, project),
                     };
                     reply["re"] = re;

@@ -19,6 +19,7 @@ pub(super) fn elements(
     data: &Path,
     here: &dyn Fn() -> bool,
     d: &Device,
+    turn: u64,
 ) -> Result<Elements, String> {
     let udid = d.udid.as_str();
     let r = match &d.serial {
@@ -37,13 +38,34 @@ pub(super) fn elements(
     let text = |e: &Value, k: &str| e[k].as_str().unwrap_or("").to_string();
     let all = r["elements"].as_array().cloned().unwrap_or_default();
     let app = all.first().map(|e| text(e, "label")).unwrap_or_default();
+    // SpringBoard prompts have a blank app name and use the framebuffer's axes, even when their
+    // root is landscape. Named apps that lay out in landscape already report landscape frames.
+    let turn = if d.android() { 0 } else { turn % 4 };
+    let turn = if app.trim().is_empty() || (turn % 2 == 1 && size.0 < size.1) {
+        turn
+    } else {
+        0
+    };
+    let (width, height) = (size.0.min(size.1), size.0.max(size.1));
+    let size = match turn {
+        1 | 3 => (height, width),
+        2 => (width, height),
+        _ => size,
+    };
     let mut offscreen = 0;
     let mut els: Vec<El> = all
         .iter()
         .skip(1)
         .filter_map(|e| {
             let f = e["frame"].as_array()?;
-            let frame = [0, 1, 2, 3].map(|i| f.get(i).and_then(Value::as_f64).unwrap_or(0.0));
+            let [x, y, w, h] =
+                [0, 1, 2, 3].map(|i| f.get(i).and_then(Value::as_f64).unwrap_or(0.0));
+            let frame = match turn {
+                1 => [y, width - x - w, h, w],
+                2 => [width - x - w, height - y - h, w, h],
+                3 => [height - y - h, x, h, w],
+                _ => [x, y, w, h],
+            };
             let mut state = vec![];
             for (k, word) in [("focused", "focused"), ("selected", "selected")] {
                 if e[k] == true {
