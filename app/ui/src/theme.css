@@ -2542,8 +2542,12 @@
   --edge-size-bottom: var(--spacing-group-fade);
 }
 /* The thread's top edge fades [D462], 1rem; its bottom is a ScrollFade over the composer [D216]. */
+/* The thread's top edge fades only while the sidebar is folded: expanded, the titlebar row's rule edges it already. */
 @utility thread-edge-mask {
   mask-image: linear-gradient(to bottom, transparent 0, black 1rem);
+  [data-slot="sidebar-wrapper"][data-state="expanded"] & {
+    mask-image: none;
+  }
 }
 /* While following at the very end with no space below, the browser keeps the view there as rows grow.
    The thread places its view itself, so the browser's own scroll anchoring is off. */
