@@ -37,7 +37,7 @@ pub fn write(data: &Path, file: &Path, temp: &Path, toml: bool) -> io::Result<()
         after: fs::read_to_string(temp)?,
         toml,
     };
-    let saved = super::temp(&backup, &serde_json::to_string(&pending)?)?;
+    let saved = super::file::temp(&backup, &serde_json::to_string(&pending)?)?;
     fs::rename(&saved, &backup).inspect_err(|_| drop(fs::remove_file(&saved)))?;
     fs::remove_file(temp)?;
     if let Err(error) = replace(&mut out, pending.after.as_bytes()) {
