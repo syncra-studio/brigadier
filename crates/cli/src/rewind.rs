@@ -25,12 +25,13 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
     let cut = workers::rewound::after(data, id, cid);
     if has(args, "--preview") {
         let f = core::fold(&spec.dir, true)?.fold;
-        let by = workers::rewound::merged(data, id, &cut);
-        let merged: core::rewind::Merged = by.values().flat_map(Clone::clone).collect();
-        let mut reply = core::rewind::preview(data, &spec, &f, cid, &live, &merged);
+        let landed = workers::rewound::merged(data, id, &cut);
+        let mut reply = core::rewind::preview(data, &spec, &f, cid, &live, &landed.paths);
         if reply["ok"] == true {
             reply["workers"] = json!(workers::rewound::stops(data, id, &cut));
-            reply["merges"] = json!(workers::rewound::merges(data, id, &by));
+            // Only those with a file the restore puts back.
+            let going = serde_json::from_value(reply["paths"].clone()).unwrap_or_default();
+            reply["merges"] = json!(workers::rewound::merges(data, id, &landed, &going));
         }
         return Ok(reply);
     }
@@ -47,15 +48,13 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
         return core::rewind::undo_restore(data, &spec, op, &live);
     }
     let call = |req| owner::call(data, id, req);
-    let merged = has(args, "--restore").then(|| {
-        let by = workers::rewound::merged(data, id, &cut);
-        by.into_values().flatten().collect::<core::rewind::Merged>()
-    });
+    let merged = (has(args, "--restore")).then(|| workers::rewound::merged(data, id, &cut).paths);
     let before = mockups(&spec.dir);
     workers::rewound::begin(data, id, op, &cut)?;
     let done = core::rewind::apply(data, &spec, op, cid, merged.as_ref(), &call, &live)?;
+    // Under the queue's lock still, so no other rewind of this session runs in between.
+    workers::rewound::finish(data, id, Some(op));
     drop(_queue);
-    workers::rewound::finish(data, id);
     // A mockup started after the point ends as End mockup ends it; its built code stays
     // [mockup-rebuild D107].
     let after = mockups(&spec.dir);
@@ -102,7 +101,7 @@ pub fn settle_held(data: &Path, spec: &Spec) -> io::Result<()> {
         };
         core::rewind::settle(spec, &call, &call_in)?;
     }
-    workers::rewound::finish(data, &spec.id);
+    workers::rewound::finish(data, &spec.id, None);
     Ok(())
 }
 
