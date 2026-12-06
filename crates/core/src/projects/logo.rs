@@ -171,9 +171,15 @@ struct Search {
 }
 
 impl Search {
-    /// `dir`'s entries, by name, path and kind: none for a link, a missing folder or past the budget.
+    /// `dir`'s entries, by name, path and kind: none for a link, one outside the project, a missing
+    /// folder or past the budget.
     fn list(&mut self, dir: &Path) -> Vec<(String, PathBuf, fs::FileType)> {
         if self.budget == 0 || !fs::symlink_metadata(dir).is_ok_and(|m| m.is_dir()) {
+            return vec![];
+        }
+        // A folder under a linked one (src/ linked away, then src/app) is outside: never read, so
+        // no manifest or app.json there steers the pick.
+        if !brigadier_frames::canonical(dir).is_ok_and(|d| d.starts_with(&self.folder)) {
             return vec![];
         }
         self.budget -= 1;
