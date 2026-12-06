@@ -94,11 +94,11 @@ fn listed() -> Result<Vec<super::simctl::Device>, String> {
     Ok(all)
 }
 
-/// `{"op": "sim_devices"}`: every device, as the tab's picker lists it, with the session holding it.
-pub fn devices() -> Value {
-    match listed() {
+/// `{"op": "sim_devices", "project"?}`: the devices the tab's picker lists (owners.rs), with each holder.
+pub fn devices(data: &Path, project: &str) -> Value {
+    match listed().map(|all| super::owners::visible(data, project, all).0) {
         Ok(all) => json!({"ok": true, "devices": all.iter().map(|d| json!({
-            "id": d.udid, "name": d.name, "os": d.os, "booted": d.booted,
+            "id": d.udid, "name": d.name, "os": d.os, "booted": d.booted, "booting": super::create::booting(&d.udid),
             "platform": if d.android() { "android" } else { "ios" },
             "holder": holder::holder(&d.udid),
             "recording": super::control::recording(&d.udid),

@@ -3,6 +3,24 @@ import { useCallback, useRef, useState, type RefObject } from "react";
 
 export type Picture = VideoFrame | ImageBitmap;
 
+/** `avc1.PPCCLL` from the key frame's SPS (NAL type 7): its profile, constraints and level bytes. */
+export function codecOf(data: Uint8Array): string | null {
+  for (let at = 0; at + 6 < data.length; at++) {
+    if (data[at] === 0 && data[at + 1] === 0 && data[at + 2] === 1 && (data[at + 3] & 0x1f) === 7) {
+      return `avc1.${[data[at + 4], data[at + 5], data[at + 6]].map((b) => b.toString(16).padStart(2, "0")).join("")}`;
+    }
+  }
+  return null;
+}
+
+/** Where the picture sits inside its `object-contain` canvas. */
+export function placed(canvas: HTMLCanvasElement) {
+  const box = canvas.getBoundingClientRect();
+  const scale = Math.min(box.width / canvas.width, box.height / canvas.height);
+  const [width, height] = [canvas.width * scale, canvas.height * scale];
+  return { left: box.left + (box.width - width) / 2, top: box.top + (box.height - height) / 2, width, height, box };
+}
+
 // A view's last frame, handed to its device's next view in this window, so a move to another place shows it at once, not
 // Starting up (D107). Taken only within a second, so a view opened later never shows an old frame as live.
 // shortcut: one frame per device stays held until its next view, or for good if none comes; fine at a few devices.
@@ -65,6 +83,13 @@ export function usePainter(shown: RefObject<{ picture?: Picture; rot: number; tu
     },
     [paint, measure],
   );
+  // Its sink attaches a moment after a track starts: the last frame again till it has one, as a still screen sends none.
+  const replay = useCallback((n = 0) => {
+    const [view, out, last] = [video.current, writer.current, shown.current.picture];
+    if (!view || !out || view.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA || !(last instanceof VideoFrame) || n > 20) return;
+    void out.write(last.clone()).catch(() => {});
+    setTimeout(() => replay(n + 1), 100);
+  }, []);
   // The video's frames come from a track it plays; it starts on the last frame, so a moved view shows it at once.
   const videoRef = useCallback((view: HTMLVideoElement | null) => {
     video.current = view;
@@ -73,14 +98,7 @@ export function usePainter(shown: RefObject<{ picture?: Picture; rot: number; tu
     const out = (writer.current = track.writable.getWriter());
     view.srcObject = new MediaStream([track]);
     void view.play().catch(() => {});
-    // Its sink attaches a moment after: the last frame again till it has one, as a still screen sends none.
-    const replay = (n: number) => {
-      const last = shown.current.picture;
-      if (writer.current !== out || view.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA || !(last instanceof VideoFrame) || n > 20) return;
-      void out.write(last.clone()).catch(() => {});
-      setTimeout(() => replay(n + 1), 100);
-    };
-    replay(0);
+    replay();
     paint();
     return () => {
       if (writer.current === out) writer.current = undefined;
@@ -88,7 +106,7 @@ export function usePainter(shown: RefObject<{ picture?: Picture; rot: number; tu
       track.stop();
       view.srcObject = null;
     };
-  }, [paint]);
+  }, [paint, replay]);
   /** Shows a decoded picture, which this now owns. */
   const put = useCallback(
     (picture: Picture) => {
@@ -103,5 +121,5 @@ export function usePainter(shown: RefObject<{ picture?: Picture; rot: number; tu
     },
     [paint],
   );
-  return { canvas, canvasRef, side, videoRef, put };
+  return { canvas, canvasRef, side, videoRef, put, replay };
 }

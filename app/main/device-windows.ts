@@ -9,14 +9,16 @@ import { app, BrowserWindow, ipcMain, screen, type WebContents } from "electron"
  * the main window is, so it has its own socket and watch. The main page keeps them to the layout Rust holds (device/views.ts):
  * it sends the list, and hears a window closed, moved or resized.
  */
-type DeviceBounds = { device: string; x: number; y: number; w: number; h: number };
+type DeviceBounds = { device: string; x: number; y: number; w: number; h: number; project?: string };
+/** A device window's page: the device, and the project whose layout it is in (owner, 2026-12-06). */
+const pageOf = (origin: string, { device, project = "" }: { device: string; project?: string }) => `${origin}/?device=${encodeURIComponent(device)}&project=${encodeURIComponent(project)}`;
 /** What a device window takes from the main window's: the app's origin, title and theme, the page's wiring, links' way out. */
 type Kit = { origin: string; title: string; background: string; foreground: string; platform: string; wire: (window: BrowserWindow) => void; openLink: (url: string) => void };
 const deviceWindows = new Map<string, BrowserWindow>();
 // Quitting closes them too, and they stay in the layout, so a relaunch opens them again.
 let quitting = false;
 
-function openDeviceWindow(kit: Kit, { device, x, y, w, h }: DeviceBounds, owner: WebContents): void {
+function openDeviceWindow(kit: Kit, { device, x, y, w, h, project }: DeviceBounds, owner: WebContents): void {
   // Centred where it was asked, clamped to that display; Wayland puts it where it likes.
   const area = screen.getDisplayNearestPoint({ x: Math.round(x + w / 2), y: Math.round(y) }).workArea;
   const [width, height] = [Math.min(w, area.width), Math.min(h, area.height)];
@@ -63,7 +65,7 @@ function openDeviceWindow(kit: Kit, { device, x, y, w, h }: DeviceBounds, owner:
   };
   window.on("moved", tell);
   window.on("resized", tell);
-  void window.loadURL(`${kit.origin}/?device=${encodeURIComponent(device)}`);
+  void window.loadURL(pageOf(kit.origin, { device, project }));
 }
 
 export function serveDeviceWindows(kit: Kit): void {
@@ -72,13 +74,14 @@ export function serveDeviceWindows(kit: Kit): void {
   ipcMain.on("device-windows", (event, list: DeviceBounds[]) => {
     const gone = [...deviceWindows].filter(([device]) => !list.some((each) => each.device === device));
     const coming = list.filter((each) => !deviceWindows.has(each.device));
-    // One device swapped for another, by the window's own picker: the same window shows the new one.
-    if (gone.length === 1 && coming.length === 1) {
+    // One device swapped for another, by the window's own picker: the same window shows the new one. Another project's
+    // windows aren't a swap.
+    const sameProject = (window: BrowserWindow, project = "") => new URL(window.webContents.getURL() || "about:blank").searchParams.get("project") === project;
+    if (gone.length === 1 && coming.length === 1 && sameProject(gone[0][1], coming[0].project)) {
       const [[old, window]] = gone;
-      const [{ device }] = coming;
       deviceWindows.delete(old);
-      deviceWindows.set(device, window);
-      void window.loadURL(`${kit.origin}/?device=${encodeURIComponent(device)}`);
+      deviceWindows.set(coming[0].device, window);
+      void window.loadURL(pageOf(kit.origin, coming[0]));
       return;
     }
     for (const [device, window] of gone) {

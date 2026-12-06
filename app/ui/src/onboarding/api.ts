@@ -64,7 +64,7 @@ declare global {
       /** Opens a web link (http or https) in the browser, with no click needed. */
       openLink(url: string): void;
       /** Device windows (device/views.ts): keeps these open, the rest closed. */
-      deviceWindows(list: { device: string; x: number; y: number; w: number; h: number }[]): void;
+      deviceWindows(list: { device: string; x: number; y: number; w: number; h: number; project?: string }[]): void;
       /** A device window closed by its own button, or moved or resized. */
       onDeviceWindow(listener: (what: "closed" | "bounds", device: string, bounds?: { x: number; y: number; w: number; h: number }) => void): () => void;
       focusDeviceWindow(device: string): void;

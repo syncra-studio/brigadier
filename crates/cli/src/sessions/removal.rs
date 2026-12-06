@@ -94,6 +94,7 @@ pub(crate) fn removal(
         // project, so Remove again retries it [D35, D166].
         match core::trust::restore(data, id).and_then(|()| projects::remove(data, id)) {
             Ok(()) => {
+                crate::sim::project_removed(data, id);
                 // Each adapter's own empty per-project folders (Claude's memory, its project
                 // folder), by the main checkout's path, not any session's worktree [D212].
                 let spec = core::Spec {

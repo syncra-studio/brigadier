@@ -400,7 +400,8 @@ pub fn remove_project(data: &Path, args: &[String]) -> io::Result<Value> {
         return Ok(
             json!({"ok": true, "sessions": ids, "working": working, "notes": count,
             "worktrees": worktrees, "bytes": bytes, "over": over, "merged": merged, "branches": branches,
-            "removing": project.removing, "lost": lost}),
+            "removing": project.removing, "lost": lost,
+            "emulators": crate::sim::owners::project_avd_count(data, id)}),
         );
     }
     // Settling needs a host, which is refused once the project is marked as being removed.

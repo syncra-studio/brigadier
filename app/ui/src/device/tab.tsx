@@ -9,6 +9,7 @@ import { ProgressLine } from "../components/progress-line";
 import { ArrowLeft, ArrowRotateCw, ArrowUpRight, Download, ExternalLink, House, Minus, Phone, Plus, Spinner, X } from "../icons";
 import { Camera } from "../icons/browser";
 import { DragDots } from "../icons/note";
+import { Cursor } from "../icons/settings";
 import { Undo } from "../icons/thread";
 import { AgentCursor } from "../browser/tab-icon";
 import { Banner } from "../browser/toolbar-parts";
@@ -86,6 +87,7 @@ export function DeviceTab({
   physical,
   flags = FLAGS,
   grip,
+  point,
   on = {},
 }: {
   devices: (Device & { booted?: boolean })[];
@@ -110,6 +112,7 @@ export function DeviceTab({
   flags?: Flags;
   /** The header's drag handle: the panel's tab drags, a PiP moves. */
   grip?: HTMLAttributes<HTMLElement>;
+  point?: { pointing: boolean; count: number; toggle: () => void; stop: () => void };
   on?: DeviceActions;
 }) {
   const live = state.kind === "live" || state.kind === "paused";
@@ -136,6 +139,7 @@ export function DeviceTab({
     if (name === "rotate") return on.button?.("rotate");
     if (name === "screenshot") return on.control?.({ control: "screenshot" });
     if (name === "record") return on.control?.({ control: "record", value: !flags.recording });
+    if (name === "point") return point ? point.toggle() : false;
     if (name === "zoomIn") return on.zoom?.("in");
     if (name === "zoomOut") return on.zoom?.("out");
     if (name === "fit") return on.zoom?.("fit");
@@ -207,6 +211,12 @@ export function DeviceTab({
           {driven && <AgentCursor />}
           <Picker devices={devices} device={device} place={place} on={on} />
           <div className="flex-1" />
+          {point?.pointing && (
+            <span className={cx("flex min-w-0 items-center gap-2 text-xs text-muted-foreground", point.count > 0 && "shrink-0")}>
+              <span aria-live="polite" className={point.count > 0 ? "whitespace-nowrap" : "truncate"}>{point.count > 0 ? `${point.count} picked` : "Click or drag on the screen"}</span>
+              <Button size="sm" onClick={point.stop}>Done</Button>
+            </span>
+          )}
           <OpenIn place={place} on={on} />
           {place === "panel" && (
             <Icon tip={W.close} onClick={on.close}>
@@ -293,6 +303,14 @@ export function DeviceTab({
               </svg>
             </Icon>
             {flags.recording && <Elapsed since={flags.recording} />}
+            {point && (
+              <>
+                <span aria-hidden className="mx-0.5 h-icon-md w-px bg-input" />
+                <TooltipIconButton tooltip={point.pointing ? "Stop pointing" : "Point at things for the chat"} shortcut={SHOWN.point} size="icon-md" pressed={point.pointing} className={cx("rounded-capsule", point.pointing && "bg-fill text-link")} onClick={point.toggle}>
+                  <Cursor />
+                </TooltipIconButton>
+              </>
+            )}
           </div>
           <Captures device={device.id} />
         </div>
@@ -332,16 +350,16 @@ const SpinnerIcon = ({ className }: { className?: string }) => <Spinner classNam
 /** What the screen shows while there's no screen yet: what's happening, or what's wrong and the one thing to do. */
 function Notice({ state, action }: { state: DeviceState; action?: () => void }) {
   if (state.kind === "live" || state.kind === "paused") return null;
-  if (state.kind === "booting") return <EmptyState variant="centered" icon={SpinnerIcon} title={W.booting(state.seconds)} />;
+  if (state.kind === "booting") return <EmptyState variant="centered" icon={SpinnerIcon} title={W.booting(state.seconds, state.step)} />;
   if (state.kind === "starting") return <EmptyState variant="centered" icon={SpinnerIcon} title={W.starting} detail={W.startingLine} />;
   if (state.kind === "downloading") return <ProgressLine title={W.downloading} done={state.done} total={state.size} meta={percent(state.done, state.size)} />;
-  if (state.kind === "helperFailed" || state.kind === "downloadFailed") {
+  if (state.kind === "bootTimedOut" || state.kind === "helperFailed" || state.kind === "downloadFailed") {
     return (
       <div className="flex flex-col items-center gap-3 text-center">
-        <p className="text-sm font-medium">{state.kind === "helperFailed" ? W.helperFailed : W.downloadFailed}</p>
+        <p className="text-sm font-medium">{W[state.kind]}</p>
         <ErrorLine error={state.reason} wrap />
         <Button variant="soft" size="sm" onClick={action}>
-          {state.kind === "helperFailed" ? W.retry : W.tryAgain}
+          {state.kind === "downloadFailed" ? W.tryAgain : W.retry}
         </Button>
       </div>
     );

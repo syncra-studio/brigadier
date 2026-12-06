@@ -297,9 +297,18 @@ fn compose_on(
     if let Some(lead) = lead {
         agent = format!("{lead} {}", agent.trim_start());
     }
+    let mut point = 0;
     for id in (parts["attachmentIds"].as_array().into_iter().flatten()).filter_map(Value::as_str) {
         match file(id) {
-            Some(path) if is_image(&path) => images.push(path),
+            Some(path) if is_image(&path) => {
+                if id.starts_with("point-") {
+                    point += 1;
+                    let name = path.file_stem().unwrap_or_default().to_string_lossy();
+                    let n = images.len() + 1;
+                    notes.push(format!("[Device pin #{point}: {name} (Image #{n})]"));
+                }
+                images.push(path);
+            }
             Some(path) => {
                 let name = path.file_name().unwrap_or_default().to_string_lossy();
                 notes.push(format!(
