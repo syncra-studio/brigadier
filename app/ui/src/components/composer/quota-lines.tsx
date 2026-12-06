@@ -38,7 +38,7 @@ export function QuotaUsed({ account: { name: label, limits } }: { account: Quota
     <Tip words={`${name} · ${top.name}: ${top.used}% used${resets ? `, resets in ${resets}` : ""}`}>
       <span className={cx(PIECE, "gap-1.5 tabular-nums")}>
         <span className="max-w-24 truncate text-muted-foreground">{name}</span>
-        <UsageBar value={top.used} fill={fill} label={`${name} ${top.name}`} className="w-10" />
+        <UsageBar value={top.used} fill={fill} label={`${name} ${top.name} used`} className="w-10" />
         <span className={cx("font-medium", text)}>{top.used}%</span>
       </span>
     </Tip>
