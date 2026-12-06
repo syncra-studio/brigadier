@@ -89,7 +89,9 @@ export function releaseRuns(id: string): void {
 /** Sends a request to the daemon; `onReply` gets its answer, or a disconnected error. */
 export function ask(request: object, onReply?: (frame: Record<string, any>) => void): number {
   const { op, args } = request as { op?: string; args?: unknown[] };
-  const waiting = op === "run" && args?.[0] !== "start" ? unmadeRuns.get(String(args?.[1])) : undefined;
+  // The session a command is about: `<command> <id>`, or `models --session <id>`.
+  const named = args?.[1] === "--session" ? args[2] : args?.[1];
+  const waiting = op === "run" && args?.[0] !== "start" ? unmadeRuns.get(String(named)) : undefined;
   if (waiting) {
     waiting.push(() => ask(request, onReply));
     return 0;
