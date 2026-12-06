@@ -17,9 +17,11 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 mod doc;
+mod lock;
+use lock::Lock;
 #[cfg(windows)]
 pub(crate) mod linked;
 
@@ -160,11 +162,30 @@ fn files(
     out
 }
 
+/// How long an edit waits for a CLI's own lock on its file before it fails with the reason.
+const LOCK_WAIT: Duration = Duration::from_secs(5);
+
 /// Makes each of project `id`'s CLI trust entries hold its answer, in every config file, or in
 /// `only`'s for its run's home (None: the computer's login), and puts back the entries of a
 /// folder it no longer has. Returns what couldn't be written, as `{agent, error}`. A project
 /// that's gone or being removed gets nothing.
 pub fn sync(data: &Path, id: &str, only: Option<(&dyn Adapter, Option<&Path>)>) -> Vec<Value> {
+    synced(data, id, only, LOCK_WAIT)
+}
+
+/// `sync` in every config file, never waiting for a CLI's own lock: a running CLI may hold it for
+/// seconds, so a file held now fails at once and is tried again before each turn (`ensure`).
+/// Adding a project calls it, so the add answers at once [D30, D85].
+pub fn sync_now(data: &Path, id: &str) -> Vec<Value> {
+    synced(data, id, None, Duration::ZERO)
+}
+
+fn synced(
+    data: &Path,
+    id: &str,
+    only: Option<(&dyn Adapter, Option<&Path>)>,
+    wait: Duration,
+) -> Vec<Value> {
     let run = || -> io::Result<Vec<Value>> {
         locked(data, |list| {
             let Some(p) = list.iter().find(|p| p.id == id && !p.removing) else {
@@ -198,9 +219,9 @@ pub fn sync(data: &Path, id: &str, only: Option<(&dyn Adapter, Option<&Path>)>) 
                             });
                         }
                         let i = at.unwrap_or(entries.len() - 1);
-                        write(data, id, &mut records, &mut entries, i, v)
+                        write(data, id, &mut records, &mut entries, i, v, wait)
                     }
-                    (None, Some(i)) => put_back(data, &entries[i]).map(|()| {
+                    (None, Some(i)) => put_back(data, &entries[i], wait).map(|()| {
                         entries.remove(i);
                     }),
                     (None, None) => Ok(()),
@@ -219,7 +240,7 @@ pub fn sync(data: &Path, id: &str, only: Option<(&dyn Adapter, Option<&Path>)>) 
                     i += 1;
                     continue;
                 }
-                match put_back(data, e) {
+                match put_back(data, e, wait) {
                     Ok(()) => drop(entries.remove(i)),
                     Err(err) => {
                         failed.push(json!({"agent": e.agent, "error": err.to_string()}));
@@ -284,7 +305,7 @@ pub fn restore(data: &Path, id: &str) -> io::Result<()> {
         let mut records = load(data)?;
         let mut entries = records.remove(id).unwrap_or_default();
         let mut failed = vec![];
-        entries.retain(|e| match put_back(data, e) {
+        entries.retain(|e| match put_back(data, e, LOCK_WAIT) {
             Ok(()) => false,
             Err(err) => {
                 failed.push(format!("{}: {err}", e.agent));
@@ -312,6 +333,7 @@ fn write(
     entries: &mut [Entry],
     i: usize,
     v: Value,
+    wait: Duration,
 ) -> io::Result<()> {
     let e = entries[i].clone();
     let mut recorded = false;
@@ -323,7 +345,7 @@ fn write(
         .and_then(|t| doc::parse(Some(&t), e.toml).ok());
     let there = there.and_then(|d| doc::get(&d, &e.key).ok().flatten()) == Some(v.clone());
     if !there {
-        edit(data, &e, |text, doc| {
+        edit(data, &e, wait, |text, doc| {
             let now = doc::get(doc, &e.key)?;
             if now.as_ref() == Some(&v) {
                 return Ok(None);
@@ -357,12 +379,12 @@ fn write(
 
 /// Puts back what the key held before Brigadier's first write, while the file still holds a
 /// value of Brigadier's; a value someone set since is theirs and stays.
-fn put_back(data: &Path, e: &Entry) -> io::Result<()> {
+fn put_back(data: &Path, e: &Entry, wait: Duration) -> io::Result<()> {
     if e.applied.is_none() && e.pending.is_none() {
         return Ok(());
     }
     let mut gone = false;
-    edit(data, e, |text, doc| {
+    edit(data, e, wait, |text, doc| {
         let Some(text) = text else {
             return Ok(None);
         };
@@ -394,12 +416,13 @@ fn put_back(data: &Path, e: &Entry) -> io::Result<()> {
 fn edit(
     data: &Path,
     e: &Entry,
+    wait: Duration,
     mut f: impl FnMut(Option<&str>, &doc::Doc) -> io::Result<Option<String>>,
 ) -> io::Result<()> {
     let _lock = e
         .lock
         .as_deref()
-        .map(|l| Lock::take(&e.file, l))
+        .map(|l| Lock::take(&e.file, l, wait))
         .transpose()?;
     for _ in 0..5 {
         let text = read(data, &e.file)?;
@@ -460,41 +483,4 @@ fn temp(file: &Path, text: &str) -> io::Result<PathBuf> {
     done.inspect_err(|_| drop(fs::remove_file(&temp)))
         .map_err(|e| io::Error::other(format!("{}: {e}", temp.display())))?;
     Ok(temp)
-}
-
-/// A CLI's own lock for its file: the folder `<file><suffix>`, made atomically. Never taken over:
-/// after five seconds the edit fails with the reason.
-struct Lock(PathBuf);
-
-impl Lock {
-    fn take(file: &Path, suffix: &str) -> io::Result<Lock> {
-        let mut dir = file.as_os_str().to_owned();
-        dir.push(suffix);
-        let dir = PathBuf::from(dir);
-        let start = Instant::now();
-        loop {
-            match fs::create_dir(&dir) {
-                Ok(()) => return Ok(Lock(dir)),
-                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
-                Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Lock(PathBuf::new())),
-                Err(e) => return err(format!("{}: {e}", dir.display())),
-            }
-            if start.elapsed() > Duration::from_secs(5) {
-                return err(format!(
-                    "{} is being written right now ({} is held). Try again in a moment; if no agent is running and it stays, remove that folder.",
-                    file.display(),
-                    dir.display()
-                ));
-            }
-            std::thread::sleep(Duration::from_millis(50));
-        }
-    }
-}
-
-impl Drop for Lock {
-    fn drop(&mut self) {
-        if !self.0.as_os_str().is_empty() {
-            let _ = fs::remove_dir(&self.0);
-        }
-    }
 }

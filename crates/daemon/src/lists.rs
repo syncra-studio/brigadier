@@ -27,6 +27,8 @@ pub(crate) fn publish(
             let shown = |p: projects::Project| {
                 let mut shown = json!(p);
                 shown["github"] = accounts::known(data, &p);
+                // Its folder's icon, looked for off this pass and sent by the one after [D505].
+                shown["logo"] = projects::logo::known(&p);
                 (p.id, shown)
             };
             let list: BTreeMap<String, Value> = list.into_iter().map(shown).collect();

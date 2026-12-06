@@ -15,6 +15,7 @@ import { ModelLine } from "../session/model";
 import { RowMenuItems } from "./menu";
 import { hueOf, type Mark, type Project, projectInitials, type SessionRow, useStatusWords } from "./words";
 import { SIDEBAR_WORDS } from "../../../shared/words";
+import { useDaemon } from "../daemon";
 
 const SLOT = "flex size-icon-lg shrink-0 items-center justify-center";
 
@@ -63,15 +64,13 @@ export const TAGS = ["bg-tile-coral", "bg-tile-mint", "bg-tile-sunflower", "bg-t
 // Every badge's one square and corners, initials or logo, so none is wider than another [D62].
 const BADGE = "shrink-0 overflow-hidden rounded-badge";
 
-// Which projects have a logo, asked once a page load (main looks once a run).
-const logos = new Map<string, boolean>();
-
 /**
- * A row's badge: its project's logo when its folder has one (main's `/project-icon/`), else its initials in that
- * project's hue, picked from its name; an icon picked in its settings comes first. Initials show while the logo is looked for. `size` is its square and its initials' size, larger in the strip [D811].
+ * A row's badge: its project's logo when Rust found one in its folder (the list's `logo`, sent as soon as it's found), else
+ * its initials in that project's hue, picked from its name; an icon picked in its settings comes first. `size` is its square
+ * and its initials' size, larger in the strip [D811].
  */
 export function ProjectBadge({ id, name, icon, size = "size-icon-md text-badge" }: { id?: string; name: string | null; icon?: string | null; size?: string }) {
-  const [, found] = useState(false);
+  const logo = useDaemon().projects?.find((project) => project.id === id)?.logo;
   // An image that won't load, its file gone: drawn as with no icon.
   const [broken, setBroken] = useState<string>();
   // Picked in its settings (Rust's projects/icon.rs): `tag:<n>`, `emoji:<it>` or `image:<file>`.
@@ -86,36 +85,11 @@ export function ProjectBadge({ id, name, icon, size = "size-icon-md text-badge" 
       </span>
     );
   if (kind === "tag") return <span aria-hidden className={cx(BADGE, size, "flex items-center justify-center font-bold text-tile-ink", TAGS[Number(value)])}>{projectInitials(name!)}</span>;
-  const logo = id === undefined || name === null ? false : logos.get(id);
-  const src = `/project-icon/${encodeURIComponent(id ?? "")}`;
-  if (logo)
-    return (
-      <img
-        aria-hidden
-        alt=""
-        src={src}
-        onError={() => {
-          logos.set(id!, false);
-          setBroken(src);
-        }}
-        className={cx(BADGE, size, "object-cover")}
-      />
-    );
+  if (logo && name !== null && logo !== broken)
+    return <img aria-hidden alt="" src={`/project-icon/${encodeURIComponent(id!)}?at=${encodeURIComponent(logo)}`} onError={() => setBroken(logo)} className={cx(BADGE, size, "object-cover")} />;
   return (
     <span aria-hidden className={cx(BADGE, size, "flex items-center justify-center font-bold", name === null ? "bg-fill text-marker-foreground" : cx("text-tile-ink", TAGS[hueOf(name, TAGS.length)]))}>
       {name === null ? <Comment className="size-icon-xs" /> : projectInitials(name)}
-      {logo === undefined && (
-        <img
-          hidden
-          alt=""
-          src={src}
-          onLoad={() => {
-            logos.set(id!, true);
-            found(true);
-          }}
-          onError={() => logos.set(id!, false)}
-        />
-      )}
     </span>
   );
 }
