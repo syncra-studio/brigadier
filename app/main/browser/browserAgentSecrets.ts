@@ -2,6 +2,7 @@
 // its verbs answer, and fields painted out of its pictures. The values stay here in the main process, in memory, for
 // as long as the tab lives, and no call returns them. Best effort by nature: a value the page shows as text in another
 // form, or a field nothing can recognise, passes.
+import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
@@ -297,6 +298,7 @@ export async function captureClipped(guest: WebContents, clip: Rect & { scale: n
     await Promise.race([shown, new Promise((resolve) => setTimeout(resolve, DRAW_MS))]);
     return scrolled();
   };
+  const marks = shotMarks();
   const restyle = (code: string) => guest.executeJavaScriptInIsolatedWorld(AGENT_WORLD, [{ code }]);
   const start = await scrolled();
   let now = start;
@@ -322,7 +324,7 @@ export async function captureClipped(guest: WebContents, clip: Rect & { scale: n
     // In each piece after the first, after its scroll, as a page makes parts fixed by where it has scrolled (Wikipedia's
     // contents button), and before its password fields are looked for, as a sticky one put in its place moves.
     const restyled = restyles && pieces++ > 0;
-    if (restyled) await restyle(UNSTUCK);
+    if (restyled) await restyle(marks.unstuck);
     if (scrolls || restyled) {
       const look = await sweep(guest);
       fields.push(...look.rects.map((rect) => ({ ...rect, x: rect.x + look.x, y: rect.y + look.y })));
@@ -341,30 +343,35 @@ export async function captureClipped(guest: WebContents, clip: Rect & { scale: n
   let sheet: string | undefined;
   try {
     if (restyles) {
-      sheet = await guest.insertCSS(SHOT_SHEET, { cssOrigin: "user" });
-      await restyle(STARTED);
+      sheet = await guest.insertCSS(marks.sheet, { cssOrigin: "user" });
+      await restyle(marks.started);
     }
     return { image: await captureInPieces(clip, viewport, capture), fields };
   } finally {
     // Still listening: a page gone to meanwhile gets neither the old one's marks nor its scroll.
-    if (!moved && !guest.isDestroyed()) await restyle(RESTYLED_BACK).catch(() => {});
+    if (!moved && !guest.isDestroyed()) await restyle(marks.back).catch(() => {});
     if (sheet && !guest.isDestroyed()) await guest.removeInsertedCSS(sheet).catch(() => {});
     if (now !== start && !moved && !guest.isDestroyed()) await scroll(start.x, start.y).catch(() => {});
     guest.off("did-navigate", onMoved);
   }
 }
 
-// What a picture in pieces marks, each element once, kept in the isolated world's own global, which a document the
-// page went to meanwhile hasn't: there UNSTUCK refuses. The user's !important outranks the page's own, inline too.
-const MARK = "data-brigadier-shot";
-const SHOT_SHEET = `html[${MARK}="bar"] { scrollbar-width: none !important; } [${MARK}="fixed"] { opacity: 0 !important; } [${MARK}="sticky"] { position: relative !important; top: auto !important; right: auto !important; bottom: auto !important; left: auto !important; }`;
-const MARKING = `const mark = (element, what) => { if (element.hasAttribute("${MARK}")) return; window.__brigadierMarked.push(element); element.setAttribute("${MARK}", what); };`;
-// An overlay scrollbar, as macOS's, shows over the page; a classic one is beside it, out of the clip, and hiding it
-// would widen the page past the clip.
-const STARTED = `{ window.__brigadierMarked = []; ${MARKING} if (innerWidth === document.documentElement.clientWidth) mark(document.documentElement, "bar"); }`;
-// A sticky part is held where it is by relative, so what it places inside it stays there.
-const UNSTUCK = `{ if (!window.__brigadierMarked) throw new Error("The page went to another while its picture was taken."); ${MARKING} for (const element of document.querySelectorAll("*")) { const { position } = getComputedStyle(element); if (position === "fixed") mark(element, "fixed"); else if (position === "sticky") mark(element, "sticky"); } }`;
-const RESTYLED_BACK = `for (const element of (window.__brigadierMarked ?? []).splice(0)) element.removeAttribute("${MARK}");`;
+// What a picture in pieces marks, each element by kinds in an attribute named afresh for it, so none of the page's
+// own matches, kept in the isolated world's own global, which a document the page went to meanwhile hasn't: there
+// `unstuck` refuses. The user's !important outranks the page's own, inline too.
+function shotMarks() {
+  const name = `data-brigadier-shot-${randomUUID().slice(0, 8)}`;
+  const marking = `const mark = (element, what) => { const was = (element.getAttribute("${name}") ?? "").split(" ").filter(Boolean); if (was.includes(what)) return; if (!was.length) window.__brigadierMarked.push(element); element.setAttribute("${name}", [...was, what].join(" ")); };`;
+  return {
+    sheet: `:root[${name}~="bar"] { scrollbar-width: none !important; } [${name}~="fixed"] { opacity: 0 !important; } [${name}~="sticky"] { position: relative !important; top: auto !important; right: auto !important; bottom: auto !important; left: auto !important; }`,
+    // An overlay scrollbar, as macOS's, shows over the page; a classic one is beside it, out of the clip, and hiding
+    // it would widen the page past the clip.
+    started: `{ window.__brigadierMarked = []; ${marking} if (innerWidth === document.documentElement.clientWidth) mark(document.documentElement, "bar"); }`,
+    // A sticky part is held where it is by relative, so what it places inside it stays there.
+    unstuck: `{ if (!window.__brigadierMarked) throw new Error("The page went to another while its picture was taken."); ${marking} for (const element of document.querySelectorAll("*")) { const { position } = getComputedStyle(element); if (position === "fixed") mark(element, "fixed"); else if (position === "sticky") mark(element, "sticky"); } }`,
+    back: `for (const element of (window.__brigadierMarked ?? []).splice(0)) element.removeAttribute("${name}");`,
+  };
+}
 
 async function captureInPieces(clip: Rect & { scale: number }, viewport: { width: number; height: number }, capture: (region: typeof clip) => Promise<NativeImage>): Promise<NativeImage> {
   const { width, height } = clip;
