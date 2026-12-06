@@ -279,9 +279,9 @@ export async function pictureOf(guest: WebContents): Promise<NativeImage> {
  * pages' renderer for good (Wikipedia's). So a part out of view goes in pieces the viewport's size, each scrolled into
  * view, its password fields looked for there, and the page scrolled back after, unless it went to another meanwhile.
  * A part in view is taken where it is. `mayScroll` false (a tab the caller may only read) refuses a part out of view.
- * Its `fields` are where password fields showed in the pieces, in document coordinates. While in pieces the scrollbar
- * is hidden, and in each piece after the first what is fixed is see-through and what is sticky stays in its place, so
- * neither covers a seam; all put back after, from the isolated world, which the page's scripts can't reach.
+ * Its `fields` are where password fields showed in the pieces, in document coordinates. While in pieces an overlay
+ * scrollbar is hidden, and in each piece after the first what is fixed is see-through and what is sticky stays in its
+ * place, so neither covers a seam: inline styles, which the page can read meanwhile, put back after.
  */
 export async function captureClipped(guest: WebContents, clip: Rect & { scale: number }, viewport: { width: number; height: number }, mayScroll = true): Promise<{ image: NativeImage; fields: Rect[] }> {
   const { width, height } = clip;
@@ -310,16 +310,21 @@ export async function captureClipped(guest: WebContents, clip: Rect & { scale: n
   const inPieces = !shows(clip);
   let pieces = 0;
   const capture = async (region: typeof clip) => {
-    if (!shows(region)) {
+    const scrolls = !shows(region);
+    if (scrolls) {
       if (!mayScroll) throw new Error("That part of the page is out of view, and this tab isn't yours to scroll. Take what shows, or open the page in your own tab.");
       now = await scroll(region.x, region.y);
       if (moved) throw new Error("The page went to another while its picture was taken.");
       if (!shows(region)) throw new Error("The page keeps its scrolling to set places, so this part of it can't be taken. Take what shows instead.");
+    }
+    // In each piece after the first, after its scroll, as a page makes parts fixed by where it has scrolled (Wikipedia's
+    // contents button), and before its password fields are looked for, as a sticky one put in its place moves.
+    const restyled = pieces++ > 0;
+    if (restyled) await restyle(UNSTUCK);
+    if (scrolls || restyled) {
       const look = await sweep(guest);
       fields.push(...look.rects.map((rect) => ({ ...rect, x: rect.x + look.x, y: rect.y + look.y })));
     }
-    // Each time, as a page makes parts fixed by where it has scrolled (Wikipedia's contents button).
-    if (pieces++ > 0) await restyle(UNSTUCK);
     // A page that draws no frame, as behind another tab, never answers: given up on, so the captures after it go on.
     const taken = guest.debugger.sendCommand("Page.captureScreenshot", {
       format: "png", clip: { x: region.x * zoom, y: region.y * zoom, width: region.width * zoom, height: region.height * zoom, scale: region.scale },
@@ -332,7 +337,7 @@ export async function captureClipped(guest: WebContents, clip: Rect & { scale: n
   };
   guest.on("did-navigate", onMoved);
   try {
-    if (inPieces && mayScroll) await restyle(NO_SCROLLBAR);
+    if (inPieces && mayScroll) await restyle(STARTED);
     return { image: await captureInPieces(clip, viewport, capture), fields };
   } finally {
     guest.off("did-navigate", onMoved);
@@ -341,11 +346,15 @@ export async function captureClipped(guest: WebContents, clip: Rect & { scale: n
   }
 }
 
-// Styles set for a picture in pieces, each with what it was, kept in the isolated world's own global.
-const RESTYLE = `const restyle = (element, name, value) => { (window.__brigadierRestyled ??= []).push([element, name, element.style.getPropertyValue(name), element.style.getPropertyPriority(name)]); element.style.setProperty(name, value, "important"); };`;
-const NO_SCROLLBAR = `{ ${RESTYLE} restyle(document.documentElement, "scrollbar-width", "none"); }`;
-const UNSTUCK = `{ ${RESTYLE} for (const element of document.querySelectorAll("*")) { const { position } = getComputedStyle(element); if (position === "fixed") restyle(element, "opacity", "0"); else if (position === "sticky") restyle(element, "position", "static"); } }`;
-const RESTYLED_BACK = `for (const [element, name, value, priority] of (window.__brigadierRestyled ?? []).splice(0).reverse()) { value ? element.style.setProperty(name, value, priority) : element.style.removeProperty(name); if (element.getAttribute("style") === "") element.removeAttribute("style"); }`;
+// Styles set for a picture in pieces, each with ours and what it was, kept in the isolated world's own global, which
+// a document the page went to meanwhile hasn't: there UNSTUCK refuses. Only a style still ours is put back, so one the
+// page set meanwhile stays.
+const RESTYLE = `const restyle = (element, name, value) => { const was = element.style.getPropertyValue(name), priority = element.style.getPropertyPriority(name); if (was === value && priority === "important") return; window.__brigadierRestyled.push([element, name, value, was, priority]); element.style.setProperty(name, value, "important"); };`;
+// An overlay scrollbar, as macOS's, shows over the page; a classic one is beside it, out of the clip, and hiding it
+// would widen the page past the clip.
+const STARTED = `{ window.__brigadierRestyled = []; ${RESTYLE} if (innerWidth === document.documentElement.clientWidth) restyle(document.documentElement, "scrollbar-width", "none"); }`;
+const UNSTUCK = `{ if (!window.__brigadierRestyled) throw new Error("The page went to another while its picture was taken."); ${RESTYLE} for (const element of document.querySelectorAll("*")) { const { position } = getComputedStyle(element); if (position === "fixed") restyle(element, "opacity", "0"); else if (position === "sticky") restyle(element, "position", "static"); } }`;
+const RESTYLED_BACK = `for (const [element, name, ours, was, priority] of (window.__brigadierRestyled ?? []).splice(0).reverse()) { if (element.style.getPropertyValue(name) !== ours || element.style.getPropertyPriority(name) !== "important") continue; was ? element.style.setProperty(name, was, priority) : element.style.removeProperty(name); if (element.getAttribute("style") === "") element.removeAttribute("style"); }`;
 
 async function captureInPieces(clip: Rect & { scale: number }, viewport: { width: number; height: number }, capture: (region: typeof clip) => Promise<NativeImage>): Promise<NativeImage> {
   const { width, height } = clip;
