@@ -5,6 +5,7 @@
 
 mod control;
 mod directives;
+mod failures;
 mod feedback;
 mod generate;
 mod tool;
@@ -296,7 +297,7 @@ impl Agent {
             }
             // Its network down, as a mark in its home names an agent's error, each turn fails so [D339].
             if let Ok(shape) = fs::read_to_string(self.home.join("offline")) {
-                return directives::api_error(shape.trim());
+                return failures::api_error(shape.trim());
             }
             // A mark in its home holding `N` or `N@ms`: its next N turns hit the limit, a carry-on's
             // too, resetting in a minute or at that time [C54].
@@ -305,7 +306,7 @@ impl Agent {
             if let Some(n) = n.parse::<u64>().ok().filter(|&n| n > 0 && limited()) {
                 let _ = fs::write(self.home.join("limits"), format!("{}@{at}", n - 1));
                 let at = at.parse().unwrap_or(now() + 60_000);
-                return directives::limit_at(at);
+                return failures::limit_at(at);
             }
         }
         // Directives are lowercase words, so a prompt's own "Retry …" is prose, not a scripted retry.
