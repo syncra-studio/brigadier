@@ -10,7 +10,7 @@ import type { ModelChoice } from "../components/composer/model-picker";
 import type { PermissionLevel } from "../components/composer/pickers";
 import { ask, holdRuns, openThread, releaseRuns, type Row, threadSource, useDaemon, useThread } from "../daemon";
 import { store } from "../onboarding/api";
-import { type Shown, useProjects } from "../projects/projects";
+import { type Shown, useAllProjects } from "../projects/projects";
 import { newId } from "../session/store";
 import { latestOf } from "../../../shared/session/model";
 import { sessionId } from "../../../shared/session/side";
@@ -470,8 +470,8 @@ export const justStarted = (id: string): boolean => Boolean(get(id));
 /** The start of session `id` from Home, while it has anything to show. */
 export const useStart = (id: string): Starting | undefined => starting.use().get(id);
 
-/** The open draft's project; null for Chats' [D1039]. */
+/** The open draft's project, kept while a Remove of it settles; null for Chats' [D1039]. */
 export function useHomeProject(): Shown | null {
   const { project } = useHomeDraft();
-  return useProjects()?.find((each) => !each.pending && each.id === project) ?? null;
+  return useAllProjects()?.find((each) => !each.pending && each.id === project) ?? null;
 }

@@ -199,12 +199,14 @@ pub fn sync_now(data: &Path, id: &str) -> Vec<Value> {
 const RETRIES: usize = 10;
 const RETRY: Duration = Duration::from_millis(500);
 
-/// Puts back, `RETRY`s apart, what projects removed while their file was busy left recorded,
-/// till none is left or the tries run out; each sync and the daemon's start try again after.
+/// Puts back what projects removed while their file was busy left recorded, till none is left:
+/// `RETRIES` tries `RETRY` apart, then each gap twice the last, up to `SETTLE_GAP`. A process that
+/// ends stops after the first tries, leaving the rest to the daemon's next sync or start.
 pub fn settle_later(data: &Path) {
     let data = data.to_path_buf();
     crate::wait_at_exit(std::thread::spawn(move || {
-        for _ in 0..RETRIES {
+        let (mut tries, mut gap) = (0, RETRY);
+        loop {
             let left = locked(&data, |list| -> io::Result<bool> {
                 let mut records = load(&data)?;
                 let old = records.clone();
@@ -216,13 +218,26 @@ pub fn settle_later(data: &Path) {
                 let gone = |id: &String| !list.iter().any(|p| &p.id == id && !p.removing);
                 Ok(records.keys().any(gone))
             });
-            if !matches!(left, Ok(Ok(true))) {
+            // A record still left is tried again, as is a failed try (a lock waited out).
+            if matches!(left, Ok(Ok(false))) {
                 return;
             }
-            std::thread::sleep(RETRY);
+            tries += 1;
+            if tries > RETRIES {
+                gap = (gap * 2).min(SETTLE_GAP);
+            }
+            let start = std::time::Instant::now();
+            while start.elapsed() < gap {
+                if tries >= RETRIES && crate::ending() {
+                    return;
+                }
+                std::thread::sleep(RETRY);
+            }
         }
     }));
 }
+
+const SETTLE_GAP: Duration = Duration::from_secs(60);
 
 fn synced(
     data: &Path,
