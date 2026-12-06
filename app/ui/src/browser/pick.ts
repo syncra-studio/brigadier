@@ -31,10 +31,12 @@ export function failed(cause: unknown): void {
 /** Pick on: the tab's agent lets go first, as the user's own use of the page. */
 export async function pickOn(id: string): Promise<void> {
   if (devOf(id).picking) return;
+  // Read before userUsed, which pauses the tab: a paused tab isn't driven.
+  const driven = isDriven(id);
   userUsed(id);
   changeDev(id, { picking: true });
   try {
-    if (isDriven(id)) await agentDrive(id, false);
+    if (driven) await agentDrive(id, false);
     await call("pickOn", id);
   } catch (error) {
     changeDev(id, { picking: false });
@@ -76,7 +78,10 @@ const cutText = (copy: boolean) => `The page is too long to take whole: this is 
 
 /** A screenshot of what shows, or of the whole page, into the chat as an image, or copied. */
 export async function screenshot(id: string, whole: boolean, copy: boolean): Promise<void> {
+  const driven = isDriven(id);
   userUsed(id);
+  // As Pick's: the agent's let-go would end the debugger the whole page is being taken through.
+  if (driven) await agentDrive(id, false);
   if (copy) {
     const { cut } = await call<{ cut: boolean }>("shot", id, { whole, copy: true });
     showToast(cut ? cutText(true) : whole ? "Copied the whole page" : "Copied the visible area");
