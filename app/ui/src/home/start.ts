@@ -15,7 +15,7 @@ import { newId } from "../session/store";
 import { latestOf } from "../../../shared/session/model";
 import { sessionId } from "../../../shared/session/side";
 import { flushChips } from "../panel/chips";
-import { carryHome, CHAT, HOME, isRef, openTab, rereadTabs, selectTab, setHomeTabs, type Tab, tabsSettled, takeTabs } from "../shell/tab-store";
+import { carryHome, CHAT, dropTabs, HOME, isRef, openTab, rereadTabs, selectTab, setHomeTabs, type Tab, tabsSettled, takeTabs } from "../shell/tab-store";
 import { prName, prPageHash, reviewChats } from "../pull-requests/route";
 import type { WorkIn } from "./pills";
 import { sendFailed } from "../thread/follow";
@@ -219,10 +219,12 @@ const isOpen = (id: string) => window.location.hash === `#thread/${encodeURIComp
 
 /** A start's or recover's reply, read by its outcome (app/shared/session/uncertain.ts), never by the session merely existing. */
 function land(id: string, reply: Record<string, any>): void {
-  releaseRuns(id);
+  const outcome = startOutcome(reply);
+  // Given back, its session is gone: what waited for it is dropped, its tabs Home's again.
+  releaseRuns(id, outcome === "back");
+  if (outcome === "back") dropTabs(id);
   const entry = get(id);
   if (!entry) return;
-  const outcome = startOutcome(reply);
   if (outcome === "unknown") return put(id, { asking: false, unknown: true });
   const key = entry.draft ?? HOME_DRAFT;
   if (!entry.fork && owned(reply)) forget(key, entry.cid);
