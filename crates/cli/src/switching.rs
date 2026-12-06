@@ -350,16 +350,20 @@ fn attempt(
     if some("gained") || some("lost") {
         target.connections = c;
     }
-    // The fix turn reported its limit; the message going next reports the rest, alone [D3026].
-    // Its queue lock is taken before the fence, as a send and a rewind take them [JR-FX2].
-    if let Some(l) = link.as_ref().filter(|l| l.review["fix"].is_string()) {
-        let fix = l.review["fix"].as_str().filter(|_| next.is_some());
-        crate::workers::handing(data, id, fix)?;
-    }
+    // A fix turn's queue lock is taken before the fence, as a send and a rewind take them [JR-FX2].
+    let fix = link.as_ref().filter(|l| l.review["fix"].is_string());
+    let queue = fix.map(|_| crate::queue::hold(&spec.dir)).transpose()?;
     let (_fence, again) = match fenced(data, &spec, id, &ping)? {
         Ok(fenced) => fenced,
         Err(changed) => return Ok(changed),
     };
+    // The fix turn reported its limit; the message going next reports the rest, alone [D3026].
+    // Marked only once the fence found the log as read: a stale switch launches nothing.
+    if let Some(l) = fix {
+        let fix = l.review["fix"].as_str().filter(|_| next.is_some());
+        crate::workers::handing(data, id, fix)?;
+    }
+    drop(queue);
     // Whoever picked it, never onto an account Remove is taking or took away, read under the
     // fence that Remove waits out [C40].
     let kept = accounts_of(&load(data), to.name())
