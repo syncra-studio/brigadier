@@ -49,33 +49,6 @@ pub(crate) fn run(data: &Path, args: &[String]) -> io::Result<Value> {
     }
 }
 
-/// The lead's card on round `on` (`<wid>-<round>`): its Use is the tab's.
-pub(super) fn from_card(data: &Path, lead: &str, on: &str, choice: &str) -> io::Result<Value> {
-    let (wid, round) = on.rsplit_once('-').ok_or_else(none)?;
-    let Some(link) = workers::link(data, wid) else {
-        super::settle(data, lead, &format!("{}{on}", super::PICK), "Deleted")?;
-        return Ok(json!({"ok": false, "error": "gone", "message": "This mockup was deleted."}));
-    };
-    if link.parent != lead {
-        return Err(none());
-    }
-    // Anything else is the field's words: notes on the whole round.
-    let Some(letter) = choice.strip_prefix("Use ").filter(|l| LETTERS.contains(l)) else {
-        return super::which::said(data, lead, wid, round, choice.trim());
-    };
-    let r = pick(
-        data,
-        wid,
-        letter,
-        &json!({"round": round.parse::<u64>().unwrap_or(0)}),
-    )?;
-    // Picked in the tab already: the card only stops asking.
-    if r["error"] == "picked" {
-        super::settle(data, lead, &format!("{}{on}", super::PICK), choice)?;
-    }
-    Ok(r)
-}
-
 /// Mockup worker `wid` was deleted: its tab in its lead's strip goes, and the cards it left up in
 /// its lead's chat stop asking, unless the lead goes too.
 pub(crate) fn deleted(data: &Path, lead: &str, wid: &str) {
@@ -215,9 +188,14 @@ fn on_round(m: &Mockup, notes: &Value) -> usize {
 /// newer round still draws, they fold into it. A send that fails leaves the mockup as it was, the
 /// notes still the tab's to retry.
 pub(super) fn send(data: &Path, wid: &str, notes: &Value) -> io::Result<Value> {
+    let _one = WRITING.lock().unwrap();
+    send_held(data, wid, notes)
+}
+
+/// Send, WRITING held.
+pub(super) fn send_held(data: &Path, wid: &str, notes: &Value) -> io::Result<Value> {
     let no =
         |error: &str, message: &str| Ok(json!({"ok": false, "error": error, "message": message}));
-    let _one = WRITING.lock().unwrap();
     let was = state(data, wid).ok_or_else(none)?;
     // Ended, its worker may have finished, not stopped: nothing more goes to it either way.
     if was.status == Status::Ended {
@@ -225,7 +203,7 @@ pub(super) fn send(data: &Path, wid: &str, notes: &Value) -> io::Result<Value> {
     }
     if super::stopped(data, wid) {
         return no(
-            "ended",
+            "stopped",
             "This mockup's worker was stopped. Notes can't be sent.",
         );
     }
@@ -377,9 +355,14 @@ pub(super) fn send(data: &Path, wid: &str, notes: &Value) -> io::Result<Value> {
 /// notes go with it, cleared once it's taken. A worker the user stopped can't: the pick goes to
 /// the lead, with the branch its code is on [D560].
 pub(super) fn pick(data: &Path, wid: &str, letter: &str, notes: &Value) -> io::Result<Value> {
+    let _one = WRITING.lock().unwrap();
+    pick_held(data, wid, letter, notes)
+}
+
+/// Use, WRITING held.
+pub(super) fn pick_held(data: &Path, wid: &str, letter: &str, notes: &Value) -> io::Result<Value> {
     let no =
         |error: &str, message: &str| Ok(json!({"ok": false, "error": error, "message": message}));
-    let _one = WRITING.lock().unwrap();
     let mut m = state(data, wid).ok_or_else(none)?;
     if let Some(p) = &m.pick {
         return no("picked", &format!("{} is already picked.", p.letter));

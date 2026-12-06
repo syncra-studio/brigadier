@@ -325,12 +325,16 @@ impl Watch {
     }
 }
 
-/// The lead's cards on this mockup's rounds, up to `rounds`, stop asking, answered by `how`.
-/// Kept on the record till its lead's host takes them, sent with the save that follows.
+/// The lead's cards on this mockup's rounds, up to `rounds`, stop asking, answered by `how`, and
+/// the record says so, so a card still up elsewhere takes nothing more. Kept on the record till
+/// its lead's host takes them, sent with the save that follows.
 pub(crate) fn settle_cards(m: &mut Mockup, rounds: usize, how: &str) {
     let wid = m.worker.clone().unwrap_or_default();
     for round in 1..=rounds {
         let card = format!("{}{wid}-{round}", PICK);
+        if let Some(c) = (m.cards.iter_mut()).find(|c| c.id == card && c.answered.is_none()) {
+            c.answered = Some(how.into());
+        }
         (m.unsent).push(json!({"event": "mockup", "phase": "answered", "id": card, "choice": how}));
     }
 }

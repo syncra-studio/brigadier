@@ -361,7 +361,10 @@ fn ready(data: &Path, me: &str, m: &mut Mockup, round: usize, again: bool) {
     }
     if done {
         m.rounds[round - 1].asked = Some(true);
-        if !m.cards.iter().any(|c| c.id == id) {
+        // Up again, after Ask again say: it takes an answer again.
+        if let Some(c) = m.cards.iter_mut().find(|c| c.id == id) {
+            c.answered = None;
+        } else {
             m.cards.push(Card {
                 id,
                 kind: CardKind::Pick,

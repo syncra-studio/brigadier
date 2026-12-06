@@ -11,7 +11,7 @@ use brigadier_core::mockup::{Mockup, Role, Shown, State};
 pub(super) fn op(data: &Path, wid: &str, args: &[String]) -> io::Result<Value> {
     let arg = |i: usize| args.get(i).map_or("", String::as_str);
     match arg(2) {
-        "end" => return end(data, wid),
+        "end" => return end(data, wid, true),
         "seen" => return seen(data, wid, arg(3), arg(4).parse().unwrap_or(0)),
         _ => {}
     }
@@ -74,8 +74,9 @@ pub(super) fn op(data: &Path, wid: &str, args: &[String]) -> io::Result<Value> {
 }
 
 /// End mockup: it reads ended everywhere, its cards stop asking and its worker stops; its pictures
-/// stay, so it can be looked back at.
-pub(crate) fn end(data: &Path, wid: &str) -> io::Result<Value> {
+/// stay, so it can be looked back at. `user`: the user's End, which its lead hears; a rewind's
+/// isn't, as the thread it would speak of is gone.
+pub(crate) fn end(data: &Path, wid: &str, user: bool) -> io::Result<Value> {
     {
         let _one = WRITING.lock().unwrap();
         let mut m = state(data, wid).ok_or_else(none)?;
@@ -84,11 +85,13 @@ pub(crate) fn end(data: &Path, wid: &str) -> io::Result<Value> {
         settle_cards(&mut m, rounds, "Ended");
         save(data, &mut m)?;
         // Its lead hears it with its next input, so the user's next words aren't taken as notes.
-        let text = format!(
-            "[mockup] The user ended the mockup {} ({wid}): nothing more goes to it, so no `brigadier mockup --note` or `--use` on it. What the user asks next is a request to you.",
-            m.title
-        );
-        let _ = workers::told_notice(data, &m.lead, wid, "mockup-ended", &text);
+        if user {
+            let text = format!(
+                "[mockup] The user ended the mockup {} ({wid}): nothing more goes to it, so no `brigadier mockup --note` or `--use` on it. What the user asks next is a request to you.",
+                m.title
+            );
+            let _ = workers::told_notice(data, &m.lead, wid, "mockup-ended", &text);
+        }
     }
     if let Some(l) = workers::link(data, wid) {
         let args = ["workers", &l.parent, "stop", wid].map(String::from);

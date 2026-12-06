@@ -57,7 +57,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
     let after = mockups(&spec.dir);
     let own = |w: &&String| core::mockup::of_worker(&spec.dir, w).is_some();
     for wid in before.iter().filter(|w| !after.contains(w)).filter(own) {
-        let ended = crate::relay::mockup::end(data, wid)
+        let ended = crate::relay::mockup::end(data, wid, false)
             .and_then(|_| crate::tabs::gone(data, id, "mockup", wid));
         if let Err(e) = ended {
             eprintln!("brigadierd: rewind {id}: ending mockup {wid}: {e}");

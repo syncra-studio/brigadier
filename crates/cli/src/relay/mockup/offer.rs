@@ -2,6 +2,7 @@
 //! mockup worker, skips it, or reuses another session's.
 
 use super::*;
+use brigadier_core::message::answers::Answers;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 /// The card's counts: "1 variant", "2 variants", "3 variants"; shown largest first [mockup-rebuild D75].
@@ -132,9 +133,20 @@ pub(super) fn offer(
 
 /// The user's pick on offer `request` of session `id`: Yes starts the mockup worker, Skip says
 /// build it, Reuse opens the other session's mockup. The call that asked hears it, else a message.
-pub(crate) fn answered(data: &Path, id: &str, request: &str, choice: &str) -> io::Result<Value> {
+/// `given` as `sent`: a card's typed words come as a draft, never a bare answer.
+pub(crate) fn answered(
+    data: &Path,
+    id: &str,
+    request: &str,
+    given: &Answers,
+    sent: Option<&[Value]>,
+) -> io::Result<Value> {
+    let choice = given.said.iter().find_map(Value::as_str).unwrap_or("");
     if let Some(on) = request.strip_prefix(PICK) {
-        return tab::from_card(data, id, on, choice);
+        // Typed "Use A" is words, not Use A; they go to the worker as its agent reads them.
+        let typed = sent.and_then(|a| a.first()).is_some_and(Value::is_object);
+        let told = given.told.first().and_then(Value::as_str).filter(|_| typed);
+        return super::which::from_card(data, id, on, choice, told);
     }
     let dir = core::session_dir(data, id);
     let _one = WRITING.lock().unwrap();
