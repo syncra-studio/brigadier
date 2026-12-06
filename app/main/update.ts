@@ -106,8 +106,17 @@ function notePoints(notes: UpdateInfo["releaseNotes"]): string[] {
   const points = items.length ? items : html.split(/<\/p>|<br\s*\/?>|\n{2,}/).map(text);
   return points.filter(Boolean);
 }
-/** What the platform's updater fetches: the zip on macOS, which Squirrel.Mac takes. */
-const sizeOf = ({ files }: UpdateInfo) => (files.find((file) => process.platform !== "darwin" || file.url.endsWith(".zip")) ?? files[0])?.size;
+/**
+ * What the platform's updater fetches: on macOS the zip Squirrel.Mac takes, for this Mac's architecture as MacUpdater
+ * picks it (an Apple silicon Mac, under Rosetta too, takes the arm64 one where there is one; an Intel Mac never does).
+ */
+function sizeOf({ files }: UpdateInfo) {
+  if (process.platform !== "darwin") return files[0]?.size;
+  const arm = process.arch === "arm64" || app.runningUnderARM64Translation;
+  const armFile = (url: string) => url.includes("arm64");
+  const fitting = arm && files.some((file) => armFile(file.url)) ? files.filter((file) => armFile(file.url)) : files.filter((file) => !armFile(file.url));
+  return fitting.find((file) => file.url.endsWith(".zip"))?.size;
+}
 /** A download that failed, or that Squirrel.Mac refused, can be tried again from the pill or Settings. */
 function downloadFailed(error: Error) {
   if (!offer?.downloading) return;
