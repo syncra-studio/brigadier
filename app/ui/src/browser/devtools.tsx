@@ -1,32 +1,16 @@
 import { type PointerEvent as ReactPointerEvent, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 
-import { Button } from "../components/button";
 import { cx } from "../components/cx";
 import { TooltipIconButton } from "../components/icon-button";
 import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "../components/menu";
-import { showToast } from "../components/toast";
 import { Terminal } from "../icons";
-import { putBack } from "../session/side";
-import { CHAT, HOME, selectTab, tabAnywhere } from "../shell/tab-store";
-import { changeDev, closeDevTools, devOf, elementText, fitScale, openDevTools, placeDevTools, startPicking, stopPicking, useBrowserDev } from "./dev";
+import { changeDev, closeDevTools, fitScale, openDevTools, placeDevTools, useBrowserDev } from "./dev";
+import { failed, togglePick } from "./pick";
 import { toggleDevice, useDeviceSize } from "./device-sizes";
 import { followLayout } from "./follow";
 import { type BrowserBounds, focusPage } from "./layer";
 import { useBrowserPage } from "./pages";
-import { useAgentPause, userUsed } from "./pause";
-import { Banner } from "./toolbar-parts";
-
-function failed(cause: unknown): void {
-  const message = cause instanceof Error ? cause.message : String(cause);
-  // L128: the picker needs the debugger, which DevTools holds, and never closes it.
-  showToast(message.includes("devtools_open") ? "Close DevTools to pick an element for the chat." : message, { tone: "error" });
-}
-
-function togglePicker(id: string): void {
-  userUsed(id);
-  if (devOf(id).picking) void stopPicking(id).catch(failed);
-  else void startPicking(id).catch(failed);
-}
+import { useAgentPause } from "./pause";
 
 /** The toolbar's developer button. */
 export function BrowserDevButton({ id, ready }: { id: string; ready: boolean }) {
@@ -47,7 +31,7 @@ export function BrowserDevButton({ id, ready }: { id: string; ready: boolean }) 
           <Terminal />
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" data-slot="browser-dev-menu">
-          <DropdownMenuItem onClick={() => togglePicker(id)}>{dev.picking ? "Stop picking" : "Pick an element"}</DropdownMenuItem>
+          <DropdownMenuItem onClick={() => togglePick(id)}>{dev.picking ? "Stop picking" : "Pick elements"}</DropdownMenuItem>
           <DropdownMenuCheckboxItem checked={dev.devtools} onCheckedChange={() => changeDev(id, { devtools: !dev.devtools })}>DevTools</DropdownMenuCheckboxItem>
           <DropdownMenuCheckboxItem checked={dev.device !== null} onCheckedChange={() => toggleDevice(id)}>Device sizes</DropdownMenuCheckboxItem>
           {dev.devtools && (
@@ -61,39 +45,6 @@ export function BrowserDevButton({ id, ready }: { id: string; ready: boolean }) 
         </DropdownMenuContent>
       </DropdownMenu>
     </span>
-  );
-}
-
-/** The strip while the picker is on, and with what it picked. */
-export function BrowserPickerBar({ id }: { id: string }) {
-  const { picking, picked } = useBrowserDev(id);
-  if (picking) {
-    return (
-      <Banner slot="browser-picking" text="Click an element of the page. Esc leaves.">
-        <Button size="sm" variant="ghost" onClick={() => void stopPicking(id).catch(failed)}>Stop</Button>
-      </Banner>
-    );
-  }
-  if (!picked) return null;
-  const toChat = () => {
-    const found = tabAnywhere(id)?.owner;
-    // A page in front on a draft is the open draft's.
-    const session = found?.startsWith(HOME) ? HOME : found;
-    if (!session) return showToast("There is no chat open to add it to.", { tone: "error" });
-    // Above what is being typed: the composer takes it when its session shows.
-    putBack(session, `${elementText(picked)}\n`, true);
-    changeDev(id, { picked: null });
-    showToast("Added to chat", { actions: [{ label: "View", run: () => selectTab(session, CHAT) }] });
-  };
-  const size = `${Math.round(picked.rect.width)}×${Math.round(picked.rect.height)}`;
-  return (
-    <Banner
-      slot="browser-picked"
-      text={<><span className="font-medium">{picked.component ?? picked.tag}</span> <span className="font-mono text-muted-foreground">{picked.selector}</span> <span className="text-muted-foreground tabular-nums">{size}</span></>}
-      onDismiss={() => changeDev(id, { picked: null })}
-    >
-      <Button size="sm" onClick={toChat}>Add to chat</Button>
-    </Banner>
   );
 }
 

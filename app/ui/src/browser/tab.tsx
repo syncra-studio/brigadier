@@ -23,7 +23,9 @@ import { useDriverDone, useDriverName } from "./tab-icon";
 import { BrowserOptions } from "./options";
 import { ProfileButton } from "./profile-button";
 import { AgentPill, AgentSessionBar, Banner, FindBar, type NavAction, NavigationCapsule } from "./toolbar-parts";
-import { BrowserDevButton, BrowserDevFrame, BrowserPickerBar } from "./devtools";
+import { BrowserDevButton, BrowserDevFrame } from "./devtools";
+import { BrowserPickBar, BrowserPickButton, BrowserShotButton } from "./pick-bar";
+import { PickLayer } from "./pick-layer";
 import { BrowserDeviceBar } from "./device-sizes";
 import { AddressSuggestions, stepSuggestion, type Suggestion, useAddressSuggestions } from "./suggestions";
 
@@ -389,7 +391,8 @@ export function BrowserTab({ owner, tab, active, children, onNavigate }: { owner
           <OsRefusedNotice id={id} refused={active && page?.osRefused?.origin === originOf(url) ? page?.osRefused : null} anchor={address} />
         </form>
         <ProfileButton owner={owner} tab={tab} />
-        {/* shortcut: no screenshot until its section lands; it goes here. */}
+        <BrowserShotButton id={id} ready={ready} />
+        <BrowserPickButton id={id} ready={ready} />
         <BrowserDevButton id={id} ready={ready} />
         <BrowserOptions ready={ready} zoom={zoom} onFind={showFind} onPrint={print} onZoom={zoomTo} />
       </div>
@@ -421,7 +424,7 @@ export function BrowserTab({ owner, tab, active, children, onNavigate }: { owner
           </Button>
         </Banner>
       )}
-      <BrowserPickerBar id={id} />
+      <BrowserPickBar id={id} owner={owner} />
       <BrowserDeviceBar id={id} />
       {page?.blocked && (
         <Banner text={<>This can't open here: <span className="text-muted-foreground">{page.blocked}</span></>} onDismiss={() => dismissBlocked(id)}>
@@ -432,6 +435,7 @@ export function BrowserTab({ owner, tab, active, children, onNavigate }: { owner
           )}
         </Banner>
       )}
+      <PickLayer id={id} owner={owner} area={area} active={active} />
       <BrowserDevFrame id={id} active={active}>
         <div ref={area} data-slot="browser-page" className="browser-device flex min-h-0 w-full flex-1">
           {!made &&
