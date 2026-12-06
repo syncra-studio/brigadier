@@ -76,15 +76,17 @@ function set(next: Partial<View>): void {
   for (const listener of listeners) listener();
 }
 
-// Sessions shown before Rust has made them (a start from Home, a fork): their own commands (tabs, draft, seen, chips…)
-// wait for the start's answer, then go in order, so none is refused as "no session" meanwhile [D30]. One given back
-// is gone: what waited for it is dropped, never sent to a session Rust deleted.
-const unmadeRuns = new Map<string, (() => void)[]>();
-export const holdRuns = (id: string) => void (unmadeRuns.has(id) || unmadeRuns.set(id, []));
+// Sessions shown before Rust has made them (a start from Home, a fork, a send as new): their own commands (tabs, draft,
+// seen, chips…) wait for the start's answer, or with `listed` for Rust's list to show the session, then go in order, so
+// none is refused as "no session" meanwhile [D30]. One gone (given back, deleted) answers each as a dropped link, which
+// no caller shows as an error, never sending it to a session Rust deleted.
+type Held = { request: object; onReply?: (frame: Record<string, any>) => void };
+const unmadeRuns = new Map<string, { held: Held[]; listed: boolean }>();
+export const holdRuns = (id: string, listed = false) => void (unmadeRuns.has(id) || unmadeRuns.set(id, { held: [], listed }));
 export function releaseRuns(id: string, gone = false): void {
   const waiting = unmadeRuns.get(id);
   unmadeRuns.delete(id);
-  if (!gone) for (const send of waiting ?? []) send();
+  for (const { request, onReply } of waiting?.held ?? []) gone ? onReply?.({ ok: false, error: "disconnected" }) : ask(request, onReply);
 }
 
 /** Sends a request to the daemon; `onReply` gets its answer, or a disconnected error. */
@@ -96,7 +98,7 @@ export function ask(request: object, onReply?: (frame: Record<string, any>) => v
   const now = args?.[0] === "start" || (args?.[0] === "stop" && rows.has(String(named)));
   const waiting = op === "run" && !now ? unmadeRuns.get(String(named)) : undefined;
   if (waiting) {
-    waiting.push(() => ask(request, onReply));
+    waiting.held.push({ request, onReply });
     return 0;
   }
   if (!view.daemon) {
@@ -264,6 +266,7 @@ function listed(frame: Record<string, any>, prune: boolean): void {
   if (frame.indexing) return set({ indexing: all, projects: known, lid: frame.lid, usage: frame.usage });
   if (prune) pruneUncertain(new Set(rows.keys()));
   set({ rows: all, indexing: undefined, projects: known, lid: frame.lid, usage: frame.usage });
+  for (const [id, { listed }] of unmadeRuns) if (listed && rows.has(id)) releaseRuns(id);
 }
 
 /** How long after the page loads a daemon that hasn't answered yet counts as still starting. */
