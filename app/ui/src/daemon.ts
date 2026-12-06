@@ -76,8 +76,24 @@ function set(next: Partial<View>): void {
   for (const listener of listeners) listener();
 }
 
+// Sessions shown before Rust has made them (a start from Home, a fork): their own commands (tabs, draft, seen, chips…)
+// wait for the start's answer, then go in order, so none is refused as "no session" meanwhile [D30].
+const unmadeRuns = new Map<string, (() => void)[]>();
+export const holdRuns = (id: string) => void (unmadeRuns.has(id) || unmadeRuns.set(id, []));
+export function releaseRuns(id: string): void {
+  const waiting = unmadeRuns.get(id);
+  unmadeRuns.delete(id);
+  for (const send of waiting ?? []) send();
+}
+
 /** Sends a request to the daemon; `onReply` gets its answer, or a disconnected error. */
 export function ask(request: object, onReply?: (frame: Record<string, any>) => void): number {
+  const { op, args } = request as { op?: string; args?: unknown[] };
+  const waiting = op === "run" && args?.[0] !== "start" ? unmadeRuns.get(String(args?.[1])) : undefined;
+  if (waiting) {
+    waiting.push(() => ask(request, onReply));
+    return 0;
+  }
   if (!view.daemon) {
     onReply?.({ ok: false, error: "disconnected" });
     return 0;
