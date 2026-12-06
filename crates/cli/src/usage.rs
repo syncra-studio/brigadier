@@ -113,11 +113,12 @@ pub(crate) fn usable_lately(data: &Path, agent: &str, account: &str) -> Option<b
 const SAME_WINDOW_MS: u64 = 10 * 60 * 1000;
 
 /// Whether a sample `l` is older than the kept `w` of its name whenever it was read: of an earlier
-/// window, or of the same one reading less, since use only rises inside a window. A CLI may answer a
-/// check from a cache of its own, so a check's time alone doesn't make it newer than a run's report.
-fn behind(l: &Limit, w: &Window) -> bool {
+/// window, or of the same one reading less, since use only rises inside a window; never while `w`'s
+/// window has passed, whose next one may reset within the margin. A CLI may answer a check from a
+/// cache of its own, so a check's time alone doesn't make it newer than a run's report.
+fn behind(l: &Limit, w: &Window, now: u64) -> bool {
     match (l.resets, w.resets, w.used) {
-        (Some(new), Some(old), Some(used)) => {
+        (Some(new), Some(old), Some(used)) if old > now => {
             new + SAME_WINDOW_MS < old || (new.abs_diff(old) <= SAME_WINDOW_MS && l.used < used)
         }
         _ => false,
@@ -142,6 +143,12 @@ fn record(
     }
     let mut v = load(data);
     let entry = &mut v[key(agent, account)];
+    // A check naming another login than the kept one: the kept windows were that login's.
+    let other = (who.and_then(|(_, email, _)| email)).is_some_and(|e| {
+        !entry["email"]
+            .as_str()
+            .is_some_and(|k| k.eq_ignore_ascii_case(e))
+    });
     if let Some((signed_in, email, usable)) = who {
         entry["signed_in"] = signed_in.into();
         // A login gone (expired, revoked) keeps who it was, so its row still says which to sign in again;
@@ -160,9 +167,23 @@ fn record(
     if let Some(limits) = limits {
         let mut kept = windows(entry);
         let whole = who.is_some();
-        kept.retain(|w| {
+        let now = now_ms();
+        kept.retain_mut(|w| {
             let named = limits.iter().find(|l| l.name == w.name);
-            w.at > at || named.map_or(!whole, |l| behind(l, w))
+            if w.at > at {
+                return true;
+            }
+            match named {
+                None => !whole,
+                // Kept over a check's older reading, it still meters the models that check lists now.
+                Some(l) if !other && behind(l, w, now) => {
+                    if whole {
+                        w.models = l.models.clone();
+                    }
+                    true
+                }
+                Some(_) => false,
+            }
         });
         let fresh: Vec<&Limit> = (limits.iter())
             .filter(|l| !kept.iter().any(|w| w.name == l.name))
