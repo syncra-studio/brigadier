@@ -6,11 +6,11 @@
 // agent's has (browserAgentSecrets.ts).
 import { clipboard, ClipboardItem, nativeImage, type WebContents } from "electron";
 
-import { agentScriptBody, captureClipped, pictureForAgent, pictureOf, sweptAndScrubbed } from "./browserAgentSecrets";
+import { agentScriptBody, captureClipped, keepAwake, pictureForAgent, pictureOf, sweptAndScrubbed } from "./browserAgentSecrets";
 import { stopWatching } from "./browserScreen";
 
-/** The tallest whole page taken, in CSS pixels: a longer one is cut there. */
-const WHOLE_MOST = 16_384;
+/** The tallest whole page taken, in CSS pixels: a longer one is cut there. The most a side any agent takes in a chat. */
+const WHOLE_MOST = 8000;
 
 type Box = { x: number; y: number; width: number; height: number };
 type Send = (method: string, params?: object) => Promise<any>;
@@ -89,20 +89,17 @@ export const describePicked = (guest: WebContents, node: number) => describe(gue
 
 /** A picture of part `box` of what shows, as PNG, password fields painted out. */
 export async function crop(guest: WebContents, box: Box): Promise<Uint8Array> {
-  let shown = { width: 1, height: 1 };
-  const { png } = await pictureForAgent(guest, async (width) => {
-    const image = await pictureOf(guest);
-    shown = image.getSize();
-    return { image, width };
-  });
+  const { png } = await pictureForAgent(guest, async (width) => ({ image: await pictureOf(guest), width }));
   const painted = nativeImage.createFromBuffer(png);
-  const scale = painted.getSize().width / shown.width;
-  const at = (value: number) => Math.max(0, Math.round(value * scale));
+  // The picture is in CSS pixels, the box in the page's pixels on screen.
+  const zoom = guest.getZoomFactor();
+  const at = (value: number) => Math.max(0, Math.round(value / zoom));
   return painted.crop({ x: at(box.x), y: at(box.y), width: Math.max(1, at(box.width)), height: Math.max(1, at(box.height)) }).toPNG();
 }
 
 /** The whole page, down to WHOLE_MOST, through the debugger: the pick's or the agent's when one holds it, else its own. */
 async function wholePage(guest: WebContents): Promise<{ png: Buffer; cut: boolean }> {
+  keepAwake(guest);
   const protocol = guest.debugger;
   const mine = !protocol.isAttached();
   if (mine) protocol.attach("1.3");

@@ -274,11 +274,22 @@ export async function pictureOf(guest: WebContents): Promise<NativeImage> {
   }
 }
 
-/** A webview's surface can crop a CDP capture larger than its viewport, leaving the rest blank. */
+/**
+ * A webview draws only what shows: a CDP capture of anything else comes out blank, and captureBeyondViewport spins some
+ * pages' renderer for good (Wikipedia's). So it goes in pieces the viewport's size, each scrolled into view and drawn
+ * before it is taken, and the page is scrolled back after.
+ * shortcut: a fixed or sticky header shows again in every piece; hide them while taking if that matters.
+ */
 export async function captureClipped(guest: WebContents, clip: Rect & { scale: number }, viewport: { width: number; height: number }): Promise<NativeImage> {
+  const scroll = (x: number, y: number) => {
+    keepAwake(guest);
+    const shown = guest.executeJavaScriptInIsolatedWorld(AGENT_WORLD, [{ code: `scrollTo({ left: ${x}, top: ${y}, behavior: "instant" }), ${FRAMES}` }]);
+    return Promise.race([shown, new Promise((resolve) => setTimeout(resolve, DRAW_MS))]);
+  };
   const capture = async (region: typeof clip) => {
+    await scroll(region.x, region.y);
     const { data } = await guest.debugger.sendCommand("Page.captureScreenshot", {
-      format: "png", clip: region, captureBeyondViewport: true,
+      format: "png", clip: region,
     }) as { data: string };
     const image = nativeImage.createFromBuffer(Buffer.from(data, "base64"));
     if (image.isEmpty()) throw new Error("The page drew nothing to take a picture of.");
@@ -286,6 +297,16 @@ export async function captureClipped(guest: WebContents, clip: Rect & { scale: n
   };
   const { width, height } = clip;
   if (width * height > 64 * 1024 * 1024) throw new Error("The page is too large to take in one picture.");
+  const [x, y] = await guest.executeJavaScriptInIsolatedWorld(AGENT_WORLD, [{ code: "[scrollX, scrollY]" }]) as [number, number];
+  try {
+    return await captureScrolled(clip, viewport, capture);
+  } finally {
+    if (!guest.isDestroyed()) await scroll(x, y).catch(() => {});
+  }
+}
+
+async function captureScrolled(clip: Rect & { scale: number }, viewport: { width: number; height: number }, capture: (region: typeof clip) => Promise<NativeImage>): Promise<NativeImage> {
+  const { width, height } = clip;
   if (width <= viewport.width && height <= viewport.height) return capture(clip);
 
   const bitmap = Buffer.alloc(width * height * 4);
