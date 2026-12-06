@@ -9,6 +9,7 @@
  */
 
 import { inner, keyWay, touches, type Way } from "./inner";
+import { keepLeft, left, type Mode } from "./left";
 import { reduced, slide, slid } from "./slide";
 
 /** Within this of the end counts as at the end. */
@@ -27,8 +28,6 @@ const SETTLE_MS = 150;
 
 const canSnap = () => CSS.supports("container-type", "scroll-state") && CSS.supports("scroll-snap-type", "block proximity");
 
-/** The latest turn's: still (it grows into the space), watching the work, following the work, following. */
-type Mode = "still" | "watch" | "workFollow" | "follow";
 /** The latest turn: done, at work (thinking, tools, notes), or answering. */
 export type Phase = "idle" | "work" | "answer";
 
@@ -40,9 +39,6 @@ const live = new Set<Follow>();
 export function sendFailed(cid: string) {
   for (const each of live) if (each.pending === cid) each.unplace();
 }
-
-/** Where each session was left, while the app runs: back to it, the view is where it was. */
-const left = new Map<string, { distance: number; mode: Mode; stick: boolean }>();
 
 export class Follow {
   el: HTMLElement | null = null;
@@ -92,12 +88,15 @@ export class Follow {
     this.settling = undefined;
     this.stopPlacing();
     this.stopJump();
-    if (!this.el || key === undefined) return;
+    if (this.el && key !== undefined) this.keep(key);
+  }
+  /** Where it is, kept for `key` (left.ts): as it scrolls too, so a page reloaded after a crash opens there; none while one is brought back. */
+  keep(key: string) {
     // As last seen, not measured now: mid-commit, the view the app is going to may already have moved the layout.
     const distance = Math.max(0, this.last - this.space.get());
     // Left at the end, coming back follows it, as a first open does: a reply grown into a send's space ends there
     // without following, and nothing to bring back would open the list at its top.
-    left.set(key, { distance, mode: this.mode, stick: this.stick || distance <= AT_END });
+    if (this.restore === null) keepLeft(key, { distance, mode: this.mode, stick: this.stick || distance <= AT_END });
   }
 
   distance() {

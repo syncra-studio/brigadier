@@ -13,6 +13,7 @@ import { holdForIntro, introSeen } from "./intro";
 import { startDaemon } from "./daemon";
 import { connect } from "./connect";
 import { captureFile, serveCaptures } from "./captures";
+import { reloadAfterCrash, watchCrashes } from "./crashes";
 import { serveDeviceWindows } from "./device-windows";
 import { type LocationAddon, useLocationAddon } from "./browser/browserPermissionsOs";
 import { serveNotices } from "./notices";
@@ -62,6 +63,7 @@ mkdirSync(dataDir, { recursive: true, mode: 0o700 });
 // A test copy started with BRIGADIER_BEHIND=1, as computer use drives one, opens behind the user's windows.
 const behind = process.env.BRIGADIER_BEHIND === "1";
 app.setPath("userData", path.join(dataDir, "chromium"));
+watchCrashes(dataDir);
 // macOS keeps one copy of the app itself; elsewhere a second launch shows the first one's window instead (tray.ts), one per data folder.
 if (process.platform !== "darwin" && !app.requestSingleInstanceLock()) app.exit(0);
 // mockup: one-file variants' pages, never on the app's origin (browser/mockupCheck.ts) [mockup-rebuild D14].
@@ -257,11 +259,7 @@ function openWindow(): void {
   });
   window.webContents.once("did-finish-load", warmFolderPanel);
   // A crash leaves the window blank; reloading draws it again and reconnects to the daemon.
-  // shortcut: a page that crashes on every load reloads forever; add a backoff if that ever happens.
-  window.webContents.on("render-process-gone", (_event, details) => {
-    console.error("The page's renderer is gone:", new Date().toISOString(), details);
-    if (!window.isDestroyed()) window.webContents.reload();
-  });
+  reloadAfterCrash(window.webContents);
   // Windows' and Linux's Back and Forward commands, from a mouse's side buttons or a keyboard's keys (shell/titlebar.tsx).
   window.on("app-command", (_event, command) => (command === "browser-backward" || command === "browser-forward") && window.webContents.send("menu", command));
   // The traffic lights go in full screen, so the titlebar's buttons move to its start (theme.css).
