@@ -1,6 +1,6 @@
 import type { ReactElement } from "react";
 
-import { countdown, tightest } from "../../accounts/usage";
+import { countdown, tightest, tone } from "../../accounts/usage";
 import type { Limit } from "../../accounts/api";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../tooltip";
 import { cx } from "../cx";
@@ -11,8 +11,8 @@ import { maskEmails } from "../../../../shared/accounts";
 export type { Quota } from "../../../../shared/session/model";
 
 /**
- * What an account has left, in one short piece of the picker's strip [D337, D2039]: its name, a bar of its tightest
- * limit and % left, the window and reset in its tip (on hover, or Tab to it); a dash while every window is unknown or
+ * What an account has used, in one short piece of the picker's strip [D337, D2039]: its name, a bar of its tightest
+ * limit and % used, drawn as Providers draws it (accounts/usage), the window and reset in its tip (on hover, or Tab to it); a dash while every window is unknown or
  * past its reset [D379].
  */
 const PIECE = "flex h-6 shrink-0 items-center rounded-control text-xs outline-none focus-visible:focus-ring";
@@ -25,21 +25,21 @@ const Tip = ({ words, children }: { words: string; children: ReactElement }) => 
   </Tooltip>
 );
 
-export function QuotaLeft({ account: { name: label, limits } }: { account: Quota }) {
+export function QuotaUsed({ account: { name: label, limits } }: { account: Quota }) {
   // Rust names an unnamed account by its email: half hidden [D133].
   const name = maskEmails(label);
   const now = Date.now();
   const over = (limit: Quota["limits"][number]) => limit.resets !== null && limit.resets <= now;
   const top = tightest(limits.filter((limit): limit is Limit => limit.used !== null && !over(limit)));
   if (!top) return <Tip words={`${name}: ${limits.find(over)?.name ?? "No recent reading"}`}><span className={cx(PIECE, "text-placeholder")}>{name} · –</span></Tip>;
-  const left = 100 - top.used;
+  const { text, fill } = tone(top.used);
   const resets = top.resets === null ? null : countdown(top.resets, now);
   return (
-    <Tip words={`${name} · ${top.name}: ${left}% left${resets ? `, resets in ${resets}` : ""}`}>
+    <Tip words={`${name} · ${top.name}: ${top.used}% used${resets ? `, resets in ${resets}` : ""}`}>
       <span className={cx(PIECE, "gap-1.5 tabular-nums")}>
         <span className="max-w-24 truncate text-muted-foreground">{name}</span>
-        <UsageBar value={left} fill={left < 20 ? "bg-warning" : "bg-foreground"} label={`${name} ${top.name} left`} className="w-8" />
-        <span>{left}%</span>
+        <UsageBar value={top.used} fill={fill} label={`${name} ${top.name}`} className="w-10" />
+        <span className={cx("font-medium", text)}>{top.used}%</span>
       </span>
     </Tip>
   );

@@ -4,8 +4,8 @@ import { type Limit, countdown, readAgo, resetsWords, tightest } from "../../../
 
 export { countdown, tightest };
 
-/** Usage's text and bar colours, the old app's: normal below 80% used, warning from 80%, danger from 90%. */
-function tone(used: number) {
+/** Usage's text and bar colours, the old app's: normal below 80% used, warning from 80%, danger from 90%; the model picker's too. */
+export function tone(used: number) {
   if (used >= 90) return { text: "text-destructive", fill: "bg-destructive" };
   if (used >= 80) return { text: "text-warning", fill: "bg-warning" };
   return { text: "text-foreground", fill: "bg-placeholder" };
