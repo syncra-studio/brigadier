@@ -1,8 +1,11 @@
-import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuShortcut, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from "../components/menu";
+import { createContext, useContext, useEffect, useState, type ComponentProps } from "react";
+
+import { DropdownMenu as Menu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuShortcut, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from "../components/menu";
 import { TooltipIconButton } from "../components/icon-button";
 import { Check, ChevronDown, ExternalLink } from "../icons";
 import { PictureInPicture, TabPlace } from "../icons/note";
 import { Undo } from "../icons/thread";
+import { cx } from "../components/cx";
 import { pressOf } from "../shortcuts";
 import { DEVICE_WORDS as W, type Control, type Device } from "../../../shared/device";
 import type { DeviceActions, Flags, Place } from "./tab";
@@ -32,6 +35,17 @@ export const KEYS = {
   selectAll: "CmdOrCtrl+A",
 } as const;
 export type KeyName = keyof typeof KEYS;
+
+/** Opaque, so neither the menu row nor the device's cut-out shows through over a live screen. */
+export const SURFACE = "bg-popover!";
+/** Whether the view is the one shown: its menus close as another tab comes to the front or the panel closes. */
+export const MenusShown = createContext(true);
+function DropdownMenu(props: ComponentProps<typeof Menu>) {
+  const shown = useContext(MenusShown);
+  const [open, setOpen] = useState(false);
+  useEffect(() => void (shown || setOpen(false)), [shown]);
+  return <Menu {...props} open={open && shown} onOpenChange={(next, details) => (setOpen(next), props.onOpenChange?.(next, details))} />;
+}
 export const SHOWN = Object.fromEntries(Object.entries(KEYS).map(([name, accelerator]) => [name, pressOf(accelerator)])) as Record<KeyName, string>;
 
 // Where a device can go from where it is (D77), each with its icon; × anywhere but the panel sends it home too.
@@ -57,13 +71,15 @@ export function OpenIn({ place, on, className }: { place: Place; on: DeviceActio
       <DropdownMenuTrigger render={<TooltipIconButton tooltip={W.openIn} size="icon-md" className={className} />}>
         <PictureInPicture />
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="min-w-52">
+      <DropdownMenuContent align="end" collisionAvoidance={KEEP} className={cx("min-w-52", SURFACE)}>
         {places(place, on)}
       </DropdownMenuContent>
     </DropdownMenu>
   );
 }
 
+// Each menu under its trigger, at the side it opens from, shifted only as far as the window needs (never flipped).
+const KEEP = { align: "shift" } as const;
 const MENU_TRIGGER = "rounded-control px-2 py-1 outline-none hover:bg-fill data-popup-open:bg-fill";
 const item = (title: string, onClick?: () => void, keys?: string) => (
   <DropdownMenuItem onClick={onClick}>
@@ -91,14 +107,14 @@ export function Unbooted({ devices, pick }: { devices: Device[]; pick: (id: stri
     return (
       <DropdownMenuSub key={kind}>
         <DropdownMenuSubTrigger>{kind}</DropdownMenuSubTrigger>
-        <DropdownMenuSubContent>
+        <DropdownMenuSubContent className={SURFACE}>
           <DropdownMenuLabel>{newest}</DropdownMenuLabel>
           {all.filter((each) => each.os === newest).map(plain)}
           {older.length > 0 && <DropdownMenuSeparator />}
           {older.map((os) => (
             <DropdownMenuSub key={os}>
               <DropdownMenuSubTrigger>{os}</DropdownMenuSubTrigger>
-              <DropdownMenuSubContent>{all.filter((each) => each.os === os).map(plain)}</DropdownMenuSubContent>
+              <DropdownMenuSubContent className={SURFACE}>{all.filter((each) => each.os === os).map(plain)}</DropdownMenuSubContent>
             </DropdownMenuSub>
           ))}
         </DropdownMenuSubContent>
@@ -124,7 +140,7 @@ export function Picker({ devices, device, place, on }: { devices: (Device & { bo
         <span className="shrink-0 text-muted-foreground">{device.os}</span>
         <ChevronDown className="size-icon-sm shrink-0 text-muted-foreground" />
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" className="min-w-64">
+      <DropdownMenuContent align="start" collisionAvoidance={KEEP} className={cx("min-w-64", SURFACE)}>
         {booted.length > 0 && <DropdownMenuLabel>{W.booted}</DropdownMenuLabel>}
         {booted.map(row)}
         {rest.length > 0 && <DropdownMenuLabel>{W.available}</DropdownMenuLabel>}
@@ -146,7 +162,7 @@ export function EditMenu({ ios, flags, on, run }: MenuProps) {
   return (
     <DropdownMenu>
       <DropdownMenuTrigger className={MENU_TRIGGER}>{W.edit}</DropdownMenuTrigger>
-      <DropdownMenuContent align="start" className="min-w-60">
+      <DropdownMenuContent align="start" collisionAvoidance={KEEP} className={cx("min-w-60", SURFACE)}>
         {item(W.undo, () => run("undo"), SHOWN.undo)}
         {item(W.redo, () => run("redo"), SHOWN.redo)}
         <DropdownMenuSeparator />
@@ -172,10 +188,10 @@ export function DeviceMenu({ ios, flags, apps, app, on, run }: MenuProps & { app
   return (
     <DropdownMenu>
       <DropdownMenuTrigger className={MENU_TRIGGER}>{W.deviceMenu}</DropdownMenuTrigger>
-      <DropdownMenuContent align="start" className="min-w-60">
+      <DropdownMenuContent align="start" collisionAvoidance={KEEP} className={cx("min-w-60", SURFACE)}>
         <DropdownMenuSub>
           <DropdownMenuSubTrigger>{W.appearance}</DropdownMenuSubTrigger>
-          <DropdownMenuSubContent>
+          <DropdownMenuSubContent className={SURFACE}>
             {item(W.light, () => control({ control: "appearance", value: "light" }))}
             {item(W.dark, () => control({ control: "appearance", value: "dark" }))}
             {item(W.toggle, () => control({ control: "appearance", value: "toggle" }))}
@@ -183,7 +199,7 @@ export function DeviceMenu({ ios, flags, apps, app, on, run }: MenuProps & { app
         </DropdownMenuSub>
         <DropdownMenuSub>
           <DropdownMenuSubTrigger>{W.keyboard}</DropdownMenuSubTrigger>
-          <DropdownMenuSubContent className="min-w-64">
+          <DropdownMenuSubContent className={cx("min-w-64", SURFACE)}>
             {ios ? (
               <>
                 <DropdownMenuCheckboxItem
@@ -207,7 +223,7 @@ export function DeviceMenu({ ios, flags, apps, app, on, run }: MenuProps & { app
         </DropdownMenuCheckboxItem>
         <DropdownMenuSub>
           <DropdownMenuSubTrigger>{W.statusBar}</DropdownMenuSubTrigger>
-          <DropdownMenuSubContent className="min-w-64">
+          <DropdownMenuSubContent className={cx("min-w-64", SURFACE)}>
             <DropdownMenuRadioGroup
               value={flags.statusBar}
               onValueChange={(value: Flags["statusBar"]) => (on.flags?.({ statusBar: value }), control({ control: "statusBar", value }))}
@@ -221,7 +237,7 @@ export function DeviceMenu({ ios, flags, apps, app, on, run }: MenuProps & { app
         {apps.length > 0 && (
           <DropdownMenuSub>
             <DropdownMenuSubTrigger>{W.openApp}</DropdownMenuSubTrigger>
-            <DropdownMenuSubContent>
+            <DropdownMenuSubContent className={SURFACE}>
               <DropdownMenuRadioGroup value={app ?? ""} onValueChange={(id: string) => on.app?.(id)}>
                 {apps.map((each) => (
                   <DropdownMenuRadioItem key={each.id} value={each.id}>
@@ -241,7 +257,7 @@ export function ViewMenu({ place, on, run }: Omit<MenuProps, "ios" | "flags"> & 
   return (
     <DropdownMenu>
       <DropdownMenuTrigger className={MENU_TRIGGER}>{W.view}</DropdownMenuTrigger>
-      <DropdownMenuContent align="start" className="min-w-60">
+      <DropdownMenuContent align="start" collisionAvoidance={KEEP} className={cx("min-w-60", SURFACE)}>
         {item(W.zoomIn, () => run("zoomIn"), SHOWN.zoomIn)}
         {item(W.zoomOut, () => run("zoomOut"), SHOWN.zoomOut)}
         {item(W.zoomFit, () => run("fit"), SHOWN.fit)}
@@ -250,7 +266,7 @@ export function ViewMenu({ place, on, run }: Omit<MenuProps, "ios" | "flags"> & 
         {place === "panel" && item(W.expand, on.expand)}
         <DropdownMenuSub>
           <DropdownMenuSubTrigger>{W.openIn}</DropdownMenuSubTrigger>
-          <DropdownMenuSubContent>{places(place, on)}</DropdownMenuSubContent>
+          <DropdownMenuSubContent className={SURFACE}>{places(place, on)}</DropdownMenuSubContent>
         </DropdownMenuSub>
       </DropdownMenuContent>
     </DropdownMenu>

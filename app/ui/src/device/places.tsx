@@ -9,6 +9,7 @@ import { TooltipIconButton } from "../components/icon-button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuShortcut, DropdownMenuTrigger } from "../components/menu";
 import { showToast } from "../components/toast";
 import { ask, useDaemon } from "../daemon";
+import { RowMark } from "../sidebar/row";
 import { AgentCursor } from "../browser/tab-icon";
 import { Phone, Plus } from "../icons";
 import { TabFace } from "../shell/other-tab";
@@ -16,7 +17,7 @@ import { SENSORS } from "../shell/tab-bar";
 import { SLIDE } from "../shell/tab-group";
 import { DEVICE_WORDS as W, type Listed, type Platform } from "../../../shared/device";
 import { bootOnShow, DeviceView } from "./live";
-import { MAC, Unbooted } from "./menus";
+import { MAC, MenusShown, SURFACE, Unbooted } from "./menus";
 import {
   closeTab,
   windowClosed,
@@ -29,7 +30,9 @@ import {
   toPanel,
   toPip,
   heard,
+  useDeviceName,
   useHeld,
+  useHolder,
   useViews,
   useViewsFromRust,
 } from "./views";
@@ -83,7 +86,6 @@ export function DevicesPanel({ active }: { active: boolean }) {
   const { views } = useViews();
   const [devices, list] = useDevices(active);
   const panel = useRef<HTMLDivElement>(null);
-  const name = (id: string) => devices.find((each) => each.id === id)?.name ?? id;
   // A device added since the list was read (Add simulator, Add emulator) is read again for its name.
   const unknown = views.tabs.some((id) => !devices.some((each) => each.id === id));
   useEffect(() => {
@@ -122,17 +124,25 @@ export function DevicesPanel({ active }: { active: boolean }) {
         }}
       >
         {/* "+" outside the tabs' scroll, so it stays in sight however many there are. */}
+        {/* One line that scrolls sideways, as the main tabs' strip: no scrollbar to push "+" down, its edges fading. */}
         <div className="flex h-10 shrink-0 items-center gap-0.5 border-b border-divider px-1.5 text-xs">
-          <div ref={strip} role="tablist" aria-label={W.devices} className="flex min-w-0 items-center gap-0.5 overflow-x-auto">
+          <div
+            ref={strip}
+            role="tablist"
+            aria-label={W.devices}
+            onWheel={(event) => Math.abs(event.deltaY) > Math.abs(event.deltaX) && (event.currentTarget.scrollLeft += event.deltaY)}
+            className="tab-scroll scroll-edge-fade-x hide-scrollbar flex min-w-0 items-center gap-0.5 self-stretch overflow-x-auto"
+          >
             {views.tabs.map((id, index) => (
-              <DeviceTab key={id} id={id} index={index} name={name(id)} front={id === front} />
+              <DeviceTab key={id} id={id} index={index} front={id === front} />
             ))}
           </div>
           <DropdownMenu onOpenChange={(open) => open && list()}>
-            <DropdownMenuTrigger render={<TooltipIconButton tooltip={W.addDevice} size="icon-md" />}>
+            <DropdownMenuTrigger render={<TooltipIconButton tooltip={W.addDevice} size="icon-md" className="shrink-0" />}>
               <Plus />
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="start" className="min-w-60">
+            {/* Its end under "+", never flipped: "+" sits at the panel's end once tabs fill the row. */}
+            <DropdownMenuContent align="end" collisionAvoidance={{ align: "shift" }} className={cx("min-w-60", SURFACE)}>
               {unopened.length === 0 && devices.length > 0 && <DropdownMenuLabel>{W.noMore}</DropdownMenuLabel>}
               {/* As the picker: booted ones listed, the rest a submenu per kind (D117). */}
               {booted.length > 0 && <DropdownMenuLabel>{W.booted}</DropdownMenuLabel>}
@@ -159,8 +169,12 @@ export function DevicesPanel({ active }: { active: boolean }) {
         // never starts one over (D101) nor redraws a resized canvas (D110).
         <div className="relative min-h-0 flex-1">
           {views.tabs.map((id) => (
-            <div key={id} className={cx("absolute inset-0 flex flex-col", id !== front && "invisible")}>
-              <DeviceView id={id} place="panel" active={active && id === front} onExpand={() => setExpanded(!views.expanded)} />
+            // Invisible keeps its video's last frame shown; with no transitions, as a button's would fade its inherited visibility,
+            // leaving its pill over the front one's (theme.css undrawn).
+            <div key={id} className={cx("absolute inset-0 flex flex-col", id !== front && "invisible **:transition-none!")}>
+              <MenusShown value={active && id === front}>
+                <DeviceView id={id} place="panel" active={active && id === front} onExpand={() => setExpanded(!views.expanded)} />
+              </MenusShown>
             </div>
           ))}
         </div>
@@ -171,19 +185,29 @@ export function DevicesPanel({ active }: { active: boolean }) {
   );
 }
 
-/** A device's tab: the main tabs' face and behaviour (D98) in the panel's own look (D114); dragged to reorder, or out to a PiP or a window of its own (D77). */
-function DeviceTab({ id, index, name, front }: { id: string; index: number; name: string; front: boolean }) {
+/**
+ * A device's tab: the main tabs' face and behaviour (D98) in the panel's own look (D114); dragged to reorder, or out to a PiP or a window of its own (D77).
+ * Its title is the device's name, then what the session holding it is doing, spinning while its agent works (owner).
+ */
+function DeviceTab({ id, index, front }: { id: string; index: number; front: boolean }) {
   const { ref, handleRef, isDragging } = useSortable({ id, index, transition: SLIDE });
+  // The last name any list told, so a list read afresh (or none yet after a remount) never shows the raw id for a moment.
+  const name = useDeviceName(id) ?? id;
+  const holds = useHolder(id);
+  const holder = useDaemon().rows?.find((row) => row.id === holds);
+  const task = holder?.title ? `${name} · ${holder.title}` : name;
   const classes = {
-    tab: cx("group/tab relative flex shrink-0 items-center rounded-control select-none", front ? "bg-fill font-medium" : "text-muted-foreground hover:bg-fill", isDragging && "opacity-60"),
-    button: "flex max-w-40 cursor-pointer items-center gap-1 py-1.5 ps-2.5 pe-1.75 outline-none",
+    // One weight front or back, so no tab changes width as another comes to the front.
+    tab: cx("group/tab relative flex shrink-0 items-center rounded-control select-none", front ? "bg-fill text-foreground" : "text-muted-foreground hover:bg-fill", isDragging && "opacity-60"),
+    button: cx("flex cursor-pointer items-center gap-1 py-1.5 ps-2.5 pe-1.75 outline-none", holder?.title ? "max-w-64" : "max-w-40"),
     // Room for the × kept always, so a tab never widens as it shows; the main tabs' ×, a size smaller and nearer the end, clear of the title (D116, D118).
     title: "me-4 truncate",
     close: cx(CLOSE_UNPLACED, "end-1 size-4 *:size-3"),
   };
-  // No icon but the agent's cursor while one drives it, as before (D104).
-  const icon = useHeld(id) ? <AgentCursor /> : null;
-  return <TabFace id={id} name={name} icon={icon} selected={front} classes={classes} separator={false} closing={false} fresh={false} onFresh={() => undefined} sortRef={ref} handleRef={handleRef} onSelect={() => showTab(id)} onClose={() => closeTab(id)} />;
+  // No icon but the sidebar's spinner while the holder's agent works, or the agent's cursor while one holds it (D104).
+  const held = useHeld(id);
+  const icon = holder?.mark === "working" ? <RowMark mark="working" label={holder.title ?? ""} /> : held ? <AgentCursor /> : null;
+  return <TabFace id={id} name={task} icon={icon} selected={front} classes={classes} separator={false} closing={false} fresh={false} onFresh={() => undefined} sortRef={ref} handleRef={handleRef} onSelect={() => showTab(id)} onClose={() => closeTab(id)} />;
 }
 
 const PIP_MIN = 140;

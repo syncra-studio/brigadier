@@ -65,6 +65,13 @@ export function usePainter(shown: RefObject<{ picture?: Picture; rot: number; tu
     },
     [paint, measure],
   );
+  // Its sink attaches a moment after a track starts: the last frame again till it has one, as a still screen sends none.
+  const replay = useCallback((n = 0) => {
+    const [view, out, last] = [video.current, writer.current, shown.current.picture];
+    if (!view || !out || view.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA || !(last instanceof VideoFrame) || n > 20) return;
+    void out.write(last.clone()).catch(() => {});
+    setTimeout(() => replay(n + 1), 100);
+  }, []);
   // The video's frames come from a track it plays; it starts on the last frame, so a moved view shows it at once.
   const videoRef = useCallback((view: HTMLVideoElement | null) => {
     video.current = view;
@@ -73,14 +80,7 @@ export function usePainter(shown: RefObject<{ picture?: Picture; rot: number; tu
     const out = (writer.current = track.writable.getWriter());
     view.srcObject = new MediaStream([track]);
     void view.play().catch(() => {});
-    // Its sink attaches a moment after: the last frame again till it has one, as a still screen sends none.
-    const replay = (n: number) => {
-      const last = shown.current.picture;
-      if (writer.current !== out || view.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA || !(last instanceof VideoFrame) || n > 20) return;
-      void out.write(last.clone()).catch(() => {});
-      setTimeout(() => replay(n + 1), 100);
-    };
-    replay(0);
+    replay();
     paint();
     return () => {
       if (writer.current === out) writer.current = undefined;
@@ -88,7 +88,7 @@ export function usePainter(shown: RefObject<{ picture?: Picture; rot: number; tu
       track.stop();
       view.srcObject = null;
     };
-  }, [paint]);
+  }, [paint, replay]);
   /** Shows a decoded picture, which this now owns. */
   const put = useCallback(
     (picture: Picture) => {
@@ -103,5 +103,5 @@ export function usePainter(shown: RefObject<{ picture?: Picture; rot: number; tu
     },
     [paint],
   );
-  return { canvas, canvasRef, side, videoRef, put };
+  return { canvas, canvasRef, side, videoRef, put, replay };
 }

@@ -198,6 +198,14 @@ export function useHeld(key: string | undefined): boolean {
   );
 }
 
+/** The session holding or driving the device, if any: its tab's title says what that one is doing. */
+export function useHolder(id: string): string | undefined {
+  return useSyncExternalStore(
+    (listener) => (heldListeners.add(listener), () => void heldListeners.delete(listener)),
+    () => holders.get(`live:${id}`) ?? holders.get(id),
+  );
+}
+
 /** A new window's bounds: `width`×`height`, centred on the screen point `at` (main clamps it to its display). */
 export const around = (at: { x: number; y: number }, width = 380, height = 820): Bounds => ({ x: Math.round(at.x - width / 2), y: Math.round(at.y - 20), w: width, h: height });
 

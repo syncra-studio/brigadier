@@ -72,7 +72,6 @@ const failed = (cause: unknown) => showToast(String(cause instanceof Error ? cau
 // The last device list any view read: a view opening in a new place starts from it, not "Finding devices…" (D101).
 let lastList: Listed[] | undefined;
 
-
 /**
  * A device, live. In a main-area tab (`place` "tab") it's the session's device, as S.4's (D56); elsewhere it's `id`,
  * app-wide, whoever holds it (D52, D55). `active` false (a hidden tab, a closed panel) stops the stream.
@@ -97,7 +96,7 @@ export function DeviceView({ owner, id, place = "tab", active = true, grip, onEx
   const [shape, setShape] = useState<Shape>();
   const watch = useRef<string | null>(null);
   const shown = useRef<{ picture?: Picture; rot: number; turn: number }>(took ? { picture: took.picture, rot: took.rot, turn: took.turn } : { rot: 0, turn: 0 });
-  const { canvas, canvasRef, side, videoRef, put } = usePainter(shown);
+  const { canvas, canvasRef, side, videoRef, put, replay } = usePainter(shown);
   const sideNow = useRef(side);
   sideNow.current = side;
   // The screen's own size, as the helper said: the frames are sized to the views (D127), so physical size reads this.
@@ -162,6 +161,15 @@ export function DeviceView({ owner, id, place = "tab", active = true, grip, onEx
   }, [held, active, unwatched, daemon, list]);
   const title = (id: string) => rows?.find((row) => row.id === id)?.title || W.agent;
 
+  // Remounted in one commit (its panel drawn again), a view renders before the old one hands its frame over below: it takes it here.
+  useEffect(() => {
+    const late = shown.current.picture ? undefined : take(id);
+    if (!late) return;
+    [shown.current.rot, shown.current.turn] = [late.rot, late.turn];
+    const { w, h } = sizeOf(late.picture);
+    setSize({ w, h }), setLandscape(w > h !== (late.turn % 2 === 1));
+    setState((was) => (was.kind === "starting" ? { kind: "live" } : was)), put(late.picture);
+  }, []);
   // Gone from this place: its last frame goes to its next view (above). Before the reset below, which then finds none.
   useEffect(
     () => () => {
@@ -188,7 +196,8 @@ export function DeviceView({ owner, id, place = "tab", active = true, grip, onEx
 
   useEffect(() => {
     if (!watching || !device) return;
-    if (!shown.current.picture) setState({ kind: "starting" });
+    // With a frame, it again as the view comes to the front (a hidden view's video may never have taken it); else Starting up.
+    void (shown.current.picture ? replay() : setState({ kind: "starting" }));
     setLogs([]);
     setApps({ list: [] });
     let app: string | null = null;
@@ -271,7 +280,7 @@ export function DeviceView({ owner, id, place = "tab", active = true, grip, onEx
       if (decoder && decoder.state !== "closed") decoder.close();
     };
     // A new connection (a socket process that died is forked again with no disconnect between) watches again.
-  }, [watching, daemon, device?.id, attempt, put]);
+  }, [watching, daemon, device?.id, attempt, put, replay]);
 
   useEffect(() => {
     if (bootAt === undefined) return;
