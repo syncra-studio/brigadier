@@ -31,9 +31,10 @@ impl Thread {
             if phase == "sent" && item["worker"] == true {
                 let row = json!({"kind": "team_step", "type": "messaged", "byUser": false, "workers": [item["to"]], "text": item["text"]});
                 self.team_row(row);
-                // One that had ended starts its next turn with it: it works again [D115, D456].
-                if (item["to"].as_str()).is_some_and(|w| self.over.contains(w)) {
-                    self.team(&json!({"phase": "started", "id": item["to"]}), 0);
+                // One that had ended takes it as its next turn: it works again, and this row says so
+                // alone. It never started anew, so no "started working" row [D115, D456].
+                if let Some(w) = item["to"].as_str() {
+                    self.over.remove(w);
                 }
                 return;
             }
