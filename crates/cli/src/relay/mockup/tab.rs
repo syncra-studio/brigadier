@@ -59,10 +59,9 @@ pub(super) fn from_card(data: &Path, lead: &str, on: &str, choice: &str) -> io::
     if link.parent != lead {
         return Err(none());
     }
-    let Some(letter) = choice.strip_prefix("Use ") else {
-        return Ok(
-            json!({"ok": false, "error": "invalid", "message": "Pick one of the card's answers."}),
-        );
+    // Anything else is the field's words: notes on the whole round.
+    let Some(letter) = choice.strip_prefix("Use ").filter(|l| LETTERS.contains(l)) else {
+        return super::which::said(data, lead, wid, round, choice.trim());
     };
     let r = pick(
         data,
@@ -351,7 +350,9 @@ pub(super) fn send(data: &Path, wid: &str, notes: &Value) -> io::Result<Value> {
         };
         return no(error, &format!("Couldn't send the notes: {why}"));
     }
-    let how = from.map_or("Left notes".into(), |l| format!("More like {l}"));
+    // The card answered in words shows them, as a question card's typed answer does.
+    let how = (notes["said"].as_str().map(String::from))
+        .unwrap_or_else(|| from.map_or("Left notes".into(), |l| format!("More like {l}")));
     settle_cards(&mut m, last, &how);
     // The lead's chat records it: "You → mockup · 3 notes on A and B · round 2 drawing".
     if workers::link(data, wid).is_some() {

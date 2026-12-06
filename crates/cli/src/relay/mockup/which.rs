@@ -123,6 +123,35 @@ pub(super) fn note(
     )}))
 }
 
+/// The words typed on round `round`'s card in the lead's chat: notes on every variant, sent as the
+/// tab's Send does, so the next round is drawn from them; the card shows them, and the lead hears
+/// them as it hears a pick.
+pub(super) fn said(
+    data: &Path,
+    lead: &str,
+    wid: &str,
+    round: &str,
+    words: &str,
+) -> std::io::Result<Value> {
+    if words.is_empty() {
+        return Ok(
+            json!({"ok": false, "error": "invalid", "message": "Pick one of the card's answers."}),
+        );
+    }
+    let round = round.parse::<u64>().unwrap_or(0);
+    let notes = json!({"all": words, "keep": true, "said": words, "round": round});
+    let r = tab::send(data, wid, &notes)?;
+    if r["ok"] == true {
+        let title = state(data, wid).map(|m| m.title).unwrap_or_default();
+        let next = &r["round"];
+        let text = format!(
+            "[mockup] The user answered round {round} of the mockup {title} in their own words: \"{words}\". They went to its mockup worker as notes on every variant, and it draws round {next} from them. Don't build it or message the worker: answer anything they ask, else end your turn with one line saying round {next} is being drawn from their words."
+        );
+        crate::control::tell(data, lead, &crate::control::new_cid(), &text, true);
+    }
+    Ok(r)
+}
+
 /// A report's reply names what's left of the round, so the worker draws the card's count, not one
 /// its brief said; all in, it ends its turn instead of waiting.
 pub(super) fn next(round: &Round) -> String {
