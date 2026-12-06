@@ -1,0 +1,80 @@
+//! Providers' list: every agent with its accounts, each checked in its own home, side by side.
+
+use super::{accounts_of, agents, check, link, load, sign_in_id, usable};
+use crate::{setup, usage};
+use brigadier_core::account::external_home;
+use brigadier_core::adapters::{self, Adapter};
+use serde_json::{Value, json};
+use std::{path::Path, thread};
+
+/// Every agent with its settings and accounts, each checked in its own home, all side by side;
+/// those `fresh` doesn't take, as last checked.
+pub(super) fn list(data: &Path, fresh: impl Fn(&dyn Adapter) -> bool + Sync) -> Value {
+    let v = load(data);
+    let home = adapters::home_path("").display().to_string();
+    let out: Vec<Value> = thread::scope(|s| {
+        let jobs: Vec<_> = agents()
+            .map(|a| {
+                let (v, home, fresh) = (&v, &home, &fresh);
+                s.spawn(move || {
+                    let rows = a.accounts().map(|acc| {
+                        let checks: Vec<_> = thread::scope(|s| {
+                            let jobs: Vec<_> = accounts_of(v, a.name())
+                                .into_iter()
+                                .map(|(id, name)| {
+                                    s.spawn(move || match (fresh(a), a.exe()) {
+                                        (_, None) => (id, name, json!({"installed": false})),
+                                        (true, _) => (id.clone(), name, check(a, data, &id, home)),
+                                        (false, _) => (id.clone(), name, link::unavailable(data, a.name(), &id).unwrap_or_else(|| usage::last_check(data, a.name(), &id))),
+                                    })
+                                })
+                                .collect();
+                            jobs.into_iter().filter_map(|j| j.join().ok()).collect()
+                        });
+                        let mut rows: Vec<Value> = checks
+                            .into_iter()
+                            .map(|(id, name, mut c)| {
+                                // Its usage as kept once every probe joined: one may have shared a sample.
+                                if c["signed_in"] == true {
+                                    c = usage::with_known(data, a.name(), &id, c);
+                                }
+                                json!({"id": id, "name": name, "check": c, "external": external_home(data, &id).is_some(), "usage": usage::limits(&usage::of(data, a.name(), &id)),
+                                    "limited_until": v["limited"][format!("{}/{id}", a.name())],
+                                    "sign_in": (!id.is_empty()).then(|| setup::run_state(data, &sign_in_id(a.name(), &id), Some(a)))})
+                            })
+                            .collect();
+                        // The account picked with Use, including a linked profile that's offline.
+                        let mut picked = v["use"][a.name()].as_str().unwrap_or("").to_string();
+                        // The computer's login signed in to an account also added here: one row, the
+                        // added one's, in use when either is; not a linked profile, whose folder differs.
+                        let who = |r: &Value| {
+                            let c = &r["check"];
+                            (r["external"] != true && c["signed_in"] == true && c["email"].is_string())
+                                .then(|| (c["email"].as_str().unwrap_or("").to_lowercase(), c["org"].clone()))
+                        };
+                        let own = who(&rows[0]);
+                        if let Some(at) = own.and_then(|own| {
+                            (1..rows.len()).find(|&i| who(&rows[i]).as_ref() == Some(&own))
+                        }) {
+                            rows[at]["own_login"] = true.into();
+                            let in_use = picked.is_empty() || rows.iter().all(|r| r["id"] != picked);
+                            rows.remove(0);
+                            if in_use {
+                                picked = rows[at - 1]["id"].as_str().unwrap_or("").to_string();
+                            }
+                        }
+                        let in_use = rows.iter().any(|r| r["id"] == picked.as_str() && (usable(&r["check"]) || r["external"] == true));
+                        // What the last settle said, for a screen that didn't close it (the phone).
+                        let note = &v["notes"][a.name()];
+                        let fresh = note["at"].as_u64().unwrap_or(0) + 10 * 60 * 1000 > brigadier_frames::log::now_ms();
+                        json!({"vendor": acc.vendor, "list": rows, "note": if fresh { note["text"].clone() } else { Value::Null },
+                            "use": if in_use { picked.as_str() } else { "" }})
+                    });
+                    json!({"name": a.name(), "label": a.label(), "installed": a.exe().is_some(), "accounts": rows})
+                })
+            })
+            .collect();
+        jobs.into_iter().filter_map(|j| j.join().ok()).collect()
+    });
+    json!({"ok": true, "agents": out, "switch_agents": v["agents"]})
+}

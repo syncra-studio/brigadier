@@ -19,6 +19,7 @@ mod deliver;
 mod glance;
 mod job;
 mod line;
+mod next;
 mod plan;
 mod task;
 mod verify;
@@ -40,6 +41,7 @@ use brigadier_core::{
 pub(super) use line::last_by;
 pub(crate) use line::last_of_turn;
 use line::{count, cut, reviewed, word};
+use next::{again, next, past};
 use result::Of;
 use serde_json::{Value, json};
 use std::fs::{self, OpenOptions};
@@ -73,7 +75,7 @@ pub(crate) struct Plan {
 /// it isn't carried on, a message sent since goes next [D3026].
 pub(crate) fn fix_ended(l: &Link, f: &brigadier_core::fold::Fold) -> bool {
     let cut = f.last.as_ref().and_then(|t| t["cid"].as_str());
-    l.review["state"] == "done" && cut.is_some_and(|c| l.report.iter().any(|r| r == c))
+    l.review["state"] == "done" && cut.is_some_and(|c| l.review["fix"] == c)
 }
 
 /// Whether a worker at its limit moves within its job: a reviewer and a fix turn end there [D3026].
@@ -243,6 +245,7 @@ pub(super) fn holds(
                 let _ = save(data, wid, l);
                 return Some(how);
             };
+            l.review["fix"] = mid.clone().into();
             (l.report, l.review["state"]) = (vec![mid], "sent".into());
             let _ = save(data, wid, l);
             None
@@ -280,70 +283,6 @@ fn skip(data: &Path, l: &mut Link, wid: &str, turn: &str, why: &str) {
         "head": head, "at": at, "why": why, "line": format!("Not reviewed: {why}")});
     note(data, wid, &l.review, [None; 3], Some(why));
     let _ = save(data, wid, l);
-}
-
-/// Whether `turn` may be reviewed after `r`: the first, or one asked for after the last review
-/// ended; a mockup's rounds are the user's to judge. An agent's own review is the only one.
-fn again(l: &Link, r: &Value, turn: &str) -> bool {
-    let known = r["state"] != "done" || r["head"].is_object();
-    r.is_null()
-        || (l.asked["mockup"].is_null() && known && r["turn"].is_string() && r["turn"] != turn)
-}
-
-/// The reviewers of its earlier reviews, so a new one never takes one of theirs.
-fn past(r: &Value) -> Vec<Value> {
-    let mut past = r["past"].as_array().cloned().unwrap_or_default();
-    let tried = r["tried"].as_array().into_iter().flatten();
-    past.extend(tried.map(|t| t["by"].clone()));
-    past.extend(r["by"].is_string().then(|| r["by"].clone()));
-    past
-}
-
-/// Starts the switch's reviewer of `wid`, its sibling, on the next eligible model past those
-/// tried; one a restart cut short is reserved already: taken, never a second [D54]. The why it
-/// can't, once none is left.
-fn next(data: &Path, a: &Link, wid: &str) -> Result<String, String> {
-    let tried = a.review["tried"].as_array().cloned().unwrap_or_default();
-    let past = a.review["past"].as_array().cloned().unwrap_or_default();
-    let new = |x: &str| tried.iter().all(|t| t["by"] != x) && past.iter().all(|p| p != x);
-    let made = (records(data, &a.parent).into_iter()).find(|x| {
-        x.review["of"] == wid
-            && x.review["switch"] == true
-            && x.review["stage"] != "verify"
-            && new(&x.wid)
-    });
-    if let Some(x) = made {
-        return Ok(x.wid);
-    }
-    let past = tried
-        .iter()
-        .map(|t| json!({"agent": t["agent"], "model": t["model"]}));
-    let past = Value::from_iter(past).to_string();
-    let flags = |k: &str| match k {
-        "--reviewing" => Some(wid.to_string()),
-        SWITCH => Some("1".into()),
-        TRIED => Some(past.clone()),
-        _ => None,
-    };
-    let reply = super::make::start(data, &a.parent, "", &flags);
-    if let Some(id) = reply["id"].as_str().filter(|_| reply["ok"] == true) {
-        return Ok(id.to_string());
-    }
-    let why = reply["error"].as_str().unwrap_or("its start failed");
-    if tried.is_empty() {
-        return Err(why.into());
-    }
-    // "qwen3:4b failed and fake-large stopped at a usage limit", then any left without room.
-    let gone = tried.iter().map(|t| {
-        let name = t["name"].as_str().unwrap_or("its reviewer");
-        format!("{name} {}", word(t["how"].as_str().unwrap_or("")))
-    });
-    let mut gone = gone.collect::<Vec<_>>().join(" and ");
-    let room = why.strip_prefix("Review didn't run: ");
-    if let Some(room) = room.filter(|w| w.contains("has room")) {
-        gone += &format!("; {room}");
-    }
-    Err(gone)
 }
 
 /// A reviewer's end, its start's failure too: its result, then what comes next, under the lock.
