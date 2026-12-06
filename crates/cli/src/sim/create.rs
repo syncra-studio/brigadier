@@ -1,7 +1,7 @@
 //! Add simulator… and Add emulator… (simulator.md "Controls", D58): what can be made, and making it;
 //! and which devices are booting now, whoever asked, so every view shows them booting, not booted.
 
-use super::{lock, records, simctl};
+use super::{lock, owners, records, simctl};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::path::Path;
@@ -39,7 +39,8 @@ pub fn create(data: &Path, req: &Value) -> Value {
         Some("android") => Err("Pick a model to make.".into()),
         _ => Err("iOS or Android.".into()),
     };
-    match made {
+    let project = req["project"].as_str().unwrap_or("");
+    match made.and_then(|(id, name)| owners::claim(data, project, &id).map(|()| (id, name))) {
         Ok((id, name)) => json!({"ok": true, "device": id, "name": name}),
         Err(e) => json!({"ok": false, "error": e}),
     }

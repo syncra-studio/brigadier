@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 
 import { Button } from "../components/button";
 import { EmptyState } from "../components/empty-state";
@@ -7,13 +7,14 @@ import { showToast } from "../components/toast";
 import { ask, simHandlers, useDaemon } from "../daemon";
 import { Phone } from "../icons";
 import { run } from "../onboarding/api";
-import { DEVICE_WORDS as W, type Control, type DeviceState, type Listed, type LogLine, type Platform, type SimInput, type SimPush } from "../../../shared/device";
+import { DEVICE_WORDS as W, type Control, type DeviceState, type LogLine, type Platform, type SimInput, type SimPush } from "../../../shared/device";
 import { handed, sizeOf, take, usePainter, type Picture } from "./picture";
 import type { Shape } from "./frame";
 import { captured } from "./capture";
 import { cardKey, DeviceTab, FLAGS, type Flags, type Mod, type Place, type Zoom } from "./tab";
 import { inPlace, making, standIn, useAddDevice, useBootFrom } from "./add";
-import { around, closeTab, heard, setHolder, swap, toMain, toPanel, toPip, toWindow, useHeld, useViews, type Where } from "./views";
+import { askClose } from "./close";
+import { around, closeTab, setHolder, swap, toMain, toPanel, toPip, toWindow, useDeviceList, useHeld, useViews, type Where } from "./views";
 
 /*
  * The Device tab, live (simulator.md "The tab"): the helper's frames over the daemon socket, H.264 through WebCodecs or
@@ -70,22 +71,19 @@ export const bootOnShow = new Set<string>();
 
 const failed = (cause: unknown) => showToast(String(cause instanceof Error ? cause.message : cause), { tone: "error" });
 
-// The last device list any view read: a view opening in a new place starts from it, not "Finding devices…" (D101).
-let lastList: Listed[] | undefined;
-
 /**
  * A device, live. In a main-area tab (`place` "tab") it's the session's device, as S.4's (D56); elsewhere it's `id`,
- * app-wide, whoever holds it (D52, D55). `active` false (a hidden tab, a closed panel) stops the stream.
+ * in the current project, whoever holds it (D52). `active` false (a hidden tab, a closed panel) stops the stream.
  */
 export function DeviceView({ owner, id, place = "tab", active = true, grip, onExpand }: { owner?: string; id?: string; place?: Place; active?: boolean; grip?: Parameters<typeof DeviceTab>[0]["grip"]; onExpand?: () => void }) {
   const { daemon, rows } = useDaemon();
-  const { views } = useViews();
+  const { views, project } = useViews();
   const shownPage = useShown();
   const [zoom, setZoom] = useState<Zoom>("fit");
   const [took] = useState(() => take(id));
   const [size, setSize] = useState<{ w: number; h: number } | undefined>(took && sizeOf(took.picture));
   const [flags, setFlags] = useState<Flags>(FLAGS);
-  const [devices, setDevices] = useState<Listed[] | { error: string } | undefined>(lastList);
+  const [devices, list] = useDeviceList();
   const [picked, setPicked] = useState<string>();
   const [state, setState] = useState<DeviceState>({ kind: took ? "live" : "starting" });
   const [landscape, setLandscape] = useState(took ? (sizeOf(took.picture).w > sizeOf(took.picture).h) !== (took.turn % 2 === 1) : false);
@@ -105,14 +103,6 @@ export function DeviceView({ owner, id, place = "tab", active = true, grip, onEx
   const [full, setFull] = useState<{ w: number; h: number }>();
   const adder = useAddDevice();
 
-  const list = useCallback(
-    () =>
-      ask({ op: "sim_devices" }, (reply) => {
-        setDevices(reply.ok ? (lastList = reply.devices) : { error: String(reply.error) });
-        if (reply.ok) heard(reply.devices);
-      }),
-    [],
-  );
   const all = Array.isArray(devices) ? devices : [];
   // A view of its own device shows that one or none: one deleted outside Brigadier isn't stood in for. One Add is
   // making, or made but not listed yet, shows as itself (add.tsx).
@@ -138,8 +128,8 @@ export function DeviceView({ owner, id, place = "tab", active = true, grip, onEx
   useEffect(() => {
     if (!daemon || !device || standIn(device.id)) return;
     setShape(undefined);
-    ask({ op: "sim_shape", device: device.id }, (reply) => reply.ok && setShape(reply.shape));
-  }, [daemon, device?.id, device?.booted]);
+    ask({ op: "sim_shape", project, device: device.id }, (reply) => reply.ok && setShape(reply.shape));
+  }, [daemon, project, device?.id, device?.booted]);
   // Booting, whoever asked: a device reads as booted while it still boots, and a stream then would start too soon.
   const bootFrom = useBootFrom(device, all, id, bootAt);
   const booting = bootFrom !== undefined;
@@ -270,7 +260,7 @@ export function DeviceView({ owner, id, place = "tab", active = true, grip, onEx
     };
     simHandlers.add(handler);
     const asked = sideNow.current;
-    ask({ op: "sim_watch", device: device.id, side: asked }, (reply) => {
+    ask({ op: "sim_watch", project, device: device.id, side: asked }, (reply) => {
       // An answer that lands after the view went stops its stream.
       if (gone) return reply.ok && ask({ op: "sim_watch", watch: reply.watch, stop: true });
       if (!reply.ok) return setState({ kind: "helperFailed", reason: String(reply.error) });
@@ -289,7 +279,7 @@ export function DeviceView({ owner, id, place = "tab", active = true, grip, onEx
       if (decoder && decoder.state !== "closed") decoder.close();
     };
     // A new connection (a socket process that died is forked again with no disconnect between) watches again.
-  }, [watching, daemon, device?.id, attempt, put, replay]);
+  }, [watching, daemon, project, device?.id, attempt, put, replay]);
 
   useEffect(() => {
     if (!booting) return;
@@ -336,7 +326,7 @@ export function DeviceView({ owner, id, place = "tab", active = true, grip, onEx
     setBootError(undefined);
     setBootAt(Date.now());
     setNow(Date.now());
-    ask({ op: "sim_boot", device: which }, (reply) => {
+    ask({ op: "sim_boot", device: which, project }, (reply) => {
       setBootAt(undefined);
       if (!reply.ok) setBootError({ id: which, reason: String(reply.error) });
       list();
@@ -392,7 +382,7 @@ export function DeviceView({ owner, id, place = "tab", active = true, grip, onEx
         : () => (list(), setState({ kind: "starting" }), setAttempt((n) => n + 1));
 
   const control = (each: Control, then?: (reply: Record<string, any>) => void) =>
-    ask({ op: "sim_control", device: device.id, ...each }, (reply) => (reply.ok ? then?.(reply) : failed(reply.error)));
+    ask({ op: "sim_control", project, device: device.id, ...each }, (reply) => (reply.ok ? then?.(reply) : failed(reply.error)));
   // A screenshot or recording lands on the Desktop, as Claude's do, and its thumbnail shows (D131).
   const saved = (reply: Record<string, any>) => captured(device.id, String(reply.path), typeof reply.seconds === "number" ? reply.seconds : undefined);
   const clipboard = () => navigator.clipboard.readText().catch(() => "");
@@ -495,7 +485,7 @@ export function DeviceView({ owner, id, place = "tab", active = true, grip, onEx
         move,
         expand: onExpand,
         // The panel's × closes it; anywhere else, home to the panel (D77).
-        close: () => (place === "panel" ? closeTab(device.id) : toPanel(device.id)),
+        close: () => (place === "panel" ? askClose(device.id, device.name) : toPanel(device.id)),
         app: (id) =>
           watch.current &&
           ask({ op: "sim_launch", watch: watch.current, app: id }, (reply) => reply.ok || showToast(String(reply.error), { tone: "error" })),

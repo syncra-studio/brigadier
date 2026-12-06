@@ -19,6 +19,7 @@ mod layout;
 pub mod live;
 #[cfg(target_os = "linux")]
 mod openh264;
+pub mod owners;
 mod reader;
 mod records;
 mod screen;
@@ -91,4 +92,15 @@ pub fn removed(data: &Path, id: &str) {
     let data = data.to_path_buf();
     // adb and simctl take seconds: not on the daemon's own pass.
     std::thread::spawn(move || verbs::owed(&data));
+}
+
+/// Project `id` was removed: its devices are no project's, and the AVDs Add emulator made for it are
+/// stopped and deleted. Add simulator's iPhones are the user's (D58), so they stay.
+pub fn project_removed(data: &Path, id: &str) {
+    let (data, id) = (data.to_path_buf(), id.to_string());
+    std::thread::spawn(move || {
+        if let Err(e) = owners::removed(&data, &id) {
+            eprintln!("brigadier: {e}");
+        }
+    });
 }

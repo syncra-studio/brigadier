@@ -8,7 +8,7 @@ import { showToast } from "../components/toast";
 import { ask } from "../daemon";
 import { Spinner } from "../icons";
 import { DEVICE_WORDS as W, type Listed, type Platform } from "../../../shared/device";
-import { closeTab, heard, swap } from "./views";
+import { closeTab, heard, swap, useViews, viewsProject } from "./views";
 
 /*
  * Add simulator… and Add emulator… (simulator.md "Controls"): what to make, a model and an OS, the usual one picked;
@@ -65,11 +65,12 @@ export function useBootFrom(device: Listed | undefined, all: Listed[], id: strin
 
 /** Add's chooser for one card or panel: call `open`, render `dialog`. */
 export function useAddDevice(): { open: (platform: Platform, placing: Placing) => void; dialog: ReactNode } {
-  const [asked, setAsked] = useState<{ platform: Platform; placing: Placing; choices?: Choices; error?: string; runtime?: string; kind?: string }>();
+  const { project } = useViews();
+  const [asked, setAsked] = useState<{ project: string; platform: Platform; placing: Placing; choices?: Choices; error?: string; runtime?: string; kind?: string }>();
   const open = (platform: Platform, placing: Placing) => {
-    const request = { platform, placing };
+    const request = { project, platform, placing };
     setAsked(request);
-    ask({ op: "sim_create", platform, choices: true }, (reply) =>
+    ask({ op: "sim_create", project, platform, choices: true }, (reply) =>
       setAsked((was) => (was !== request ? was : reply.ok ? { ...was, choices: reply as unknown as Choices, runtime: reply.runtime, kind: reply.kind } : { ...was, error: String(reply.error) })),
     );
   };
@@ -79,14 +80,18 @@ export function useAddDevice(): { open: (platform: Platform, placing: Placing) =
   const runtime = asked?.choices?.runtimes.find((each) => each.id === asked.runtime);
   const kind = runtime?.kinds.find((each) => each.id === asked?.kind);
   const create = () => {
-    if (!asked || !runtime || !kind) return;
+    if (!asked || asked.project !== project || !runtime || !kind) return;
     setAsked(undefined);
     const temp = `new:${++count}`;
     const { platform, placing } = asked;
     making.set(temp, { id: temp, name: kind.name, os: runtime.name, platform, booted: false, holder: null });
     heard([{ id: temp, name: kind.name }]);
     placing.placed(temp);
-    ask({ op: "sim_create", platform, runtime: runtime.id, kind: kind.id }, (reply) => {
+    ask({ op: "sim_create", project, platform, runtime: runtime.id, kind: kind.id }, (reply) => {
+      if (project !== viewsProject()) {
+        making.delete(temp);
+        return;
+      }
       // A stand-in stays known, so a view of it still on screen till the swap lands reads Creating, not gone.
       if (!reply.ok) {
         making.delete(temp);
@@ -98,6 +103,9 @@ export function useAddDevice(): { open: (platform: Platform, placing: Placing) =
       placing.made(temp, reply.device);
     });
   };
+  useEffect(() => {
+    if (asked && asked.project !== project) setAsked(undefined);
+  }, [asked, project]);
   const shown = last.current;
   const shownRuntime = shown?.choices?.runtimes.find((each) => each.id === shown.runtime);
   const dialog = (

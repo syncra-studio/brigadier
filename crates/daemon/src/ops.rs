@@ -268,9 +268,16 @@ pub(super) fn serve(
                 }
                 false => {
                     let device = req["device"].as_str().unwrap_or("").to_string();
+                    let project = req["project"].as_str().unwrap_or("").to_string();
                     let side = req["side"].as_u64().map(|n| n as u32);
                     let (out, data) = (out.clone(), PathBuf::from(data));
                     thread::spawn(move || {
+                        if let Err(error) = brigadier::sim::owners::check(&data, &project, &device)
+                        {
+                            let _ = out
+                                .send(json!({"re": re, "ok": false, "error": error}).to_string());
+                            return;
+                        }
                         brigadier::sim::live::watch(&data, conn, &device, side, re, out)
                     });
                 }
@@ -279,25 +286,28 @@ pub(super) fn serve(
             | "sim_shape" => {
                 let (out, data) = (out.clone(), PathBuf::from(data));
                 thread::spawn(move || {
-                    let mut reply = match req["op"].as_str() {
-                        Some("sim_boot") => brigadier::sim::control::boot(
-                            &data,
-                            req["device"].as_str().unwrap_or(""),
-                        ),
-                        Some("sim_launch") => brigadier::sim::live::launch(&data, conn, &req),
-                        Some("sim_control") => brigadier::sim::control::control(&data, &req),
-                        Some("sim_create") => brigadier::sim::control::create(&data, &req),
-                        Some("sim_shape") => brigadier::sim::shape::shape(
-                            &data,
-                            req["device"].as_str().unwrap_or(""),
-                        ),
-                        _ => brigadier::sim::live::devices(),
+                    use brigadier::sim::{control, live, owners, shape};
+                    let project = req["project"].as_str().unwrap_or("");
+                    let device = req["device"].as_str().unwrap_or("");
+                    let op = req["op"].as_str().unwrap_or("");
+                    let allowed = match op {
+                        "sim_control" | "sim_shape" => owners::check(&data, project, device),
+                        _ => Ok(()),
+                    };
+                    let mut reply = match (allowed, op) {
+                        (Err(error), _) => json!({"ok": false, "error": error}),
+                        (_, "sim_boot") => control::boot(&data, project, device),
+                        (_, "sim_launch") => live::launch(&data, conn, &req),
+                        (_, "sim_control") => control::control(&data, &req),
+                        (_, "sim_create") => control::create(&data, &req),
+                        (_, "sim_shape") => shape::shape(&data, device),
+                        _ => live::devices(&data, project),
                     };
                     reply["re"] = re;
                     let _ = out.send(reply.to_string());
                 });
             }
-            // Where device views live, app-wide; each page hears the others' changes.
+            // Where device views live, per project; each page hears the others' changes.
             "sim_views" => {
                 let mut reply = brigadier::sim::views::views(data, conn, &req, &out);
                 reply["re"] = re;

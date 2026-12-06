@@ -5,10 +5,9 @@
 
 use super::create::Booting;
 pub use super::create::create;
-use super::{android, droid, emulator, helper, lock, records, simctl, verbs};
+use super::{android, droid, emulator, helper, lock, simctl, verbs};
 use serde_json::{Value, json};
 use std::collections::HashMap;
-use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::Mutex;
@@ -51,6 +50,9 @@ pub fn control(data: &Path, req: &Value) -> Value {
     };
     let what = req["control"].as_str().unwrap_or("");
     if !d.booted {
+        if what == "shutdown" {
+            return json!({"ok": true});
+        }
         return json!({"ok": false, "error": format!("{} isn't running.", d.name)});
     }
     let start = what == "record" && req["value"] == true;
@@ -383,42 +385,20 @@ fn droid(
     }
 }
 
-/// Remove's part: every AVD Add emulator made, stopped if running, and its files deleted (D58).
-pub(super) fn remove_added(data: &Path) -> Result<(), String> {
-    let all = android::devices();
-    for name in records::avds_added(data) {
-        if let Some(serial) = all
-            .iter()
-            .find(|d| d.udid == name)
-            .and_then(|d| d.serial.clone())
-        {
-            emulator::shutdown(&serial)?;
-        }
-        if let Some(home) = android::avd_home() {
-            let gone = |r: std::io::Result<()>| match r {
-                Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
-                _ => Ok(()),
-            };
-            gone(fs::remove_dir_all(home.join(format!("{name}.avd"))))
-                .and(gone(fs::remove_file(home.join(format!("{name}.ini")))))
-                .map_err(|e| format!("Couldn't delete the emulator {name}: {e}"))?;
-        }
-        records::avd_removed(data, &name);
-    }
-    Ok(())
-}
-
-/// `{"op": "sim_boot", "device"}`: the owner's Boot, answered once it's up. Recorded, so Remove stops it.
-pub fn boot(data: &Path, device: &str) -> Value {
+/// The project's Boot, answered once it's up. Recorded, so Remove stops it.
+pub fn boot(data: &Path, project: &str, device: &str) -> Value {
     let busy = super::holder::one_at_a_time(device);
     let _one = lock(&busy);
-    let _booting = Booting::start(device);
     let found = verbs::devices().map(|all| all.into_iter().find(|d| d.udid == device));
     let d = match found {
         Ok(Some(d)) => d,
         Ok(None) => return json!({"ok": false, "error": format!("No device {device}.")}),
         Err(e) => return json!({"ok": false, "error": e}),
     };
+    if let Err(error) = super::owners::claim(data, project, device) {
+        return json!({"ok": false, "error": error});
+    }
+    let _booting = Booting::start(device);
     if !d.booted {
         super::records::booted(data, &d.udid);
     }

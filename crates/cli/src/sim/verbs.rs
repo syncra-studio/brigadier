@@ -5,7 +5,7 @@
 
 use super::screen::{self, Screen};
 use super::simctl::{self, Device};
-use super::{act, android, asks, droid, emulator, helper, holder, lock, records};
+use super::{act, android, asks, droid, emulator, helper, holder, lock, owners, records};
 use crate::agent::refuse;
 use serde_json::{Value, json};
 use std::path::Path;
@@ -184,9 +184,23 @@ fn verb(
     let steps = (w.verb == "run")
         .then(|| batch::parse(&w.rest))
         .transpose()?;
-    let all = devices()?;
+    // Only this project's devices and those no project has (owner, 2026-12-06).
+    let project = brigadier_core::load(data, me)
+        .ok()
+        .and_then(|s| s.project)
+        .unwrap_or_default();
+    let (all, others) = owners::visible(data, &project, devices()?);
     if w.verb == "list" {
         return Ok(list(me, &all, rows));
+    }
+    if let Some(named) = w.get("--device") {
+        let is =
+            |x: &Device| x.udid.eq_ignore_ascii_case(named) || x.name.eq_ignore_ascii_case(named);
+        if !all.iter().any(is)
+            && let Some((d, p)) = others.iter().find(|(x, _)| is(x))
+        {
+            return Err(owners::refusal(data, p, &d.name));
+        }
     }
     if !ACTS.contains(&w.verb) && !["snapshot", "screenshot", "logs"].contains(&w.verb) {
         return Err(format!("No verb `{}`: brigadier sim --help.", w.verb));
@@ -194,6 +208,7 @@ fn verb(
     let d = device(me, w, &all)?;
     let busy = holder::one_at_a_time(&d.udid);
     let _one = ACTS.contains(&w.verb).then(|| lock(&busy));
+    owners::check(data, &project, &d.udid)?;
     if ACTS.contains(&w.verb) {
         if let Err(other) = holder::take(me, &d.udid) {
             let title = (rows().iter())
@@ -210,6 +225,9 @@ fn verb(
     }
     if !here() {
         return Err("Stopped.".into());
+    }
+    if w.verb == "boot" || d.booted {
+        owners::claim(data, &project, &d.udid)?;
     }
     if w.verb == "boot" {
         let at = std::time::Instant::now();

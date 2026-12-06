@@ -1,15 +1,16 @@
-import { useEffect, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useLayoutEffect, useState, useSyncExternalStore } from "react";
 
+import type { Listed } from "../../../shared/device";
 import { showToast } from "../components/toast";
 import { ask, simHandlers, useDaemon } from "../daemon";
 import { setPanelOpen, setPanelView } from "../panel/memory";
 import { closeTab as closeMainTab, openTab, own, useTabs, useTabsRead } from "../shell/tab-store";
 
 /*
- * Where device views live, app-wide (simulator.md "Several device views at once", D55): the Devices panel's tabs and
- * the one in front (D64), expanded or not, each picture in picture's corner and width, each window's bounds, each
- * main-area tab's session. Rust keeps it (crates/cli/src/sim/views.rs) and tells every window each change; a change
- * shows here at once. A device is in one place: the panel, its home, or a main-area tab, a PiP or a window; × on any of
+ * Where device views live, per project (owner, 2026-12-06; D55 was app-wide): the Devices panel's tabs and the one in
+ * front (D64), expanded or not, each picture in picture's corner and width, each window's bounds, each main-area tab's
+ * session. Rust keeps each project's (crates/cli/src/sim/views.rs) and tells every window each change; a change shows
+ * here at once. The main window shows its chat's project's, a device window its own (`?project=`). A device is in one place: the panel, its home, or a main-area tab, a PiP or a window; × on any of
  * those sends it home, the panel opening on it (D77, D78).
  */
 
@@ -27,10 +28,13 @@ const PIP_WIDTH = 180;
 let rev = -1;
 let views: Views = { tabs: [], active: null, expanded: false, pips: [], windows: [], mains: [] };
 let loaded = false;
+// The project shown; "" for Chats.
+let project = new URLSearchParams(location.search).get("project") ?? "";
 const listeners = new Set<() => void>();
 
 /** Rust's layout, if newer; `again` takes it at this page's rev too, over a change of this page's Rust didn't keep. */
 function land(reply: Record<string, any>, opensPanel = false, again = false) {
+  if (typeof reply.project === "string" && reply.project !== project) return;
   if (typeof reply.rev !== "number" || reply.rev < rev || (reply.rev === rev && !again)) return;
   rev = reply.rev;
   // Back to Brigadier from a device's window: the main window shows it in its panel (the window's own call can't).
@@ -42,10 +46,10 @@ function land(reply: Record<string, any>, opensPanel = false, again = false) {
 }
 
 const subscribe = (listener: () => void) => (listeners.add(listener), () => void listeners.delete(listener));
-let snapshot = { views, loaded };
-const read = () => (snapshot.views === views && snapshot.loaded === loaded ? snapshot : (snapshot = { views, loaded }));
+let snapshot = { views, loaded, project };
+const read = () => (snapshot.views === views && snapshot.loaded === loaded && snapshot.project === project ? snapshot : (snapshot = { views, loaded, project }));
 
-export function useViews(): { views: Views; loaded: boolean } {
+export function useViews(): { views: Views; loaded: boolean; project: string } {
   return useSyncExternalStore(subscribe, read);
 }
 
@@ -58,20 +62,60 @@ export function useViewsFromRust(opensPanel = false): void {
     return () => void simHandlers.delete(heard);
   }, [opensPanel]);
   useEffect(() => {
-    if (daemon) ask({ op: "sim_views" }, (reply) => land(reply, false, true));
+    if (daemon) ask({ op: "sim_views", project }, (reply) => land(reply, false, true));
   }, [daemon]);
+}
+
+/** The project whose devices this page shows. */
+export const viewsProject = () => project;
+
+type ListedDevices = Listed[] | { error: string };
+type ProjectDevices = { project: string; devices: ListedDevices };
+let lastList: ProjectDevices | undefined;
+
+/** A picker reads its project's devices afresh, with the last good list ready while it loads. */
+export function useDeviceList(): [ListedDevices | undefined, () => void] {
+  const { project } = useViews();
+  const [listed, setListed] = useState(lastList);
+  const list = useCallback(
+    () => ask({ op: "sim_devices", project }, (reply) => {
+      if (project !== viewsProject()) return;
+      const current = { project, devices: reply.ok ? reply.devices : { error: String(reply.error) } };
+      setListed(current);
+      if (reply.ok) {
+        lastList = current;
+        heard(reply.devices);
+      }
+    }),
+    [project],
+  );
+  return [listed?.project === project ? listed.devices : undefined, list];
+}
+
+/** The main window shows `next`'s devices now: its layout read afresh, nothing of the last one's left. */
+export function setViewsProject(next: string) {
+  if (next === project) return;
+  project = next;
+  rev = -1;
+  loaded = false;
+  views = { tabs: [], active: null, expanded: false, pips: [], windows: [], mains: [] };
+  for (const listener of listeners) listener();
+  ask({ op: "sim_views", project }, (reply) => land(reply, false, true));
 }
 
 function change(next: (now: Views) => Views) {
   views = next(views);
   for (const listener of listeners) listener();
-  ask({ op: "sim_views", set: views, base: rev }, (reply) => {
+  const mine = project;
+  ask({ op: "sim_views", project, set: views, base: rev }, (reply) => {
+    // Another project shows now: this change was the last one's, and Rust has it or not.
+    if (mine !== project) return;
     if (reply.ok) return land(reply);
     // Another window's change came first: done again on Rust's layout. Refused: Rust's layout shows again.
     land(reply, false, true);
     if (reply.stale) return change(next);
     showToast(String(reply.error), { tone: "error" });
-    ask({ op: "sim_views" }, (now) => land(now, false, true));
+    ask({ op: "sim_views", project }, (now) => land(now, false, true));
   });
 }
 
@@ -118,12 +162,16 @@ export function toMain(device: string) {
  * A session's main-area device tabs follow the layout (D77): it takes a device sent to a tab from anywhere; one whose tab
  * was closed goes home to the panel; a tab whose device moved on closes.
  */
-export function useMainDevices(owner: string) {
-  const { views: now, loaded } = useViews();
+export function useMainDevices(owner: string, of: string | undefined) {
+  const { views: now, loaded, project: at } = useViews();
   const { tabs } = useTabs(owner);
   const read = useTabsRead(owner);
+  // The chat's project's devices show; `of` undefined while its row isn't known yet.
+  useLayoutEffect(() => {
+    if (of !== undefined) setViewsProject(of);
+  }, [of]);
   useEffect(() => {
-    if (!loaded || !read) return;
+    if (!loaded || !read || of === undefined || at !== of) return;
     // Home's tabs are its current draft's, so its devices are kept under that draft's key.
     const key = own(owner);
     const shown = tabs.filter((tab) => tab.kind === "device" && tab.target);
@@ -135,7 +183,7 @@ export function useMainDevices(owner: string) {
     }
     for (const each of now.mains) if (each.owner === key && !shown.some((tab) => tab.target === each.device)) toPanel(each.device);
     for (const tab of shown) if (!now.mains.some((each) => each.owner === key && each.device === tab.target)) closeMainTab(owner, tab.id);
-  }, [loaded, read, tabs, now.mains, owner]);
+  }, [loaded, read, tabs, now.mains, owner, of, at]);
 }
 
 /** Home's device tabs go with its other tabs to the session its first message makes (`start --carry-tabs`). */

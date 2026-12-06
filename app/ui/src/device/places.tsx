@@ -1,13 +1,13 @@
 import { DragDropProvider } from "@dnd-kit/react";
 import { isSortable, useSortable } from "@dnd-kit/react/sortable";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 
 import { cx } from "../components/cx";
 import { CLOSE_UNPLACED } from "../shell/chat-tab";
 import { EmptyState } from "../components/empty-state";
 import { TooltipIconButton } from "../components/icon-button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuShortcut, DropdownMenuTrigger } from "../components/menu";
-import { ask, useDaemon } from "../daemon";
+import { useDaemon } from "../daemon";
 import { RowMark } from "../sidebar/row";
 import { AgentCursor } from "../browser/tab-icon";
 import { Phone, Plus } from "../icons";
@@ -15,6 +15,7 @@ import { TabFace } from "../shell/other-tab";
 import { SENSORS } from "../shell/tab-bar";
 import { SLIDE } from "../shell/tab-group";
 import { DEVICE_WORDS as W, type Listed, type Platform } from "../../../shared/device";
+import { askClose, CloseDeviceDialog } from "./close";
 import { bootOnShow, DeviceView } from "./live";
 import { BootingRow, MAC, KEEP, MenusShown, SURFACE, Unbooted } from "./menus";
 import { useAddDevice } from "./add";
@@ -30,7 +31,7 @@ import {
   swap,
   toPanel,
   toPip,
-  heard,
+  useDeviceList,
   useDeviceName,
   useHeld,
   useHolder,
@@ -51,16 +52,7 @@ export function DeviceTabIcon({ owner, device }: { owner: string; device?: strin
 /** Every device, listed afresh when asked; each one's holder goes to the store (D75). */
 function useDevices(active = false): [Listed[], () => void] {
   const { daemon } = useDaemon();
-  const [devices, setDevices] = useState<Listed[]>([]);
-  const list = useCallback(
-    () =>
-      ask({ op: "sim_devices" }, (reply) => {
-        if (!reply.ok) return;
-        setDevices(reply.devices);
-        heard(reply.devices);
-      }),
-    [],
-  );
+  const [listed, list] = useDeviceList();
   useEffect(() => {
     if (daemon) list();
   }, [daemon, list]);
@@ -70,7 +62,7 @@ function useDevices(active = false): [Listed[], () => void] {
     const again = setInterval(list, 5000);
     return () => clearInterval(again);
   }, [daemon, active, list]);
-  return [devices, list];
+  return [Array.isArray(listed) ? listed : [], list];
 }
 
 /** A drop at a page point: over the chat, a PiP. A window of its own is Open in's alone (D120). */
@@ -84,7 +76,7 @@ function dropped(device: string, at: { x: number; y: number }, chatEnd: number):
 
 /** The Devices panel (D64): a tab per device with "+", the one in front live; Expand takes the whole area (D51). */
 export function DevicesPanel({ active }: { active: boolean }) {
-  const { views } = useViews();
+  const { views, project } = useViews();
   const [devices, list] = useDevices(active);
   const panel = useRef<HTMLDivElement>(null);
   // A device added since the list was read (Add simulator, Add emulator) is read again for its name.
@@ -196,6 +188,7 @@ export function DevicesPanel({ active }: { active: boolean }) {
       ) : (
         <EmptyState variant="centered" icon={Phone} title={W.noDevices} detail={W.noDevicesLine} className="m-auto" />
       )}
+      <CloseDeviceDialog key={project} />
     </div>
   );
 }
@@ -222,7 +215,7 @@ function DeviceTab({ id, index, front }: { id: string; index: number; front: boo
   // No icon but the sidebar's spinner while the holder's agent works, or the agent's cursor while one holds it (D104).
   const held = useHeld(id);
   const icon = holder?.mark === "working" ? <RowMark mark="working" label={holder.title ?? ""} /> : held ? <AgentCursor /> : null;
-  return <TabFace id={id} name={task} icon={icon} selected={front} classes={classes} separator={false} closing={false} fresh={false} onFresh={() => undefined} sortRef={ref} handleRef={handleRef} onSelect={() => showTab(id)} onClose={() => closeTab(id)} />;
+  return <TabFace id={id} name={task} icon={icon} selected={front} classes={classes} separator={false} closing={false} fresh={false} onFresh={() => undefined} sortRef={ref} handleRef={handleRef} onSelect={() => showTab(id)} onClose={() => askClose(id, name)} />;
 }
 
 const PIP_MIN = 140;
@@ -331,10 +324,11 @@ function FloatingDevice({ active, device, corner, width, at, offset, area, room,
 /** The main window keeps the device windows to the layout, and hears one closed, moved or resized (D57). */
 export function useDeviceWindows(): void {
   useViewsFromRust(true);
-  const { views, loaded } = useViews();
+  const { views, loaded, project } = useViews();
+  // Its project's windows: another project's close as it shows (owner, 2026-12-06).
   useEffect(() => {
-    if (loaded) window.brigadier?.deviceWindows(views.windows);
-  }, [loaded, views.windows]);
+    if (loaded) window.brigadier?.deviceWindows(views.windows.map((each) => ({ ...each, project })));
+  }, [loaded, views.windows, project]);
   useEffect(
     () =>
       window.brigadier?.onDeviceWindow((what, device, bounds) => {
