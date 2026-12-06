@@ -214,6 +214,20 @@ pub fn carry_cut(data: &Path, wid: &str, f: &Fold, turn: &str, cid: &str) -> std
     write_json(&core::session_dir(data, wid).join("worker.json"), &l)
 }
 
+/// A fix turn its limit ended, its result written, that a switch hands over to the message sent
+/// since: that message reports alone, so the hand-over carrying the fix turn on reports nothing
+/// more [D3026]. Taken out before the switch, so a crash can't leave it reporting twice.
+pub fn reported_out(data: &Path, wid: &str, turn: &str) -> std::io::Result<()> {
+    let Some(mut l) = link(data, wid) else {
+        return Ok(());
+    };
+    if !l.report.iter().any(|r| r == turn) || !path_of(data, &l.parent, wid, turn).exists() {
+        return Ok(());
+    }
+    l.report.retain(|r| r != turn);
+    write_json(&core::session_dir(data, wid).join("worker.json"), &l)
+}
+
 /// Whether a turn `wid` reports is still on its way or running, or ended with its result held
 /// for its background work, or a wake carries it on. `direct`: or one the user started in it has.
 pub fn going(data: &Path, wid: &str, l: &Link, f: &Fold, direct: bool) -> bool {

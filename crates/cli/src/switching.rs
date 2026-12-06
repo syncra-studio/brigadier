@@ -368,6 +368,11 @@ fn attempt(
     // daemon's own pass may come only after it, when the next turn has begun.
     core::rewind::ends(&spec, &core::fold(&spec.dir, true)?.fold);
     target.ms["fence"] = lap().into();
+    // The fix turn reported its limit; the message going next reports the rest, alone [D3026].
+    let fix = link.as_ref().and_then(|l| l.review["fix"].as_str());
+    if let Some(fix) = fix.filter(|_| next.is_some()) {
+        crate::workers::reported_out(data, id, fix)?;
+    }
     let told = crate::routing::told(data, &spec);
     let mut reply = switch::switch(&told, &f, &again, &call, &target, auto, &still);
     // The turn it carries on reports in place of the one cut, by the log [D2041].

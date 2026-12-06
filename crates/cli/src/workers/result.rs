@@ -30,7 +30,8 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 pub use take::{
-    carry_cut, cut_short, going, hop, reported, take, take_ask, told, unrun, went_with, with_next,
+    carry_cut, cut_short, going, hop, reported, reported_out, take, take_ask, told, unrun,
+    went_with, with_next,
 };
 pub use told::{notice as told_notice, shell as told_shell, take as told_take, take_shell};
 
