@@ -115,9 +115,13 @@ fn moves(data: &Path, row: &Value, why: &str) -> bool {
         || brigadier::wants(data, backend, why, on().as_deref())
 }
 
-/// One limit as `auto_switch` looks at it: its turn's end and the switching settings.
+/// One limit as `auto_switch` looks at it: its turn's end, the switching settings and, for a
+/// worker, whether a message waits for it: a fix turn's limit never moves it, a send past that
+/// does, as any worker's limit [D3026].
 fn key(row: &Value, settings: &Value) -> Value {
-    json!([row["finished"], settings])
+    let items = row["queue"]["items"].as_array();
+    let waits = !row["worker"].is_null() && items.is_some_and(|i| !i.is_empty());
+    json!([row["finished"], settings, waits])
 }
 
 /// Each session's latest automatic switch: its number, its key, and once it settled whether it
