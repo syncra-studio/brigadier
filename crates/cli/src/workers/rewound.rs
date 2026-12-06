@@ -26,27 +26,31 @@ pub(crate) fn begin(data: &Path, id: &str, op: &str, wids: &[String]) -> io::Res
 
 /// Whether session `id` has a cut to finish.
 pub(crate) fn pending(data: &Path, id: &str) -> bool {
-    std::fs::read_dir(core::session_dir(data, id).join(PENDING))
-        .is_ok_and(|mut d| d.next().is_some())
+    !journals(&core::session_dir(data, id)).is_empty()
 }
 
-/// A rewind's cut to finish: its op and its workers.
-pub(crate) type Due = Vec<(String, Vec<String>)>;
+/// The rewinds with a cut kept in session `dir`, by op.
+fn journals(dir: &Path) -> Vec<String> {
+    (std::fs::read_dir(dir.join(PENDING))
+        .into_iter()
+        .flatten()
+        .flatten())
+    .filter_map(|e| e.file_name().into_string().ok())
+    .filter(|n| !n.starts_with('.'))
+    .collect()
+}
 
 /// Under session `id`'s queue lock, which every rewind runs under, so none is under way here: of
-/// the cuts pending, `op`'s alone or all (`None`), those whose rewind went through. One whose
-/// rewind didn't is forgotten.
-pub(crate) fn due(data: &Path, id: &str, op: Option<&str>) -> Due {
+/// the cuts pending, `op`'s alone or all (`None`), the rewinds that went through. One whose rewind
+/// didn't is forgotten; none while a rewind cut short is still to settle, which may yet apply it.
+pub(crate) fn due(data: &Path, id: &str, op: Option<&str>) -> Vec<String> {
     let dir = core::session_dir(data, id);
+    if core::rewind::pending(&dir) {
+        return vec![];
+    }
     let ops: Vec<String> = match op {
         Some(op) => vec![op.into()],
-        None => (std::fs::read_dir(dir.join(PENDING))
-            .into_iter()
-            .flatten()
-            .flatten())
-        .filter_map(|e| e.file_name().into_string().ok())
-        .filter(|n| !n.starts_with('.'))
-        .collect(),
+        None => journals(&dir),
     };
     let Ok(f) = core::fold(&dir, true) else {
         return vec![];
@@ -54,26 +58,38 @@ pub(crate) fn due(data: &Path, id: &str, op: Option<&str>) -> Due {
     let mut due = vec![];
     for op in ops {
         let at = dir.join(PENDING).join(&op);
-        let Some(wids) = read_json::<Vec<String>>(&at) else {
-            continue;
-        };
         if f.fold.rewinds.contains(&op) {
-            due.push((op, wids));
-        } else if let Err(e) = std::fs::remove_file(&at) {
+            due.push(op);
+        } else if let Err(e) = std::fs::remove_file(&at)
+            && e.kind() != io::ErrorKind::NotFound
+        {
             eprintln!("brigadierd: rewind {id}: {e}");
         }
     }
     due
 }
 
-/// Outside every lock, as a worker's stop takes its family's: cuts off each of `due`, then
-/// forgets it, keeping any worker whose stop failed for the next try. Over again, it does nothing
-/// twice.
-pub(crate) fn finish(data: &Path, id: &str, due: Due) {
+/// Outside the queue's lock, as a worker's stop takes its family's: cuts off each rewind of `due`
+/// still pending, then forgets it, keeping any worker whose stop failed for the next try. One at
+/// a time, by a lock of its own, so two callers that found the same never both stop its workers.
+pub(crate) fn finish(data: &Path, id: &str, due: Vec<String>) {
     let dir = core::session_dir(data, id).join(PENDING);
-    for (op, wids) in due {
-        let failed = cut(data, id, &op, &wids);
+    if due.is_empty() {
+        return;
+    }
+    let one = std::fs::create_dir_all(&dir).and_then(|()| {
+        let lock = std::fs::File::create(dir.join(".lock"))?;
+        lock.lock().map(|()| lock)
+    });
+    if let Err(e) = one {
+        return eprintln!("brigadierd: rewind {id}: {e}");
+    }
+    for op in due {
         let at = dir.join(&op);
+        let Some(wids) = read_json::<Vec<String>>(&at) else {
+            continue;
+        };
+        let failed = cut(data, id, &op, &wids);
         let kept = match failed.is_empty() {
             true => std::fs::remove_file(&at),
             false => core::write_atomic(&at, json!(failed).to_string().as_bytes()),
@@ -177,8 +193,8 @@ pub(crate) fn merges(
 /// takes them back as the agent's, even where they landed between turns after the first of them
 /// to change one started. Only workers' own commits, by their reflogs, never what they rebased
 /// onto or merged in; only a path no other commit, nor a merge by an edit of its own, changed
-/// since that first one started, and one the checkout still has as the newest of their commits on
-/// the branch left it, so an edit of the user's stays theirs.
+/// since that first one started, and one the checkout still has as the commit of theirs the branch
+/// has it from left it, so an edit of the user's stays theirs.
 pub(crate) fn merged(data: &Path, id: &str, wids: &[String]) -> Landed {
     let dir = core::session_dir(data, id);
     let Ok(cwd) = core::load(data, id).map(|s| s.cwd) else {
@@ -237,8 +253,7 @@ pub(crate) fn merged(data: &Path, id: &str, wids: &[String]) -> Landed {
             mine.insert(c, paths);
         }
     }
-    // A path someone else changed since the first of them started stays as it is. The rest by
-    // the newest of their commits that changed it, as the branch has them, whoever started first.
+    // A path someone else changed since the first of them started stays as it is.
     let (mut other, mut newest) = (BTreeSet::new(), BTreeMap::new());
     let mut groups: BTreeMap<usize, Vec<&String>> = BTreeMap::new();
     for (p, by) in &touched {
@@ -246,16 +261,20 @@ pub(crate) fn merged(data: &Path, id: &str, wids: &[String]) -> Landed {
     }
     for (first, paths) in &groups {
         let range = format!("{}..HEAD", base[first]);
-        let mut args = vec!["rev-list", "--topo-order", "--full-history", &range, "--"];
+        let mut args = vec!["rev-list", "--full-history", &range, "--"];
         args.extend(paths.iter().map(|p| p.as_str()));
         let since = git(&cwd, &args).unwrap_or_default();
-        for c in since.lines() {
-            match mine.get(c) {
-                Some(changed) => (changed.iter())
-                    .filter(|p| paths.contains(p))
-                    .for_each(|p| _ = newest.entry(p.clone()).or_insert_with(|| c.to_string())),
-                None => other.extend(changed(c).into_iter().filter(|p| paths.contains(&p))),
-            }
+        for c in since.lines().filter(|c| !mine.contains_key(*c)) {
+            other.extend(changed(c).into_iter().filter(|p| paths.contains(&p)));
+        }
+    }
+    // The rest by the commit the branch has each from, as its history follows the side of a
+    // merge that kept it: one of theirs, whoever started first and whatever landed after.
+    for p in touched.keys().filter(|p| !other.contains(*p)) {
+        if let Some(c) = git(&cwd, &["log", "-1", "--format=%H", "HEAD", "--", p])
+            && mine.contains_key(&c)
+        {
+            newest.insert(p.clone(), c);
         }
     }
     // And one the checkout has otherwise than that commit left it.
