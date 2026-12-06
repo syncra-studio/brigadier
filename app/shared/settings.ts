@@ -86,6 +86,7 @@ export const CONFIGURATION_WORDS = {
     label: "Workers starting workers",
     description: "How many layers deep workers can start workers of their own. At 2, your chat’s workers can start workers, but theirs can’t. A worker on the last layer is told to do the work itself. This never limits how many workers run at once.",
     section: "Workers",
+    formerly: ["Worker depth"],
   },
   // Proposed words [D2049, D466].
   memory: {

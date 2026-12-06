@@ -22,7 +22,7 @@ import { STORAGE_ROWS, StoragePage } from "./storage";
  */
 
 /** A row search finds; `section` is the part of the page it sits in. */
-export type SettingsRowCopy = { readonly label: string; readonly description?: string; readonly section?: string };
+export type SettingsRowCopy = { readonly label: string; readonly description?: string; readonly section?: string; /** Its old names, still found by search. */ readonly formerly?: readonly string[] };
 
 /** A group of the nav; "end" is the last, untitled. */
 type SettingsGroup = "Personal" | "Agents" | "Browser" | "end";
@@ -81,6 +81,6 @@ export function searchSettings(query: string): SettingsSearchResult[] {
   const matches = (text: string) => words.every((word) => text.toLowerCase().includes(word));
   return [
     ...SETTINGS_PAGES.filter((page) => matches([page.label, ...(page.formerly ?? [])].join(" "))).map((page) => ({ page, row: null })),
-    ...SETTINGS_PAGES.flatMap((page) => page.rows.filter((row) => matches(`${row.label} ${row.description ?? ""} ${row.section ?? ""}`)).map((row) => ({ page, row }))),
+    ...SETTINGS_PAGES.flatMap((page) => page.rows.filter((row) => matches(`${row.label} ${row.description ?? ""} ${row.section ?? ""} ${row.formerly?.join(" ") ?? ""}`)).map((row) => ({ page, row }))),
   ];
 }
