@@ -95,6 +95,21 @@ pub(crate) fn frees(
         .max()
 }
 
+/// Whether a reading says `account`'s limit hit at `since` has reset for `model`, with no full
+/// window kept to say when: each of the model's windows read since has room, and one began since.
+/// Use only rises inside a window, so whichever ran out has renewed: the reading's word, not a
+/// guess [D74, D182].
+pub(crate) fn renewed(data: &Path, agent: &str, account: &str, model: &str, since: u64) -> bool {
+    let windows: Vec<_> = (of(data, agent, account).into_iter())
+        .filter(|w| (w.models.as_ref()).is_none_or(|m| m.iter().any(|x| x == model)))
+        .collect();
+    let room = |w: &Window| w.at > since && w.used.is_some_and(|u| u < 100);
+    let begun = |w: &Window| {
+        (w.resets.zip(w.minutes)).is_some_and(|(r, m)| r.saturating_sub(m * 60_000) > since)
+    };
+    !windows.is_empty() && windows.iter().all(room) && windows.iter().any(begun)
+}
+
 /// Whether an account's last check found work can run on it (`accounts::usable`); None before.
 pub(crate) fn usable(data: &Path, agent: &str, account: &str) -> Option<bool> {
     load(data)[key(agent, account)]["usable"].as_bool()

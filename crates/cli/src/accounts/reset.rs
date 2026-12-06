@@ -50,7 +50,7 @@ pub(crate) fn ask(data: &Path, id: &str) -> io::Result<()> {
 }
 
 /// A limit its CLI gave no time for (a 429 with no reset): its account's usage read, and the reset
-/// its latest reading gives, or now where it shows room, noted in the log, unless the log moved
+/// its latest reading gives, or now where it shows room past it, noted in the log, unless the log moved
 /// meanwhile; none read, none noted, never a guess [D74, D182]. Outside the fence: the read takes
 /// a few seconds. A worker's too: its queue's drain goes by that note, as a chat's carry-on does.
 fn probe(data: &Path, id: &str, spec: &Spec) -> io::Result<()> {
@@ -92,6 +92,8 @@ fn probe(data: &Path, id: &str, spec: &Spec) -> io::Result<()> {
     let server = (f.limit.as_deref()).is_some_and(|l| l.contains("not your usage limit"));
     let room =
         server && !windows.is_empty() && (windows.iter()).all(|w| w.used.is_some_and(|u| u < 100));
+    // Or with no word from the CLI, a reading since the limit with room on a window renewed since.
+    let room = room || crate::usage::renewed(data, b, &account, &model, f.finished);
     // A fresh reading still full with no reset says the one kept from before didn't free it.
     let full = (windows.iter()).any(|w| w.used.is_some_and(|u| u >= 100) && w.resets.is_none());
     let before = before.filter(|_| !full);
