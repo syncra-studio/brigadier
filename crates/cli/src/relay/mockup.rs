@@ -322,11 +322,13 @@ fn ready(data: &Path, me: &str, m: &mut Mockup, round: usize, again: bool) {
     } else {
         "Pick one to build for real"
     };
+    let next = round + 1;
     let what = format!(
-        "{ask}, or open {title} to pin notes and send them for round {}.",
-        round + 1
+        "{ask}, or say what to change for round {next}: here, or as notes pinned in {title}."
     );
-    let item = json!({"text": what, "options": options, "multiSelect": false});
+    // `field`: open from the start, its words notes on the whole round, as the tab's Send.
+    let item = json!({"text": what, "options": options, "multiSelect": false,
+        "field": format!("Or say what's wrong, and round {next} is drawn from it")});
     // `mockup`: the card opens its tab, and shows each variant's picture as it is now.
     let request = json!({"id": id, "title": format!("{title} · round {round} is ready"), "items": [item], "held": true,
         "mockup": {"worker": me, "round": round, "title": title}});

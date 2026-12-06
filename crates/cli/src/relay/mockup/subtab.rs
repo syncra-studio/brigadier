@@ -2,7 +2,7 @@
 //! seen, a variant dismissed with its ✕ (its worker stops drawing it or removes it), and End
 //! mockup from the tab's menu, which stops its worker. And notes on the pick, after Use.
 
-use super::tab::{message, none, parts, settle_cards};
+use super::tab::{message, none, parts};
 use super::*;
 use brigadier_core::mockup::{Mockup, Role, Shown, State};
 
@@ -83,6 +83,12 @@ pub(crate) fn end(data: &Path, wid: &str) -> io::Result<Value> {
         let rounds = m.rounds.len();
         settle_cards(&mut m, rounds, "Ended");
         save(data, &mut m)?;
+        // Its lead hears it with its next input, so the user's next words aren't taken as notes.
+        let text = format!(
+            "[mockup] The user ended the mockup {} ({wid}): nothing more goes to it, so no `brigadier mockup --note` or `--use` on it. What the user asks next is a request to you.",
+            m.title
+        );
+        let _ = workers::told_notice(data, &m.lead, wid, "mockup-ended", &text);
     }
     if let Some(l) = workers::link(data, wid) {
         let args = ["workers", &l.parent, "stop", wid].map(String::from);

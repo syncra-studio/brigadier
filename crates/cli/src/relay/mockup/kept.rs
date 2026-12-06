@@ -324,3 +324,13 @@ impl Watch {
         Some(shown_in(data, id, opened))
     }
 }
+
+/// The lead's cards on this mockup's rounds, up to `rounds`, stop asking, answered by `how`.
+/// Kept on the record till its lead's host takes them, sent with the save that follows.
+pub(crate) fn settle_cards(m: &mut Mockup, rounds: usize, how: &str) {
+    let wid = m.worker.clone().unwrap_or_default();
+    for round in 1..=rounds {
+        let card = format!("{}{wid}-{round}", PICK);
+        (m.unsent).push(json!({"event": "mockup", "phase": "answered", "id": card, "choice": how}));
+    }
+}
