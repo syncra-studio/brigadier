@@ -72,7 +72,7 @@ function hostOf(id: string): string {
 }
 
 /** A page longer than main's browserPick.ts takes. */
-const CUT = "The page is too long to take whole: this is its top 16,384 pixels.";
+const CUT = "The page is too long to take whole: this is its top 8,000 pixels.";
 
 /** A screenshot of what shows, or of the whole page, into the chat as an image, or copied. */
 export async function screenshot(id: string, whole: boolean, copy: boolean): Promise<void> {
