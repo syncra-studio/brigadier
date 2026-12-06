@@ -126,7 +126,7 @@ export function ProjectMenuItems({ project, chats }: { project: Project; chats: 
         Archive chats
       </DropdownMenuItem>
       <DropdownMenuSeparator />
-      <DropdownMenuItem onClick={() => openRemoveProject(project.id)}>
+      <DropdownMenuItem variant="destructive" onClick={() => openRemoveProject(project.id)}>
         <X />
         Remove
       </DropdownMenuItem>
