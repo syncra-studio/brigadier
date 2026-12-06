@@ -28,20 +28,23 @@ fn past_limit(worker: bool, state: &str, resets: Option<u64>) -> bool {
     let now = brigadier_frames::log::now_ms();
     worker
         && matches!(state, "limited" | "waiting_answer")
-        && resets.is_some_and(|r| r + core::reset::waits().0 <= now)
+        && resets.is_some_and(|r| r.saturating_add(core::reset::waits().0) <= now)
 }
 
 /// A worker at its limit given no reset time, a message waiting to go: its account's usage asked
 /// for one every few minutes, as a chat's is (the daemon's `reset.rs`); the note a reading leaves
 /// lets it go by `past_limit`, never a guess [D74, D182]. `finished`: its row's, so a later limit
-/// is asked at once.
+/// is asked at once. One ask at a time each, as a check can take a while.
 fn ask(data: &Path, id: &str, finished: &Value) {
     static ASKED: std::sync::Mutex<BTreeMap<String, (Value, u64)>> =
         std::sync::Mutex::new(BTreeMap::new());
+    static GOING: std::sync::Mutex<std::collections::BTreeSet<String>> =
+        std::sync::Mutex::new(std::collections::BTreeSet::new());
     let now = brigadier_frames::log::now_ms();
     let mut asked = ASKED.lock().unwrap();
-    if (asked.get(id))
-        .is_some_and(|(at, when)| at == finished && now < when + core::reset::waits().1)
+    let again = |when: u64| when.saturating_add(core::reset::waits().1);
+    if (asked.get(id)).is_some_and(|(at, when)| at == finished && now < again(*when))
+        || !GOING.lock().unwrap().insert(id.into())
     {
         return;
     }
@@ -51,6 +54,7 @@ fn ask(data: &Path, id: &str, finished: &Value) {
         if let Err(e) = crate::accounts::reset::ask(&data, &id) {
             eprintln!("brigadierd: queue {id}: limit: {e}");
         }
+        GOING.lock().unwrap().remove(&id);
     });
 }
 

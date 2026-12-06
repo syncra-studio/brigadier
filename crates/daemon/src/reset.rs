@@ -25,7 +25,7 @@ pub fn at_reset(data: &Path, rows: &BTreeMap<String, Value>) {
         let limited = r["state"] == "limited";
         if limited && r["reset"]["held"] == "unknown" {
             let fresh = (asked.get(id))
-                .is_none_or(|(at, when)| *at != r["finished"] || now >= when + again);
+                .is_none_or(|(at, when)| *at != r["finished"] || now >= when.saturating_add(again));
             if fresh {
                 asked.insert(id.clone(), (r["finished"].clone(), now));
             }

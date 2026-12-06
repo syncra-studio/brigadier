@@ -47,7 +47,7 @@ pub fn reset_due(f: &Fold, accepted: impl FnOnce(&Value) -> bool) -> Option<Valu
     }
     let ended = last["ts"].as_u64().unwrap_or(0);
     Some(
-        json!({"cid": format!("lr{ended}"), "due": resets.max(ended) + waits().0,
+        json!({"cid": format!("lr{ended}"), "due": resets.max(ended).saturating_add(waits().0),
         "of": last["cid"].as_str().or(last["id"].as_str()), "backend": last["backend"]}),
     )
 }
