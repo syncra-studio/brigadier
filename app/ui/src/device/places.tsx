@@ -17,7 +17,7 @@ import { SENSORS } from "../shell/tab-bar";
 import { SLIDE } from "../shell/tab-group";
 import { DEVICE_WORDS as W, type Listed, type Platform } from "../../../shared/device";
 import { bootOnShow, DeviceView } from "./live";
-import { MAC, MenusShown, SURFACE, Unbooted } from "./menus";
+import { MAC, KEEP, MenusShown, SURFACE, Unbooted } from "./menus";
 import {
   closeTab,
   windowClosed,
@@ -93,10 +93,14 @@ export function DevicesPanel({ active }: { active: boolean }) {
   }, [unknown, views.tabs.length, list]);
   const front = views.active && views.tabs.includes(views.active) ? views.active : views.tabs[0];
   const strip = useRef<HTMLDivElement>(null);
-  // The front tab in sight, as the main tabs keep theirs (a new device's tab opens at the end).
+  // The front tab in sight, as the main tabs keep theirs (a new device's tab opens at the end), and again as a tab's
+  // title grows with its holder's task.
   useEffect(() => {
-    strip.current?.querySelector(`[data-tab-id="${CSS.escape(front ?? "")}"]`)?.scrollIntoView({ block: "nearest", inline: "nearest" });
-  }, [front]);
+    const show = () => strip.current?.querySelector(`[data-tab-id="${CSS.escape(front ?? "")}"]`)?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    const sizes = new ResizeObserver(show);
+    for (const tab of strip.current?.children ?? []) sizes.observe(tab);
+    return () => sizes.disconnect();
+  }, [front, views.tabs]);
   const unopened = devices.filter((each) => !views.tabs.includes(each.id) && !views.pips.some((pip) => pip.device === each.id));
   const [booted, resting] = [unopened.filter((each) => each.booted), unopened.filter((each) => !each.booted)];
   // A new device opens here and boots as it shows, as the picker's Add does; with none yet, this is the only Add.
@@ -142,7 +146,7 @@ export function DevicesPanel({ active }: { active: boolean }) {
               <Plus />
             </DropdownMenuTrigger>
             {/* Its end under "+", never flipped: "+" sits at the panel's end once tabs fill the row. */}
-            <DropdownMenuContent align="end" collisionAvoidance={{ align: "shift" }} className={cx("min-w-60", SURFACE)}>
+            <DropdownMenuContent align="end" collisionAvoidance={KEEP} className={cx("min-w-60", SURFACE)}>
               {unopened.length === 0 && devices.length > 0 && <DropdownMenuLabel>{W.noMore}</DropdownMenuLabel>}
               {/* As the picker: booted ones listed, the rest a submenu per kind (D117). */}
               {booted.length > 0 && <DropdownMenuLabel>{W.booted}</DropdownMenuLabel>}

@@ -78,8 +78,8 @@ export function OpenIn({ place, on, className }: { place: Place; on: DeviceActio
   );
 }
 
-// Each menu under its trigger, at the side it opens from, shifted only as far as the window needs (never flipped).
-const KEEP = { align: "shift" } as const;
+// Each menu under its trigger, at the side it opens from, shifted only as far as the window needs (never flipped, nor beside it; a tall list scrolls).
+export const KEEP = { align: "shift", fallbackAxisSide: "none" } as const;
 const MENU_TRIGGER = "rounded-control px-2 py-1 outline-none hover:bg-fill data-popup-open:bg-fill";
 const item = (title: string, onClick?: () => void, keys?: string) => (
   <DropdownMenuItem onClick={onClick}>

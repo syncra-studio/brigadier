@@ -136,12 +136,12 @@ export function DeviceView({ owner, id, place = "tab", active = true, grip, onEx
     ask({ op: "sim_shape", device: device.id }, (reply) => reply.ok && setShape(reply.shape));
   }, [daemon, device?.id, device?.booted]);
   const watching = Boolean(daemon && active && shownPage && device?.booted && !held && !elsewhere);
-  // Who drives it now (D75): a watch hears it live, under `live:`; any view's last device list says it too.
+  // Who drives it now (D75): a watch hears it live, under `live:`; any view's last device list says it too, till a watch hears it let go.
   const agent = watching && (state.kind === "live" || state.kind === "paused") ? (state.driver ?? null) : null;
   const driven = useHeld(device?.id);
   useEffect(() => {
     if (!device) return;
-    setHolder(`live:${device.id}`, agent);
+    setHolder(`live:${device.id}`, agent), agent === null && watching && state.kind === "live" && setHolder(device.id, null);
     return () => setHolder(`live:${device.id}`, null);
   }, [device?.id, agent]);
   useEffect(() => {
