@@ -127,7 +127,8 @@ fn behind(l: &Limit, w: &Window, now: u64) -> bool {
 
 /// Keeps a sample read at `at`: each window replaces the one of its name unless that one is newer
 /// or the sample is `behind` it, and a check's whole list all but those; `who` (signed in, email,
-/// usable) where a check said it. One writer at a time, across processes.
+/// usable) where a check said it; the windows of each entry on the same login too. One writer at a
+/// time, across processes.
 fn record(
     data: &Path,
     agent: &str,
@@ -165,42 +166,69 @@ fn record(
         entry["usable_at"] = at.into();
     }
     if let Some(limits) = limits {
-        let mut kept = windows(entry);
         let whole = who.is_some();
-        let now = now_ms();
-        kept.retain_mut(|w| {
-            let named = limits.iter().find(|l| l.name == w.name);
-            if w.at > at {
-                return true;
-            }
-            match named {
-                None => !whole,
-                // Kept over a check's older reading, it still meters the models that check lists now.
-                Some(l) if !other && behind(l, w, now) => {
-                    if whole {
-                        w.models = l.models.clone();
-                    }
-                    true
-                }
-                Some(_) => false,
-            }
-        });
-        let fresh: Vec<&Limit> = (limits.iter())
-            .filter(|l| !kept.iter().any(|w| w.name == l.name))
+        merge(entry, limits, at, whole, other);
+        // One login under two homes reads as one: its twins take the same sample.
+        let ids = accounts::accounts_of(&accounts::load(data), agent);
+        let twins: Vec<String> = (ids.into_iter().map(|(id, _)| id))
+            .filter(|id| id != account && same_login(&v, agent, id, account))
             .collect();
-        kept.extend(fresh.into_iter().map(|l| Window {
-            name: l.name.clone(),
-            minutes: l.minutes,
-            models: l.models.clone(),
-            used: Some(l.used),
-            resets: l.resets,
-            at,
-        }));
-        // The shortest window first, one that meters some models after the one for all.
-        kept.sort_by_key(|w| (w.minutes.unwrap_or(u64::MAX), w.models.is_some()));
-        entry["windows"] = json!(kept);
+        for id in twins {
+            // Never emptied by what one home's cache lacks: it only gains windows.
+            merge(&mut v[key(agent, &id)], limits, at, false, false);
+        }
     }
     core::write_atomic(&data.join("usage.json"), v.to_string().as_bytes())
+}
+
+/// Whether two entries of an agent are one login under two homes (the computer's login also
+/// added here, a profile linked twice): signed in to the same email and organisation, so they
+/// share one usage and one limit.
+pub(crate) fn same_login(v: &Value, agent: &str, x: &str, y: &str) -> bool {
+    let who = |id: &str| {
+        let e = &v[key(agent, id)];
+        let email = e["email"].as_str().filter(|_| e["signed_in"] == true)?;
+        Some((email.to_lowercase(), e["check"]["org"].clone()))
+    };
+    x == y || who(x).is_some_and(|w| who(y) == Some(w))
+}
+
+/// Merges a sample read at `at` into one entry's windows by `record`'s rule; `other`: the entry
+/// was another login's until this check.
+fn merge(entry: &mut Value, limits: &[Limit], at: u64, whole: bool, other: bool) {
+    let mut kept = windows(entry);
+    let now = now_ms();
+    kept.retain_mut(|w| {
+        let named = limits.iter().find(|l| l.name == w.name);
+        if w.at > at {
+            return true;
+        }
+        match named {
+            None => !whole,
+            // Kept over a check's older reading, it still meters the models that check lists now.
+            Some(l) if !other && behind(l, w, now) => {
+                if whole {
+                    w.models = l.models.clone();
+                }
+                true
+            }
+            Some(_) => false,
+        }
+    });
+    let fresh: Vec<&Limit> = (limits.iter())
+        .filter(|l| !kept.iter().any(|w| w.name == l.name))
+        .collect();
+    kept.extend(fresh.into_iter().map(|l| Window {
+        name: l.name.clone(),
+        minutes: l.minutes,
+        models: l.models.clone(),
+        used: Some(l.used),
+        resets: l.resets,
+        at,
+    }));
+    // The shortest window first, one that meters some models after the one for all.
+    kept.sort_by_key(|w| (w.minutes.unwrap_or(u64::MAX), w.models.is_some()));
+    entry["windows"] = json!(kept);
 }
 
 /// Under `usage.lock`, which every write of usage.json takes, across processes.

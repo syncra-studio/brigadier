@@ -197,8 +197,14 @@ fn attempt(
             let until = (f.resets)
                 .or_else(|| crate::usage::frees(data, b, &cur, &model, log::now_ms()))
                 .unwrap_or(log::now_ms() + SKIP_MS);
-            v["limited"][format!("{b}/{cur}")] = until.into();
-            v["limited_at"][format!("{b}/{cur}")] = log::now_ms().into();
+            // The same login under another home is at the same limit.
+            let u = crate::usage::load(data);
+            for (id, _) in accounts_of(&v, b) {
+                if crate::usage::same_login(&u, b, &id, &cur) {
+                    v["limited"][format!("{b}/{id}")] = until.into();
+                    v["limited_at"][format!("{b}/{id}")] = log::now_ms().into();
+                }
+            }
             save(data, &v)?;
         }
         v
@@ -246,7 +252,8 @@ fn attempt(
             }
         }
     } else if let Some(pick) = pick {
-        if (pick == cur && !left) || !accounts_of(&v, b).iter().any(|(x, _)| x == pick) {
+        let same = crate::usage::same_login(&crate::usage::load(data), b, pick, &cur);
+        if (same && !left) || !accounts_of(&v, b).iter().any(|(x, _)| x == pick) {
             return Ok(
                 json!({"ok": false, "error": "bad_account", "message": "Pick another account of this agent."}),
             );
@@ -400,8 +407,8 @@ fn fenced(
 /// it runs under full. Asked again after its check, whose read is the newest.
 type Room<'a> = dyn FnMut(&dyn Adapter, &str, &str) -> bool + 'a;
 
-/// The next account of the same agent, in order, that isn't the current one, has room for
-/// `model`, and is signed in with a kind its home keeps apart (proposed).
+/// The next account of the same agent, in order, that isn't on the current one's login, has room
+/// for `model`, and is signed in with a kind its home keeps apart (proposed).
 fn pick_account(
     data: &Path,
     v: &Value,
@@ -411,10 +418,11 @@ fn pick_account(
     model: &str,
     room: &mut Room,
 ) -> Option<String> {
+    let u = crate::usage::load(data);
     accounts_of(v, a.name())
         .into_iter()
         .map(|(id, _)| id)
-        .filter(|id| id != cur)
+        .filter(|id| !crate::usage::same_login(&u, a.name(), id, cur))
         .find(|id| {
             room(a, id, model) && {
                 let c = check(a, data, id, cwd);
