@@ -34,12 +34,12 @@ import { NoticeRow, useDown, useNotices } from "../compose/Live";
 import type { Mac } from "../../modules/link";
 import type { Status } from "../macs/Macs";
 import { HOME_WORDS } from "../../../app/shared/words";
-import { savedWorkIn, type WorkIn, WORK_IN_WORDS, workInChange } from "../../../app/shared/projects";
+import { savedWorkIn, type WorkIn, WORK_IN_WORDS, workInPick } from "../../../app/shared/projects";
 import { Link, lostReply, st as cs, Tile } from "../compose/parts";
 import { spliceAt, useMic } from "../compose/Mic";
 import { filled, Pill } from "../compose/Pill";
 import { canned, forMac, newId, pasteClipboard, type Picked, startDelivery } from "../compose/state";
-import { computers, lists } from "../mac/mac";
+import { computers, lists, showProject } from "../mac/mac";
 import { color, fontWeight, opacity, space, spacing, text, touch, tracking } from "../theme";
 import { useStartAgent } from "./agent";
 
@@ -216,17 +216,28 @@ export function Start({ project, folder, name, onStarted, onProject, paired, onC
   // Work in, as the desktop's pill: a new worktree off a base, the project's checkout, or one of its worktrees.
   // The project's saved one first (an existing worktree that's gone: a new one); a pick here is saved as its own.
   const [picked, setPicked] = useState<{ workIn: WorkIn; worktree: string | null } | null>(null);
-  const { workIn, worktree } = picked ?? savedWorkIn(projects.find((each) => each.id === project), repo?.worktrees);
+  const record = projects.find((each) => each.id === project);
+  const { workIn, worktree } = picked ?? savedWorkIn(record, repo?.worktrees);
+  // Existing worktree with none to work in waits for one, never saved without it; a save signed as Settings' are,
+  // and refused, the saved one shows again.
   const savePlace = (next: WorkIn, path?: string) => {
-    setPicked({ workIn: next, worktree: path ?? worktree });
-    const { arg } = workInChange(next, path);
-    if (project) void run(["projects", "set", project, "--work-in", arg]).then((reply) => !reply.ok && setError(`Couldn't save where this project's chats work: ${failure(reply)}`));
+    const pick = workInPick(record, repo?.worktrees, next, path);
+    const mine = { workIn: next, worktree: pick?.worktree ?? null };
+    setPicked(mine);
+    if (!pick || !project) return;
+    const pk = macNow();
+    void signed(["projects", "set", project, "--work-in", pick.arg]).then((reply) => {
+      if (reply.ok) return showProject(pk, project, { work_in: reply.project.work_in, work_in_worktree: reply.project.work_in_worktree });
+      setPicked((now) => (now === mine ? null : now));
+      setError(`Couldn't save where this project's chats work: ${failure(reply)}`);
+    });
   };
   const PLACES = Object.keys(WORK_IN_WORDS) as WorkIn[];
   const WORK_IN = PLACES.map((each) => WORK_IN_WORDS[each]);
   const pickWorkIn = () =>
     picker({ title: "Work in", options: WORK_IN, selected: PLACES.indexOf(workIn) }).then((at) => at !== null && savePlace(PLACES[at]!));
-  const others = (repo?.worktrees ?? []).filter((each) => each.path !== repo?.worktrees[0]?.path);
+  // Rust's list already leaves out the project's own checkout.
+  const others = repo?.worktrees ?? [];
   const pickWorktree = () =>
     picker({ title: "Worktree", options: others.map((each) => each.branch ?? each.path.split("/").pop()!), selected: others.findIndex((each) => each.path === worktree), Icon: Branch }).then((at) => at !== null && others[at] && savePlace("existing", others[at].path));
   // The agent's levels for the model, the one a start there runs at, and held; a pick only goes when it differs.
@@ -306,7 +317,8 @@ export function Start({ project, folder, name, onStarted, onProject, paired, onC
   // With no connection a chat starts from what the phone holds: a project's new or existing worktree needs the computer's branches.
   const waits = !connected && project && workIn !== "local" ? COMPOSER_WORDS.reconnecting : accountBlocked ?? (groups && !choice ? HOME_WORDS.pickModel : uploading ? COMPOSER_WORDS.uploading : project && workIn === "existing" && !worktree ? "Pick a worktree first" : undefined);
   const off = blank || !choice || waits !== undefined;
-  const branch = workIn === "local" ? (repo?.current ?? "No branch") : workIn === "existing" ? (others.find((each) => each.path === worktree)?.branch ?? "Pick a worktree") : (base ?? repo?.current ?? HOME_WORDS.pickBranch);
+  const inside = others.find((each) => each.path === worktree);
+  const branch = workIn === "local" ? (repo?.current ?? "No branch") : workIn === "existing" ? (inside ? (inside.branch ?? inside.path.split("/").pop()!) : "Pick a worktree") : (base ?? repo?.current ?? HOME_WORDS.pickBranch);
   // Dictated words go in at the caret, spaced off what's around them [D163]; ↑ while dictating starts the chat with them.
   const dictated = (said: string) => {
     const { next, caret: after } = spliceAt(words$.current, Math.min(caret.current, words$.current.length), said);

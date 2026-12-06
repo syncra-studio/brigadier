@@ -57,6 +57,8 @@ export type HomeDraft = {
   focus: number;
   /** A chat's "New chat in this worktree": this draft only works in that worktree, the project's saved place untouched [D152]. */
   once?: { project: string; worktree: string; name: string };
+  /** Existing worktree picked here with none to work in yet, for that project: shown till one is, never saved without one. */
+  existing?: string;
   /** A PR's review chat not started yet, on the Pull Requests page: its ref [D162]. */
   review?: string;
 };

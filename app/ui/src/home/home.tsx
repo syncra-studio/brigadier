@@ -13,7 +13,7 @@ import { WorkHeader, WorkingLine } from "../components/thread/work";
 import { threadSource, useDaemon } from "../daemon";
 import { errorText, run, useAgents, useProfile } from "../onboarding/api";
 import { setProject, useProjects } from "../projects/projects";
-import { savedWorkIn, type WorkIn, workInChange } from "../../../shared/projects";
+import { savedWorkIn, type WorkIn, workInPick } from "../../../shared/projects";
 import { showToast } from "../components/toast";
 import { openAddProject } from "../projects/store";
 import { daemonRun } from "../session/composer";
@@ -75,7 +75,8 @@ export function HomeDraft() {
   const repo = useRepo(id, Boolean(daemon));
   // The project's saved place, Existing worktree's gone from it once read: New worktree.
   const saved = savedWorkIn(project, repo.info?.worktrees);
-  const workIn = draft.review ? (id && held(id) ? "worktree" : "local") : project?.kind === "folder" ? "worktree" : once ? "existing" : saved.workIn;
+  const waiting = !once && id !== undefined && draft.existing === id;
+  const workIn = draft.review ? (id && held(id) ? "worktree" : "local") : project?.kind === "folder" ? "worktree" : once || waiting ? "existing" : saved.workIn;
   const trusted = savedProjects?.find((each) => each.id === id)?.trusted;
   const globalPicks = (accounts ?? []).map((agent) => [agent.name, agent.accounts?.use]);
   const listKey = JSON.stringify([id, trusted, project?.default_agent, project?.default_account, draft.accounts, globalPicks]);
@@ -84,13 +85,14 @@ export function HomeDraft() {
   // A pick the repository no longer has falls back; until it's read, the pick stands.
   const base = known(spot?.base, repo.info?.branches, (each) => each === spot?.base);
   // A session's own worktree isn't one Home offers, so its one-off is taken as it is [D152].
-  const worktree = once?.worktree ?? saved.worktree;
+  const worktree = once?.worktree ?? (waiting ? null : saved.worktree);
   /** A place picked here is the project's own from now on, shown at once [D30]. */
   const saveWorkIn = (next: WorkIn, path?: string) => {
-    setHomeDraft({ once: undefined });
     if (!project) return;
-    const { change, arg } = workInChange(next, path);
-    setProject(project, change, ["--work-in", arg]).catch((cause) => showToast(`Couldn't save where ${project.name}'s chats work: ${errorText(cause)}`, { tone: "error" }));
+    const pick = workInPick(project, repo.info?.worktrees, next, path);
+    setHomeDraft({ once: undefined, existing: pick ? undefined : project.id });
+    if (!pick) return;
+    setProject(project, pick.change, ["--work-in", pick.arg]).catch((cause) => showToast(`Couldn't save where ${project.name}'s chats work: ${errorText(cause)}`, { tone: "error" }));
   };
   const groups = listed?.key === listKey ? listed.groups : null;
   // Each agent's group is fresh once its own check returns [D201]; one not listed (turned off) has none to wait for.

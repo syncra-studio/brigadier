@@ -51,7 +51,7 @@ pub fn set(data: &Path, id: &str, args: &[String]) -> io::Result<Value> {
         github_account: flag(args, "--github-account")
             .map(|v| Some(v.to_string()).filter(|v| !v.is_empty())),
         default_agent,
-        // `worktree|local|existing[:PATH]`: where a new chat here works.
+        // `worktree|local|existing:PATH`: where a new chat here works.
         work_in: flag(args, "--work-in").map(|v| match v.split_once(':') {
             Some((place, path)) => (place.to_string(), Some(path.to_string())),
             None => (v.to_string(), None),

@@ -118,6 +118,14 @@ fn ready(data: &Path, args: &[String], warmed: bool) -> io::Result<Result<(Spec,
     if project.as_ref().is_some_and(|p| p.removing) {
         return Err(io::Error::other("This project is being removed."));
     }
+    // A worktree gone since it was picked (or saved as the project's) is said, never worked in.
+    if let Some(dir) = flag(args, "--cwd").filter(|_| project.is_some() && has(args, "--local"))
+        && !Path::new(dir).is_dir()
+    {
+        return Err(io::Error::other(format!(
+            "The worktree {dir} is gone. Pick another place to work in."
+        )));
+    }
     let backend = models::start_backend(args, project.as_ref());
     let account = models::start_account(args, project.as_ref(), backend);
     if adapters::get(backend).is_none() {

@@ -86,18 +86,25 @@ export const AUTOMATIC_AGENT = { value: INHERIT_ACCOUNT, label: "Automatic", hin
 export type WorkIn = "worktree" | "local" | "existing";
 export const WORK_IN_WORDS: Record<WorkIn, string> = { worktree: "New worktree", local: "Local checkout", existing: "Existing worktree" };
 
-/**
- * A project's saved Work in, preselected for a new chat there: Existing worktree in the one it remembers, or New worktree
- * once `worktrees` (the project's, when read) no longer has it.
- */
-export function savedWorkIn(project: Pick<Project, "work_in" | "work_in_worktree"> | null | undefined, worktrees?: readonly { path: string }[]): { workIn: WorkIn; worktree: string | null } {
-  const worktree = project?.work_in === "existing" ? (project.work_in_worktree ?? null) : null;
-  if (worktree && worktrees && !worktrees.some((each) => each.path === worktree)) return { workIn: "worktree", worktree: null };
-  return { workIn: project?.work_in ?? "worktree", worktree };
+type Listed = readonly { path: string }[] | undefined;
+type Saved = Pick<Project, "work_in" | "work_in_worktree"> | null | undefined;
+// A worktree the project still lists; until its list is read, the saved one stands.
+const listed = (path: string | null | undefined, worktrees: Listed) => (path && (!worktrees || worktrees.some((each) => each.path === path)) ? path : null);
+
+/** A project's saved Work in, preselected for a new chat there: Existing worktree in the one it remembers, or New worktree once that's gone. */
+export function savedWorkIn(project: Saved, worktrees?: Listed): { workIn: WorkIn; worktree: string | null } {
+  if (project?.work_in !== "existing") return { workIn: project?.work_in ?? "worktree", worktree: null };
+  const worktree = listed(project.work_in_worktree, worktrees);
+  return worktree ? { workIn: "existing", worktree } : { workIn: "worktree", worktree: null };
 }
 
-/** `projects set --work-in`'s value, with the change it shows at once; `worktree` only with Existing worktree. */
-export function workInChange(workIn: WorkIn, worktree?: string): { change: Partial<Project>; arg: string } {
+/**
+ * A Work in pick to save (`projects set --work-in`), with the change it shows at once. Existing worktree goes with `path`,
+ * else the one remembered while it's listed; with neither it's null: the pick waits for a worktree, never saved without one.
+ */
+export function workInPick(project: Saved, worktrees: Listed, workIn: WorkIn, path?: string): { change: Partial<Project>; arg: string; worktree: string | null } | null {
+  const worktree = workIn === "existing" ? (path ?? listed(project?.work_in_worktree, worktrees)) : null;
+  if (workIn === "existing" && !worktree) return null;
   // The worktree picked stays saved through another place, for when Existing worktree comes back.
-  return { change: { work_in: workIn === "worktree" ? null : workIn, ...(worktree && { work_in_worktree: worktree }) }, arg: worktree ? `existing:${worktree}` : workIn };
+  return { change: { work_in: workIn === "worktree" ? null : workIn, ...(worktree && { work_in_worktree: worktree }) }, arg: worktree ? `existing:${worktree}` : workIn, worktree };
 }
