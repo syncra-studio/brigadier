@@ -1,0 +1,201 @@
+import { useEffect, useRef, useState, type PointerEvent, type ReactNode, type RefObject } from "react";
+
+import { cx } from "../components/cx";
+import { isPointAttachment } from "../components/composer/attachments";
+import { showToast } from "../components/toast";
+import { ask } from "../daemon";
+import { attachDevicePoint, usePointTiles } from "../session/files";
+import { HOME_DRAFT } from "../session/draft";
+import { sizeOf, type Picture } from "./picture";
+
+type Rect = { x: number; y: number; w: number; h: number };
+type Point = { x: number; y: number };
+type Element = { role: string; label: string; id: string; frame: [number, number, number, number] };
+type Snapshot = { size: [number, number]; elements: Element[] };
+type Pin = { id: string; device: string; turn: number; rect: Rect };
+
+const clamp = (value: number) => Math.max(0, Math.min(1, value));
+const rect = (x: number, y: number, w: number, h: number): Rect => {
+  const left = clamp(x);
+  const top = clamp(y);
+  return { x: left, y: top, w: clamp(x + w) - left, h: clamp(y + h) - top };
+};
+const between = (a: Point, b: Point) => rect(Math.min(a.x, b.x), Math.min(a.y, b.y), Math.abs(b.x - a.x), Math.abs(b.y - a.y));
+const area = (r: Rect) => r.w * r.h;
+const wordsOf = (el: Element) => el.label ? `${el.role} “${el.label}”` : el.role;
+const sizeLabel = (r: Rect, [w, h]: [number, number]) => `${Math.round(r.w * w)}×${Math.round(r.h * h)}`;
+
+function Outline({ r, className, children }: { r: Rect; className: string; children?: ReactNode }) {
+  return (
+    <div className={cx("device-point-rect pointer-events-none absolute rounded-xs", className)} data-x={r.x * 100} data-y={r.y * 100} data-w={r.w * 100} data-h={r.h * 100}>
+      {children}
+    </div>
+  );
+}
+
+/** Crop the frame at release, using the same quarter turn as the video. The touch canvas has no pixels. */
+function crop(picture: Picture, turn: number, r: Rect, name: string): File | undefined {
+  const { w, h } = sizeOf(picture);
+  const [width, height] = turn % 2 ? [h, w] : [w, h];
+  const padded = rect(r.x - 8 / width, r.y - 8 / height, r.w + 16 / width, r.h + 16 / height);
+  const out = document.createElement("canvas");
+  const scale = Math.min(1, 640 / Math.max(padded.w * width, padded.h * height));
+  out.width = Math.max(1, Math.round(padded.w * width * scale));
+  out.height = Math.max(1, Math.round(padded.h * height * scale));
+  const g = out.getContext("2d");
+  if (!g) return;
+  g.translate((0.5 - padded.x) * width * scale, (0.5 - padded.y) * height * scale);
+  g.rotate(-turn * Math.PI / 2);
+  g.drawImage(picture, -w * scale / 2, -h * scale / 2, w * scale, h * scale);
+  const data = out.toDataURL("image/png").split(",")[1];
+  if (data) return new File([Uint8Array.fromBase64(data)], name, { type: "image/png" });
+}
+
+export function useDevicePoint(
+  owner: string | undefined,
+  project: string,
+  device: string | undefined,
+  live: boolean,
+  canvas: RefObject<HTMLCanvasElement | null>,
+  shown: RefObject<{ picture?: Picture; turn: number }>,
+) {
+  const available = Boolean(owner && owner !== HOME_DRAFT && device && live);
+  const [enabled, setEnabled] = useState(false);
+  const [snapshot, setSnapshot] = useState<Snapshot>();
+  const [cursor, setCursor] = useState<Point>();
+  const [drag, setDrag] = useState<Rect>();
+  const start = useRef<{ point: Point; pointer: number; moved: boolean } | null>(null);
+  const [pins, setPins] = useState<Pin[]>([]);
+  const { files, lit } = usePointTiles(owner ?? "");
+  const picks = files.tiles.filter((id) => isPointAttachment(id) && files.all.get(id)?.state !== "failed");
+  const pointing = available && enabled;
+  const reset = () => {
+    setCursor(undefined);
+    setDrag(undefined);
+    start.current = null;
+  };
+  const stop = () => {
+    setEnabled(false);
+    reset();
+  };
+  useEffect(stop, [owner, project, device, available]);
+  useEffect(() => {
+    if (!pointing) return;
+    let gone = false;
+    let timer: ReturnType<typeof setTimeout>;
+    const read = () => ask({ op: "sim_elements", project, device }, (reply) => {
+      if (gone) return;
+      setSnapshot(reply.ok ? { size: reply.size, elements: reply.elements } : undefined);
+      timer = setTimeout(read, 1000);
+    });
+    read();
+    return () => {
+      gone = true;
+      clearTimeout(timer);
+      setSnapshot(undefined);
+    };
+  }, [project, device, pointing]);
+  useEffect(() => {
+    if (!pointing) return;
+    const escape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented || event.isComposing) return;
+      event.preventDefault();
+      event.stopPropagation();
+      stop();
+    };
+    window.addEventListener("keydown", escape, true);
+    return () => window.removeEventListener("keydown", escape, true);
+  }, [pointing]);
+
+  const [width, height] = [canvas.current?.width ?? 0, canvas.current?.height ?? 0];
+  const matches = snapshot && width > 0 && height > 0 && Math.abs(Math.log((snapshot.size[0] / snapshot.size[1]) / (width / height))) < 0.15;
+  const size: [number, number] = matches ? snapshot.size : [width, height];
+  const elements = matches ? snapshot.elements.map((el) => {
+    const [x, y, w, h] = el.frame;
+    return { el, box: rect(x / size[0], y / size[1], w / size[0], h / size[1]) };
+  }).filter(({ box }) => area(box) > 0).sort((a, b) => area(a.box) - area(b.box)) : [];
+  const hit = (p: Point) => elements.find(({ box }) => p.x >= box.x && p.y >= box.y && p.x <= box.x + box.w && p.y <= box.y + box.h);
+  const hover = cursor && !start.current ? hit(cursor) : undefined;
+  const at = (event: PointerEvent<HTMLDivElement>) => {
+    const box = event.currentTarget.getBoundingClientRect();
+    return { x: clamp((event.clientX - box.left) / box.width), y: clamp((event.clientY - box.top) / box.height) };
+  };
+  const moved = (event: PointerEvent<HTMLDivElement>, a: Point, b: Point) =>
+    Math.hypot((b.x - a.x) * event.currentTarget.clientWidth, (b.y - a.y) * event.currentTarget.clientHeight) > 6;
+
+  function pick(event: PointerEvent<HTMLDivElement>) {
+    const down = start.current;
+    const picture = shown.current.picture;
+    if (!owner || !device || !picture || !down || down.pointer !== event.pointerId) return;
+    const p = at(event);
+    const box = between(down.point, p);
+    const isArea = (down.moved || moved(event, down.point, p)) && box.w > 0 && box.h > 0;
+    const target = isArea ? undefined : hit(p);
+    const r = isArea ? box : target?.box ?? rect(p.x - 22 / size[0], p.y - 22 / size[1], 44 / size[0], 44 / size[1]);
+    const inside = isArea ? elements.filter(({ box: e }) =>
+      Math.max(0, Math.min(e.x + e.w, r.x + r.w) - Math.max(e.x, r.x)) *
+      Math.max(0, Math.min(e.y + e.h, r.y + r.h) - Math.max(e.y, r.y)) >= area(e) / 2) : [];
+    const single = target?.el ?? (inside.length === 1 ? inside[0]?.el : undefined);
+    const sizeText = sizeLabel(r, size);
+    const title = single ? wordsOf(single) : `Area ${sizeText}`;
+    const detail = target ? [target.el.id, sizeText].filter(Boolean).join(" · ") : single ? sizeText : inside.length ? `${inside.length} elements` : "No elements";
+    const clean = (text: string, bytes: number) => {
+      const safe = text.replace(/[<>:"/\\|?*]/g, " ").replaceAll(" — ", " · ");
+      return new TextDecoder().decode(new TextEncoder().encode(safe).subarray(0, bytes)).replace(/�$/, "…");
+    };
+    const turn = shown.current.turn;
+    reset();
+    setCursor(p);
+    const file = crop(picture, turn, r, `${clean(title, 144)} — ${clean(detail, 90)}.png`);
+    const id = `point-${crypto.randomUUID()}`;
+    if (!file || !attachDevicePoint(owner, id, file)) {
+      showToast("Couldn’t attach the device pick", { tone: "error" });
+      return;
+    }
+    setPins((all) => [...all.filter((pin) => picks.includes(pin.id)), { id, device, turn, rect: r }]);
+  }
+
+  const visiblePins = pins.filter((pin) => pin.device === device && pin.turn === shown.current.turn && picks.includes(pin.id));
+  const overlay = available && width > 0 && height > 0 && (pointing || visiblePins.length > 0) && (
+    <div
+      data-slot="device-point-screen"
+      data-ratio={width / height}
+      className={cx("device-point-plane absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2", pointing ? "touch-none cursor-crosshair select-none" : "pointer-events-none")}
+      onPointerDown={(event) => {
+        if (!pointing || event.button !== 0 || start.current) return;
+        event.currentTarget.setPointerCapture(event.pointerId);
+        start.current = { point: at(event), pointer: event.pointerId, moved: false };
+        setCursor(undefined);
+      }}
+      onPointerMove={(event) => {
+        const p = at(event);
+        const down = start.current;
+        if (!down) return setCursor(p);
+        if (down.pointer !== event.pointerId) return;
+        down.moved ||= moved(event, down.point, p);
+        if (down.moved) setDrag(between(down.point, p));
+      }}
+      onPointerUp={pick}
+      onLostPointerCapture={() => start.current && reset()}
+      onPointerLeave={() => !start.current && setCursor(undefined)}
+    >
+      {visiblePins.map((pin) => (
+        <Outline key={pin.id} r={pin.rect} className={cx("border-2 transition-colors", lit === pin.id ? "border-link bg-picked" : "device-point-outline")}>
+          <span className={cx("absolute -start-2 -top-2 flex size-4 items-center justify-center rounded-mockup-pin bg-mockup-pin text-2xs leading-none font-bold text-foreground shadow-mockup-pin transition-transform", lit === pin.id && "scale-125")}>
+            {picks.indexOf(pin.id) + 1}
+          </span>
+        </Outline>
+      ))}
+      {pointing && hover && <Outline r={hover.box} className="border-2 border-link bg-picked">
+        <span className={cx("absolute start-0 rounded-badge bg-foreground px-1.5 py-0.5 text-2xs font-medium whitespace-nowrap text-background", hover.box.y < 0.05 ? "top-full mt-1" : "bottom-full mb-1")}>
+          {wordsOf(hover.el)} <span className="opacity-70 tabular-nums">{sizeLabel(hover.box, size)}</span>
+        </span>
+      </Outline>}
+      {pointing && drag && <Outline r={drag} className="border-2 border-dashed border-link bg-picked">
+        <span className="absolute top-full start-0 mt-1 rounded-badge bg-foreground px-1.5 py-0.5 text-2xs font-medium whitespace-nowrap text-background tabular-nums">{sizeLabel(drag, size)}</span>
+      </Outline>}
+    </div>
+  );
+
+  return { available, pointing, overlay, count: visiblePins.length, toggle: () => pointing ? stop() : setEnabled(true), stop };
+}

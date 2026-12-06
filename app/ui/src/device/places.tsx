@@ -75,7 +75,7 @@ function dropped(device: string, at: { x: number; y: number }, chatEnd: number):
 }
 
 /** The Devices panel (D64): a tab per device with "+", the one in front live; Expand takes the whole area (D51). */
-export function DevicesPanel({ active }: { active: boolean }) {
+export function DevicesPanel({ active, owner }: { active: boolean; owner: string }) {
   const { views, project } = useViews();
   const [devices, list] = useDevices(active);
   const panel = useRef<HTMLDivElement>(null);
@@ -180,7 +180,7 @@ export function DevicesPanel({ active }: { active: boolean }) {
             // leaving its pill over the front one's (theme.css undrawn).
             <div key={id} className={cx("absolute inset-0 flex flex-col", id !== front && "invisible **:transition-none!")}>
               <MenusShown value={active && id === front}>
-                <DeviceView id={id} place="panel" active={active && id === front} onExpand={() => setExpanded(!views.expanded)} />
+                <DeviceView id={id} owner={owner} place="panel" active={active && id === front} onExpand={() => setExpanded(!views.expanded)} />
               </MenusShown>
             </div>
           ))}

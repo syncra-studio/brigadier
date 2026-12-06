@@ -1,0 +1,103 @@
+use super::{ACTS, El};
+use crate::sim::{helper, layout, simctl::Device};
+use serde_json::{Value, json};
+use std::path::Path;
+use std::time::Duration;
+
+pub(super) struct Elements {
+    pub(super) app: String,
+    pub(super) size: (f64, f64),
+    pub(super) items: Vec<El>,
+    pub(super) keyboard: bool,
+    pub(super) cut: bool,
+    pub(super) offscreen: usize,
+    pub(super) scrollable: bool,
+}
+
+/// The front app's visible elements, without changing any agent's refs.
+pub(super) fn elements(
+    data: &Path,
+    here: &dyn Fn() -> bool,
+    d: &Device,
+) -> Result<Elements, String> {
+    let udid = d.udid.as_str();
+    let r = match &d.serial {
+        Some(s) if d.android() => layout::read(data, s)?,
+        _ => helper::call(
+            data,
+            here,
+            json!({"op": "elements", "udid": udid}),
+            Duration::from_secs(30),
+        )?,
+    };
+    let size = (
+        r["screen"][0].as_f64().unwrap_or(0.0),
+        r["screen"][1].as_f64().unwrap_or(0.0),
+    );
+    let text = |e: &Value, k: &str| e[k].as_str().unwrap_or("").to_string();
+    let all = r["elements"].as_array().cloned().unwrap_or_default();
+    let app = all.first().map(|e| text(e, "label")).unwrap_or_default();
+    let mut offscreen = 0;
+    let mut els: Vec<El> = all
+        .iter()
+        .skip(1)
+        .filter_map(|e| {
+            let f = e["frame"].as_array()?;
+            let frame = [0, 1, 2, 3].map(|i| f.get(i).and_then(Value::as_f64).unwrap_or(0.0));
+            let mut state = vec![];
+            for (k, word) in [("focused", "focused"), ("selected", "selected")] {
+                if e[k] == true {
+                    state.push(word);
+                }
+            }
+            if e["enabled"] == false {
+                state.push("disabled");
+            }
+            let el = El {
+                role: text(e, "role"),
+                label: text(e, "label"),
+                value: text(e, "value"),
+                id: text(e, "id"),
+                alert: e["alert"] == true,
+                frame,
+                state,
+            };
+            // Off the screen, of no size, or a bare container: not the agent's.
+            let [x, y, w, h] = frame;
+            let seen =
+                w >= 1.0 && h >= 1.0 && x < size.0 && y < size.1 && x + w > 0.0 && y + h > 0.0;
+            let worded =
+                !el.label.is_empty() || !el.value.is_empty() || ACTS.contains(&el.role.as_str());
+            if !seen && w >= 1.0 && h >= 1.0 && worded {
+                offscreen += 1;
+            }
+            (seen && worded).then_some(el)
+        })
+        .collect();
+    // The software keyboard's keys are one line: `type` types.
+    let keys = |e: &El| e.role == "Button" && e.label.chars().count() == 1;
+    let keys_up = els.iter().any(|e| e.role == "Button" && e.label == "shift")
+        && els
+            .iter()
+            .any(|e| e.role == "Button" && e.label == "delete");
+    // Android's keyboard is its own window, not in the app's elements.
+    let keyboard = r["keyboard"] == true || keys_up;
+    if keys_up
+        && let Some(top) = els
+            .iter()
+            .filter(|e| keys(e))
+            .map(|e| e.frame[1])
+            .reduce(f64::min)
+    {
+        els.retain(|e| e.frame[1] < top - 1.0);
+    }
+    Ok(Elements {
+        app,
+        size,
+        items: els,
+        keyboard,
+        cut: r["cut"] == true,
+        offscreen,
+        scrollable: r["scrollable"] == true,
+    })
+}

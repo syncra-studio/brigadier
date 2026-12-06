@@ -41,6 +41,18 @@ use std::sync::{Mutex, MutexGuard};
 
 pub(crate) const HELP: &str = include_str!("sim/help.txt");
 
+/// The live view's element outlines use the same frames as the simulator snapshot.
+pub fn pointing(data: &Path, id: &str) -> Value {
+    let read = || {
+        let device = verbs::devices()?
+            .into_iter()
+            .find(|d| d.udid == id && d.booted)
+            .ok_or("The device isn't running.")?;
+        screen::pointing(data, &device)
+    };
+    read().unwrap_or_else(|error| serde_json::json!({"ok": false, "error": error}))
+}
+
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }

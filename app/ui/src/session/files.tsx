@@ -172,7 +172,7 @@ export function useComposerFiles({ owner, draft = owner, run, field, backend, pr
   };
   const remove = (id: string) => {
     change(draft, (now) => ({ ...now, tiles: now.tiles.filter((each) => each !== id) }));
-    void run(["attach", owner, "remove", id]);
+    void Promise.allSettled([storing.get(id)]).then(() => run(["attach", owner, "remove", id]));
   };
   /** After a send: the tiles leave with the message; its files are the session's now, and each tab its chips name is its agent's [D775]. */
   const sent = (parts: Draft["parts"] = []) => {
@@ -225,7 +225,7 @@ export function useComposerFiles({ owner, draft = owner, run, field, backend, pr
 
   const tilesRow = (
     <AttachmentsContext value={files.all}>
-      <AttachmentTiles ids={files.tiles} onRemove={remove} onOpen={(file) => (file.mime.startsWith("image/") ? viewImage([{ name: file.name, url: urlOf(owner, file.id) }], 0) : openAttachment(owner, file.id, file.name))} />
+      <AttachmentTiles ids={files.tiles} onRemove={remove} onPointHover={hoverPointTile} onOpen={(file) => (file.mime.startsWith("image/") ? viewImage([{ name: file.name, url: urlOf(owner, file.id) }], 0) : openAttachment(owner, file.id, file.name))} />
     </AttachmentsContext>
   );
   if (main) {
@@ -262,6 +262,23 @@ const attachers = new Map<string, (id: string, file: File, inText: boolean) => v
 const fields = new Map<string, RefObject<ComposerFieldHandle | null>>();
 export const chipInto = (owner: string, chip: Chip) => insert(fields.get(owner) ?? { current: null }, chip);
 export const attachInto = (owner: string, files: File[]) => files.forEach((file) => attachers.get(owner)?.(crypto.randomUUID(), file, false));
+
+export function attachDevicePoint(owner: string, id: string, file: File): boolean {
+  const attach = attachers.get(owner);
+  if (!attach) return false;
+  attach(id, file, false);
+  return true;
+}
+let litPoint: string | null = null;
+function hoverPointTile(id: string | null) {
+  litPoint = id;
+  listeners.forEach((listener) => listener());
+}
+export function usePointTiles(owner: string) {
+  const files = useSyncExternalStore(subscribe, () => filesOf(owner));
+  const lit = useSyncExternalStore(subscribe, () => litPoint);
+  return { files, lit };
+}
 
 /**
  * Files dropped on session `owner`'s thread attach to its composer; a folder there adds a project, as on the rest of the

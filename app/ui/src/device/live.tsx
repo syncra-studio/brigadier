@@ -8,9 +8,10 @@ import { ask, simHandlers, useDaemon } from "../daemon";
 import { Phone } from "../icons";
 import { run } from "../onboarding/api";
 import { DEVICE_WORDS as W, type Control, type DeviceState, type LogLine, type Platform, type SimInput, type SimPush } from "../../../shared/device";
-import { handed, sizeOf, take, usePainter, type Picture } from "./picture";
+import { codecOf, handed, placed, sizeOf, take, usePainter, type Picture } from "./picture";
 import type { Shape } from "./frame";
 import { captured } from "./capture";
+import { useDevicePoint } from "./point";
 import { cardKey, DeviceTab, FLAGS, type Flags, type Mod, type Place, type Zoom } from "./tab";
 import { inPlace, making, standIn, useAddDevice, useBootFrom } from "./add";
 import { askClose } from "./close";
@@ -25,27 +26,9 @@ import { around, closeTab, setHolder, swap, toMain, toPanel, toPip, toWindow, us
 const MODIFIERS = new Set(["Shift", "Control", "Alt", "Meta", "CapsLock", "Fn", "Dead", "Process", "Unidentified"]);
 const LOG_CAP = 500;
 
-/** `avc1.PPCCLL` from the key frame's SPS (NAL type 7): its profile, constraints and level bytes. */
-function codecOf(data: Uint8Array): string | null {
-  for (let at = 0; at + 6 < data.length; at++) {
-    if (data[at] === 0 && data[at + 1] === 0 && data[at + 2] === 1 && (data[at + 3] & 0x1f) === 7) {
-      return `avc1.${[data[at + 4], data[at + 5], data[at + 6]].map((b) => b.toString(16).padStart(2, "0")).join("")}`;
-    }
-  }
-  return null;
-}
-
 /** An image already turned by `rot` quarter turns (the emulator's SkinRotation): where a point on it is unturned. */
 function unturn(u: number, v: number, rot: number): [number, number] {
   return rot === 1 ? [1 - v, u] : rot === 2 ? [1 - u, 1 - v] : rot === 3 ? [v, 1 - u] : [u, v];
-}
-
-/** Where the picture sits inside its `object-contain` canvas. */
-function placed(canvas: HTMLCanvasElement) {
-  const box = canvas.getBoundingClientRect();
-  const scale = Math.min(box.width / canvas.width, box.height / canvas.height);
-  const [width, height] = [canvas.width * scale, canvas.height * scale];
-  return { left: box.left + (box.width - width) / 2, top: box.top + (box.height - height) / 2, width, height, box };
 }
 
 const STEPS = [0.25, 0.33, 0.5, 0.67, 0.75, 1, 1.25, 1.5, 2, 3];
@@ -135,6 +118,7 @@ export function DeviceView({ owner, id, place = "tab", active = true, grip, onEx
   const booting = bootFrom !== undefined;
   const bootFailed = bootError?.id === device?.id ? bootError : undefined;
   const watching = Boolean(daemon && active && shownPage && device?.booted && !booting && !bootFailed && !held && !elsewhere);
+  const point = useDevicePoint(owner, project, device?.id, watching && Boolean(shown.current.picture) && (place === "tab" || place === "panel") && (state.kind === "live" || state.kind === "paused"), canvas, shown);
   // Who drives it now (D75): a watch hears it live, under `live:`; any view's last device list says it too, till a watch hears it let go.
   const agent = watching && (state.kind === "live" || state.kind === "paused") ? (state.driver ?? null) : null;
   const driven = useHeld(device?.id);
@@ -425,6 +409,7 @@ export function DeviceView({ owner, id, place = "tab", active = true, grip, onEx
       physical={physical}
       flags={{ ...flags, recording: device.recording ?? null }}
       grip={grip}
+      point={point.available ? point : undefined}
       screen={
         <div className="device-screen relative h-full w-full">
           <video ref={videoRef} muted playsInline disablePictureInPicture aria-hidden className="device-video" />
@@ -433,7 +418,7 @@ export function DeviceView({ owner, id, place = "tab", active = true, grip, onEx
             tabIndex={0}
             data-own-keys
             aria-label={device.name}
-            className="relative h-full w-full touch-none object-contain outline-none"
+            className={`relative h-full w-full touch-none object-contain outline-none${point.pointing ? " pointer-events-none" : ""}`}
             // While the screen has focus the app menu's keys are the device's: ⌘C copies there, ⌘S saves its screenshot.
             onFocus={() => window.brigadier?.ignoreMenuKeys(true)}
             onBlur={() => window.brigadier?.ignoreMenuKeys(false)}
@@ -446,8 +431,9 @@ export function DeviceView({ owner, id, place = "tab", active = true, grip, onEx
             onPointerMove={(event) => event.currentTarget.hasPointerCapture(event.pointerId) && press("move", event)}
             onPointerUp={(event) => event.currentTarget.hasPointerCapture(event.pointerId) && press("up", event)}
             onPointerCancel={(event) => press("up", event)}
-            onKeyDown={key}
+            onKeyDown={point.pointing ? undefined : key}
           />
+          {point.overlay}
         </div>
       }
       on={{

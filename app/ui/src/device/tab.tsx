@@ -9,6 +9,7 @@ import { ProgressLine } from "../components/progress-line";
 import { ArrowLeft, ArrowRotateCw, ArrowUpRight, Download, ExternalLink, House, Minus, Phone, Plus, Spinner, X } from "../icons";
 import { Camera } from "../icons/browser";
 import { DragDots } from "../icons/note";
+import { Cursor } from "../icons/settings";
 import { Undo } from "../icons/thread";
 import { AgentCursor } from "../browser/tab-icon";
 import { Banner } from "../browser/toolbar-parts";
@@ -86,6 +87,7 @@ export function DeviceTab({
   physical,
   flags = FLAGS,
   grip,
+  point,
   on = {},
 }: {
   devices: (Device & { booted?: boolean })[];
@@ -110,6 +112,7 @@ export function DeviceTab({
   flags?: Flags;
   /** The header's drag handle: the panel's tab drags, a PiP moves. */
   grip?: HTMLAttributes<HTMLElement>;
+  point?: { pointing: boolean; count: number; toggle: () => void; stop: () => void };
   on?: DeviceActions;
 }) {
   const live = state.kind === "live" || state.kind === "paused";
@@ -136,6 +139,7 @@ export function DeviceTab({
     if (name === "rotate") return on.button?.("rotate");
     if (name === "screenshot") return on.control?.({ control: "screenshot" });
     if (name === "record") return on.control?.({ control: "record", value: !flags.recording });
+    if (name === "point") return point ? point.toggle() : false;
     if (name === "zoomIn") return on.zoom?.("in");
     if (name === "zoomOut") return on.zoom?.("out");
     if (name === "fit") return on.zoom?.("fit");
@@ -207,6 +211,12 @@ export function DeviceTab({
           {driven && <AgentCursor />}
           <Picker devices={devices} device={device} place={place} on={on} />
           <div className="flex-1" />
+          {point?.pointing && (
+            <span className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
+              <span aria-live="polite" className="truncate">{point.count > 0 ? `${point.count} picked` : "Click or drag on the screen"}</span>
+              <Button size="sm" onClick={point.stop}>Done</Button>
+            </span>
+          )}
           <OpenIn place={place} on={on} />
           {place === "panel" && (
             <Icon tip={W.close} onClick={on.close}>
@@ -293,6 +303,14 @@ export function DeviceTab({
               </svg>
             </Icon>
             {flags.recording && <Elapsed since={flags.recording} />}
+            {point && (
+              <>
+                <span aria-hidden className="mx-0.5 h-icon-md w-px bg-input" />
+                <TooltipIconButton tooltip={point.pointing ? "Stop pointing" : "Point at things for the chat"} shortcut={SHOWN.point} size="icon-md" pressed={point.pointing} className={cx("rounded-capsule", point.pointing && "bg-fill text-link")} onClick={point.toggle}>
+                  <Cursor />
+                </TooltipIconButton>
+              </>
+            )}
           </div>
           <Captures device={device.id} />
         </div>

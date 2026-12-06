@@ -19,6 +19,7 @@ export const KEYS = {
   rotate: "CmdOrCtrl+Right",
   screenshot: "CmdOrCtrl+S",
   record: "CmdOrCtrl+R",
+  point: "CmdOrCtrl+Shift+P",
   zoomIn: "CmdOrCtrl+=",
   zoomOut: "CmdOrCtrl+-",
   fit: "CmdOrCtrl+0",

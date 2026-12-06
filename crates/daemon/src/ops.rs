@@ -283,15 +283,15 @@ pub(super) fn serve(
                 }
             },
             "sim_devices" | "sim_boot" | "sim_launch" | "sim_control" | "sim_create"
-            | "sim_shape" => {
+            | "sim_shape" | "sim_elements" => {
                 let (out, data) = (out.clone(), PathBuf::from(data));
                 thread::spawn(move || {
-                    use brigadier::sim::{control, live, owners, shape};
+                    use brigadier::sim::{control, live, owners, pointing, shape};
                     let project = req["project"].as_str().unwrap_or("");
                     let device = req["device"].as_str().unwrap_or("");
                     let op = req["op"].as_str().unwrap_or("");
                     let allowed = match op {
-                        "sim_control" | "sim_shape" => owners::check(&data, project, device),
+                        "sim_control" | "sim_shape" | "sim_elements" => owners::check(&data, project, device),
                         _ => Ok(()),
                     };
                     let mut reply = match (allowed, op) {
@@ -301,6 +301,7 @@ pub(super) fn serve(
                         (_, "sim_control") => control::control(&data, &req),
                         (_, "sim_create") => control::create(&data, &req),
                         (_, "sim_shape") => shape::shape(&data, device),
+                        (_, "sim_elements") => pointing(&data, device),
                         _ => live::devices(&data, project),
                     };
                     reply["re"] = re;
