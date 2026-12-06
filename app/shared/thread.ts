@@ -302,8 +302,11 @@ export type Item = Base &
     | { kind: "line"; reason: "retried" }
     /** The rebirth loop guard stopped the turn: two fresh conversations in a row did nothing new; Continue goes on [D144]. */
     | { kind: "line"; reason: "stalled" }
-    /** Workers in the parent's thread, from Rust's notes and results [D3009, D3010]: started (in one turn, merged), ended, Stop left running. */
-    | { kind: "team"; word: "started" | "finished" | "failed" | "stopped"; workers: string[]; merge?: Merge | null }
+    /**
+     * Workers in the parent's thread, from Rust's notes and results [D3009, D3010]: started (in one turn, merged), ended, Stop
+     * left running. A start's `done` are those whose run is over; a result's `how` is its worker's (`context`, `refused`, …).
+     */
+    | { kind: "team"; word: "started" | "finished" | "failed" | "stopped"; workers: string[]; merge?: Merge | null; how?: string; done?: string[] }
     | { kind: "team_step"; type: "stopped"; byUser: boolean; workers: string[] }
     | { kind: "team_step"; type: "paused" | "resumed"; workers: string[] }
     | { kind: "team_step"; type: "messaged"; byUser: boolean; workers: string[]; text?: string }
