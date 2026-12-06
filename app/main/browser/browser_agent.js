@@ -754,7 +754,19 @@
       case "click": return still(click, clickStop, placeOf);
       case "type": return still(type, typeStop);
       case "sweep": {
-        const answer = { fields: [], values: [], width: innerWidth, x: scrollX, y: scrollY, frames: [] };
+        if (op.isolated && window.__brigadierResize === undefined) {
+          const viewportSize = () => `${innerWidth}:${innerHeight}:${devicePixelRatio}`;
+          let last = viewportSize();
+          window.__brigadierResize = 0;
+          // Chromium also sends resize events for clipped captures whose viewport size stays the same.
+          window.addEventListener("resize", (event) => {
+            if (!event.isTrusted) return;
+            const size = viewportSize();
+            if (size !== last) window.__brigadierResize++;
+            last = size;
+          });
+        }
+        const answer = { fields: [], values: [], width: innerWidth, height: innerHeight, scale: devicePixelRatio, resize: window.__brigadierResize, x: scrollX, y: scrollY, frames: [] };
         const plain = (rect) => ({ x: rect.left, y: rect.top, width: rect.width, height: rect.height });
         for (const element of each(document)) {
           if (element.localName === "iframe") {

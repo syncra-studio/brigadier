@@ -9,7 +9,7 @@ import { shownUrl } from "./browserShownUrl";
 type Kind = "navigation" | "network" | "console" | "error";
 type Line = { at: number; kind: Kind; text: string };
 type Pending = { guest: number; method: string; url: string; started: number; type: string };
-type Tab = { lines: Line[]; next: number };
+type Tab = { lines: Line[]; next: number; started: number };
 const requestWaiters = new Map<number, Set<() => void>>();
 
 /** What one tab keeps, and the most one answer gives. */
@@ -24,7 +24,7 @@ const pending = new Map<number, Pending>();
 function tabOf(guest: number): Tab {
   let tab = tabs.get(guest);
   if (!tab) {
-    tab = { lines: [], next: 1 };
+    tab = { lines: [], next: 1, started: 0 };
     tabs.set(guest, tab);
   }
   return tab;
@@ -36,11 +36,22 @@ function add(guest: number, kind: Kind, text: string): void {
   if (tab.lines.length > KEPT) tab.lines.shift();
 }
 
+/** What a settle follows: documents, scripts and fetches, including ones that finish before the first check. */
+const AWAITED = new Set(["mainFrame", "subFrame", "script", "xhr"]);
+
+function started(guest: number): void {
+  tabOf(guest).started = Date.now();
+  requestWaiters.get(guest)?.forEach((check) => check());
+}
+
 /** The session's requests, by the guest each came from. Observers only: they can't hold up or change a request. */
 export function watchNetwork(session: Session): void {
   const { webRequest } = session;
   webRequest.onSendHeaders(({ id, webContentsId, method, url, resourceType }) => {
-    if (webContentsId) pending.set(id, { guest: webContentsId, method, url, started: pending.get(id)?.started ?? Date.now(), type: resourceType });
+    if (!webContentsId) return;
+    const prior = pending.get(id);
+    pending.set(id, { guest: webContentsId, method, url, started: prior?.started ?? Date.now(), type: resourceType });
+    if (!prior && AWAITED.has(resourceType)) started(webContentsId);
   });
   webRequest.onCompleted(({ id, webContentsId, method, url, statusCode, resourceType, fromCache }) => {
     const sent = pending.get(id);
@@ -62,19 +73,8 @@ export function watchNetwork(session: Session): void {
   });
 }
 
-/** What an action's settle waits for, as Playwright's waitForCompletion: documents, scripts and fetches, not images or sockets. */
-const AWAITED = new Set(["mainFrame", "subFrame", "script", "xhr"]);
-
-/** Waits only if a request from this action is still in flight. The caller rechecks after the DOM has gone quiet. */
-export async function waitForRequests(guest: number, since: number, until: number): Promise<boolean> {
-  const busy = () => {
-    for (const sent of pending.values()) {
-      if (sent.guest === guest && sent.started >= since && AWAITED.has(sent.type)) return true;
-    }
-    return false;
-  };
-  if (Date.now() >= until || !busy()) return false;
-  await new Promise<void>((resolve) => {
+function waitForActivity(guest: number, ready: () => boolean, until: number): Promise<void> {
+  return new Promise((resolve) => {
     const waiters = requestWaiters.get(guest) ?? new Set<() => void>();
     const done = () => {
       clearTimeout(timer);
@@ -82,11 +82,26 @@ export async function waitForRequests(guest: number, since: number, until: numbe
       if (!waiters.size) requestWaiters.delete(guest);
       resolve();
     };
-    const check = () => { if (!busy()) done(); };
+    const check = () => { if (ready()) done(); };
     const timer = setTimeout(done, until - Date.now());
     waiters.add(check);
     requestWaiters.set(guest, waiters);
   });
+}
+
+/** Gives delayed work time to start, then follows any requests in flight before the caller checks the DOM. */
+export async function waitForRequests(guest: number, since: number, until: number, startUntil = 0): Promise<boolean> {
+  const heard = () => (tabs.get(guest)?.started ?? 0) >= since;
+  const idle = () => {
+    for (const sent of pending.values()) {
+      if (sent.guest === guest && sent.started >= since && AWAITED.has(sent.type)) return false;
+    }
+    return true;
+  };
+  const delayed = !heard() && Date.now() < startUntil;
+  if (delayed) await waitForActivity(guest, heard, startUntil);
+  if (Date.now() >= until || idle()) return delayed && heard();
+  await waitForActivity(guest, idle, until);
   return true;
 }
 
@@ -111,6 +126,7 @@ export function watchActivity(guest: WebContents): void {
   const id = guest.id;
   // A password field's value is looked for when the page may just have logged it, or is about to leave it.
   guest.on("did-start-navigation", (details) => {
+    if (details.isMainFrame) started(id);
     if (details.isMainFrame && !details.isSameDocument) sweepNow(guest);
   });
   guest.on("did-navigate", (_event, url, status) => add(id, "navigation", `page ${shownUrl(url)} (${status})`));

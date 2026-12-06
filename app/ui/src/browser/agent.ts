@@ -396,7 +396,8 @@ async function act(tab: string, op: Op, owner: string, label: string, driver: st
       }
       const error = errorOf(answer);
       if (error) return withDialogs(failed(error), answer);
-      const left = await settled(tab, started);
+      const opened = [...idsNow(owner)].some((id) => !before.has(id));
+      const left = await settled(tab, started, !opened);
       const after = withDialogs(await withPopups(await page(left, owner, driver), owner, before), answer);
       return left === tab ? after : { ...after, note: [after.note, `The window ${tab} closed; this is its tab.`].filter(Boolean).join(" ") };
     }

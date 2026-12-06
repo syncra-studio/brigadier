@@ -51,7 +51,8 @@ export function runScript(guest: WebContents, op: object): Promise<unknown> {
 }
 
 type Rect = { x: number; y: number; width: number; height: number };
-type Sweep = { fields: Rect[]; values: string[]; width: number; x: number; y: number; frames: { origin: string; rect: Rect }[] };
+type Viewport = { width: number; height: number; scale: number; resize: number };
+type Sweep = Viewport & { fields: Rect[]; values: string[]; x: number; y: number; frames: { origin: string; rect: Rect }[] };
 
 /** A value this short would blank ordinary text wherever it occurs. */
 const SHORTEST = 3;
@@ -90,7 +91,7 @@ const originOf = (url: string, fallback: string) => {
 };
 
 /** The page's password fields and every frame's, with what they hold kept. Rejects if the page itself can't be looked at. */
-async function sweep(guest: WebContents): Promise<{ rects: Rect[]; width: number; x: number; y: number }> {
+async function sweep(guest: WebContents): Promise<Viewport & { rects: Rect[]; x: number; y: number }> {
   const main = await runScript(guest, { kind: "sweep" }) as Sweep;
   keep(guest.id, main.values);
   const rects = [...main.fields];
@@ -111,7 +112,8 @@ async function sweep(guest: WebContents): Promise<{ rects: Rect[]; width: number
     const matching = main.frames.filter((frame) => suspects.has(frame.origin));
     rects.push(...(matching.length > 0 ? matching : main.frames).map((frame) => frame.rect));
   }
-  return { rects, width: main.width, x: main.x, y: main.y };
+  const { width, height, scale, resize, x, y } = main;
+  return { rects, width, height, scale, resize, x, y };
 }
 
 /** Looks for values soon: a page that logs often is looked at once for a burst. */
@@ -291,7 +293,7 @@ export async function captureClipped(guest: WebContents, clip: Rect & { scale: n
   return nativeImage.createFromBitmap(bitmap, { width, height });
 }
 
-/** How often a page that navigates under its picture is taken again. */
+/** How many pictures to try if the page navigates or resizes. */
 const TAKES = 3;
 
 /** A viewport picture, or a clipped one with its origin in document coordinates. */
@@ -299,8 +301,8 @@ type Picture = { image: NativeImage; width: number; origin?: { x: number; y: num
 
 /**
  * The page's picture for an agent and the address it is of, its password fields painted out, by looks before and after
- * it, so a field that moves while it is taken stays covered. All three are of one document: a page that navigates
- * meanwhile is taken again, then refused. A page that can't be looked at gives no picture.
+ * it, so a field that moves while it is taken stays covered. The two looks must match the picture's document and
+ * viewport. A page that navigates or resizes is taken again, then refused. A page that can't be looked at gives no picture.
  */
 export async function pictureForAgent(guest: WebContents, take: (width: number) => Promise<Picture>): Promise<{ png: Buffer; url: string }> {
   let moved = false;
@@ -312,21 +314,21 @@ export async function pictureForAgent(guest: WebContents, take: (width: number) 
       const before = await sweep(guest).catch(() => null);
       if (moved) continue;
       if (!before) throw new Error("The page's password fields couldn't be found, so no picture was taken. Try again in a moment.");
-      const shot = await take(before.width).catch((error: unknown) => {
-        if (moved) return null;
-        throw error;
-      });
-      if (!shot) continue;
+      const taken = await take(before.width).then((shot) => ({ shot }), (error: unknown) => ({ error }));
+      if (moved) continue;
       const url = guest.getURL();
       const after = await sweep(guest).catch(() => null);
       if (moved) continue;
       if (!after) throw new Error("The page's password fields couldn't be found, so no picture was taken. Try again in a moment.");
+      if (before.width !== after.width || before.height !== after.height || before.scale !== after.scale || before.resize !== after.resize) continue;
+      if ("error" in taken) throw taken.error;
+      const { shot } = taken;
       const origin = shot.origin;
       const rects = [before, after].flatMap(({ rects, x, y }) =>
         origin ? rects.map((rect) => ({ ...rect, x: rect.x + x - origin.x, y: rect.y + y - origin.y })) : rects);
       return { png: paint(shot.image, rects, shot.width), url };
     }
-    throw new Error("The page went to another while its picture was taken, so none was kept. Try again once it has loaded.");
+    throw new Error("The page changed while its picture was taken, so none was kept. Try again in a moment.");
   } finally {
     guest.off("did-navigate", onMoved);
   }

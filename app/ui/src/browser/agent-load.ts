@@ -8,6 +8,8 @@ import { isWindow, tabOf, windowOf } from "./windows";
 const LOAD_WAIT_MS = 20_000;
 /** Time for input to reach the page and its navigation or requests to reach main. */
 export const START_MS = 45;
+/** Time for common input debounces when no request or navigation has started yet. */
+const DELAYED_START_MS = 350;
 const REQUEST_MS = 5000;
 const QUIET_MS = 1000;
 
@@ -30,15 +32,16 @@ export async function loaded(tab: string, deadline = Date.now() + LOAD_WAIT_MS):
 }
 
 /** After an action, follow its loads and requests before reading a quiet document. */
-export async function settled(tab: string, since: number): Promise<string> {
+export async function settled(tab: string, since: number, allowDelayed = false): Promise<string> {
   const left = () => isWindow(tab) && !windowOf(tab) ? tabOf(tab) : tab;
+  const startUntil = allowDelayed && left() === tab ? Date.now() + DELAYED_START_MS : 0;
   // Start watching the DOM while the action's requests and navigation have time to reach main.
   const first = agentPage(left());
   let quiet = agentQuiet(first.guest, QUIET_MS);
   await wait(START_MS);
   const until = Date.now() + REQUEST_MS;
   const deadline = Date.now() + LOAD_WAIT_MS;
-  let reuseQuiet = !await agentRequests(left(), since, until);
+  let reuseQuiet = !await agentRequests(left(), since, until, startUntil);
   while (Date.now() < deadline) {
     const id = left();
     await loaded(id, deadline);
