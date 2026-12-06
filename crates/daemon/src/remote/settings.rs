@@ -440,7 +440,7 @@ pub(super) fn row(cx: &Ctx, args: &[String]) -> Result<Option<Need>, Fail> {
                     Some(("existing", path)) => super::rows::branches(cx, a(2)?)?["worktrees"]
                         .as_array()
                         .is_some_and(|l| l.iter().any(|w| w["path"] == path)),
-                    _ => matches!(value, "worktree" | "local" | "existing"),
+                    _ => matches!(value, "worktree" | "local"),
                 },
                 _ => false,
             };

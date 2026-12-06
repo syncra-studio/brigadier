@@ -25,7 +25,7 @@ import { IconPicker } from "./icon-picker";
 import { type Project, setProject, useProjects } from "./projects";
 import { openRemoveProject, plural } from "./remove";
 import { closeProject, daemonSource, type FolderCheck, useProjectSettings } from "./store";
-import { AUTOMATIC_AGENT, githubWords, projectAgentChoices, projectDefaultValue, PROJECT_WORDS, savedWorkIn, workInChange } from "../../../shared/projects";
+import { AUTOMATIC_AGENT, githubWords, projectAgentChoices, projectDefaultValue, PROJECT_WORDS, savedWorkIn, type WorkIn, workInPick } from "../../../shared/projects";
 import { BranchPicker, useRepo } from "../home/branch";
 import { WorkInPicker } from "../home/pills";
 import { fileManager } from "../../../shared/files";
@@ -146,13 +146,20 @@ const Profile = ({ name, hue }: { name: string; hue: number }) => (
 );
 
 /** Where a new chat here works: the new chat's own Work in menu, and its worktree pick for Existing worktree; one that's gone reads New worktree. */
-function WorkInRow({ project, error, onSave }: { project: Project; error?: string | null; onSave: (saved: ReturnType<typeof workInChange>) => void }) {
+function WorkInRow({ project, error, onSave }: { project: Project; error?: string | null; onSave: (pick: NonNullable<ReturnType<typeof workInPick>>) => void }) {
   const repo = useRepo(project.id, Boolean(useDaemon().daemon));
-  const { workIn, worktree } = savedWorkIn(project, repo.info?.worktrees);
+  // Existing worktree with none to work in waits here for one, never saved without it.
+  const [waiting, setWaiting] = useState(false);
+  const { workIn, worktree } = waiting ? { workIn: "existing" as const, worktree: null } : savedWorkIn(project, repo.info?.worktrees);
+  const pick = (next: WorkIn, path?: string) => {
+    const picked = workInPick(project, repo.info?.worktrees, next, path);
+    setWaiting(!picked);
+    if (picked) onSave(picked);
+  };
   return (
     <Row label={PROJECT_WORDS.workIn.label} line={PROJECT_WORDS.workIn.line} error={error}>
-      <WorkInPicker value={workIn} onChange={(next) => onSave(workInChange(next))} repo={project.name} />
-      {workIn === "existing" && <BranchPicker workIn="existing" repo={repo} name={project.name} base={null} worktree={worktree} onBase={() => undefined} onWorktree={(path) => onSave(workInChange("existing", path))} />}
+      <WorkInPicker value={workIn} onChange={(next) => pick(next)} repo={project.name} />
+      {workIn === "existing" && <BranchPicker workIn="existing" repo={repo} name={project.name} base={null} worktree={worktree} onBase={() => undefined} onWorktree={(path) => pick("existing", path)} />}
     </Row>
   );
 }

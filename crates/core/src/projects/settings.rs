@@ -26,7 +26,7 @@ pub struct Change {
     pub github_account: Option<Option<String>>,
     /// Some(None) clears the project's default.
     pub default_agent: Option<Option<(String, Option<String>)>>,
-    /// "worktree", "local" or "existing", the last with the worktree picked if any; None keeps it.
+    /// "worktree", "local" or "existing", the last always with its worktree; None keeps it.
     pub work_in: Option<(String, Option<String>)>,
     /// `Some(None)`: the default one.
     pub browser_profile: Option<Option<String>>,
@@ -62,6 +62,10 @@ pub fn set(data: &Path, id: &str, new: Change) -> io::Result<Project> {
             || path.is_some_and(|p| place != "existing" || !p.is_absolute())
         {
             return err(format!("\"{place}\" isn't where a chat can work."));
+        }
+        // Never a default that can't send: Existing worktree names the one to work in.
+        if place == "existing" && path.is_none() {
+            return err("Pick the worktree new chats here work in.".into());
         }
     }
     let folder = new.folder.map(|f| repo(data, &f)).transpose()?;
