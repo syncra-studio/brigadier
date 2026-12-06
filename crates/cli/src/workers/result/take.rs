@@ -233,7 +233,8 @@ pub(super) fn handed(data: &Path, wid: &str, l: &Link, f: &Fold) -> std::io::Res
     let Some(fix) = fix.filter(|h| l.report.iter().any(|r| r == h)) else {
         return Ok(false);
     };
-    let Some(on) = f.carried.get(fix) else {
+    // Only a switch's hand-over: one marked whose switch never launched leaves no such turn.
+    let Some(on) = f.carried.get(fix).filter(|on| on.starts_with("sw-")) else {
         return Ok(false);
     };
     let done = (f.ends.get(on).and_then(|e| e.last())).is_some_and(|e| e.how == "done");
