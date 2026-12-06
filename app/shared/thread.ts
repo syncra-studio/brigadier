@@ -218,6 +218,8 @@ export type Item = Base &
     | { kind: "notice"; level: "info" | "warning" | "error"; text: string }
     /** A notice Rust sends as structure, its words written here: `untrusted`, trust taken back holds this turn to Ask [D166]. */
     | { kind: "notice"; reason: "untrusted" }
+    /** Computer use's first action in one of the user's own browsers, once a chat: Brigadier's browser is the better place [D2032]. */
+    | { kind: "notice"; reason: "other-browser" }
     /** A reply the agent's safety checks withheld, with its CLI's words [D487]. */
     | { kind: "notice"; reason: "blocked"; text: string }
     /**

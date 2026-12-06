@@ -1,15 +1,46 @@
-//! The arguments a Windows launch hands an app: a URL to a named browser, or a file or folder.
+//! Computer use in the user's own browsers: a note in the chat, once, that Brigadier's browser is
+//! the better place for web pages [D2032]; and on Windows, what a launch hands an app.
 
+#[cfg(windows)]
 use super::apps::windows_policy::Launch;
+use super::lock;
+#[cfg(windows)]
 use serde_json::Value;
+use serde_json::json;
+use std::collections::HashSet;
 use std::path::Path;
+use std::sync::{LazyLock, Mutex};
 
+/// Notes the chat of `me` once, the first time it acts in a browser app: one by its name, or whose
+/// window has an address bar. Never waits: the action goes on.
+pub(super) fn browser_note(data: &Path, me: &str, app: &str, address: bool) {
+    // shortcut: browsers by name; an address bar also tells one, once a read has seen it.
+    const BROWSERS: [&str; 12] = [
+        "chrome", "chromium", "safari", "firefox", "edge", "msedge", "brave", "arc", "dia",
+        "opera", "vivaldi", "helium",
+    ];
+    let named =
+        (app.to_lowercase().split(|c: char| !c.is_alphanumeric())).any(|w| BROWSERS.contains(&w));
+    if !(named || address) {
+        return;
+    }
+    let (chat, _) = crate::workers::place(data, me);
+    static TOLD: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(Mutex::default);
+    if !lock(&TOLD).insert(chat.clone()) {
+        return;
+    }
+    // The thread draws it once by its id, a daemon's restart writing it again included.
+    let note = json!({"op": "note", "data": {"event": "account", "id": "other_browser"}});
+    let data = data.to_path_buf();
+    std::thread::spawn(move || drop(crate::owner::call(&data, &chat, note)));
+}
+
+#[cfg(windows)]
 pub(super) fn launch_args(data: &Path, app: &Launch, target: Option<&str>) -> Result<Value, Value> {
     use super::apps::windows_policy::{absolute_exe, exe_name};
     use super::refuse;
     use super::still::check_path;
     use brigadier_frames::canonical;
-    use serde_json::json;
 
     let mut args = json!({"launch_path": app.launch_path});
     let Some(target) = target else {

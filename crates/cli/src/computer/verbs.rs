@@ -32,7 +32,6 @@ pub(super) mod shot;
 pub(super) mod still;
 mod tree;
 mod typing;
-#[cfg(windows)]
 mod web;
 mod window;
 mod words;
@@ -235,6 +234,9 @@ fn leased(
         })
     };
     asks::check(data, me, w, &s, rows, here)?;
+    if s.pid != 0 && ["click", "type", "key", "paste", "scroll", "drag"].contains(&w.verb) {
+        web::browser_note(data, me, &s.app, s.address.is_some());
+    }
     holder::fresh(me, &s, w)?; // again: a card's wait let the computer go meanwhile
     // A page the lane read takes a run and its steps alone, through the engine [engine.rs].
     if lane::paged(&s) && engine::takes(w) {

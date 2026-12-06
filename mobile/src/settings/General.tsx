@@ -188,7 +188,7 @@ export function Git() {
   );
 }
 
-/** Computer use: on or off (macOS asks its permissions on the Mac, and only there), the cursor, and
+/** Computer use: on or off (macOS asks its permissions on the Mac, and only there), the cursor, Brigadier's browser for web pages, and
  * how its permissions stand. Not here: granting them, System Settings, and the screen test (all the Mac's). */
 export function ComputerUse() {
   const { now, retry, reload } = useSettings();
@@ -223,6 +223,8 @@ export function ComputerUse() {
         <Row label={W.cursor.label} line={W.cursor.description} error={failed.computer_cursor}>
           <Toggle label={W.cursor.label} on={now.computer_cursor} onChange={(on) => set("computer_cursor", W.cursor.label, String(on), on ? "On" : "Off")} />
         </Row>
+        {/* Importing sign-ins is the Mac's. */}
+        <Row label={W.browser.label} />
       </Section>
       <Section title={W.accessibility.section}>
         <Row label={W.accessibility.label} line={W.accessibility.description} below={<Live tone={tone(status.accessibility)} words={state(status.accessibility)} />} />
