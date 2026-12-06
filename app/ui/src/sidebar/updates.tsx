@@ -191,8 +191,17 @@ function Marks({ items, column }: { items: readonly UpdateItem[]; column: boolea
 
 const MB = 1_000_000;
 
-/** At the bar's end: "61 / 148 MB · 6.8 MB/s". */
-const transfer = (done: number, total: number, speed = 0) => `${Math.round(done / MB)} / ${Math.round(total / MB)} MB · ${(speed / MB).toFixed(1)} MB/s`;
+/** At the bar's end: "41% · 61 / 148 MB · 6.8 MB/s". */
+const transfer = (done: number, total: number, speed = 0) => `${percentOf(done, total)}% · ${Math.round(done / MB)} / ${Math.round(total / MB)} MB · ${(speed / MB).toFixed(1)} MB/s`;
+
+/** Whole percent done, never 100 while bytes still move. */
+const percentOf = (done: number, total: number) => Math.min(99, Math.floor((done / total) * 100));
+
+/** The share a download has, while its bytes move: none for an agent's run or once all are in. */
+function counting(item: UpdateItem) {
+  const { progress } = item;
+  return progress.type === "updating" && progress.total && progress.transferred !== undefined && progress.transferred < progress.total ? percentOf(progress.transferred, progress.total) : null;
+}
 
 /** The bar's line: "Downloading · 13 s left", once the speed tells. */
 function stage(done: number, total: number, speed = 0) {
@@ -283,7 +292,7 @@ function UpdatePane({ item, onUpdate, onSkip }: { item: UpdateItem; onUpdate: ()
           {action.type !== "manual" && (
             <Button size="sm" variant={action.type === "restart" ? "default" : "outline"} disabled={action.type === "restart" && action.waiting} onClick={onUpdate}>
               {progress.type === "failed" ? "Try again" : action.type === "restart" ? "Restart to update" : action.type === "download" ? "Download" : "Update"}
-              {progress.type === "available" && item.size !== undefined && <span className="text-muted-foreground tabular-nums">{Math.round(item.size / MB)} MB</span>}
+              {action.type === "download" && progress.type === "available" && item.size !== undefined && <span className="text-muted-foreground tabular-nums">{Math.round(item.size / MB)} MB</span>}
             </Button>
           )}
         </div>
@@ -354,6 +363,8 @@ export function UpdatesRow() {
   if (items.length > 0 && JSON.stringify(items) !== JSON.stringify(last)) setLast(items);
   const shown = items.length > 0 ? items : last;
   const busy = shown.some((item) => item.progress.type === "updating");
+  // Beside the spinner while a download's bytes move, as T3 Code's pill does.
+  const percent = shown.map(counting).find((each) => each !== null) ?? null;
   const finished = shown.length > 0 && shown.every((item) => item.progress.type === "updated");
   const restart = shown.length > 0 && shown.every((item) => item.action.type === "restart");
   const empty = items.length === 0;
@@ -370,9 +381,10 @@ export function UpdatesRow() {
     <BarItem show={!empty || open} axis={row ? "x" : "y"}>
       <Popover open={open} onOpenChange={setOpen}>
         <PopoverTrigger
-          render={<TooltipIconButton look="chip" side={placement.side} tooltip={rowLabel(shown)} className={row ? "h-7.5 px-2 foot-narrow:gap-1" : "mb-1 w-8 flex-col py-2"} />}
+          render={<TooltipIconButton look="chip" side={placement.side} tooltip={percent === null ? rowLabel(shown) : `${rowLabel(shown)} · ${percent}%`} className={row ? "h-7.5 px-2 foot-narrow:gap-1" : "mb-1 w-8 flex-col py-2"} />}
         >
           {busy ? <Spinner aria-hidden className="animate-spin motion-reduce:animate-none" /> : finished ? <Check aria-hidden /> : restart ? <ArrowRotateCw aria-hidden /> : <DownloadSimple aria-hidden />}
+          {percent !== null && <span className="text-2xs font-medium tabular-nums">{percent}%</span>}
           <Marks items={shown} column={!row} />
         </PopoverTrigger>
         {/* One update at a time, a tab each along the top wearing its state [D1]. */}
