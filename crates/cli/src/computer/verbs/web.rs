@@ -32,7 +32,12 @@ pub(super) fn browser_note(data: &Path, me: &str, app: &str, address: bool) {
     // The thread draws it once by its id, a daemon's restart writing it again included.
     let note = json!({"op": "note", "data": {"event": "account", "id": "other_browser"}});
     let data = data.to_path_buf();
-    std::thread::spawn(move || drop(crate::owner::call(&data, &chat, note)));
+    std::thread::spawn(move || {
+        // Unwritten, the next action tries again.
+        if !crate::owner::call(&data, &chat, note).is_ok_and(|r| r["ok"] == true) {
+            lock(&TOLD).remove(&chat);
+        }
+    });
 }
 
 #[cfg(windows)]

@@ -180,6 +180,22 @@ fn verb(
     if done.is_ok() {
         sent();
     }
+    // Input that went: a verb's own answer, or a page's run, whose steps answer `Done:` or `Sent:`.
+    const INPUT: [&str; 6] = ["click", "type", "key", "paste", "scroll", "drag"];
+    let went = done.as_ref().is_ok_and(|t| match w.verb {
+        "run" => {
+            (w.rest.iter()).any(|st| INPUT.iter().any(|v| st.trim_start().starts_with(v)))
+                && t.lines()
+                    .any(|l| l.starts_with("Done:") || l.starts_with("Sent:"))
+        }
+        v => INPUT.contains(&v) && !t.starts_with("Not sent"),
+    });
+    let at = lock(&SESSIONS)
+        .get(me)
+        .map(|s| (s.pid, s.app.clone(), s.address.is_some()));
+    if let Some((_, app, address)) = at.filter(|a| went && a.0 != 0) {
+        web::browser_note(data, me, &app, address);
+    }
     unlog();
     done
 }
@@ -234,9 +250,6 @@ fn leased(
         })
     };
     asks::check(data, me, w, &s, rows, here)?;
-    if s.pid != 0 && ["click", "type", "key", "paste", "scroll", "drag"].contains(&w.verb) {
-        web::browser_note(data, me, &s.app, s.address.is_some());
-    }
     holder::fresh(me, &s, w)?; // again: a card's wait let the computer go meanwhile
     // A page the lane read takes a run and its steps alone, through the engine [engine.rs].
     if lane::paged(&s) && engine::takes(w) {
