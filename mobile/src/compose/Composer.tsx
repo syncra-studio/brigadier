@@ -331,8 +331,7 @@ export function Composer({ id }: { id: string }) {
     void DocumentPicker.getDocumentAsync({ multiple: true, copyToCacheDirectory: true }).then((got) => !got.canceled && add(got.assets.map((each) => ({ uri: each.uri, name: each.name, mime: each.mimeType, size: each.size }))), () => setError("Couldn't open Files"));
   };
 
-  // Nothing to send: no words, no files, and nothing waiting above the field.
-  // A page pick alone isn't one: it goes only from the Mac (send.ts).
+  // Nothing to send: no words, no files, and nothing waiting above the field but page picks, which only the Mac sends (send.ts).
   const blank = empty && panel.every((chip) => chip.kind === "pick");
   const state = canStop && blank && !shell ? "stop" : !running && blank && resumable && !worker && !shell ? "resume" : "send";
   /** The light tap Send, Queue and Steer give as they go. */
