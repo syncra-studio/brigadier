@@ -127,6 +127,35 @@ pub(crate) fn check_first_login(
     }
 }
 
+/// `--model` and `--effort`, else the project's saved model of its default agent while the agent's
+/// catalog still lists it, with its saved effort while the model has it; explicit flags win.
+pub(crate) fn saved_model(
+    data: &Path,
+    args: &[String],
+    project: Option<&core::projects::Project>,
+    backend: &str,
+    account: Option<&str>,
+    cwd: &str,
+) -> (Option<String>, Option<String>) {
+    let (model, effort) = (opt(args, "--model"), opt(args, "--effort"));
+    let saved = project
+        .filter(|p| model.is_none() && p.default_agent.as_deref() == Some(backend))
+        .and_then(|p| Some((p.default_model.clone()?, p.default_effort.clone())));
+    let Some((id, saved_effort)) = saved else {
+        return (model.map(String::from), effort.map(String::from));
+    };
+    let name = setup::check_name(backend, account);
+    let check = core::checked::kept(data, &name, &start_folder(cwd, project)).unwrap_or_default();
+    let Some(listed) = (check["models"].as_array().into_iter().flatten()).find(|m| m["id"] == *id)
+    else {
+        return (None, effort.map(String::from));
+    };
+    let effort = effort
+        .map(String::from)
+        .or(saved_effort.filter(|e| has_effort(listed, e)));
+    (Some(id), effort)
+}
+
 /// Refuse an unsupported effort before making a session, using the selected model or the
 /// agent's reported default. A worktree or scratch folder not made yet uses its source folder.
 pub(crate) fn check_start(

@@ -22,18 +22,23 @@ export function DefaultModel({ project, onSave }: { project: Project; onSave: (c
   const agents = useAccounts().agents;
   // The account picked here for an agent, its models listed for it till one of them is picked.
   const [picks, setPicks] = useState<Record<string, string>>({});
-  const [groups, setGroups] = useState<ModelGroup[] | null>(null);
+  // Each list with the account picks it was asked for.
+  const [listed, setListed] = useState<{ asked: string; groups: ModelGroup[] } | null>(null);
   const asked = JSON.stringify(picks);
   useEffect(() => {
     if (!online) return;
     let live = true;
     const args = ["models", "--project", project.id, ...(asked === "{}" ? [] : ["--accounts", asked])];
-    run(args).then((reply) => live && setGroups(asGroups(reply.groups)), () => live && setGroups([]));
+    run(args).then((reply) => live && setListed({ asked, groups: asGroups(reply.groups) }), () => live && setListed({ asked, groups: [] }));
     return () => {
       live = false;
     };
   }, [online, project.id, project.default_agent, project.default_account, asked]);
-  const usable = groups?.filter((group) => !group.unavailable && group.models.length > 0) ?? [];
+  const groups = listed?.groups ?? null;
+  // An agent whose account was picked since its list was asked offers none of the old account's models till its own list lands.
+  const was: Record<string, string> = listed ? JSON.parse(listed.asked) : {};
+  const shown = groups?.map((group) => (was[group.provider] === picks[group.provider] ? group : { ...group, models: [], loading: true }));
+  const usable = shown?.filter((group) => !group.unavailable && (group.models.length > 0 || group.loading)) ?? [];
   const saved: ModelChoice | null = project.default_agent ? { provider: project.default_agent, model: project.default_model ?? "", effort: project.default_effort ?? null } : null;
   // An agent with accounts goes with one: picked here, else the project's, else the one its models were listed for.
   const settingsOf = (provider: string) => agents?.find((each) => each.name === provider && each.accounts);

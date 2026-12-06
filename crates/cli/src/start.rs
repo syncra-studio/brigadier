@@ -143,13 +143,14 @@ fn ready(data: &Path, args: &[String], warmed: bool) -> io::Result<Result<(Spec,
     // A chat with no project works in a folder of its own, gone with the session [D35, D388].
     let scratch = has(args, "--scratch").then(|| core::session_dir(data, id).join("scratch"));
     let cwd = models::start_cwd(data, args, project.as_ref());
+    let (model, effort) = models::saved_model(data, args, project.as_ref(), backend, account, &cwd);
     let spec = Spec {
         project: project.as_ref().map(|p| p.id.clone()),
         id: id.into(),
         backend: backend.into(),
         mode: "pipe".into(),
         cwd,
-        model: flag(args, "--model").map(String::from),
+        model,
         // Unpicked, Rust's default for the agent and the project's trust [D187, D239].
         level: flag(args, "--level").map(String::from).or_else(|| {
             let held = models::held(data, project.as_ref().map(|p| p.id.as_str()));
@@ -157,7 +158,7 @@ fn ready(data: &Path, args: &[String], warmed: bool) -> io::Result<Result<(Spec,
             adapters::get(backend)
                 .and_then(|a| models::default_level(a, held, &chosen).map(String::from))
         }),
-        effort: flag(args, "--effort").map(String::from),
+        effort,
         fast: has(args, "--fast"),
         opts,
         created: log::now_ms(),

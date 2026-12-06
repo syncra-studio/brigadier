@@ -145,12 +145,14 @@ export function HomeDraft() {
   const last = latestOf(ran, id);
   const accountFor = (provider: string) => project?.default_agent === provider ? project?.default_account ?? undefined : undefined;
   const projectDefault = draft.modelPicked ? undefined : project?.default_agent;
-  const preferred = projectDefault ?? draft.model?.provider ?? last?.backend;
+  // Only a pick here, never the model resolved into the draft for the last draw (a default since cleared).
+  const picked = draft.modelPicked ? draft.model : null;
+  const preferred = projectDefault ?? picked?.provider ?? last?.backend;
   const fixed = projectDefault != null || (preferred !== undefined && (draft.accounts?.[preferred] ?? accountFor(preferred)) !== undefined);
   const offered = fixed ? groups?.filter((each) => each.provider === preferred) : groups;
   // The project's own model and effort, until one is picked here; one no longer listed falls back as before.
   const own: ModelChoice | null = projectDefault && project?.default_model ? { provider: projectDefault, model: project.default_model, effort: project.default_effort ?? null } : null;
-  const candidate = own ?? (!fixed || draft.model?.provider === preferred ? draft.model : null);
+  const candidate = own ?? (!fixed || picked?.provider === preferred ? picked : null);
   // Only every offered agent's own check can disprove a pick.
   const fresh = Boolean(offered?.every((each) => freshOf(each.provider)));
   const selected = startModel(candidate, !fixed || last?.backend === preferred ? last : undefined, offered, fresh)
