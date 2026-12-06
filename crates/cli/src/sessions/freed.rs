@@ -195,8 +195,8 @@ fn again(data: &Path, id: &str) {
     }
 }
 
-/// The daemon's start, off its way: what archives, restores and deletes cut short, or from before
-/// workers went with them, left.
+/// The daemon's start, off its way: what archives, restores, deletes and Removes cut short, or from
+/// before workers went with them, left.
 pub fn sweep(data: &Path) {
     // A delete a crash cut short before its host stopped goes on; a family's, with its family.
     for id in core::ids(data) {
@@ -209,6 +209,17 @@ pub fn sweep(data: &Path) {
             Ok(reply) if reply["ok"] == true => {}
             Ok(reply) => eprintln!("brigadierd: delete of {id}: {}", reply["left"]),
             Err(e) => eprintln!("brigadierd: delete of {id}: {e}"),
+        }
+    }
+    // A Remove project cut short goes on, its sessions still marked as no new work's.
+    let removing = core::projects::list(data).unwrap_or_default().into_iter();
+    for project in removing.filter(|p| p.removing) {
+        let done = core::projects::sessions(data, &project.id)
+            .and_then(|ids| super::removal::removal(data, &project, &ids));
+        match done {
+            Ok(reply) if reply["ok"] == true => {}
+            Ok(reply) => eprintln!("brigadierd: remove of {}: {}", project.id, reply["left"]),
+            Err(e) => eprintln!("brigadierd: remove of {}: {e}", project.id),
         }
     }
     // Begun before a crash in Undo's grace: their night ends and tab groups go as `finish` does.
