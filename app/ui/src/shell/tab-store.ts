@@ -486,10 +486,7 @@ export function carryHome(to: string, start: () => void): void {
 }
 
 /** A session Rust gave back is gone, its tabs with it: they're Home's again, read there [D30]. */
-export function dropTabs(owner: string): void {
-  slots.delete(owner);
-  for (const listener of listeners) listener();
-}
+export const dropTabs = (owner: string): void => void (slots.delete(owner), listeners.forEach((listener) => listener()));
 
 /** A refused start may have moved nothing: Rust's word on draft `key` counts again, even at the rev it had. */
 export function rereadTabs(key: string): void {
