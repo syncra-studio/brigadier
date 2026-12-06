@@ -24,7 +24,10 @@ use std::time::Duration;
 mod doc;
 mod file;
 mod lock;
+mod settle;
 use file::{edit, read};
+use settle::settle;
+pub use settle::settle_later;
 #[cfg(windows)]
 pub(crate) mod linked;
 
@@ -199,46 +202,6 @@ pub fn sync_now(data: &Path, id: &str) -> Vec<Value> {
 const RETRIES: usize = 10;
 const RETRY: Duration = Duration::from_millis(500);
 
-/// Puts back what projects removed while their file was busy left recorded, till none is left:
-/// `RETRIES` tries `RETRY` apart, then each gap twice the last, up to `SETTLE_GAP`. A process that
-/// ends stops after the first tries, leaving the rest to the daemon's next sync or start.
-pub fn settle_later(data: &Path) {
-    let data = data.to_path_buf();
-    crate::wait_at_exit(std::thread::spawn(move || {
-        let (mut tries, mut gap) = (0, RETRY);
-        loop {
-            let left = locked(&data, |list| -> io::Result<bool> {
-                let mut records = load(&data)?;
-                let old = records.clone();
-                settle(&data, list, &mut records);
-                if records != old {
-                    save(&data, &records)?;
-                }
-                // A project still being removed has its record moved here once it's gone.
-                let gone = |id: &String| !list.iter().any(|p| &p.id == id && !p.removing);
-                Ok(records.keys().any(gone))
-            });
-            // A record still left is tried again, as is a failed try (a lock waited out).
-            if matches!(left, Ok(Ok(false))) {
-                return;
-            }
-            tries += 1;
-            if tries > RETRIES {
-                gap = (gap * 2).min(SETTLE_GAP);
-            }
-            let start = std::time::Instant::now();
-            while start.elapsed() < gap {
-                if tries >= RETRIES && crate::ending() {
-                    return;
-                }
-                std::thread::sleep(RETRY);
-            }
-        }
-    }));
-}
-
-const SETTLE_GAP: Duration = Duration::from_secs(60);
-
 fn synced(
     data: &Path,
     id: &str,
@@ -399,28 +362,6 @@ pub fn restore(data: &Path, id: &str) -> io::Result<()> {
         settle_later(data);
     }
     Ok(())
-}
-
-/// Entries of projects removed while their file was busy: each goes back now if its file is
-/// free or its lock stale, else stays recorded for the next sync. One whose folder was added
-/// again belongs to that project from then on, so its remove puts it back.
-fn settle(data: &Path, list: &[Project], records: &mut Records) {
-    let gone: Vec<String> = (records.keys())
-        .filter(|id| !list.iter().any(|p| &p.id == *id))
-        .cloned()
-        .collect();
-    for id in gone {
-        for e in records.remove(&id).unwrap_or_default() {
-            if let Some(p) = list.iter().find(|p| e.key.get(1) == Some(&p.folder)) {
-                let theirs = records.entry(p.id.clone()).or_default();
-                if !theirs.iter().any(|t| t.file == e.file && t.key == e.key) {
-                    theirs.push(e);
-                }
-            } else if put_back(data, &e, Duration::ZERO).is_err() {
-                records.entry(id.clone()).or_default().push(e);
-            }
-        }
-    }
 }
 
 /// Writes `v` at entry `i`'s key: its pending value is recorded first, its applied value after.
