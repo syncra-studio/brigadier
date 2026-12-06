@@ -1,3 +1,4 @@
+import { Tabs } from "@base-ui/react/tabs";
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { Button } from "../components/button";
@@ -215,7 +216,7 @@ function UpdatePane({ item, onUpdate, onSkip }: { item: UpdateItem; onUpdate: ()
   const counted = progress.type === "updating" && progress.total && progress.transferred !== undefined && progress.transferred < progress.total ? progress : null;
   const pressable = progress.type === "available" || progress.type === "failed";
   return (
-    <div className="flex flex-col gap-3 p-3">
+    <div className="flex min-h-0 flex-col gap-3 p-3">
       <div className="flex items-center gap-2.5">
         <Glyph item={item} pixels={20} className="size-icon-lg shrink-0" />
         <div className="flex min-w-0 flex-1 flex-col">
@@ -232,8 +233,9 @@ function UpdatePane({ item, onUpdate, onSkip }: { item: UpdateItem; onUpdate: ()
           )
         )}
       </div>
+      {/* Long notes scroll, so the menu stays within the window and its buttons stay in view. */}
       {item.notes.length > 0 && progress.type !== "updated" && (
-        <div className="flex flex-col gap-1">
+        <div className="flex min-h-0 flex-col gap-1 overflow-y-auto">
           <span className="text-xs font-medium text-muted-foreground">What's new in {item.latest}</span>
           <ul className="flex list-disc flex-col gap-0.5 ps-4 text-xs text-foreground">
             {item.notes.map((line) => (
@@ -258,13 +260,11 @@ function UpdatePane({ item, onUpdate, onSkip }: { item: UpdateItem; onUpdate: ()
           <ErrorLine error={progress.error} />
         </div>
       )}
-      {action.type === "restart" &&
-        progress.type !== "failed" &&
-        (action.waiting ? (
-          <span className="text-xs text-muted-foreground">Waits until no agent is using your computer or waiting for it.</span>
-        ) : (
-          <span className="text-xs text-muted-foreground">Downloaded. Your sessions keep working while Brigadier restarts.</span>
-        ))}
+      {/* A restart that failed still says why its Try again waits. */}
+      {action.type === "restart" && action.waiting && <span className="text-xs text-muted-foreground">Waits until no agent is using your computer or waiting for it.</span>}
+      {action.type === "restart" && !action.waiting && progress.type !== "failed" && (
+        <span className="text-xs text-muted-foreground">Downloaded. Your sessions keep working while Brigadier restarts.</span>
+      )}
       {!app && (progress.type === "updating" || progress.type === "updated") && <span className="text-xs text-muted-foreground">Sessions already running keep the version they started with.</span>}
       {action.type === "manual" && progress.type === "available" && (
         <div className="flex flex-col gap-1">
@@ -363,9 +363,9 @@ export function UpdatesRow() {
     const timer = setTimeout(() => setOpen(false), ITEM_MS);
     return () => clearTimeout(timer);
   }, [empty, open]);
-  // The menu's open tab: the one picked, else the first.
+  // The menu's open tab: the one picked, else the first; only one still there, so a skipped one's buttons are gone at once.
   const [chosen, setChosen] = useState<string | null>(null);
-  const current = shown.find((item) => item.target === chosen) ?? shown[0];
+  const current = items.find((item) => item.target === chosen) ?? items[0];
   return (
     <BarItem show={!empty || open} axis={row ? "x" : "y"}>
       <Popover open={open} onOpenChange={setOpen}>
@@ -376,32 +376,31 @@ export function UpdatesRow() {
           <Marks items={shown} column={!row} />
         </PopoverTrigger>
         {/* One update at a time, a tab each along the top wearing its state [D1]. */}
-        <PopoverContent {...placement} padded={false} className="flex w-96 max-w-available flex-col">
-          <div role="tablist" aria-label="Updates" className="flex items-center gap-1 overflow-x-auto border-b border-divider p-1.5">
-            {shown.map((item) => {
-              const on = item === current;
-              const dot = tabDot(item);
-              return (
-                <BarItem key={item.target} show={items.includes(item)}>
-                  <button
-                    type="button"
-                    role="tab"
-                    aria-selected={on}
-                    onClick={() => setChosen(item.target)}
-                    className={cx(
-                      "relative flex h-control-sm min-w-0 cursor-pointer items-center gap-1.5 rounded-capsule px-2.5 text-xs outline-none focus-visible:focus-ring",
-                      on ? "bg-fill text-foreground" : "text-muted-foreground hover:bg-fill-subtle",
-                    )}
-                  >
-                    <Glyph item={item} pixels={14} className="size-icon-sm shrink-0" />
-                    <span className="truncate">{item.name}</span>
-                    {dot && <span aria-hidden className={cx("size-1.5 shrink-0 rounded-capsule", dot)} />}
-                  </button>
-                </BarItem>
-              );
-            })}
-          </div>
-          {current && <UpdatePane key={current.target} item={current} onUpdate={() => void update(current)} onSkip={() => skip(current)} />}
+        <PopoverContent {...placement} padded={false} className="flex max-h-available w-96 max-w-available flex-col">
+          <Tabs.Root value={current?.target ?? null} onValueChange={(value) => setChosen(String(value))} className="flex min-h-0 flex-col">
+            <Tabs.List activateOnFocus aria-label="Updates" className="flex shrink-0 items-center gap-1 overflow-x-auto border-b border-divider p-1.5">
+              {shown.map((item) => {
+                const dot = tabDot(item);
+                return (
+                  <BarItem key={item.target} show={items.includes(item)}>
+                    <Tabs.Tab
+                      value={item.target}
+                      className="relative flex h-control-sm min-w-0 cursor-pointer items-center gap-1.5 rounded-capsule px-2.5 text-xs text-muted-foreground outline-none not-data-active:hover:bg-fill-subtle focus-visible:focus-ring data-active:bg-fill data-active:text-foreground"
+                    >
+                      <Glyph item={item} pixels={14} className="size-icon-sm shrink-0" />
+                      <span className="truncate">{item.name}</span>
+                      {dot && <span aria-hidden className={cx("size-1.5 shrink-0 rounded-capsule", dot)} />}
+                    </Tabs.Tab>
+                  </BarItem>
+                );
+              })}
+            </Tabs.List>
+            {current && (
+              <Tabs.Panel value={current.target} className="flex min-h-0 flex-col outline-none">
+                <UpdatePane key={current.target} item={current} onUpdate={() => void update(current)} onSkip={() => skip(current)} />
+              </Tabs.Panel>
+            )}
+          </Tabs.Root>
         </PopoverContent>
       </Popover>
     </BarItem>
