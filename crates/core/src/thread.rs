@@ -111,6 +111,9 @@ pub struct Thread {
     /// Workers whose end the thread showed: a message to one starts it again [D115, D456].
     #[serde(default)]
     over: HashSet<String>,
+    /// Each worker's start row while its run is on, found without reading old rows back [D503].
+    #[serde(default)]
+    runs: HashMap<String, usize>,
     /// Workers waiting on the user, at Ask: the block waits while any does [D551].
     asking: HashSet<String>,
     /// What old rows the fold looks up, kept so it never reads old history back [D503]: message

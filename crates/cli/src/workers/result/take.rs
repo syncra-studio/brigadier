@@ -136,8 +136,15 @@ pub(super) fn said(data: &Path, pid: &str, r: &Res) -> String {
             && !super::gone(data, &r.wid)
     };
     // One its host's death ended has nothing left to wait on.
-    let more =
-        r.how != "asks" && r.end != u64::MAX && link(data, &r.wid).is_some_and(|l| !l.paused);
+    let l = link(data, &r.wid);
+    let more = r.how != "asks" && r.end != u64::MAX && l.as_ref().is_some_and(|l| !l.paused);
+    // Brigadier cut it, not its work, as its row says: its own record, of this very run (#929).
+    let cut = l.is_some_and(|l| l.last["cut"] == true && l.last["at"] == r.at);
+    let how = if r.how == "failed" && cut {
+        "cut"
+    } else {
+        &r.how
+    };
     let tail = match more {
         true if !crate::workers::over_but(data, pid, &r.wid, &r.id) => ":open",
         true if wakes() => ":wakes",
@@ -147,7 +154,7 @@ pub(super) fn said(data: &Path, pid: &str, r: &Res) -> String {
         "" => String::new(),
         m => format!(":{m}"),
     };
-    format!("{}:{}{merge}{tail}", r.how, r.wid)
+    format!("{how}:{}{merge}{tail}", r.wid)
 }
 
 /// The hop a result carries, by its command id in the parent.

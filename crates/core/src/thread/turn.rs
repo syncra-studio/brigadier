@@ -371,7 +371,7 @@ impl Thread {
         }
         // A worker's result is its wake's input: the agent's work on it folds under it [D151].
         if let Some(rest) = t.origin.strip_prefix("result:") {
-            self.team_result(rest, ts);
+            self.result_row(rest, &t.id, ts);
         } else if t.cid.is_some() && !carried {
             let origin = if t.origin == "user" { "user" } else { "system" };
             let peer = t.origin.strip_prefix("peer:");

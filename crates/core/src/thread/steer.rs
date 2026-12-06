@@ -12,6 +12,11 @@ impl Thread {
         ts: u64,
         cid: &Value,
     ) {
+        // A worker's result taken into the running turn: how its run ended, there, once.
+        if let Some(rest) = origin.strip_prefix("result:") {
+            self.result_row(rest, cid.as_str().unwrap_or(""), ts);
+            return;
+        }
         let peer = origin.strip_prefix("peer:");
         if origin != "user" && peer.is_none() {
             return;

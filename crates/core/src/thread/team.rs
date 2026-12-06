@@ -43,6 +43,8 @@ impl Thread {
         if let Some(o) = self.open.as_mut().filter(|o| o.quiet) {
             match row["kind"].as_str() {
                 Some("approval" | "question" | "compaction") => {}
+                // How a worker's run ended: its start row no longer says it [D328].
+                Some("team") if row["word"] != "started" => {}
                 Some("message") if row["origin"] == "user" => {
                     o.quiet = false;
                     self.turns[o.at]["quiet"] = false.into();
@@ -191,9 +193,16 @@ impl Thread {
                         w.push(item["id"].clone());
                     }
                     self.changed_items.insert(at);
+                    if let Some(id) = item["id"].as_str() {
+                        self.runs.insert(id.into(), at);
+                    }
                     return;
                 }
+                let at = self.items.len();
                 self.team_row(json!({"kind": "team", "word": "started", "workers": ids}));
+                if let Some(id) = item["id"].as_str() {
+                    self.runs.insert(id.into(), at);
+                }
             }
             Some("ended") => {
                 let ended = ids.as_array().map_or(&[][..], Vec::as_slice);
@@ -294,6 +303,15 @@ impl Thread {
         }
     }
 
+    /// A result's input `cid`, the wake's or a steer's: its row once, however often it comes in.
+    pub(super) fn result_row(&mut self, rest: &str, cid: &str, ts: u64) {
+        let key = format!("result:{cid}");
+        if !self.named.contains_key(&key) {
+            self.named.insert(key, self.items.len());
+            self.team_result(rest, ts);
+        }
+    }
+
     /// A result's input (`result:<how>:<worker>[:merged=<base>|:unmerged=<base>][:open|:wakes]`): how it
     /// ended and whether it merged back [D97], in its place.
     pub(super) fn team_result(&mut self, rest: &str, ts: u64) {
@@ -331,14 +349,7 @@ impl Thread {
     /// A worker's run is over: the start row it last joined keeps its start, never reading the
     /// worker's later state, as the row of how it ended says that [D328].
     fn run_over(&mut self, wid: &str) {
-        let started = |r: &Value| {
-            r["kind"] == "team"
-                && r["word"] == "started"
-                && r["workers"]
-                    .as_array()
-                    .is_some_and(|w| w.iter().any(|x| x == wid))
-        };
-        let Some(at) = self.items.iter().rposition(started) else {
+        let Some(at) = self.runs.remove(wid) else {
             return;
         };
         let row = &mut self.items[at];
