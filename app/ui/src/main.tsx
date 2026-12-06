@@ -33,7 +33,7 @@ import { AddProjectHost } from "./projects/add-project";
 import { listenToMenu } from "./projects/store";
 import { FeedbackDialog } from "./feedback/dialog";
 import { FolderDrop } from "./shell/folder-drop";
-import { useProjects } from "./projects/projects";
+import { useAllProjects, useProjects } from "./projects/projects";
 import { RemoveProjectHost } from "./projects/remove";
 import { ProjectSettingsHost } from "./projects/settings";
 import { ArchivedPage } from "./sessions/archived";
@@ -254,8 +254,8 @@ function Shell({ hash, launched, active, rows, settings, prs, notes, children }:
 // Home is a new session's draft [D161], a project's or Chats', with its own tabs [D706].
 function Home({ children }: { children: ReactNode }) {
   const { project } = useHomeDraft();
-  const projects = useProjects();
-  // A removed project's draft goes with it.
+  const projects = useAllProjects();
+  // A removed project's draft goes with it, once its Remove has gone through.
   const gone = project !== null && projects !== undefined && !projects.some((each) => each.id === project);
   useLayoutEffect(() => setHomeDraft({ review: undefined, ...(gone && { project: null }) }), [gone]);
   return (

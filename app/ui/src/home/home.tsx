@@ -266,6 +266,7 @@ export function HomeDraft() {
         onOvernight={(overnight) => setHomeDraft({ overnight })}
         modelError={listError}
         offline={!daemon}
+        leaving={project?.leaving}
         draft={key}
         initial={draftOf(key)}
         onDraft={(text) => {

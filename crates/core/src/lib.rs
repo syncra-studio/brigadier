@@ -199,8 +199,16 @@ pub fn wait_at_exit(one: std::thread::JoinHandle<()>) {
     all.push(one);
 }
 
+static ENDING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Whether the process is ending (`finish`): work that could go on for long stops at its next turn.
+pub fn ending() -> bool {
+    ENDING.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 /// Waits for each `wait_at_exit` thread still running.
 pub fn finish() {
+    ENDING.store(true, std::sync::atomic::Ordering::Relaxed);
     let all = std::mem::take(&mut *AT_EXIT.lock().unwrap_or_else(|e| e.into_inner()));
     for one in all {
         let _ = one.join();

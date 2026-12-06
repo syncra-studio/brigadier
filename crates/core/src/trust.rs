@@ -24,7 +24,10 @@ use std::time::Duration;
 mod doc;
 mod file;
 mod lock;
+mod settle;
 use file::{edit, read};
+use settle::settle;
+pub use settle::settle_later;
 #[cfg(windows)]
 pub(crate) mod linked;
 
@@ -199,31 +202,6 @@ pub fn sync_now(data: &Path, id: &str) -> Vec<Value> {
 const RETRIES: usize = 10;
 const RETRY: Duration = Duration::from_millis(500);
 
-/// Puts back, `RETRY`s apart, what projects removed while their file was busy left recorded,
-/// till none is left or the tries run out; each sync and the daemon's start try again after.
-pub fn settle_later(data: &Path) {
-    let data = data.to_path_buf();
-    crate::wait_at_exit(std::thread::spawn(move || {
-        for _ in 0..RETRIES {
-            let left = locked(&data, |list| -> io::Result<bool> {
-                let mut records = load(&data)?;
-                let old = records.clone();
-                settle(&data, list, &mut records);
-                if records != old {
-                    save(&data, &records)?;
-                }
-                // A project still being removed has its record moved here once it's gone.
-                let gone = |id: &String| !list.iter().any(|p| &p.id == id && !p.removing);
-                Ok(records.keys().any(gone))
-            });
-            if !matches!(left, Ok(Ok(true))) {
-                return;
-            }
-            std::thread::sleep(RETRY);
-        }
-    }));
-}
-
 fn synced(
     data: &Path,
     id: &str,
@@ -384,28 +362,6 @@ pub fn restore(data: &Path, id: &str) -> io::Result<()> {
         settle_later(data);
     }
     Ok(())
-}
-
-/// Entries of projects removed while their file was busy: each goes back now if its file is
-/// free or its lock stale, else stays recorded for the next sync. One whose folder was added
-/// again belongs to that project from then on, so its remove puts it back.
-fn settle(data: &Path, list: &[Project], records: &mut Records) {
-    let gone: Vec<String> = (records.keys())
-        .filter(|id| !list.iter().any(|p| &p.id == *id))
-        .cloned()
-        .collect();
-    for id in gone {
-        for e in records.remove(&id).unwrap_or_default() {
-            if let Some(p) = list.iter().find(|p| e.key.get(1) == Some(&p.folder)) {
-                let theirs = records.entry(p.id.clone()).or_default();
-                if !theirs.iter().any(|t| t.file == e.file && t.key == e.key) {
-                    theirs.push(e);
-                }
-            } else if put_back(data, &e, Duration::ZERO).is_err() {
-                records.entry(id.clone()).or_default().push(e);
-            }
-        }
-    }
 }
 
 /// Writes `v` at entry `i`'s key: its pending value is recorded first, its applied value after.
