@@ -46,17 +46,17 @@ An agent in a window is a start. Brigadier gives you a brigade.
 - **It doesn't take an agent's word for it.** Adversarial review is on by default: a worker's risky
   changes go to a reviewer on another company's model than the author's, told to break them. In
   testing it caught 24 of 24 planted bugs. One review, one fix pass, never a loop.
-- **Never stuck at a limit.** Several accounts per agent, and routing picks the model and account for
+- **Never stuck at a limit.** Several accounts each for Claude Code and Codex, and routing picks the model and account for
   each job by quota. A chat at its limit moves to your next account with room by itself, in seconds,
   in the same conversation; a worker falls through to the job's next model, even on another agent.
-- **Sessions that never end.** A chat never hits a context wall: Brigadier compacts between turns and
-  carries on in a fresh conversation from a hand-off that keeps your exact words, on every agent.
+- **Sessions that never end.** A chat never hits a context wall: Brigadier compacts between turns and,
+  every few rounds, carries on in a fresh conversation from a hand-off that keeps your exact words.
   Quit, update or crash the app and your agents keep working.
 - **The whole app in your pocket.** Brigadier for iPhone is not a remote control: start sessions,
   follow their workers, review diffs line by line, drive the agent's browser, type in its terminal
   and merge the pull request, from anywhere, end-to-end encrypted. Free.
-- **Already signed in.** Bring your profiles in from your own browsers, cookies and site data, and
-  agents drive the built-in browser signed in as you: your dev server, its console and network, in
+- **Already signed in.** Bring your profiles in from Safari and the Chromium browsers, cookies and site
+  data, and agents drive the built-in browser signed in as you: your dev server, its console and network, in
   tabs of their own, while you watch or take over. Password fields stay closed at every level.
 - **Real devices, agents at the wheel.** Agents boot and drive iOS simulators and Android emulators,
   reading the screen in 38 ms, while you watch live and take over with a click. Android sets up in
@@ -75,7 +75,7 @@ An agent in a window is a start. Brigadier gives you a brigade.
 
 - Workers on any agent, each in its own worktree, that message each other across agents
 - Adversarial review by another company's model, on by default
-- Routing by quota, several accounts per agent, and automatic moves at a usage limit
+- Routing by quota, several Claude Code and Codex accounts, and automatic moves at a usage limit
 - Never-ending chats, and sessions that outlive the app
 - Brigadier for iPhone, over Wi-Fi, the free relay or Tailscale
 - A built-in browser with your imported sign-ins, iOS simulators and Android emulators, and
