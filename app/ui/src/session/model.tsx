@@ -188,7 +188,8 @@ export function useSessionModel(id: string, row: ModelRow | undefined, offline: 
   const shown = choiceOf(row);
   // No model Rust can name (one started on its CLI's default, which the CLI doesn't report): the pill stays, its agent's,
   // to choose one, never a guessed model [plan D74].
-  const value = pending?.choice ?? shown ?? (row?.backend ? { provider: row.backend, model: "", effort: null } : null);
+  const real = pending?.choice ?? shown;
+  const value = real ?? (row?.backend ? { provider: row.backend, model: "", effort: null } : null);
 
   // What the list says of the model it runs, for the rail; another of its models names the suggested one.
   const models = groups?.find((group) => group.provider === shown?.provider)?.models;
@@ -226,22 +227,23 @@ export function useSessionModel(id: string, row: ModelRow | undefined, offline: 
   const disabled = offline || starting || ownGroups === null || locked;
   /** Another login picked: one whose servers and connectors differ asks first, naming them [D225]. */
   const pickLogin = (account: string) => {
-    if (!value) return;
+    if (!real) return;
     const mine = ++looked.current;
-    if (account === (row?.account ?? "")) return change(value, account);
+    if (account === (row?.account ?? "")) return change(real, account);
     setChecking(true);
-    run(setArgs(id, value, newId(), account, true)).then((reply) => {
+    run(setArgs(id, real, newId(), account, true)).then((reply) => {
       if (mine !== looked.current) return;
       setChecking(false);
       // What the pick runs there: that login's model, effort and Fast where this one's aren't [D226].
-      const choice = (reply.choice as ModelChoice | undefined) ?? value;
+      const choice = (reply.choice as ModelChoice | undefined) ?? real;
       const connections = reply.connections as Connections;
       if (connections.gained.length || connections.lost.length) setAsking({ account, connections, choice });
       else change(choice, account);
     }, (cause) => mine === looked.current && (setChecking(false), setError(errorText(cause))));
   };
-  // The chat's own agent's logins, while no other agent is picked; one login, it's only named [D127, D133].
-  const switchable = logins.length > 1 && !locked && !(row?.picked && row.picked.backend !== row.backend);
+  // The chat's own agent's logins, while no other agent is picked; one login, it's only named [D127, D133]. Not with no
+  // model named: "Choose model" is only shown, never sent as a model, so a model is picked first.
+  const switchable = real !== null && logins.length > 1 && !locked && !(row?.picked && row.picked.backend !== row.backend);
   const accountPicker = switchable
     ? (group: ModelGroup, container: RefObject<HTMLDivElement | null>) =>
         group.provider === row?.backend ? (
