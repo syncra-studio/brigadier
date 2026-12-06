@@ -299,7 +299,7 @@ fn parts(command: &str) -> Vec<Part> {
     }
     out
 }
-/// A call through the relay, `brigadier mcp call <server> <tool> ['<json>']`, as its server, tool
+/// A call through the relay, `brigadier mcp call <server> <tool> ['<json>']` (or `tools`), as its server, tool
 /// and arguments, so a worker's plugin call reads as the lead's own does [D567, D768]. Its output's
 /// redirects and pipes (`2>&1 | head`) are left out; a line that runs anything else isn't one.
 pub fn relay_call(command: &str) -> Option<(String, String, String)> {
@@ -315,10 +315,11 @@ pub fn relay_call(command: &str) -> Option<(String, String, String)> {
         *w != "|" && !redirect
     });
     let head = [w.next()?, w.next()?, w.next()?];
-    if basename(head[0]) != "brigadier" || head[1..] != ["mcp", "call"] {
+    let tools = head[2] == "tools"; // its tools' list, a row of that server's too [D215]
+    if basename(head[0]) != "brigadier" || head[1] != "mcp" || !tools && head[2] != "call" {
         return None;
     }
-    let (server, tool) = (w.next()?, w.next()?);
+    let (server, tool) = (w.next()?, if tools { "tools" } else { w.next()? });
     let args = w.next().filter(|a| !a.starts_with('-')).unwrap_or("{}");
     Some((server.into(), tool.into(), args.into()))
 }

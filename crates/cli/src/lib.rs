@@ -39,6 +39,8 @@ pub mod relay;
 mod rename;
 pub mod rewind;
 mod routing;
+mod send;
+use send::send;
 mod sessions;
 pub use sessions::freed::archives;
 mod settings;
@@ -417,65 +419,6 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
         }
         _ => Err(io::Error::other(USAGE)),
     }
-}
-
-/// `send`: a message from the composer, at once or steered [D30, D54].
-fn send(data: &Path, args: &[String]) -> io::Result<Value> {
-    let (id, text, parts) = (arg(args, 1)?, arg(args, 2)?, parts(args)?);
-    if has(args, "--steer") {
-        // A worker's message from its parent's composer brings the parent's files [D3013].
-        if let Some(from) = flag(args, "--from") {
-            let dir = core::load(data, id).map_err(unsent)?.dir;
-            core::message::take(data, &dir, &parts, Some(from)).map_err(unsent)?;
-        }
-        let cid = flag(args, "--cid").map_or_else(control::new_cid, String::from);
-        let reply = control::steer_as(data, id, text, &parts, Some(&cid), "user", false)?;
-        // A summary turn takes no steer: as a message, it waits in the queue [rev 3 §2.2]. A turn
-        // whose host died takes none either: as a message, it starts the host again.
-        let gone = reply["error"] == "not_running" && reply["answered"] != false;
-        if reply["error"] != "busy" && !gone {
-            // Its agent's reply is waited for here, with no lock held [D66].
-            return Ok(core::applied(&core::session_dir(data, id), &cid, reply));
-        }
-    }
-    let spec = core::load(data, id).map_err(unsent)?;
-    core::message::take(data, &spec.dir, &parts, flag(args, "--from")).map_err(unsent)?;
-    if !has(args, "--retry-of")
-        && let Some(reply) = control::reply(data, id, text, &parts, flag(args, "--cid"), None)?
-    {
-        return Ok(reply);
-    }
-    owner::ensure(data, &spec).map_err(unsent)?;
-    let cid = flag(args, "--cid").map_or_else(control::new_cid, String::from);
-    // A held block queues ordinary messages; retries must keep their sender and id [D521].
-    let reply = match workers::holding(data, id) {
-        true => json!({"ok": false, "error": "busy: a turn is running"}),
-        false => control::send(
-            data,
-            &spec,
-            text,
-            parts,
-            Some(&cid),
-            flag(args, "--backend"),
-            // A failed turn's message again, after its rewind: it replaces that attempt [D492].
-            flag(args, "--retry-of"),
-            false,
-        )?,
-    };
-    // A command after a pick's hand-off waits for that turn's end too [D210].
-    let busy = reply["error"] == "busy: a turn is running" || reply["handed_off"] == true;
-    if has(args, "--retry-of") || !busy {
-        return Ok(core::applied(&spec.dir, &cid, reply));
-    }
-    let mut queued = vec!["queue".into(), id.into(), "add".into(), text.into()];
-    queued.extend(["--qid".into(), cid.clone()]);
-    queued.extend(args.iter().skip_while(|a| *a != "--parts").take(2).cloned());
-    // Refused for the agent the next turn goes to: said, not reported as queued [D175].
-    let added = queue::run(data, &queued)?;
-    if added["result"] == "refused" {
-        return Ok(added);
-    }
-    Ok(json!({"ok": true, "result": "queued", "cid": cid}))
 }
 
 /// Removes a file that may already be gone.

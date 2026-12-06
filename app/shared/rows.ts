@@ -5,7 +5,7 @@ import { hhmm, plural, resetWords } from "./words";
 
 export type Daemon = { pid: number; version: string; build: number };
 /** A project as Rust keeps it [D165, D171]: `trusted`: adding a project trusts it, false marks it untrusted [D85]; `include` (paths to copy into worktrees) and `setup` are Project settings' [D178, D202]; `removing` while Remove project runs [D172]. */
-export type Project = { id: string; name: string; folder: string; trusted: boolean | null; setup: string; background?: string; setup_minutes?: number | null; include: string[]; added: number; removing?: boolean; branch_prefix?: string | null; github_account?: string | null; default_agent?: string | null; default_account?: string | null; /** Where a new chat here works, and the existing worktree picked; null: a new worktree. */ work_in?: "local" | "existing" | null; work_in_worktree?: string | null; /** Its repositories on GitHub (`of`) as last read: each account gh keeps for their server, whether it can see them all (null: not known), and that server when a folder has others; null before any read [D631]. */ github?: { github: boolean; of?: string[]; ssh?: boolean; host?: string | null; logins: { login: string; sees: boolean | null }[] } | null; browser_profile?: string | null; kind?: "folder"; pinned?: number | null; icon?: string | null };
+export type Project = { id: string; name: string; folder: string; trusted: boolean | null; setup: string; background?: string; setup_minutes?: number | null; include: string[]; added: number; removing?: boolean; branch_prefix?: string | null; github_account?: string | null; default_agent?: string | null; default_account?: string | null; /** Where a new chat here works, and the existing worktree picked; null: a new worktree. */ work_in?: "local" | "existing" | null; work_in_worktree?: string | null; /** Its repositories on GitHub (`of`) as last read: each account gh keeps for their server, whether it can see them all (null: not known), and that server when a folder has others; null before any read [D631]. */ github?: { github: boolean; of?: string[]; ssh?: boolean; host?: string | null; logins: { login: string; sees: boolean | null }[] } | null; browser_profile?: string | null; kind?: "folder"; pinned?: number | null; icon?: string | null; /** Its folder's icon as Rust found it, its path from the folder; null while looked for, or none [D505]. */ logo?: string | null };
 /** An id made here for a project being added, so its row shows at once and settles by it [D30]. */
 export const newProjectId = () => `p-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
 /** A session's row; `mark` and the facts behind it (reason, resets, sent, finished) are Rust's [D173]. */
@@ -191,8 +191,14 @@ export const baseBranches = (info: RepoInfo) => [...info.branches].sort((a, b) =
 export type Hit = { id: string; snippet: string; at: [number, number][] };
 
 /** A list push put into the rows and projects held, by id. */
+/** A connector's helper: its caller's tool row, never a worker or a chat of its own [D215]; shown while a card in it waits on the user. */
+export const isHelper = (row: Row): boolean => Boolean((row as { worker?: { connector?: boolean } }).worker?.connector) && row.mark !== "needs";
+
 export function applyListFrame(frame: Record<string, any>, rows: Map<string, Row>, projects: Map<string, Project>): void {
-  for (const row of frame.rows as Row[]) rows.set(row.id, row);
+  for (const row of frame.rows as Row[]) {
+    if (isHelper(row)) rows.delete(row.id);
+    else rows.set(row.id, row);
+  }
   for (const id of frame.gone as string[]) rows.delete(id);
   for (const project of (frame.projects ?? []) as Project[]) projects.set(project.id, project);
   for (const id of (frame.projects_gone ?? []) as string[]) projects.delete(id);
@@ -232,6 +238,19 @@ const MARK_WORDS: Record<NonNullable<Mark>, string> = { working: "Working", need
 /** Whether a limit's reset time is still to come; once it has passed the words stop naming it [D379]. */
 export const resetAhead = (resets: number | null): resets is number => resets !== null && resets > Date.now();
 
+/**
+ * The agent's own retry: "Rate-limited · retrying · try 2 of 5 · next at 09:41" when its CLI says its provider is
+ * rate-limiting it, else "Reconnecting · try 2 of 5"; each part only where the CLI said it, `brief` the first alone
+ * [D74, D209].
+ */
+export function retryWords(reason: unknown, brief = false): string {
+  const { attempt, max, at, limited } = (reason ?? {}) as { attempt?: number | null; max?: number | null; at?: number | null; limited?: boolean };
+  const head = limited ? "Rate-limited · retrying" : "Reconnecting";
+  if (brief) return head;
+  const tries = attempt ? ` · try ${attempt}${max ? ` of ${max}` : ""}` : "";
+  return `${head}${tries}${at && at > Date.now() ? ` · next at ${hhmm(at)}` : ""}`;
+}
+
 /** What a row's mark means, in plain words ("Needs you · sign-in", "Usage limit · resets 14:10"); null for nothing. */
 export function statusWords(row: Pick<Row, "mark" | "state" | "resets" | "reset" | "switching"> & { reason?: unknown }): string | null {
   if (row.mark === "unread") return MARK_WORDS.unread;
@@ -248,6 +267,7 @@ export function statusWords(row: Pick<Row, "mark" | "state" | "resets" | "reset"
   if (row.state === "waiting_answer" && typeof row.reason === "object" && row.reason !== null && "approval" in row.reason) return "Needs you · approval";
   // Answered, but its block stays open on its subagents [D118], or its mockup card waits on you.
   if ((row.mark === "working" || row.mark === "needs") && (row.state === "idle" || row.state === "idle_jobs")) return MARK_WORDS[row.mark];
+  if (row.state === "retrying") return retryWords(row.reason, true);
   if (Object.hasOwn(STATE_WORDS, row.state)) return STATE_WORDS[row.state];
   return row.mark && MARK_WORDS[row.mark];
 }

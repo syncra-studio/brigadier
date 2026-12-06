@@ -98,7 +98,11 @@ pub(crate) fn check_first_login(
     fold: &Fold,
     backend: Option<&str>,
 ) -> io::Result<()> {
-    let Some(id) = spec.start_account.as_deref().filter(|_| {
+    // Another login picked before the first message is the one it starts on [D226].
+    let picked = (fold.picked.as_ref())
+        .filter(|p| p.backend == spec.backend)
+        .and_then(|p| p.account.as_deref());
+    let Some(id) = picked.or(spec.start_account.as_deref()).filter(|_| {
         fold.cids.is_empty()
             && backend.is_none_or(|b| b == spec.backend)
             && fold

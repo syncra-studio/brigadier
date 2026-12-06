@@ -1,12 +1,15 @@
-import { createContext, type ReactNode, useContext, useEffect, useState } from "react";
+import { createContext, type ReactNode, useContext, useRef, useState } from "react";
 
 import { Button } from "../components/button";
 import { ErrorLine } from "../components/error-line";
+import { SwitchAgentDialog } from "../components/composer/switch-agent";
 import { SwitchDivider } from "../components/thread/cards";
 import { errorText } from "../onboarding/api";
+import { listOf } from "../session/model";
 import type { Reset } from "../sidebar/words";
 import type { Item } from "../thread/item";
-import { loadAccounts, switchSession, useAccounts } from "./api";
+import type { Connections } from "../../../shared/words";
+import { lookSwitch, switchSession, useAccounts } from "./api";
 import { maskEmails } from "./parts";
 import { agentHref } from "./providers";
 
@@ -25,13 +28,10 @@ type Switch = Extract<Item, { kind: "switch" }>;
 export function SwitchRow({ item }: { item: Switch }) {
   const session = useContext(SessionOfThread);
   const { agents, error } = useAccounts();
-  const [pending, setPending] = useState<{ account: string | undefined; to: string; auto?: boolean; error?: string } | null>(null);
+  // `look`: its connections couldn't be read, so Try again asks again rather than switching unasked [D225].
+  const [pending, setPending] = useState<{ account: string | undefined; to: string; auto?: boolean; error?: string; look?: boolean } | null>(null);
   // At its limit, or past an automatic switch that couldn't happen (Rust's `failed`): still the user's to move on.
   const live = (item.state === "limit" || item.state === "failed") && session !== null;
-
-  useEffect(() => {
-    if (live && !session.offline) void loadAccounts();
-  }, [live, session?.offline]);
 
   const agent = agents?.find((a) => a.name === item.backend);
   const label = agent?.label ?? item.backend ?? "";
@@ -44,11 +44,26 @@ export function SwitchRow({ item }: { item: Switch }) {
   // Named as Rust names a side once switched: the account and its agent, or the agent alone with one login.
   const named = (id: string) => (agent?.accounts ? `${name(id)} (${label})` : label);
   const others = list.filter((a) => a.id !== (item.account ?? "") && a.check.signed_in === true && a.check.kept_apart !== false);
+  // Only the newest choice's look counts; an older one's late reply is dropped.
+  const looked = useRef(0);
   const go = (account: string | undefined, to: string, auto = false) => {
     if (!session) return;
+    looked.current++;
     setPending({ account, to, auto });
     // Done when Rust's row turns switched; only a refusal comes back here.
     switchSession(session.id, account, auto).catch((cause) => setPending({ account, to, auto, error: errorText(cause) }));
+  };
+  const [asking, setAsking] = useState<{ account: string; connections: Connections } | null>(null);
+  // A login the user picks whose connections differ asks first, naming them [D225].
+  const ask = (account: string) => {
+    if (!session) return;
+    const mine = ++looked.current;
+    // Shown at once as switching while its connections are read, as a click always was [D30].
+    setPending({ account, to: named(account) });
+    lookSwitch(session.id, account, item.backend ?? "").then(
+      (c) => mine === looked.current && (c.gained.length || c.lost.length ? (setPending(null), setAsking({ account, connections: c })) : go(account, named(account))),
+      (cause) => mine === looked.current && setPending({ account, to: named(account), error: errorText(cause), look: true }),
+    );
   };
   const link = (key: string, text: string, onClick: () => void) => (
     <Button key={key} variant="link-blue" size={null} disabled={session?.offline || (pending !== null && !pending.error)} onClick={onClick}>
@@ -74,7 +89,7 @@ export function SwitchRow({ item }: { item: Switch }) {
           </a>
         </>
       );
-    } else actions = others.map((a) => link(a.id, `Switch to ${name(a.id)}`, () => go(a.id, named(a.id))));
+    } else actions = others.map((a) => link(a.id, `Switch to ${name(a.id)}`, () => ask(a.id)));
   }
 
   return (
@@ -84,9 +99,16 @@ export function SwitchRow({ item }: { item: Switch }) {
         from={named(item.account ?? "")}
         actions={actions}
         carries={live ? session?.reset : null}
-        onRetry={() => (pending ? go(pending.account, pending.to, pending.auto) : go(undefined, item.to ?? "", true))}
+        logo={listOf()?.find((group) => group.provider === row.toBackend)?.mark}
+        onRetry={() => (pending?.look && pending.account !== undefined ? ask(pending.account) : pending ? go(pending.account, pending.to, pending.auto) : go(undefined, item.to ?? "", true))}
       />
       {live && agents === undefined && <ErrorLine error={error} />}
+      <SwitchAgentDialog
+        to={asking && named(asking.account)}
+        connections={asking?.connections}
+        onCancel={() => setAsking(null)}
+        onConfirm={() => (asking && go(asking.account, named(asking.account)), setAsking(null))}
+      />
     </div>
   );
 }

@@ -34,9 +34,8 @@ function usageEntries(accounts: readonly SwitchAgent[], agents: readonly Agent[]
   return entries.sort((a, b) => (b.limit?.used ?? Infinity) - (a.limit?.used ?? Infinity));
 }
 
-// When each computer's Usage and Settings were last read: tapping through the computers shows the kept ones at once.
+// Each computer's accounts stamp Usage and Settings were last read at: tapping through the computers shows the kept ones at once.
 const read = new Map<string, number>();
-const FRESH_MS = 60_000;
 // Taps through the computers faster than this ask nothing; the one left in front is read.
 const SETTLE_MS = 300;
 
@@ -47,21 +46,26 @@ export function Foot({ pk, open, away }: { pk: string; open: boolean; away: (go:
   // The live Settings store is the front computer's only once its reply lands: this computer's kept copy until then.
   useSyncExternalStore(saved.subscribe, saved.get);
   const settings = cached<Settings>(pk, "settings");
-  const rows = useSyncExternalStore(computers.subscribe, computers.get)[pk]?.rows ?? [];
-  // Read as it opens, as the desktop's Usage reads as its menu opens.
+  const { rows = [], usage: stamp } = useSyncExternalStore(computers.subscribe, computers.get)[pk] ?? {};
+  // Read as it opens, and again while open each time the computer says its accounts changed [D213].
   useEffect(() => {
-    if (!open || Date.now() - (read.get(pk) ?? 0) < FRESH_MS) return;
+    if (!open || (stamp !== undefined && read.get(pk) === stamp)) return;
     const settle = setTimeout(() => {
       const current = readOrder(pk, "usage");
       void Promise.all([run(["accounts", "--cached"]).then((reply) => reply.error === "Not from the phone" ? run(["accounts"]) : reply), run(["agents", "--cached"])]).then(([accounts, agents]) => {
         if (!current() || !accounts.ok) return;
-        read.set(pk, Date.now());
+        read.set(pk, stamp ?? 0);
         const next = usageEntries(accounts.agents, agents.ok ? agents.agents : []);
         keep(pk, "usage", next);
         setEntries(next);
       });
-      void run(["settings"]).then(keepSettings(pk));
     }, SETTLE_MS);
+    return () => clearTimeout(settle);
+  }, [open, pk, stamp]);
+  // Keep awake lives outside the accounts stamp: read on every open.
+  useEffect(() => {
+    if (!open) return;
+    const settle = setTimeout(() => void run(["settings"]).then(keepSettings(pk)), SETTLE_MS);
     return () => clearTimeout(settle);
   }, [open, pk]);
   const top = entries[0];

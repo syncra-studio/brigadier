@@ -55,15 +55,17 @@ impl Thread {
     /// place; every pick its own row [D76, D90].
     fn agent_picked(&mut self, note: &Value) {
         let (to, model) = (s(note, &["to_label"]), s(note, &["name"]));
-        // Live while a turn runs: the new agent takes over at its end [D241, D98].
-        let state = if self.open.is_some() {
+        // Live while a turn runs, or the hand-off's summary turn that follows: the new agent takes
+        // over at its end [D241, D98, D229].
+        let state = if self.open.is_some() || note["summary"] == true {
             "switching"
         } else {
             "switched"
         };
         let at = self.pick_line(json!({"kind": "switch", "reason": "picked", "state": state,
             "from": note["from_label"], "to": to, "model": model, "handoff": true,
-            "automatic": false, "text": format!("Switched to {to} · {model}"), "op": note["op"]}));
+            "automatic": false, "text": format!("Switched to {to} · {model}"), "op": note["op"],
+            "agent": to, "toBackend": note["backend"], "effort": note["effort"]}));
         self.pick_row = Some(at);
     }
 
@@ -89,7 +91,13 @@ impl Thread {
 
     /// A switch is done once the new model draws a row: not its reasoning alone, nor a CLI ack [D241, D245].
     pub(super) fn switch_shown(&mut self, kind: &str) {
-        let shown = matches!(kind, "text" | "text_delta" | "tool" | "compaction");
+        // The hand-off's summary turn is the old agent's, still part of the switch [D229].
+        let summary = self
+            .fold
+            .turn
+            .as_ref()
+            .is_some_and(|t| t.origin == "summary");
+        let shown = !summary && matches!(kind, "text" | "text_delta" | "tool" | "compaction");
         if let Some(at) = self.switching.take_if(|_| shown) {
             self.switched(at);
         }
@@ -113,10 +121,23 @@ impl Thread {
             self.pick_row = None;
             self.pick_row = Some(self.pick_line(row));
         }
-        let picked = self.pick_row.filter(|_| !cut);
+        // Its hand-off follows at once: the switch runs on till the new agent's first output [D229].
+        let picked = self.pick_row.filter(|_| !cut && !self.hands_off_now());
         for at in self.switching.take().into_iter().chain(picked) {
             self.switched(at);
         }
+    }
+
+    /// Another agent picked mid-turn takes over from the hand-off right after the turn it waited
+    /// for, or that turn's summary turn, ended: rebirth's `due` by the same reading [D98, D229].
+    fn hands_off_now(&self) -> bool {
+        let f = &self.fold;
+        let Some(last) = f.last.as_ref() else {
+            return false;
+        };
+        let served = crate::summary::served(f).unwrap_or_else(|| last.clone());
+        let left = matches!(last["reason"].as_str(), Some("user" | "pause" | "lead"));
+        f.picked.as_ref().is_some_and(|p| p.now) && served["outcome"] == "done" && !left
     }
 
     fn switched(&mut self, at: usize) {

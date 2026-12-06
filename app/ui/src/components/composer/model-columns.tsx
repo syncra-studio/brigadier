@@ -13,7 +13,7 @@ import { fuzzyMatch, MatchedText } from "./menus";
 import { effortLabel, type Model, type ModelGroup, type PickerProps, ProviderMark } from "./model-picker";
 import { effortOf, favorites, isOld as old, star } from "../../../../shared/session/model";
 import { MODEL_WORDS, noFast, noMatch, notSetUp, showOlder } from "../../../../shared/session/composer";
-import { type Quota, QuotaLeft } from "./quota-lines";
+import { type Quota, QuotaUsed } from "./quota-lines";
 import { SwitchAgentDialog } from "./switch-agent";
 
 type Row = { group: ModelGroup; model: Model };
@@ -347,7 +347,7 @@ function FastToggle({ picker, value, row }: ColumnsProps & { picker: Picker; row
   );
 }
 
-/** What each account of the agent browsed has left; in Favorites and the search, of the row in hand. */
+/** What each account of the agent browsed has used; in Favorites and the search, of the row in hand. */
 function Usage({ picker, className }: { picker: Picker; className: string }) {
   // Usage moves while the list stays: each open reads it again, as the Usage popover does, and again whenever the accounts
   // the sidebar shows are read, so both say the same [D2039].
@@ -359,7 +359,7 @@ function Usage({ picker, className }: { picker: Picker; className: string }) {
   const group = (!picker.needle && picker.group) || picker.inHand?.group;
   if (!group) return <div className={className} />;
   const quota = group.provider in usage ? usage[group.provider] : group.usage;
-  return <div className={className}>{quota?.length ? quota.map((account) => <QuotaLeft key={account.account} account={account} />) : <span className="text-xs text-muted-foreground">{group.label} reports no limits</span>}</div>;
+  return <div className={className}>{quota?.length ? quota.map((account) => <QuotaUsed key={account.account} account={account} />) : <span className="text-xs text-muted-foreground">{group.label} reports no limits</span>}</div>;
 }
 
 /**

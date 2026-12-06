@@ -26,7 +26,7 @@ pub(super) fn reach(data: &Path, me: &str, server: &Value, cwd: &Path) -> Result
                         .map(String::from);
                     (url, Value::Object(h), Some((data.into(), key.into(), used)))
                 }
-                None => (url.into(), server["headers"].clone(), None),
+                None => (url.into(), env_headers(server), None),
             };
             let headers = (own.as_object()).filter(|h| !h.is_empty()).map(|h| {
                 let path = core::session_dir(data, me)
@@ -106,4 +106,36 @@ pub(super) fn reach(data: &Path, me: &str, server: &Value, cwd: &Path) -> Result
         }
     };
     Ok(way)
+}
+
+/// Its headers, with those Codex's config fills from the environment it shares with this call:
+/// `bearer_token_env_var`'s token and `env_http_headers` [D209].
+fn env_headers(server: &Value) -> Value {
+    let mut h = server["headers"].as_object().cloned().unwrap_or_default();
+    let var = |v: &Value| v.as_str().and_then(|n| std::env::var(n).ok());
+    if let Some(t) = var(&server["bearer_token_env_var"]) {
+        h.insert("Authorization".into(), format!("Bearer {t}").into());
+    }
+    for (k, v) in server["env_http_headers"].as_object().into_iter().flatten() {
+        if let Some(v) = var(v) {
+            h.insert(k.clone(), v.into());
+        }
+    }
+    Value::Object(h)
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn codex_env_headers_are_filled() {
+        // SAFETY: a name no other test reads.
+        unsafe { std::env::set_var("BRIGADIER_TEST_D209_TOKEN", "t0k") };
+        let s = serde_json::json!({"headers": {"X": "1"}, "bearer_token_env_var": "BRIGADIER_TEST_D209_TOKEN",
+            "env_http_headers": {"Y": "BRIGADIER_TEST_D209_TOKEN", "Z": "BRIGADIER_TEST_D209_UNSET"}});
+        let h = super::env_headers(&s);
+        assert_eq!(
+            h,
+            serde_json::json!({"X": "1", "Authorization": "Bearer t0k", "Y": "t0k"})
+        );
+    }
 }

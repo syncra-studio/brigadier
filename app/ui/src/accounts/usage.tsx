@@ -1,11 +1,11 @@
 import { UsageBar } from "../components/usage-bar";
 import { cx } from "../components/cx";
-import { type Limit, countdown, resetsWords, tightest } from "../../../shared/accounts";
+import { type Limit, countdown, readAgo, resetsWords, tightest } from "../../../shared/accounts";
 
 export { countdown, tightest };
 
-/** Usage's text and bar colours, the old app's: normal below 80% used, warning from 80%, danger from 90%. */
-function tone(used: number) {
+/** Usage's text and bar colours, the old app's: normal below 80% used, warning from 80%, danger from 90%; the model picker's too. */
+export function tone(used: number) {
   if (used >= 90) return { text: "text-destructive", fill: "bg-destructive" };
   if (used >= 80) return { text: "text-warning", fill: "bg-warning" };
   return { text: "text-foreground", fill: "bg-placeholder" };
@@ -31,7 +31,9 @@ export function LimitLine({ limit, now }: { limit: Limit; now: number }) {
       <span className="w-33 shrink-0 truncate text-foreground">{limit.name}</span>
       <UsageBar value={limit.used} fill={fill} label={limit.name} className="max-w-85 min-w-16 flex-1 shrink" />
       <span className={cx("w-18 shrink-0 text-right font-medium", text)}>{limit.used}% used</span>
-      <span className="w-36 shrink-0 truncate text-muted-foreground">{limit.resets !== null && resetsWords(limit.resets, now)}</span>
+      <span className="w-36 shrink-0 truncate text-muted-foreground" title={readAgo(limit, now) ?? undefined}>
+        {readAgo(limit, now) ?? (limit.resets !== null && resetsWords(limit.resets, now))}
+      </span>
     </span>
   );
 }

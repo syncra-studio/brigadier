@@ -31,7 +31,7 @@ type UpdateItem = {
   current: string;
   latest: string;
   action: { type: "run" } | { type: "download" } | { type: "restart"; waiting: boolean } | { type: "manual"; command: string };
-  progress: { type: "available" } | { type: "updating" } | { type: "updated" } | { type: "failed"; error: string };
+  progress: { type: "available" } | { type: "updating"; percent?: number } | { type: "updated" } | { type: "failed"; error: string };
 };
 
 /** The old app's: the agents are checked a minute after launch, then this often. */
@@ -62,7 +62,7 @@ void window.brigadier?.appUpdate().then((update) => heardApp || appUpdate.set(up
 function appItem(update: AppUpdate, skipped: readonly string[]): UpdateItem | null {
   if (!update || skipped.includes(`app@${update.version}`)) return null;
   const action = update.state === "ready" ? ({ type: "restart", waiting: update.waiting } as const) : ({ type: "download" } as const);
-  const progress = update.state === "downloading" ? ({ type: "updating" } as const) : update.error ? ({ type: "failed", error: update.error } as const) : ({ type: "available" } as const);
+  const progress = update.state === "downloading" ? ({ type: "updating", percent: update.percent } as const) : update.error ? ({ type: "failed", error: update.error } as const) : ({ type: "available" } as const);
   return { target: "app", name: "Brigadier", mark: null, current: `v${update.current}`, latest: `v${update.version}`, action, progress };
 }
 
@@ -163,9 +163,10 @@ function UpdateRow({ item, onUpdate, onSkip }: { item: UpdateItem; onUpdate: () 
           <span className="text-xs text-muted-foreground tabular-nums">{progress.type === "updated" ? `Updated to ${item.current}` : `${item.current} → ${item.latest}`}</span>
         </div>
         {progress.type === "updating" ? (
-          <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
+          <span className="flex items-center gap-1.5 text-xs text-muted-foreground tabular-nums">
             <Spinner className="size-icon-sm animate-spin motion-reduce:animate-none" />
-            Updating…
+            {/* A percent only while bytes move: a cached download, and Squirrel.Mac unpacking it after 100%, spin without one. */}
+            Updating…{progress.percent !== undefined && progress.percent < 100 && ` ${Math.floor(progress.percent)}%`}
           </span>
         ) : progress.type === "updated" ? (
           <Check aria-label="Updated" className="size-icon-sm shrink-0 text-muted-foreground" />
@@ -173,7 +174,7 @@ function UpdateRow({ item, onUpdate, onSkip }: { item: UpdateItem; onUpdate: () 
           <>
             {action.type !== "manual" && (
               <Button size="sm" variant="outline" disabled={action.type === "restart" && action.waiting} onClick={onUpdate}>
-                {action.type === "restart" ? "Restart" : action.type === "download" ? "Download" : progress.type === "failed" ? "Try again" : "Update"}
+                {progress.type === "failed" ? "Try again" : action.type === "restart" ? "Restart" : action.type === "download" ? "Download" : "Update"}
               </Button>
             )}
             <TooltipIconButton tooltip="Skip this version" side="top" aria-label={`Skip ${item.name} ${item.latest}`} onClick={onSkip}>

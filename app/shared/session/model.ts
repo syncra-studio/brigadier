@@ -76,7 +76,7 @@ export type ModelRow = Row & {
   /** On its model's fast tier. */
   fast?: boolean;
   /** `now`: picked while a turn ran, so it takes over as that turn ends [D98]. */
-  picked?: { backend: string; model: string; effort: string | null; fast?: boolean; now?: boolean } | null;
+  picked?: { backend: string; model: string; effort: string | null; fast?: boolean; now?: boolean; account?: string | null; to_label?: string } | null;
   running?: boolean;
   /** The last `set` Rust took, by the app's op id [D30]. */
   setup_op?: string | null;
@@ -98,7 +98,9 @@ export const asGroups = (groups: Rust[]): ModelGroup[] =>
 
 /** One Mac's last model list, which names a session's model before its own list comes [D58]. */
 /** A chat's own list: its agent's models on its login, which another login's may not match. */
-export const modelScope = (id: string, row?: { backend?: string; account?: string | null }) => JSON.stringify([id, row?.backend, row?.account]);
+/** A login picked for the next turn has its own list [D226]. */
+export const modelScope = (id: string, row?: { backend?: string; account?: string | null; picked?: { backend: string; account?: string | null } | null }) =>
+  JSON.stringify([id, row?.backend, row?.picked?.backend === row?.backend && row?.picked?.account != null ? row.picked.account : row?.account]);
 
 export function modelState() {
   let lastGroups: ModelGroup[] | null = null;
@@ -129,22 +131,30 @@ export const choiceOf = (row: ModelRow | undefined): ModelChoice | null =>
       ? { provider: row.backend, model: row.model, effort: row.effort ?? null, fast: row.fast === true }
       : null;
 
-/** The command a pick sends, under its op id. */
-export function setArgs(id: string, choice: ModelChoice, op: string): string[] {
+/**
+ * The command a pick sends, under its op id; `account`, a login of the chat's agent ("" the computer's) [D226], and
+ * `look`, only what that login's connections change, nothing set [D225].
+ */
+export function setArgs(id: string, choice: ModelChoice, op: string, account?: string | null, look = false): string[] {
   const args = ["set", id, "--agent", choice.provider, "--model", choice.model, "--op", op];
   if (choice.effort) args.push("--effort", choice.effort);
   if (choice.fast) args.push("--fast");
+  if (account != null) args.push("--account", account);
+  if (look) args.push("--look");
   return args;
 }
 
+/** The login a chat's next message goes on, by id ("" the computer's): one picked, else its own [D226]. */
+export const loginOf = (row: ModelRow | undefined): string => (row?.picked?.backend === row?.backend && row?.picked?.account != null ? row.picked.account : (row?.account ?? ""));
+
 /** A pick's pending line, named as the picker names them: another agent, or this one picked back, as a switch; none when nothing changes [D76]. */
-export function pickLine(groups: ModelGroup[] | null, row: ModelRow | undefined, choice: ModelChoice, op: string): { op: string; from: string | null; to: string; agent?: string } | null {
+export function pickLine(groups: ModelGroup[] | null, row: ModelRow | undefined, choice: ModelChoice, op: string): { op: string; from: string | null; to: string; agent?: string; backend?: string; effort?: string | null } | null {
   const shown = choiceOf(row);
   const group = (provider?: string) => groups?.find((each) => each.provider === provider);
   const name = (provider?: string, model?: string | null) => group(provider)?.models.find((each) => each.id === model)?.name ?? model ?? null;
   const to = name(choice.provider, choice.model) ?? choice.model;
   const agent = choice.provider !== row?.backend || row?.picked ? (group(choice.provider)?.label ?? choice.provider) : undefined;
-  return agent || choice.model !== shown?.model ? { op, from: agent ? (group(shown?.provider)?.label ?? null) : name(shown?.provider, shown?.model), to, agent } : null;
+  return agent || choice.model !== shown?.model ? { op, from: agent ? (group(shown?.provider)?.label ?? null) : name(shown?.provider, shown?.model), to, agent, backend: choice.provider, effort: choice.effort } : null;
 }
 
 /**

@@ -47,7 +47,9 @@ pub fn config(spec: &Spec, style: &std::path::Path, env: &mut Vec<(String, Strin
     // Every launch is naked, a lead's too [D58]: none of the user's own servers, the library
     // alone, the CLI's own built-in skills and commands kept [D60, D62].
     naked::launch(spec, &mut config, env);
-    if let Some(kit) = crate::library::kit(spec, &[]) {
+    // OpenCode still loads the library's servers itself, unlike Claude and Codex [D209], until its
+    // own check (O123).
+    if let Some(kit) = crate::library::kit(spec, &[], true) {
         // The user's own config alone: a project's names programs, and the naked launch reads none.
         let user = super::super::home_path(".config/opencode");
         let own = super::commands::mcp_servers(&user);

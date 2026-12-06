@@ -87,14 +87,19 @@ export type Account = {
 };
 
 /** One usage limit: its name ("5-hour", "Weekly · Opus"), the whole percent used, and when it resets (ms). */
-export type Limit = { name: string; used: number; resets: number | null };
+/** `at`: when it was read; an old read says so, as the CLI couldn't be asked since [D213]. */
+export type Limit = { name: string; used: number; resets: number | null; at?: number };
+
+/** How long ago an old limit was read ("read 25m ago"); null for one read in the last 10 minutes. */
+export const readAgo = (limit: Limit, now: number) => (limit.at !== undefined && now - limit.at > 10 * 60_000 ? `read ${countdown(now + (now - limit.at), now)} ago` : null);
 
 /** An agent with its accounts; `accounts` is null for one that keeps one login. `use`: the account new sessions start on. */
 export type SwitchAgent = {
   name: string;
   label: string;
   installed: boolean;
-  accounts: { vendor: string; use: string; list: Account[] } | null;
+  /** `note`: what Rust's last settle of a sign-in said, for 10 min (an account already added) [D221]. */
+  accounts: { vendor: string; use: string; list: Account[]; note?: string | null } | null;
 };
 
 export type State = "checking" | "running" | "error" | "install" | "signIn" | "noModel" | "ready";

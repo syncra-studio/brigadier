@@ -5,9 +5,10 @@ import { cx } from "../components/cx";
 import { ErrorLine } from "../components/error-line";
 import { itemClasses, MenuRow } from "../components/menu";
 import { Popover, PopoverContent, PopoverTrigger } from "../components/popover";
+import { SelectTrigger } from "../components/select";
 import { Branch, Check, Folder } from "../icons";
 import { errorText, run } from "../onboarding/api";
-import { PickerSearch, RAIL_PILL, type WorkIn } from "./pills";
+import { FIELD_ICON, PickerSearch, RAIL_PILL, type WorkIn } from "./pills";
 import { baseBranches, type RepoInfo } from "../../../shared/rows";
 import { HOME_WORDS } from "../../../shared/words";
 
@@ -56,6 +57,7 @@ export function BranchPicker({
   worktreeName,
   onBase,
   onWorktree,
+  field = false,
 }: {
   workIn: WorkIn;
   repo: RepoState;
@@ -67,6 +69,8 @@ export function BranchPicker({
   worktreeName?: string;
   onBase: (branch: string) => void;
   onWorktree: (path: string) => void;
+  /** As a settings row's Select: its trigger, sharing the row, opening down. */
+  field?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -115,27 +119,37 @@ export function BranchPicker({
         if (next) repo.refresh();
       }}
     >
-      <PopoverTrigger
-        render={
-          <ComposerPill
-            aria-label={local ? `Branch: ${label}` : existing ? `Worktree: ${label}` : `Base branch: ${label}`}
-            title={local ? "The branch your checkout has: the session works on it" : existing ? "Which worktree should this session work in?" : "What branch should this session start from?"}
-            // Never a placeholder for the branch: held unseen, in its place, until the first read.
-            className={cx(RAIL_PILL, loading && "invisible")}
-          />
-        }
-      >
-        {existing ? <Folder /> : <Branch />}
-        <span className="truncate">{label}</span>
-      </PopoverTrigger>
+      {field ? (
+        <PopoverTrigger
+          render={
+            <SelectTrigger label={local ? "Branch" : existing ? "Worktree" : "Base branch"} icon={existing ? <Folder className={FIELD_ICON} /> : <Branch className={FIELD_ICON} />} className={cx("flex-1", loading && "invisible")}>
+              {label}
+            </SelectTrigger>
+          }
+        />
+      ) : (
+        <PopoverTrigger
+          render={
+            <ComposerPill
+              aria-label={local ? `Branch: ${label}` : existing ? `Worktree: ${label}` : `Base branch: ${label}`}
+              title={local ? "The branch your checkout has: the session works on it" : existing ? "Which worktree should this session work in?" : "What branch should this session start from?"}
+              // Never a placeholder for the branch: held unseen, in its place, until the first read.
+              className={cx(RAIL_PILL, loading && "invisible")}
+            />
+          }
+        >
+          {existing ? <Folder /> : <Branch />}
+          <span className="truncate">{label}</span>
+        </PopoverTrigger>
+      )}
       {local ? (
-        <PopoverContent side="top" align="start" className="w-72 max-w-full">
+        <PopoverContent side={field ? "bottom" : "top"} align={field ? "end" : "start"} className="w-72 max-w-full">
           <p className="px-2 py-1 text-sm text-muted-foreground">
             {info?.current ? `The session works in ${name} on ${info.current}, the branch it has checked out.` : `${name} isn't on a branch. Check one out to work there.`}
           </p>
         </PopoverContent>
       ) : (
-        <PopoverContent ref={popup} side="top" align="start" initialFocus={popup} onKeyDown={onKeyDown} className="w-80 max-w-full">
+        <PopoverContent ref={popup} side={field ? "bottom" : "top"} align={field ? "end" : "start"} initialFocus={popup} onKeyDown={onKeyDown} className="w-80 max-w-full">
           <PickerSearch
             list={list}
             label={`Search ${name} ${kind}`}

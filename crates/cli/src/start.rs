@@ -43,7 +43,9 @@ pub(crate) fn start(data: &Path, args: &[String]) -> io::Result<Value> {
             // Nor did it run setup scripts the project was given since: started again, they run.
             let parts_of = parts["parts"].as_array().into_iter().flatten();
             let project = (spec.project.as_deref()).and_then(|p| core::projects::get(data, p).ok());
-            let command = parts_of.clone().any(|p| p["kind"] == "command");
+            // A command picked, or typed out in full (D219).
+            let command = parts_of.clone().any(|p| p["kind"] == "command")
+                || core::message::typed_in(&spec, text, &parts)?;
             // Nor does its child have the token of a GitHub login picked since.
             let login = project.as_ref().and_then(|p| p.github_account.clone());
             let moved = login.unwrap_or_default() != gh;
@@ -52,7 +54,12 @@ pub(crate) fn start(data: &Path, args: &[String]) -> io::Result<Value> {
                 owner::call(data, &spec.id, json!({"op": "note", "data": unknown}))?;
             }
             let cid = flag(args, "--cid").map_or_else(control::new_cid, String::from);
+            let draft = (!parts.is_null()).then(|| parts.to_string());
             let reply = control::send(data, &spec, text, parts, Some(&cid), None, None, false)?;
+            // A fork's first command goes after its hand-off, as a send's does [D219].
+            if reply["handed_off"] == true {
+                return crate::send::queued(data, &spec.id, text, &cid, draft.as_deref(), None);
+            }
             Ok(core::applied(&spec.dir, &cid, reply))
         }
         None => Ok(json!({"ok": true, "id": spec.id})),

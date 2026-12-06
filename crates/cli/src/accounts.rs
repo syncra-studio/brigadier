@@ -12,7 +12,9 @@ use std::{fs, io, path::Path, sync::Mutex, thread};
 
 mod link;
 pub(crate) mod reset;
+mod settle;
 pub(crate) mod start;
+pub(crate) use settle::{noted, settle};
 pub(crate) use start::{
     check_as, fell_back, for_account, login_ok, named, picked, session_label, starting, tell, told,
 };
@@ -22,7 +24,8 @@ pub(crate) static STORE: Mutex<()> = Mutex::new(());
 /// `accounts.json`: the extra accounts, whether agents
 /// switch, when each account last hit a limit, the account each agent's new sessions start on
 /// (`use`, none: the computer's login), the name given to each agent's computer login [D2082] and
-/// when each removed account went (`removed`, by id) [C40].
+/// when each removed account went (`removed`, by id) [C40], and the last settle's note per agent
+/// (`notes`) [D221].
 pub(crate) fn load(data: &Path) -> Value {
     let v: Value = fs::read(data.join("accounts.json"))
         .ok()
@@ -31,7 +34,7 @@ pub(crate) fn load(data: &Path) -> Value {
     let list = |k: &str| v[k].as_array().cloned().unwrap_or_default();
     let map = |k: &str| v[k].as_object().cloned().unwrap_or_default();
     json!({"accounts": list("accounts"), "agents": v["agents"] == true,
-        "limited": map("limited"), "limited_at": map("limited_at"), "use": map("use"), "names": map("names"), "removed": map("removed")})
+        "limited": map("limited"), "limited_at": map("limited_at"), "use": map("use"), "names": map("names"), "removed": map("removed"), "notes": map("notes")})
 }
 
 pub(crate) fn save(data: &Path, v: &Value) -> io::Result<()> {
@@ -171,14 +174,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
         ("reconnect", Some(id)) => {
             switching::reconnect::run(data, id, args.iter().any(|a| a == "--now"))
         }
-        ("switch", Some(id)) => switching::switch_session(
-            data,
-            id,
-            flag(args, "--account"),
-            args.iter().any(|a| a == "--auto"),
-            flag(args, "--agent"),
-            args.iter().any(|a| a == "--retry"),
-        ),
+        ("switch", Some(id)) => switching::cli(data, id, args),
         _ => Err(io::Error::other(crate::USAGE)),
     }
 }
@@ -236,7 +232,10 @@ fn list(data: &Path, fresh: impl Fn(&dyn Adapter) -> bool + Sync) -> Value {
                             }
                         }
                         let in_use = rows.iter().any(|r| r["id"] == picked.as_str() && (usable(&r["check"]) || r["external"] == true));
-                        json!({"vendor": acc.vendor, "list": rows,
+                        // What the last settle said, for a screen that didn't close it (the phone).
+                        let note = &v["notes"][a.name()];
+                        let fresh = note["at"].as_u64().unwrap_or(0) + 10 * 60 * 1000 > brigadier_frames::log::now_ms();
+                        json!({"vendor": acc.vendor, "list": rows, "note": if fresh { note["text"].clone() } else { Value::Null },
                             "use": if in_use { picked.as_str() } else { "" }})
                     });
                     json!({"name": a.name(), "label": a.label(), "installed": a.exe().is_some(), "accounts": rows})
@@ -334,7 +333,7 @@ fn add(
         v["accounts"]
             .as_array_mut()
             .unwrap()
-            .push(json!({"id": id, "agent": a.name(), "name": name}));
+            .push(json!({"id": id, "agent": a.name(), "name": name, "new": true}));
         save(data, &v)?;
     }
     let run = sign_in_id(a.name(), &id);
@@ -350,9 +349,13 @@ fn add(
 /// a login outside the home.
 fn remove(data: &Path, id: &str, check_only: bool) -> io::Result<Value> {
     let (a, id) = find(data, id)?;
+    // On it, or picked for its next turn [D226].
     let on = |s: &String| {
-        core::fold(&core::session_dir(data, s), true)
-            .is_ok_and(|f| f.fold.accounts.get(a.name()) == Some(&id))
+        core::fold(&core::session_dir(data, s), true).is_ok_and(|f| {
+            let picked = f.fold.picked.as_ref().filter(|p| p.backend == a.name());
+            f.fold.accounts.get(a.name()) == Some(&id)
+                || picked.is_some_and(|p| p.account.as_ref() == Some(&id))
+        })
     };
     if check_only {
         let chats = core::ids(data).iter().filter(|s| on(s)).count();

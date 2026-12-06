@@ -50,6 +50,12 @@ pub(crate) fn require_available(spec: &Spec) -> Result<(), &'static str> {
 pub fn drop_gone(dir: &Path, f: &mut Fold) {
     if let Some(data) = dir.parent().and_then(Path::parent) {
         f.drop_accounts(|id| gone(data, id));
+        // A login picked for the next turn that Remove took: the pick goes, the chat stays on its own [D226, C40].
+        if (f.picked.as_ref())
+            .is_some_and(|p| p.account.as_deref().is_some_and(|id| gone(data, id)))
+        {
+            f.picked = None;
+        }
     }
 }
 
@@ -111,7 +117,12 @@ pub fn leaving(dir: &Path) -> bool {
     let Some(data) = dir.parent().and_then(Path::parent) else {
         return false;
     };
-    crate::fold(dir, true).is_ok_and(|f| taken(data, &f.fold.accounts))
+    crate::fold(dir, true).is_ok_and(|f| {
+        // The login picked for its next turn too [D226].
+        let picked =
+            (f.fold.picked.as_ref()).and_then(|p| Some((p.backend.clone(), p.account.clone()?)));
+        taken(data, &f.fold.accounts) || picked.is_some_and(|p| taken(data, &BTreeMap::from([p])))
+    })
 }
 
 /// Whether Remove is taking away one of `accounts` (agent → id), which a run is about to use.

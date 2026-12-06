@@ -275,6 +275,15 @@ jobs:
         env:
           GPG_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
           GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
+      # The Actions token gets 403 creating a release whose commit is no branch's tip (v0.1.4: main had moved on),
+      # so a branch holds the commit while the draft is made.
+      - run: gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/heads/publish/v$VERSION" -f sha="$GITHUB_SHA" >/dev/null
+        env:
+          GH_TOKEN: ${{ github.token }}
       - run: gh release create "v$VERSION" --draft --target "$GITHUB_SHA" --title "Brigadier $VERSION" --notes "" dist/*
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - if: always()
+        run: gh api -X DELETE "repos/$GITHUB_REPOSITORY/git/refs/heads/publish/v$VERSION" || true
         env:
           GH_TOKEN: ${{ github.token }}

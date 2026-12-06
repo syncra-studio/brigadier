@@ -98,15 +98,16 @@ pub fn commands(v: &Value) -> Option<Event> {
         .then(|| Event::Commands(list.collect()))
 }
 
-/// Where it keeps skills and commands, in the old app's order: the project's `.claude`, then the
-/// account's home (its CLAUDE_CONFIG_DIR), else ~/.claude (registry skills.rs, plugins/resolve.rs) [D2098].
+/// Where it keeps skills and commands, in the old app's order: the project's `.claude` folders, from
+/// the session's up to its repo's root, then the account's home (its CLAUDE_CONFIG_DIR), else
+/// ~/.claude (registry skills.rs, plugins/resolve.rs) [D2098].
 fn roots(cwd: Option<&Path>, run: Option<&Spec>) -> Vec<PathBuf> {
     let home = run.map_or_else(
         || home_path(".claude"),
         |spec| cli_home(spec, ".claude", ""),
     );
-    cwd.map(|cwd| cwd.join(".claude"))
-        .into_iter()
+    (cwd.into_iter().flat_map(super::super::files::up_to_repo))
+        .map(|d| d.join(".claude"))
         .chain([home])
         .collect()
 }
@@ -127,12 +128,7 @@ fn file_of(roots: &[PathBuf], kind: &str, name: &str) -> Option<PathBuf> {
 /// Each listed skill's or command's file, the project's before the account's; it looks in every
 /// folder from the session's up to its repo's root.
 pub fn locate(run: &Spec, list: &mut [Value]) {
-    let cwd = Path::new(&run.cwd);
-    let up = (cwd.ancestors().position(|d| d.join(".git").exists())).map_or(1, |above| above + 1);
-    let roots: Vec<PathBuf> = (cwd.ancestors().take(up))
-        .map(|d| d.join(".claude"))
-        .chain(roots(None, Some(run)))
-        .collect();
+    let roots = roots(Some(Path::new(&run.cwd)), Some(run));
     for each in list {
         let (kind, name) = (s(each, &["kind"]), s(each, &["name"]));
         // A library skill's link from its launch, kept though the skill it points at was removed since.

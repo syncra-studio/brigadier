@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 
 import { switchAsk } from "../../../../shared/session/composer";
+import type { Connections } from "../../../../shared/words";
 import { ConfirmForm } from "../confirm-dialog";
 import { Dialog, DialogContent } from "../dialog";
 
@@ -13,12 +14,15 @@ export function SwitchAgentDialog({
   onCancel,
   onConfirm,
   fork = false,
+  connections,
 }: {
   /** The agent's name; null while closed. */
   to: string | null;
   onCancel: () => void;
   onConfirm: () => void;
   fork?: boolean;
+  /** Another login's servers and connectors that differ, named first [D225]. */
+  connections?: Connections | null;
 }) {
   const confirm = useRef<HTMLButtonElement>(null);
   // Kept while the dialog animates out.
@@ -28,7 +32,7 @@ export function SwitchAgentDialog({
     <Dialog open={to !== null} onOpenChange={(open) => !open && onCancel()}>
       <DialogContent initialFocus={confirm}>
         <ConfirmForm
-          {...switchAsk(name, fork)}
+          {...switchAsk(name, fork, connections)}
           onCancel={onCancel}
           onConfirm={onConfirm}
           confirmRef={confirm}

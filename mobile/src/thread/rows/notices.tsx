@@ -1,17 +1,19 @@
 // Notices, lines across the thread, compaction and the limit's switch, after the desktop's components/thread/{body,cards,line}.tsx and accounts/limit.tsx.
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Text, View } from "react-native";
 import { accountName, type SwitchAgent } from "../../../../app/shared/accounts";
 import { Confirm } from "../../act/Confirm";
 import { DialogButton } from "../../Button";
 import { forMac, newId } from "../../compose/state";
+import { ProviderMark } from "../../compose/KindIcons";
 import { shownStream } from "../../link";
 import { failure } from "../../../../app/shared/session/run";
+import { MODEL_WORDS } from "../../../../app/shared/session/composer";
 import type { Draft } from "../../../../app/shared/draft";
 import { store } from "../../../../app/shared/store";
 import { refusal } from "../../powers/powers";
 import type { Item, Progress } from "../../../../app/shared/thread";
-import { COMPACTION, FAILED_CAUSE, lineWords, NOTICE_WORDS, switchWords, TURN_FAILED } from "../../../../app/shared/words";
+import { COMPACTION, type Connections, FAILED_CAUSE, gainsLoses, lineWords, movedConnections, NOTICE_WORDS, switchWords, TURN_FAILED } from "../../../../app/shared/words";
 import { lists, thread } from "../../mac/mac";
 import { color, space } from "../../theme";
 import { ArrowRotateCw, ExclamationMarkCircle, Info, PauseCircle, Plug, ShieldExclamation, Sparkle, Stop, TextShorterConcise, Warning } from "../../../../app/ui/src/icons";
@@ -89,22 +91,38 @@ export function SwitchRow({ item: change }: { item: Switch }) {
   // At its limit, or past an automatic switch that couldn't happen: its carry-on at the reset, as the session's row says.
   const live = change.state === "limit" || change.state === "failed";
   const carries = live ? rows.find((row) => row.id === open)?.reset : null;
-  const { run } = forMac();
+  const { run, models } = forMac();
   const [agents, setAgents] = useState<SwitchAgent[] | null>(null);
   useEffect(() => void (live && open && run(["accounts"]).then((reply) => reply.ok !== false && setAgents(reply.agents ?? []))), [open, live]);
   const agent = agents?.find((each) => each.name === change.backend);
   const login = agent?.accounts?.list.find((each) => each.id === (change.account ?? ""));
   // At its limit Rust names no side: the login as the desktop names it, by its email when known [D129, D133].
   const from = change.from || (login && agent ? `${accountName(login)} (${agent.label})` : change.backend) || (change.reason === "unresumable" ? "The agent" : "this account");
-  const { status, words = "", tip } = switchWords(change, change.state, from, carries);
+  const { status, words = "", tip, mark } = switchWords(change, change.state, from, carries);
+  // The agent switched to by its logo, as the model pill shows it (D231); its name where none is listed.
+  const logo = mark && models.last()?.find((group) => group.provider === mark.backend)?.mark;
+  const at = logo && mark ? words.indexOf(mark.agent) : -1;
+  const shown = at < 0 || !mark ? words : <>{words.slice(0, at)}<ProviderMark mark={logo} size={13} />{words.slice(at + mark.agent.length)}</>;
   const after = live && open ? <SwitchPast id={open} change={change} agents={agents} /> : undefined;
-  if (status !== undefined) return <Divider icon={Warning} iconGap={space(1.5)} tip={tip || undefined} after={after}>{words ? `${status} ${words}` : status}</Divider>;
-  return <Divider tip={tip || undefined} live={change.state === "switching"} after={after}>{words}</Divider>;
+  // VoiceOver reads the agent's name where its logo stands.
+  const label = shown === words ? undefined : status !== undefined ? `${status} ${words}` : words;
+  if (status !== undefined) return <Divider icon={Warning} iconGap={space(1.5)} tip={tip || undefined} after={after} label={label}>{words ? <>{`${status} `}{shown}</> : status}</Divider>;
+  // What the move's login changed of the chat's connections: one quiet line, none when nothing did [D225].
+  const connections = change.state === "switched" ? movedConnections(change.connections) : null;
+  return (
+    <View>
+      <Divider tip={tip || undefined} live={change.state === "switching"} after={after} label={label}>{shown}</Divider>
+      {connections ? <Text style={[s.small, s.center]}>{connections}</Text> : null}
+    </View>
+  );
 }
 
 /** The switch's links; none while the Mac keeps its accounts from this iPhone (Settings and accounts off). */
 function SwitchPast({ id, change, agents }: { id: string; change: Switch; agents: SwitchAgent[] | null }) {
-  const [ask, setAsk] = useState<{ to: string; args: string[] } | null>(null);
+  const [ask, setAsk] = useState<{ to: string; args: string[]; connections?: Connections } | null>(null);
+  const looked = useRef(0);
+  // A tap's look on its way: said, and the links wait, so a slow link isn't a lost tap.
+  const [checking, setChecking] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const agent = agents?.find((each) => each.name === change.backend);
   const others = (agent?.accounts?.list ?? []).filter((each) => each.id !== (change.account ?? "") && each.check.signed_in === true && each.check.kept_apart !== false);
@@ -113,14 +131,29 @@ function SwitchPast({ id, change, agents }: { id: string; change: Switch; agents
     change.reason === "unresumable"
         ? [{ to: "Start a new conversation", args: ["switch", id, "--agent", change.backend ?? ""] }]
         : others.map((each) => ({ to: `Switch to ${accountName(each)}`, args: ["switch", id, "--account", each.id, "--agent", change.backend ?? ""] }));
+  // Another login: what it changes of the chat's connections first, named in the signed ask [D225].
+  const open = (link: (typeof links)[number]) => {
+    // Only the newest tap's look counts; an older one's late reply is dropped.
+    const mine = ++looked.current;
+    if (!link.args.includes("--account")) return setAsk(link);
+    setChecking(true);
+    void forMac().run([...link.args, "--look"]).then((reply) => {
+      if (mine !== looked.current) return;
+      setChecking(false);
+      if (reply.ok) setAsk({ ...link, connections: reply.connections });
+      else setError(refusal(reply));
+    });
+  };
+  const differ = gainsLoses(ask?.connections);
   if (!agents || !change.backend) return null;
   return (
     <>
       {links.map((link) => (
-        <DialogButton key={link.to} title={link.to} variant="link-blue" size="inline" onPress={() => setAsk(link)} />
+        <DialogButton key={link.to} title={link.to} variant="link-blue" size="inline" disabled={checking} onPress={() => open(link)} />
       ))}
+      {checking ? <Live>{MODEL_WORDS.checking}</Live> : null}
       {error ? <Text style={[s.row, { color: color.destructive }]}>{error}</Text> : null}
-      {ask ? <Confirm title={`${ask.to}?`} body="This chat goes on past its limit as shown." confirm="Switch" shown={ask.to.replace(/^Switch to /, "")} args={ask.args} onDone={(reply) => (setAsk(null), setError(reply && !reply.ok ? refusal(reply) : null))} /> : null}
+      {ask ? <Confirm title={`${ask.to}?`} body={`This chat goes on past its limit as shown.${differ ? ` Its connections differ: there the chat ${differ}.` : ""}`} confirm="Switch" shown={ask.to.replace(/^Switch to /, "")} args={ask.args} onDone={(reply) => (setAsk(null), setError(reply && !reply.ok ? refusal(reply) : null))} /> : null}
     </>
   );
 }

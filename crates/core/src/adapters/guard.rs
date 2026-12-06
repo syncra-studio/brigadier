@@ -73,6 +73,65 @@ pub fn starts_agent(command: &str) -> Option<String> {
     started(command, &names, 0)
 }
 
+/// What of `command` can run: all of it, as written, but a lone brief to Brigadier (a worker's brief,
+/// a message, a note) is words, which may name what the reader mustn't run [D28]. Beside anything
+/// else (a pipe, another command, a heredoc, an expansion) it's read whole, as its output or an
+/// expansion can become a command.
+pub fn said(command: &str) -> String {
+    lone(command, 0).unwrap_or_else(|| command.to_string())
+}
+
+/// `command` less its briefs, if nothing beside them runs but what only sets the shell up: a `cd`,
+/// or Claude Code's wrapper round each command (its snapshot, its options, `eval`, then `pwd`),
+/// whose own words are still read. Nothing that can run Brigadier's reply or a file: no `$(…)`,
+/// backtick or `<(…)`.
+fn lone(command: &str, depth: u8) -> Option<String> {
+    const PROSE: [&str; 4] = ["start", "send", "keep", "mockup"];
+    const OPTIONS: [&str; 4] = ["setopt", "shopt", "unalias", "unset"];
+    let c: Vec<char> = command.chars().collect();
+    // A backtick escaped by an odd run of backslashes is a character, not a substitution.
+    let tick = |at: usize| c[..at].iter().rev().take_while(|&&b| b == '\\').count() % 2 == 0;
+    let runs = (c.windows(2)).any(|w| matches!(w, ['$' | '<' | '>', '(']))
+        || (0..c.len()).any(|at| c[at] == '`' && tick(at));
+    if runs || command.contains("<<") || depth > 2 {
+        return None;
+    }
+    let mut kept = vec![];
+    for (at, part) in parts(command).into_iter().enumerate() {
+        let mut words = (part.iter()).skip_while(|w| {
+            redirection(w).is_some() || w.find('=').is_some_and(|at| !w[..at].contains('/'))
+        });
+        let next = |words: &mut dyn Iterator<Item = &String>, ok: &dyn Fn(&str) -> bool| {
+            words.next().is_some_and(|w| ok(w))
+        };
+        match words.next().map(|p| p.rsplit('/').next().unwrap_or(p)) {
+            // Assignments and redirections alone: kept, as a later `eval "$X"` runs them.
+            None => kept.push(part.join(" ")),
+            Some("eval") => kept.push(lone(
+                &words.cloned().collect::<Vec<_>>().join(" "),
+                depth + 1,
+            )?),
+            Some("brigadier")
+                if next(&mut words, &|s| PROSE.contains(&s))
+                    && part.iter().all(|w| !w.contains('$')) => {}
+            Some("cd" | "true" | "pwd") => kept.push(part.join(" ")),
+            Some("builtin") if next(&mut words, &|s| OPTIONS.contains(&s)) => {
+                kept.push(part.join(" "))
+            }
+            // Only first, as the wrapper does: no brief has written anything yet.
+            Some("source")
+                if at == 0
+                    && depth == 0
+                    && next(&mut words, &|s| s.contains("/shell-snapshots/snapshot-")) =>
+            {
+                kept.push(part.join(" "))
+            }
+            Some(_) => return None,
+        }
+    }
+    Some(kept.join(" ; "))
+}
+
 fn started(command: &str, names: &[String], depth: u8) -> Option<String> {
     parts(command).into_iter().find_map(|words| {
         let (mut words, mut takes): (_, &[&str]) = (words.into_iter(), &[]);
@@ -343,6 +402,10 @@ fn parts(command: &str) -> Vec<Vec<String>> {
                 if !word.is_empty() {
                     words.push(std::mem::take(&mut word));
                 }
+            }
+            // `>|`, a redirection that overwrites, not a pipe.
+            (None, '|') if i >= 2 && c[i - 2] == '>' && (i < 3 || c[i - 3] != '\\') => {
+                word.push('|')
             }
             (None, ch) if ch.is_whitespace() || ";|&()`{}".contains(ch) => {
                 cut(&mut words, &mut word, &mut all)

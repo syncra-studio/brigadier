@@ -79,7 +79,7 @@ don't overwrite each other.
 
 ## Install
 
-Download 0.1.4 from the [latest release](https://github.com/syncra-studio/brigadier/releases/latest):
+Download 0.1.5 from the [latest release](https://github.com/syncra-studio/brigadier/releases/latest):
 
 - **Mac**, macOS 13 or later, signed and notarized: [Apple silicon](https://github.com/syncra-studio/brigadier/releases/latest/download/Brigadier-arm64.dmg) or
   [Intel](https://github.com/syncra-studio/brigadier/releases/latest/download/Brigadier-x64.dmg). Or `brew install --cask syncra-studio/tap/brigadier`.

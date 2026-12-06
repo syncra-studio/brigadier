@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from "react";
 
-import { applyListFrame, type Daemon, type Project, type Row } from "../../shared/rows";
+import { applyListFrame, isHelper, type Daemon, type Project, type Row } from "../../shared/rows";
 import { client } from "../../shared/client";
 import type { Session } from "./thread/item";
 import { applyThreadFrame, mergePage } from "../../shared/thread";
@@ -23,6 +23,8 @@ export type View = {
   indexing?: Row[];
   /** The same for the projects, which come with the rows [D40, D71]. */
   projects?: Project[]; /** Keep awake's lid, which comes with them. */ lid?: import("./settings/api").LidHold;
+  /** When the accounts Rust keeps last changed: a reader reads them again [D213]. */
+  usage?: number;
 };
 
 export let view: View = { daemon: undefined };
@@ -203,7 +205,7 @@ function onFrame(frame: Record<string, any>): void {
   } else if (frame.status === "refused" || (frame.re === listId && frame.ok === false)) {
     set({ daemon: null, refused: frame.error }); // an app a session's agent opened: told by the list's answer, with no rows then
   } else if (frame.re === listId) {
-    rows = new Map(frame.rows.map((row: Row) => [row.id, row]));
+    rows = new Map((frame.rows as Row[]).filter((row) => !isHelper(row)).map((row) => [row.id, row]));
     projects = new Map(frame.projects.map((project: Project) => [project.id, project]));
     n = frame.n;
     listed(frame, true);
@@ -238,9 +240,9 @@ function onFrame(frame: Record<string, any>): void {
 /** The rows to all, or while the daemon still folds sessions to the sidebar's list alone: the rest take a row missing for one gone. */
 function listed(frame: Record<string, any>, prune: boolean): void {
   const [all, known] = [[...rows.values()], [...projects.values()]];
-  if (frame.indexing) return set({ indexing: all, projects: known, lid: frame.lid });
+  if (frame.indexing) return set({ indexing: all, projects: known, lid: frame.lid, usage: frame.usage });
   if (prune) pruneUncertain(new Set(rows.keys()));
-  set({ rows: all, indexing: undefined, projects: known, lid: frame.lid });
+  set({ rows: all, indexing: undefined, projects: known, lid: frame.lid, usage: frame.usage });
 }
 
 /** How long after the page loads a daemon that hasn't answered yet counts as still starting. */

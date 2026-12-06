@@ -4,7 +4,7 @@ set -u
 cd "$(git rev-parse --show-toplevel)"
 
 THEME="app/ui/src/theme.css"
-AGENTS_MAX_BYTES=2400
+AGENTS_MAX_BYTES=2403 # +3 B for the brigadier-private path (owner, D250)
 # The line every session loads [D2025].
 AGENT_LINE="crates/core/src/agent-line.txt"
 AGENT_LINE_MAX_BYTES=300
@@ -68,7 +68,7 @@ check "inline style value" \
 
 # What every agent loads at start: AGENTS.md and the two files it imports. The rules live in the private
 # plan repo beside this checkout; where it isn't (CI), they aren't counted.
-RULES="../brigadier-plan/RULES.md"
+RULES="../brigadier-private/RULES.md"
 agents_bytes="$(cat AGENTS.md ARCHITECTURE.md $([ -f "$RULES" ] && echo "$RULES") | wc -c)"
 [ "$agents_bytes" -gt "$AGENTS_MAX_BYTES" ] && fail "AGENTS.md with its imports is $agents_bytes bytes, the limit is $AGENTS_MAX_BYTES"
 

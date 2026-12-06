@@ -27,6 +27,8 @@ pub(crate) fn publish(
             let shown = |p: projects::Project| {
                 let mut shown = json!(p);
                 shown["github"] = accounts::known(data, &p);
+                // Its folder's icon, looked for off this pass and sent by the one after [D505].
+                shown["logo"] = projects::logo::known(&p);
                 (p.id, shown)
             };
             let list: BTreeMap<String, Value> = list.into_iter().map(shown).collect();
@@ -75,6 +77,9 @@ pub(crate) fn publish(
         .filter(|id| s.rows.contains_key(*id))
         .collect();
     prs::turned(&seen);
+    // The accounts as kept moved (a check, a run's report, an account added or used): readers read
+    // them again, from the cache, at once [D213].
+    let usage = brigadier::usage::stamp(data);
     let flipped = indexing.is_some_and(|i| i != s.indexing);
     s.indexing = indexing.unwrap_or(s.indexing);
     let delta = flipped
@@ -82,7 +87,9 @@ pub(crate) fn publish(
         || !gone.is_empty()
         || !projects.is_empty()
         || !projects_gone.is_empty()
-        || lid.as_ref().is_some_and(|lid| s.lid != *lid);
+        || lid.as_ref().is_some_and(|lid| s.lid != *lid)
+        || usage != s.usage;
+    s.usage = usage;
     if let Some(lid) = lid {
         s.lid = lid;
     }
@@ -102,10 +109,11 @@ pub(crate) fn publish(
         lid,
         subs,
         indexing,
+        usage,
         ..
     } = &mut *s;
     let update = json!({"n": *n, "rows": rows, "gone": gone, "projects": projects,
-        "projects_gone": projects_gone, "lid": lid, "indexing": indexing});
+        "projects_gone": projects_gone, "lid": lid, "indexing": indexing, "usage": usage});
     let update = update.to_string();
     subs.retain(|_, sub| match sub.waiting.take() {
         Some(re) if *indexing && !sub.partial => {
@@ -113,7 +121,7 @@ pub(crate) fn publish(
             true
         }
         Some(re) => (sub.out)
-            .send(snapshot(&re, *n, all, all_projects, lid, *indexing))
+            .send(snapshot(&re, *n, all, all_projects, lid, *indexing, *usage))
             .is_ok(),
         None => !delta || sub.out.send(update.clone()).is_ok(),
     });
@@ -126,8 +134,9 @@ pub(crate) fn snapshot(
     projects: &BTreeMap<String, Value>,
     lid: &Value,
     indexing: bool,
+    usage: u64,
 ) -> String {
     let (rows, projects) = (rows.values(), projects.values());
-    json!({"re": re, "n": n, "rows": rows.collect::<Vec<_>>(), "projects": projects.collect::<Vec<_>>(), "lid": lid, "indexing": indexing})
+    json!({"re": re, "n": n, "rows": rows.collect::<Vec<_>>(), "projects": projects.collect::<Vec<_>>(), "lid": lid, "indexing": indexing, "usage": usage})
         .to_string()
 }

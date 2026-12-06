@@ -3,7 +3,7 @@
 // first launch's intro (intro.ts), macOS notices and the Dock badge (notices.ts) and the menu bar's item (tray.ts) (D19, D40, D71, D200).
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync } from "node:fs";
-import { copyFile, readdir } from "node:fs/promises";
+import { copyFile } from "node:fs/promises";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
@@ -140,48 +140,23 @@ function noteImage(pathname: string): string | null {
   return null;
 }
 
-// A project's logo: the first of these names, then the shallowest, up to four folders down, so public/favicon/,
-// Next's src/app/ and a monorepo's apps/web/public/ count; dependencies, build output and hidden folders are skipped [new-design, D505].
-const ICON_NAMES = ["favicon.svg", "favicon.png", "favicon.ico", "logo.svg", "logo.png", "icon.svg", "icon.png"];
-const ICON_SKIP = new Set(["node_modules", "target", "dist", "build", "out", "vendor", "Pods"]);
-// Each project's logo, looked for once a run. shortcut: a logo added or removed shows after a restart, watch the folder if that bites.
-const projectIcons = new Map<string, Promise<string | null>>();
-
-async function findIcon(folder: string): Promise<string | null> {
-  let found: string | null = null;
-  let rank = ICON_NAMES.length;
-  // At most this many folders read, so a project at a huge folder (the home folder) still answers quickly.
-  let budget = 2000;
-  for (let depth = 0, level = [folder]; depth <= 4 && rank > 0 && level.length > 0; depth++) {
-    const next: string[] = [];
-    for (const dir of level) {
-      if (budget-- === 0) return found;
-      // Only plain files and folders, never links, so nothing outside the project's folder is read.
-      for (const entry of await readdir(dir, { withFileTypes: true }).catch(() => [])) {
-        const at = ICON_NAMES.indexOf(entry.name);
-        if (entry.isFile() && at !== -1 && at < rank) [rank, found] = [at, path.join(dir, entry.name)];
-        else if (entry.isDirectory() && !entry.name.startsWith(".") && !ICON_SKIP.has(entry.name)) next.push(path.join(dir, entry.name));
-      }
-    }
-    level = next;
+/**
+ * A project's logo as Rust found it (projects/icon.rs), by `/project-icon/<project id>?at=<its path from the folder>`:
+ * the folder from projects.json, never from the page, and only an image inside it.
+ */
+function projectLogo(url: URL): string | null {
+  const id = url.pathname.split("/")[2] ?? "";
+  const at = url.searchParams.get("at") ?? "";
+  if (!PLAIN.test(id) || !/\.(png|webp|ico|svg)$/i.test(at)) return null;
+  try {
+    const projects: { id: string; folder: string }[] = JSON.parse(readFileSync(path.join(dataDir, "projects.json"), "utf8")).projects;
+    const folder = realpathSync(projects.find((project) => project.id === id)!.folder);
+    const file = realpathSync(path.resolve(folder, at));
+    return file.startsWith(folder + path.sep) ? file : null;
+  } catch {
+    // No such project, or the file is gone.
+    return null;
   }
-  return found;
-}
-
-/** A project's logo, by `/project-icon/<project id>`: its folder from projects.json, never from the page, and a file only inside it. */
-function projectIcon(pathname: string): Promise<string | null> {
-  const [, kind, id] = pathname.split("/");
-  if (kind !== "project-icon" || !PLAIN.test(id ?? "")) return Promise.resolve(null);
-  if (!projectIcons.has(id!)) {
-    try {
-      const projects: { id: string; folder: string }[] = JSON.parse(readFileSync(path.join(dataDir, "projects.json"), "utf8")).projects;
-      projectIcons.set(id!, findIcon(realpathSync(projects.find((project) => project.id === id)!.folder)));
-    } catch {
-      // No such project, or its folder is gone: asked again next time, as it may be added.
-      return Promise.resolve(null);
-    }
-  }
-  return projectIcons.get(id!)!;
 }
 
 /** An SVG can carry script: none runs, nothing loads, and no file is read as another kind. A fetch's headers are fixed, so they're copied. */
@@ -220,7 +195,7 @@ function serveUi(): void {
       // `/project-icon/<id>/<file>`: the image picked in its settings, as Rust copied it into the project's folder.
       const [, , id = "", picked] = url.pathname.split("/");
       const own = picked !== undefined && PLAIN.test(id) && /^icon-\d+(-\d+)?\.(png|jpe?g|gif|webp|svg)$/.test(picked) ? path.join(dataDir, "projects", id, picked) : null;
-      const file = own ? (existsSync(own) ? own : null) : await projectIcon(url.pathname);
+      const file = own ? (existsSync(own) ? own : null) : projectLogo(url);
       // A logo found once may since have gone: a 404 too, with the same headers.
       const missing = () => new Response(null, { status: 404 });
       const fetched = file ? await net.fetch(pathToFileURL(file).toString()).catch(missing) : missing();

@@ -1,8 +1,9 @@
-import { useEffect, useRef, useSyncExternalStore } from "react";
+import { useEffect, useSyncExternalStore } from "react";
 
-import type { Row } from "../daemon";
 import type { Account, SwitchAgent } from "../../../shared/accounts";
-import { errorText, run } from "../onboarding/api";
+import type { Connections } from "../../../shared/words";
+import { showToast } from "../components/toast";
+import { errorText, readAgents, run } from "../onboarding/api";
 
 export type { Account, Limit, SwitchAgent } from "../../../shared/accounts";
 
@@ -128,51 +129,15 @@ async function changing<T>(show: (seen: Seen) => Seen, work: () => Promise<T>): 
   }
 }
 
-// One automatic probe at a time, and one more after it when a turn ended meanwhile: a probe checks every account. What
-// the run reported shows at once all the same.
-let reading = false;
-let again = false;
-function refresh(): void {
-  if (reading) {
-    again = true;
-    void readAccounts();
-    return;
-  }
-  reading = true;
-  void loadAccounts().finally(() => {
-    reading = false;
-    if (!again) return;
-    again = false;
-    refresh();
-  });
-}
-
 /**
- * Usage read again when a turn ends (its run reported what it used) and once a shown limit resets (Rust then calls it
- * unknown), so the rail's dot isn't an old read hours later [D28, D41].
+ * The accounts read again from what Rust keeps each time it says they changed: its daemon checks them in the
+ * background (on a schedule, after a turn on one, past a reset), so every view is current at once and none probes
+ * on its own [D213].
  */
-export function useFreshAccounts(rows: Row[] | undefined): void {
-  // Each row's last turn end: a newer one anywhere means a run reported, whatever else still runs.
-  const ended = rows ? rows.reduce((latest, row) => Math.max(latest, row.finished), 0) : null;
-  const before = useRef<number | null>(null);
+export function useFreshAccounts(stamp: number | undefined): void {
   useEffect(() => {
-    if (ended === null) return;
-    if (before.current !== null && ended > before.current) refresh();
-    before.current = ended;
-  }, [ended]);
-  // The soonest reset not yet read again; kept until its read runs, so a render in between doesn't drop it.
-  const read = useRef(0);
-  const resets = (useAccounts().agents ?? []).flatMap((agent) => agent.accounts?.list ?? []).flatMap((account) => account.check.usage ?? []);
-  const next = Math.min(...resets.map((limit) => limit.resets ?? Infinity).filter((at) => at > read.current));
-  useEffect(() => {
-    // shortcut: setTimeout holds at most 2^31 ms (24 days), so a reset further off waits for a later load to arm it.
-    if (!Number.isFinite(next) || next - Date.now() > 2 ** 31 - 2000) return;
-    const timer = setTimeout(() => {
-      read.current = next;
-      refresh();
-    }, Math.max(0, next - Date.now() + 1000));
-    return () => clearTimeout(timer);
-  }, [next]);
+    if (stamp !== undefined) void Promise.all([readAccounts(), readAgents()]);
+  }, [stamp]);
 }
 
 /** A setting of the accounts: shown at once, then the list again; on failure it goes back and throws [D30]. */
@@ -226,12 +191,20 @@ export async function signIn(agent: string, id: string): Promise<void> {
   void readAccounts();
 }
 
-export const closeSignIn = (agent: string, id: string) => run(["setup", agent, "close", "--account", id]).then(() => readAccounts());
+/** Every agent's list without account `id`. */
+const without = (id: string) => (seen: Seen) => ({
+  ...seen,
+  agents: seen.agents?.map((agent) => (!agent.accounts ? agent : { ...agent, accounts: { ...agent.accounts, list: agent.accounts.list.filter((account) => account.id !== id) } })),
+});
 
-/** Whether an account's agent, checked again first, says it isn't signed in; an error or no word is no such word. */
-export async function signedOut(agent: string, id: string): Promise<boolean> {
-  await loadAccounts(agent);
-  return state.agents?.find((each) => each.name === agent)?.accounts?.list.find((account) => account.id === id)?.check.signed_in === false;
+/**
+ * Ends an account's sign-in; Rust takes the account away if it never signed in or is one already added, and says so.
+ * One taken away stays gone over any reply asked before, as Remove's does.
+ */
+export async function closeSignIn(agent: string, id: string): Promise<void> {
+  const reply = await run(["setup", agent, "close", "--account", id]);
+  if (typeof reply.note === "string") showToast(reply.note);
+  await (reply.removed === true ? changing(without(id), async () => {}) : readAccounts());
 }
 
 /** How many chats ran on an account, which go on with this computer's login once it's removed [C40]. */
@@ -239,13 +212,7 @@ export const accountChats = (id: string) => run(["accounts", "remove", id, "--ch
 
 /** Removes an account, gone at once; Rust refuses while a chat on it is working and says why, and it comes back. */
 export const removeAccount = (id: string) =>
-  changing(
-    (seen) => ({
-      ...seen,
-      agents: seen.agents?.map((agent) => (!agent.accounts ? agent : { ...agent, accounts: { ...agent.accounts, list: agent.accounts.list.filter((account) => account.id !== id) } })),
-    }),
-    () => run(["accounts", "remove", id]),
-  ).then(() => {});
+  changing(without(id), () => run(["accounts", "remove", id])).then(() => {});
 
 /**
  * Switches a session at its limit to `account` ("" is the computer's login); no account: a new conversation with a
@@ -253,3 +220,6 @@ export const removeAccount = (id: string) =>
  */
 export const switchSession = (session: string, account?: string, auto = false) =>
   run(["switch", session, ...(account === undefined ? [] : ["--account", account]), ...(auto ? ["--auto"] : [])]);
+/** What a switch to `account` of `agent` would gain and lose of the session's connections, nothing moved [D225]. */
+export const lookSwitch = (session: string, account: string, agent: string) =>
+  run(["switch", session, "--account", account, "--agent", agent, "--look"]).then((reply) => reply.connections as Connections);

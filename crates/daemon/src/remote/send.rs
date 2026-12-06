@@ -4,8 +4,9 @@
 use super::allow::{Ctx, Fail, Flags, REFUSED, ids, json_of, number, plain};
 use super::paths::parts;
 
-pub(super) const SEND: [(&str, bool); 8] = [
+pub(super) const SEND: [(&str, bool); 9] = [
     ("--cid", true),
+    ("--edited", true),
     ("--parts", true),
     ("--steer", false),
     ("--chips", true),

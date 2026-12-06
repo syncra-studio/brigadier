@@ -11,6 +11,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 pub mod icon;
+pub mod logo;
 mod settings;
 use settings::default_profile;
 pub use settings::{Change, found_account, set, to_default_profile};
@@ -353,9 +354,8 @@ pub fn add(data: &Path, path: &str, id: Option<&str>, name: Option<&str>) -> io:
         });
         Ok(list.last().unwrap().clone())
     })?;
-    // Trusted as added [D85]: each CLI's own entry now, so it never asks; one that can't be
-    // written is tried again before each turn (`trust::ensure`).
-    crate::trust::sync(data, &project.id, None);
+    // Trusted as added [D85]; a file its CLI holds locked is left to each turn's `trust::ensure`.
+    crate::trust::sync_now(data, &project.id);
     Ok(project)
 }
 

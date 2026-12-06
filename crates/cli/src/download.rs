@@ -91,11 +91,14 @@ pub(crate) fn zip(z: &Zip, part: &Path, progress: &dyn Fn(u64)) -> Result<(), St
 }
 
 /// The daemon's own Team ID when it's Developer ID signed; ad hoc and dev builds have none.
-static TEAM: LazyLock<Option<String>> = LazyLock::new(|| {
-    let me = std::env::current_exe().ok()?;
+pub(crate) static TEAM: LazyLock<Option<String>> =
+    LazyLock::new(|| team(&std::env::current_exe().ok()?));
+
+/// The Team ID `code` is signed by; ad hoc code has none.
+pub(crate) fn team(code: &Path) -> Option<String> {
     let out = Command::new("/usr/bin/codesign")
         .arg("-dv")
-        .arg(me)
+        .arg(code)
         .output()
         .ok()?;
     let text = String::from_utf8_lossy(&out.stderr);
@@ -103,7 +106,7 @@ static TEAM: LazyLock<Option<String>> = LazyLock::new(|| {
         .lines()
         .find_map(|l| l.strip_prefix("TeamIdentifier="))?;
     (team != "not set" && team.bytes().all(|b| b.is_ascii_alphanumeric())).then(|| team.into())
-});
+}
 
 /// The app is whole, its bundle `id`, the very code the build pinned by its cdhash, and signed as
 /// this daemon is: the same Developer ID team when it has one.

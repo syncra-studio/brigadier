@@ -81,7 +81,7 @@ fn names(repo: &Path, picks: &[String]) -> Vec<String> {
 }
 
 /// The worktree's step done, the base's build output cloned in as its own step, so a big one reads as itself;
-/// a project with none to share shows no step. Run while the record still reads failed, so one cut
+/// a project with none to share shows no step, as it begins only at the first clone. Run while the record still reads failed, so one cut
 /// short mid-clone is undone whole at the next start.
 pub(super) fn share_built(
     dir: &Path,
@@ -91,6 +91,10 @@ pub(super) fn share_built(
     picks: &[String],
 ) -> io::Result<()> {
     crate::worktree_setup::finish(dir, None)?;
-    crate::worktree_setup::begin_build(dir)?;
-    crate::worktree_setup::finish_build(dir, super::lost::seed(repo, base, to, picks))
+    let mut began = Ok(());
+    let shared = super::lost::seed(repo, base, to, picks, &mut || {
+        began = crate::worktree_setup::begin_build(dir)
+    });
+    began?;
+    crate::worktree_setup::finish_build(dir, shared)
 }

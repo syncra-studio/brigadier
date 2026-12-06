@@ -345,6 +345,12 @@ fn note(data: &Path, id: &str, note: Value) {
 }
 
 fn ended(data: &Path, pid: &str, ids: &[String], by: &str) {
+    let ids: Vec<&String> = (ids.iter())
+        .filter(|w| !skill::helper_of(data, pid, w))
+        .collect();
+    if ids.is_empty() {
+        return;
+    }
     let ended = json!({"event": "worker", "phase": "ended", "ids": ids, "by": by});
     note(data, pid, ended);
 }

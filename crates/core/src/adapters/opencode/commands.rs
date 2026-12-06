@@ -15,7 +15,8 @@ pub(super) fn compact() -> Value {
 pub(super) fn fixed(cwd: Option<&std::path::Path>) -> Vec<Value> {
     let home = home_path("");
     let local = [".opencode", ".claude", ".agents"].into_iter();
-    let roots = (cwd.into_iter()).flat_map(|c| local.clone().map(|d| c.join(d).join("skills")));
+    let roots = (cwd.into_iter().flat_map(super::super::files::up_to_repo))
+        .flat_map(|c| local.clone().map(|d| c.join(d).join("skills")));
     let global = [
         ".config/opencode/skills",
         ".claude/skills",
@@ -60,9 +61,8 @@ pub(super) fn list(server: &Server, dir: &str) {
 /// (opencode.ai/docs/commands); none for its built-ins, which stay in its own chats [D160].
 // shortcut: a command written in its config's `command` key has no file and stays here too; read the config if one must cross.
 fn file(dir: &str, name: &str) -> Option<std::path::PathBuf> {
-    let dir = std::path::Path::new(dir);
-    let up = (dir.ancestors().position(|d| d.join(".git").exists())).map_or(1, |above| above + 1);
-    let roots = (dir.ancestors().take(up)).map(|d| d.join(".opencode"));
+    let roots =
+        super::super::files::up_to_repo(std::path::Path::new(dir)).map(|d| d.join(".opencode"));
     let roots = roots.chain([home_path(".config/opencode")]);
     let mut files =
         roots.flat_map(|r| ["command", "commands"].map(|f| r.join(f).join(format!("{name}.md"))));

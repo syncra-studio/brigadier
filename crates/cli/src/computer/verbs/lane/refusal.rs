@@ -58,6 +58,10 @@ pub(super) fn why(s: &Sess, r: &Value) -> String {
         "browser_ref_stale" | "browser_binding_stale" | "browser_tab_not_found" => {
             "The page changed since your read: read it again.".into()
         }
+        // Typing that stopped part way left some of it in the field: never said as not sent.
+        "browser_input_incomplete" if r["detail"]["delivered_chars"].as_u64() != Some(0) => {
+            format!("Sent, but {message}. Read the field before anything else.")
+        }
         _ if r["detail"]["hit_test"] == "covered" => {
             "Something on the page covers it, such as a dialog: read again and answer that first."
                 .into()

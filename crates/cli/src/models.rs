@@ -137,7 +137,12 @@ fn account_picks(
 ) -> io::Result<BTreeMap<String, String>> {
     if let Some((spec, fold)) = session {
         let backend = active_agent(spec, fold);
-        let id = fold.accounts.get(backend).cloned().unwrap_or_default();
+        // A login picked for the next turn offers its own models [D226].
+        let picked = (fold.picked.as_ref())
+            .filter(|p| p.backend == backend)
+            .and_then(|p| p.account.clone());
+        let id = picked.or_else(|| fold.accounts.get(backend).cloned());
+        let id = id.unwrap_or_default();
         return Ok(adapters::get(backend)
             .filter(|a| a.accounts().is_some())
             .map_or_else(BTreeMap::new, |_| {
@@ -260,8 +265,11 @@ fn has_effort(model: &Value, effort: &str) -> bool {
 /// `set <session> --agent B --model M [--effort E] [--fast] --op OP` [D129]: the
 /// conversation's own agent takes M, E and the fast tier (where M has one) live [D17];
 /// another agent is picked, and the next message goes to it in a new conversation with the
-/// hand-off, or right after the running turn ends [D90, D98]. Checked against B's last check in the
-/// session's folder. One note in the log carries it, with the app's op id to reconcile by [D30].
+/// hand-off, or right after the running turn ends [D90, D98]; so is another login of its agent
+/// (`--account A`, "" the computer's login) [D226]. `--look` writes nothing: it says which
+/// servers and connectors that login gains and loses, for the user's yes first [D225]. Checked
+/// against B's last check in the session's folder. One note in the log carries it, with the app's
+/// op id to reconcile by [D30].
 fn set(data: &Path, args: &[String]) -> io::Result<Value> {
     let id = args.get(1).map_or("", String::as_str);
     let op = flag(args, "--op").unwrap_or("");
@@ -270,7 +278,7 @@ fn set(data: &Path, args: &[String]) -> io::Result<Value> {
     };
     let (Some(b), Some(m)) = (flag(args, "--agent"), flag(args, "--model")) else {
         return Err(io::Error::other(
-            "usage: brigadier set <session> --agent B --model M [--effort E] [--fast] --op OP [--same]",
+            "usage: brigadier set <session> --agent B --model M [--effort E] [--fast] [--account A [--look]] --op OP [--same]",
         ));
     };
     let effort = flag(args, "--effort");
@@ -278,11 +286,28 @@ fn set(data: &Path, args: &[String]) -> io::Result<Value> {
     let f = core::fold(&spec.dir, true)?.fold;
     let current = active_agent(&spec, &f);
     let account = f.accounts.get(current);
+    // Another login of the chat's own agent, one it still has [C40]; a model of that agent keeps
+    // the login picked for it, till another is picked [D226].
+    let own = account.map_or("", String::as_str);
+    let kept = (f.picked.as_ref())
+        .filter(|p| p.backend == b)
+        .and_then(|p| p.account.as_deref());
+    let asked = flag(args, "--account");
+    let login = asked.or(kept).filter(|a| b == current && *a != own);
+    let v = crate::accounts::load(data);
+    if login.is_some_and(|a| {
+        core::gone(data, a)
+            || !crate::accounts::accounts_of(&v, b)
+                .iter()
+                .any(|(x, _)| x == a)
+    }) {
+        return refuse("no_account", "That account isn't signed in any more.");
+    }
     // The check the pickers read for this folder (checked.rs) [C27].
     let cwd = Path::new(&spec.cwd);
     let check =
         if let Some(agent) = adapters::get(b).filter(|a| b == current && a.accounts().is_some()) {
-            let id = account.map_or("", String::as_str);
+            let id = login.unwrap_or(account.map_or("", String::as_str));
             let cached = core::checked::kept_on(data, b, Some(id), cwd).is_some();
             let picks = BTreeMap::from([(b.to_string(), id.to_string())]);
             setup::agents_for(data, cwd, vec![agent], cached, &picks)?
@@ -303,27 +328,51 @@ fn set(data: &Path, args: &[String]) -> io::Result<Value> {
             &format!("{} isn't set up.", g["label"].as_str().unwrap_or(b)),
         );
     }
-    let Some(model) = g["models"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .find(|x| x["id"] == m)
-    else {
-        return refuse("no_model", "That model isn't available here.");
+    // A login asked for that lacks this model (picked, or back to the chat's own): back, the one
+    // the chat runs there; else the first the routing rules allow; at its own effort [D226, D376].
+    let fallback = || {
+        let mut gs = [g.clone()];
+        crate::routing::picks(data, &mut gs);
+        let allowed = gs[0]["models"].as_array().cloned().unwrap_or_default();
+        let back = f.models.get(b).cloned().or(spec.model.clone());
+        let back = back.filter(|_| asked == Some(own) && login.is_none());
+        (back.and_then(|n| allowed.iter().find(|x| x["id"] == n.as_str()).cloned()))
+            .or_else(|| allowed.first().cloned())
     };
+    let found = (g["models"].as_array().into_iter().flatten()).find(|x| x["id"] == m);
+    let (model, effort, same) = match found.cloned() {
+        Some(x) => (x, effort, true),
+        None => match fallback().filter(|_| asked.is_some()) {
+            Some(x) => (x, None, false),
+            None => return refuse("no_model", "That model isn't available here."),
+        },
+    };
+    let model = &model;
+    let m = model["id"].as_str().unwrap_or(m);
+    // Another login asked for drops an effort or Fast its model lacks there: the CLI's own [D226].
+    let effort = effort.filter(|e| asked.is_none() || has_effort(model, e));
     // No effort: the CLI's own default.
     if effort.is_some_and(|e| !has_effort(model, e)) {
         return refuse("no_effort", "That effort isn't one this model has.");
     }
-    let fast = args.iter().any(|a| a == "--fast");
+    let fast = same && args.iter().any(|a| a == "--fast");
+    let fast = fast && (asked.is_none() || !model["fast"].is_null());
     if fast && model["fast"].is_null() {
         return refuse("no_fast", "This model has no fast tier.");
     }
+    // A look never writes: the chat's own login changes nothing. It names what the pick would
+    // run, so the confirm shows that [D225].
+    if args.iter().any(|a| a == "--look") {
+        let none = json!({"gained": [], "lost": []});
+        let c = login.map_or(none, |a| crate::mcp::connectors::changes(data, id, b, a));
+        let choice = json!({"provider": b, "model": m, "effort": effort, "fast": fast});
+        return Ok(json!({"ok": true, "op": op, "connections": c, "choice": choice}));
+    }
     let latest = core::fold(&spec.dir, true)?.fold;
-    // `--same`: a phone's unsigned pick, only of the agent the session is on now (remote `set`).
+    // `--same`: a phone's unsigned pick, only of the agent and login the session is on now (remote `set`).
     if active_agent(&spec, &latest) != current
         || latest.accounts.get(current) != account
-        || b != current && args.iter().any(|a| a == "--same")
+        || (b != current || asked.is_some_and(|a| a != own)) && args.iter().any(|a| a == "--same")
     {
         return refuse(
             "changed",
@@ -344,13 +393,32 @@ fn set(data: &Path, args: &[String]) -> io::Result<Value> {
         .get(b)
         .cloned()
         .or_else(|| spec.model.clone().filter(|_| *b == spec.backend));
-    let note = json!({"event": "setup", "op": op, "backend": b, "model": m, "effort": effort,
-        "fast": fast, "pick": b != current, "name": model["name"], "was": now.and_then(|n| name(&n)),
-        "from_label": label(current), "to_label": label(b)});
+    // Another agent or login picked between turns writes its hand-off's summary at once, as
+    // rebirth's `due` reads it: its row runs till then [D98, D226, D229].
+    let summary = (b != current || login.is_some())
+        && latest.turn.is_none()
+        && (latest.last.as_ref())
+            .is_some_and(|l| l["origin"] != "summary" && core::summary::runs(&latest, l))
+        && core::summary::applies(&spec, &latest);
+    let mut note = json!({"event": "setup", "op": op, "backend": b, "model": m, "effort": effort,
+        "fast": fast, "pick": b != current || login.is_some(), "name": model["name"], "was": now.and_then(|n| name(&n)),
+        "from_label": label(current), "to_label": label(b), "summary": summary});
+    // Its row names both logins, as a limit's switch does, picked back too [D226].
+    let back = (latest.picked.as_ref())
+        .and_then(|p| p.account.as_deref())
+        .filter(|_| b == current && login.is_none());
+    let logins = login.map(|to| (own, to)).or(back.map(|from| (from, own)));
+    if let (Some((from, to)), Some(a)) = (logins, adapters::get(b)) {
+        if login.is_some() {
+            note["account"] = to.into();
+        }
+        note["from_label"] = crate::switching::label(data, &v, a, from).into();
+        note["to_label"] = crate::switching::label(data, &v, a, to).into();
+    }
     owner::ensure(data, &spec)?;
     owner::call(data, id, json!({"op": "note", "data": note}))?;
     // Its own agent's running turn takes it live [D17]; one that can't, from its next turn start.
-    if b == current {
+    if b == current && login.is_none() {
         let _ = crate::control::live(data, &spec, &core::fold(&spec.dir, true)?.fold);
     }
     Ok(json!({"ok": true, "op": op}))

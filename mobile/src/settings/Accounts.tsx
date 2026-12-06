@@ -61,6 +61,7 @@ export function Accounts({ agent, mine, changes, onChanged, onSignIn }: { agent:
   return (
     <>
       <Section title="Accounts" aside={kept ? "Usage refreshes every few minutes" : undefined}>
+        {kept?.note ? <Row label={kept.note} /> : null}
         {rows.map((account) => {
           const inUse = account.id === (kept?.use ?? "");
           const limited = account.limited_until !== null && now < account.limited_until;

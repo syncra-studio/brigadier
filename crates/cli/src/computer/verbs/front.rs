@@ -1,5 +1,5 @@
 //! The front lane: a step the background refused before any input, because only an app in front
-//! takes it, asks once per chat and app "Bring <app> to the front when a step needs it?" [D909].
+//! takes it, or a key the window showed nothing of in the background [D241], asks once per chat and app "Bring <app> to the front when a step needs it?" [D909].
 //! A yes sends it with the driver's own foreground delivery while the user's keyboard and mouse are
 //! still, then gives back the app the user had unless they chose another meanwhile; a no holds for
 //! that chat and app. Full access doesn't skip the card; a night does only for Brigadier's test
@@ -58,7 +58,7 @@ const CLICK: u32 = 1;
 #[cfg(windows)]
 const MODIFIER: u32 = 12;
 
-/// A key the background can't send, sent with the app in front.
+/// A key the window showed nothing of in the background, sent again with the app in front.
 pub(super) fn key(
     data: &Path,
     me: &str,

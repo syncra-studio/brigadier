@@ -90,10 +90,17 @@ fn sent(
         && f.turn.is_none()
         && crate::rebirth::lost(spec, f, backend);
     let command = (msg.commands.iter()).any(|c| c["kind"] == "command" && c["instant"] != true);
-    // So a pick's or a lost record's hand-off goes alone first, its reply kept out, and the command
-    // waits in the queue for that turn's end, as any command does [D210, D54, D76].
-    // shortcut: a retry (`retry_of`) still sends the two joined, as no queue keeps its retry; upgrade if one hits it.
-    if command && !renew && retry_of.is_none() && (picking || lost) {
+    // A fork with no conversation of its own begins from the hand-off [D90]; asked once, as asking
+    // may try its agent's native fork.
+    let forks = (command && !renew && !picking && !lost).then(|| {
+        crate::fork::handoff(spec, f, backend.unwrap_or(crate::rebirth::backend(spec, f)))
+    });
+    // So a pick's, a lost record's or a fork's hand-off goes alone first, its reply kept out, and the
+    // command waits in the queue for that turn's end, as any command does, the user's retry too [D210, D219].
+    // shortcut: a Resume's resend (`<cid>.r…`) or another session's retry still goes joined, as their callers
+    // queue nothing; upgrade if one hits it.
+    let queues = retry_of.is_none_or(|of| origin == "user" && !cid.starts_with(&format!("{of}.r")));
+    if command && !renew && queues && (picking || lost || forks == Some(true)) {
         // One per transition: a pick after it hands off again under a new id.
         let first = format!("ho-{}-{cid}", f.generation);
         let reply = sent(
@@ -164,7 +171,14 @@ fn sent(
     let Some(a) = adapters::get(&b) else {
         return json!({"ok": false, "error": format!("unknown backend {b}")});
     };
-    let Some(mut run) = crate::account::first_run(spec, f, &b, retry_of) else {
+    // Another login picked goes on there, never on a login Remove takes meanwhile [D226, C40].
+    let login = picked.and_then(|p| p.account.as_deref());
+    let run = match login {
+        Some(id) if !id.is_empty() && crate::gone(&crate::data_of(spec), id) => None,
+        Some(id) => Some(crate::as_run(spec, f, &b, Some(id))),
+        None => crate::account::first_run(spec, f, &b, retry_of),
+    };
+    let Some(mut run) = run else {
         return crate::account::unavailable_login();
     };
     // Its CLI holds the project's trust answer before the turn, "untrusted" included [D182].
@@ -188,7 +202,7 @@ fn sent(
     run.level.clone_from(&spec.level);
     run.images.clone_from(&spec.images);
     run.commands.clone_from(&spec.commands);
-    let handoff = picked.is_none() && crate::fork::handoff(spec, f, &b);
+    let handoff = picked.is_none() && forks.unwrap_or_else(|| crate::fork::handoff(spec, f, &b));
     // A summary turn's reply, checked, is noted before the hand-off that carries it; a renewal
     // never waits on it [rev 3 §4].
     // Written under the idle child's guard, which then goes on from the note.
@@ -254,8 +268,12 @@ fn sent(
         {
             return json!({"ok": false, "error": e.to_string()});
         }
-        match crate::switch::forked(spec, f, text) {
-            Ok(sent) => (None, sent),
+        match crate::switch::forked(spec, f, text, ahead) {
+            // Ahead of a command, its reply kept out as a pick's is [D219].
+            Ok(sent) => (
+                ahead.then(|| json!({"why": "forked", "fresh": true, "quiet": true})),
+                sent,
+            ),
             Err(e) => return json!({"ok": false, "result": "refused", "error": e.to_string()}),
         }
     } else {

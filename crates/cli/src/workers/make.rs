@@ -205,8 +205,7 @@ pub fn start(data: &Path, me: &str, brief: &str, flags: &dyn Fn(&str) -> Option<
         let ran = [Some(backend.as_str()), model.as_deref(), effort.as_deref()];
         ran.into_iter().flatten().collect::<Vec<_>>().join(" · ")
     });
-    let note = json!({"event": "worker", "phase": "started", "id": r.wid, "title": r.title, "on": receipt});
-    let _ = owner::call(data, me, json!({"op": "note", "data": note}));
+    super::skill::started(data, me, &r, &receipt);
     begin(data, me, &r.wid);
     let into = r.project.is_none().then(|| edits(data, &r.root)).flatten();
     let place = match (&base, &into) {

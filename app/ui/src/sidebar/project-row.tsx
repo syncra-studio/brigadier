@@ -29,7 +29,7 @@ import { fileManager } from "../../../shared/files";
 const asking = store<{ project: Project; archive?: SessionRow[] } | null>(null);
 
 /**
- * A project's row [D28 D30]: its badge, which opens its settings, and name; a click opens and closes its sessions under it (`children`,
+ * A project's row [D28 D30]: its badge, which opens its settings and shows their gear while hovered, and name; a click opens and closes its sessions under it (`children`,
  * at the name's x), five rows tall at most and scrolling past that [D282], "No chats" when it has none. Hovered, "…"
  * (its actions, as a right-click) and New session [D62]. Folded, a dot says a session in it has something new or needs you.
  */
@@ -53,11 +53,12 @@ export function ProjectRow({ project, open, onToggle, attention, chats, children
           </NavRow>
           {/* Its logo, else its initials, in place of a folder [D28], over the room the row leaves it: a button can't hold another. */}
           <Tooltip>
-            <TooltipTrigger render={<RowAction thread aria-label={`Open project settings for ${project.name}`} className="absolute inset-y-0 start-1.25 my-auto" onClick={() => openProject(project.id)} />}>
-              {/* The row's own colour: an emoji takes its alpha. */}
-              <span className="text-foreground">
+            <TooltipTrigger render={<RowAction thread aria-label={`Open project settings for ${project.name}`} className="group/badge absolute inset-y-0 start-1.25 my-auto" onClick={() => openProject(project.id)} />}>
+              {/* The row's own colour: an emoji takes its alpha. Hovered or focused, the settings gear it opens takes its place. */}
+              <span className="text-foreground group-hover/badge:hidden group-focus-visible/badge:hidden">
                 <ProjectBadge id={project.id} name={project.name} icon={project.icon} />
               </span>
+              <Settings className="hidden group-hover/badge:block group-focus-visible/badge:block" />
             </TooltipTrigger>
             <TooltipContent side="bottom">Open project settings</TooltipContent>
           </Tooltip>
@@ -125,7 +126,7 @@ export function ProjectMenuItems({ project, chats }: { project: Project; chats: 
         Archive chats
       </DropdownMenuItem>
       <DropdownMenuSeparator />
-      <DropdownMenuItem onClick={() => openRemoveProject(project.id)}>
+      <DropdownMenuItem variant="destructive" onClick={() => openRemoveProject(project.id)}>
         <X />
         Remove
       </DropdownMenuItem>

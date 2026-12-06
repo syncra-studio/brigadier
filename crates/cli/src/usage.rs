@@ -14,6 +14,9 @@ use std::io;
 use std::path::Path;
 use std::sync::Mutex;
 
+mod keep;
+pub use keep::pass as keep;
+
 /// A sample older than this says nothing of now (proposed).
 pub(crate) const STALE_MS: u64 = 60 * 60 * 1000;
 
@@ -33,7 +36,7 @@ pub(crate) struct Window {
     pub at: u64,
 }
 
-fn key(agent: &str, account: &str) -> String {
+pub(crate) fn key(agent: &str, account: &str) -> String {
     format!("{agent}/{account}")
 }
 
@@ -125,7 +128,15 @@ fn record(
     let entry = &mut v[key(agent, account)];
     if let Some((signed_in, email, usable)) = who {
         entry["signed_in"] = signed_in.into();
-        entry["email"] = email.into();
+        // A login gone (expired, revoked) keeps who it was, so its row still says which to sign in again;
+        // one signed in is who it says, none when it names nobody (an API key).
+        if email.is_some() || signed_in == Some(true) {
+            entry["email"] = email.into();
+        }
+        // Signed in once: a later Cancel of its sign-in never takes it for an abandoned add.
+        if signed_in == Some(true) {
+            entry["ever"] = true.into();
+        }
         entry["usable"] = usable.into();
         // When it was read: an old word is unknown to placement, which checks again [C97].
         entry["usable_at"] = at.into();
@@ -162,6 +173,21 @@ fn locked(data: &Path) -> io::Result<File> {
         .open(data.join("usage.lock"))?;
     lock.lock()?;
     Ok(lock)
+}
+
+/// When the accounts as kept last changed: the newest of `usage.json`'s, `accounts.json`'s,
+/// `settings.json`'s (an agent turned off) and `agents/`'s (a card saved, written by a rename) writes,
+/// in ms; 0 before any.
+pub fn stamp(data: &Path) -> u64 {
+    let at = |f: &str| {
+        let t = fs::metadata(data.join(f)).and_then(|m| m.modified()).ok()?;
+        Some(t.duration_since(std::time::UNIX_EPOCH).ok()?.as_millis() as u64)
+    };
+    ["usage.json", "accounts.json", "settings.json", "agents"]
+        .into_iter()
+        .filter_map(at)
+        .max()
+        .unwrap_or(0)
 }
 
 /// Drops a removed account's entry [C40].
@@ -210,6 +236,9 @@ pub(crate) fn last_check(data: &Path, agent: &str, account: &str) -> Value {
 pub(crate) fn with_known(data: &Path, agent: &str, account: &str, mut c: Value) -> Value {
     if c["signed_in"] == false {
         c["usage"] = Value::Null;
+        if c["email"].is_null() {
+            c["email"] = load(data)[key(agent, account)]["email"].clone();
+        }
         return c;
     }
     let known: Vec<_> = (of(data, agent, account).into_iter())
@@ -232,7 +261,7 @@ pub(crate) fn checked(data: &Path, agent: &str, account: &str, c: &Check) {
 /// The UI's limits: `[{name, used, resets}]`, `used` null when unknown.
 pub(crate) fn limits(windows: &[Window]) -> Value {
     (windows.iter())
-        .map(|w| json!({"name": w.name, "used": w.used, "resets": w.resets}))
+        .map(|w| json!({"name": w.name, "used": w.used, "resets": w.resets, "at": w.at}))
         .collect()
 }
 
@@ -248,7 +277,11 @@ pub(crate) fn of_agent(data: &Path, agent: &str) -> Value {
     // The computer's login signed in to an account also added: one entry, the added one's.
     let own = email("");
     let twin = |id: &str| {
-        id.is_empty() && own.is_some() && rows.iter().any(|(x, _)| !x.is_empty() && email(x) == own)
+        id.is_empty()
+            && own.is_some()
+            && (rows.iter()).any(|(x, _)| {
+                !x.is_empty() && email(x) == own && v[key(agent, x)]["signed_in"] == true
+            })
     };
     let found: Vec<Value> = (rows.iter())
         .filter(|(id, _)| v[key(agent, id)]["signed_in"] == true && !twin(id))

@@ -27,8 +27,8 @@ export const addArgs = (message: string, qid: string, slot: number | undefined, 
   ...chipArgs(chips),
 ];
 /** A send's command, as Rust keeps it to try again. */
-export const sendOp = (id: string, text: string, cid: string, how: { parts?: string; steer?: boolean; retryOf?: string; chips?: readonly Chip[] }) =>
-  ["send", id, text, "--cid", cid, ...(how.retryOf ? ["--retry-of", how.retryOf] : []), ...(how.parts ? ["--parts", how.parts] : []), ...(how.steer ? ["--steer"] : []), ...chipArgs(how.chips)];
+export const sendOp = (id: string, text: string, cid: string, how: { parts?: string; steer?: boolean; retryOf?: string; chips?: readonly Chip[]; edited?: string }) =>
+  ["send", id, text, "--cid", cid, ...(how.edited ? ["--edited", how.edited] : []), ...(how.retryOf ? ["--retry-of", how.retryOf] : []), ...(how.parts ? ["--parts", how.parts] : []), ...(how.steer ? ["--steer"] : []), ...chipArgs(how.chips)];
 
 /**
  * One Mac's sends [D58]. `connection`: the connection now, the one a message goes on (only a later one hands it to Rust
@@ -76,7 +76,8 @@ export function sendState(uncertain: Uncertain, drafts: Drafts, { connection, se
     if (went && entry.kind === "queue") return void forget(id, entry.cid);
     // A send Rust queued instead (a turn began, or workers hold the block, before the app's row said so): the queue's
     // row from now on, so its bubble and the thread's space for it go, never both shown [D30].
-    if (entry.kind === "send" && reply.ok && reply.result === "queued") {
+    // An edited one sent or deleted from another client meanwhile (`gone`) isn't sent: its bubble goes too.
+    if (entry.kind === "send" && reply.ok && (reply.result === "queued" || reply.gone)) {
       sendFailed(entry.cid);
       return void forget(id, entry.cid);
     }

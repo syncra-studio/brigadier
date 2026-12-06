@@ -5,6 +5,12 @@
 //! questions come to it [D83], and its stop, or its shell gone, stops the child. A claude.ai
 //! connector's call (`mcp/connectors.rs`) is one of these on Claude's cheap model.
 
+mod helper;
+
+pub(super) use helper::started;
+use helper::{again, helper, helper_lock, refresh};
+pub(crate) use helper::{close_helpers, helper_of};
+
 use super::{Record, at_work, end, ended, link, record, records, refuse};
 use crate::relay::skills::{self, NEVER};
 use brigadier_core::adapters;
@@ -15,7 +21,7 @@ use std::path::Path;
 use std::sync::Mutex;
 
 /// A run's wait, and its longest: a review takes minutes.
-const WAIT: u64 = 600;
+pub(super) const WAIT: u64 = 600;
 
 /// The skill runs a caller's wait is on now: their results come to it, not into its turn.
 static WAITING: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
@@ -100,27 +106,54 @@ pub fn run(data: &Path, me: &str, args: &[String], rows: Rows, here: Here) -> Va
 }
 
 /// A connector's `tools` or `call`, asked of a Claude child on its cheap model with that connector
-/// alone: its answer, its last message.
+/// alone: its answer, its last message. The chat keeps that child for its later calls, which skip
+/// its start and connect wait, one call at a time; it's drawn as the caller's tool row, never a
+/// worker [D215].
 pub fn connector(data: &Path, me: &str, server: &str, ask: &str, rows: Rows, here: Here) -> Value {
     use brigadier_core::adapters::claude::connector::{AGENT, MODEL};
     if let Err(e) = ready(data, me, AGENT, server) {
         return e;
     }
-    let flags = [
-        ("--agent", AGENT.to_string()),
-        ("--model", MODEL.into()),
-        ("--title", server.into()),
-        ("--skill", json!({ "connector": server }).to_string()),
-        ("pinned", String::new()),
-    ];
-    let (reply, wid) = go(data, me, &flags, ask, WAIT, rows, here);
-    let answer =
-        (wid.filter(|_| reply["done"] == true && reply["state"] != "asking")).and_then(|w| {
-            crate::relay::archive(data, &w, false)
-                .into_iter()
-                .rev()
-                .find(|e| e.from == "agent")
-        });
+    // A second call waits for the first, so one helper's answers never cross.
+    let Ok(_one) = helper_lock(data, me, server, true) else {
+        return refuse("Couldn't take this connector's turn: its lock didn't open.");
+    };
+    // Its caller stopped while it waited for the lock: nothing starts for it.
+    if !here() {
+        return refuse("Stopped before this call started.");
+    }
+    let since = brigadier_frames::log::now_ms();
+    // The caller's conversation now: a renewal or a new one gets a fresh helper.
+    let conv = brigadier_core::fold(&brigadier_core::session_dir(data, me), true)
+        .ok()
+        .and_then(|f| f.fold.resume.get(&f.fold.backend).cloned());
+    let kept = helper(data, me, server, conv.as_deref())
+        .and_then(|w| again(data, me, &w, server, ask, rows, here));
+    let (reply, wid) = kept.unwrap_or_else(|| {
+        let flags = [
+            ("--agent", AGENT.to_string()),
+            ("--model", MODEL.into()),
+            ("--title", server.into()),
+            (
+                "--skill",
+                json!({ "connector": server, "conv": conv }).to_string(),
+            ),
+            ("pinned", String::new()),
+        ];
+        go(data, me, &flags, ask, WAIT, rows, here)
+    });
+    let answer = (wid
+        .as_ref()
+        .filter(|_| reply["done"] == true && reply["state"] != "asking"))
+    .and_then(|w| {
+        crate::relay::archive(data, w, false)
+            .into_iter()
+            .rev()
+            .find(|e| e.from == "agent" && e.ts >= since)
+    });
+    if let Some(w) = &wid {
+        refresh(data, me, w);
+    }
     match answer {
         Some(e) => json!({"ok": true, "text": crate::agent::cap(&e.text)}),
         None => reply,
@@ -180,14 +213,27 @@ fn go(
     if started["held"].is_string() {
         return (json!({"ok": true, "text": started["text"]}), Some(wid));
     }
-    let reply = crate::agent::wait::wait(data, me, std::slice::from_ref(&wid), secs, rows, here);
+    let what = flag("--title").unwrap_or_default();
+    (after(data, me, &wid, &what, secs, rows, here), Some(wid))
+}
+
+/// Waits for started child `wid`, `what` by its title: its result, its ask, or still working.
+pub(super) fn after(
+    data: &Path,
+    me: &str,
+    wid: &str,
+    what: &str,
+    secs: u64,
+    rows: Rows,
+    here: Here,
+) -> Value {
+    let reply = crate::agent::wait::wait(data, me, &[wid.to_string()], secs, rows, here);
     // A caller whose shell call ended (its timeout) gets the result later like any worker's; the
     // user's Stop and the session's end still stop the run (`still`, the family delete).
     let text = reply["text"].as_str().unwrap_or("").to_string();
-    let how = link(data, &wid).map(|l| l.last["how"].as_str().unwrap_or("").to_string());
-    let shown = match how.as_deref().unwrap_or("") {
+    let how = link(data, wid).map(|l| l.last["how"].as_str().unwrap_or("").to_string());
+    match how.as_deref().unwrap_or("") {
         "failed" | "refused" | "limit" if reply["state"] != "asking" => {
-            let what = flag("--title").unwrap_or_default();
             let why = (text.lines())
                 .find_map(|l| l.strip_prefix("It didn't start: "))
                 .map_or_else(|| format!("`brigadier read {wid}` says why."), String::from);
@@ -204,8 +250,7 @@ fn go(
         }
         _ if reply["ok"] != true => reply.clone(),
         _ => json!({"ok": true, "done": reply["done"], "text": crate::agent::cap(&text)}),
-    };
-    (shown, Some(wid))
+    }
 }
 
 /// One plain line, its fix's button last: ` [Accounts]`, ` [Install]` or ` [Retry]`; the thread's

@@ -71,6 +71,18 @@ pub(super) fn launch(
             .collect();
         argv[at + 1] = settings.to_string();
     }
+    // A library one only an agent signs in to, not in Claude's own config: given at its url, so
+    // Claude uses its own sign-in for it [D209].
+    let data = crate::data_of(spec);
+    let given = (crate::library::on_for(&data, crate::library::scope(spec)).into_iter())
+        .find(|i| i["kind"] == "server" && i["sign_in"] == "cli" && i["name"] == name);
+    if let Some(i) = given.as_ref()
+        && let Some(url) = i["url"].as_str()
+        && !(super::mcp::profile(spec, Some(cwd)).iter()).any(|s| crate::library::same(s, i))
+    {
+        let config = json!({"mcpServers": {name: {"type": "http", "url": url}}});
+        argv.extend(["--mcp-config".into(), config.to_string()]);
+    }
     argv.extend(["--tools".into(), "ToolSearch".into()]);
     for k in ["MCP_CONNECT_TIMEOUT_MS", "CLAUDE_CODE_MCP_STARTUP_WAIT_MS"] {
         env.push((k.into(), WAIT.into()));

@@ -55,7 +55,11 @@ fn take_if(data: &Path, me: &str, wid: &str, pick: impl Fn(&Res) -> bool) -> Opt
         }
     }
     took.push(res);
-    for r in &took {
+    // A connector's helper is the caller's tool row, never a worker's result row [D215].
+    for r in took
+        .iter()
+        .filter(|r| !crate::workers::skill::helper_of(data, me, &r.wid))
+    {
         let note = json!({"event": "worker", "phase": "result", "result": said(data, me, r), "took": true});
         let _ = owner::call(data, me, json!({"op": "note", "data": note}));
     }

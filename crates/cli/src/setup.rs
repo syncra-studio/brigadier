@@ -65,7 +65,18 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
             };
             let size = |name: &str| flag(args, name).and_then(|n| n.parse::<u16>().ok());
             match args.get(2).map(String::as_str) {
-                Some("close") => close(data, &id).map(|()| json!({"ok": true})),
+                Some("close") => {
+                    close(data, &id)?;
+                    // Settled whichever screen closed it [D218, D221].
+                    let note = match &account {
+                        Some(acc) => crate::accounts::settle(data, a, acc)?,
+                        None => None,
+                    };
+                    // Gone: the screen keeps it gone over any reply asked before.
+                    let removed = (account.as_ref())
+                        .is_some_and(|acc| crate::accounts::find(data, acc).is_err());
+                    Ok(json!({"ok": true, "note": note, "removed": removed}))
+                }
                 // `setup <agent> code <code>`: a code pasted from its sign-in's code page.
                 Some("code") => send_code(data, a, &id, args.get(3).map_or("", String::as_str)),
                 Some(action @ ("install" | "sign-in" | "update")) => {
