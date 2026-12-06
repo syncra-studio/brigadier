@@ -159,6 +159,13 @@ pub(crate) fn refuses(data: &Path, spec: &Spec, cid: Option<&str>) -> Option<Str
     })
 }
 
+/// Whether worker `id` is held for the user's call and refuses its parent's message. One held at its
+/// limit takes it queued, to go past the limit or after the card's answer, the only way elsewhere.
+pub(crate) fn held(data: &Path, id: &str) -> bool {
+    core::fold(&core::session_dir(data, id), true)
+        .is_ok_and(|f| f.fold.hold.is_some() && f.fold.limit.is_none())
+}
+
 /// Whether worker `wid`'s brief hasn't gone yet: held before it started, or being made [C32].
 pub(crate) fn unbriefed(data: &Path, wid: &str) -> bool {
     workers::link(data, wid)
