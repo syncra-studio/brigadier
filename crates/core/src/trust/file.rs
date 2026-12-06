@@ -67,7 +67,7 @@ pub(super) fn read(_data: &Path, file: &Path) -> io::Result<Option<String>> {
 }
 
 /// `text` in a new file beside `file`, synced, with `file`'s mode (a new one: the user's only).
-fn temp(file: &Path, text: &str) -> io::Result<PathBuf> {
+pub(super) fn temp(file: &Path, text: &str) -> io::Result<PathBuf> {
     let dir = file.parent().unwrap_or(Path::new("/"));
     let at = |e: io::Error| io::Error::other(format!("{}: {e}", dir.display()));
     fs::create_dir_all(dir).map_err(at)?;
