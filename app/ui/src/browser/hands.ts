@@ -272,6 +272,12 @@ export async function agentDrive(id: string, on: boolean, resumed = false, stale
   await Promise.all(windowsOf(id).map(({ guest }) => script(guest, { kind: "void" }).catch(() => null)));
 }
 
+/** Waits for the tab's agent to let go of its debugger, its let-go's ref clearing left to run on: for a picture or Pick. */
+export function agentLetGo(id: string): Promise<unknown> {
+  const page = maybePage(id);
+  return page ? agent({ call: "release", guest: page.guest }) : Promise.resolve();
+}
+
 /** A page's address and title as its agent sees them (main's browserShownUrl.ts): no sign-in's secrets in them. */
 export function agentShown(id: string, url: string, title = ""): Promise<{ url: string; title: string }> {
   return agent({ call: "shown", guest: maybePage(id)?.guest, url, title, query: isWindow(id) || isPaused(tabOf(id)) }) as Promise<{ url: string; title: string }>;
