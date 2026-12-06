@@ -111,12 +111,23 @@ function waitInPage(guest: WebContents, kind: "quiet" | "scrolled", most: number
   });
 }
 
-/** The screenshot shared by the browser command and the app. Coordinates and output use CSS pixels. */
-export function pagePicture(guest: WebContents, options: { full?: boolean; ref?: string } = {}): Promise<{ png: Buffer; url: string }> {
+/** Runs `take` after the page's other captures, which scroll it and hold its debugger: one at a time per page. */
+export function oneCapture<T>(guest: WebContents, take: () => Promise<T>): Promise<T> {
+  const run = (captures.get(guest.id) ?? Promise.resolve()).then(take);
+  const finished = run.catch(() => {});
+  captures.set(guest.id, finished);
+  void finished.then(() => {
+    if (captures.get(guest.id) === finished) captures.delete(guest.id);
+  });
+  return run;
+}
+
+/** The screenshot shared by the browser command and the app. Coordinates and output use CSS pixels. Only a caller that may scroll the page gets a part out of view. */
+export function pagePicture(guest: WebContents, options: { full?: boolean; ref?: string; mayScroll?: boolean } = {}): Promise<{ png: Buffer; url: string }> {
   keepAwake(guest);
   const target = options.ref ?? undefined;
   if (!options.full && target === undefined) return pictureForAgent(guest, async (width) => ({ image: await pictureOf(guest), width }));
-  const run = (captures.get(guest.id) ?? Promise.resolve()).then(() => pictureForAgent(guest, async () => {
+  return oneCapture(guest, () => pictureForAgent(guest, async () => {
     const area = await runScript(guest, { kind: "area", target }) as {
       x: number; y: number; width: number; height: number; scale: number;
       viewport: { width: number; height: number }; error?: string;
@@ -129,18 +140,11 @@ export function pagePicture(guest: WebContents, options: { full?: boolean; ref?:
     const temporary = !guest.debugger.isAttached();
     if (temporary) guest.debugger.attach("1.3");
     try {
-      const image = await captureClipped(guest, clip, area.viewport);
-      return { image, width: clip.width, origin: { x, y } };
+      return { ...(await captureClipped(guest, clip, area.viewport, options.mayScroll !== false)), width: clip.width, origin: { x, y } };
     } finally {
       if (temporary && !guest.isDestroyed() && guest.debugger.isAttached()) guest.debugger.detach();
     }
   }));
-  const finished = run.catch(() => {});
-  captures.set(guest.id, finished);
-  void finished.then(() => {
-    if (captures.get(guest.id) === finished) captures.delete(guest.id);
-  });
-  return run;
 }
 
 /**
@@ -357,7 +361,7 @@ type Call =
   | { call: "events"; guest: number; since: number; kinds: string[] }
   | { call: "quiet"; guest: number; most: number; startUntil: number }
   | { call: "requests"; guest: number; since: number; until: number; startUntil: number }
-  | { call: "capture"; guest: number; full?: boolean; ref?: string }
+  | { call: "capture"; guest: number; full?: boolean; ref?: string; mayScroll?: boolean }
   | { call: "signInStop"; guest: number };
 
 /** The script's kinds that tell what can be clicked. */
@@ -481,7 +485,7 @@ export function installBrowserAgent(): void {
       case "requests":
         return waitForRequests(guest.id, call.since, Math.min(call.until, Date.now() + 5000), Math.min(call.startUntil, Date.now() + 350));
       case "capture":
-        return pagePicture(guest, { full: call.full, ref: call.ref });
+        return pagePicture(guest, { full: call.full, ref: call.ref, mayScroll: call.mayScroll });
       case "signInStop":
         return stopOf(guest);
       default:

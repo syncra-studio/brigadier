@@ -276,36 +276,64 @@ export async function pictureOf(guest: WebContents): Promise<NativeImage> {
 
 /**
  * A webview draws only what shows: a CDP capture of anything else comes out blank, and captureBeyondViewport spins some
- * pages' renderer for good (Wikipedia's). So it goes in pieces the viewport's size, each scrolled into view and drawn
- * before it is taken, and the page is scrolled back after.
+ * pages' renderer for good (Wikipedia's). So a part out of view goes in pieces the viewport's size, each scrolled into
+ * view, its password fields looked for there, and the page scrolled back after, unless it went to another meanwhile.
+ * A part in view is taken where it is. `mayScroll` false (a tab the caller may only read) refuses a part out of view.
+ * Its `fields` are where password fields showed in the pieces, in document coordinates.
  * shortcut: a fixed or sticky header shows again in every piece; hide them while taking if that matters.
  */
-export async function captureClipped(guest: WebContents, clip: Rect & { scale: number }, viewport: { width: number; height: number }): Promise<NativeImage> {
-  const scroll = (x: number, y: number) => {
+export async function captureClipped(guest: WebContents, clip: Rect & { scale: number }, viewport: { width: number; height: number }, mayScroll = true): Promise<{ image: NativeImage; fields: Rect[] }> {
+  const { width, height } = clip;
+  if (width * height > 64 * 1024 * 1024) throw new Error("The page is too large to take in one picture.");
+  const scrolled = async () => {
+    const [x, y, wide, tall] = await guest.executeJavaScriptInIsolatedWorld(AGENT_WORLD, [{ code: "[scrollX, scrollY, document.documentElement.scrollWidth, document.documentElement.scrollHeight]" }]) as number[];
+    return { x, y, wide, tall };
+  };
+  const scroll = async (x: number, y: number) => {
     keepAwake(guest);
     const shown = guest.executeJavaScriptInIsolatedWorld(AGENT_WORLD, [{ code: `scrollTo({ left: ${x}, top: ${y}, behavior: "instant" }), ${FRAMES}` }]);
-    return Promise.race([shown, new Promise((resolve) => setTimeout(resolve, DRAW_MS))]);
+    await Promise.race([shown, new Promise((resolve) => setTimeout(resolve, DRAW_MS))]);
+    return scrolled();
   };
+  const start = await scrolled();
+  let now = start;
+  let moved = false;
+  const onMoved = () => { moved = true; };
+  const fields: Rect[] = [];
+  // The debugger's clip is in the zoomed page's pixels; the clip here, the scroll and the viewport are in CSS pixels.
+  const zoom = guest.getZoomFactor();
+  // Down to the page's end now, as a page can shrink as it scrolls (Wikipedia's, by its header), and with a pixel's
+  // slack, as at a zoom the furthest scroll is fractional and the viewport given rounded down.
+  const shows = (region: Rect) => region.x >= now.x - 1 && region.y >= now.y - 1 && Math.min(region.x + region.width, now.wide) <= now.x + viewport.width + 1 && Math.min(region.y + region.height, now.tall) <= now.y + viewport.height + 1;
   const capture = async (region: typeof clip) => {
-    await scroll(region.x, region.y);
-    const { data } = await guest.debugger.sendCommand("Page.captureScreenshot", {
-      format: "png", clip: region,
-    }) as { data: string };
-    const image = nativeImage.createFromBuffer(Buffer.from(data, "base64"));
+    if (!shows(region)) {
+      if (!mayScroll) throw new Error("That part of the page is out of view, and this tab isn't yours to scroll. Take what shows, or open the page in your own tab.");
+      now = await scroll(region.x, region.y);
+      if (moved) throw new Error("The page went to another while its picture was taken.");
+      if (!shows(region)) throw new Error("The page keeps its scrolling to set places, so this part of it can't be taken. Take what shows instead.");
+      const look = await sweep(guest);
+      fields.push(...look.rects.map((rect) => ({ ...rect, x: rect.x + look.x, y: rect.y + look.y })));
+    }
+    // A page that draws no frame, as behind another tab, never answers: given up on, so the captures after it go on.
+    const taken = guest.debugger.sendCommand("Page.captureScreenshot", {
+      format: "png", clip: { x: region.x * zoom, y: region.y * zoom, width: region.width * zoom, height: region.height * zoom, scale: region.scale },
+    }) as Promise<{ data: string }>;
+    const answer = await Promise.race([taken, new Promise<null>((resolve) => setTimeout(() => resolve(null), DRAW_MS))]);
+    if (!answer) throw new Error("The page drew nothing to take a picture of, as when its tab is behind another. Bring it to the front, or try again.");
+    const image = nativeImage.createFromBuffer(Buffer.from(answer.data, "base64"));
     if (image.isEmpty()) throw new Error("The page drew nothing to take a picture of.");
     return image;
   };
-  const { width, height } = clip;
-  if (width * height > 64 * 1024 * 1024) throw new Error("The page is too large to take in one picture.");
-  const [x, y] = await guest.executeJavaScriptInIsolatedWorld(AGENT_WORLD, [{ code: "[scrollX, scrollY]" }]) as [number, number];
+  guest.on("did-navigate", onMoved);
   try {
-    return await captureScrolled(clip, viewport, capture);
+    return { image: await captureInPieces(clip, viewport, capture), fields };
   } finally {
-    if (!guest.isDestroyed()) await scroll(x, y).catch(() => {});
+    guest.off("did-navigate", onMoved);
+    if (now !== start && !moved && !guest.isDestroyed()) await scroll(start.x, start.y).catch(() => {});
   }
 }
 
-async function captureScrolled(clip: Rect & { scale: number }, viewport: { width: number; height: number }, capture: (region: typeof clip) => Promise<NativeImage>): Promise<NativeImage> {
+async function captureInPieces(clip: Rect & { scale: number }, viewport: { width: number; height: number }, capture: (region: typeof clip) => Promise<NativeImage>): Promise<NativeImage> {
   const { width, height } = clip;
   if (width <= viewport.width && height <= viewport.height) return capture(clip);
 
@@ -330,8 +358,8 @@ async function captureScrolled(clip: Rect & { scale: number }, viewport: { width
 /** How many pictures to try if the page navigates or resizes. */
 const TAKES = 3;
 
-/** A viewport picture, or a clipped one with its origin in document coordinates. */
-type Picture = { image: NativeImage; width: number; origin?: { x: number; y: number } };
+/** A viewport picture, or a clipped one with its origin and the password fields its pieces showed, in document coordinates. */
+type Picture = { image: NativeImage; width: number; origin?: { x: number; y: number }; fields?: Rect[] };
 
 /**
  * The page's picture for an agent and the address it is of, its password fields painted out, by looks before and after
@@ -360,6 +388,7 @@ export async function pictureForAgent(guest: WebContents, take: (width: number) 
       const origin = shot.origin;
       const rects = [before, after].flatMap(({ rects, x, y }) =>
         origin ? rects.map((rect) => ({ ...rect, x: rect.x + x - origin.x, y: rect.y + y - origin.y })) : rects);
+      if (origin) rects.push(...(shot.fields ?? []).map((rect) => ({ ...rect, x: rect.x - origin.x, y: rect.y - origin.y })));
       return { png: paint(shot.image, rects, shot.width), url };
     }
     throw new Error("The page changed while its picture was taken, so none was kept. Try again in a moment.");

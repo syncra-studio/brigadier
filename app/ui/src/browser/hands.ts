@@ -304,7 +304,7 @@ export function agentQuiet(guest: number, most: number, startUntil = 0): Promise
 }
 
 /** A picture of the page, as base64. */
-export async function agentCapture(id: string, options: { full?: boolean; ref?: string } = {}): Promise<{ png: string; url: string }> {
+export async function agentCapture(id: string, options: { full?: boolean; ref?: string; mayScroll?: boolean } = {}): Promise<{ png: string; url: string }> {
   const shot = await agent({ call: "capture", guest: agentPage(id).guest, ...options }) as { png: Uint8Array; url: string };
   let text = "";
   for (let at = 0; at < shot.png.length; at += 0x8000) text += String.fromCharCode(...shot.png.subarray(at, at + 0x8000));

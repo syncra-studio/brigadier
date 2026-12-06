@@ -6,11 +6,14 @@
 // agent's has (browserAgentSecrets.ts).
 import { clipboard, ClipboardItem, nativeImage, type WebContents } from "electron";
 
+import { oneCapture } from "./browserAgent";
 import { agentScriptBody, captureClipped, keepAwake, pictureForAgent, pictureOf, sweptAndScrubbed } from "./browserAgentSecrets";
 import { stopWatching } from "./browserScreen";
 
-/** The tallest whole page taken, in CSS pixels: a longer one is cut there. The most a side any agent takes in a chat. */
-const WHOLE_MOST = 8000;
+/** The tallest whole page taken, in CSS pixels: a longer one is cut there. */
+const WHOLE_MOST = 16_384;
+/** The tallest one for the chat: the least any agent takes a side, as the agents' adapters say. */
+const CHAT_MOST = 8000;
 
 type Box = { x: number; y: number; width: number; height: number };
 type Send = (method: string, params?: object) => Promise<any>;
@@ -97,36 +100,37 @@ export async function crop(guest: WebContents, box: Box): Promise<Uint8Array> {
   return painted.crop({ x: at(box.x), y: at(box.y), width: Math.max(1, at(box.width)), height: Math.max(1, at(box.height)) }).toPNG();
 }
 
-/** The whole page, down to WHOLE_MOST, through the debugger: the pick's or the agent's when one holds it, else its own. */
-async function wholePage(guest: WebContents): Promise<{ png: Buffer; cut: boolean }> {
+/** The whole page, down to `most`, through the debugger: the pick's or the agent's when one holds it, else its own. */
+function wholePage(guest: WebContents, most: number): Promise<{ png: Buffer; cut: boolean }> {
   keepAwake(guest);
-  const protocol = guest.debugger;
-  const mine = !protocol.isAttached();
-  if (mine) protocol.attach("1.3");
-  try {
-    const call = send(guest);
-    let cut = false;
-    const { png } = await pictureForAgent(guest, async () => {
-      const { cssContentSize, cssVisualViewport } = await call("Page.getLayoutMetrics");
-      const tall = Math.ceil(cssContentSize.height);
-      cut = tall > WHOLE_MOST;
-      const clip = { x: 0, y: 0, width: Math.ceil(cssContentSize.width), height: Math.min(WHOLE_MOST, tall), scale: 1 };
-      const viewport = { width: Math.floor(cssVisualViewport.clientWidth), height: Math.floor(cssVisualViewport.clientHeight) };
-      // In pieces the size of the screen: a webview leaves a larger capture blank past it.
-      return { image: await captureClipped(guest, clip, viewport), width: clip.width, origin: { x: 0, y: 0 } };
-    });
-    return { png, cut };
-  } finally {
-    if (mine && !guest.isDestroyed() && protocol.isAttached()) protocol.detach();
-  }
+  return oneCapture(guest, async () => {
+    const protocol = guest.debugger;
+    const mine = !protocol.isAttached();
+    if (mine) protocol.attach("1.3");
+    try {
+      const call = send(guest);
+      let cut = false;
+      const { png } = await pictureForAgent(guest, async () => {
+        const { cssContentSize, cssVisualViewport } = await call("Page.getLayoutMetrics");
+        const tall = Math.ceil(cssContentSize.height);
+        cut = tall > most;
+        const clip = { x: 0, y: 0, width: Math.ceil(cssContentSize.width), height: Math.min(most, tall), scale: 1 };
+        const viewport = { width: Math.floor(cssVisualViewport.clientWidth), height: Math.floor(cssVisualViewport.clientHeight) };
+        return { ...(await captureClipped(guest, clip, viewport)), width: clip.width, origin: { x: 0, y: 0 } };
+      });
+      return { png, cut };
+    } finally {
+      if (mine && !guest.isDestroyed() && protocol.isAttached()) protocol.detach();
+    }
+  });
 }
 
 /**
  * A screenshot of what shows or of the whole page, password fields painted out: its PNG for the chat, or, with `copy`,
- * put on the clipboard; `cut` when the page was longer than WHOLE_MOST.
+ * put on the clipboard; `cut` when the page was longer than the chat's CHAT_MOST, or the clipboard's WHOLE_MOST.
  */
 export async function shot(guest: WebContents, whole: boolean, copy: boolean): Promise<{ png?: Uint8Array; cut: boolean }> {
-  const { png, cut } = whole ? await wholePage(guest) : { png: (await pictureForAgent(guest, async (width) => ({ image: await pictureOf(guest), width }))).png, cut: false };
+  const { png, cut } = whole ? await wholePage(guest, copy ? WHOLE_MOST : CHAT_MOST) : { png: (await pictureForAgent(guest, async (width) => ({ image: await pictureOf(guest), width }))).png, cut: false };
   if (!copy) return { png, cut };
   await clipboard.write([new ClipboardItem({ "image/png": new Blob([new Uint8Array(png)], { type: "image/png" }) })]);
   return { cut };

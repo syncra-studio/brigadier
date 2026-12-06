@@ -71,15 +71,15 @@ function hostOf(id: string): string {
   }
 }
 
-/** A page longer than main's browserPick.ts takes. */
-const CUT = "The page is too long to take whole: this is its top 8,000 pixels.";
+/** A page longer than main's browserPick.ts takes, for the chat or the clipboard. */
+const cutText = (copy: boolean) => `The page is too long to take whole: this is its top ${copy ? "16,384" : "8,000"} pixels.`;
 
 /** A screenshot of what shows, or of the whole page, into the chat as an image, or copied. */
 export async function screenshot(id: string, whole: boolean, copy: boolean): Promise<void> {
   userUsed(id);
   if (copy) {
     const { cut } = await call<{ cut: boolean }>("shot", id, { whole, copy: true });
-    showToast(cut ? CUT : whole ? "Copied the whole page" : "Copied the visible area");
+    showToast(cut ? cutText(true) : whole ? "Copied the whole page" : "Copied the visible area");
     return;
   }
   const session = chatOf(id);
@@ -93,7 +93,7 @@ export async function screenshot(id: string, whole: boolean, copy: boolean): Pro
     showToast("Open the chat once to add pictures to it.", { tone: "error" });
     return;
   }
-  showToast(cut ? CUT : whole ? "Whole page added to chat" : "Screenshot added to chat", { actions: [viewChat(session)] });
+  showToast(cut ? cutText(false) : whole ? "Whole page added to chat" : "Screenshot added to chat", { actions: [viewChat(session)] });
 }
 
 /** How far around a pick its crop reaches, in the page's pixels on screen. */

@@ -270,7 +270,8 @@ async function perform({ op, owner, driver, label }: Omit<Call, "id">): Promise<
     agentDoing(tab.id, DOING[op.op] ?? null);
     await agentDrive(tab.id, true);
   }
-  const result = await act(opened ?? tab.id, op, owner, label, driver);
+  // A tab another works is only read: not scrolled for a picture of a part out of view.
+  const result = await act(opened ?? tab.id, users ? { ...op, mayScroll: false } : op, owner, label, driver);
   return !tab.driver && result.result === "page" ? { ...result, user: true } : result;
 }
 
@@ -415,7 +416,7 @@ async function act(tab: string, op: Op, owner: string, label: string, driver: st
       return { result: "evaluated", tab, url, text: String((answer as { text?: unknown }).text ?? "") };
     }
     case "screenshot": {
-      const shot = await agentCapture(tab, { full: op.full, ref: op.ref });
+      const shot = await agentCapture(tab, { full: op.full, ref: op.ref, mayScroll: op.mayScroll !== false });
       const { url } = await agentShown(tab, shot.url);
       return { result: "shot", tab, url, png: shot.png };
     }
