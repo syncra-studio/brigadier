@@ -111,9 +111,9 @@ impl Kept {
 
 /// Delete's part: every index the session's checkpoints kept in `repo`.
 pub(super) fn forget_all(dir: &Path, repo: &Path, kept: Option<&Kept>) -> io::Result<()> {
-    // A repository gone, or its folder's Git, has none to take; any other Git failure keeps the
-    // delete, so it's tried again.
-    if !repo.join(".git").exists() && !repo.join("HEAD").exists() {
+    // A repository gone, or its folder's Git, has none to take; one that can't be looked in, or any
+    // other Git failure, keeps the delete, so it's tried again.
+    if !repo.join(".git").try_exists()? && !repo.join("HEAD").try_exists()? {
         return Ok(());
     }
     let id = dir.file_name().unwrap_or_default().to_string_lossy();
