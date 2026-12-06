@@ -180,6 +180,8 @@ export const COMPUTER_USE_WORDS = {
   openSettings: "Open System Settings",
   /** Opens Settings › Import Browser Data, beside the browser row's words. */
   importSignIns: "Import your sign-ins",
+  /** The phone's, which can't open that page: where it is on the Mac. */
+  importOnMac: "Import your sign-ins on your Mac, in Settings › Import Browser Data.",
   /** A step asked once: macOS doesn't ask again, so the step says where to turn it on. */
   asked: "In System Settings, turn on Brigadier Computer Use, then come back here.",
   test: { label: "Test screen access", busy: "Testing…", done: "Done. macOS may ask you to allow it: choose Allow.", noWindow: "Couldn't find Brigadier's window." },
