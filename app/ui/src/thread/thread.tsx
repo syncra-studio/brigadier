@@ -364,6 +364,7 @@ export function Thread({ id, source, footer, ref }: { id?: string; source: Sourc
         onScroll={() => {
           scrolled.current++;
           follow.scroll();
+          if (id !== undefined) follow.keep(id);
         }}
       >
         {/* Clipped while the rows slide (slide.ts), so a slide never adds to what scrolls [D130]. */}

@@ -28,6 +28,7 @@ contextBridge.exposeInMainWorld("brigadier", {
     void ipcRenderer.invoke("daemon-warning", pid).then((warning) => active && listener(warning));
     return () => { active = false; ipcRenderer.off("daemon-warning", heard); };
   },
+  recovered: (): Promise<boolean> => ipcRenderer.invoke("recovered"),
   trafficLights: (x: number) => ipcRenderer.send("traffic-lights", x),
   pickFolder: () => ipcRenderer.invoke("pick-folder"),
   pickFolders: (options?: { at?: string; multi?: boolean }) => ipcRenderer.invoke("pick-folders", options),
