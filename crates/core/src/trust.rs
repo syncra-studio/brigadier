@@ -329,15 +329,15 @@ pub fn ensure(spec: &Spec, a: &dyn Adapter) -> Result<(), String> {
 }
 
 /// Puts back every CLI trust entry of project `id` [D35, D166]: removing it calls this first.
-/// A failed one keeps its record. One only busy (`busy`) doesn't hold the remove up: once the
-/// project is gone, `settle` puts it back. Err says which failed and why, and keeps the project.
+/// A failed one keeps its record. One only busy (`busy`) isn't waited for and doesn't hold the
+/// remove up, as Add's isn't: once the project is gone, `settle_later` puts it back. Err says which failed and why, and keeps the project.
 pub fn restore(data: &Path, id: &str) -> io::Result<()> {
     let busy = locked(data, |list| -> io::Result<bool> {
         let mut records = load(data)?;
         settle(data, list, &mut records);
         let mut entries = records.remove(id).unwrap_or_default();
         let mut failed = vec![];
-        entries.retain(|e| match put_back(data, e, LOCK_WAIT) {
+        entries.retain(|e| match put_back(data, e, Duration::ZERO) {
             Ok(()) => false,
             Err(err) => {
                 if err.kind() != io::ErrorKind::WouldBlock {
