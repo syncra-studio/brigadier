@@ -138,9 +138,11 @@ pub(super) fn place(
     let auto = a.accounts().is_some();
     let mut held = read(&data.join(RESERVED));
     prune(data, &mut held);
+    let u = usage::load(data);
     let ids: Vec<String> = match auto {
+        // Nor the same login under another home: its limit is the skipped one's.
         true => (accounts_of(&v, name).into_iter().map(|(id, _)| id))
-            .filter(|id| id != skip)
+            .filter(|id| !usage::same_login(&u, name, id, skip))
             // Its last check's word, so a pick makes no sample newer than the reservations.
             .filter(|id| {
                 usage::usable(data, name, id)

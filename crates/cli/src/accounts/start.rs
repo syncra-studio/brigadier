@@ -30,13 +30,17 @@ pub(crate) fn session_label(
     }
 }
 
-/// An account as a row names it [D129, D133]: the name it was given, else the email its last check
-/// read, which each app half hides; none for a login with neither.
+/// An account as a row names it [D129, D133]: the name it was given, else the one given to the same
+/// login under another home, as Providers' one row for both, else the email its last check read,
+/// which each app half hides; none for a login with neither.
 pub(crate) fn named(data: &Path, v: &Value, agent: &str, id: &str) -> Option<String> {
-    let given = accounts_of(v, agent)
-        .into_iter()
-        .find_map(|(x, n)| (x == id && !n.is_empty()).then_some(n));
-    given.or_else(|| usage::email(&usage::load(data), agent, id).map(String::from))
+    let (u, names) = (usage::load(data), accounts_of(v, agent));
+    let given = |same: &dyn Fn(&str) -> bool| {
+        (names.iter()).find_map(|(x, n)| (same(x) && !n.is_empty()).then(|| n.clone()))
+    };
+    given(&|x| x == id)
+        .or_else(|| given(&|x| usage::same_login(&u, agent, x, id)))
+        .or_else(|| usage::email(&u, agent, id).map(String::from))
 }
 
 /// What `session_label` reads, loaded once for a pass over many sessions.

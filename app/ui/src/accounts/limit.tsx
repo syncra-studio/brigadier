@@ -43,7 +43,9 @@ export function SwitchRow({ item }: { item: Switch }) {
   };
   // Named as Rust names a side once switched: the account and its agent, or the agent alone with one login.
   const named = (id: string) => (agent?.accounts ? `${name(id)} (${label})` : label);
-  const others = list.filter((a) => a.id !== (item.account ?? "") && a.check.signed_in === true && a.check.kept_apart !== false);
+  // Never the login it's on: the computer's login is the row Providers merged it into (`own_login`).
+  const on = (a: (typeof list)[number]) => a.id === (item.account ?? "") || (!item.account && a.own_login === true);
+  const others = list.filter((a) => !on(a) && a.check.signed_in === true && a.check.kept_apart !== false);
   // Only the newest choice's look counts; an older one's late reply is dropped.
   const looked = useRef(0);
   const go = (account: string | undefined, to: string, auto = false) => {
