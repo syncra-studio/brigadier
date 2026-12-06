@@ -49,7 +49,10 @@ fn hand(
     others: &[Spec],
     intent: &mut Value,
 ) -> io::Result<()> {
-    let deleting = |o: &Spec| super::intent(&o.dir).is_some_and(|i| i["op"] == "delete");
+    // One whose host is still stopping (`begin_delete`) works in it yet, and may come back.
+    let deleting = |o: &Spec| {
+        super::intent(&o.dir).is_some_and(|i| i["op"] == "delete" && i["stopping"] != true)
+    };
     let slot = match name {
         None => &mut intent["heir"],
         Some(name) => &mut intent["heirs"][name],

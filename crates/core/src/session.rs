@@ -117,7 +117,7 @@ pub fn archive(
     stop: impl FnOnce() -> io::Result<()>,
 ) -> io::Result<()> {
     begin_archive(spec, with, guard)?;
-    finish(spec, stop)
+    finish(spec, None, stop)
 }
 
 /// An archive's first half [D32]: recorded, so it shows archived at once and takes no new turn;

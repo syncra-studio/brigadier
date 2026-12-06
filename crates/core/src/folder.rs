@@ -32,7 +32,11 @@ pub fn ensure(
     title: &str,
 ) -> io::Result<()> {
     match project.kind == KIND {
-        true => fs::create_dir_all(&spec.cwd),
+        // In its session's folder, never made again once a delete (Remove project's) took it.
+        true => match fs::create_dir(&spec.cwd) {
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => Ok(()),
+            made => made,
+        },
         false => worktrees::ensure(spec, project, base, title),
     }
 }

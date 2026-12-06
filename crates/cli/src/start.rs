@@ -211,7 +211,15 @@ fn ready(data: &Path, args: &[String], warmed: bool) -> io::Result<Result<(Spec,
         overnight::on(data, &spec, None)?;
     }
     let parts = flag(args, "--parts").map_or(Ok(Value::Null), serde_json::from_str)?;
-    core::message::take(data, &spec.dir, &parts, flag(args, "--from"))?;
+    {
+        // Remove project may have deleted it since: under its lock, as its delete, the files go
+        // only into a session that's still there, never a folder made again around them.
+        let _one = core::worktrees::lock(&spec.dir)?;
+        if !spec.dir.join("session.json").exists() {
+            return Err(io::Error::other("This session was deleted."));
+        }
+        core::message::take(data, &spec.dir, &parts, flag(args, "--from"))?;
+    }
     // The tabs are extras: a failure here never stops the session from starting.
     if fresh && has(args, "--carry-tabs") {
         let _ = tabs::carry(data, id);
