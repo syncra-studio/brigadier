@@ -8,6 +8,7 @@ export const PROJECT_WORDS = {
   trust: { label: "Trust this folder", line: "Agents work here, asking only as your permission level says; off, every session here asks first" },
   branchPrefix: { label: "Branch prefix", line: "Starts each new session's branch name; leave it empty for none", none: "No prefix", default: "brigadier/" },
   github: { label: "GitHub account" },
+  defaultModel: { label: "Default model", line: "New chats in this project start on it; Automatic is its last model" },
   workIn: { label: "Work in", line: "Where new chats here start; picking another on a new chat changes it" },
   browserProfile: { label: "Browser profile", line: "Its sessions' browser tabs open signed in as this profile; a tab can still switch" },
   secrets: { label: "Secret files", line: "Git-ignored files, such as .env.local, copied into every new session's worktree and never shown", placeholder: ".env.local", add: "Add file" },
