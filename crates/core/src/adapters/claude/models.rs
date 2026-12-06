@@ -126,16 +126,17 @@ fn asked<T>(
     };
     let done = work(&mut ask);
     // Its input closed, it ends itself in under a second. A kill could land mid-save of its
-    // config and leave that file's lock folder behind, so it's only the last resort; no one waits.
+    // config and leave that file's lock folder behind, so it's only the last resort. No one waits,
+    // but a process about to end does, so it never leaves the child running.
     drop(stdin);
-    thread::spawn(move || {
+    crate::wait_at_exit(thread::spawn(move || {
         let end = Instant::now() + Duration::from_secs(10);
         while matches!(child.try_wait(), Ok(None)) && Instant::now() < end {
             thread::sleep(Duration::from_millis(50));
         }
         let _ = child.kill();
         let _ = child.wait();
-    });
+    }));
     done
 }
 

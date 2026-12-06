@@ -143,8 +143,8 @@ fn main() {
         brigadier::mask_json(&data, &mut out);
         print(&out);
     }
-    // An added project's trust entries, still being written after its answer.
-    brigadier_core::trust::finish();
+    // Work still finishing after its answer: an added project's trust entries, a probe's child.
+    brigadier_core::finish();
     process::exit(if out["ok"] == false { 1 } else { 0 });
 }
 

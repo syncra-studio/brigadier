@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 
 import { Button } from "../components/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "../components/collapsible";
@@ -43,10 +43,10 @@ type Done = { project: Project; repo: string; kept: string[]; preview: Preview |
 
 const opened = store<{ id: string; look: Look; done?: Done } | null>(null);
 /** Removes whose reply won't come (the connection dropped): Rust's list says how each ended once it's back. */
-const watched = store<ReadonlyMap<string, { project: Project; preview: Preview | null }>>(new Map());
-const watch = (project: Project, preview: Preview | null, on: boolean) => {
+const watched = store<ReadonlyMap<string, Project>>(new Map());
+const watch = (project: Project, on: boolean) => {
   const next = new Map(watched.get());
-  if (on) next.set(project.id, { project, preview });
+  if (on) next.set(project.id, project);
   else next.delete(project.id);
   watched.set(next);
 };
@@ -69,10 +69,10 @@ export const openRemoveProject = (id: string) => {
 function removeProject(project: Project, preview: Preview | null): void {
   setLeaving(project.id, true);
   ask({ op: "run", args: ["projects", "remove", project.id] }, (reply) => {
-    if (reply.error === "disconnected") return watch(project, preview, true);
+    if (reply.error === "disconnected") return watch(project, true);
     setLeaving(project.id, false);
     if (reply.ok) return removed({ project, repo: reply.repo, kept: reply.kept_branches ?? [], preview });
-    failed(project, preview, reply.left ? reply.left.join(" · ") : (reply.message ?? reply.error ?? "it failed"));
+    failed(project, reply.left ? reply.left.join(" · ") : (reply.message ?? reply.error ?? "it failed"));
   });
 }
 
@@ -85,8 +85,9 @@ function removed(done: Done): void {
   });
 }
 
-const failed = (project: Project, preview: Preview | null, why: string) =>
-  void showToast(`Couldn't remove “${project.name}”, so it stays: ${why}`, { tone: "error", stays: true, actions: [{ label: "Retry", run: () => removeProject(project, preview) }] });
+// Retry asks again over what it has now: a session started since is listed before it goes.
+const failed = (project: Project, why: string) =>
+  void showToast(`Couldn't remove “${project.name}”, so it stays: ${why}`, { tone: "error", stays: true, actions: [{ label: "Retry", run: () => void openRemoveProject(project.id) }] });
 
 export function RemoveProjectHost() {
   const asked = opened.use();
@@ -96,14 +97,19 @@ export function RemoveProjectHost() {
   const close = () => opened.set(null);
   const { daemon, projects } = useDaemon();
   const waiting = watched.use();
+  // The list each watch began on: the connection is back before its fresh list is, so that one says nothing.
+  const began = useRef(new Map<string, unknown>());
   useEffect(() => {
+    for (const id of waiting.keys()) if (!began.current.has(id)) began.current.set(id, projects);
     if (!daemon || !projects) return;
-    for (const [id, { project, preview }] of waiting) {
+    for (const [id, project] of waiting) {
+      if (began.current.get(id) === projects) continue;
       const record = projects.find((each) => each.id === id);
       if (record?.removing) continue;
-      watch(project, preview, false);
+      began.current.delete(id);
+      watch(project, false);
       setLeaving(id, false);
-      if (record) failed(project, preview, "Brigadier stopped part way through");
+      if (record) failed(project, "Brigadier stopped part way through");
       else showToast(`Removed “${project.name}”`);
     }
   }, [daemon, projects, waiting]);

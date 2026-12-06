@@ -178,20 +178,19 @@ pub fn sync(data: &Path, id: &str, only: Option<(&dyn Adapter, Option<&Path>)>) 
 
 /// `sync` in every config file, never waiting for a CLI's own lock, which it may hold for long: a
 /// held file is tried again `RETRIES` times `RETRY` apart, holding no lock between, then before
-/// each turn (`ensure`). Adding a project calls it, so the add answers at once [D30, D85].
+/// each turn (`ensure`); one that fails otherwise isn't. Adding a project calls it, so the add
+/// answers at once [D30, D85].
 pub fn sync_now(data: &Path, id: &str) -> Vec<Value> {
     let failed = synced(data, id, None, Duration::ZERO);
-    if !failed.is_empty() {
+    let busy = |failed: &[Value]| failed.iter().any(|f| f["busy"] == true);
+    if busy(&failed) {
         let (data, id) = (data.to_path_buf(), id.to_string());
-        let one = std::thread::spawn(move || {
+        crate::wait_at_exit(std::thread::spawn(move || {
             (0..RETRIES).any(|_| {
                 std::thread::sleep(RETRY);
-                synced(&data, &id, None, Duration::ZERO).is_empty()
+                !busy(&synced(&data, &id, None, Duration::ZERO))
             });
-        });
-        let mut later = LATER.lock().unwrap_or_else(|e| e.into_inner());
-        later.retain(|h| !h.is_finished());
-        later.push(one);
+        }));
     }
     failed
 }
@@ -200,15 +199,29 @@ pub fn sync_now(data: &Path, id: &str) -> Vec<Value> {
 const RETRIES: usize = 10;
 const RETRY: Duration = Duration::from_millis(500);
 
-static LATER: std::sync::Mutex<Vec<std::thread::JoinHandle<()>>> = std::sync::Mutex::new(vec![]);
-
-/// Waits for each of `sync_now`'s retries still running: a process about to end calls it, so it
-/// never ends in an edit holding a CLI's lock.
-pub fn finish() {
-    let all = std::mem::take(&mut *LATER.lock().unwrap_or_else(|e| e.into_inner()));
-    for one in all {
-        let _ = one.join();
-    }
+/// Puts back, `RETRY`s apart, what projects removed while their file was busy left recorded,
+/// till none is left or the tries run out; each sync and the daemon's start try again after.
+pub fn settle_later(data: &Path) {
+    let data = data.to_path_buf();
+    crate::wait_at_exit(std::thread::spawn(move || {
+        for _ in 0..RETRIES {
+            let left = locked(&data, |list| -> io::Result<bool> {
+                let mut records = load(&data)?;
+                let old = records.clone();
+                settle(&data, list, &mut records);
+                if records != old {
+                    save(&data, &records)?;
+                }
+                // A project still being removed has its record moved here once it's gone.
+                let gone = |id: &String| !list.iter().any(|p| &p.id == id && !p.removing);
+                Ok(records.keys().any(gone))
+            });
+            if !matches!(left, Ok(Ok(true))) {
+                return;
+            }
+            std::thread::sleep(RETRY);
+        }
+    }));
 }
 
 fn synced(
@@ -262,7 +275,8 @@ fn synced(
                     (None, None) => Ok(()),
                 };
                 if let Err(e) = done {
-                    failed.push(json!({"agent": agent, "error": e.to_string()}));
+                    let busy = e.kind() == io::ErrorKind::WouldBlock;
+                    failed.push(json!({"agent": agent, "error": e.to_string(), "busy": busy}));
                 }
             }
             // Entries of an earlier folder, in the files this sync covers.
@@ -278,7 +292,10 @@ fn synced(
                 match put_back(data, e, wait) {
                     Ok(()) => drop(entries.remove(i)),
                     Err(err) => {
-                        failed.push(json!({"agent": e.agent, "error": err.to_string()}));
+                        let busy = err.kind() == io::ErrorKind::WouldBlock;
+                        failed.push(
+                            json!({"agent": e.agent, "error": err.to_string(), "busy": busy}),
+                        );
                         i += 1;
                     }
                 }
@@ -337,7 +354,7 @@ pub fn ensure(spec: &Spec, a: &dyn Adapter) -> Result<(), String> {
 /// A failed one keeps its record. One only busy (`busy`) doesn't hold the remove up: once the
 /// project is gone, `settle` puts it back. Err says which failed and why, and keeps the project.
 pub fn restore(data: &Path, id: &str) -> io::Result<()> {
-    locked(data, |list| {
+    let busy = locked(data, |list| -> io::Result<bool> {
         let mut records = load(data)?;
         settle(data, list, &mut records);
         let mut entries = records.remove(id).unwrap_or_default();
@@ -354,14 +371,19 @@ pub fn restore(data: &Path, id: &str) -> io::Result<()> {
                 true
             }
         });
+        let busy = !entries.is_empty();
         keep(&mut records, id, entries);
         save(data, &records)?;
         if failed.is_empty() {
-            Ok(())
+            Ok(busy)
         } else {
             err(failed.join("; "))
         }
-    })?
+    })??;
+    if busy {
+        settle_later(data);
+    }
+    Ok(())
 }
 
 /// Entries of projects removed while their file was busy: each goes back now if its file is

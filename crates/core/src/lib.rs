@@ -189,6 +189,24 @@ impl Spec {
     }
 }
 
+static AT_EXIT: std::sync::Mutex<Vec<std::thread::JoinHandle<()>>> = std::sync::Mutex::new(vec![]);
+
+/// A thread whose work mustn't be cut off (an edit holding a CLI's lock, a child to reap): a
+/// process about to end waits for it (`finish`); the daemon, which stays, never does.
+pub fn wait_at_exit(one: std::thread::JoinHandle<()>) {
+    let mut all = AT_EXIT.lock().unwrap_or_else(|e| e.into_inner());
+    all.retain(|h| !h.is_finished());
+    all.push(one);
+}
+
+/// Waits for each `wait_at_exit` thread still running.
+pub fn finish() {
+    let all = std::mem::take(&mut *AT_EXIT.lock().unwrap_or_else(|e| e.into_inner()));
+    for one in all {
+        let _ = one.join();
+    }
+}
+
 pub fn data_dir() -> PathBuf {
     std::env::var_os("BRIGADIER_DATA")
         .map(PathBuf::from)
