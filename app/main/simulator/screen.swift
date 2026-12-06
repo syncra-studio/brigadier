@@ -49,24 +49,9 @@ final class Frames {
     udid = (device.value(forKey: "UDID") as? NSUUID)?.uuidString ?? ""
     queue = DispatchQueue(label: "frames.\(id)", qos: .userInteractive)
     idle = DispatchSource.makeTimerSource(queue: queue)
-    _ = Sim.kit
     let s = Sim.screen(device)
     native = (Int(s.width), Int(s.height))
-    guard let io = device.perform(NSSelectorFromString("io"))?.takeUnretainedValue() as? NSObject else {
-      throw Failure(words: "The simulator has no display to read.")
-    }
-    io.perform(NSSelectorFromString("updateIOPorts"))
-    let ports = io.value(forKey: "deviceIOPorts") as? [NSObject] ?? []
-    descriptors = ports.compactMap { port in
-      guard port.responds(to: NSSelectorFromString("portIdentifier")),
-        "\(port.perform(NSSelectorFromString("portIdentifier"))?.takeUnretainedValue() ?? "" as NSString)"
-          == "com.apple.framebuffer.display",
-        let desc = port.perform(NSSelectorFromString("descriptor"))?.takeUnretainedValue() as? NSObject,
-        desc.responds(to: NSSelectorFromString("framebufferSurface"))
-      else { return nil }
-      return desc
-    }
-    guard !descriptors.isEmpty else { throw Failure(words: "The simulator's display port wasn't found on this Xcode.") }
+    descriptors = try Frames.ports(device)
     // Registering is what makes SimulatorKit fill `framebufferSurface` for this client.
     for desc in descriptors {
       let frame: @convention(block) () -> Void = { [weak self] in self?.changed() }
@@ -85,6 +70,27 @@ final class Frames {
       self?.capture()
     }
     idle.resume()
+  }
+
+  /// The display's framebuffer descriptors.
+  static func ports(_ device: NSObject) throws -> [NSObject] {
+    _ = Sim.kit
+    guard let io = device.perform(NSSelectorFromString("io"))?.takeUnretainedValue() as? NSObject else {
+      throw Failure(words: "The simulator has no display to read.")
+    }
+    io.perform(NSSelectorFromString("updateIOPorts"))
+    let ports = io.value(forKey: "deviceIOPorts") as? [NSObject] ?? []
+    let descriptors: [NSObject] = ports.compactMap { port in
+      guard port.responds(to: NSSelectorFromString("portIdentifier")),
+        "\(port.perform(NSSelectorFromString("portIdentifier"))?.takeUnretainedValue() ?? "" as NSString)"
+          == "com.apple.framebuffer.display",
+        let desc = port.perform(NSSelectorFromString("descriptor"))?.takeUnretainedValue() as? NSObject,
+        desc.responds(to: NSSelectorFromString("framebufferSurface"))
+      else { return nil }
+      return desc
+    }
+    guard !descriptors.isEmpty else { throw Failure(words: "The simulator's display port wasn't found on this Xcode.") }
+    return descriptors
   }
 
   func stop() {
@@ -239,5 +245,138 @@ final class Frames {
       at += 4 + len
     }
     return (out, isKey)
+  }
+}
+
+/// An agent action's settle (crates/cli/src/sim/screen.rs): the display's frames counted, never encoded, from
+/// the same frame callback as a view's. `quiet` arms a count and answers at once; `settle`, sent once the input
+/// went, answers when no frame came for `still` ms (200; 300 for a first one) or at its cap. Neither waits on the
+/// device's queue the input goes through.
+final class Pulse {
+  static var all: [String: Pulse] = [:]
+  static var tokens: [String: Pulse] = [:]
+
+  let queue = DispatchQueue(label: "pulse", qos: .userInteractive)
+  let uuid = UUID()
+  let descriptors: [NSObject]
+  var count = 0
+  var last = DispatchTime.now()
+  var stamp = ""
+  /// Each armed count: the frames at its arm, and when.
+  var armed: [String: (at: Int, made: DispatchTime)] = [:]
+  var cancelled: Set<String> = []
+
+  static func arm(_ device: NSObject) throws -> String {
+    let udid = (device.value(forKey: "UDID") as? NSUUID)?.uuidString ?? ""
+    Frames.lock.lock()
+    let had = all[udid]
+    Frames.lock.unlock()
+    let made = try had ?? Pulse(device)
+    Frames.lock.lock()
+    let p = all[udid] ?? made
+    all[udid] = p
+    let token = UUID().uuidString
+    tokens[token] = p
+    Frames.lock.unlock()
+    p.queue.sync {
+      p.look()
+      let now = DispatchTime.now()
+      // One never settled goes after a minute.
+      for (t, a) in p.armed where ms(a.made, now) > 60_000 { p.armed[t] = nil }
+      p.armed[token] = (p.count, now)
+    }
+    return token
+  }
+
+  /// `settle`: answers `id` later with whether the screen changed and whether it went quiet; `cancel` ends a
+  /// waiting one at once.
+  static func settle(_ req: [String: Any], _ id: Any) {
+    let token = req["quiet"] as? String ?? ""
+    Frames.lock.lock()
+    let p = tokens[token]
+    Frames.lock.unlock()
+    guard let p else { return answer(id, ["ok": false, "error": "No such quiet."]) }
+    if req["cancel"] as? Bool == true {
+      p.queue.async { if p.armed[token] != nil { p.cancelled.insert(token) } }
+      return answer(id, ["ok": true])
+    }
+    let cap = UInt64(req["cap"] as? Double ?? 2000)
+    let still = UInt64(req["still"] as? Double ?? 200)
+    p.queue.async {
+      guard let a = p.armed[token] else { return answer(id, ["ok": false, "error": "No such quiet."]) }
+      p.look()
+      let (sent, at) = (p.count, DispatchTime.now())
+      let timer = DispatchSource.makeTimerSource(queue: p.queue)
+      func done(_ body: [String: Any]) {
+        timer.cancel()
+        p.armed[token] = nil
+        p.cancelled.remove(token)
+        Frames.lock.lock()
+        tokens[token] = nil
+        Frames.lock.unlock()
+        answer(id, body.merging(["ok": true, "frames": p.count - a.at]) { x, _ in x })
+      }
+      // A callback can come before the surface's seed moves: it's looked at every few ms too.
+      timer.schedule(deadline: .now(), repeating: .milliseconds(8))
+      timer.setEventHandler {
+        p.look()
+        let now = DispatchTime.now()
+        let changed = p.count > a.at
+        if p.cancelled.contains(token) { return done(["cancelled": true, "changed": changed]) }
+        if p.count == sent ? ms(at, now) >= max(300, still) : ms(p.last, now) >= still { return done(["changed": changed, "quiet": true]) }
+        if ms(at, now) >= cap { done(["changed": changed, "quiet": false]) }
+      }
+      timer.resume()
+    }
+  }
+
+  private static func ms(_ a: DispatchTime, _ b: DispatchTime) -> UInt64 {
+    (b.uptimeNanoseconds &- a.uptimeNanoseconds) / 1_000_000
+  }
+
+  private init(_ device: NSObject) throws {
+    descriptors = try Frames.ports(device)
+    for desc in descriptors {
+      let frame: @convention(block) () -> Void = { [weak self] in self?.look() }
+      let none: @convention(block) () -> Void = {}
+      (desc as AnyObject).registerScreenCallbacks(
+        uuid: uuid, callbackQueue: queue, frameCallback: frame, surfacesChangedCallback: frame,
+        propertiesChangedCallback: none)
+    }
+  }
+
+  /// On the queue: a frame is a move of a surface's seed, or another surface, that `moved` the picture.
+  func look() {
+    let surfaces = descriptors.compactMap { $0.perform(NSSelectorFromString("framebufferSurface"))?.takeUnretainedValue() }
+      .map { unsafeBitCast($0, to: IOSurface.self) }
+    let s = surfaces.map { "\(IOSurfaceGetID($0)):\(IOSurfaceGetSeed($0))" }.joined(separator: ",")
+    guard s != stamp else { return }
+    stamp = s
+    let big = surfaces.max { IOSurfaceGetWidth($0) * IOSurfaceGetHeight($0) < IOSurfaceGetWidth($1) * IOSurfaceGetHeight($1) }
+    if big.map(moved) ?? true {
+      count += 1
+      last = .now()
+    }
+  }
+
+  /// The picture on a 100 × 200 grid against the last one. A change in a thin strip, two columns wide (a caret's
+  /// blink, a scroll bar's fade) or three rows tall (the keyboard's suggestions, a line of text), isn't a frame,
+  /// or a focused field would never go quiet; the read after the settle still shows it.
+  private var grid: [UInt32] = []
+  private func moved(_ surface: IOSurface) -> Bool {
+    let (w, h, row) = (IOSurfaceGetWidth(surface), IOSurfaceGetHeight(surface), IOSurfaceGetBytesPerRow(surface))
+    guard IOSurfaceGetBytesPerElement(surface) == 4, w >= 100, h >= 200, IOSurfaceLock(surface, .readOnly, nil) == 0
+    else { return true }
+    defer { IOSurfaceUnlock(surface, .readOnly, nil) }
+    let base = IOSurfaceGetBaseAddress(surface)
+    let had = grid.count == 100 * 200 ? grid : []
+    grid = (0..<200).flatMap { r in
+      (0..<100).map { c in base.load(fromByteOffset: (r * h / 200) * row + (c * w / 100) * 4, as: UInt32.self) }
+    }
+    guard !had.isEmpty else { return true }
+    let changed = grid.indices.filter { grid[$0] != had[$0] }
+    guard let first = changed.first, let end = changed.last else { return false }
+    let columns = changed.map { $0 % 100 }
+    return (columns.max() ?? 0) - (columns.min() ?? 0) > 1 && end / 100 - first / 100 > 2
   }
 }

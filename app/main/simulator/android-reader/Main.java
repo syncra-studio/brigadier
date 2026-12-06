@@ -1,7 +1,9 @@
 // Brigadier's Android screen reader: run by `app_process` as adb's shell user, it holds one
 // UiAutomation and answers each `read` on an abstract socket with the screen's windows, in the shape
-// of Google's `android layout --flat`, so crates/cli/src/sim/layout.rs reads both alike. It goes
-// after IDLE_MS unasked, or on `quit`, and the UiAutomation with it, as only one process can hold one.
+// of Google's `android layout --flat`, so crates/cli/src/sim/layout.rs reads both alike; a clickable
+// node with no words of its own takes its descendants'. It goes after IDLE_MS unasked (an agent's
+// whole flow, its pauses included), or on `quit`, and the UiAutomation with it, as only one process
+// can hold one.
 // The connection is AOSP uiautomator's UiAutomationShellWrapper's (Apache-2.0); clearing the cache
 // before each read is agent-device's (MIT, Callstack). See THIRD_PARTY_NOTICES.md.
 
@@ -24,7 +26,7 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 public final class Main {
-    static final long IDLE_MS = 30_000;
+    static final long IDLE_MS = 600_000;
     static final int MOST_NODES = 5000;
     static volatile long last = System.currentTimeMillis();
 
@@ -170,6 +172,12 @@ public final class Main {
         // Google's `android layout` lists what's seen and says or does something; containers go.
         boolean says = n.getText() != null && n.getText().length() > 0
                 || n.getContentDescription() != null && n.getContentDescription().length() > 0;
+        // A row or card is clickable and its words are its children's: it's named by them.
+        if (!says && n.isClickable() && !n.isEditable()) {
+            StringBuilder b = new StringBuilder();
+            words(n, b, 0);
+            o.put("text", b.toString());
+        }
         if (n.isVisibleToUser() && (says || acts)) {
             out.put(o);
             left[0]--;
@@ -177,6 +185,17 @@ public final class Main {
         for (int i = 0; i < n.getChildCount(); i++) {
             AccessibilityNodeInfo c = n.getChild(i);
             if (c != null) walk(c, out, left, depth + 1);
+        }
+    }
+
+    /** The visible words under `n`, in reading order, joined by ", ". */
+    static void words(AccessibilityNodeInfo n, StringBuilder b, int depth) {
+        for (int i = 0; i < n.getChildCount() && depth < 8 && b.length() < 200; i++) {
+            AccessibilityNodeInfo c = n.getChild(i);
+            if (c == null || !c.isVisibleToUser()) continue;
+            CharSequence t = c.getText() != null && c.getText().length() > 0 ? c.getText() : c.getContentDescription();
+            if (t != null && t.length() > 0) b.append(b.length() > 0 ? ", " : "").append(t);
+            words(c, b, depth + 1);
         }
     }
 

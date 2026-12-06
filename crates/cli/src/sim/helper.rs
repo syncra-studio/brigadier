@@ -40,9 +40,21 @@ static NEXT: AtomicU64 = AtomicU64::new(1);
 pub(super) fn call(
     data: &Path,
     here: &dyn Fn() -> bool,
-    mut req: Value,
+    req: Value,
     wait: Duration,
 ) -> Result<Value, String> {
+    call_until(data, here, req, wait, &|| false).map(|r| r.unwrap_or_default())
+}
+
+/// As `call`, but `stop` is asked every 50 ms while it waits: true ends the wait with None, and
+/// the answer, when it comes, is dropped.
+pub(super) fn call_until(
+    data: &Path,
+    here: &dyn Fn() -> bool,
+    mut req: Value,
+    wait: Duration,
+    stop: &dyn Fn() -> bool,
+) -> Result<Option<Value>, String> {
     let id = NEXT.fetch_add(1, Ordering::SeqCst);
     req["id"] = id.into();
     let (tx, rx) = channel();
@@ -65,8 +77,22 @@ pub(super) fn call(
         }
         l.child.id()
     };
-    match rx.recv_timeout(wait) {
-        Ok(reply) if reply["ok"] == true => Ok(reply),
+    let until = std::time::Instant::now() + wait;
+    let got = loop {
+        let left = until.saturating_duration_since(std::time::Instant::now());
+        match rx.recv_timeout(left.min(Duration::from_millis(50))) {
+            Err(RecvTimeoutError::Timeout) if !left.is_zero() && stop() => {
+                if let Some(l) = lock(&LINKS)[k].as_ref() {
+                    lock(&l.waiting).remove(&id);
+                }
+                return Ok(None);
+            }
+            Err(RecvTimeoutError::Timeout) if !left.is_zero() => {}
+            got => break got,
+        }
+    };
+    match got {
+        Ok(reply) if reply["ok"] == true => Ok(Some(reply)),
         Ok(reply) => Err(reply["error"].as_str().unwrap_or("Brigadier Simulator failed.").into()),
         Err(RecvTimeoutError::Disconnected) => {
             Err("Brigadier Simulator stopped mid-call; it may or may not have been done: read the screen again.".into())

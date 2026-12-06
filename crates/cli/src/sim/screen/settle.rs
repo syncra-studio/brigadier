@@ -1,0 +1,175 @@
+//! An action's settle: the device's frames counted by its helper till they stop, then reads.
+
+use super::{Screen, read};
+use crate::sim::{droid, helper, live, lock, simctl::Device};
+use serde_json::Value;
+use std::collections::HashMap;
+use std::path::Path;
+use std::sync::Mutex;
+use std::thread;
+use std::time::{Duration, Instant};
+
+/// A settle's frame count, armed on the helper just before an input goes (the helpers' `quiet`):
+/// its `settle` request, or None where frames can't be counted (no helper, no gRPC yet), and then
+/// reads alone tell when the screen is still.
+pub(in crate::sim) struct Armed(Option<Value>);
+
+impl Armed {
+    /// A launched app or an opened page fills in late, after its first animation: quiet is 500 ms
+    /// without a frame, not 200.
+    pub(in crate::sim) fn slow(mut self) -> Self {
+        if let Some(req) = &mut self.0 {
+            req["still"] = 500.into();
+        }
+        self
+    }
+}
+
+pub(in crate::sim) fn arm(data: &Path, here: &dyn Fn() -> bool, d: &Device) -> Armed {
+    let Ok(mut req) = droid::target(d) else {
+        return Armed(None);
+    };
+    req["op"] = "quiet".into();
+    let got = helper::call(data, here, req.clone(), Duration::from_secs(5));
+    Armed(got.ok().filter(|v| v["quiet"].is_string()).map(|v| {
+        req["op"] = "settle".into();
+        req["quiet"] = v["quiet"].clone();
+        req
+    }))
+}
+
+/// The longest a settle waits for the frames to stop, before two equal reads decide instead.
+const FRAMES_MOST: Duration = Duration::from_secs(2);
+
+/// After an input sent since `armed`: the frames' quiet (none within 300 ms: nothing changed), then
+/// one read; a screen that never goes quiet (a caret, a spinner, a video) is still once two reads
+/// 250 ms apart are equal. A `want` not read yet is read again at 50, 100, then every 250 ms, to `most`.
+pub(in crate::sim) fn settled(
+    data: &Path,
+    here: &dyn Fn() -> bool,
+    me: &str,
+    d: &Device,
+    most: Duration,
+    armed: Armed,
+    want: Option<&dyn Fn(&Screen) -> bool>,
+) -> Result<Screen, String> {
+    let until = Instant::now() + most;
+    let left = || until.saturating_duration_since(Instant::now());
+    let taken = || live::taken(&d.udid);
+    let mut quiet = false;
+    if let Armed(Some(mut req)) = armed {
+        req["cap"] = (left().min(FRAMES_MOST).as_millis() as u64).into();
+        let stop = || !here() || taken();
+        let wait = left() + Duration::from_secs(2);
+        match helper::call_until(data, here, req.clone(), wait, &stop) {
+            Ok(Some(v)) => quiet = v["quiet"] == true,
+            Ok(None) => {
+                req["cancel"] = true.into();
+                let _ = helper::post(req);
+            }
+            Err(e) => eprintln!("sim: {}'s frames: {e}", d.name),
+        }
+    }
+    // The owner took it mid-step: its effect is read once they give it back.
+    if taken() {
+        drop_kept(me, &d.udid);
+        live::wait_for_owner(&d.udid)?;
+    }
+    let mut last = read_by(data, here, me, d, until)?;
+    while !quiet && here() && !left().is_zero() {
+        thread::sleep(Duration::from_millis(250).min(left()));
+        let now = read_by(data, here, me, d, until)?;
+        quiet = now.app == last.app && now.keyboard == last.keyboard && now.key() == last.key();
+        last = now;
+    }
+    let mut steps = [50, 100].into_iter().chain(std::iter::repeat(250));
+    while want.is_some_and(|w| !w(&last)) && here() && !left().is_zero() {
+        let ms = steps.next().unwrap_or(250);
+        thread::sleep(Duration::from_millis(ms).min(left()));
+        last = read_by(data, here, me, d, until)?;
+    }
+    last.settled = quiet;
+    if taken() {
+        drop_kept(me, &d.udid);
+    }
+    Ok(last)
+}
+
+/// The first read holding `want`, read again at 50, 100, then every 250 ms; None by `most`. While
+/// the owner has the device it waits for their Continue, then reads afresh.
+pub(in crate::sim) fn wait_for(
+    data: &Path,
+    here: &dyn Fn() -> bool,
+    me: &str,
+    d: &Device,
+    most: Duration,
+    want: &dyn Fn(&Screen) -> bool,
+) -> Result<Option<Screen>, String> {
+    let until = Instant::now() + most;
+    let mut steps = [50, 100].into_iter().chain(std::iter::repeat(250));
+    loop {
+        if live::taken(&d.udid) {
+            drop_kept(me, &d.udid);
+            live::wait_for_owner(&d.udid)?;
+        }
+        let now = read_by(data, here, me, d, until)?;
+        if want(&now) {
+            return Ok(Some(now));
+        }
+        let left = until.saturating_duration_since(Instant::now());
+        if left.is_zero() || !here() {
+            return Ok(None);
+        }
+        thread::sleep(Duration::from_millis(steps.next().unwrap_or(250)).min(left));
+    }
+}
+
+/// A read, tried again till `until`: between two windows Android has no app window for a moment.
+fn read_by(
+    data: &Path,
+    here: &dyn Fn() -> bool,
+    me: &str,
+    d: &Device,
+    until: Instant,
+) -> Result<Screen, String> {
+    loop {
+        match read(data, here, me, d) {
+            Err(_) if here() && Instant::now() + Duration::from_millis(100) < until => {
+                thread::sleep(Duration::from_millis(100))
+            }
+            r => return r,
+        }
+    }
+}
+
+/// By session and device, its last read: a run's next step starts from it (run.rs).
+static KEPT: Mutex<Option<HashMap<(String, String), Screen>>> = Mutex::new(None);
+
+/// Each read is kept, for the next step.
+pub(super) fn keep(me: &str, udid: &str, s: &Screen) {
+    lock(&KEPT)
+        .get_or_insert_default()
+        .insert((me.into(), udid.into()), s.clone());
+}
+
+/// The screen before an action: in a run, the step before's last read, else read now.
+pub(in crate::sim) fn before(
+    data: &Path,
+    here: &dyn Fn() -> bool,
+    me: &str,
+    d: &Device,
+    batch: bool,
+) -> Result<Screen, String> {
+    let kept = (lock(&KEPT).as_mut()).and_then(|k| k.remove(&(me.to_string(), d.udid.clone())));
+    match kept {
+        Some(s) if batch => Ok(s),
+        _ => read(data, here, me, d),
+    }
+}
+
+/// The owner had the device: the last read may not be the screen any more.
+pub(in crate::sim) fn drop_kept(me: &str, udid: &str) {
+    if let Some(k) = lock(&KEPT).as_mut() {
+        k.remove(&(me.to_string(), udid.to_string()));
+    }
+}
