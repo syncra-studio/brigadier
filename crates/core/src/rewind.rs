@@ -24,11 +24,11 @@ use brigadier_frames::log::now_ms;
 pub use fork::{end_of, now_of, write_into, write_shot};
 pub use night::{night_ends, night_starts};
 use plan::plan_for;
+pub use plan::preview;
 use repos::Part;
 pub use repos::claimed;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use shared::Lives;
 use snap::Record;
 pub use snap::{Shot, Store};
 use std::collections::BTreeSet;
@@ -127,21 +127,6 @@ pub(crate) fn checkout_lock(data: &Path, exclusive: bool) -> io::Result<File> {
         file.lock_shared()?
     }
     Ok(file)
-}
-
-/// What the confirmation shows: whether the folder can go back, and what it would and wouldn't do.
-pub fn preview(data: &Path, spec: &Spec, f: &Fold, cid: &str, live: Lives) -> Value {
-    if !f.points().iter().any(|p| p == cid) {
-        return refused("gone", "This message can't be rewound to any more.");
-    }
-    match plan_for(data, spec, f, cid, live) {
-        Ok(p) => {
-            let paths = (p.paths.iter().cloned()).chain(repos::named(&p.repos));
-            json!({"ok": true, "restore": true, "paths": paths.collect::<Vec<_>>(), "hand": p.hand,
-            "leftOut": p.left_out, "nested": p.nested, "commits": p.commits, "stale": p.stale})
-        }
-        Err((why, with)) => json!({"ok": true, "restore": false, "why": why, "with": with}),
-    }
 }
 
 fn gate(f: &Fold, live: &Live, ping: &Value, cid: &str) -> Result<(), Value> {
@@ -311,13 +296,14 @@ fn rolled_back(spec: &Spec, op: &Op, why: String) -> Value {
 
 /// Rewinds to `cid`, fenced from the eligibility check to the end: the caller holds the queue's
 /// lock and has seen it empty; `live` reads a session's host and its background work, this one's
-/// and any other's in its folder [D1078].
+/// and any other's in its folder [D1078]. `restore`: the files go back too, with the paths the
+/// workers these turns started merged in.
 pub fn apply(
     data: &Path,
     spec: &Spec,
     op: &str,
     cid: &str,
-    restore: bool,
+    restore: Option<&BTreeSet<String>>,
     call: Call,
     live: &dyn Fn(&Spec, &Fold) -> Live,
 ) -> io::Result<Value> {
@@ -325,7 +311,7 @@ pub fn apply(
     let _fence = fence;
     // The shared lock is this process's own: exchanged, or the exclusive one would wait on it.
     // Every restore takes it: another session may share even a worktree [D1089].
-    let _exclusive = if restore {
+    let _exclusive = if restore.is_some() {
         checkout.take();
         Some(checkout_lock(data, true)?)
     } else {
@@ -339,7 +325,7 @@ fn run(
     spec: &Spec,
     op: &str,
     cid: &str,
-    restore: bool,
+    restore: Option<&BTreeSet<String>>,
     call: Call,
     live: &dyn Fn(&Spec, &Fold) -> Live,
 ) -> Result<Value, Value> {
@@ -370,8 +356,8 @@ fn run(
     let (kept, mut turns) = f
         .range(cid)
         .ok_or_else(|| refused("gone", "This message can't be rewound to any more."))?;
-    let files = if restore {
-        let p = plan_for(data, spec, &f, cid, live).map_err(|(why, with)| {
+    let files = if let Some(merged) = restore {
+        let p = plan_for(data, spec, &f, cid, live, merged).map_err(|(why, with)| {
             let named = with.and_then(|id| crate::load(data, &id).ok());
             refused(
                 "no_restore",

@@ -13,6 +13,7 @@ mod make;
 mod pause;
 mod result;
 mod review;
+pub(crate) mod rewound;
 pub(crate) mod row;
 pub(crate) mod skill;
 pub use asks::{answer, asks_parent, for_user};
@@ -205,8 +206,8 @@ pub(crate) fn setting(data: &Path, key: &str, default: u64) -> u64 {
 }
 
 /// Whether parent `pid`'s worker `wid` ended with nothing left to wake it for: not being made, not
-/// paused, each task it reports ended with its result written, and none still on its way. A
-/// stopped one's result, held for the parent's next turn, wakes no one [D314].
+/// paused, each task it reports ended with its result written, and none still on its way; or a
+/// rewind cut it off. A stopped one's result, held for the parent's next turn, wakes no one [D314].
 pub fn over(data: &Path, pid: &str, wid: &str) -> bool {
     over_but(data, pid, wid, "")
 }
@@ -219,10 +220,11 @@ fn over_but(data: &Path, pid: &str, wid: &str, but: &str) -> bool {
     let due = |r: &result::Res| {
         r.wid == wid && r.id != but && matches!(r.state.as_str(), "written" | "sent")
     };
-    !l.paused
-        && !owes(data, wid)
-        && result::told(data, pid, wid, &l)
-        && !result::all(data, pid).iter().any(|(_, r)| due(r))
+    rewound::cut_off(data, wid)
+        || !l.paused
+            && !owes(data, wid)
+            && result::told(data, pid, wid, &l)
+            && !result::all(data, pid).iter().any(|(_, r)| due(r))
 }
 
 /// What session `me`'s `wait` is on: the session it names, else its own workers still working or

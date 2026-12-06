@@ -117,8 +117,9 @@ pub(super) fn open(data: &Path, pid: &str) {
 pub(super) fn written(data: &Path, wid: &str, row: &Value) {
     images::pass(data, wid, row);
     told::scan(data, wid, row);
-    // One being written is looked at again once that's done, at its end as it is then.
-    if row["running"] == true || writing(wid) {
+    // One being written is looked at again once that's done, at its end as it is then. One a
+    // rewind cut off reports nothing more.
+    if row["running"] == true || writing(wid) || super::rewound::cut_off(data, wid) {
         return;
     }
     // Its log's length too: a turn cut off again leaves both others as the last cut did.
@@ -391,7 +392,9 @@ pub(super) fn failed(data: &Path, pid: &str, r: &Record) {
     }
 }
 
-/// Whether a result still has something to say: a worker's ask only while it waits; its note always.
+/// Whether a result still has something to say: a worker's ask only while it waits; its note always;
+/// nothing of one a rewind cut off.
 pub(super) fn fresh(data: &Path, r: &Res) -> bool {
-    r.how != "asks" || r.turn.is_empty() || super::asks::waits(data, &r.wid, &r.turn)
+    !super::rewound::cut_off(data, &r.wid)
+        && (r.how != "asks" || r.turn.is_empty() || super::asks::waits(data, &r.wid, &r.turn))
 }
