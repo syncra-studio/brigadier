@@ -432,17 +432,10 @@ pub fn dir(data: &Path, id: &str) -> PathBuf {
     data.join("projects").join(id)
 }
 
-/// At the daemon's start: a Remove project cut short frees its project for new work again; its
-/// sessions' recorded deletes retry on their own (1v), and so do the CLIs' trust entries a removed
-/// project left while their file was busy.
+/// At the daemon's start: the CLIs' trust entries a removed project left while their file was
+/// busy are put back. A Remove project cut short keeps its mark, so the daemon finishes it.
 pub fn sweep(data: &Path) {
     crate::trust::settle_later(data);
-    if list(data).is_ok_and(|l| l.iter().any(|p| p.removing)) {
-        let _ = change(data, |list| {
-            list.iter_mut().for_each(|p| p.removing = false);
-            Ok(())
-        });
-    }
 }
 
 /// Each session folder's repository, by its cwd, so a list asks git once per folder.

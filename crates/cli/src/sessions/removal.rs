@@ -1,0 +1,90 @@
+//! Remove project's background half, after its checks: also what the daemon's start runs again.
+
+use super::delete;
+use brigadier_core::{self as core, projects, session::Chosen};
+use serde_json::{Value, json};
+use std::fs;
+use std::io;
+use std::path::Path;
+
+/// Remove project's work once it's marked as being removed: each session's delete, its notes'
+/// chats, its trust entries, then the record. Also what the daemon's start runs again for one a
+/// crash cut short, so it's finished, not undone [D35]; a failure clears the mark, as Remove's.
+pub(crate) fn removal(
+    data: &Path,
+    project: &projects::Project,
+    ids: &[String],
+) -> io::Result<Value> {
+    let id = project.id.as_str();
+    let notes = crate::attach::note::folder(data, Some(id));
+    // Each delete stops a host and commits and takes away a worktree, a few hundred ms: run side by
+    // side, 16 at a time, as --check's reads [D463]. Sessions that share a folder or claim one hand
+    // it on between them [D1080], so those go one by one once the rest are done.
+    let alone = |s: &String| {
+        core::load(data, s).is_ok_and(|spec| {
+            Path::new(&spec.cwd) == core::worktrees::path(data, s)
+                && core::share::others(data, &spec).is_empty()
+                && core::folder::claims(&spec.dir).is_empty()
+        })
+    };
+    let (apart, after): (Vec<&String>, Vec<&String>) = ids.iter().partition(|s| alone(s));
+    let one = |s: &String| delete(data, s, &Chosen::All(false), "remove");
+    let mut done = vec![];
+    std::thread::scope(|t| {
+        for chunk in apart.chunks(16) {
+            let each: Vec<_> = (chunk.iter())
+                .map(|&s| (s, t.spawn(move || one(s))))
+                .collect();
+            done.extend(
+                each.into_iter()
+                    .map(|(s, h)| (s, h.join().expect("remove thread"))),
+            );
+        }
+    });
+    done.extend(after.into_iter().map(|s| (s, one(s))));
+    let (mut kept, mut left) = (vec![], vec![]);
+    for (s, reply) in done {
+        match reply {
+            Ok(reply) => {
+                kept.extend(
+                    reply["kept_branches"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .cloned(),
+                );
+                left.extend(reply["left"].as_array().into_iter().flatten().cloned());
+            }
+            // Nothing recorded yet, so nothing retries on its own.
+            Err(e) => left.push(format!("{s}: {e}. Run Remove again.").into()),
+        }
+    }
+    if left.is_empty()
+        && let Err(e) = crate::attach::note::drop_chats(data, &notes)
+    {
+        left.push(format!("a note's chat: {e}. Run Remove again.").into());
+    }
+    if left.is_empty() {
+        // The CLIs' own trust entries go back first; a failed one keeps its record and the
+        // project, so Remove again retries it [D35, D166].
+        match core::trust::restore(data, id).and_then(|()| projects::remove(data, id)) {
+            Ok(()) => {
+                // Each adapter's own empty per-project folders (Claude's memory, its project
+                // folder), by the main checkout's path, not any session's worktree [D212].
+                let spec = core::Spec {
+                    cwd: project.folder.clone(),
+                    ..Default::default()
+                };
+                for a in core::adapters::all() {
+                    for dir in a.shared(&spec) {
+                        let _ = fs::remove_dir(&dir);
+                    }
+                }
+                return Ok(json!({"ok": true, "repo": project.folder, "kept_branches": kept}));
+            }
+            Err(e) => left.push(e.to_string().into()),
+        }
+    }
+    projects::set_removing(data, id, false)?;
+    Ok(json!({"ok": false, "repo": project.folder, "kept_branches": kept, "left": left}))
+}

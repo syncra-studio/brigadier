@@ -111,7 +111,7 @@ export function RemoveProjectHost() {
       began.current.delete(id);
       watch(project, false);
       setLeaving(id, false);
-      if (record) failed(project, "Brigadier stopped part way through");
+      if (record) failed(project, "it didn't finish after Brigadier restarted");
       else showToast(`Removed “${project.name}”`);
     }
   }, [daemon, projects, waiting]);
