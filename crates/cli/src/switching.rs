@@ -350,6 +350,12 @@ fn attempt(
     if some("gained") || some("lost") {
         target.connections = c;
     }
+    // The fix turn reported its limit; the message going next reports the rest, alone [D3026].
+    // Its queue lock is taken before the fence, as a send and a rewind take them [JR-FX2].
+    if let Some(l) = link.as_ref().filter(|l| l.review["fix"].is_string()) {
+        let fix = l.review["fix"].as_str().filter(|_| next.is_some());
+        crate::workers::handing(data, id, fix)?;
+    }
     let (_fence, again) = match fenced(data, &spec, id, &ping)? {
         Ok(fenced) => fenced,
         Err(changed) => return Ok(changed),
@@ -368,11 +374,6 @@ fn attempt(
     // daemon's own pass may come only after it, when the next turn has begun.
     core::rewind::ends(&spec, &core::fold(&spec.dir, true)?.fold);
     target.ms["fence"] = lap().into();
-    // The fix turn reported its limit; the message going next reports the rest, alone [D3026].
-    if let Some(l) = link.as_ref().filter(|l| l.review["fix"].is_string()) {
-        let fix = l.review["fix"].as_str().filter(|_| next.is_some());
-        crate::workers::handing(data, id, fix)?;
-    }
     let told = crate::routing::told(data, &spec);
     let mut reply = switch::switch(&told, &f, &again, &call, &target, auto, &still);
     // The turn it carries on reports in place of the one cut, by the log [D2041].
