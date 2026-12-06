@@ -339,7 +339,7 @@ type Call =
   | { call: "dialogsCount"; guest: number }
   | { call: "events"; guest: number; since: number; kinds: string[] }
   | { call: "quiet"; guest: number; most: number }
-  | { call: "requests"; guest: number; since: number; until: number }
+  | { call: "requests"; guest: number; since: number; until: number; startUntil: number }
   | { call: "capture"; guest: number; full?: boolean; ref?: string }
   | { call: "signInStop"; guest: number };
 
@@ -455,7 +455,7 @@ export function installBrowserAgent(): void {
         keepAwake(guest);
         return waitInPage(guest, "quiet", Math.min(call.most, 1000));
       case "requests":
-        return waitForRequests(guest.id, call.since, Math.min(call.until, Date.now() + 5000));
+        return waitForRequests(guest.id, call.since, Math.min(call.until, Date.now() + 5000), Math.min(call.startUntil, Date.now() + 350));
       case "capture":
         return pagePicture(guest, { full: call.full, ref: call.ref });
       case "signInStop":

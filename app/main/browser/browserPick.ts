@@ -108,13 +108,17 @@ async function wholePage(guest: WebContents): Promise<{ png: Buffer; cut: boolea
   if (mine) protocol.attach("1.3");
   try {
     const call = send(guest);
-    const { cssContentSize, cssVisualViewport } = await call("Page.getLayoutMetrics");
-    const tall = Math.ceil(cssContentSize.height);
-    const clip = { x: 0, y: 0, width: Math.ceil(cssContentSize.width), height: Math.min(WHOLE_MOST, tall), scale: 1 };
-    const viewport = { width: Math.floor(cssVisualViewport.clientWidth), height: Math.floor(cssVisualViewport.clientHeight) };
-    // In pieces the size of the screen: a webview leaves a larger capture blank past it.
-    const { png } = await pictureForAgent(guest, async () => ({ image: await captureClipped(guest, clip, viewport), width: clip.width, origin: { x: 0, y: 0 } }));
-    return { png, cut: tall > WHOLE_MOST };
+    let cut = false;
+    const { png } = await pictureForAgent(guest, async () => {
+      const { cssContentSize, cssVisualViewport } = await call("Page.getLayoutMetrics");
+      const tall = Math.ceil(cssContentSize.height);
+      cut = tall > WHOLE_MOST;
+      const clip = { x: 0, y: 0, width: Math.ceil(cssContentSize.width), height: Math.min(WHOLE_MOST, tall), scale: 1 };
+      const viewport = { width: Math.floor(cssVisualViewport.clientWidth), height: Math.floor(cssVisualViewport.clientHeight) };
+      // In pieces the size of the screen: a webview leaves a larger capture blank past it.
+      return { image: await captureClipped(guest, clip, viewport), width: clip.width, origin: { x: 0, y: 0 } };
+    });
+    return { png, cut };
   } finally {
     if (mine && !guest.isDestroyed() && protocol.isAttached()) protocol.detach();
   }

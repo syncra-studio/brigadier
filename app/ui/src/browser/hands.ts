@@ -294,9 +294,9 @@ export function agentEvents(id: string, since: number, kinds: readonly string[])
   return agent({ call: "events", guest: agentPage(id).guest, since, kinds });
 }
 
-export function agentRequests(id: string, since: number, until: number): Promise<boolean> {
+export function agentRequests(id: string, since: number, until: number, startUntil = 0): Promise<boolean> {
   const page = maybePage(id);
-  return page ? agent({ call: "requests", guest: page.guest, since, until }).then(Boolean, () => false) : Promise.resolve(false);
+  return page ? agent({ call: "requests", guest: page.guest, since, until, startUntil }).then(Boolean, () => false) : Promise.resolve(false);
 }
 
 export function agentQuiet(guest: number, most: number): Promise<boolean> {
