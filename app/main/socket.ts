@@ -59,7 +59,12 @@ process.parentPort.on("message", ({ ports: [next] }) => {
 
 // A refused or missing socket ends a probe at once: that daemon is gone or starting, which the link sees for itself.
 function probe(): void {
-  if (silent) return void setTimeout(probe, PROBE_MS);
+  // Still silent, each page is told again: one that loaded or reloaded meanwhile, its first told it was starting, shows
+  // it offline (app/ui's daemon.ts), as it did when each probe dropped the link.
+  if (silent) {
+    port?.postMessage(null);
+    return void setTimeout(probe, PROBE_MS);
+  }
   const check = net.connect(socketPath);
   const miss = setTimeout(() => {
     check.destroy();
