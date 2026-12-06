@@ -3,11 +3,11 @@
 // eval verb takes code, which main runs as the page's own script (browserDevtoolsEval.ts). Pages, network and console come from Electron's own events, with no debugger on the tab;
 // webContents.debugger is attached only while an agent acts, for trusted input, and goes as soon as the user takes
 // the tab. It is in-process, so no port and no automation switch.
-import { webContents, type WebContents } from "electron";
+import { BrowserWindow, webContents, type WebContents } from "electron";
 
 import { handleFromApp } from "./appPage";
-import { activityOf, forgetActivity, watchActivity, watchNetwork } from "./browserAgentActivity";
-import { AGENT_WORLD, forgetSecrets, keepAwake, pictureForAgent, runScript, runSeeingHandlers, sweptAndScrubbed } from "./browserAgentSecrets";
+import { activityOf, forgetActivity, waitForRequests, watchActivity, watchNetwork } from "./browserAgentActivity";
+import { AGENT_WORLD, captureClipped, forgetSecrets, keepAwake, pictureForAgent, pictureOf, runScript, runSeeingHandlers, sweptAndScrubbed } from "./browserAgentSecrets";
 import { evalOnPage } from "./browserDevtoolsEval";
 import { answerDialogs, dialogsCount, dialogsSaid, setConfirm, showDialogs, watchDialogs } from "./browserAgentDialogs";
 import { shownTitle, shownUrl } from "./browserShownUrl";
@@ -28,6 +28,7 @@ type Held = {
 };
 const held = new Map<number, Held>();
 const releasing = new Map<number, Promise<void>>();
+const captures = new Map<number, Promise<unknown>>();
 
 /** The one press or key of an agent's that is on its way into a page, not heard there yet (watchUserInput). */
 const sending = new Map<number, "mouseDown" | "keyDown">();
@@ -52,6 +53,7 @@ function tellHost(guest: WebContents, event: AgentEvent): void {
 
 async function attach(guest: WebContents): Promise<void> {
   await releasing.get(guest.id);
+  await captures.get(guest.id);
   if (held.has(guest.id)) return;
   if (devToolsOpen(guest)) throw new Error("devtools_open");
   if (!guest.debugger.isAttached()) guest.debugger.attach("1.3");
@@ -71,6 +73,7 @@ function release(guest: WebContents): Promise<void> {
   held.delete(guest.id);
   const run = (async () => {
     await hold.queue.catch(() => {});
+    await captures.get(guest.id);
     if (guest.isDestroyed() || !guest.debugger.isAttached()) return;
     await showDialogs(guest);
     await guest.debugger.sendCommand("Emulation.setFocusEmulationEnabled", { enabled: false }).catch(() => {});
@@ -79,6 +82,58 @@ function release(guest: WebContents): Promise<void> {
   releasing.set(guest.id, run);
   const forget = () => { if (releasing.get(guest.id) === run) releasing.delete(guest.id); };
   void run.then(forget, forget);
+  return run;
+}
+
+/** A page can navigate away while its isolated world's observer is waiting. */
+function waitInPage(guest: WebContents, kind: "quiet" | "scrolled", most: number): Promise<boolean> {
+  return new Promise((resolve) => {
+    const finish = (still: boolean) => {
+      clearTimeout(timer);
+      guest.off("did-start-navigation", navigating);
+      guest.off("destroyed", gone);
+      resolve(still);
+    };
+    const gone = () => finish(false);
+    const navigating = ({ isMainFrame, isSameDocument }: Electron.Event<Electron.WebContentsDidStartNavigationEventParams>) => {
+      if (isMainFrame && !isSameDocument) gone();
+    };
+    const timer = setTimeout(() => finish(true), most + 50);
+    guest.on("did-start-navigation", navigating);
+    guest.once("destroyed", gone);
+    void runScript(guest, { kind, ms: 100, most }).then(() => finish(true), gone);
+  });
+}
+
+/** The screenshot shared by the browser command and the app. Coordinates and output use CSS pixels. */
+export function pagePicture(guest: WebContents, options: { full?: boolean; ref?: string } = {}): Promise<{ png: Buffer; url: string }> {
+  keepAwake(guest);
+  const target = options.ref ?? undefined;
+  if (!options.full && target === undefined) return pictureForAgent(guest, async (width) => ({ image: await pictureOf(guest), width }));
+  const run = (captures.get(guest.id) ?? Promise.resolve()).then(() => pictureForAgent(guest, async () => {
+    const area = await runScript(guest, { kind: "area", target }) as {
+      x: number; y: number; width: number; height: number; scale: number;
+      viewport: { width: number; height: number }; error?: string;
+    };
+    if (area.error) throw new Error(area.error);
+    if (area.width <= 0 || area.height <= 0 || area.viewport.width <= 0 || area.viewport.height <= 0) throw new Error("That area has no visible pixels.");
+    const x = Math.floor(area.x), y = Math.floor(area.y);
+    const clip = { x, y, width: Math.ceil(area.x + area.width) - x, height: Math.ceil(area.y + area.height) - y, scale: 1 / area.scale };
+    if (devToolsOpen(guest)) throw new Error("Close DevTools before taking a picture.");
+    const temporary = !guest.debugger.isAttached();
+    if (temporary) guest.debugger.attach("1.3");
+    try {
+      const image = await captureClipped(guest, clip, area.viewport);
+      return { image, width: clip.width, origin: { x, y } };
+    } finally {
+      if (temporary && !guest.isDestroyed() && guest.debugger.isAttached()) guest.debugger.detach();
+    }
+  }));
+  const finished = run.catch(() => {});
+  captures.set(guest.id, finished);
+  void finished.then(() => {
+    if (captures.get(guest.id) === finished) captures.delete(guest.id);
+  });
   return run;
 }
 
@@ -267,6 +322,7 @@ export function watchGuest(guest: WebContents): void {
 }
 
 type Call =
+  | { call: "windowVisible" }
   | { call: "shown"; guest?: number; url: string; title: string; query: boolean }
   | { call: "script"; guest: number; op: Record<string, unknown> }
   | { call: "screen"; guest: number; op: Record<string, unknown> }
@@ -282,7 +338,9 @@ type Call =
   | { call: "dialogs"; guest: number }
   | { call: "dialogsCount"; guest: number }
   | { call: "events"; guest: number; since: number; kinds: string[] }
-  | { call: "capture"; guest: number }
+  | { call: "quiet"; guest: number; most: number }
+  | { call: "requests"; guest: number; since: number; until: number }
+  | { call: "capture"; guest: number; full?: boolean; ref?: string }
   | { call: "signInStop"; guest: number };
 
 /** The script's kinds that tell what can be clicked. */
@@ -290,6 +348,10 @@ const SEES_HANDLERS = new Set<unknown>(["read", "click", "place", "hover"]);
 
 export function installBrowserAgent(): void {
   handleFromApp("brigadier:agent", async (event, call: Call) => {
+    if (call.call === "windowVisible") {
+      const window = BrowserWindow.fromWebContents(event.sender);
+      return window?.isVisible() === true && !window.isMinimized();
+    }
     // A page's address and title for its agent. Sensitive names are always hidden; an ordinary page's address stays whole,
     // as the agent may have to open it again; `query` cuts a popup's and a paused tab's, and a sign-in page's here.
     if (call.call === "shown") {
@@ -377,6 +439,7 @@ export function installBrowserAgent(): void {
         // The agent's scroll: the page's own wheel under the point, as a person's, so it reaches the list there.
         return acting(guest, async (send) => {
           await send("Input.dispatchMouseEvent", { type: "mouseWheel", x: call.x, y: call.y, deltaX: 0, deltaY: call.deltaY });
+          if (!guest.isDestroyed() && !guest.isLoadingMainFrame()) await waitInPage(guest, "scrolled", 350);
         });
       case "wheel":
         // The user's own scroll, which the shield over a driven tab passes on: no debugger, and it pauses nothing.
@@ -388,8 +451,13 @@ export function installBrowserAgent(): void {
         return dialogsCount(guest);
       case "events":
         return sweptAndScrubbed(guest, () => activityOf(guest.id, call.since, call.kinds));
+      case "quiet":
+        keepAwake(guest);
+        return waitInPage(guest, "quiet", Math.min(call.most, 1000));
+      case "requests":
+        return waitForRequests(guest.id, call.since, Math.min(call.until, Date.now() + 5000));
       case "capture":
-        return pictureForAgent(guest);
+        return pagePicture(guest, { full: call.full, ref: call.ref });
       case "signInStop":
         return stopOf(guest);
       default:

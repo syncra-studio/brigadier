@@ -18,9 +18,6 @@ const overtaken = (id: string) => !unseenBy(tabOf(id)) && (isPaused(tabOf(id)) |
 
 const COMPOSING = "The user is typing with an input method in Brigadier, so nothing was sent, to keep their unfinished text. Try again in a moment.";
 
-/** How long a scroll gets to move the page. */
-const SCROLL_MS = 350;
-
 /** How long an action waits for its control before input, at most, and how often it looks. */
 const WAIT_MS = 5000;
 const LOOK_MS = 100;
@@ -161,9 +158,7 @@ async function act(id: string, op: Answer, wait: Wait, refused?: Waiting): Promi
     const scrolled = Number((answer as { scroll?: unknown }).scroll ?? 0) * zoom;
     // A scroll is the page's own wheel under its middle, as a person's: it reaches the list there, not only the window.
     if (op.kind === "hover") return await agent({ call: "hover", guest, ...at });
-    const scroll = await agent({ call: "scroll", guest, ...at, deltaY: scrolled });
-    await new Promise((resolve) => setTimeout(resolve, SCROLL_MS));
-    return scroll;
+    return agent({ call: "scroll", guest, ...at, deltaY: scrolled });
   }
   if (op.kind !== "click" && op.kind !== "type") return script(guest, op);
   const answer = await ready(id, op, wait, refused);
@@ -299,9 +294,18 @@ export function agentEvents(id: string, since: number, kinds: readonly string[])
   return agent({ call: "events", guest: agentPage(id).guest, since, kinds });
 }
 
+export function agentRequests(id: string, since: number, until: number): Promise<boolean> {
+  const page = maybePage(id);
+  return page ? agent({ call: "requests", guest: page.guest, since, until }).then(Boolean, () => false) : Promise.resolve(false);
+}
+
+export function agentQuiet(guest: number, most: number): Promise<boolean> {
+  return agent({ call: "quiet", guest, most }).then(Boolean, () => false);
+}
+
 /** A picture of the page, as base64. */
-export async function agentCapture(id: string): Promise<{ png: string; url: string }> {
-  const shot = await agent({ call: "capture", guest: agentPage(id).guest }) as { png: Uint8Array; url: string };
+export async function agentCapture(id: string, options: { full?: boolean; ref?: string } = {}): Promise<{ png: string; url: string }> {
+  const shot = await agent({ call: "capture", guest: agentPage(id).guest, ...options }) as { png: Uint8Array; url: string };
   let text = "";
   for (let at = 0; at < shot.png.length; at += 0x8000) text += String.fromCharCode(...shot.png.subarray(at, at + 0x8000));
   return { png: btoa(text), url: shot.url };

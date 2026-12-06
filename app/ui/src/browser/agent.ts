@@ -5,7 +5,7 @@ import { closeTab, driveTab, selectTab, setTabUrl, type Tab, tabsOf, tabsRead, u
 import { agentCapture, agentDrive, agentEvents, agentLoad, agentRun, agentShown, waitFrom } from "./hands";
 import { agentPage, go } from "./layer";
 import { askOf, DOING, errorOf, failed, type Result, urlOf, withDialogs } from "./agent-answer";
-import { addUnseen, closeUnseen, loaded, settled, SETTLE_MS, shownPage, unseenBy, unseenOf, wait } from "./agent-load";
+import { addUnseen, closeUnseen, loaded, settled, shownPage, START_MS, unseenBy, unseenOf, wait } from "./agent-load";
 import { agentDoing } from "./overlay";
 import { browserPage, closeBrowserPage, loadStarts, openPage } from "./pages";
 import { askedOf, devToolsOpen, driverOf, handBack, isPaused, onPauseChanged, pausedFor, type SignInStop } from "./pause";
@@ -337,8 +337,9 @@ async function act(tab: string, op: Op, owner: string, label: string, driver: st
         agentLoad(tab, op.url);
         await loaded(tab);
       } else {
+        const started = Date.now();
         go(tab, op.action);
-        await settled(tab);
+        await settled(tab, started);
       }
       const { lines } = await agentEvents(tab, since, ["navigation"]) as { lines?: string[] };
       const stayed = lines?.some((line) => line.endsWith("the page asked to stay (unsaved changes), so it didn't leave"));
@@ -350,19 +351,21 @@ async function act(tab: string, op: Op, owner: string, label: string, driver: st
       return waited(tab, op, owner, driver);
     case "hover":
     case "scroll": {
+      const started = Date.now();
       const answer = await agentRun(tab, { kind: op.op, label, target: op.target, way: op.way });
       const overtaken = pausedAnswer(answer, tab);
       if (overtaken) return overtaken;
       const error = errorOf(answer);
       if (error) return withDialogs(failed(error), answer);
-      await settled(tab);
-      return withDialogs(await page(tab, owner, driver), answer);
+      const left = await settled(tab, started);
+      return withDialogs(await page(left, owner, driver), answer);
     }
     case "click":
     case "type":
     case "press": {
       const before = idsNow(owner);
       const waited = waitFrom(tab);
+      const started = Date.now();
       const ask = (yes: { url: string; for?: string[]; covered?: boolean } | null) => agentRun(tab, {
         kind: op.op,
         label,
@@ -377,7 +380,7 @@ async function act(tab: string, op: Op, owner: string, label: string, driver: st
         covered: yes?.covered === true,
       }, waited).catch(async (error: unknown) => {
         // A window may close on the very click, as Approve's does, before the click's own answer comes.
-        await wait(SETTLE_MS);
+        if (isWindow(tab)) await wait(START_MS);
         if (!isWindow(tab) || windowOf(tab)) throw error;
         return { done: true };
       });
@@ -393,13 +396,8 @@ async function act(tab: string, op: Op, owner: string, label: string, driver: st
       }
       const error = errorOf(answer);
       if (error) return withDialogs(failed(error), answer);
-      const first = await settled(tab);
-      const read = await page(first, owner, driver);
-      // A page may go on to another a moment later, as one that waits on its server first does: that one is the answer.
-      // shortcut: a second settle on every action (~0.75 s); upgrade: wait only while a request it started is in flight.
-      const left = await settled(first);
-      const on = left !== first || (read.result === "page" && agentPage(left).generation !== (read.page as { generation: number }).generation);
-      const after = withDialogs(await withPopups(on ? await page(left, owner, driver) : read, owner, before), answer);
+      const left = await settled(tab, started);
+      const after = withDialogs(await withPopups(await page(left, owner, driver), owner, before), answer);
       return left === tab ? after : { ...after, note: [after.note, `The window ${tab} closed; this is its tab.`].filter(Boolean).join(" ") };
     }
     case "eval": {
@@ -413,7 +411,7 @@ async function act(tab: string, op: Op, owner: string, label: string, driver: st
       return { result: "evaluated", tab, url, text: String((answer as { text?: unknown }).text ?? "") };
     }
     case "screenshot": {
-      const shot = await agentCapture(tab);
+      const shot = await agentCapture(tab, { full: op.full, ref: op.ref });
       const { url } = await agentShown(tab, shot.url);
       return { result: "shot", tab, url, png: shot.png };
     }

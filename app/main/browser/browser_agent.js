@@ -18,6 +18,8 @@
 // the control. { kind: "place", ...the click's or typing's own, typing } answers where the control is now, without scrolling, or an
 // error or `ask` as the click or typing would, and for typing refuses a field that lost the focus. With `isolated: true` it runs in a world of its own: refs are kept there, not
 // in the page's DOM, where the page could see or forge them. { kind: "void" } forgets them.
+// { kind: "quiet", ms, most } and { kind: "scrolled", most } answer once the page is still; { kind: "area", target } where a picture of a
+// control, or of the whole page without one, lies.
 // { kind: "sweep" } answers every password field's place and value, for the shell's own use: it never reaches an agent.
 // `waits: true` (a click, typing, hover, or press with a target, the first look and place) answers { error, waits, modals, page } instead
 // where waiting may change it, with nothing done: `waits` is what for, `modals` the dialogs over the page, `page` the document. With
@@ -752,7 +754,7 @@
       case "click": return still(click, clickStop, placeOf);
       case "type": return still(type, typeStop);
       case "sweep": {
-        const answer = { fields: [], values: [], width: innerWidth, frames: [] };
+        const answer = { fields: [], values: [], width: innerWidth, x: scrollX, y: scrollY, frames: [] };
         const plain = (rect) => ({ x: rect.left, y: rect.top, width: rect.width, height: rect.height });
         for (const element of each(document)) {
           if (element.localName === "iframe") {
@@ -780,6 +782,52 @@
         }
         const step = Math.round(innerHeight * 0.8) * (op.way === "up" ? -1 : 1);
         return { point: { x: innerWidth / 2, y: innerHeight / 2 }, scroll: step };
+      }
+      // After an action: till nothing changes in the page for `ms`, `most` at the latest.
+      case "quiet": return new Promise((done) => {
+        const end = () => { observer.disconnect(); clearTimeout(timer); clearTimeout(cap); done({ done: true }); };
+        const observer = new MutationObserver(() => { clearTimeout(timer); timer = setTimeout(end, op.ms); });
+        observer.observe(document, { subtree: true, childList: true, attributes: true, characterData: true });
+        let timer = setTimeout(end, op.ms);
+        const cap = setTimeout(end, op.most);
+      });
+      // After a wheel: till its scroll ends, or nothing scrolled over two frames, `most` at the latest.
+      case "scrolled": return new Promise((done) => {
+        let calm = 0;
+        let moved = false;
+        const end = () => {
+          removeEventListener("scroll", heard, true);
+          removeEventListener("scrollend", end, true);
+          clearTimeout(cap);
+          calm = -1;
+          done({ done: true });
+        };
+        const heard = () => { moved = true; };
+        addEventListener("scroll", heard, true);
+        addEventListener("scrollend", end, true);
+        const cap = setTimeout(end, op.most);
+        const tick = () => {
+          if (calm < 0) return;
+          calm = moved ? 0 : calm + 1;
+          moved = false;
+          if (calm >= 2) end();
+          else frame(50).then(tick);
+        };
+        frame(50).then(tick);
+      });
+      // What a picture takes, in the document's CSS pixels: a control's box, else the whole page; and the scroll, for the box's fields.
+      case "area": {
+        const found = op.target === undefined ? null : target();
+        if (found?.error) return found;
+        const box = found ? found.element.getBoundingClientRect() : {
+          left: -scrollX, top: -scrollY,
+          width: Math.max(innerWidth, document.documentElement.scrollWidth, document.body?.scrollWidth ?? 0),
+          height: Math.max(innerHeight, document.documentElement.scrollHeight, document.body?.scrollHeight ?? 0),
+        };
+        return {
+          x: box.left + scrollX, y: box.top + scrollY, width: box.width, height: box.height, scale: devicePixelRatio,
+          viewport: { width: innerWidth, height: innerHeight },
+        };
       }
       case "evalAnswer": return evalAnswer(op.value);
       case "describe": return describe(op.element);
