@@ -103,8 +103,9 @@ impl Kept {
 
     /// Takes its index's ref; the commit stays where it is.
     pub(super) fn forget(&self, repo: &Path) -> io::Result<()> {
-        self.name()
-            .map_or(Ok(()), |name| git(repo, &["update-ref", "-d", &name]).map(drop))
+        self.name().map_or(Ok(()), |name| {
+            git(repo, &["update-ref", "-d", &name]).map(drop)
+        })
     }
 }
 
@@ -154,7 +155,12 @@ pub(super) fn undo(kept: &Kept, path: &Path) -> Option<String> {
         if index.is_err() {
             return Ok(Some("Git was busy in its folder as it came back"));
         }
-        if git(path, &["update-ref", "-m", "Brigadier restore", &at, &base, commit]).is_err() {
+        if git(
+            path,
+            &["update-ref", "-m", "Brigadier restore", &at, &base, commit],
+        )
+        .is_err()
+        {
             let _ = git(path, &["read-tree", commit]);
             return Ok(Some("its branch moved as it came back"));
         }
@@ -169,7 +175,9 @@ pub(super) fn undo(kept: &Kept, path: &Path) -> Option<String> {
     let whole = git(path, &["rev-parse", &format!("{commit}^{{tree}}")]).ok();
     let staged = match kept.name() {
         Some(name) if kept.index != whole => format!(" What was staged is kept in Git as {name}."),
-        _ => kept.forget(path).map_or_else(|e| format!(" {e}"), |()| String::new()),
+        _ => kept
+            .forget(path)
+            .map_or_else(|e| format!(" {e}"), |()| String::new()),
     };
     Some(format!(
         "Its uncommitted work stays as the commit “{SUBJECT}”: {why}.{staged}"
