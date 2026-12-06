@@ -23,7 +23,7 @@ mod renamed;
 mod retry;
 mod rules;
 
-pub(crate) use hold::{ask, due, real, refuses, set_ran, stopped, stops, unbriefed};
+pub(crate) use hold::{ask, due, held, real, refuses, set_ran, stopped, stops, unbriefed};
 pub(crate) use jobs::{picked, said};
 pub(crate) use pick::{next, resolve};
 pub(crate) use place::{account_for, room};
@@ -448,11 +448,6 @@ pub(crate) fn asked(asked: &Value, ran: &Value) -> Option<String> {
         .filter_map(|k| asked[k].as_str())
         .collect();
     differs.then(|| format!("Asked for {}", words.join(" · ")))
-}
-
-/// Whether worker `id` is held for the user's call: only the user answers it.
-pub(crate) fn held(data: &Path, id: &str) -> bool {
-    core::fold(&core::session_dir(data, id), true).is_ok_and(|f| f.fold.hold.is_some())
 }
 
 /// The entries on other agents in the first job holding `agent`'s `model`, in the user's order,

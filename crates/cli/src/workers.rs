@@ -24,7 +24,9 @@ pub use busy::{busy, owes};
 pub use family::{delete, outside, tree};
 pub(crate) use make::begin;
 pub(crate) use result::reported;
-pub use result::{carry_cut, cut_short, deliver, take, take_ask, told_take, went_with, with_next};
+pub use result::{
+    carry_cut, cut_short, deliver, reported_out, take, take_ask, told_take, went_with, with_next,
+};
 pub(crate) use result::{
     hop as result_hop, settled, standing, take_shell, told_notice, told_shell, unrun,
 };
