@@ -21,7 +21,6 @@ use std::thread;
 /// Starts in this daemon now, so its pass never makes one twice at once.
 static MAKING: Mutex<Option<HashSet<String>>> = Mutex::new(None);
 
-/// How deep workers may start workers of their own; a worker at this depth can't [D2026, D3038].
 /// `brigadier start --job J "<brief>" [--agent A] [--model M] [--effort E] [--title T]`, for session `me`'s
 /// agent: reserves the worker under its family's lock and answers at once [D3000]; the worker is
 /// made and launched off this call.
@@ -30,7 +29,7 @@ pub fn start(data: &Path, me: &str, brief: &str, flags: &dyn Fn(&str) -> Option<
     // No cap on how many: only the owner's depth guard against runaway recursion [D42, D65 Q17].
     if depth >= setting(data, "depth", 4) {
         return refuse(&format!(
-            "You're a worker at depth {depth}, the deepest allowed, so you can't start workers. Do it yourself, or use your own subagents."
+            "You're a worker on layer {depth}, the last one Settings › Configuration › Workers starting workers allows, so you can't start workers. Do it yourself, or use your own subagents."
         ));
     }
     // A review is reserved once, under `review.lock` [D18].
