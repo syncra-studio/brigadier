@@ -13,11 +13,13 @@ use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::{fs, io};
 
+mod back;
 mod begun;
 mod branches;
 mod hand;
 mod litter;
 mod sweep;
+pub use back::restore;
 pub use begun::{begin_delete, stopping, unbegin_delete};
 pub use branches::Chosen;
 use hand::hand_on;
@@ -107,7 +109,8 @@ pub fn fence(data: &Path, spec: &Spec) -> io::Result<(File, Option<File>)> {
 }
 
 /// Archives the session [D180]: `stop` ends its host (a running turn too, proposed), then its
-/// work is committed to its branch and the worktree freed; a session with none is only marked.
+/// work is committed to its branch, which restore undoes, and the worktree freed; a session with
+/// none is only marked.
 /// `with`: a chat's worker going with it, so the chat's restore brings this back.
 /// What `guard` keeps stays in its worktree, archived all the same.
 pub fn archive(
@@ -237,76 +240,6 @@ fn finish_archive(spec: &Spec) -> io::Result<()> {
         Err(e) if !went && holder.as_deref().is_none_or(worktrees::present) => unbegun(dir, e),
         Err(e) => Err(e),
     }
-}
-
-/// Puts each claim of a folder chat back on its branch, as `worktrees::restore` does a session's;
-/// one that fails frees those it brought back, so the chat stays archived whole [D3105].
-fn restore_claims(dir: &Path, picks: &[String]) -> io::Result<()> {
-    let mut back: Vec<PathBuf> = vec![];
-    for (_, rec) in crate::folder::claims(dir) {
-        let _one = worktrees::lock(&rec)?;
-        let was = worktrees::present(&rec);
-        if let Err(e) = worktrees::restore(&rec, picks) {
-            for rec in back {
-                let _one = worktrees::lock(&rec)?;
-                worktrees::free(&rec)?;
-            }
-            return Err(e);
-        }
-        if !was {
-            back.push(rec);
-        }
-    }
-    Ok(())
-}
-
-/// Brings an archived session back: its worktree again on its branch, with its files to copy.
-pub fn restore(data: &Path, spec: &Spec) -> io::Result<()> {
-    let _one = worktrees::lock(&spec.dir)?;
-    // One still archiving is called off, marked archived as it began: one that fails stays archived [D32].
-    let called_off = !spec.dir.join(ARCHIVED).exists();
-    if called_off {
-        let Some(begun) = intent(&spec.dir).filter(|i| i["op"] == "archive") else {
-            return Ok(());
-        };
-        let at = begun["at"].as_u64().unwrap_or_else(now_ms);
-        write_atomic(&spec.dir.join(ARCHIVED), at.to_string().as_bytes())?;
-    }
-    record(&spec.dir, &json!({"op": "restore"}))?;
-    // A shared worktree comes back for any of its users, from its holder's record [D1080].
-    let (others, _held) = sharers(spec)?;
-    let holder = holder(spec, &others);
-    let was = worktrees::present(&holder);
-    // An archive cut short may have left a killed git's lock in the folder [D32]; one still held stays.
-    let _ = worktrees::checkpoint::index_settled(&holder);
-    let project = spec
-        .project
-        .as_deref()
-        .and_then(|id| projects::get(data, id).ok());
-    let picks = project
-        .as_ref()
-        .map(|p| p.include.clone())
-        .unwrap_or_default();
-    let restored =
-        worktrees::restore(&holder, &picks).and_then(|()| restore_claims(&spec.dir, &picks));
-    if let Err(e) = restored {
-        // Rolled back: it stays archived and can be restored again.
-        if !worktrees::present(&holder) {
-            clear(&spec.dir, INTENT)?;
-        }
-        return Err(e);
-    }
-    // Restore always re-runs setup in trusted projects before the next turn [D263]; a shared
-    // worktree's, only when this brought it back: another user may be running it now. An archive
-    // called off before it freed anything (Undo) left the folder as it was.
-    let kept = was && called_off;
-    if project.is_some_and(|p| p.trusted == Some(true)) && !kept && (others.is_empty() || !was) {
-        for name in SETUP {
-            clear(&holder, name)?;
-        }
-    }
-    clear(&spec.dir, ARCHIVED)?;
-    clear(&spec.dir, INTENT)
 }
 
 /// Whether the session is busy, whatever its mark: a live host with a turn not yet ended

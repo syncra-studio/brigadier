@@ -1,8 +1,10 @@
 //! A free's checkpoint [D180]: the worktree's changes, those in repositories it holds too, committed
-//! to its branch.
+//! to its branch while archived, its index kept beside it. Restore undoes it, so the work comes back
+//! uncommitted, staged or not as it was; one built on since, or pushed, stays a commit, and says so.
 
 use super::{Owned, branch, err, git, inner};
 use brigadier_frames::procs;
+use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 use std::{fs, io, thread};
@@ -69,9 +71,83 @@ pub fn index_settled(dir: &Path) -> io::Result<()> {
     ))
 }
 
+/// Where a checkpoint's index is kept, by its commit: a tree no gc takes while the ref holds it.
+const INDEX: &str = "refs/brigadier/index/";
+
+/// What a checkpoint made, for restore to undo: its commit, and the index before it (a tree), None
+/// when it couldn't be written (a merge's conflicts), so all comes back unstaged.
+#[derive(Serialize, Deserialize, Clone)]
+pub(super) struct Kept {
+    commit: String,
+    index: Option<String>,
+}
+
+impl Kept {
+    /// Takes its index's ref; the commit stays where it is.
+    pub(super) fn forget(&self, repo: &Path) {
+        let _ = git(
+            repo,
+            &["update-ref", "-d", &format!("{INDEX}{}", self.commit)],
+        );
+    }
+}
+
+/// Puts a checkpoint's work back in `path` uncommitted, as it was, when its commit is still the
+/// branch's tip and no remote has it; else it stays a commit, and the note says why. It never
+/// fails: the work is safe in the commit either way.
+pub(super) fn undo(kept: &Kept, path: &Path) -> Option<String> {
+    let why = match git(path, &["rev-parse", "HEAD"]) {
+        Ok(head) if head != kept.commit => {
+            Some("commits went on top of it while it was archived".into())
+        }
+        Ok(_) => git(
+            path,
+            &["for-each-ref", "--contains", &kept.commit, "refs/remotes"],
+        )
+        .map_or_else(
+            |e| Some(e.to_string()),
+            |on| (!on.is_empty()).then(|| "it was pushed".into()),
+        ),
+        Err(e) => Some(e.to_string()),
+    };
+    // The work stays in the folder throughout: only HEAD and the index move.
+    let undone = || {
+        git(path, &["reset", "--soft", "--quiet", "HEAD~1"])?;
+        match &kept.index {
+            Some(tree) => git(path, &["read-tree", tree]),
+            None => git(path, &["reset", "--quiet"]),
+        }
+    };
+    let why = why.or_else(|| undone().err().map(|e| e.to_string()));
+    kept.forget(path);
+    why.map(|why| {
+        format!("Its uncommitted work stays as the commit “Brigadier checkpoint”: {why}.")
+    })
+}
+
+/// Commits `owned`'s worktree's changes when it's in place, recorded before its folder goes, so
+/// restore can undo it.
+pub(super) fn keep(dir: &Path, owned: &mut Owned) -> io::Result<()> {
+    let Some(path) = super::live(owned).map(Path::to_path_buf) else {
+        return Ok(());
+    };
+    if let Some(kept) = commit(owned, &path)? {
+        owned.checkpoint = Some(kept);
+        super::write(dir, owned)?;
+    }
+    Ok(())
+}
+
+/// Restore's last step, once nothing rolls back: `owned`'s checkpoint undone in `path`, recorded.
+pub(super) fn restored(dir: &Path, owned: &mut Owned, path: &Path) -> io::Result<Option<String>> {
+    let note = owned.checkpoint.take().and_then(|kept| undo(&kept, path));
+    super::write(dir, owned).map(|()| note)
+}
+
 /// Commits what changed in `path`, `owned`'s worktree; on another branch or none, nothing, and why
 /// if it has changes or commits on no branch. Clean there, it has nothing to keep: its commits stay.
-pub(super) fn commit(owned: &Owned, path: &Path) -> io::Result<()> {
+/// What it committed, for restore to undo.
+pub(super) fn commit(owned: &Owned, path: &Path) -> io::Result<Option<Kept>> {
     // None: a detached HEAD.
     let branch = branch::at(path).ok();
     let held = inner::held(path)?;
@@ -99,8 +175,10 @@ pub(super) fn commit(owned: &Owned, path: &Path) -> io::Result<()> {
                 "The worktree is on {on} with commits on no branch; branch them or switch back first."
             ));
         }
-        return Ok(());
+        return Ok(None);
     }
+    // The index as the user left it, staged and not, before all of it is added.
+    let index = git(path, &["write-tree"]).ok();
     let add = ["add", "-A", "--"].into_iter();
     git(
         path,
@@ -118,6 +196,11 @@ pub(super) fn commit(owned: &Owned, path: &Path) -> io::Result<()> {
                 "Brigadier checkpoint",
             ],
         )?;
+        let commit = git(path, &["rev-parse", "HEAD"])?;
+        if let Some(tree) = &index {
+            git(path, &["update-ref", &format!("{INDEX}{commit}"), tree])?;
+        }
+        return Ok(Some(Kept { commit, index }));
     }
-    Ok(())
+    Ok(None)
 }
