@@ -179,6 +179,8 @@ export type WorkerRow = {
   added?: number | null;
   removed?: number | null;
   repos?: string[];
+  /** A line its row shows under its name: "Cut off by a rewind" [D384]. */
+  note?: string | null;
   /** Its newest call at work, while it works [D143]. */
   now?: { step: StepKind; name: string; input: string; description?: string | null } | null;
 };

@@ -6,9 +6,10 @@ import { files, named } from "../words";
  * stay because another session in this folder worked during these turns, or works now [D1078]. `nested`: the
  * nested repositories among `leftOut`. `why`: Rust's reason only keep is offered, when it has one [D384]. `stale`: a
  * folder chat's repos missing a snapshot of one of these turns, which stay as they are [D3105]. `workers`: the
- * workers these turns started that the rewind stops, by title [D384].
+ * workers these turns started that the rewind stops, by title, and `merges` those of them whose merged changes a restore
+ * takes back [D384].
  */
-export type RewindPreview = { paths: string[]; hand: string[]; leftOut: string[]; nested: string[]; stale?: string[]; commits: boolean; error?: string; sharer?: { id: string; now: boolean }; why?: string; workers?: string[] };
+export type RewindPreview = { paths: string[]; hand: string[]; leftOut: string[]; nested: string[]; stale?: string[]; commits: boolean; error?: string; sharer?: { id: string; now: boolean }; why?: string; workers?: string[]; merges?: string[] };
 
 /** The computer, or its chat's host, couldn't be reached: the phone says so by the computer's name [phone D144]. */
 export const unreachable = (reply: Record<string, any>) =>
@@ -27,9 +28,10 @@ export function previewOf(reply: Record<string, any>): RewindPreview {
   const none = { paths: [], hand: [], leftOut: [], nested: [], commits: false };
   if (!reply.ok) return { ...none, error: why(reply) };
   const workers: string[] = reply.workers ?? [];
-  if (reply.restore === true) return { paths: reply.paths ?? [], hand: reply.hand ?? [], leftOut: reply.leftOut ?? [], nested: reply.nested ?? [], stale: reply.stale ?? [], commits: reply.commits === true, workers };
+  const merges: string[] = reply.merges ?? [];
+  if (reply.restore === true) return { paths: reply.paths ?? [], hand: reply.hand ?? [], leftOut: reply.leftOut ?? [], nested: reply.nested ?? [], stale: reply.stale ?? [], commits: reply.commits === true, workers, merges };
   // Another session in the folder keeps the files [D1078]; else Rust's reason [D384].
-  return typeof reply.with === "string" ? { ...none, workers, sharer: { id: reply.with, now: reply.why === "busy" } } : { ...none, workers, why: String(reply.why) };
+  return typeof reply.with === "string" ? { ...none, workers, merges, sharer: { id: reply.with, now: reply.why === "busy" } } : { ...none, workers, merges, why: String(reply.why) };
 }
 
 /** The rewind dialog's words. */
@@ -49,6 +51,9 @@ export const REWIND_WORDS = {
   commits: "Commits made since then stay.",
   // Proposed words: the workers these turns started stop with the rewind [D384].
   stops: (names: string[]) => `Stops ${names.length === 1 ? "the worker" : "the workers"} started since: ${named(names)}.`,
+  // Proposed words: what those workers merged goes back with the agent's files, or stays with them [D384].
+  merges: (names: string[], back: boolean, can: boolean) =>
+    back ? `Takes back what ${named(names)} merged.` : `Keeps what ${named(names)} merged${can ? ", unless you undo the agent's file changes" : ""}.`,
   nothingBack: "Files stay: nothing the agent changed can go back.",
   // Proposed words, shown to the owner on screen [D1078].
   sharer: (name: string | undefined, now: boolean) => `Files stay: ${name ?? "another session"} ${now ? "is working in this folder now" : "was working in this folder during this turn"}.`,

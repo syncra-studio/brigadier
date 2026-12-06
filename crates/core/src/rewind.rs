@@ -24,7 +24,7 @@ use brigadier_frames::log::now_ms;
 pub use fork::{end_of, now_of, write_into, write_shot};
 pub use night::{night_ends, night_starts};
 use plan::plan_for;
-pub use plan::preview;
+pub use plan::{Merged, preview};
 use repos::Part;
 pub use repos::claimed;
 use serde::{Deserialize, Serialize};
@@ -303,7 +303,7 @@ pub fn apply(
     spec: &Spec,
     op: &str,
     cid: &str,
-    restore: Option<&BTreeSet<String>>,
+    restore: Option<&Merged>,
     call: Call,
     live: &dyn Fn(&Spec, &Fold) -> Live,
 ) -> io::Result<Value> {
@@ -325,7 +325,7 @@ fn run(
     spec: &Spec,
     op: &str,
     cid: &str,
-    restore: Option<&BTreeSet<String>>,
+    restore: Option<&Merged>,
     call: Call,
     live: &dyn Fn(&Spec, &Fold) -> Live,
 ) -> Result<Value, Value> {

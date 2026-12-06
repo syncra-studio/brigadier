@@ -43,6 +43,8 @@ export type Worker = {
   why?: string;
   /** A folder chat's worker: the repos it claimed [D494]. */
   repos?: string[];
+  /** Rust's line under its name in the list, finished or not [D384]. */
+  note?: string;
 };
 
 export { finished, lowerFirst, onHand } from "../../../shared/workers";

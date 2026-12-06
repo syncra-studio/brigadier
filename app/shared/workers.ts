@@ -99,9 +99,9 @@ export function teamNamed<W extends Named & { id: string }>(item: Extract<Item, 
   return workers.map((worker) => (item.word !== "started" || item.done?.includes(worker.id) ? { ...worker, kind, word } : worker));
 }
 
-/** The lead's step on its team, before the names: the user's own End says so; ending reads "Ended" (D199, D3041). */
-export const teamStepVerb = (step: { type: "messaged" | "stopped" | "paused" | "resumed"; byUser?: boolean }) =>
-  step.type === "messaged" ? (step.byUser ? "You messaged" : "Messaged") : step.type === "stopped" ? (step.byUser ? "You ended" : "Ended") : step.type === "paused" ? "Paused" : "Resumed";
+/** The lead's step on its team, before the names: the user's own End says so, as a rewind's cut does; ending reads "Ended" (D199, D3041, D384). */
+export const teamStepVerb = (step: { type: "messaged" | "stopped" | "paused" | "resumed"; byUser?: boolean; rewound?: boolean }) =>
+  step.type === "messaged" ? (step.byUser ? "You messaged" : "Messaged") : step.type === "stopped" ? (step.rewound ? "Rewind cut off" : step.byUser ? "You ended" : "Ended") : step.type === "paused" ? "Paused" : "Resumed";
 
 /** "2 workers still running": Stop ended the parent's turn only [D3009, D3011]. */
 export const stillRunning = (n: number) => `${n} ${n === 1 ? "worker" : "workers"} still running`;

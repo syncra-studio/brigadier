@@ -307,7 +307,7 @@ export type Item = Base &
      * left running. A start's `done` are those whose run is over; a result's `how` is its worker's (`context`, `refused`, …).
      */
     | { kind: "team"; word: "started" | "finished" | "failed" | "stopped"; workers: string[]; merge?: Merge | null; how?: string; done?: string[] }
-    | { kind: "team_step"; type: "stopped"; byUser: boolean; workers: string[] }
+    | { kind: "team_step"; type: "stopped"; byUser: boolean; rewound?: boolean; workers: string[] }
     | { kind: "team_step"; type: "paused" | "resumed"; workers: string[] }
     | { kind: "team_step"; type: "messaged"; byUser: boolean; workers: string[]; text?: string }
     | { kind: "team_still"; workers: string[] }

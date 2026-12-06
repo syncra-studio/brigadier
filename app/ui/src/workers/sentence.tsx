@@ -118,7 +118,7 @@ export const BatchRow: FC<{ keep: string; workers: readonly Worker[]; endRows?: 
 /** A row of the lead managing its team: "Messaged Retry backoff", "You ended Retry backoff". */
 export type TeamStep =
   | { type: "messaged"; byUser: boolean; worker: Worker; text?: string }
-  | { type: "stopped"; byUser: boolean; workers: readonly Worker[] }
+  | { type: "stopped"; byUser: boolean; rewound?: boolean; workers: readonly Worker[] }
   | { type: "paused" | "resumed"; workers: readonly Worker[] };
 
 export const TeamStepRow: FC<{ keep: string; step: TeamStep }> = ({ keep, step }) => {
