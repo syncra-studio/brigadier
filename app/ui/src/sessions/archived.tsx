@@ -179,8 +179,9 @@ function deleteRows(rows: Deleted[]) {
 }
 
 /**
- * An archived session in its thread's place (D487): what it is, and Restore, which brings back its worktree too
- * [D180]; restoring, then the thread itself once Rust's row says it's back, or why it couldn't.
+ * An archived session in its thread's place (D487): what it is, and Restore, which brings back its worktree too,
+ * its uncommitted work as it was left [D180]; restoring, then the thread itself once Rust's row says it's back, or
+ * why it couldn't.
  */
 export function ArchivedPage({ row }: { row: SessionRow }) {
   const [busy, setBusy] = useState(false);
