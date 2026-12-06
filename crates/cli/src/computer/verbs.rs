@@ -32,6 +32,7 @@ pub(super) mod shot;
 pub(super) mod still;
 mod tree;
 mod typing;
+#[cfg(windows)]
 mod web;
 mod window;
 mod words;
@@ -53,7 +54,6 @@ use shot::{drag, screenshot};
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::sync::{LazyLock, Mutex};
-use web::web_page;
 use window::read;
 pub(super) use words::asks_help;
 use words::{Words, words};
@@ -90,8 +90,6 @@ struct Sess {
     controls: Vec<diff::Control>,
     /// The browser's address bar, by number: `type --submit` checks it took the url.
     address: Option<u64>,
-    /// The web page's frame, as the last read had it: actions inside it go to `brigadier browser`.
-    web: Option<[f64; 4]>,
     /// Menu items by number, by name: a menu open in its own window is out of the driver's reach.
     items: HashMap<u64, String>,
     /// The rows were renumbered since the last whole read.
@@ -236,32 +234,6 @@ fn leased(
             ))
         })
     };
-    // In the page: a control inside its frame, or a key that isn't a ⌘ or ⌃ shortcut, as those
-    // reach the browser itself (⌘Q, ⌘L, ⌘T).
-    // A page the lane read is all page: its numbers aren't accessibility's.
-    let inside = |n: u64| {
-        if lane::paged(&s) {
-            return true;
-        }
-        let (Some(f), Some(p)) = (s.frames.get(&n), s.web) else {
-            return false;
-        };
-        let (x, y) = (f[0] + f[2] / 2.0, f[1] + f[3] / 2.0);
-        x >= p[0] && x <= p[0] + p[2] && y >= p[1] && y <= p[1] + p[3]
-    };
-    let acts = match w.verb {
-        "key" => !(w.rest.first()).is_some_and(|k| k.contains("cmd+") || k.contains("ctrl+")),
-        "click" | "type" | "scroll" | "drag" => n(0).is_ok_and(inside),
-        // A browser pastes into its page or its address bar.
-        "paste" => true,
-        _ => false,
-    };
-    if let Some(no) = (acts && s.pid != 0)
-        .then(|| web_page(data, me, &s.app, s.address.is_some()))
-        .flatten()
-    {
-        return Err(refuse(&no));
-    }
     asks::check(data, me, w, &s, rows, here)?;
     holder::fresh(me, &s, w)?; // again: a card's wait let the computer go meanwhile
     // A page the lane read takes a run and its steps alone, through the engine [engine.rs].

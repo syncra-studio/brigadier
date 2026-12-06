@@ -1,9 +1,8 @@
 pub(crate) const HELP: &str = "brigadier computer <command> [--json]: the apps on the user's Mac, used in the background beside them, by a
 worker: a chat's lead starts one on the job whose line covers computer use (`brigadier start --job`).
 
-Use it when files, the shell or an app's own CLI can't do the job. A web page goes to `brigadier browser`: while
-Settings › Computer use › Web pages in Brigadier's browser is on, as it is unless the user turns it off, actions in a
-browser app are refused unless the user named that browser in the chat; reading it stays open. Never drive apps with osascript, System Events, `open -a` or cliclick: they raise
+Use it when files, the shell or an app's own CLI can't do the job. For web pages prefer `brigadier browser` (the user's
+sign-ins come over in Settings › Import Browser Data); computer use can act in other browsers too. Never drive apps with osascript, System Events, `open -a` or cliclick: they raise
 macOS prompts in Brigadier's name. Never write the user's clipboard yourself: `paste` puts it back. If this can't do it, say so. In a browser, its history and bookmarks are in its
 menus; another profile's tabs show after `menu \"Window > <this window's profile> > <name>\"` (switch back after):
 `read Dia --query jira` then finds a page you have no address for; `open Dia <url>` opens one.

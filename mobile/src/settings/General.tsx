@@ -188,7 +188,7 @@ export function Git() {
   );
 }
 
-/** Computer use: on or off (macOS asks its permissions on the Mac, and only there), the cursor and web pages, and
+/** Computer use: on or off (macOS asks its permissions on the Mac, and only there), the cursor, and
  * how its permissions stand. Not here: granting them, System Settings, and the screen test (all the Mac's). */
 export function ComputerUse() {
   const { now, retry, reload } = useSettings();
@@ -222,9 +222,6 @@ export function ComputerUse() {
         </Row>
         <Row label={W.cursor.label} line={W.cursor.description} error={failed.computer_cursor}>
           <Toggle label={W.cursor.label} on={now.computer_cursor} onChange={(on) => set("computer_cursor", W.cursor.label, String(on), on ? "On" : "Off")} />
-        </Row>
-        <Row label={W.web.label} line={W.web.description} error={failed.computer_web}>
-          <Toggle label={W.web.label} on={now.computer_web} onChange={(on) => set("computer_web", W.web.label, String(on), on ? "On" : "Off")} />
         </Row>
       </Section>
       <Section title={W.accessibility.section}>

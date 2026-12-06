@@ -49,7 +49,6 @@ const RECHECK: Duration = Duration::from_secs(4);
 pub const SETTING: &str = "computer_use";
 /// The agent cursor's setting, on unless the user turns it off [D956].
 pub const CURSOR: &str = "computer_cursor";
-pub const WEB: &str = "computer_web";
 
 /// The helper's connection: where calls go, its pid, and the calls waiting on an answer.
 #[derive(Default)]

@@ -150,13 +150,6 @@ pub(super) fn learn(s: &mut Sess, found: &Value) {
         }
         if let Some(f) = e["frame"].as_object() {
             let f = ["x", "y", "w", "h"].map(|k| f.get(k).and_then(Value::as_f64).unwrap_or(0.0));
-            #[cfg(not(windows))]
-            let web = e["role"] == "AXWebArea";
-            #[cfg(windows)]
-            let web = browser && e["role"] == "Document" && e["in_web_content"] != true;
-            if web {
-                s.web = Some(f);
-            }
             s.frames.insert(n, f);
         }
     }
@@ -305,7 +298,7 @@ pub(super) fn read(
             s.window = roles::popup(s.window).unwrap_or(s.window);
             if roles::msaa(s.window) {
                 (
-                    s.snapshot, s.secure, s.frames, s.controls, s.values, s.items, s.address, s.web,
+                    s.snapshot, s.secure, s.frames, s.controls, s.values, s.items, s.address,
                 ) = Default::default();
                 return Ok(roles::MSAA.into());
             }
@@ -363,7 +356,6 @@ pub(super) fn read(
     #[cfg(windows)]
     {
         s.items.clear();
-        s.web = None;
         if roles::msaa(s.window) {
             return Err(refuse(roles::MSAA));
         }
