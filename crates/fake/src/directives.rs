@@ -1,5 +1,6 @@
 //! Scripted turn directives for the drills and demos.
 
+use super::failures::{api_error, bare_limit, limit};
 use super::{Agent, emit, limited, now, out, own_session, sh, sleeper};
 use serde_json::json;
 use std::process::{Command, Stdio};
@@ -344,8 +345,7 @@ impl Agent {
             }
             // `bare429`: a limit its CLI gives no time for [D74, D182].
             "bare429" if limited() => {
-                emit(json!({"t": "error", "code": 429, "message": "rate limited"}));
-                emit(json!({"t": "done", "ok": false}));
+                bare_limit();
                 return false;
             }
             "auth" => {
@@ -455,47 +455,5 @@ impl Agent {
             _ => {}
         }
         true
-    }
-}
-
-/// A turn failing as each agent's CLI reports an API error, in its own lines, through its own
-/// parser (the fake's `as`): Claude's API error message and failed result, for no connection or a
-/// bad request; Codex's failed turn; OpenCode's failed execution.
-/// A turn at its usage limit, resetting in `secs`: when, as some CLIs say, the time its own message names.
-pub(super) fn limit(secs: u64) {
-    limit_at(now() + secs * 1000);
-}
-
-/// A turn at its usage limit, resetting at `at` (ms).
-pub(super) fn limit_at(at: u64) {
-    let secs = at.saturating_sub(now()) / 1000;
-    let message = format!("rate limited, try again in {secs}s");
-    emit(json!({"t": "error", "code": 429, "message": message, "resets": at}));
-    emit(json!({"t": "done", "ok": false}));
-}
-
-pub(super) fn api_error(shape: &str) {
-    let dns = "API Error: Can't reach the API server — check your internet or DNS (ENOTFOUND)";
-    let bad = r#"API Error: 400 {"type":"error","error":{"type":"invalid_request_error","message":"messages.1.content.0: unexpected tool_use_id"}}"#;
-    let claude = |error: &str, text: &str| {
-        let said = json!({"type": "assistant", "parent_tool_use_id": null, "error": error,
-            "message": {"model": "<synthetic>", "content": [{"type": "text", "text": text}]}});
-        let ended = json!({"type": "result", "subtype": "success", "is_error": true, "result": text, "usage": {}});
-        vec![said, ended]
-    };
-    let lines = match shape {
-        "codex" => vec![
-            json!({"method": "turn/completed", "params": {"turn": {"id": "t1", "status": "failed",
-            "error": {"message": "stream disconnected before completion: error sending request for url (https://api.openai.com/v1/responses)",
-                      "codexErrorInfo": "responseStreamDisconnected"}}}}),
-        ],
-        "opencode" => vec![json!({"type": "session.execution.failed", "data": {"error":
-            {"type": "provider.transport", "message": "Unable to connect. Is the computer able to access the url?"}}})],
-        "claude-other" => claude("invalid_request", bad),
-        _ => claude("server_error", dns),
-    };
-    let backend = shape.split('-').next().unwrap_or("claude");
-    for line in lines {
-        emit(json!({"t": "as", "backend": backend, "line": line.to_string()}));
     }
 }
