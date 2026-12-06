@@ -409,6 +409,8 @@ pub fn remove_project(data: &Path, args: &[String]) -> io::Result<Value> {
             .and_then(|spec| crate::rewind::settled(data, &spec))
             .map_err(|e| io::Error::other(format!("{s}: {e}")))?;
     }
+    // Held through the work, so the daemon's start never resumes this one while it runs.
+    let _live = removal::live(data, id, true)?;
     // New work in it is refused from here on; busy is checked again under that [D172].
     projects::set_removing(data, id, true)?;
     let all = procs::all();

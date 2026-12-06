@@ -201,7 +201,8 @@ pub fn sweep(data: &Path) {
     // A delete a crash cut short before its host stopped goes on; a family's, with its family.
     for id in core::ids(data) {
         let dir = core::session_dir(data, &id);
-        let Some(chosen) = session::stopping(&dir).filter(|_| !dir.join(workers::CLOSING).exists())
+        let Some(chosen) =
+            session::stopping(&dir, since()).filter(|_| !dir.join(workers::CLOSING).exists())
         else {
             continue;
         };
@@ -211,9 +212,13 @@ pub fn sweep(data: &Path) {
             Err(e) => eprintln!("brigadierd: delete of {id}: {e}"),
         }
     }
-    // A Remove project cut short goes on, its sessions still marked as no new work's.
+    // A Remove project cut short goes on, its sessions still marked as no new work's; one whose
+    // lock is held is still at work.
     let removing = core::projects::list(data).unwrap_or_default().into_iter();
     for project in removing.filter(|p| p.removing) {
+        let Ok(Some(_live)) = super::removal::live(data, &project.id, false) else {
+            continue;
+        };
         let done = core::projects::sessions(data, &project.id)
             .and_then(|ids| super::removal::removal(data, &project, &ids));
         match done {

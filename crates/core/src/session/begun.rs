@@ -14,7 +14,8 @@ pub fn begin_delete(dir: &Path, chosen: &Chosen) -> io::Result<()> {
     if intent(dir).is_some() || !dir.join("session.json").exists() {
         return Ok(());
     }
-    let begun = json!({"op": "delete", "drop_branch": chosen, "stopping": true});
+    let at = brigadier_frames::log::now_ms();
+    let begun = json!({"op": "delete", "drop_branch": chosen, "stopping": true, "at": at});
     record(dir, &begun)
 }
 
@@ -28,8 +29,12 @@ pub fn unbegin_delete(dir: &Path) -> io::Result<()> {
     }
 }
 
-/// A delete begun whose host never stopped, a crash between: the caller's to go on with.
-pub fn stopping(dir: &Path) -> Option<Chosen> {
+/// A delete begun before `before` (ms) whose host never stopped, a crash between: the caller's to
+/// go on with. One begun since is still at work in this process, never claimed twice.
+pub fn stopping(dir: &Path, before: u64) -> Option<Chosen> {
     let cut = intent(dir).filter(|i| i["op"] == "delete" && i["stopping"] == true)?;
+    if cut["at"].as_u64().is_some_and(|at| at >= before) {
+        return None;
+    }
     Some(Chosen::of(&cut["drop_branch"]))
 }
