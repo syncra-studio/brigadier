@@ -225,8 +225,9 @@ pub fn create(
         return err(why);
     }
     let _one = lock(&spec.dir)?;
-    if read(&spec.dir)?.is_some() {
-        return err("This session already has a worktree record.".into());
+    // Gone: a delete (Remove project's) that held the lock meanwhile took the session.
+    if !spec.dir.is_dir() || read(&spec.dir)?.is_some() {
+        return err("This session is gone or already has a worktree record.".into());
     }
     let (base_commit, base) = match base {
         // A fork's commit stands in below, whatever became of its base since.

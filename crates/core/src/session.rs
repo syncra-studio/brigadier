@@ -13,10 +13,12 @@ use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::{fs, io};
 
+mod begun;
 mod branches;
 mod hand;
 mod litter;
 mod sweep;
+pub use begun::{begin_delete, stopping, unbegin_delete};
 pub use branches::Chosen;
 use hand::hand_on;
 pub use litter::{
@@ -114,18 +116,14 @@ pub fn archive(
     guard: Guard,
     stop: impl FnOnce() -> io::Result<()>,
 ) -> io::Result<()> {
-    begin_archive(spec, with, guard, stop)?;
-    finish(spec)
+    begin_archive(spec, with, guard)?;
+    finish(spec, stop)
 }
 
-/// An archive's first half [D32]: recorded, marked archived and its host stopped, so it shows
-/// archived at once and takes no turn; `finish` keeps its work and frees its folder after.
-pub fn begin_archive(
-    spec: &Spec,
-    with: bool,
-    guard: Guard,
-    stop: impl FnOnce() -> io::Result<()>,
-) -> io::Result<()> {
+/// An archive's first half [D32]: recorded, so it shows archived at once and takes no new turn;
+/// `finish` stops its host, keeps its work and frees its folder after. A restore before that calls
+/// it off with its host never stopped: archive's Undo.
+pub fn begin_archive(spec: &Spec, with: bool, guard: Guard) -> io::Result<()> {
     let _one = worktrees::lock(&spec.dir)?;
     if spec.dir.join(ARCHIVED).exists() {
         return Ok(());
@@ -150,8 +148,7 @@ pub fn begin_archive(
     record(
         &spec.dir,
         &json!({"op": "archive", "guard": guard, "at": now_ms()}),
-    )?;
-    stop().or_else(|e| unbegun(&spec.dir, e))
+    )
 }
 
 /// An archive that couldn't go on with nothing gone: the session is as it was.
@@ -267,7 +264,8 @@ fn restore_claims(dir: &Path, picks: &[String]) -> io::Result<()> {
 pub fn restore(data: &Path, spec: &Spec) -> io::Result<()> {
     let _one = worktrees::lock(&spec.dir)?;
     // One still archiving is called off, marked archived as it began: one that fails stays archived [D32].
-    if !spec.dir.join(ARCHIVED).exists() {
+    let called_off = !spec.dir.join(ARCHIVED).exists();
+    if called_off {
         let Some(begun) = intent(&spec.dir).filter(|i| i["op"] == "archive") else {
             return Ok(());
         };
@@ -299,8 +297,10 @@ pub fn restore(data: &Path, spec: &Spec) -> io::Result<()> {
         return Err(e);
     }
     // Restore always re-runs setup in trusted projects before the next turn [D263]; a shared
-    // worktree's, only when this brought it back: another user may be running it now.
-    if project.is_some_and(|p| p.trusted == Some(true)) && (others.is_empty() || !was) {
+    // worktree's, only when this brought it back: another user may be running it now. An archive
+    // called off before it freed anything (Undo) left the folder as it was.
+    let kept = was && called_off;
+    if project.is_some_and(|p| p.trusted == Some(true)) && !kept && (others.is_empty() || !was) {
         for name in SETUP {
             clear(&holder, name)?;
         }
@@ -358,6 +358,7 @@ pub fn delete(spec: &Spec, f: &Fold, chosen: &Chosen) -> Value {
         .unwrap_or_default();
     cut["op"] = "delete".into();
     cut["drop_branch"] = json!(chosen);
+    cut["stopping"] = false.into(); // Its host is stopped by now.
     if let Err(e) = record(dir, &cut).and_then(|()| hand_on(spec, &mut cut)) {
         return fail(vec![format!("{}: {e}", dir.display())], 0);
     }

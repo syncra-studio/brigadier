@@ -1,5 +1,5 @@
 // A session's own marks, for both apps [D30, D40, D58]: pin, label, rename, seen, archive and restore, shown at once
-// and settled by Rust, and the words archive's and delete's confirms say [D35, D1197].
+// and settled by Rust, and the words delete's confirm says [D35, D1197].
 import type { Frame } from "../client";
 import type { Row } from "../rows";
 import { store } from "../store";
@@ -122,17 +122,6 @@ export const deleting = (row: Pick<Row, "lifecycle">) => row.lifecycle?.op === "
 const titleOf = (row: { title: string }) => `“${row.title || "New session"}”`;
 const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
 
-/**
- * Archive's confirm, from Rust's check [D179, D1197]: one line, as delete's [D47]. `running`: the working agents it
- * stops; `loses`: whether ignored files go for good. A process the user runs in the worktree doesn't stop it.
- */
-export function archiveAsk(rows: { title: string }[], running = 0, loses = false) {
-  const one = rows.length === 1 ? rows[0]! : null;
-  const stop = running > 0 ? ` ${one ? "Its agent stops." : `${plural(running, "working agent stops", "working agents stop")}.`}` : "";
-  const after = loses ? ` ${one ? "Its" : "Their"} ignored files are deleted for good.` : ` Restore brings ${one ? "it" : "each one"} back.`;
-  return { title: one ? "Archive session?" : `Archive ${rows.length} sessions?`, description: `${one ? `This archives ${titleOf(one)}.` : ""}${stop}${after}`.trim(), confirm: "Archive" };
-}
-export const unchecked = (error: string) => `Couldn't check what archiving loses: ${error}`;
 /** Names in a line: five, then how many more. */
 /** Names in a line, the first five and "and N more". */
 export { listed };

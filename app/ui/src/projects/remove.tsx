@@ -29,6 +29,8 @@ export type Preview = {
   working: string[];
   worktrees: number;
   bytes: number;
+  /** Counting took too long: `bytes` is what was counted, so at least that. */
+  over?: boolean;
   merged: number;
   branches: { id: string; branch: string }[];
   removing?: boolean;
@@ -119,6 +121,8 @@ export function RemoveProjectHost() {
 
 export const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
 const MB = 1024 * 1024;
+/** A preview's worktrees' size, "over" it when its count was cut short. */
+const sizeOf = (preview: Preview) => `${preview.over ? "Over " : ""}${formatBytes(preview.bytes)}`;
 const formatBytes = (bytes: number) =>
   bytes < 1024 ? `${bytes} B` : bytes < MB ? `${(bytes / 1024).toFixed(1)} KB` : bytes < 1024 * MB ? `${(bytes / MB).toFixed(1)} MB` : `${(bytes / (1024 * MB)).toFixed(1)} GB`;
 
@@ -178,7 +182,7 @@ export function RemoveFlow({ project, first, onClose }: { project: Project; firs
           <ul aria-label="What is deleted" className="flex flex-col divide-y divide-divider rounded-surface bg-fill-subtle">
             {sessions > 0 && <SummaryRow icon={<Chats />} label={plural(sessions, "session", "sessions")} detail="Can't be undone" />}
             {notes > 0 && <SummaryRow icon={<StickyNote />} label={plural(notes, "note", "notes")} detail="With their chats" />}
-            {preview.worktrees > 0 && <SummaryRow icon={<Folder />} label={plural(preview.worktrees, "worktree", "worktrees")} detail={formatBytes(preview.bytes)} />}
+            {preview.worktrees > 0 && <SummaryRow icon={<Folder />} label={plural(preview.worktrees, "worktree", "worktrees")} detail={sizeOf(preview)} />}
             {preview.merged > 0 && (
               <SummaryRow
                 icon={<Branch />}
@@ -287,7 +291,7 @@ export function Removed({ name, repo, kept, preview, onClose }: { name: string; 
               detail="Deleted"
             />
           )}
-          {(preview?.worktrees ?? 0) > 0 && <SummaryRow icon={<Folder />} label={plural(preview!.worktrees, "worktree", "worktrees")} detail={`${formatBytes(preview!.bytes)} freed`} />}
+          {(preview?.worktrees ?? 0) > 0 && <SummaryRow icon={<Folder />} label={plural(preview!.worktrees, "worktree", "worktrees")} detail={`${sizeOf(preview!)} freed`} />}
           {merged > 0 && <SummaryRow icon={<Branch />} label={plural(merged, "merged branch", "merged branches")} detail="Deleted" />}
           <li>
             <Collapsible>
