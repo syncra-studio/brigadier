@@ -134,8 +134,8 @@ const ACTS: [&str; 10] = [
     "Tab",
 ];
 
-pub(super) fn pointing(data: &Path, d: &Device) -> Result<Value, String> {
-    let Elements { size, items, .. } = elements(data, &|| true, d)?;
+pub(super) fn pointing(data: &Path, d: &Device, turn: u64) -> Result<Value, String> {
+    let Elements { size, items, .. } = elements(data, &|| true, d, turn)?;
     let elements: Vec<_> = items.iter().map(|el| json!({
         "role": clip(&el.role), "label": clip(&el.label), "id": clip(&el.id), "frame": el.frame,
     })).collect();
@@ -157,7 +157,7 @@ pub(super) fn read(
         cut,
         offscreen,
         scrollable,
-    } = elements(data, here, d)?;
+    } = elements(data, here, d, 0)?;
     let udid = d.udid.as_str();
     let mut refs = lock(&REFS);
     let refs = refs

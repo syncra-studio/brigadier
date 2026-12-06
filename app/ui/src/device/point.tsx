@@ -11,7 +11,7 @@ import { sizeOf, type Picture } from "./picture";
 type Rect = { x: number; y: number; w: number; h: number };
 type Point = { x: number; y: number };
 type Element = { role: string; label: string; id: string; frame: [number, number, number, number] };
-type Snapshot = { size: [number, number]; elements: Element[] };
+type Snapshot = { size: [number, number]; elements: Element[]; turn: number };
 type Pin = { id: string; device: string; turn: number; rect: Rect };
 
 const clamp = (value: number) => Math.max(0, Math.min(1, value));
@@ -83,11 +83,14 @@ export function useDevicePoint(
     if (!pointing) return;
     let gone = false;
     let timer: ReturnType<typeof setTimeout>;
-    const read = () => ask({ op: "sim_elements", project, device }, (reply) => {
-      if (gone) return;
-      setSnapshot(reply.ok ? { size: reply.size, elements: reply.elements } : undefined);
-      timer = setTimeout(read, 1000);
-    });
+    const read = () => {
+      const { turn } = shown.current;
+      ask({ op: "sim_elements", project, device, turn }, (reply) => {
+        if (gone) return;
+        setSnapshot(reply.ok ? { size: reply.size, elements: reply.elements, turn } : undefined);
+        timer = setTimeout(read, 1000);
+      });
+    };
     read();
     return () => {
       gone = true;
@@ -108,7 +111,7 @@ export function useDevicePoint(
   }, [pointing]);
 
   const [width, height] = [canvas.current?.width ?? 0, canvas.current?.height ?? 0];
-  const matches = snapshot && width > 0 && height > 0 && Math.abs(Math.log((snapshot.size[0] / snapshot.size[1]) / (width / height))) < 0.15;
+  const matches = snapshot && snapshot.turn === shown.current.turn && width > 0 && height > 0 && Math.abs(Math.log((snapshot.size[0] / snapshot.size[1]) / (width / height))) < 0.15;
   const size: [number, number] = matches ? snapshot.size : [width, height];
   const elements = matches ? snapshot.elements.map((el) => {
     const [x, y, w, h] = el.frame;
@@ -116,6 +119,7 @@ export function useDevicePoint(
   }).filter(({ box }) => area(box) > 0).sort((a, b) => area(a.box) - area(b.box)) : [];
   const hit = (p: Point) => elements.find(({ box }) => p.x >= box.x && p.y >= box.y && p.x <= box.x + box.w && p.y <= box.y + box.h);
   const hover = cursor && !start.current ? hit(cursor) : undefined;
+  const above = hover && hover.box.y >= 0.08;
   const at = (event: PointerEvent<HTMLDivElement>) => {
     const box = event.currentTarget.getBoundingClientRect();
     return { x: clamp((event.clientX - box.left) / box.width), y: clamp((event.clientY - box.top) / box.height) };
@@ -186,11 +190,20 @@ export function useDevicePoint(
           </span>
         </Outline>
       ))}
-      {pointing && hover && <Outline r={hover.box} className="border-2 border-link bg-picked">
-        <span className={cx("absolute start-0 rounded-badge bg-foreground px-1.5 py-0.5 text-2xs font-medium whitespace-nowrap text-background", hover.box.y < 0.05 ? "top-full mt-1" : "bottom-full mb-1")}>
-          {wordsOf(hover.el)} <span className="opacity-70 tabular-nums">{sizeLabel(hover.box, size)}</span>
-        </span>
-      </Outline>}
+      {pointing && hover && (
+        <>
+          <Outline r={hover.box} className="border-2 border-link bg-picked" />
+          <span
+            data-slot="device-point-label"
+            data-x={hover.box.x * 100}
+            data-y={(above ? hover.box.y : hover.box.y + hover.box.h) * 100}
+            data-above={above ? "" : undefined}
+            className={cx("device-point-label pointer-events-none absolute w-max max-w-full truncate rounded-badge bg-foreground px-1.5 py-0.5 text-2xs font-medium text-background", above ? "-mt-1" : "mt-1")}
+          >
+            {wordsOf(hover.el)} <span className="opacity-70 tabular-nums">{sizeLabel(hover.box, size)}</span>
+          </span>
+        </>
+      )}
       {pointing && drag && <Outline r={drag} className="border-2 border-dashed border-link bg-picked">
         <span className="absolute top-full start-0 mt-1 rounded-badge bg-foreground px-1.5 py-0.5 text-2xs font-medium whitespace-nowrap text-background tabular-nums">{sizeLabel(drag, size)}</span>
       </Outline>}

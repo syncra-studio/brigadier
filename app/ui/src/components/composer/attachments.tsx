@@ -292,7 +292,7 @@ export function AttachmentTiles({ ids, onRemove, onOpen, onPointHover }: { ids: 
                 hint={detail ? `${title} · ${detail}` : title}
                 icon={
                   <span className="relative size-full">
-                    {attachment.url && <img src={heldUrl(attachment.url)} alt="" className="size-full rounded-icon-button object-cover" />}
+                    {attachment.url && <img src={heldUrl(attachment.url)} alt="" className="size-full rounded-icon-button object-contain" />}
                     {!failed && <span className="absolute -start-1 -top-1 flex size-4 items-center justify-center rounded-mockup-pin bg-mockup-pin text-2xs leading-none font-bold text-foreground shadow-mockup-pin">{++point}</span>}
                   </span>
                 }

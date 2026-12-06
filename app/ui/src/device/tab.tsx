@@ -212,8 +212,8 @@ export function DeviceTab({
           <Picker devices={devices} device={device} place={place} on={on} />
           <div className="flex-1" />
           {point?.pointing && (
-            <span className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
-              <span aria-live="polite" className="truncate">{point.count > 0 ? `${point.count} picked` : "Click or drag on the screen"}</span>
+            <span className={cx("flex min-w-0 items-center gap-2 text-xs text-muted-foreground", point.count > 0 && "shrink-0")}>
+              <span aria-live="polite" className={point.count > 0 ? "whitespace-nowrap" : "truncate"}>{point.count > 0 ? `${point.count} picked` : "Click or drag on the screen"}</span>
               <Button size="sm" onClick={point.stop}>Done</Button>
             </span>
           )}
