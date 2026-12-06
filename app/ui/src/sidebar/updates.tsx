@@ -363,7 +363,7 @@ export function UpdatesRow() {
   if (items.length > 0 && JSON.stringify(items) !== JSON.stringify(last)) setLast(items);
   const shown = items.length > 0 ? items : last;
   const busy = shown.some((item) => item.progress.type === "updating");
-  // Beside the spinner while a download's bytes move, as T3 Code's pill does.
+  // The download's percent, beside the spinner while its bytes move.
   const percent = shown.map(counting).find((each) => each !== null) ?? null;
   const finished = shown.length > 0 && shown.every((item) => item.progress.type === "updated");
   const restart = shown.length > 0 && shown.every((item) => item.action.type === "restart");
