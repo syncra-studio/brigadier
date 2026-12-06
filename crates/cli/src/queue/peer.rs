@@ -131,7 +131,7 @@ pub fn waits_for(data: &Path, from: &str, id: &str, mid: &str, held: bool) -> St
         "unresponsive" => "its host isn't answering, so it waits until it does",
         // A worker's routing card at its limit: its message goes past the reset if nobody answers.
         "waiting_answer" if f.limit.is_some() && link.is_some() => {
-            "it's at its usage limit, so it waits until it can go on past that"
+            "it's held at its usage limit, so it goes once its limit has reset, or after its user answers its card"
         }
         "waiting_answer" if held => "it's waiting on its user, so it waits for their answer",
         "waiting_answer" => "it hasn't started and needs its user's answer first",

@@ -450,9 +450,12 @@ pub(crate) fn asked(asked: &Value, ran: &Value) -> Option<String> {
     differs.then(|| format!("Asked for {}", words.join(" · ")))
 }
 
-/// Whether worker `id` is held for the user's call: only the user answers it.
+/// Whether worker `id` is held for the user's call and refuses its parent's message: only the user
+/// answers it. One held at its limit takes it queued: it goes once a usage read lets it past the
+/// limit, or after the card's answer, which stays the user's only way to another model or account.
 pub(crate) fn held(data: &Path, id: &str) -> bool {
-    core::fold(&core::session_dir(data, id), true).is_ok_and(|f| f.fold.hold.is_some())
+    core::fold(&core::session_dir(data, id), true)
+        .is_ok_and(|f| f.fold.hold.is_some() && f.fold.limit.is_none())
 }
 
 /// The entries on other agents in the first job holding `agent`'s `model`, in the user's order,
