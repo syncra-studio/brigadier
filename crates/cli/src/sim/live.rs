@@ -310,9 +310,9 @@ pub fn input(conn: u64, req: &Value) -> Value {
     let mut call = target;
     if let Some(p) = req.get("press") {
         call["op"] = "press".into();
-        call["phase"] = p["phase"].clone();
-        call["x"] = p["x"].clone();
-        call["y"] = p["y"].clone();
+        for k in ["phase", "x", "y", "edge"] {
+            call[k] = p[k].clone();
+        }
     } else if let Some(k) = req.get("key") {
         call["op"] = "key".into();
         call["key"] = k["key"].clone();

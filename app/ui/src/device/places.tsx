@@ -229,9 +229,29 @@ function DeviceTab({ id, index, front }: { id: string; index: number; front: boo
 const PIP_MIN = 140;
 const PIP_MAX = 520;
 const GAP = 12;
+/** The bar above a PiP's phone and the gap under it (tab.tsx h-8, gap-1; theme.css device-pip). */
+const BAR = 36;
+/** How far its resize handles reach past its edges (HANDLES), kept inside the chat's area too. */
+const REACH = 8;
 const clamp = (value: number, least: number, most: number) => Math.min(Math.max(value, least), Math.max(most, least));
 
-/** The pictures in picture over the chat (D51): new ones at a corner; dragged by the hover header and left where dropped (D121); resized from their side edges. */
+/**
+ * A PiP's resize handles, just outside its edges and corners so the whole bezel still drags it: which way each side
+ * moves (-1 its start or top, 1 its end or bottom), its place and cursor.
+ */
+const HANDLES: { x: -1 | 0 | 1; y: -1 | 0 | 1; className: string }[] = [
+  { x: 0, y: -1, className: "inset-x-2 -top-2 h-2 cursor-ns-resize" },
+  { x: 0, y: 1, className: "inset-x-2 -bottom-2 h-2 cursor-ns-resize" },
+  { x: -1, y: 0, className: "inset-y-2 -start-2 w-2 cursor-ew-resize" },
+  { x: 1, y: 0, className: "inset-y-2 -end-2 w-2 cursor-ew-resize" },
+  { x: -1, y: -1, className: "-start-2 -top-2 size-4 cursor-nwse-resize" },
+  { x: 1, y: 1, className: "-end-2 -bottom-2 size-4 cursor-nwse-resize" },
+  { x: 1, y: -1, className: "-end-2 -top-2 size-4 cursor-nesw-resize" },
+  { x: -1, y: 1, className: "-start-2 -bottom-2 size-4 cursor-nesw-resize" },
+];
+type Handle = (typeof HANDLES)[number];
+
+/** The pictures in picture over the chat (D51): new ones at a corner; dragged by the bar above the phone or its bezel and left where dropped (D121); resized from every edge and corner. */
 /** `active` false (the panel expanded over them) stops their streams; they keep their last frame (D74). */
 /** `below`, a device tab in front: they keep clear of its two header rows, its picker, Open in and zoom (D107). */
 export function Pips({ active = true, below = false }: { active?: boolean; below?: boolean }) {
@@ -251,45 +271,60 @@ export function Pips({ active = true, below = false }: { active?: boolean; below
     <div ref={area} className={cx("device-pips pointer-events-none absolute inset-x-0 bottom-0 z-20 overflow-hidden", below ? "top-17" : "top-0")}>
       {views.pips.map((pip) => {
         const before = views.pips.filter((each) => each.corner === pip.corner && views.pips.indexOf(each) < views.pips.indexOf(pip));
-        return <FloatingDevice key={pip.device} active={active} device={pip.device} corner={pip.corner} width={pip.width} at={pip.x === undefined || pip.y === undefined ? undefined : { x: pip.x, y: pip.y }} offset={before.reduce((sum, each) => sum + (each.width * 19) / 9 + GAP, 0)} area={area} room={room} below={below} />;
+        return <FloatingDevice key={pip.device} active={active} device={pip.device} corner={pip.corner} width={pip.width} at={pip.x === undefined || pip.y === undefined ? undefined : { x: pip.x, y: pip.y }} offset={before.reduce((sum, each) => sum + BAR + (each.width * 19) / 9 + GAP, 0)} area={area} room={room} />;
       })}
     </div>
   );
 }
 
-function FloatingDevice({ active, device, corner, width, at, offset, area, room, below }: { active: boolean; device: string; corner: Corner; width: number; at?: { x: number; y: number }; offset: number; area: React.RefObject<HTMLDivElement | null>; room?: DOMRect; below: boolean }) {
-  // While dragged or resized: where it is, in the window's pixels (fixed, so it can pass over the sidebar), and which edge lights.
-  const [moving, setMoving] = useState<{ x: number; y: number; w: number; edge?: "left" | "right" } | null>(null);
+function FloatingDevice({ active, device, corner, width, at, offset, area, room }: { active: boolean; device: string; corner: Corner; width: number; at?: { x: number; y: number }; offset: number; area: React.RefObject<HTMLDivElement | null>; room?: DOMRect }) {
+  // While dragged or resized: where it is, in the window's pixels (fixed, so it can pass over the sidebar), and by which handle.
+  const [moving, setMoving] = useState<{ x: number; y: number; w: number; handle?: Handle } | null>(null);
   const box = useRef<HTMLDivElement>(null);
   const [top, left] = [corner[0] === "t", corner[1] === "l"];
-  const height = (w: number) => (w * 19) / 9;
-  // Where it was dropped, moved in only as far as a smaller window or a wider right panel needs (D107, D121).
+  // Where it was dropped, moved in only as far as a smaller window or a wider right panel needs (D107, D121): inside the
+  // chat's area, never up over the tab bar, whose window-drag band would take its presses.
   const [fit, setFit] = useState(at);
   useLayoutEffect(() => {
     const own = box.current;
     if (!at || !own || !room) return setFit(at);
-    setFit({ x: clamp(at.x, 0, room.right - own.offsetWidth), y: clamp(at.y, below ? room.top : 0, innerHeight - own.offsetHeight) });
-  }, [at?.x, at?.y, room, below, width]);
+    setFit({ x: clamp(at.x, 0, room.right - REACH - own.offsetWidth), y: clamp(at.y, room.top + REACH, room.bottom - REACH - own.offsetHeight) });
+  }, [at?.x, at?.y, room, width]);
 
-  function start(event: ReactPointerEvent, edge?: "left" | "right") {
+  function start(event: ReactPointerEvent<HTMLElement>, handle?: Handle) {
     const own = box.current?.getBoundingClientRect();
     const room = area.current?.getBoundingClientRect();
-    if (!own || !room || event.button !== 0) return;
-    // A press on a header button stays a click.
-    if (!edge && (event.target as HTMLElement).closest("button")) return;
+    const phone = box.current?.querySelector(".device-box")?.getBoundingClientRect();
+    if (!own || !room || !phone || event.button !== 0) return;
+    // The bar and the bezel move it; its screen is the device's, a button stays a click, and a press in a menu
+    // portaled from it isn't in it at all.
+    const target = event.target as HTMLElement;
+    if (!handle && (!box.current?.contains(target) || target.closest("button, [data-screen]"))) return;
     event.preventDefault();
+    event.stopPropagation();
+    // Held by what was pressed, so its cursor stays while the pointer runs ahead of it.
+    event.currentTarget.setPointerCapture(event.pointerId);
     const from = { x: event.clientX, y: event.clientY, left: own.left, top: own.top, w: own.width, h: own.height };
-    let now = { x: from.left, y: from.top, w: from.w, edge };
+    // The phone's height to its width, and the bar's, which count in its bounds (BAR).
+    const [k, bar] = [phone.height / phone.width, own.height - phone.height];
+    let now = { x: from.left, y: from.top, w: from.w, handle };
     setMoving(now);
-    // Kept inside the window and left of the right panels, which end the chat's area; the sidebar may be crossed (D107).
+    // Kept inside the chat's area, left of the right panels; the sidebar may be crossed (D107).
     const onMove = (move: PointerEvent) => {
       const [dx, dy] = [move.clientX - from.x, move.clientY - from.y];
-      if (!edge) now = { ...now, x: clamp(from.left + dx, 0, room.right - from.w), y: clamp(from.top + dy, below ? room.top : 0, innerHeight - from.h) };
+      if (!handle) now = { ...now, x: clamp(from.left + dx, 0, room.right - REACH - from.w), y: clamp(from.top + dy, room.top + REACH, room.bottom - REACH - from.h) };
       else {
-        // Also no taller than theme.css's device-pip lets it be; at a bottom corner it grows upward, so it stays in the window.
-        const most = Math.min(edge === "right" ? room.right - from.left : from.left + from.w, ((room.height - 2 * GAP) * 9) / 19);
-        const w = Math.min(PIP_MAX, most, Math.max(PIP_MIN, from.w + (edge === "right" ? dx : -dx)));
-        now = { ...now, w, x: edge === "left" ? from.left + from.w - w : from.left, y: top ? from.top : from.top + from.h - (from.h * w) / from.w };
+        // Its aspect kept: a side gives the width, a top or bottom the phone's height; a corner, whichever moved more.
+        const byX = from.w + handle.x * dx;
+        const byY = (from.h - bar + handle.y * dy) / k;
+        const asked = !handle.y ? byX : !handle.x ? byY : Math.abs(byX - from.w) > Math.abs(byY - from.w) ? byX : byY;
+        const across = handle.x > 0 ? room.right - REACH - from.left : handle.x < 0 ? from.left + from.w : room.right - REACH;
+        const w = clamp(asked, PIP_MIN, Math.min(PIP_MAX, across, (room.height - 2 * GAP - bar) / k));
+        const h = bar + w * k;
+        // The side or corner across from the handle stays put.
+        const x = handle.x < 0 ? from.left + from.w - w : handle.x > 0 ? from.left : from.left + (from.w - w) / 2;
+        const y = handle.y < 0 ? from.top + from.h - h : handle.y > 0 || top ? from.top : from.top + from.h - h;
+        now = { ...now, w, x: clamp(x, 0, room.right - REACH - w), y: clamp(y, room.top + REACH, room.bottom - REACH - h) };
       }
       setMoving(now);
     };
@@ -297,7 +332,7 @@ function FloatingDevice({ active, device, corner, width, at, offset, area, room,
       removeEventListener("pointermove", onMove);
       removeEventListener("pointerup", onUp);
       setMoving(null);
-      const middle = { x: now.x - room.left + now.w / 2, y: now.y - room.top + (box.current?.offsetHeight ?? height(now.w)) / 2 };
+      const middle = { x: now.x - room.left + now.w / 2, y: now.y - room.top + (bar + now.w * k) / 2 };
       const next = `${middle.y < room.height / 2 ? "t" : "b"}${middle.x < room.width / 2 ? "l" : "r"}` as Corner;
       placePip(device, next, now.w, now);
     };
@@ -305,25 +340,23 @@ function FloatingDevice({ active, device, corner, width, at, offset, area, room,
     addEventListener("pointerup", onUp);
   }
 
-  // The height is the frame's own, from the device's shape.
+  // The height is the bar's and the frame's own, from the device's shape.
   // Placed by theme.css's device-pip, which also keeps it no taller than the chat, GAP clear of its edges.
   const free = moving ?? (fit && { ...fit, w: width });
   const place = free ? { "data-left": free.x, "data-top": free.y, "data-width": free.w } : { [`data-${left ? "left" : "right"}`]: GAP, [`data-${top ? "top" : "bottom"}`]: GAP + offset, "data-width": width };
   return (
+    // Never part of the window's drag band, which Electron keeps over whatever is stacked on it (theme.css [D716]).
     <div
       ref={box}
       data-slot="device-pip"
       {...place}
-      className={cx("device-pip pointer-events-auto flex flex-col", free ? "fixed" : "absolute", moving && !moving.edge && "cursor-grabbing")}
+      onPointerDown={(event) => start(event)}
+      className={cx("device-pip app-no-drag pointer-events-auto flex flex-col", free ? "fixed" : "absolute", moving && !moving.handle && "cursor-grabbing")}
     >
-      <DeviceView id={device} place="pip" active={active} grip={{ onPointerDown: (event) => start(event) }} />
-      {(["left", "right"] as const).map((edge) => (
-        <div
-          key={edge}
-          aria-hidden
-          onPointerDown={(event) => start(event, edge)}
-          className={cx("absolute inset-y-0 z-20 w-1.5 cursor-ew-resize hover:bg-primary", edge === "left" ? "start-0" : "end-0", moving?.edge === edge && "bg-primary")}
-        />
+      <DeviceView id={device} place="pip" active={active} />
+      {/* No line or colour: only the cursor says it resizes. */}
+      {HANDLES.map((handle) => (
+        <div key={handle.className} aria-hidden onPointerDown={(event) => start(event, handle)} className={cx("absolute z-20", handle.className)} />
       ))}
     </div>
   );

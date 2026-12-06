@@ -43,9 +43,13 @@ export type SimPush = { sim: string } & (
   /** The screen's own size, to a view that joined its device's stream while it started (D127). */
   | { ev: "full"; full: { w: number; h: number } }
 );
-/** Touches are 0–1 of the screen; a key is `KeyboardEvent.key` and its held modifiers. `paused: false` is Continue. */
+export type Edge = "top" | "left" | "bottom" | "right";
+/**
+ * Touches are 0–1 of the screen, `edge` the unturned screen's system edge a stroke started from (iOS: from the bottom
+ * one a drag goes home); a key is `KeyboardEvent.key` and its held modifiers. `paused: false` is Continue.
+ */
 export type SimInput =
-  | { press: { phase: "down" | "move" | "up"; x: number; y: number } }
+  | { press: { phase: "down" | "move" | "up"; x: number; y: number; edge?: Edge } }
   | { key: { key: string; mods: ("shift" | "ctrl" | "alt" | "meta")[] } }
   | { button: "home" | "back" | "rotate" }
   | { paused: false }

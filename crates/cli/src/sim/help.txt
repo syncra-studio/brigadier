@@ -11,7 +11,7 @@ brigadier sim: iOS Simulators (on a Mac) and Android emulators, for building and
   brigadier sim tap <ref|x,y> [--expect "<words>"]
   brigadier sim type [<ref>] "<text>"         into the field <ref> (tapped first), else the focused one
   brigadier sim key <return|escape|delete|tab|up|down|left|right|home|back|cmd+a…>   (back: Android)
-  brigadier sim swipe <up|down|left|right|x1,y1,x2,y2> [--ms 300]   the finger's way: up scrolls down
+  brigadier sim swipe <up|down|left|right|x1,y1,x2,y2> [--ms 300]   the finger's way: up scrolls down; --edge bottom|left|right|top starts at that system edge (iOS: bottom goes home)
   brigadier sim run '<step>' '<step>' …        1–32 tap, type, key, swipe, open, launch, alert or wait steps; checked one by one, one diff at the end
   brigadier sim screenshot                    only when you need to see it; its file's path comes back
   brigadier sim logs [--app <bundle id|package>] [--errors] [--grep "<words>"] [--last 2m]

@@ -1,6 +1,8 @@
 /** A device view's picture: how it's drawn, and the last one handed between its views in a window. */
 import { useCallback, useRef, useState, type RefObject } from "react";
 
+import type { Edge } from "../../../shared/device";
+
 export type Picture = VideoFrame | ImageBitmap;
 
 /** `avc1.PPCCLL` from the key frame's SPS (NAL type 7): its profile, constraints and level bytes. */
@@ -19,6 +21,22 @@ export function placed(canvas: HTMLCanvasElement) {
   const scale = Math.min(box.width / canvas.width, box.height / canvas.height);
   const [width, height] = [canvas.width * scale, canvas.height * scale];
   return { left: box.left + (box.width - width) / 2, top: box.top + (box.height - height) / 2, width, height, box };
+}
+
+/** An image already turned by `rot` quarter turns (the emulator's SkinRotation): where a point on it is unturned. */
+export function unturn(u: number, v: number, rot: number): [number, number] {
+  return rot === 1 ? [1 - v, u] : rot === 2 ? [1 - u, 1 - v] : rot === 3 ? [v, 1 - u] : [u, v];
+}
+
+/**
+ * The system edge a press at `u`, `v` of the screen as shown starts from: the home indicator's band at the bottom,
+ * a sliver at each side; as the unturned screen's edge, which is the one the device takes. None elsewhere.
+ */
+export function edgeOf(u: number, v: number, rot: number): Edge | undefined {
+  const side = v >= 0.96 ? [0.5, 1] : u <= 0.02 ? [0, 0.5] : u >= 0.98 ? [1, 0.5] : undefined;
+  if (!side) return undefined;
+  const [x, y] = unturn(side[0]!, side[1]!, rot);
+  return y === 0 ? "top" : y === 1 ? "bottom" : x === 0 ? "left" : "right";
 }
 
 // A view's last frame, handed to its device's next view in this window, so a move to another place shows it at once, not

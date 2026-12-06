@@ -101,7 +101,7 @@ pub(super) fn act(
                 })
                 .collect();
             call(
-                json!({"op": "touch", "udid": u, "points": path, "ms": ms, "screen": [before.size.0, before.size.1]}),
+                json!({"op": "touch", "udid": u, "points": path, "ms": ms, "edge": w.get("--edge"), "screen": [before.size.0, before.size.1]}),
             )?;
             (format!("swiped {arg}"), None)
         }

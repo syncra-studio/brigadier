@@ -92,7 +92,7 @@ export function DeviceFrame({ shape, ios, landscape, live, width, className, chi
                 />
               </>
             )}
-            <div className="device-at device-size device-corners absolute overflow-hidden bg-surface-under" {...at(screen.left, screen.top, screen.width, screen.height)} {...corners(shape.radii)}>
+            <div data-screen className="device-at device-size device-corners absolute overflow-hidden bg-surface-under" {...at(screen.left, screen.top, screen.width, screen.height)} {...corners(shape.radii)}>
               {landscape ? (
                 <div className="device-size absolute top-1/2 left-1/2 flex -translate-x-1/2 -translate-y-1/2 rotate-90" data-width={screen.height} data-height={screen.width}>
                   {children}

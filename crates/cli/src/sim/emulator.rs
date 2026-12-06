@@ -25,6 +25,7 @@ const NO_GPU: &str = "The host GPU couldn't start the emulator's renderer.";
 /// Starts `avd` headless and waits until Android has booted; its serial. On the host GPU, else in
 /// software where it has none to give, as in WSL: the software renderer costs cores.
 pub(super) fn boot(data: &Path, avd: &str) -> Result<String, BootError> {
+    super::sdk::main_keys(avd);
     match start(data, avd, "host") {
         Err(e) if e.reason == NO_GPU => start(data, avd, "swiftshader_indirect"),
         done => done,

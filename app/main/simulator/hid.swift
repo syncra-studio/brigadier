@@ -118,11 +118,18 @@ final class HID {
     Thread.sleep(forTimeInterval: 0.08)
   }
 
+  /// The system edge a stroke starts from, carried on each of its contacts (idb's SimulatorHIDTypes.swift): from
+  /// `bottom` a drag goes home, or held before the lift opens the app switcher. The flag decides, not the position,
+  /// and it is the unrotated panel's edge.
+  static func edge(_ name: String?) -> UInt64 {
+    ["top": 1, "left": 2, "bottom": 3, "right": 4][name ?? ""] ?? 0
+  }
+
   /// One finger along `points` (screen points) over `ms`: a single point is a tap.
-  func touch(_ points: [[Double]], ms: Double, screen: (width: Double, height: Double, scale: Double)) throws {
+  func touch(_ points: [[Double]], ms: Double, edge: String? = nil, screen: (width: Double, height: Double, scale: Double)) throws {
     func event(_ p: [Double], _ type: UInt64) throws {
       let ratio = ["x": p[0] * screen.scale / screen.width, "y": p[1] * screen.scale / screen.height]
-      try send("IndigoDigitizerEvent", ["pointOne": ratio, "eventType": type, "edge": UInt64(0), "target": UInt64(0)])
+      try send("IndigoDigitizerEvent", ["pointOne": ratio, "eventType": type, "edge": HID.edge(edge), "target": UInt64(0)])
     }
     let path = points.count == 1 ? [points[0], points[0]] : points
     let gap = max(ms, 16) / 1000 / Double(path.count - 1)
@@ -137,9 +144,9 @@ final class HID {
   }
 
   /// One phase of the owner's live touch, at 0–1 of the screen: sent at once, never waited on.
-  func press(_ phase: String, x: Double, y: Double) throws {
+  func press(_ phase: String, x: Double, y: Double, edge: String? = nil) throws {
     let type: UInt64 = phase == "down" ? 0 : phase == "up" ? 2 : 1
-    try send("IndigoDigitizerEvent", ["pointOne": ["x": x, "y": y], "eventType": type, "edge": UInt64(0), "target": UInt64(0)])
+    try send("IndigoDigitizerEvent", ["pointOne": ["x": x, "y": y], "eventType": type, "edge": HID.edge(edge), "target": UInt64(0)])
   }
 
   /// Each stroke's modifiers down, its key down and up, the modifiers up.

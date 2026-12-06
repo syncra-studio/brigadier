@@ -8,7 +8,7 @@ import { ask, simHandlers, useDaemon } from "../daemon";
 import { Phone } from "../icons";
 import { run } from "../onboarding/api";
 import { DEVICE_WORDS as W, type Control, type DeviceState, type LogLine, type Platform, type SimInput, type SimPush } from "../../../shared/device";
-import { codecOf, handed, placed, sizeOf, take, usePainter, type Picture } from "./picture";
+import { codecOf, edgeOf, handed, placed, sizeOf, take, unturn, usePainter, type Picture } from "./picture";
 import type { Shape } from "./frame";
 import { captured } from "./capture";
 import { useDevicePoint } from "./point";
@@ -25,11 +25,6 @@ import { around, closeTab, setHolder, swap, toMain, toPanel, toPip, toWindow, us
 
 const MODIFIERS = new Set(["Shift", "Control", "Alt", "Meta", "CapsLock", "Fn", "Dead", "Process", "Unidentified"]);
 const LOG_CAP = 500;
-
-/** An image already turned by `rot` quarter turns (the emulator's SkinRotation): where a point on it is unturned. */
-function unturn(u: number, v: number, rot: number): [number, number] {
-  return rot === 1 ? [1 - v, u] : rot === 2 ? [1 - u, 1 - v] : rot === 3 ? [v, 1 - u] : [u, v];
-}
 
 const STEPS = [0.25, 0.33, 0.5, 0.67, 0.75, 1, 1.25, 1.5, 2, 3];
 /**
@@ -58,7 +53,7 @@ const failed = (cause: unknown) => showToast(String(cause instanceof Error ? cau
  * A device, live. In a main-area tab (`place` "tab") it's the session's device, as S.4's (D56); elsewhere it's `id`,
  * in the current project, whoever holds it (D52). `active` false (a hidden tab, a closed panel) stops the stream.
  */
-export function DeviceView({ owner, id, place = "tab", active = true, grip, onExpand }: { owner?: string; id?: string; place?: Place; active?: boolean; grip?: Parameters<typeof DeviceTab>[0]["grip"]; onExpand?: () => void }) {
+export function DeviceView({ owner, id, place = "tab", active = true, onExpand }: { owner?: string; id?: string; place?: Place; active?: boolean; onExpand?: () => void }) {
   const { daemon, rows } = useDaemon();
   const { views, project } = useViews();
   const shownPage = useShown();
@@ -195,10 +190,14 @@ export function DeviceView({ owner, id, place = "tab", active = true, grip, onEx
     let askedKey = false;
     let skipping = false;
     let pngs = 0;
-    const show = (picture: Picture) => {
+    // Each frame's turns, by its timestamp, till it's decoded: the picture and how it's turned show together, so a
+    // press meanwhile never maps through the next frame's turn.
+    const turns = new Map<number, [number, number]>();
+    const show = (picture: Picture, [rot, turn]: [number, number]) => {
       const { w: pw, h: ph } = sizeOf(picture);
       setSize((was) => (was?.w === pw && was.h === ph ? was : { w: pw, h: ph }));
-      setLandscape(pw > ph !== (shown.current.turn % 2 === 1));
+      setLandscape(pw > ph !== (turn % 2 === 1));
+      [shown.current.rot, shown.current.turn] = [rot, turn];
       put(picture);
     };
     const keyframe = () => {
@@ -212,7 +211,7 @@ export function DeviceView({ owner, id, place = "tab", active = true, grip, onEx
       if (codec && `${codec} ${push.w}x${push.h}` !== configured) {
         if (decoder && decoder.state !== "closed") decoder.close();
         decoder = new VideoDecoder({
-          output: show,
+          output: (frame) => (show(frame, turns.get(frame.timestamp) ?? [shown.current.rot, shown.current.turn]), turns.forEach((_, at) => at <= frame.timestamp && turns.delete(at))),
           // A lost place starts again from the next key frame.
           error: () => ((configured = ""), (askedKey = false), keyframe()),
         });
@@ -223,17 +222,19 @@ export function DeviceView({ owner, id, place = "tab", active = true, grip, onEx
       if (!decoder || decoder.state !== "configured") return keyframe();
       // A decoder falling behind skips to the next key frame rather than showing ever later frames (Orca caps at 8).
       if (!push.key && (skipping || decoder.decodeQueueSize > 3)) return ((skipping = true), keyframe());
-      decoder.decode(new EncodedVideoChunk({ type: push.key ? "key" : "delta", timestamp: Math.round(performance.now() * 1000), data }));
+      const timestamp = Math.round(performance.now() * 1000);
+      turns.set(timestamp, [push.rot ?? push.turn ?? 0, push.turn ?? 0]);
+      decoder.decode(new EncodedVideoChunk({ type: push.key ? "key" : "delta", timestamp, data }));
     };
     const handler = (frame: Record<string, any>) => {
       if (frame.sim !== mine) return;
       const push = frame as SimPush;
       if (push.ev === "frame") {
-        [shown.current.rot, shown.current.turn] = [push.rot ?? push.turn ?? 0, push.turn ?? 0];
         if (push.codec === "h264") return h264(push);
         // The newest PNG only: one still decoding when a newer lands is dropped.
         const n = ++pngs;
-        void createImageBitmap(new Blob([Uint8Array.fromBase64(push.data)], { type: "image/png" })).then((bitmap) => (n === pngs && mine ? show(bitmap) : bitmap.close()));
+        const at: [number, number] = [push.rot ?? push.turn ?? 0, push.turn ?? 0];
+        void createImageBitmap(new Blob([Uint8Array.fromBase64(push.data)], { type: "image/png" })).then((bitmap) => (n === pngs && mine ? show(bitmap, at) : bitmap.close()));
       } else if (push.ev === "state") {
         // Live with no driver, from the watch itself: nobody holds it, whatever the last list said.
         setState(push.state), setTold(true), push.state.kind === "live" && !push.state.driver && setHolder(device.id, null);
@@ -297,11 +298,15 @@ export function DeviceView({ owner, id, place = "tab", active = true, grip, onEx
     mark.animate([{ transform: "scale(0.4)", opacity: 0.9 }, { transform: "scale(1.3)", opacity: 0 }], { duration: 320, easing: "ease-out" }).finished.finally(() => mark.remove());
   }
 
+  // The stroke's edge and turn, picked at its press and kept to its lift.
+  const stroke = useRef<{ edge?: ReturnType<typeof edgeOf>; rot: number }>({ rot: 0 });
   function press(phase: "down" | "move" | "up", event: PointerEvent<HTMLCanvasElement>) {
     const at = placed(event.currentTarget);
     const clamp = (n: number) => Math.min(1, Math.max(0, n));
-    const [x, y] = unturn(clamp((event.clientX - at.left) / at.width), clamp((event.clientY - at.top) / at.height), shown.current.rot);
-    send({ press: { phase, x, y } });
+    const [u, v] = [clamp((event.clientX - at.left) / at.width), clamp((event.clientY - at.top) / at.height)];
+    if (phase === "down") stroke.current = { rot: shown.current.rot, edge: device?.platform === "ios" ? edgeOf(u, v, shown.current.rot) : undefined };
+    const [x, y] = unturn(u, v, stroke.current.rot);
+    send({ press: { phase, x, y, ...(stroke.current.edge && { edge: stroke.current.edge }) } });
   }
 
   function key(event: KeyboardEvent<HTMLCanvasElement>) {
@@ -415,7 +420,6 @@ export function DeviceView({ owner, id, place = "tab", active = true, grip, onEx
       zoom={zoom}
       physical={physical}
       flags={{ ...flags, recording: device.recording ?? null }}
-      grip={grip}
       point={point.available ? point : undefined}
       screen={
         <div className="device-screen relative h-full w-full">
@@ -432,7 +436,8 @@ export function DeviceView({ owner, id, place = "tab", active = true, grip, onEx
             onPointerDown={(event) => {
               if (event.button !== 0) return;
               event.currentTarget.setPointerCapture(event.pointerId);
-              event.currentTarget.focus();
+              // Not scrolled into view: a zoomed screen taller than its view would move under the press it maps.
+              event.currentTarget.focus({ preventScroll: true });
               press("down", event);
             }}
             onPointerMove={(event) => event.currentTarget.hasPointerCapture(event.pointerId) && press("move", event)}

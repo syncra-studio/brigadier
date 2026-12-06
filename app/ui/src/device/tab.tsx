@@ -1,4 +1,4 @@
-import type { HTMLAttributes, KeyboardEvent, ReactNode } from "react";
+import type { KeyboardEvent, ReactNode } from "react";
 
 import { Button } from "../components/button";
 import { cx } from "../components/cx";
@@ -67,7 +67,7 @@ const EDIT: Record<"undo" | "redo" | "cut" | "copy" | "selectAll", [string, Mod[
 /**
  * A device card: one iOS Simulator or Android emulator, its screen in a device frame (simulator.md "The tab", D65).
  * Its header holds the picker and where it can go; then who holds it, the Edit, Device and View menus with zoom, the
- * phone, and a floating pill: Back (Android), Home, Rotate, Screenshot, Record. A PiP shows the phone alone, its header
+ * phone, and a floating pill: Back (Android), Home, Rotate, Screenshot, Record. A PiP shows the phone with a bar above it
  * on hover; a window has its own header (D67). live.tsx puts the helper's frames on a canvas where `screen` is.
  */
 export function DeviceTab({
@@ -86,7 +86,6 @@ export function DeviceTab({
   zoom = "fit",
   physical,
   flags = FLAGS,
-  grip,
   point,
   on = {},
 }: {
@@ -110,8 +109,6 @@ export function DeviceTab({
   /** The phone's width at physical size, in CSS pixels, once a frame came. */
   physical?: number;
   flags?: Flags;
-  /** The header's drag handle: the panel's tab drags, a PiP moves. */
-  grip?: HTMLAttributes<HTMLElement>;
   point?: { pointing: boolean; count: number; toggle: () => void; stop: () => void };
   on?: DeviceActions;
 }) {
@@ -155,14 +152,13 @@ export function DeviceTab({
 
   if (place === "pip") {
     return (
-      <div data-pane="device" data-place="pip" tabIndex={-1} onKeyDown={keys} className="group/pip relative flex min-h-0 flex-1 flex-col outline-none">
-        {/* A glass pill over the island's place, the clock and icons either side left clear; it drags the PiP (D100). */}
+      <div data-pane="device" data-place="pip" tabIndex={-1} onKeyDown={keys} className="group/pip relative flex min-h-0 flex-1 flex-col gap-1 outline-none">
+        {/* Its bar, above the phone and off its screen, shown on hover or focus; it and the bezel drag the PiP (places.tsx). */}
         <div
-          {...grip}
           data-grip
-          className="absolute inset-x-3 top-2 z-10 mx-auto flex h-8 w-fit min-w-0 cursor-grab items-center gap-0.5 rounded-full bg-menu ps-2 pe-0.5 text-foreground shadow-overlay backdrop-blur-popover opacity-0 transition-opacity group-hover/pip:opacity-100 group-focus-within/pip:opacity-100"
+          className="flex h-8 shrink-0 cursor-grab items-center gap-0.5 rounded-full bg-menu ps-2 pe-0.5 text-foreground shadow-overlay backdrop-blur-popover opacity-0 transition-opacity group-hover/pip:opacity-100 group-focus-within/pip:opacity-100"
         >
-          {/* Its handle, so the pill reads as what moves it (D121). */}
+          {/* Its handle, so the bar reads as what moves it (D121). */}
           <DragDots className="h-3.5 w-2.5 shrink-0 text-muted-foreground" />
           {driven && <AgentCursor />}
           <span className="min-w-0 flex-1 truncate ps-1 text-xs font-medium">{device.name}</span>
@@ -172,7 +168,7 @@ export function DeviceTab({
           </Icon>
         </div>
         {driven && (
-          <span className="pointer-events-none absolute start-2 top-2 z-10 transition-opacity group-hover/pip:opacity-0 group-focus-within/pip:opacity-0">
+          <span className="pointer-events-none absolute start-2 top-0 flex h-8 items-center transition-opacity group-hover/pip:opacity-0 group-focus-within/pip:opacity-0">
             <AgentCursor />
           </span>
         )}

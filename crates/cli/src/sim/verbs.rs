@@ -15,8 +15,8 @@ use std::time::Duration;
 mod batch;
 
 /// Flags that take a value.
-const VALUED: [&str; 8] = [
-    "--device", "--expect", "--last", "--app", "--grep", "--ms", "--for", "--query",
+const VALUED: [&str; 9] = [
+    "--device", "--expect", "--last", "--app", "--grep", "--ms", "--for", "--query", "--edge",
 ];
 /// Verbs that change the device: they hold it, and at Ask they ask once a turn.
 const ACTS: [&str; 15] = [

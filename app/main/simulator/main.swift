@@ -94,7 +94,7 @@ func handle(_ req: [String: Any]) throws -> [String: Any] {
     guard posted else { throw Failure(words: "Slow animations didn't change: \(error?.localizedDescription ?? "no reason given").") }
     return [:]
   case "press":
-    try HID.connection(device).press(req["phase"] as? String ?? "", x: req["x"] as? Double ?? 0, y: req["y"] as? Double ?? 0)
+    try HID.connection(device).press(req["phase"] as? String ?? "", x: req["x"] as? Double ?? 0, y: req["y"] as? Double ?? 0, edge: req["edge"] as? String)
     return [:]
   case "key":
     // The owner's key: a character types as itself, a named key with its modifiers as a combo.
@@ -114,7 +114,7 @@ func handle(_ req: [String: Any]) throws -> [String: Any] {
     guard let points = req["points"] as? [[Double]], !points.isEmpty, points.allSatisfy({ $0.count == 2 }) else {
       throw Failure(words: "No points to touch.")
     }
-    try HID.connection(device).touch(points, ms: req["ms"] as? Double ?? 60, screen: Sim.screen(device))
+    try HID.connection(device).touch(points, ms: req["ms"] as? Double ?? 60, edge: req["edge"] as? String, screen: Sim.screen(device))
     return [:]
   case "keys":
     let hid = try HID.connection(device)
