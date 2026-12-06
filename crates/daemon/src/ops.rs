@@ -291,7 +291,9 @@ pub(super) fn serve(
                     let device = req["device"].as_str().unwrap_or("");
                     let op = req["op"].as_str().unwrap_or("");
                     let allowed = match op {
-                        "sim_control" | "sim_shape" | "sim_elements" => owners::check(&data, project, device),
+                        "sim_control" | "sim_shape" | "sim_elements" => {
+                            owners::check(&data, project, device)
+                        }
                         _ => Ok(()),
                     };
                     let mut reply = match (allowed, op) {
@@ -301,7 +303,9 @@ pub(super) fn serve(
                         (_, "sim_control") => control::control(&data, &req),
                         (_, "sim_create") => control::create(&data, &req),
                         (_, "sim_shape") => shape::shape(&data, device),
-                        (_, "sim_elements") => pointing(&data, device, req["turn"].as_u64().unwrap_or(0)),
+                        (_, "sim_elements") => {
+                            pointing(&data, device, req["turn"].as_u64().unwrap_or(0))
+                        }
                         _ => live::devices(&data, project),
                     };
                     reply["re"] = re;
