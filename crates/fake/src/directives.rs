@@ -342,6 +342,12 @@ impl Agent {
                 limit(if n > 0 { n } else { 60 });
                 return false;
             }
+            // `bare429`: a limit its CLI gives no time for [D74, D182].
+            "bare429" if limited() => {
+                emit(json!({"t": "error", "code": 429, "message": "rate limited"}));
+                emit(json!({"t": "done", "ok": false}));
+                return false;
+            }
             "auth" => {
                 emit(json!({"t": "error", "code": 401, "message": "login expired"}));
                 emit(json!({"t": "done", "ok": false}));
