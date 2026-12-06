@@ -176,9 +176,9 @@ pub(crate) fn merges(
 /// The paths `wids`' own commits brought into session `id`'s branch, where they landed: a restore
 /// takes them back as the agent's, even where they landed between turns after the first of them
 /// to change one started. Only workers' own commits, by their reflogs, never what they rebased
-/// onto or merged in; only a path no other commit changed since that first one started, and one
-/// the checkout still has as the newest of their commits on the branch left it, so an edit of the
-/// user's stays theirs.
+/// onto or merged in; only a path no other commit, nor a merge by an edit of its own, changed
+/// since that first one started, and one the checkout still has as the newest of their commits on
+/// the branch left it, so an edit of the user's stays theirs.
 pub(crate) fn merged(data: &Path, id: &str, wids: &[String]) -> Landed {
     let dir = core::session_dir(data, id);
     let Ok(cwd) = core::load(data, id).map(|s| s.cwd) else {
@@ -190,9 +190,11 @@ pub(crate) fn merged(data: &Path, id: &str, wids: &[String]) -> Landed {
             .map(String::from)
             .collect()
     };
+    // What commit `c` changed; of a merge, what it changed itself, as no side had it.
     let changed = |c: &str| {
         let args = [
             "diff-tree",
+            "-c",
             "--no-commit-id",
             "--name-only",
             "--no-renames",
@@ -244,14 +246,7 @@ pub(crate) fn merged(data: &Path, id: &str, wids: &[String]) -> Landed {
     }
     for (first, paths) in &groups {
         let range = format!("{}..HEAD", base[first]);
-        let mut args = vec![
-            "rev-list",
-            "--topo-order",
-            "--no-merges",
-            "--full-history",
-            &range,
-            "--",
-        ];
+        let mut args = vec!["rev-list", "--topo-order", "--full-history", &range, "--"];
         args.extend(paths.iter().map(|p| p.as_str()));
         let since = git(&cwd, &args).unwrap_or_default();
         for c in since.lines() {
@@ -259,7 +254,7 @@ pub(crate) fn merged(data: &Path, id: &str, wids: &[String]) -> Landed {
                 Some(changed) => (changed.iter())
                     .filter(|p| paths.contains(p))
                     .for_each(|p| _ = newest.entry(p.clone()).or_insert_with(|| c.to_string())),
-                None => other.extend(changed(c)),
+                None => other.extend(changed(c).into_iter().filter(|p| paths.contains(&p))),
             }
         }
     }
