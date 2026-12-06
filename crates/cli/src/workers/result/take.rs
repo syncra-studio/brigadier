@@ -215,9 +215,10 @@ pub fn carry_cut(data: &Path, wid: &str, f: &Fold, turn: &str, cid: &str) -> std
 }
 
 /// A switch of `wid` at its fix turn's limit hands over to the message sent since (`fix`), or
-/// carries the fix turn on (none): marked, under the queue lock a parent's message is added in.
+/// carries the fix turn on (none): marked once its fence found the log as read, by a caller holding
+/// the queue lock a parent's message is added in.
 pub fn handing(data: &Path, wid: &str, fix: Option<&str>) -> std::io::Result<()> {
-    relink(data, wid, |l| {
+    relinked(data, wid, |l| {
         let was = l.review["handed"].as_str() == fix;
         l.review["handed"] = fix.into();
         !was
@@ -251,8 +252,13 @@ pub(super) fn handed(data: &Path, wid: &str, l: &Link, f: &Fold) -> std::io::Res
 
 /// Changes `wid`'s link under its queue lock, as a parent's message adds its report there.
 fn relink(data: &Path, wid: &str, f: impl FnOnce(&mut Link) -> bool) -> std::io::Result<()> {
+    let _lock = queue::hold(&core::session_dir(data, wid))?.0;
+    relinked(data, wid, f)
+}
+
+/// The same, for a caller that holds the lock.
+fn relinked(data: &Path, wid: &str, f: impl FnOnce(&mut Link) -> bool) -> std::io::Result<()> {
     let dir = core::session_dir(data, wid);
-    let _lock = queue::hold(&dir)?.0;
     let Some(mut l) = link(data, wid) else {
         return Ok(());
     };
