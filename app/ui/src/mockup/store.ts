@@ -46,14 +46,24 @@ export const useGone = (wid: string): boolean => useSyncExternalStore(subscribe,
 /** Every mockup the open thread shows, by worker: the worker chips word theirs as the tab does. */
 export const useMockups = (): ReadonlyMap<string, Mockup> => useSyncExternalStore(subscribe, () => mockups);
 
-/** The browser tabs that are mockups' Review sub-tabs, never the strip's: their reviewers' and the pages Rust kept as
- *  theirs. Gives the mockup's worker, else null. */
-export function useInMockup(): (tab: { id: string; kind: string; driver?: string }) => string | null {
+type BrowserLike = { id: string; kind: string; driver?: string };
+
+/** The browser tabs of `tabs` that are mockups' Review sub-tabs, never the strip's: the pages Rust kept as theirs, and
+ *  every tab of their reviewer or of the agent working their page, a verifier too [D38]. Gives the mockup's worker, else null. */
+export function useInMockup(tabs: readonly BrowserLike[]): (tab: BrowserLike) => string | null {
   const all = useMockups();
   return useMemo(() => {
     const of = [...all.values()];
-    return (tab) => (tab.kind === "browser" && of.find((m) => m.review?.page?.id === tab.id || (Boolean(m.review?.by) && m.review?.by === tab.driver))?.worker) || null;
-  }, [all]);
+    const drivers = new Map<string, string>();
+    for (const m of of) {
+      if (!m.worker || !m.review) continue;
+      if (m.review.by) drivers.set(m.review.by, m.worker);
+      const page = m.review.page;
+      const driver = page?.driver === "agent" ? tabs.find((each) => each.id === page.id)?.driver : undefined;
+      if (driver) drivers.set(driver, m.worker);
+    }
+    return (tab) => (tab.kind !== "browser" ? null : (of.find((m) => m.review?.page?.id === tab.id)?.worker ?? (tab.driver && drivers.get(tab.driver))) || null);
+  }, [all, tabs]);
 }
 
 /** The mockup whose Review sub-tab comes to the front next, by worker: its reviewer showed or asked on its page. */

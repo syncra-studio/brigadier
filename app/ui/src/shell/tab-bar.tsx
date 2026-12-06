@@ -151,7 +151,7 @@ export function TabBar({ owner, row, offline, title }: { owner: string; row?: Se
   const kept = useTabs(owner);
   // A mockup reviewer's tab is its Review sub-tab's, not the strip's [mockup-rebuild D23].
   // shortcut: ⌘-numbers and drags count Rust's whole list; a hidden tab sits at its group's end, so fix if one lands mid-strip.
-  const inMockup = useInMockup();
+  const inMockup = useInMockup(kept.tabs);
   const now = useMemo(() => ({ ...kept, tabs: kept.tabs.filter((tab) => !inMockup(tab)) }), [kept, inMockup]);
   const { tabs, active } = now;
   useTabsFromRust(owner);
