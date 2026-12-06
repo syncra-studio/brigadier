@@ -41,9 +41,8 @@ import { takeWarm } from "./warm";
 export type HomeDraft = {
   /** The project this is the draft of; null: Chats', a chat in no project [D388]. */
   project: string | null;
-  workIn: WorkIn;
-  /** The base branch or existing worktree picked here, for that project only. */
-  spot?: { project: string; base?: string; worktree?: string };
+  /** The base branch picked here, for that project only; where it works is the project's own (`work_in`). */
+  spot?: { project: string; base?: string };
   /** A model picked here; null: the project's last one. */
   model: ModelChoice | null;
   /** An explicit pick applies to this draft, before the project's default. */
@@ -56,14 +55,14 @@ export type HomeDraft = {
   overnight?: boolean;
   /** Bumped to put the cursor in the field. */
   focus: number;
-  /** A chat's "New chat in this worktree": this draft only works in that worktree, the remembered `workIn` untouched [D152]. */
+  /** A chat's "New chat in this worktree": this draft only works in that worktree, the project's saved place untouched [D152]. */
   once?: { project: string; worktree: string; name: string };
   /** A PR's review chat not started yet, on the Pull Requests page: its ref [D162]. */
   review?: string;
 };
 // The project of the draft last open, "" for Chats', so a relaunch opens it again; never set: nothing yet, or an older build's.
 const LAST = "home.project";
-const FRESH: HomeDraft = { project: null, workIn: "worktree", model: null, focus: 0 };
+const FRESH: HomeDraft = { project: null, model: null, focus: 0 };
 /** Review chats' draft and tabs, one for every PR not yet asked about; in no project [D162]. */
 const REVIEW_DRAFT = `${HOME_DRAFT}:review`;
 /** Where a draft's words and tabs are kept: each project has one, and Chats one. */

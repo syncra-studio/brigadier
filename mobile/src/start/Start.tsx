@@ -34,6 +34,7 @@ import { NoticeRow, useDown, useNotices } from "../compose/Live";
 import type { Mac } from "../../modules/link";
 import type { Status } from "../macs/Macs";
 import { HOME_WORDS } from "../../../app/shared/words";
+import { savedWorkIn, type WorkIn, WORK_IN_WORDS, workInChange } from "../../../app/shared/projects";
 import { Link, lostReply, st as cs, Tile } from "../compose/parts";
 import { spliceAt, useMic } from "../compose/Mic";
 import { filled, Pill } from "../compose/Pill";
@@ -213,14 +214,21 @@ export function Start({ project, folder, name, onStarted, onProject, paired, onC
   }, [connected]);
   const listed = repo ? baseBranches(repo) : [];
   // Work in, as the desktop's pill: a new worktree off a base, the project's checkout, or one of its worktrees.
-  const [workIn, setWorkIn] = useState<"worktree" | "local" | "existing">("worktree");
-  const [worktree, setWorktree] = useState<string | null>(null);
-  const WORK_IN = ["New worktree", "Local checkout", "Existing worktree"] as const;
+  // The project's saved one first (an existing worktree that's gone: a new one); a pick here is saved as its own.
+  const [picked, setPicked] = useState<{ workIn: WorkIn; worktree: string | null } | null>(null);
+  const { workIn, worktree } = picked ?? savedWorkIn(projects.find((each) => each.id === project), repo?.worktrees);
+  const savePlace = (next: WorkIn, path?: string) => {
+    setPicked({ workIn: next, worktree: path ?? worktree });
+    const { arg } = workInChange(next, path);
+    if (project) void run(["projects", "set", project, "--work-in", arg]).then((reply) => !reply.ok && setError(`Couldn't save where this project's chats work: ${failure(reply)}`));
+  };
+  const PLACES = Object.keys(WORK_IN_WORDS) as WorkIn[];
+  const WORK_IN = PLACES.map((each) => WORK_IN_WORDS[each]);
   const pickWorkIn = () =>
-    picker({ title: "Work in", options: WORK_IN, selected: ["worktree", "local", "existing"].indexOf(workIn) }).then((at) => at !== null && setWorkIn((["worktree", "local", "existing"] as const)[at]!));
+    picker({ title: "Work in", options: WORK_IN, selected: PLACES.indexOf(workIn) }).then((at) => at !== null && savePlace(PLACES[at]!));
   const others = (repo?.worktrees ?? []).filter((each) => each.path !== repo?.worktrees[0]?.path);
   const pickWorktree = () =>
-    picker({ title: "Worktree", options: others.map((each) => each.branch ?? each.path.split("/").pop()!), selected: others.findIndex((each) => each.path === worktree), Icon: Branch }).then((at) => at !== null && others[at] && setWorktree(others[at].path));
+    picker({ title: "Worktree", options: others.map((each) => each.branch ?? each.path.split("/").pop()!), selected: others.findIndex((each) => each.path === worktree), Icon: Branch }).then((at) => at !== null && others[at] && savePlace("existing", others[at].path));
   // The agent's levels for the model, the one a start there runs at, and held; a pick only goes when it differs.
   const levels = agent?.levels ? models.levelsOf(agent.levels, agent.provider, choice?.model, groups) : [];
   const [level, setLevel] = useState<PermissionLevel | null>(null);
@@ -367,8 +375,8 @@ export function Start({ project, folder, name, onStarted, onProject, paired, onC
               <Text style={st.pillText} numberOfLines={1}>{name || (folder ? folder.split("/").pop() : "Choose project")}</Text>
             </Pill>
             {project ? (
-              <Pill label={`Work in: ${WORK_IN[["worktree", "local", "existing"].indexOf(workIn)]}`} onPress={pickWorkIn} style={{ maxWidth: space(60) }}>
-                <Text style={st.pillText} numberOfLines={1}>{WORK_IN[["worktree", "local", "existing"].indexOf(workIn)]}</Text>
+              <Pill label={`Work in: ${WORK_IN_WORDS[workIn]}`} onPress={pickWorkIn} style={{ maxWidth: space(60) }}>
+                <Text style={st.pillText} numberOfLines={1}>{WORK_IN_WORDS[workIn]}</Text>
               </Pill>
             ) : null}
             <View style={!repo && { display: project ? "flex" : "none", opacity: 0 }} pointerEvents={repo ? "auto" : "none"}>

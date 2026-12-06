@@ -12,7 +12,8 @@ import { SetupRow, launching } from "../components/thread/setup";
 import { WorkHeader, WorkingLine } from "../components/thread/work";
 import { threadSource, useDaemon } from "../daemon";
 import { errorText, run, useAgents, useProfile } from "../onboarding/api";
-import { useProjects } from "../projects/projects";
+import { setProject, useProjects } from "../projects/projects";
+import { savedWorkIn, type WorkIn, workInChange } from "../../../shared/projects";
 import { showToast } from "../components/toast";
 import { openAddProject } from "../projects/store";
 import { daemonRun } from "../session/composer";
@@ -71,18 +72,26 @@ export function HomeDraft() {
   const once = draft.once?.project === project?.id ? draft.once : undefined;
   // A review reads the local checkout, or a worktree from it while a session holds it.
   const held = (place: string) => rows?.some((row) => row.project === place && row.local && !row.archived);
-  const workIn = draft.review ? (id && held(id) ? "worktree" : "local") : project?.kind === "folder" ? "worktree" : once ? "existing" : draft.workIn;
+  const repo = useRepo(id, Boolean(daemon));
+  // The project's saved place, Existing worktree's gone from it once read: New worktree.
+  const saved = savedWorkIn(project, repo.info?.worktrees);
+  const workIn = draft.review ? (id && held(id) ? "worktree" : "local") : project?.kind === "folder" ? "worktree" : once ? "existing" : saved.workIn;
   const trusted = savedProjects?.find((each) => each.id === id)?.trusted;
   const globalPicks = (accounts ?? []).map((agent) => [agent.name, agent.accounts?.use]);
   const listKey = JSON.stringify([id, trusted, project?.default_agent, project?.default_account, draft.accounts, globalPicks]);
-  const repo = useRepo(id, Boolean(daemon));
   const spot = draft.spot?.project === id ? draft.spot : undefined;
   const known = <T,>(picked: string | undefined, list: T[] | undefined, same: (each: T) => boolean) => (picked && (!list || list.some(same)) ? picked : null);
   // A pick the repository no longer has falls back; until it's read, the pick stands.
   const base = known(spot?.base, repo.info?.branches, (each) => each === spot?.base);
-  const picked = once?.worktree ?? spot?.worktree;
   // A session's own worktree isn't one Home offers, so its one-off is taken as it is [D152].
-  const worktree = once?.worktree ?? known(picked, repo.info?.worktrees, (each) => each.path === picked);
+  const worktree = once?.worktree ?? saved.worktree;
+  /** A place picked here is the project's own from now on, shown at once [D30]. */
+  const saveWorkIn = (next: WorkIn, path?: string) => {
+    setHomeDraft({ once: undefined });
+    if (!project) return;
+    const { change, arg } = workInChange(next, path);
+    setProject(project, change, ["--work-in", arg]).catch((cause) => showToast(`Couldn't save where ${project.name}'s chats work: ${errorText(cause)}`, { tone: "error" }));
+  };
   const groups = listed?.key === listKey ? listed.groups : null;
   // Each agent's group is fresh once its own check returns [D201]; one not listed (turned off) has none to wait for.
   const freshOf = (provider: string | undefined) => listed?.key === listKey && provider !== undefined
@@ -221,13 +230,13 @@ export function HomeDraft() {
         }}
         workIn={workIn}
         localHolder={workIn === "local" && id ? rows?.find((row) => row.project === id && row.local) : undefined}
-        onWorkIn={(workIn) => setHomeDraft({ workIn, once: undefined })}
+        onWorkIn={(next) => saveWorkIn(next)}
         repo={repo}
         base={base}
-        onBase={(branch) => id && setHomeDraft({ spot: { project: id, base: branch, worktree: worktree ?? undefined }, once: undefined })}
+        onBase={(branch) => id && setHomeDraft({ spot: { project: id, base: branch }, once: undefined })}
         worktree={worktree}
         worktreeName={once?.name}
-        onWorktree={(path) => id && setHomeDraft({ spot: { project: id, base: base ?? undefined, worktree: path }, once: undefined })}
+        onWorktree={(path) => saveWorkIn("existing", path)}
         // Only a fresh list can say no model is available: a cached one before any check offers none, so it reads as loading.
         groups={fresh || model ? pickerGroups : null}
         model={model}

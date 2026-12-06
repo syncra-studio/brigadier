@@ -26,6 +26,8 @@ pub struct Change {
     pub github_account: Option<Option<String>>,
     /// Some(None) clears the project's default.
     pub default_agent: Option<Option<(String, Option<String>)>>,
+    /// "worktree", "local" or "existing", the last with the worktree picked if any; None keeps it.
+    pub work_in: Option<(String, Option<String>)>,
     /// `Some(None)`: the default one.
     pub browser_profile: Option<Option<String>>,
     pub pinned: Option<Option<u64>>,
@@ -53,6 +55,14 @@ pub fn set(data: &Path, id: &str, new: Change) -> io::Result<Project> {
         .is_some_and(|m| !(1..=MAX_MINUTES).contains(&m))
     {
         return err(format!("A time limit is 1 to {MAX_MINUTES} minutes."));
+    }
+    if let Some((place, worktree)) = &new.work_in {
+        let path = worktree.as_deref().map(Path::new);
+        if !matches!(place.as_str(), "worktree" | "local" | "existing")
+            || path.is_some_and(|p| place != "existing" || !p.is_absolute())
+        {
+            return err(format!("\"{place}\" isn't where a chat can work."));
+        }
     }
     let folder = new.folder.map(|f| repo(data, &f)).transpose()?;
     let include = new
@@ -91,6 +101,7 @@ pub fn set(data: &Path, id: &str, new: Change) -> io::Result<Project> {
             p.github_account = None;
             p.default_agent = None;
             p.default_account = None;
+            (p.work_in, p.work_in_worktree) = (None, None);
         }
         let p = find(list, id)?;
         if let Some(prefix) = new.branch_prefix {
@@ -120,6 +131,13 @@ pub fn set(data: &Path, id: &str, new: Change) -> io::Result<Project> {
         if let Some(default) = new.default_agent {
             let (agent, account) = default.map_or((None, None), |(a, id)| (Some(a), id));
             (p.default_agent, p.default_account) = (agent, account);
+        }
+        if let Some((place, worktree)) = new.work_in {
+            p.work_in = (place != "worktree").then_some(place);
+            // Kept through another place, for when Existing worktree is picked again.
+            if worktree.is_some() {
+                p.work_in_worktree = worktree;
+            }
         }
         if let Some(profile) = new.browser_profile {
             p.browser_profile = profile.or_else(|| default_profile(data));
@@ -182,6 +200,18 @@ pub fn to_default_profile(data: &Path, from: Option<&str>) -> io::Result<()> {
         && let Some(to) = default_profile(data)
     {
         save_picks(data, &ids, "browser_profile", &to)?;
+    }
+    Ok(())
+}
+
+/// Saves the account found for project `id`, unless one was picked or its folder moved meanwhile.
+pub fn found_account(data: &Path, id: &str, folder: &str, login: &str) -> io::Result<()> {
+    let (_lock, list) = locked(data)?;
+    if list
+        .iter()
+        .any(|p| p.id == id && p.folder == folder && p.github_account.is_none() && !p.removing)
+    {
+        save_picks(data, &[id], "github_account", login)?;
     }
     Ok(())
 }
