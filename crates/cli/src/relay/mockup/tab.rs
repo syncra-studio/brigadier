@@ -3,7 +3,7 @@
 //! message and starts the next round [D300]; a worker the user stopped takes none [D96]. And Use,
 //! which has the worker wire the pick in and merge it [D2059, D2068, D97].
 
-use super::{LETTERS, WRITING, save, state};
+use super::{LETTERS, WRITING, save, settle_cards, state};
 use crate::{owner, workers};
 use brigadier_core::mockup::{Mockup, Pick, Status};
 use brigadier_core::{self as core};
@@ -130,16 +130,6 @@ pub(crate) fn deleted(data: &Path, lead: &str, wid: &str) {
     let _ = cards.try_for_each(|c| super::settle(data, lead, c, "Deleted"));
 }
 
-/// The lead's cards on this mockup's rounds, up to `rounds`, stop asking, answered by `how`.
-/// Kept on the record till its lead's host takes them, sent with the save that follows.
-pub(super) fn settle_cards(m: &mut Mockup, rounds: usize, how: &str) {
-    let wid = m.worker.clone().unwrap_or_default();
-    for round in 1..=rounds {
-        let card = format!("{}{wid}-{round}", super::PICK);
-        (m.unsent).push(json!({"event": "mockup", "phase": "answered", "id": card, "choice": how}));
-    }
-}
-
 /// Mockup worker `wid` was stopped: its rounds' cards in its lead's chat stop asking, so they
 /// hold up no later decision; its tab still offers Use, which then goes to the lead. The newest
 /// round's card comes back once its worker is asked again [flow 38].
@@ -159,6 +149,8 @@ pub(crate) fn halted(data: &Path, wid: &str) {
     }
     super::pass(data, wid);
 }
+
+const ENDED: &str = "This mockup was ended: nothing more goes to it.";
 
 pub(super) fn none() -> io::Error {
     io::Error::other("No mockup here.")
@@ -227,6 +219,10 @@ pub(super) fn send(data: &Path, wid: &str, notes: &Value) -> io::Result<Value> {
         |error: &str, message: &str| Ok(json!({"ok": false, "error": error, "message": message}));
     let _one = WRITING.lock().unwrap();
     let was = state(data, wid).ok_or_else(none)?;
+    // Ended, its worker may have finished, not stopped: nothing more goes to it either way.
+    if was.status == Status::Ended {
+        return no("ended", ENDED);
+    }
     if super::stopped(data, wid) {
         return no(
             "ended",
@@ -387,6 +383,9 @@ pub(super) fn pick(data: &Path, wid: &str, letter: &str, notes: &Value) -> io::R
     let mut m = state(data, wid).ok_or_else(none)?;
     if let Some(p) = &m.pick {
         return no("picked", &format!("{} is already picked.", p.letter));
+    }
+    if m.status == Status::Ended {
+        return no("ended", ENDED);
     }
     // The round shown, else the newest that drew it.
     let rounds = m.rounds.len();

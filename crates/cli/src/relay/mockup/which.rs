@@ -105,10 +105,11 @@ pub(super) fn note(
     let r =
         tab::send(data, &wid, &json!({"all": note, "keep": true})).map_err(|e| e.to_string())?;
     if r["ok"] != true {
-        return Err(r["message"]
-            .as_str()
-            .unwrap_or("The note wasn't sent.")
-            .into());
+        let why = r["message"].as_str().unwrap_or("The note wasn't sent.");
+        return Err(match r["error"] == "ended" {
+            true => format!("{why} Take the user's words as a request to you."),
+            false => why.into(),
+        });
     }
     // On a pick, the note is a fix on what's built, not a new round [mockup-rebuild D57].
     let then = match state(data, &wid).and_then(|m| m.pick) {
