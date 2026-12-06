@@ -43,8 +43,8 @@ function ToastList() {
         )}
       >
         <Icon aria-hidden className={cx("size-icon-sm shrink-0", tone === "neutral" && "text-muted-foreground")} />
-        {/* A long path wraps anywhere, so it never runs under the buttons beside it. */}
-        <Toast.Title className="min-w-0 whitespace-pre-wrap wrap-anywhere" />
+        {/* A long path wraps anywhere, so it never runs under the buttons beside it; a long message scrolls, so they stay in view. */}
+        <Toast.Title className="max-h-60 min-w-0 overflow-y-auto whitespace-pre-wrap wrap-anywhere" />
         {actions.map((action) => (
           <Toast.Action
             key={action.label}

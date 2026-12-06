@@ -14,8 +14,8 @@ static WORKERS: Mutex<BTreeMap<PathBuf, bool>> = Mutex::new(BTreeMap::new());
 
 /// Puts back what projects removed while their file was busy left recorded, till none is left:
 /// `RETRIES` tries `RETRY` apart, then each gap twice the last, up to `SETTLE_GAP`; woken by a
-/// later call, it starts over. A process that ends stops after the first tries, leaving the rest
-/// to the daemon's next sync or start.
+/// later call, it starts over. A process that ends stops after the first tries, handing the rest
+/// to the daemon when one runs, else to its next sync or start.
 pub fn settle_later(data: &Path) {
     let workers = || WORKERS.lock().unwrap_or_else(|e| e.into_inner());
     let mut all = workers();
@@ -62,7 +62,7 @@ pub fn settle_later(data: &Path) {
                 }
                 if tries >= RETRIES && crate::ending() {
                     workers().remove(&data);
-                    return;
+                    return hand_off(&data);
                 }
                 std::thread::sleep(RETRY);
             }
@@ -71,6 +71,15 @@ pub fn settle_later(data: &Path) {
 }
 
 const SETTLE_GAP: Duration = Duration::from_secs(60);
+
+/// What a process that ends leaves goes to the daemon, if one runs, which keeps trying.
+fn hand_off(data: &Path) {
+    let sock = data.join("daemon.sock");
+    if let Ok(mut conn) = brigadier_frames::wire::connect_daemon(&sock, Duration::from_secs(2)) {
+        let _ =
+            conn.call(&serde_json::json!({"id": 1, "op": "run", "args": ["projects", "settle"]}));
+    }
+}
 
 /// Entries of projects removed while their file was busy: each goes back now if its file is
 /// free or its lock stale, else stays recorded for the next sync. One whose folder was added
