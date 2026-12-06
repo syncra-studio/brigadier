@@ -18,6 +18,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
     let spec = core::load(data, id)?;
     check_id(cid)?;
     settled(data, &spec)?;
+    cut_left(data, &spec)?;
     let live =
         |s: &Spec, f: &fold::Fold| fold::live(f, owner::state(data, &s.id), &s.dir, &procs::all());
     // The workers the dropped turns started are cut off with them, and what they merged goes back
@@ -52,9 +53,11 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
     let before = mockups(&spec.dir);
     workers::rewound::begin(data, id, op, &cut)?;
     let done = core::rewind::apply(data, &spec, op, cid, merged.as_ref(), &call, &live)?;
-    // Under the queue's lock still, so no other rewind of this session runs in between.
-    workers::rewound::finish(data, id, Some(op));
+    // Taken under the queue's lock, so no other rewind of this session comes between; done
+    // outside it, as a worker's stop takes its family's lock, which Archive takes before this.
+    let due = workers::rewound::due(data, id, Some(op));
     drop(_queue);
+    workers::rewound::finish(data, id, due);
     // A mockup started after the point ends as End mockup ends it; its built code stays
     // [mockup-rebuild D107].
     let after = mockups(&spec.dir);
@@ -80,10 +83,9 @@ fn mockups(dir: &Path) -> Vec<String> {
     wids
 }
 
-/// Before anything else runs in a session: a rewind cut short finishes or rolls back, and the
-/// workers it cut off are cut off.
+/// Before anything else runs in a session: a rewind cut short finishes or rolls back.
 pub fn settled(data: &Path, spec: &Spec) -> io::Result<()> {
-    if core::rewind::pending(&spec.dir) || workers::rewound::pending(data, &spec.id) {
+    if core::rewind::pending(&spec.dir) {
         let _queue = queue::hold(&spec.dir)?;
         settle_held(data, spec)?;
     }
@@ -101,15 +103,34 @@ pub fn settle_held(data: &Path, spec: &Spec) -> io::Result<()> {
         };
         core::rewind::settle(spec, &call, &call_in)?;
     }
-    workers::rewound::finish(data, &spec.id, None);
+    Ok(())
+}
+
+/// The workers a rewind cut off whose cut a crash or a failed stop left unfinished: found under
+/// the queue's lock, cut off outside it. At the daemon's start, and before the next rewind.
+fn cut_left(data: &Path, spec: &Spec) -> io::Result<()> {
+    if workers::rewound::pending(data, &spec.id) {
+        let due = {
+            let _queue = queue::hold(&spec.dir)?;
+            workers::rewound::due(data, &spec.id, None)
+        };
+        workers::rewound::finish(data, &spec.id, due);
+    }
     Ok(())
 }
 
 /// At the daemon's start, once: no client may be back before a crash is cleared up.
 pub fn sweep(data: &Path) {
-    let cut = (core::ids(data).into_iter()).filter(|id| workers::rewound::pending(data, id));
-    for id in core::rewind::cut_short(data).into_iter().chain(cut) {
+    for id in core::rewind::cut_short(data) {
         if let Err(e) = core::load(data, &id).and_then(|s| settled(data, &s)) {
+            eprintln!("brigadierd: rewind {id}: {e}");
+        }
+    }
+    for id in core::ids(data)
+        .into_iter()
+        .filter(|id| workers::rewound::pending(data, id))
+    {
+        if let Err(e) = core::load(data, &id).and_then(|s| cut_left(data, &s)) {
             eprintln!("brigadierd: rewind {id}: {e}");
         }
     }
