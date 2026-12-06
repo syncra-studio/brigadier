@@ -205,7 +205,11 @@ fn list(data: &Path, fresh: impl Fn(&dyn Adapter) -> bool + Sync) -> Value {
                         });
                         let mut rows: Vec<Value> = checks
                             .into_iter()
-                            .map(|(id, name, c)| {
+                            .map(|(id, name, mut c)| {
+                                // Its usage as kept once every probe joined: one may have shared a sample.
+                                if c["signed_in"] == true {
+                                    c = usage::with_known(data, a.name(), &id, c);
+                                }
                                 json!({"id": id, "name": name, "check": c, "external": external_home(data, &id).is_some(), "usage": usage::limits(&usage::of(data, a.name(), &id)),
                                     "limited_until": v["limited"][format!("{}/{id}", a.name())],
                                     "sign_in": (!id.is_empty()).then(|| setup::run_state(data, &sign_in_id(a.name(), &id), Some(a)))})

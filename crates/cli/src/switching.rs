@@ -5,7 +5,7 @@
 pub mod rebirth;
 pub mod reconnect;
 
-use crate::accounts::{STORE, accounts_of, agent, agents, check, load, save};
+use crate::accounts::{STORE, accounts_of, agent, agents, check, load, save, usable};
 use crate::owner;
 use brigadier_core::adapters::Adapter;
 use brigadier_core::switch::{self, Target};
@@ -197,14 +197,8 @@ fn attempt(
             let until = (f.resets)
                 .or_else(|| crate::usage::frees(data, b, &cur, &model, log::now_ms()))
                 .unwrap_or(log::now_ms() + SKIP_MS);
-            // The same login under another home is at the same limit.
-            let u = crate::usage::load(data);
-            for (id, _) in accounts_of(&v, b) {
-                if crate::usage::same_login(&u, b, &id, &cur) {
-                    v["limited"][format!("{b}/{id}")] = until.into();
-                    v["limited_at"][format!("{b}/{id}")] = log::now_ms().into();
-                }
-            }
+            v["limited"][format!("{b}/{cur}")] = until.into();
+            v["limited_at"][format!("{b}/{cur}")] = log::now_ms().into();
             save(data, &v)?;
         }
         v
@@ -252,8 +246,7 @@ fn attempt(
             }
         }
     } else if let Some(pick) = pick {
-        let same = crate::usage::same_login(&crate::usage::load(data), b, pick, &cur);
-        if (same && !left) || !accounts_of(&v, b).iter().any(|(x, _)| x == pick) {
+        if (pick == cur && !left) || !accounts_of(&v, b).iter().any(|(x, _)| x == pick) {
             return Ok(
                 json!({"ok": false, "error": "bad_account", "message": "Pick another account of this agent."}),
             );
@@ -333,6 +326,13 @@ fn attempt(
         !auto || kind != "agents" || v["agents"] == true
     };
     let call = |req| owner::call(data, id, req);
+    // A fix turn its limit ended, reported already, isn't carried on: a message sent since goes
+    // next [D3026].
+    let cut = f.last.as_ref().and_then(|l| l["cid"].as_str());
+    let fixed = link.as_ref().is_some_and(|l| {
+        l.review["state"] == "done" && cut.is_some_and(|c| l.report.iter().any(|r| r == c))
+    });
+    let next = fixed.then(|| crate::queue::first(&spec.dir)).flatten();
     let mut target = Target {
         backend: to.name(),
         account: &account,
@@ -342,6 +342,7 @@ fn attempt(
         label: &to_label,
         from: &from,
         moved: moved.as_deref(),
+        next: next.as_deref(),
         ms,
         connections: Value::Null,
     };
@@ -418,15 +419,16 @@ fn pick_account(
     model: &str,
     room: &mut Room,
 ) -> Option<String> {
-    let u = crate::usage::load(data);
+    let same = |id: &str| crate::usage::same_login(&crate::usage::load(data), a.name(), id, cur);
     accounts_of(v, a.name())
         .into_iter()
         .map(|(id, _)| id)
-        .filter(|id| !crate::usage::same_login(&u, a.name(), id, cur))
+        .filter(|id| id != cur)
         .find(|id| {
-            room(a, id, model) && {
+            // One last seen on the current login is asked first: it may be on another by now.
+            (same(id) || room(a, id, model)) && {
                 let c = check(a, data, id, cwd);
-                c["signed_in"] == true && c["kept_apart"] == true && room(a, id, model)
+                usable(&c) && !same(id) && room(a, id, model)
             }
         })
 }

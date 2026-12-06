@@ -138,11 +138,9 @@ pub(super) fn place(
     let auto = a.accounts().is_some();
     let mut held = read(&data.join(RESERVED));
     prune(data, &mut held);
-    let u = usage::load(data);
     let ids: Vec<String> = match auto {
-        // Nor the same login under another home: its limit is the skipped one's.
         true => (accounts_of(&v, name).into_iter().map(|(id, _)| id))
-            .filter(|id| !usage::same_login(&u, name, id, skip))
+            .filter(|id| id != skip)
             // Its last check's word, so a pick makes no sample newer than the reservations.
             .filter(|id| {
                 usage::usable(data, name, id)
@@ -222,11 +220,18 @@ pub(crate) fn room(
         })
         .collect();
     // A limit lately keeps it out until its time unless a sample newer than the mark says
-    // otherwise: one model's window at its limit leaves another with room on the account.
-    let marked = v["limited_at"][&key].as_u64().unwrap_or(0);
-    let known = ws.iter().any(|w| w.used.is_some() && w.at > marked);
-    if let Some(until) = v["limited"][&key].as_u64().filter(|u| now < *u && !known) {
-        return Err(Some(until));
+    // otherwise: one model's window at its limit leaves another with room on the account. So does
+    // one of the same login under another home, while each is still that login.
+    let u = usage::load(data);
+    let same = (accounts_of(v, name).into_iter())
+        .filter(|(x, _)| x != id && usage::same_login(&u, name, x, id))
+        .map(|(x, _)| format!("{name}/{x}"));
+    for key in std::iter::once(key.clone()).chain(same) {
+        let marked = v["limited_at"][&key].as_u64().unwrap_or(0);
+        let known = ws.iter().any(|w| w.used.is_some() && w.at > marked);
+        if let Some(until) = v["limited"][&key].as_u64().filter(|u| now < *u && !known) {
+            return Err(Some(until));
+        }
     }
     // Every window it runs under: the shortest at 90 unless it's a day or more, each other at
     // 98, reservations counted on the shortest only, by its length [D343].
