@@ -2,7 +2,7 @@
 //! archived as the chat is, marked as gone with it, so no list shows it as a chat archived. One at
 //! work then goes when it finishes; what a crash cut short goes on at the daemon's start.
 
-use super::{stop, unarchived};
+use super::{delete, stop, unarchived};
 use crate::workers;
 use brigadier_core::{self as core, session, session::Guard};
 use brigadier_frames::procs;
@@ -195,9 +195,35 @@ fn again(data: &Path, id: &str) {
     }
 }
 
-/// The daemon's start, off its way: what archives and restores cut short, or from before workers
-/// went with them, left.
+/// The daemon's start, off its way: what archives, restores and deletes cut short, or from before
+/// workers went with them, left.
 pub fn sweep(data: &Path) {
+    // A delete a crash cut short before its host stopped goes on; a family's, with its family.
+    for id in core::ids(data) {
+        let dir = core::session_dir(data, &id);
+        let Some(chosen) = session::stopping(&dir).filter(|_| !dir.join(workers::CLOSING).exists())
+        else {
+            continue;
+        };
+        match delete(data, &id, &chosen, "delete") {
+            Ok(reply) if reply["ok"] == true => {}
+            Ok(reply) => eprintln!("brigadierd: delete of {id}: {}", reply["left"]),
+            Err(e) => eprintln!("brigadierd: delete of {id}: {e}"),
+        }
+    }
+    // Begun before a crash in Undo's grace: their night ends and tab groups go as `finish` does.
+    let before = |id: &str| {
+        let (_, cut) = session::lifecycle(&core::session_dir(data, id));
+        cut["op"] == "archive" && cut["at"].as_u64().is_none_or(|at| at < since())
+    };
+    let begun: Vec<String> = (core::ids(data).into_iter())
+        .filter(|id| before(id) && lead(data, id).is_none())
+        .collect();
+    for id in &begun {
+        if let Err(e) = crate::overnight::archived(data, id) {
+            eprintln!("brigadierd: overnight of archived {id}: {e}");
+        }
+    }
     let cut = || {
         session::cut(data, since(), |id| match lead(data, id) {
             Some(_) => stop_idle(data, id),
@@ -212,6 +238,12 @@ pub fn sweep(data: &Path) {
         }
         done
     });
+    for id in begun
+        .iter()
+        .filter(|id| !unarchived(&core::session_dir(data, id)))
+    {
+        ungroup(data, id);
+    }
     for id in core::ids(data) {
         let dir = core::session_dir(data, &id);
         if session::lifecycle(&dir).0.is_none() {
@@ -278,25 +310,42 @@ pub fn archives(data: &Path, rows: &BTreeMap<String, Value>) {
     tried.extend(due.iter().cloned());
     let data = data.to_path_buf();
     thread::spawn(move || {
-        for (id, _) in due {
+        for (id, at) in due {
+            let left = (at + GRACE_MS).saturating_sub(brigadier_frames::log::now_ms());
+            thread::sleep(Duration::from_millis(left));
             finish(&data, &id);
         }
         BUSY.store(false, Ordering::SeqCst);
     });
 }
 
+/// How long an archive's agent keeps running after the click, for Undo (its toast's 4 s and the
+/// trip back) to call it off with nothing stopped or freed.
+const GRACE_MS: u64 = 5_000;
+
 /// An archive's second half, under its family's lock: a restore or delete since leaves it be. Its
-/// work is kept and its folder freed, then its finished workers go as it did; what failed is
-/// written for its toast [D32].
+/// host stops, its work is kept and its folder freed, then its finished workers go as it did; what
+/// failed is written for its toast [D32].
 fn finish(data: &Path, id: &str) {
+    let dir = core::session_dir(data, id);
+    // Before the family's lock, which ending the night takes to stop its workers.
+    if session::archiving(&dir)
+        && let Err(e) = crate::overnight::archived(data, id)
+    {
+        eprintln!("brigadierd: overnight of archived {id}: {e}");
+    }
     let done = workers::family_lock(data, id).and_then(|_family| {
         let spec = core::load(data, id)?;
         if !session::archiving(&spec.dir) {
             return Ok(vec![]);
         }
-        session::finish(&spec)?;
+        session::finish(&spec, || stop(data, id, "archive"))?;
         Ok(archive(data, id, true))
     });
+    // Outside the session's lock, which the tabs take: not for one Undo called off.
+    if session::lifecycle(&dir).0.is_some() || session::archiving(&dir) {
+        ungroup(data, id);
+    }
     let mut told = match done {
         Ok(stayed) if stayed.is_empty() => return,
         Ok(stayed) => {
@@ -308,5 +357,17 @@ fn finish(data: &Path, id: &str) {
     let dir = core::session_dir(data, id);
     if let Err(e) = core::write_atomic(&dir.join(session::FAILED), told.to_string().as_bytes()) {
         eprintln!("brigadierd: archive of {id}: {e}");
+    }
+}
+
+/// An archived session's tab groups go, its own and a worker's in its parent's row: the tabs stay
+/// the user's [D901 D909].
+fn ungroup(data: &Path, id: &str) {
+    let parent = crate::workers::link(data, id).map(|l| l.parent);
+    for owner in [Some(id.to_string()), parent].into_iter().flatten() {
+        let args = ["tabs", &owner, "ungroup", id].map(String::from);
+        if let Err(e) = crate::tabs::run(data, &args) {
+            eprintln!("brigadierd: tab groups of archived {id}: {e}");
+        }
     }
 }

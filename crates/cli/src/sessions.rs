@@ -199,8 +199,9 @@ fn unarchived(dir: &Path) -> bool {
 }
 
 /// One session's archive, its first half: what a rewind or Replace all cut short settles first,
-/// its host stops, then core marks it archived; `freed::finish` does the rest off the caller's
-/// way [D32]. `with`: a chat's worker going with it.
+/// then core marks it archived, all it waits for. `freed::finish` does the rest off the caller's
+/// way after Undo's grace: the night ends, its host stops, its work is kept and folder freed, its
+/// tab groups go [D32]. `with`: a chat's worker going with it.
 fn archive(
     data: &Path,
     id: &str,
@@ -209,21 +210,12 @@ fn archive(
     named: Option<Vec<String>>,
     guard: Guard,
 ) -> io::Result<()> {
-    crate::overnight::archived(data, id)?;
     let _family = workers::family_lock(data, id)?;
     freed::name(data, id, named)?;
     crate::agent::new::settle(data, id)?;
-    // Before its stop: one refused leaves its agent and terminals as they were.
     crate::rewind::settled(data, spec)
         .and_then(|()| core::git::recover::settled(data, id))
-        .and_then(|()| session::begin_archive(spec, with, guard, || stop(data, id, "archive")))?;
-    // Its tab groups go, its own and a worker's in its parent's row: the tabs stay the user's [D901 D909].
-    let parent = crate::workers::link(data, id).map(|l| l.parent);
-    for owner in [Some(id.to_string()), parent].into_iter().flatten() {
-        let args = ["tabs", &owner, "ungroup", id].map(String::from);
-        crate::tabs::run(data, &args)?;
-    }
-    Ok(())
+        .and_then(|()| session::begin_archive(spec, with, guard))
 }
 
 /// Nothing is ended before its host is reached or proven gone, so one that runs but can't be
@@ -268,7 +260,14 @@ fn delete_one(data: &Path, id: &str, drop: &Chosen, by: &str) -> io::Result<Valu
             "a note of this session waits for its chat to stop before it moves to the project; try again then",
         ));
     }
-    stop(data, id, by)?;
+    // Marked first: its row goes at once, and a crash during the stop goes on at the next start.
+    let begun = session::begin_delete(&spec.dir, drop)?;
+    if let Err(e) = stop(data, id, by) {
+        if begun {
+            session::unbegin_delete(&spec.dir)?;
+        }
+        return Err(e);
+    }
     let f = core::fold(&spec.dir, false)?;
     crate::attach::sweep_home(data);
     let lead = crate::workers::link(data, id).map(|l| l.parent);
@@ -303,11 +302,18 @@ pub(crate) fn working(data: &Path, id: &str, all: &[procs::Proc]) -> bool {
     })
 }
 
-/// Bytes a folder takes on disk, its links not followed.
-fn size(path: &Path) -> u64 {
+/// How long Remove project's preview counts its worktrees' bytes: past it, the count so far stands,
+/// said as "over", so the dialog opens at once on a big repository.
+const SIZE_FOR: std::time::Duration = std::time::Duration::from_millis(300);
+
+/// Bytes a folder takes on disk, its links not followed, and whether `by` cut the count short.
+fn size(path: &Path, by: std::time::Instant) -> (u64, bool) {
     let mut stack = vec![path.to_path_buf()];
     let mut total = 0;
     while let Some(next) = stack.pop() {
+        if std::time::Instant::now() > by {
+            return (total, true);
+        }
         let Ok(meta) = fs::symlink_metadata(&next) else {
             continue;
         };
@@ -322,7 +328,7 @@ fn size(path: &Path) -> u64 {
             );
         }
     }
-    total
+    (total, false)
 }
 
 /// `projects remove <id> [--check]` (PROPOSED flag and replies) [D172, D179, D181]. `--check` is
@@ -346,6 +352,7 @@ pub fn remove_project(data: &Path, args: &[String]) -> io::Result<Value> {
         // Each read is a few git processes: run side by side (16 at a time), the preview takes about
         // one session's time instead of their sum, so the dialog can open with it [D463].
         let all = &all;
+        let by = std::time::Instant::now() + SIZE_FOR;
         let (facts, lost) = std::thread::scope(|t| {
             let lost = t.spawn(|| core::worktrees::lost::losses(data, &ids, true));
             let mut facts = vec![];
@@ -357,7 +364,7 @@ pub fn remove_project(data: &Path, args: &[String]) -> io::Result<Value> {
                             // A folder chat's claimed copies are all in its own folder [D494].
                             let has = core::worktrees::present(&dir)
                                 || !core::folder::claims(&dir).is_empty();
-                            let bytes = has.then(|| size(&core::worktrees::path(data, s)));
+                            let bytes = has.then(|| size(&core::worktrees::path(data, s), by));
                             let unlanded = core::worktrees::unlanded(&dir)?;
                             let merged =
                                 unlanded.is_none() && core::worktrees::branch(&dir)?.is_some();
@@ -369,13 +376,14 @@ pub fn remove_project(data: &Path, args: &[String]) -> io::Result<Value> {
             }
             (facts, lost.join().expect("check thread"))
         });
-        let (mut worktrees, mut bytes, mut merged, mut branches, mut working) =
-            (0, 0, 0, vec![], vec![]);
+        let (mut worktrees, mut bytes, mut over, mut merged, mut branches, mut working) =
+            (0, 0, false, 0, vec![], vec![]);
         for (s, fact) in ids.iter().zip(facts) {
             let (size, unlanded, landed, busy) = fact?;
-            if let Some(size) = size {
+            if let Some((size, cut)) = size {
                 worktrees += 1;
                 bytes += size;
+                over |= cut;
             }
             if let Some(branch) = unlanded {
                 branches.push(json!({"id": s, "branch": branch}));
@@ -392,7 +400,7 @@ pub fn remove_project(data: &Path, args: &[String]) -> io::Result<Value> {
             .count();
         return Ok(
             json!({"ok": true, "sessions": ids, "working": working, "notes": count,
-            "worktrees": worktrees, "bytes": bytes, "merged": merged, "branches": branches,
+            "worktrees": worktrees, "bytes": bytes, "over": over, "merged": merged, "branches": branches,
             "removing": project.removing, "lost": lost}),
         );
     }

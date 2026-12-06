@@ -1,8 +1,7 @@
 //! The daemon's start: an archive, restore or delete cut short finishes or rolls back.
 
 use super::{
-    ARCHIVED, FAILED, Guard, INTENT, clear, delete, finish_archive, holder, intent, shared_claim,
-    sharers, stopped,
+    ARCHIVED, FAILED, Guard, INTENT, clear, delete, holder, intent, shared_claim, sharers, stopped,
 };
 use crate::{Spec, data_of, ids, session_dir, worktrees, write_atomic};
 use brigadier_frames::log::now_ms;
@@ -41,11 +40,12 @@ pub fn archiving(dir: &Path) -> bool {
     intent(dir).is_some_and(|i| i["op"] == "archive")
 }
 
-/// An archive's second half, under its lock: one begun and still recorded finishes [D32].
-pub fn finish(spec: &Spec) -> io::Result<()> {
+/// An archive's second half, under its lock: one begun and still recorded has its host stopped
+/// and finishes [D32]; a host that won't stop leaves the session as it was.
+pub fn finish(spec: &Spec, stop: impl FnOnce() -> io::Result<()>) -> io::Result<()> {
     let _one = worktrees::lock(&spec.dir)?;
     match archiving(&spec.dir) {
-        true => finish_archive(spec),
+        true => stopped(spec, stop),
         false => Ok(()),
     }
 }
@@ -55,7 +55,9 @@ pub fn sweep(data: &Path) {
     for id in ids(data) {
         let dir = session_dir(data, &id);
         let Some(cut) = intent(&dir) else { continue };
+        // One whose host wasn't stopped yet goes on from the CLI's pass, which stops it first.
         if !matches!(cut["op"].as_str(), Some("archive" | "restore"))
+            && cut["stopping"] != true
             && let (Ok(spec), Ok(f)) = (crate::load(data, &id), crate::fold(&dir, false))
         {
             delete(&spec, &f.fold, &super::Chosen::of(&cut["drop_branch"]));

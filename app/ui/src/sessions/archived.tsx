@@ -142,21 +142,7 @@ export function DeleteForm({ rows, onClose }: { rows: Deleted[]; onClose: () => 
   const words = deleteAsk(rows, running);
   const confirm = () => {
     onClose();
-    leaveIfOpen(rows.map((row) => row.id));
-    for (const row of rows) hideDeleting(row.id, true);
-    // One after another: a chat's delete takes its workers, so one also in the list deleted alongside would race it for its host's lock.
-    const next = (at: number) => {
-      const row = rows[at];
-      if (!row) return;
-      ask({ op: "run", args: ["delete", row.id, "--branch", "keep"] }, (reply) => {
-        if (!reply.ok) {
-          hideDeleting(row.id, false);
-          showToast(deleteFailed(row, reply), { tone: "error" });
-        }
-        next(at + 1);
-      });
-    };
-    next(0);
+    deleteRows(rows);
   };
   return (
     <ConfirmForm
@@ -168,6 +154,28 @@ export function DeleteForm({ rows, onClose }: { rows: Deleted[]; onClose: () => 
       onCancel={onClose}
     />
   );
+}
+
+/**
+ * Each row leaves at once and Rust deletes it behind, its intent recorded first [D35]. One that fails comes back,
+ * with one toast that says why and offers Retry.
+ */
+function deleteRows(rows: Deleted[]) {
+  leaveIfOpen(rows.map((row) => row.id));
+  for (const row of rows) hideDeleting(row.id, true);
+  // One after another: a chat's delete takes its workers, so one also in the list deleted alongside would race it for its host's lock.
+  const next = (at: number) => {
+    const row = rows[at];
+    if (!row) return;
+    ask({ op: "run", args: ["delete", row.id, "--branch", "keep"] }, (reply) => {
+      if (!reply.ok) {
+        hideDeleting(row.id, false);
+        showToast(deleteFailed(row, reply), { tone: "error", actions: [{ label: "Retry", run: () => deleteRows([row]) }] });
+      }
+      next(at + 1);
+    });
+  };
+  next(0);
 }
 
 /**

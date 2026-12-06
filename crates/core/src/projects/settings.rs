@@ -68,7 +68,10 @@ pub fn set(data: &Path, id: &str, new: Change) -> io::Result<Project> {
             return err("Pick the worktree new chats here work in.".into());
         }
     }
-    let folder = new.folder.map(|f| repo(data, &f)).transpose()?;
+    let folder = new
+        .folder
+        .map(|f| repo(data, &f).map(|(f, _)| f))
+        .transpose()?;
     let include = new
         .include
         .map(|paths| {

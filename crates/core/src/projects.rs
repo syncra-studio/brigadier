@@ -122,7 +122,8 @@ pub fn list(data: &Path) -> io::Result<Vec<Project>> {
 }
 
 /// Holds `projects.lock` with the current records, migrating once if needed. A session start
-/// holds it through project validation and writing its record, never through starting the host.
+/// holds it through project validation and writing its record, never through making its worktree
+/// or starting the host.
 pub fn locked(data: &Path) -> io::Result<(fs::File, Vec<Project>)> {
     let lock = lock(data, "projects.lock")?;
     let list = match read(data)? {
@@ -285,13 +286,18 @@ pub fn plain(data: &Path, dir: &Path) -> io::Result<()> {
 /// What adding `path` would add: its repository's main checkout, after every guard. Writes
 /// nothing, so a step can ask before it touches the disk.
 pub fn check(data: &Path, path: &str) -> io::Result<PathBuf> {
-    let folder = repo(data, path)?;
-    taken(&list(data)?, &folder)?;
-    Ok(folder)
+    checked(data, path).map(|(folder, _)| folder)
 }
 
-/// The main checkout `path` is in, after every guard but "already a project".
-fn repo(data: &Path, path: &str) -> io::Result<PathBuf> {
+/// `check`'s folder, with its kind (`folder::kind`) from the same git reads.
+fn checked(data: &Path, path: &str) -> io::Result<(PathBuf, String)> {
+    let (folder, kind) = repo(data, path)?;
+    taken(&list(data)?, &folder)?;
+    Ok((folder, kind))
+}
+
+/// The main checkout `path` is in, after every guard but "already a project", with its kind.
+fn repo(data: &Path, path: &str) -> io::Result<(PathBuf, String)> {
     match fs::metadata(path) {
         Err(e) if e.kind() == io::ErrorKind::NotFound => {
             return err(format!("{path} does not exist"));
@@ -308,10 +314,10 @@ fn repo(data: &Path, path: &str) -> io::Result<PathBuf> {
             return err(format!("{path} is not in a git repository"));
         }
         own(data, &folder)?;
-        return Ok(folder);
+        return Ok((folder, crate::folder::KIND.into()));
     };
     own(data, &folder)?;
-    Ok(folder)
+    Ok((folder, String::new()))
 }
 
 fn taken(list: &[Project], folder: &Path) -> io::Result<()> {
@@ -326,8 +332,7 @@ fn taken(list: &[Project], folder: &Path) -> io::Result<()> {
 
 /// Adds the repository `path` is in, under `id` when the app made one to show it at once [D30].
 pub fn add(data: &Path, path: &str, id: Option<&str>, name: Option<&str>) -> io::Result<Project> {
-    let folder = check(data, path)?;
-    let kind = crate::folder::kind(&folder);
+    let (folder, kind) = checked(data, path)?;
     let name = name.map(clean).transpose()?;
     let added = now_ms();
     if let Some(id) = id {

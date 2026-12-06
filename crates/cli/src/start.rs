@@ -203,6 +203,9 @@ fn ready(data: &Path, args: &[String], warmed: bool) -> io::Result<Result<(Spec,
     } else {
         core::load(data, id)?
     };
+    // Its record is written, so Remove project counts it from here: the lock goes before its
+    // worktree's git and copy, which would hold up every other add, pin and start.
+    drop(projects_lock);
     // Before its first message, which tells its agent.
     if fresh && has(args, "--overnight") {
         overnight::on(data, &spec, None)?;
@@ -234,7 +237,6 @@ fn ready(data: &Path, args: &[String], warmed: bool) -> io::Result<Result<(Spec,
         }
         made?;
     }
-    drop(projects_lock);
     owner::ensure(data, &spec)?;
     if !warm {
         accounts::tell(data, id, told);

@@ -1,7 +1,6 @@
 import { type FormEvent, type ReactNode, useState } from "react";
 
 import { Button } from "../components/button";
-import { ConfirmForm } from "../components/confirm-dialog";
 import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from "../components/context-menu";
 import { cx } from "../components/cx";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../components/dialog";
@@ -25,8 +24,8 @@ import type { SessionRow } from "./words";
 import { newSessionIn, SIDEBAR_WORDS } from "../../../shared/words";
 import { fileManager } from "../../../shared/files";
 
-/** The project a rename or an Archive chats asks about, with the chats it would archive. */
-const asking = store<{ project: Project; archive?: SessionRow[] } | null>(null);
+/** The project a rename asks about. */
+const asking = store<{ project: Project } | null>(null);
 
 /**
  * A project's row [D28 D30]: its badge, which opens its settings and shows their gear while hovered, and name; a click opens and closes its sessions under it (`children`,
@@ -121,7 +120,8 @@ export function ProjectMenuItems({ project, chats }: { project: Project; chats: 
         Reveal in {fileManager(window.brigadier?.platform)}
       </DropdownMenuItem>
       <DropdownMenuSeparator />
-      <DropdownMenuItem disabled={chats.length === 0} onClick={() => asking.set({ project, archive: chats })}>
+      {/* At once, with Undo, as every archive: Restore brings each one back [D198]. */}
+      <DropdownMenuItem disabled={chats.length === 0} onClick={() => archiveRows(chats)}>
         <Archive />
         Archive chats
       </DropdownMenuItem>
@@ -134,28 +134,13 @@ export function ProjectMenuItems({ project, chats }: { project: Project; chats: 
   );
 }
 
-/** Rename's form and Archive chats' confirm, mounted once by the sidebar. */
+/** Rename's form, mounted once by the sidebar. */
 export function ProjectAsk() {
   const now = asking.use();
   const close = () => asking.set(null);
-  const archive = now?.archive;
   return (
     <Dialog open={now !== null} onOpenChange={(open) => !open && close()}>
-      <DialogContent showCloseButton={false}>
-        {now && archive && (
-          <ConfirmForm
-            title={`Archive ${archive.length === 1 ? "1 chat" : `${archive.length} chats`} in ${now.project.name}?`}
-            description="Restore brings each one back."
-            confirm="Archive"
-            onConfirm={() => {
-              close();
-              archiveRows(archive);
-            }}
-            onCancel={close}
-          />
-        )}
-        {now && !archive && <RenameForm key={now.project.id} project={now.project} onClose={close} />}
-      </DialogContent>
+      <DialogContent showCloseButton={false}>{now && <RenameForm key={now.project.id} project={now.project} onClose={close} />}</DialogContent>
     </Dialog>
   );
 }
