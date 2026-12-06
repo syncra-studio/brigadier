@@ -22,10 +22,7 @@ pub fn at_reset(data: &Path, rows: &BTreeMap<String, Value>) {
     let mut asked = ASKED.lock().unwrap();
     asked.retain(|id, _| rows.contains_key(id));
     let mut due = |id: &String, r: &Value| {
-        // A worker's limit may hold behind its routing card, waiting on the user: its reset still
-        // carries on a message waiting for it [D2028].
-        let held = !r["worker"].is_null() && r["state"] == "waiting_answer";
-        let limited = r["state"] == "limited" || held;
+        let limited = r["state"] == "limited";
         if limited && r["reset"]["held"] == "unknown" {
             let fresh = (asked.get(id))
                 .is_none_or(|(at, when)| *at != r["finished"] || now >= when + AGAIN_MS);

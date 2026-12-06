@@ -16,9 +16,21 @@ static HANDING: std::sync::Mutex<std::collections::BTreeSet<String>> =
 
 pub(super) const DRAINS: [&str; 4] = ["idle", "idle_jobs", "stopped", "failed"];
 
+/// Whether a worker at its limit, or on the routing card its limit opened, takes its next message:
+/// a minute past its reset, as a chat's carry-on goes, and no move of the daemon's under way for
+/// it, which goes first where an account has room [D2028]. A fix turn's limit with nothing sent
+/// stays its end [D3026].
+fn past_limit(worker: bool, state: &str, resets: Option<u64>) -> bool {
+    let now = brigadier_frames::log::now_ms();
+    worker
+        && matches!(state, "limited" | "waiting_answer")
+        && resets.is_some_and(|r| r + 60_000 <= now)
+}
+
 /// The daemon's pass: each session between turns whose queue waits and isn't paused sends its
 /// first message, off the daemon's loop; a worker's go to it once it's free.
-pub fn drain(data: &Path, rows: &BTreeMap<String, Value>) {
+/// `switching`: whether the daemon's own move of a session at its limit is under way.
+pub fn drain(data: &Path, rows: &BTreeMap<String, Value>, switching: fn(&str) -> bool) {
     to::pass(data, rows);
     for (id, row) in rows {
         let q = &row["queue"];
@@ -58,7 +70,10 @@ pub fn drain(data: &Path, rows: &BTreeMap<String, Value>) {
         });
         if first.is_none_or(|(_, i)| i.error.is_some())
             || q.paused
-            || !(cut || DRAINS.contains(&state))
+            || !(cut
+                || DRAINS.contains(&state)
+                || past_limit(!row["worker"].is_null(), state, row["resets"].as_u64())
+                    && !switching(id))
             // A rebirth due goes first: what's queued lands in its fresh conversation [D88]. One
             // after a turn's end waits for it instead: it starts that conversation itself [D10].
             || !row["rebirth"].is_null() && row["rebirth"] != "renew"
@@ -69,7 +84,7 @@ pub fn drain(data: &Path, rows: &BTreeMap<String, Value>) {
         }
         let (data, id) = (data.to_path_buf(), id.clone());
         thread::spawn(move || {
-            if let Err(e) = send_first(&data, &id) {
+            if let Err(e) = send_first(&data, &id, switching) {
                 eprintln!("brigadierd: queue {id}: {e}");
             }
         });
@@ -90,7 +105,7 @@ pub fn takes(dir: &Path, held: Option<u64>) -> bool {
 /// judged between turns; a changed session keeps it queued. It leaves the queue only once the log
 /// has it; a refusal stays on it, and the queue waits there. A call to its host that
 /// failed is no refusal: it's tried again under its id, which the log takes once.
-fn send_first(data: &Path, id: &str) -> io::Result<()> {
+fn send_first(data: &Path, id: &str, switching: fn(&str) -> bool) -> io::Result<()> {
     let dir = core::session_dir(data, id);
     // Warmed already by an earlier pass's, which sends after it.
     if !crate::rewind::warm(data, id) {
@@ -100,7 +115,7 @@ fn send_first(data: &Path, id: &str) -> io::Result<()> {
         return Ok(());
     };
     for last in [false, false, true] {
-        if !try_first(data, id, last)? {
+        if !try_first(data, id, last, switching)? {
             break;
         }
     }
@@ -108,7 +123,7 @@ fn send_first(data: &Path, id: &str) -> io::Result<()> {
 }
 
 /// One try of it, the queue's lock held; says whether another is due. The `last` says why on it.
-fn try_first(data: &Path, id: &str, last: bool) -> io::Result<bool> {
+fn try_first(data: &Path, id: &str, last: bool, switching: fn(&str) -> bool) -> io::Result<bool> {
     // A worker takes nothing queued before its brief has gone (held before it started) [C32].
     if crate::routing::unbriefed(data, id) {
         return Ok(false);
@@ -181,7 +196,11 @@ fn try_first(data: &Path, id: &str, last: bool) -> io::Result<bool> {
         let free = match cut {
             // A turn still open in the log is ended by its child's exit, on its way.
             true => state == "interrupted" && f.fold.turn.is_none(),
-            false => DRAINS.contains(&state),
+            false => {
+                let worker = crate::workers::link(data, id).is_some();
+                DRAINS.contains(&state)
+                    || past_limit(worker, state, f.fold.resets) && !switching(id)
+            }
         };
         if live.owner != Owner::Alive || !free {
             return Ok(false);

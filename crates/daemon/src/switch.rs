@@ -100,6 +100,15 @@ fn switchable(row: &Value) -> Option<&str> {
     (row["switchable"].as_str()).filter(|w| !archived && (!worker || *w == "limited"))
 }
 
+/// Whether the daemon's own move of session `id` is under way: what's queued for it waits on that.
+pub fn going(id: &str) -> bool {
+    SETTLED
+        .lock()
+        .unwrap()
+        .get(id)
+        .is_some_and(|e| e.2.is_none())
+}
+
 /// Whether the daemon moves this limit on itself.
 fn moves(data: &Path, row: &Value, why: &str) -> bool {
     // The account its limit came on, read only where nothing cheaper says yes.
