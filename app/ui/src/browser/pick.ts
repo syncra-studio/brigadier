@@ -4,7 +4,7 @@ import { attachInto } from "../session/files";
 import { putBack } from "../session/side";
 import { CHAT, HOME, selectTab, tabAnywhere } from "../shell/tab-store";
 import { changeDev, devOf, elementText, type PickedElement } from "./dev";
-import { agentDrive, agentShown } from "./hands";
+import { agentLetGo, agentShown } from "./hands";
 import { type BrowserBounds, guestOf } from "./layer";
 import { browserPage } from "./pages";
 import { isDriven, userUsed } from "./pause";
@@ -36,7 +36,9 @@ export async function pickOn(id: string): Promise<void> {
   userUsed(id);
   changeDev(id, { picking: true });
   try {
-    if (driven) await agentDrive(id, false);
+    if (driven) await agentLetGo(id);
+    // Esc or Done while the agent let go.
+    if (!devOf(id).picking) return;
     await call("pickOn", id);
   } catch (error) {
     changeDev(id, { picking: false });
@@ -81,7 +83,7 @@ export async function screenshot(id: string, whole: boolean, copy: boolean): Pro
   const driven = isDriven(id);
   userUsed(id);
   // As Pick's: the agent's let-go would end the debugger the whole page is being taken through.
-  if (driven) await agentDrive(id, false);
+  if (driven) await agentLetGo(id);
   if (copy) {
     const { cut } = await call<{ cut: boolean }>("shot", id, { whole, copy: true });
     showToast(cut ? cutText(true) : whole ? "Copied the whole page" : "Copied the visible area");
