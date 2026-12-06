@@ -43,9 +43,16 @@ impl Lock {
             // folder is then made atomically above, and another taker's wins.
             if let Some(seen) = stale(&dir)
                 && stale(&dir) == Some(seen)
-                && fs::remove_dir(&dir).is_ok()
             {
-                continue;
+                match fs::remove_dir(&dir) {
+                    Err(e) if e.kind() != io::ErrorKind::NotFound => {
+                        return err(format!(
+                            "{} is an old lock Brigadier couldn't clear: {e}",
+                            dir.display()
+                        ));
+                    }
+                    _ => continue,
+                }
             }
             if start.elapsed() >= wait {
                 return busy(format!(
