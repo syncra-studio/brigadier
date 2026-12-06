@@ -149,13 +149,9 @@ pub fn removed(data: &Path, id: &str) {
     std::thread::spawn(move || verbs::owed(&data));
 }
 
-/// Project `id` was removed: its devices are no project's, and the AVDs Add emulator made for it are
-/// stopped and deleted. Add simulator's iPhones are the user's (D58), so they stay.
-pub fn project_removed(data: &Path, id: &str) {
-    let (data, id) = (data.to_path_buf(), id.to_string());
-    std::thread::spawn(move || {
-        if let Err(e) = owners::removed(&data, &id) {
-            eprintln!("brigadier: {e}");
-        }
-    });
+/// Project `id` is being removed: its devices become no project's, and the AVDs Add emulator made
+/// for it are stopped and deleted. Add simulator's iPhones are the user's (D58), so they stay. Run
+/// before the project's record goes, so a failure leaves it for Remove again.
+pub fn project_removed(data: &Path, id: &str) -> Result<(), String> {
+    owners::removed(data, id)
 }
