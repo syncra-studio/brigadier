@@ -125,9 +125,12 @@ fn behind(l: &Limit, w: &Window, now: u64) -> bool {
     }
 }
 
+/// Who a check found: signed in, email, usable, organisation.
+type Who<'a> = (Option<bool>, Option<&'a str>, bool, Option<&'a str>);
+
 /// Keeps a sample read at `at`: each window replaces the one of its name unless that one is newer
 /// or the sample is `behind` it, and a check's whole list all but those; `who` (signed in, email,
-/// usable) where a check said it; the windows of each entry on the same login too. One writer at a
+/// usable, organisation) where a check said it; the windows of each entry on the same login too. One writer at a
 /// time, across processes.
 fn record(
     data: &Path,
@@ -135,7 +138,7 @@ fn record(
     account: &str,
     limits: Option<&[Limit]>,
     at: u64,
-    who: Option<(Option<bool>, Option<&str>, bool)>,
+    who: Option<Who>,
 ) -> io::Result<()> {
     let _lock = locked(data)?;
     // A late read of an account removed meanwhile doesn't bring its entry back [C40].
@@ -145,13 +148,15 @@ fn record(
     let mut v = load(data);
     let entry = &mut v[key(agent, account)];
     // A check naming another login than the kept one: the kept windows were that login's.
-    let other = (who.and_then(|(_, email, _)| email)).is_some_and(|e| {
+    let other = (who.and_then(|(_, email, _, _)| email)).is_some_and(|e| {
         !entry["email"]
             .as_str()
             .is_some_and(|k| k.eq_ignore_ascii_case(e))
     });
-    if let Some((signed_in, email, usable)) = who {
+    if let Some((signed_in, email, usable, org)) = who {
         entry["signed_in"] = signed_in.into();
+        // Its organisation with its email, so a sample shared below goes by who read it now.
+        entry["org"] = org.into();
         // A login gone (expired, revoked) keeps who it was, so its row still says which to sign in again;
         // one signed in is who it says, none when it names nobody (an API key).
         if email.is_some() || signed_in == Some(true) {
@@ -188,7 +193,9 @@ pub(crate) fn same_login(v: &Value, agent: &str, x: &str, y: &str) -> bool {
     let who = |id: &str| {
         let e = &v[key(agent, id)];
         let email = e["email"].as_str().filter(|_| e["signed_in"] == true)?;
-        Some((email.to_lowercase(), e["check"]["org"].clone()))
+        // An entry no check has kept its organisation on yet goes by its last whole check's.
+        let org = e.get("org").unwrap_or(&e["check"]["org"]);
+        Some((email.to_lowercase(), org.clone()))
     };
     x == y || who(x).is_some_and(|w| who(y) == Some(w))
 }
@@ -320,7 +327,12 @@ pub(crate) fn with_known(data: &Path, agent: &str, account: &str, mut c: Value) 
 pub(crate) fn checked(data: &Path, agent: &str, account: &str, c: &Check) {
     let usable = c.signed_in == Some(true)
         && core::adapters::get(agent).is_some_and(|a| accounts::kept_apart(a, account, &c.how));
-    let who = Some((c.signed_in, c.who.email.as_deref(), usable));
+    let who = Some((
+        c.signed_in,
+        c.who.email.as_deref(),
+        usable,
+        c.who.org.as_deref(),
+    ));
     if let Err(e) = record(data, agent, account, c.usage.as_deref(), now_ms(), who) {
         eprintln!("brigadier: usage of {agent}/{account} not kept: {e}");
     }

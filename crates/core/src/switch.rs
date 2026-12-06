@@ -8,10 +8,15 @@ use crate::fold::{self, Fold};
 use crate::{Call, Spec, adapters, as_run, cli_version};
 use serde_json::{Value, json};
 
-/// The old app's words for a turn its account's limit cut short (D48); `{}` is what changed.
-fn carry_on(moved: &str) -> String {
+/// The old app's words for a turn its account's limit cut short (D48); `{}` is what changed. `next`:
+/// that turn isn't carried on, a message waiting goes next.
+fn carry_on(moved: &str, next: bool) -> String {
+    let then = match next {
+        true => "The new message follows: take it from here.",
+        false => "Carry on from where you stopped. Don't redo anything you already did.",
+    };
     format!(
-        "[Your last turn stopped early: its account hit a usage limit. You now run on {moved}, in the same session. Carry on from where you stopped. Don't redo anything you already did.]"
+        "[Your last turn stopped early: its account hit a usage limit. You now run on {moved}, in the same session. {then}]"
     )
 }
 
@@ -32,6 +37,9 @@ pub struct Target<'a> {
     pub from: &'a str,
     /// A worker's move to its job's next entry, in words: its divider's line [D375].
     pub moved: Option<&'a str>,
+    /// A message waiting that goes next, in place of carrying on the turn the limit cut: a fix
+    /// turn ends at its limit [D3026].
+    pub next: Option<&'a str>,
     /// How long its steps took so far, for the log.
     pub ms: Value,
     /// The servers and connectors an automatic move gains and loses, null for none: its row's
@@ -105,7 +113,15 @@ pub fn switch(
         && (last_origin == "user" || last_origin.starts_with("peer:"));
     let (origin, text) = if fresh {
         match crate::handoff::build(
-            spec, f, why, &last, to.from, to.backend, to.model, "", false,
+            spec,
+            f,
+            why,
+            &last,
+            to.from,
+            to.backend,
+            to.model,
+            to.next.unwrap_or(""),
+            false,
         ) {
             Ok(t) => ("system", t),
             Err(e) => {
@@ -120,7 +136,7 @@ pub fn switch(
             .name
             .or(to.model)
             .map_or("another model".into(), |m| format!("another model, {m}"));
-        ("system", carry_on(&moved))
+        ("system", carry_on(&moved, to.next.is_some()))
     };
     let to_named = match to.name.or(to.model) {
         Some(m) => format!("{} · {m}", to.label),

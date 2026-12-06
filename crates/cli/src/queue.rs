@@ -162,6 +162,11 @@ impl Queue {
     }
 }
 
+/// The first message waiting in session `dir`'s queue, if any.
+pub(crate) fn first(dir: &Path) -> Option<String> {
+    read(dir).ok()?.items.into_iter().next().map(|i| i.text)
+}
+
 fn read(dir: &Path) -> io::Result<Queue> {
     match fs::read(dir.join("queue.json")) {
         Ok(bytes) => Ok(serde_json::from_slice(&bytes)?),
