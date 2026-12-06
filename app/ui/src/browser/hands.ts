@@ -299,8 +299,8 @@ export function agentRequests(id: string, since: number, until: number, startUnt
   return page ? agent({ call: "requests", guest: page.guest, since, until, startUntil }).then(Boolean, () => false) : Promise.resolve(false);
 }
 
-export function agentQuiet(guest: number, most: number): Promise<boolean> {
-  return agent({ call: "quiet", guest, most }).then(Boolean, () => false);
+export function agentQuiet(guest: number, most: number, startUntil = 0): Promise<boolean> {
+  return agent({ call: "quiet", guest, most, startUntil }).then(Boolean, () => false);
 }
 
 /** A picture of the page, as base64. */

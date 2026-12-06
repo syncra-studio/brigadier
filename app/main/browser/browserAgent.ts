@@ -7,7 +7,7 @@ import { BrowserWindow, webContents, type WebContents } from "electron";
 
 import { handleFromApp } from "./appPage";
 import { activityOf, forgetActivity, waitForRequests, watchActivity, watchNetwork } from "./browserAgentActivity";
-import { AGENT_WORLD, captureClipped, forgetSecrets, keepAwake, pictureForAgent, pictureOf, runScript, runSeeingHandlers, sweptAndScrubbed } from "./browserAgentSecrets";
+import { AGENT_WORLD, captureClipped, EDIT_LISTENERS, forgetSecrets, keepAwake, pictureForAgent, pictureOf, runScript, runSeeingHandlers, sweptAndScrubbed } from "./browserAgentSecrets";
 import { evalOnPage } from "./browserDevtoolsEval";
 import { answerDialogs, dialogsCount, dialogsSaid, setConfirm, showDialogs, watchDialogs } from "./browserAgentDialogs";
 import { shownTitle, shownUrl } from "./browserShownUrl";
@@ -61,6 +61,8 @@ async function attach(guest: WebContents): Promise<void> {
   // A page behind its tab takes input and keeps its timers, and the user's focus going back blurs nothing. The same
   // use as Orca's enablePageFocusEmulation (MIT, stablyai/orca). What this changes goes with the session.
   await guest.debugger.sendCommand("Emulation.setFocusEmulationEnabled", { enabled: true }).catch(() => {});
+  // Enabling the Overlay domain without drawing anything also makes Chromium deliver mouse moves without waiting for a frame.
+  await guest.debugger.sendCommand("DOM.enable").then(() => guest.debugger.sendCommand("Overlay.enable")).catch(() => {});
   await answerDialogs(guest);
 }
 
@@ -78,6 +80,10 @@ function release(guest: WebContents): Promise<void> {
     await showDialogs(guest);
     await guest.debugger.sendCommand("Emulation.setFocusEmulationEnabled", { enabled: false }).catch(() => {});
     if (!watching(guest.id)) guest.debugger.detach();
+    else {
+      await guest.debugger.sendCommand("Overlay.disable").catch(() => {});
+      await guest.debugger.sendCommand("DOM.disable").catch(() => {});
+    }
   })();
   releasing.set(guest.id, run);
   const forget = () => { if (releasing.get(guest.id) === run) releasing.delete(guest.id); };
@@ -86,7 +92,7 @@ function release(guest: WebContents): Promise<void> {
 }
 
 /** A page can navigate away while its isolated world's observer is waiting. */
-function waitInPage(guest: WebContents, kind: "quiet" | "scrolled", most: number): Promise<boolean> {
+function waitInPage(guest: WebContents, kind: "quiet" | "scrolled", most: number, startUntil = 0): Promise<boolean> {
   return new Promise((resolve) => {
     const finish = (still: boolean) => {
       clearTimeout(timer);
@@ -101,7 +107,7 @@ function waitInPage(guest: WebContents, kind: "quiet" | "scrolled", most: number
     const timer = setTimeout(() => finish(true), most + 50);
     guest.on("did-start-navigation", navigating);
     guest.once("destroyed", gone);
-    void runScript(guest, { kind, ms: 100, most }).then(() => finish(true), gone);
+    void runScript(guest, { kind, ms: 100, most, startUntil }).then(() => finish(true), gone);
   });
 }
 
@@ -151,6 +157,7 @@ async function acting(guest: WebContents, input: (send: Send) => Promise<void>, 
     if (!stillHeld()) return { paused: devToolsOpen(guest) ? "devtools" : "user" };
     keepAwake(guest);
     if (confirm) await setConfirm(guest, true);
+    const sentAt = Date.now();
     try {
       await input((method, params) => guest.debugger.sendCommand(method, params));
     } finally {
@@ -158,7 +165,7 @@ async function acting(guest: WebContents, input: (send: Send) => Promise<void>, 
       if (confirm) await setConfirm(guest, false);
     }
     // A box's words may quote a field's value: password values come out as any page text's do.
-    return sweptAndScrubbed(guest, async () => ({ done: true, dialogs: await dialogsSaid(guest) }));
+    return sweptAndScrubbed(guest, async () => ({ done: true, sentAt, dialogs: await dialogsSaid(guest) }));
   });
   hold.queue = run.catch(() => {});
   try {
@@ -205,6 +212,16 @@ async function intoClosedRoot(send: Send, look: Look): Promise<boolean> {
     if (node.shadowRoots?.some((root) => root.shadowRootType === "closed")) return true;
   }
   return false;
+}
+
+/** A plain text field with no edit listeners has no work to debounce. Unknown pages keep the window. */
+async function mayDebounce(guest: WebContents): Promise<boolean> {
+  if (!held.has(guest.id)) return true;
+  const { result } = await guest.debugger.sendCommand("Runtime.evaluate", {
+    includeCommandLineAPI: true, returnByValue: true,
+    expression: EDIT_LISTENERS,
+  }) as { result?: { value?: boolean } };
+  return result?.value !== false;
 }
 
 const mouse = (type: string, x: number, y: number, buttons: number) => ({
@@ -338,7 +355,7 @@ type Call =
   | { call: "dialogs"; guest: number }
   | { call: "dialogsCount"; guest: number }
   | { call: "events"; guest: number; since: number; kinds: string[] }
-  | { call: "quiet"; guest: number; most: number }
+  | { call: "quiet"; guest: number; most: number; startUntil: number }
   | { call: "requests"; guest: number; since: number; until: number; startUntil: number }
   | { call: "capture"; guest: number; full?: boolean; ref?: string }
   | { call: "signInStop"; guest: number };
@@ -392,6 +409,10 @@ export function installBrowserAgent(): void {
         // The one way code from outside reaches a page: the user read it on a card and said yes (agentBrowser.ts).
         if (call.op.kind === "eval") return evalOnPage(guest, String(call.op.script));
         keepAwake(guest);
+        if (call.op.kind === "insert") {
+          const delayed = await mayDebounce(guest).catch(() => true);
+          return sweptAndScrubbed(guest, async () => ({ ...(await runScript(guest, call.op) as object), delayed }));
+        }
         return sweptAndScrubbed(guest, () => (SEES_HANDLERS.has(call.op.kind) ? runSeeingHandlers : runScript)(guest, call.op));
       case "attach":
         return attach(guest);
@@ -405,6 +426,7 @@ export function installBrowserAgent(): void {
       case "click":
         // The pointer is there already, put there before the last look (hands.ts): another move could change the page again.
         return acting(guest, async (send) => {
+          await runScript(guest, { kind: "watchEffect" });
           if (await intoClosedRoot(send, call.look)) throw new Error("That control's middle is inside a closed shadow root, which agents can't see into, so nothing was clicked: use another control, or ask the user.");
           sending.set(guest.id, "mouseDown");
           await send("Input.dispatchMouseEvent", mouse("mousePressed", call.x, call.y, 1));
@@ -413,6 +435,7 @@ export function installBrowserAgent(): void {
       case "enter":
         // Widget events, not the debugger's keys, which follow the window's focus (as Orca found, its #20595).
         return acting(guest, async () => {
+          await runScript(guest, { kind: "watchEffect" });
           sending.set(guest.id, "keyDown");
           guest.sendInputEvent({ type: "keyDown", keyCode: "Return" });
           guest.sendInputEvent({ type: "char", keyCode: "Return" });
@@ -425,6 +448,7 @@ export function installBrowserAgent(): void {
         return acting(guest, async (send) => {
           // A window's would come to the front of the user's screen; its page has the emulated focus already.
           if (!openerTab(guest)) guest.focus();
+          await runScript(guest, { kind: "watchEffect" });
           const looked = await send("Runtime.evaluate", { expression: FOCUSED_SECRET, returnByValue: true }) as { result?: { value?: unknown } };
           if (looked.result?.value !== false) throw new Error("That is a password field, and only the user fills those in, so no key was sent. Ask them to sign in in this tab, and go on when they say so.");
           sending.set(guest.id, "keyDown");
@@ -453,7 +477,7 @@ export function installBrowserAgent(): void {
         return sweptAndScrubbed(guest, () => activityOf(guest.id, call.since, call.kinds));
       case "quiet":
         keepAwake(guest);
-        return waitInPage(guest, "quiet", Math.min(call.most, 1000));
+        return waitInPage(guest, "quiet", Math.min(call.most, 1000), Math.min(call.startUntil, Date.now() + 350));
       case "requests":
         return waitForRequests(guest.id, call.since, Math.min(call.until, Date.now() + 5000), Math.min(call.startUntil, Date.now() + 350));
       case "capture":

@@ -9,7 +9,7 @@ const LOAD_WAIT_MS = 20_000;
 /** Time for input to reach the page and its navigation or requests to reach main. */
 export const START_MS = 45;
 /** Time for common input debounces when no request or navigation has started yet. */
-const DELAYED_START_MS = 350;
+const DELAYED_START_MS = 325;
 const REQUEST_MS = 5000;
 const QUIET_MS = 1000;
 
@@ -37,11 +37,12 @@ export async function settled(tab: string, since: number, allowDelayed = false):
   const startUntil = allowDelayed && left() === tab ? Date.now() + DELAYED_START_MS : 0;
   // Start watching the DOM while the action's requests and navigation have time to reach main.
   const first = agentPage(left());
-  let quiet = agentQuiet(first.guest, QUIET_MS);
+  let quiet = agentQuiet(first.guest, QUIET_MS, startUntil);
   await wait(START_MS);
   const until = Date.now() + REQUEST_MS;
   const deadline = Date.now() + LOAD_WAIT_MS;
-  let reuseQuiet = !await agentRequests(left(), since, until, startUntil);
+  const requests = agentRequests(left(), since, until, startUntil);
+  let reuseQuiet = !await (startUntil ? Promise.race([requests, quiet.then(() => false)]) : requests);
   while (Date.now() < deadline) {
     const id = left();
     await loaded(id, deadline);

@@ -380,6 +380,28 @@
     return { element };
   };
 
+  const EFFECT_EVENTS = ["focusin", "input", "change"];
+  /** The effect of input itself, including changes before the shell starts waiting for the page. */
+  const watchEffect = () => {
+    window.__brigadierEffect?.stop();
+    const focused = deepFocused();
+    const value = () => focused && !isPassword(focused) ? focused.value : undefined;
+    const before = value();
+    let changed = false;
+    const mark = () => { changed = true; };
+    const observer = new MutationObserver(mark);
+    const stop = () => {
+      observer.disconnect();
+      for (const event of EFFECT_EVENTS) document.removeEventListener(event, mark, true);
+      clearTimeout(cap);
+      if (window.__brigadierEffect?.stop === stop) window.__brigadierEffect = undefined;
+    };
+    observer.observe(document, { subtree: true, childList: true, attributes: true, characterData: true });
+    for (const event of EFFECT_EVENTS) document.addEventListener(event, mark, true);
+    const cap = setTimeout(stop, 1000);
+    window.__brigadierEffect = { stop, changed: () => changed || observer.takeRecords().length > 0 || focused !== deepFocused() || value() !== before };
+  };
+
   /** The dialogs over the page. */
   const modals = () => [...document.querySelectorAll("dialog:modal, [aria-modal='true']")].filter(boxed).map(refOf);
   /** Which document this is: a ref means nothing in another, which may have its own of that name. */
@@ -558,6 +580,7 @@
       if (place) return place;
     }
     element.scrollIntoView({ block: "center", inline: "center" });
+    watchEffect();
     point(element, "pointerdown");
     point(element, "mousedown");
     element.focus?.({ preventScroll: true });
@@ -674,6 +697,7 @@
       const form = element.form;
       if (going && form && element.localName !== "textarea") form.requestSubmit();
     }
+    watchEffect();
     return { done: true };
   };
 
@@ -795,12 +819,24 @@
         const step = Math.round(innerHeight * 0.8) * (op.way === "up" ? -1 : 1);
         return { point: { x: innerWidth / 2, y: innerHeight / 2 }, scroll: step };
       }
-      // After an action: till nothing changes in the page for `ms`, `most` at the latest.
+      case "watchEffect": watchEffect(); return true;
+      // After an action: until the page is quiet, with more time for effects that haven't started yet.
       case "quiet": return new Promise((done) => {
-        const end = () => { observer.disconnect(); clearTimeout(timer); clearTimeout(cap); done({ done: true }); };
-        const observer = new MutationObserver(() => { clearTimeout(timer); timer = setTimeout(end, op.ms); });
+        const effect = window.__brigadierEffect;
+        const delay = effect && !effect.changed() ? Math.max(op.ms, op.startUntil - Date.now()) : op.ms;
+        effect?.stop();
+        const end = () => {
+          observer.disconnect();
+          if (delay > op.ms) for (const event of EFFECT_EVENTS) document.removeEventListener(event, changed, true);
+          clearTimeout(timer);
+          clearTimeout(cap);
+          done({ done: true });
+        };
+        const changed = () => { clearTimeout(timer); timer = setTimeout(end, op.ms); };
+        const observer = new MutationObserver(changed);
         observer.observe(document, { subtree: true, childList: true, attributes: true, characterData: true });
-        let timer = setTimeout(end, op.ms);
+        if (delay > op.ms) for (const event of EFFECT_EVENTS) document.addEventListener(event, changed, true);
+        let timer = setTimeout(end, delay);
         const cap = setTimeout(end, op.most);
       });
       // After a wheel: till its scroll ends, or nothing scrolled over two frames, `most` at the latest.
@@ -854,6 +890,7 @@
         // Looked at again right before: the page may have made it one, or moved the focus to one.
         const focused = deepFocused();
         if (isPassword(element) || isPassword(focused)) return { error: HANDS_OFF };
+        const sentAt = Date.now();
         if (element.isContentEditable) document.getSelection()?.selectAllChildren(element);
         else element.select?.();
         if (!document.execCommand("insertText", false, op.text)) {
@@ -861,7 +898,9 @@
           element.dispatchEvent(new InputEvent("input", { bubbles: true, composed: true, inputType: "insertText", data: op.text }));
           element.dispatchEvent(new Event("change", { bubbles: true }));
         }
-        return { done: true };
+        // The edit itself and its synchronous updates are already in place. Watch for the work it scheduled next.
+        watchEffect();
+        return { done: true, sentAt };
       }
       case "place": {
         const found = target();

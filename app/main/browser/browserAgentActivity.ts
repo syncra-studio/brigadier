@@ -1,6 +1,6 @@
 // What happens in a tab, for `brigadier browser events`: every guest's pages, network and console from Electron's own
 // events, so a tab needs no debugger for it. Metadata only, kept in memory, capped per tab: no request or response
-// bodies and no headers are ever read, so no cookie or Authorization value can get here.
+// bodies or credentials. Only Accept and Content-Type are checked to leave streams out of the settle.
 import type { Session, WebContents } from "electron";
 
 import { sweepNow, sweepSoon } from "./browserAgentSecrets";
@@ -8,7 +8,7 @@ import { shownUrl } from "./browserShownUrl";
 
 type Kind = "navigation" | "network" | "console" | "error";
 type Line = { at: number; kind: Kind; text: string };
-type Pending = { guest: number; method: string; url: string; started: number; type: string };
+type Pending = { guest: number; method: string; url: string; started: number; wait: boolean };
 type Tab = { lines: Line[]; next: number; started: number };
 const requestWaiters = new Map<number, Set<() => void>>();
 
@@ -37,7 +37,8 @@ function add(guest: number, kind: Kind, text: string): void {
 }
 
 /** What a settle follows: documents, scripts and fetches, including ones that finish before the first check. */
-const AWAITED = new Set(["mainFrame", "subFrame", "script", "xhr"]);
+const AWAITED = new Set(["mainFrame", "subFrame", "stylesheet", "script", "xhr"]);
+const eventStream = (values: string | string[] | undefined) => /\btext\/event-stream\b/i.test(String(values ?? ""));
 
 function started(guest: number): void {
   tabOf(guest).started = Date.now();
@@ -47,11 +48,19 @@ function started(guest: number): void {
 /** The session's requests, by the guest each came from. Observers only: they can't hold up or change a request. */
 export function watchNetwork(session: Session): void {
   const { webRequest } = session;
-  webRequest.onSendHeaders(({ id, webContentsId, method, url, resourceType }) => {
+  webRequest.onSendHeaders(({ id, webContentsId, method, url, resourceType, requestHeaders }) => {
     if (!webContentsId) return;
     const prior = pending.get(id);
-    pending.set(id, { guest: webContentsId, method, url, started: prior?.started ?? Date.now(), type: resourceType });
-    if (!prior && AWAITED.has(resourceType)) started(webContentsId);
+    const wait = AWAITED.has(resourceType) && !eventStream(requestHeaders.Accept ?? requestHeaders.accept);
+    pending.set(id, { guest: webContentsId, method, url, started: prior?.started ?? Date.now(), wait });
+    if (!prior && wait) started(webContentsId);
+  });
+  webRequest.onResponseStarted(({ id, responseHeaders }) => {
+    const sent = pending.get(id);
+    if (sent?.wait && eventStream(responseHeaders?.["content-type"] ?? responseHeaders?.["Content-Type"])) {
+      sent.wait = false;
+      requestWaiters.get(sent.guest)?.forEach((check) => check());
+    }
   });
   webRequest.onCompleted(({ id, webContentsId, method, url, statusCode, resourceType, fromCache }) => {
     const sent = pending.get(id);
@@ -94,13 +103,13 @@ export async function waitForRequests(guest: number, since: number, until: numbe
   const heard = () => (tabs.get(guest)?.started ?? 0) >= since;
   const idle = () => {
     for (const sent of pending.values()) {
-      if (sent.guest === guest && sent.started >= since && AWAITED.has(sent.type)) return false;
+      if (sent.guest === guest && sent.started >= since && sent.wait) return false;
     }
     return true;
   };
   const delayed = !heard() && Date.now() < startUntil;
   if (delayed) await waitForActivity(guest, heard, startUntil);
-  if (Date.now() >= until || idle()) return delayed && heard();
+  if (Date.now() >= until || idle()) return startUntil > 0 && heard();
   await waitForActivity(guest, idle, until);
   return true;
 }
