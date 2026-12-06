@@ -12,7 +12,7 @@ export function run(args: string[]): Promise<Record<string, any>> {
   );
 }
 
-export type AppUpdate = { current: string; version: string; waiting: boolean; state: "available" | "downloading" | "ready"; error?: string } | null;
+export type AppUpdate = { current: string; version: string; waiting: boolean; state: "available" | "downloading" | "ready"; percent?: number; error?: string } | null;
 /** Settings › Updates: why updates are off, or the last check's progress (app/main/update.ts). */
 export type UpdateStatus = {
   status:
