@@ -30,8 +30,8 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 pub use take::{
-    carry_cut, cut_short, going, hop, reported, reported_out, take, take_ask, told, unrun,
-    went_with, with_next,
+    carry_cut, cut_short, going, handing, hop, reported, take, take_ask, told, unrun, went_with,
+    with_next,
 };
 pub use told::{notice as told_notice, shell as told_shell, take as told_take, take_shell};
 
@@ -167,6 +167,9 @@ pub(super) fn write_ended(data: &Path, wid: &str, cut: bool) -> io::Result<bool>
         return Ok(false);
     };
     let f = core::fold(&core::session_dir(data, wid), true)?.fold;
+    if take::handed(data, wid, &l, &f)? {
+        l = link(data, wid).unwrap_or(l);
+    }
     let mut waits = false;
     let reports = reported(&l, &f);
     // A turn the user started in it reports too, quietly, on the same rules [D303].

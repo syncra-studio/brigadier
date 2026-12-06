@@ -369,9 +369,9 @@ fn attempt(
     core::rewind::ends(&spec, &core::fold(&spec.dir, true)?.fold);
     target.ms["fence"] = lap().into();
     // The fix turn reported its limit; the message going next reports the rest, alone [D3026].
-    let fix = link.as_ref().and_then(|l| l.review["fix"].as_str());
-    if let Some(fix) = fix.filter(|_| next.is_some()) {
-        crate::workers::reported_out(data, id, fix)?;
+    if let Some(l) = link.as_ref().filter(|l| l.review["fix"].is_string()) {
+        let fix = l.review["fix"].as_str().filter(|_| next.is_some());
+        crate::workers::handing(data, id, fix)?;
     }
     let told = crate::routing::told(data, &spec);
     let mut reply = switch::switch(&told, &f, &again, &call, &target, auto, &still);
