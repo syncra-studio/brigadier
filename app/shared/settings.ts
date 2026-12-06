@@ -81,7 +81,12 @@ export const NOTIFY_FINISHED: readonly { value: Settings["notify_finished"]; lab
 /** Configuration's rows both apps show; its levels' are `LEVEL_WORDS`'. The workers' description is proposed [D3029]. */
 export const CONFIGURATION_WORDS = {
   permission: { label: "Default permission level", description: "Choose how much new sessions may do without asking" },
-  depth: { label: "Worker depth", description: "How many levels of workers may start workers of their own", section: "Workers" },
+  // Not a cap on workers at once: Brigadier has none [D42, D65 Q17].
+  depth: {
+    label: "Workers starting workers",
+    description: "How many layers deep workers can start workers of their own. At 2, your chat’s workers can start workers, but theirs can’t. A worker on the last layer is told to do the work itself. This never limits how many workers run at once.",
+    section: "Workers",
+  },
   // Proposed words [D2049, D466].
   memory: {
     label: "Agents’ own memory",
@@ -99,8 +104,8 @@ export const CONFIGURATION_WORDS = {
 /** Configuration's page line. */
 export const CONFIGURATION_LINE = "Choose how Brigadier works on your tasks. A project marked untrusted still starts on Ask.";
 
-/** The numbers Workers at once offers; Rust refuses any other [D3001]. */
-export const WORKER_DEPTHS = Array.from({ length: 8 }, (_, at) => ({ value: String(at + 1), label: String(at + 1) }));
+/** The layers "Workers starting workers" offers; Rust refuses any other [D3001]. */
+export const WORKER_DEPTHS = Array.from({ length: 8 }, (_, at) => ({ value: String(at + 1), label: at ? `${at + 1} layers` : "1 layer" }));
 
 /** How the lid stands, as Rust reads it: no rule yet, battery too low, sleep off now (Brigadier's or another app's), ready [D333], or no hold on this system. */
 export type LidState = "setup" | "low" | "on" | "ready" | "unsupported";

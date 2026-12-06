@@ -94,9 +94,9 @@ pub(crate) fn plan_held(data: &Path, id: &str, request: &str) {
                 .and_then(|rid| records(data, id).into_iter().find(|x| x.wid == rid));
             made.ok_or_else(|| {
                 let why = reply["error"].as_str().unwrap_or("its start failed");
-                match why.starts_with("You're a worker at depth") {
+                match why.starts_with("You're a worker on layer") {
                     true => {
-                        "this session is a worker at the deepest depth, so it starts no reviewer"
+                        "this session is a worker on the last layer allowed, so it starts no reviewer"
                             .into()
                     }
                     false => why

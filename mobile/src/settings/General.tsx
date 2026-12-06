@@ -1,6 +1,6 @@
 // Settings › General and Configuration, as the desktop's settings/general.tsx and configuration.tsx draw them, cut to
 // what means something away from the Mac (and Git's message writer, Computer use, and where Browser's links open): the notifications Brigadier sends, Keep awake and the
-// lid; chat layout, the default level, worker depth and the agents' own memory. Not here: macOS's
+// lid; chat layout, the default level, how deep workers start workers and the agents' own memory. Not here: macOS's
 // own notification settings, the tour, and the version.
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { FULL_ACCESS_WORDS, LEVEL_WORDS } from "../../../app/shared/session/composer";
