@@ -92,8 +92,11 @@ fn probe(data: &Path, id: &str, spec: &Spec) -> io::Result<()> {
     let server = (f.limit.as_deref()).is_some_and(|l| l.contains("not your usage limit"));
     let room =
         server && !windows.is_empty() && (windows.iter()).all(|w| w.used.is_some_and(|u| u < 100));
-    // Or with no word from the CLI, a reading since the limit with room on a window renewed since.
-    let room = room || crate::usage::renewed(data, b, &account, &model, f.finished);
+    // Or with no word from the CLI, a reading since the limit with room on a window renewed since:
+    // since the limited turn's own end, a quiet one's too, which leaves `finished` as it was.
+    let ended = |f: &Fold| (f.last.as_ref()).and_then(|l| l["ts"].as_u64());
+    let since = ended(&f).unwrap_or(0).max(f.finished);
+    let room = room || crate::usage::renewed(data, b, &account, &model, since);
     // A fresh reading still full with no reset says the one kept from before didn't free it.
     let full = (windows.iter()).any(|w| w.used.is_some_and(|u| u >= 100) && w.resets.is_none());
     let before = before.filter(|_| !full);
@@ -111,6 +114,7 @@ fn probe(data: &Path, id: &str, spec: &Spec) -> io::Result<()> {
         match unknown()? {
             Some((now, g))
                 if g.finished == f.finished
+                    && ended(&g) == ended(&f)
                     && (g.limit.as_ref(), g.limit_on.as_ref(), g.backend.as_str())
                         == (f.limit.as_ref(), f.limit_on.as_ref(), f.backend.as_str())
                     && g.models.get(b) == f.models.get(b) =>
