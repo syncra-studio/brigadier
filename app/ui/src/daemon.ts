@@ -292,6 +292,16 @@ export const connected = (): Promise<void> =>
     check();
   });
 
+/** A project's folder icon as Rust found it (its `logo`), by id, so a badge redraws only when it changes. */
+export const useProjectLogo = (id: string | undefined): string | null | undefined =>
+  useSyncExternalStore(
+    (listener) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    () => (id === undefined ? undefined : projects.get(id)?.logo),
+  );
+
 export const useDaemon = (): View =>
   useSyncExternalStore(
     (listener) => {

@@ -152,7 +152,8 @@ function projectLogo(url: URL): string | null {
     const projects: { id: string; folder: string }[] = JSON.parse(readFileSync(path.join(dataDir, "projects.json"), "utf8")).projects;
     const folder = realpathSync(projects.find((project) => project.id === id)!.folder);
     const file = realpathSync(path.resolve(folder, at));
-    return file.startsWith(folder + path.sep) ? file : null;
+    // The file itself an image too: an image-named link may point at another kind.
+    return file.startsWith(folder + path.sep) && /\.(png|webp|ico|svg)$/i.test(file) ? file : null;
   } catch {
     // No such project, or the file is gone.
     return null;
