@@ -62,6 +62,8 @@ const RELEASES = "https://github.com/syncra-studio/brigadier/releases/latest";
 const STATUS_MS = 1000;
 // A warning or a failed read shows once it has held this long: a state that flips back sooner never flickers the page.
 const HOLD_MS = 3000;
+// The status answers in milliseconds: Refresh spins one full turn so the click is seen.
+const SPIN_MS = 1000;
 
 /** `value`, but while `hold` only once it has stayed the same (by `key`) for HOLD_MS; the last one shown until then. */
 function useSteady<T>(value: T, hold: boolean, key = String(value)): T {
@@ -114,8 +116,10 @@ export type Done = { phone: string; ask: boolean; choose?: boolean };
 export function ConnectionsPage({ remote = daemon }: { detail?: string; remote?: Remote }) {
   const [status, setStatus] = useState<Status | null>(null);
   const [failed, setError] = useState<string | null>(null);
+  // Refresh's own read: the button spins, and its failure shows at once, as the owner asked.
+  const [refreshing, setRefreshing] = useState(false);
   // A read that fails once (the daemon busy a moment) keeps the last status; one failing for HOLD_MS says so.
-  const error = useSteady(failed, failed !== null, failed === null ? "" : "failed");
+  const error = useSteady(failed, failed !== null && !refreshing, failed === null ? "" : "failed");
   const [wanted, setWanted] = useState<boolean | null>(null);
   const [pairing, setPairing] = useState(false);
   const [done, setDone] = useState<Done | null>(null);
@@ -141,6 +145,10 @@ export function ConnectionsPage({ remote = daemon }: { detail?: string; remote?:
       },
       (cause: unknown) => fresh(n) && setError(errorText(cause)),
     );
+  };
+  const refresh = () => {
+    setRefreshing(true);
+    void Promise.all([load(), new Promise((done) => window.setTimeout(done, SPIN_MS))]).finally(() => setRefreshing(false));
   };
   useEffect(() => {
     void load();
@@ -245,8 +253,8 @@ export function ConnectionsPage({ remote = daemon }: { detail?: string; remote?:
       title="Connections"
       description={REACH_WORDS.lead}
       actions={
-        <Button variant="soft" size="sm" onClick={() => void load()}>
-          <Reload aria-hidden />
+        <Button variant="soft" size="sm" disabled={refreshing} aria-busy={refreshing} onClick={refresh}>
+          <Reload aria-hidden className={cx(refreshing && "animate-spin motion-reduce:animate-none")} />
           {REACH_WORDS.refresh}
         </Button>
       }
