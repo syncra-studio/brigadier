@@ -21,7 +21,10 @@ export function ReviewView({ owner, lead, worker, review, active }: { owner: str
   // One it opened later and closed leaves its newest still open.
   const tabs = useTabs(owner).tabs.filter((each) => each.kind === "browser");
   const asked = useAskedTab(worker);
-  const tab = tabs.find((each) => each.id === asked) ?? tabs.find((each) => each.id === review.page?.id) ?? tabs.findLast((each) => Boolean(review.by) && each.driver === review.by);
+  // The tab it asked on, unless another agent works its page now: a verifier's page supersedes its reviewer's [D38].
+  const page = tabs.find((each) => each.id === review.page?.id);
+  const ask = tabs.find((each) => each.id === asked && (!page || each.driver === page.driver));
+  const tab = ask ?? page ?? tabs.findLast((each) => Boolean(review.by) && each.driver === review.by);
   const runs = reviewRuns(review);
   return (
     <div data-slot="mockup-review" className="flex min-h-0 flex-1 flex-col">

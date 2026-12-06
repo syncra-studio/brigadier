@@ -159,7 +159,7 @@ const REVIEW = "@";
 export function TabbedMain({ owner, archived, children }: { owner: string; archived: boolean; children: ReactNode }) {
   const { tabs: kept, active } = useTabs(owner);
   // A mockup reviewer's tab is drawn in its Review sub-tab.
-  const inMockup = useInMockup();
+  const inMockup = useInMockup(kept);
   const tabs = kept.filter((tab) => !inMockup(tab));
   // Its reviewer showed or asked on it: its mockup's Review sub-tab comes to the front instead.
   const hidden = kept.find((tab) => tab.id === active);

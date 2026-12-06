@@ -59,7 +59,9 @@ pub(crate) fn mirror(data: &Path, wid: &str, l: &workers::Link) {
 /// on the user, asking them, or asking its parent who asks them, that review says so. An ask its
 /// parent's agent answers itself is no wait of the user's.
 pub(crate) fn asking(data: &Path, rid: &str, row: &Value) {
-    let Some(l) = workers::link(data, rid).filter(|l| l.review["of"].is_string()) else {
+    // A discovery reviewer whose verifier started leaves the line to it, its review's live stage.
+    let live = |l: &workers::Link| l.review["of"].is_string() && !l.review["verify"].is_string();
+    let Some(l) = workers::link(data, rid).filter(live) else {
         return;
     };
     let of = l.review["of"].as_str().unwrap_or("");
@@ -221,7 +223,9 @@ pub(crate) fn drove(data: &Path, args: &[String]) {
     let Some(mut m) = state(data, &of) else {
         return;
     };
-    let mine = |r: &&mut Review| r.by.as_deref() == Some(by.as_str()) && r.page != page;
+    // Only while it runs: a finished reviewer's later page is its own, not the review's.
+    let mine =
+        |r: &&mut Review| r.by.as_deref() == Some(by.as_str()) && r.running() && r.page != page;
     if let Some(r) = m.review.as_mut().filter(mine) {
         r.page = page;
         let _ = save(data, &mut m);
