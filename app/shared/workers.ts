@@ -75,6 +75,7 @@ export function outcomeWords(worker: Named): string {
 /** How a result row's run ended, as the worker's row would have said it then: "finished · Merged into main" [D3006]. */
 const RAN: Record<string, [WorkerStateKind, string]> = {
   stopped: ["stopped", "Stopped"],
+  cut: ["failed", "Cut off"],
   context: ["failed", "Context full"],
   refused: ["failed", "Refused by its provider"],
   limit: ["limit", "Hit its limit"],

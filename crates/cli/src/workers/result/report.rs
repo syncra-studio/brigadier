@@ -444,18 +444,6 @@ pub(in crate::workers) fn write_as(
         }
         write_json(&path, &res)?;
     }
-    // A review's result goes to the work it reviewed, never its parent: its end row all the same [D115, D456].
-    // A stopped one's waits for the parent's next turn, so its log says it holds no block open [D314].
-    let note = match res.state.as_str() {
-        "review" => {
-            json!({"event": "worker", "phase": "result", "result": take::said(data, &l.parent, &res)})
-        }
-        "held" => json!({"event": "worker", "phase": "held", "ids": [wid]}),
-        _ => Value::Null,
-    };
-    if !note.is_null() {
-        let _ = owner::call(data, &l.parent, json!({"op": "note", "data": note}));
-    }
     open(data, &l.parent);
     let link_path = dir.join("worker.json");
     if let Some(mut l) = read_json::<Link>(&link_path) {
@@ -471,6 +459,19 @@ pub(in crate::workers) fn write_as(
             let end = json!({"event": "outcome", "phase": "end", "how": how, "commits": commits, "at": res.at, "temporary": why.is_some(), "reason": why, "cause": cause});
             let _ = owner::call(data, wid, json!({"op": "note", "data": end}));
         }
+    }
+    // Its end row, after its record, which says whether Brigadier cut it: a review's, whose result
+    // goes to the work it reviewed [D115, D456], and a turn the user started's, its words quiet
+    // [D303]. A stopped one's waits for the parent's next turn: its log says it holds no block [D314].
+    let note = match res.state.as_str() {
+        "review" | "quiet" => {
+            json!({"event": "worker", "phase": "result", "result": take::said(data, &l.parent, &res)})
+        }
+        "held" => json!({"event": "worker", "phase": "held", "ids": [wid]}),
+        _ => Value::Null,
+    };
+    if !note.is_null() {
+        let _ = owner::call(data, &l.parent, json!({"op": "note", "data": note}));
     }
     Ok(())
 }
