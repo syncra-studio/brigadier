@@ -28,7 +28,7 @@ fn past_limit(worker: bool, state: &str, resets: Option<u64>) -> bool {
     let now = brigadier_frames::log::now_ms();
     worker
         && matches!(state, "limited" | "waiting_answer")
-        && resets.is_some_and(|r| r + 60_000 <= now)
+        && resets.is_some_and(|r| r + core::reset::waits().0 <= now)
 }
 
 /// A worker at its limit given no reset time, a message waiting to go: its account's usage asked
@@ -38,10 +38,11 @@ fn past_limit(worker: bool, state: &str, resets: Option<u64>) -> bool {
 fn ask(data: &Path, id: &str, finished: &Value) {
     static ASKED: std::sync::Mutex<BTreeMap<String, (Value, u64)>> =
         std::sync::Mutex::new(BTreeMap::new());
-    const AGAIN_MS: u64 = 5 * 60 * 1000;
     let now = brigadier_frames::log::now_ms();
     let mut asked = ASKED.lock().unwrap();
-    if (asked.get(id)).is_some_and(|(at, when)| at == finished && now < when + AGAIN_MS) {
+    if (asked.get(id))
+        .is_some_and(|(at, when)| at == finished && now < when + core::reset::waits().1)
+    {
         return;
     }
     asked.insert(id.into(), (finished.clone(), now));
