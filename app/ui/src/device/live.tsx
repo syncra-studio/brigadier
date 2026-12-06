@@ -77,6 +77,8 @@ export function DeviceView({ owner, id, place = "tab", active = true, grip, onEx
   const [now, setNow] = useState(0);
   const [attempt, setAttempt] = useState(0);
   const [shape, setShape] = useState<Shape>();
+  // Whether this watch has said who drives it: a frame taken over from another view (below) doesn't.
+  const [told, setTold] = useState(false);
   const watch = useRef<string | null>(null);
   const shown = useRef<{ picture?: Picture; rot: number; turn: number }>(took ? { picture: took.picture, rot: took.rot, turn: took.turn } : { rot: 0, turn: 0 });
   const { canvas, canvasRef, side, videoRef, put, replay } = usePainter(shown);
@@ -119,8 +121,8 @@ export function DeviceView({ owner, id, place = "tab", active = true, grip, onEx
   const bootFailed = bootError?.id === device?.id ? bootError : undefined;
   const watching = Boolean(daemon && active && shownPage && device?.booted && !booting && !bootFailed && !held && !elsewhere);
   const point = useDevicePoint(owner, project, device?.id, watching && Boolean(shown.current.picture) && (place === "tab" || place === "panel") && (state.kind === "live" || state.kind === "paused"), canvas, shown);
-  // Who drives it now (D75): a watch hears it live, under `live:`; any view's last device list says it too, till a watch hears it let go.
-  const agent = watching && (state.kind === "live" || state.kind === "paused") ? (state.driver ?? null) : null;
+  // Who drives it now (D75): a watch hears it live, under `live:`, "" for nobody, once it has said; any view's last device list says it too.
+  const agent = watching && told && (state.kind === "live" || state.kind === "paused") ? (state.driver ?? "") : null;
   const driven = useHeld(device?.id);
   const holds = useHolder(device?.id);
   useEffect(() => {
@@ -135,14 +137,15 @@ export function DeviceView({ owner, id, place = "tab", active = true, grip, onEx
   }, [place, owner, driven]);
   // Only a watch hears its holder change: a shown one held elsewhere is asked again till it's free, any other shown
   // unwatched one now and then, so its agent's cursor shows (D75) and a shut-down one learns it was booted elsewhere.
+  // A main-area tab behind another too, with no stream: its title shows its holder's task.
   const unwatched = Boolean(device && !watching);
   useEffect(() => {
-    if (!daemon || !active || !(held || unwatched)) return;
+    if (!daemon || !(active || place === "tab") || !(held || unwatched)) return;
     // At once too, so a panel opened after a boot or shut down elsewhere never shows the old state for a while.
     list();
     const again = setInterval(list, booting ? 1000 : held ? 3000 : 5000);
     return () => clearInterval(again);
-  }, [held, active, unwatched, daemon, booting, list]);
+  }, [held, active, place, unwatched, daemon, booting, list]);
   const title = (id: string) => rows?.find((row) => row.id === id)?.title || W.agent;
 
   // Remounted in one commit (its panel drawn again), a view renders before the old one hands its frame over below: it takes it here.
@@ -181,7 +184,7 @@ export function DeviceView({ owner, id, place = "tab", active = true, grip, onEx
   useEffect(() => {
     if (!watching || !device) return;
     // With a frame, it again as the view comes to the front (a hidden view's video may never have taken it); else Starting up.
-    void (shown.current.picture ? replay() : setState({ kind: "starting" }));
+    void (shown.current.picture ? replay() : setState({ kind: "starting" })), setTold(false);
     setLogs([]);
     setApps({ list: [] });
     let app: string | null = null;
@@ -233,7 +236,7 @@ export function DeviceView({ owner, id, place = "tab", active = true, grip, onEx
         void createImageBitmap(new Blob([Uint8Array.fromBase64(push.data)], { type: "image/png" })).then((bitmap) => (n === pngs && mine ? show(bitmap) : bitmap.close()));
       } else if (push.ev === "state") {
         // Live with no driver, from the watch itself: nobody holds it, whatever the last list said.
-        setState(push.state), push.state.kind === "live" && !push.state.driver && setHolder(device.id, null);
+        setState(push.state), setTold(true), push.state.kind === "live" && !push.state.driver && setHolder(device.id, null);
       }
       else if (push.ev === "logs") setLogs((was) => [...was, ...push.lines].slice(-LOG_CAP));
       else if (push.ev === "apps") {
