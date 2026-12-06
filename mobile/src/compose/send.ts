@@ -172,7 +172,8 @@ export function sendActions({ id, mac, row, live, connected, worker, to, toWorke
   /** Sends the field as it is now; `chosen`, the paused queue's answer, read again from the field when it comes. */
   const submit = (other: boolean, chosen?: "now" | "queue"): void => {
     const parts = partsNow();
-    const sent = waitingChips.of(id);
+    // A page pick's picture is in the Mac's own draft, which a message from here can't carry: the pick waits for the Mac.
+    const sent = waitingChips.of(id).filter((chip) => chip.kind !== "pick");
     const tiles = readyNow();
     // A `!` line runs on the Mac's shell, through the queue: signed, the field kept till the Mac has it.
     // A worker's is a message, as on the desktop.

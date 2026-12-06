@@ -13,7 +13,7 @@ import { SendButton } from "../components/composer/send-button";
 import { ask, showStop, threadSource, useDaemon } from "../daemon";
 import { sessionId } from "../home/start";
 import { type Chip, chipsWritten, handOff, leaveChips, useChips, withChips } from "../panel/chips";
-import { ChipTiles, pickedFiles } from "./chip-tiles";
+import { ChipTiles, pickedFiles, pickHeld } from "./chip-tiles";
 import { sendFailed } from "../thread/follow";
 import type { Source } from "../thread/thread";
 import { answeringSource, SessionApprovals, SessionQuestions, useApprovalWaiting } from "./decisions";
@@ -57,7 +57,6 @@ let hadKeyboard = false;
  * first makes it a command, which waits its turn in the queue and runs at once between turns [D316].
  */
 export function SessionComposer({ id, row, offline, blocked, onSent, run = daemonRun, source = answeringSource, placeholder = COMPOSER_WORDS.placeholder, worker = false }: { id: string; row: ComposerRow | undefined; offline: boolean; /** Why sending waits (a start Rust hasn't made yet); the field stays usable. */ blocked?: string; onSent?: (id: string) => void; run?: Runner; source?: Source; placeholder?: string; /** A worker's own tab: its model shown but fixed, no permission picker, no Stop or Resume, no new session [D293]. */ worker?: boolean }) {
-  const held = offline ? COMPOSER_WORDS.reconnecting : blocked;
   const field = useRef<ComposerFieldHandle>(null);
   const model = useSessionModel(id, row, offline, worker);
   // An approval takes the composer's place [D199, D317].
@@ -76,6 +75,7 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
   const [asking, setAsking] = useState<string | null>(null);
   // What waits above the field for the agent, and the chips the message being asked about carries [D1040].
   const chips = useChips(id);
+  const held = (offline ? COMPOSER_WORDS.reconnecting : blocked) ?? pickHeld(chips, files.attachments);
   const askingChips = useRef<readonly Chip[]>([]);
   // The To: the worker the next message goes to alone (@ › Message directly); leaving the session takes it away.
   // A reopened edit's To comes back before its row does [D3050].
@@ -294,6 +294,7 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
     const back = pulled?.to === worker ? pulled : null;
     if (pulled && !back) act({ kind: "add", qid: pulled.qid, text: pulled.text, slot: pulled.slot, shell: pulled.shell }, ["restore"]);
     files.sent();
+    files.restore([...pickedFiles(chips)]);
     setToSending(true);
     setError(null);
     // An edited one goes in its slot only while Rust holds it, then steered as its row's button does: sent from another
@@ -326,7 +327,9 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
     const rest = to || worker ? null : extras.typed(parts); // Brigadier's own, typed: never the CLI's text [D54].
     if (rest !== null) return void (take(), rest && (field.current?.set([rest]), setEmpty(false)));
     if (!to && !worker && isShell(parts)) return; // a command with nothing to run
-    if (to && !isEmpty({ parts, attachmentIds: files.tiles() })) return sendTo(to, parts, files.tiles(), other);
+    // A worker gets the words and files, not the chips: a pick's picture stays with its pick, here.
+    const own = files.tiles().filter((each) => !pickedFiles(chips).has(each));
+    if (to && !isEmpty({ parts, attachmentIds: own })) return sendTo(to, parts, own, other);
     if (inProject && parts.some(isNew)) return submitNew();
     const tiles = files.tiles();
     if (isEmpty({ parts, attachmentIds: tiles }) && chips.length === 0) {

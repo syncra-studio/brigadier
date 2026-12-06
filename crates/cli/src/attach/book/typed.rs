@@ -60,6 +60,15 @@ fn said(chips: &[Value], writing: &Value) -> String {
     let mut out: Vec<String> = (chips.iter())
         .map(|c| match c["kind"].as_str() {
             Some("agent") => s(c, "text"),
+            // A page pick: what it is, its picture's name (its file goes back too), then the note.
+            Some("pick") => {
+                let p = &c["pick"];
+                let what = format!("{}\n- its crop: {}", s(p, "text"), s(p, "file"));
+                match s(p, "note") {
+                    note if note.is_empty() => what,
+                    note => format!("{what}\n\n{note}"),
+                }
+            }
             _ => comment(&s(c, "on"), &c["comment"]),
         })
         .collect();

@@ -232,10 +232,11 @@ export function ChipTile({ chip, onRemove }: { chip: PanelChip; onRemove: () => 
     );
   }
   if (chip.kind === "pick") {
-    // A page pick from the Mac's browser: its note over its short name, as the desktop's PickTile.
+    // A page pick from the Mac's browser: its note over its short name, as the desktop's PickTile. Its picture is on the
+    // Mac, so it goes with a message sent there (send.ts).
     const title = chip.pick.note || "No note";
     return (
-      <Card icon={<FileImage width={20} height={20} color={color.foreground} />} title={title} detail={<Text style={{ fontFamily: mono }}>{chip.pick.label}</Text>} label={`${title} ${chip.pick.label}`}>
+      <Card icon={<FileImage width={20} height={20} color={color.foreground} />} title={title} detail={<Text><Text style={{ fontFamily: mono }}>{chip.pick.label}</Text> · sends from your Mac</Text>} label={`${title} ${chip.pick.label}, sends from your Mac`}>
         <Remove label={`Remove ${chip.pick.label}`} onPress={onRemove} image={false} />
       </Card>
     );

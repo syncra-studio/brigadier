@@ -190,17 +190,17 @@ export function PickLayer({ id, owner, area, active }: { id: string; owner: stri
       },
     );
   };
-  const begin = (box: BrowserBounds, name: string, node: number | null) => {
+  const begin = (box: BrowserBounds, name: string, node: number | null, at = scroll) => {
     const taken = takePick(id, node, box, bounds);
     // Read at once; a failure shows when the note is kept.
     taken.catch(() => {});
-    setDraft({ box, scroll, name, taken });
+    setDraft({ box, scroll: at, name, taken });
   };
   const keep = (note: string) => {
     if (!draft) return;
     const { box, scroll: at, taken } = draft;
     setDraft(null);
-    void taken.then((read) => keepPick(id, read, { box, scroll: at, zoom }, note), failed);
+    void taken.then((read) => keepPick(id, read, { box, scroll: at, zoom }, note)).catch(failed);
   };
 
   const picks = chips.flatMap((chip) => (chip.kind === "pick" && chip.pick.tab === id && chip.pick.url === page?.url ? [{ id: chip.id, pick: chip.pick }] : []));
@@ -240,7 +240,12 @@ export function PickLayer({ id, owner, area, active }: { id: string; owner: stri
           if (box.width >= BOX_LEAST && box.height >= BOX_LEAST) begin(box, "Area", null);
           return;
         }
-        if (spot) begin(spot.box, spot.name, spot.node);
+        // What is under the click itself, not the last hover read, which may be of another or not back yet.
+        void spotAt(id, start.x, start.y).then((found) => {
+          if (!found) return;
+          setScroll(found.scroll);
+          begin(found.box, found.name, found.node, found.scroll);
+        }, lost);
       }}
       onPointerLeave={() => setSpot(null)}
       onWheel={(event) => {

@@ -4,7 +4,7 @@ import { attachInto } from "../session/files";
 import { putBack } from "../session/side";
 import { CHAT, HOME, selectTab, tabAnywhere } from "../shell/tab-store";
 import { changeDev, devOf, elementText, type PickedElement } from "./dev";
-import { agentDrive } from "./hands";
+import { agentDrive, agentShown } from "./hands";
 import { type BrowserBounds, guestOf } from "./layer";
 import { browserPage } from "./pages";
 import { isDriven, userUsed } from "./pause";
@@ -71,12 +71,15 @@ function hostOf(id: string): string {
   }
 }
 
+/** A page longer than main's browserPick.ts takes. */
+const CUT = "The page is too long to take whole: this is its top 16,384 pixels.";
+
 /** A screenshot of what shows, or of the whole page, into the chat as an image, or copied. */
 export async function screenshot(id: string, whole: boolean, copy: boolean): Promise<void> {
   userUsed(id);
   if (copy) {
-    await call("shot", id, { whole, copy: true });
-    showToast(whole ? "Copied the whole page" : "Copied the visible area");
+    const { cut } = await call<{ cut: boolean }>("shot", id, { whole, copy: true });
+    showToast(cut ? CUT : whole ? "Copied the whole page" : "Copied the visible area");
     return;
   }
   const session = chatOf(id);
@@ -84,13 +87,13 @@ export async function screenshot(id: string, whole: boolean, copy: boolean): Pro
     showToast("There is no chat open to add it to.", { tone: "error" });
     return;
   }
-  const { png } = await call<{ png: Uint8Array }>("shot", id, { whole });
-  const name = `${whole ? "Whole page" : "Screenshot"} of ${hostOf(id)}.png`;
+  const { png, cut } = await call<{ png: Uint8Array; cut: boolean }>("shot", id, { whole });
+  const name = `${cut ? "Top of page" : whole ? "Whole page" : "Screenshot"} of ${hostOf(id)}.png`;
   if (!attachInto(session, [new File([new Uint8Array(png)], name, { type: "image/png" })])) {
     showToast("Open the chat once to add pictures to it.", { tone: "error" });
     return;
   }
-  showToast(whole ? "Whole page added to chat" : "Screenshot added to chat", { actions: [viewChat(session)] });
+  showToast(cut ? CUT : whole ? "Whole page added to chat" : "Screenshot added to chat", { actions: [viewChat(session)] });
 }
 
 /** How far around a pick its crop reaches, in the page's pixels on screen. */
@@ -128,18 +131,20 @@ export async function takePick(id: string, node: number | null, box: BrowserBoun
 }
 
 /** The pick goes into the chat: its crop attached, and its chip with the words the agent reads. */
-export function keepPick(id: string, taken: Taken, at: { box: BrowserBounds; scroll: Scroll; zoom: number }, note: string): void {
+export async function keepPick(id: string, taken: Taken, at: { box: BrowserBounds; scroll: Scroll; zoom: number }, note: string): Promise<void> {
   const session = chatOf(id);
   if (!session) {
     showToast("There is no chat open to add it to.", { tone: "error" });
     return;
   }
   const url = browserPage(id)?.url ?? "";
-  const { picked } = taken;
+  // The words the agent reads name the page as it sees it: no sign-in's secrets from the address.
+  const shown = (await agentShown(id, url)).url;
+  const picked = taken.picked && { ...taken.picked, url: shown };
   const label = picked ? (picked.selector.split(" > ").at(-1) ?? picked.tag) : "Area";
   const size = `${Math.round(at.box.width / at.zoom)}×${Math.round(at.box.height / at.zoom)}`;
   const box = { x: at.box.x / at.zoom + at.scroll.x, y: at.box.y / at.zoom + at.scroll.y, width: at.box.width / at.zoom, height: at.box.height / at.zoom };
-  const text = picked ? elementText(picked) : `An area I drew on ${url}: ${size} at ${Math.round(box.x)},${Math.round(box.y)} from the page's top left, in CSS pixels.`;
+  const text = picked ? elementText(picked) : `An area I drew on ${shown}: ${size} at ${Math.round(box.x)},${Math.round(box.y)} from the page's top left, in CSS pixels.`;
   const file = `Pick of ${label.replace(/[^\w.#-]+/g, " ").trim() || "page"}.png`;
   const ids = attachInto(session, [new File([taken.crop], file, { type: "image/png" })]);
   // Home's draft carries no chips: the words go above what's typed, the crop beside them.

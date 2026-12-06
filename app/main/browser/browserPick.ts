@@ -2,10 +2,11 @@
 // box, the note and the pins over the page (ui's browser/pick-layer.tsx), and asks here what is under the pointer, what
 // a click picked, a picture of a part, and where the page has scrolled. Screenshot takes what shows, or the whole page
 // through the debugger, for the chat or the clipboard. Points and boxes from the app are in the page's own pixels on
-// screen; the page's CSS pixels are those over its zoom.
+// screen; the page's CSS pixels are those over its zoom. Every picture has its password fields painted out, as an
+// agent's has (browserAgentSecrets.ts).
 import { clipboard, ClipboardItem, nativeImage, type WebContents } from "electron";
 
-import { agentScriptBody, sweptAndScrubbed } from "./browserAgentSecrets";
+import { agentScriptBody, captureClipped, pictureForAgent, pictureOf, sweptAndScrubbed } from "./browserAgentSecrets";
 import { stopWatching } from "./browserScreen";
 
 /** The tallest whole page taken, in CSS pixels: a longer one is cut there. */
@@ -58,9 +59,11 @@ export async function scrollOf(guest: WebContents) {
 export async function spotAt(guest: WebContents, x: number, y: number) {
   const call = own(guest);
   const zoom = guest.getZoomFactor();
-  const found = await call("DOM.getNodeForLocation", { x: Math.round(x / zoom), y: Math.round(y / zoom), ignorePointerEventsNone: true }).catch(() => null);
+  // The debugger finds by the document's point, the screen's moved by the scroll; the box it gives is on the screen.
+  const scroll = await scrolled(call);
+  const found = await call("DOM.getNodeForLocation", { x: Math.round(x / zoom + scroll.x), y: Math.round(y / zoom + scroll.y), ignorePointerEventsNone: true }).catch(() => null);
   if (!found?.backendNodeId) return null;
-  const [{ model }, { node }, scroll] = await Promise.all([call("DOM.getBoxModel", { backendNodeId: found.backendNodeId }), call("DOM.describeNode", { backendNodeId: found.backendNodeId }), scrolled(call)]);
+  const [{ model }, { node }] = await Promise.all([call("DOM.getBoxModel", { backendNodeId: found.backendNodeId }), call("DOM.describeNode", { backendNodeId: found.backendNodeId })]);
   const quad: number[] = model.border;
   const xs = [quad[0], quad[2], quad[4], quad[6]];
   const ys = [quad[1], quad[3], quad[5], quad[7]];
@@ -84,36 +87,48 @@ export async function describe(guest: WebContents, backendNodeId: number, call: 
 
 export const describePicked = (guest: WebContents, node: number) => describe(guest, node, own(guest));
 
-/** A picture of part `box` of what shows, as PNG. */
+/** A picture of part `box` of what shows, as PNG, password fields painted out. */
 export async function crop(guest: WebContents, box: Box): Promise<Uint8Array> {
-  const picture = await guest.capturePage({ x: Math.max(0, Math.round(box.x)), y: Math.max(0, Math.round(box.y)), width: Math.max(1, Math.round(box.width)), height: Math.max(1, Math.round(box.height)) });
-  return picture.toPNG();
+  let shown = { width: 1, height: 1 };
+  const { png } = await pictureForAgent(guest, async (width) => {
+    const image = await pictureOf(guest);
+    shown = image.getSize();
+    return { image, width };
+  });
+  const painted = nativeImage.createFromBuffer(png);
+  const scale = painted.getSize().width / shown.width;
+  const at = (value: number) => Math.max(0, Math.round(value * scale));
+  return painted.crop({ x: at(box.x), y: at(box.y), width: Math.max(1, at(box.width)), height: Math.max(1, at(box.height)) }).toPNG();
 }
 
 /** The whole page, down to WHOLE_MOST, through the debugger: the pick's or the agent's when one holds it, else its own. */
-async function wholePage(guest: WebContents): Promise<Buffer> {
+async function wholePage(guest: WebContents): Promise<{ png: Buffer; cut: boolean }> {
   const protocol = guest.debugger;
   const mine = !protocol.isAttached();
   if (mine) protocol.attach("1.3");
   try {
     const call = send(guest);
-    const { cssContentSize } = await call("Page.getLayoutMetrics");
-    const clip = { x: 0, y: 0, width: Math.ceil(cssContentSize.width), height: Math.min(WHOLE_MOST, Math.ceil(cssContentSize.height)), scale: 1 };
-    const { data } = await call("Page.captureScreenshot", { format: "png", captureBeyondViewport: true, clip });
-    return Buffer.from(data, "base64");
+    const { cssContentSize, cssVisualViewport } = await call("Page.getLayoutMetrics");
+    const tall = Math.ceil(cssContentSize.height);
+    const clip = { x: 0, y: 0, width: Math.ceil(cssContentSize.width), height: Math.min(WHOLE_MOST, tall), scale: 1 };
+    const viewport = { width: Math.floor(cssVisualViewport.clientWidth), height: Math.floor(cssVisualViewport.clientHeight) };
+    // In pieces the size of the screen: a webview leaves a larger capture blank past it.
+    const { png } = await pictureForAgent(guest, async () => ({ image: await captureClipped(guest, clip, viewport), width: clip.width, origin: { x: 0, y: 0 } }));
+    return { png, cut: tall > WHOLE_MOST };
   } finally {
     if (mine && !guest.isDestroyed() && protocol.isAttached()) protocol.detach();
   }
 }
 
-/** A screenshot of what shows or of the whole page: its PNG for the chat, or, with `copy`, put on the clipboard. */
-export async function shot(guest: WebContents, whole: boolean, copy: boolean): Promise<{ png?: Uint8Array; width: number; height: number }> {
-  const png = whole ? await wholePage(guest) : (await guest.capturePage()).toPNG();
-  const picture = nativeImage.createFromBuffer(png);
-  const { width, height } = picture.getSize();
-  if (!copy) return { png, width, height };
+/**
+ * A screenshot of what shows or of the whole page, password fields painted out: its PNG for the chat, or, with `copy`,
+ * put on the clipboard; `cut` when the page was longer than WHOLE_MOST.
+ */
+export async function shot(guest: WebContents, whole: boolean, copy: boolean): Promise<{ png?: Uint8Array; cut: boolean }> {
+  const { png, cut } = whole ? await wholePage(guest) : { png: (await pictureForAgent(guest, async (width) => ({ image: await pictureOf(guest), width }))).png, cut: false };
+  if (!copy) return { png, cut };
   await clipboard.write([new ClipboardItem({ "image/png": new Blob([new Uint8Array(png)], { type: "image/png" }) })]);
-  return { width, height };
+  return { cut };
 }
 
 /** The user's wheel over the pick layer, passed on to the page under it, as the agent's shield does. */
