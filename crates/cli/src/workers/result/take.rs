@@ -214,18 +214,51 @@ pub fn carry_cut(data: &Path, wid: &str, f: &Fold, turn: &str, cid: &str) -> std
     write_json(&core::session_dir(data, wid).join("worker.json"), &l)
 }
 
-/// A fix turn its limit ended, its result written, that a switch hands over to the message sent
-/// since: that message reports alone, so the hand-over carrying the fix turn on reports nothing
-/// more [D3026]. Taken out before the switch, so a crash can't leave it reporting twice.
-pub fn reported_out(data: &Path, wid: &str, turn: &str) -> std::io::Result<()> {
+/// A switch of `wid` at its fix turn's limit hands over to the message sent since (`fix`), or
+/// carries the fix turn on (none): marked, under the queue lock a parent's message is added in.
+pub fn handing(data: &Path, wid: &str, fix: Option<&str>) -> std::io::Result<()> {
+    relink(data, wid, |l| {
+        let was = l.review["handed"].as_str() == fix;
+        l.review["handed"] = fix.into();
+        !was
+    })
+}
+
+/// The fix turn whose limit reported, handed over to the message sent since: that message reports
+/// alone once the hand-over ended done; one that failed reports as the fix turn's [D3026].
+pub(super) fn handed(data: &Path, wid: &str, l: &Link, f: &Fold) -> std::io::Result<bool> {
+    let fix = l.review["handed"]
+        .as_str()
+        .filter(|h| l.review["fix"] == *h);
+    let Some(fix) = fix.filter(|h| l.report.iter().any(|r| r == h)) else {
+        return Ok(false);
+    };
+    let Some(on) = f.carried.get(fix) else {
+        return Ok(false);
+    };
+    let done = (f.ends.get(on).and_then(|e| e.last())).is_some_and(|e| e.how == "done");
+    if !done || f.turns().any(|t| &t.id == on) || !path_of(data, &l.parent, wid, fix).exists() {
+        return Ok(false);
+    }
+    relink(data, wid, |l| {
+        let was = l.report.len();
+        l.report.retain(|r| r != fix);
+        l.report.len() != was
+    })?;
+    Ok(true)
+}
+
+/// Changes `wid`'s link under its queue lock, as a parent's message adds its report there.
+fn relink(data: &Path, wid: &str, f: impl FnOnce(&mut Link) -> bool) -> std::io::Result<()> {
+    let dir = core::session_dir(data, wid);
+    let _lock = queue::hold(&dir)?.0;
     let Some(mut l) = link(data, wid) else {
         return Ok(());
     };
-    if !l.report.iter().any(|r| r == turn) || !path_of(data, &l.parent, wid, turn).exists() {
-        return Ok(());
+    match f(&mut l) {
+        true => write_json(&dir.join("worker.json"), &l),
+        false => Ok(()),
     }
-    l.report.retain(|r| r != turn);
-    write_json(&core::session_dir(data, wid).join("worker.json"), &l)
 }
 
 /// Whether a turn `wid` reports is still on its way or running, or ended with its result held
