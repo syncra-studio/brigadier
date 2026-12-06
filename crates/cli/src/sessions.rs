@@ -262,14 +262,12 @@ fn delete_one(data: &Path, id: &str, drop: &Chosen, by: &str) -> io::Result<Valu
         ));
     }
     // Marked first: its row goes at once, and a crash during the stop goes on at the next start.
-    let begun = session::begin_delete(&spec.dir, drop)?;
-    if let Err(e) = stop(data, id, by) {
-        if begun {
-            session::unbegin_delete(&spec.dir)?;
-        }
-        return Err(e);
-    }
-    let f = core::fold(&spec.dir, false)?;
+    // Nothing went if its stop or its log fails, a resumed one's too: the row comes back to retry.
+    session::begin_delete(&spec.dir, drop)?;
+    let f = match stop(data, id, by).and_then(|()| core::fold(&spec.dir, false)) {
+        Ok(f) => f,
+        Err(e) => return session::unbegin_delete(&spec.dir).and(Err(e)),
+    };
     crate::attach::sweep_home(data);
     let lead = crate::workers::link(data, id).map(|l| l.parent);
     let reply = session::delete(&spec, &f.fold, drop);

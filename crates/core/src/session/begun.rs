@@ -8,17 +8,18 @@ use std::path::Path;
 
 /// A delete's first mark, before its host stops [D35]: its row goes at once and it takes no new
 /// work; one cut short (`stopping`) goes on at the daemon's next start, its host stopped first.
-/// Whether this wrote it: one already recorded (a delete again, an archive or restore under way) stays.
-pub fn begin_delete(dir: &Path, chosen: &Chosen) -> io::Result<bool> {
+/// One already recorded (a delete again, an archive or restore under way) stays.
+pub fn begin_delete(dir: &Path, chosen: &Chosen) -> io::Result<()> {
     let _one = worktrees::lock(dir)?;
     if intent(dir).is_some() || !dir.join("session.json").exists() {
-        return Ok(false);
+        return Ok(());
     }
     let begun = json!({"op": "delete", "drop_branch": chosen, "stopping": true});
-    record(dir, &begun).map(|()| true)
+    record(dir, &begun)
 }
 
-/// A delete begun whose host wouldn't stop: nothing went, so the session is as it was.
+/// A delete begun, here or before a crash, whose host wouldn't stop or whose log couldn't be read:
+/// nothing went, so the session is as it was and its row comes back.
 pub fn unbegin_delete(dir: &Path) -> io::Result<()> {
     let _one = worktrees::lock(dir)?;
     match intent(dir).is_some_and(|i| i["stopping"] == true) {

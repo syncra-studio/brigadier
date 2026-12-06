@@ -324,7 +324,7 @@ pub fn archives(data: &Path, rows: &BTreeMap<String, Value>) {
         for (id, at) in due {
             let left = (at + GRACE_MS).saturating_sub(brigadier_frames::log::now_ms());
             thread::sleep(Duration::from_millis(left));
-            finish(&data, &id);
+            finish(&data, &id, at);
         }
         BUSY.store(false, Ordering::SeqCst);
     });
@@ -334,29 +334,31 @@ pub fn archives(data: &Path, rows: &BTreeMap<String, Value>) {
 /// trip back) to call it off with nothing stopped or freed.
 const GRACE_MS: u64 = 5_000;
 
-/// An archive's second half, under its family's lock: a restore or delete since leaves it be. Its
-/// host stops, its work is kept and its folder freed, then its finished workers go as it did; what
-/// failed is written for its toast [D32].
-fn finish(data: &Path, id: &str) {
+/// The archive of `id` begun `at`'s second half, under its family's lock: a restore, delete or
+/// archive again since leaves it be, the last with its own grace. Its host stops, its work is kept
+/// and its folder freed, then its finished workers go as it did; what failed is written for its
+/// toast [D32].
+fn finish(data: &Path, id: &str, at: u64) {
     let dir = core::session_dir(data, id);
+    let ours = || session::lifecycle(&dir).1.get("at").and_then(Value::as_u64) == Some(at);
+    if !session::archiving(&dir) || !ours() {
+        return;
+    }
     // Before the family's lock, which ending the night takes to stop its workers.
-    if session::archiving(&dir)
-        && let Err(e) = crate::overnight::archived(data, id)
-    {
+    if let Err(e) = crate::overnight::archived(data, id) {
         eprintln!("brigadierd: overnight of archived {id}: {e}");
     }
+    // Outside the session's lock, which the tabs take, and while its intent stays: a crash
+    // after this ungroups again at the next start.
+    ungroup(data, id);
     let done = workers::family_lock(data, id).and_then(|_family| {
         let spec = core::load(data, id)?;
-        if !session::archiving(&spec.dir) {
+        if !session::archiving(&spec.dir) || !ours() {
             return Ok(vec![]);
         }
-        session::finish(&spec, || stop(data, id, "archive"))?;
+        session::finish(&spec, Some(at), || stop(data, id, "archive"))?;
         Ok(archive(data, id, true))
     });
-    // Outside the session's lock, which the tabs take: not for one Undo called off.
-    if session::lifecycle(&dir).0.is_some() || session::archiving(&dir) {
-        ungroup(data, id);
-    }
     let mut told = match done {
         Ok(stayed) if stayed.is_empty() => return,
         Ok(stayed) => {

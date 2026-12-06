@@ -226,7 +226,7 @@ pub fn create(
     }
     let _one = lock(&spec.dir)?;
     // Gone: a delete (Remove project's) that held the lock meanwhile took the session.
-    if !spec.dir.is_dir() || read(&spec.dir)?.is_some() {
+    if !spec.dir.join("session.json").exists() || read(&spec.dir)?.is_some() {
         return err("This session is gone or already has a worktree record.".into());
     }
     let (base_commit, base) = match base {

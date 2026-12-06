@@ -40,11 +40,16 @@ pub fn archiving(dir: &Path) -> bool {
     intent(dir).is_some_and(|i| i["op"] == "archive")
 }
 
-/// An archive's second half, under its lock: one begun and still recorded has its host stopped
-/// and finishes [D32]; a host that won't stop leaves the session as it was.
-pub fn finish(spec: &Spec, stop: impl FnOnce() -> io::Result<()>) -> io::Result<()> {
+/// An archive's second half, under its lock: one begun and still recorded, the one begun `at` when
+/// given, has its host stopped and finishes [D32]; a host that won't stop leaves the session as it was.
+pub fn finish(
+    spec: &Spec,
+    at: Option<u64>,
+    stop: impl FnOnce() -> io::Result<()>,
+) -> io::Result<()> {
     let _one = worktrees::lock(&spec.dir)?;
-    match archiving(&spec.dir) {
+    let due = |i: Value| i["op"] == "archive" && at.is_none_or(|at| i["at"].as_u64() == Some(at));
+    match intent(&spec.dir).is_some_and(due) {
         true => stopped(spec, stop),
         false => Ok(()),
     }
