@@ -10,13 +10,14 @@ use serde_json::{Value, json};
 use std::io;
 use std::path::Path;
 
-/// The row's `reset`: its carry-on, or why it won't go by itself; none for a worker (routing's
-/// hold waits for it, D2028), archived or going, in a night (the night carries on, C17), or at no
-/// limit. Always on: moving to another agent instead is the switch's, and Stop ends the wait [D182].
+/// The row's `reset`: its carry-on, or why it won't go by itself; none for a worker with no message
+/// waiting (routing's hold waits for it, D2028; a fix turn's limit ends it, D3026), archived or
+/// going, in a night (the night carries on, C17), or at no limit. Always on: moving to another
+/// agent instead is the switch's, and Stop ends the wait [D182].
 pub fn row(spec: &Spec, f: &Fold, worker: bool) -> Option<Value> {
     let off = f.limit.is_none()
         || !f.turn.is_none()
-        || worker
+        || (worker && crate::queue::first(&spec.dir).is_none())
         || core::session::retired(&spec.dir).is_some()
         || core::overnight::load(&spec.dir).night();
     if off {
@@ -110,6 +111,11 @@ fn probe(data: &Path, id: &str, spec: &Spec, worker: bool) -> io::Result<()> {
     Ok(())
 }
 
+/// A worker's carry-on at its reset past a fix turn that ended there: the message sent since goes
+/// next [D3026].
+const RESET_NEXT: &str =
+    "[Your usage limit has reset. The new message follows: take it from here.]";
+
 /// The last carry-on refused, `{cid, error}`, for the row's words.
 const REFUSED: &str = "reset.json";
 
@@ -161,6 +167,13 @@ pub fn run(data: &Path, id: &str) -> io::Result<Value> {
         }
         Ok(reply)
     };
+    let link = crate::workers::link(data, id);
+    let next = link.is_some_and(|l| crate::workers::fix_ended(&l, &f));
+    let text = if next {
+        RESET_NEXT
+    } else {
+        core::reset::LIMIT_RESET
+    };
     let spec = crate::routing::told(data, &spec);
     let mut reply = core::send(
         &spec,
@@ -169,7 +182,7 @@ pub fn run(data: &Path, id: &str) -> io::Result<Value> {
         &call,
         cid,
         "system",
-        &Message::plain(core::reset::LIMIT_RESET),
+        &Message::plain(text),
         due["backend"].as_str().filter(|b| !b.is_empty()),
         due["of"].as_str(),
     );

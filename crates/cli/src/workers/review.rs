@@ -69,6 +69,13 @@ pub(crate) struct Plan {
     pub mark: Value,
 }
 
+/// Whether the turn a worker's limit cut, `f`'s last, was its review's fix turn, reported already:
+/// it isn't carried on, a message sent since goes next [D3026].
+pub(crate) fn fix_ended(l: &Link, f: &brigadier_core::fold::Fold) -> bool {
+    let cut = f.last.as_ref().and_then(|t| t["cid"].as_str());
+    l.review["state"] == "done" && cut.is_some_and(|c| l.report.iter().any(|r| r == c))
+}
+
 /// Whether a worker at its limit moves within its job: a reviewer and a fix turn end there [D3026].
 pub(crate) fn moves(l: &Link) -> bool {
     l.review["of"].is_null() && l.review["state"] != "sent"

@@ -328,10 +328,7 @@ fn attempt(
     let call = |req| owner::call(data, id, req);
     // A fix turn its limit ended, reported already, isn't carried on: a message sent since goes
     // next [D3026].
-    let cut = f.last.as_ref().and_then(|l| l["cid"].as_str());
-    let fixed = link.as_ref().is_some_and(|l| {
-        l.review["state"] == "done" && cut.is_some_and(|c| l.report.iter().any(|r| r == c))
-    });
+    let fixed = (link.as_ref()).is_some_and(|l| crate::workers::fix_ended(l, &f));
     let next = fixed.then(|| crate::queue::first(&spec.dir)).flatten();
     let mut target = Target {
         backend: to.name(),
