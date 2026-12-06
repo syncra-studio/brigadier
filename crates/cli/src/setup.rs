@@ -3,7 +3,7 @@
 //! Nothing here names a provider; each adapter says how it is found, installed and signed in.
 
 use crate::{accounts, flag, owner};
-use brigadier_core::adapters::{self, Adapter, setup};
+use brigadier_core::adapters::{self, Adapter, links, setup};
 use brigadier_core::{self as core, SETUP, Spec, projects, repos, session_dir};
 use brigadier_frames::log;
 use serde_json::{Value, json};
@@ -228,7 +228,7 @@ fn card(data: &Path, a: &dyn Adapter) -> Value {
         .map(|w| format!("{} {}", a.bin().0, w.join(" ")));
     json!({"name": a.name(), "label": a.label(), "short": a.short_label(), "install": a.install().is_some(),
         "sign_in": a.sign_in().map(|(label, _)| label), "setup": setup_state(data, a),
-        "mark": a.mark(), "brand": a.mark().map(|_| a.name()), "docs": setup::docs(a.name()), "enabled": crate::settings::enabled(data, a.name()),
+        "mark": a.mark(), "brand": a.mark().map(|_| a.name()), "docs": links::docs(a.name()), "changelog": links::changelog(a.name()), "enabled": crate::settings::enabled(data, a.name()),
         "update": update.or(a.install().map(String::from)),
         "models_off": crate::settings::models_off(data, a.name())})
 }

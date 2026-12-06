@@ -12,6 +12,8 @@ export type Agent = {
   /** Its card's surface once installed, a theme name (`--agent-card-<brand>`), and its docs page [D616]. */
   brand?: string | null;
   docs?: string | null;
+  /** Its release notes page, the update menu's "What's new". */
+  changelog?: string | null;
   /** Off: left out of new sessions, onboarding and switching; its sessions keep working [D2079]. */
   enabled: boolean;
   /** The command its Update runs, as typed; none: it can't be updated from here [D2082]. */

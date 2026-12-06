@@ -6,7 +6,7 @@ import { appendFile, mkdirSync } from "node:fs";
 import path from "node:path";
 
 import { app, autoUpdater as native, BrowserWindow, ipcMain } from "electron";
-import { autoUpdater } from "electron-updater";
+import { autoUpdater, type UpdateInfo } from "electron-updater";
 
 import { allowQuit } from "./tray";
 
@@ -14,8 +14,23 @@ import { allowQuit } from "./tray";
 const FIRST_CHECK_MS = 10_000;
 const CHECK_EVERY_MS = 60 * 60_000;
 
-/** The version offered, downloading or ready, and whether its restart waits for computer use to end. */
-type AppUpdate = { current: string; version: string; waiting: boolean; state: "available" | "downloading" | "ready"; percent?: number; error?: string } | null;
+/**
+ * The version offered, downloading or ready, and whether its restart waits for computer use to end; its download's size,
+ * bytes so far and speed, and its release notes' points, for the pill's menu.
+ */
+type AppUpdate = {
+  current: string;
+  version: string;
+  waiting: boolean;
+  state: "available" | "downloading" | "ready";
+  percent?: number;
+  transferred?: number;
+  total?: number;
+  speed?: number;
+  size?: number;
+  notes: string[];
+  error?: string;
+} | null;
 
 /** Settings › Updates' line: why it's off, or the last check's progress (app/ui/src/settings/general.tsx). */
 type UpdateStatus =
@@ -30,7 +45,9 @@ let ready: string | null = null;
 /** Why the last restart to update failed, until the next try. */
 let restartError: string | undefined;
 /** A newer version found, until it's ready: downloading once the user asked. */
-let offer: { version: string; downloading: boolean; percent?: number; error?: string } | null = null;
+let offer: { version: string; downloading: boolean; percent?: number; transferred?: number; total?: number; speed?: number; error?: string } | null = null;
+/** The offered version's download size and release notes' points, kept once it's ready. */
+let about: { size?: number; notes: string[] } = { notes: [] };
 let computer = false;
 let restarting = false;
 /** Whether this quit is the restart to update, which keeps the sessions' work as the hosts do [D60]. */
@@ -39,8 +56,19 @@ let status: UpdateStatus = { state: "off", why: "A dev run doesn't update" };
 
 const state = (): AppUpdate =>
   ready
-    ? { current: app.getVersion(), version: ready, waiting: computer, state: "ready", error: restartError }
-    : offer && { current: app.getVersion(), version: offer.version, waiting: computer, state: offer.downloading ? "downloading" : "available", percent: offer.percent, error: offer.error };
+    ? { current: app.getVersion(), version: ready, waiting: computer, state: "ready", error: restartError, ...about }
+    : offer && {
+        current: app.getVersion(),
+        version: offer.version,
+        waiting: computer,
+        state: offer.downloading ? "downloading" : "available",
+        percent: offer.percent,
+        transferred: offer.transferred,
+        total: offer.total,
+        speed: offer.speed,
+        error: offer.error,
+        ...about,
+      };
 const tell = () => {
   for (const window of BrowserWindow.getAllWindows()) window.webContents.send("app-update", state());
 };
@@ -60,6 +88,26 @@ function updatable(): Promise<boolean> {
 }
 
 const firstLine = (error: Error) => error.message.split("\n")[0];
+
+/** The release's notes as plain points: its list items, else its paragraphs (GitHub sends them as HTML). */
+function notePoints(notes: UpdateInfo["releaseNotes"]): string[] {
+  const html = typeof notes === "string" ? notes : (notes ?? []).map((each) => each.note ?? "").join("\n");
+  const text = (part: string) =>
+    part
+      .replace(/<[^>]+>/g, "")
+      .replace(/&lt;/g, "<")
+      .replace(/&gt;/g, ">")
+      .replace(/&quot;/g, '"')
+      .replace(/&#39;/g, "'")
+      .replace(/&amp;/g, "&")
+      .replace(/\s+/g, " ")
+      .trim();
+  const items = [...html.matchAll(/<li[^>]*>([\s\S]*?)<\/li>/g)].map((match) => text(match[1]));
+  const points = items.length ? items : html.split(/<\/p>|<br\s*\/?>|\n{2,}/).map(text);
+  return points.filter(Boolean);
+}
+/** What the platform's updater fetches: the zip on macOS, which Squirrel.Mac takes. */
+const sizeOf = ({ files }: UpdateInfo) => (files.find((file) => process.platform !== "darwin" || file.url.endsWith(".zip")) ?? files[0])?.size;
 /** A download that failed, or that Squirrel.Mac refused, can be tried again from the pill or Settings. */
 function downloadFailed(error: Error) {
   if (!offer?.downloading) return;
@@ -128,15 +176,17 @@ export function serveUpdates(): void {
       setStatus(ready ? { state: "ready", version: ready, error: restartError } : offer ? (offer.downloading ? status : { state: "available", version: offer.version, error: offer.error }) : next);
     autoUpdater.on("checking-for-update", () => unlessOffered({ state: "checking" }));
     autoUpdater.on("update-not-available", () => unlessOffered({ state: "latest" }));
-    autoUpdater.on("update-available", ({ version }) => {
+    autoUpdater.on("update-available", (info) => {
+      const { version } = info;
       if (ready || offer?.downloading) return;
       offer = { version, downloading: false };
+      about = { size: sizeOf(info), notes: notePoints(info.releaseNotes) };
       tell();
       setStatus({ state: "available", version });
     });
-    autoUpdater.on("download-progress", ({ percent }) => {
+    autoUpdater.on("download-progress", ({ percent, transferred, total, bytesPerSecond }) => {
       if (!offer?.downloading) return;
-      offer.percent = percent;
+      Object.assign(offer, { percent, transferred, total, speed: bytesPerSecond });
       tell();
       setStatus({ state: "downloading", version: offer.version, percent });
     });
