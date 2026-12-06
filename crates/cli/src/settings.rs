@@ -25,7 +25,7 @@ const SWITCH: &[&str] = &["true", "false"];
 const SWITCH_OFF: &[&str] = &["false", "true"];
 
 /// Each setting: its key, its choices and its default, the first.
-const KEYS: [(&str, &[&str]); 21] = [
+const KEYS: [(&str, &[&str]); 22] = [
     // The level a new session starts on where its project is trusted [D187].
     ("default_level", &["auto", "ask", "full"]),
     // When a finished session sends a notice [D200, D2022].
@@ -36,6 +36,8 @@ const KEYS: [(&str, &[&str]); 21] = [
     ("sim_openh264", SWITCH),
     // Windows' H.264: a tenth of PNG's data and less processor in all, with an off switch (D91, D93).
     ("sim_h264", SWITCH),
+    // ✕ on a device tab asks Keep running or Shut down, till Don't ask again keeps a pick (owner, 2026-12-06).
+    ("sim_close", &["ask", "keep", "shutdown"]),
     // Which: one of macOS's own alert sounds, Funk first (the owner's pick), or the file the user chose, kept in
     // ~/Library/Sounds as "Brigadier notice.caf" (app/main/notices.ts); none of them ships.
     (

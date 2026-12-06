@@ -1,22 +1,24 @@
 import { DragDropProvider } from "@dnd-kit/react";
 import { isSortable, useSortable } from "@dnd-kit/react/sortable";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 
 import { cx } from "../components/cx";
 import { CLOSE_UNPLACED } from "../shell/chat-tab";
 import { EmptyState } from "../components/empty-state";
 import { TooltipIconButton } from "../components/icon-button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuShortcut, DropdownMenuTrigger } from "../components/menu";
-import { showToast } from "../components/toast";
-import { ask, useDaemon } from "../daemon";
+import { useDaemon } from "../daemon";
+import { RowMark } from "../sidebar/row";
 import { AgentCursor } from "../browser/tab-icon";
 import { Phone, Plus } from "../icons";
 import { TabFace } from "../shell/other-tab";
 import { SENSORS } from "../shell/tab-bar";
 import { SLIDE } from "../shell/tab-group";
 import { DEVICE_WORDS as W, type Listed, type Platform } from "../../../shared/device";
+import { askClose, CloseDeviceDialog } from "./close";
 import { bootOnShow, DeviceView } from "./live";
-import { MAC, Unbooted } from "./menus";
+import { BootingRow, MAC, KEEP, MenusShown, SURFACE, Unbooted } from "./menus";
+import { useAddDevice } from "./add";
 import {
   closeTab,
   windowClosed,
@@ -26,10 +28,13 @@ import {
   reorderTabs,
   setExpanded,
   showTab,
+  swap,
   toPanel,
   toPip,
-  heard,
+  useDeviceList,
+  useDeviceName,
   useHeld,
+  useHolder,
   useViews,
   useViewsFromRust,
 } from "./views";
@@ -39,24 +44,28 @@ import {
  * tabs, one device shown at a time (D64); pictures in picture floating over the chat (D51); windows of their own (D57).
  */
 
-/** A session's main-area Device tab's icon: the agent's cursor while one drives its device (D75). */
-export function DeviceTabIcon({ owner, device }: { owner: string; device?: string }) {
-  return useHeld(device ?? `tab:${owner}`) ? <AgentCursor /> : <Phone className="size-icon-md shrink-0" />;
+/**
+ * A device tab's title, in the panel or the main area: its name, then what the session holding it is doing (owner).
+ * `row`, that session; the device list's holder only till a watch hears it let go (views.ts).
+ */
+export function useDeviceTitle(device: string | undefined) {
+  const name = useDeviceName(device);
+  const holds = useHolder(device);
+  const row = useDaemon().rows?.find((each) => each.id === holds);
+  return { name, row, title: name && row?.title ? `${name} · ${row.title}` : name };
+}
+
+/** A device tab's icon: the sidebar's spinner while its holder's agent works, the agent's cursor while one drives it (D75, D104), else `idle`. */
+export function DeviceTabIcon({ owner, device, idle = <Phone className="size-icon-md shrink-0" /> }: { owner: string; device?: string; idle?: ReactNode }) {
+  const { row } = useDeviceTitle(device);
+  const held = useHeld(device ?? `tab:${owner}`);
+  return row?.mark === "working" ? <RowMark mark="working" label={row.title ?? ""} /> : held ? <AgentCursor /> : idle;
 }
 
 /** Every device, listed afresh when asked; each one's holder goes to the store (D75). */
 function useDevices(active = false): [Listed[], () => void] {
   const { daemon } = useDaemon();
-  const [devices, setDevices] = useState<Listed[]>([]);
-  const list = useCallback(
-    () =>
-      ask({ op: "sim_devices" }, (reply) => {
-        if (!reply.ok) return;
-        setDevices(reply.devices);
-        heard(reply.devices);
-      }),
-    [],
-  );
+  const [listed, list] = useDeviceList();
   useEffect(() => {
     if (daemon) list();
   }, [daemon, list]);
@@ -66,7 +75,7 @@ function useDevices(active = false): [Listed[], () => void] {
     const again = setInterval(list, 5000);
     return () => clearInterval(again);
   }, [daemon, active, list]);
-  return [devices, list];
+  return [Array.isArray(listed) ? listed : [], list];
 }
 
 /** A drop at a page point: over the chat, a PiP. A window of its own is Open in's alone (D120). */
@@ -79,11 +88,10 @@ function dropped(device: string, at: { x: number; y: number }, chatEnd: number):
 }
 
 /** The Devices panel (D64): a tab per device with "+", the one in front live; Expand takes the whole area (D51). */
-export function DevicesPanel({ active }: { active: boolean }) {
-  const { views } = useViews();
+export function DevicesPanel({ active, owner }: { active: boolean; owner: string }) {
+  const { views, project } = useViews();
   const [devices, list] = useDevices(active);
   const panel = useRef<HTMLDivElement>(null);
-  const name = (id: string) => devices.find((each) => each.id === id)?.name ?? id;
   // A device added since the list was read (Add simulator, Add emulator) is read again for its name.
   const unknown = views.tabs.some((id) => !devices.some((each) => each.id === id));
   useEffect(() => {
@@ -91,19 +99,28 @@ export function DevicesPanel({ active }: { active: boolean }) {
   }, [unknown, views.tabs.length, list]);
   const front = views.active && views.tabs.includes(views.active) ? views.active : views.tabs[0];
   const strip = useRef<HTMLDivElement>(null);
-  // The front tab in sight, as the main tabs keep theirs (a new device's tab opens at the end).
+  // The front tab in sight, as the main tabs keep theirs (a new device's tab opens at the end), and again as a tab's
+  // title grows with its holder's task.
   useEffect(() => {
-    strip.current?.querySelector(`[data-tab-id="${CSS.escape(front ?? "")}"]`)?.scrollIntoView({ block: "nearest", inline: "nearest" });
-  }, [front]);
+    const show = () => strip.current?.querySelector(`[data-tab-id="${CSS.escape(front ?? "")}"]`)?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    const sizes = new ResizeObserver(show);
+    for (const tab of strip.current?.children ?? []) sizes.observe(tab);
+    return () => sizes.disconnect();
+  }, [front, views.tabs]);
   const unopened = devices.filter((each) => !views.tabs.includes(each.id) && !views.pips.some((pip) => pip.device === each.id));
-  const [booted, resting] = [unopened.filter((each) => each.booted), unopened.filter((each) => !each.booted)];
-  // A new device opens here and boots as it shows, as the picker's Add does; with none yet, this is the only Add.
+  const [booting, booted, resting] = [unopened.filter((each) => each.booting), unopened.filter((each) => each.booted && !each.booting), unopened.filter((each) => !each.booted && !each.booting)];
+  // Add's chooser; the new device opens here as Creating and boots as it shows, as the picker's Add does; with none
+  // yet, this is the only Add.
+  const adder = useAddDevice();
   const add = (platform: Platform) =>
-    ask({ op: "sim_create", platform }, (reply) => {
-      if (!reply.ok) return showToast(String(reply.error), { tone: "error" });
-      bootOnShow.add(reply.device);
-      toPanel(reply.device);
-      list();
+    adder.open(platform, {
+      placed: toPanel,
+      made: (temp, real) => {
+        if (!real) return closeTab(temp);
+        bootOnShow.add(real);
+        swap(temp, real);
+        list();
+      },
     });
   return (
     <div ref={panel} data-slot="devices-panel" data-resting={active ? undefined : ""} className="flex min-h-0 flex-1 flex-col">
@@ -122,19 +139,31 @@ export function DevicesPanel({ active }: { active: boolean }) {
         }}
       >
         {/* "+" outside the tabs' scroll, so it stays in sight however many there are. */}
+        {/* One line that scrolls sideways, as the main tabs' strip: no scrollbar to push "+" down, its edges fading. */}
         <div className="flex h-10 shrink-0 items-center gap-0.5 border-b border-divider px-1.5 text-xs">
-          <div ref={strip} role="tablist" aria-label={W.devices} className="flex min-w-0 items-center gap-0.5 overflow-x-auto">
+          <div
+            ref={strip}
+            role="tablist"
+            aria-label={W.devices}
+            onWheel={(event) => Math.abs(event.deltaY) > Math.abs(event.deltaX) && (event.currentTarget.scrollLeft += event.deltaY)}
+            className="tab-scroll scroll-edge-fade-x hide-scrollbar flex min-w-0 items-center gap-0.5 self-stretch overflow-x-auto"
+          >
             {views.tabs.map((id, index) => (
-              <DeviceTab key={id} id={id} index={index} name={name(id)} front={id === front} />
+              <DeviceTab key={id} id={id} index={index} front={id === front} />
             ))}
           </div>
           <DropdownMenu onOpenChange={(open) => open && list()}>
-            <DropdownMenuTrigger render={<TooltipIconButton tooltip={W.addDevice} size="icon-md" />}>
+            <DropdownMenuTrigger render={<TooltipIconButton tooltip={W.addDevice} size="icon-md" className="shrink-0" />}>
               <Plus />
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="start" className="min-w-60">
+            {/* Its end under "+", never flipped: "+" sits at the panel's end once tabs fill the row. */}
+            <DropdownMenuContent align="end" collisionAvoidance={KEEP} className={cx("min-w-60", SURFACE)}>
               {unopened.length === 0 && devices.length > 0 && <DropdownMenuLabel>{W.noMore}</DropdownMenuLabel>}
               {/* As the picker: booted ones listed, the rest a submenu per kind (D117). */}
+              {booting.length > 0 && <DropdownMenuLabel>{W.bootingNow}</DropdownMenuLabel>}
+              {booting.map((each) => (
+                <BootingRow key={each.id} device={each} onClick={() => toPanel(each.id)} />
+              ))}
               {booted.length > 0 && <DropdownMenuLabel>{W.booted}</DropdownMenuLabel>}
               {booted.map((each) => (
                 <DropdownMenuItem key={each.id} onClick={() => toPanel(each.id)}>
@@ -154,36 +183,47 @@ export function DevicesPanel({ active }: { active: boolean }) {
           </DropdownMenu>
         </div>
       </DragDropProvider>
+      {adder.dialog}
       {front ? (
         // Each tab's view stays mounted and laid out, the ones behind invisible and paused on their last frame, so a switch
         // never starts one over (D101) nor redraws a resized canvas (D110).
         <div className="relative min-h-0 flex-1">
           {views.tabs.map((id) => (
-            <div key={id} className={cx("absolute inset-0 flex flex-col", id !== front && "invisible")}>
-              <DeviceView id={id} place="panel" active={active && id === front} onExpand={() => setExpanded(!views.expanded)} />
+            // Invisible keeps its video's last frame shown; with no transitions, as a button's would fade its inherited visibility,
+            // leaving its pill over the front one's (theme.css undrawn).
+            <div key={id} className={cx("absolute inset-0 flex flex-col", id !== front && "invisible **:transition-none!")}>
+              <MenusShown value={active && id === front}>
+                <DeviceView id={id} owner={owner} place="panel" active={active && id === front} onExpand={() => setExpanded(!views.expanded)} />
+              </MenusShown>
             </div>
           ))}
         </div>
       ) : (
         <EmptyState variant="centered" icon={Phone} title={W.noDevices} detail={W.noDevicesLine} className="m-auto" />
       )}
+      <CloseDeviceDialog key={project} />
     </div>
   );
 }
 
-/** A device's tab: the main tabs' face and behaviour (D98) in the panel's own look (D114); dragged to reorder, or out to a PiP or a window of its own (D77). */
-function DeviceTab({ id, index, name, front }: { id: string; index: number; name: string; front: boolean }) {
+/**
+ * A device's tab: the main tabs' face and behaviour (D98) in the panel's own look (D114); dragged to reorder, or out to a PiP or a window of its own (D77).
+ * Its title is the device's name, then what the session holding it is doing, spinning while its agent works (owner).
+ */
+function DeviceTab({ id, index, front }: { id: string; index: number; front: boolean }) {
   const { ref, handleRef, isDragging } = useSortable({ id, index, transition: SLIDE });
+  // The last name any list told, so a list read afresh (or none yet after a remount) never shows the raw id for a moment.
+  const { name = W.unnamed, row: holder, title } = useDeviceTitle(id);
   const classes = {
-    tab: cx("group/tab relative flex shrink-0 items-center rounded-control select-none", front ? "bg-fill font-medium" : "text-muted-foreground hover:bg-fill", isDragging && "opacity-60"),
-    button: "flex max-w-40 cursor-pointer items-center gap-1 py-1.5 ps-2.5 pe-1.75 outline-none",
+    // One weight front or back, so no tab changes width as another comes to the front.
+    tab: cx("group/tab relative flex shrink-0 items-center rounded-control select-none", front ? "bg-fill text-foreground" : "text-muted-foreground hover:bg-fill", isDragging && "opacity-60"),
+    button: cx("flex cursor-pointer items-center gap-1 py-1.5 ps-2.5 pe-1.75 outline-none", holder?.title ? "max-w-64" : "max-w-40"),
     // Room for the × kept always, so a tab never widens as it shows; the main tabs' ×, a size smaller and nearer the end, clear of the title (D116, D118).
     title: "me-4 truncate",
     close: cx(CLOSE_UNPLACED, "end-1 size-4 *:size-3"),
   };
-  // No icon but the agent's cursor while one drives it, as before (D104).
-  const icon = useHeld(id) ? <AgentCursor /> : null;
-  return <TabFace id={id} name={name} icon={icon} selected={front} classes={classes} separator={false} closing={false} fresh={false} onFresh={() => undefined} sortRef={ref} handleRef={handleRef} onSelect={() => showTab(id)} onClose={() => closeTab(id)} />;
+  // No icon but the sidebar's spinner while the holder's agent works, or the agent's cursor while one holds it (D104).
+  return <TabFace id={id} name={title ?? name} icon={<DeviceTabIcon owner="" device={id} idle={null} />} selected={front} classes={classes} separator={false} closing={false} fresh={false} onFresh={() => undefined} sortRef={ref} handleRef={handleRef} onSelect={() => showTab(id)} onClose={() => askClose(id, name)} />;
 }
 
 const PIP_MIN = 140;
@@ -292,10 +332,11 @@ function FloatingDevice({ active, device, corner, width, at, offset, area, room,
 /** The main window keeps the device windows to the layout, and hears one closed, moved or resized (D57). */
 export function useDeviceWindows(): void {
   useViewsFromRust(true);
-  const { views, loaded } = useViews();
+  const { views, loaded, project } = useViews();
+  // Its project's windows: another project's close as it shows (owner, 2026-12-06).
   useEffect(() => {
-    if (loaded) window.brigadier?.deviceWindows(views.windows);
-  }, [loaded, views.windows]);
+    if (loaded) window.brigadier?.deviceWindows(views.windows.map((each) => ({ ...each, project })));
+  }, [loaded, views.windows, project]);
   useEffect(
     () =>
       window.brigadier?.onDeviceWindow((what, device, bounds) => {

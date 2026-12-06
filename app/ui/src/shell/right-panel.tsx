@@ -129,7 +129,7 @@ export function RightPanelSlot({ owner }: { owner: string }) {
       >
         <div className={cx(expanded ? "w-full" : "right-panel-width", "flex h-full min-h-0 flex-col")}>
           <div id="right-panel-content" className="flex min-h-0 flex-1 flex-col">
-            {memory.view === "device" ? <DevicesPanel active={open} /> : shown && <Files key={owner} owner={owner} />}
+            {memory.view === "device" ? <DevicesPanel active={open} owner={owner} /> : shown && <Files key={owner} owner={owner} />}
           </div>
         </div>
       </div>

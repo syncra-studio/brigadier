@@ -270,18 +270,45 @@ function ImageTile({ attachment, remove, onOpen }: { attachment: Attachment; rem
  * its ✕. One that failed shows as a tile saying why, so pass an image or paste in the text that failed too
  * (its chip stays in the text). Ids with no attachment yet show nothing.
  */
-export function AttachmentTiles({ ids, onRemove, onOpen }: { ids: readonly string[]; onRemove: (id: string) => void; onOpen?: (attachment: Attachment) => void }) {
+export const isPointAttachment = (id: string) => id.startsWith("point-");
+
+export function AttachmentTiles({ ids, onRemove, onOpen, onPointHover }: { ids: readonly string[]; onRemove: (id: string) => void; onOpen?: (attachment: Attachment) => void; onPointHover?: (id: string | null) => void }) {
   const all = useContext(AttachmentsContext);
+  let point = 0;
   return (
     <div data-slot="composer-attachments" className="flex w-full flex-wrap items-end gap-2 px-1 pt-1 pb-1.5 empty:hidden">
       {ids.map((id) => {
         const attachment = all.get(id);
         if (!attachment) return null;
         const image = attachment.mime.startsWith("image/") && attachment.state !== "failed";
+        const open = onOpen && (() => onOpen(attachment));
+        if (isPointAttachment(id)) {
+          const [title, detail] = attachment.name.replace(/\.png$/, "").split(" — ", 2);
+          const failed = attachment.state === "failed";
+          return (
+            <div key={id} onPointerEnter={() => onPointHover?.(id)} onPointerLeave={() => onPointHover?.(null)} className="motion-safe:animate-fade-in">
+              <Tile
+                slot="attachment-point"
+                hint={detail ? `${title} · ${detail}` : title}
+                icon={
+                  <span className="relative size-full">
+                    {attachment.url && <img src={heldUrl(attachment.url)} alt="" className="size-full rounded-icon-button object-contain" />}
+                    {!failed && <span className="absolute -start-1 -top-1 flex size-4 items-center justify-center rounded-mockup-pin bg-mockup-pin text-2xs leading-none font-bold text-foreground shadow-mockup-pin">{++point}</span>}
+                  </span>
+                }
+                title={title}
+                detail={failed ? attachment.error : attachment.state === "uploading" ? COMPOSER_WORDS.attaching : detail}
+                invalid={failed}
+                onOpen={attachment.state === "ready" ? open : undefined}
+                remove={<TileRemove label={`Remove ${title}`} onClick={() => onRemove(id)} />}
+              />
+            </div>
+          );
+        }
         const remove = <TileRemove label={`Remove ${baseName(attachment.name)}`} onHover={image} onClick={() => onRemove(id)} />;
         return (
           <div key={id} data-slot="composer-attachment" data-state={attachment.state} className="motion-safe:animate-fade-in">
-            {image ? <ImageTile attachment={attachment} remove={remove} onOpen={onOpen && (() => onOpen(attachment))} /> : <FileTile attachment={attachment} remove={remove} onOpen={onOpen && (() => onOpen(attachment))} />}
+            {image ? <ImageTile attachment={attachment} remove={remove} onOpen={open} /> : <FileTile attachment={attachment} remove={remove} onOpen={open} />}
           </div>
         );
       })}

@@ -399,7 +399,7 @@ fn remove(data: &Path) -> Result<(), String> {
         return Err(format!("A device didn't stop, so nothing was deleted: {e}"));
     }
     // The phones Add emulator made are Brigadier's (D58); Install's and the user's own stay.
-    super::control::remove_added(data).map_err(|e| format!("Nothing more was deleted: {e}"))?;
+    remove_added(data).map_err(|e| format!("Nothing more was deleted: {e}"))?;
     helper::stop();
     for dir in ["simulator", "android", "openh264"] {
         match fs::remove_dir_all(data.join(dir)) {
@@ -410,5 +410,32 @@ fn remove(data: &Path) -> Result<(), String> {
         }
     }
     refresh(data);
+    Ok(())
+}
+
+/// Remove's part: every AVD Add emulator made, stopped if running, and its files deleted (D58).
+fn remove_added(data: &Path) -> Result<(), String> {
+    (records::avds_added(data).iter()).try_for_each(|name| remove_avd(data, name))
+}
+
+/// One AVD Add emulator made, stopped if running, and its files deleted: Remove's, or its project's going.
+pub(super) fn remove_avd(data: &Path, name: &str) -> Result<(), String> {
+    if let Some(serial) = (android::devices().into_iter())
+        .find(|d| d.udid == name)
+        .and_then(|d| d.serial)
+    {
+        emulator::shutdown(&serial)?;
+    }
+    if let Some(home) = android::avd_home() {
+        let gone = |r: std::io::Result<()>| match r {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
+            _ => Ok(()),
+        };
+        gone(fs::remove_dir_all(home.join(format!("{name}.avd"))))
+            .and(gone(fs::remove_file(home.join(format!("{name}.ini")))))
+            .map_err(|e| format!("Couldn't delete the emulator {name}: {e}"))?;
+    }
+    super::owners::forget(data, name)?;
+    records::avd_removed(data, name);
     Ok(())
 }

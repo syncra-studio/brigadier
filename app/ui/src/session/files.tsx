@@ -172,7 +172,7 @@ export function useComposerFiles({ owner, draft = owner, run, field, backend, pr
   };
   const remove = (id: string) => {
     change(draft, (now) => ({ ...now, tiles: now.tiles.filter((each) => each !== id) }));
-    void run(["attach", owner, "remove", id]);
+    void Promise.allSettled([storing.get(id)]).then(() => run(["attach", owner, "remove", id]));
   };
   /** After a send: the tiles leave with the message; its files are the session's now, and each tab its chips name is its agent's [D775]. */
   const sent = (parts: Draft["parts"] = []) => {
@@ -226,7 +226,7 @@ export function useComposerFiles({ owner, draft = owner, run, field, backend, pr
   /** The tiles row, but for the files something else shows, as a page pick shows its crop. */
   const tilesRowWithout = (hidden: ReadonlySet<string>) => (
     <AttachmentsContext value={files.all}>
-      <AttachmentTiles ids={hidden.size ? files.tiles.filter((each) => !hidden.has(each)) : files.tiles} onRemove={remove} onOpen={(file) => (file.mime.startsWith("image/") ? viewImage([{ name: file.name, url: urlOf(owner, file.id) }], 0) : openAttachment(owner, file.id, file.name))} />
+      <AttachmentTiles ids={hidden.size ? files.tiles.filter((each) => !hidden.has(each)) : files.tiles} onRemove={remove} onPointHover={hoverPointTile} onOpen={(file) => (file.mime.startsWith("image/") ? viewImage([{ name: file.name, url: urlOf(owner, file.id) }], 0) : openAttachment(owner, file.id, file.name))} />
     </AttachmentsContext>
   );
   const tilesRow = tilesRowWithout(new Set());
@@ -272,6 +272,23 @@ export function attachInto(owner: string, files: File[]): string[] | null {
     attach(id, file, false);
     return id;
   });
+}
+
+export function attachDevicePoint(owner: string, id: string, file: File): boolean {
+  const attach = attachers.get(owner);
+  if (!attach) return false;
+  attach(id, file, false);
+  return true;
+}
+let litPoint: string | null = null;
+function hoverPointTile(id: string | null) {
+  litPoint = id;
+  listeners.forEach((listener) => listener());
+}
+export function usePointTiles(owner: string) {
+  const files = useSyncExternalStore(subscribe, () => filesOf(owner));
+  const lit = useSyncExternalStore(subscribe, () => litPoint);
+  return { files, lit };
 }
 
 /**

@@ -173,7 +173,10 @@ export function TabbedMain({ owner, archived, children }: { owner: string; archi
   const home = useHomeProject();
   const host = owner === HOME ? (home?.id ?? null) : null;
   const expanded = useDevicesExpanded(owner);
-  useMainDevices(owner);
+  // Its project's devices show (owner, 2026-12-06): Home's picked one, a chat's own, "" for Chats'.
+  const { rows } = useDaemon();
+  const row = rows?.find((each) => each.id === owner);
+  useMainDevices(owner, owner === HOME ? (home?.id ?? "") : row ? (row.project ?? "") : undefined);
   return (
     <main className="flex min-h-0 flex-1 overflow-clip bg-background">
       <div className={cx("relative flex min-h-0 min-w-0 flex-1", expanded && "hidden")}>

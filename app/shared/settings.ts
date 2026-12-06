@@ -11,6 +11,8 @@ export type Settings = {
   sim_openh264: boolean;
   /** Windows Android streams use Media Foundation's H.264, unless turned off (D91, D93). */
   sim_h264: boolean;
+  /** ✕ on a device tab: ask, or the pick "Don't ask again" kept: keep it running, or shut it down (owner, 2026-12-06). */
+  sim_close: "ask" | "keep" | "shutdown";
   /** Which sound: one of macOS's own, or the file the user chose (`file`) [D2020]. */
   notice_sound: (typeof NOTICE_SOUNDS)[number] | "file";
   /** What the last notice did: none sent yet, went through, or macOS refused it [D2024]. */

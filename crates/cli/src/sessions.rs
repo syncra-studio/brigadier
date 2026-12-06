@@ -393,7 +393,8 @@ pub fn remove_project(data: &Path, args: &[String]) -> io::Result<Value> {
         return Ok(
             json!({"ok": true, "sessions": ids, "working": working, "notes": count,
             "worktrees": worktrees, "bytes": bytes, "merged": merged, "branches": branches,
-            "removing": project.removing, "lost": lost}),
+            "removing": project.removing, "lost": lost,
+            "emulators": crate::sim::owners::project_avd_count(data, id)}),
         );
     }
     // Settling needs a host, which is refused once the project is marked as being removed.
@@ -467,6 +468,7 @@ pub fn remove_project(data: &Path, args: &[String]) -> io::Result<Value> {
         // project, so Remove again retries it [D35, D166].
         match core::trust::restore(data, id).and_then(|()| projects::remove(data, id)) {
             Ok(()) => {
+                crate::sim::project_removed(data, id);
                 // Each adapter's own empty per-project folders (Claude's memory, its project
                 // folder), by the main checkout's path, not any session's worktree [D212].
                 let spec = core::Spec {

@@ -9,6 +9,7 @@ mod alert;
 mod android;
 mod asks;
 pub mod control;
+mod create;
 mod droid;
 mod emulator;
 mod fetch;
@@ -18,6 +19,7 @@ mod layout;
 pub mod live;
 #[cfg(target_os = "linux")]
 mod openh264;
+pub mod owners;
 mod reader;
 mod records;
 mod screen;
@@ -36,11 +38,65 @@ pub use setup::run;
 use serde_json::Value;
 use std::path::Path;
 use std::sync::{Mutex, MutexGuard};
+use std::time::Duration;
 
 pub(crate) const HELP: &str = include_str!("sim/help.txt");
 
+/// The live view's element outlines use the same frames as the simulator snapshot.
+pub fn pointing(data: &Path, id: &str, turn: u64) -> Value {
+    let read = || {
+        let device = verbs::devices()?
+            .into_iter()
+            .find(|d| d.udid == id && d.booted)
+            .ok_or("The device isn't running.")?;
+        screen::pointing(data, &device, turn)
+    };
+    read().unwrap_or_else(|error| serde_json::json!({"ok": false, "error": error}))
+}
+
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+struct BootError {
+    reason: String,
+    timed_out: bool,
+}
+
+impl BootError {
+    fn timeout(limit: Duration, stopped: bool) -> Self {
+        let minutes = limit.as_secs() / 60;
+        let stopped = if stopped {
+            " The emulator was stopped."
+        } else {
+            ""
+        };
+        Self {
+            reason: format!("The device didn't finish booting in {minutes} minutes.{stopped}"),
+            timed_out: true,
+        }
+    }
+}
+
+impl From<String> for BootError {
+    fn from(reason: String) -> Self {
+        Self {
+            reason,
+            timed_out: false,
+        }
+    }
+}
+
+impl From<&str> for BootError {
+    fn from(reason: &str) -> Self {
+        reason.to_string().into()
+    }
+}
+
+impl From<BootError> for String {
+    fn from(error: BootError) -> Self {
+        error.reason
+    }
 }
 
 /// An agent's `brigadier sim …`. A chat's lead hands it to a worker, as computer use [D931].
@@ -90,4 +146,15 @@ pub fn removed(data: &Path, id: &str) {
     let data = data.to_path_buf();
     // adb and simctl take seconds: not on the daemon's own pass.
     std::thread::spawn(move || verbs::owed(&data));
+}
+
+/// Project `id` was removed: its devices are no project's, and the AVDs Add emulator made for it are
+/// stopped and deleted. Add simulator's iPhones are the user's (D58), so they stay.
+pub fn project_removed(data: &Path, id: &str) {
+    let (data, id) = (data.to_path_buf(), id.to_string());
+    std::thread::spawn(move || {
+        if let Err(e) = owners::removed(&data, &id) {
+            eprintln!("brigadier: {e}");
+        }
+    });
 }

@@ -14,6 +14,7 @@
 <p align="center">
   <a href="https://brigadier.sh">Website</a> ·
   <a href="https://brigadier.sh/docs">Docs</a> ·
+  <a href="FEATURES.md">Features</a> ·
   <a href="#install">Install</a> ·
   <a href="#verify-a-download">Verify a download</a> ·
   <a href="#contributing">Contributing</a> ·
@@ -37,62 +38,60 @@ drives your sessions from anywhere.
 
 ## Why Brigadier
 
-- **A second agent checks.** On by default in Settings › Routing: a worker's risky changes, such as
-  build or dependency files, removed tests or large changes, go to a reviewer on another company's
-  model, told to break them. The worker gets the findings and one turn to fix them: one review,
-  never a loop. Small changes skip it, and each result says why.
-- **Work goes on without the app.** Each session runs in a process of its own. Quitting or
-  restarting the app, or a crash of it or its background service, leaves your agents working.
-- **Keep going with the lid closed.** Turn it on and agents keep working while the laptop is shut,
-  on Mac, Windows or Linux; a Mac asks for your administrator password once. On a Mac or Windows
-  laptop, low battery sleeps it again.
-- **The right model for each job.** In Settings › Routing you list which agent, model and effort
-  each kind of work gets. When one runs out of quota the next takes over, even on another agent, and
-  you see how much of each model's work was kept.
-- **One plugin setup for every agent.** Add a skill or MCP server once; its keys are kept in your
-  system's secret store.
-- **Overnight.** Agree on a list and start the night, at Full access. In the morning a card says
-  what was done, decided and left out, with a reviewer's proof where there is one.
+An agent in a window is a start. Brigadier gives you a brigade, and here is where it beats the rest.
+
+- **Every agent, one team.** A vendor's own app runs its own agent. Brigadier runs all of yours side by
+  side, and one session hands parts of a job to workers on any of them, each in its own worktree,
+  then merges their branches back with plain git.
+- **The best phone app of any of them.** Brigadier for iPhone is not a remote: start sessions, follow
+  their workers, watch the agent's browser tab live and take it over, type in its terminal, comment
+  on diff lines, pick a mockup and merge the pull request, from anywhere. Free, end-to-end encrypted.
+- **Your browser's sign-ins, brought in.** Import a profile from Safari, Chrome, Arc, Brave, Edge and
+  more, with its cookies and site data, and agent tabs open already signed in: no signing in again
+  for your agents. (Current Chrome on Windows locks its cookies to itself, so it brings few.)
+- **An agent in your browser, done better.** Like Claude in Chrome, only better: every agent you run,
+  in tabs of its own behind yours, never in the browser you browse in. It opens your dev server,
+  clicks, types and reads the console and the network while you watch, take over, or drive it from
+  your phone. Password fields stay closed at every level.
+- **Computer use, faster and quieter.** Background lanes, so your pointer never moves and your window
+  usually keeps focus. It reads each app as text, about 370 tokens where a screenshot costs 1.9k to
+  4.2k, does eight clicks and a read in 1.3 s, runs 32 steps in one command, pauses at your own
+  input, and lets one session drive at a time.
+- **Simulators your agents drive.** Agents boot iOS simulators and Android emulators, tap, type and
+  read the screen in 38 ms while you watch live and take over with a click. Android sets up in about
+  4 minutes, with no Android Studio.
+- **Mockups before the big change.** Before a big UI change the lead offers live mockups, A, B and C,
+  to click through and pick from. You choose; it builds that one, and has it reviewed.
+- **Reviewed by a rival company.** Adversarial review is on by default: another company's model than
+  the author's tries to break the risky changes before you get them. In testing it caught 24 of 24
+  planted bugs. One review, one fix pass, never a loop.
+- **Routing by quota.** Each job picks its model and account by what's left on their 5-hour and weekly
+  windows, and falls through to the next the moment one runs out, even on another agent.
+- **Switches at a limit by itself.** A Claude Code or Codex chat at its usage limit moves to your next
+  account with room on its own, in the same conversation, in seconds; then it waits for the reset or
+  moves to the next agent, your choice.
+- **Sessions that never end, better than any of them.** Past a full context, a chat compacts between
+  turns, never cutting one, and renews from a hand-off that points back to your exact words, not a
+  summary of a summary. Quit, update or crash the app and your agents keep working.
+- **A night's work, with proof.** Overnight asks everything up front, works on at Full access, and
+  leaves a Good morning card with each result's proof.
+- **Your CLIs, your logins.** The official coding CLIs, unmodified, on your own subscriptions, local
+  models too. Free and MIT-licensed, on Mac, Windows and Linux. No account, no telemetry, and
+  Brigadier's servers never see your code.
 
 ## Features
 
-- **Workers.** A session hands parts of its task to workers on any of your agents. You can read and
-  message each one; its agent merges its branch with git.
-- **Sessions talk.** Agents can message other sessions, whatever agent they run on, and search past
-  sessions.
-- **Permission levels.** Ask, Auto or Full access, per session, mapped to each agent's own modes. A
-  project you mark untrusted runs at Ask.
-- **Queue or steer.** A message sent while an agent works waits in a list you can edit and reorder,
-  or goes into the turn now.
-- **Fork and rewind.** Branch a chat from an earlier answer, even on another agent, or edit an
-  earlier message and undo the agent's file changes since, where Brigadier has them recorded.
-- **Switch agents.** Move a chat to another agent mid-way; it starts from a hand-off of the chat's
-  own records.
-- **Long chats carry on.** When a chat's context fills up, Brigadier compacts it between turns and,
-  now and then, carries on in a fresh conversation from a hand-off, never cutting a running turn.
-- **Pull requests.** Read diffs and comment on them, open a pull request (which can commit and push
-  for you), and review and merge GitHub pull requests, listed in one inbox.
-- **Mockups.** Before a big UI change, have variants drawn as live pages, pin notes on them, and
-  pick one to build.
-- **Notes.** Markdown notes per project that you can mention in a chat.
-- **Terminal.** Terminal tabs in every session, which agents can read.
-- **History search.** ⌘K (Ctrl+K) searches everything said in any session, archived ones too.
-- **Dictation.** Talk instead of typing; the voice model runs on your computer.
-- **Accounts and usage.** Claude Code and Codex can each have several accounts; see what each one
-  has left, and a chat at its limit moves to your next account with room.
-- **Built-in browser.** Agents read and use web pages in it, signed in with profiles you import from
-  your other browsers.
-- **Simulators.** Agents boot, tap and read iOS simulators (on an Apple silicon Mac with macOS 14
-  and Xcode) and Android emulators while you watch, and you can take over at any time.
-- **Computer use.** Off until you turn it on, on Mac and Windows. Agents can then use your other
-  apps in the background while your mouse and keyboard stay yours; Stop is in the menu bar (the
-  tray on Windows). At Ask you're asked once per app per chat, and bringing an app to the front is
-  always asked.
-- **iPhone app.** [Brigadier for iPhone](https://apps.apple.com/app/id6840001253) starts, follows and
-  steers sessions, reviews diffs and merges pull requests. Pair it with a QR code; it connects on your
-  Wi-Fi, or from anywhere through the free relay or Tailscale, end-to-end encrypted.
-- **Updates.** Updates download in the background and install when you click Restart to update;
-  sessions keep running.
+- Workers on any agent, each in its own worktree, that message each other across agents
+- Adversarial review by another company's model, on by default
+- Routing by quota, several Claude Code and Codex accounts, and automatic moves at a usage limit
+- Never-ending chats, and sessions that outlive the app
+- Brigadier for iPhone, over Wi-Fi, the free relay or Tailscale
+- A built-in browser with your imported sign-ins, iOS simulators and Android emulators, and
+  computer use on Mac and Windows
+- Mockups, Overnight, pull requests from one inbox, and one plugin library for every agent
+- Queue or steer, fork, rewind and switch agents, dictation, terminal tabs and notes
+
+**[See every feature in FEATURES.md](FEATURES.md).**
 
 ## Install
 
@@ -152,7 +151,7 @@ Then check your download's checksum is in `SHA256SUMS`:
 | --- | --- |
 | [Claude Code](https://code.claude.com/docs) | Claude |
 | [Codex](https://developers.openai.com/codex/cli) | OpenAI |
-| [OpenCode](https://opencode.ai/docs) | The providers you give it a key for; local models through OpenCode |
+| [OpenCode](https://opencode.ai/docs) | Your OpenCode subscription from its console (OpenCode Go or Zen), any provider you give it a key for, and local models with no sign-in |
 
 ## Contributing
 

@@ -1328,6 +1328,28 @@
 .device-video[data-turn="3"] {
   rotate: 90deg;
 }
+@utility device-point-plane {
+  width: min(100cqw, calc(100cqh * attr(data-ratio type(<number>), 1)));
+  aspect-ratio: attr(data-ratio type(<number>), 1);
+}
+@utility device-point-rect {
+  left: attr(data-x %, 0%);
+  top: attr(data-y %, 0%);
+  width: attr(data-w %, 0%);
+  height: attr(data-h %, 0%);
+}
+@utility device-point-label {
+  left: attr(data-x %, 0%);
+  top: min(attr(data-y %, 0%), calc(100% - 6 * var(--spacing)));
+  translate: calc(-1 * attr(data-x %, 0%)) 0;
+  &[data-above] {
+    top: max(attr(data-y %, 0%), calc(6 * var(--spacing)));
+    translate: calc(-1 * attr(data-x %, 0%)) -100%;
+  }
+}
+@utility device-point-outline {
+  border-color: color-mix(in oklab, var(--color-mockup-pin) 60%, transparent);
+}
 @utility device-corners {
   border-radius: attr(data-tl px, 0px) attr(data-tr px, 0px) attr(data-br px, 0px) attr(data-bl px, 0px);
 }
