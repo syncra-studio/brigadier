@@ -221,8 +221,9 @@ const isOpen = (id: string) => window.location.hash === `#thread/${encodeURIComp
 /** A start's or recover's reply, read by its outcome (app/shared/session/uncertain.ts), never by the session merely existing. */
 function land(id: string, reply: Record<string, any>): void {
   const outcome = startOutcome(reply);
-  // Given back, its session is gone: what waited for it is dropped, its tabs Home's again.
-  releaseRuns(id, outcome === "back");
+  // Given back, its session is gone: what waited for it is dropped, its tabs Home's again. Unknown, it waits on: the
+  // start asked again once reconnected lands here with Rust's word.
+  if (outcome !== "unknown") releaseRuns(id, outcome === "back");
   if (outcome === "back") dropTabs(id);
   const entry = get(id);
   if (!entry) return;

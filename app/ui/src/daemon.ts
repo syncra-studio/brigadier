@@ -94,8 +94,9 @@ export function ask(request: object, onReply?: (frame: Record<string, any>) => v
   const { op, args } = request as { op?: string; args?: unknown[] };
   // The session a command is about: `<command> <id>`, or `models --session <id>`.
   const named = args?.[1] === "--session" ? args[2] : args?.[1];
-  // Stop goes at once once Rust lists the session: its first turn can wait on the agent long after it's made.
-  const now = args?.[0] === "start" || (args?.[0] === "stop" && rows.has(String(named)));
+  // What settles a start (recover, delete) never waits for it; Stop goes once Rust lists the session, as its first turn
+  // can wait on the agent long after it's made.
+  const now = ["start", "recover", "delete"].includes(String(args?.[0])) || (args?.[0] === "stop" && rows.has(String(named)));
   const waiting = op === "run" && !now ? unmadeRuns.get(String(named)) : undefined;
   if (waiting) {
     waiting.held.push({ request, onReply });
