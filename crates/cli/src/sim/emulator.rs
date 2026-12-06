@@ -1,6 +1,7 @@
 //! An emulator's boot and shutdown: headless on the host GPU, with its gRPC behind a token for the
 //! Device tab's frames (S.4).
 
+use super::BootError;
 use super::android::{adb, exe, running, sdk, shell};
 use std::fs;
 use std::net::TcpListener;
@@ -23,9 +24,9 @@ const NO_GPU: &str = "The host GPU couldn't start the emulator's renderer.";
 
 /// Starts `avd` headless and waits until Android has booted; its serial. On the host GPU, else in
 /// software where it has none to give, as in WSL: the software renderer costs cores.
-pub(super) fn boot(data: &Path, avd: &str) -> Result<String, String> {
+pub(super) fn boot(data: &Path, avd: &str) -> Result<String, BootError> {
     match start(data, avd, "host") {
-        Err(e) if e == NO_GPU => start(data, avd, "swiftshader_indirect"),
+        Err(e) if e.reason == NO_GPU => start(data, avd, "swiftshader_indirect"),
         done => done,
     }
 }
@@ -49,7 +50,7 @@ fn server(sdk: &Path) {
     let _ = child.wait();
 }
 
-fn start(data: &Path, avd: &str, gpu: &str) -> Result<String, String> {
+fn start(data: &Path, avd: &str, gpu: &str) -> Result<String, BootError> {
     let sdk = sdk().ok_or("No Android SDK: install it in Settings › Simulators.")?;
     server(&sdk);
     // Ports are picked one boot at a time and held till this emulator has bound them: free()
@@ -100,7 +101,8 @@ fn start(data: &Path, avd: &str, gpu: &str) -> Result<String, String> {
     }
     drop(ports);
     let serial = format!("emulator-{port}");
-    let until = Instant::now() + Duration::from_secs(300);
+    let limit = Duration::from_secs(300);
+    let until = Instant::now() + limit;
     loop {
         if let Ok(Some(status)) = child.try_wait() {
             let text = fs::read_to_string(&log_path).unwrap_or_default();
@@ -134,10 +136,7 @@ fn start(data: &Path, avd: &str, gpu: &str) -> Result<String, String> {
                 }
                 false => "",
             };
-            return Err(format!(
-                "The emulator stopped while starting: {}{fix}",
-                why.trim()
-            ));
+            return Err(format!("The emulator stopped while starting: {}{fix}", why.trim()).into());
         }
         let booted = shell(&serial, &["getprop", "sys.boot_completed"], 10);
         if booted.is_ok_and(|b| b.trim() == "1") {
@@ -164,7 +163,7 @@ fn start(data: &Path, avd: &str, gpu: &str) -> Result<String, String> {
             let _ = child.wait();
             return Err(match no_gpu {
                 true => NO_GPU.into(),
-                false => "The emulator didn't finish booting in 5 minutes, and was stopped.".into(),
+                false => BootError::timeout(limit, true),
             });
         }
         thread::sleep(Duration::from_secs(1));

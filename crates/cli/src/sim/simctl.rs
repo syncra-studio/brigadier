@@ -2,7 +2,7 @@
 //! Measured on Xcode 27.2: a boot takes about 18 s to finish, and for about a minute after it some
 //! calls apply their change but don't return for 20 s, so a device is settled before it's used.
 
-use super::lock;
+use super::{BootError, lock};
 use brigadier_core::adapters::setup;
 use serde_json::Value;
 use std::collections::HashSet;
@@ -101,7 +101,7 @@ pub(super) fn boot(udid: &str) -> Result<(), String> {
 
 /// Boots `udid` and waits till bootstatus says it has finished, telling the booting list when a first
 /// boot is in its setup (about 35 s of data migration on Xcode 27.2, 50 with two at once).
-pub(super) fn up(udid: &str) -> Result<(), String> {
+pub(super) fn up(udid: &str) -> Result<(), BootError> {
     if NO_IOS {
         return Err(INTEL.into());
     }
@@ -138,7 +138,8 @@ pub(super) fn up(udid: &str) -> Result<(), String> {
             );
         });
     }
-    let until = Instant::now() + Duration::from_secs(240);
+    let limit = Duration::from_secs(240);
+    let until = Instant::now() + limit;
     loop {
         match child.try_wait() {
             Ok(Some(status)) if status.success() => return Ok(()),
@@ -147,17 +148,19 @@ pub(super) fn up(udid: &str) -> Result<(), String> {
                     .recv_timeout(Duration::from_millis(250))
                     .ok()
                     .flatten();
-                return Err(reason.unwrap_or_else(|| "The simulator stopped while booting.".into()));
+                return Err(reason
+                    .unwrap_or_else(|| "The simulator stopped while booting.".into())
+                    .into());
             }
             Err(e) => {
                 brigadier_frames::spawn::kill_tree(child.id());
                 let _ = child.wait();
-                return Err(format!("Couldn't check the simulator's boot status: {e}"));
+                return Err(format!("Couldn't check the simulator's boot status: {e}").into());
             }
             Ok(None) if Instant::now() > until => {
                 brigadier_frames::spawn::kill_tree(child.id());
                 let _ = child.wait();
-                return Err("The simulator didn't finish booting in 4 minutes.".into());
+                return Err(BootError::timeout(limit, false));
             }
             Ok(None) => thread::sleep(Duration::from_millis(250)),
         }

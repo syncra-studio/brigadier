@@ -12,6 +12,7 @@ export type DeviceState =
   | { kind: "starting" }
   | { kind: "live"; driver?: string }
   | { kind: "paused"; driver: string }
+  | { kind: "bootTimedOut"; reason: string }
   | { kind: "helperFailed"; reason: string }
   | { kind: "notDownloaded"; size: number }
   | { kind: "downloading"; done: number; size: number }
@@ -113,6 +114,7 @@ export const DEVICE_WORDS = {
   stop: "Stop",
   paused: (driver: string) => `You're using this device, so ${driver} is waiting.`,
   continue: "Continue",
+  bootTimedOut: "Boot timed out",
   helperFailed: "The device stopped responding",
   retry: "Retry",
   notDownloaded: "Simulators aren't downloaded yet",

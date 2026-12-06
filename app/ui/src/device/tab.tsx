@@ -353,13 +353,13 @@ function Notice({ state, action }: { state: DeviceState; action?: () => void }) 
   if (state.kind === "booting") return <EmptyState variant="centered" icon={SpinnerIcon} title={W.booting(state.seconds, state.step)} />;
   if (state.kind === "starting") return <EmptyState variant="centered" icon={SpinnerIcon} title={W.starting} detail={W.startingLine} />;
   if (state.kind === "downloading") return <ProgressLine title={W.downloading} done={state.done} total={state.size} meta={percent(state.done, state.size)} />;
-  if (state.kind === "helperFailed" || state.kind === "downloadFailed") {
+  if (state.kind === "bootTimedOut" || state.kind === "helperFailed" || state.kind === "downloadFailed") {
     return (
       <div className="flex flex-col items-center gap-3 text-center">
-        <p className="text-sm font-medium">{state.kind === "helperFailed" ? W.helperFailed : W.downloadFailed}</p>
+        <p className="text-sm font-medium">{W[state.kind]}</p>
         <ErrorLine error={state.reason} wrap />
         <Button variant="soft" size="sm" onClick={action}>
-          {state.kind === "helperFailed" ? W.retry : W.tryAgain}
+          {state.kind === "downloadFailed" ? W.tryAgain : W.retry}
         </Button>
       </div>
     );

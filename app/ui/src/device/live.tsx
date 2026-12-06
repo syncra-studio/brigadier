@@ -73,7 +73,7 @@ export function DeviceView({ owner, id, place = "tab", active = true, grip, onEx
   const [logs, setLogs] = useState<LogLine[]>([]);
   const [apps, setApps] = useState<{ list: { id: string; name: string }[]; app?: string }>({ list: [] });
   const [bootAt, setBootAt] = useState<number>();
-  const [bootError, setBootError] = useState<{ id: string; reason: string }>();
+  const [bootError, setBootError] = useState<{ id: string; reason: string; timedOut: boolean }>();
   const [now, setNow] = useState(0);
   const [attempt, setAttempt] = useState(0);
   const [shape, setShape] = useState<Shape>();
@@ -312,7 +312,7 @@ export function DeviceView({ owner, id, place = "tab", active = true, grip, onEx
     setNow(Date.now());
     ask({ op: "sim_boot", device: which, project }, (reply) => {
       setBootAt(undefined);
-      if (!reply.ok) setBootError({ id: which, reason: String(reply.error) });
+      if (!reply.ok) setBootError({ id: which, reason: String(reply.error), timedOut: reply.timedOut === true });
       list();
     });
   };
@@ -345,7 +345,7 @@ export function DeviceView({ owner, id, place = "tab", active = true, grip, onEx
     : booting
       ? { kind: "booting", seconds: Math.max(0, Math.floor((now - bootFrom) / 1000)), step: standIn(device.id) ? "creating" : device.booting?.setup ? "setup" : undefined }
       : bootFailed
-        ? { kind: "helperFailed", reason: bootFailed.reason }
+        ? { kind: bootFailed.timedOut ? "bootTimedOut" : "helperFailed", reason: bootFailed.reason }
       : !device.booted
         ? { kind: "off" }
         : state.kind === "helperFailed"

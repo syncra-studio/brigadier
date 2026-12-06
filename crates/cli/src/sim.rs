@@ -38,6 +38,7 @@ pub use setup::run;
 use serde_json::Value;
 use std::path::Path;
 use std::sync::{Mutex, MutexGuard};
+use std::time::Duration;
 
 pub(crate) const HELP: &str = include_str!("sim/help.txt");
 
@@ -55,6 +56,47 @@ pub fn pointing(data: &Path, id: &str) -> Value {
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+struct BootError {
+    reason: String,
+    timed_out: bool,
+}
+
+impl BootError {
+    fn timeout(limit: Duration, stopped: bool) -> Self {
+        let minutes = limit.as_secs() / 60;
+        let stopped = if stopped {
+            " The emulator was stopped."
+        } else {
+            ""
+        };
+        Self {
+            reason: format!("The device didn't finish booting in {minutes} minutes.{stopped}"),
+            timed_out: true,
+        }
+    }
+}
+
+impl From<String> for BootError {
+    fn from(reason: String) -> Self {
+        Self {
+            reason,
+            timed_out: false,
+        }
+    }
+}
+
+impl From<&str> for BootError {
+    fn from(reason: &str) -> Self {
+        reason.to_string().into()
+    }
+}
+
+impl From<BootError> for String {
+    fn from(error: BootError) -> Self {
+        error.reason
+    }
 }
 
 /// An agent's `brigadier sim …`. A chat's lead hands it to a worker, as computer use [D931].

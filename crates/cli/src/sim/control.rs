@@ -410,6 +410,6 @@ pub fn boot(data: &Path, project: &str, device: &str) -> Value {
     };
     match done {
         Ok(()) => json!({"ok": true}),
-        Err(e) => json!({"ok": false, "error": e}),
+        Err(e) => json!({"ok": false, "error": e.reason, "timedOut": e.timed_out}),
     }
 }
