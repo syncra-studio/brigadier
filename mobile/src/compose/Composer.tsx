@@ -332,7 +332,8 @@ export function Composer({ id }: { id: string }) {
   };
 
   // Nothing to send: no words, no files, and nothing waiting above the field.
-  const blank = empty && panel.length === 0;
+  // A page pick alone isn't one: it goes only from the Mac (send.ts).
+  const blank = empty && panel.every((chip) => chip.kind === "pick");
   const state = canStop && blank && !shell ? "stop" : !running && blank && resumable && !worker && !shell ? "resume" : "send";
   /** The light tap Send, Queue and Steer give as they go. */
   const tap = () => void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
