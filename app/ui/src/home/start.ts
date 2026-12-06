@@ -8,7 +8,7 @@ import { flagOf, forget, goingOf, type Going, keptOf, loggedWhy, owned, startOut
 import { dropTiles } from "../session/files";
 import type { ModelChoice } from "../components/composer/model-picker";
 import type { PermissionLevel } from "../components/composer/pickers";
-import { ask, openThread, type Row, threadSource, useDaemon, useThread } from "../daemon";
+import { ask, holdRuns, openThread, releaseRuns, type Row, threadSource, useDaemon, useThread } from "../daemon";
 import { store } from "../onboarding/api";
 import { type Shown, useProjects } from "../projects/projects";
 import { newId } from "../session/store";
@@ -219,6 +219,7 @@ const isOpen = (id: string) => window.location.hash === `#thread/${encodeURIComp
 
 /** A start's or recover's reply, read by its outcome (app/shared/session/uncertain.ts), never by the session merely existing. */
 function land(id: string, reply: Record<string, any>): void {
+  releaseRuns(id);
   const entry = get(id);
   if (!entry) return;
   const outcome = startOutcome(reply);
@@ -330,6 +331,7 @@ export function start(project: string | null, place: Place, model: ModelChoice, 
   setHomeDraft({ level: undefined, overnight: undefined, once: undefined, accounts: undefined, modelPicked: undefined, model });
   // Emptied, Rust drops the saved draft only; its files wait for the start to take them.
   keepDraft(daemonRun, key, EMPTY_DRAFT);
+  holdRuns(id);
   window.location.hash = place.review ? prPageHash(place.review) : `#thread/${encodeURIComponent(id)}`;
   carryHome(id, () => runStart(entry));
   if (!place.review) carryMains(key, id);
@@ -363,6 +365,7 @@ export function startFork(source: string, project: string | null, at: string, wh
   if (to) args.push("--to", to.provider, "--model", to.model, ...(to.effort ? ["--effort", to.effort] : []), ...(to.fast ? ["--fast"] : []));
   const entry: Starting = { id, cid: at, project, text: "", title, args, sent: Date.now(), asking: true, fork: { source, where } };
   add(entry);
+  holdRuns(id);
   window.location.hash = `#thread/${encodeURIComponent(id)}`;
   runStart(entry);
 }
