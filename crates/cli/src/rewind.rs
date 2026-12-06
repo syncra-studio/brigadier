@@ -1,7 +1,7 @@
 //! `rewind <id> <cid> --preview | --op OP [--restore | --undo]` [D384, D1196]: what the app calls, and the two
 //! passes that keep it honest. Takes the queue's lock, then core's fence, through to the end.
 
-use crate::{arg, flag, has, owner, queue};
+use crate::{arg, flag, has, owner, queue, workers};
 use brigadier_core::fold::{self, Owner};
 use brigadier_core::{self as core, Spec, check_id};
 use brigadier_frames::{log, procs};
@@ -20,9 +20,17 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
     settled(data, &spec)?;
     let live =
         |s: &Spec, f: &fold::Fold| fold::live(f, owner::state(data, &s.id), &s.dir, &procs::all());
+    // The workers the dropped turns started are cut off with them, and what they merged goes back
+    // with the files [D384].
+    let cut = workers::rewound::after(data, id, cid);
     if has(args, "--preview") {
         let f = core::fold(&spec.dir, true)?.fold;
-        return Ok(core::rewind::preview(data, &spec, &f, cid, &live));
+        let merged = workers::rewound::merged(data, id, &cut);
+        let mut reply = core::rewind::preview(data, &spec, &f, cid, &live, &merged);
+        if reply["ok"] == true {
+            reply["workers"] = json!(workers::rewound::stops(data, id, &cut));
+        }
+        return Ok(reply);
     }
     let op = flag(args, "--op").ok_or_else(|| io::Error::other(crate::USAGE))?;
     check_id(op)?;
@@ -37,10 +45,13 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
         return core::rewind::undo_restore(data, &spec, op, &live);
     }
     let call = |req| owner::call(data, id, req);
-    let restore = has(args, "--restore");
+    let merged = has(args, "--restore").then(|| workers::rewound::merged(data, id, &cut));
     let before = mockups(&spec.dir);
-    let done = core::rewind::apply(data, &spec, op, cid, restore, &call, &live)?;
+    let done = core::rewind::apply(data, &spec, op, cid, merged.as_ref(), &call, &live)?;
     drop(_queue);
+    if done["ok"] == true && done["already"] != true {
+        workers::rewound::cut(data, id, op, &cut);
+    }
     // A mockup started after the point ends as End mockup ends it; its built code stays
     // [mockup-rebuild D107].
     let after = mockups(&spec.dir);

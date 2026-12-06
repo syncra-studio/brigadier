@@ -43,6 +43,8 @@ pub fn row(dir: &Path, state: &str, f: &Fold) -> Value {
         // A turn that ended with background jobs left has ended: its result says how [D324], once
         // it's written. Till then, or with a message on its way to it, it works on.
         "idle" | "idle_jobs" if reports(dir, &l, f) => ("working", "Working".into()),
+        // A rewind of its lead's dropped the turn that started it: stopped, its result gone.
+        _ if dir.join(super::rewound::MARK).exists() => ("stopped", "Cut off by a rewind".into()),
         _ => match last["how"].as_str() {
             // Brigadier cut it, not its work: its card says so, as its result does (#929).
             Some("failed") if last["cut"] == true => ("failed", "Cut off".into()),

@@ -75,7 +75,7 @@ pub(super) fn plan_all(
             all.stale.push(name);
             continue;
         };
-        let Ok(p) = plan(&store, own(&rec, turns)) else {
+        let Ok(p) = plan(&store, own(&rec, turns), &BTreeSet::new()) else {
             all.stale.push(name);
             continue;
         };

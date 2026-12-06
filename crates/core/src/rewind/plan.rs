@@ -1,10 +1,11 @@
 //! What a restore would put back, from the turn snapshots [D384].
 
-use super::repos::Part;
+use super::repos::{self, Part};
 use super::shared::{Lives, sharer};
 use super::snap::{Shot, Store};
 use crate::Spec;
 use crate::fold::{Boundary, Fold};
+use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
@@ -27,8 +28,13 @@ pub(super) struct Files {
 }
 
 /// `Err` says why the folder can't go back. Only what the agent changed in these turns goes, and
-/// only where the user hasn't edited the same path since (proposed).
-pub(super) fn plan(store: &Store, turns: &[Boundary]) -> Result<Files, &'static str> {
+/// only where the user hasn't edited the same path since (proposed). `merged`: what the workers
+/// these turns started merged in, the agent's too, wherever between turns it landed [D384].
+pub(super) fn plan(
+    store: &Store,
+    turns: &[Boundary],
+    merged: &BTreeSet<String>,
+) -> Result<Files, &'static str> {
     let unread = |_| "unreadable";
     let shots: Option<Vec<(Shot, Shot)>> = (turns.iter())
         .map(|t| {
@@ -57,16 +63,19 @@ pub(super) fn plan(store: &Store, turns: &[Boundary]) -> Result<Files, &'static 
     for (i, (before, end)) in shots.iter().enumerate() {
         agent.extend(store.diff(before, end).map_err(unread)?);
         let next = shots.get(i + 1).map_or(&pre, |s| &s.0);
-        let gap = store.diff(end, next).map_err(unread)?;
+        let mut gap = store.diff(end, next).map_err(unread)?;
+        gap.retain(|p| !merged.contains(p));
         // On a disk that takes two letter cases for one, the later is the file's.
         let later: BTreeSet<String> = (gap.iter().filter(|_| folds)).map(lower).collect();
         theirs.retain(|p, _| !later.contains(&lower(p)));
         theirs.extend(gap.iter().cloned().map(|p| (p, next)));
         between.push((gap, next));
         bits.extend(store.modes_differ(before, end).map_err(unread)?);
-        since.extend(store.modes_differ(end, next).map_err(unread)?);
+        let modes = store.modes_differ(end, next).map_err(unread)?;
+        since.extend(modes.into_iter().filter(|p| !merged.contains(p)));
         made.extend(store.dirs_made(end, next).map_err(unread)?);
     }
+    agent.extend(merged.iter().cloned());
     let mut gaps: BTreeSet<String> = between.iter().flat_map(|b| b.0.clone()).collect();
     let alone = bits.difference(&agent).filter(|p| since.contains(*p));
     gaps.extend(alone.cloned());
@@ -156,6 +165,28 @@ pub(super) fn plan(store: &Store, turns: &[Boundary]) -> Result<Files, &'static 
 /// Why a folder can't go back, and the session holding its files, if one does.
 pub(super) type Why = (&'static str, Option<String>);
 
+/// What the confirmation shows: whether the folder can go back, and what it would and wouldn't do.
+pub fn preview(
+    data: &Path,
+    spec: &Spec,
+    f: &Fold,
+    cid: &str,
+    live: Lives,
+    merged: &BTreeSet<String>,
+) -> Value {
+    if !f.points().iter().any(|p| p == cid) {
+        return super::refused("gone", "This message can't be rewound to any more.");
+    }
+    match plan_for(data, spec, f, cid, live, merged) {
+        Ok(p) => {
+            let paths = (p.paths.iter().cloned()).chain(repos::named(&p.repos));
+            json!({"ok": true, "restore": true, "paths": paths.collect::<Vec<_>>(), "hand": p.hand,
+            "leftOut": p.left_out, "nested": p.nested, "commits": p.commits, "stale": p.stale})
+        }
+        Err((why, with)) => json!({"ok": true, "restore": false, "why": why, "with": with}),
+    }
+}
+
 /// What a restore to `cid` would do, or why it can't.
 pub(super) fn plan_for(
     data: &Path,
@@ -163,6 +194,7 @@ pub(super) fn plan_for(
     f: &Fold,
     cid: &str,
     live: Lives,
+    merged: &BTreeSet<String>,
 ) -> Result<Files, Why> {
     // A project whose folder is gone is said apart from a chat with none [D1247].
     let none = match spec.project.is_some() && !Path::new(&spec.cwd).exists() {
@@ -172,10 +204,10 @@ pub(super) fn plan_for(
     let (_, turns) = f.range(cid).ok_or(("missing", None))?;
     // A folder chat's own folder isn't a repo: its claimed ones go back, each by itself [D3105].
     if crate::folder::chat(spec) {
-        return super::repos::plan_all(data, spec, &turns, live);
+        return repos::plan_all(data, spec, &turns, live);
     }
     let store = Store::of(spec).ok_or((none, None))?;
-    let files = plan(&store, &turns).map_err(|why| (why, None))?;
+    let files = plan(&store, &turns, merged).map_err(|why| (why, None))?;
     // Only files that would go back are any sharer's business [D481].
     if !files.paths.is_empty()
         && let Some((why, with)) = sharer(data, spec, &store, &turns, live)
