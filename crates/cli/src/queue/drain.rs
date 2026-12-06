@@ -27,6 +27,28 @@ fn past_limit(worker: bool, state: &str, resets: Option<u64>) -> bool {
         && resets.is_some_and(|r| r + 60_000 <= now)
 }
 
+/// A worker at its limit given no reset time, a message waiting to go: its account's usage asked
+/// for one every few minutes, as a chat's is (the daemon's `reset.rs`); the note a reading leaves
+/// lets it go by `past_limit`, never a guess [D74, D182]. `finished`: its row's, so a later limit
+/// is asked at once.
+fn ask(data: &Path, id: &str, finished: &Value) {
+    static ASKED: std::sync::Mutex<BTreeMap<String, (Value, u64)>> =
+        std::sync::Mutex::new(BTreeMap::new());
+    const AGAIN_MS: u64 = 5 * 60 * 1000;
+    let now = brigadier_frames::log::now_ms();
+    let mut asked = ASKED.lock().unwrap();
+    if (asked.get(id)).is_some_and(|(at, when)| at == finished && now < when + AGAIN_MS) {
+        return;
+    }
+    asked.insert(id.into(), (finished.clone(), now));
+    let (data, id) = (data.to_path_buf(), id.to_string());
+    thread::spawn(move || {
+        if let Err(e) = crate::accounts::reset::ask(&data, &id) {
+            eprintln!("brigadierd: queue {id}: limit: {e}");
+        }
+    });
+}
+
 /// The daemon's pass: each session between turns whose queue waits and isn't paused sends its
 /// first message, off the daemon's loop; a worker's go to it once it's free.
 /// `switching`: whether the daemon's own move of a session at its limit is under way.
@@ -68,11 +90,21 @@ pub fn drain(data: &Path, rows: &BTreeMap<String, Value>, switching: fn(&str) ->
             q.goes(*at, held)
                 && (!cut || cut::parents(&core::session_dir(data, id), i.origin.as_deref()))
         });
+        let worker = !row["worker"].is_null();
+        if worker
+            && matches!(state, "limited" | "waiting_answer")
+            && row["resets"].is_null()
+            && first.is_some_and(|(_, i)| i.error.is_none())
+            && !q.paused
+            && !switching(id)
+        {
+            ask(data, id, &row["finished"]);
+        }
         if first.is_none_or(|(_, i)| i.error.is_some())
             || q.paused
             || !(cut
                 || DRAINS.contains(&state)
-                || past_limit(!row["worker"].is_null(), state, row["resets"].as_u64())
+                || past_limit(worker, state, row["resets"].as_u64())
                     && !switching(id))
             // A rebirth due goes first: what's queued lands in its fresh conversation [D88]. One
             // after a turn's end waits for it instead: it starts that conversation itself [D10].
