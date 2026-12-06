@@ -281,7 +281,8 @@ export async function pictureOf(guest: WebContents): Promise<NativeImage> {
  * A part in view is taken where it is. `mayScroll` false (a tab the caller may only read) refuses a part out of view.
  * Its `fields` are where password fields showed in the pieces, in document coordinates. While in pieces an overlay
  * scrollbar is hidden, and in each piece after the first what is fixed is see-through and what is sticky stays in its
- * place, so neither covers a seam: inline styles, which the page can read meanwhile, put back after.
+ * place, so neither covers a seam: by a stylesheet of the user's over the page's own, for marks the page can read
+ * meanwhile, all gone after.
  */
 export async function captureClipped(guest: WebContents, clip: Rect & { scale: number }, viewport: { width: number; height: number }, mayScroll = true): Promise<{ image: NativeImage; fields: Rect[] }> {
   const { width, height } = clip;
@@ -337,26 +338,33 @@ export async function captureClipped(guest: WebContents, clip: Rect & { scale: n
     return image;
   };
   guest.on("did-navigate", onMoved);
+  let sheet: string | undefined;
   try {
-    if (restyles) await restyle(STARTED);
+    if (restyles) {
+      sheet = await guest.insertCSS(SHOT_SHEET, { cssOrigin: "user" });
+      await restyle(STARTED);
+    }
     return { image: await captureInPieces(clip, viewport, capture), fields };
   } finally {
-    // Still listening: a page gone to meanwhile gets neither the old one's styles nor its scroll.
+    // Still listening: a page gone to meanwhile gets neither the old one's marks nor its scroll.
     if (!moved && !guest.isDestroyed()) await restyle(RESTYLED_BACK).catch(() => {});
+    if (sheet && !guest.isDestroyed()) await guest.removeInsertedCSS(sheet).catch(() => {});
     if (now !== start && !moved && !guest.isDestroyed()) await scroll(start.x, start.y).catch(() => {});
     guest.off("did-navigate", onMoved);
   }
 }
 
-// Styles set for a picture in pieces, each with ours and what it was, kept in the isolated world's own global, which
-// a document the page went to meanwhile hasn't: there UNSTUCK refuses. Only a style still ours is put back, so one the
-// page set meanwhile stays.
-const RESTYLE = `const restyle = (element, name, value) => { const was = element.style.getPropertyValue(name), priority = element.style.getPropertyPriority(name); if (was === value && priority === "important") return; window.__brigadierRestyled.push([element, name, value, was, priority]); element.style.setProperty(name, value, "important"); };`;
+// What a picture in pieces marks, each element once, kept in the isolated world's own global, which a document the
+// page went to meanwhile hasn't: there UNSTUCK refuses. The user's !important outranks the page's own, inline too.
+const MARK = "data-brigadier-shot";
+const SHOT_SHEET = `html[${MARK}="bar"] { scrollbar-width: none !important; } [${MARK}="fixed"] { opacity: 0 !important; } [${MARK}="sticky"] { position: relative !important; top: auto !important; right: auto !important; bottom: auto !important; left: auto !important; }`;
+const MARKING = `const mark = (element, what) => { if (element.hasAttribute("${MARK}")) return; window.__brigadierMarked.push(element); element.setAttribute("${MARK}", what); };`;
 // An overlay scrollbar, as macOS's, shows over the page; a classic one is beside it, out of the clip, and hiding it
 // would widen the page past the clip.
-const STARTED = `{ window.__brigadierRestyled = []; ${RESTYLE} if (innerWidth === document.documentElement.clientWidth) restyle(document.documentElement, "scrollbar-width", "none"); }`;
-const UNSTUCK = `{ if (!window.__brigadierRestyled) throw new Error("The page went to another while its picture was taken."); ${RESTYLE} for (const element of document.querySelectorAll("*")) { const { position } = getComputedStyle(element); if (position === "fixed") restyle(element, "opacity", "0"); else if (position === "sticky") { restyle(element, "position", "relative"); for (const side of ["top", "right", "bottom", "left"]) restyle(element, side, "auto"); } } }`;
-const RESTYLED_BACK = `for (const [element, name, ours, was, priority] of (window.__brigadierRestyled ?? []).splice(0).reverse()) { if (element.style.getPropertyValue(name) !== ours || element.style.getPropertyPriority(name) !== "important") continue; was ? element.style.setProperty(name, was, priority) : element.style.removeProperty(name); if (element.getAttribute("style") === "") element.removeAttribute("style"); }`;
+const STARTED = `{ window.__brigadierMarked = []; ${MARKING} if (innerWidth === document.documentElement.clientWidth) mark(document.documentElement, "bar"); }`;
+// A sticky part is held where it is by relative, so what it places inside it stays there.
+const UNSTUCK = `{ if (!window.__brigadierMarked) throw new Error("The page went to another while its picture was taken."); ${MARKING} for (const element of document.querySelectorAll("*")) { const { position } = getComputedStyle(element); if (position === "fixed") mark(element, "fixed"); else if (position === "sticky") mark(element, "sticky"); } }`;
+const RESTYLED_BACK = `for (const element of (window.__brigadierMarked ?? []).splice(0)) element.removeAttribute("${MARK}");`;
 
 async function captureInPieces(clip: Rect & { scale: number }, viewport: { width: number; height: number }, capture: (region: typeof clip) => Promise<NativeImage>): Promise<NativeImage> {
   const { width, height } = clip;
