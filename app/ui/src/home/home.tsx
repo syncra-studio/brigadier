@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 
-import type { ModelGroup, PickerProps } from "../components/composer/model-picker";
+import type { ModelChoice, ModelGroup, PickerProps } from "../components/composer/model-picker";
 import type { PermissionLevel } from "../components/composer/pickers";
 import { Button } from "../components/button";
 import { Select } from "../components/select";
@@ -148,7 +148,9 @@ export function HomeDraft() {
   const preferred = projectDefault ?? draft.model?.provider ?? last?.backend;
   const fixed = projectDefault != null || (preferred !== undefined && (draft.accounts?.[preferred] ?? accountFor(preferred)) !== undefined);
   const offered = fixed ? groups?.filter((each) => each.provider === preferred) : groups;
-  const candidate = !fixed || draft.model?.provider === preferred ? draft.model : null;
+  // The project's own model and effort, until one is picked here; one no longer listed falls back as before.
+  const own: ModelChoice | null = projectDefault && project?.default_model ? { provider: projectDefault, model: project.default_model, effort: project.default_effort ?? null } : null;
+  const candidate = own ?? (!fixed || draft.model?.provider === preferred ? draft.model : null);
   // Only every offered agent's own check can disprove a pick.
   const fresh = Boolean(offered?.every((each) => freshOf(each.provider)));
   const selected = startModel(candidate, !fixed || last?.backend === preferred ? last : undefined, offered, fresh)
@@ -157,8 +159,10 @@ export function HomeDraft() {
   const model = selected && freshOf(selected.provider) && listedModel && selected.effort && !listedModel.efforts.includes(selected.effort)
     ? { ...selected, effort: listedModel.defaultEffort ?? null }
     : selected;
+  // By value: the saved model is made again each draw.
+  const same = (a: ModelChoice | null | undefined, b: ModelChoice | null | undefined) => a === b || Boolean(a && b && a.provider === b.provider && a.model === b.model && a.effort === b.effort && a.fast === b.fast);
   useEffect(() => {
-    if (model !== draft.model) setHomeDraft({ model });
+    if (!same(model, draft.model)) setHomeDraft({ model });
   }, [model, draft.model]);
   // The model's agent's levels here; a pick it can't take, or any while held, falls back to Rust's start default [D166, D187, D239].
   const agent = groups?.find((group) => group.provider === model?.provider);

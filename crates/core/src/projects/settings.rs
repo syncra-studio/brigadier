@@ -26,6 +26,8 @@ pub struct Change {
     pub github_account: Option<Option<String>>,
     /// Some(None) clears the project's default.
     pub default_agent: Option<Option<(String, Option<String>)>>,
+    /// The default agent's model and effort; Some(None) clears them, as a new default agent does.
+    pub default_model: Option<Option<(String, Option<String>)>>,
     /// "worktree", "local" or "existing", the last always with its worktree; None keeps it.
     pub work_in: Option<(String, Option<String>)>,
     /// `Some(None)`: the default one.
@@ -105,6 +107,7 @@ pub fn set(data: &Path, id: &str, new: Change) -> io::Result<Project> {
             p.github_account = None;
             p.default_agent = None;
             p.default_account = None;
+            (p.default_model, p.default_effort) = (None, None);
             (p.work_in, p.work_in_worktree) = (None, None);
         }
         let p = find(list, id)?;
@@ -135,6 +138,16 @@ pub fn set(data: &Path, id: &str, new: Change) -> io::Result<Project> {
         if let Some(default) = new.default_agent {
             let (agent, account) = default.map_or((None, None), |(a, id)| (Some(a), id));
             (p.default_agent, p.default_account) = (agent, account);
+            if new.default_model.is_none() {
+                (p.default_model, p.default_effort) = (None, None);
+            }
+        }
+        if let Some(default) = new.default_model {
+            if default.is_some() && p.default_agent.is_none() {
+                return err("Choose the agent of the model new chats here start on.".into());
+            }
+            (p.default_model, p.default_effort) =
+                default.map_or((None, None), |(m, e)| (Some(m), e));
         }
         if let Some((place, worktree)) = new.work_in {
             p.work_in = (place != "worktree").then_some(place);

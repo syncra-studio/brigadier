@@ -54,6 +54,9 @@ pub struct Project {
     /// The provider a new chat here opens on, and its login ("" the computer's); None: the last used.
     pub default_agent: Option<String>,
     pub default_account: Option<String>,
+    /// That agent's model and effort a new chat here starts on; None: its last or first, as before.
+    pub default_model: Option<String>,
+    pub default_effort: Option<String>,
     /// Where a new chat here works: "local" (its own checkout) or "existing" (another worktree,
     /// `work_in_worktree`, the one last picked); None: a new worktree.
     pub work_in: Option<String>,

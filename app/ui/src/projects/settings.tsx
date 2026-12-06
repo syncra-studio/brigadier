@@ -17,7 +17,7 @@ import { useDefaultProfile, useProfiles } from "../browser/profiles";
 import { useDaemon } from "../daemon";
 import { Copy, Folder, FolderOpen, Plus, Trash } from "../icons";
 import { Avatar } from "../landing/pr-parts";
-import { errorText, run, useAgents } from "../onboarding/api";
+import { errorText, run } from "../onboarding/api";
 import { HERE } from "../onboarding/parts";
 import { useSettings } from "../settings/api";
 import { shortPath } from "./add-project";
@@ -25,12 +25,11 @@ import { IconPicker } from "./icon-picker";
 import { type Project, setProject, useProjects } from "./projects";
 import { openRemoveProject, plural } from "./remove";
 import { closeProject, daemonSource, type FolderCheck, useProjectSettings } from "./store";
-import { AUTOMATIC_AGENT, githubWords, projectAgentChoices, projectDefaultValue, PROJECT_WORDS, savedWorkIn, type WorkIn, workInPick } from "../../../shared/projects";
+import { githubWords, PROJECT_WORDS, savedWorkIn, type WorkIn, workInPick } from "../../../shared/projects";
 import { BranchPicker, useRepo } from "../home/branch";
 import { WorkInPicker } from "../home/pills";
 import { fileManager } from "../../../shared/files";
-import { useAccounts } from "../accounts/api";
-import { INHERIT_ACCOUNT } from "../../../shared/accounts";
+import { DefaultModel } from "./default-model";
 
 /*
  * A project's settings, a dialog over the page in front [D176 D780 D782]: everything set for one project in one list, no Plugins (Settings › Plugins, D185),
@@ -165,10 +164,6 @@ function WorkInRow({ project, error, onSave }: { project: Project; error?: strin
 }
 
 function ProjectSettings({ project, source }: { project: Project; source: SettingsSource }) {
-  const accounts = useAccounts().agents ?? [];
-  const agents = useAgents().list;
-  const agentOptions = projectAgentChoices(accounts, agents);
-  const defaultAgent = projectDefaultValue(project);
   // With none of its own, a project's branches start with Settings › Git's prefix.
   const inherited = useSettings().value?.branch_prefix ?? PROJECT_WORDS.branchPrefix.default;
   const [errors, setErrors] = useState<Record<string, string | null>>({});
@@ -301,18 +296,8 @@ function ProjectSettings({ project, source }: { project: Project; source: Settin
         </Row>
         )}
         {githubAtTop && githubRow}
-        <Row label="Default agent" line="For new chats in this project" error={errors.default_agent}>
-          <Select
-            label="Default agent"
-            value={defaultAgent}
-            className="w-full"
-            placeholder={accounts.length ? "Agent unavailable" : "Reading agents…"}
-            options={[AUTOMATIC_AGENT, ...agentOptions]}
-            onChange={(value) => {
-              const [agent, account] = value === INHERIT_ACCOUNT ? [null, null] : (JSON.parse(value) as [string, string | null]);
-              save("default_agent", { default_agent: agent, default_account: account }, ["--default-agent", agent === null ? "null" : value]);
-            }}
-          />
+        <Row label={PROJECT_WORDS.defaultModel.label} line={PROJECT_WORDS.defaultModel.line} error={errors.default_agent}>
+          <DefaultModel project={project} onSave={(change, args) => save("default_agent", change, args)} />
         </Row>
         {!folderKind && <WorkInRow project={project} error={errors.work_in} onSave={({ change, arg }) => save("work_in", change, ["--work-in", arg])} />}
         <Row label={PROJECT_WORDS.browserProfile.label} line={PROJECT_WORDS.browserProfile.line} error={errors.browser_profile}>
