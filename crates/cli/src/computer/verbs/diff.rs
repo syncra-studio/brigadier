@@ -466,7 +466,6 @@ fn rows_changed(
 fn new_windows_tree(s: &mut Sess, found: &Value) -> String {
     s.frames.clear();
     s.items.clear();
-    s.web = None;
     s.moved = true;
     learn(s, found);
     roles::tree(found, true)

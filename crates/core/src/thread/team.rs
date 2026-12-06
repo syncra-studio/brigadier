@@ -18,8 +18,13 @@ impl Thread {
     /// Why a new chat didn't start on the account picked with Use, said once [C38].
     /// Why a session isn't on its Use pick [C38]: one with an id is drawn once, however often it
     /// was written.
+    /// Computer use's first action in the user's own browser: Brigadier's browser is the better place
+    /// for web pages, its words the app's [D2032].
     pub(super) fn account_note(&mut self, item: &Value) {
-        let row = json!({"kind": "notice", "level": "info", "text": item["text"]});
+        let row = match item["id"] == "other_browser" {
+            true => json!({"kind": "notice", "reason": "other-browser"}),
+            false => json!({"kind": "notice", "level": "info", "text": item["text"]}),
+        };
         let Some(key) = item["id"].as_str().map(|k| format!("account:{k}")) else {
             self.kept_row(row);
             return;

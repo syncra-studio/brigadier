@@ -398,7 +398,7 @@ pub(super) fn open(
         return Err(refuse("Name the app: brigadier computer open <app>."));
     }
     let app = launch(data, &name, here)?;
-    let args = super::web::launch_args(data, me, &app, target)?;
+    let args = super::web::launch_args(data, &app, target)?;
     let asked = opening(data, me, &app.path, rows, here)?;
     let before = windows_for_launch(data, &app.path, here)?;
     let found = if let (None, Some(first)) = (target, before.first()) {

@@ -29,8 +29,6 @@ export type Settings = {
   local_links_in: "brigadier" | "system";
   /** An agent cursor shows where computer use acts; on unless turned off [D956]. */
   computer_cursor: boolean;
-  /** Computer use leaves a browser's web pages to Brigadier's browser, unless the user names theirs; on unless turned off [D2032]. */
-  computer_web: boolean;
   /** The thread's column centred or the pane's full width, and its messages in bubbles or stacked [D914, D915]. */
   thread_width: "centered" | "full";
   message_layout: "bubbles" | "stacked";
@@ -153,7 +151,8 @@ export const COMPUTER_USE_ROWS = {
   accessibility: { label: "Accessibility", description: "Read what's in app windows and use their controls", section: "Setup" },
   screenRecording: { label: "Screen Recording", description: "See app windows, to check what happened", section: "Setup" },
   cursor: { label: "Show cursor", description: "A cursor shows where an agent clicks, types and scrolls. Your own pointer stays yours.", section: "Options" },
-  web: { label: "Web pages in Brigadier's browser", description: "Agents open web pages in Brigadier's browser, not in yours, unless you name your browser in the chat.", section: "Options" },
+  /** Said here and in the chat the first time computer use acts in another browser [D2032]. */
+  browser: { label: "For web pages, Brigadier's browser is faster and leaves your own browsers alone.", section: "Options" },
 } as const;
 
 export const WINDOWS_COMPUTER_USE_ROWS = {
@@ -163,7 +162,7 @@ export const WINDOWS_COMPUTER_USE_ROWS = {
     description: "Apps run as administrator can't be controlled.",
   },
   cursor: COMPUTER_USE_ROWS.cursor,
-  web: COMPUTER_USE_ROWS.web,
+  browser: COMPUTER_USE_ROWS.browser,
 } as const;
 
 /** The Computer use page's other words: its one state line, its steps' and Test screen access's [C91] (proposed). */
@@ -179,6 +178,10 @@ export const COMPUTER_USE_WORDS = {
   allowed: "Allowed",
   allow: "Allow…",
   openSettings: "Open System Settings",
+  /** Opens Settings › Import Browser Data, beside the browser row's words. */
+  importSignIns: "Import your sign-ins",
+  /** The phone's, which can't open that page: where it is on the Mac. */
+  importOnMac: "Import your sign-ins on your Mac, in Settings › Import Browser Data.",
   /** A step asked once: macOS doesn't ask again, so the step says where to turn it on. */
   asked: "In System Settings, turn on Brigadier Computer Use, then come back here.",
   test: { label: "Test screen access", busy: "Testing…", done: "Done. macOS may ask you to allow it: choose Allow.", noWindow: "Couldn't find Brigadier's window." },

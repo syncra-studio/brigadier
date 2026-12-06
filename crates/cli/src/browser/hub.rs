@@ -195,8 +195,8 @@ struct Words<'a> {
 const VALUES: [&str; 9] = [
     "--tab", "--go", "--since", "--kinds", "--asks", "--ref", "--text", "--gone", "--ms",
 ];
-const FLAGS: [&str; 7] = [
-    // Every tab stays after the turn now; still taken, as briefs and scripts pass it [D901].
+// Every tab stays after the turn now; --keep is still taken, as briefs and scripts pass it [D901].
+const FLAGS: [&str; 8] = [
     "--keep",
     "--new",
     "--dev-url",
@@ -204,10 +204,10 @@ const FLAGS: [&str; 7] = [
     "--json",
     "--help",
     "--confirm",
+    "--full",
 ];
 
-/// Who the user sees drive a tab [D778]: a worker by its name, the session's own agent as
-/// Brigadier, never the agent CLI's name.
+/// Who the user sees drive a tab [D778]: the worker's name, or Brigadier for the session's own agent.
 pub(crate) fn who(data: &Path, session: &str) -> String {
     crate::workers::link(data, session)
         .map(|l| l.title)

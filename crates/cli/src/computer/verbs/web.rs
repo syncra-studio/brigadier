@@ -1,95 +1,51 @@
-//! Web pages in Brigadier's browser [D2032]: a browser app closed to computer use while the switch
-//! is on, unless the user named it.
+//! Computer use in the user's own browsers: a note in the chat, once, that Brigadier's browser is
+//! the better place for web pages [D2032]; and on Windows, what a launch hands an app.
 
+#[cfg(windows)]
+use super::apps::windows_policy::Launch;
 use super::lock;
+#[cfg(windows)]
+use serde_json::Value;
+use serde_json::json;
 use std::collections::HashSet;
 use std::path::Path;
 use std::sync::{LazyLock, Mutex};
 
-/// Why a browser app is closed to computer use, or `None` where it isn't: while Settings › Computer
-/// use › Web pages in Brigadier's browser is on, web pages go to `brigadier browser`, unless the
-/// user named this browser in the chat, this session's or its lead's [D2032]. `address`: its
-/// window has an address bar.
-pub(super) fn web_page(data: &Path, me: &str, app: &str, address: bool) -> Option<String> {
+/// Notes the chat of `me` once, the first time it acts in a browser app: one by its name, or whose
+/// window has an address bar. Never waits: the action goes on.
+pub(super) fn browser_note(data: &Path, me: &str, app: &str, address: bool) {
     // shortcut: browsers by name; an address bar also tells one, once a read has seen it.
-    const BROWSERS: [&str; 11] = [
-        "chrome", "chromium", "safari", "firefox", "edge", "brave", "arc", "dia", "opera",
-        "vivaldi", "helium",
+    const BROWSERS: [&str; 12] = [
+        "chrome", "chromium", "safari", "firefox", "edge", "msedge", "brave", "arc", "dia",
+        "opera", "vivaldi", "helium",
     ];
-    let words = |t: &str| -> Vec<String> {
-        (t.to_lowercase().split(|c: char| !c.is_alphanumeric()))
-            .filter(|w| !w.is_empty())
-            .map(String::from)
-            .collect()
-    };
-    let named = words(app);
-    #[cfg(windows)]
-    let named = if named.iter().any(|w| w == "edge" || w == "msedge") {
-        vec!["edge".to_string(), "msedge".to_string()]
-    } else {
-        named
-    };
-    let browser = address || named.iter().any(|w| BROWSERS.contains(&w.as_str()));
-    if !browser || crate::settings::get(data, super::super::WEB) != "true" {
-        return None;
+    let named =
+        (app.to_lowercase().split(|c: char| !c.is_alphanumeric())).any(|w| BROWSERS.contains(&w));
+    if !(named || address) {
+        return;
     }
-    // The user's own words, here and in the chat that started this worker; once named, it stays so.
-    static NAMED: LazyLock<Mutex<HashSet<(String, String)>>> = LazyLock::new(Mutex::default);
-    let key = (me.to_string(), app.to_string());
-    if lock(&NAMED).contains(&key) {
-        return None;
+    let (chat, _) = crate::workers::place(data, me);
+    static TOLD: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(Mutex::default);
+    if !lock(&TOLD).insert(chat.clone()) {
+        return;
     }
-    let (root, _) = crate::workers::place(data, me);
-    let said = [me, root.as_str()].iter().any(|id| {
-        (crate::relay::archive(data, id, false).iter())
-            // A `!` command's output isn't the user's words.
-            .filter(|e| e.from == "user" && e.who.is_empty())
-            .any(|e| {
-                let theirs = words(&e.text);
-                // A name that is a word too counts only capitalised: "the edge of the card" isn't Edge.
-                let capital = |w: &str| {
-                    let w = format!("{}{}", w[..1].to_uppercase(), &w[1..]);
-                    (e.text.split(|c: char| !c.is_alphanumeric())).any(|t| t == w)
-                };
-                (named.iter())
-                    .filter(|w| {
-                        !["google", "microsoft", "browser", "for", "testing"].contains(&w.as_str())
-                    })
-                    .any(
-                        |w| match ["edge", "arc", "brave", "opera"].contains(&w.as_str()) {
-                            true => capital(w),
-                            false => theirs.contains(w),
-                        },
-                    )
-            })
+    // The thread draws it once by its id, a daemon's restart writing it again included.
+    let note = json!({"op": "note", "data": {"event": "account", "id": "other_browser"}});
+    let data = data.to_path_buf();
+    std::thread::spawn(move || {
+        // Unwritten, the next action tries again.
+        if !crate::owner::call(&data, &chat, note).is_ok_and(|r| r["ok"] == true) {
+            lock(&TOLD).remove(&chat);
+        }
     });
-    if said {
-        lock(&NAMED).insert(key);
-    }
-    (!said).then(|| format!(
-        "{app} is a browser, and web pages go to Brigadier's browser: `brigadier browser open <url>`, then `brigadier browser snapshot`. \
-         Reading {app} stays open to you. The user's sign-ins come over in Settings › Import Browser Data, from {app}'s profile: ask them to bring them there. \
-         Computer use acts in {app} only once the user names it in the chat, or turns off Settings › Computer use › Web pages in Brigadier's browser."
-    ))
 }
 
 #[cfg(windows)]
-use super::apps::windows_policy::Launch;
-#[cfg(windows)]
-use serde_json::Value;
-
-#[cfg(windows)]
-pub(super) fn launch_args(
-    data: &Path,
-    me: &str,
-    app: &Launch,
-    target: Option<&str>,
-) -> Result<Value, Value> {
+pub(super) fn launch_args(data: &Path, app: &Launch, target: Option<&str>) -> Result<Value, Value> {
     use super::apps::windows_policy::{absolute_exe, exe_name};
     use super::refuse;
     use super::still::check_path;
     use brigadier_frames::canonical;
-    use serde_json::json;
 
     let mut args = json!({"launch_path": app.launch_path});
     let Some(target) = target else {
@@ -112,9 +68,6 @@ pub(super) fn launch_args(
         .contains(&exe.as_str())
         {
             return Err(refuse("Give the URL to a named browser."));
-        }
-        if let Some(why) = web_page(data, me, &app.name, true) {
-            return Err(refuse(&why));
         }
         target.to_string()
     } else if path.is_absolute() {

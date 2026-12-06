@@ -198,19 +198,21 @@ const transformAt = ({ x, y }: { x: number; y: number }) => `translate(${x - 2}p
  * The cursor glides to `to`, a point of the page, and this answers when it is there. Behind its tab the page shows
  * nothing, so nothing is waited for. Timed by the clock: a hidden window runs no animation to its end.
  */
-export function glideTo(id: string, label: string, to: { x: number; y: number }): Promise<void> {
+export async function glideTo(id: string, label: string, to: { x: number; y: number }): Promise<void> {
   const overlay = overlays.get(id);
-  if (!overlay) return Promise.resolve();
+  if (!overlay) return;
   const cursor = cursorOf(id, overlay, doings.get(id) ?? label);
   const from = overlay.at ?? { x: (overlay.placed?.width ?? 0) / 2, y: (overlay.placed?.height ?? 0) * 0.15 };
   overlay.at = to;
   at(cursor, to);
-  if (!overlay.placed) return Promise.resolve();
-  if (stillMotion()) return Promise.resolve();
+  if (!overlay.placed || document.hidden || stillMotion()) return;
+  // Keeping the guest awake can also keep its host's document visible while the window is hidden.
+  const visible = await window.brigadierShell.agent({ call: "windowVisible" }).catch(() => false);
+  if (!visible || !overlay.placed || !cursor.isConnected) return;
   // The same feel as the archive's agent_cursor: quick for a near control, unhurried across the page.
-  const ms = Math.min(620, Math.max(220, 220 + Math.hypot(to.x - from.x, to.y - from.y) * 0.55));
+  const ms = Math.min(300, 120 + Math.hypot(to.x - from.x, to.y - from.y) * 0.3);
   cursor.animate([{ transform: transformAt(from) }, { transform: transformAt(to) }], { duration: ms, easing: "cubic-bezier(0.22, 0.8, 0.24, 1)" });
-  return new Promise((resolve) => setTimeout(resolve, ms + 40));
+  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 /** The press shows where the cursor is. */

@@ -6,7 +6,7 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import { FULL_ACCESS_WORDS, LEVEL_WORDS } from "../../../app/shared/session/composer";
 import { asGroups, type ModelGroup } from "../../../app/shared/session/model";
 import { refusal } from "../powers/powers";
-import { CHAT_LAYOUTS, BROWSER_ROWS, COMPUTER_USE_ROWS, CONFIGURATION_LINE, CONFIGURATION_WORDS, GENERAL_WORDS, GIT_ROWS, LINK_TARGETS, KEEP_AWAKE, type LidState, lidHint, NOTIFY_FINISHED, NOTICE_SOUNDS, type Settings, WORKER_DEPTHS } from "../../../app/shared/settings";
+import { CHAT_LAYOUTS, BROWSER_ROWS, COMPUTER_USE_ROWS, COMPUTER_USE_WORDS, CONFIGURATION_LINE, CONFIGURATION_WORDS, GENERAL_WORDS, GIT_ROWS, LINK_TARGETS, KEEP_AWAKE, type LidState, lidHint, NOTIFY_FINISHED, NOTICE_SOUNDS, type Settings, WORKER_DEPTHS } from "../../../app/shared/settings";
 import { DialogButton } from "../Button";
 import { Skeleton } from "../Loader";
 import { SettingsSlider } from "../../../app/ui/src/icons/sidebar";
@@ -188,7 +188,7 @@ export function Git() {
   );
 }
 
-/** Computer use: on or off (macOS asks its permissions on the Mac, and only there), the cursor and web pages, and
+/** Computer use: on or off (macOS asks its permissions on the Mac, and only there), the cursor, Brigadier's browser for web pages, and
  * how its permissions stand. Not here: granting them, System Settings, and the screen test (all the Mac's). */
 export function ComputerUse() {
   const { now, retry, reload } = useSettings();
@@ -223,9 +223,8 @@ export function ComputerUse() {
         <Row label={W.cursor.label} line={W.cursor.description} error={failed.computer_cursor}>
           <Toggle label={W.cursor.label} on={now.computer_cursor} onChange={(on) => set("computer_cursor", W.cursor.label, String(on), on ? "On" : "Off")} />
         </Row>
-        <Row label={W.web.label} line={W.web.description} error={failed.computer_web}>
-          <Toggle label={W.web.label} on={now.computer_web} onChange={(on) => set("computer_web", W.web.label, String(on), on ? "On" : "Off")} />
-        </Row>
+        {/* Importing sign-ins is the Mac's. */}
+        <Row label={W.browser.label} line={COMPUTER_USE_WORDS.importOnMac} />
       </Section>
       <Section title={W.accessibility.section}>
         <Row label={W.accessibility.label} line={W.accessibility.description} below={<Live tone={tone(status.accessibility)} words={state(status.accessibility)} />} />

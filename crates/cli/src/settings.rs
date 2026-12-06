@@ -25,7 +25,7 @@ const SWITCH: &[&str] = &["true", "false"];
 const SWITCH_OFF: &[&str] = &["false", "true"];
 
 /// Each setting: its key, its choices and its default, the first.
-const KEYS: [(&str, &[&str]); 22] = [
+const KEYS: [(&str, &[&str]); 21] = [
     // The level a new session starts on where its project is trusted [D187].
     ("default_level", &["auto", "ask", "full"]),
     // When a finished session sends a notice [D200, D2022].
@@ -74,9 +74,6 @@ const KEYS: [(&str, &[&str]); 22] = [
     ("computer_use", SWITCH_OFF),
     // An agent cursor shows where computer use acts; on unless turned off [D956].
     (crate::computer::CURSOR, SWITCH),
-    // Computer use leaves a browser's web pages to Brigadier's browser, unless the user names
-    // theirs in the chat; on unless turned off [D2032].
-    (crate::computer::WEB, SWITCH),
     // The thread's column: centred at the reading width, or the pane's full width; and its messages in
     // bubbles on both sides, or stacked in one column, the user's still in bubbles [D914, D915].
     ("thread_width", &["centered", "full"]),

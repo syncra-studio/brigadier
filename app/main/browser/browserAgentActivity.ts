@@ -1,6 +1,6 @@
 // What happens in a tab, for `brigadier browser events`: every guest's pages, network and console from Electron's own
 // events, so a tab needs no debugger for it. Metadata only, kept in memory, capped per tab: no request or response
-// bodies and no headers are ever read, so no cookie or Authorization value can get here.
+// bodies or credentials. Only Accept and Content-Type are checked to leave streams out of the settle.
 import type { Session, WebContents } from "electron";
 
 import { sweepNow, sweepSoon } from "./browserAgentSecrets";
@@ -8,8 +8,9 @@ import { shownUrl } from "./browserShownUrl";
 
 type Kind = "navigation" | "network" | "console" | "error";
 type Line = { at: number; kind: Kind; text: string };
-type Pending = { guest: number; method: string; url: string; started: number };
-type Tab = { lines: Line[]; next: number };
+type Pending = { guest: number; method: string; url: string; started: number; wait: boolean };
+type Tab = { lines: Line[]; next: number; started: number };
+const requestWaiters = new Map<number, Set<() => void>>();
 
 /** What one tab keeps, and the most one answer gives. */
 const KEPT = 500;
@@ -23,7 +24,7 @@ const pending = new Map<number, Pending>();
 function tabOf(guest: number): Tab {
   let tab = tabs.get(guest);
   if (!tab) {
-    tab = { lines: [], next: 1 };
+    tab = { lines: [], next: 1, started: 0 };
     tabs.set(guest, tab);
   }
   return tab;
@@ -35,17 +36,38 @@ function add(guest: number, kind: Kind, text: string): void {
   if (tab.lines.length > KEPT) tab.lines.shift();
 }
 
+/** What a settle follows: documents, scripts and fetches, including ones that finish before the first check. */
+const AWAITED = new Set(["mainFrame", "subFrame", "stylesheet", "script", "xhr"]);
+const eventStream = (values: string | string[] | undefined) => /\btext\/event-stream\b/i.test(String(values ?? ""));
+
+function started(guest: number): void {
+  tabOf(guest).started = Date.now();
+  requestWaiters.get(guest)?.forEach((check) => check());
+}
+
 /** The session's requests, by the guest each came from. Observers only: they can't hold up or change a request. */
 export function watchNetwork(session: Session): void {
   const { webRequest } = session;
-  webRequest.onSendHeaders(({ id, webContentsId, method, url }) => {
-    if (webContentsId) pending.set(id, { guest: webContentsId, method, url, started: Date.now() });
+  webRequest.onSendHeaders(({ id, webContentsId, method, url, resourceType, requestHeaders }) => {
+    if (!webContentsId) return;
+    const prior = pending.get(id);
+    const wait = AWAITED.has(resourceType) && !eventStream(requestHeaders.Accept ?? requestHeaders.accept);
+    pending.set(id, { guest: webContentsId, method, url, started: prior?.started ?? Date.now(), wait });
+    if (!prior && wait) started(webContentsId);
+  });
+  webRequest.onResponseStarted(({ id, responseHeaders }) => {
+    const sent = pending.get(id);
+    if (sent?.wait && eventStream(responseHeaders?.["content-type"] ?? responseHeaders?.["Content-Type"])) {
+      sent.wait = false;
+      requestWaiters.get(sent.guest)?.forEach((check) => check());
+    }
   });
   webRequest.onCompleted(({ id, webContentsId, method, url, statusCode, resourceType, fromCache }) => {
     const sent = pending.get(id);
     pending.delete(id);
     const guest = webContentsId ?? sent?.guest;
     if (!guest) return;
+    requestWaiters.get(guest)?.forEach((check) => check());
     const took = sent ? `, ${Date.now() - sent.started} ms` : "";
     add(guest, "network", `${statusCode} ${method} ${shownUrl(url)} (${resourceType}${fromCache ? ", cached" : ""}${took})`);
   });
@@ -53,8 +75,43 @@ export function watchNetwork(session: Session): void {
     const sent = pending.get(id);
     pending.delete(id);
     const guest = webContentsId ?? sent?.guest;
-    if (guest) add(guest, "network", `failed ${method} ${shownUrl(url)}: ${error}`);
+    if (guest) {
+      requestWaiters.get(guest)?.forEach((check) => check());
+      add(guest, "network", `failed ${method} ${shownUrl(url)}: ${error}`);
+    }
   });
+}
+
+function waitForActivity(guest: number, ready: () => boolean, until: number): Promise<void> {
+  return new Promise((resolve) => {
+    const waiters = requestWaiters.get(guest) ?? new Set<() => void>();
+    const done = () => {
+      clearTimeout(timer);
+      waiters.delete(check);
+      if (!waiters.size) requestWaiters.delete(guest);
+      resolve();
+    };
+    const check = () => { if (ready()) done(); };
+    const timer = setTimeout(done, until - Date.now());
+    waiters.add(check);
+    requestWaiters.set(guest, waiters);
+  });
+}
+
+/** Gives delayed work time to start, then follows any requests in flight before the caller checks the DOM. */
+export async function waitForRequests(guest: number, since: number, until: number, startUntil = 0): Promise<boolean> {
+  const heard = () => (tabs.get(guest)?.started ?? 0) >= since;
+  const idle = () => {
+    for (const sent of pending.values()) {
+      if (sent.guest === guest && sent.started >= since && sent.wait) return false;
+    }
+    return true;
+  };
+  const delayed = !heard() && Date.now() < startUntil;
+  if (delayed) await waitForActivity(guest, heard, startUntil);
+  if (Date.now() >= until || idle()) return startUntil > 0 && heard();
+  await waitForActivity(guest, idle, until);
+  return true;
 }
 
 /**
@@ -78,6 +135,7 @@ export function watchActivity(guest: WebContents): void {
   const id = guest.id;
   // A password field's value is looked for when the page may just have logged it, or is about to leave it.
   guest.on("did-start-navigation", (details) => {
+    if (details.isMainFrame) started(id);
     if (details.isMainFrame && !details.isSameDocument) sweepNow(guest);
   });
   guest.on("did-navigate", (_event, url, status) => add(id, "navigation", `page ${shownUrl(url)} (${status})`));
@@ -116,6 +174,7 @@ export function watchActivity(guest: WebContents): void {
 export function forgetActivity(guest: number): void {
   tabs.delete(guest);
   for (const [id, sent] of pending) if (sent.guest === guest) pending.delete(id);
+  requestWaiters.get(guest)?.forEach((check) => check());
 }
 
 /** What happened after line `since`, oldest first; `dropped` counts what no longer fits, and says so to the agent. */

@@ -1,4 +1,5 @@
-// The chips a message takes from the side panel (a diff comment, a Fix or Resolve with agent), for both apps [D58].
+// The chips a message takes from the side panel (a diff comment, a Fix or Resolve with agent) or a Browser tab (a
+// pick), for both apps [D58].
 
 /** `on`: the diff it was made on (the Review tab, or a commit's), which alone draws it. */
 /**
@@ -7,7 +8,27 @@
  */
 export type Chip =
   | { kind: "comment"; id: string; on: string; comment: DiffComment }
-  | { kind: "agent"; id: string; key: string; pr: number | null; chip: AgentChip; text: string };
+  | { kind: "agent"; id: string; key: string; pr: number | null; chip: AgentChip; text: string }
+  | { kind: "pick"; id: string; pick: PagePick };
+
+/**
+ * A part of a Browser tab's page the user picked, an element or a box they drew, with their note: it goes with the next
+ * message as words, and its crop as the image attached beside it (`attachment`, named `file`).
+ */
+export type PagePick = {
+  /** The tab and page it was picked on, which show its pin while it waits. */
+  tab: string;
+  url: string;
+  attachment: string;
+  file: string;
+  /** Its short name: the element's selector's last part, or "Area". */
+  label: string;
+  /** What the agent reads of it: the element's selector, text and styles, or the box's place. */
+  text: string;
+  note: string;
+  /** Its box in the page, in CSS pixels from the page's top left, for its pin. */
+  box: { x: number; y: number; width: number; height: number };
+};
 
 /** A comment on a range of lines, waiting as a chip to go with the next message (D1040). */
 export type DiffComment = {
@@ -89,6 +110,7 @@ export const chipsBack = (given: readonly Chip[], held: readonly Chip[], ids: re
 export function withChips(message: string, sent: readonly Chip[]): string {
   const blocks = sent.map((chip) => {
     if (chip.kind === "agent") return chip.text;
+    if (chip.kind === "pick") return `Pick ${pickNumber(sent, chip.id)}: ${chip.pick.text}\n- its crop: the attached image ${chip.pick.file}${chip.pick.note ? `\n\n${chip.pick.note}` : ""}`;
     const { on, comment } = chip;
     const lines = comment.start === comment.end ? `${comment.start}` : `${comment.start}-${comment.end}`;
     const where = [on !== "review" && `in commit ${on.slice(0, 12)}`, comment.side === "deletions" && "before the change"].filter(Boolean).join(", ");
@@ -96,6 +118,9 @@ export function withChips(message: string, sent: readonly Chip[]): string {
   });
   return [message.trim(), ...blocks].filter(Boolean).join("\n\n");
 }
+
+/** A pick's number among the picks waiting, from 1, as its tile and its pin show it. */
+export const pickNumber = (chips: readonly Chip[], id: string) => chips.filter((chip) => chip.kind === "pick").findIndex((chip) => chip.id === id) + 1;
 
 /** The composer's pasted text: the label that opens editable while it's still the draft's. */
 export const PASTE_LABEL = "Pasted text";

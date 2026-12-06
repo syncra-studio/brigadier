@@ -18,6 +18,8 @@
 // the control. { kind: "place", ...the click's or typing's own, typing } answers where the control is now, without scrolling, or an
 // error or `ask` as the click or typing would, and for typing refuses a field that lost the focus. With `isolated: true` it runs in a world of its own: refs are kept there, not
 // in the page's DOM, where the page could see or forge them. { kind: "void" } forgets them.
+// { kind: "quiet", ms, most } and { kind: "scrolled", most } answer once the page is still; { kind: "area", target } where a picture of a
+// control, or of the whole page without one, lies.
 // { kind: "sweep" } answers every password field's place and value, for the shell's own use: it never reaches an agent.
 // `waits: true` (a click, typing, hover, or press with a target, the first look and place) answers { error, waits, modals, page } instead
 // where waiting may change it, with nothing done: `waits` is what for, `modals` the dialogs over the page, `page` the document. With
@@ -378,6 +380,28 @@
     return { element };
   };
 
+  const EFFECT_EVENTS = ["focusin", "input", "change"];
+  /** The effect of input itself, including changes before the shell starts waiting for the page. */
+  const watchEffect = () => {
+    window.__brigadierEffect?.stop();
+    const focused = deepFocused();
+    const value = () => focused && !isPassword(focused) ? focused.value : undefined;
+    const before = value();
+    let changed = false;
+    const mark = () => { changed = true; };
+    const observer = new MutationObserver(mark);
+    const stop = () => {
+      observer.disconnect();
+      for (const event of EFFECT_EVENTS) document.removeEventListener(event, mark, true);
+      clearTimeout(cap);
+      if (window.__brigadierEffect?.stop === stop) window.__brigadierEffect = undefined;
+    };
+    observer.observe(document, { subtree: true, childList: true, attributes: true, characterData: true });
+    for (const event of EFFECT_EVENTS) document.addEventListener(event, mark, true);
+    const cap = setTimeout(stop, 1000);
+    window.__brigadierEffect = { stop, changed: () => changed || observer.takeRecords().length > 0 || focused !== deepFocused() || value() !== before };
+  };
+
   /** The dialogs over the page. */
   const modals = () => [...document.querySelectorAll("dialog:modal, [aria-modal='true']")].filter(boxed).map(refOf);
   /** Which document this is: a ref means nothing in another, which may have its own of that name. */
@@ -556,6 +580,7 @@
       if (place) return place;
     }
     element.scrollIntoView({ block: "center", inline: "center" });
+    watchEffect();
     point(element, "pointerdown");
     point(element, "mousedown");
     element.focus?.({ preventScroll: true });
@@ -672,6 +697,7 @@
       const form = element.form;
       if (going && form && element.localName !== "textarea") form.requestSubmit();
     }
+    watchEffect();
     return { done: true };
   };
 
@@ -752,7 +778,19 @@
       case "click": return still(click, clickStop, placeOf);
       case "type": return still(type, typeStop);
       case "sweep": {
-        const answer = { fields: [], values: [], width: innerWidth, frames: [] };
+        if (op.isolated && window.__brigadierResize === undefined) {
+          const viewportSize = () => `${innerWidth}:${innerHeight}:${devicePixelRatio}`;
+          let last = viewportSize();
+          window.__brigadierResize = 0;
+          // Chromium also sends resize events for clipped captures whose viewport size stays the same.
+          window.addEventListener("resize", (event) => {
+            if (!event.isTrusted) return;
+            const size = viewportSize();
+            if (size !== last) window.__brigadierResize++;
+            last = size;
+          });
+        }
+        const answer = { fields: [], values: [], width: innerWidth, height: innerHeight, scale: devicePixelRatio, resize: window.__brigadierResize, x: scrollX, y: scrollY, frames: [] };
         const plain = (rect) => ({ x: rect.left, y: rect.top, width: rect.width, height: rect.height });
         for (const element of each(document)) {
           if (element.localName === "iframe") {
@@ -781,6 +819,64 @@
         const step = Math.round(innerHeight * 0.8) * (op.way === "up" ? -1 : 1);
         return { point: { x: innerWidth / 2, y: innerHeight / 2 }, scroll: step };
       }
+      case "watchEffect": watchEffect(); return true;
+      // After an action: until the page is quiet, with more time for effects that haven't started yet.
+      case "quiet": return new Promise((done) => {
+        const effect = window.__brigadierEffect;
+        const delay = effect && !effect.changed() ? Math.max(op.ms, op.startUntil - Date.now()) : op.ms;
+        effect?.stop();
+        const end = () => {
+          observer.disconnect();
+          if (delay > op.ms) for (const event of EFFECT_EVENTS) document.removeEventListener(event, changed, true);
+          clearTimeout(timer);
+          clearTimeout(cap);
+          done({ done: true });
+        };
+        const changed = () => { clearTimeout(timer); timer = setTimeout(end, op.ms); };
+        const observer = new MutationObserver(changed);
+        observer.observe(document, { subtree: true, childList: true, attributes: true, characterData: true });
+        if (delay > op.ms) for (const event of EFFECT_EVENTS) document.addEventListener(event, changed, true);
+        let timer = setTimeout(end, delay);
+        const cap = setTimeout(end, op.most);
+      });
+      // After a wheel: till its scroll ends, or nothing scrolled over two frames, `most` at the latest.
+      case "scrolled": return new Promise((done) => {
+        let calm = 0;
+        let moved = false;
+        const end = () => {
+          removeEventListener("scroll", heard, true);
+          removeEventListener("scrollend", end, true);
+          clearTimeout(cap);
+          calm = -1;
+          done({ done: true });
+        };
+        const heard = () => { moved = true; };
+        addEventListener("scroll", heard, true);
+        addEventListener("scrollend", end, true);
+        const cap = setTimeout(end, op.most);
+        const tick = () => {
+          if (calm < 0) return;
+          calm = moved ? 0 : calm + 1;
+          moved = false;
+          if (calm >= 2) end();
+          else frame(50).then(tick);
+        };
+        frame(50).then(tick);
+      });
+      // What a picture takes, in the document's CSS pixels: a control's box, else the whole page; and the scroll, for the box's fields.
+      case "area": {
+        const found = op.target === undefined ? null : target();
+        if (found?.error) return found;
+        const box = found ? found.element.getBoundingClientRect() : {
+          left: -scrollX, top: -scrollY,
+          width: Math.max(innerWidth, document.documentElement.scrollWidth, document.body?.scrollWidth ?? 0),
+          height: Math.max(innerHeight, document.documentElement.scrollHeight, document.body?.scrollHeight ?? 0),
+        };
+        return {
+          x: box.left + scrollX, y: box.top + scrollY, width: box.width, height: box.height, scale: devicePixelRatio,
+          viewport: { width: innerWidth, height: innerHeight },
+        };
+      }
       case "evalAnswer": return evalAnswer(op.value);
       case "describe": return describe(op.element);
       case "void":
@@ -794,6 +890,7 @@
         // Looked at again right before: the page may have made it one, or moved the focus to one.
         const focused = deepFocused();
         if (isPassword(element) || isPassword(focused)) return { error: HANDS_OFF };
+        const sentAt = Date.now();
         if (element.isContentEditable) document.getSelection()?.selectAllChildren(element);
         else element.select?.();
         if (!document.execCommand("insertText", false, op.text)) {
@@ -801,7 +898,9 @@
           element.dispatchEvent(new InputEvent("input", { bubbles: true, composed: true, inputType: "insertText", data: op.text }));
           element.dispatchEvent(new Event("change", { bubbles: true }));
         }
-        return { done: true };
+        // The edit itself and its synchronous updates are already in place. Watch for the work it scheduled next.
+        watchEffect();
+        return { done: true, sentAt };
       }
       case "place": {
         const found = target();

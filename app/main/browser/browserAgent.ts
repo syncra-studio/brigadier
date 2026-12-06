@@ -3,11 +3,11 @@
 // eval verb takes code, which main runs as the page's own script (browserDevtoolsEval.ts). Pages, network and console come from Electron's own events, with no debugger on the tab;
 // webContents.debugger is attached only while an agent acts, for trusted input, and goes as soon as the user takes
 // the tab. It is in-process, so no port and no automation switch.
-import { webContents, type WebContents } from "electron";
+import { BrowserWindow, webContents, type WebContents } from "electron";
 
 import { handleFromApp } from "./appPage";
-import { activityOf, forgetActivity, watchActivity, watchNetwork } from "./browserAgentActivity";
-import { AGENT_WORLD, forgetSecrets, keepAwake, pictureForAgent, runScript, runSeeingHandlers, sweptAndScrubbed } from "./browserAgentSecrets";
+import { activityOf, forgetActivity, waitForRequests, watchActivity, watchNetwork } from "./browserAgentActivity";
+import { AGENT_WORLD, captureClipped, EDIT_LISTENERS, forgetSecrets, keepAwake, pictureForAgent, pictureOf, runScript, runSeeingHandlers, sweptAndScrubbed } from "./browserAgentSecrets";
 import { evalOnPage } from "./browserDevtoolsEval";
 import { answerDialogs, dialogsCount, dialogsSaid, setConfirm, showDialogs, watchDialogs } from "./browserAgentDialogs";
 import { shownTitle, shownUrl } from "./browserShownUrl";
@@ -28,6 +28,7 @@ type Held = {
 };
 const held = new Map<number, Held>();
 const releasing = new Map<number, Promise<void>>();
+const captures = new Map<number, Promise<unknown>>();
 
 /** The one press or key of an agent's that is on its way into a page, not heard there yet (watchUserInput). */
 const sending = new Map<number, "mouseDown" | "keyDown">();
@@ -52,6 +53,7 @@ function tellHost(guest: WebContents, event: AgentEvent): void {
 
 async function attach(guest: WebContents): Promise<void> {
   await releasing.get(guest.id);
+  await captures.get(guest.id);
   if (held.has(guest.id)) return;
   if (devToolsOpen(guest)) throw new Error("devtools_open");
   if (!guest.debugger.isAttached()) guest.debugger.attach("1.3");
@@ -59,6 +61,8 @@ async function attach(guest: WebContents): Promise<void> {
   // A page behind its tab takes input and keeps its timers, and the user's focus going back blurs nothing. The same
   // use as Orca's enablePageFocusEmulation (MIT, stablyai/orca). What this changes goes with the session.
   await guest.debugger.sendCommand("Emulation.setFocusEmulationEnabled", { enabled: true }).catch(() => {});
+  // Enabling the Overlay domain without drawing anything also makes Chromium deliver mouse moves without waiting for a frame.
+  await guest.debugger.sendCommand("DOM.enable").then(() => guest.debugger.sendCommand("Overlay.enable")).catch(() => {});
   await answerDialogs(guest);
 }
 
@@ -71,15 +75,76 @@ function release(guest: WebContents): Promise<void> {
   held.delete(guest.id);
   const run = (async () => {
     await hold.queue.catch(() => {});
+    await captures.get(guest.id);
     if (guest.isDestroyed() || !guest.debugger.isAttached()) return;
     await showDialogs(guest);
     await guest.debugger.sendCommand("Emulation.setFocusEmulationEnabled", { enabled: false }).catch(() => {});
     if (!watching(guest.id)) guest.debugger.detach();
+    else {
+      await guest.debugger.sendCommand("Overlay.disable").catch(() => {});
+      await guest.debugger.sendCommand("DOM.disable").catch(() => {});
+    }
   })();
   releasing.set(guest.id, run);
   const forget = () => { if (releasing.get(guest.id) === run) releasing.delete(guest.id); };
   void run.then(forget, forget);
   return run;
+}
+
+/** A page can navigate away while its isolated world's observer is waiting. */
+function waitInPage(guest: WebContents, kind: "quiet" | "scrolled", most: number, startUntil = 0): Promise<boolean> {
+  return new Promise((resolve) => {
+    const finish = (still: boolean) => {
+      clearTimeout(timer);
+      guest.off("did-start-navigation", navigating);
+      guest.off("destroyed", gone);
+      resolve(still);
+    };
+    const gone = () => finish(false);
+    const navigating = ({ isMainFrame, isSameDocument }: Electron.Event<Electron.WebContentsDidStartNavigationEventParams>) => {
+      if (isMainFrame && !isSameDocument) gone();
+    };
+    const timer = setTimeout(() => finish(true), most + 50);
+    guest.on("did-start-navigation", navigating);
+    guest.once("destroyed", gone);
+    void runScript(guest, { kind, ms: 100, most, startUntil }).then(() => finish(true), gone);
+  });
+}
+
+/** Runs `take` after the page's other captures, which scroll it and hold its debugger: one at a time per page. */
+export function oneCapture<T>(guest: WebContents, take: () => Promise<T>): Promise<T> {
+  const run = (captures.get(guest.id) ?? Promise.resolve()).then(take);
+  const finished = run.catch(() => {});
+  captures.set(guest.id, finished);
+  void finished.then(() => {
+    if (captures.get(guest.id) === finished) captures.delete(guest.id);
+  });
+  return run;
+}
+
+/** The screenshot shared by the browser command and the app. Coordinates and output use CSS pixels. Only a caller that may scroll the page gets a part out of view. */
+export function pagePicture(guest: WebContents, options: { full?: boolean; ref?: string; mayScroll?: boolean } = {}): Promise<{ png: Buffer; url: string }> {
+  keepAwake(guest);
+  const target = options.ref ?? undefined;
+  if (!options.full && target === undefined) return pictureForAgent(guest, async (width) => ({ image: await pictureOf(guest), width }));
+  return oneCapture(guest, () => pictureForAgent(guest, async () => {
+    const area = await runScript(guest, { kind: "area", target }) as {
+      x: number; y: number; width: number; height: number; scale: number;
+      viewport: { width: number; height: number }; error?: string;
+    };
+    if (area.error) throw new Error(area.error);
+    if (area.width <= 0 || area.height <= 0 || area.viewport.width <= 0 || area.viewport.height <= 0) throw new Error("That area has no visible pixels.");
+    const x = Math.floor(area.x), y = Math.floor(area.y);
+    const clip = { x, y, width: Math.ceil(area.x + area.width) - x, height: Math.ceil(area.y + area.height) - y, scale: 1 / area.scale };
+    if (devToolsOpen(guest)) throw new Error("Close DevTools before taking a picture.");
+    const temporary = !guest.debugger.isAttached();
+    if (temporary) guest.debugger.attach("1.3");
+    try {
+      return { ...(await captureClipped(guest, clip, area.viewport, options.mayScroll !== false)), width: clip.width, origin: { x, y } };
+    } finally {
+      if (temporary && !guest.isDestroyed() && guest.debugger.isAttached()) guest.debugger.detach();
+    }
+  }));
 }
 
 /**
@@ -96,6 +161,7 @@ async function acting(guest: WebContents, input: (send: Send) => Promise<void>, 
     if (!stillHeld()) return { paused: devToolsOpen(guest) ? "devtools" : "user" };
     keepAwake(guest);
     if (confirm) await setConfirm(guest, true);
+    const sentAt = Date.now();
     try {
       await input((method, params) => guest.debugger.sendCommand(method, params));
     } finally {
@@ -103,7 +169,7 @@ async function acting(guest: WebContents, input: (send: Send) => Promise<void>, 
       if (confirm) await setConfirm(guest, false);
     }
     // A box's words may quote a field's value: password values come out as any page text's do.
-    return sweptAndScrubbed(guest, async () => ({ done: true, dialogs: await dialogsSaid(guest) }));
+    return sweptAndScrubbed(guest, async () => ({ done: true, sentAt, dialogs: await dialogsSaid(guest) }));
   });
   hold.queue = run.catch(() => {});
   try {
@@ -150,6 +216,16 @@ async function intoClosedRoot(send: Send, look: Look): Promise<boolean> {
     if (node.shadowRoots?.some((root) => root.shadowRootType === "closed")) return true;
   }
   return false;
+}
+
+/** A plain text field with no edit listeners has no work to debounce. Unknown pages keep the window. */
+async function mayDebounce(guest: WebContents): Promise<boolean> {
+  if (!held.has(guest.id)) return true;
+  const { result } = await guest.debugger.sendCommand("Runtime.evaluate", {
+    includeCommandLineAPI: true, returnByValue: true,
+    expression: EDIT_LISTENERS,
+  }) as { result?: { value?: boolean } };
+  return result?.value !== false;
 }
 
 const mouse = (type: string, x: number, y: number, buttons: number) => ({
@@ -267,6 +343,7 @@ export function watchGuest(guest: WebContents): void {
 }
 
 type Call =
+  | { call: "windowVisible" }
   | { call: "shown"; guest?: number; url: string; title: string; query: boolean }
   | { call: "script"; guest: number; op: Record<string, unknown> }
   | { call: "screen"; guest: number; op: Record<string, unknown> }
@@ -282,7 +359,9 @@ type Call =
   | { call: "dialogs"; guest: number }
   | { call: "dialogsCount"; guest: number }
   | { call: "events"; guest: number; since: number; kinds: string[] }
-  | { call: "capture"; guest: number }
+  | { call: "quiet"; guest: number; most: number; startUntil: number }
+  | { call: "requests"; guest: number; since: number; until: number; startUntil: number }
+  | { call: "capture"; guest: number; full?: boolean; ref?: string; mayScroll?: boolean }
   | { call: "signInStop"; guest: number };
 
 /** The script's kinds that tell what can be clicked. */
@@ -290,6 +369,10 @@ const SEES_HANDLERS = new Set<unknown>(["read", "click", "place", "hover"]);
 
 export function installBrowserAgent(): void {
   handleFromApp("brigadier:agent", async (event, call: Call) => {
+    if (call.call === "windowVisible") {
+      const window = BrowserWindow.fromWebContents(event.sender);
+      return window?.isVisible() === true && !window.isMinimized();
+    }
     // A page's address and title for its agent. Sensitive names are always hidden; an ordinary page's address stays whole,
     // as the agent may have to open it again; `query` cuts a popup's and a paused tab's, and a sign-in page's here.
     if (call.call === "shown") {
@@ -330,6 +413,10 @@ export function installBrowserAgent(): void {
         // The one way code from outside reaches a page: the user read it on a card and said yes (agentBrowser.ts).
         if (call.op.kind === "eval") return evalOnPage(guest, String(call.op.script));
         keepAwake(guest);
+        if (call.op.kind === "insert") {
+          const delayed = await mayDebounce(guest).catch(() => true);
+          return sweptAndScrubbed(guest, async () => ({ ...(await runScript(guest, call.op) as object), delayed }));
+        }
         return sweptAndScrubbed(guest, () => (SEES_HANDLERS.has(call.op.kind) ? runSeeingHandlers : runScript)(guest, call.op));
       case "attach":
         return attach(guest);
@@ -343,6 +430,7 @@ export function installBrowserAgent(): void {
       case "click":
         // The pointer is there already, put there before the last look (hands.ts): another move could change the page again.
         return acting(guest, async (send) => {
+          await runScript(guest, { kind: "watchEffect" });
           if (await intoClosedRoot(send, call.look)) throw new Error("That control's middle is inside a closed shadow root, which agents can't see into, so nothing was clicked: use another control, or ask the user.");
           sending.set(guest.id, "mouseDown");
           await send("Input.dispatchMouseEvent", mouse("mousePressed", call.x, call.y, 1));
@@ -351,6 +439,7 @@ export function installBrowserAgent(): void {
       case "enter":
         // Widget events, not the debugger's keys, which follow the window's focus (as Orca found, its #20595).
         return acting(guest, async () => {
+          await runScript(guest, { kind: "watchEffect" });
           sending.set(guest.id, "keyDown");
           guest.sendInputEvent({ type: "keyDown", keyCode: "Return" });
           guest.sendInputEvent({ type: "char", keyCode: "Return" });
@@ -363,6 +452,7 @@ export function installBrowserAgent(): void {
         return acting(guest, async (send) => {
           // A window's would come to the front of the user's screen; its page has the emulated focus already.
           if (!openerTab(guest)) guest.focus();
+          await runScript(guest, { kind: "watchEffect" });
           const looked = await send("Runtime.evaluate", { expression: FOCUSED_SECRET, returnByValue: true }) as { result?: { value?: unknown } };
           if (looked.result?.value !== false) throw new Error("That is a password field, and only the user fills those in, so no key was sent. Ask them to sign in in this tab, and go on when they say so.");
           sending.set(guest.id, "keyDown");
@@ -377,6 +467,7 @@ export function installBrowserAgent(): void {
         // The agent's scroll: the page's own wheel under the point, as a person's, so it reaches the list there.
         return acting(guest, async (send) => {
           await send("Input.dispatchMouseEvent", { type: "mouseWheel", x: call.x, y: call.y, deltaX: 0, deltaY: call.deltaY });
+          if (!guest.isDestroyed() && !guest.isLoadingMainFrame()) await waitInPage(guest, "scrolled", 350);
         });
       case "wheel":
         // The user's own scroll, which the shield over a driven tab passes on: no debugger, and it pauses nothing.
@@ -388,8 +479,13 @@ export function installBrowserAgent(): void {
         return dialogsCount(guest);
       case "events":
         return sweptAndScrubbed(guest, () => activityOf(guest.id, call.since, call.kinds));
+      case "quiet":
+        keepAwake(guest);
+        return waitInPage(guest, "quiet", Math.min(call.most, 1000), Math.min(call.startUntil, Date.now() + 350));
+      case "requests":
+        return waitForRequests(guest.id, call.since, Math.min(call.until, Date.now() + 5000), Math.min(call.startUntil, Date.now() + 350));
       case "capture":
-        return pictureForAgent(guest);
+        return pagePicture(guest, { full: call.full, ref: call.ref, mayScroll: call.mayScroll });
       case "signInStop":
         return stopOf(guest);
       default:

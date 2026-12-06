@@ -57,9 +57,11 @@ export function Composer({ id }: { id: string }) {
   const going = useSyncExternalStore(uncertain.subscribe, () => uncertain.goingOf(id));
   const panel = useSyncExternalStore(waitingChips.chips.subscribe, () => waitingChips.of(id));
   const files = useSyncExternalStore(fileStore.owners.subscribe, () => fileStore.of(id));
-  /** The tiles as they are now, and the ones that can go (a failed one is left out). */
+  /** The tiles as they are now, and those that can go: not a failed one, nor a page pick's picture, on its pick's card and sent with it from the Mac (send.ts). */
+  const notPicked = (chips: typeof panel) => (each: string) => !chips.some((chip) => chip.kind === "pick" && chip.pick.attachment === each);
   const tilesNow = () => fileStore.of(id).tiles;
-  const readyNow = () => tilesNow().filter((each) => fileStore.of(id).all.get(each)?.state === "ready");
+  const readyNow = () => tilesNow().filter((each) => notPicked(waitingChips.of(id))(each) && fileStore.of(id).all.get(each)?.state === "ready");
+  const fileTiles = files.tiles.filter(notPicked(panel));
 
   // The field: its words, and the chips put in them, each shown as its label.
   const [initial] = useState(() => drafts.draftOf(id) ?? EMPTY_DRAFT);
@@ -91,7 +93,7 @@ export function Composer({ id }: { id: string }) {
   const partsNow = () => fieldParts(words$.current);
   // A `!` first makes the field a shell command, shown without its `!` [D316]: never a worker's, nor with a To:.
   const shell = !worker && !toWorker && shellLine(fieldParts(words)) !== null;
-  const empty = isEmpty({ parts: shell ? [words.slice(1)] : fieldParts(words), attachmentIds: files.tiles.filter((each) => files.all.get(each)?.state !== "failed") });
+  const empty = isEmpty({ parts: shell ? [words.slice(1)] : fieldParts(words), attachmentIds: fileTiles.filter((each) => files.all.get(each)?.state !== "failed") });
   /** Keeps what the field holds, its files' ids too, as this phone's draft on the Mac. */
   const keep = (parts: Draft["parts"]) => drafts.keepDraft(run, id, { parts, attachmentIds: [...tilesNow()] });
   /** Puts `parts` in the field; `save`, kept as the draft too, as a change typed is. */
@@ -383,7 +385,7 @@ export function Composer({ id }: { id: string }) {
   const shownError = useLatest([powerError, night.error, worker ? null : level.error, items.length === 0 ? error : null].map((each) => (each === NOT_CONNECTED ? null : each)));
   // Idle, as the Claude app's: one glass row, + · the field · mic (· Send); focused or holding anything, the card opens to tiles, the field, then its footer [D45].
   const [focused, setFocused] = useState(composerSample === "composer-model");
-  const compact = !focused && !words && files.tiles.length === 0 && panel.length === 0 && !toWorker && !shownError && !row?.optimizing;
+  const compact = !focused && !words && fileTiles.length === 0 && panel.length === 0 && !toWorker && !shownError && !row?.optimizing;
   // The + and its sheet: attachments, then the level, Overnight and the worker it goes to, then the `/` menu [D76].
   const plus = <PlusButton onPress={() => (setMenu(null), setOpened((times) => times + 1), warmHome(), setPlusOpen(true))} />;
   const plusSheet = plusOpen ? (
@@ -449,9 +451,9 @@ export function Composer({ id }: { id: string }) {
         {/* Kept, hidden, while a card has its place, so the draft stays. */}
         <Glass style={[st.card, compact && st.cardLine, look, cards ? { display: "none" } : null]}>
           {look === st.night ? <NightSky /> : null}
-          {files.tiles.length > 0 ? (
+          {fileTiles.length > 0 ? (
             <View style={st.tiles}>
-              {files.tiles.map((each) => {
+              {fileTiles.map((each) => {
                 const file = files.all.get(each);
                 return <Tile key={each} owner={id} file={file ?? { id: each, name: "Loading…", mime: "", state: "uploading" }} onOpen={() => setViewing(file ?? null)} onRemove={() => fileStore.remove(id, each)} />;
               })}

@@ -9,6 +9,7 @@ import { Switch } from "../components/switch";
 import { errorText, run } from "../onboarding/api";
 import { setSetting, useSettings } from "./api";
 import { useSave } from "./general";
+import { openSettings } from "./shell";
 import { SettingsPage, SettingsSection } from "./parts";
 import { COMPUTER_USE_ROWS, COMPUTER_USE_WORDS, WINDOWS_COMPUTER_USE_ROWS } from "../../../shared/settings";
 
@@ -60,7 +61,7 @@ function stageOf(status: Status | null, wanted: boolean | null): Stage {
 
 /**
  * Settings › Computer use: one line saying where setup stands and what to do next, the two macOS grants as steps that
- * tick off [D911, D912], then the options, Show cursor [D956] and Web pages in Brigadier's browser [D2032]. Rust's
+ * tick off [D911, D912], then the options, Show cursor [D956] and Brigadier's browser for web pages [D2032]. Rust's
  * status is read at once on opening and on the window coming back (from System Settings), then every 2 s, every
  * 0.5 s while something is pending; the last one kept paints first. The switch moves at once and holds until a status
  * after the change.
@@ -74,7 +75,6 @@ export function ComputerUsePage() {
   const [waiting, setWaiting] = useState(false);
   const save = useSave();
   const cursorSave = useSave();
-  const webSave = useSave();
   const settings = useSettings().value;
   const load = () =>
     run(["computer", "status"]).then(
@@ -134,7 +134,6 @@ export function ComputerUsePage() {
   };
   const row = computerUseRows.enable;
   const cursor = COMPUTER_USE_ROWS.cursor;
-  const web = COMPUTER_USE_ROWS.web;
   const noCursor = status?.noCursor ? `The cursor can't show in this build: ${status.noCursor}` : null;
   // Where setup stands, in words. A failure's words are the row's error, an alert of its own.
   const said = stage === "failed" ? null : stage === "accessibility" || stage === "screenRecording" ? WORDS.next[stage] : WORDS[stage];
@@ -187,8 +186,10 @@ export function ComputerUsePage() {
             <SettingsRow label={cursor.label} description={cursor.description} error={cursorSave.error ?? noCursor}>
               <Switch aria-label={cursor.label} checked={settings.computer_cursor} onCheckedChange={(next) => cursorSave.run(() => setSetting("computer_cursor", next))} />
             </SettingsRow>
-            <SettingsRow label={web.label} description={web.description} error={webSave.error}>
-              <Switch aria-label={web.label} checked={settings.computer_web} onCheckedChange={(next) => webSave.run(() => setSetting("computer_web", next))} />
+            <SettingsRow label={COMPUTER_USE_ROWS.browser.label}>
+              <Button variant="soft" size="sm" onClick={() => openSettings("browserImport")}>
+                {WORDS.importSignIns}
+              </Button>
             </SettingsRow>
           </SettingsCard>
         </SettingsSection>

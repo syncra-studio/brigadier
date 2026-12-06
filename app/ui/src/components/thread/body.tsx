@@ -30,6 +30,7 @@ import { ToolRow } from "./tool";
 import { GroupRow, ThoughtRow } from "./work";
 import { NOTICE_WORDS, FAILED_CAUSE as CAUSE, TURN_FAILED as FAILED, toolFix } from "../../../../shared/words";
 import { ToolFixLine } from "../../session/tool-fix";
+import { COMPUTER_USE_ROWS, COMPUTER_USE_WORDS } from "../../../../shared/settings";
 
 function UserRow({ id, cid, text, time, dated, files, draft, older, under }: { older?: boolean; under?: boolean; id: string; cid: string | undefined; text: string; time: number | undefined; dated: boolean; files: readonly SentFile[]; draft?: Draft | null }) {
   const offer = useContext(RewindContext)?.offer(cid ?? "", text);
@@ -218,6 +219,19 @@ export function Body({ item, turn, step, dated = false, actions = true, older, u
         return <ErrorState summary={item.cause ? CAUSE[item.cause] : FAILED[item.why]} details={item.text} action={again} />;
       }
       if (item.reason === "untrusted") return <NoticeRow level="info" text={NOTICE_WORDS.untrusted} />;
+      if (item.reason === "other-browser") {
+        return (
+          <NoticeRow
+            level="info"
+            text={COMPUTER_USE_ROWS.browser.label}
+            link={
+              <a href="#settings/browserImport" className="ms-1.5 whitespace-nowrap text-link hover:underline">
+                {COMPUTER_USE_WORDS.importSignIns}
+              </a>
+            }
+          />
+        );
+      }
       // A library server's, beside the tool call it refused, is a quiet line with its Sign in (`again`) [D761].
       if (item.plugin) {
         return (

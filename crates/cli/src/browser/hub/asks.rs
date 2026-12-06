@@ -132,7 +132,15 @@ pub(super) fn op(w: &Words, me: &str, owner: &str, level: &str) -> Result<Value,
                 .collect();
             json!({"op": "ask", "tab": tab()?, "what": what})
         }
-        "screenshot" => none().and_then(|()| Ok(json!({"op": "screenshot", "tab": tab()?})))?,
+        "screenshot" => {
+            none()?;
+            let full = w.flags.contains("--full");
+            let target = w.values.get("--ref");
+            if full && target.is_some() {
+                return Err(refuse("Use --full or --ref, one at a time."));
+            }
+            json!({"op": "screenshot", "tab": tab()?, "full": full, "ref": target})
+        }
         "eval" => {
             json!({"op": "eval", "tab": tab()?, "script": shown_script(&one("a script, in quotes")?)?, "asks": asks})
         }
