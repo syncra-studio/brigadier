@@ -130,7 +130,8 @@ export function PickLayer({ id, owner, area, active }: { id: string; owner: stri
   const down = useRef<{ x: number; y: number } | null>(null);
   const reading = useRef(false);
   const settle = useRef<ReturnType<typeof setTimeout>>(undefined);
-  const on = picking && pickReady && active;
+  // While main's picker starts, the layer covers the page and Esc and Done end Pick, but nothing asks the page.
+  const on = picking && active;
 
   // Over the page's area, wherever it goes; not while the tab is behind another or under a dialog.
   useEffect(() => {
@@ -151,18 +152,18 @@ export function PickLayer({ id, owner, area, active }: { id: string; owner: stri
       return;
     }
     frame.current?.focus({ preventScroll: true });
-    void scrollOf(id).then(setScroll, () => {});
-  }, [on, id, bounds !== null]);
+    if (pickReady) void scrollOf(id).then(setScroll, () => {});
+  }, [on, pickReady, id, bounds !== null]);
 
-  // Esc leaves, but for the note's own; while Pick starts too.
+  // Esc leaves, but for the note's own.
   useEffect(() => {
-    if (!picking || !active) return;
+    if (!on) return;
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Escape" && !event.defaultPrevented) pickOff(id);
     };
     addEventListener("keydown", onKey);
     return () => removeEventListener("keydown", onKey);
-  }, [picking, active, id]);
+  }, [on, id]);
 
   // The tab goes: Pick lets go of its page.
   useEffect(() => () => pickOff(id), [id]);
@@ -213,7 +214,7 @@ export function PickLayer({ id, owner, area, active }: { id: string; owner: stri
       {...placed(bounds)}
       className="mockup-over pointer-events-auto absolute cursor-crosshair overflow-hidden outline-none"
       onPointerMove={(event) => {
-        if (draft) return;
+        if (draft || !pickReady) return;
         const at = local(event);
         const start = down.current;
         const box = start && dragged(start, at);
@@ -225,7 +226,7 @@ export function PickLayer({ id, owner, area, active }: { id: string; owner: stri
         if (!start) look(at);
       }}
       onPointerDown={(event) => {
-        if (draft || event.button !== 0) return;
+        if (draft || !pickReady || event.button !== 0) return;
         event.currentTarget.setPointerCapture(event.pointerId);
         down.current = local(event);
       }}

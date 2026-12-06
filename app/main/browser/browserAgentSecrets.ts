@@ -307,7 +307,8 @@ export async function captureClipped(guest: WebContents, clip: Rect & { scale: n
   // Down to the page's end now, as a page can shrink as it scrolls (Wikipedia's, by its header), and with a pixel's
   // slack, as at a zoom the furthest scroll is fractional and the viewport given rounded down.
   const shows = (region: Rect) => region.x >= now.x - 1 && region.y >= now.y - 1 && Math.min(region.x + region.width, now.wide) <= now.x + viewport.width + 1 && Math.min(region.y + region.height, now.tall) <= now.y + viewport.height + 1;
-  const inPieces = !shows(clip);
+  // As captureInPieces decides; a tab the caller may only read isn't restyled.
+  const restyles = mayScroll && !(width <= viewport.width && height <= viewport.height);
   let pieces = 0;
   const capture = async (region: typeof clip) => {
     const scrolls = !shows(region);
@@ -319,7 +320,7 @@ export async function captureClipped(guest: WebContents, clip: Rect & { scale: n
     }
     // In each piece after the first, after its scroll, as a page makes parts fixed by where it has scrolled (Wikipedia's
     // contents button), and before its password fields are looked for, as a sticky one put in its place moves.
-    const restyled = pieces++ > 0;
+    const restyled = restyles && pieces++ > 0;
     if (restyled) await restyle(UNSTUCK);
     if (scrolls || restyled) {
       const look = await sweep(guest);
@@ -337,12 +338,13 @@ export async function captureClipped(guest: WebContents, clip: Rect & { scale: n
   };
   guest.on("did-navigate", onMoved);
   try {
-    if (inPieces && mayScroll) await restyle(STARTED);
+    if (restyles) await restyle(STARTED);
     return { image: await captureInPieces(clip, viewport, capture), fields };
   } finally {
-    guest.off("did-navigate", onMoved);
+    // Still listening: a page gone to meanwhile gets neither the old one's styles nor its scroll.
     if (!moved && !guest.isDestroyed()) await restyle(RESTYLED_BACK).catch(() => {});
     if (now !== start && !moved && !guest.isDestroyed()) await scroll(start.x, start.y).catch(() => {});
+    guest.off("did-navigate", onMoved);
   }
 }
 
@@ -353,7 +355,7 @@ const RESTYLE = `const restyle = (element, name, value) => { const was = element
 // An overlay scrollbar, as macOS's, shows over the page; a classic one is beside it, out of the clip, and hiding it
 // would widen the page past the clip.
 const STARTED = `{ window.__brigadierRestyled = []; ${RESTYLE} if (innerWidth === document.documentElement.clientWidth) restyle(document.documentElement, "scrollbar-width", "none"); }`;
-const UNSTUCK = `{ if (!window.__brigadierRestyled) throw new Error("The page went to another while its picture was taken."); ${RESTYLE} for (const element of document.querySelectorAll("*")) { const { position } = getComputedStyle(element); if (position === "fixed") restyle(element, "opacity", "0"); else if (position === "sticky") restyle(element, "position", "static"); } }`;
+const UNSTUCK = `{ if (!window.__brigadierRestyled) throw new Error("The page went to another while its picture was taken."); ${RESTYLE} for (const element of document.querySelectorAll("*")) { const { position } = getComputedStyle(element); if (position === "fixed") restyle(element, "opacity", "0"); else if (position === "sticky") { restyle(element, "position", "relative"); for (const side of ["top", "right", "bottom", "left"]) restyle(element, side, "auto"); } } }`;
 const RESTYLED_BACK = `for (const [element, name, ours, was, priority] of (window.__brigadierRestyled ?? []).splice(0).reverse()) { if (element.style.getPropertyValue(name) !== ours || element.style.getPropertyPriority(name) !== "important") continue; was ? element.style.setProperty(name, was, priority) : element.style.removeProperty(name); if (element.getAttribute("style") === "") element.removeAttribute("style"); }`;
 
 async function captureInPieces(clip: Rect & { scale: number }, viewport: { width: number; height: number }, capture: (region: typeof clip) => Promise<NativeImage>): Promise<NativeImage> {
