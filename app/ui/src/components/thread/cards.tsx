@@ -6,6 +6,7 @@ import type { ApprovalAction, Item, Progress, SentFile } from "../../thread/item
 import { SessionOfThread } from "../../accounts/limit";
 import { openAttachment } from "../../shell/tab-store";
 import { SentAttachments } from "../composer/attachments";
+import { ProviderMark } from "../composer/model-picker";
 import type { PendingQuestion } from "../composer/question";
 import type { Reset } from "../../sidebar/words";
 import { Button } from "../button";
@@ -15,7 +16,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "../tooltip";
 import { OpeningRow, ROW, StepIcon, Words } from "./activity-row";
 import { InfoTip, WithTip } from "./tip";
 import { ToolBox } from "./tool";
-import { COMPACTION, switchWords, UNKNOWN_STEP } from "../../../../shared/words";
+import { COMPACTION, movedConnections, switchWords, UNKNOWN_STEP } from "../../../../shared/words";
 import { answersLine, answerWords, approvalWords, PARENT, questionWords } from "../../../../shared/cards";
 
 /** Hangs under a row's words on a hairline, from its icon. */
@@ -198,9 +199,24 @@ export function NoticeRow({ level, text, link }: { level: "info" | "warning" | "
 type Switch = Extract<Item, { kind: "switch" }>;
 const SWITCH_STATES = ["limit", "switching", "switched", "failed", "over"] as const;
 
+/** A switch's words with its agent's logo in place of its name, as the model pill shows it (D231); the name where no logo is listed. */
+function Marked({ words, tip, mark, logo }: { words: string; tip?: string; mark?: { agent: string }; logo?: string | null }) {
+  const at = logo && mark ? words.indexOf(mark.agent) : -1;
+  if (!mark || at < 0) return tip === undefined ? <span>{words}</span> : <WithTip words={words} tip={tip} />;
+  const rest = words.slice(at + mark.agent.length);
+  return (
+    <span>
+      {words.slice(0, at)}
+      <ProviderMark mark={logo ?? null} className="size-icon-sm align-text-bottom" />
+      <span className="sr-only">{mark.agent}</span>
+      {tip === undefined ? rest : <WithTip words={rest} tip={tip} />}
+    </span>
+  );
+}
+
 /** One state's line of a switch divider. */
-function switchLine(change: Switch, state: Switch["state"], from: string, actions: ReactNode, onRetry: (() => void) | undefined, carries?: Reset | null): ReactNode {
-  const { status, words = "", tip } = switchWords(change, state, from, carries);
+function switchLine(change: Switch, state: Switch["state"], from: string, actions: ReactNode, onRetry: (() => void) | undefined, carries?: Reset | null, logo?: string | null): ReactNode {
+  const { status, words = "", tip, mark } = switchWords(change, state, from, carries);
   // At the limit it reads as a status that may wrap, its icon first (D487).
   const limit = status !== undefined && (
     <>
@@ -223,22 +239,26 @@ function switchLine(change: Switch, state: Switch["state"], from: string, action
       );
     case "switching":
       // Under way till the new model runs, it shimmers as compaction's running line does (D59, D241).
-      return <span className="shimmer">{words}</span>;
+      return (
+        <span className="shimmer">
+          <Marked words={words} mark={mark} logo={logo} />
+        </span>
+      );
     case "switched":
-      return tip === undefined ? <span>{words}</span> : <WithTip words={words} tip={tip} />;
+      return <Marked words={words} tip={tip} mark={mark} logo={logo} />;
     case "failed":
       if (change.automatic)
         return (
           <>
             {limit}
-            <WithTip words={words} tip={tip ?? ""} />
+            <Marked words={words} tip={tip ?? ""} mark={mark} logo={logo} />
             {retry}
             {actions}
           </>
         );
       return (
         <>
-          {tip ? <WithTip words={words} tip={tip} /> : <span>{words}</span>}
+          <Marked words={words} tip={tip || undefined} mark={mark} logo={logo} />
           {retry}
         </>
       );
@@ -254,17 +274,20 @@ function switchLine(change: Switch, state: Switch["state"], from: string, action
  * hasn't yet (at the limit); `actions` follow the limit's words (its links, a short note): pass them in every state,
  * so they keep their room after the row moves on. `onRetry` is the failed switch's Try again.
  */
-export function SwitchDivider({ change, from, actions, onRetry, carries }: { change: Switch; from?: string; actions?: ReactNode; onRetry?: () => void; carries?: Reset | null }) {
+export function SwitchDivider({ change, from, actions, onRetry, carries, logo }: { change: Switch; from?: string; actions?: ReactNode; onRetry?: () => void; carries?: Reset | null; /** The switched-to agent's mark (D231). */ logo?: string | null }) {
   const side = change.from || from || (change.reason === "unresumable" ? "The agent" : "this account");
+  // What an automatic move's login changed of the chat's connections: one quiet line, none when nothing did [D225].
+  const connections = change.state === "switched" ? movedConnections(change.connections) : null;
   return (
     <div role="status" className="grid">
       {SWITCH_STATES.map((state) => (
         <LabeledDivider key={state} className={cx("col-start-1 row-start-1", state !== change.state && "invisible")}>
           <span className="flex min-w-0 flex-wrap items-center justify-center gap-x-1.5 text-center wrap-break-word">
-            {switchLine(change, state, side, actions, onRetry, carries)}
+            {switchLine(change, state, side, actions, onRetry, carries, logo)}
           </span>
         </LabeledDivider>
       ))}
+      {connections && <p className="text-center text-xs text-muted-foreground wrap-break-word">{connections}</p>}
     </div>
   );
 }

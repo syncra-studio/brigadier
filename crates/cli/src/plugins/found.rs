@@ -86,7 +86,7 @@ pub(super) fn sync(data: &Path) -> io::Result<()> {
     let was = kept.clone();
     let gone = |i: &&Value| i["found"].is_array() && !want.iter().any(|w| w["key"] == i["key"]);
     for i in items.iter().filter(gone) {
-        let chose: Map<String, Value> = (["on", "scope", "relay"].into_iter())
+        let chose: Map<String, Value> = (["on", "scope"].into_iter())
             .filter(|f| i["chosen"][*f] == true)
             .map(|f| (f.to_string(), i[f].clone()))
             .collect();
@@ -134,9 +134,6 @@ pub(super) fn sync(data: &Path) -> io::Result<()> {
                     if k["scope"].is_object() {
                         (w["scope"], w["chosen"]["scope"]) = (k["scope"].clone(), true.into());
                     }
-                    if k["relay"].is_boolean() {
-                        (w["relay"], w["chosen"]["relay"]) = (k["relay"].clone(), true.into());
-                    }
                 }
                 items.push(w);
             }
@@ -153,7 +150,7 @@ fn source(i: &Value) -> String {
     format!("{} {} {}", str(&i["key"]), i["found"], str(&i["from"]))
 }
 
-/// The user's word on `field` ("on", "scope" or "relay") of a found item, kept if it goes.
+/// The user's word on `field` ("on" or "scope") of a found item, kept if it goes.
 pub(super) fn chose(i: &mut Value, field: &str) {
     if i["found"].is_array() {
         i["chosen"][field] = true.into();

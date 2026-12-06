@@ -100,6 +100,15 @@ fn switchable(row: &Value) -> Option<&str> {
     (row["switchable"].as_str()).filter(|w| !archived && (!worker || *w == "limited"))
 }
 
+/// Whether the daemon's own move of session `id` is under way: what's queued for it waits on that.
+pub fn going(id: &str) -> bool {
+    SETTLED
+        .lock()
+        .unwrap()
+        .get(id)
+        .is_some_and(|e| e.2.is_none())
+}
+
 /// Whether the daemon moves this limit on itself.
 fn moves(data: &Path, row: &Value, why: &str) -> bool {
     // The account its limit came on, read only where nothing cheaper says yes.
@@ -115,9 +124,13 @@ fn moves(data: &Path, row: &Value, why: &str) -> bool {
         || brigadier::wants(data, backend, why, on().as_deref())
 }
 
-/// One limit as `auto_switch` looks at it: its turn's end and the switching settings.
+/// One limit as `auto_switch` looks at it: its turn's end, the switching settings and, for a
+/// worker, whether a message waits for it: a fix turn's limit never moves it, a send past that
+/// does, as any worker's limit [D3026].
 fn key(row: &Value, settings: &Value) -> Value {
-    json!([row["finished"], settings])
+    let items = row["queue"]["items"].as_array();
+    let waits = !row["worker"].is_null() && items.is_some_and(|i| !i.is_empty());
+    json!([row["finished"], settings, waits])
 }
 
 /// Each session's latest automatic switch: its number, its key, and once it settled whether it

@@ -12,7 +12,20 @@ export function run(args: string[]): Promise<Record<string, any>> {
   );
 }
 
-export type AppUpdate = { current: string; version: string; waiting: boolean; state: "available" | "downloading" | "ready"; error?: string } | null;
+/** Brigadier's own update (app/main/update.ts): its download's bytes, speed and size, and its release notes' points. */
+export type AppUpdate = {
+  current: string;
+  version: string;
+  waiting: boolean;
+  state: "available" | "downloading" | "ready";
+  percent?: number;
+  transferred?: number;
+  total?: number;
+  speed?: number;
+  size?: number;
+  notes: string[];
+  error?: string;
+} | null;
 /** Settings › Updates: why updates are off, or the last check's progress (app/main/update.ts). */
 export type UpdateStatus = {
   status:
@@ -39,6 +52,8 @@ declare global {
       /** The app menu's commands for the page: "open-folders" (with the paths picked), "add-project", "new-session". */
       onMenu(listener: (command: string, paths?: string[]) => void): () => void;
       onDaemonWarning(pid: number | undefined, listener: (warning: boolean) => void): () => void;
+      /** Whether this load is the reload after the page died (main/crashes.ts), told once. */
+      recovered?(): Promise<boolean>;
       /** A scroll's news, for swiping [D3110]: it is a mouse's, its fingers lifted (momentum may follow), or it ended. */
       onScroll(listener: (news: "mouse" | "lift" | "end") => void): () => void;
       closesTab(on: boolean): void;
@@ -132,24 +147,34 @@ export const useAgentLabel = (name: string | undefined) => useAgents().list?.fin
 const shown = new Map<string, number>();
 const inFlight = new Map<string, number>();
 let seq = 0;
+// The last quiet read shown: an older one landing after it doesn't.
+let quietShown = 0;
 
-function check(args: string[], name = "*"): Promise<void> {
+function check(args: string[], name = "*", quiet = false): Promise<void> {
   const mine = ++seq;
-  inFlight.set(name, (inFlight.get(name) ?? 0) + 1);
+  // A quiet read shows no "checking" while it goes.
+  const count = quiet ? 0 : 1;
+  const live = () => [...inFlight.values()].some((each) => each > 0);
+  // One begun while a live check went may hold the card from before it.
+  const late = quiet && live();
+  inFlight.set(name, (inFlight.get(name) ?? 0) + count);
   const checking = () => new Set([...inFlight].filter(([, count]) => count > 0).map(([each]) => each));
   agents.set({ ...agents.get(), checking: checking() });
   const done = (next: Partial<Agents>) => {
-    inFlight.set(name, inFlight.get(name)! - 1);
+    inFlight.set(name, inFlight.get(name)! - count);
     agents.set({ ...agents.get(), ...next, checking: checking() });
   };
   return run(args).then(
     (reply) => {
+      // A quiet read never lands over a live check still going, nor holds back one that lands after it.
+      if (quiet && (late || live() || mine < quietShown)) return done({});
+      if (quiet) quietShown = mine;
       const before = profile.get().value;
       if (before && !before.git_writer && reply.git_writer) {
         profile.set({ value: { ...before, git_writer: reply.git_writer } });
       }
       const fresh = (reply.agents as Agent[]).filter((agent) => mine > (shown.get(agent.name) ?? 0));
-      for (const agent of fresh) shown.set(agent.name, mine);
+      if (!quiet) for (const agent of fresh) shown.set(agent.name, mine);
       const list = agents.get().list;
       if (name === "*") {
         // A full check keeps Rust's order; a newer reply keeps its last card.
@@ -169,6 +194,8 @@ function check(args: string[], name = "*"): Promise<void> {
  */
 export const checkAll = (cached = false) =>
   cached ? Promise.all([check(["agents", "--cached"]), check(["agents"])]).then(() => {}) : check(["agents"]);
+/** Every agent's card as Rust last kept it, which its keeper checks in the background: no probe, nothing shown checking [D213]. */
+export const readAgents = () => check(["agents", "--cached"], "*", true);
 /** Checks one agent again: after its setup run moves, or Retry. `cached`: its last check, and its setup run as it is now, at once. */
 export const checkOne = (name: string, cached = false) => check(["agents", name, ...(cached ? ["--cached"] : [])], name);
 

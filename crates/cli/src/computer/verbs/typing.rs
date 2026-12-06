@@ -1,7 +1,7 @@
 //! `type`: replacing a field's value, read back to say whether it landed, and `--submit`'s real
 //! Return, which in an address bar says whether the page changed [D2032].
 
-use super::act::{act, no_keys, token, wait_for_user};
+use super::act::{act, token, wait_for_user};
 use super::apps::app_of;
 use super::{Sess, Words, call, cap, refuse, save, still, window};
 use serde_json::{Value, json};
@@ -31,10 +31,10 @@ pub(super) fn type_into(
         )));
     }
     if w.flags.contains("--submit") && window::chromium(data, s.pid, here) {
-        return Err(no_keys(
-            s,
-            "Nothing typed, as Return can't follow (type without --submit fills the field)",
-        ));
+        return Err(refuse(&format!(
+            "Nothing typed: in {}, type without --submit, then `key return`.",
+            s.app
+        )));
     }
     if (s.controls.iter()).any(|c| c.n == n && c.cell) && finder(s.pid) {
         return rename(data, me, s, n, text, here);

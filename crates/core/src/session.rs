@@ -13,10 +13,14 @@ use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::{fs, io};
 
+mod back;
+mod begun;
 mod branches;
 mod hand;
 mod litter;
 mod sweep;
+pub use back::restore;
+pub use begun::{begin_delete, stopping, unbegin_delete};
 pub use branches::Chosen;
 use hand::hand_on;
 pub use litter::{
@@ -105,7 +109,8 @@ pub fn fence(data: &Path, spec: &Spec) -> io::Result<(File, Option<File>)> {
 }
 
 /// Archives the session [D180]: `stop` ends its host (a running turn too, proposed), then its
-/// work is committed to its branch and the worktree freed; a session with none is only marked.
+/// work is committed to its branch, which restore undoes, and the worktree freed; a session with
+/// none is only marked.
 /// `with`: a chat's worker going with it, so the chat's restore brings this back.
 /// What `guard` keeps stays in its worktree, archived all the same.
 pub fn archive(
@@ -114,18 +119,14 @@ pub fn archive(
     guard: Guard,
     stop: impl FnOnce() -> io::Result<()>,
 ) -> io::Result<()> {
-    begin_archive(spec, with, guard, stop)?;
-    finish(spec)
+    begin_archive(spec, with, guard)?;
+    finish(spec, None, stop)
 }
 
-/// An archive's first half [D32]: recorded, marked archived and its host stopped, so it shows
-/// archived at once and takes no turn; `finish` keeps its work and frees its folder after.
-pub fn begin_archive(
-    spec: &Spec,
-    with: bool,
-    guard: Guard,
-    stop: impl FnOnce() -> io::Result<()>,
-) -> io::Result<()> {
+/// An archive's first half [D32]: recorded, so it shows archived at once and takes no new turn;
+/// `finish` stops its host, keeps its work and frees its folder after. A restore before that calls
+/// it off with its host never stopped: archive's Undo.
+pub fn begin_archive(spec: &Spec, with: bool, guard: Guard) -> io::Result<()> {
     let _one = worktrees::lock(&spec.dir)?;
     if spec.dir.join(ARCHIVED).exists() {
         return Ok(());
@@ -150,8 +151,7 @@ pub fn begin_archive(
     record(
         &spec.dir,
         &json!({"op": "archive", "guard": guard, "at": now_ms()}),
-    )?;
-    stop().or_else(|e| unbegun(&spec.dir, e))
+    )
 }
 
 /// An archive that couldn't go on with nothing gone: the session is as it was.
@@ -242,73 +242,6 @@ fn finish_archive(spec: &Spec) -> io::Result<()> {
     }
 }
 
-/// Puts each claim of a folder chat back on its branch, as `worktrees::restore` does a session's;
-/// one that fails frees those it brought back, so the chat stays archived whole [D3105].
-fn restore_claims(dir: &Path, picks: &[String]) -> io::Result<()> {
-    let mut back: Vec<PathBuf> = vec![];
-    for (_, rec) in crate::folder::claims(dir) {
-        let _one = worktrees::lock(&rec)?;
-        let was = worktrees::present(&rec);
-        if let Err(e) = worktrees::restore(&rec, picks) {
-            for rec in back {
-                let _one = worktrees::lock(&rec)?;
-                worktrees::free(&rec)?;
-            }
-            return Err(e);
-        }
-        if !was {
-            back.push(rec);
-        }
-    }
-    Ok(())
-}
-
-/// Brings an archived session back: its worktree again on its branch, with its files to copy.
-pub fn restore(data: &Path, spec: &Spec) -> io::Result<()> {
-    let _one = worktrees::lock(&spec.dir)?;
-    // One still archiving is called off, marked archived as it began: one that fails stays archived [D32].
-    if !spec.dir.join(ARCHIVED).exists() {
-        let Some(begun) = intent(&spec.dir).filter(|i| i["op"] == "archive") else {
-            return Ok(());
-        };
-        let at = begun["at"].as_u64().unwrap_or_else(now_ms);
-        write_atomic(&spec.dir.join(ARCHIVED), at.to_string().as_bytes())?;
-    }
-    record(&spec.dir, &json!({"op": "restore"}))?;
-    // A shared worktree comes back for any of its users, from its holder's record [D1080].
-    let (others, _held) = sharers(spec)?;
-    let holder = holder(spec, &others);
-    let was = worktrees::present(&holder);
-    // An archive cut short may have left a killed git's lock in the folder [D32]; one still held stays.
-    let _ = worktrees::checkpoint::index_settled(&holder);
-    let project = spec
-        .project
-        .as_deref()
-        .and_then(|id| projects::get(data, id).ok());
-    let picks = project
-        .as_ref()
-        .map(|p| p.include.clone())
-        .unwrap_or_default();
-    let restored =
-        worktrees::restore(&holder, &picks).and_then(|()| restore_claims(&spec.dir, &picks));
-    if let Err(e) = restored {
-        // Rolled back: it stays archived and can be restored again.
-        if !worktrees::present(&holder) {
-            clear(&spec.dir, INTENT)?;
-        }
-        return Err(e);
-    }
-    // Restore always re-runs setup in trusted projects before the next turn [D263]; a shared
-    // worktree's, only when this brought it back: another user may be running it now.
-    if project.is_some_and(|p| p.trusted == Some(true)) && (others.is_empty() || !was) {
-        for name in SETUP {
-            clear(&holder, name)?;
-        }
-    }
-    clear(&spec.dir, ARCHIVED)?;
-    clear(&spec.dir, INTENT)
-}
-
 /// Whether the session is busy, whatever its mark: a live host with a turn not yet ended
 /// (waiting on you or stalled too) or background work, or a host that can't be told [D172].
 pub fn busy(f: &Fold, live: &Live) -> bool {
@@ -358,6 +291,7 @@ pub fn delete(spec: &Spec, f: &Fold, chosen: &Chosen) -> Value {
         .unwrap_or_default();
     cut["op"] = "delete".into();
     cut["drop_branch"] = json!(chosen);
+    cut["stopping"] = false.into(); // Its host is stopped by now.
     if let Err(e) = record(dir, &cut).and_then(|()| hand_on(spec, &mut cut)) {
         return fail(vec![format!("{}: {e}", dir.display())], 0);
     }

@@ -375,8 +375,13 @@ impl Norm {
                 }
                 Event::Plan(steps) => json!({"kind": "plan", "steps": steps}),
                 Event::Mark { start, end } => json!({"kind": "mark", "start": start, "end": end}),
-                Event::Retrying { attempt, max, at } => {
-                    json!({"kind": "retrying", "attempt": attempt, "max": max, "at": at})
+                Event::Retrying {
+                    attempt,
+                    max,
+                    at,
+                    limited,
+                } => {
+                    json!({"kind": "retrying", "attempt": attempt, "max": max, "at": at, "limited": limited})
                 }
                 Event::Rerouted(from, to) => json!({"kind": "rerouted", "from": from, "to": to}),
                 Event::Model(id) => json!({"kind": "model", "backend": self.backend, "id": id}),

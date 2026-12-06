@@ -37,7 +37,7 @@ export type MockupActions = {
   dismiss: (letter: string, round: number) => Promise<boolean>;
   /** It showed, ready, in the tab in front: its dot goes. */
   saw: (letter: string, round: number) => void;
-  /** End mockup, asked first. */
+  /** End mockup, confirmed already: it ends now. */
   end: () => void;
   askAgain: () => void;
 };

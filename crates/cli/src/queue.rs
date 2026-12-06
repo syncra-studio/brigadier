@@ -26,6 +26,8 @@ mod stop;
 mod to;
 pub mod wake;
 
+pub use add::claim;
+use add::restore;
 pub use cut::{goes_on, off as cut_off, recover};
 pub use drain::{drain, takes, will_go};
 pub(crate) use peer::own;
@@ -52,6 +54,9 @@ struct Queue {
     /// A message pulled back to edit, kept here until it is put back or sent: the drain skips it.
     #[serde(default)]
     editing: Option<Editing>,
+    /// Edited messages sent from the field, by queued id and the send's command id (`claim`), the last few.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    claims: Vec<(String, String)>,
 }
 
 #[derive(Serialize, Deserialize, Default, Clone, PartialEq)]
@@ -88,6 +93,9 @@ struct Item {
     /// One of the agent's own commands picked mid-turn: it runs when this turn ends [D60].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     command: Option<String>,
+    /// The failed message it sends again, after its pick's hand-off went first [D492, D219].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    retry_of: Option<String>,
 }
 
 impl Item {
@@ -117,6 +125,9 @@ struct Editing {
     /// Its `Item::sends`: put back, it keeps the command ids it already went under.
     #[serde(default, skip_serializing_if = "is_zero")]
     sends: u64,
+    /// Its `Item::retry_of`, kept through the edit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    retry_of: Option<String>,
 }
 
 impl Editing {
@@ -149,6 +160,11 @@ impl Queue {
                 || i.shell.as_deref() == Some("ended")
                 || (self.running.is_empty() && open))
     }
+}
+
+/// The first message waiting in session `dir`'s queue, if any.
+pub(crate) fn first(dir: &Path) -> Option<String> {
+    read(dir).ok()?.items.into_iter().next().map(|i| i.text)
 }
 
 fn read(dir: &Path) -> io::Result<Queue> {
@@ -328,6 +344,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
                     shell: item.shell,
                     ahead: q.items[..slot].iter().map(|i| i.id.clone()).collect(),
                     sends: item.sends,
+                    retry_of: item.retry_of,
                 });
                 Ok(Some(slot))
             })?;
@@ -432,26 +449,6 @@ fn go_on(q: &mut Queue) {
     (q.paused, q.stopping) = (false, false);
     if let Some(first) = q.items.first_mut() {
         first.error = None;
-    }
-}
-
-/// The message being edited goes back to its place, unchanged.
-fn restore(q: &mut Queue) {
-    if let Some(e) = q.editing.take() {
-        let slot = e.place(q);
-        let at = brigadier_frames::log::now_ms();
-        let item = Item {
-            id: e.id,
-            text: e.text,
-            parts: e.parts,
-            at,
-            origin: e.origin,
-            to: e.to,
-            shell: e.shell,
-            sends: e.sends,
-            ..Item::default()
-        };
-        q.items.insert(slot, item);
     }
 }
 

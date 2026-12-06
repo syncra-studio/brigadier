@@ -3,7 +3,7 @@ import { useState, useSyncExternalStore } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import type { Row, WorkerStateKind } from "../../../../app/shared/rows";
 import type { Item } from "../../../../app/shared/thread";
-import { batchNames, batchSplit, batchWords, finished, moreWords, nameJoin, outcomeWords, stillRunning, subagentOf, teamStepVerb, UNKNOWN_WORKER } from "../../../../app/shared/workers";
+import { batchNames, batchSplit, batchWords, finished, moreWords, nameJoin, outcomeWords, stillRunning, subagentOf, teamNamed, teamStepVerb, UNKNOWN_WORKER } from "../../../../app/shared/workers";
 import { WorkerGlyph } from "../../../../app/ui/src/icons/worker-glyphs";
 import { DialogButton } from "../../Button";
 import { lists, thread } from "../../mac/mac";
@@ -144,7 +144,7 @@ const STEP_ICONS = { messaged: Chat, stopped: StopCircle, paused: PauseCircle, r
 export function TeamRow({ item }: { item: Team }) {
   const workers = useNamed(item.workers);
   const open = useOpenWorker();
-  if (item.kind === "team") return <BatchRow keep={item.id} workers={workers} endRows onOpen={open} />;
+  if (item.kind === "team") return <BatchRow keep={item.id} workers={teamNamed(item, workers)} endRows={item.word === "started"} onOpen={open} />;
   if (item.kind === "team_still") {
     const live = workers.filter((worker) => !finished(worker));
     if (live.length === 0) return null;

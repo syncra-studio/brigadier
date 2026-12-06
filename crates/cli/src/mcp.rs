@@ -112,13 +112,13 @@ fn refuse(message: &str) -> Value {
 /// The library's servers on for the caller's project, then those every agent's config holds for
 /// its folder (else the caller's own), by name once, the first agent's; switched-off ones left
 /// out, and an agent's own copy of a library one [D407].
-fn servers(data: &Path, me: &str) -> (Vec<Value>, PathBuf) {
+fn servers(data: &Path, me: &str, on: connectors::On) -> (Vec<Value>, PathBuf) {
     let spec = core::load(data, me).ok();
     let id = spec
         .as_ref()
         .and_then(|s| core::library::scope(s).map(String::from));
     let project = id.as_ref().and_then(|p| projects::get(data, p).ok());
-    let cwd = PathBuf::from(spec.map(|s| s.cwd).unwrap_or_default());
+    let cwd = PathBuf::from(spec.as_ref().map(|s| s.cwd.clone()).unwrap_or_default());
     // A project's own files (`.mcp.json`, `.codex/config.toml`) name programs: read only once it's
     // trusted, as Settings › Plugins reads them; else each agent's home alone.
     let folder = (project.filter(|p| p.trusted == Some(true)))
@@ -132,18 +132,38 @@ fn servers(data: &Path, me: &str) -> (Vec<Value>, PathBuf) {
         .collect();
     core::library::with_secrets(data, &mut all);
     let library = |x: &Value, s: &Value| x["key"].is_string() && core::library::same(s, x);
+    let runs = connectors::runs(data, spec.as_ref(), on);
     for a in adapters::all() {
-        let own = a.mcp_servers(&folder);
+        let own = connectors::own(&runs, a, &folder);
         // One the library found and holds off here stays out, as Settings › Plugins says.
-        let off = core::library::own_held(data, id.as_deref(), &own);
+        let off = core::library::own_off(data, id.as_deref(), &own);
         let held = |s: &Value| off.iter().any(|n| s["name"] == n.as_str());
         for mut s in own.into_iter().filter(|s| !held(s)) {
             s["agent"] = a.label().into();
-            // One found on this machine runs as the agent has it, with its env [D721].
-            let found = |x: &Value| x["found"].is_array() && library(x, &s);
+            // One found on this machine runs as the agent has it, with its env [D721]; so does one
+            // only each agent signs in to, added by hand too [wave4 D2045].
+            let found =
+                |x: &Value| (x["found"].is_array() || x["sign_in"] == "cli") && library(x, &s);
             if s["enabled"] != false
                 && let Some(x) = all.iter_mut().find(|x| found(x))
             {
+                // One Brigadier signed in to keeps its sign-in. One Brigadier can't reach as the
+                // agent would goes through that agent's child, as a claude.ai connector does: a
+                // sign-in only it holds, legacy SSE, a `${VAR}` it expands. No agent loads it
+                // itself any more [D209].
+                let ours = crate::signin::signed_in(data, str(&x["key"]));
+                if x["url"].is_string() && x["sign_in"] == "brigadier" && ours && s["type"] != "sse"
+                {
+                    continue;
+                }
+                let theirs = x["url"].is_string() && !x["sign_in"].is_null()
+                    || s["type"] == "sse"
+                    || s.to_string().contains("${");
+                if theirs && a.name() == connectors::AGENT {
+                    s["connector"] = true.into();
+                } else if x["sign_in"] == "cli" && x["agent"] == "library" {
+                    continue; // only Claude's child reaches it, at its url, with Claude's sign-in
+                }
                 *x = s;
                 continue;
             }
@@ -154,13 +174,20 @@ fn servers(data: &Path, me: &str) -> (Vec<Value>, PathBuf) {
             all.push(s);
         }
     }
-    all.extend(connectors::listed(data, me));
+    // One added by hand that only an agent signs in to, with no copy of an agent's own: Claude's
+    // child loads it at its url with Claude's sign-in, as Claude itself did [D209].
+    for x in all.iter_mut() {
+        if x["agent"] == "library" && x["sign_in"] == "cli" && x["url"].is_string() {
+            x["connector"] = true.into();
+        }
+    }
+    all.extend(connectors::listed(data, me, on));
     (all, cwd)
 }
 
 /// Runs `list`, `tools <server>` or `call <server> <tool> [<json>]` for session `me`.
 pub fn run(data: &Path, me: &str, words: &[&str]) -> Value {
-    let (all, cwd) = servers(data, me);
+    let (all, cwd) = servers(data, me, None);
     let find = |name: &str| all.iter().find(|s| s["name"] == name);
     match words {
         ["list"] => list(&all),

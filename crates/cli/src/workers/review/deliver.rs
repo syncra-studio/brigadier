@@ -145,6 +145,7 @@ pub(super) fn to_author(
                 // Its fix turn reports in place of the turn it held [D3006].
                 Some(mid) => {
                     (a.report, a.review["state"]) = (vec![mid.to_string()], "sent".into());
+                    a.review["fix"] = mid.into();
                     let _ = save(data, of, a);
                     return None;
                 }

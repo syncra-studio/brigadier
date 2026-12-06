@@ -6,6 +6,16 @@ use serde_json::{Value, json};
 /// Brigadier's words carrying a chat on once its usage limit has reset [C34]; proposed.
 pub const LIMIT_RESET: &str = "[Your usage limit has reset. Carry on from where you stopped. Don't redo anything you already did.]";
 
+/// A limit's waits, in ms: past its reset before it goes on, and between asks of its account's
+/// usage while it has no reset time. `BRIGADIER_LIMIT_WAITS_MS` sets both, for a test copy.
+pub fn waits() -> (u64, u64) {
+    let set = std::env::var("BRIGADIER_LIMIT_WAITS_MS").ok();
+    match set.and_then(|ms| ms.parse().ok()) {
+        Some(ms) => (ms, ms),
+        None => (60_000, 5 * 60 * 1000),
+    }
+}
+
 /// A chat's carry-on at its usage limit's reset [C34, C54], worked out from its last turn alone:
 /// `{cid, due, of, backend}`, its cid `lr<limited end's ms>` (never parsed), due a minute after the
 /// reset; or `{held}` where it won't go on by itself: `unknown` (no reset was given), `stuck` (a
@@ -37,7 +47,7 @@ pub fn reset_due(f: &Fold, accepted: impl FnOnce(&Value) -> bool) -> Option<Valu
     }
     let ended = last["ts"].as_u64().unwrap_or(0);
     Some(
-        json!({"cid": format!("lr{ended}"), "due": resets.max(ended) + 60_000,
+        json!({"cid": format!("lr{ended}"), "due": resets.max(ended).saturating_add(waits().0),
         "of": last["cid"].as_str().or(last["id"].as_str()), "backend": last["backend"]}),
     )
 }

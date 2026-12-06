@@ -1,5 +1,7 @@
 import path from "node:path";
 
+import { reloadAfterCrash } from "./crashes";
+
 import { app, BrowserWindow, ipcMain, screen, type WebContents } from "electron";
 
 /*
@@ -47,7 +49,7 @@ function openDeviceWindow(kit: Kit, { device, x, y, w, h }: DeviceBounds, owner:
   window.webContents.on("will-navigate", (event) => event.preventDefault());
   kit.wire(window);
   // As the main window's: a reload wires a new connection, so the dead page's watch ends with its old one.
-  window.webContents.on("render-process-gone", () => !window.isDestroyed() && window.webContents.reload());
+  reloadAfterCrash(window.webContents);
   window.on("closed", () => {
     const device = own();
     if (device === undefined) return;

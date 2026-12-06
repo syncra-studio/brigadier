@@ -8,10 +8,15 @@ use crate::fold::{self, Fold};
 use crate::{Call, Spec, adapters, as_run, cli_version};
 use serde_json::{Value, json};
 
-/// The old app's words for a turn its account's limit cut short (D48); `{}` is what changed.
-fn carry_on(moved: &str) -> String {
+/// The old app's words for a turn its account's limit cut short (D48); `{}` is what changed. `next`:
+/// that turn isn't carried on, a message waiting goes next.
+fn carry_on(moved: &str, next: bool) -> String {
+    let then = match next {
+        true => "The new message follows: take it from here.",
+        false => "Carry on from where you stopped. Don't redo anything you already did.",
+    };
     format!(
-        "[Your last turn stopped early: its account hit a usage limit. You now run on {moved}, in the same session. Carry on from where you stopped. Don't redo anything you already did.]"
+        "[Your last turn stopped early: its account hit a usage limit. You now run on {moved}, in the same session. {then}]"
     )
 }
 
@@ -32,8 +37,14 @@ pub struct Target<'a> {
     pub from: &'a str,
     /// A worker's move to its job's next entry, in words: its divider's line [D375].
     pub moved: Option<&'a str>,
+    /// A message waiting that goes next, in place of carrying on the turn the limit cut: a fix
+    /// turn ends at its limit [D3026].
+    pub next: Option<&'a str>,
     /// How long its steps took so far, for the log.
     pub ms: Value,
+    /// The servers and connectors an automatic move gains and loses, null for none: its row's
+    /// one quiet line [D225].
+    pub connections: Value,
 }
 
 /// Makes the switch, or says why not. `ping` is the host's answer taken before `f` was folded;
@@ -102,7 +113,15 @@ pub fn switch(
         && (last_origin == "user" || last_origin.starts_with("peer:"));
     let (origin, text) = if fresh {
         match crate::handoff::build(
-            spec, f, why, &last, to.from, to.backend, to.model, "", false,
+            spec,
+            f,
+            why,
+            &last,
+            to.from,
+            to.backend,
+            to.model,
+            to.next.unwrap_or(""),
+            false,
         ) {
             Ok(t) => ("system", t),
             Err(e) => {
@@ -117,7 +136,7 @@ pub fn switch(
             .name
             .or(to.model)
             .map_or("another model".into(), |m| format!("another model, {m}"));
-        ("system", carry_on(&moved))
+        ("system", carry_on(&moved, to.next.is_some()))
     };
     let to_named = match to.name.or(to.model) {
         Some(m) => format!("{} · {m}", to.label),
@@ -136,7 +155,8 @@ pub fn switch(
     let mut switch = json!({"from": {"backend": from, "account": f.accounts.get(from)},
         "to": {"backend": to.backend, "account": to.account, "model": to.model},
         "auto": auto, "fresh": fresh, "why": why, "note": note,
-        "from_label": to.from, "to_label": to.label, "moved": to.moved});
+        "from_label": to.from, "to_label": to.label, "moved": to.moved,
+        "connections": to.connections});
     if let Some(name) = to.name {
         switch["to"]["name"] = name.into();
     }
@@ -213,7 +233,12 @@ pub fn picked(
         f.backend.as_str()
     };
     let label = |b: &str| adapters::get(b).map_or_else(|| b.to_string(), |a| a.label().into());
-    let (from_label, to_label) = (label(from), label(to));
+    let (mut from_label, mut to_label) = (label(from), label(to));
+    // Another login: both sides by their logins, as its row names them [D226].
+    if p.account.is_some() {
+        (from_label, to_label) = (p.from_label.clone(), p.to_label.clone());
+    }
+    let account = (p.account.as_deref()).or(f.accounts.get(to).map(String::as_str));
     // None of the user's words: picked mid-turn, it takes over right after that turn ended [D98].
     let why = if text.is_empty() {
         "switched"
@@ -234,7 +259,7 @@ pub fn picked(
         alone,
     )?;
     let mut switch = json!({"from": {"backend": from, "account": f.accounts.get(from)},
-        "to": {"backend": to, "account": f.accounts.get(to).map_or("", String::as_str), "model": model, "name": p.name, "effort": p.effort, "fast": p.fast},
+        "to": {"backend": to, "account": account.unwrap_or(""), "model": model, "name": p.name, "effort": p.effort, "fast": p.fast},
         "auto": false, "fresh": true, "why": "picked", "note": format!("Switched to {to_label} · {}", p.name),
         "from_label": from_label, "to_label": to_label,
         // Only the reply to a hand-off after a turn ended done is kept out; one that carries on
@@ -251,7 +276,7 @@ pub fn picked(
 
 /// A fork's first message with no conversation of its own: the hand-off from its inherited copy,
 /// then the user's own words, which alone the log keeps [D90, D1063].
-pub fn forked(spec: &Spec, f: &Fold, text: &str) -> std::io::Result<String> {
+pub fn forked(spec: &Spec, f: &Fold, text: &str, alone: bool) -> std::io::Result<String> {
     // The agent the thread came from, which a fork to another agent doesn't run on [D1081].
     let source = crate::fork::record(&spec.dir).map(|r| r["backend"].clone());
     let from = (source.as_ref().and_then(Value::as_str))
@@ -259,6 +284,11 @@ pub fn forked(spec: &Spec, f: &Fold, text: &str) -> std::io::Result<String> {
         .map_or("the agent", |a| a.label());
     let last = (f.last.clone()).unwrap_or_else(|| json!({"ts": brigadier_frames::log::now_ms()}));
     let to = crate::rebirth::backend(spec, f);
-    let seed = crate::handoff::build(spec, f, "forked", &last, from, to, None, text, false)?;
-    Ok(format!("{seed}\n\n{text}"))
+    let seed = crate::handoff::build(spec, f, "forked", &last, from, to, None, text, alone)?;
+    // `alone`: the hand-off goes ahead of the user's command, which follows as its own input [D219].
+    Ok(if alone {
+        seed
+    } else {
+        format!("{seed}\n\n{text}")
+    })
 }

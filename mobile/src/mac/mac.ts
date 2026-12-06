@@ -3,7 +3,7 @@
 // [phone-polish D25]; `lists` is the focused one's, what the screens inside a session read.
 import { useMemo, useSyncExternalStore } from "react";
 import type { Frame } from "../../../app/shared/client";
-import { applyListFrame, type Project, type Row } from "../../../app/shared/rows";
+import { applyListFrame, isHelper, type Project, type Row } from "../../../app/shared/rows";
 import { closed } from "../../../app/shared/session/actions";
 import { store } from "../../../app/shared/store";
 import { applyThreadFrame, mergePage, type Session } from "../../../app/shared/thread";
@@ -12,7 +12,8 @@ import { focus, linkOf, macNow, onClosed } from "../link";
 import { keepRoute } from "../pair/pair";
 import { onTcp } from "../site/site";
 
-type Lists = { rows: Row[]; projects: Project[]; ready: boolean; name: string };
+/** `usage`: when the accounts the computer keeps last changed, so a reader reads them again [D213]. */
+type Lists = { rows: Row[]; projects: Project[]; ready: boolean; name: string; usage?: number };
 /** Each computer's lists by its key: `ready` while its stream is signed in; once it ends, what was shown stays, not live. */
 export const computers = store<Record<string, Lists>>({});
 const EMPTY = { rows: [], projects: [], ready: false, mac: "" };
@@ -150,10 +151,10 @@ function subscribe(pk: string) {
   sub.n = undefined;
   sub.re = send(pk, { op: "subscribe" }, (reply) => {
     if (reply.re !== sub.re || reply.ok === false) return;
-    sub.rows = new Map((Array.isArray(reply.rows) ? (reply.rows as Row[]) : []).map((row) => [row.id, row]));
+    sub.rows = new Map((Array.isArray(reply.rows) ? (reply.rows as Row[]) : []).filter((row) => !isHelper(row)).map((row) => [row.id, row]));
     sub.projects = new Map((Array.isArray(reply.projects) ? (reply.projects as Project[]) : []).map((p) => [p.id, p]));
     sub.n = reply.n;
-    put(pk, { rows: [...sub.rows.values()], projects: [...sub.projects.values()], ready: true });
+    put(pk, { rows: [...sub.rows.values()], projects: [...sub.projects.values()], ready: true, usage: reply.usage as number | undefined });
   });
 }
 
@@ -221,7 +222,7 @@ function onFrame(pk: string, frame: Frame) {
   // Applied before its number is taken: one that throws leaves the number where it was, so it is asked for again.
   applyListFrame(frame, sub.rows, sub.projects);
   sub.n = frame.n;
-  put(pk, { rows: [...sub.rows.values()], projects: [...sub.projects.values()], ready: true });
+  put(pk, { rows: [...sub.rows.values()], projects: [...sub.projects.values()], ready: true, usage: frame.usage });
 }
 
 function applyThread(frame: Frame) {

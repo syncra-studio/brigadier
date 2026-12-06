@@ -172,6 +172,8 @@ export function statusOf(mockup: Mockup): string | null {
     case "drawing":
       // Brigadier's own server, till it answers, or while it's started again [mockup-rebuild D8].
       if (mockup.server && !mockup.server.alive) return mockup.server.url ? "Restarting the dev server…" : "Starting the dev server…";
+      // A later round redraws every variant from the notes, the worker on all at once: named as a round, not one letter.
+      if (last && last.n > 1 && missing.length) return `Round ${last.n} · redrawing ${listed(missing)} from your notes…`;
       // The one Rust says draws now, not every one still to come.
       return now.length ? `Drawing ${listed(now)}…` : missing.length ? `Drawing ${listed(missing)}…` : null;
     case "waitingNotes":

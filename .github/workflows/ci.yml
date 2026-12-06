@@ -1,13 +1,18 @@
 name: CI
-on: [push, pull_request]
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 permissions:
   contents: read
 
 jobs:
   check:
-    # A pull request from this repository already runs on its push.
-    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -36,7 +41,6 @@ jobs:
 
   # The iPhone app's typecheck, beside the check: it reads app/shared from the tree [D58].
   mobile:
-    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -54,7 +58,6 @@ jobs:
   # The port's compile map [D135 D171]: informational and expected red until each system's phase
   # clears it. The failing steps continue, so every step's own outcome still shows.
   port-linux:
-    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ubuntu-24.04
     continue-on-error: true
     steps:
@@ -64,7 +67,6 @@ jobs:
         continue-on-error: true
 
   port-windows:
-    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: windows-2025
     continue-on-error: true
     steps:
@@ -85,7 +87,7 @@ jobs:
   # until each system's phase ports the product.
   # Not on Dependabot's bumps: main runs the drill after each merge.
   port-drill:
-    if: (github.event_name == 'push' || github.event.pull_request.head.repo.full_name != github.repository) && github.actor != 'dependabot[bot]'
+    if: github.actor != 'dependabot[bot]'
     strategy:
       fail-fast: false
       matrix:

@@ -8,6 +8,9 @@ use serde_json::json;
 use std::thread;
 use std::time::{Duration, Instant};
 
+/// The longest text typed key by key, about 4 s of keys.
+const TYPED_KEYS: usize = 200;
+
 impl Ctx<'_> {
     pub(super) fn click(
         &self,
@@ -98,10 +101,17 @@ impl Ctx<'_> {
             return Out::No(no["error"].as_str().unwrap_or("").into());
         }
         let r = cur.ctls[i].r.clone();
+        // Key by key, as a user types, so an editor's typing rules run (`- ` starts a list) [D241];
+        // a long text, or one with a newline, which would press Return, goes in at once: each key
+        // takes about 20 ms.
+        let mode = match text.contains('\n') || text.chars().count() > TYPED_KEYS {
+            true => "insert_text",
+            false => "keystrokes",
+        };
         match self.send(
             s,
             "browser_type",
-            json!({"ref": r, "text": text, "replace": true}),
+            json!({"ref": r, "text": text, "replace": true, "mode": mode}),
         ) {
             Ok(_) => {}
             Err(e) => return failed(&line, e),
@@ -217,53 +227,32 @@ impl Ctx<'_> {
 
     /// A step's outcome by the page after it: Done once it changed, else Sent, as it may yet.
     fn seen(&self, s: &mut Sess, cur: &mut Snap, line: String) -> Out {
-        // The same kind of read as before it, as a click's: a part against the whole reads as changed.
-        let q = cur.part.clone();
-        match lane::part(self.data, self.me, s, q.as_deref(), self.here) {
-            Ok(after) if changed(cur, &after) => {
-                *cur = after;
-                Out::Done(format!("{line}: the page changed."))
-            }
-            Ok(after) => {
-                *cur = after;
-                Out::Sent(format!(
-                    "{line}: nothing on the page changed. Read again before relying on it."
-                ))
-            }
+        match self.change(s, cur) {
+            Ok(true) => Out::Done(format!("{line}: the page changed.")),
+            Ok(false) => Out::Sent(format!(
+                "{line}: nothing on the page changed. Read again before relying on it."
+            )),
             Err(e) => Out::Sent(format!(
                 "{line}, but the page couldn't be read after it: {e}"
             )),
         }
     }
 
-    /// Return alone goes to a page, to the control that has focus.
+    /// Whether the page changed since `cur`, which becomes the read after.
+    pub(super) fn change(&self, s: &mut Sess, cur: &mut Snap) -> Result<bool, String> {
+        // The same kind of read as before it, as a click's: a part against the whole reads as changed.
+        let q = cur.part.clone();
+        let after = lane::part(self.data, self.me, s, q.as_deref(), self.here)?;
+        let yes = changed(cur, &after);
+        *cur = after;
+        Ok(yes)
+    }
+
+    /// Return alone goes to a page, to the control that has focus; any other key to the window.
     pub(super) fn key(&self, s: &mut Sess, st: &Step, cur: &mut Snap) -> Out {
         let key = st.pos.first().copied().unwrap_or("");
         if !["return", "enter"].contains(&key.to_lowercase().as_str()) {
-            let no = super::super::refuse(&format!(
-                "{key}: {}'s page takes Return alone in the background. Click a button or pick a menu item instead.",
-                s.app
-            ));
-            // The front lane sends it with the app in front, once the user says yes.
-            // Its card may wait past the turn's end: then nothing is sent.
-            let here = || (self.stop)() && (self.here)();
-            // The accessibility read that checks a step in front voids the page's numbers: the
-            // window stays paged, its numbers the caller's read, still checked control by control.
-            let page = s.page.clone();
-            let sent = super::super::front::key(self.data, self.me, s, key, no, &here);
-            if page.is_some() {
-                s.page = page;
-            }
-            return match sent {
-                Ok(text) => Out::Sent(text.lines().next().unwrap_or("").to_string()),
-                Err(_) if !(self.here)() => Out::No("the run's 100 s were up.".into()),
-                Err(e) => Out::No(
-                    (e["error"].as_str().or(e["text"].as_str()))
-                        .unwrap_or("")
-                        .trim_start_matches("Not sent: ")
-                        .into(),
-                ),
-            };
+            return self.keys(s, key, cur);
         }
         let Some(c) = cur
             .ctls

@@ -129,6 +129,10 @@ pub fn waits_for(data: &Path, from: &str, id: &str, mid: &str, held: bool) -> St
             "its agent can't resume its conversation, so it waits for its user to move it on"
         }
         "unresponsive" => "its host isn't answering, so it waits until it does",
+        // A worker's routing card at its limit: its message goes past the reset if nobody answers.
+        "waiting_answer" if f.limit.is_some() && link.is_some() => {
+            "it's at its usage limit, so it waits until it can go on past that"
+        }
         "waiting_answer" if held => "it's waiting on its user, so it waits for their answer",
         "waiting_answer" => "it hasn't started and needs its user's answer first",
         "asking" => "it's waiting on the session that started it, so it waits for that answer",

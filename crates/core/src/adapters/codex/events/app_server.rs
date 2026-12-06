@@ -85,7 +85,10 @@ pub fn events(v: &Value) -> Vec<Event> {
             // A 401 it retries anyway is a sign-in at once: retries don't mend a credential.
             match info.filter_map(|i| i["httpStatusCode"].as_u64()).next() {
                 Some(401) => vec![Event::SignIn(s(e, &["additionalDetails"]).into())],
-                _ => vec![retrying(s(e, &["message"]))],
+                status => vec![retrying(
+                    s(e, &["message"]),
+                    status == Some(429) || throttled(e),
+                )],
             }
         }
         "model/rerouted" => vec![Event::Rerouted(
@@ -212,9 +215,18 @@ fn cause(turn: &Value) -> &'static str {
     }
 }
 
+/// Whether its error says the provider is rate-limiting it: a stream it retries carries the
+/// provider's "rate limit exceeded: ..." in its details (codex 0.174).
+fn throttled(e: &Value) -> bool {
+    let words = format!("{} {}", s(e, &["message"]), s(e, &["additionalDetails"])).to_lowercase();
+    e["codexErrorInfo"] == "rateLimitExceeded"
+        || words.contains("rate limit")
+        || words.contains("too many requests")
+}
+
 /// Its retry as it words it, "Reconnecting... 2/5", which its own TUI reads the same way; a retry
 /// worded otherwise has no count [D74].
-fn retrying(message: &str) -> Event {
+fn retrying(message: &str, limited: bool) -> Event {
     let count = message.rsplit(' ').next().and_then(|c| c.split_once('/'));
     let n = |x: &str| x.parse::<u64>().ok();
     let (attempt, max) = count.map_or((None, None), |(a, m)| (n(a), n(m)));
@@ -222,6 +234,7 @@ fn retrying(message: &str) -> Event {
         attempt,
         max,
         at: None,
+        limited,
     }
 }
 
@@ -351,4 +364,42 @@ fn question(v: &Value) -> Event {
         json!({"id": v["id"], "title": questions.first().map(|q| q["header"].clone()),
         "items": items, "cli": who}),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn retry(error: Value) -> Vec<Event> {
+        events(&json!({"method": "error", "params": {"willRetry": true, "error": error}}))
+    }
+
+    // As codex 0.174's app-server sent it for a staged rate limit, and a plain dropped stream.
+    #[test]
+    fn a_rate_limited_retry_says_so() {
+        let limited = retry(json!({"message": "Reconnecting... 2/5",
+            "codexErrorInfo": {"responseStreamDisconnected": {"httpStatusCode": null}},
+            "additionalDetails": "rate limit exceeded: Rate limit reached. Please try again in 6s."}));
+        assert!(matches!(
+            limited[..],
+            [Event::Retrying {
+                attempt: Some(2),
+                max: Some(5),
+                limited: true,
+                ..
+            }]
+        ));
+        let status = retry(json!({"message": "Reconnecting... 1/5",
+            "codexErrorInfo": {"responseStreamDisconnected": {"httpStatusCode": 429}}}));
+        assert!(matches!(
+            status[..],
+            [Event::Retrying { limited: true, .. }]
+        ));
+        let dropped = retry(json!({"message": "Reconnecting... 1/5",
+            "codexErrorInfo": {"responseStreamDisconnected": {"httpStatusCode": null}}, "additionalDetails": "stream closed"}));
+        assert!(matches!(
+            dropped[..],
+            [Event::Retrying { limited: false, .. }]
+        ));
+    }
 }

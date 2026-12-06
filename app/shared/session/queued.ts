@@ -132,7 +132,7 @@ export function liveOps(ops: readonly Op[], row: ComposerRow | undefined, sessio
  * turn, not this thread, so it leaves at once. */
 export function steerOp(items: readonly QueuedMessage[], qid: string, slot?: number): Omit<Op, "key"> {
   const at = items.findIndex((each) => each.id === qid);
-  // One not shown yet (an edited one just put back): in its slot.
+  // One not shown yet (an edited one just put back, by a phone's older Mac): in its slot.
   const n = slot ?? items.length;
   if (at < 0) return { kind: "steer", qid, ahead: items.slice(0, n).map((each) => each.id), behind: items.slice(n).map((each) => each.id) };
   return items[at]?.to ? { kind: "remove", qid } : { kind: "steer", qid, draft: items[at]?.draft, ...around(items, at) };

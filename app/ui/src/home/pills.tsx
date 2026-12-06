@@ -4,7 +4,9 @@ import { ComposerPill } from "../components/composer/composer";
 import { cx } from "../components/cx";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger, itemClasses, MenuRow } from "../components/menu";
 import { Popover, PopoverContent, PopoverTrigger } from "../components/popover";
+import { SelectTrigger } from "../components/select";
 import { run } from "../onboarding/api";
+import { type WorkIn, WORK_IN_WORDS } from "../../../shared/projects";
 import { BranchAlt, Check, Desktop, Folder, MagnifyingGlassSmSearch, Plus, X } from "../icons";
 
 /*
@@ -13,8 +15,7 @@ import { BranchAlt, Check, Desktop, Folder, MagnifyingGlassSmSearch, Plus, X } f
  */
 
 export type DraftProject = { id: string; name: string; trusted?: boolean | null; kind?: "folder"; folder?: string };
-/** Where a new session works: its own worktree (the default), the project's own folder, or another worktree of it [D160, D388]. */
-export type WorkIn = "worktree" | "local" | "existing";
+export type { WorkIn };
 
 /** A rail pill: the composer's pill in the rail's bright text. */
 export const RAIL_PILL = "max-w-80 text-foreground";
@@ -197,13 +198,16 @@ export function ProjectPicker({
 }
 
 const PLACES: Record<WorkIn, { label: string; Icon: typeof Folder }> = {
-  worktree: { label: "New worktree", Icon: BranchAlt },
-  local: { label: "Local checkout", Icon: Desktop },
-  existing: { label: "Existing worktree", Icon: Folder },
+  worktree: { label: WORK_IN_WORDS.worktree, Icon: BranchAlt },
+  local: { label: WORK_IN_WORDS.local, Icon: Desktop },
+  existing: { label: WORK_IN_WORDS.existing, Icon: Folder },
 };
 
-/** The "Work in" menu: a new worktree (the default), the project's own checkout or another worktree, each with the old tooltip. */
-export function WorkInPicker({ value, onChange, repo }: { value: WorkIn; onChange: (next: WorkIn) => void; repo: string }) {
+/** A rail picker's icon in settings' look, where it shows as a Select's own trigger, filling the row, opening down. */
+export const FIELD_ICON = "size-icon-sm shrink-0 text-muted-foreground";
+
+/** The "Work in" menu: a new worktree (the default), the project's own checkout or another worktree, each with the old tooltip. `field`: as a settings row's Select. */
+export function WorkInPicker({ value, onChange, repo, field = false }: { value: WorkIn; onChange: (next: WorkIn) => void; repo: string; field?: boolean }) {
   const tips: Record<WorkIn, string> = {
     worktree: `Create a copy of ${repo} to work in parallel.`,
     local: `Work in ${repo} itself, on the branch it has checked out.`,
@@ -212,11 +216,21 @@ export function WorkInPicker({ value, onChange, repo }: { value: WorkIn; onChang
   const { label, Icon } = PLACES[value];
   return (
     <DropdownMenu modal={false}>
-      <DropdownMenuTrigger render={<ComposerPill aria-label={`Work in: ${label}`} title={tips[value]} className={RAIL_PILL} />}>
-        <Icon />
-        <span className="truncate">{label}</span>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent side="top" align="start" className="w-72 max-w-full">
+      {field ? (
+        <DropdownMenuTrigger
+          render={
+            <SelectTrigger label="Work in" title={tips[value]} icon={<Icon className={FIELD_ICON} />} className="flex-1">
+              {label}
+            </SelectTrigger>
+          }
+        />
+      ) : (
+        <DropdownMenuTrigger render={<ComposerPill aria-label={`Work in: ${label}`} title={tips[value]} className={RAIL_PILL} />}>
+          <Icon />
+          <span className="truncate">{label}</span>
+        </DropdownMenuTrigger>
+      )}
+      <DropdownMenuContent side={field ? "bottom" : "top"} align={field ? "end" : "start"} className="w-72 max-w-full">
         <DropdownMenuLabel variant="heading">Work in</DropdownMenuLabel>
         <DropdownMenuRadioGroup value={value} onValueChange={(next: WorkIn) => onChange(next)}>
           {(Object.keys(PLACES) as WorkIn[]).map((place) => {

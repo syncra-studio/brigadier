@@ -1,0 +1,20 @@
+//! Each agent's pages on the web: its docs, linked from its onboarding card [D616], and its release notes, the update
+//! menu's "What's new".
+
+pub fn docs(agent: &str) -> Option<&'static str> {
+    match agent {
+        "claude" => Some("https://code.claude.com/docs/en/quickstart"),
+        "codex" => Some("https://developers.openai.com/codex/cli"),
+        "opencode" => Some("https://opencode.ai/docs"),
+        _ => None,
+    }
+}
+
+pub fn changelog(agent: &str) -> Option<&'static str> {
+    match agent {
+        "claude" => Some("https://github.com/anthropics/claude-code/blob/main/CHANGELOG.md"),
+        "codex" => Some("https://github.com/openai/codex/releases"),
+        "opencode" => Some("https://github.com/sst/opencode/releases"),
+        _ => None,
+    }
+}

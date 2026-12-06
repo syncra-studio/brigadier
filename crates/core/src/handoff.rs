@@ -400,8 +400,8 @@ pub fn build(
             format!("{cause}; nobody refused anything.{cut} Any other that failed is listed as failed, the rest went through. {check} with the next step{asked}; don't redo what's done, nor what an older message asked. A step above that returned output gives its size and reference: take what you need from it, or for a file read only the lines you need, rather than running it again.")
         }
         // A native command goes alone, after this, or its CLI never runs it [D210].
-        "lost" | "picked" if ahead => "The user's command comes next, as its own message: say only that you're ready for it, and start nothing before it.".into(),
-        "rebirth" | "lost" | "picked" | "forked" if !pending.is_empty() => "The new message follows: take it from here.".into(),
+        "lost" | "picked" | "forked" if ahead => "The user's command comes next, as its own message: say only that you're ready for it, and start nothing before it.".into(),
+        "rebirth" | "lost" | "picked" | "forked" | "limited" if !pending.is_empty() => "The new message follows: take it from here.".into(),
         _ if last["outcome"] == "done" => "Your last turn was done. Read what's under \"Must read\" below, then say only that you're ready for the next message.".into(),
         _ if last["began"] == true => "The last turn stopped early. Check the files, carry on from where it stopped, and don't redo anything already done.".into(),
         _ => "The last message wasn't worked on yet. Do it now.".into(),

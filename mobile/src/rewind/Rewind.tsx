@@ -160,6 +160,7 @@ export function Rewind({ id, cid, text, draft, lost: was, onClose }: { id: strin
         </View>
       )}
       {preview?.sharer && <Note>{W.sharer(sharer || undefined, preview.sharer.now)}</Note>}
+      {(preview?.workers ?? []).length > 0 && <Note>{W.stops(preview?.workers ?? [])}</Note>}
       <ErrorLine error={preview?.error ?? error} xs />
     </Sheet>
   );

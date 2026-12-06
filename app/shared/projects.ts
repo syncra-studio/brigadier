@@ -8,6 +8,8 @@ export const PROJECT_WORDS = {
   trust: { label: "Trust this folder", line: "Agents work here, asking only as your permission level says; off, every session here asks first" },
   branchPrefix: { label: "Branch prefix", line: "Starts each new session's branch name; leave it empty for none", none: "No prefix", default: "brigadier/" },
   github: { label: "GitHub account" },
+  defaultModel: { label: "Default model", line: "New chats in this project start on it; Automatic is its last model" },
+  workIn: { label: "Work in", line: "Where new chats here start; picking another on a new chat changes it" },
   browserProfile: { label: "Browser profile", line: "Its sessions' browser tabs open signed in as this profile; a tab can still switch" },
   secrets: { label: "Secret files", line: "Git-ignored files, such as .env.local, copied into every new session's worktree and never shown", placeholder: ".env.local", add: "Add file" },
   setup: { label: "Setup script", line: "Runs in each new worktree before its first turn, only while the folder is trusted", placeholder: "pnpm install" },
@@ -80,3 +82,30 @@ export const projectDefaultValue = (project: Pick<Project, "default_agent" | "de
   project.default_agent ? JSON.stringify([project.default_agent, project.default_account ?? null]) : INHERIT_ACCOUNT;
 
 export const AUTOMATIC_AGENT = { value: INHERIT_ACCOUNT, label: "Automatic", hint: "Use the project's last model when available" };
+
+/** Where a new session works: its own worktree (the default), the project's own folder, or another worktree of it [D160, D388]. */
+export type WorkIn = "worktree" | "local" | "existing";
+export const WORK_IN_WORDS: Record<WorkIn, string> = { worktree: "New worktree", local: "Local checkout", existing: "Existing worktree" };
+
+type Listed = readonly { path: string }[] | undefined;
+type Saved = Pick<Project, "work_in" | "work_in_worktree"> | null | undefined;
+// A worktree the project still lists; until its list is read, the saved one stands.
+const listed = (path: string | null | undefined, worktrees: Listed) => (path && (!worktrees || worktrees.some((each) => each.path === path)) ? path : null);
+
+/** A project's saved Work in, preselected for a new chat there: Existing worktree in the one it remembers, or New worktree once that's gone. */
+export function savedWorkIn(project: Saved, worktrees?: Listed): { workIn: WorkIn; worktree: string | null } {
+  if (project?.work_in !== "existing") return { workIn: project?.work_in ?? "worktree", worktree: null };
+  const worktree = listed(project.work_in_worktree, worktrees);
+  return worktree ? { workIn: "existing", worktree } : { workIn: "worktree", worktree: null };
+}
+
+/**
+ * A Work in pick to save (`projects set --work-in`), with the change it shows at once. Existing worktree goes with `path`,
+ * else the one remembered while it's listed; with neither it's null: the pick waits for a worktree, never saved without one.
+ */
+export function workInPick(project: Saved, worktrees: Listed, workIn: WorkIn, path?: string): { change: Partial<Project>; arg: string; worktree: string | null } | null {
+  const worktree = workIn === "existing" ? (path ?? listed(project?.work_in_worktree, worktrees)) : null;
+  if (workIn === "existing" && !worktree) return null;
+  // The worktree picked stays saved through another place, for when Existing worktree comes back.
+  return { change: { work_in: workIn === "worktree" ? null : workIn, ...(worktree && { work_in_worktree: worktree }) }, arg: worktree ? `existing:${worktree}` : workIn, worktree };
+}

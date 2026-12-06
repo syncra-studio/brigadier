@@ -4,15 +4,18 @@
 //! accounts apart [D43].
 
 use crate::{flag, setup, switching, usage};
-use brigadier_core::account::{account_slot, external_home};
+use brigadier_core::account::account_slot;
 use brigadier_core::adapters::{self, Adapter, probe_as};
 use brigadier_core::{self as core, SETUP, Spec, account_home};
 use serde_json::{Value, json};
-use std::{fs, io, path::Path, sync::Mutex, thread};
+use std::{fs, io, path::Path, sync::Mutex};
 
 mod link;
+mod list;
 pub(crate) mod reset;
+mod settle;
 pub(crate) mod start;
+pub(crate) use settle::{noted, settle};
 pub(crate) use start::{
     check_as, fell_back, for_account, login_ok, named, picked, session_label, starting, tell, told,
 };
@@ -22,7 +25,8 @@ pub(crate) static STORE: Mutex<()> = Mutex::new(());
 /// `accounts.json`: the extra accounts, whether agents
 /// switch, when each account last hit a limit, the account each agent's new sessions start on
 /// (`use`, none: the computer's login), the name given to each agent's computer login [D2082] and
-/// when each removed account went (`removed`, by id) [C40].
+/// when each removed account went (`removed`, by id) [C40], and the last settle's note per agent
+/// (`notes`) [D221].
 pub(crate) fn load(data: &Path) -> Value {
     let v: Value = fs::read(data.join("accounts.json"))
         .ok()
@@ -31,7 +35,7 @@ pub(crate) fn load(data: &Path) -> Value {
     let list = |k: &str| v[k].as_array().cloned().unwrap_or_default();
     let map = |k: &str| v[k].as_object().cloned().unwrap_or_default();
     json!({"accounts": list("accounts"), "agents": v["agents"] == true,
-        "limited": map("limited"), "limited_at": map("limited_at"), "use": map("use"), "names": map("names"), "removed": map("removed")})
+        "limited": map("limited"), "limited_at": map("limited_at"), "use": map("use"), "names": map("names"), "removed": map("removed"), "notes": map("notes")})
 }
 
 pub(crate) fn save(data: &Path, v: &Value) -> io::Result<()> {
@@ -138,7 +142,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
         // again, the rest as last checked.
         ("accounts", None) | ("accounts", Some("--cached" | "--agent")) => {
             let cached = args.iter().any(|a| a == "--cached");
-            Ok(list(data, |a| {
+            Ok(list::list(data, |a| {
                 !cached && flag(args, "--agent").is_none_or(|n| n == a.name())
             }))
         }
@@ -171,81 +175,9 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
         ("reconnect", Some(id)) => {
             switching::reconnect::run(data, id, args.iter().any(|a| a == "--now"))
         }
-        ("switch", Some(id)) => switching::switch_session(
-            data,
-            id,
-            flag(args, "--account"),
-            args.iter().any(|a| a == "--auto"),
-            flag(args, "--agent"),
-            args.iter().any(|a| a == "--retry"),
-        ),
+        ("switch", Some(id)) => switching::cli(data, id, args),
         _ => Err(io::Error::other(crate::USAGE)),
     }
-}
-
-/// Every agent with its settings and accounts, each checked in its own home, all side by side;
-/// those `fresh` doesn't take, as last checked.
-fn list(data: &Path, fresh: impl Fn(&dyn Adapter) -> bool + Sync) -> Value {
-    let v = load(data);
-    let home = adapters::home_path("").display().to_string();
-    let out: Vec<Value> = thread::scope(|s| {
-        let jobs: Vec<_> = agents()
-            .map(|a| {
-                let (v, home, fresh) = (&v, &home, &fresh);
-                s.spawn(move || {
-                    let rows = a.accounts().map(|acc| {
-                        let checks: Vec<_> = thread::scope(|s| {
-                            let jobs: Vec<_> = accounts_of(v, a.name())
-                                .into_iter()
-                                .map(|(id, name)| {
-                                    s.spawn(move || match (fresh(a), a.exe()) {
-                                        (_, None) => (id, name, json!({"installed": false})),
-                                        (true, _) => (id.clone(), name, check(a, data, &id, home)),
-                                        (false, _) => (id.clone(), name, link::unavailable(data, a.name(), &id).unwrap_or_else(|| usage::last_check(data, a.name(), &id))),
-                                    })
-                                })
-                                .collect();
-                            jobs.into_iter().filter_map(|j| j.join().ok()).collect()
-                        });
-                        let mut rows: Vec<Value> = checks
-                            .into_iter()
-                            .map(|(id, name, c)| {
-                                json!({"id": id, "name": name, "check": c, "external": external_home(data, &id).is_some(), "usage": usage::limits(&usage::of(data, a.name(), &id)),
-                                    "limited_until": v["limited"][format!("{}/{id}", a.name())],
-                                    "sign_in": (!id.is_empty()).then(|| setup::run_state(data, &sign_in_id(a.name(), &id), Some(a)))})
-                            })
-                            .collect();
-                        // The account picked with Use, including a linked profile that's offline.
-                        let mut picked = v["use"][a.name()].as_str().unwrap_or("").to_string();
-                        // The computer's login signed in to an account also added here: one row, the
-                        // added one's, in use when either is; not a linked profile, whose folder differs.
-                        let who = |r: &Value| {
-                            let c = &r["check"];
-                            (r["external"] != true && c["signed_in"] == true && c["email"].is_string())
-                                .then(|| (c["email"].as_str().unwrap_or("").to_lowercase(), c["org"].clone()))
-                        };
-                        let own = who(&rows[0]);
-                        if let Some(at) = own.and_then(|own| {
-                            (1..rows.len()).find(|&i| who(&rows[i]).as_ref() == Some(&own))
-                        }) {
-                            rows[at]["own_login"] = true.into();
-                            let in_use = picked.is_empty() || rows.iter().all(|r| r["id"] != picked);
-                            rows.remove(0);
-                            if in_use {
-                                picked = rows[at - 1]["id"].as_str().unwrap_or("").to_string();
-                            }
-                        }
-                        let in_use = rows.iter().any(|r| r["id"] == picked.as_str() && (usable(&r["check"]) || r["external"] == true));
-                        json!({"vendor": acc.vendor, "list": rows,
-                            "use": if in_use { picked.as_str() } else { "" }})
-                    });
-                    json!({"name": a.name(), "label": a.label(), "installed": a.exe().is_some(), "accounts": rows})
-                })
-            })
-            .collect();
-        jobs.into_iter().filter_map(|j| j.join().ok()).collect()
-    });
-    json!({"ok": true, "agents": out, "switch_agents": v["agents"]})
 }
 
 /// `accounts use <agent> <id>`: new sessions of the agent start on the account ("" the computer's
@@ -334,7 +266,7 @@ fn add(
         v["accounts"]
             .as_array_mut()
             .unwrap()
-            .push(json!({"id": id, "agent": a.name(), "name": name}));
+            .push(json!({"id": id, "agent": a.name(), "name": name, "new": true}));
         save(data, &v)?;
     }
     let run = sign_in_id(a.name(), &id);
@@ -350,9 +282,13 @@ fn add(
 /// a login outside the home.
 fn remove(data: &Path, id: &str, check_only: bool) -> io::Result<Value> {
     let (a, id) = find(data, id)?;
+    // On it, or picked for its next turn [D226].
     let on = |s: &String| {
-        core::fold(&core::session_dir(data, s), true)
-            .is_ok_and(|f| f.fold.accounts.get(a.name()) == Some(&id))
+        core::fold(&core::session_dir(data, s), true).is_ok_and(|f| {
+            let picked = f.fold.picked.as_ref().filter(|p| p.backend == a.name());
+            f.fold.accounts.get(a.name()) == Some(&id)
+                || picked.is_some_and(|p| p.account.as_ref() == Some(&id))
+        })
     };
     if check_only {
         let chats = core::ids(data).iter().filter(|s| on(s)).count();

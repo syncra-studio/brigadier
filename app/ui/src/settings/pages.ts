@@ -58,7 +58,7 @@ export const SETTINGS_PAGES: readonly SettingsPageEntry[] = [
     ? [{ id: "computerUse", label: "Computer Use", icon: Cursor, group: "Agents", component: ComputerUsePage, rows: Object.values(computerUseRows) } as const]
     : []),
   // iOS Simulators and Android emulators for agents, and their installs.
-  { id: "simulators", label: SIMULATOR_WORDS.title, icon: Phone, group: "Agents", component: SimulatorsPage, rows: [SIMULATOR_WORDS.helper, SIMULATOR_WORDS.xcode, SIMULATOR_WORDS.runtime, SIMULATOR_WORDS.androidSdk].map((label) => ({ label })) },
+  { id: "simulators", label: SIMULATOR_WORDS.title, icon: Phone, group: "Agents", component: SimulatorsPage, rows: [SIMULATOR_WORDS.helper, SIMULATOR_WORDS.xcode, SIMULATOR_WORDS.runtime, SIMULATOR_WORDS.androidSdk, SIMULATOR_WORDS.buildTools].map((label) => ({ label })) },
   { id: "browser", label: "Browser", icon: Globe, group: "Browser", component: BrowserPage, rows: Object.values(BROWSER_ROWS) },
   // Importing reads other browsers' profiles, each system's own way (crates/browser-data).
   { id: "browserImport", label: "Import Browser Data", icon: Download, group: "Browser", component: BrowserImportPage, rows: Object.values(BROWSER_IMPORT_ROWS) },

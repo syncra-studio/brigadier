@@ -9,7 +9,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { ChevronDown, ChevronRight, DotsHorizontal, Eye, EyeOff, Plus, Spinner } from "../icons";
 import type { useAgentSetup } from "../onboarding/agents";
 import type { Agent } from "../onboarding/api";
-import { type Account, type SwitchAgent, addAccount, closeSignIn, linkAccount, loadAccounts, readAccounts, removeAccount, renameAccount, signIn, signInRun, signedOut, startOn } from "./api";
+import { type Account, type SwitchAgent, addAccount, closeSignIn, linkAccount, loadAccounts, readAccounts, renameAccount, signIn, signInRun, startOn } from "./api";
 import { ROW_LINE, ROW_TITLE, SetupLine, hasEmail, maskEmails, planName, useFailed } from "./parts";
 import { LimitLine, TightestUsage, tightest } from "./usage";
 import { OWN_LOGIN, PROFILE_UNAVAILABLE } from "../../../shared/accounts";
@@ -63,7 +63,23 @@ export function AccountRows({
       void loadAccounts(agent.name);
     };
   }, [watching, online]);
+  // A sign-in still open once the page was left or the app restarted is picked up again, its line and Cancel back;
+  // an account never signed in (no email ever read) is a new one, which Cancel removes.
+  const closing = useRef<string | null>(null);
+  const open = signing ? undefined : list?.find((each) => each.sign_in && each.id !== closing.current);
+  useEffect(() => {
+    if (open) setSigning({ id: open.id, fresh: !open.check.email && open.check.signed_in !== true });
+  }, [open?.id]);
   const account = signing ? list?.find((each) => each.id === signing.id) : undefined;
+  // One closed elsewhere (the phone's Stop: a never signed-in account goes, another loses its run) lets go here too.
+  const listed = useRef<string | null>(null);
+  const ran = useRef<string | null>(null);
+  if (account) listed.current = account.id;
+  if (account?.sign_in) ran.current = account.id;
+  const gone = Boolean(signing && (account ? !account.sign_in && ran.current === signing.id : listed.current === signing.id));
+  useEffect(() => {
+    if (gone) setSigning(null);
+  }, [gone]);
   // Until the list has it, the sign-in just asked for.
   const run = signing && (account?.sign_in ?? { id: signInRun(agent.name, signing.id), action: "sign-in", running: true, code: null, signal: null, code_page: null, reason: null });
   // A sign-in that ended well closes by itself.
@@ -76,11 +92,13 @@ export function AccountRows({
   const finish = (ending: { id: string; fresh: boolean }) =>
     act(ending.id, async () => {
       setLeaving(ending.fresh ? ending.id : null);
+      closing.current = ending.id;
       setSigning(null);
       try {
+        // Rust takes a never signed-in one away as it closes [D218].
         await closeSignIn(agent.name, ending.id);
-        if (ending.fresh && (await signedOut(agent.name, ending.id))) await removeAccount(ending.id);
       } finally {
+        closing.current = null;
         setLeaving(null);
       }
     });
@@ -154,6 +172,7 @@ export function AccountRows({
           />
         ))
       )}
+      {accounts?.accounts?.note && <p className="px-4 py-2 text-sm text-quiet-foreground">{accounts.accounts.note}</p>}
       {signing && run ? (
         <SetupLine
           agent={agent}

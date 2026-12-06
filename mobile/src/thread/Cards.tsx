@@ -3,7 +3,7 @@
 import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { GlassView } from "expo-glass-effect";
 import { Pressable, ScrollView, type StyleProp, StyleSheet, Text, useWindowDimensions, View, type ViewStyle } from "react-native";
-import { APPROVAL_WORDS, moreWaiting, optionLook, type PendingApproval, type PendingQuestion, QUESTION_WORDS, WAITING_FOR_YOU } from "../../../app/shared/cards";
+import { APPROVAL_WORDS, type Given, moreWaiting, optionLook, type PendingApproval, type PendingQuestion, QUESTION_WORDS, WAITING_FOR_YOU } from "../../../app/shared/cards";
 import { signed } from "../act/act";
 import { answering, begin, forget, send, settle } from "../cards/answers";
 import { DialogButton } from "../Button";
@@ -233,7 +233,7 @@ function ApprovalCard({ approval, owner, error, onDismiss, step }: { approval: A
 
 // Where the user is on a question card, kept outside it so leaving the thread and coming back finds it as it was:
 // an answer per question (undefined still open, null skipped).
-type Kept = { at: number; answers: (string | null | undefined)[]; marked: number[]; typed: string };
+type Kept = { at: number; answers: (Given | undefined)[]; marked: number[]; typed: string };
 const kept = new Map<string, Kept>();
 const FRESH: Kept = { at: 0, answers: [], marked: [], typed: "" };
 /** How long a picked answer shows its dot before it goes, as the desktop's. */
@@ -262,7 +262,7 @@ function QuestionCard({ question, session, error, onDismiss }: { question: Pendi
   const item = items[at];
   if (!item) return null;
   const other = picked ?? item.field ?? null;
-  const go = (answers: (string | null | undefined)[]) => {
+  const go = (answers: (Given | undefined)[]) => {
     if (timer.current) return;
     // Kept until the Mac takes it: a refused round comes back as it was sent.
     keep({ ...state, answers });
@@ -270,7 +270,7 @@ function QuestionCard({ question, session, error, onDismiss }: { question: Pendi
       if (answering.get().get(session)?.get(question.id)?.error === undefined) kept.delete(key);
     });
   };
-  const answer = (given: string | null, picked = false) => {
+  const answer = (given: Given, picked = false) => {
     if (timer.current && !picked) return;
     const answers = items.map((_, i) => (i === at ? given : state.answers[i]));
     // On to the first one still open, or the round goes.
@@ -348,7 +348,8 @@ function QuestionCard({ question, session, error, onDismiss }: { question: Pendi
             <Action
               title={!ready && !question.held ? QUESTION_WORDS.skip : last ? QUESTION_WORDS.submit : QUESTION_WORDS.next}
               primary={ready}
-              onPress={() => (!question.held || ready) && answer(typed || (state.marked.length ? state.marked.map((m) => item.options[m]!.label).join(", ") : null))}
+              // A held card's (Rust's own) words go as a draft, never a bare answer: typed "Use A" is words, not Use A.
+              onPress={() => (!question.held || ready) && answer(typed ? (question.held ? { parts: [typed], attachmentIds: [] } : typed) : state.marked.length ? state.marked.map((m) => item.options[m]!.label).join(", ") : null)}
             />
           </FreeText>
         )}
@@ -369,8 +370,9 @@ function Shot({ shot, label }: { shot?: string | null; label: string }) {
 }
 
 /** A question gone back to shows its answer as given: its marks, or its own words (a picked single answer shows as words too, so Next keeps it). */
-function restored(item: PendingQuestion["items"][number], given: string | null): { marked: number[]; typed: string } {
+function restored(item: PendingQuestion["items"][number], given: Given): { marked: number[]; typed: string } {
   if (given === null) return { marked: [], typed: "" };
+  if (typeof given !== "string") return { marked: [], typed: given.parts.filter((part) => typeof part === "string").join("") };
   const labels = item.options.map((option) => option.label);
   const marks = item.multiSelect ? given.split(", ").map((label) => labels.indexOf(label)) : [];
   if (marks.length && marks.every((m) => m >= 0)) return { marked: marks, typed: "" };

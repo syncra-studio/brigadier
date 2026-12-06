@@ -41,10 +41,11 @@ pub(super) fn add(data: &Path, id: &str, dir: &Path, args: &[String]) -> io::Res
         if q.items.iter().any(|i| i.id == qid && i.handed.is_some()) {
             return Ok(true);
         }
-        let (mut at, mut sends) = (at, 0);
+        let (mut at, mut sends, mut retry_of) = (at, 0, flag(args, "--retry-of").map(String::from));
         // Sending an edited message puts it back, where it was: the edit is over.
         if let Some(e) = q.editing.take_if(|e| e.id == qid) {
             (at, sends) = (Some(e.place(q)), e.sends);
+            retry_of = retry_of.or(e.retry_of);
         // Its own try again after a lost reply: this very line ran under this id, so it isn't gone.
         } else if is_shell
             && crate::tabs::terminal::shell::ran(data, id, qid).as_ref() == Some(&text)
@@ -79,6 +80,7 @@ pub(super) fn add(data: &Path, id: &str, dir: &Path, args: &[String]) -> io::Res
             origin,
             to: to.clone(),
             sends,
+            retry_of,
             ..Item::default()
         };
         // The same id again (a retry) replaces it in place, under no command id it went under before.
@@ -86,6 +88,7 @@ pub(super) fn add(data: &Path, id: &str, dir: &Path, args: &[String]) -> io::Res
             Some(old) => {
                 *old = Item {
                     sends: old.sends.max(item.sends),
+                    retry_of: item.retry_of.clone().or(old.retry_of.take()),
                     ..item
                 }
             }
@@ -118,4 +121,53 @@ fn at_once(data: &Path, id: &str, q: &Queue) -> io::Result<bool> {
         && first.is_some_and(|i| i.error.is_none());
     let waits = q.items.iter().any(|i| i.shell.as_deref() == Some("wait"));
     Ok(f.turn.is_none() && q.running.is_empty() && !waits && !goes)
+}
+
+/// The message being edited goes back to its place, unchanged.
+pub(super) fn restore(q: &mut Queue) {
+    if let Some(e) = q.editing.take() {
+        let slot = e.place(q);
+        let at = brigadier_frames::log::now_ms();
+        let item = Item {
+            id: e.id,
+            text: e.text,
+            parts: e.parts,
+            at,
+            origin: e.origin,
+            to: e.to,
+            shell: e.shell,
+            sends: e.sends,
+            retry_of: e.retry_of,
+            ..Item::default()
+        };
+        q.items.insert(slot, item);
+    }
+}
+
+/// Edited message `qid` sent from the field under `cid` (`send --edited`): its held copy leaves, the claim kept in the
+/// same write, so that send's own retry goes on though nothing is held any more. False for one sent or deleted
+/// elsewhere meanwhile, which isn't sent again [D75 T2, D363].
+pub fn claim(data: &Path, id: &str, qid: &str, cid: &str) -> io::Result<bool> {
+    change(&core::session_dir(data, id), |q| {
+        super::step::mine(q, qid)?;
+        if q.claims.iter().any(|(q, c)| q == qid && c == cid) {
+            return Ok(true);
+        }
+        // Put back by another client into its agent's inbox meanwhile: taken in there first, it went.
+        if super::inbox::cancel(data, id, q, qid)? == Some(false) {
+            return Ok(false);
+        }
+        let held = q.editing.take_if(|e| e.id == qid).is_some();
+        let was = q.items.len();
+        // Never a `!` command's: an edited one goes as a command, not a send.
+        q.items.retain(|i| i.id != qid || i.shell.is_some());
+        if !held && q.items.len() == was {
+            return Ok(false);
+        }
+        q.claims.push((qid.into(), cid.into()));
+        // shortcut: only the last 8 are kept, so a 9th edited send before an older one's retry would lose that retry; a list per send if it's ever seen.
+        let over = q.claims.len().saturating_sub(8);
+        q.claims.drain(..over);
+        Ok(true)
+    })
 }

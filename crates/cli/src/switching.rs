@@ -5,7 +5,7 @@
 pub mod rebirth;
 pub mod reconnect;
 
-use crate::accounts::{STORE, accounts_of, agent, agents, check, load, save};
+use crate::accounts::{STORE, accounts_of, agent, agents, check, load, save, usable};
 use crate::owner;
 use brigadier_core::adapters::Adapter;
 use brigadier_core::switch::{self, Target};
@@ -56,6 +56,25 @@ pub(crate) fn label(data: &Path, v: &Value, a: &dyn Adapter, id: &str) -> String
         false => "another account".into(),
     });
     format!("{name} ({})", a.label())
+}
+
+/// `switch <session> [--account A] [--auto] [--agent B] [--retry]`; with `--look` it moves nothing
+/// and says which servers and connectors login A of agent B gains and loses, for the user's yes
+/// first [D225].
+pub fn cli(data: &Path, id: &str, args: &[String]) -> io::Result<Value> {
+    let (pick, agent) = (flag(args, "--account"), flag(args, "--agent"));
+    if crate::has(args, "--look") {
+        let (Some(a), Some(b)) = (pick, agent) else {
+            return Err(io::Error::other(
+                "usage: brigadier switch <session> --account A --agent B --look",
+            ));
+        };
+        return Ok(
+            json!({"ok": true, "connections": crate::mcp::connectors::changes(data, id, b, a)}),
+        );
+    }
+    let auto = crate::has(args, "--auto");
+    switch_session(data, id, pick, auto, agent, crate::has(args, "--retry"))
 }
 
 /// Switches a session at its limit [D51]: to the account the user picked (`--account`, "" for the
@@ -307,6 +326,10 @@ fn attempt(
         !auto || kind != "agents" || v["agents"] == true
     };
     let call = |req| owner::call(data, id, req);
+    // A fix turn its limit ended, reported already, isn't carried on: a message sent since goes
+    // next [D3026].
+    let fixed = (link.as_ref()).is_some_and(|l| crate::workers::fix_ended(l, &f));
+    let next = fixed.then(|| crate::queue::first(&spec.dir)).flatten();
     let mut target = Target {
         backend: to.name(),
         account: &account,
@@ -316,8 +339,17 @@ fn attempt(
         label: &to_label,
         from: &from,
         moved: moved.as_deref(),
+        next: next.as_deref(),
         ms,
+        connections: Value::Null,
     };
+    // The move then says which connections changed with it, an automatic one's only word of them,
+    // a picked one's after its yes; none changed, nothing [D225]. Read while still on the login it leaves.
+    let c = crate::mcp::connectors::changes(data, id, to.name(), &account);
+    let some = |k: &str| c[k].as_array().is_some_and(|l| !l.is_empty());
+    if some("gained") || some("lost") {
+        target.connections = c;
+    }
     let (_fence, again) = match fenced(data, &spec, id, &ping)? {
         Ok(fenced) => fenced,
         Err(changed) => return Ok(changed),
@@ -373,8 +405,8 @@ fn fenced(
 /// it runs under full. Asked again after its check, whose read is the newest.
 type Room<'a> = dyn FnMut(&dyn Adapter, &str, &str) -> bool + 'a;
 
-/// The next account of the same agent, in order, that isn't the current one, has room for
-/// `model`, and is signed in with a kind its home keeps apart (proposed).
+/// The next account of the same agent, in order, that isn't on the current one's login, has room
+/// for `model`, and is signed in with a kind its home keeps apart (proposed).
 fn pick_account(
     data: &Path,
     v: &Value,
@@ -384,14 +416,16 @@ fn pick_account(
     model: &str,
     room: &mut Room,
 ) -> Option<String> {
+    let same = |id: &str| crate::usage::same_login(&crate::usage::load(data), a.name(), id, cur);
     accounts_of(v, a.name())
         .into_iter()
         .map(|(id, _)| id)
         .filter(|id| id != cur)
         .find(|id| {
-            room(a, id, model) && {
+            // One last seen on the current login is asked first: it may be on another by now.
+            (same(id) || room(a, id, model)) && {
                 let c = check(a, data, id, cwd);
-                c["signed_in"] == true && c["kept_apart"] == true && room(a, id, model)
+                usable(&c) && !same(id) && room(a, id, model)
             }
         })
 }

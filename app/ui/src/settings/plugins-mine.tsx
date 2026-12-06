@@ -3,10 +3,9 @@ import { Fragment, type ReactNode, useState } from "react";
 import { Badge } from "../components/badge";
 import { Button } from "../components/button";
 import { cx } from "../components/cx";
-import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuTrigger } from "../components/menu";
 import { SettingsCard } from "../components/settings-card";
 import { Switch } from "../components/switch";
-import { ChevronDown, DotsHorizontal, Mcp, ToolsSkills } from "../icons";
+import { ChevronDown, Mcp, ToolsSkills } from "../icons";
 import { SettingsSection } from "./parts";
 import { maskEmails } from "../../../shared/accounts";
 import { chipOf, type Item, type Kind, PLUGINS_ROWS, type Plugins, STATUS, type Status } from "./plugins";
@@ -27,22 +26,21 @@ function lineOf(chip: string | null, text: ReactNode) {
   ));
 }
 
-/** The item's name, with its problem (Needs sign-in, Can't reach, ...) as a badge right after it [D737], and "via brigadier" when only the relay reaches it [D144]. */
+/** The item's name, with its problem (Needs sign-in, Can't reach, ...) as a badge right after it [D737]. */
 // A badge is 20px against the name's 18px line: -my-px keeps the row from moving when one appears [D153].
-function titleOf(name: string, status: Status | null, relay = false) {
+function titleOf(name: string, status: Status | null) {
   const problem = status && PROBLEM[status];
-  if (!problem && !relay) return name;
+  if (!problem) return name;
   return (
     <span className="flex min-w-0 items-center gap-1.5">
       <span className="truncate">{name}</span>
       {problem && <Badge variant={STATUS[status].variant} className="-my-px">{STATUS[status].label}</Badge>}
-      {relay && <Badge variant="secondary" className="-my-px font-normal">via brigadier</Badge>}
     </span>
   );
 }
 
-/** One item, as a row of Browse's [D734]: its mark, name (with its problem's badge [D737]) and line, its switch where Browse has +; it opens its page. A server's ⋯ keeps it to `brigadier mcp` [D62, D144]. */
-function PluginRow({ item, chip, onOpen, onSwitch, onRelay }: { item: Item; chip: string | null; onOpen: () => void; onSwitch: (on: boolean) => void; onRelay: (relay: boolean) => void }) {
+/** One item, as a row of Browse's [D734]: its mark, name (with its problem's badge [D737]) and line, its switch where Browse has +; it opens its page. */
+function PluginRow({ item, chip, onOpen, onSwitch }: { item: Item; chip: string | null; onOpen: () => void; onSwitch: (on: boolean) => void }) {
   const [open, setOpen] = useState(false);
   const connections = item.connections ?? [];
   const text = connections.length
@@ -51,7 +49,7 @@ function PluginRow({ item, chip, onOpen, onSwitch, onRelay }: { item: Item; chip
   const status = item.on ? item.status : null;
   return (
     <div data-slot="plugin-row" data-key={item.key} data-off={!item.on || undefined}>
-      <Pick dim={!item.on} mark={<PluginMark item={{ ...item, logo: item.catalog }} />} name={titleOf(item.name, status, item.kind === "server" && item.relay)}
+      <Pick dim={!item.on} mark={<PluginMark item={{ ...item, logo: item.catalog }} />} name={titleOf(item.name, status)}
         line={lineOf(chip, text)} onOpen={onOpen}
         end={<span className="flex items-center gap-2">
           {connections.length > 0 && (
@@ -59,16 +57,6 @@ function PluginRow({ item, chip, onOpen, onSwitch, onRelay }: { item: Item; chip
               aria-expanded={open} onClick={() => setOpen(!open)}>
               <ChevronDown aria-hidden className={cx(open && "rotate-180")} />
             </Button>
-          )}
-          {item.kind === "server" && (
-            <DropdownMenu modal={false}>
-              <DropdownMenuTrigger render={<Button variant="ghost" size="icon-xs" aria-label={`${item.name} options`} className="text-muted-foreground data-popup-open:bg-fill" />}>
-                <DotsHorizontal aria-hidden />
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" data-slot="plugin-row-menu">
-                <DropdownMenuCheckboxItem checked={item.relay ?? false} onCheckedChange={onRelay}>Only through brigadier</DropdownMenuCheckboxItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
           )}
           <Switch aria-label={item.name} checked={item.on} onCheckedChange={onSwitch} />
         </span>}
@@ -133,7 +121,6 @@ export function MyTab({
   kind,
   onOpen,
   onSwitch,
-  onRelay,
   onBrowse,
   onAdd,
 }: {
@@ -141,7 +128,6 @@ export function MyTab({
   kind: Kind;
   onOpen: (key: string) => void;
   onSwitch: (key: string, on: boolean) => void;
-  onRelay: (key: string, relay: boolean) => void;
   onBrowse: () => void;
   onAdd: () => void;
 }) {
@@ -161,7 +147,7 @@ export function MyTab({
         {items
           .filter((each) => !(each.with ?? each.set))
           .map((each) => (
-            <PluginRow key={each.key} item={each} chip={chipOf(value, each)} onOpen={() => onOpen(each.key)} onSwitch={(on) => onSwitch(each.key, on)} onRelay={(relay) => onRelay(each.key, relay)} />
+            <PluginRow key={each.key} item={each} chip={chipOf(value, each)} onOpen={() => onOpen(each.key)} onSwitch={(on) => onSwitch(each.key, on)} />
           ))}
       </PickGrid>
     </SettingsSection>

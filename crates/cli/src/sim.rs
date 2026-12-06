@@ -14,6 +14,7 @@ mod emulator;
 mod fetch;
 mod helper;
 mod holder;
+mod jdk;
 mod layout;
 pub mod live;
 #[cfg(target_os = "linux")]

@@ -105,10 +105,11 @@ pub(super) fn note(
     let r =
         tab::send(data, &wid, &json!({"all": note, "keep": true})).map_err(|e| e.to_string())?;
     if r["ok"] != true {
-        return Err(r["message"]
-            .as_str()
-            .unwrap_or("The note wasn't sent.")
-            .into());
+        let why = r["message"].as_str().unwrap_or("The note wasn't sent.");
+        return Err(match r["error"] == "ended" {
+            true => format!("{why} Take the user's words as a request to you."),
+            false => why.into(),
+        });
     }
     // On a pick, the note is a fix on what's built, not a new round [mockup-rebuild D57].
     let then = match state(data, &wid).and_then(|m| m.pick) {
@@ -121,6 +122,86 @@ pub(super) fn note(
     Ok(json!({"ok": true, "text": format!(
         "The note went to mockup worker {wid}: {then}. Don't build it yourself."
     )}))
+}
+
+/// The lead's card on round `on` (`<wid>-<round>`): its Use is the tab's; `typed`, the field's
+/// words as its agent reads them, go as notes on the whole round. One card, on two screens, takes
+/// only its first answer: checked and taken under one lock.
+pub(super) fn from_card(
+    data: &Path,
+    lead: &str,
+    on: &str,
+    choice: &str,
+    typed: Option<&str>,
+) -> std::io::Result<Value> {
+    let (wid, at) = on.rsplit_once('-').ok_or_else(tab::none)?;
+    // A round asked again: `<round>_<n>`.
+    let round = at.split('_').next().unwrap_or(at);
+    let card = format!("{}{on}", super::PICK);
+    let Some(link) = workers::link(data, wid) else {
+        super::settle(data, lead, &card, "Deleted")?;
+        return Ok(json!({"ok": false, "error": "gone", "message": "This mockup was deleted."}));
+    };
+    if link.parent != lead {
+        return Err(tab::none());
+    }
+    let _one = super::WRITING.lock().unwrap();
+    let taken = state(data, wid).and_then(|m| m.cards.into_iter().find(|c| c.id == card));
+    if let Some(how) = taken.and_then(|c| c.answered) {
+        // Its screen shows what took it; the refusal stands either way.
+        let _ = super::settle(data, lead, &card, &how);
+        return Ok(json!({"ok": false, "error": "answered",
+            "message": format!("This card was already answered: {how}.")}));
+    }
+    let letter = choice
+        .strip_prefix("Use ")
+        .filter(|l| super::LETTERS.contains(l));
+    let Some(letter) = letter.filter(|_| typed.is_none()) else {
+        let told = typed.unwrap_or(choice).trim();
+        return said(data, lead, wid, round, choice.trim(), told);
+    };
+    let r = tab::pick_held(
+        data,
+        wid,
+        letter,
+        &json!({"round": round.parse::<u64>().unwrap_or(0)}),
+    )?;
+    // Picked in the tab already: the card only stops asking.
+    if r["error"] == "picked" {
+        super::settle(data, lead, &card, choice)?;
+    }
+    Ok(r)
+}
+
+/// The words typed on round `round`'s card in the lead's chat: notes on every variant, sent as the
+/// tab's Send does, so the next round is drawn from them; the card shows them (`words`), the worker
+/// reads them as its agent does (`told`, with any image's path), and the lead hears them as it hears
+/// a pick. WRITING held.
+pub(super) fn said(
+    data: &Path,
+    lead: &str,
+    wid: &str,
+    round: &str,
+    words: &str,
+    told: &str,
+) -> std::io::Result<Value> {
+    if words.is_empty() {
+        return Ok(
+            json!({"ok": false, "error": "invalid", "message": "Pick one of the card's answers."}),
+        );
+    }
+    let round = round.parse::<u64>().unwrap_or(0);
+    let notes = json!({"all": told, "keep": true, "said": words, "round": round});
+    let r = tab::send_held(data, wid, &notes)?;
+    if r["ok"] == true {
+        let title = state(data, wid).map(|m| m.title).unwrap_or_default();
+        let next = &r["round"];
+        let text = format!(
+            "[mockup] The user answered round {round} of the mockup {title} in their own words: \"{words}\". They went to its mockup worker as notes on every variant, and it draws round {next} from them. Don't build it or message the worker: answer anything they ask, else end your turn with one line saying round {next} is being drawn from their words."
+        );
+        crate::control::tell(data, lead, &crate::control::new_cid(), &text, true);
+    }
+    Ok(r)
 }
 
 /// A report's reply names what's left of the round, so the worker draws the card's count, not one

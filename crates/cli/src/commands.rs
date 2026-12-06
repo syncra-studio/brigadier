@@ -5,24 +5,16 @@
 //! shows a listed one's file in Finder.
 
 use super::{HOME_DRAFT, arg, flag};
-use brigadier_core::{self as core, adapters, check_id, projects};
+use brigadier_core::message::kept;
+use brigadier_core::{self as core, adapters, projects};
 use serde_json::{Value, json};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-fn kept(data: &Path, backend: &str, project: Option<&str>) -> Option<PathBuf> {
-    let project = project.filter(|p| check_id(p).is_ok())?;
-    check_id(backend).ok()?;
-    Some(
-        data.join("commands")
-            .join(backend)
-            .join(format!("{project}.json")),
-    )
-}
-
 pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
     let owner = arg(args, 1)?;
+    let (mut picked, mut login_picked) = (false, false);
     let (backend, project, listed, run, keep) = if owner == HOME_DRAFT {
         let backend = flag(args, "--backend").unwrap_or_default().to_string();
         (
@@ -35,13 +27,22 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
     } else {
         let spec = core::load(data, owner)?;
         let f = core::fold(&spec.dir, true)?;
-        // The agent the session runs on now, after any switch; the spec's before the first turn.
-        let backend = match f.fold.backend.as_str() {
-            "" => spec.backend.clone(),
-            b => b.to_string(),
-        };
-        let run = core::as_run(&spec, &f.fold, &backend, None);
-        let mut listed = f.fold.commands.get(&backend).cloned();
+        // The agent its next turn goes to: one picked, else the one it runs on now [D90, D210].
+        let backend = core::rebirth::next(&spec, &f.fold).to_string();
+        // Another login picked: its own home's commands, not the running login's list [D226].
+        let login = (f.fold.picked.as_ref())
+            .filter(|p| p.backend == backend)
+            .and_then(|p| p.account.as_deref());
+        let run = core::as_run(&spec, &f.fold, &backend, login);
+        let mut listed = f
+            .fold
+            .commands
+            .get(&backend)
+            .cloned()
+            .filter(|_| login.is_none());
+        // A picked agent isn't running yet: this list isn't the one kept for the project.
+        login_picked = login.is_some();
+        picked = backend != core::rebirth::backend(&spec, &f.fold) || login_picked;
         if let (Some(list), Some(a)) = (
             listed.as_mut().and_then(Value::as_array_mut),
             adapters::get(&backend),
@@ -51,9 +52,16 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
         // An empty list reads the kept one, and only a lead's is kept for the project: a worker's
         // would wipe what Home shows [D60].
         let listed = listed.filter(|l| l.as_array().is_some_and(|l| !l.is_empty()));
-        (backend, spec.project, listed, Some(run), !spec.naked)
+        (
+            backend,
+            spec.project,
+            listed,
+            Some(run),
+            !spec.naked && !picked,
+        )
     };
-    let at = kept(data, &backend, project.as_deref());
+    // The project's kept list is the running login's: another login picked reads its own [D226].
+    let at = kept(data, &backend, project.as_deref()).filter(|_| !login_picked);
     let mut commands = match (listed, &at) {
         (Some(list), Some(at)) if keep => {
             // shortcut: written as it's asked for; a list no composer asks for stays stale until one does.
@@ -83,6 +91,10 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
                 json!(fixed.unwrap_or_default())
             }),
     };
+    // Nor is it running yet: its instant ones (compact) have no conversation to act on [D210].
+    if let Some(l) = commands.as_array_mut().filter(|_| picked) {
+        l.retain(|c| c["instant"] != true);
+    }
     // The user's skills removed or not on for the project, whichever agent lists them; Brigadier's
     // own controls, whose CLI text never goes; servers, which are `/mcp`'s, not rows [D54].
     let hidden = core::library::hidden(data, project.as_deref());
@@ -209,7 +221,8 @@ pub(crate) fn others_own(
         .or(picked.map(|p| p.backend.as_str()))
         .or(Some(f.fold.backend.as_str()).filter(|b| !b.is_empty()))
         .unwrap_or(&spec.backend);
-    let run = core::as_run(spec, &f.fold, me, None);
+    let login = (picked.filter(|p| p.backend == me)).and_then(|p| p.account.as_deref());
+    let run = core::as_run(spec, &f.fold, me, login);
     let cwd = PathBuf::from(&run.cwd);
     // By its name or an alias (Claude's `/review` is its `/code-review`).
     let named = |c: &Value| {
@@ -224,9 +237,16 @@ pub(crate) fn others_own(
         .commands
         .get(me)
         .and_then(Value::as_array)
-        .filter(|l| !l.is_empty())
+        .filter(|l| !l.is_empty() && login.is_none())
         .cloned())
-    .or_else(|| adapters::get(me).map(|a| listed(data, a, project, Some(&cwd), Some(&run))));
+    .or_else(|| {
+        // A picked login's own home, past the running login's and the project's kept lists [D226].
+        let a = adapters::get(me)?;
+        Some(match login {
+            Some(_) => a.fixed_commands(Some(&cwd), Some(&run)),
+            None => listed(data, a, project, Some(&cwd), Some(&run)),
+        })
+    });
     // The library's skills on for the project are the chat's own too, listed by its CLI or not yet.
     let library = core::library::on_for(data, project);
     if mine.is_none_or(|l| has(&l))

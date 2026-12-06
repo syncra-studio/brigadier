@@ -114,6 +114,14 @@ pub fn window(spec: &Spec, b: &str, model: &str) -> Option<u64> {
     models.iter().find(|m| m["id"] == model)?["window"].as_u64()
 }
 
+/// The agent its next turn goes to: the one picked, while no turn runs; else the session's [D90].
+pub fn next<'a>(spec: &'a Spec, f: &'a Fold) -> &'a str {
+    match f.picked.as_ref().filter(|_| f.turn.is_none()) {
+        Some(p) => &p.backend,
+        None => backend(spec, f),
+    }
+}
+
 /// The backend the session runs on now.
 pub fn backend<'a>(spec: &'a Spec, f: &'a Fold) -> &'a str {
     match f.backend.as_str() {
@@ -254,7 +262,7 @@ pub fn due(spec: &Spec, f: &Fold) -> Option<&'static str> {
     let other = f
         .picked
         .as_ref()
-        .is_some_and(|p| p.backend != backend(spec, f));
+        .is_some_and(|p| p.backend != backend(spec, f) || p.account.is_some());
     if (other || done && renews(spec, f) && !busy(f))
         && last["origin"] != "summary"
         && crate::summary::runs(f, last)

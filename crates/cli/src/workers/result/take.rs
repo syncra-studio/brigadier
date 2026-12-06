@@ -55,7 +55,11 @@ fn take_if(data: &Path, me: &str, wid: &str, pick: impl Fn(&Res) -> bool) -> Opt
         }
     }
     took.push(res);
-    for r in &took {
+    // A connector's helper is the caller's tool row, never a worker's result row [D215].
+    for r in took
+        .iter()
+        .filter(|r| !crate::workers::skill::helper_of(data, me, &r.wid))
+    {
         let note = json!({"event": "worker", "phase": "result", "result": said(data, me, r), "took": true});
         let _ = owner::call(data, me, json!({"op": "note", "data": note}));
     }
@@ -132,8 +136,15 @@ pub(super) fn said(data: &Path, pid: &str, r: &Res) -> String {
             && !super::gone(data, &r.wid)
     };
     // One its host's death ended has nothing left to wait on.
-    let more =
-        r.how != "asks" && r.end != u64::MAX && link(data, &r.wid).is_some_and(|l| !l.paused);
+    let l = link(data, &r.wid);
+    let more = r.how != "asks" && r.end != u64::MAX && l.as_ref().is_some_and(|l| !l.paused);
+    // Brigadier cut it, not its work, as its row says: its own record, of this very run (#929).
+    let cut = l.is_some_and(|l| l.last["cut"] == true && l.last["at"] == r.at);
+    let how = if r.how == "failed" && cut {
+        "cut"
+    } else {
+        &r.how
+    };
     let tail = match more {
         true if !crate::workers::over_but(data, pid, &r.wid, &r.id) => ":open",
         true if wakes() => ":wakes",
@@ -143,7 +154,7 @@ pub(super) fn said(data: &Path, pid: &str, r: &Res) -> String {
         "" => String::new(),
         m => format!(":{m}"),
     };
-    format!("{}:{}{merge}{tail}", r.how, r.wid)
+    format!("{how}:{}{merge}{tail}", r.wid)
 }
 
 /// The hop a result carries, by its command id in the parent.
@@ -165,6 +176,42 @@ pub fn reported<'a>(l: &'a Link, f: &'a Fold) -> Vec<String> {
         t.clone()
     };
     l.report.iter().map(on).collect()
+}
+
+/// The turn of `wid` its usage limit cut with no result written: a routed worker's limit isn't its
+/// end, so none was; a reviewer's and a fix turn's were [D2041, D3026]. A wake's is the turn it
+/// carried on. None at no limit.
+pub fn cut_short(data: &Path, wid: &str, f: &Fold) -> Option<String> {
+    let l = link(data, wid)?;
+    let last = f.last.as_ref().filter(|_| f.limit.is_some())?;
+    let turn = last[if last["origin"] == "agent" {
+        "of"
+    } else {
+        "id"
+    }]
+    .as_str()?;
+    (!path_of(data, &l.parent, wid, turn).exists()).then(|| turn.to_string())
+}
+
+/// The message `cid` goes after `turn`'s limit reset, to finish it too: its own turn reports for
+/// both, one result, as a rebirth's fresh turn reports for the one it cut. Moved before it's sent,
+/// as a rebirth's is, so the message never goes with the report left behind.
+pub fn carry_cut(data: &Path, wid: &str, f: &Fold, turn: &str, cid: &str) -> std::io::Result<()> {
+    let Some(mut l) = link(data, wid) else {
+        return Ok(());
+    };
+    let now = reported(&l, f);
+    if !now.iter().any(|n| n == turn) {
+        return Ok(());
+    }
+    l.report = (l.report.iter().zip(&now))
+        .filter(|(_, n)| *n != turn)
+        .map(|(r, _)| r.clone())
+        .collect();
+    if !l.report.iter().any(|r| r == cid) {
+        l.report.push(cid.into());
+    }
+    write_json(&core::session_dir(data, wid).join("worker.json"), &l)
 }
 
 /// Whether a turn `wid` reports is still on its way or running, or ended with its result held

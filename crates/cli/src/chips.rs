@@ -133,6 +133,20 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
     let ids = || args.iter().skip(3).map(String::as_str);
     match args.get(2).map(String::as_str) {
         None => {
+            // An edited message sent from the field went under a new command id (`queue::claim`): its chips go with it.
+            let claims = queue::row(&dir)["claims"].clone();
+            for (msg, into) in state.chips.iter_mut().filter_map(|k| k.taken.as_mut()) {
+                let claim = claims
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .find(|c| c[0] == msg.as_str());
+                if into.as_str() == id
+                    && let Some(cid) = claim.and_then(|c| c[1].as_str())
+                {
+                    *msg = cid.into();
+                }
+            }
             // Its message still on its way, or its give-back still to bring it back: its own.
             let held = crate::attach::book::holding(&dir);
             state.chips.retain_mut(|kept| match &kept.taken {

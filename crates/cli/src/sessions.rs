@@ -18,6 +18,7 @@ use std::path::Path;
 mod audit;
 pub(crate) mod freed;
 mod jobs;
+mod removal;
 pub(crate) mod servers;
 pub(crate) use jobs::{end as end_jobs, quit};
 
@@ -199,8 +200,9 @@ fn unarchived(dir: &Path) -> bool {
 }
 
 /// One session's archive, its first half: what a rewind or Replace all cut short settles first,
-/// its host stops, then core marks it archived; `freed::finish` does the rest off the caller's
-/// way [D32]. `with`: a chat's worker going with it.
+/// then core marks it archived, all it waits for. `freed::finish` does the rest off the caller's
+/// way after Undo's grace: the night ends, its host stops, its work is kept and folder freed, its
+/// tab groups go [D32]. `with`: a chat's worker going with it.
 fn archive(
     data: &Path,
     id: &str,
@@ -209,21 +211,12 @@ fn archive(
     named: Option<Vec<String>>,
     guard: Guard,
 ) -> io::Result<()> {
-    crate::overnight::archived(data, id)?;
     let _family = workers::family_lock(data, id)?;
     freed::name(data, id, named)?;
     crate::agent::new::settle(data, id)?;
-    // Before its stop: one refused leaves its agent and terminals as they were.
     crate::rewind::settled(data, spec)
         .and_then(|()| core::git::recover::settled(data, id))
-        .and_then(|()| session::begin_archive(spec, with, guard, || stop(data, id, "archive")))?;
-    // Its tab groups go, its own and a worker's in its parent's row: the tabs stay the user's [D901 D909].
-    let parent = crate::workers::link(data, id).map(|l| l.parent);
-    for owner in [Some(id.to_string()), parent].into_iter().flatten() {
-        let args = ["tabs", &owner, "ungroup", id].map(String::from);
-        crate::tabs::run(data, &args)?;
-    }
-    Ok(())
+        .and_then(|()| session::begin_archive(spec, with, guard))
 }
 
 /// Nothing is ended before its host is reached or proven gone, so one that runs but can't be
@@ -268,8 +261,13 @@ fn delete_one(data: &Path, id: &str, drop: &Chosen, by: &str) -> io::Result<Valu
             "a note of this session waits for its chat to stop before it moves to the project; try again then",
         ));
     }
-    stop(data, id, by)?;
-    let f = core::fold(&spec.dir, false)?;
+    // Marked first: its row goes at once, and a crash during the stop goes on at the next start.
+    // Nothing went if its stop or its log fails, a resumed one's too: the row comes back to retry.
+    session::begin_delete(&spec.dir, drop)?;
+    let f = match stop(data, id, by).and_then(|()| core::fold(&spec.dir, false)) {
+        Ok(f) => f,
+        Err(e) => return session::unbegin_delete(&spec.dir).and(Err(e)),
+    };
     crate::attach::sweep_home(data);
     let lead = crate::workers::link(data, id).map(|l| l.parent);
     let reply = session::delete(&spec, &f.fold, drop);
@@ -303,11 +301,18 @@ pub(crate) fn working(data: &Path, id: &str, all: &[procs::Proc]) -> bool {
     })
 }
 
-/// Bytes a folder takes on disk, its links not followed.
-fn size(path: &Path) -> u64 {
+/// How long Remove project's preview counts its worktrees' bytes: past it, the count so far stands,
+/// said as "over", so the dialog opens at once on a big repository.
+const SIZE_FOR: std::time::Duration = std::time::Duration::from_millis(300);
+
+/// Bytes a folder takes on disk, its links not followed, and whether `by` cut the count short.
+fn size(path: &Path, by: std::time::Instant) -> (u64, bool) {
     let mut stack = vec![path.to_path_buf()];
     let mut total = 0;
     while let Some(next) = stack.pop() {
+        if std::time::Instant::now() > by {
+            return (total, true);
+        }
         let Ok(meta) = fs::symlink_metadata(&next) else {
             continue;
         };
@@ -322,7 +327,7 @@ fn size(path: &Path) -> u64 {
             );
         }
     }
-    total
+    (total, false)
 }
 
 /// `projects remove <id> [--check]` (PROPOSED flag and replies) [D172, D179, D181]. `--check` is
@@ -346,6 +351,7 @@ pub fn remove_project(data: &Path, args: &[String]) -> io::Result<Value> {
         // Each read is a few git processes: run side by side (16 at a time), the preview takes about
         // one session's time instead of their sum, so the dialog can open with it [D463].
         let all = &all;
+        let by = std::time::Instant::now() + SIZE_FOR;
         let (facts, lost) = std::thread::scope(|t| {
             let lost = t.spawn(|| core::worktrees::lost::losses(data, &ids, true));
             let mut facts = vec![];
@@ -357,7 +363,7 @@ pub fn remove_project(data: &Path, args: &[String]) -> io::Result<Value> {
                             // A folder chat's claimed copies are all in its own folder [D494].
                             let has = core::worktrees::present(&dir)
                                 || !core::folder::claims(&dir).is_empty();
-                            let bytes = has.then(|| size(&core::worktrees::path(data, s)));
+                            let bytes = has.then(|| size(&core::worktrees::path(data, s), by));
                             let unlanded = core::worktrees::unlanded(&dir)?;
                             let merged =
                                 unlanded.is_none() && core::worktrees::branch(&dir)?.is_some();
@@ -369,13 +375,14 @@ pub fn remove_project(data: &Path, args: &[String]) -> io::Result<Value> {
             }
             (facts, lost.join().expect("check thread"))
         });
-        let (mut worktrees, mut bytes, mut merged, mut branches, mut working) =
-            (0, 0, 0, vec![], vec![]);
+        let (mut worktrees, mut bytes, mut over, mut merged, mut branches, mut working) =
+            (0, 0, false, 0, vec![], vec![]);
         for (s, fact) in ids.iter().zip(facts) {
             let (size, unlanded, landed, busy) = fact?;
-            if let Some(size) = size {
+            if let Some((size, cut)) = size {
                 worktrees += 1;
                 bytes += size;
+                over |= cut;
             }
             if let Some(branch) = unlanded {
                 branches.push(json!({"id": s, "branch": branch}));
@@ -392,7 +399,7 @@ pub fn remove_project(data: &Path, args: &[String]) -> io::Result<Value> {
             .count();
         return Ok(
             json!({"ok": true, "sessions": ids, "working": working, "notes": count,
-            "worktrees": worktrees, "bytes": bytes, "merged": merged, "branches": branches,
+            "worktrees": worktrees, "bytes": bytes, "over": over, "merged": merged, "branches": branches,
             "removing": project.removing, "lost": lost}),
         );
     }
@@ -402,87 +409,9 @@ pub fn remove_project(data: &Path, args: &[String]) -> io::Result<Value> {
             .and_then(|spec| crate::rewind::settled(data, &spec))
             .map_err(|e| io::Error::other(format!("{s}: {e}")))?;
     }
-    // New work in it is refused from here on; busy is checked again under that [D172].
+    // Held through the work, so the daemon's start never resumes this one while it runs.
+    let _live = removal::live(data, id, true)?;
+    // New work in it is refused from here on; `removal` checks busy again under that [D172].
     projects::set_removing(data, id, true)?;
-    let all = procs::all();
-    let working = ids.iter().filter(|s| busy(data, s, &all)).count() + chats_busy(&all).len();
-    if working > 0 {
-        projects::set_removing(data, id, false)?;
-        return Err(io::Error::other(format!(
-            "{working} of its sessions {} working. Stop {} or let {} finish first.",
-            if working == 1 { "is" } else { "are" },
-            if working == 1 { "it" } else { "them" },
-            if working == 1 { "it" } else { "them" },
-        )));
-    }
-    // Each delete stops a host and commits and takes away a worktree, a few hundred ms: run side by
-    // side, 16 at a time, as --check's reads [D463]. Sessions that share a folder or claim one hand
-    // it on between them [D1080], so those go one by one once the rest are done.
-    let alone = |s: &String| {
-        core::load(data, s).is_ok_and(|spec| {
-            Path::new(&spec.cwd) == core::worktrees::path(data, s)
-                && core::share::others(data, &spec).is_empty()
-                && core::folder::claims(&spec.dir).is_empty()
-        })
-    };
-    let (apart, after): (Vec<&String>, Vec<&String>) = ids.iter().partition(|s| alone(s));
-    let one = |s: &String| delete(data, s, &Chosen::All(false), "remove");
-    let mut done = vec![];
-    std::thread::scope(|t| {
-        for chunk in apart.chunks(16) {
-            let each: Vec<_> = (chunk.iter())
-                .map(|&s| (s, t.spawn(move || one(s))))
-                .collect();
-            done.extend(
-                each.into_iter()
-                    .map(|(s, h)| (s, h.join().expect("remove thread"))),
-            );
-        }
-    });
-    done.extend(after.into_iter().map(|s| (s, one(s))));
-    let (mut kept, mut left) = (vec![], vec![]);
-    for (s, reply) in done {
-        match reply {
-            Ok(reply) => {
-                kept.extend(
-                    reply["kept_branches"]
-                        .as_array()
-                        .into_iter()
-                        .flatten()
-                        .cloned(),
-                );
-                left.extend(reply["left"].as_array().into_iter().flatten().cloned());
-            }
-            // Nothing recorded yet, so nothing retries on its own.
-            Err(e) => left.push(format!("{s}: {e}. Run Remove again.").into()),
-        }
-    }
-    if left.is_empty()
-        && let Err(e) = crate::attach::note::drop_chats(data, &notes)
-    {
-        left.push(format!("a note's chat: {e}. Run Remove again.").into());
-    }
-    if left.is_empty() {
-        // The CLIs' own trust entries go back first; a failed one keeps its record and the
-        // project, so Remove again retries it [D35, D166].
-        match core::trust::restore(data, id).and_then(|()| projects::remove(data, id)) {
-            Ok(()) => {
-                // Each adapter's own empty per-project folders (Claude's memory, its project
-                // folder), by the main checkout's path, not any session's worktree [D212].
-                let spec = core::Spec {
-                    cwd: project.folder.clone(),
-                    ..Default::default()
-                };
-                for a in core::adapters::all() {
-                    for dir in a.shared(&spec) {
-                        let _ = fs::remove_dir(&dir);
-                    }
-                }
-                return Ok(json!({"ok": true, "repo": project.folder, "kept_branches": kept}));
-            }
-            Err(e) => left.push(e.to_string().into()),
-        }
-    }
-    projects::set_removing(data, id, false)?;
-    Ok(json!({"ok": false, "repo": project.folder, "kept_branches": kept, "left": left}))
+    removal::removal(data, &project, &ids)
 }

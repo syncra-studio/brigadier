@@ -170,8 +170,13 @@ pub fn built(data: &Path, spec: &Spec) -> io::Result<Vec<PathBuf>> {
 }
 
 /// A reviewer's worktree starts with its author's build output on one source snapshot
-/// (`lost::reuse_built`), under the author's lock, so its unbuild waits for the copy.
+/// (`lost::reuse_built`), under the author's lock, so its unbuild waits for the copy; and the
+/// reviewer's, so a delete of it waits too and the copy goes into none it took [D30].
 pub fn reuse_built(data: &Path, from: &Spec, to: &Spec) -> io::Result<usize> {
+    let _mine = worktrees::lock(&to.dir)?;
+    if !to.dir.join("session.json").exists() {
+        return Ok(0);
+    }
     let _held = worktrees::lock(&from.dir)?;
     lost::reuse_built(&from.dir, &to.dir, &picks(data, to))
 }

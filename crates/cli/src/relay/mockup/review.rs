@@ -59,7 +59,9 @@ pub(crate) fn mirror(data: &Path, wid: &str, l: &workers::Link) {
 /// on the user, asking them, or asking its parent who asks them, that review says so. An ask its
 /// parent's agent answers itself is no wait of the user's.
 pub(crate) fn asking(data: &Path, rid: &str, row: &Value) {
-    let Some(l) = workers::link(data, rid).filter(|l| l.review["of"].is_string()) else {
+    // A discovery reviewer whose verifier started leaves the line to it, its review's live stage.
+    let live = |l: &workers::Link| l.review["of"].is_string() && !l.review["verify"].is_string();
+    let Some(l) = workers::link(data, rid).filter(live) else {
         return;
     };
     let of = l.review["of"].as_str().unwrap_or("");
@@ -74,11 +76,18 @@ pub(crate) fn asking(data: &Path, rid: &str, row: &Value) {
     let Some(mut m) = state(data, of) else {
         return;
     };
-    let mine = |r: &&mut Review| r.by.as_deref() == Some(rid) && r.state == "reviewing";
+    let by = reviewer(&l, rid);
+    let mine = |r: &&mut Review| r.by.as_deref() == Some(by) && r.state == "reviewing";
     if let Some(r) = m.review.as_mut().filter(mine).filter(|r| r.waits != waits) {
         r.waits = waits;
         let _ = save(data, &mut m);
     }
+}
+
+/// The reviewer the record names for worker `wid` (its link `l`): itself, or for a fresh verifier,
+/// the discovery reviewer whose candidates it checks, as the record keeps that one's id [D38].
+fn reviewer<'a>(l: &'a workers::Link, wid: &'a str) -> &'a str {
+    l.review["found"].as_str().unwrap_or(wid)
 }
 
 /// Reviewer `by`'s model as its chip names it: the routing row's name, else the model's.
@@ -196,9 +205,10 @@ pub(crate) fn brief_line(data: &Path, of: &str) -> String {
 /// `tabs <owner> drive <tab> <url> <driver>`: a mockup reviewer's tab is its Review sub-tab's page.
 pub(crate) fn drove(data: &Path, args: &[String]) {
     let [tab, url, driver] = [0, 1, 2].map(|i| args.get(i).map_or("", String::as_str));
-    let Some(of) =
-        workers::link(data, driver).and_then(|r| r.review["of"].as_str().map(String::from))
-    else {
+    let Some((of, by)) = workers::link(data, driver).and_then(|r| {
+        let of = r.review["of"].as_str()?.to_string();
+        Some((of, reviewer(&r, driver).to_string()))
+    }) else {
         return;
     };
     if core::check_id(tab).is_err() || !web(url) {
@@ -213,7 +223,9 @@ pub(crate) fn drove(data: &Path, args: &[String]) {
     let Some(mut m) = state(data, &of) else {
         return;
     };
-    let mine = |r: &&mut Review| r.by.as_deref() == Some(driver) && r.page != page;
+    // Only while it runs: a finished reviewer's later page is its own, not the review's.
+    let mine =
+        |r: &&mut Review| r.by.as_deref() == Some(by.as_str()) && r.running() && r.page != page;
     if let Some(r) = m.review.as_mut().filter(mine) {
         r.page = page;
         let _ = save(data, &mut m);

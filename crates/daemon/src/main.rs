@@ -99,6 +99,8 @@ struct State {
     rows: BTreeMap<String, Value>,
     projects: BTreeMap<String, Value>,
     lid: Value,
+    /// When the accounts as kept last changed (`usage::stamp`).
+    usage: u64,
     subs: HashMap<u64, Sub>,
 }
 
@@ -318,13 +320,14 @@ fn main() -> io::Result<()> {
         brigadier::sweep_warm(&data);
         brigadier::rewind::ends(&data, &index.rows, &mut finished);
         brigadier::archives(&data, &index.rows);
-        brigadier::queue::drain(&data, &index.rows);
+        brigadier::queue::drain(&data, &index.rows, switch::going);
         brigadier::control::repeats(&data, &index.rows);
         brigadier::cards::left_up(&data, &index.rows);
         brigadier::control::hush(&data, &index.rows);
         brigadier::control::unchecked(&data, &index.rows);
         brigadier::workers::pass(&data, &index.rows, &index.looked);
         brigadier::usage::pass(&data, &index.rows);
+        brigadier::usage::keep(&data, &index.rows);
         brigadier::peers::pass(&data, &index.rows);
         brigadier::signin::pass(&data);
         brigadier::overnight::pass(&data, &index.rows);

@@ -180,12 +180,15 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
       takeBack(run, id, { cid: msg, ...sub.draft, chips: sent, error: failure(reply) });
     }, into);
   };
-  const now = (message: string, steer: boolean, cid: string, parts: string | undefined, sub: Sub) => {
+  /** With `pulled`, the edited message it is: Rust drops its held copy as it sends [D75 T2]; one sent or deleted elsewhere
+   * meanwhile isn't sent, and only changed words come back [D363]. */
+  const now = (message: string, steer: boolean, cid: string, parts: string | undefined, sub: Sub, pulled?: Pulled | null) => {
     onSent?.(cid);
-    void go((args) => chipsWritten(id).then(() => run(args)), id, { cid, kind: "send", op: sendOp(id, message, cid, { parts, steer, chips: sub.chips }), draft: sub.draft, chips: sub.chips, at: Date.now() }, sub.rev);
+    const send = (args: string[]) => chipsWritten(id).then(() => run(args)).then((reply) => (reply.gone && pulled && wentElsewhere(pulled, cid, sub.draft, sub.chips), reply));
+    void go(send, id, { cid, kind: "send", op: sendOp(id, message, cid, { parts, steer, chips: sub.chips, edited: pulled?.qid }), draft: sub.draft, chips: sub.chips, at: Date.now() }, sub.rev);
   };
   // One clicked before a Stop never goes, though it waits behind another steer till after it [D373].
-  const steerQueued = (qid: string, slot?: number, behind?: Promise<Record<string, any>>) => act(steerOp(items, qid, slot), ["steer", qid, "--stops", String(row?.queue?.stops ?? 0)], undefined, undefined, behind);
+  const steerQueued = (qid: string) => act(steerOp(items, qid), ["steer", qid, "--stops", String(row?.queue?.stops ?? 0)]);
   // What waits behind a command that runs goes after it, as behind a turn.
   const commands = (row?.queue?.running?.length ?? 0) > 0 || live.some((op) => op.kind === "command");
   /** A `!` command, through Rust's queue: at once between turns, else in its turn. Refused, its words come back, under what's typed since. */
@@ -343,10 +346,8 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
     const draft = body(parts, tiles, chips);
     going(chips, msg, (pulled, sub) => (mode === "queue" ? queue(message, msg, pulled, draft, sub) : sendNow(message, pulled, mode === "steer", msg, draft, sub)));
   };
-  // An edited one sent at once or steered is saved in its slot while Rust holds it, then pushed, as its row's button does:
-  // the push is in line as it's clicked, with the Stops seen then, so a later one never goes first.
-  const sendNow = (message: string, pulled: Pulled | null, steer: boolean, cid: string, parts: string | undefined, sub: Sub) =>
-    pulled ? void steerQueued(pulled.qid, pulled.slot, queue(message, pulled.qid, pulled, parts, sub)) : now(message, steer, cid, parts, sub);
+  // An edited one sent at once or steered goes as any message does, its bubble in the thread: its row never comes back to the queue.
+  const sendNow = (message: string, pulled: Pulled | null, steer: boolean, cid: string, parts: string | undefined, sub: Sub) => now(message, steer, cid, parts, sub, pulled);
   // Left empty while a queued message was pulled back to edit, it goes back to its place; emptied only to type it again,
   // it stays that edit, under its id: put back at once, the agent could take the old words before the new ones [D49].
   const putBack = useRef(() => {});

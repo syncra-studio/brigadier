@@ -43,6 +43,8 @@ pub fn row(dir: &Path, state: &str, f: &Fold) -> Value {
         // A turn that ended with background jobs left has ended: its result says how [D324], once
         // it's written. Till then, or with a message on its way to it, it works on.
         "idle" | "idle_jobs" if reports(dir, &l, f) => ("working", "Working".into()),
+        // A rewind of its lead's dropped the turn that started it: stopped, its result gone.
+        _ if dir.join(super::rewound::MARK).exists() => ("stopped", "Cut off by a rewind".into()),
         _ => match last["how"].as_str() {
             // Brigadier cut it, not its work: its card says so, as its result does (#929).
             Some("failed") if last["cut"] == true => ("failed", "Cut off".into()),
@@ -91,7 +93,7 @@ pub fn row(dir: &Path, state: &str, f: &Fold) -> Value {
     json!({"parent": l.parent, "root": l.root, "depth": l.depth, "brief": l.brief, "started": l.at,
         "kind": kind, "word": word, "ended": last["at"], "model": model.join(" · "),
         "receipt": crate::routing::receipt(ran).unwrap_or_else(|| format!("Ran on {}", model.join(" · "))),
-        "asked": crate::routing::asked(&l.asked, ran), "why": crate::routing::why(&l.asked, ran, &retry), "added": last["added"], "removed": last["removed"],
+        "asked": crate::routing::asked(&l.asked, ran), "connector": l.asked["skill"]["connector"].is_string(), "why": crate::routing::why(&l.asked, ran, &retry), "added": last["added"], "removed": last["removed"],
         // A folder chat's worker: the repos it claimed, for its row [D494].
         "repos": core::folder::claims(dir).into_iter().map(|(name, _)| name).collect::<Vec<_>>(),
         "now": if kind == "working" { f.calls.last() } else { None },

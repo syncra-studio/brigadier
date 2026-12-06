@@ -107,7 +107,18 @@ pub(super) fn row(cx: &Ctx, args: &[String]) -> Result<Option<Need>, Fail> {
                 ("deny", 6) if a(4)? == "--reason" && !a(5)?.starts_with("--") => false,
                 ("--answers", 5) => {
                     let given: Vec<Value> = serde_json::from_str(a(4)?).map_err(|_| REFUSED)?;
-                    if !given.iter().all(|x| x.is_string() || x.is_null()) {
+                    // Brigadier's own card takes typed words as a draft of words alone, no files.
+                    let words = |x: &Value| {
+                        x.as_object().is_some_and(|o| o.len() == 2)
+                            && x["attachmentIds"].as_array().is_some_and(Vec::is_empty)
+                            && x["parts"]
+                                .as_array()
+                                .is_some_and(|p| p.iter().all(Value::is_string))
+                    };
+                    if !given
+                        .iter()
+                        .all(|x| x.is_string() || x.is_null() || (own && words(x)))
+                    {
                         return Err(REFUSED);
                     }
                     false

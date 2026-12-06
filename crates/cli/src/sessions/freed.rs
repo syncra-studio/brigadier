@@ -2,7 +2,7 @@
 //! archived as the chat is, marked as gone with it, so no list shows it as a chat archived. One at
 //! work then goes when it finishes; what a crash cut short goes on at the daemon's start.
 
-use super::{stop, unarchived};
+use super::{delete, stop, unarchived};
 use crate::workers;
 use brigadier_core::{self as core, session, session::Guard};
 use brigadier_frames::procs;
@@ -195,9 +195,51 @@ fn again(data: &Path, id: &str) {
     }
 }
 
-/// The daemon's start, off its way: what archives and restores cut short, or from before workers
-/// went with them, left.
+/// The daemon's start, off its way: what archives, restores, deletes and Removes cut short, or from
+/// before workers went with them, left.
 pub fn sweep(data: &Path) {
+    // A delete a crash cut short before its host stopped goes on; a family's, with its family.
+    for id in core::ids(data) {
+        let dir = core::session_dir(data, &id);
+        let Some(chosen) =
+            session::stopping(&dir, since()).filter(|_| !dir.join(workers::CLOSING).exists())
+        else {
+            continue;
+        };
+        match delete(data, &id, &chosen, "delete") {
+            Ok(reply) if reply["ok"] == true => {}
+            Ok(reply) => eprintln!("brigadierd: delete of {id}: {}", reply["left"]),
+            Err(e) => eprintln!("brigadierd: delete of {id}: {e}"),
+        }
+    }
+    // A Remove project cut short goes on, its sessions still marked as no new work's; one whose
+    // lock is held is still at work.
+    let removing = core::projects::list(data).unwrap_or_default().into_iter();
+    for project in removing.filter(|p| p.removing) {
+        let Ok(Some(_live)) = super::removal::live(data, &project.id, false) else {
+            continue;
+        };
+        let done = core::projects::sessions(data, &project.id)
+            .and_then(|ids| super::removal::removal(data, &project, &ids));
+        match done {
+            Ok(reply) if reply["ok"] == true => {}
+            Ok(reply) => eprintln!("brigadierd: remove of {}: {}", project.id, reply["left"]),
+            Err(e) => eprintln!("brigadierd: remove of {}: {e}", project.id),
+        }
+    }
+    // Begun before a crash in Undo's grace: their night ends and tab groups go as `finish` does.
+    let before = |id: &str| {
+        let (_, cut) = session::lifecycle(&core::session_dir(data, id));
+        cut["op"] == "archive" && cut["at"].as_u64().is_none_or(|at| at < since())
+    };
+    let begun: Vec<String> = (core::ids(data).into_iter())
+        .filter(|id| before(id) && lead(data, id).is_none())
+        .collect();
+    for id in &begun {
+        if let Err(e) = crate::overnight::archived(data, id) {
+            eprintln!("brigadierd: overnight of archived {id}: {e}");
+        }
+    }
     let cut = || {
         session::cut(data, since(), |id| match lead(data, id) {
             Some(_) => stop_idle(data, id),
@@ -212,6 +254,12 @@ pub fn sweep(data: &Path) {
         }
         done
     });
+    for id in begun
+        .iter()
+        .filter(|id| !unarchived(&core::session_dir(data, id)))
+    {
+        ungroup(data, id);
+    }
     for id in core::ids(data) {
         let dir = core::session_dir(data, &id);
         if session::lifecycle(&dir).0.is_none() {
@@ -278,23 +326,42 @@ pub fn archives(data: &Path, rows: &BTreeMap<String, Value>) {
     tried.extend(due.iter().cloned());
     let data = data.to_path_buf();
     thread::spawn(move || {
-        for (id, _) in due {
-            finish(&data, &id);
+        for (id, at) in due {
+            let left = (at + GRACE_MS).saturating_sub(brigadier_frames::log::now_ms());
+            thread::sleep(Duration::from_millis(left));
+            finish(&data, &id, at);
         }
         BUSY.store(false, Ordering::SeqCst);
     });
 }
 
-/// An archive's second half, under its family's lock: a restore or delete since leaves it be. Its
-/// work is kept and its folder freed, then its finished workers go as it did; what failed is
-/// written for its toast [D32].
-fn finish(data: &Path, id: &str) {
+/// How long an archive's agent keeps running after the click, for Undo (its toast's 4 s and the
+/// trip back) to call it off with nothing stopped or freed.
+const GRACE_MS: u64 = 5_000;
+
+/// The archive of `id` begun `at`'s second half, under its family's lock: a restore, delete or
+/// archive again since leaves it be, the last with its own grace. Its host stops, its work is kept
+/// and its folder freed, then its finished workers go as it did; what failed is written for its
+/// toast [D32].
+fn finish(data: &Path, id: &str, at: u64) {
+    let dir = core::session_dir(data, id);
+    let ours = || session::lifecycle(&dir).1.get("at").and_then(Value::as_u64) == Some(at);
+    if !session::archiving(&dir) || !ours() {
+        return;
+    }
+    // Before the family's lock, which ending the night takes to stop its workers.
+    if let Err(e) = crate::overnight::archived(data, id) {
+        eprintln!("brigadierd: overnight of archived {id}: {e}");
+    }
+    // Outside the session's lock, which the tabs take, and while its intent stays: a crash
+    // after this ungroups again at the next start.
+    ungroup(data, id);
     let done = workers::family_lock(data, id).and_then(|_family| {
         let spec = core::load(data, id)?;
-        if !session::archiving(&spec.dir) {
+        if !session::archiving(&spec.dir) || !ours() {
             return Ok(vec![]);
         }
-        session::finish(&spec)?;
+        session::finish(&spec, Some(at), || stop(data, id, "archive"))?;
         Ok(archive(data, id, true))
     });
     let mut told = match done {
@@ -308,5 +375,17 @@ fn finish(data: &Path, id: &str) {
     let dir = core::session_dir(data, id);
     if let Err(e) = core::write_atomic(&dir.join(session::FAILED), told.to_string().as_bytes()) {
         eprintln!("brigadierd: archive of {id}: {e}");
+    }
+}
+
+/// An archived session's tab groups go, its own and a worker's in its parent's row: the tabs stay
+/// the user's [D901 D909].
+fn ungroup(data: &Path, id: &str) {
+    let parent = crate::workers::link(data, id).map(|l| l.parent);
+    for owner in [Some(id.to_string()), parent].into_iter().flatten() {
+        let args = ["tabs", &owner, "ungroup", id].map(String::from);
+        if let Err(e) = crate::tabs::run(data, &args) {
+            eprintln!("brigadierd: tab groups of archived {id}: {e}");
+        }
     }
 }

@@ -101,6 +101,7 @@ export function RewindForm({ preview, error, sharerName, onKeep, onRestore, onCa
       {preview.sharer && (
         <Note>{W.sharer(sharerName, preview.sharer.now)}</Note>
       )}
+      {(preview.workers ?? []).length > 0 && <Note>{W.stops(preview.workers ?? [])}</Note>}
       <ErrorLine error={preview.error ?? error} />
     </ConfirmForm>
   );

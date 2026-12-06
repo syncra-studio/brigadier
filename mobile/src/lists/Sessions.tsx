@@ -4,12 +4,12 @@
 // Archived docked below the list (sessions/archived.tsx) [D198].
 import { useEffect, useLayoutEffect, useReducer, useRef, useState, useSyncExternalStore } from "react";
 import { useHeaderHeight } from "@react-navigation/elements";
-import { Alert, Pressable, SectionList, Text, useWindowDimensions, View } from "react-native";
+import { Pressable, SectionList, Text, useWindowDimensions, View } from "react-native";
 import { StackActions, useIsFocused, useNavigation } from "@react-navigation/native";
 import { Button as UIButton, Host, Image as UIImage, Menu, Section as UISection, Toggle, accessibilityLabel, aspectRatio, buttonStyle, controlSize, frame, resizable } from "../menu";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { attentionOf, type Hit, type Row } from "../../../app/shared/rows";
-import { archivedOf, deleteAsk, deleteFailed, deleting as underWay, laidOver } from "../../../app/shared/session/actions";
+import { archivedOf, deleteAsk, deleting as underWay, laidOver } from "../../../app/shared/session/actions";
 import { store } from "../../../app/shared/store";
 import { CONNECTION_WORDS, plural, SIDEBAR_WORDS } from "../../../app/shared/words";
 import { Chat, ComposeEditSquare, Plus } from "../../../app/ui/src/icons";
@@ -22,7 +22,7 @@ import { linkOf, macNow } from "../link";
 import { forMac } from "../compose/state";
 import { computers, type Listed, type ListedProject, shown, useSessions } from "../mac/mac";
 import { color, space, touch } from "../theme";
-import { actionsOf, archived as justArchived, archiveRows, askDelete, deleting, noted, type Opens, projectChoices, undoArchive } from "./actions";
+import { actionsOf, archived as justArchived, archiveRows, askDelete, deleteFailedAlert, deleting, noted, type Opens, projectChoices, undoArchive } from "./actions";
 import { Glass } from "../Glass";
 import { barIcon, DeskLabel } from "../desk";
 import { Connecting, covering, Loader } from "../Loader";
@@ -381,10 +381,10 @@ export function Sessions({ onOpen, onFork, onNew, onChat, paired, onConnect }: {
         args={asked.rows.map((row) => ["delete", row.id, "--branch", "keep"])}
         onDone={(reply, at = 0) => {
           deleting.set(null);
-          if (reply && !reply.ok) return Alert.alert(deleteFailed(asked.rows[at]!, reply));
-          // Cancelled, the other computers' are left too.
-          if (reply) deletePicked(deleteNext.current);
-          else deleteNext.current = [];
+          // Cancelled, the other computers' are left too; a failed one's Retry goes on with the rest.
+          const next = (went: boolean) => (went ? deletePicked(deleteNext.current) : (deleteNext.current = []));
+          if (reply && !reply.ok) return deleteFailedAlert(asked.rows.slice(at), reply, asked.mac, next);
+          next(!!reply);
         }}
       />
     )}

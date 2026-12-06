@@ -144,21 +144,10 @@ impl Hidden {
 }
 
 /// The names of an agent's own servers the library found and holds off for `project`: off, or
-/// not on there, as Settings › Plugins says (owner, 2026-11-25); and, at a launch, one only
-/// through `brigadier` [D62], so the agent's own copy of it goes off too.
+/// not on there, as Settings › Plugins says (owner, 2026-11-25).
 pub fn own_off(data: &Path, project: Option<&str>, own: &[Value]) -> Vec<String> {
-    off(data, project, own, true)
-}
-
-/// As `own_off`, for the relay: it reaches a server only through `brigadier` as the agent has it.
-pub fn own_held(data: &Path, project: Option<&str>, own: &[Value]) -> Vec<String> {
-    off(data, project, own, false)
-}
-
-fn off(data: &Path, project: Option<&str>, own: &[Value], launch: bool) -> Vec<String> {
     let held: Vec<Value> = (items(data).into_iter())
-        .filter(|i| i["kind"] == "server")
-        .filter(|i| i["found"].is_array() && !on(i, project) || launch && i["relay"] == true)
+        .filter(|i| i["kind"] == "server" && i["found"].is_array() && !on(i, project))
         .collect();
     (own.iter().filter(|o| held.iter().any(|i| same(o, i))))
         .filter_map(|o| o["name"].as_str().map(String::from))
@@ -305,10 +294,11 @@ pub fn scope(spec: &Spec) -> Option<&str> {
 }
 
 /// The library for a launch of `spec`, a naked one's too [D62], its skills linked by their plain
-/// names but those in `skip` (the agent's own copy wins there, D415), and no server only through
-/// `brigadier` [D62]; None for the message writer's (not in the session's own folder), a run with
-/// no tools (the queue's judge), or nothing on.
-pub fn kit(spec: &Spec, skip: &[String]) -> Option<Kit> {
+/// names but those in `skip` (the agent's own copy wins there, D415), its servers only when
+/// `servers` (an agent that reaches them only through `brigadier mcp` gets none, D209); None for
+/// the message writer's (not in the session's own folder), a run with no tools (the queue's
+/// judge), or nothing on.
+pub fn kit(spec: &Spec, skip: &[String], servers: bool) -> Option<Kit> {
     let data = crate::data_of(spec);
     if spec.dir != crate::session_dir(&data, &spec.id) || spec.opts.contains_key("no_tools") {
         return None;
@@ -317,7 +307,7 @@ pub fn kit(spec: &Spec, skip: &[String]) -> Option<Kit> {
     // Only its own files: the links go, never what they point at [D35].
     let _ = fs::remove_dir_all(dir.join(".claude"));
     let mut all = on_for(&data, scope(spec));
-    all.retain(|i| i["relay"] != true);
+    all.retain(|i| servers || i["kind"] != "server");
     if all.is_empty() {
         return None;
     }

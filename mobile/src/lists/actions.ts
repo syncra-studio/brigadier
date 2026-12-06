@@ -6,6 +6,7 @@
 import { askText, choose, confirm } from "../ask";
 import * as Clipboard from "expo-clipboard";
 import { Alert } from "react-native";
+import type { Frame } from "../../../app/shared/client";
 import type { Project, Row } from "../../../app/shared/rows";
 import { closed, deleteFailed, sessionActions } from "../../../app/shared/session/actions";
 import { failure } from "../../../app/shared/session/run";
@@ -234,6 +235,26 @@ export async function askDelete(rows: Row[], mac: string) {
   const ids = new Set(rows.map((row) => row.id));
   const running = new Set(checks.flatMap((check) => (check.running ?? []) as string[]).filter((id) => !ids.has(id))).size;
   deleting.set({ mac, rows, running });
+}
+
+/**
+ * A failed delete's alert, with Retry, as the desktop's toast [D30]: `rows`, the failed one first, signed again in turn
+ * on their own Mac; `next(true)` once all went, `next(false)` on Cancel.
+ */
+export function deleteFailedAlert(rows: readonly Row[], reply: Frame, mac: string, next: (went: boolean) => void) {
+  const retry = async () => {
+    front(mac);
+    if (!onMac(mac)) return next(false);
+    for (const [at, row] of rows.entries()) {
+      const again = await signed(["delete", row.id, "--branch", "keep"]);
+      if (!again.ok) return deleteFailedAlert(rows.slice(at), again, mac, next);
+    }
+    next(true);
+  };
+  Alert.alert(deleteFailed(rows[0]!, reply), undefined, [
+    { text: "Cancel", style: "cancel", onPress: () => next(false) },
+    { text: "Retry", onPress: () => void retry() },
+  ]);
 }
 
 /** Remove keeps unmerged work first; deleting those branches is a second, explicit choice with Undo. */

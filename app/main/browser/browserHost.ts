@@ -40,10 +40,6 @@ export function installBrowserHost(origin: string): void {
   installMockupCheck();
   installBrowserImport();
   installLocalCerts();
-  app.on("render-process-gone", (_event, contents, details) => {
-    console.error("A renderer is gone:", contents.getType(), contents.getURL(), details);
-  });
-  app.on("child-process-gone", (_event, details) => console.error("A child process is gone:", details));
 
   // Ready has come, so the app's own session was made before this could hear it.
   applyAppSessionPolicy(session.defaultSession);

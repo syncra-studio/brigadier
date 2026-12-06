@@ -29,7 +29,9 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
-pub use take::{going, hop, reported, take, take_ask, told, unrun, went_with, with_next};
+pub use take::{
+    carry_cut, cut_short, going, hop, reported, take, take_ask, told, unrun, went_with, with_next,
+};
 pub use told::{notice as told_notice, shell as told_shell, take as told_take, take_shell};
 
 /// The most of its last message a result carries [D3006].
@@ -117,8 +119,11 @@ pub(super) fn open(data: &Path, pid: &str) {
 pub(super) fn written(data: &Path, wid: &str, row: &Value) {
     images::pass(data, wid, row);
     told::scan(data, wid, row);
-    // One being written is looked at again once that's done, at its end as it is then.
-    if row["running"] == true || writing(wid) {
+    // One being written is looked at again once that's done, at its end as it is then. One a
+    // rewind cut off reports nothing more; a reviewer's end still settles its review's job, its
+    // results going nowhere (`fresh`).
+    let review = || link(data, wid).is_some_and(|l| l.review["of"].is_string());
+    if row["running"] == true || writing(wid) || super::rewound::cut_off(data, wid) && !review() {
         return;
     }
     // Its log's length too: a turn cut off again leaves both others as the last cut did.
@@ -391,7 +396,9 @@ pub(super) fn failed(data: &Path, pid: &str, r: &Record) {
     }
 }
 
-/// Whether a result still has something to say: a worker's ask only while it waits; its note always.
+/// Whether a result still has something to say: a worker's ask only while it waits; its note always;
+/// nothing of one a rewind cut off.
 pub(super) fn fresh(data: &Path, r: &Res) -> bool {
-    r.how != "asks" || r.turn.is_empty() || super::asks::waits(data, &r.wid, &r.turn)
+    !super::rewound::cut_off(data, &r.wid)
+        && (r.how != "asks" || r.turn.is_empty() || super::asks::waits(data, &r.wid, &r.turn))
 }

@@ -3,14 +3,14 @@ import { lazy, type ReactNode, Suspense, useEffect, useLayoutEffect, useRef, use
 import { createPortal } from "react-dom";
 import { createRoot } from "react-dom/client";
 
-import { loadAccounts, useFreshAccounts } from "./accounts/api";
+import { readAccounts, useFreshAccounts } from "./accounts/api";
 import { SessionOfThread } from "./accounts/limit";
 import { SidebarProvider } from "./components/sidebar";
 import { WorkingLine } from "./components/thread/work";
 import { DrawBoundary } from "./components/thread/error-state";
 import { ParentName } from "./components/thread/cards";
 import { PARENT } from "../../shared/cards";
-import { hhmm } from "./thread/words";
+import { retryWords } from "../../shared/rows";
 import { showToast, Toaster, toastManager } from "./components/toast";
 import { TooltipProvider } from "./components/tooltip";
 import { openThread, peekThread, type Row, useDaemon, useThread } from "./daemon";
@@ -33,7 +33,7 @@ import { AddProjectHost } from "./projects/add-project";
 import { listenToMenu } from "./projects/store";
 import { FeedbackDialog } from "./feedback/dialog";
 import { FolderDrop } from "./shell/folder-drop";
-import { useProjects } from "./projects/projects";
+import { useAllProjects, useProjects } from "./projects/projects";
 import { RemoveProjectHost } from "./projects/remove";
 import { ProjectSettingsHost } from "./projects/settings";
 import { ArchivedPage } from "./sessions/archived";
@@ -82,7 +82,7 @@ if (window.location.hash.startsWith("#project/")) window.location.hash = "";
 window.addEventListener("hashchange", () => window.location.hash.startsWith("#settings") || localStorage.setItem("route", window.location.hash));
 
 function App() {
-  const { daemon, refused, projects, rows: saved } = useDaemon();
+  const { daemon, refused, projects, rows: saved, usage } = useDaemon();
   const hash = useHash();
   // Where it started: a page entered while it loads is told from one it launched on.
   const [launched] = useState(hash);
@@ -109,13 +109,13 @@ function App() {
   // Loaded at start, so a limit line opens with its last words, not after a reload [D460].
   useEffect(() => {
     if (daemon) {
-      void loadAccounts();
+      void readAccounts();
       loadSettings();
       // Routing's first paint [D321].
       preloadRouting();
     }
   }, [daemon]);
-  useFreshAccounts(saved);
+  useFreshAccounts(usage);
   // Notices and the Dock badge for the app's lifetime [D200, D2012].
   useNotices(open);
   // A window held clear for the first launch's intro (main's intro.ts) shows at once when there's none.
@@ -131,6 +131,11 @@ function App() {
   useEffect(() => {
     if (loaded) endLaunchScreen(Boolean(playsIntro));
   }, [loaded, playsIntro]);
+  // A page that died comes back where it was (thread/left.ts, Rust's tabs and drafts); the work never stopped. Asked
+  // once the launch screen goes, so the line isn't over before it shows; main keeps it until then.
+  useEffect(() => {
+    if (loaded) void window.brigadier?.recovered?.().then((yes) => yes && showToast("The window stopped unexpectedly and reloaded. Your chats kept running."));
+  }, [loaded]);
   if (hash === "#states") return <Demo />;
   if (!profile.value) return null;
   if (!profile.value.onboarded) return <Onboarding profile={profile.value} />;
@@ -254,8 +259,8 @@ function Shell({ hash, launched, active, rows, settings, prs, notes, children }:
 // Home is a new session's draft [D161], a project's or Chats', with its own tabs [D706].
 function Home({ children }: { children: ReactNode }) {
   const { project } = useHomeDraft();
-  const projects = useProjects();
-  // A removed project's draft goes with it.
+  const projects = useAllProjects();
+  // A removed project's draft goes with it, once its Remove has gone through.
   const gone = project !== null && projects !== undefined && !projects.some((each) => each.id === project);
   useLayoutEffect(() => setHomeDraft({ review: undefined, ...(gone && { project: null }) }), [gone]);
   return (
@@ -379,13 +384,6 @@ function SessionThread({ id, rows, offline, docked }: { id: string; rows: Row[] 
       {body}
     </TabbedMain>
   );
-}
-
-/** "Reconnecting · try 2 of 5 · next at 09:41", each part only where the agent's CLI said it [D74]. */
-function retryWords(reason: unknown): string {
-  const { attempt, max, at } = (reason ?? {}) as { attempt?: number | null; max?: number | null; at?: number | null };
-  const tries = attempt ? ` · try ${attempt}${max ? ` of ${max}` : ""}` : "";
-  return `Reconnecting${tries}${at && at > Date.now() ? ` · next at ${hhmm(at)}` : ""}`;
 }
 
 // View › Add project… and File › Open Folder… (⌘O) [D165].

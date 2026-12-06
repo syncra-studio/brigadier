@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 
-import type { ModelGroup, PickerProps } from "../components/composer/model-picker";
+import type { ModelChoice, ModelGroup, PickerProps } from "../components/composer/model-picker";
 import type { PermissionLevel } from "../components/composer/pickers";
 import { Button } from "../components/button";
 import { Select } from "../components/select";
@@ -12,7 +12,8 @@ import { SetupRow, launching } from "../components/thread/setup";
 import { WorkHeader, WorkingLine } from "../components/thread/work";
 import { threadSource, useDaemon } from "../daemon";
 import { errorText, run, useAgents, useProfile } from "../onboarding/api";
-import { useProjects } from "../projects/projects";
+import { setProject, useProjects } from "../projects/projects";
+import { savedWorkIn, type WorkIn, workInPick } from "../../../shared/projects";
 import { showToast } from "../components/toast";
 import { openAddProject } from "../projects/store";
 import { daemonRun } from "../session/composer";
@@ -71,18 +72,28 @@ export function HomeDraft() {
   const once = draft.once?.project === project?.id ? draft.once : undefined;
   // A review reads the local checkout, or a worktree from it while a session holds it.
   const held = (place: string) => rows?.some((row) => row.project === place && row.local && !row.archived);
-  const workIn = draft.review ? (id && held(id) ? "worktree" : "local") : project?.kind === "folder" ? "worktree" : once ? "existing" : draft.workIn;
+  const repo = useRepo(id, Boolean(daemon));
+  // The project's saved place, Existing worktree's gone from it once read: New worktree.
+  const saved = savedWorkIn(project, repo.info?.worktrees);
+  const waiting = !once && id !== undefined && draft.existing === id;
+  const workIn = draft.review ? (id && held(id) ? "worktree" : "local") : project?.kind === "folder" ? "worktree" : once || waiting ? "existing" : saved.workIn;
   const trusted = savedProjects?.find((each) => each.id === id)?.trusted;
   const globalPicks = (accounts ?? []).map((agent) => [agent.name, agent.accounts?.use]);
   const listKey = JSON.stringify([id, trusted, project?.default_agent, project?.default_account, draft.accounts, globalPicks]);
-  const repo = useRepo(id, Boolean(daemon));
   const spot = draft.spot?.project === id ? draft.spot : undefined;
   const known = <T,>(picked: string | undefined, list: T[] | undefined, same: (each: T) => boolean) => (picked && (!list || list.some(same)) ? picked : null);
   // A pick the repository no longer has falls back; until it's read, the pick stands.
   const base = known(spot?.base, repo.info?.branches, (each) => each === spot?.base);
-  const picked = once?.worktree ?? spot?.worktree;
   // A session's own worktree isn't one Home offers, so its one-off is taken as it is [D152].
-  const worktree = once?.worktree ?? known(picked, repo.info?.worktrees, (each) => each.path === picked);
+  const worktree = once?.worktree ?? (waiting ? null : saved.worktree);
+  /** A place picked here is the project's own from now on, shown at once [D30]. */
+  const saveWorkIn = (next: WorkIn, path?: string) => {
+    if (!project) return;
+    const pick = workInPick(project, repo.info?.worktrees, next, path);
+    setHomeDraft({ once: undefined, existing: pick ? undefined : project.id });
+    if (!pick) return;
+    setProject(project, pick.change, ["--work-in", pick.arg]).catch((cause) => showToast(`Couldn't save where ${project.name}'s chats work: ${errorText(cause)}`, { tone: "error" }));
+  };
   const groups = listed?.key === listKey ? listed.groups : null;
   // Each agent's group is fresh once its own check returns [D201]; one not listed (turned off) has none to wait for.
   const freshOf = (provider: string | undefined) => listed?.key === listKey && provider !== undefined
@@ -134,10 +145,14 @@ export function HomeDraft() {
   const last = latestOf(ran, id);
   const accountFor = (provider: string) => project?.default_agent === provider ? project?.default_account ?? undefined : undefined;
   const projectDefault = draft.modelPicked ? undefined : project?.default_agent;
-  const preferred = projectDefault ?? draft.model?.provider ?? last?.backend;
+  // Only a pick here, never the model resolved into the draft for the last draw (a default since cleared).
+  const picked = draft.modelPicked ? draft.model : null;
+  const preferred = projectDefault ?? picked?.provider ?? last?.backend;
   const fixed = projectDefault != null || (preferred !== undefined && (draft.accounts?.[preferred] ?? accountFor(preferred)) !== undefined);
   const offered = fixed ? groups?.filter((each) => each.provider === preferred) : groups;
-  const candidate = !fixed || draft.model?.provider === preferred ? draft.model : null;
+  // The project's own model and effort, until one is picked here; one no longer listed falls back as before.
+  const own: ModelChoice | null = projectDefault && project?.default_model ? { provider: projectDefault, model: project.default_model, effort: project.default_effort ?? null } : null;
+  const candidate = own ?? (!fixed || picked?.provider === preferred ? picked : null);
   // Only every offered agent's own check can disprove a pick.
   const fresh = Boolean(offered?.every((each) => freshOf(each.provider)));
   const selected = startModel(candidate, !fixed || last?.backend === preferred ? last : undefined, offered, fresh)
@@ -146,8 +161,10 @@ export function HomeDraft() {
   const model = selected && freshOf(selected.provider) && listedModel && selected.effort && !listedModel.efforts.includes(selected.effort)
     ? { ...selected, effort: listedModel.defaultEffort ?? null }
     : selected;
+  // By value: the saved model is made again each draw.
+  const same = (a: ModelChoice | null | undefined, b: ModelChoice | null | undefined) => a === b || Boolean(a && b && a.provider === b.provider && a.model === b.model && a.effort === b.effort && a.fast === b.fast);
   useEffect(() => {
-    if (model !== draft.model) setHomeDraft({ model });
+    if (!same(model, draft.model)) setHomeDraft({ model });
   }, [model, draft.model]);
   // The model's agent's levels here; a pick it can't take, or any while held, falls back to Rust's start default [D166, D187, D239].
   const agent = groups?.find((group) => group.provider === model?.provider);
@@ -221,13 +238,13 @@ export function HomeDraft() {
         }}
         workIn={workIn}
         localHolder={workIn === "local" && id ? rows?.find((row) => row.project === id && row.local) : undefined}
-        onWorkIn={(workIn) => setHomeDraft({ workIn, once: undefined })}
+        onWorkIn={(next) => saveWorkIn(next)}
         repo={repo}
         base={base}
-        onBase={(branch) => id && setHomeDraft({ spot: { project: id, base: branch, worktree: worktree ?? undefined }, once: undefined })}
+        onBase={(branch) => id && setHomeDraft({ spot: { project: id, base: branch }, once: undefined })}
         worktree={worktree}
         worktreeName={once?.name}
-        onWorktree={(path) => id && setHomeDraft({ spot: { project: id, base: base ?? undefined, worktree: path }, once: undefined })}
+        onWorktree={(path) => saveWorkIn("existing", path)}
         // Only a fresh list can say no model is available: a cached one before any check offers none, so it reads as loading.
         groups={fresh || model ? pickerGroups : null}
         model={model}
@@ -249,11 +266,13 @@ export function HomeDraft() {
         onOvernight={(overnight) => setHomeDraft({ overnight })}
         modelError={listError}
         offline={!daemon}
+        leaving={project?.leaving}
         draft={key}
         initial={draftOf(key)}
         onDraft={(text) => {
           keepDraft(daemonRun, key, text);
-          warmFor(id ?? null, workIn === "worktree" && !draft.review && project?.kind !== "folder", model ?? undefined, pick ?? agent?.level ?? undefined, showAccount ? effective : undefined);
+          // Nothing is made in a project whose Remove is on its way: a warm chat there would hold it up.
+          if (!project?.leaving) warmFor(id ?? null, workIn === "worktree" && !draft.review && project?.kind !== "folder", model ?? undefined, pick ?? agent?.level ?? undefined, showAccount ? effective : undefined);
         }}
         loadDraft={() => loadDraft(daemonRun, key)}
         focus={draft.focus}

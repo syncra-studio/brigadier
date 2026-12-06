@@ -8,14 +8,14 @@ import { flagOf, forget, goingOf, type Going, keptOf, loggedWhy, owned, startOut
 import { dropTiles } from "../session/files";
 import type { ModelChoice } from "../components/composer/model-picker";
 import type { PermissionLevel } from "../components/composer/pickers";
-import { ask, openThread, type Row, threadSource, useDaemon, useThread } from "../daemon";
+import { ask, holdRuns, openThread, releaseRuns, type Row, threadSource, useDaemon, useThread } from "../daemon";
 import { store } from "../onboarding/api";
-import { type Shown, useProjects } from "../projects/projects";
+import { type Shown, useAllProjects } from "../projects/projects";
 import { newId } from "../session/store";
 import { latestOf } from "../../../shared/session/model";
 import { sessionId } from "../../../shared/session/side";
 import { flushChips } from "../panel/chips";
-import { carryHome, CHAT, HOME, isRef, openTab, rereadTabs, selectTab, setHomeTabs, type Tab, tabsSettled, takeTabs } from "../shell/tab-store";
+import { carryHome, CHAT, dropTabs, HOME, isRef, openTab, rereadTabs, selectTab, setHomeTabs, type Tab, tabsSettled, takeTabs } from "../shell/tab-store";
 import { prName, prPageHash, reviewChats } from "../pull-requests/route";
 import type { WorkIn } from "./pills";
 import { sendFailed } from "../thread/follow";
@@ -41,9 +41,8 @@ import { takeWarm } from "./warm";
 export type HomeDraft = {
   /** The project this is the draft of; null: Chats', a chat in no project [D388]. */
   project: string | null;
-  workIn: WorkIn;
-  /** The base branch or existing worktree picked here, for that project only. */
-  spot?: { project: string; base?: string; worktree?: string };
+  /** The base branch picked here, for that project only; where it works is the project's own (`work_in`). */
+  spot?: { project: string; base?: string };
   /** A model picked here; null: the project's last one. */
   model: ModelChoice | null;
   /** An explicit pick applies to this draft, before the project's default. */
@@ -56,14 +55,16 @@ export type HomeDraft = {
   overnight?: boolean;
   /** Bumped to put the cursor in the field. */
   focus: number;
-  /** A chat's "New chat in this worktree": this draft only works in that worktree, the remembered `workIn` untouched [D152]. */
+  /** A chat's "New chat in this worktree": this draft only works in that worktree, the project's saved place untouched [D152]. */
   once?: { project: string; worktree: string; name: string };
+  /** Existing worktree picked here with none to work in yet, for that project: shown till one is, never saved without one. */
+  existing?: string;
   /** A PR's review chat not started yet, on the Pull Requests page: its ref [D162]. */
   review?: string;
 };
 // The project of the draft last open, "" for Chats', so a relaunch opens it again; never set: nothing yet, or an older build's.
 const LAST = "home.project";
-const FRESH: HomeDraft = { project: null, workIn: "worktree", model: null, focus: 0 };
+const FRESH: HomeDraft = { project: null, model: null, focus: 0 };
 /** Review chats' draft and tabs, one for every PR not yet asked about; in no project [D162]. */
 const REVIEW_DRAFT = `${HOME_DRAFT}:review`;
 /** Where a draft's words and tabs are kept: each project has one, and Chats one. */
@@ -219,9 +220,13 @@ const isOpen = (id: string) => window.location.hash === `#thread/${encodeURIComp
 
 /** A start's or recover's reply, read by its outcome (app/shared/session/uncertain.ts), never by the session merely existing. */
 function land(id: string, reply: Record<string, any>): void {
+  const outcome = startOutcome(reply);
+  // Given back, its session is gone: what waited for it is dropped, its tabs Home's again. Unknown, it waits on: the
+  // start asked again once reconnected lands here with Rust's word.
+  if (outcome !== "unknown") releaseRuns(id, outcome === "back");
+  if (outcome === "back") dropTabs(id);
   const entry = get(id);
   if (!entry) return;
-  const outcome = startOutcome(reply);
   if (outcome === "unknown") return put(id, { asking: false, unknown: true });
   const key = entry.draft ?? HOME_DRAFT;
   if (!entry.fork && owned(reply)) forget(key, entry.cid);
@@ -330,6 +335,7 @@ export function start(project: string | null, place: Place, model: ModelChoice, 
   setHomeDraft({ level: undefined, overnight: undefined, once: undefined, accounts: undefined, modelPicked: undefined, model });
   // Emptied, Rust drops the saved draft only; its files wait for the start to take them.
   keepDraft(daemonRun, key, EMPTY_DRAFT);
+  holdRuns(id);
   window.location.hash = place.review ? prPageHash(place.review) : `#thread/${encodeURIComponent(id)}`;
   carryHome(id, () => runStart(entry));
   if (!place.review) carryMains(key, id);
@@ -363,6 +369,7 @@ export function startFork(source: string, project: string | null, at: string, wh
   if (to) args.push("--to", to.provider, "--model", to.model, ...(to.effort ? ["--effort", to.effort] : []), ...(to.fast ? ["--fast"] : []));
   const entry: Starting = { id, cid: at, project, text: "", title, args, sent: Date.now(), asking: true, fork: { source, where } };
   add(entry);
+  holdRuns(id);
   window.location.hash = `#thread/${encodeURIComponent(id)}`;
   runStart(entry);
 }
@@ -464,8 +471,8 @@ export const justStarted = (id: string): boolean => Boolean(get(id));
 /** The start of session `id` from Home, while it has anything to show. */
 export const useStart = (id: string): Starting | undefined => starting.use().get(id);
 
-/** The open draft's project; null for Chats' [D1039]. */
+/** The open draft's project, kept while a Remove of it settles; null for Chats' [D1039]. */
 export function useHomeProject(): Shown | null {
   const { project } = useHomeDraft();
-  return useProjects()?.find((each) => !each.pending && each.id === project) ?? null;
+  return useAllProjects()?.find((each) => !each.pending && each.id === project) ?? null;
 }

@@ -123,11 +123,19 @@ export function sendActions({ id, mac, row, live, connected, worker, to, toWorke
     take();
     waitingChips.leave(id, sent);
   };
-  // An edited one sent at once or steered is saved in its slot while the Mac holds it, then pushed, as its row's button does:
-  // the push is in line as it's tapped, with the Stops seen then, so a later one never goes first.
+  // An edited one sent at once or steered goes as any message does, its bubble in the thread: the Mac drops its held copy as
+  // it sends, so its row never comes back to the queue [D75 T2]; sent or deleted elsewhere meanwhile, only changed words come back [D363].
   const sendNow = (message: string, pulled: Pulled, steer: boolean, cid: string, parts: string | undefined, sub: Sub) => {
-    if (pulled) return steerQueued(pulled.qid, pulled.slot, queue(message, pulled.qid, pulled, parts, sub));
-    void sending.go((args) => waitingChips.written(id).then(() => run(args)), id, { cid, kind: "send", op: sendOp(id, message, cid, { parts, steer, chips: sub.chips }), draft: sub.draft, chips: sub.chips, at: Date.now() }, sub.rev);
+    // shortcut: a Mac before 0.1.5 refuses --edited from the phone: it goes as before, saved in its slot then pushed, its row
+    // back in the queue meanwhile; the bubble goes as for a send Rust queued. Drop with them.
+    const older = (pulled: NonNullable<Pulled>) => (steerQueued(pulled.qid, pulled.slot, queue(message, pulled.qid, pulled, parts, sub)), ({ ok: true, result: "queued" }) as Record<string, any>);
+    const changed = plainText(sub.draft.parts) !== pulled?.text || sub.draft.attachmentIds.length > 0 || inlineFiles(sub.draft.parts).length > 0;
+    const send = (args: string[]) =>
+      waitingChips.written(id).then(() => run(args)).then((reply) => (pulled && reply.error === "Not from the phone" ? older(pulled) : reply)).then((reply) => {
+        if (reply.gone && pulled && changed) drafts.takeBack(run, id, { cid, ...sub.draft, chips: sub.chips });
+        return reply;
+      });
+    void sending.go(send, id, { cid, kind: "send", op: sendOp(id, message, cid, { parts, steer, chips: sub.chips, edited: pulled?.qid }), draft: sub.draft, chips: sub.chips, at: Date.now() }, sub.rev);
   };
   // One tapped before a Stop never goes, though it waits behind another steer till after it [D373]. An older Mac can't
   // tell: the row shown now stands in, gone if it isn't shown, paused since or stopped again, or paused and resumed.

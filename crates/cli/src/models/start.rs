@@ -98,7 +98,11 @@ pub(crate) fn check_first_login(
     fold: &Fold,
     backend: Option<&str>,
 ) -> io::Result<()> {
-    let Some(id) = spec.start_account.as_deref().filter(|_| {
+    // Another login picked before the first message is the one it starts on [D226].
+    let picked = (fold.picked.as_ref())
+        .filter(|p| p.backend == spec.backend)
+        .and_then(|p| p.account.as_deref());
+    let Some(id) = picked.or(spec.start_account.as_deref()).filter(|_| {
         fold.cids.is_empty()
             && backend.is_none_or(|b| b == spec.backend)
             && fold
@@ -121,6 +125,51 @@ pub(crate) fn check_first_login(
             "The selected agent or account is unavailable. Choose another before sending.",
         ))
     }
+}
+
+/// `--model` and `--effort`, else the project's saved model of its default agent while the agent's
+/// catalog still lists it and no rule bars it, with its saved effort while the model has it. An
+/// explicit `--model` that is the saved one keeps its saved effort; explicit flags win.
+pub(crate) fn saved_model(
+    data: &Path,
+    args: &[String],
+    project: Option<&core::projects::Project>,
+    backend: &str,
+    account: Option<&str>,
+    cwd: &str,
+) -> (Option<String>, Option<String>) {
+    let (model, effort) = (opt(args, "--model"), opt(args, "--effort"));
+    let given = (model.map(String::from), effort.map(String::from));
+    let saved = project
+        .filter(|p| p.default_agent.as_deref() == Some(backend))
+        .filter(|p| {
+            model.is_none_or(|m| p.default_model.as_deref() == Some(m))
+                && effort.is_none_or(|_| model.is_none())
+        })
+        .and_then(|p| Some((p.default_model.clone()?, p.default_effort.clone())));
+    let Some((id, saved_effort)) = saved else {
+        return given;
+    };
+    let name = setup::check_name(backend, account);
+    let folder = start_folder(cwd, project);
+    let check = core::checked::kept(data, &name, &folder).unwrap_or_default();
+    let listed = (check["models"].as_array().into_iter().flatten()).find(|m| m["id"] == *id);
+    // An inherited model a rule bars since it was saved starts on the allowed default instead.
+    let barred = || {
+        crate::routing::launch(
+            data,
+            &folder.display().to_string(),
+            backend,
+            Some(&id),
+            None,
+        )
+        .is_err()
+    };
+    let Some(listed) = listed.filter(|_| model.is_some() || !barred()) else {
+        return given;
+    };
+    let effort = given.1.or(saved_effort.filter(|e| has_effort(listed, e)));
+    (Some(id), effort)
 }
 
 /// Refuse an unsupported effort before making a session, using the selected model or the

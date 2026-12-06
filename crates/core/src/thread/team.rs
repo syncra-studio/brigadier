@@ -43,6 +43,8 @@ impl Thread {
         if let Some(o) = self.open.as_mut().filter(|o| o.quiet) {
             match row["kind"].as_str() {
                 Some("approval" | "question" | "compaction") => {}
+                // How a worker's run ended: its start row no longer says it [D328].
+                Some("team") if row["word"] != "started" => {}
                 Some("message") if row["origin"] == "user" => {
                     o.quiet = false;
                     self.turns[o.at]["quiet"] = false.into();
@@ -191,14 +193,23 @@ impl Thread {
                         w.push(item["id"].clone());
                     }
                     self.changed_items.insert(at);
+                    if let Some(id) = item["id"].as_str() {
+                        self.runs.insert(id.into(), at);
+                    }
                     return;
                 }
+                let at = self.items.len();
                 self.team_row(json!({"kind": "team", "word": "started", "workers": ids}));
+                if let Some(id) = item["id"].as_str() {
+                    self.runs.insert(id.into(), at);
+                }
             }
             Some("ended") => {
                 let ended = ids.as_array().map_or(&[][..], Vec::as_slice);
-                self.over
-                    .extend(ended.iter().filter_map(Value::as_str).map(String::from));
+                for w in ended.iter().filter_map(Value::as_str) {
+                    self.over.insert(w.into());
+                    self.run_over(w);
+                }
                 self.worker_ended(ts);
                 // An ended worker's result wakes no one, so a block it alone held folds now [D314, D330].
                 self.settle_held(false);
@@ -271,8 +282,17 @@ impl Thread {
                 self.end_wait(ts);
                 self.review_waits();
             }
-            // The user's own message to it, in its tab or by its To chip [D293, D303].
+            // The user's own message to it, in its tab or by its To chip [D293, D303]: one that had
+            // ended works again.
             Some("messaged") => {
+                for w in ids
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(Value::as_str)
+                {
+                    self.over.remove(w);
+                }
                 self.team_row(json!({"kind": "team_step", "type": "messaged", "byUser": true, "workers": ids, "text": item["text"]}));
             }
             // The user's Pause and Resume [D3041].
@@ -280,6 +300,15 @@ impl Thread {
                 self.team_row(json!({"kind": "team_step", "type": p, "workers": ids}));
             }
             _ => {}
+        }
+    }
+
+    /// A result's input `cid`, the wake's or a steer's: its row once, however often it comes in.
+    pub(super) fn result_row(&mut self, rest: &str, cid: &str, ts: u64) {
+        let key = format!("result:{cid}");
+        if !self.named.contains_key(&key) {
+            self.named.insert(key, self.items.len());
+            self.team_result(rest, ts);
         }
     }
 
@@ -295,9 +324,12 @@ impl Thread {
             return;
         }
         let (wid, merge) = wid.split_once(':').unwrap_or((wid, ""));
+        // A stop its End's row already said reads once, in that row's place [D328].
+        let said = how == "stopped" && self.over.contains(wid);
         if open.is_none() {
             self.over.insert(wid.into());
         }
+        self.run_over(wid);
         self.worker_ended(ts);
         let merge =
             (merge.split_once('=')).map(|(m, into)| json!({"into": into, "ok": m == "merged"}));
@@ -306,11 +338,31 @@ impl Thread {
             "stopped" => "stopped",
             _ => "failed",
         };
-        // Hidden: its batch's row says it once all are done, its merge there opened or in the
-        // Workers tab [D103, D175]; the row stays as its wake's input.
+        // How this run ended, in its place and kept as it was, whatever its worker does next: its
+        // start row keeps its start [D103, D175, D328]. It is also its wake's input.
         self.team_row(
-            json!({"kind": "team", "word": word, "workers": [wid], "merge": merge, "hidden": true}),
+            json!({"kind": "team", "word": word, "how": how, "workers": [wid],
+            "merge": merge, "hidden": said}),
         );
+    }
+
+    /// A worker's run is over: the start row it last joined keeps its start, never reading the
+    /// worker's later state, as the row of how it ended says that [D328].
+    fn run_over(&mut self, wid: &str) {
+        let Some(at) = self.runs.remove(wid) else {
+            return;
+        };
+        let row = &mut self.items[at];
+        if !row["done"].is_array() {
+            row["done"] = json!([]);
+        }
+        if let Some(done) = row["done"]
+            .as_array_mut()
+            .filter(|d| !d.iter().any(|x| x == wid))
+        {
+            done.push(wid.into());
+            self.changed_items.insert(at);
+        }
     }
 
     /// An image made, one row from its start to its end, out of the turn's work fold as the

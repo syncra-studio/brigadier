@@ -1,10 +1,14 @@
-import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { type ReactNode, type RefObject, useEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import { effortLabel, type ModelChoice, type ModelGroup, ProviderMark } from "../components/composer/model-picker";
-import { asGroups, choiceOf, loadModels, type ModelRow, modelScope, modelState, pickLine, setArgs } from "../../../shared/session/model";
+import { asGroups, choiceOf, loadModels, loginOf, type ModelRow, modelScope, modelState, pickLine, setArgs } from "../../../shared/session/model";
 import { afterTurn, MODEL_WORDS } from "../../../shared/session/composer";
-import { maskEmails } from "../../../shared/accounts";
+import { accountChoices, maskEmails } from "../../../shared/accounts";
+import type { Connections } from "../../../shared/words";
+import { useAccounts } from "../accounts/api";
 import { ModelPill } from "../components/composer/model-pill";
+import { Select } from "../components/select";
+import { SwitchAgentDialog } from "../components/composer/switch-agent";
 import { SwitchDivider } from "../components/thread/cards";
 import { ChangeLine } from "../components/thread/line";
 import { threadSource } from "../daemon";
@@ -50,7 +54,7 @@ export function ModelLine({ row, className }: { row: object; className?: string 
 }
 
 /** A model's pick, by session, until Rust's line for it is in [D76]: `agent` names another agent picked. */
-type Pick = { op: string; from: string | null; to: string; agent?: string };
+type Pick = { op: string; from: string | null; to: string; agent?: string; backend?: string; effort?: string | null };
 const picks = store<ReadonlyMap<string, Pick>>(new Map());
 const pick = (id: string, line: Pick | null) => {
   const next = new Map(picks.get());
@@ -86,7 +90,10 @@ export function PendingModelLine({ id }: { id: string }) {
   return (
     <div className="pt-2">
       {line.agent ? (
-        <SwitchDivider change={{ id: line.op, turnId: "", kind: "switch", state: "switching", reason: "picked", from: line.from, to: line.agent, model: line.to, handoff: true, automatic: false, text: "" }} />
+        <SwitchDivider
+          change={{ id: line.op, turnId: "", kind: "switch", state: "switching", reason: "picked", from: line.from, to: line.agent, model: line.to, handoff: true, automatic: false, text: "", agent: line.agent, toBackend: line.backend, effort: line.effort }}
+          logo={modelLists.last()?.find((group) => group.provider === line.backend)?.mark}
+        />
       ) : (
         <ChangeLine item={{ id: line.op, turnId: "", kind: "line", reason: "model", why: "changed", from: line.from, to: line.to, live: true }} />
       )}
@@ -133,7 +140,15 @@ export function useSessionModel(id: string, row: ModelRow | undefined, offline: 
   // The last list names the model while this chat's catalogue loads.
   const groups = ownGroups ?? modelLists.last();
   const [listError, setListError] = useState<string | null>(null);
-  const [pending, setPending] = useState<{ op: string; choice: ModelChoice } | null>(null);
+  const [pending, setPending] = useState<{ op: string; choice: ModelChoice; account?: string } | null>(null);
+  // Another login whose connections differ, asked about first [D225].
+  const [asking, setAsking] = useState<{ account: string; connections: Connections; choice: ModelChoice } | null>(null);
+  // A login's look on its way: said, so a slow one isn't a lost click.
+  const [checking, setChecking] = useState(false);
+  // The newest login pick's look; an older one's late reply is dropped.
+  const looked = useRef(0);
+  const own = useAccounts().agents?.find((each) => each.name === row?.backend && each.accounts);
+  const logins = own ? accountChoices(own) : [];
   const [error, setError] = useState<string | null>(null);
   const [setUp, setSetUp] = useState<string | null>(null);
   const asked = useRef(0);
@@ -185,13 +200,20 @@ export function useSessionModel(id: string, row: ModelRow | undefined, offline: 
     told.dispatchEvent(new Event("change"));
   });
 
-  const change = (choice: ModelChoice) => {
+  const login = pending?.account ?? loginOf(row);
+  const loginName = (account: string) => `${logins.find((each) => each.value === account)?.label ?? maskEmails(row?.account_label ?? "")} (${groups?.find((group) => group.provider === row?.backend)?.label ?? row?.backend})`;
+  /** A model, or `account`, another login of the chat's agent; Rust keeps a login picked for its models [D226]. */
+  const change = (choice: ModelChoice, account?: string) => {
+    // Any newer pick outdates a look still on its way.
+    looked.current++;
+    setChecking(false);
     const op = newId();
-    setPending({ op, choice });
+    setPending({ op, choice, account });
     setError(null);
-    const line = pickLine(groups, row, choice, op);
+    const named = groups?.find((group) => group.provider === choice.provider)?.models.find((each) => each.id === choice.model)?.name ?? choice.model;
+    const line = account !== undefined ? { op, from: loginName(login), to: named, agent: loginName(account) } : pickLine(groups, row, choice, op);
     if (line) pick(id, line);
-    run(setArgs(id, choice, op)).then(() => settle(id, op), (cause) => {
+    run(setArgs(id, choice, op, account)).then(() => settle(id, op), (cause) => {
       // Only this pick's refusal undoes it; a newer pick stands.
       setPending((now) => (now?.op === op ? null : now));
       if (picks.get().get(id)?.op === op) pick(id, null);
@@ -199,13 +221,51 @@ export function useSessionModel(id: string, row: ModelRow | undefined, offline: 
     });
   };
 
-  useRefusal(id, "model", error ?? listError, () => (setError(null), setListError(null)));
   const disabled = offline || starting || ownGroups === null || locked;
+  /** Another login picked: one whose servers and connectors differ asks first, naming them [D225]. */
+  const pickLogin = (account: string) => {
+    if (!value) return;
+    const mine = ++looked.current;
+    if (account === (row?.account ?? "")) return change(value, account);
+    setChecking(true);
+    run(setArgs(id, value, newId(), account, true)).then((reply) => {
+      if (mine !== looked.current) return;
+      setChecking(false);
+      // What the pick runs there: that login's model, effort and Fast where this one's aren't [D226].
+      const choice = (reply.choice as ModelChoice | undefined) ?? value;
+      const connections = reply.connections as Connections;
+      if (connections.gained.length || connections.lost.length) setAsking({ account, connections, choice });
+      else change(choice, account);
+    }, (cause) => mine === looked.current && (setChecking(false), setError(errorText(cause))));
+  };
+  // The chat's own agent's logins, while no other agent is picked; one login, it's only named [D127, D133].
+  const switchable = logins.length > 1 && !locked && !(row?.picked && row.picked.backend !== row.backend);
+  const accountPicker = switchable
+    ? (group: ModelGroup, container: RefObject<HTMLDivElement | null>) =>
+        group.provider === row?.backend ? (
+          <>
+            <Select label={`${group.label} account`} value={login} className="max-w-36" container={container} options={logins} onChange={pickLogin} disabled={disabled} />
+            {/* In the menu, as another agent's "Switch to X?" is, so it opens over it. */}
+            <SwitchAgentDialog
+              to={asking && loginName(asking.account)}
+              connections={asking?.connections}
+              onCancel={() => setAsking(null)}
+              onConfirm={() => {
+                if (asking) change(asking.choice, asking.account);
+                setAsking(null);
+              }}
+            />
+          </>
+        ) : null
+    : undefined;
+
+  useRefusal(id, "model", error ?? listError, () => (setError(null), setListError(null)));
   if (!value) return null;
   return (
     <div className="flex min-w-0 items-center justify-end gap-2">
-      {picked && row?.running ? <span className="truncate text-sm text-muted-foreground">{afterTurn(groups?.find((group) => group.provider === picked.backend)?.label ?? picked.backend)}</span> : null}
-      <ModelPill groups={groups ?? []} value={value} onChange={change} onSetUp={setSetUp} disabled={disabled} asked={chooseAsked} login={row?.backend && row.account_label ? { provider: row.backend, name: maskEmails(row.account_label) } : undefined} />
+      {checking ? <span className="truncate text-sm text-muted-foreground">{MODEL_WORDS.checking}</span> : null}
+      {picked && row?.running ? <span className="truncate text-sm text-muted-foreground">{afterTurn(picked.account != null && picked.backend === row.backend ? loginName(picked.account) : (groups?.find((group) => group.provider === picked.backend)?.label ?? picked.backend))}</span> : null}
+      <ModelPill groups={groups ?? []} value={value} onChange={(choice) => change(choice)} onSetUp={setSetUp} disabled={disabled} asked={chooseAsked} accountPicker={accountPicker} login={!accountPicker && row?.backend && row.account_label ? { provider: row.backend, name: maskEmails(row.account_label) } : undefined} />
       <SetUpAgentDialog
         name={setUp}
         onClose={() => {

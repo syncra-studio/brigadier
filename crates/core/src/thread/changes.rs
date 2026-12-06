@@ -57,7 +57,12 @@ impl Thread {
         }
         if self.cutting.is_none() {
             self.break_group();
-            let row = json!({"kind": "compaction", "summary": null, "progress": "running"});
+            // Another agent picked: its switch row is this renewal's one line [D229].
+            let switch = (self.pick_row).is_some_and(|at| self.items[at]["kind"] == "switch");
+            let mut row = json!({"kind": "compaction", "summary": null, "progress": "running"});
+            if switch {
+                row["hidden"] = true.into();
+            }
             self.cutting = Some(self.add(row));
         }
     }

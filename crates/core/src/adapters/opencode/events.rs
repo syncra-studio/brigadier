@@ -137,6 +137,7 @@ pub fn server(v: &Value) -> Option<Vec<Event>> {
             attempt: d["attempt"].as_u64(),
             max: None,
             at: d["at"].as_u64(),
+            limited: false,
         }],
         "session.text.delta" => vec![Event::TextDelta(id("delta"))],
         "session.reasoning.delta" => vec![Event::ReasoningDelta(id("delta"))],

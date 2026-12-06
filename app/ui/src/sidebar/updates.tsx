@@ -1,3 +1,4 @@
+import { Tabs } from "@base-ui/react/tabs";
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { Button } from "../components/button";
@@ -7,7 +8,8 @@ import { cx } from "../components/cx";
 import { ErrorLine } from "../components/error-line";
 import { TooltipIconButton } from "../components/icon-button";
 import { Popover, PopoverContent, PopoverTrigger } from "../components/popover";
-import { ArrowRotateCw, Check, DownloadSimple, Spinner, X } from "../icons";
+import { ProgressLine } from "../components/progress-line";
+import { ArrowRotateCw, Check, DownloadSimple, Spinner } from "../icons";
 import { BrigadierMark } from "../onboarding/mark";
 import { type Agent, type AppUpdate, checkAll, store, useAgents } from "../onboarding/api";
 import { runFailure, useAgentSetup } from "../onboarding/agents";
@@ -17,9 +19,9 @@ import { useFootPlacement } from "./foot";
 
 /*
  * The update pill at the foot, after Usage in the row and above it in the strip [D57]: one, whatever kinds of update
- * there are, and what to update is chosen in its list [D41]. It holds the agents whose own updater has a newer version, as Rust found it: checked a minute
+ * there are; a click opens its menu, one update at a time under a tab each [D41]. It holds the agents whose own updater has a newer version, as Rust found it: checked a minute
  * after launch and every six hours, as the old app did; Update runs the agent's own, as its page's does. Brigadier's own
- * shows once main finds it: Download fetches it, then "Restart to update", which waits while an agent uses the computer or waits in line for it (app/main/update.ts) [D2003, D1].
+ * shows once main finds it: Download fetches it, its bytes and speed counted, then "Restart to update", which waits while an agent uses the computer or waits in line for it (app/main/update.ts) [D2003, D1].
  */
 
 type UpdateItem = {
@@ -31,7 +33,14 @@ type UpdateItem = {
   current: string;
   latest: string;
   action: { type: "run" } | { type: "download" } | { type: "restart"; waiting: boolean } | { type: "manual"; command: string };
-  progress: { type: "available" } | { type: "updating" } | { type: "updated" } | { type: "failed"; error: string };
+  /** Brigadier's download counts its bytes; an agent's own updater doesn't say. */
+  progress: { type: "available" } | { type: "updating"; percent?: number; transferred?: number; total?: number; speed?: number } | { type: "updated" } | { type: "failed"; error: string };
+  /** Bytes to download, where known. */
+  size?: number;
+  /** The release notes' points, where they came with it (Brigadier's own). */
+  notes: string[];
+  /** The release notes page, "What's new". */
+  changelog: string | null;
 };
 
 /** The old app's: the agents are checked a minute after launch, then this often. */
@@ -62,9 +71,28 @@ void window.brigadier?.appUpdate().then((update) => heardApp || appUpdate.set(up
 function appItem(update: AppUpdate, skipped: readonly string[]): UpdateItem | null {
   if (!update || skipped.includes(`app@${update.version}`)) return null;
   const action = update.state === "ready" ? ({ type: "restart", waiting: update.waiting } as const) : ({ type: "download" } as const);
-  const progress = update.state === "downloading" ? ({ type: "updating" } as const) : update.error ? ({ type: "failed", error: update.error } as const) : ({ type: "available" } as const);
-  return { target: "app", name: "Brigadier", mark: null, current: `v${update.current}`, latest: `v${update.version}`, action, progress };
+  const progress =
+    update.state === "downloading"
+      ? ({ type: "updating", percent: update.percent, transferred: update.transferred, total: update.total, speed: update.speed } as const)
+      : update.error
+        ? ({ type: "failed", error: update.error } as const)
+        : ({ type: "available" } as const);
+  return {
+    target: "app",
+    name: "Brigadier",
+    mark: null,
+    current: `v${update.current}`,
+    latest: `v${update.version}`,
+    action,
+    progress,
+    size: update.size,
+    notes: update.notes,
+    changelog: `${RELEASES}/v${update.version}`,
+  };
 }
+
+/** Brigadier's releases, one page per version's tag. */
+const RELEASES = "https://github.com/syncra-studio/brigadier/releases/tag";
 
 /** How long an update that went through shows its check before it leaves. */
 const UPDATED_MS = 2000;
@@ -78,7 +106,17 @@ function itemOf(agent: Agent, skipped: readonly string[], failed: string | undef
   const updated = done && !agent.outdated;
   if (!updating && !error && !updated && (!agent.outdated || skipped.includes(`${agent.name}@${agent.latest}`))) return null;
   const progress = updating ? ({ type: "updating" } as const) : error ? ({ type: "failed", error } as const) : ({ type: updated ? "updated" : "available" } as const);
-  return { target: agent.name, name: agent.label, mark: agent.mark, current: versionText(agent) ?? "", latest: agent.latest ? `v${agent.latest}` : "", action: { type: "run" }, progress };
+  return {
+    target: agent.name,
+    name: agent.label,
+    mark: agent.mark,
+    current: versionText(agent) ?? "",
+    latest: agent.latest ? `v${agent.latest}` : "",
+    action: { type: "run" },
+    progress,
+    notes: [],
+    changelog: agent.changelog ?? null,
+  };
 }
 
 /** How long an item takes to grow in or shrink away. */
@@ -151,39 +189,85 @@ function Marks({ items, column }: { items: readonly UpdateItem[]; column: boolea
   );
 }
 
-/** One update in the list: its mark, name and versions, then Update or Download, its progress or its check, and Skip. */
-function UpdateRow({ item, onUpdate, onSkip }: { item: UpdateItem; onUpdate: () => void; onSkip: () => void }) {
+const MB = 1_000_000;
+
+/** At the bar's end: "61 / 148 MB · 6.8 MB/s". */
+const transfer = (done: number, total: number, speed = 0) => `${Math.round(done / MB)} / ${Math.round(total / MB)} MB · ${(speed / MB).toFixed(1)} MB/s`;
+
+/** The bar's line: "Downloading · 13 s left", once the speed tells. */
+function stage(done: number, total: number, speed = 0) {
+  if (speed <= 0) return "Downloading";
+  const left = Math.ceil((total - done) / speed);
+  return `Downloading · ${left < 60 ? `${left} s` : `${Math.ceil(left / 60)} min`} left`;
+}
+
+/** A tab's state, as a dot after its name: red when it failed, pulsing while it goes, lit once it's in or ready to restart. */
+function tabDot(item: UpdateItem) {
+  if (item.progress.type === "failed") return "bg-destructive";
+  if (item.progress.type === "updating") return "bg-progress animate-pulse motion-reduce:animate-none";
+  if (item.progress.type === "updated" || item.action.type === "restart") return "bg-foreground";
+  return null;
+}
+
+/** One update, the menu's open tab: its mark, name and versions, What's new, its download or run, then Skip and its action. */
+function UpdatePane({ item, onUpdate, onSkip }: { item: UpdateItem; onUpdate: () => void; onSkip: () => void }) {
   const { progress, action } = item;
+  const app = item.target === "app";
+  const counted = progress.type === "updating" && progress.total && progress.transferred !== undefined && progress.transferred < progress.total ? progress : null;
+  const pressable = progress.type === "available" || progress.type === "failed";
   return (
-    <div className="flex flex-col gap-1.5 px-1.5 py-1.5">
+    <div className="flex min-h-0 flex-col gap-3 p-3">
       <div className="flex items-center gap-2.5">
-        <Glyph item={item} pixels={16} className="size-icon-md shrink-0" />
+        <Glyph item={item} pixels={20} className="size-icon-lg shrink-0" />
         <div className="flex min-w-0 flex-1 flex-col">
-          <span className="truncate text-sm">{item.name}</span>
+          <span className="truncate text-sm font-medium">{item.name}</span>
           <span className="text-xs text-muted-foreground tabular-nums">{progress.type === "updated" ? `Updated to ${item.current}` : `${item.current} → ${item.latest}`}</span>
         </div>
-        {progress.type === "updating" ? (
-          <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
-            <Spinner className="size-icon-sm animate-spin motion-reduce:animate-none" />
-            Updating…
-          </span>
-        ) : progress.type === "updated" ? (
+        {progress.type === "updated" ? (
           <Check aria-label="Updated" className="size-icon-sm shrink-0 text-muted-foreground" />
         ) : (
-          <>
-            {action.type !== "manual" && (
-              <Button size="sm" variant="outline" disabled={action.type === "restart" && action.waiting} onClick={onUpdate}>
-                {action.type === "restart" ? "Restart" : action.type === "download" ? "Download" : progress.type === "failed" ? "Try again" : "Update"}
-              </Button>
-            )}
-            <TooltipIconButton tooltip="Skip this version" side="top" aria-label={`Skip ${item.name} ${item.latest}`} onClick={onSkip}>
-              <X />
-            </TooltipIconButton>
-          </>
+          item.changelog && (
+            <a href={item.changelog} target="_blank" rel="noreferrer" className="shrink-0 text-xs font-medium text-link hover:underline">
+              What's new
+            </a>
+          )
         )}
       </div>
+      {/* Long notes scroll, so the menu stays within the window and its buttons stay in view. */}
+      {item.notes.length > 0 && progress.type !== "updated" && (
+        <div className="flex min-h-0 flex-col gap-1 overflow-y-auto">
+          <span className="text-xs font-medium text-muted-foreground">What's new in {item.latest}</span>
+          <ul className="flex list-disc flex-col gap-0.5 ps-4 text-xs text-foreground">
+            {item.notes.map((line) => (
+              <li key={line}>{line}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {counted ? (
+        <ProgressLine title={stage(counted.transferred ?? 0, counted.total ?? 0, counted.speed)} done={counted.transferred ?? 0} total={counted.total ?? 0} meta={transfer(counted.transferred ?? 0, counted.total ?? 0, counted.speed)} />
+      ) : (
+        progress.type === "updating" && (
+          // A cached download, Squirrel.Mac unpacking it after 100%, and an agent's own updater count no bytes.
+          <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
+            <Spinner aria-hidden className="size-icon-sm animate-spin motion-reduce:animate-none" />
+            {app ? "Getting the update ready…" : "Updating…"}
+          </span>
+        )
+      )}
+      {progress.type === "failed" && (
+        <div role="alert">
+          <ErrorLine error={progress.error} />
+        </div>
+      )}
+      {/* A restart that failed still says why its Try again waits. */}
+      {action.type === "restart" && action.waiting && <span className="text-xs text-muted-foreground">Waits until no agent is using your computer or waiting for it.</span>}
+      {action.type === "restart" && !action.waiting && progress.type !== "failed" && (
+        <span className="text-xs text-muted-foreground">Downloaded. Your sessions keep working while Brigadier restarts.</span>
+      )}
+      {!app && (progress.type === "updating" || progress.type === "updated") && <span className="text-xs text-muted-foreground">Sessions already running keep the version they started with.</span>}
       {action.type === "manual" && progress.type === "available" && (
-        <div className="flex flex-col gap-1 ps-7">
+        <div className="flex flex-col gap-1">
           <span className="text-xs text-muted-foreground">Run this in a terminal to update:</span>
           <div className="flex items-center gap-1 rounded-sm bg-setup-raised ps-2">
             <code className="min-w-0 flex-1 truncate font-mono text-xs">{action.command}</code>
@@ -191,10 +275,17 @@ function UpdateRow({ item, onUpdate, onSkip }: { item: UpdateItem; onUpdate: () 
           </div>
         </div>
       )}
-      {action.type === "restart" && action.waiting && <span className="ps-7 text-xs text-muted-foreground">Waits until no agent is using your computer or waiting for it.</span>}
-      {progress.type === "failed" && (
-        <div role="alert" className="ps-7">
-          <ErrorLine error={progress.error} />
+      {pressable && (
+        <div className="flex items-center justify-end gap-1.5">
+          <Button size="sm" variant="ghost" className="text-muted-foreground" onClick={onSkip}>
+            Skip this version
+          </Button>
+          {action.type !== "manual" && (
+            <Button size="sm" variant={action.type === "restart" ? "default" : "outline"} disabled={action.type === "restart" && action.waiting} onClick={onUpdate}>
+              {progress.type === "failed" ? "Try again" : action.type === "restart" ? "Restart to update" : action.type === "download" ? "Download" : "Update"}
+              {progress.type === "available" && item.size !== undefined && <span className="text-muted-foreground tabular-nums">{Math.round(item.size / MB)} MB</span>}
+            </Button>
+          )}
         </div>
       )}
     </div>
@@ -243,18 +334,15 @@ export function UpdatesRow() {
     const agent = list?.find((each) => each.name === item.target);
     return agent ? setup.begin(agent, "update") : Promise.resolve(false);
   };
-  // What a click on the pill does: when all there is is one update it can start itself (a run, Brigadier's download or restart), it starts at once;
-  // anything else (several, a command to copy, a failure to read, a restart that waits) opens the list [D199].
-  const direct = items.length === 1 && (items[0].action.type === "run" || items[0].action.type === "download" || (items[0].action.type === "restart" && !items[0].action.waiting)) && items[0].progress.type === "available" ? items[0] : null;
   const skip = (item: UpdateItem) => {
     const agent = list?.find((each) => each.name === item.target);
-    // A failed run is closed; an available version is hidden until a newer one comes out.
+    // The version is hidden until a newer one comes out; an agent's failed run is closed with it.
     if (item.target === "app") {
       const next = [...skippedVersions.get(), `app@${item.latest.slice(1)}`];
       localStorage.setItem(SKIPPED, JSON.stringify(next));
       skippedVersions.set(next);
-    } else if (item.progress.type === "failed") void setup.close(item.target);
-    else if (agent) {
+    } else if (agent) {
+      if (item.progress.type === "failed") void setup.close(item.target);
       const next = [...skippedVersions.get(), `${agent.name}@${agent.latest}`];
       localStorage.setItem(SKIPPED, JSON.stringify(next));
       skippedVersions.set(next);
@@ -275,45 +363,44 @@ export function UpdatesRow() {
     const timer = setTimeout(() => setOpen(false), ITEM_MS);
     return () => clearTimeout(timer);
   }, [empty, open]);
-  // Every row an "Update" button could run right now, for "Update all" [D199].
-  const runnable = shown.filter((item) => item.target !== "app" && item.action.type !== "manual" && (item.progress.type === "available" || item.progress.type === "failed"));
+  // The menu's open tab: the one picked, else the first; only one still there, so a skipped one's buttons are gone at once.
+  const [chosen, setChosen] = useState<string | null>(null);
+  const current = items.find((item) => item.target === chosen) ?? items[0];
   return (
     <BarItem show={!empty || open} axis={row ? "x" : "y"}>
-      {/* A direct click never opens the list, but one left open on its last update still closes. */}
-      <Popover open={open} onOpenChange={(next) => setOpen(next && !direct)}>
+      <Popover open={open} onOpenChange={setOpen}>
         <PopoverTrigger
-          render={
-            <TooltipIconButton
-              look="chip"
-              side={placement.side}
-              tooltip={direct?.action.type === "run" ? `Update ${direct.name} to ${direct.latest}` : rowLabel(shown)}
-              className={row ? "h-7.5 px-2 foot-narrow:gap-1" : "mb-1 w-8 flex-col py-2"}
-            />
-          }
-          onClick={direct ? () => void update(direct).then((started) => !started && setOpen(true)) : undefined}
+          render={<TooltipIconButton look="chip" side={placement.side} tooltip={rowLabel(shown)} className={row ? "h-7.5 px-2 foot-narrow:gap-1" : "mb-1 w-8 flex-col py-2"} />}
         >
           {busy ? <Spinner aria-hidden className="animate-spin motion-reduce:animate-none" /> : finished ? <Check aria-hidden /> : restart ? <ArrowRotateCw aria-hidden /> : <DownloadSimple aria-hidden />}
           <Marks items={shown} column={!row} />
         </PopoverTrigger>
-        <PopoverContent {...placement} padded={false} className="flex w-96 max-w-available flex-col p-1.5">
-          <BarItem axis="y" show={shown.length > 1}>
-            <div className="flex justify-end px-1.5 pt-1 pb-1.5">
-              <Button size="sm" variant="secondary" disabled={runnable.length < 2} onClick={() => runnable.forEach((item) => void update(item))}>
-                Update all
-              </Button>
-            </div>
-          </BarItem>
-          {shown.map((item) => (
-            <BarItem key={item.target} axis="y" show={items.includes(item)}>
-              <UpdateRow item={item} onUpdate={() => update(item)} onSkip={() => skip(item)} />
-            </BarItem>
-          ))}
-          <BarItem axis="y" show={items.some((item) => item.target !== "app" && item.progress.type !== "available")}>
-            <p className="px-1.5 pt-1 pb-1 text-xs text-muted-foreground">Sessions already running keep the version they started with.</p>
-          </BarItem>
-          <BarItem axis="y" show={items.some((item) => item.target === "app")}>
-            <p className="px-1.5 pt-1 pb-1 text-xs text-muted-foreground">Your sessions keep working while Brigadier restarts.</p>
-          </BarItem>
+        {/* One update at a time, a tab each along the top wearing its state [D1]. */}
+        <PopoverContent {...placement} padded={false} className="flex max-h-available w-96 max-w-available flex-col">
+          <Tabs.Root value={current?.target ?? null} onValueChange={(value) => setChosen(String(value))} className="flex min-h-0 flex-col">
+            <Tabs.List activateOnFocus aria-label="Updates" className="flex shrink-0 items-center gap-1 overflow-x-auto border-b border-divider p-1.5">
+              {shown.map((item) => {
+                const dot = tabDot(item);
+                return (
+                  <BarItem key={item.target} show={items.includes(item)}>
+                    <Tabs.Tab
+                      value={item.target}
+                      className="relative flex h-control-sm min-w-0 cursor-pointer items-center gap-1.5 rounded-capsule px-2.5 text-xs text-muted-foreground outline-none not-data-active:hover:bg-fill-subtle focus-visible:focus-ring data-active:bg-fill data-active:text-foreground"
+                    >
+                      <Glyph item={item} pixels={14} className="size-icon-sm shrink-0" />
+                      <span className="truncate">{item.name}</span>
+                      {dot && <span aria-hidden className={cx("size-1.5 shrink-0 rounded-capsule", dot)} />}
+                    </Tabs.Tab>
+                  </BarItem>
+                );
+              })}
+            </Tabs.List>
+            {current && (
+              <Tabs.Panel value={current.target} className="flex min-h-0 flex-col outline-none">
+                <UpdatePane key={current.target} item={current} onUpdate={() => void update(current)} onSkip={() => skip(current)} />
+              </Tabs.Panel>
+            )}
+          </Tabs.Root>
         </PopoverContent>
       </Popover>
     </BarItem>

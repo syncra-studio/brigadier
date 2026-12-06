@@ -55,13 +55,18 @@ export function useStartAgent(run: Runner, connected: boolean, project: Project 
   const groups = listed?.key === key ? listed.groups : null;
   const preferred = picked?.provider ?? override?.provider ?? defaultAgent;
   const sameGroups = preferred ? groups?.filter((each) => each.provider === preferred) : groups;
-  const choice = startModel(picked, preferred && last?.backend !== preferred ? undefined : last, sameGroups, groups !== null);
+  // The project's own model and effort, till one is picked here; one no longer listed falls back as before.
+  const own = !picked && !override && defaultAgent && project?.default_model ? { provider: defaultAgent, model: project.default_model, effort: project.default_effort ?? null } : null;
+  const started = startModel(picked ?? own, preferred && last?.backend !== preferred ? undefined : last, sameGroups, groups !== null);
+  const found = (each: ModelChoice) => groups?.find((group) => group.provider === each.provider)?.models.find((model) => model.id === each.model);
+  // An effort the model no longer has falls back to its default, as the desktop's: the Mac refuses it.
+  const listedModel = started ? found(started) : undefined;
+  const choice = started && listedModel && started.effort && !listedModel.efforts.includes(started.effort) ? { ...started, effort: listedModel.defaultEffort ?? null } : started;
   const agent = groups?.find((each) => each.provider === (choice?.provider ?? preferred));
   const account = choice?.provider === override?.provider ? override?.account ?? undefined
     : choice?.provider === defaultAgent ? defaultAccount : undefined;
   const options = (groups ?? []).filter((each) => !each.unavailable).flatMap((group) =>
     group.models.filter((model) => !model.legacy || (group.provider === choice?.provider && model.id === choice.model)).map((model) => ({ group, model })));
-  const found = (each: ModelChoice) => groups?.find((group) => group.provider === each.provider)?.models.find((model) => model.id === each.model);
   const model = choice ? found(choice) : undefined;
   const actual = agent?.provider === override?.provider ? override?.account
     : agent?.provider === defaultAgent ? defaultAccount ?? agent?.account : agent?.account;

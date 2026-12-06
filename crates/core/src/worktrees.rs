@@ -73,6 +73,8 @@ struct Owned {
     on: bool,
     /// The token its create made `branch` with (`made`): undo takes only that branch [D35].
     made: Option<String>,
+    /// The archive's checkpoint, which restore undoes into the folder [D180].
+    checkpoint: Option<checkpoint::Kept>,
 }
 
 fn err<T>(message: String) -> io::Result<T> {
@@ -225,8 +227,9 @@ pub fn create(
         return err(why);
     }
     let _one = lock(&spec.dir)?;
-    if read(&spec.dir)?.is_some() {
-        return err("This session already has a worktree record.".into());
+    // Gone: a delete (Remove project's) that held the lock meanwhile took the session.
+    if !spec.dir.join("session.json").exists() || read(&spec.dir)?.is_some() {
+        return err("This session is gone or already has a worktree record.".into());
     }
     let (base_commit, base) = match base {
         // A fork's commit stands in below, whatever became of its base since.
@@ -363,10 +366,7 @@ fn undo(owned: &Owned) -> io::Result<()> {
 /// What a free does first: the worktree's changes committed to its branch, or why they couldn't be.
 /// For several freed together, so none goes before all are kept. Under `lock`.
 pub fn checkpoint(dir: &Path) -> io::Result<()> {
-    match read(dir)? {
-        Some(owned) => live(&owned).map_or(Ok(()), |path| checkpoint::commit(&owned, path)),
-        None => Ok(()),
-    }
+    read(dir)?.map_or(Ok(()), |mut owned| checkpoint::keep(dir, &mut owned))
 }
 
 /// Whether the session's worktree is in place.
@@ -412,24 +412,24 @@ pub fn delete(dir: &Path, drop: bool) -> io::Result<Option<String>> {
     Ok(None)
 }
 
-/// Puts an archived session's worktree back at its path on its branch, with its files to copy
-/// [D178, D180, D211]. A failure removes what it added, so restore can run again. The caller
-/// holds `lock`.
-pub fn restore(dir: &Path, picks: &[String]) -> io::Result<()> {
+/// Puts an archived session's worktree back at its path on its branch, with its files to copy and
+/// its work uncommitted again, or why it stays a commit [D178, D180, D211]. A failure removes what
+/// it added, so restore can run again. The caller holds `lock`.
+pub fn restore(dir: &Path, picks: &[String]) -> io::Result<Option<String>> {
     let Some(mut owned) = read(dir)? else {
-        return Ok(());
+        return Ok(None);
     };
     let Some(path) = owned.path.clone() else {
-        return Ok(());
+        return Ok(None);
     };
     // What a free cut short set aside: its work is on the branch.
     drop_aside(dir, &owned)?;
     if Path::new(&path).exists() {
-        return Ok(());
+        return Ok(None);
     }
     freed::bring_back(dir, &mut owned)?;
     let Some(branch) = owned.branch.clone() else {
-        return Ok(());
+        return Ok(None);
     };
     let repo = PathBuf::from(&owned.repo);
     if !has_branch(&repo, &branch) {
@@ -458,7 +458,8 @@ pub fn restore(dir: &Path, picks: &[String]) -> io::Result<()> {
         step?;
         return Err(e);
     }
-    copy::share_built(dir, &repo, &owned.base, Path::new(&path), picks)
+    copy::share_built(dir, &repo, &owned.base, Path::new(&path), picks)?;
+    checkpoint::restored(dir, &mut owned, Path::new(&path))
 }
 
 /// At the daemon's start: undoes each create that failed and couldn't undo itself, and removes

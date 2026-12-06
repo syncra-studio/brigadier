@@ -44,13 +44,13 @@ export const forgetQuestions = (session: string, keep: ReadonlySet<string>) => {
 const tilesKey = (card: string, at: number) => `${card}\n${at}`;
 
 /** The round's answers as they stand, sent or not: picked, typed with its files, or marked; null for what's still open. */
-export function standing(session: string, { id, items }: PendingQuestion): Given[] {
+export function standing(session: string, { id, items, held }: PendingQuestion): Given[] {
   const key = cardKey(session, id);
   const { answers, drafts, marked } = keptCards.get(key) ?? FRESH;
   return items.map((item, at) => {
     if (answers[at] !== undefined) return answers[at];
     const draft = { parts: drafts[at] ?? [], attachmentIds: tilesOf(session, tilesKey(key, at)) };
-    if (!isEmpty(draft)) return draft.attachmentIds.length > 0 || draft.parts.some((part) => typeof part !== "string" && "attachmentId" in part) ? draft : plainText(draft.parts).trim();
+    if (!isEmpty(draft)) return held || draft.attachmentIds.length > 0 || draft.parts.some((part) => typeof part !== "string" && "attachmentId" in part) ? draft : plainText(draft.parts).trim();
     return marked[at]?.length ? marked[at].map((one) => item.options[one]!.label).join(", ") : null;
   });
 }
@@ -328,7 +328,8 @@ function QuestionPage({
   const ready = filled || marked.length > 0;
   const waits = filled ? files.hold(typed) : undefined;
   const now = (): Given => {
-    if (filled) return draft.attachmentIds.length > 0 || typed.some((part) => typeof part !== "string" && "attachmentId" in part) ? draft : plainText(typed).trim();
+    // A held card's (Rust's own) words go as a draft, never a bare answer: typed "Use A" is words, not Use A.
+    if (filled) return held || draft.attachmentIds.length > 0 || typed.some((part) => typeof part !== "string" && "attachmentId" in part) ? draft : plainText(typed).trim();
     return marked.length > 0 ? marked.map((index) => options[index]!.label).join(", ") : null;
   };
   const submit = () => {

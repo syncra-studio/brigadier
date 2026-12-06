@@ -14,6 +14,9 @@ use std::io;
 use std::path::Path;
 use std::sync::Mutex;
 
+mod keep;
+pub use keep::pass as keep;
+
 /// A sample older than this says nothing of now (proposed).
 pub(crate) const STALE_MS: u64 = 60 * 60 * 1000;
 
@@ -33,7 +36,7 @@ pub(crate) struct Window {
     pub at: u64,
 }
 
-fn key(agent: &str, account: &str) -> String {
+pub(crate) fn key(agent: &str, account: &str) -> String {
     format!("{agent}/{account}")
 }
 
@@ -106,15 +109,36 @@ pub(crate) fn usable_lately(data: &Path, agent: &str, account: &str) -> Option<b
         .flatten()
 }
 
-/// Keeps a sample read at `at`: each window replaces the one of its name unless that one is newer, and
-/// a check's whole list all but newer ones; `who` (signed in, email, usable) where a check said it. One writer at a time, across processes.
+/// Resets this close name the same window: each CLI rounds its reset its own way (proposed).
+const SAME_WINDOW_MS: u64 = 10 * 60 * 1000;
+
+/// Whether a sample `l` is older than the kept `w` of its name whenever it was read: of an earlier
+/// window, or of the same one reading less, since use only rises inside a window; never while `w`'s
+/// window has passed, whose next one may reset within the margin. A CLI may answer a check from a
+/// cache of its own, so a check's time alone doesn't make it newer than a run's report.
+fn behind(l: &Limit, w: &Window, now: u64) -> bool {
+    match (l.resets, w.resets, w.used) {
+        (Some(new), Some(old), Some(used)) if old > now => {
+            new + SAME_WINDOW_MS < old || (new.abs_diff(old) <= SAME_WINDOW_MS && l.used < used)
+        }
+        _ => false,
+    }
+}
+
+/// Who a check found: signed in, email, usable, organisation.
+type Who<'a> = (Option<bool>, Option<&'a str>, bool, Option<&'a str>);
+
+/// Keeps a sample read at `at`: each window replaces the one of its name unless that one is newer
+/// or the sample is `behind` it, and a check's whole list all but those; `who` (signed in, email,
+/// usable, organisation) where a check said it; the windows of each entry on the same login too. One writer at a
+/// time, across processes.
 fn record(
     data: &Path,
     agent: &str,
     account: &str,
     limits: Option<&[Limit]>,
     at: u64,
-    who: Option<(Option<bool>, Option<&str>, bool)>,
+    who: Option<Who>,
 ) -> io::Result<()> {
     let _lock = locked(data)?;
     // A late read of an account removed meanwhile doesn't bring its entry back [C40].
@@ -123,33 +147,95 @@ fn record(
     }
     let mut v = load(data);
     let entry = &mut v[key(agent, account)];
-    if let Some((signed_in, email, usable)) = who {
+    // A check naming another login than the kept one: the kept windows were that login's.
+    let other = (who.and_then(|(_, email, _, _)| email)).is_some_and(|e| {
+        !entry["email"]
+            .as_str()
+            .is_some_and(|k| k.eq_ignore_ascii_case(e))
+    });
+    if let Some((signed_in, email, usable, org)) = who {
         entry["signed_in"] = signed_in.into();
-        entry["email"] = email.into();
+        // Its organisation with its email, so a sample shared below goes by who read it now.
+        entry["org"] = org.into();
+        // A login gone (expired, revoked) keeps who it was, so its row still says which to sign in again;
+        // one signed in is who it says, none when it names nobody (an API key).
+        if email.is_some() || signed_in == Some(true) {
+            entry["email"] = email.into();
+        }
+        // Signed in once: a later Cancel of its sign-in never takes it for an abandoned add.
+        if signed_in == Some(true) {
+            entry["ever"] = true.into();
+        }
         entry["usable"] = usable.into();
         // When it was read: an old word is unknown to placement, which checks again [C97].
         entry["usable_at"] = at.into();
     }
     if let Some(limits) = limits {
-        let mut kept = windows(entry);
         let whole = who.is_some();
-        kept.retain(|w| w.at > at || (!whole && !limits.iter().any(|l| l.name == w.name)));
-        let fresh: Vec<&Limit> = (limits.iter())
-            .filter(|l| !kept.iter().any(|w| w.name == l.name))
+        merge(entry, limits, at, whole, other);
+        // One login under two homes reads as one: its twins take the same sample.
+        let ids = accounts::accounts_of(&accounts::load(data), agent);
+        let twins: Vec<String> = (ids.into_iter().map(|(id, _)| id))
+            .filter(|id| id != account && same_login(&v, agent, id, account))
             .collect();
-        kept.extend(fresh.into_iter().map(|l| Window {
-            name: l.name.clone(),
-            minutes: l.minutes,
-            models: l.models.clone(),
-            used: Some(l.used),
-            resets: l.resets,
-            at,
-        }));
-        // The shortest window first, one that meters some models after the one for all.
-        kept.sort_by_key(|w| (w.minutes.unwrap_or(u64::MAX), w.models.is_some()));
-        entry["windows"] = json!(kept);
+        for id in twins {
+            // Never emptied by what one home's cache lacks: it only gains windows.
+            merge(&mut v[key(agent, &id)], limits, at, false, false);
+        }
     }
     core::write_atomic(&data.join("usage.json"), v.to_string().as_bytes())
+}
+
+/// Whether two entries of an agent are one login under two homes (the computer's login also
+/// added here, a profile linked twice): signed in to the same email and organisation, so they
+/// share one usage and one limit.
+pub(crate) fn same_login(v: &Value, agent: &str, x: &str, y: &str) -> bool {
+    let who = |id: &str| {
+        let e = &v[key(agent, id)];
+        let email = e["email"].as_str().filter(|_| e["signed_in"] == true)?;
+        // An entry no check has kept its organisation on yet goes by its last whole check's.
+        let org = e.get("org").unwrap_or(&e["check"]["org"]);
+        Some((email.to_lowercase(), org.clone()))
+    };
+    x == y || who(x).is_some_and(|w| who(y) == Some(w))
+}
+
+/// Merges a sample read at `at` into one entry's windows by `record`'s rule; `other`: the entry
+/// was another login's until this check.
+fn merge(entry: &mut Value, limits: &[Limit], at: u64, whole: bool, other: bool) {
+    let mut kept = windows(entry);
+    let now = now_ms();
+    kept.retain_mut(|w| {
+        let named = limits.iter().find(|l| l.name == w.name);
+        if w.at > at {
+            return true;
+        }
+        match named {
+            None => !whole,
+            // Kept over a check's older reading, it still meters the models that check lists now.
+            Some(l) if !other && behind(l, w, now) => {
+                if whole {
+                    w.models = l.models.clone();
+                }
+                true
+            }
+            Some(_) => false,
+        }
+    });
+    let fresh: Vec<&Limit> = (limits.iter())
+        .filter(|l| !kept.iter().any(|w| w.name == l.name))
+        .collect();
+    kept.extend(fresh.into_iter().map(|l| Window {
+        name: l.name.clone(),
+        minutes: l.minutes,
+        models: l.models.clone(),
+        used: Some(l.used),
+        resets: l.resets,
+        at,
+    }));
+    // The shortest window first, one that meters some models after the one for all.
+    kept.sort_by_key(|w| (w.minutes.unwrap_or(u64::MAX), w.models.is_some()));
+    entry["windows"] = json!(kept);
 }
 
 /// Under `usage.lock`, which every write of usage.json takes, across processes.
@@ -162,6 +248,21 @@ fn locked(data: &Path) -> io::Result<File> {
         .open(data.join("usage.lock"))?;
     lock.lock()?;
     Ok(lock)
+}
+
+/// When the accounts as kept last changed: the newest of `usage.json`'s, `accounts.json`'s,
+/// `settings.json`'s (an agent turned off) and `agents/`'s (a card saved, written by a rename) writes,
+/// in ms; 0 before any.
+pub fn stamp(data: &Path) -> u64 {
+    let at = |f: &str| {
+        let t = fs::metadata(data.join(f)).and_then(|m| m.modified()).ok()?;
+        Some(t.duration_since(std::time::UNIX_EPOCH).ok()?.as_millis() as u64)
+    };
+    ["usage.json", "accounts.json", "settings.json", "agents"]
+        .into_iter()
+        .filter_map(at)
+        .max()
+        .unwrap_or(0)
 }
 
 /// Drops a removed account's entry [C40].
@@ -210,6 +311,9 @@ pub(crate) fn last_check(data: &Path, agent: &str, account: &str) -> Value {
 pub(crate) fn with_known(data: &Path, agent: &str, account: &str, mut c: Value) -> Value {
     if c["signed_in"] == false {
         c["usage"] = Value::Null;
+        if c["email"].is_null() {
+            c["email"] = load(data)[key(agent, account)]["email"].clone();
+        }
         return c;
     }
     let known: Vec<_> = (of(data, agent, account).into_iter())
@@ -223,7 +327,12 @@ pub(crate) fn with_known(data: &Path, agent: &str, account: &str, mut c: Value) 
 pub(crate) fn checked(data: &Path, agent: &str, account: &str, c: &Check) {
     let usable = c.signed_in == Some(true)
         && core::adapters::get(agent).is_some_and(|a| accounts::kept_apart(a, account, &c.how));
-    let who = Some((c.signed_in, c.who.email.as_deref(), usable));
+    let who = Some((
+        c.signed_in,
+        c.who.email.as_deref(),
+        usable,
+        c.who.org.as_deref(),
+    ));
     if let Err(e) = record(data, agent, account, c.usage.as_deref(), now_ms(), who) {
         eprintln!("brigadier: usage of {agent}/{account} not kept: {e}");
     }
@@ -232,7 +341,7 @@ pub(crate) fn checked(data: &Path, agent: &str, account: &str, c: &Check) {
 /// The UI's limits: `[{name, used, resets}]`, `used` null when unknown.
 pub(crate) fn limits(windows: &[Window]) -> Value {
     (windows.iter())
-        .map(|w| json!({"name": w.name, "used": w.used, "resets": w.resets}))
+        .map(|w| json!({"name": w.name, "used": w.used, "resets": w.resets, "at": w.at}))
         .collect()
 }
 
@@ -248,7 +357,11 @@ pub(crate) fn of_agent(data: &Path, agent: &str) -> Value {
     // The computer's login signed in to an account also added: one entry, the added one's.
     let own = email("");
     let twin = |id: &str| {
-        id.is_empty() && own.is_some() && rows.iter().any(|(x, _)| !x.is_empty() && email(x) == own)
+        id.is_empty()
+            && own.is_some()
+            && (rows.iter()).any(|(x, _)| {
+                !x.is_empty() && email(x) == own && v[key(agent, x)]["signed_in"] == true
+            })
     };
     let found: Vec<Value> = (rows.iter())
         .filter(|(id, _)| v[key(agent, id)]["signed_in"] == true && !twin(id))

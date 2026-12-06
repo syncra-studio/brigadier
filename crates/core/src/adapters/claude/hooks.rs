@@ -15,9 +15,9 @@ pub const SKILL: &str = "grep -q 'computer-use\"' || exit 0; echo 'Not here: in 
 pub const DRIVE: &str = "Refused: osascript to System Events or an app, and cliclick, drive the user's apps in front of them. Use `brigadier computer` (in the background); `brigadier help computer` says how.";
 
 /// Whether a command drives the user's apps in front of them: cliclick, or osascript to System
-/// Events or an app [D929].
+/// Events or an app [D929]. A brief to a worker that names them doesn't [D28].
 pub fn drives(command: &str) -> bool {
-    let c = command.to_lowercase();
+    let c = crate::adapters::guard::said(command).to_lowercase();
     let c = c.split_whitespace().collect::<Vec<_>>().join(" ");
     let app = ["system events", "tell app", "application(", "application ("];
     c.contains("cliclick") || (c.contains("osascript") && app.iter().any(|w| c.contains(w)))

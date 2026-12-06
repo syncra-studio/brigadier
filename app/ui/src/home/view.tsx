@@ -85,6 +85,8 @@ export type HomeProps = {
   overnight?: boolean;
   onOvernight?: (on: boolean) => void;
   offline: boolean;
+  /** The project's Remove is on its way: nothing starts in it till that settles. */
+  leaving?: boolean;
   /** Whose words and files these are. */
   draft?: string;
   /** The draft's text as last left. */
@@ -113,7 +115,7 @@ export function HomeView(props: HomeProps) {
   const noModel = props.groups !== null && !props.model;
   const noWorktree = project && props.workIn === "existing" && !props.worktree;
   const holder = project ? props.localHolder : undefined;
-  const blocked = offline ? COMPOSER_WORDS.reconnecting : !projects ? "Loading your projects…" : props.accountBlocked ?? (!props.model ? HOME_WORDS.pickModel : noWorktree ? "Pick a worktree first" : holder ? "Start in a new worktree" : undefined);
+  const blocked = offline ? COMPOSER_WORDS.reconnecting : !projects ? "Loading your projects…" : project && props.leaving ? `${project.name} is being removed` : props.accountBlocked ?? (!props.model ? HOME_WORDS.pickModel : noWorktree ? "Pick a worktree first" : holder ? "Start in a new worktree" : undefined);
   const field = useRef<ComposerFieldHandle>(null);
   const modelDisabled = offline || props.groups === null;
   const [chooseAsked, setChooseAsked] = useState(0);

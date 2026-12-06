@@ -14,7 +14,10 @@ use std::{fs, io, path::Path};
 /// pick it from an older one.
 pub(super) fn unavailable(data: &Path, agent: &str, id: &str) -> Option<Value> {
     external_home(data, id).filter(|home| !home.is_dir())?;
-    crate::usage::checked(data, agent, id, &core::adapters::Check::default());
+    // Kept once an hour, not at every read: each write tells every window to read again [D213].
+    if crate::usage::usable_lately(data, agent, id) != Some(false) {
+        crate::usage::checked(data, agent, id, &core::adapters::Check::default());
+    }
     Some(json!({"installed": true, "profile_unavailable": true, "error": PROFILE_UNAVAILABLE}))
 }
 

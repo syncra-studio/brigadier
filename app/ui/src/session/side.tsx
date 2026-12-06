@@ -3,12 +3,14 @@ import { useEffect, useSyncExternalStore } from "react";
 import type { Draft } from "../components/composer/draft";
 import type { SlashCommand } from "../components/composer/menus";
 import { StartedLine } from "../components/thread/started";
-import { threadSource, useDaemon } from "../daemon";
+import { holdRuns, releaseRuns, threadSource, useDaemon } from "../daemon";
 import { sessionId } from "../home/start";
 import type { Item } from "../thread/item";
 import { type Pending, sideState, type Swap } from "../../../shared/session/side";
+import type { Runner } from "../../../shared/session/run";
 import { daemonRun } from "./composer";
 import { newId } from "./store";
+import { dropTabs } from "../shell/tab-store";
 import { NEW_SESSION_WORDS } from "../../../shared/session/composer";
 import { startedStatus, startError } from "../../../shared/words";
 
@@ -24,7 +26,21 @@ export const { putBack } = side;
 
 /** Starts `text` as a new session from session `source`; `qid`: the queued message it was edited from [D237];
  * `made`: its new session's id and the message's, when chips were handed to it first. */
-export const sendAsNew = (source: string, text: string, qid?: string, made = { id: sessionId(), cid: newId() }, parts?: string) => side.sendAsNew(daemonRun, source, text, qid, made, parts);
+export function sendAsNew(source: string, text: string, qid?: string, made = { id: sessionId(), cid: newId() }, parts?: string): void {
+  holdRuns(made.id, true);
+  side.sendAsNew(sideRun, source, text, qid, made, parts);
+}
+
+// Its row's Open shows the new session while Rust still makes it: the session's own commands wait till Rust lists it or
+// answers that it's made [D30]. Not made, Rust deletes it and says so: what waited is dropped, its tabs with it. An
+// answer that doesn't say (a dropped link, an error without it) leaves them waiting for Rust's list.
+const sideRun: Runner = (args) =>
+  daemonRun(args).then((reply) => {
+    const id = args[0] === "side" ? args[2] : undefined;
+    if (id && reply.ok) releaseRuns(id);
+    else if (id && reply.session === id) (releaseRuns(id, true), dropTabs(id));
+    return reply;
+  });
 
 /** The last put back, without taking it: the PR page's review chat comes forward for one [D237]. */
 export const usePutBackAsked = () => useSyncExternalStore(side.back.subscribe, side.back.get);
@@ -59,7 +75,7 @@ export function PendingSideLines({ source }: { source: string }) {
   const { daemon } = useDaemon();
   const mine = useMine(source);
   useEffect(() => {
-    if (daemon) side.rerun(daemonRun, mine);
+    if (daemon) side.rerun(sideRun, mine);
   }, [daemon]);
   return mine.map((entry) => (
     <StartedLine

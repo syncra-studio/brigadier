@@ -3,7 +3,7 @@
 //! message and starts the next round [D300]; a worker the user stopped takes none [D96]. And Use,
 //! which has the worker wire the pick in and merge it [D2059, D2068, D97].
 
-use super::{LETTERS, WRITING, save, state};
+use super::{LETTERS, WRITING, save, settle_cards, state};
 use crate::{owner, workers};
 use brigadier_core::mockup::{Mockup, Pick, Status};
 use brigadier_core::{self as core};
@@ -47,34 +47,6 @@ pub(crate) fn run(data: &Path, args: &[String]) -> io::Result<Value> {
         Some("seen" | "dismiss" | "saw" | "end") => super::subtab::op(data, wid, args),
         Some(other) => Err(io::Error::other(format!("unknown mockup op {other}"))),
     }
-}
-
-/// The lead's card on round `on` (`<wid>-<round>`): its Use is the tab's.
-pub(super) fn from_card(data: &Path, lead: &str, on: &str, choice: &str) -> io::Result<Value> {
-    let (wid, round) = on.rsplit_once('-').ok_or_else(none)?;
-    let Some(link) = workers::link(data, wid) else {
-        super::settle(data, lead, &format!("{}{on}", super::PICK), "Deleted")?;
-        return Ok(json!({"ok": false, "error": "gone", "message": "This mockup was deleted."}));
-    };
-    if link.parent != lead {
-        return Err(none());
-    }
-    let Some(letter) = choice.strip_prefix("Use ") else {
-        return Ok(
-            json!({"ok": false, "error": "invalid", "message": "Pick one of the card's answers."}),
-        );
-    };
-    let r = pick(
-        data,
-        wid,
-        letter,
-        &json!({"round": round.parse::<u64>().unwrap_or(0)}),
-    )?;
-    // Picked in the tab already: the card only stops asking.
-    if r["error"] == "picked" {
-        super::settle(data, lead, &format!("{}{on}", super::PICK), choice)?;
-    }
-    Ok(r)
 }
 
 /// Mockup worker `wid` was deleted: its tab in its lead's strip goes, and the cards it left up in
@@ -131,16 +103,6 @@ pub(crate) fn deleted(data: &Path, lead: &str, wid: &str) {
     let _ = cards.try_for_each(|c| super::settle(data, lead, c, "Deleted"));
 }
 
-/// The lead's cards on this mockup's rounds, up to `rounds`, stop asking, answered by `how`.
-/// Kept on the record till its lead's host takes them, sent with the save that follows.
-pub(super) fn settle_cards(m: &mut Mockup, rounds: usize, how: &str) {
-    let wid = m.worker.clone().unwrap_or_default();
-    for round in 1..=rounds {
-        let card = format!("{}{wid}-{round}", super::PICK);
-        (m.unsent).push(json!({"event": "mockup", "phase": "answered", "id": card, "choice": how}));
-    }
-}
-
 /// Mockup worker `wid` was stopped: its rounds' cards in its lead's chat stop asking, so they
 /// hold up no later decision; its tab still offers Use, which then goes to the lead. The newest
 /// round's card comes back once its worker is asked again [flow 38].
@@ -160,6 +122,8 @@ pub(crate) fn halted(data: &Path, wid: &str) {
     }
     super::pass(data, wid);
 }
+
+const ENDED: &str = "This mockup was ended: nothing more goes to it.";
 
 pub(super) fn none() -> io::Error {
     io::Error::other("No mockup here.")
@@ -224,13 +188,22 @@ fn on_round(m: &Mockup, notes: &Value) -> usize {
 /// newer round still draws, they fold into it. A send that fails leaves the mockup as it was, the
 /// notes still the tab's to retry.
 pub(super) fn send(data: &Path, wid: &str, notes: &Value) -> io::Result<Value> {
+    let _one = WRITING.lock().unwrap();
+    send_held(data, wid, notes)
+}
+
+/// Send, WRITING held.
+pub(super) fn send_held(data: &Path, wid: &str, notes: &Value) -> io::Result<Value> {
     let no =
         |error: &str, message: &str| Ok(json!({"ok": false, "error": error, "message": message}));
-    let _one = WRITING.lock().unwrap();
     let was = state(data, wid).ok_or_else(none)?;
+    // Ended, its worker may have finished, not stopped: nothing more goes to it either way.
+    if was.status == Status::Ended {
+        return no("ended", ENDED);
+    }
     if super::stopped(data, wid) {
         return no(
-            "ended",
+            "stopped",
             "This mockup's worker was stopped. Notes can't be sent.",
         );
     }
@@ -351,7 +324,9 @@ pub(super) fn send(data: &Path, wid: &str, notes: &Value) -> io::Result<Value> {
         };
         return no(error, &format!("Couldn't send the notes: {why}"));
     }
-    let how = from.map_or("Left notes".into(), |l| format!("More like {l}"));
+    // The card answered in words shows them, as a question card's typed answer does.
+    let how = (notes["said"].as_str().map(String::from))
+        .unwrap_or_else(|| from.map_or("Left notes".into(), |l| format!("More like {l}")));
     settle_cards(&mut m, last, &how);
     // The lead's chat records it: "You → mockup · 3 notes on A and B · round 2 drawing".
     if workers::link(data, wid).is_some() {
@@ -380,12 +355,20 @@ pub(super) fn send(data: &Path, wid: &str, notes: &Value) -> io::Result<Value> {
 /// notes go with it, cleared once it's taken. A worker the user stopped can't: the pick goes to
 /// the lead, with the branch its code is on [D560].
 pub(super) fn pick(data: &Path, wid: &str, letter: &str, notes: &Value) -> io::Result<Value> {
+    let _one = WRITING.lock().unwrap();
+    pick_held(data, wid, letter, notes)
+}
+
+/// Use, WRITING held.
+pub(super) fn pick_held(data: &Path, wid: &str, letter: &str, notes: &Value) -> io::Result<Value> {
     let no =
         |error: &str, message: &str| Ok(json!({"ok": false, "error": error, "message": message}));
-    let _one = WRITING.lock().unwrap();
     let mut m = state(data, wid).ok_or_else(none)?;
     if let Some(p) = &m.pick {
         return no("picked", &format!("{} is already picked.", p.letter));
+    }
+    if m.status == Status::Ended {
+        return no("ended", ENDED);
     }
     // The round shown, else the newest that drew it.
     let rounds = m.rounds.len();

@@ -1,6 +1,7 @@
 import type { PendingApproval, PendingQuestion } from "./cards";
 import type { Draft } from "./draft";
 import type { Mockup } from "./mockup";
+import type { Connections } from "./words";
 
 // What the thread view draws, for both apps [D58]. Rust folds provider events into these; the UI only draws them.
 
@@ -245,6 +246,8 @@ export type Item = Base &
         automatic: boolean;
         /** A worker's move to its job's next model, as Rust wrote it [D375]. */
         moved?: string | null;
+        /** The servers and connectors an automatic move gained and lost, by name; null when none changed [D225]. */
+        connections?: Connections | null;
         error?: string;
         /** The whole note as Rust wrote it, for a switch logged before the shape. */
         text: string;
@@ -254,6 +257,11 @@ export type Item = Base &
         resets?: number | null;
         /** `op`: the app's pick it came from, to take its pending line's place [D76]. */
         op?: string;
+        /** The side switched to, for its logo in place of `agent`, its name (D231); `login` where it names one (D133). */
+        agent?: string | null;
+        toBackend?: string | null;
+        effort?: string | null;
+        login?: string | null;
       }
     /** Where a fork starts, after its inherited rows [D48, D1063]; `where` null for a chat's. */
     | { kind: "forked"; source: string; where: "worktree" | null; summary: boolean; leftOut: string[] }
@@ -294,8 +302,11 @@ export type Item = Base &
     | { kind: "line"; reason: "retried" }
     /** The rebirth loop guard stopped the turn: two fresh conversations in a row did nothing new; Continue goes on [D144]. */
     | { kind: "line"; reason: "stalled" }
-    /** Workers in the parent's thread, from Rust's notes and results [D3009, D3010]: started (in one turn, merged), ended, Stop left running. */
-    | { kind: "team"; word: "started" | "finished" | "failed" | "stopped"; workers: string[]; merge?: Merge | null }
+    /**
+     * Workers in the parent's thread, from Rust's notes and results [D3009, D3010]: started (in one turn, merged), ended, Stop
+     * left running. A start's `done` are those whose run is over; a result's `how` is its worker's (`context`, `refused`, …).
+     */
+    | { kind: "team"; word: "started" | "finished" | "failed" | "stopped"; workers: string[]; merge?: Merge | null; how?: string; done?: string[] }
     | { kind: "team_step"; type: "stopped"; byUser: boolean; workers: string[] }
     | { kind: "team_step"; type: "paused" | "resumed"; workers: string[] }
     | { kind: "team_step"; type: "messaged"; byUser: boolean; workers: string[]; text?: string }

@@ -17,7 +17,7 @@ pub fn at_reset(data: &Path, rows: &BTreeMap<String, Value>) {
     static GOING: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
     // Each chat's limit given no time, by its row's `finished`, and when it was last asked.
     static ASKED: Mutex<BTreeMap<String, (Value, u64)>> = Mutex::new(BTreeMap::new());
-    const AGAIN_MS: u64 = 5 * 60 * 1000;
+    let again = brigadier_core::reset::waits().1;
     let now = brigadier_frames::log::now_ms();
     let mut asked = ASKED.lock().unwrap();
     asked.retain(|id, _| rows.contains_key(id));
@@ -25,7 +25,7 @@ pub fn at_reset(data: &Path, rows: &BTreeMap<String, Value>) {
         let limited = r["state"] == "limited";
         if limited && r["reset"]["held"] == "unknown" {
             let fresh = (asked.get(id))
-                .is_none_or(|(at, when)| *at != r["finished"] || now >= when + AGAIN_MS);
+                .is_none_or(|(at, when)| *at != r["finished"] || now >= when.saturating_add(again));
             if fresh {
                 asked.insert(id.clone(), (r["finished"].clone(), now));
             }

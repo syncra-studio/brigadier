@@ -42,15 +42,27 @@ pub(super) fn made_by_tool(dir: &Path) -> bool {
 /// those of `CHECKED` from any commit; a `node_modules` where the lockfiles beside it and at the top
 /// are the same; the rest (`.next`…) only where both are one snapshot (`exact`). Only as a clone the
 /// disk shares (APFS, a reflink), never a copy that takes the space again. One that fails is built.
-/// How many folders it shared.
-pub fn seed(repo: &Path, base: &str, to: &Path, picks: &[String]) -> usize {
+/// `first` runs once, right before its first clone. How many folders it shared.
+pub fn seed(
+    repo: &Path,
+    base: &str,
+    to: &Path,
+    picks: &[String],
+    first: &mut dyn FnMut(),
+) -> usize {
     if cfg!(windows) {
         return 0;
     }
     let mut from: Vec<PathBuf> = on(repo, base).into_iter().collect();
     from.extend(Some(repo.to_path_buf()).filter(|r| !from.contains(r)));
+    let mut first = Some(first);
+    let mut once = || {
+        if let Some(f) = first.take() {
+            f()
+        }
+    };
     (from.iter().filter(|s| s.as_path() != to))
-        .map(|src| clone_built(repo, src, to, picks).unwrap_or(0))
+        .map(|src| clone_built(repo, src, to, picks, &mut once).unwrap_or(0))
         .sum()
 }
 
@@ -69,7 +81,13 @@ fn on(repo: &Path, base: &str) -> Option<PathBuf> {
         .filter(|p| p.is_dir())
 }
 
-fn clone_built(repo: &Path, src: &Path, to: &Path, picks: &[String]) -> io::Result<usize> {
+fn clone_built(
+    repo: &Path,
+    src: &Path,
+    to: &Path,
+    picks: &[String],
+    first: &mut dyn FnMut(),
+) -> io::Result<usize> {
     // Built from what both hold, sources and config (`.env.local`) alike, or not taken.
     let exact = exact(src, to)?;
     let (top, inside) = (
@@ -102,6 +120,7 @@ fn clone_built(repo: &Path, src: &Path, to: &Path, picks: &[String]) -> io::Resu
             );
             continue;
         }
+        first();
         if let Some(up) = at.parent() {
             fs::create_dir_all(up)?;
         }

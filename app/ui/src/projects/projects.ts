@@ -1,11 +1,13 @@
+import { useMemo } from "react";
+
 import { showToast } from "../components/toast";
 import { type Project, useDaemon } from "../daemon";
 import { errorText, run, store } from "../onboarding/api";
 import { newProjectId } from "../../../shared/rows";
 
 export type { Project };
-/** A project as shown: `pending` while Rust hasn't answered an add made here [D30]. */
-export type Shown = Project & { pending?: boolean };
+/** A project as shown: `pending` while Rust hasn't answered an add made here [D30], `leaving` while a Remove is on its way. */
+export type Shown = Project & { pending?: boolean; leaving?: boolean };
 
 // Memory only, by id. The daemon pushes a change before it answers the command, so a settled
 // entry can go the moment its reply lands: the list already holds Rust's record [D30, D40].
@@ -20,15 +22,38 @@ function hold(id: string, project?: Shown): void {
 
 const baseName = (path: string) => path.split(/[\\/]/).filter(Boolean).at(-1) ?? path;
 
-/** The projects, oldest first, with this window's unanswered changes on top; undefined until the first list. */
-export function useProjects(): Shown[] | undefined {
+// This window's Removes in flight, by id: their projects leave at once [D30].
+const leaving = store<ReadonlySet<string>>(new Set());
+
+export function setLeaving(id: string, on: boolean): void {
+  const next = new Set(leaving.get());
+  if (on) next.add(id);
+  else next.delete(id);
+  leaving.set(next);
+}
+
+/** Projects on their way out: this window's Removes and those Rust holds as removing. Their sessions leave the sidebar with them. */
+export function useLeaving(): ReadonlySet<string> {
+  const list = useDaemon().projects;
+  const mine = leaving.use();
+  return useMemo(() => new Set([...mine, ...(list ?? []).filter((each) => each.removing).map((each) => each.id)]), [list, mine]);
+}
+
+/** The projects, oldest first, with this window's unanswered changes on top and those leaving marked; undefined until the first list. */
+export function useAllProjects(): Shown[] | undefined {
   const list = useDaemon().projects;
   const mine = overlay.use();
+  const gone = useLeaving();
   if (!list) return undefined;
   // A pending add gives way to Rust's record once the list holds it.
   const shown: Shown[] = list.map((project) => (mine.get(project.id)?.pending ? project : (mine.get(project.id) ?? project)));
   for (const [id, project] of mine) if (!list.some((each) => each.id === id)) shown.push(project);
-  return shown.toSorted((a, b) => a.added - b.added);
+  return shown.map((each) => (gone.has(each.id) ? { ...each, leaving: true } : each)).toSorted((a, b) => a.added - b.added);
+}
+
+/** useAllProjects without those leaving. */
+export function useProjects(): Shown[] | undefined {
+  return useAllProjects()?.filter((each) => !each.leaving);
 }
 
 export { newProjectId };

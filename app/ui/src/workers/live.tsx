@@ -34,7 +34,7 @@ import { WorkerDetails, WorkerHeader, WorkerThread } from "./view";
 
 export type { WorkerRow } from "../../../shared/rows";
 import type { WorkerRow } from "../../../shared/rows";
-import { UNKNOWN_WORKER } from "../../../shared/workers";
+import { teamNamed, UNKNOWN_WORKER } from "../../../shared/workers";
 import { PARENT } from "../../../shared/cards";
 import { busy, type Mockup, statusOf } from "../../../shared/mockup";
 import { useMockups } from "../mockup/store";
@@ -150,8 +150,8 @@ export function TeamRow({ item }: { item: TeamItem }) {
   const workers = useNamed(item.workers);
   const row =
     item.kind === "team" ? (
-      // Only a batch's start draws: how each ended shows in it opened, or in the Workers tab [D103, D175].
-      <BatchRow keep={item.id} workers={workers} endRows />
+      // A batch's start, and how each run ended in its own place: "X finished · Merged into main" [D103, D175, D328].
+      <BatchRow keep={item.id} workers={teamNamed(item, workers)} endRows={item.word === "started"} />
     ) : item.kind === "team_step" ? (
       <TeamStepRow
         keep={item.id}

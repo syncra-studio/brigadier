@@ -3,7 +3,7 @@
 //! Nothing here names a provider; each adapter says how it is found, installed and signed in.
 
 use crate::{accounts, flag, owner};
-use brigadier_core::adapters::{self, Adapter, setup};
+use brigadier_core::adapters::{self, Adapter, links, setup};
 use brigadier_core::{self as core, SETUP, Spec, projects, repos, session_dir};
 use brigadier_frames::log;
 use serde_json::{Value, json};
@@ -65,7 +65,18 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
             };
             let size = |name: &str| flag(args, name).and_then(|n| n.parse::<u16>().ok());
             match args.get(2).map(String::as_str) {
-                Some("close") => close(data, &id).map(|()| json!({"ok": true})),
+                Some("close") => {
+                    close(data, &id)?;
+                    // Settled whichever screen closed it [D218, D221].
+                    let note = match &account {
+                        Some(acc) => crate::accounts::settle(data, a, acc)?,
+                        None => None,
+                    };
+                    // Gone: the screen keeps it gone over any reply asked before.
+                    let removed = (account.as_ref())
+                        .is_some_and(|acc| crate::accounts::find(data, acc).is_err());
+                    Ok(json!({"ok": true, "note": note, "removed": removed}))
+                }
                 // `setup <agent> code <code>`: a code pasted from its sign-in's code page.
                 Some("code") => send_code(data, a, &id, args.get(3).map_or("", String::as_str)),
                 Some(action @ ("install" | "sign-in" | "update")) => {
@@ -217,7 +228,7 @@ fn card(data: &Path, a: &dyn Adapter) -> Value {
         .map(|w| format!("{} {}", a.bin().0, w.join(" ")));
     json!({"name": a.name(), "label": a.label(), "short": a.short_label(), "install": a.install().is_some(),
         "sign_in": a.sign_in().map(|(label, _)| label), "setup": setup_state(data, a),
-        "mark": a.mark(), "brand": a.mark().map(|_| a.name()), "docs": setup::docs(a.name()), "enabled": crate::settings::enabled(data, a.name()),
+        "mark": a.mark(), "brand": a.mark().map(|_| a.name()), "docs": links::docs(a.name()), "changelog": links::changelog(a.name()), "enabled": crate::settings::enabled(data, a.name()),
         "update": update.or(a.install().map(String::from)),
         "models_off": crate::settings::models_off(data, a.name())})
 }

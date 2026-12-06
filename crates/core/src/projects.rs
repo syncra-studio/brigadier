@@ -11,9 +11,10 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 pub mod icon;
+pub mod logo;
 mod settings;
 use settings::default_profile;
-pub use settings::{Change, set, to_default_profile};
+pub use settings::{Change, found_account, set, to_default_profile};
 
 /// Proposed: a name is at most this many characters.
 const NAME_CHARS: usize = 80;
@@ -53,6 +54,13 @@ pub struct Project {
     /// The provider a new chat here opens on, and its login ("" the computer's); None: the last used.
     pub default_agent: Option<String>,
     pub default_account: Option<String>,
+    /// That agent's model and effort a new chat here starts on; None: its last or first, as before.
+    pub default_model: Option<String>,
+    pub default_effort: Option<String>,
+    /// Where a new chat here works: "local" (its own checkout) or "existing" (another worktree,
+    /// `work_in_worktree`, the one last picked); None: a new worktree.
+    pub work_in: Option<String>,
+    pub work_in_worktree: Option<String>,
     /// The browser profile its sessions' tabs open on, the default one when it was added; None, or
     /// one that's gone: the default one now [D769].
     pub browser_profile: Option<String>,
@@ -117,7 +125,8 @@ pub fn list(data: &Path) -> io::Result<Vec<Project>> {
 }
 
 /// Holds `projects.lock` with the current records, migrating once if needed. A session start
-/// holds it through project validation and writing its record, never through starting the host.
+/// holds it through project validation and writing its record, never through making its worktree
+/// or starting the host.
 pub fn locked(data: &Path) -> io::Result<(fs::File, Vec<Project>)> {
     let lock = lock(data, "projects.lock")?;
     let list = match read(data)? {
@@ -280,13 +289,18 @@ pub fn plain(data: &Path, dir: &Path) -> io::Result<()> {
 /// What adding `path` would add: its repository's main checkout, after every guard. Writes
 /// nothing, so a step can ask before it touches the disk.
 pub fn check(data: &Path, path: &str) -> io::Result<PathBuf> {
-    let folder = repo(data, path)?;
-    taken(&list(data)?, &folder)?;
-    Ok(folder)
+    checked(data, path).map(|(folder, _)| folder)
 }
 
-/// The main checkout `path` is in, after every guard but "already a project".
-fn repo(data: &Path, path: &str) -> io::Result<PathBuf> {
+/// `check`'s folder, with its kind (`folder::kind`) from the same git reads.
+fn checked(data: &Path, path: &str) -> io::Result<(PathBuf, String)> {
+    let (folder, kind) = repo(data, path)?;
+    taken(&list(data)?, &folder)?;
+    Ok((folder, kind))
+}
+
+/// The main checkout `path` is in, after every guard but "already a project", with its kind.
+fn repo(data: &Path, path: &str) -> io::Result<(PathBuf, String)> {
     match fs::metadata(path) {
         Err(e) if e.kind() == io::ErrorKind::NotFound => {
             return err(format!("{path} does not exist"));
@@ -303,10 +317,10 @@ fn repo(data: &Path, path: &str) -> io::Result<PathBuf> {
             return err(format!("{path} is not in a git repository"));
         }
         own(data, &folder)?;
-        return Ok(folder);
+        return Ok((folder, crate::folder::KIND.into()));
     };
     own(data, &folder)?;
-    Ok(folder)
+    Ok((folder, String::new()))
 }
 
 fn taken(list: &[Project], folder: &Path) -> io::Result<()> {
@@ -321,8 +335,7 @@ fn taken(list: &[Project], folder: &Path) -> io::Result<()> {
 
 /// Adds the repository `path` is in, under `id` when the app made one to show it at once [D30].
 pub fn add(data: &Path, path: &str, id: Option<&str>, name: Option<&str>) -> io::Result<Project> {
-    let folder = check(data, path)?;
-    let kind = crate::folder::kind(&folder);
+    let (folder, kind) = checked(data, path)?;
     let name = name.map(clean).transpose()?;
     let added = now_ms();
     if let Some(id) = id {
@@ -349,22 +362,9 @@ pub fn add(data: &Path, path: &str, id: Option<&str>, name: Option<&str>) -> io:
         });
         Ok(list.last().unwrap().clone())
     })?;
-    // Trusted as added [D85]: each CLI's own entry now, so it never asks; one that can't be
-    // written is tried again before each turn (`trust::ensure`).
-    crate::trust::sync(data, &project.id, None);
+    // Trusted as added [D85]; a file its CLI holds locked is left to each turn's `trust::ensure`.
+    crate::trust::sync_now(data, &project.id);
     Ok(project)
-}
-
-/// Saves the account found for project `id`, unless one was picked or its folder moved meanwhile.
-pub fn found_account(data: &Path, id: &str, folder: &str, login: &str) -> io::Result<()> {
-    let (_lock, list) = locked(data)?;
-    if list
-        .iter()
-        .any(|p| p.id == id && p.folder == folder && p.github_account.is_none() && !p.removing)
-    {
-        save_picks(data, &[id], "github_account", login)?;
-    }
-    Ok(())
 }
 
 fn find<'a>(list: &'a mut [Project], id: &str) -> io::Result<&'a mut Project> {
@@ -432,15 +432,10 @@ pub fn dir(data: &Path, id: &str) -> PathBuf {
     data.join("projects").join(id)
 }
 
-/// At the daemon's start: a Remove project cut short frees its project for new work again; its
-/// sessions' recorded deletes retry on their own (1v).
+/// At the daemon's start: the CLIs' trust entries a removed project left while their file was
+/// busy are put back. A Remove project cut short keeps its mark, so the daemon finishes it.
 pub fn sweep(data: &Path) {
-    if list(data).is_ok_and(|l| l.iter().any(|p| p.removing)) {
-        let _ = change(data, |list| {
-            list.iter_mut().for_each(|p| p.removing = false);
-            Ok(())
-        });
-    }
+    crate::trust::settle_later(data);
 }
 
 /// Each session folder's repository, by its cwd, so a list asks git once per folder.

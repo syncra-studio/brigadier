@@ -2,19 +2,35 @@
 // downloads one on the user's click and then offers "Restart to update" [D1]. The restart replaces only the app: the daemon and the hosts outlive it, and
 // the new app's `brigadierd --install` hands its build over to them (crates/daemon/src/install.rs) [D60].
 import { execFile } from "node:child_process";
+import { appendFile, mkdirSync } from "node:fs";
 import path from "node:path";
 
 import { app, autoUpdater as native, BrowserWindow, ipcMain } from "electron";
-import { autoUpdater } from "electron-updater";
+import { autoUpdater, type UpdateInfo } from "electron-updater";
 
 import { allowQuit } from "./tray";
 
-/** As the agents' check (app/ui/src/sidebar/updates.tsx): a minute after launch, then this often. */
-const FIRST_CHECK_MS = 60_000;
-const CHECK_EVERY_MS = 6 * 60 * 60_000;
+/** Soon after launch, then hourly as VS Code and Zed do: a release reaches an app left open the same hour, not up to six later. */
+const FIRST_CHECK_MS = 10_000;
+const CHECK_EVERY_MS = 60 * 60_000;
 
-/** The version offered, downloading or ready, and whether its restart waits for computer use to end. */
-type AppUpdate = { current: string; version: string; waiting: boolean; state: "available" | "downloading" | "ready"; error?: string } | null;
+/**
+ * The version offered, downloading or ready, and whether its restart waits for computer use to end; its download's size,
+ * bytes so far and speed, and its release notes' points, for the pill's menu.
+ */
+type AppUpdate = {
+  current: string;
+  version: string;
+  waiting: boolean;
+  state: "available" | "downloading" | "ready";
+  percent?: number;
+  transferred?: number;
+  total?: number;
+  speed?: number;
+  size?: number;
+  notes: string[];
+  error?: string;
+} | null;
 
 /** Settings › Updates' line: why it's off, or the last check's progress (app/ui/src/settings/general.tsx). */
 type UpdateStatus =
@@ -26,8 +42,12 @@ type UpdateStatus =
   | { state: "error"; message: string };
 
 let ready: string | null = null;
+/** Why the last restart to update failed, until the next try. */
+let restartError: string | undefined;
 /** A newer version found, until it's ready: downloading once the user asked. */
-let offer: { version: string; downloading: boolean; error?: string } | null = null;
+let offer: { version: string; downloading: boolean; percent?: number; transferred?: number; total?: number; speed?: number; error?: string } | null = null;
+/** The offered version's download size and release notes' points, kept once it's ready. */
+let about: { size?: number; notes: string[] } = { notes: [] };
 let computer = false;
 let restarting = false;
 /** Whether this quit is the restart to update, which keeps the sessions' work as the hosts do [D60]. */
@@ -36,8 +56,19 @@ let status: UpdateStatus = { state: "off", why: "A dev run doesn't update" };
 
 const state = (): AppUpdate =>
   ready
-    ? { current: app.getVersion(), version: ready, waiting: computer, state: "ready" }
-    : offer && { current: app.getVersion(), version: offer.version, waiting: computer, state: offer.downloading ? "downloading" : "available", error: offer.error };
+    ? { current: app.getVersion(), version: ready, waiting: computer, state: "ready", error: restartError, ...about }
+    : offer && {
+        current: app.getVersion(),
+        version: offer.version,
+        waiting: computer,
+        state: offer.downloading ? "downloading" : "available",
+        percent: offer.percent,
+        transferred: offer.transferred,
+        total: offer.total,
+        speed: offer.speed,
+        error: offer.error,
+        ...about,
+      };
 const tell = () => {
   for (const window of BrowserWindow.getAllWindows()) window.webContents.send("app-update", state());
 };
@@ -56,12 +87,52 @@ function updatable(): Promise<boolean> {
   );
 }
 
+const firstLine = (error: Error) => error.message.split("\n")[0];
+
+/** The release's notes as plain points: its list items, else its paragraphs (GitHub sends them as HTML). */
+function notePoints(notes: UpdateInfo["releaseNotes"]): string[] {
+  const html = typeof notes === "string" ? notes : (notes ?? []).map((each) => each.note ?? "").join("\n");
+  const text = (part: string) =>
+    part
+      .replace(/<[^>]+>/g, "")
+      .replace(/&lt;/g, "<")
+      .replace(/&gt;/g, ">")
+      .replace(/&quot;/g, '"')
+      .replace(/&#39;/g, "'")
+      .replace(/&amp;/g, "&")
+      .replace(/\s+/g, " ")
+      .trim();
+  const items = [...html.matchAll(/<li[^>]*>([\s\S]*?)<\/li>/g)].map((match) => text(match[1]));
+  const points = items.length ? items : html.split(/<\/p>|<br\s*\/?>|\n{2,}/).map(text);
+  return points.filter(Boolean);
+}
+/**
+ * What the platform's updater fetches: on macOS the zip Squirrel.Mac takes, for this Mac's architecture as MacUpdater
+ * picks it (an Apple silicon Mac, under Rosetta too, takes the arm64 one where there is one; an Intel Mac never does).
+ */
+function sizeOf({ files }: UpdateInfo) {
+  if (process.platform !== "darwin") return files[0]?.size;
+  const arm = process.arch === "arm64" || app.runningUnderARM64Translation;
+  const armFile = (url: string) => url.includes("arm64");
+  const fitting = arm && files.some((file) => armFile(file.url)) ? files.filter((file) => armFile(file.url)) : files.filter((file) => !armFile(file.url));
+  return fitting.find((file) => file.url.endsWith(".zip"))?.size;
+}
+/** A download that failed, or that Squirrel.Mac refused, can be tried again from the pill or Settings. */
+function downloadFailed(error: Error) {
+  if (!offer?.downloading) return;
+  offer = { version: offer.version, downloading: false, error: firstLine(error) };
+  tell();
+  setStatus({ state: "available", version: offer.version, error: offer.error });
+}
+/** A failed check hides nothing already offered or downloaded; one already running is the same check (electron-updater keeps one). */
+const check = () => void autoUpdater.checkForUpdates().catch((error: Error) => ready || offer || setStatus({ state: "error", message: firstLine(error) }));
+
 export function serveUpdates(): void {
   ipcMain.handle("app-update", state);
   ipcMain.handle("update-status", updateStatus);
-  // Settings' Check now; a check already running is the same check (electron-updater keeps one).
+  // Settings' Check now.
   ipcMain.on("check-for-updates", () => {
-    if (status.state !== "off" && status.state !== "downloading" && status.state !== "ready") void autoUpdater.checkForUpdates().catch(() => {});
+    if (status.state !== "off" && status.state !== "downloading" && status.state !== "ready") check();
   });
   // The pill's and Settings' Download: nothing downloads without it [D1].
   ipcMain.on("download-update", () => {
@@ -69,7 +140,8 @@ export function serveUpdates(): void {
     offer = { version: offer.version, downloading: true };
     tell();
     setStatus({ state: "downloading", version: offer.version, percent: 0 });
-    void autoUpdater.downloadUpdate().catch(() => {});
+    // Its own failure, not the "error" event's: that also carries a check's, which must not fail a download still going.
+    void autoUpdater.downloadUpdate().catch(downloadFailed);
   });
   // Computer use's helper runs from inside the bundle and ends with the daemon it serves, which the new app replaces:
   // the restart waits until no agent uses the computer or waits in line for it (proposed).
@@ -83,6 +155,7 @@ export function serveUpdates(): void {
     if (!ready || computer || restarting) return;
     // Once: on macOS Squirrel takes the download first, and a second click would install twice.
     restarting = true;
+    restartError = undefined;
     autoUpdater.quitAndInstall(true, true);
   });
   // Before the windows close: closing otherwise only hides them (tray.ts), and the quit stops.
@@ -95,21 +168,37 @@ export function serveUpdates(): void {
       return console.warn("updates: off, this build isn't signed with a Team ID");
     }
     setStatus({ state: "idle" });
+    // A packaged app's console goes nowhere, so its updater writes here (~/Library/Logs/Brigadier on macOS).
+    // shortcut: never trimmed, about a megabyte a year of hourly checks; trim it once it matters.
+    const logs = app.getPath("logs");
+    // Without it the log's writes fail quietly; updates still run.
+    try {
+      mkdirSync(logs, { recursive: true });
+    } catch {}
+    const write = (level: string) => (message?: unknown) => appendFile(path.join(logs, "update.log"), `${new Date().toISOString()} ${level} ${String(message)}\n`, () => {});
+    autoUpdater.logger = { info: write("info"), warn: write("warn"), error: write("error") };
     // Checks only: the user's Download fetches it [D1]. Downloaded, it goes to Squirrel.Mac at once (electron-updater's
     // autoInstallOnAppQuit, on by default), so Restart quits at once and a plain Quit installs it too [D9].
     autoUpdater.autoDownload = false;
     // A later check doesn't hide an offered or downloaded update.
     const unlessOffered = (next: UpdateStatus) =>
-      setStatus(ready ? { state: "ready", version: ready } : offer ? (offer.downloading ? status : { state: "available", version: offer.version, error: offer.error }) : next);
+      setStatus(ready ? { state: "ready", version: ready, error: restartError } : offer ? (offer.downloading ? status : { state: "available", version: offer.version, error: offer.error }) : next);
     autoUpdater.on("checking-for-update", () => unlessOffered({ state: "checking" }));
     autoUpdater.on("update-not-available", () => unlessOffered({ state: "latest" }));
-    autoUpdater.on("update-available", ({ version }) => {
+    autoUpdater.on("update-available", (info) => {
+      const { version } = info;
       if (ready || offer?.downloading) return;
       offer = { version, downloading: false };
+      about = { size: sizeOf(info), notes: notePoints(info.releaseNotes) };
       tell();
       setStatus({ state: "available", version });
     });
-    autoUpdater.on("download-progress", ({ percent }) => status.state === "downloading" && setStatus({ ...status, percent }));
+    autoUpdater.on("download-progress", ({ percent, transferred, total, bytesPerSecond }) => {
+      if (!offer?.downloading) return;
+      Object.assign(offer, { percent, transferred, total, speed: bytesPerSecond });
+      tell();
+      setStatus({ state: "downloading", version: offer.version, percent });
+    });
     const isReady = (version: string) => {
       ready = version;
       offer = null;
@@ -118,18 +207,21 @@ export function serveUpdates(): void {
     };
     // electron-updater says downloaded before Squirrel.Mac has fetched, unpacked and checked it from its local server
     // (MacUpdater.js): on macOS only Squirrel's own event makes Restart quick [D9].
-    if (process.platform === "darwin") native.on("update-downloaded", () => offer && isReady(offer.version));
-    else autoUpdater.on("update-downloaded", ({ version }) => isReady(version));
-    // Quiet: a log line, the pill's row and Settings' row, no dialog; a failed download or refused install can be tried again.
+    if (process.platform === "darwin") {
+      native.on("update-downloaded", () => offer && isReady(offer.version));
+      // Squirrel.Mac unpacks and checks the signature after it has fetched, past the download's own promise.
+      native.on("error", downloadFailed);
+    } else autoUpdater.on("update-downloaded", ({ version }) => isReady(version));
+    // Quiet: the log, the pill's row and Settings' row, no dialog; a failed restart can be tried again. Checks and downloads
+    // take their own failures, so this one only ends a restart.
     autoUpdater.on("error", (error) => {
-      console.warn("updates:", error.message);
+      write("error")(error.stack ?? error.message);
+      if (!restarting || !ready) return;
       restarting = false;
-      const message = error.message.split("\n")[0];
-      if (offer?.downloading) offer = { version: offer.version, downloading: false, error: message };
+      restartError = firstLine(error);
       tell();
-      setStatus(ready ? { state: "ready", version: ready, error: message } : offer ? { state: "available", version: offer.version, error: message } : { state: "error", message });
+      setStatus({ state: "ready", version: ready, error: restartError });
     });
-    const check = () => void autoUpdater.checkForUpdates().catch(() => {});
     setTimeout(() => {
       check();
       setInterval(check, CHECK_EVERY_MS);

@@ -7,6 +7,10 @@ use std::cell::Cell;
 const REPLY: &str =
     "\n\nIf it needs nothing from you, say how it went in one short line; else go on from it.";
 
+/// What a worker reads ahead of the message that goes once its limit reset, where that limit cut
+/// its turn short (proposed words).
+const CUT: &str = "[Your last turn was cut off at your usage limit, which has reset. Finish what it asked too, along with this message. Don't redo anything you already did.]\n\n";
+
 /// The states a session takes its next queued message in: between turns, however the last ended
 /// but at a limit, a sign-in or a cut-off run, which need the user (D237); but for a cut-off
 /// worker, which its parent's message carries on (`cut`).
@@ -16,9 +20,48 @@ static HANDING: std::sync::Mutex<std::collections::BTreeSet<String>> =
 
 pub(super) const DRAINS: [&str; 4] = ["idle", "idle_jobs", "stopped", "failed"];
 
+/// Whether a worker at its limit, or on the routing card its limit opened, takes its next message:
+/// a minute past its reset, as a chat's carry-on goes, and no move of the daemon's under way for
+/// it, which goes first where an account has room [D2028]. A fix turn's limit with nothing sent
+/// stays its end [D3026].
+fn past_limit(worker: bool, state: &str, resets: Option<u64>) -> bool {
+    let now = brigadier_frames::log::now_ms();
+    worker
+        && matches!(state, "limited" | "waiting_answer")
+        && resets.is_some_and(|r| r.saturating_add(core::reset::waits().0) <= now)
+}
+
+/// A worker at its limit given no reset time, a message waiting to go: its account's usage asked
+/// for one every few minutes, as a chat's is (the daemon's `reset.rs`); the note a reading leaves
+/// lets it go by `past_limit`, never a guess [D74, D182]. `finished`: its row's, so a later limit
+/// is asked at once. One ask at a time each, as a check can take a while.
+fn ask(data: &Path, id: &str, finished: &Value) {
+    static ASKED: std::sync::Mutex<BTreeMap<String, (Value, u64)>> =
+        std::sync::Mutex::new(BTreeMap::new());
+    static GOING: std::sync::Mutex<std::collections::BTreeSet<String>> =
+        std::sync::Mutex::new(std::collections::BTreeSet::new());
+    let now = brigadier_frames::log::now_ms();
+    let mut asked = ASKED.lock().unwrap();
+    let again = |when: u64| when.saturating_add(core::reset::waits().1);
+    if (asked.get(id)).is_some_and(|(at, when)| at == finished && now < again(*when))
+        || !GOING.lock().unwrap().insert(id.into())
+    {
+        return;
+    }
+    asked.insert(id.into(), (finished.clone(), now));
+    let (data, id) = (data.to_path_buf(), id.to_string());
+    thread::spawn(move || {
+        if let Err(e) = crate::accounts::reset::ask(&data, &id) {
+            eprintln!("brigadierd: queue {id}: limit: {e}");
+        }
+        GOING.lock().unwrap().remove(&id);
+    });
+}
+
 /// The daemon's pass: each session between turns whose queue waits and isn't paused sends its
 /// first message, off the daemon's loop; a worker's go to it once it's free.
-pub fn drain(data: &Path, rows: &BTreeMap<String, Value>) {
+/// `switching`: whether the daemon's own move of a session at its limit is under way.
+pub fn drain(data: &Path, rows: &BTreeMap<String, Value>, switching: fn(&str) -> bool) {
     to::pass(data, rows);
     for (id, row) in rows {
         let q = &row["queue"];
@@ -56,9 +99,22 @@ pub fn drain(data: &Path, rows: &BTreeMap<String, Value>) {
             q.goes(*at, held)
                 && (!cut || cut::parents(&core::session_dir(data, id), i.origin.as_deref()))
         });
+        let worker = !row["worker"].is_null();
+        if worker
+            && matches!(state, "limited" | "waiting_answer")
+            && row["resets"].is_null()
+            && first.is_some_and(|(_, i)| i.error.is_none())
+            && !q.paused
+            && !switching(id)
+        {
+            ask(data, id, &row["finished"]);
+        }
         if first.is_none_or(|(_, i)| i.error.is_some())
             || q.paused
-            || !(cut || DRAINS.contains(&state))
+            || !(cut
+                || DRAINS.contains(&state)
+                || past_limit(worker, state, row["resets"].as_u64())
+                    && !switching(id))
             // A rebirth due goes first: what's queued lands in its fresh conversation [D88]. One
             // after a turn's end waits for it instead: it starts that conversation itself [D10].
             || !row["rebirth"].is_null() && row["rebirth"] != "renew"
@@ -69,7 +125,7 @@ pub fn drain(data: &Path, rows: &BTreeMap<String, Value>) {
         }
         let (data, id) = (data.to_path_buf(), id.clone());
         thread::spawn(move || {
-            if let Err(e) = send_first(&data, &id) {
+            if let Err(e) = send_first(&data, &id, switching) {
                 eprintln!("brigadierd: queue {id}: {e}");
             }
         });
@@ -90,7 +146,7 @@ pub fn takes(dir: &Path, held: Option<u64>) -> bool {
 /// judged between turns; a changed session keeps it queued. It leaves the queue only once the log
 /// has it; a refusal stays on it, and the queue waits there. A call to its host that
 /// failed is no refusal: it's tried again under its id, which the log takes once.
-fn send_first(data: &Path, id: &str) -> io::Result<()> {
+fn send_first(data: &Path, id: &str, switching: fn(&str) -> bool) -> io::Result<()> {
     let dir = core::session_dir(data, id);
     // Warmed already by an earlier pass's, which sends after it.
     if !crate::rewind::warm(data, id) {
@@ -100,7 +156,7 @@ fn send_first(data: &Path, id: &str) -> io::Result<()> {
         return Ok(());
     };
     for last in [false, false, true] {
-        if !try_first(data, id, last)? {
+        if !try_first(data, id, last, switching)? {
             break;
         }
     }
@@ -108,7 +164,7 @@ fn send_first(data: &Path, id: &str) -> io::Result<()> {
 }
 
 /// One try of it, the queue's lock held; says whether another is due. The `last` says why on it.
-fn try_first(data: &Path, id: &str, last: bool) -> io::Result<bool> {
+fn try_first(data: &Path, id: &str, last: bool, switching: fn(&str) -> bool) -> io::Result<bool> {
     // A worker takes nothing queued before its brief has gone (held before it started) [C32].
     if crate::routing::unbriefed(data, id) {
         return Ok(false);
@@ -178,10 +234,12 @@ fn try_first(data: &Path, id: &str, last: bool) -> io::Result<bool> {
         let live = fold::live(&f.fold, owner::state(data, id), &dir, &procs::all());
         let status = fold::status(&f.fold, &live);
         let state = status["state"].as_str().unwrap_or("");
+        let worker = crate::workers::link(data, id).is_some();
+        let limited = !cut && past_limit(worker, state, f.fold.resets) && !switching(id);
         let free = match cut {
             // A turn still open in the log is ended by its child's exit, on its way.
             true => state == "interrupted" && f.fold.turn.is_none(),
-            false => DRAINS.contains(&state),
+            false => DRAINS.contains(&state) || limited,
         };
         if live.owner != Owner::Alive || !free {
             return Ok(false);
@@ -206,6 +264,14 @@ fn try_first(data: &Path, id: &str, last: bool) -> io::Result<bool> {
         if item.shell.is_some() {
             msg.agent += REPLY;
         }
+        // A turn its limit cut with no result: this message finishes it too, and reports for both.
+        let short = limited
+            .then(|| crate::workers::cut_short(data, id, &f.fold))
+            .flatten();
+        if let Some(turn) = &short {
+            msg.agent.insert_str(0, CUT);
+            crate::workers::carry_cut(data, id, &f.fold, turn, &cid)?;
+        }
         // What's held for the parent's next message goes with it [D329].
         let held = crate::workers::with_next(data, id, Some(&item.id), &mut msg);
         let reply = core::send(
@@ -217,7 +283,7 @@ fn try_first(data: &Path, id: &str, last: bool) -> io::Result<bool> {
             item.origin.as_deref().unwrap_or("user"),
             &msg,
             None,
-            None,
+            item.retry_of.as_deref(),
         );
         if went(&dir, &reply, &cid) {
             crate::workers::went_with(data, id, held);

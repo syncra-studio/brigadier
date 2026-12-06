@@ -72,6 +72,33 @@ export function outcomeWords(worker: Named): string {
   }
 }
 
+/** How a result row's run ended, as the worker's row would have said it then: "finished · Merged into main" [D3006]. */
+const RAN: Record<string, [WorkerStateKind, string]> = {
+  stopped: ["stopped", "Stopped"],
+  cut: ["failed", "Cut off"],
+  context: ["failed", "Context full"],
+  refused: ["failed", "Refused by its provider"],
+  limit: ["limit", "Hit its limit"],
+};
+
+/**
+ * A team row's workers as it says them, never their later state: a start row's whose run is over keep their start, a
+ * result row its own run's outcome [D328]. Others read as they are now.
+ */
+export function teamNamed<W extends Named & { id: string }>(item: Extract<Item, { kind: "team" }>, workers: readonly W[]): W[] {
+  const [kind, word]: [WorkerStateKind, string] =
+    item.word === "started"
+      ? ["working", "Working"]
+      : item.word === "finished"
+        ? item.merge
+          ? item.merge.ok
+            ? ["merged", `Merged into ${item.merge.into}`]
+            : ["doneNotMerged", "Finished · not merged"]
+          : ["done", "Finished"]
+        : (RAN[item.how ?? item.word] ?? ["failed", "Failed"]);
+  return workers.map((worker) => (item.word !== "started" || item.done?.includes(worker.id) ? { ...worker, kind, word } : worker));
+}
+
 /** The lead's step on its team, before the names: the user's own End says so; ending reads "Ended" (D199, D3041). */
 export const teamStepVerb = (step: { type: "messaged" | "stopped" | "paused" | "resumed"; byUser?: boolean }) =>
   step.type === "messaged" ? (step.byUser ? "You messaged" : "Messaged") : step.type === "stopped" ? (step.byUser ? "You ended" : "Ended") : step.type === "paused" ? "Paused" : "Resumed";

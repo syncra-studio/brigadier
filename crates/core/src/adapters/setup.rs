@@ -23,6 +23,8 @@ const SYSTEM_PATH: &str = "/usr/bin:/bin:/usr/sbin:/sbin";
 #[cfg(unix)]
 const MARK: &str = "__brigadier_env__";
 
+mod build;
+pub use build::{android_standard, jdk_home};
 #[cfg(windows)]
 mod windows;
 #[cfg(windows)]
@@ -90,7 +92,10 @@ pub fn refresh() -> Login {
     let mut command = Command::new(shell);
     // Interactive too: many users export PATH and keys only in .zshrc.
     command.args(["-l", "-i", "-c", &format!("printf {MARK}; /usr/bin/env -0")]);
-    let wanted: Vec<String> = super::all().iter().flat_map(|a| a.keys()).collect();
+    // And the user's JAVA_HOME, which Settings › Simulators reads before offering a JDK.
+    let wanted: Vec<String> = (super::all().iter().flat_map(|a| a.keys()))
+        .chain(["JAVA_HOME".into()])
+        .collect();
     let mut login = Login {
         path: SYSTEM_PATH.into(),
         vars: BTreeMap::new(),
@@ -450,6 +455,7 @@ pub fn base_env(spec: &crate::Spec, exe: &Path, keys: &[String]) -> Vec<(String,
         env.push((var.clone(), home.display().to_string()));
     }
     env.extend(agent.into_iter().flat_map(|(_, vars)| vars));
+    env.extend(build::env(&crate::data_dir()));
     if spec.mode == "pty" {
         env.push(("TERM".into(), "xterm-256color".into()));
     }
@@ -483,14 +489,4 @@ pub fn probe_as(
         .envs(base_env(spec, exe, keys))
         .current_dir(cwd);
     run(&mut command, secs)
-}
-
-/// An agent's docs page, linked from its onboarding card [D616]; its adapter files are full.
-pub fn docs(agent: &str) -> Option<&'static str> {
-    match agent {
-        "claude" => Some("https://code.claude.com/docs/en/quickstart"),
-        "codex" => Some("https://developers.openai.com/codex/cli"),
-        "opencode" => Some("https://opencode.ai/docs"),
-        _ => None,
-    }
 }

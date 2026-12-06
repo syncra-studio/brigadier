@@ -142,21 +142,7 @@ export function DeleteForm({ rows, onClose }: { rows: Deleted[]; onClose: () => 
   const words = deleteAsk(rows, running);
   const confirm = () => {
     onClose();
-    leaveIfOpen(rows.map((row) => row.id));
-    for (const row of rows) hideDeleting(row.id, true);
-    // One after another: a chat's delete takes its workers, so one also in the list deleted alongside would race it for its host's lock.
-    const next = (at: number) => {
-      const row = rows[at];
-      if (!row) return;
-      ask({ op: "run", args: ["delete", row.id, "--branch", "keep"] }, (reply) => {
-        if (!reply.ok) {
-          hideDeleting(row.id, false);
-          showToast(deleteFailed(row, reply), { tone: "error" });
-        }
-        next(at + 1);
-      });
-    };
-    next(0);
+    deleteRows(rows);
   };
   return (
     <ConfirmForm
@@ -171,8 +157,31 @@ export function DeleteForm({ rows, onClose }: { rows: Deleted[]; onClose: () => 
 }
 
 /**
- * An archived session in its thread's place (D487): what it is, and Restore, which brings back its worktree too
- * [D180]; restoring, then the thread itself once Rust's row says it's back, or why it couldn't.
+ * Each row leaves at once and Rust deletes it behind, its intent recorded first [D35]. One that fails comes back,
+ * with one toast that says why and offers Retry.
+ */
+function deleteRows(rows: Deleted[]) {
+  leaveIfOpen(rows.map((row) => row.id));
+  for (const row of rows) hideDeleting(row.id, true);
+  // One after another: a chat's delete takes its workers, so one also in the list deleted alongside would race it for its host's lock.
+  const next = (at: number) => {
+    const row = rows[at];
+    if (!row) return;
+    ask({ op: "run", args: ["delete", row.id, "--branch", "keep"] }, (reply) => {
+      if (!reply.ok) {
+        hideDeleting(row.id, false);
+        showToast(deleteFailed(row, reply), { tone: "error", actions: [{ label: "Retry", run: () => deleteRows([row]) }] });
+      }
+      next(at + 1);
+    });
+  };
+  next(0);
+}
+
+/**
+ * An archived session in its thread's place (D487): what it is, and Restore, which brings back its worktree too,
+ * its uncommitted work as it was left [D180]; restoring, then the thread itself once Rust's row says it's back, or
+ * why it couldn't.
  */
 export function ArchivedPage({ row }: { row: SessionRow }) {
   const [busy, setBusy] = useState(false);

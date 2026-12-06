@@ -285,14 +285,28 @@ fn ready(data: &Path, me: &str, m: &mut Mockup, round: usize, again: bool) {
         || json!({"event": "mockup", "phase": "ready", "id": me, "count": m.count, "ready": round}),
     );
     let asked = m.rounds[round - 1].asked;
-    let id = format!("{PICK}{me}-{round}");
+    // The round's card: its last one while it asks, else a new one, so a late answer to the one
+    // answered can't take this.
+    let had = (m.cards.iter()).filter(|c| c.round == Some(round)).count();
+    let last = (m.cards.iter().rev()).find(|c| c.round == Some(round));
+    let asking = last.is_some_and(|c| c.answered.is_none());
+    let id = match last {
+        Some(c) if asking => c.id.clone(),
+        Some(_) => format!("{PICK}{me}-{round}_{}", had + 1),
+        None => format!("{PICK}{me}-{round}"),
+    };
     // Its card still up: drawn again over its row with the variants drawn now, one back from Ask
     // again say, so the card offers what the tab does.
-    let redraw = asked == Some(true)
-        && !again
-        && (m.cards.iter()).any(|c| c.id == id && c.answered.is_none());
+    let redraw = asked == Some(true) && !again && asking;
+    // Its card answered by notes folded into this round, the one drawn now: asked again.
+    let folded = asked == Some(true)
+        && last.is_some()
+        && !asking
+        && m.pick.is_none()
+        && round == m.rounds.len();
     // A round from before `asked` was kept had its card go with its notice.
-    if !redraw && (asked == Some(true) || (asked.is_none() && matches!(new, Ok(false)))) {
+    if !redraw && !folded && (asked == Some(true) || (asked.is_none() && matches!(new, Ok(false))))
+    {
         m.rounds[round - 1].asked = Some(true);
         m.unsent.extend(row);
         return;
@@ -322,11 +336,13 @@ fn ready(data: &Path, me: &str, m: &mut Mockup, round: usize, again: bool) {
     } else {
         "Pick one to build for real"
     };
+    let next = round + 1;
     let what = format!(
-        "{ask}, or open {title} to pin notes and send them for round {}.",
-        round + 1
+        "{ask}, or say what to change for round {next}: here, or as notes pinned in {title}."
     );
-    let item = json!({"text": what, "options": options, "multiSelect": false});
+    // `field`: open from the start, its words notes on the whole round, as the tab's Send.
+    let item = json!({"text": what, "options": options, "multiSelect": false,
+        "field": format!("Or say what's wrong, and round {next} is drawn from it")});
     // `mockup`: the card opens its tab, and shows each variant's picture as it is now.
     let request = json!({"id": id, "title": format!("{title} · round {round} is ready"), "items": [item], "held": true,
         "mockup": {"worker": me, "round": round, "title": title}});

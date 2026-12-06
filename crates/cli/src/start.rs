@@ -43,7 +43,9 @@ pub(crate) fn start(data: &Path, args: &[String]) -> io::Result<Value> {
             // Nor did it run setup scripts the project was given since: started again, they run.
             let parts_of = parts["parts"].as_array().into_iter().flatten();
             let project = (spec.project.as_deref()).and_then(|p| core::projects::get(data, p).ok());
-            let command = parts_of.clone().any(|p| p["kind"] == "command");
+            // A command picked, or typed out in full (D219).
+            let command = parts_of.clone().any(|p| p["kind"] == "command")
+                || core::message::typed_in(&spec, text, &parts)?;
             // Nor does its child have the token of a GitHub login picked since.
             let login = project.as_ref().and_then(|p| p.github_account.clone());
             let moved = login.unwrap_or_default() != gh;
@@ -52,7 +54,12 @@ pub(crate) fn start(data: &Path, args: &[String]) -> io::Result<Value> {
                 owner::call(data, &spec.id, json!({"op": "note", "data": unknown}))?;
             }
             let cid = flag(args, "--cid").map_or_else(control::new_cid, String::from);
+            let draft = (!parts.is_null()).then(|| parts.to_string());
             let reply = control::send(data, &spec, text, parts, Some(&cid), None, None, false)?;
+            // A fork's first command goes after its hand-off, as a send's does [D219].
+            if reply["handed_off"] == true {
+                return crate::send::queued(data, &spec.id, text, &cid, draft.as_deref(), None);
+            }
             Ok(core::applied(&spec.dir, &cid, reply))
         }
         None => Ok(json!({"ok": true, "id": spec.id})),
@@ -111,6 +118,14 @@ fn ready(data: &Path, args: &[String], warmed: bool) -> io::Result<Result<(Spec,
     if project.as_ref().is_some_and(|p| p.removing) {
         return Err(io::Error::other("This project is being removed."));
     }
+    // A worktree gone since it was picked (or saved as the project's) is said, never worked in.
+    if let Some(dir) = flag(args, "--cwd").filter(|_| project.is_some() && has(args, "--local"))
+        && !Path::new(dir).is_dir()
+    {
+        return Err(io::Error::other(format!(
+            "The worktree {dir} is gone. Pick another place to work in."
+        )));
+    }
     let backend = models::start_backend(args, project.as_ref());
     let account = models::start_account(args, project.as_ref(), backend);
     if adapters::get(backend).is_none() {
@@ -128,13 +143,14 @@ fn ready(data: &Path, args: &[String], warmed: bool) -> io::Result<Result<(Spec,
     // A chat with no project works in a folder of its own, gone with the session [D35, D388].
     let scratch = has(args, "--scratch").then(|| core::session_dir(data, id).join("scratch"));
     let cwd = models::start_cwd(data, args, project.as_ref());
+    let (model, effort) = models::saved_model(data, args, project.as_ref(), backend, account, &cwd);
     let spec = Spec {
         project: project.as_ref().map(|p| p.id.clone()),
         id: id.into(),
         backend: backend.into(),
         mode: "pipe".into(),
         cwd,
-        model: flag(args, "--model").map(String::from),
+        model,
         // Unpicked, Rust's default for the agent and the project's trust [D187, D239].
         level: flag(args, "--level").map(String::from).or_else(|| {
             let held = models::held(data, project.as_ref().map(|p| p.id.as_str()));
@@ -142,7 +158,7 @@ fn ready(data: &Path, args: &[String], warmed: bool) -> io::Result<Result<(Spec,
             adapters::get(backend)
                 .and_then(|a| models::default_level(a, held, &chosen).map(String::from))
         }),
-        effort: flag(args, "--effort").map(String::from),
+        effort,
         fast: has(args, "--fast"),
         opts,
         created: log::now_ms(),
@@ -188,12 +204,23 @@ fn ready(data: &Path, args: &[String], warmed: bool) -> io::Result<Result<(Spec,
     } else {
         core::load(data, id)?
     };
+    // Its record is written, so Remove project counts it from here: the lock goes before its
+    // worktree's git and copy, which would hold up every other add, pin and start.
+    drop(projects_lock);
     // Before its first message, which tells its agent.
     if fresh && has(args, "--overnight") {
         overnight::on(data, &spec, None)?;
     }
     let parts = flag(args, "--parts").map_or(Ok(Value::Null), serde_json::from_str)?;
-    core::message::take(data, &spec.dir, &parts, flag(args, "--from"))?;
+    {
+        // Remove project may have deleted it since: under its lock, as its delete, the files go
+        // only into a session that's still there, never a folder made again around them.
+        let _one = core::worktrees::lock(&spec.dir)?;
+        if !spec.dir.join("session.json").exists() {
+            return Err(io::Error::other("This session was deleted."));
+        }
+        core::message::take(data, &spec.dir, &parts, flag(args, "--from"))?;
+    }
     // The tabs are extras: a failure here never stops the session from starting.
     if fresh && has(args, "--carry-tabs") {
         let _ = tabs::carry(data, id);
@@ -219,7 +246,6 @@ fn ready(data: &Path, args: &[String], warmed: bool) -> io::Result<Result<(Spec,
         }
         made?;
     }
-    drop(projects_lock);
     owner::ensure(data, &spec)?;
     if !warm {
         accounts::tell(data, id, told);

@@ -26,6 +26,10 @@ pub struct Change {
     pub github_account: Option<Option<String>>,
     /// Some(None) clears the project's default.
     pub default_agent: Option<Option<(String, Option<String>)>>,
+    /// The default agent's model and effort; Some(None) clears them, as a new default agent does.
+    pub default_model: Option<Option<(String, Option<String>)>>,
+    /// "worktree", "local" or "existing", the last always with its worktree; None keeps it.
+    pub work_in: Option<(String, Option<String>)>,
     /// `Some(None)`: the default one.
     pub browser_profile: Option<Option<String>>,
     pub pinned: Option<Option<u64>>,
@@ -54,7 +58,22 @@ pub fn set(data: &Path, id: &str, new: Change) -> io::Result<Project> {
     {
         return err(format!("A time limit is 1 to {MAX_MINUTES} minutes."));
     }
-    let folder = new.folder.map(|f| repo(data, &f)).transpose()?;
+    if let Some((place, worktree)) = &new.work_in {
+        let path = worktree.as_deref().map(Path::new);
+        if !matches!(place.as_str(), "worktree" | "local" | "existing")
+            || path.is_some_and(|p| place != "existing" || !p.is_absolute())
+        {
+            return err(format!("\"{place}\" isn't where a chat can work."));
+        }
+        // Never a default that can't send: Existing worktree names the one to work in.
+        if place == "existing" && path.is_none() {
+            return err("Pick the worktree new chats here work in.".into());
+        }
+    }
+    let folder = new
+        .folder
+        .map(|f| repo(data, &f).map(|(f, _)| f))
+        .transpose()?;
     let include = new
         .include
         .map(|paths| {
@@ -91,6 +110,8 @@ pub fn set(data: &Path, id: &str, new: Change) -> io::Result<Project> {
             p.github_account = None;
             p.default_agent = None;
             p.default_account = None;
+            (p.default_model, p.default_effort) = (None, None);
+            (p.work_in, p.work_in_worktree) = (None, None);
         }
         let p = find(list, id)?;
         if let Some(prefix) = new.branch_prefix {
@@ -120,6 +141,23 @@ pub fn set(data: &Path, id: &str, new: Change) -> io::Result<Project> {
         if let Some(default) = new.default_agent {
             let (agent, account) = default.map_or((None, None), |(a, id)| (Some(a), id));
             (p.default_agent, p.default_account) = (agent, account);
+            if new.default_model.is_none() {
+                (p.default_model, p.default_effort) = (None, None);
+            }
+        }
+        if let Some(default) = new.default_model {
+            if default.is_some() && p.default_agent.is_none() {
+                return err("Choose the agent of the model new chats here start on.".into());
+            }
+            (p.default_model, p.default_effort) =
+                default.map_or((None, None), |(m, e)| (Some(m), e));
+        }
+        if let Some((place, worktree)) = new.work_in {
+            p.work_in = (place != "worktree").then_some(place);
+            // Kept through another place, for when Existing worktree is picked again.
+            if worktree.is_some() {
+                p.work_in_worktree = worktree;
+            }
         }
         if let Some(profile) = new.browser_profile {
             p.browser_profile = profile.or_else(|| default_profile(data));
@@ -182,6 +220,18 @@ pub fn to_default_profile(data: &Path, from: Option<&str>) -> io::Result<()> {
         && let Some(to) = default_profile(data)
     {
         save_picks(data, &ids, "browser_profile", &to)?;
+    }
+    Ok(())
+}
+
+/// Saves the account found for project `id`, unless one was picked or its folder moved meanwhile.
+pub fn found_account(data: &Path, id: &str, folder: &str, login: &str) -> io::Result<()> {
+    let (_lock, list) = locked(data)?;
+    if list
+        .iter()
+        .any(|p| p.id == id && p.folder == folder && p.github_account.is_none() && !p.removing)
+    {
+        save_picks(data, &[id], "github_account", login)?;
     }
     Ok(())
 }

@@ -238,6 +238,14 @@ pub(super) fn row(cx: &Ctx, args: &[String]) -> Result<Option<Need>, Fail> {
         // A session past its limit (its thread's switch row): to the account named, or a new
         // conversation. Not Try again (`--auto`), which picks where it goes after the signature.
         // Each names the agent the sheet showed it on, which the CLI checks under the chat's fence.
+        // Its look first: which connections that login gains and loses, nothing moved, unsigned [D225].
+        ("switch", 7) if a(6)? == "--look" => {
+            cx.visible(a(1)?)?;
+            let f = Flags::parse(&rest(2)[..4], &[("--account", true), ("--agent", true)])?;
+            account(f.get("--account").ok_or(REFUSED)?)?;
+            agent(f.get("--agent").ok_or(REFUSED)?)?;
+            Ok(None)
+        }
         ("switch", 4 | 6) => {
             cx.visible(a(1)?)?;
             let f = Flags::parse(rest(2), &[("--account", true), ("--agent", true)])?;
@@ -435,6 +443,13 @@ pub(super) fn row(cx: &Ctx, args: &[String]) -> Result<Option<Need>, Fail> {
                 }
                 "--github-account" => value.is_empty() || plain(value).is_ok(),
                 "--default-agent" => super::start::valid_default_agent(value),
+                // An existing worktree only one the project lists, as a start's `--cwd`.
+                "--work-in" => match value.split_once(':') {
+                    Some(("existing", path)) => super::rows::branches(cx, a(2)?)?["worktrees"]
+                        .as_array()
+                        .is_some_and(|l| l.iter().any(|w| w["path"] == path)),
+                    _ => matches!(value, "worktree" | "local"),
+                },
                 _ => false,
             };
             ok.then(write).ok_or(REFUSED)?
