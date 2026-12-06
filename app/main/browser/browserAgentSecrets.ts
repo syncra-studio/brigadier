@@ -279,8 +279,9 @@ export async function pictureOf(guest: WebContents): Promise<NativeImage> {
  * pages' renderer for good (Wikipedia's). So a part out of view goes in pieces the viewport's size, each scrolled into
  * view, its password fields looked for there, and the page scrolled back after, unless it went to another meanwhile.
  * A part in view is taken where it is. `mayScroll` false (a tab the caller may only read) refuses a part out of view.
- * Its `fields` are where password fields showed in the pieces, in document coordinates.
- * shortcut: a fixed or sticky header shows again in every piece; hide them while taking if that matters.
+ * Its `fields` are where password fields showed in the pieces, in document coordinates. While in pieces the scrollbar
+ * is hidden, and in each piece after the first what is fixed is see-through and what is sticky stays in its place, so
+ * neither covers a seam; all put back after, from the isolated world, which the page's scripts can't reach.
  */
 export async function captureClipped(guest: WebContents, clip: Rect & { scale: number }, viewport: { width: number; height: number }, mayScroll = true): Promise<{ image: NativeImage; fields: Rect[] }> {
   const { width, height } = clip;
@@ -295,6 +296,7 @@ export async function captureClipped(guest: WebContents, clip: Rect & { scale: n
     await Promise.race([shown, new Promise((resolve) => setTimeout(resolve, DRAW_MS))]);
     return scrolled();
   };
+  const restyle = (code: string) => guest.executeJavaScriptInIsolatedWorld(AGENT_WORLD, [{ code }]);
   const start = await scrolled();
   let now = start;
   let moved = false;
@@ -305,6 +307,8 @@ export async function captureClipped(guest: WebContents, clip: Rect & { scale: n
   // Down to the page's end now, as a page can shrink as it scrolls (Wikipedia's, by its header), and with a pixel's
   // slack, as at a zoom the furthest scroll is fractional and the viewport given rounded down.
   const shows = (region: Rect) => region.x >= now.x - 1 && region.y >= now.y - 1 && Math.min(region.x + region.width, now.wide) <= now.x + viewport.width + 1 && Math.min(region.y + region.height, now.tall) <= now.y + viewport.height + 1;
+  const inPieces = !shows(clip);
+  let pieces = 0;
   const capture = async (region: typeof clip) => {
     if (!shows(region)) {
       if (!mayScroll) throw new Error("That part of the page is out of view, and this tab isn't yours to scroll. Take what shows, or open the page in your own tab.");
@@ -314,6 +318,8 @@ export async function captureClipped(guest: WebContents, clip: Rect & { scale: n
       const look = await sweep(guest);
       fields.push(...look.rects.map((rect) => ({ ...rect, x: rect.x + look.x, y: rect.y + look.y })));
     }
+    // Each time, as a page makes parts fixed by where it has scrolled (Wikipedia's contents button).
+    if (pieces++ > 0) await restyle(UNSTUCK);
     // A page that draws no frame, as behind another tab, never answers: given up on, so the captures after it go on.
     const taken = guest.debugger.sendCommand("Page.captureScreenshot", {
       format: "png", clip: { x: region.x * zoom, y: region.y * zoom, width: region.width * zoom, height: region.height * zoom, scale: region.scale },
@@ -326,12 +332,20 @@ export async function captureClipped(guest: WebContents, clip: Rect & { scale: n
   };
   guest.on("did-navigate", onMoved);
   try {
+    if (inPieces && mayScroll) await restyle(NO_SCROLLBAR);
     return { image: await captureInPieces(clip, viewport, capture), fields };
   } finally {
     guest.off("did-navigate", onMoved);
+    if (!moved && !guest.isDestroyed()) await restyle(RESTYLED_BACK).catch(() => {});
     if (now !== start && !moved && !guest.isDestroyed()) await scroll(start.x, start.y).catch(() => {});
   }
 }
+
+// Styles set for a picture in pieces, each with what it was, kept in the isolated world's own global.
+const RESTYLE = `const restyle = (element, name, value) => { (window.__brigadierRestyled ??= []).push([element, name, element.style.getPropertyValue(name), element.style.getPropertyPriority(name)]); element.style.setProperty(name, value, "important"); };`;
+const NO_SCROLLBAR = `{ ${RESTYLE} restyle(document.documentElement, "scrollbar-width", "none"); }`;
+const UNSTUCK = `{ ${RESTYLE} for (const element of document.querySelectorAll("*")) { const { position } = getComputedStyle(element); if (position === "fixed") restyle(element, "opacity", "0"); else if (position === "sticky") restyle(element, "position", "static"); } }`;
+const RESTYLED_BACK = `for (const [element, name, value, priority] of (window.__brigadierRestyled ?? []).splice(0).reverse()) { value ? element.style.setProperty(name, value, priority) : element.style.removeProperty(name); if (element.getAttribute("style") === "") element.removeAttribute("style"); }`;
 
 async function captureInPieces(clip: Rect & { scale: number }, viewport: { width: number; height: number }, capture: (region: typeof clip) => Promise<NativeImage>): Promise<NativeImage> {
   const { width, height } = clip;
