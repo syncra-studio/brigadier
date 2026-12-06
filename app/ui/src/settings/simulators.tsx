@@ -195,7 +195,10 @@ export function SimulatorsView({
             action={W.buildToolsInstall}
             going={W.buildToolsDownloading}
             onClick={() => acts?.install("jdk")}
-            note={jdk.kind === "ready" && jdkHome && <JavaHome line={W.javaHome(jdkHome, window.brigadier?.platform === "win32")} />}
+            note={jdk.kind === "ready" && (<>
+              {android.kind === "absent" && <span className="block">{W.buildToolsNeedsSdk}</span>}
+              {jdkHome && <JavaHome line={W.javaHome(jdkHome, window.brigadier?.platform === "win32")} />}
+            </>)}
           />
           {codec && <>
             {codec.setup && <SetupRow label={W.openh264} setup={codec.setup} absent={W.openh264Absent} action={W.install} going={W.openh264Downloading} onClick={() => acts?.install("openh264")} keep={codec.owned}>

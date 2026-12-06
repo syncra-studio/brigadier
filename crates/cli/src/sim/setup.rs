@@ -156,6 +156,10 @@ fn status(data: &Path) -> Value {
         || json!({"xcode": CHECKING(), "runtime": CHECKING(), "android": CHECKING(), "jdk": CHECKING(), "kept": []}),
         |(_, v)| v,
     );
+    // A JDK found after a failed download: the failure no longer stands.
+    if rows["jdk"]["kind"] == "ready" && matches!(job("jdk"), Some(Job::Failed(_))) {
+        set("jdk", None);
+    }
     let row = |which: &str, ready: &Value| match job(which) {
         Some(Job::Going(step, done, size)) => {
             json!({"kind": "going", "step": step, "done": done, "size": size})
@@ -163,7 +167,7 @@ fn status(data: &Path) -> Value {
         Some(Job::Failed(why)) => json!({"kind": "failed", "reason": why}),
         None => ready.clone(),
     };
-    let removable = ["simulator", "android", "jdk"]
+    let removable = ["simulator", "android", "jdk", "jdk.part"]
         .iter()
         .any(|d| data.join(d).exists());
     json!({
@@ -420,8 +424,16 @@ fn remove(data: &Path) -> Result<(), String> {
     // The phones Add emulator made are Brigadier's (D58); Install's and the user's own stay.
     super::control::remove_added(data).map_err(|e| format!("Nothing more was deleted: {e}"))?;
     helper::stop();
-    for dir in ["simulator", "android", "jdk", "openh264"] {
+    // The JDK first: a Gradle daemon still running on it holds its files on Windows, and then
+    // nothing else is gone yet.
+    for dir in ["jdk", "jdk.part", "simulator", "android", "openh264"] {
         match fs::remove_dir_all(data.join(dir)) {
+            Err(e) if e.kind() != io::ErrorKind::NotFound && dir.starts_with("jdk") => {
+                return Err(format!(
+                    "Couldn't delete the JDK, so nothing else was deleted: a Gradle build may still be \
+                     running on it. Stop it (`./gradlew --stop` in its project), then try again. {e}"
+                ));
+            }
             Err(e) if e.kind() != io::ErrorKind::NotFound => {
                 return Err(format!("Couldn't delete {}: {e}", data.join(dir).display()));
             }

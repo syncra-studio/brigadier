@@ -50,10 +50,22 @@ const PINS: [(&str, u64, &str); 6] = [
     ),
 ];
 
-/// A JDK 17 or newer the system already has, as `java` on the login PATH runs it: its version and
-/// home. macOS's `/usr/bin/java` fails when there's none.
+/// A JDK 17 or newer the system already has, as Gradle finds it: the user's JAVA_HOME, else `java`
+/// on the login PATH (macOS's `/usr/bin/java` fails when there's none). Its version and home; a
+/// runtime without `javac` can't build, so it doesn't count.
 pub(super) fn system() -> Option<(String, PathBuf)> {
-    let java = setup::find("java", &[])?;
+    let exe = |name: &str| {
+        if cfg!(windows) {
+            format!("{name}.exe")
+        } else {
+            name.into()
+        }
+    };
+    let home = (setup::login().vars.get("JAVA_HOME").cloned())
+        .or_else(|| std::env::var("JAVA_HOME").ok())
+        .map(|h| PathBuf::from(h).join("bin").join(exe("java")))
+        .filter(|j| j.is_file());
+    let java = home.or_else(|| setup::find("java", &[]))?;
     let o = setup::run(
         Command::new(java).args(["-XshowSettings:properties", "-version"]),
         15,
@@ -67,8 +79,10 @@ pub(super) fn system() -> Option<(String, PathBuf)> {
     };
     // "1.8" and older don't read, and are too old anyway.
     let spec: u32 = prop("java.specification.version")?.parse().ok()?;
-    (o.status.success() && spec >= 17).then_some(())?;
-    Some((prop("java.version")?, PathBuf::from(prop("java.home")?)))
+    let home = PathBuf::from(prop("java.home")?);
+    (o.status.success() && spec >= 17 && home.join("bin").join(exe("javac")).is_file())
+        .then_some(())?;
+    Some((prop("java.version")?, home))
 }
 
 pub(super) fn install(
