@@ -13,7 +13,8 @@ use std::path::{Path, PathBuf};
 
 mod start;
 pub(crate) use start::{
-    check_first_login, check_start, prepare_start, start_account, start_backend, start_cwd,
+    check_first_login, check_start, prepare_start, saved_model, start_account, start_backend,
+    start_cwd,
 };
 
 /// The folder a session runs in, a project's folder, or `--cwd`; and whether that project holds
