@@ -166,6 +166,11 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
                     }
                     return Ok(json!({"ok": true}));
                 }
+                // A Terminal's Remove that ends with a trust entry still busy hands it here.
+                "settle" => {
+                    core::trust::settle_later(data);
+                    return Ok(json!({"ok": true}));
+                }
                 "remove" => {
                     let done = crate::sessions::remove_project(data, args);
                     crate::tabs::terminal::sweep(data);
