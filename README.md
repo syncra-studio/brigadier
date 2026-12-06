@@ -82,8 +82,8 @@ drives your sessions from anywhere.
   has left, and a chat at its limit moves to your next account with room.
 - **Built-in browser.** Agents read and use web pages in it, signed in with profiles you import from
   your other browsers.
-- **Simulators.** Agents boot, tap and read iOS simulators (on a Mac with Xcode) and Android
-  emulators while you watch, and you can take over at any time.
+- **Simulators.** Agents boot, tap and read iOS simulators (on an Apple silicon Mac with macOS 14
+  and Xcode) and Android emulators while you watch, and you can take over at any time.
 - **Computer use.** Off until you turn it on, on Mac and Windows. Agents can then use your other
   apps in the background while your mouse and keyboard stay yours; Stop is in the menu bar (the
   tray on Windows). At Ask you're asked once per app per chat, and bringing an app to the front is
