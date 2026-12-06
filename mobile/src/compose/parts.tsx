@@ -213,7 +213,7 @@ export const Pulsing = () => <Animated.View style={[StyleSheet.absoluteFill, { b
 
 /**
  * What waits above the field for the agent, as the desktop's CommentChip, AgentChipTile and PickTile: a diff comment, a
- * Resolve or a Fix with agent, a page pick; its ✕ takes it away.
+ * Resolve or a Fix with agent, a page pick; its ✕ takes it away (a page pick has none: it is the Mac's).
  */
 export function ChipTile({ chip, onRemove }: { chip: PanelChip; onRemove: () => void }) {
   if (chip.kind === "comment") {
@@ -232,14 +232,10 @@ export function ChipTile({ chip, onRemove }: { chip: PanelChip; onRemove: () => 
     );
   }
   if (chip.kind === "pick") {
-    // A page pick from the Mac's browser: its note over its short name, as the desktop's PickTile. Its picture is on the
-    // Mac, so it goes with a message sent there (send.ts).
+    // A page pick from the Mac's browser: its note over its short name, as the desktop's PickTile. Its picture is in the
+    // Mac's draft, which a device can't send or remove (attach.rs), so the pick is sent or removed there (send.ts).
     const title = chip.pick.note || "No note";
-    return (
-      <Card icon={<FileImage width={20} height={20} color={color.foreground} />} title={title} detail={<Text><Text style={{ fontFamily: mono }}>{chip.pick.label}</Text> · sends from your Mac</Text>} label={`${title} ${chip.pick.label}, sends from your Mac`}>
-        <Remove label={`Remove ${chip.pick.label}`} onPress={onRemove} image={false} />
-      </Card>
-    );
+    return <Card icon={<FileImage width={20} height={20} color={color.foreground} />} title={title} detail={<Text><Text style={{ fontFamily: mono }}>{chip.pick.label}</Text> · on your Mac</Text>} label={`${title} ${chip.pick.label}, on your Mac`} />;
   }
   const words = agentChipWords(chip.chip);
   return (

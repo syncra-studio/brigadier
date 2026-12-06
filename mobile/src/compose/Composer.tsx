@@ -460,7 +460,7 @@ export function Composer({ id }: { id: string }) {
             </View>
           ) : null}
           {/* The chips' own row after the files', as the desktop's session/composer.tsx tiles. */}
-          {panel.length > 0 ? <View style={st.tiles}>{panel.map((chip) => <ChipTile key={chip.id} chip={chip} onRemove={() => (waitingChips.drop(id, [chip.id]), chip.kind === "pick" && fileStore.remove(id, chip.pick.attachment))} />)}</View> : null}
+          {panel.length > 0 ? <View style={st.tiles}>{panel.map((chip) => <ChipTile key={chip.id} chip={chip} onRemove={() => waitingChips.drop(id, [chip.id])} />)}</View> : null}
           {/* The field keeps its place in the tree either way, so opening the card never takes its focus. */}
           <View style={compact ? st.line : undefined}>
             {compact ? plus : null}
