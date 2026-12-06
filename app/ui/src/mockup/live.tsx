@@ -9,6 +9,8 @@ import { X } from "../icons";
 import { store } from "../onboarding/api";
 import { useThread } from "../daemon";
 import { followLayout } from "../browser/follow";
+import { useAgentHoldsAny } from "../browser/overlay";
+import { AgentCursor } from "../browser/tab-icon";
 import { agentCapture } from "../browser/hands";
 import { cx } from "../components/cx";
 import { showPage } from "../browser/hole";
@@ -42,9 +44,13 @@ export function LiveMockupRow({ worker, text }: { worker: string | null; text: s
 const seenIn = (mockup: Mockup | null, owner: string) => mockup?.sessions.find((s) => s.id === owner)?.seen ?? 0;
 
 /** A mockup tab's icon: the spinner while busy, a red dot while a variant failed or its worker couldn't start, else a blue
- *  dot while a sub-tab has one, as its row's [D560, mockup-rebuild D7, D16 flow 12]. */
+ *  dot while a sub-tab has one, as its row's [D560, mockup-rebuild D7, D16 flow 12]. While its reviewer holds its Review
+ *  page, the agent's cursor, as that page's own tab would show [D894]. */
 export function LiveMockupTabIcon({ owner, worker }: { owner: string; worker: string }) {
   const mockup = useMockup(worker);
+  const page = mockup?.review?.page?.id;
+  const held = useAgentHoldsAny(page ? [page] : []);
+  if (held) return <AgentCursor />;
   const failed = mockup?.status.kind === "failed" || Boolean(mockup && !mockup.pick && mockup.rounds.at(-1)?.variants.some((v) => v.state === "failed"));
   return <MockupTabIcon busy={busy(mockup)} failed={failed} unread={unseen(mockup, owner)} />;
 }
