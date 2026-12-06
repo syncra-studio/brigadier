@@ -186,7 +186,9 @@ export function useSessionModel(id: string, row: ModelRow | undefined, offline: 
 
   const picked = row?.picked;
   const shown = choiceOf(row);
-  const value = pending?.choice ?? shown;
+  // No model Rust can name (one started on its CLI's default, which the CLI doesn't report): the pill stays, its agent's,
+  // to choose one, never a guessed model [plan D74].
+  const value = pending?.choice ?? shown ?? (row?.backend ? { provider: row.backend, model: "", effort: null } : null);
 
   // What the list says of the model it runs, for the rail; another of its models names the suggested one.
   const models = groups?.find((group) => group.provider === shown?.provider)?.models;
