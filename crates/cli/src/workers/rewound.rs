@@ -14,7 +14,7 @@ use std::path::Path;
 pub(crate) const MARK: &str = "rewound";
 
 /// In a lead's folder, one per rewind from before it runs to the end of its cut: the workers it
-/// cuts off, so a daemon that dies between the two finishes the cut when it's back.
+/// cuts off, so a daemon that dies between the two, or a stop that fails, finishes the cut later.
 const PENDING: &str = "rewind-cut";
 
 /// Before rewind `op` of session `id`: the workers it will cut off, kept till `finish`.
@@ -30,9 +30,13 @@ pub(crate) fn pending(data: &Path, id: &str) -> bool {
         .is_ok_and(|mut d| d.next().is_some())
 }
 
-/// After rewind `op` of session `id`, or every one there once it's settled after a crash (`None`):
-/// its workers cut off if it went through, then forgotten. Over again, it does nothing twice.
-pub(crate) fn finish(data: &Path, id: &str, op: Option<&str>) {
+/// A rewind's cut to finish: its op and its workers.
+pub(crate) type Due = Vec<(String, Vec<String>)>;
+
+/// Under session `id`'s queue lock, which every rewind runs under, so none is under way here: of
+/// the cuts pending, `op`'s alone or all (`None`), those whose rewind went through. One whose
+/// rewind didn't is forgotten.
+pub(crate) fn due(data: &Path, id: &str, op: Option<&str>) -> Due {
     let dir = core::session_dir(data, id);
     let ops: Vec<String> = match op {
         Some(op) => vec![op.into()],
@@ -44,15 +48,37 @@ pub(crate) fn finish(data: &Path, id: &str, op: Option<&str>) {
         .filter(|n| !n.starts_with('.'))
         .collect(),
     };
+    let Ok(f) = core::fold(&dir, true) else {
+        return vec![];
+    };
+    let mut due = vec![];
     for op in ops {
         let at = dir.join(PENDING).join(&op);
         let Some(wids) = read_json::<Vec<String>>(&at) else {
             continue;
         };
-        if core::fold(&dir, true).is_ok_and(|f| f.fold.rewinds.contains(&op)) {
-            cut(data, id, &op, &wids);
+        if f.fold.rewinds.contains(&op) {
+            due.push((op, wids));
+        } else if let Err(e) = std::fs::remove_file(&at) {
+            eprintln!("brigadierd: rewind {id}: {e}");
         }
-        if let Err(e) = std::fs::remove_file(&at) {
+    }
+    due
+}
+
+/// Outside every lock, as a worker's stop takes its family's: cuts off each of `due`, then
+/// forgets it, keeping any worker whose stop failed for the next try. Over again, it does nothing
+/// twice.
+pub(crate) fn finish(data: &Path, id: &str, due: Due) {
+    let dir = core::session_dir(data, id).join(PENDING);
+    for (op, wids) in due {
+        let failed = cut(data, id, &op, &wids);
+        let at = dir.join(&op);
+        let kept = match failed.is_empty() {
+            true => std::fs::remove_file(&at),
+            false => core::write_atomic(&at, json!(failed).to_string().as_bytes()),
+        };
+        if let Err(e) = kept {
             eprintln!("brigadierd: rewind {id}: {e}");
         }
     }
@@ -151,7 +177,8 @@ pub(crate) fn merges(
 /// takes them back as the agent's, even where they landed between turns after the first of them
 /// to change one started. Only workers' own commits, by their reflogs, never what they rebased
 /// onto or merged in; only a path no other commit changed since that first one started, and one
-/// the checkout still has as the last of them left it, so an edit of the user's stays theirs.
+/// the checkout still has as the newest of their commits on the branch left it, so an edit of the
+/// user's stays theirs.
 pub(crate) fn merged(data: &Path, id: &str, wids: &[String]) -> Landed {
     let dir = core::session_dir(data, id);
     let Ok(cwd) = core::load(data, id).map(|s| s.cwd) else {
@@ -179,10 +206,10 @@ pub(crate) fn merged(data: &Path, id: &str, wids: &[String]) -> Landed {
     let order: Vec<(String, String)> = (started(&dir).into_iter())
         .filter_map(|(w, c)| w.filter(|w| wids.contains(w)).map(|w| (w, c)))
         .collect();
-    let (mut mine, mut base) = (BTreeSet::new(), BTreeMap::new());
-    // Each path: the workers that changed it in landed commits of their own, in order, and the
-    // newest such commit of the last of them.
-    let mut touched: BTreeMap<String, (Vec<usize>, String)> = BTreeMap::new();
+    // Each landed commit of theirs with what it changed; each path with the workers that changed
+    // it, in the order they started.
+    let (mut mine, mut base) = (BTreeMap::new(), BTreeMap::new());
+    let mut touched: BTreeMap<String, Vec<usize>> = BTreeMap::new();
     for (n, (w, _)) in order.iter().enumerate() {
         let (Ok(Some(l)), Ok(spec)) = (
             core::worktrees::lands(&core::session_dir(data, w)),
@@ -194,52 +221,68 @@ pub(crate) fn merged(data: &Path, id: &str, wids: &[String]) -> Landed {
             continue;
         };
         base.insert(n, l.base_commit);
-        // Newest first.
         for c in own {
             if git(&cwd, &["merge-base", "--is-ancestor", &c, "HEAD"]).is_none() {
                 continue;
             }
-            for p in changed(&c) {
-                let (by, last) = touched.entry(p).or_insert_with(|| (vec![], c.clone()));
-                if by.last() != Some(&n) {
-                    if by.last().is_some() {
-                        *last = c.clone();
-                    }
+            let paths = changed(&c);
+            for p in &paths {
+                let by = touched.entry(p.clone()).or_default();
+                if !by.contains(&n) {
                     by.push(n);
                 }
             }
-            mine.insert(c);
+            mine.insert(c, paths);
         }
     }
-    // A path someone else changed since the first of them started, or the checkout has otherwise
-    // than the last of them left it, stays as it is.
-    let mut other = BTreeSet::new();
-    let mut groups: BTreeMap<(usize, &String), Vec<&String>> = BTreeMap::new();
-    for (p, (by, last)) in &touched {
-        groups.entry((by[0], last)).or_default().push(p);
+    // A path someone else changed since the first of them started stays as it is. The rest by
+    // the newest of their commits that changed it, as the branch has them, whoever started first.
+    let (mut other, mut newest) = (BTreeSet::new(), BTreeMap::new());
+    let mut groups: BTreeMap<usize, Vec<&String>> = BTreeMap::new();
+    for (p, by) in &touched {
+        groups.entry(by[0]).or_default().push(p);
     }
-    for ((first, last), paths) in &groups {
-        let paths = paths.iter().map(|p| p.as_str());
+    for (first, paths) in &groups {
+        let range = format!("{}..HEAD", base[first]);
+        let mut args = vec![
+            "rev-list",
+            "--topo-order",
+            "--no-merges",
+            "--full-history",
+            &range,
+            "--",
+        ];
+        args.extend(paths.iter().map(|p| p.as_str()));
+        let since = git(&cwd, &args).unwrap_or_default();
+        for c in since.lines() {
+            match mine.get(c) {
+                Some(changed) => (changed.iter())
+                    .filter(|p| paths.contains(p))
+                    .for_each(|p| _ = newest.entry(p.clone()).or_insert_with(|| c.to_string())),
+                None => other.extend(changed(c)),
+            }
+        }
+    }
+    // And one the checkout has otherwise than that commit left it.
+    let mut last: BTreeMap<&String, Vec<&String>> = BTreeMap::new();
+    for (p, c) in &newest {
+        last.entry(c).or_default().push(p);
+    }
+    for (c, paths) in last {
         let mut args = vec![
             "diff",
             "--name-only",
             "--no-renames",
             "-z",
-            last.as_str(),
+            c.as_str(),
             "--",
         ];
-        args.extend(paths.clone());
+        args.extend(paths.iter().map(|p| p.as_str()));
         other.extend(names(git(&cwd, &args)));
-        let range = format!("{}..HEAD", base[first]);
-        let mut args = vec!["rev-list", "--no-merges", "--full-history", &range, "--"];
-        args.extend(paths);
-        let since = git(&cwd, &args).unwrap_or_default();
-        for c in since.lines().filter(|c| !mine.contains(*c)) {
-            other.extend(changed(c));
-        }
     }
     let mut landed = Landed::default();
-    for (p, (by, _)) in touched.into_iter().filter(|(p, _)| !other.contains(p)) {
+    let kept = |p: &String| newest.contains_key(p) && !other.contains(p);
+    for (p, by) in touched.into_iter().filter(|(p, _)| kept(p)) {
         for &n in &by {
             landed
                 .by
@@ -254,8 +297,8 @@ pub(crate) fn merged(data: &Path, id: &str, wids: &[String]) -> Landed {
 
 /// Cuts off `wids` for rewind `op`: each and its own workers marked first, so no result of theirs
 /// goes on or wakes a stopped one, then those at work ended as the user's Stop ends them, the
-/// lead's row saying the rewind ended them.
-fn cut(data: &Path, id: &str, op: &str, wids: &[String]) {
+/// lead's row saying the rewind ended those it did. Those whose stop failed.
+fn cut(data: &Path, id: &str, op: &str, wids: &[String]) -> Vec<String> {
     for w in wids {
         for x in std::iter::once(w.clone()).chain(below(data, w).into_iter().map(|r| r.wid)) {
             let dir = core::session_dir(data, &x);
@@ -271,12 +314,18 @@ fn cut(data: &Path, id: &str, op: &str, wids: &[String]) {
         .filter(|w| busy(data, &now, w))
         .cloned()
         .collect();
-    for w in &mine {
-        if let Err(e) = end(data, id, w, "user") {
-            eprintln!("brigadierd: rewind {id}: stopping {w}: {e}");
+    let (mut stopped, mut failed) = (vec![], vec![]);
+    for w in mine {
+        match end(data, id, &w, "user") {
+            Ok(()) => stopped.push(w),
+            Err(e) => {
+                eprintln!("brigadierd: rewind {id}: stopping {w}: {e}");
+                failed.push(w);
+            }
         }
     }
-    if !mine.is_empty() {
-        ended(data, id, &mine, "rewind");
+    if !stopped.is_empty() {
+        ended(data, id, &stopped, "rewind");
     }
+    failed
 }
