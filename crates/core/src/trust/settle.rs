@@ -2,18 +2,34 @@
 
 use super::{RETRIES, RETRY, Records, load, put_back, save};
 use crate::projects::Project;
+use std::collections::BTreeMap;
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 use std::time::Duration;
 
+/// The data folders a `settle_later` worker runs for, each with whether it was woken since its
+/// last pass: one worker each, which a later call wakes instead of starting another.
+static WORKERS: Mutex<BTreeMap<PathBuf, bool>> = Mutex::new(BTreeMap::new());
+
 /// Puts back what projects removed while their file was busy left recorded, till none is left:
-/// `RETRIES` tries `RETRY` apart, then each gap twice the last, up to `SETTLE_GAP`. A process that
-/// ends stops after the first tries, leaving the rest to the daemon's next sync or start.
+/// `RETRIES` tries `RETRY` apart, then each gap twice the last, up to `SETTLE_GAP`; woken by a
+/// later call, it starts over. A process that ends stops after the first tries, leaving the rest
+/// to the daemon's next sync or start.
 pub fn settle_later(data: &Path) {
+    let workers = || WORKERS.lock().unwrap_or_else(|e| e.into_inner());
+    let mut all = workers();
+    if let Some(woken) = all.get_mut(data) {
+        *woken = true;
+        return;
+    }
+    all.insert(data.to_path_buf(), false);
+    drop(all);
     let data = data.to_path_buf();
     crate::wait_at_exit(std::thread::spawn(move || {
         let (mut tries, mut gap) = (0, RETRY);
         loop {
+            workers().insert(data.clone(), false);
             let left = super::locked(&data, |list| -> io::Result<bool> {
                 let mut records = load(&data)?;
                 let old = records.clone();
@@ -25,9 +41,14 @@ pub fn settle_later(data: &Path) {
                 let gone = |id: &String| !list.iter().any(|p| &p.id == id && !p.removing);
                 Ok(records.keys().any(gone))
             });
-            // A record still left is tried again, as is a failed try (a lock waited out).
+            // A record still left is tried again, as is a failed try (a lock waited out). Done,
+            // it ends unless woken meanwhile; both under the lock, so no call goes unseen.
             if matches!(left, Ok(Ok(false))) {
-                return;
+                let mut all = workers();
+                if all.get(&data) != Some(&true) {
+                    all.remove(&data);
+                    return;
+                }
             }
             tries += 1;
             if tries > RETRIES {
@@ -35,7 +56,12 @@ pub fn settle_later(data: &Path) {
             }
             let start = std::time::Instant::now();
             while start.elapsed() < gap {
+                if workers().get(&data) == Some(&true) {
+                    (tries, gap) = (0, RETRY);
+                    break;
+                }
                 if tries >= RETRIES && crate::ending() {
+                    workers().remove(&data);
                     return;
                 }
                 std::thread::sleep(RETRY);

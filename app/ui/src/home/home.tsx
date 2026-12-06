@@ -271,7 +271,8 @@ export function HomeDraft() {
         initial={draftOf(key)}
         onDraft={(text) => {
           keepDraft(daemonRun, key, text);
-          warmFor(id ?? null, workIn === "worktree" && !draft.review && project?.kind !== "folder", model ?? undefined, pick ?? agent?.level ?? undefined, showAccount ? effective : undefined);
+          // Nothing is made in a project whose Remove is on its way: a warm chat there would hold it up.
+          if (!project?.leaving) warmFor(id ?? null, workIn === "worktree" && !draft.review && project?.kind !== "folder", model ?? undefined, pick ?? agent?.level ?? undefined, showAccount ? effective : undefined);
         }}
         loadDraft={() => loadDraft(daemonRun, key)}
         focus={draft.focus}
