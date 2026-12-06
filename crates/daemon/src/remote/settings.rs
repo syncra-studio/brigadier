@@ -443,6 +443,13 @@ pub(super) fn row(cx: &Ctx, args: &[String]) -> Result<Option<Need>, Fail> {
                 }
                 "--github-account" => value.is_empty() || plain(value).is_ok(),
                 "--default-agent" => super::start::valid_default_agent(value),
+                // An existing worktree only one the project lists, as a start's `--cwd`.
+                "--work-in" => match value.split_once(':') {
+                    Some(("existing", path)) => super::rows::branches(cx, a(2)?)?["worktrees"]
+                        .as_array()
+                        .is_some_and(|l| l.iter().any(|w| w["path"] == path)),
+                    _ => matches!(value, "worktree" | "local" | "existing"),
+                },
                 _ => false,
             };
             ok.then(write).ok_or(REFUSED)?

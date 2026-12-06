@@ -25,7 +25,9 @@ import { IconPicker } from "./icon-picker";
 import { type Project, setProject, useProjects } from "./projects";
 import { openRemoveProject, plural } from "./remove";
 import { closeProject, daemonSource, type FolderCheck, useProjectSettings } from "./store";
-import { AUTOMATIC_AGENT, githubWords, projectAgentChoices, projectDefaultValue, PROJECT_WORDS } from "../../../shared/projects";
+import { AUTOMATIC_AGENT, githubWords, projectAgentChoices, projectDefaultValue, PROJECT_WORDS, savedWorkIn, workInChange } from "../../../shared/projects";
+import { BranchPicker, useRepo } from "../home/branch";
+import { WorkInPicker } from "../home/pills";
 import { fileManager } from "../../../shared/files";
 import { useAccounts } from "../accounts/api";
 import { INHERIT_ACCOUNT } from "../../../shared/accounts";
@@ -142,6 +144,18 @@ const Profile = ({ name, hue }: { name: string; hue: number }) => (
     <span className="truncate">{name}</span>
   </span>
 );
+
+/** Where a new chat here works: the new chat's own Work in menu, and its worktree pick for Existing worktree; one that's gone reads New worktree. */
+function WorkInRow({ project, error, onSave }: { project: Project; error?: string | null; onSave: (saved: ReturnType<typeof workInChange>) => void }) {
+  const repo = useRepo(project.id, Boolean(useDaemon().daemon));
+  const { workIn, worktree } = savedWorkIn(project, repo.info?.worktrees);
+  return (
+    <Row label={PROJECT_WORDS.workIn.label} line={PROJECT_WORDS.workIn.line} error={error}>
+      <WorkInPicker value={workIn} onChange={(next) => onSave(workInChange(next))} repo={project.name} />
+      {workIn === "existing" && <BranchPicker workIn="existing" repo={repo} name={project.name} base={null} worktree={worktree} onBase={() => undefined} onWorktree={(path) => onSave(workInChange("existing", path))} />}
+    </Row>
+  );
+}
 
 function ProjectSettings({ project, source }: { project: Project; source: SettingsSource }) {
   const accounts = useAccounts().agents ?? [];
@@ -293,6 +307,7 @@ function ProjectSettings({ project, source }: { project: Project; source: Settin
             }}
           />
         </Row>
+        {!folderKind && <WorkInRow project={project} error={errors.work_in} onSave={({ change, arg }) => save("work_in", change, ["--work-in", arg])} />}
         <Row label={PROJECT_WORDS.browserProfile.label} line={PROJECT_WORDS.browserProfile.line} error={errors.browser_profile}>
           <Select
             label={PROJECT_WORDS.browserProfile.label}

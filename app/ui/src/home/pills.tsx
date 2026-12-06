@@ -5,6 +5,7 @@ import { cx } from "../components/cx";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger, itemClasses, MenuRow } from "../components/menu";
 import { Popover, PopoverContent, PopoverTrigger } from "../components/popover";
 import { run } from "../onboarding/api";
+import { type WorkIn, WORK_IN_WORDS } from "../../../shared/projects";
 import { BranchAlt, Check, Desktop, Folder, MagnifyingGlassSmSearch, Plus, X } from "../icons";
 
 /*
@@ -13,8 +14,7 @@ import { BranchAlt, Check, Desktop, Folder, MagnifyingGlassSmSearch, Plus, X } f
  */
 
 export type DraftProject = { id: string; name: string; trusted?: boolean | null; kind?: "folder"; folder?: string };
-/** Where a new session works: its own worktree (the default), the project's own folder, or another worktree of it [D160, D388]. */
-export type WorkIn = "worktree" | "local" | "existing";
+export type { WorkIn };
 
 /** A rail pill: the composer's pill in the rail's bright text. */
 export const RAIL_PILL = "max-w-80 text-foreground";
@@ -197,9 +197,9 @@ export function ProjectPicker({
 }
 
 const PLACES: Record<WorkIn, { label: string; Icon: typeof Folder }> = {
-  worktree: { label: "New worktree", Icon: BranchAlt },
-  local: { label: "Local checkout", Icon: Desktop },
-  existing: { label: "Existing worktree", Icon: Folder },
+  worktree: { label: WORK_IN_WORDS.worktree, Icon: BranchAlt },
+  local: { label: WORK_IN_WORDS.local, Icon: Desktop },
+  existing: { label: WORK_IN_WORDS.existing, Icon: Folder },
 };
 
 /** The "Work in" menu: a new worktree (the default), the project's own checkout or another worktree, each with the old tooltip. */

@@ -13,7 +13,7 @@ use std::process::Command;
 pub mod icon;
 mod settings;
 use settings::default_profile;
-pub use settings::{Change, set, to_default_profile};
+pub use settings::{Change, found_account, set, to_default_profile};
 
 /// Proposed: a name is at most this many characters.
 const NAME_CHARS: usize = 80;
@@ -53,6 +53,10 @@ pub struct Project {
     /// The provider a new chat here opens on, and its login ("" the computer's); None: the last used.
     pub default_agent: Option<String>,
     pub default_account: Option<String>,
+    /// Where a new chat here works: "local" (its own checkout) or "existing" (another worktree,
+    /// `work_in_worktree`, the one last picked); None: a new worktree.
+    pub work_in: Option<String>,
+    pub work_in_worktree: Option<String>,
     /// The browser profile its sessions' tabs open on, the default one when it was added; None, or
     /// one that's gone: the default one now [D769].
     pub browser_profile: Option<String>,
@@ -353,18 +357,6 @@ pub fn add(data: &Path, path: &str, id: Option<&str>, name: Option<&str>) -> io:
     // written is tried again before each turn (`trust::ensure`).
     crate::trust::sync(data, &project.id, None);
     Ok(project)
-}
-
-/// Saves the account found for project `id`, unless one was picked or its folder moved meanwhile.
-pub fn found_account(data: &Path, id: &str, folder: &str, login: &str) -> io::Result<()> {
-    let (_lock, list) = locked(data)?;
-    if list
-        .iter()
-        .any(|p| p.id == id && p.folder == folder && p.github_account.is_none() && !p.removing)
-    {
-        save_picks(data, &[id], "github_account", login)?;
-    }
-    Ok(())
 }
 
 fn find<'a>(list: &'a mut [Project], id: &str) -> io::Result<&'a mut Project> {
