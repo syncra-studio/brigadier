@@ -118,8 +118,10 @@ pub(super) fn written(data: &Path, wid: &str, row: &Value) {
     images::pass(data, wid, row);
     told::scan(data, wid, row);
     // One being written is looked at again once that's done, at its end as it is then. One a
-    // rewind cut off reports nothing more.
-    if row["running"] == true || writing(wid) || super::rewound::cut_off(data, wid) {
+    // rewind cut off reports nothing more; a reviewer's end still settles its review's job, its
+    // results going nowhere (`fresh`).
+    let review = || link(data, wid).is_some_and(|l| l.review["of"].is_string());
+    if row["running"] == true || writing(wid) || super::rewound::cut_off(data, wid) && !review() {
         return;
     }
     // Its log's length too: a turn cut off again leaves both others as the last cut did.
