@@ -92,6 +92,11 @@ pub(super) fn act(
                     }
                 }
             };
+            let edge = w.get("--edge");
+            if edge.is_some_and(|e| d.android() || !["top", "left", "bottom", "right"].contains(&e))
+            {
+                return Err("Not sent: --edge is top|left|bottom|right, on iOS only.".into());
+            }
             let ms: f64 = w.get("--ms").and_then(|m| m.parse().ok()).unwrap_or(300.0);
             let steps = 12;
             let path: Vec<[f64; 2]> = (0..=steps)
@@ -101,7 +106,7 @@ pub(super) fn act(
                 })
                 .collect();
             call(
-                json!({"op": "touch", "udid": u, "points": path, "ms": ms, "edge": w.get("--edge"), "screen": [before.size.0, before.size.1]}),
+                json!({"op": "touch", "udid": u, "points": path, "ms": ms, "edge": edge, "screen": [before.size.0, before.size.1]}),
             )?;
             (format!("swiped {arg}"), None)
         }

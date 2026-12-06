@@ -184,13 +184,17 @@ fn phone(name: &str, display: &str, image: &str, abi: &str) -> Result<String, St
     Ok(name.into())
 }
 
-/// A Brigadier phone made before it had `hw.mainKeys=no` gets it, so its side swipes go back; the user's own are
-/// left as they are.
-pub(super) fn main_keys(avd: &str) {
-    let Some(home) = android::avd_home().filter(|_| avd.starts_with("Brigadier_")) else {
+/// A phone Install or Add made before it had `hw.mainKeys=no` gets it, so its side swipes go back; the user's
+/// own are left as they are.
+pub(super) fn main_keys(data: &Path, avd: &str) {
+    let install = fs::read_to_string(data.join("sim-records/avd-name")).unwrap_or_default();
+    let ours = install.trim() == avd || super::records::avds_added(data).iter().any(|a| a == avd);
+    let Some(home) = android::avd_home().filter(|_| ours) else {
         return;
     };
-    let config = home.join(format!("{avd}.avd/config.ini"));
+    let ini = fs::read_to_string(home.join(format!("{avd}.ini"))).unwrap_or_default();
+    let at = android::ini(&ini, "path").map_or(home.join(format!("{avd}.avd")), PathBuf::from);
+    let config = at.join("config.ini");
     if let Ok(text) = fs::read_to_string(&config)
         && android::ini(&text, "hw.mainKeys").is_none()
     {

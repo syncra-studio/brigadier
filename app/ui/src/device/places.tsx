@@ -232,22 +232,22 @@ const GAP = 12;
 /** The bar above a PiP's phone and the gap under it (tab.tsx h-8, gap-1; theme.css device-pip). */
 const BAR = 36;
 /** How far its resize handles reach past its edges (HANDLES), kept inside the chat's area too. */
-const REACH = 8;
+const REACH = 12;
 const clamp = (value: number, least: number, most: number) => Math.min(Math.max(value, least), Math.max(most, least));
 
 /**
- * A PiP's resize handles, just outside its edges and corners so the whole bezel still drags it: which way each side
- * moves (-1 its start or top, 1 its end or bottom), its place and cursor.
+ * A PiP's resize handles, wholly outside its edges and corners so the whole bezel still drags it and the screen's
+ * corners stay the device's: which way each side moves (-1 its start or top, 1 its end or bottom), its place and cursor.
  */
 const HANDLES: { x: -1 | 0 | 1; y: -1 | 0 | 1; className: string }[] = [
-  { x: 0, y: -1, className: "inset-x-2 -top-2 h-2 cursor-ns-resize" },
-  { x: 0, y: 1, className: "inset-x-2 -bottom-2 h-2 cursor-ns-resize" },
-  { x: -1, y: 0, className: "inset-y-2 -start-2 w-2 cursor-ew-resize" },
-  { x: 1, y: 0, className: "inset-y-2 -end-2 w-2 cursor-ew-resize" },
-  { x: -1, y: -1, className: "-start-2 -top-2 size-4 cursor-nwse-resize" },
-  { x: 1, y: 1, className: "-end-2 -bottom-2 size-4 cursor-nwse-resize" },
-  { x: 1, y: -1, className: "-end-2 -top-2 size-4 cursor-nesw-resize" },
-  { x: -1, y: 1, className: "-start-2 -bottom-2 size-4 cursor-nesw-resize" },
+  { x: 0, y: -1, className: "inset-x-0 -top-2 h-2 cursor-ns-resize" },
+  { x: 0, y: 1, className: "inset-x-0 -bottom-2 h-2 cursor-ns-resize" },
+  { x: -1, y: 0, className: "inset-y-0 -start-2 w-2 cursor-ew-resize" },
+  { x: 1, y: 0, className: "inset-y-0 -end-2 w-2 cursor-ew-resize" },
+  { x: -1, y: -1, className: "-start-3 -top-3 size-3 cursor-nwse-resize" },
+  { x: 1, y: 1, className: "-end-3 -bottom-3 size-3 cursor-nwse-resize" },
+  { x: 1, y: -1, className: "-end-3 -top-3 size-3 cursor-nesw-resize" },
+  { x: -1, y: 1, className: "-start-3 -bottom-3 size-3 cursor-nesw-resize" },
 ];
 type Handle = (typeof HANDLES)[number];
 
@@ -285,11 +285,20 @@ function FloatingDevice({ active, device, corner, width, at, offset, area, room 
   // Where it was dropped, moved in only as far as a smaller window or a wider right panel needs (D107, D121): inside the
   // chat's area, never up over the tab bar, whose window-drag band would take its presses.
   const [fit, setFit] = useState(at);
+  // Its height as drawn (the bar, and the phone once its shape is known).
+  const [tall, setTall] = useState(0);
+  useLayoutEffect(() => {
+    const own = box.current;
+    if (!own) return;
+    const heard = new ResizeObserver(() => setTall(own.offsetHeight));
+    heard.observe(own);
+    return () => heard.disconnect();
+  }, []);
   useLayoutEffect(() => {
     const own = box.current;
     if (!at || !own || !room) return setFit(at);
-    setFit({ x: clamp(at.x, 0, room.right - REACH - own.offsetWidth), y: clamp(at.y, room.top + REACH, room.bottom - REACH - own.offsetHeight) });
-  }, [at?.x, at?.y, room, width]);
+    setFit({ x: clamp(at.x, 0, room.right - REACH - own.offsetWidth), y: clamp(at.y, room.top + REACH, room.bottom - REACH - tall) });
+  }, [at?.x, at?.y, room, width, tall]);
 
   function start(event: ReactPointerEvent<HTMLElement>, handle?: Handle) {
     const own = box.current?.getBoundingClientRect();
@@ -319,7 +328,8 @@ function FloatingDevice({ active, device, corner, width, at, offset, area, room 
         const byY = (from.h - bar + handle.y * dy) / k;
         const asked = !handle.y ? byX : !handle.x ? byY : Math.abs(byX - from.w) > Math.abs(byY - from.w) ? byX : byY;
         const across = handle.x > 0 ? room.right - REACH - from.left : handle.x < 0 ? from.left + from.w : room.right - REACH;
-        const w = clamp(asked, PIP_MIN, Math.min(PIP_MAX, across, (room.height - 2 * GAP - bar) / k));
+        // No wider than theme.css's device-pip draws it either, so the side across stays where it is.
+        const w = clamp(asked, PIP_MIN, Math.min(PIP_MAX, across, (room.height - 2 * GAP - bar) / k, ((room.height - 2 * GAP - BAR) * 9) / 19));
         const h = bar + w * k;
         // The side or corner across from the handle stays put.
         const x = handle.x < 0 ? from.left + from.w - w : handle.x > 0 ? from.left : from.left + (from.w - w) / 2;
@@ -341,9 +351,10 @@ function FloatingDevice({ active, device, corner, width, at, offset, area, room 
   }
 
   // The height is the bar's and the frame's own, from the device's shape.
-  // Placed by theme.css's device-pip, which also keeps it no taller than the chat, GAP clear of its edges.
+  // Placed by theme.css's device-pip, which also keeps it no taller than the chat, GAP clear of its edges; one stacked
+  // past the chat's far edge comes back over the one before, so its bar stays in reach.
   const free = moving ?? (fit && { ...fit, w: width });
-  const place = free ? { "data-left": free.x, "data-top": free.y, "data-width": free.w } : { [`data-${left ? "left" : "right"}`]: GAP, [`data-${top ? "top" : "bottom"}`]: GAP + offset, "data-width": width };
+  const place = free ? { "data-left": free.x, "data-top": free.y, "data-width": free.w } : { [`data-${left ? "left" : "right"}`]: GAP, [`data-${top ? "top" : "bottom"}`]: GAP + (room ? clamp(offset, 0, room.height - 2 * GAP - tall) : offset), "data-width": width };
   return (
     // Never part of the window's drag band, which Electron keeps over whatever is stacked on it (theme.css [D716]).
     <div

@@ -298,15 +298,15 @@ export function DeviceView({ owner, id, place = "tab", active = true, onExpand }
     mark.animate([{ transform: "scale(0.4)", opacity: 0.9 }, { transform: "scale(1.3)", opacity: 0 }], { duration: 320, easing: "ease-out" }).finished.finally(() => mark.remove());
   }
 
-  // The stroke's edge and turn, picked at its press and kept to its lift.
-  const stroke = useRef<{ edge?: ReturnType<typeof edgeOf>; rot: number }>({ rot: 0 });
+  // The stroke's edge, picked at its press and kept to its lift; each contact maps through the turn shown then.
+  const edge = useRef<ReturnType<typeof edgeOf>>(undefined);
   function press(phase: "down" | "move" | "up", event: PointerEvent<HTMLCanvasElement>) {
     const at = placed(event.currentTarget);
     const clamp = (n: number) => Math.min(1, Math.max(0, n));
     const [u, v] = [clamp((event.clientX - at.left) / at.width), clamp((event.clientY - at.top) / at.height)];
-    if (phase === "down") stroke.current = { rot: shown.current.rot, edge: device?.platform === "ios" ? edgeOf(u, v, shown.current.rot) : undefined };
-    const [x, y] = unturn(u, v, stroke.current.rot);
-    send({ press: { phase, x, y, ...(stroke.current.edge && { edge: stroke.current.edge }) } });
+    if (phase === "down") edge.current = device?.platform === "ios" ? edgeOf(u, v, shown.current.rot) : undefined;
+    const [x, y] = unturn(u, v, shown.current.rot);
+    send({ press: { phase, x, y, ...(edge.current && { edge: edge.current }) } });
   }
 
   function key(event: KeyboardEvent<HTMLCanvasElement>) {
