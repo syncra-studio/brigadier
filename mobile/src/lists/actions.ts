@@ -237,14 +237,24 @@ export async function askDelete(rows: Row[], mac: string) {
   deleting.set({ mac, rows, running });
 }
 
-/** A failed delete's alert, with Retry: the same signed delete again on its own Mac, as the desktop's toast [D30]. */
-export function deleteFailedAlert(row: Row, reply: Frame, mac: string) {
-  const retry = () => {
+/**
+ * A failed delete's alert, with Retry, as the desktop's toast [D30]: `rows`, the failed one first, signed again in turn
+ * on their own Mac; `next(true)` once all went, `next(false)` on Cancel.
+ */
+export function deleteFailedAlert(rows: readonly Row[], reply: Frame, mac: string, next: (went: boolean) => void) {
+  const retry = async () => {
     front(mac);
-    if (!onMac(mac)) return;
-    void signed(["delete", row.id, "--branch", "keep"]).then((again) => again.ok || deleteFailedAlert(row, again, mac));
+    if (!onMac(mac)) return next(false);
+    for (const [at, row] of rows.entries()) {
+      const again = await signed(["delete", row.id, "--branch", "keep"]);
+      if (!again.ok) return deleteFailedAlert(rows.slice(at), again, mac, next);
+    }
+    next(true);
   };
-  Alert.alert(deleteFailed(row, reply), undefined, [{ text: "Cancel", style: "cancel" }, { text: "Retry", onPress: retry }]);
+  Alert.alert(deleteFailed(rows[0]!, reply), undefined, [
+    { text: "Cancel", style: "cancel", onPress: () => next(false) },
+    { text: "Retry", onPress: () => void retry() },
+  ]);
 }
 
 /** Remove keeps unmerged work first; deleting those branches is a second, explicit choice with Undo. */

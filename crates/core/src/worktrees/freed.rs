@@ -144,9 +144,7 @@ pub fn shed(dir: &Path) -> io::Result<()> {
 /// Delete's part: the ref goes, but one `unmerged` that Keep branch keeps comes back as its
 /// branch first [D181].
 pub(super) fn settle(dir: &Path, owned: &mut Owned, drop: bool) -> io::Result<()> {
-    if let Some(kept) = &owned.checkpoint {
-        kept.forget(Path::new(&owned.repo));
-    }
+    checkpoint::forget_all(dir, Path::new(&owned.repo), owned.checkpoint.as_ref())?;
     let Some(freed) = owned.freed.clone() else {
         return Ok(());
     };

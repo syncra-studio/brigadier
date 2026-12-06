@@ -381,10 +381,10 @@ export function Sessions({ onOpen, onFork, onNew, onChat, paired, onConnect }: {
         args={asked.rows.map((row) => ["delete", row.id, "--branch", "keep"])}
         onDone={(reply, at = 0) => {
           deleting.set(null);
-          if (reply && !reply.ok) return deleteFailedAlert(asked.rows[at]!, reply, asked.mac);
-          // Cancelled, the other computers' are left too.
-          if (reply) deletePicked(deleteNext.current);
-          else deleteNext.current = [];
+          // Cancelled, the other computers' are left too; a failed one's Retry goes on with the rest.
+          const next = (went: boolean) => (went ? deletePicked(deleteNext.current) : (deleteNext.current = []));
+          if (reply && !reply.ok) return deleteFailedAlert(asked.rows.slice(at), reply, asked.mac, next);
+          next(!!reply);
         }}
       />
     )}
