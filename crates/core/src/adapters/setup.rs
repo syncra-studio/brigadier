@@ -23,6 +23,8 @@ const SYSTEM_PATH: &str = "/usr/bin:/bin:/usr/sbin:/sbin";
 #[cfg(unix)]
 const MARK: &str = "__brigadier_env__";
 
+mod build;
+pub use build::{android_standard, jdk_home};
 #[cfg(windows)]
 mod windows;
 #[cfg(windows)]
@@ -450,6 +452,7 @@ pub fn base_env(spec: &crate::Spec, exe: &Path, keys: &[String]) -> Vec<(String,
         env.push((var.clone(), home.display().to_string()));
     }
     env.extend(agent.into_iter().flat_map(|(_, vars)| vars));
+    env.extend(build::env(&crate::data_dir()));
     if spec.mode == "pty" {
         env.push(("TERM".into(), "xterm-256color".into()));
     }

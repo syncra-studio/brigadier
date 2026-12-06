@@ -171,11 +171,11 @@ fn sim_paths(mut args: Vec<String>) -> Vec<String> {
         .filter(|&i| !args[i].starts_with("--") && args[i - 1] != "--device")
         .collect();
     let nth = match words.first().map(|&i| args[i].as_str()) {
-        // `install android|ios` is Settings › Simulators' setup, not a file.
+        // `install android|jdk|ios` is Settings › Simulators' setup, not a file.
         Some("install")
-            if words
-                .get(1)
-                .is_some_and(|&i| matches!(args[i].as_str(), "android" | "ios" | "openh264")) =>
+            if words.get(1).is_some_and(|&i| {
+                matches!(args[i].as_str(), "android" | "jdk" | "ios" | "openh264")
+            }) =>
         {
             return args;
         }
@@ -282,7 +282,7 @@ fn agent_call(data: &Path, args: &[String]) -> Option<Value> {
             Some("status" | "download" | "licence" | "remove" | "codec") => true,
             Some("install") => matches!(
                 args.get(2).map(String::as_str),
-                Some("android" | "ios" | "openh264")
+                Some("android" | "jdk" | "ios" | "openh264")
             ),
             _ => false,
         };

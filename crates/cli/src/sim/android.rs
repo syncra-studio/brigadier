@@ -19,14 +19,7 @@ pub(super) fn exe(name: &str) -> String {
 
 /// Where Android Studio and Brigadier's Install put the SDK.
 pub(super) fn standard() -> Option<PathBuf> {
-    let home = std::env::home_dir()?;
-    Some(if cfg!(target_os = "macos") {
-        home.join("Library/Android/sdk")
-    } else if cfg!(windows) {
-        PathBuf::from(std::env::var_os("LOCALAPPDATA")?).join(r"Android\Sdk")
-    } else {
-        home.join("Android/Sdk")
-    })
+    setup::android_standard()
 }
 
 /// The SDK in use: `ANDROID_HOME`, else `ANDROID_SDK_ROOT`, else the standard folder.
