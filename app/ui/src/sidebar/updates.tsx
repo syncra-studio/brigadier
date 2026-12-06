@@ -165,7 +165,8 @@ function UpdateRow({ item, onUpdate, onSkip }: { item: UpdateItem; onUpdate: () 
         {progress.type === "updating" ? (
           <span className="flex items-center gap-1.5 text-xs text-muted-foreground tabular-nums">
             <Spinner className="size-icon-sm animate-spin motion-reduce:animate-none" />
-            Updating…{progress.percent !== undefined && ` ${Math.floor(progress.percent)}%`}
+            {/* A percent only while bytes move: a cached download, and Squirrel.Mac unpacking it after 100%, spin without one. */}
+            Updating…{progress.percent !== undefined && progress.percent < 100 && ` ${Math.floor(progress.percent)}%`}
           </span>
         ) : progress.type === "updated" ? (
           <Check aria-label="Updated" className="size-icon-sm shrink-0 text-muted-foreground" />

@@ -80,7 +80,7 @@ export function serveUpdates(): void {
   // The pill's and Settings' Download: nothing downloads without it [D1].
   ipcMain.on("download-update", () => {
     if (!offer || offer.downloading || ready) return;
-    offer = { version: offer.version, downloading: true, percent: 0 };
+    offer = { version: offer.version, downloading: true };
     tell();
     setStatus({ state: "downloading", version: offer.version, percent: 0 });
     // Its own failure, not the "error" event's: that also carries a check's, which must not fail a download still going.
@@ -114,7 +114,10 @@ export function serveUpdates(): void {
     // A packaged app's console goes nowhere, so its updater writes here (~/Library/Logs/Brigadier on macOS).
     // shortcut: never trimmed, about a megabyte a year of hourly checks; trim it once it matters.
     const logs = app.getPath("logs");
-    mkdirSync(logs, { recursive: true });
+    // Without it the log's writes fail quietly; updates still run.
+    try {
+      mkdirSync(logs, { recursive: true });
+    } catch {}
     const write = (level: string) => (message?: unknown) => appendFile(path.join(logs, "update.log"), `${new Date().toISOString()} ${level} ${String(message)}\n`, () => {});
     autoUpdater.logger = { info: write("info"), warn: write("warn"), error: write("error") };
     // Checks only: the user's Download fetches it [D1]. Downloaded, it goes to Squirrel.Mac at once (electron-updater's
