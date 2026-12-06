@@ -5,7 +5,7 @@
 
 use super::{below, end, ended, git, link, records, working};
 use brigadier_core as core;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 /// In a cut-off worker's own folder: the rewind that cut it off.
@@ -18,7 +18,8 @@ pub(crate) fn cut_off(data: &Path, wid: &str) -> bool {
 
 /// The workers session `id` started at or after its message `cid`, as its chat stands now: those
 /// a rewind to `cid` cuts off. A mockup's worker ends with its mockup [mockup-rebuild D107]; a
-/// reviewer of a worker from before the point stays with that worker [D3026].
+/// reviewer of work from before the point stays with that work, and a verifier with the discovery
+/// reviewer it checks [D3026].
 pub(crate) fn after(data: &Path, id: &str, cid: &str) -> Vec<String> {
     let dir = core::session_dir(data, id);
     let (mut seen, mut ids) = (false, vec![]);
@@ -29,9 +30,17 @@ pub(crate) fn after(data: &Path, id: &str, cid: &str) -> Vec<String> {
         }
     });
     ids.retain(|w: &String| core::mockup::of_worker(&dir, w).is_none());
-    let of = |w: &str| link(data, w).and_then(|l| l.review["of"].as_str().map(String::from));
     let all = ids.clone();
-    ids.retain(|w| of(w).is_none_or(|o| o == "session" || all.contains(&o)));
+    let cut = |w: &str| all.iter().any(|a| a == w);
+    ids.retain(|w| {
+        let mark = link(data, w).map(|l| l.review).unwrap_or_default();
+        // A verifier goes with the discovery reviewer it checks, whenever it started.
+        match (mark["found"].as_str(), mark["of"].as_str()) {
+            (Some(find), _) => cut(find),
+            (None, Some(of)) => of == "session" || cut(of),
+            _ => true,
+        }
+    });
     ids
 }
 
@@ -51,43 +60,59 @@ pub(crate) fn stops(data: &Path, id: &str, wids: &[String]) -> Vec<String> {
         .collect()
 }
 
-/// The paths `wids`' own commits brought into session `id`'s branch, where they merged: a restore
-/// takes them back as the agent's, even where they landed between turns.
+/// The paths `wids`' own commits brought into session `id`'s branch, where they landed: a restore
+/// takes them back as the agent's, even where they landed between turns. Only a worker's own
+/// commits, by its reflog, never what it rebased onto or merged in; and only a path the checkout
+/// still has as its last such commit left it, so a later edit of the user's stays theirs.
 pub(crate) fn merged(data: &Path, id: &str, wids: &[String]) -> BTreeSet<String> {
     let Ok(cwd) = core::load(data, id).map(|s| s.cwd) else {
         return BTreeSet::new();
     };
+    let names = |out: Option<String>| -> Vec<String> {
+        (out.iter().flat_map(|n| n.split('\0')))
+            .filter(|p| !p.is_empty())
+            .map(String::from)
+            .collect()
+    };
     let mut paths = BTreeSet::new();
     for w in wids {
-        let Ok(Some(l)) = core::worktrees::lands(&core::session_dir(data, w)) else {
+        let (Ok(Some(l)), Ok(spec)) = (
+            core::worktrees::lands(&core::session_dir(data, w)),
+            core::load(data, w),
+        ) else {
             continue;
         };
-        // Its last commit the branch holds: its start where none of its own did.
-        let Some(at) = (l.branch.as_deref()).and_then(|b| git(&cwd, &["merge-base", "HEAD", b]))
-        else {
+        let Some(own) = super::result::own(&spec.cwd, &l.base_commit) else {
             continue;
         };
-        if at == l.base_commit {
-            continue;
-        }
-        let names = git(
-            &cwd,
-            &[
-                "diff",
-                "--no-renames",
+        // Newest first: each path by the last of its commits that landed and changed it.
+        let mut by: BTreeMap<String, Vec<String>> = BTreeMap::new();
+        let mut seen = BTreeSet::new();
+        for c in &own {
+            if git(&cwd, &["merge-base", "--is-ancestor", c, "HEAD"]).is_none() {
+                continue;
+            }
+            let args = [
+                "diff-tree",
+                "--no-commit-id",
                 "--name-only",
+                "--no-renames",
+                "-r",
                 "-z",
-                &l.base_commit,
-                &at,
-            ],
-        );
-        paths.extend(
-            names
-                .iter()
-                .flat_map(|n| n.split('\0'))
-                .filter(|p| !p.is_empty())
-                .map(String::from),
-        );
+                c,
+            ];
+            for p in names(git(&cwd, &args)) {
+                if seen.insert(p.clone()) {
+                    by.entry(c.clone()).or_default().push(p);
+                }
+            }
+        }
+        for (c, all) in by {
+            let mut args = vec!["diff", "--name-only", "--no-renames", "-z", &c, "--"];
+            args.extend(all.iter().map(String::as_str));
+            let since = names(git(&cwd, &args));
+            paths.extend(all.into_iter().filter(|p| !since.contains(p)));
+        }
     }
     paths
 }
