@@ -409,8 +409,14 @@ pub fn remove_project(data: &Path, args: &[String]) -> io::Result<Value> {
             .and_then(|spec| crate::rewind::settled(data, &spec))
             .map_err(|e| io::Error::other(format!("{s}: {e}")))?;
     }
-    // Held through the work, so the daemon's start never resumes this one while it runs.
-    let _live = removal::live(data, id, true)?;
+    // Held through the work, so the daemon's start never resumes this one while it runs; held by
+    // another, it's already on its way.
+    let Some(_live) = removal::live(data, id)? else {
+        return Err(io::Error::other(format!(
+            "\"{}\" is already being removed.",
+            project.name
+        )));
+    };
     // New work in it is refused from here on; `removal` checks busy again under that [D172].
     projects::set_removing(data, id, true)?;
     removal::removal(data, &project, &ids)

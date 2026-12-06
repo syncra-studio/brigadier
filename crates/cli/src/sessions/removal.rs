@@ -9,21 +9,11 @@ use std::io;
 use std::path::Path;
 
 /// Held while a Remove of project `id` runs, so the daemon's start resumes only one whose process
-/// is gone; `wait`: until it's free, else None while it's held.
-pub(crate) fn live(data: &Path, id: &str, wait: bool) -> io::Result<Option<fs::File>> {
+/// is gone, and a second Remove sees the first on its way: None while it's held.
+pub(crate) fn live(data: &Path, id: &str) -> io::Result<Option<fs::File>> {
     let dir = projects::dir(data, id);
     fs::create_dir_all(&dir)?;
-    let path = dir.join("removing.lock");
-    if !wait {
-        return brigadier_frames::take_lock(&path);
-    }
-    let file = fs::OpenOptions::new()
-        .create(true)
-        .truncate(false)
-        .write(true)
-        .open(path)?;
-    file.lock()?;
-    Ok(Some(file))
+    brigadier_frames::take_lock(&dir.join("removing.lock"))
 }
 
 /// Remove project's work once it's marked as being removed: each session's delete, its notes'

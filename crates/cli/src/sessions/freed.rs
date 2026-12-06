@@ -216,7 +216,7 @@ pub fn sweep(data: &Path) {
     // lock is held is still at work.
     let removing = core::projects::list(data).unwrap_or_default().into_iter();
     for project in removing.filter(|p| p.removing) {
-        let Ok(Some(_live)) = super::removal::live(data, &project.id, false) else {
+        let Ok(Some(_live)) = super::removal::live(data, &project.id) else {
             continue;
         };
         let done = core::projects::sessions(data, &project.id)

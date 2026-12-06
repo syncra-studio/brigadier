@@ -244,8 +244,9 @@ export async function askDelete(rows: Row[], mac: string) {
 export function deleteFailedAlert(rows: readonly Row[], reply: Frame, mac: string, next: (went: boolean) => void) {
   const retry = async () => {
     front(mac);
-    if (!onMac(mac)) return next(false);
     for (const [at, row] of rows.entries()) {
+      // Each on the Mac it was confirmed on: one switched to meanwhile gets none.
+      if (!onMac(mac)) return next(false);
       const again = await signed(["delete", row.id, "--branch", "keep"]);
       if (!again.ok) return deleteFailedAlert(rows.slice(at), again, mac, next);
     }
