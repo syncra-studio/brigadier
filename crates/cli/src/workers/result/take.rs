@@ -178,6 +178,33 @@ pub fn reported<'a>(l: &'a Link, f: &'a Fold) -> Vec<String> {
     l.report.iter().map(on).collect()
 }
 
+/// The turn of `wid` its usage limit cut, its report still owed: a routed worker's limit isn't its
+/// end, so none was written; a reviewer's and a fix turn's were [D2041, D3026]. None at no limit.
+pub fn cut_short(data: &Path, wid: &str, f: &Fold) -> Option<String> {
+    let l = link(data, wid)?;
+    let last = f.last.as_ref().filter(|_| f.limit.is_some())?;
+    let turn = last["id"].as_str()?.to_string();
+    let owed = reported(&l, f).contains(&turn) && !path_of(data, &l.parent, wid, &turn).exists();
+    owed.then_some(turn)
+}
+
+/// The message `mid` went after `turn`'s limit reset, to finish it too: its own turn reports for
+/// both, one result, as a rebirth's fresh turn reports for the one it cut.
+pub fn carry_cut(data: &Path, wid: &str, f: &Fold, turn: &str, mid: &str) -> std::io::Result<()> {
+    let Some(mut l) = link(data, wid) else {
+        return Ok(());
+    };
+    let now = reported(&l, f);
+    l.report = (l.report.iter().zip(&now))
+        .filter(|(_, n)| *n != turn)
+        .map(|(r, _)| r.clone())
+        .collect();
+    if !l.report.iter().any(|r| r == mid) {
+        l.report.push(mid.into());
+    }
+    write_json(&core::session_dir(data, wid).join("worker.json"), &l)
+}
+
 /// Whether a turn `wid` reports is still on its way or running, or ended with its result held
 /// for its background work, or a wake carries it on. `direct`: or one the user started in it has.
 pub fn going(data: &Path, wid: &str, l: &Link, f: &Fold, direct: bool) -> bool {

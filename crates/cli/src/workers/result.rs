@@ -29,7 +29,9 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
-pub use take::{going, hop, reported, take, take_ask, told, unrun, went_with, with_next};
+pub use take::{
+    carry_cut, cut_short, going, hop, reported, take, take_ask, told, unrun, went_with, with_next,
+};
 pub use told::{notice as told_notice, shell as told_shell, take as told_take, take_shell};
 
 /// The most of its last message a result carries [D3006].

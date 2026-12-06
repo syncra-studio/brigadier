@@ -7,6 +7,10 @@ use std::cell::Cell;
 const REPLY: &str =
     "\n\nIf it needs nothing from you, say how it went in one short line; else go on from it.";
 
+/// What a worker reads ahead of the message that goes once its limit reset, where that limit cut
+/// its turn short (proposed words).
+const CUT: &str = "[Your last turn was cut off at your usage limit, which has reset. Finish what it asked too, along with this message. Don't redo anything you already did.]\n\n";
+
 /// The states a session takes its next queued message in: between turns, however the last ended
 /// but at a limit, a sign-in or a cut-off run, which need the user (D237); but for a cut-off
 /// worker, which its parent's message carries on (`cut`).
@@ -225,14 +229,12 @@ fn try_first(data: &Path, id: &str, last: bool, switching: fn(&str) -> bool) -> 
         let live = fold::live(&f.fold, owner::state(data, id), &dir, &procs::all());
         let status = fold::status(&f.fold, &live);
         let state = status["state"].as_str().unwrap_or("");
+        let worker = crate::workers::link(data, id).is_some();
+        let limited = !cut && past_limit(worker, state, f.fold.resets) && !switching(id);
         let free = match cut {
             // A turn still open in the log is ended by its child's exit, on its way.
             true => state == "interrupted" && f.fold.turn.is_none(),
-            false => {
-                let worker = crate::workers::link(data, id).is_some();
-                DRAINS.contains(&state)
-                    || past_limit(worker, state, f.fold.resets) && !switching(id)
-            }
+            false => DRAINS.contains(&state) || limited,
         };
         if live.owner != Owner::Alive || !free {
             return Ok(false);
@@ -257,6 +259,13 @@ fn try_first(data: &Path, id: &str, last: bool, switching: fn(&str) -> bool) -> 
         if item.shell.is_some() {
             msg.agent += REPLY;
         }
+        // A turn its limit cut, its report owed: this message finishes it too, and reports for both.
+        let short = limited
+            .then(|| crate::workers::cut_short(data, id, &f.fold))
+            .flatten();
+        if short.is_some() {
+            msg.agent.insert_str(0, CUT);
+        }
         // What's held for the parent's next message goes with it [D329].
         let held = crate::workers::with_next(data, id, Some(&item.id), &mut msg);
         let reply = core::send(
@@ -271,6 +280,10 @@ fn try_first(data: &Path, id: &str, last: bool, switching: fn(&str) -> bool) -> 
             item.retry_of.as_deref(),
         );
         if went(&dir, &reply, &cid) {
+            let carried = short.map(|t| crate::workers::carry_cut(data, id, &f.fold, &t, &item.id));
+            if let Some(Err(e)) = carried {
+                eprintln!("brigadierd: queue {id}: report: {e}");
+            }
             crate::workers::went_with(data, id, held);
             q.items.remove(at);
         } else if unanswered.get() && !last {
