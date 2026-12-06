@@ -9,6 +9,10 @@ use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
+/// What the workers a rewind cuts off merged in, each path with the message its worker started
+/// under: the agent's, where it landed between turns after that [D384].
+pub type Merged = BTreeMap<String, String>;
+
 /// What a restore would do: in the session's folder, and in each repo a folder chat claimed.
 #[derive(Default)]
 pub(super) struct Files {
@@ -29,11 +33,12 @@ pub(super) struct Files {
 
 /// `Err` says why the folder can't go back. Only what the agent changed in these turns goes, and
 /// only where the user hasn't edited the same path since (proposed). `merged`: what the workers
-/// these turns started merged in, the agent's too, wherever between turns it landed [D384].
+/// these turns started merged in, the agent's too, wherever between turns after its worker's
+/// start it landed; what the user changed between turns before that stays theirs [D384].
 pub(super) fn plan(
     store: &Store,
     turns: &[Boundary],
-    merged: &BTreeSet<String>,
+    merged: &Merged,
 ) -> Result<Files, &'static str> {
     let unread = |_| "unreadable";
     let shots: Option<Vec<(Shot, Shot)>> = (turns.iter())
@@ -60,11 +65,18 @@ pub(super) fn plan(
     let (mut bits, mut since) = (BTreeSet::new(), BTreeSet::new());
     // The folders the user made between them, which a restore leaves [C37].
     let mut made = BTreeMap::new();
+    // Whether path `p` changed between turn `i` and the next by its worker, started by then.
+    let worker = |p: &String, i: usize| {
+        let from = merged
+            .get(p)
+            .and_then(|c| turns.iter().position(|t| t.cid == *c));
+        from.is_some_and(|k| k <= i)
+    };
     for (i, (before, end)) in shots.iter().enumerate() {
         agent.extend(store.diff(before, end).map_err(unread)?);
         let next = shots.get(i + 1).map_or(&pre, |s| &s.0);
         let mut gap = store.diff(end, next).map_err(unread)?;
-        gap.retain(|p| !merged.contains(p));
+        gap.retain(|p| !worker(p, i));
         // On a disk that takes two letter cases for one, the later is the file's.
         let later: BTreeSet<String> = (gap.iter().filter(|_| folds)).map(lower).collect();
         theirs.retain(|p, _| !later.contains(&lower(p)));
@@ -72,10 +84,10 @@ pub(super) fn plan(
         between.push((gap, next));
         bits.extend(store.modes_differ(before, end).map_err(unread)?);
         let modes = store.modes_differ(end, next).map_err(unread)?;
-        since.extend(modes.into_iter().filter(|p| !merged.contains(p)));
+        since.extend(modes.into_iter().filter(|p| !worker(p, i)));
         made.extend(store.dirs_made(end, next).map_err(unread)?);
     }
-    agent.extend(merged.iter().cloned());
+    agent.extend(merged.keys().cloned());
     let mut gaps: BTreeSet<String> = between.iter().flat_map(|b| b.0.clone()).collect();
     let alone = bits.difference(&agent).filter(|p| since.contains(*p));
     gaps.extend(alone.cloned());
@@ -172,7 +184,7 @@ pub fn preview(
     f: &Fold,
     cid: &str,
     live: Lives,
-    merged: &BTreeSet<String>,
+    merged: &Merged,
 ) -> Value {
     if !f.points().iter().any(|p| p == cid) {
         return super::refused("gone", "This message can't be rewound to any more.");
@@ -194,7 +206,7 @@ pub(super) fn plan_for(
     f: &Fold,
     cid: &str,
     live: Lives,
-    merged: &BTreeSet<String>,
+    merged: &Merged,
 ) -> Result<Files, Why> {
     // A project whose folder is gone is said apart from a chat with none [D1247].
     let none = match spec.project.is_some() && !Path::new(&spec.cwd).exists() {

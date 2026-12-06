@@ -71,6 +71,7 @@ const asWorker = (row: Row & { worker: WorkerRow }, mockup?: Mockup): Worker => 
   added: row.worker.added ?? undefined,
   removed: row.worker.removed ?? undefined,
   repos: row.worker.repos,
+  note: row.worker.note ?? undefined,
   now: row.worker.now ? nowOf(row.worker.now) : undefined,
 });
 
@@ -157,7 +158,7 @@ export function TeamRow({ item }: { item: TeamItem }) {
         keep={item.id}
         step={
           item.type === "stopped"
-            ? { type: "stopped", byUser: item.byUser, workers }
+            ? { type: "stopped", byUser: item.byUser, rewound: item.rewound, workers }
             : item.type === "messaged"
               ? { type: "messaged", byUser: item.byUser, worker: workers[0]!, text: item.text }
               : { type: item.type, workers }

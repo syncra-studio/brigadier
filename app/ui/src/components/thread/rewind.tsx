@@ -102,6 +102,7 @@ export function RewindForm({ preview, error, sharerName, onKeep, onRestore, onCa
         <Note>{W.sharer(sharerName, preview.sharer.now)}</Note>
       )}
       {(preview.workers ?? []).length > 0 && <Note>{W.stops(preview.workers ?? [])}</Note>}
+      {(preview.merges ?? []).length > 0 && <Note>{W.merges(preview.merges ?? [], can && choice === "restore", can)}</Note>}
       <ErrorLine error={preview.error ?? error} />
     </ConfirmForm>
   );

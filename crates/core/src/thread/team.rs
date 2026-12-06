@@ -218,7 +218,7 @@ impl Thread {
                     (self.items.iter()).any(|r| r["kind"] == "mockup" && r["worker"] == *id)
                 };
                 if ended.is_empty() || !ended.iter().all(mockup) {
-                    self.team_row(json!({"kind": "team_step", "type": "stopped", "byUser": item["by"] == "user", "workers": ids}));
+                    self.team_row(json!({"kind": "team_step", "type": "stopped", "byUser": item["by"] == "user", "rewound": item["by"] == "rewind", "workers": ids}));
                 }
             }
             // The user's Stop ended the block: the workers that run on hold it no longer.

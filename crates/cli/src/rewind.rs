@@ -25,10 +25,12 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
     let cut = workers::rewound::after(data, id, cid);
     if has(args, "--preview") {
         let f = core::fold(&spec.dir, true)?.fold;
-        let merged = workers::rewound::merged(data, id, &cut);
+        let by = workers::rewound::merged(data, id, &cut);
+        let merged: core::rewind::Merged = by.values().flat_map(Clone::clone).collect();
         let mut reply = core::rewind::preview(data, &spec, &f, cid, &live, &merged);
         if reply["ok"] == true {
             reply["workers"] = json!(workers::rewound::stops(data, id, &cut));
+            reply["merges"] = json!(workers::rewound::merges(data, id, &by));
         }
         return Ok(reply);
     }
@@ -45,13 +47,15 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
         return core::rewind::undo_restore(data, &spec, op, &live);
     }
     let call = |req| owner::call(data, id, req);
-    let merged = has(args, "--restore").then(|| workers::rewound::merged(data, id, &cut));
+    let merged = has(args, "--restore").then(|| {
+        let by = workers::rewound::merged(data, id, &cut);
+        by.into_values().flatten().collect::<core::rewind::Merged>()
+    });
     let before = mockups(&spec.dir);
+    workers::rewound::begin(data, id, op, &cut)?;
     let done = core::rewind::apply(data, &spec, op, cid, merged.as_ref(), &call, &live)?;
     drop(_queue);
-    if done["ok"] == true && done["already"] != true {
-        workers::rewound::cut(data, id, op, &cut);
-    }
+    workers::rewound::finish(data, id);
     // A mockup started after the point ends as End mockup ends it; its built code stays
     // [mockup-rebuild D107].
     let after = mockups(&spec.dir);
@@ -77,9 +81,10 @@ fn mockups(dir: &Path) -> Vec<String> {
     wids
 }
 
-/// Before anything else runs in a session: a rewind cut short finishes or rolls back.
+/// Before anything else runs in a session: a rewind cut short finishes or rolls back, and the
+/// workers it cut off are cut off.
 pub fn settled(data: &Path, spec: &Spec) -> io::Result<()> {
-    if core::rewind::pending(&spec.dir) {
+    if core::rewind::pending(&spec.dir) || workers::rewound::pending(data, &spec.id) {
         let _queue = queue::hold(&spec.dir)?;
         settle_held(data, spec)?;
     }
@@ -97,12 +102,14 @@ pub fn settle_held(data: &Path, spec: &Spec) -> io::Result<()> {
         };
         core::rewind::settle(spec, &call, &call_in)?;
     }
+    workers::rewound::finish(data, &spec.id);
     Ok(())
 }
 
 /// At the daemon's start, once: no client may be back before a crash is cleared up.
 pub fn sweep(data: &Path) {
-    for id in core::rewind::cut_short(data) {
+    let cut = (core::ids(data).into_iter()).filter(|id| workers::rewound::pending(data, id));
+    for id in core::rewind::cut_short(data).into_iter().chain(cut) {
         if let Err(e) = core::load(data, &id).and_then(|s| settled(data, &s)) {
             eprintln!("brigadierd: rewind {id}: {e}");
         }

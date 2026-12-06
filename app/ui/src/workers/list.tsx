@@ -19,7 +19,7 @@ export const WORKERS_LABEL = "Workers";
  */
 export const AgentRow: FC<{ worker: Worker }> = ({ worker }) => {
   const { open } = useContext(WorkersPanel);
-  const now = finished(worker) ? null : (worker.now ?? worker.word);
+  const now = finished(worker) ? (worker.note ?? null) : (worker.now ?? worker.word);
   return (
     <li className="flex min-w-0">
       <button

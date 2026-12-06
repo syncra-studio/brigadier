@@ -91,7 +91,9 @@ pub fn row(dir: &Path, state: &str, f: &Fold) -> Value {
     let effort = ran["effort"].as_str().map(crate::routing::capital);
     let model: Vec<&str> = [shown, effort.as_deref()].into_iter().flatten().collect();
     json!({"parent": l.parent, "root": l.root, "depth": l.depth, "brief": l.brief, "started": l.at,
-        "kind": kind, "word": word, "ended": last["at"], "model": model.join(" · "),
+        "kind": kind, "word": word, "ended": last["at"],
+        // A line its row shows under its name, finished or not.
+        "note": dir.join(super::rewound::MARK).exists().then_some("Cut off by a rewind"), "model": model.join(" · "),
         "receipt": crate::routing::receipt(ran).unwrap_or_else(|| format!("Ran on {}", model.join(" · "))),
         "asked": crate::routing::asked(&l.asked, ran), "connector": l.asked["skill"]["connector"].is_string(), "why": crate::routing::why(&l.asked, ran, &retry), "added": last["added"], "removed": last["removed"],
         // A folder chat's worker: the repos it claimed, for its row [D494].
