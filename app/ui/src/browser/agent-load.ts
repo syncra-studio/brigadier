@@ -1,11 +1,15 @@
 // How long the agent's browser calls wait for a page to load and settle, and what a tab or window has loaded.
+import { agentQuiet, agentRequests } from "./hands";
+import { agentPage } from "./layer";
 import { browserPage, closeBrowserPage } from "./pages";
 import { isWindow, tabOf, windowOf } from "./windows";
 
 /** How long a page load may take before the agent hears the page as it is then. */
 const LOAD_WAIT_MS = 20_000;
-/** How long after a click or typing a page gets to start loading, if it will. */
-export const SETTLE_MS = 400;
+/** Time for input to reach the page and its navigation or requests to reach main. */
+export const START_MS = 45;
+const REQUEST_MS = 5000;
+const QUIET_MS = 1000;
 
 export const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
@@ -16,8 +20,7 @@ export const shownPage = (id: string): { url: string; title: string; loading: bo
 };
 
 /** Waits for the tab's page to finish loading, `LOAD_WAIT_MS` at most. */
-export async function loaded(tab: string): Promise<void> {
-  const deadline = Date.now() + LOAD_WAIT_MS;
+export async function loaded(tab: string, deadline = Date.now() + LOAD_WAIT_MS): Promise<void> {
   while (Date.now() < deadline) {
     const shown = shownPage(tab);
     if (!shown) throw new Error("The tab closed.");
@@ -26,12 +29,31 @@ export async function loaded(tab: string): Promise<void> {
   }
 }
 
-/** After an action: a moment for a load to start, then the load, if one did. A window that closed leaves its tab. */
-export async function settled(tab: string): Promise<string> {
-  await wait(SETTLE_MS);
-  const left = isWindow(tab) && !windowOf(tab) ? tabOf(tab) : tab;
-  await loaded(left);
-  return left;
+/** After an action, follow its loads and requests before reading a quiet document. */
+export async function settled(tab: string, since: number): Promise<string> {
+  const left = () => isWindow(tab) && !windowOf(tab) ? tabOf(tab) : tab;
+  // Start watching the DOM while the action's requests and navigation have time to reach main.
+  const first = agentPage(left());
+  let quiet = agentQuiet(first.guest, QUIET_MS);
+  await wait(START_MS);
+  const until = Date.now() + REQUEST_MS;
+  const deadline = Date.now() + LOAD_WAIT_MS;
+  let reuseQuiet = !await agentRequests(left(), since, until);
+  while (Date.now() < deadline) {
+    const id = left();
+    await loaded(id, deadline);
+    if (left() !== id) continue;
+    const { guest, generation } = agentPage(id);
+    if (!reuseQuiet || guest !== first.guest || generation !== first.generation) {
+      quiet = agentQuiet(guest, Math.min(QUIET_MS, deadline - Date.now()));
+    }
+    reuseQuiet = false;
+    if (!await quiet) await wait(START_MS);
+    // A fetch can start during the quiet window. Its response can in turn move the page.
+    const waited = await agentRequests(left(), since, until);
+    if (!waited && left() === id && shownPage(id)?.loading === false && agentPage(id).generation === generation) return id;
+  }
+  return left();
 }
 
 /**

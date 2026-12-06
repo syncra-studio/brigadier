@@ -28,7 +28,8 @@ pub(crate) const HELP: &str = "brigadier browser <command> [--tab T] [--json]: B
   wait [--text T | --gone T] [--ms N]
                                waits for text to show or go (20 s at most, or N ms), else N ms, else the page's load
   navigate <url> | --go back|forward|reload
-  screenshot                   a picture of the page, saved in your session's folder
+  screenshot [--full | --ref R]
+                               saves the visible page, the whole page with --full, or control R with --ref, in CSS pixels
   events [--since N] [--kinds navigation,network,console,error]
                                what happened in the tab: pages, requests, console; --since the number the last answer gave
   eval \"<script>\"              runs an expression, or statements that `return`, as the page's own script

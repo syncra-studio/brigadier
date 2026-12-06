@@ -8,8 +8,9 @@ import { shownUrl } from "./browserShownUrl";
 
 type Kind = "navigation" | "network" | "console" | "error";
 type Line = { at: number; kind: Kind; text: string };
-type Pending = { guest: number; method: string; url: string; started: number };
+type Pending = { guest: number; method: string; url: string; started: number; type: string };
 type Tab = { lines: Line[]; next: number };
+const requestWaiters = new Map<number, Set<() => void>>();
 
 /** What one tab keeps, and the most one answer gives. */
 const KEPT = 500;
@@ -38,14 +39,15 @@ function add(guest: number, kind: Kind, text: string): void {
 /** The session's requests, by the guest each came from. Observers only: they can't hold up or change a request. */
 export function watchNetwork(session: Session): void {
   const { webRequest } = session;
-  webRequest.onSendHeaders(({ id, webContentsId, method, url }) => {
-    if (webContentsId) pending.set(id, { guest: webContentsId, method, url, started: Date.now() });
+  webRequest.onSendHeaders(({ id, webContentsId, method, url, resourceType }) => {
+    if (webContentsId) pending.set(id, { guest: webContentsId, method, url, started: pending.get(id)?.started ?? Date.now(), type: resourceType });
   });
   webRequest.onCompleted(({ id, webContentsId, method, url, statusCode, resourceType, fromCache }) => {
     const sent = pending.get(id);
     pending.delete(id);
     const guest = webContentsId ?? sent?.guest;
     if (!guest) return;
+    requestWaiters.get(guest)?.forEach((check) => check());
     const took = sent ? `, ${Date.now() - sent.started} ms` : "";
     add(guest, "network", `${statusCode} ${method} ${shownUrl(url)} (${resourceType}${fromCache ? ", cached" : ""}${took})`);
   });
@@ -53,8 +55,39 @@ export function watchNetwork(session: Session): void {
     const sent = pending.get(id);
     pending.delete(id);
     const guest = webContentsId ?? sent?.guest;
-    if (guest) add(guest, "network", `failed ${method} ${shownUrl(url)}: ${error}`);
+    if (guest) {
+      requestWaiters.get(guest)?.forEach((check) => check());
+      add(guest, "network", `failed ${method} ${shownUrl(url)}: ${error}`);
+    }
   });
+}
+
+/** What an action's settle waits for, as Playwright's waitForCompletion: documents, scripts and fetches, not images or sockets. */
+const AWAITED = new Set(["mainFrame", "subFrame", "script", "xhr"]);
+
+/** Waits only if a request from this action is still in flight. The caller rechecks after the DOM has gone quiet. */
+export async function waitForRequests(guest: number, since: number, until: number): Promise<boolean> {
+  const busy = () => {
+    for (const sent of pending.values()) {
+      if (sent.guest === guest && sent.started >= since && AWAITED.has(sent.type)) return true;
+    }
+    return false;
+  };
+  if (Date.now() >= until || !busy()) return false;
+  await new Promise<void>((resolve) => {
+    const waiters = requestWaiters.get(guest) ?? new Set<() => void>();
+    const done = () => {
+      clearTimeout(timer);
+      waiters.delete(check);
+      if (!waiters.size) requestWaiters.delete(guest);
+      resolve();
+    };
+    const check = () => { if (!busy()) done(); };
+    const timer = setTimeout(done, until - Date.now());
+    waiters.add(check);
+    requestWaiters.set(guest, waiters);
+  });
+  return true;
 }
 
 /**
@@ -116,6 +149,7 @@ export function watchActivity(guest: WebContents): void {
 export function forgetActivity(guest: number): void {
   tabs.delete(guest);
   for (const [id, sent] of pending) if (sent.guest === guest) pending.delete(id);
+  requestWaiters.get(guest)?.forEach((check) => check());
 }
 
 /** What happened after line `since`, oldest first; `dropped` counts what no longer fits, and says so to the agent. */
