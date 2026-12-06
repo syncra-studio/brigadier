@@ -247,10 +247,10 @@ export function useHeld(key: string | undefined): boolean {
 }
 
 /** The session holding or driving the device, if any: its tab's title says what that one is doing. */
-export function useHolder(id: string): string | undefined {
+export function useHolder(id: string | undefined): string | undefined {
   return useSyncExternalStore(
     (listener) => (heldListeners.add(listener), () => void heldListeners.delete(listener)),
-    () => holders.get(`live:${id}`) ?? holders.get(id),
+    () => (id ? (holders.get(`live:${id}`) ?? holders.get(id)) : undefined),
   );
 }
 

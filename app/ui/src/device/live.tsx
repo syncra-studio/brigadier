@@ -15,7 +15,7 @@ import { useDevicePoint } from "./point";
 import { cardKey, DeviceTab, FLAGS, type Flags, type Mod, type Place, type Zoom } from "./tab";
 import { inPlace, making, standIn, useAddDevice, useBootFrom } from "./add";
 import { askClose } from "./close";
-import { around, closeTab, setHolder, swap, toMain, toPanel, toPip, toWindow, useDeviceList, useHeld, useViews, type Where } from "./views";
+import { around, closeTab, setHolder, swap, toMain, toPanel, toPip, toWindow, useDeviceList, useHeld, useHolder, useViews, type Where } from "./views";
 
 /*
  * The Device tab, live (simulator.md "The tab"): the helper's frames over the daemon socket, H.264 through WebCodecs or
@@ -122,9 +122,10 @@ export function DeviceView({ owner, id, place = "tab", active = true, grip, onEx
   // Who drives it now (D75): a watch hears it live, under `live:`; any view's last device list says it too, till a watch hears it let go.
   const agent = watching && (state.kind === "live" || state.kind === "paused") ? (state.driver ?? null) : null;
   const driven = useHeld(device?.id);
+  const holds = useHolder(device?.id);
   useEffect(() => {
     if (!device) return;
-    setHolder(`live:${device.id}`, agent), agent === null && watching && state.kind === "live" && setHolder(device.id, null);
+    setHolder(`live:${device.id}`, agent);
     return () => setHolder(`live:${device.id}`, null);
   }, [device?.id, agent]);
   useEffect(() => {
@@ -230,7 +231,10 @@ export function DeviceView({ owner, id, place = "tab", active = true, grip, onEx
         // The newest PNG only: one still decoding when a newer lands is dropped.
         const n = ++pngs;
         void createImageBitmap(new Blob([Uint8Array.fromBase64(push.data)], { type: "image/png" })).then((bitmap) => (n === pngs && mine ? show(bitmap) : bitmap.close()));
-      } else if (push.ev === "state") setState(push.state);
+      } else if (push.ev === "state") {
+        // Live with no driver, from the watch itself: nobody holds it, whatever the last list said.
+        setState(push.state), push.state.kind === "live" && !push.state.driver && setHolder(device.id, null);
+      }
       else if (push.ev === "logs") setLogs((was) => [...was, ...push.lines].slice(-LOG_CAP));
       else if (push.ev === "apps") {
         // Another app's logs start afresh.
@@ -397,7 +401,7 @@ export function DeviceView({ owner, id, place = "tab", active = true, grip, onEx
       devices={all}
       device={device}
       place={place}
-      holder={device.holder ? title(device.holder) : null}
+      holder={holds ? title(holds) : null}
       driven={driven}
       apps={apps.list}
       app={apps.app}

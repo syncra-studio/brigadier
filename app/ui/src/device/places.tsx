@@ -1,6 +1,6 @@
 import { DragDropProvider } from "@dnd-kit/react";
 import { isSortable, useSortable } from "@dnd-kit/react/sortable";
-import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 
 import { cx } from "../components/cx";
 import { CLOSE_UNPLACED } from "../shell/chat-tab";
@@ -44,9 +44,22 @@ import {
  * tabs, one device shown at a time (D64); pictures in picture floating over the chat (D51); windows of their own (D57).
  */
 
-/** A session's main-area Device tab's icon: the agent's cursor while one drives its device (D75). */
-export function DeviceTabIcon({ owner, device }: { owner: string; device?: string }) {
-  return useHeld(device ?? `tab:${owner}`) ? <AgentCursor /> : <Phone className="size-icon-md shrink-0" />;
+/**
+ * A device tab's title, in the panel or the main area: its name, then what the session holding it is doing (owner).
+ * `row`, that session; the device list's holder only till a watch hears it let go (views.ts).
+ */
+export function useDeviceTitle(device: string | undefined) {
+  const name = useDeviceName(device);
+  const holds = useHolder(device);
+  const row = useDaemon().rows?.find((each) => each.id === holds);
+  return { name, row, title: name && row?.title ? `${name} · ${row.title}` : name };
+}
+
+/** A device tab's icon: the sidebar's spinner while its holder's agent works, the agent's cursor while one drives it (D75, D104), else `idle`. */
+export function DeviceTabIcon({ owner, device, idle = <Phone className="size-icon-md shrink-0" /> }: { owner: string; device?: string; idle?: ReactNode }) {
+  const { row } = useDeviceTitle(device);
+  const held = useHeld(device ?? `tab:${owner}`);
+  return row?.mark === "working" ? <RowMark mark="working" label={row.title ?? ""} /> : held ? <AgentCursor /> : idle;
 }
 
 /** Every device, listed afresh when asked; each one's holder goes to the store (D75). */
@@ -200,10 +213,7 @@ export function DevicesPanel({ active, owner }: { active: boolean; owner: string
 function DeviceTab({ id, index, front }: { id: string; index: number; front: boolean }) {
   const { ref, handleRef, isDragging } = useSortable({ id, index, transition: SLIDE });
   // The last name any list told, so a list read afresh (or none yet after a remount) never shows the raw id for a moment.
-  const name = useDeviceName(id) ?? W.unnamed;
-  const holds = useHolder(id);
-  const holder = useDaemon().rows?.find((row) => row.id === holds);
-  const task = holder?.title ? `${name} · ${holder.title}` : name;
+  const { name = W.unnamed, row: holder, title } = useDeviceTitle(id);
   const classes = {
     // One weight front or back, so no tab changes width as another comes to the front.
     tab: cx("group/tab relative flex shrink-0 items-center rounded-control select-none", front ? "bg-fill text-foreground" : "text-muted-foreground hover:bg-fill", isDragging && "opacity-60"),
@@ -213,9 +223,7 @@ function DeviceTab({ id, index, front }: { id: string; index: number; front: boo
     close: cx(CLOSE_UNPLACED, "end-1 size-4 *:size-3"),
   };
   // No icon but the sidebar's spinner while the holder's agent works, or the agent's cursor while one holds it (D104).
-  const held = useHeld(id);
-  const icon = holder?.mark === "working" ? <RowMark mark="working" label={holder.title ?? ""} /> : held ? <AgentCursor /> : null;
-  return <TabFace id={id} name={task} icon={icon} selected={front} classes={classes} separator={false} closing={false} fresh={false} onFresh={() => undefined} sortRef={ref} handleRef={handleRef} onSelect={() => showTab(id)} onClose={() => askClose(id, name)} />;
+  return <TabFace id={id} name={title ?? name} icon={<DeviceTabIcon owner="" device={id} idle={null} />} selected={front} classes={classes} separator={false} closing={false} fresh={false} onFresh={() => undefined} sortRef={ref} handleRef={handleRef} onSelect={() => showTab(id)} onClose={() => askClose(id, name)} />;
 }
 
 const PIP_MIN = 140;
