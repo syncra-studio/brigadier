@@ -1,0 +1,122 @@
+// A Browser tab's Pick and Screenshot. Pick holds the page's debugger while it is on: the app draws the outline, the
+// box, the note and the pins over the page (ui's browser/pick-layer.tsx), and asks here what is under the pointer, what
+// a click picked, a picture of a part, and where the page has scrolled. Screenshot takes what shows, or the whole page
+// through the debugger, for the chat or the clipboard. Points and boxes from the app are in the page's own pixels on
+// screen; the page's CSS pixels are those over its zoom.
+import { clipboard, ClipboardItem, nativeImage, type WebContents } from "electron";
+
+import { agentScriptBody, sweptAndScrubbed } from "./browserAgentSecrets";
+import { stopWatching } from "./browserScreen";
+
+/** The tallest whole page taken, in CSS pixels: a longer one is cut there. */
+const WHOLE_MOST = 16_384;
+
+type Box = { x: number; y: number; width: number; height: number };
+type Send = (method: string, params?: object) => Promise<any>;
+
+/** The tabs picking now, each with what ends it. */
+const picking = new Map<number, () => void>();
+
+const send = (guest: WebContents): Send => (method, params) => guest.debugger.sendCommand(method, params);
+
+/** Starts picking: the debugger is the pick's until it ends, by `pickOff`, or by the page going; the app hears it as its next ask fails. */
+export async function pickOn(guest: WebContents): Promise<void> {
+  if (picking.has(guest.id)) return;
+  await stopWatching(guest.id);
+  const protocol = guest.debugger;
+  if (!protocol.isAttached()) protocol.attach("1.3");
+  const finish = () => {
+    if (!picking.has(guest.id)) return;
+    picking.delete(guest.id);
+    protocol.removeListener("detach", onDetach);
+    if (!guest.isDestroyed() && protocol.isAttached()) protocol.detach();
+  };
+  const onDetach = () => finish();
+  picking.set(guest.id, finish);
+  protocol.on("detach", onDetach);
+  await send(guest)("DOM.enable");
+}
+
+export const pickOff = (guest: WebContents) => picking.get(guest.id)?.();
+
+function own(guest: WebContents): Send {
+  if (!picking.has(guest.id) || !guest.debugger.isAttached()) throw new Error("Picking ended on this page.");
+  return send(guest);
+}
+
+/** How far the page has scrolled, in CSS pixels. */
+async function scrolled(call: Send): Promise<{ x: number; y: number }> {
+  const metrics = await call("Page.getLayoutMetrics");
+  return { x: metrics.cssVisualViewport.pageX, y: metrics.cssVisualViewport.pageY };
+}
+
+export async function scrollOf(guest: WebContents) {
+  return scrolled(own(guest));
+}
+
+/** The element under point `x`, `y`: its node, a short name and its box on screen, and the page's scroll. */
+export async function spotAt(guest: WebContents, x: number, y: number) {
+  const call = own(guest);
+  const zoom = guest.getZoomFactor();
+  const found = await call("DOM.getNodeForLocation", { x: Math.round(x / zoom), y: Math.round(y / zoom), ignorePointerEventsNone: true }).catch(() => null);
+  if (!found?.backendNodeId) return null;
+  const [{ model }, { node }, scroll] = await Promise.all([call("DOM.getBoxModel", { backendNodeId: found.backendNodeId }), call("DOM.describeNode", { backendNodeId: found.backendNodeId }), scrolled(call)]);
+  const quad: number[] = model.border;
+  const xs = [quad[0], quad[2], quad[4], quad[6]];
+  const ys = [quad[1], quad[3], quad[5], quad[7]];
+  const box = { x: Math.min(...xs) * zoom, y: Math.min(...ys) * zoom, width: (Math.max(...xs) - Math.min(...xs)) * zoom, height: (Math.max(...ys) - Math.min(...ys)) * zoom };
+  const attrs: string[] = node.attributes ?? [];
+  const attr = (name: string) => attrs[attrs.indexOf(name) + 1];
+  const id = attrs.includes("id") ? `#${attr("id")}` : "";
+  const classes = attrs.includes("class") ? attr("class").trim().split(/\s+/).filter(Boolean).slice(0, 2).map((each: string) => `.${each}`).join("") : "";
+  return { node: found.backendNodeId as number, name: `${String(node.localName || node.nodeName).toLowerCase()}${id || classes}`, box, scroll };
+}
+
+/** The picked node through the agent's own script, which leaves out what fields hold, and section 3's scrubbing after it. */
+export async function describe(guest: WebContents, backendNodeId: number, call: Send = send(guest)): Promise<unknown> {
+  const { object } = await call("DOM.resolveNode", { backendNodeId });
+  const functionDeclaration = `function () { return (${agentScriptBody})({ kind: "describe", element: this.nodeType === 1 ? this : this.parentElement }); }`;
+  const { result, exceptionDetails } = await call("Runtime.callFunctionOn", { objectId: object.objectId, functionDeclaration, returnByValue: true });
+  if (exceptionDetails) throw new Error(exceptionDetails.text);
+  if (result.value.error) throw new Error(result.value.error);
+  return sweptAndScrubbed(guest, () => result.value);
+}
+
+export const describePicked = (guest: WebContents, node: number) => describe(guest, node, own(guest));
+
+/** A picture of part `box` of what shows, as PNG. */
+export async function crop(guest: WebContents, box: Box): Promise<Uint8Array> {
+  const picture = await guest.capturePage({ x: Math.max(0, Math.round(box.x)), y: Math.max(0, Math.round(box.y)), width: Math.max(1, Math.round(box.width)), height: Math.max(1, Math.round(box.height)) });
+  return picture.toPNG();
+}
+
+/** The whole page, down to WHOLE_MOST, through the debugger: the pick's or the agent's when one holds it, else its own. */
+async function wholePage(guest: WebContents): Promise<Buffer> {
+  const protocol = guest.debugger;
+  const mine = !protocol.isAttached();
+  if (mine) protocol.attach("1.3");
+  try {
+    const call = send(guest);
+    const { cssContentSize } = await call("Page.getLayoutMetrics");
+    const clip = { x: 0, y: 0, width: Math.ceil(cssContentSize.width), height: Math.min(WHOLE_MOST, Math.ceil(cssContentSize.height)), scale: 1 };
+    const { data } = await call("Page.captureScreenshot", { format: "png", captureBeyondViewport: true, clip });
+    return Buffer.from(data, "base64");
+  } finally {
+    if (mine && !guest.isDestroyed() && protocol.isAttached()) protocol.detach();
+  }
+}
+
+/** A screenshot of what shows or of the whole page: its PNG for the chat, or, with `copy`, put on the clipboard. */
+export async function shot(guest: WebContents, whole: boolean, copy: boolean): Promise<{ png?: Uint8Array; width: number; height: number }> {
+  const png = whole ? await wholePage(guest) : (await guest.capturePage()).toPNG();
+  const picture = nativeImage.createFromBuffer(png);
+  const { width, height } = picture.getSize();
+  if (!copy) return { png, width, height };
+  await clipboard.write([new ClipboardItem({ "image/png": new Blob([new Uint8Array(png)], { type: "image/png" }) })]);
+  return { width, height };
+}
+
+/** The user's wheel over the pick layer, passed on to the page under it, as the agent's shield does. */
+export function wheel(guest: WebContents, at: { x: number; y: number; deltaX: number; deltaY: number }): void {
+  guest.sendInputEvent({ type: "mouseWheel", x: Math.round(at.x), y: Math.round(at.y), deltaX: -at.deltaX, deltaY: -at.deltaY });
+}

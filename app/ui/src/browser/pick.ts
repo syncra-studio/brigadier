@@ -1,0 +1,152 @@
+import { showToast } from "../components/toast";
+import { addChip } from "../panel/chips";
+import { attachInto } from "../session/files";
+import { putBack } from "../session/side";
+import { CHAT, HOME, selectTab, tabAnywhere } from "../shell/tab-store";
+import { changeDev, devOf, elementText, type PickedElement } from "./dev";
+import { agentDrive } from "./hands";
+import { type BrowserBounds, guestOf } from "./layer";
+import { browserPage } from "./pages";
+import { isDriven, userUsed } from "./pause";
+import type { PagePick } from "../../../shared/chips";
+
+/**
+ * A Browser tab's Pick and Screenshot (main's browser/browserPick.ts). Pick: the user points at the page and each
+ * element they click, or box they drag, with their note, goes into the chat at once as a chip with its crop attached,
+ * while Pick stays on for the next. Screenshot: what shows or the whole page, into the chat or copied.
+ */
+
+/** The element under the pointer: its node, its short name, its box on screen in the page's area, and the page's scroll. */
+export type Spot = { node: number; name: string; box: BrowserBounds; scroll: Scroll };
+export type Scroll = { x: number; y: number };
+
+const call = <T>(op: string, id: string, args: Record<string, unknown> = {}) => window.brigadierShell.devtools(op, { guest: guestOf(id), ...args }) as Promise<T>;
+
+export function failed(cause: unknown): void {
+  const message = cause instanceof Error ? cause.message : String(cause);
+  // L128: Pick and the whole page need the debugger, which DevTools holds.
+  showToast(message.includes("devtools_open") ? "Close DevTools to pick on this page." : message, { tone: "error" });
+}
+
+/** Pick on: the tab's agent lets go first, as the user's own use of the page. */
+export async function pickOn(id: string): Promise<void> {
+  if (devOf(id).picking) return;
+  userUsed(id);
+  changeDev(id, { picking: true });
+  try {
+    if (isDriven(id)) await agentDrive(id, false);
+    await call("pickOn", id);
+  } catch (error) {
+    changeDev(id, { picking: false });
+    throw error;
+  }
+}
+
+export function pickOff(id: string): void {
+  if (!devOf(id).picking) return;
+  changeDev(id, { picking: false });
+  void call("pickOff", id).catch(() => {});
+}
+
+export const togglePick = (id: string) => (devOf(id).picking ? pickOff(id) : void pickOn(id).catch(failed));
+
+export const spotAt = (id: string, x: number, y: number) => call<Omit<Spot, "box"> & { box: BrowserBounds } | null>("spot", id, { x, y });
+export const scrollOf = (id: string) => call<Scroll>("scroll", id);
+export const wheelOn = (id: string, at: { x: number; y: number; deltaX: number; deltaY: number }) => void call("wheel", id, at).catch(() => {});
+export const describe = (id: string, node: number) => call<PickedElement>("describe", id, { node });
+
+/** The chat a tab's things go to: its session's, or the open draft's for a page in front on Home. */
+function chatOf(id: string): string | null {
+  const owner = tabAnywhere(id)?.owner;
+  return owner?.startsWith(HOME) ? HOME : (owner ?? null);
+}
+
+const viewChat = (session: string) => ({ label: "View", run: () => selectTab(session, CHAT) });
+
+function hostOf(id: string): string {
+  try {
+    return new URL(browserPage(id)?.url ?? "").host || "page";
+  } catch {
+    return "page";
+  }
+}
+
+/** A screenshot of what shows, or of the whole page, into the chat as an image, or copied. */
+export async function screenshot(id: string, whole: boolean, copy: boolean): Promise<void> {
+  userUsed(id);
+  if (copy) {
+    await call("shot", id, { whole, copy: true });
+    showToast(whole ? "Copied the whole page" : "Copied the visible area");
+    return;
+  }
+  const session = chatOf(id);
+  if (!session) {
+    showToast("There is no chat open to add it to.", { tone: "error" });
+    return;
+  }
+  const { png } = await call<{ png: Uint8Array }>("shot", id, { whole });
+  const name = `${whole ? "Whole page" : "Screenshot"} of ${hostOf(id)}.png`;
+  if (!attachInto(session, [new File([new Uint8Array(png)], name, { type: "image/png" })])) {
+    showToast("Open the chat once to add pictures to it.", { tone: "error" });
+    return;
+  }
+  showToast(whole ? "Whole page added to chat" : "Screenshot added to chat", { actions: [viewChat(session)] });
+}
+
+/** How far around a pick its crop reaches, in the page's pixels on screen. */
+const AROUND = 16;
+
+/** The part of the page a pick's crop shows: its box and a little around it, inside what shows. */
+export function cropBox(box: BrowserBounds, room: { width: number; height: number }): BrowserBounds {
+  const x = Math.max(0, box.x - AROUND);
+  const y = Math.max(0, box.y - AROUND);
+  return { x, y, width: Math.max(1, Math.min(room.width, box.x + box.width + AROUND) - x), height: Math.max(1, Math.min(room.height, box.y + box.height + AROUND) - y) };
+}
+
+/** The crop with the pick outlined in the pins' colour, so the agent sees which part it is. */
+async function outlined(png: Uint8Array, crop: BrowserBounds, box: BrowserBounds): Promise<Blob> {
+  const picture = await createImageBitmap(new Blob([new Uint8Array(png)], { type: "image/png" }));
+  const scale = picture.width / crop.width;
+  const canvas = new OffscreenCanvas(picture.width, picture.height);
+  const draw = canvas.getContext("2d");
+  if (!draw) return new Blob([new Uint8Array(png)], { type: "image/png" });
+  draw.drawImage(picture, 0, 0);
+  draw.strokeStyle = getComputedStyle(document.documentElement).getPropertyValue("--color-mockup-pin");
+  draw.lineWidth = 2 * scale;
+  draw.strokeRect((box.x - crop.x) * scale, (box.y - crop.y) * scale, box.width * scale, box.height * scale);
+  return canvas.convertToBlob({ type: "image/png" });
+}
+
+/** What a pick read of the page as it was clicked: the element, if one, and its crop. */
+export type Taken = { picked: PickedElement | null; crop: Blob };
+
+/** Reads a pick at once, before the page can change while its note is written. */
+export async function takePick(id: string, node: number | null, box: BrowserBounds, room: { width: number; height: number }): Promise<Taken> {
+  const crop = cropBox(box, room);
+  const [picked, png] = await Promise.all([node === null ? null : describe(id, node), call<Uint8Array>("crop", id, { bounds: crop })]);
+  return { picked, crop: await outlined(png, crop, box) };
+}
+
+/** The pick goes into the chat: its crop attached, and its chip with the words the agent reads. */
+export function keepPick(id: string, taken: Taken, at: { box: BrowserBounds; scroll: Scroll; zoom: number }, note: string): void {
+  const session = chatOf(id);
+  if (!session) {
+    showToast("There is no chat open to add it to.", { tone: "error" });
+    return;
+  }
+  const url = browserPage(id)?.url ?? "";
+  const { picked } = taken;
+  const label = picked ? (picked.selector.split(" > ").at(-1) ?? picked.tag) : "Area";
+  const size = `${Math.round(at.box.width / at.zoom)}×${Math.round(at.box.height / at.zoom)}`;
+  const box = { x: at.box.x / at.zoom + at.scroll.x, y: at.box.y / at.zoom + at.scroll.y, width: at.box.width / at.zoom, height: at.box.height / at.zoom };
+  const text = picked ? elementText(picked) : `An area I drew on ${url}: ${size} at ${Math.round(box.x)},${Math.round(box.y)} from the page's top left, in CSS pixels.`;
+  const file = `Pick of ${label.replace(/[^\w.#-]+/g, " ").trim() || "page"}.png`;
+  const ids = attachInto(session, [new File([taken.crop], file, { type: "image/png" })]);
+  // Home's draft carries no chips: the words go above what's typed, the crop beside them.
+  if (session === HOME || !ids?.[0]) {
+    putBack(session, `${text}${note ? `\n\n${note}` : ""}\n`, true);
+    return;
+  }
+  const pick: PagePick = { tab: id, url, attachment: ids[0], file, label, text, note, box };
+  addChip(session, { kind: "pick", id: crypto.randomUUID(), pick });
+}

@@ -1,6 +1,6 @@
-// Section 9: DevTools docked in a WebContentsView of the window, a device's size and user agent, and the element picker.
-// On a driven tab opening DevTools is a take-over (L128): the app's page pauses it as DevTools opens (pause.ts).
-// Device sizes need no debugger. The picker holds the debugger for as long as the user picks.
+// Section 9: DevTools docked in a WebContentsView of the window, a device's size and user agent, and the calls of the
+// tab's Pick and Screenshot (browserPick.ts). On a driven tab opening DevTools is a take-over (L128): the app's page
+// pauses it as DevTools opens (pause.ts). Device sizes need no debugger. Pick holds the debugger while it is on.
 //
 // Not a <webview>: Electron binds DevTools' host to the contents' current frame as its first load commits, so a contents
 // that has navigated comes up unconnected (inspectable_web_contents.cc, ReadyToCommitNavigation), and a <webview> can't
@@ -10,8 +10,7 @@ import { BrowserWindow, webContents, WebContentsView, type IpcMainInvokeEvent, t
 
 import { handleFromApp } from "./appPage";
 import { beforeDevTools, devToolsEnded, devToolsOpen } from "./browserAgent";
-import { stopWatching } from "./browserScreen";
-import { agentScriptBody, sweptAndScrubbed } from "./browserAgentSecrets";
+import { crop, describePicked, pickOff, pickOn, scrollOf, shot, spotAt, wheel } from "./browserPick";
 
 /** The session of DevTools' front ends, in memory: it isn't a profile and holds nothing of one. */
 const FRONT_PARTITION = "brigadier-devtools";
@@ -52,6 +51,8 @@ async function openDevTools(sender: WebContents, guest: WebContents, bounds: Bou
   view.webContents.on("will-navigate", (event) => {
     if (!event.url.startsWith("devtools:")) event.preventDefault();
   });
+  // DevTools takes the debugger: Pick ends, and the app hears it as its next ask fails.
+  pickOff(guest);
   fronts.set(guest.id, { view, window });
   placeFront(guest.id, bounds);
   window.contentView.addChildView(view);
@@ -114,63 +115,18 @@ function clearDevice(guest: WebContents): boolean {
   return changed;
 }
 
-/** The picks under way, ended by Stop. */
-const picking = new Map<number, () => void>();
-
-/** Waits for the user's click on an element of the page, with the highlight Chromium draws; null when they leave. */
-async function pick(guest: WebContents): Promise<unknown> {
-  await stopWatching(guest.id);
-  // L128: the picker needs the debugger and never closes DevTools. An opening one counts already.
-  if (devToolsOpen(guest) || fronts.has(guest.id)) return Promise.reject(new Error("devtools_open"));
-  if (picking.has(guest.id)) return Promise.reject(new Error("Already picking on this page."));
-  const { debugger: protocol } = guest;
-  protocol.attach("1.3");
-  return new Promise((resolve, reject) => {
-    const finish = (end: () => void) => {
-      picking.delete(guest.id);
-      protocol.removeListener("message", onMessage);
-      protocol.removeListener("detach", onDetach);
-      guest.removeListener("before-input-event", onKey);
-      if (!guest.isDestroyed() && protocol.isAttached()) protocol.detach();
-      end();
-    };
-    const onMessage = (_event: unknown, method: string, params: { backendNodeId?: number }) => {
-      if (method !== "Overlay.inspectNodeRequested" || params.backendNodeId === undefined) return;
-      describe(guest, params.backendNodeId).then((picked) => finish(() => resolve(picked)), (error) => finish(() => reject(error)));
-    };
-    const onDetach = () => finish(() => (devToolsOpen(guest) ? reject(new Error("devtools_open")) : resolve(null)));
-    const onKey = (event: Electron.Event, input: Electron.Input) => {
-      if (input.type !== "keyDown" || input.key !== "Escape") return;
-      event.preventDefault();
-      finish(() => resolve(null));
-    };
-    picking.set(guest.id, () => finish(() => resolve(null)));
-    protocol.on("message", onMessage);
-    protocol.on("detach", onDetach);
-    guest.on("before-input-event", onKey);
-    const send = (method: string, params?: object) => protocol.sendCommand(method, params);
-    send("DOM.enable")
-      .then(() => send("Overlay.enable"))
-      .then(() => send("Overlay.setInspectMode", {
-        mode: "searchForNode",
-        highlightConfig: { showInfo: true, showStyles: true, contentColor: { r: 111, g: 168, b: 220, a: 0.45 }, paddingColor: { r: 147, g: 196, b: 125, a: 0.4 }, marginColor: { r: 246, g: 178, b: 107, a: 0.4 } },
-      }))
-      .catch((error: unknown) => finish(() => reject(error)));
-  });
-}
-
-/** The picked node through the agent's own script, which leaves out what fields hold, and section 3's scrubbing after it. */
-async function describe(guest: WebContents, backendNodeId: number): Promise<unknown> {
-  const send = (method: string, params: object) => guest.debugger.sendCommand(method, params);
-  const { object } = await send("DOM.resolveNode", { backendNodeId }) as { object: { objectId: string } };
-  const functionDeclaration = `function () { return (${agentScriptBody})({ kind: "describe", element: this.nodeType === 1 ? this : this.parentElement }); }`;
-  const { result, exceptionDetails } = await send("Runtime.callFunctionOn", { objectId: object.objectId, functionDeclaration, returnByValue: true }) as { result: { value: { error?: string } }; exceptionDetails?: { text: string } };
-  if (exceptionDetails) throw new Error(exceptionDetails.text);
-  if (result.value.error) throw new Error(result.value.error);
-  return sweptAndScrubbed(guest, () => result.value);
-}
-
-type Args = { guest: number; bounds?: Bounds | null; device?: Device };
+type Args = {
+  guest: number;
+  bounds?: Bounds | null;
+  device?: Device;
+  x?: number;
+  y?: number;
+  deltaX?: number;
+  deltaY?: number;
+  node?: number;
+  whole?: boolean;
+  copy?: boolean;
+};
 
 export function installBrowserDevtools(): void {
   handleFromApp("brigadier:devtools", (event: IpcMainInvokeEvent, op: string, args: Args) => {
@@ -189,11 +145,26 @@ export function installBrowserDevtools(): void {
         return setDevice(guest, args.device as Device);
       case "deviceClear":
         return clearDevice(guest);
-      case "pick":
-        return pick(guest);
-      case "pickStop":
-        picking.get(guest.id)?.();
+      case "pickOn":
+        // L128: Pick holds the debugger, which DevTools holds while it is open.
+        if (devToolsOpen(guest) || fronts.has(guest.id)) throw new Error("devtools_open");
+        return pickOn(guest);
+      case "pickOff":
+        pickOff(guest);
         return null;
+      case "spot":
+        return spotAt(guest, args.x ?? 0, args.y ?? 0);
+      case "describe":
+        return describePicked(guest, args.node ?? 0);
+      case "scroll":
+        return scrollOf(guest);
+      case "wheel":
+        wheel(guest, { x: args.x ?? 0, y: args.y ?? 0, deltaX: args.deltaX ?? 0, deltaY: args.deltaY ?? 0 });
+        return null;
+      case "crop":
+        return crop(guest, args.bounds as Bounds);
+      case "shot":
+        return shot(guest, args.whole === true, args.copy === true);
       default:
         throw new Error(`Unknown DevTools call ${op}`);
     }

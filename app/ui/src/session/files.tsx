@@ -223,18 +223,20 @@ export function useComposerFiles({ owner, draft = owner, run, field, backend, pr
     event.dataTransfer.dropEffect = "copy";
   };
 
-  const tilesRow = (
+  /** The tiles row, but for the files something else shows, as a page pick shows its crop. */
+  const tilesRowWithout = (hidden: ReadonlySet<string>) => (
     <AttachmentsContext value={files.all}>
-      <AttachmentTiles ids={files.tiles} onRemove={remove} onOpen={(file) => (file.mime.startsWith("image/") ? viewImage([{ name: file.name, url: urlOf(owner, file.id) }], 0) : openAttachment(owner, file.id, file.name))} />
+      <AttachmentTiles ids={hidden.size ? files.tiles.filter((each) => !hidden.has(each)) : files.tiles} onRemove={remove} onOpen={(file) => (file.mime.startsWith("image/") ? viewImage([{ name: file.name, url: urlOf(owner, file.id) }], 0) : openAttachment(owner, file.id, file.name))} />
     </AttachmentsContext>
   );
+  const tilesRow = tilesRowWithout(new Set());
   if (main) {
     attachers.set(owner, attach);
     fields.set(owner, field);
   }
   // The tiles as they are now, before a draw shows a restore.
   const tilesNow = () => filesOf(draft).tiles;
-  return { attachments: files.all, tileIds: files.tiles, tilesNow, tiles, attach, sent, restore, mentions, hold, onDrop, onDragOver, tilesRow };
+  return { attachments: files.all, tileIds: files.tiles, tilesNow, tiles, attach, remove, sent, restore, mentions, hold, onDrop, onDragOver, tilesRow, tilesRowWithout };
 }
 
 /** What a drop holds: each folder by its path, each file to attach. */
@@ -261,7 +263,16 @@ function insert(field: RefObject<ComposerFieldHandle | null>, chip: Chip | strin
 const attachers = new Map<string, (id: string, file: File, inText: boolean) => void>();
 const fields = new Map<string, RefObject<ComposerFieldHandle | null>>();
 export const chipInto = (owner: string, chip: Chip) => insert(fields.get(owner) ?? { current: null }, chip);
-export const attachInto = (owner: string, files: File[]) => files.forEach((file) => attachers.get(owner)?.(crypto.randomUUID(), file, false));
+/** Attaches `files` to session `owner`'s composer: their ids, or null when it has none open yet. */
+export function attachInto(owner: string, files: File[]): string[] | null {
+  const attach = attachers.get(owner);
+  if (!attach) return null;
+  return files.map((file) => {
+    const id = crypto.randomUUID();
+    attach(id, file, false);
+    return id;
+  });
+}
 
 /**
  * Files dropped on session `owner`'s thread attach to its composer; a folder there adds a project, as on the rest of the

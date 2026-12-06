@@ -212,8 +212,8 @@ export function Tile({ owner, file, onOpen, onRemove }: { owner: string; file: A
 export const Pulsing = () => <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: color.muted, opacity: usePulse() }]} />;
 
 /**
- * What waits above the field for the agent, as the desktop's CommentChip and AgentChipTile: a diff comment, a Resolve or
- * a Fix with agent; its ✕ takes it away.
+ * What waits above the field for the agent, as the desktop's CommentChip, AgentChipTile and PickTile: a diff comment, a
+ * Resolve or a Fix with agent, a page pick; its ✕ takes it away.
  */
 export function ChipTile({ chip, onRemove }: { chip: PanelChip; onRemove: () => void }) {
   if (chip.kind === "comment") {
@@ -228,6 +228,15 @@ export function ChipTile({ chip, onRemove }: { chip: PanelChip; onRemove: () => 
     return (
       <Card icon={<Comment width={20} height={20} color={color.foreground} />} title={chip.comment.text} detail={detail} label={`${at} ${chip.comment.excerpt}`}>
         <Remove label={COMMENT_WORDS.remove} onPress={onRemove} image={false} />
+      </Card>
+    );
+  }
+  if (chip.kind === "pick") {
+    // A page pick from the Mac's browser: its note over its short name, as the desktop's PickTile.
+    const title = chip.pick.note || "No note";
+    return (
+      <Card icon={<FileImage width={20} height={20} color={color.foreground} />} title={title} detail={<Text style={{ fontFamily: mono }}>{chip.pick.label}</Text>} label={`${title} ${chip.pick.label}`}>
+        <Remove label={`Remove ${chip.pick.label}`} onPress={onRemove} image={false} />
       </Card>
     );
   }

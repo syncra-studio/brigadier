@@ -12,9 +12,8 @@ import { ToWorkerChip } from "../workers/to-chip";
 import { SendButton } from "../components/composer/send-button";
 import { ask, showStop, threadSource, useDaemon } from "../daemon";
 import { sessionId } from "../home/start";
-import { type Chip, chipsWritten, dropChips, handOff, leaveChips, useChips, withChips } from "../panel/chips";
-import { AgentChipTile } from "../landing/agent-chip";
-import { CommentChip } from "../review/comments";
+import { type Chip, chipsWritten, handOff, leaveChips, useChips, withChips } from "../panel/chips";
+import { ChipTiles, pickedFiles } from "./chip-tiles";
 import { sendFailed } from "../thread/follow";
 import type { Source } from "../thread/thread";
 import { answeringSource, SessionApprovals, SessionQuestions, useApprovalWaiting } from "./decisions";
@@ -413,18 +412,8 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
       onDrop={files.onDrop}
       tiles={
         <>
-          {files.tilesRow}
-          {chips.length > 0 && (
-            <div data-slot="composer-attachments" className="flex w-full flex-wrap items-end gap-2 px-1 pt-1 pb-1.5">
-              {chips.map((chip) =>
-                chip.kind === "agent" ? (
-                  <AgentChipTile key={chip.id} chip={chip.chip} onRemove={() => dropChips(id, [chip.id])} />
-                ) : (
-                  <CommentChip key={chip.id} comment={chip.comment} onRemove={() => dropChips(id, [chip.id])} />
-                ),
-              )}
-            </div>
-          )}
+          {files.tilesRowWithout(pickedFiles(chips))}
+          <ChipTiles id={id} chips={chips} files={files} />
         </>
       }
       plus={extras.plus}
