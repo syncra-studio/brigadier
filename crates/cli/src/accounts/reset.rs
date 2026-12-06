@@ -92,6 +92,9 @@ fn probe(data: &Path, id: &str, spec: &Spec) -> io::Result<()> {
     let server = (f.limit.as_deref()).is_some_and(|l| l.contains("not your usage limit"));
     let room =
         server && !windows.is_empty() && (windows.iter()).all(|w| w.used.is_some_and(|u| u < 100));
+    // A fresh reading still full with no reset says the one kept from before didn't free it.
+    let full = (windows.iter()).any(|w| w.used.is_some_and(|u| u >= 100) && w.resets.is_none());
+    let before = before.filter(|_| !full);
     let Some(resets) = frees().or(before).or(room.then(log::now_ms)) else {
         return Ok(());
     };

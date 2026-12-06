@@ -259,12 +259,13 @@ fn try_first(data: &Path, id: &str, last: bool, switching: fn(&str) -> bool) -> 
         if item.shell.is_some() {
             msg.agent += REPLY;
         }
-        // A turn its limit cut, its report owed: this message finishes it too, and reports for both.
+        // A turn its limit cut with no result: this message finishes it too, and reports for both.
         let short = limited
             .then(|| crate::workers::cut_short(data, id, &f.fold))
             .flatten();
-        if short.is_some() {
+        if let Some(turn) = &short {
             msg.agent.insert_str(0, CUT);
+            crate::workers::carry_cut(data, id, &f.fold, turn, &cid)?;
         }
         // What's held for the parent's next message goes with it [D329].
         let held = crate::workers::with_next(data, id, Some(&item.id), &mut msg);
@@ -280,10 +281,6 @@ fn try_first(data: &Path, id: &str, last: bool, switching: fn(&str) -> bool) -> 
             item.retry_of.as_deref(),
         );
         if went(&dir, &reply, &cid) {
-            let carried = short.map(|t| crate::workers::carry_cut(data, id, &f.fold, &t, &item.id));
-            if let Some(Err(e)) = carried {
-                eprintln!("brigadierd: queue {id}: report: {e}");
-            }
             crate::workers::went_with(data, id, held);
             q.items.remove(at);
         } else if unanswered.get() && !last {

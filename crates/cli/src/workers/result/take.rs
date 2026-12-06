@@ -178,29 +178,38 @@ pub fn reported<'a>(l: &'a Link, f: &'a Fold) -> Vec<String> {
     l.report.iter().map(on).collect()
 }
 
-/// The turn of `wid` its usage limit cut, its report still owed: a routed worker's limit isn't its
-/// end, so none was written; a reviewer's and a fix turn's were [D2041, D3026]. None at no limit.
+/// The turn of `wid` its usage limit cut with no result written: a routed worker's limit isn't its
+/// end, so none was; a reviewer's and a fix turn's were [D2041, D3026]. A wake's is the turn it
+/// carried on. None at no limit.
 pub fn cut_short(data: &Path, wid: &str, f: &Fold) -> Option<String> {
     let l = link(data, wid)?;
     let last = f.last.as_ref().filter(|_| f.limit.is_some())?;
-    let turn = last["id"].as_str()?.to_string();
-    let owed = reported(&l, f).contains(&turn) && !path_of(data, &l.parent, wid, &turn).exists();
-    owed.then_some(turn)
+    let turn = last[if last["origin"] == "agent" {
+        "of"
+    } else {
+        "id"
+    }]
+    .as_str()?;
+    (!path_of(data, &l.parent, wid, turn).exists()).then(|| turn.to_string())
 }
 
-/// The message `mid` went after `turn`'s limit reset, to finish it too: its own turn reports for
-/// both, one result, as a rebirth's fresh turn reports for the one it cut.
-pub fn carry_cut(data: &Path, wid: &str, f: &Fold, turn: &str, mid: &str) -> std::io::Result<()> {
+/// The message `cid` goes after `turn`'s limit reset, to finish it too: its own turn reports for
+/// both, one result, as a rebirth's fresh turn reports for the one it cut. Moved before it's sent,
+/// as a rebirth's is, so the message never goes with the report left behind.
+pub fn carry_cut(data: &Path, wid: &str, f: &Fold, turn: &str, cid: &str) -> std::io::Result<()> {
     let Some(mut l) = link(data, wid) else {
         return Ok(());
     };
     let now = reported(&l, f);
+    if !now.iter().any(|n| n == turn) {
+        return Ok(());
+    }
     l.report = (l.report.iter().zip(&now))
         .filter(|(_, n)| *n != turn)
         .map(|(r, _)| r.clone())
         .collect();
-    if !l.report.iter().any(|r| r == mid) {
-        l.report.push(mid.into());
+    if !l.report.iter().any(|r| r == cid) {
+        l.report.push(cid.into());
     }
     write_json(&core::session_dir(data, wid).join("worker.json"), &l)
 }
