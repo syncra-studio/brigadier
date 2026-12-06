@@ -233,8 +233,10 @@ export const SIMULATOR_WORDS = {
   buildToolsAbsent: "A JDK for Gradle builds: JetBrains Runtime 21, the one Android Studio uses, in Brigadier's data folder. Gradle fetches the rest under the SDK licence.",
   buildToolsInstall: "Install · about 300 MB",
   buildToolsDownloading: "Downloading JetBrains Runtime…",
-  buildToolsTerminal: "Agents and Brigadier's terminals find it. For your own terminal:",
-  javaHome: (home: string, windows: boolean) => (windows ? `$env:JAVA_HOME = "${home}"` : `export JAVA_HOME="${home}"`),
+  buildToolsTerminal: "Terminals and agents Brigadier starts from now on find it; reopen ones already running. For your own terminal:",
+  buildToolsNeedsSdk: "Builds also need the Android SDK: install it above.",
+  // Single quotes, so no $ in the path expands.
+  javaHome: (home: string, windows: boolean) => (windows ? `$env:JAVA_HOME = '${home.replaceAll("'", "''")}'` : `export JAVA_HOME='${home.replaceAll("'", "'\\''")}'`),
   copyLine: "Copy the line",
   licenceTitle: "Android SDK License Agreement",
   licenceLine: "Google's terms for the SDK, the emulator and its system image. Installing means you accept them.",

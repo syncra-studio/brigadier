@@ -92,7 +92,10 @@ pub fn refresh() -> Login {
     let mut command = Command::new(shell);
     // Interactive too: many users export PATH and keys only in .zshrc.
     command.args(["-l", "-i", "-c", &format!("printf {MARK}; /usr/bin/env -0")]);
-    let wanted: Vec<String> = super::all().iter().flat_map(|a| a.keys()).collect();
+    // And the user's JAVA_HOME, which Settings › Simulators reads before offering a JDK.
+    let wanted: Vec<String> = (super::all().iter().flat_map(|a| a.keys()))
+        .chain(["JAVA_HOME".into()])
+        .collect();
     let mut login = Login {
         path: SYSTEM_PATH.into(),
         vars: BTreeMap::new(),
