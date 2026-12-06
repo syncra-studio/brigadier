@@ -397,7 +397,10 @@ async function act(tab: string, op: Op, owner: string, label: string, driver: st
       const error = errorOf(answer);
       if (error) return withDialogs(failed(error), answer);
       const opened = [...idsNow(owner)].some((id) => !before.has(id));
-      const left = await settled(tab, started, !opened);
+      const input = answer as { sentAt?: number; delayed?: boolean } | null;
+      const key = String(op.key ?? "");
+      const delayed = op.op === "press" ? [...key].length === 1 || ["Enter", "Space", "Backspace", "Delete"].includes(key) : input?.delayed !== false;
+      const left = await settled(tab, input?.sentAt ?? started, delayed && !opened);
       const after = withDialogs(await withPopups(await page(left, owner, driver), owner, before), answer);
       return left === tab ? after : { ...after, note: [after.note, `The window ${tab} closed; this is its tab.`].filter(Boolean).join(" ") };
     }

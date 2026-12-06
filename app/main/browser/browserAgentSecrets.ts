@@ -19,6 +19,19 @@ const scriptBody = agentScript.trim().replace(/;$/, "");
 export const agentScriptBody = scriptBody;
 const call = (op: object) => `(${scriptBody})(${JSON.stringify(op)}, ${shownUrl.toString()})`;
 
+/** The debugger's own getEventListeners sees delegated listeners too, without changing the page's input handlers. */
+export const EDIT_LISTENERS = `(() => {
+  let at = document.activeElement;
+  while (at?.shadowRoot?.activeElement) at = at.shadowRoot.activeElement;
+  if (!at || at.isContentEditable || !['INPUT', 'TEXTAREA'].includes(at.tagName)) return true;
+  const edits = ['beforeinput', 'input', 'change', 'select', 'selectionchange'];
+  for (; at; at = at.assignedSlot || at.parentNode || at.host || (at === document ? window : null)) {
+    const listeners = getEventListeners(at);
+    if (edits.some((kind) => listeners[kind]?.length)) return true;
+  }
+  return false;
+})()`;
+
 /** The most handlers a look takes, past any page's own controls, so a control late in a long page is seen at its click too. */
 const HANDLED_MOST = 10_000;
 /**
