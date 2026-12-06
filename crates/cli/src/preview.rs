@@ -26,6 +26,8 @@ neither and no command, it says how it is. It gets a free port of its own in $PO
 BRIGADIER_DATA; quote the command so its $PORT is the preview's:
 brigadier preview web -- 'pnpm dev --port $PORT'. Its output goes to its log. It stops when your
 task ends.
+Stop what you started by its pid, --restart or --stop, never pkill/killall by name: that hits the
+user's own Brigadier and apps too (macOS pkill reads options after the pattern as more patterns).
 Your session's ports are $BRIGADIER_PORT to +9, other sessions' others: use them for any you pin.";
 
 /// TERM, then this long before the KILL.
