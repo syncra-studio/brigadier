@@ -77,13 +77,14 @@ function set(next: Partial<View>): void {
 }
 
 // Sessions shown before Rust has made them (a start from Home, a fork): their own commands (tabs, draft, seen, chips…)
-// wait for the start's answer, then go in order, so none is refused as "no session" meanwhile [D30].
+// wait for the start's answer, then go in order, so none is refused as "no session" meanwhile [D30]. One given back
+// is gone: what waited for it is dropped, never sent to a session Rust deleted.
 const unmadeRuns = new Map<string, (() => void)[]>();
 export const holdRuns = (id: string) => void (unmadeRuns.has(id) || unmadeRuns.set(id, []));
-export function releaseRuns(id: string): void {
+export function releaseRuns(id: string, gone = false): void {
   const waiting = unmadeRuns.get(id);
   unmadeRuns.delete(id);
-  for (const send of waiting ?? []) send();
+  if (!gone) for (const send of waiting ?? []) send();
 }
 
 /** Sends a request to the daemon; `onReply` gets its answer, or a disconnected error. */
@@ -91,7 +92,9 @@ export function ask(request: object, onReply?: (frame: Record<string, any>) => v
   const { op, args } = request as { op?: string; args?: unknown[] };
   // The session a command is about: `<command> <id>`, or `models --session <id>`.
   const named = args?.[1] === "--session" ? args[2] : args?.[1];
-  const waiting = op === "run" && args?.[0] !== "start" ? unmadeRuns.get(String(named)) : undefined;
+  // Stop goes at once once Rust lists the session: its first turn can wait on the agent long after it's made.
+  const now = args?.[0] === "start" || (args?.[0] === "stop" && rows.has(String(named)));
+  const waiting = op === "run" && !now ? unmadeRuns.get(String(named)) : undefined;
   if (waiting) {
     waiting.push(() => ask(request, onReply));
     return 0;
