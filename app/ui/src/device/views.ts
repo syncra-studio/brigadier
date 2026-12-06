@@ -214,12 +214,13 @@ export const moveWindow = (device: string, bounds: Bounds) =>
 export const windowClosed = (device: string) => views.windows.some((each) => each.device === device) && toPanel(device);
 
 // The session holding each device, as its watch or the device list last told; `tab:<owner>` is a session's own
-// main-area Device tab (D75).
+// main-area Device tab (D75). A watch's `live:` word outranks the list's, "" its word that nobody does: a list read
+// just before the release can't bring the holder back.
 const holders = new Map<string, string>();
 const heldListeners = new Set<() => void>();
 export function setHolder(key: string, holder: string | null | undefined) {
   if ((holders.get(key) ?? null) === (holder ?? null)) return;
-  if (holder) holders.set(key, holder);
+  if (holder != null) holders.set(key, holder);
   else holders.delete(key);
   for (const listener of heldListeners) listener();
 }
@@ -242,7 +243,7 @@ export function useDeviceName(id: string | undefined): string | undefined {
 export function useHeld(key: string | undefined): boolean {
   return useSyncExternalStore(
     (listener) => (heldListeners.add(listener), () => void heldListeners.delete(listener)),
-    () => (key ? holders.has(key) || holders.has(`live:${key}`) : false),
+    () => (key ? Boolean(holders.get(`live:${key}`) ?? holders.has(key)) : false),
   );
 }
 
@@ -250,7 +251,7 @@ export function useHeld(key: string | undefined): boolean {
 export function useHolder(id: string | undefined): string | undefined {
   return useSyncExternalStore(
     (listener) => (heldListeners.add(listener), () => void heldListeners.delete(listener)),
-    () => (id ? (holders.get(`live:${id}`) ?? holders.get(id)) : undefined),
+    () => (id ? (holders.get(`live:${id}`) ?? holders.get(id)) || undefined : undefined),
   );
 }
 
