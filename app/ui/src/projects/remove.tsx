@@ -13,12 +13,14 @@ import { errorText, run, store } from "../onboarding/api";
 import { LostLine } from "../sessions/archive";
 import type { Lost } from "../../../shared/session/actions";
 import { shortPath } from "./add-project";
-import { type Project, useProjects } from "./projects";
+import { type Project, setLeaving, useProjects } from "./projects";
 
 /*
- * Remove project… [D172, D179, D181]: Rust's preview of what goes, refused while a session works. Each
- * session goes through 1v's delete; branches with work that never landed are kept, then the summary offers
- * to delete them at once, with Undo. The repository itself stays. Mounted beside the sidebar in main.tsx, opened from the project's menu and settings.
+ * Remove project… [D172, D179, D181]: Rust's preview of what goes, refused while a session works. After its one
+ * confirm the project leaves at once and the daemon removes it in the background, this window open or not [D30]:
+ * each session through 1v's delete, and its CLIs' trust entries put back, a busy one later. How it ended is one
+ * toast: Removed, the branches with work that never landed kept and offered for deleting with Undo; or why not,
+ * with Retry. The repository itself stays. Mounted beside the sidebar in main.tsx, opened from the project's menu and settings.
  */
 
 /** `projects remove <id> --check`'s answer (PROPOSED shape). */
@@ -36,10 +38,18 @@ export type Preview = {
   lost?: Lost[];
 };
 type Look = { state: "looking" } | { state: "failed"; error: string } | { state: "ready"; preview: Preview };
-/** form; removing (its reply due); watching (no reply coming: the connection dropped, or another run holds it); removed with kept branches. */
-type Phase = { at: "form" } | { at: "removing" } | { at: "watching" } | { at: "removed"; repo: string; kept: string[]; preview: Preview | null };
+/** A finished removal that kept branches, shown from its toast. */
+type Done = { project: Project; repo: string; kept: string[]; preview: Preview | null };
 
-const opened = store<{ id: string; look: Look } | null>(null);
+const opened = store<{ id: string; look: Look; done?: Done } | null>(null);
+/** Removes whose reply won't come (the connection dropped): Rust's list says how each ended once it's back. */
+const watched = store<ReadonlyMap<string, { project: Project; preview: Preview | null }>>(new Map());
+const watch = (project: Project, preview: Preview | null, on: boolean) => {
+  const next = new Map(watched.get());
+  if (on) next.set(project.id, { project, preview });
+  else next.delete(project.id);
+  watched.set(next);
+};
 const read = (id: string): Promise<Look> =>
   run(["projects", "remove", id, "--check"]).then(
     (reply) => ({ state: "ready", preview: reply as Preview }),
@@ -55,19 +65,53 @@ export const openRemoveProject = (id: string) => {
   return look.then((look) => opened.set({ id, look }));
 };
 
+/** Removes `project` in the background: gone from the list at once, its outcome one toast [D30]. */
+function removeProject(project: Project, preview: Preview | null): void {
+  setLeaving(project.id, true);
+  ask({ op: "run", args: ["projects", "remove", project.id] }, (reply) => {
+    if (reply.error === "disconnected") return watch(project, preview, true);
+    setLeaving(project.id, false);
+    if (reply.ok) return removed({ project, repo: reply.repo, kept: reply.kept_branches ?? [], preview });
+    failed(project, preview, reply.left ? reply.left.join(" · ") : (reply.message ?? reply.error ?? "it failed"));
+  });
+}
+
+function removed(done: Done): void {
+  const count = new Set(done.kept).size;
+  if (!count) return void showToast(`Removed “${done.project.name}”`);
+  showToast(`Removed “${done.project.name}”. ${plural(count, "branch", "branches")} with work that never landed ${count === 1 ? "was" : "were"} kept.`, {
+    stays: true,
+    actions: [{ label: "Show", run: () => opened.set({ id: done.project.id, look: { state: "looking" }, done }) }],
+  });
+}
+
+const failed = (project: Project, preview: Preview | null, why: string) =>
+  void showToast(`Couldn't remove “${project.name}”, so it stays: ${why}`, { tone: "error", stays: true, actions: [{ label: "Retry", run: () => removeProject(project, preview) }] });
+
 export function RemoveProjectHost() {
   const asked = opened.use();
   const id = asked?.id ?? null;
   const live = useProjects()?.find((each) => each.id === id && !each.pending);
-  // Kept once the record is gone, for the Removed screen.
-  const [last, setLast] = useState<Project | null>(null);
-  if (live && live !== last) setLast(live);
-  const project = live ?? (last?.id === id ? last : null);
+  const project = asked?.done?.project ?? live ?? null;
   const close = () => opened.set(null);
+  const { daemon, projects } = useDaemon();
+  const waiting = watched.use();
+  useEffect(() => {
+    if (!daemon || !projects) return;
+    for (const [id, { project, preview }] of waiting) {
+      const record = projects.find((each) => each.id === id);
+      if (record?.removing) continue;
+      watch(project, preview, false);
+      setLeaving(id, false);
+      if (record) failed(project, preview, "Brigadier stopped part way through");
+      else showToast(`Removed “${project.name}”`);
+    }
+  }, [daemon, projects, waiting]);
   return (
     <Dialog open={project !== null} onOpenChange={(open) => !open && close()}>
       <DialogContent showCloseButton={false} frame="project-dialog max-w-project-dialog gap-5 p-6">
-        {project && asked && <RemoveFlow key={project.id} project={project} first={asked.look} onClose={close} />}
+        {project && asked?.done && <Removed name={project.name} repo={asked.done.repo} kept={asked.done.kept} preview={asked.done.preview} onClose={close} />}
+        {project && asked && !asked.done && <RemoveFlow key={project.id} project={project} first={asked.look} onClose={close} />}
       </DialogContent>
     </Dialog>
   );
@@ -80,68 +124,27 @@ const formatBytes = (bytes: number) =>
 
 export function RemoveFlow({ project, first, onClose }: { project: Project; first: Look; onClose: () => void }) {
   const [look, setLook] = useState<Look>(first);
-  const [phase, setPhase] = useState<Phase>({ at: first.state === "ready" && first.preview.removing ? "watching" : "form" });
-  const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
-  const { daemon, rows, projects } = useDaemon();
+  const { rows } = useDaemon();
   const sessionStates = JSON.stringify(rows?.filter((row) => row.project === project.id).map((row) => [row.id, row.state, row.mark, row.archived, row.lifecycle]));
   const titleOf = (id: string) => rows?.find((row) => row.id === id)?.title || "New session";
-  const done = () => {
-    onClose();
-    showToast(`Removed “${project.name}”`);
-  };
 
   useEffect(() => {
-    if (phase.at !== "form") return;
     let current = true;
     setLook((last) => last.state === "ready" ? last : { state: "looking" });
     run(["projects", "remove", project.id, "--check"]).then(
-      (reply) => {
-        if (!current) return;
-        setLook({ state: "ready", preview: reply as Preview });
-        if (reply.removing) setPhase({ at: "watching" });
-      },
+      (reply) => current && setLook({ state: "ready", preview: reply as Preview }),
       (cause) => current && setLook({ state: "failed", error: errorText(cause) }),
     );
     return () => {
       current = false;
     };
-  }, [project.id, attempt, phase.at, sessionStates]);
-
-  // No reply is coming: Rust's list, by id, says how it ended once the daemon is back [D30, D40].
-  useEffect(() => {
-    if (phase.at !== "watching" || !daemon || !projects) return;
-    const record = projects.find((each) => each.id === project.id);
-    if (!record) return done();
-    if (record.removing) return;
-    setPhase({ at: "form" });
-    setAttempt((n) => n + 1);
-  }, [phase.at, daemon, projects]);
+  }, [project.id, attempt, sessionStates]);
 
   const confirm = () => {
-    setPhase({ at: "removing" });
-    setError(null);
-    const facts = look.state === "ready" ? look.preview : null;
-    ask({ op: "run", args: ["projects", "remove", project.id] }, (reply) => {
-      if (reply.ok) {
-        const kept: string[] = reply.kept_branches ?? [];
-        return kept.length ? setPhase({ at: "removed", repo: reply.repo, kept, preview: facts }) : done();
-      }
-      if (reply.error === "disconnected") return setPhase({ at: "watching" });
-      setPhase({ at: "form" });
-      setError(reply.left ? `Not everything went, so “${project.name}” stays: ${reply.left.join(" · ")}` : (reply.message ?? reply.error ?? "it failed"));
-      setAttempt((n) => n + 1);
-    });
+    onClose();
+    removeProject(project, look.state === "ready" ? look.preview : null);
   };
-
-  if (phase.at === "removed") return <Removed name={project.name} repo={phase.repo} kept={phase.kept} preview={phase.preview} onClose={onClose} />;
-  if (phase.at === "watching") {
-    return (
-      <Waiting title={`Remove “${project.name}”?`} onClose={onClose}>
-        {daemon ? `Removing “${project.name}”…` : `Lost the connection while removing “${project.name}”. Checking again when it's back.`}
-      </Waiting>
-    );
-  }
   // One view from the start: the facts open into it, and Remove waits for them [D391].
   const preview = look.state === "ready" ? look.preview : null;
   const sessions = preview?.sessions.length ?? 0;
@@ -154,9 +157,8 @@ export function RemoveFlow({ project, first, onClose }: { project: Project; firs
     <ConfirmForm
       title={`Remove “${project.name}”?`}
       description={`The repository at ${shortPath(project.folder)} stays exactly as it is.`}
-      confirm={phase.at === "removing" ? "Removing…" : "Remove"}
+      confirm="Remove"
       destructive
-      busy={phase.at === "removing"}
       disabled={preview === null || blocked !== null}
       onConfirm={confirm}
       onCancel={onClose}
@@ -194,9 +196,6 @@ export function RemoveFlow({ project, first, onClose }: { project: Project; firs
           </p>
         )}
         <ErrorLine error={blocked} />
-        <div role="alert">
-          <ErrorLine error={error} />
-        </div>
         </CollapsibleContent>
       </Collapsible>
     </ConfirmForm>
@@ -211,24 +210,6 @@ function SummaryRow({ icon, label, detail }: { icon: ReactNode; label: string; d
       <span className="min-w-0 flex-1 truncate text-foreground">{label}</span>
       <span className="shrink-0 text-label text-muted-foreground">{detail}</span>
     </li>
-  );
-}
-
-/** Waiting on how a removal ended: its line and Cancel. */
-function Waiting({ title, children, onClose }: { title: string; children: ReactNode; onClose: () => void }) {
-  return (
-    <>
-      <DialogHeader>
-        <DialogTitle>{title}</DialogTitle>
-        <DialogDescription render={<div />}>{children}</DialogDescription>
-      </DialogHeader>
-      <Spinner className="size-icon-sm animate-spin motion-reduce:animate-none" />
-      <DialogFooter>
-        <Button variant="ghost" onClick={onClose}>
-          Cancel
-        </Button>
-      </DialogFooter>
-    </>
   );
 }
 

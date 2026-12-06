@@ -19,7 +19,7 @@ import { openNote } from "../notes/route";
 import { FootArchived, StripFoot } from "./foot";
 import { LabelAsk } from "./labels";
 import { HomeMark } from "./strip";
-import type { Project } from "../projects/projects";
+import { type Project, useLeaving } from "../projects/projects";
 import { newSession } from "../home/start";
 import { openAddProject, setShowProject } from "../projects/store";
 import { keysOf, matches } from "../shortcuts";
@@ -110,7 +110,12 @@ export function AppSidebar({
   const setOpen = (key: string, open: boolean) => setFolded(open ? folded.filter((each) => each !== key) : [...folded, key]);
   // Archived rows dock below the list; the rest are the live ones [D198].
   // A worker is its parent's, in its Workers tab, not a row of its own [D3012].
-  const sessions = useMemo(() => rows?.filter((row) => !(row as { worker?: unknown }).worker && !(row as { noteChat?: boolean }).noteChat), [rows]);
+  // A project's leaving takes its sessions with it, never into Chats.
+  const leaving = useLeaving();
+  const sessions = useMemo(
+    () => rows?.filter((row) => !(row as { worker?: unknown }).worker && !(row as { noteChat?: boolean }).noteChat && !(row.project && leaving.has(row.project))),
+    [rows, leaving],
+  );
   const { live: shown, archived } = useArchiveSplit(useShown(sessions));
   const show = useShowFilter(projects);
   const kept = shown?.filter(show.keeps);

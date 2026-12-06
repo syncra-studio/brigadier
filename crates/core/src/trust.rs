@@ -4,7 +4,9 @@
 //! Each entry is recorded in `trust.json` before the file is touched. Proposed: the descriptor,
 //! the record and lock layout, and five tries per edit.
 //!
-//! Lock order: `projects.lock`, then `trust.lock`, then the CLI's own lock for its file. A CLI
+//! Lock order: `trust.lock`, then the CLI's own lock for its file; `projects.lock` is never held
+//! across them, so a slow CLI lock doesn't stall pins and starts. Remove marks its project removing
+//! before `restore`, and `sync` reads the list under `trust.lock`, so neither writes past the other. A CLI
 //! that takes no lock can still write between the last re-read and the rename; that
 //! window is a known limit, accepted (D253).
 
@@ -15,13 +17,14 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::fs;
-use std::io::{self, Write};
+use std::io;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 mod doc;
+mod file;
 mod lock;
-use lock::Lock;
+use file::{edit, read};
 #[cfg(windows)]
 pub(crate) mod linked;
 
@@ -95,11 +98,10 @@ fn save(data: &Path, records: &Records) -> io::Result<()> {
     )
 }
 
-/// Runs `f` on the current projects under `projects.lock` and `trust.lock`, in that order.
+/// Runs `f` on the current projects under `trust.lock`.
 fn locked<T>(data: &Path, f: impl FnOnce(&[Project]) -> T) -> io::Result<T> {
     // Read once before the lock: a first read may migrate, which takes `projects.lock` itself.
     projects::list(data)?;
-    let _projects = projects::lock(data, "projects.lock")?;
     let _trust = projects::lock(data, "trust.lock")?;
     Ok(f(&projects::list(data)?))
 }
@@ -162,8 +164,9 @@ fn files(
     out
 }
 
-/// How long an edit waits for a CLI's own lock on its file before it fails with the reason.
-const LOCK_WAIT: Duration = Duration::from_secs(5);
+/// How long an edit waits for a CLI's own lock on its file while its holder keeps it fresh: the
+/// CLIs hold it for one save, milliseconds; a stale one is taken over at once (`lock.rs`).
+const LOCK_WAIT: Duration = Duration::from_secs(2);
 
 /// Makes each of project `id`'s CLI trust entries hold its answer, in every config file, or in
 /// `only`'s for its run's home (None: the computer's login), and puts back the entries of a
@@ -180,12 +183,15 @@ pub fn sync_now(data: &Path, id: &str) -> Vec<Value> {
     let failed = synced(data, id, None, Duration::ZERO);
     if !failed.is_empty() {
         let (data, id) = (data.to_path_buf(), id.to_string());
-        std::thread::spawn(move || {
+        let one = std::thread::spawn(move || {
             (0..RETRIES).any(|_| {
                 std::thread::sleep(RETRY);
                 synced(&data, &id, None, Duration::ZERO).is_empty()
-            })
+            });
         });
+        let mut later = LATER.lock().unwrap_or_else(|e| e.into_inner());
+        later.retain(|h| !h.is_finished());
+        later.push(one);
     }
     failed
 }
@@ -193,6 +199,17 @@ pub fn sync_now(data: &Path, id: &str) -> Vec<Value> {
 /// Proposed: about the edit's old wait.
 const RETRIES: usize = 10;
 const RETRY: Duration = Duration::from_millis(500);
+
+static LATER: std::sync::Mutex<Vec<std::thread::JoinHandle<()>>> = std::sync::Mutex::new(vec![]);
+
+/// Waits for each of `sync_now`'s retries still running: a process about to end calls it, so it
+/// never ends in an edit holding a CLI's lock.
+pub fn finish() {
+    let all = std::mem::take(&mut *LATER.lock().unwrap_or_else(|e| e.into_inner()));
+    for one in all {
+        let _ = one.join();
+    }
+}
 
 fn synced(
     data: &Path,
@@ -202,11 +219,15 @@ fn synced(
 ) -> Vec<Value> {
     let run = || -> io::Result<Vec<Value>> {
         locked(data, |list| {
-            let Some(p) = list.iter().find(|p| p.id == id && !p.removing) else {
-                return Ok(vec![]);
-            };
             let mut records = load(data)?;
             let old = records.clone();
+            settle(data, list, &mut records);
+            let Some(p) = list.iter().find(|p| p.id == id && !p.removing) else {
+                if records != old {
+                    save(data, &records)?;
+                }
+                return Ok(vec![]);
+            };
             let mut entries = records.remove(id).unwrap_or_default();
             let mut failed = vec![];
             let mut wanted = vec![];
@@ -313,16 +334,23 @@ pub fn ensure(spec: &Spec, a: &dyn Adapter) -> Result<(), String> {
 }
 
 /// Puts back every CLI trust entry of project `id` [D35, D166]: removing it calls this first.
-/// A failed one keeps its record, so the next try retries it; Err says which and why.
+/// A failed one keeps its record. One only busy (`busy`) doesn't hold the remove up: once the
+/// project is gone, `settle` puts it back. Err says which failed and why, and keeps the project.
 pub fn restore(data: &Path, id: &str) -> io::Result<()> {
-    locked(data, |_| {
+    locked(data, |list| {
         let mut records = load(data)?;
+        settle(data, list, &mut records);
         let mut entries = records.remove(id).unwrap_or_default();
         let mut failed = vec![];
         entries.retain(|e| match put_back(data, e, LOCK_WAIT) {
             Ok(()) => false,
             Err(err) => {
-                failed.push(format!("{}: {err}", e.agent));
+                if err.kind() != io::ErrorKind::WouldBlock {
+                    failed.push(format!(
+                        "Brigadier couldn't take back the trust it gave this folder in {}'s settings: {err}",
+                        e.agent
+                    ));
+                }
                 true
             }
         });
@@ -331,12 +359,31 @@ pub fn restore(data: &Path, id: &str) -> io::Result<()> {
         if failed.is_empty() {
             Ok(())
         } else {
-            err(format!(
-                "Brigadier couldn't put back the folder's trust in an agent's own settings: {}",
-                failed.join("; ")
-            ))
+            err(failed.join("; "))
         }
     })?
+}
+
+/// Entries of projects removed while their file was busy: each goes back now if its file is
+/// free or its lock stale, else stays recorded for the next sync. One whose folder was added
+/// again belongs to that project from then on, so its remove puts it back.
+fn settle(data: &Path, list: &[Project], records: &mut Records) {
+    let gone: Vec<String> = (records.keys())
+        .filter(|id| !list.iter().any(|p| &p.id == *id))
+        .cloned()
+        .collect();
+    for id in gone {
+        for e in records.remove(&id).unwrap_or_default() {
+            if let Some(p) = list.iter().find(|p| e.key.get(1) == Some(&p.folder)) {
+                let theirs = records.entry(p.id.clone()).or_default();
+                if !theirs.iter().any(|t| t.file == e.file && t.key == e.key) {
+                    theirs.push(e);
+                }
+            } else if put_back(data, &e, Duration::ZERO).is_err() {
+                records.entry(id.clone()).or_default().push(e);
+            }
+        }
+    }
 }
 
 /// Writes `v` at entry `i`'s key: its pending value is recorded first, its applied value after.
@@ -422,79 +469,4 @@ fn put_back(data: &Path, e: &Entry, wait: Duration) -> io::Result<()> {
         }
     }
     Ok(())
-}
-
-/// Under the CLI's own lock: reads the file (None: missing), lets `f` make its new text, and
-/// writes it beside the file and renames it in, only if the file still reads the same right
-/// before the rename. Five tries.
-fn edit(
-    data: &Path,
-    e: &Entry,
-    wait: Duration,
-    mut f: impl FnMut(Option<&str>, &doc::Doc) -> io::Result<Option<String>>,
-) -> io::Result<()> {
-    let _lock = e
-        .lock
-        .as_deref()
-        .map(|l| Lock::take(&e.file, l, wait))
-        .transpose()?;
-    for _ in 0..5 {
-        let text = read(data, &e.file)?;
-        let doc = doc::parse(text.as_deref(), e.toml)?;
-        let Some(new) = f(text.as_deref(), &doc)? else {
-            return Ok(());
-        };
-        let temp = temp(&e.file, &new)?;
-        if read(data, &e.file)? == text {
-            // Windows shares a file with the accounts' homes by hard link (port.md), which a
-            // rename would cut, leaving each account its own copy: written in place there instead.
-            #[cfg(windows)]
-            if crate::os::linked(&e.file) {
-                return linked::write(data, &e.file, &temp, e.toml)
-                    .inspect_err(|_| drop(fs::remove_file(&temp)));
-            }
-            return fs::rename(&temp, &e.file).inspect_err(|_| drop(fs::remove_file(&temp)));
-        }
-        let _ = fs::remove_file(&temp);
-    }
-    err(format!(
-        "{} kept changing while Brigadier wrote to it; try again",
-        e.file.display()
-    ))
-}
-
-fn read(_data: &Path, file: &Path) -> io::Result<Option<String>> {
-    #[cfg(windows)]
-    linked::recover(_data, file)?;
-    match fs::read_to_string(file) {
-        Ok(t) => Ok(Some(t)),
-        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
-        Err(e) => err(format!("{}: {e}", file.display())),
-    }
-}
-
-/// `text` in a new file beside `file`, synced, with `file`'s mode (a new one: the user's only).
-fn temp(file: &Path, text: &str) -> io::Result<PathBuf> {
-    let dir = file.parent().unwrap_or(Path::new("/"));
-    let at = |e: io::Error| io::Error::other(format!("{}: {e}", dir.display()));
-    fs::create_dir_all(dir).map_err(at)?;
-    let name = file.file_name().unwrap_or_default().to_string_lossy();
-    let temp = dir.join(format!(".{name}.brigadier-{}.tmp", std::process::id()));
-    let mut options = fs::OpenOptions::new();
-    options.write(true).create(true).truncate(true);
-    #[cfg(unix)]
-    let mode = {
-        use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
-        let mode = fs::metadata(file).map_or(0o600, |m| m.permissions().mode() & 0o7777);
-        options.mode(mode);
-        fs::Permissions::from_mode(mode)
-    };
-    let mut out = options.open(&temp).map_err(at)?;
-    let done = out.write_all(text.as_bytes());
-    #[cfg(unix)]
-    let done = done.and_then(|()| out.set_permissions(mode));
-    let done = done.and_then(|()| out.sync_all());
-    done.inspect_err(|_| drop(fs::remove_file(&temp)))
-        .map_err(|e| io::Error::other(format!("{}: {e}", temp.display())))?;
-    Ok(temp)
 }
