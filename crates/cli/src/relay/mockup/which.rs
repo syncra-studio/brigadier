@@ -134,7 +134,9 @@ pub(super) fn from_card(
     choice: &str,
     typed: Option<&str>,
 ) -> std::io::Result<Value> {
-    let (wid, round) = on.rsplit_once('-').ok_or_else(tab::none)?;
+    let (wid, at) = on.rsplit_once('-').ok_or_else(tab::none)?;
+    // A round asked again: `<round>_<n>`.
+    let round = at.split('_').next().unwrap_or(at);
     let card = format!("{}{on}", super::PICK);
     let Some(link) = workers::link(data, wid) else {
         super::settle(data, lead, &card, "Deleted")?;

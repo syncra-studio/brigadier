@@ -330,11 +330,15 @@ impl Watch {
 /// its lead's host takes them, sent with the save that follows.
 pub(crate) fn settle_cards(m: &mut Mockup, rounds: usize, how: &str) {
     let wid = m.worker.clone().unwrap_or_default();
-    for round in 1..=rounds {
-        let card = format!("{}{wid}-{round}", PICK);
-        if let Some(c) = (m.cards.iter_mut()).find(|c| c.id == card && c.answered.is_none()) {
-            c.answered = Some(how.into());
+    let mut ids: Vec<String> = (1..=rounds).map(|r| format!("{PICK}{wid}-{r}")).collect();
+    // A round asked again has a card of its own too.
+    for c in (m.cards.iter_mut()).filter(|c| c.round.is_some_and(|r| r <= rounds)) {
+        if c.answered.is_none() && !ids.contains(&c.id) {
+            ids.push(c.id.clone());
         }
+        c.answered.get_or_insert_with(|| how.into());
+    }
+    for card in ids {
         (m.unsent).push(json!({"event": "mockup", "phase": "answered", "id": card, "choice": how}));
     }
 }
