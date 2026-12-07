@@ -93,6 +93,8 @@ pub(super) fn set(
             ))
         }
         "location" => {
+            // A place or a clear ends a file's replay, as on Android.
+            route::stop(u);
             if first == "clear" {
                 sim(&["location", u, "clear"])?;
                 return Ok("Sent: cleared the simulated location (and any route); simctl doesn't read the location back.".into());
@@ -109,6 +111,7 @@ pub(super) fn set(
         }
         "route" => {
             if first == "stop" {
+                route::stop(u);
                 sim(&["location", u, "clear"])?;
                 return Ok("Sent: stopped the route and cleared the simulated location; simctl doesn't read it back.".into());
             }
@@ -119,6 +122,7 @@ pub(super) fn set(
             let words = |s: &str| s.to_lowercase().replace('-', " ");
             let asked = words(&joined.join(" "));
             if let Some(s) = SCENARIOS.iter().find(|s| words(s) == asked) {
+                route::stop(u);
                 sim(&["location", u, "run", s])?;
                 return Ok(format!(
                     "Sent: running the {s} scenario; simctl doesn't read the location back."
@@ -131,28 +135,25 @@ pub(super) fn set(
                 ))
             })?;
             let points = route::points(&text, first)?;
-            if points.len() < 2 {
-                return Err(format!(
-                    "Not sent: {first} has fewer than two GPX or KML points."
-                ));
-            }
-            // simctl interpolates between waypoints at one speed: the file's average pace at one point a
-            // second, as Android's replay goes.
-            let metres: f64 = points.windows(2).map(|p| distance(p[0], p[1])).sum();
-            let speed = (metres / (points.len() - 1) as f64).max(0.1);
-            let mut args = vec![
-                "location".to_string(),
-                u.into(),
-                "start".into(),
-                format!("--speed={speed:.2}"),
-            ];
-            args.extend(points.iter().map(|(lat, lon)| format!("{lat},{lon}")));
-            let args: Vec<&str> = args.iter().map(String::as_str).collect();
-            sim(&args)?;
+            let n = points.len();
+            // Each fix as the file has it, one a second, as Android's replay goes: simctl's own
+            // `location start` would interpolate at one speed and could cut a short detour.
+            let udid = u.to_string();
+            route::replay(
+                u,
+                points,
+                || true,
+                move |lat, lon| {
+                    simctl::run(&["location", &udid, "set", &format!("{lat},{lon}")], 10).map(drop)
+                },
+            )
+            .map_err(|e| match e.starts_with("Not sent") {
+                true => e,
+                false => format!("Not sent: {e}"),
+            })?;
             Ok(format!(
-                "Sent: replaying {} points from {first} at {speed:.1} m/s, about one a second (about {} min); simctl doesn't read the location back.",
-                points.len(),
-                points.len().div_ceil(60)
+                "Sent: replaying {n} points from {first}, one a second (about {} min); simctl doesn't read the location back.",
+                n.div_ceil(60)
             ))
         }
         "memory" => {
@@ -246,12 +247,4 @@ fn face_id(u: &str) -> bool {
         .arg(caps)
         .output();
     out.is_ok_and(|o| String::from_utf8_lossy(&o.stdout).trim() != "false")
-}
-
-/// Metres between two points on the Earth, by the haversine.
-fn distance((a, b): (f64, f64), (c, d): (f64, f64)) -> f64 {
-    let (p1, p2) = (a.to_radians(), c.to_radians());
-    let (dp, dl) = ((c - a).to_radians(), (d - b).to_radians());
-    let h = (dp / 2.0).sin().powi(2) + p1.cos() * p2.cos() * (dl / 2.0).sin().powi(2);
-    6_371_000.0 * 2.0 * h.sqrt().asin()
 }

@@ -1,6 +1,7 @@
-//! `set route`: a GPX or KML file's points replayed into the emulator's GPS at one a second, till
-//! the last, `set route stop`, another route or place (`sim location` too), or the emulator going:
-//! a replay keeps to the emulator it began on, known by its gRPC token, not to its serial.
+//! `set route`: a GPX or KML file's points replayed into the device's location at one a second,
+//! till the last, `set route stop`, another route or place (`sim location` too), or the device
+//! going: an emulator's replay keeps to the emulator it began on, known by its gRPC token, not to
+//! its serial.
 
 use crate::sim::{android, droid, lock};
 use quick_xml::Reader;
@@ -21,28 +22,47 @@ pub(in crate::sim) fn stop(udid: &str) -> bool {
     lock(&RUNS).get_or_insert_default().remove(udid).is_some()
 }
 
-/// Starts replaying `points` (lat, lon); the first is sent before it answers.
+/// Starts replaying `points` (lat, lon) into the emulator; the first is sent before it answers.
 pub(super) fn start(udid: &str, serial: &str, points: Vec<(f64, f64)>) -> Result<(), String> {
+    if points.is_empty() {
+        return Err("Not sent: the file has no points.".into());
+    }
+    stop(udid);
+    let token = droid::token(serial).ok_or("Not sent: the emulator's gRPC port isn't open yet.")?;
+    let serial = serial.to_string();
+    let same = {
+        let serial = serial.clone();
+        move || droid::token(&serial).as_deref() == Some(token.as_str())
+    };
+    replay(udid, points, same, move |lat, lon| {
+        android::location(&serial, &lat.to_string(), &lon.to_string())
+    })
+}
+
+/// Replays `points` through `send`, one a second, each fix as the file has it; the first is sent
+/// before it answers. It ends at the last, a stop or newer replay, `alive` turning false, or a
+/// send failing.
+pub(super) fn replay(
+    udid: &str,
+    points: Vec<(f64, f64)>,
+    alive: impl Fn() -> bool + Send + 'static,
+    send: impl Fn(f64, f64) -> Result<(), String> + Send + 'static,
+) -> Result<(), String> {
     let Some(&(lat, lon)) = points.first() else {
         return Err("Not sent: the file has no points.".into());
     };
     stop(udid);
-    let token = droid::token(serial).ok_or("Not sent: the emulator's gRPC port isn't open yet.")?;
-    android::location(serial, &lat.to_string(), &lon.to_string())?;
+    send(lat, lon)?;
     let me = NEXT.fetch_add(1, Ordering::Relaxed);
     lock(&RUNS).get_or_insert_default().insert(udid.into(), me);
-    let (udid, serial) = (udid.to_string(), serial.to_string());
+    let udid = udid.to_string();
     thread::spawn(move || {
         for (lat, lon) in points.into_iter().skip(1) {
             thread::sleep(Duration::from_secs(1));
             // Checked and written under RUNS: a stop or a place set meanwhile waits for it.
             let runs = lock(&RUNS);
             let mine = runs.as_ref().and_then(|r| r.get(&udid).copied()) == Some(me);
-            let same = droid::token(&serial).as_deref() == Some(token.as_str());
-            if !mine
-                || !same
-                || android::location(&serial, &lat.to_string(), &lon.to_string()).is_err()
-            {
+            if !mine || !alive() || send(lat, lon).is_err() {
                 break;
             }
         }
@@ -62,8 +82,16 @@ pub(super) fn points(text: &str, file: &str) -> Result<Vec<(f64, f64)>, String> 
     let mut kml = vec![];
     // In <coordinates> ("lon,lat[,alt] …") or <gx:coord> ("lon lat alt").
     let mut inside: Option<bool> = None;
+    // Elements open now: a file that ends inside one was cut short.
+    let mut open = 0usize;
     loop {
-        match r.read_event() {
+        let event = r.read_event();
+        match &event {
+            Ok(Event::Start(_)) => open += 1,
+            Ok(Event::End(_)) => open = open.saturating_sub(1),
+            _ => {}
+        }
+        match event {
             Ok(Event::Start(e)) | Ok(Event::Empty(e)) => {
                 let name = e.local_name();
                 let at = ["trkpt", "rtept", "wpt"]
@@ -103,6 +131,11 @@ pub(super) fn points(text: &str, file: &str) -> Result<Vec<(f64, f64)>, String> 
                 }));
             }
             Ok(Event::End(_)) => inside = None,
+            Ok(Event::Eof) if open > 0 => {
+                return Err(format!(
+                    "Not sent: {file} ends before its last element closes."
+                ));
+            }
             Ok(Event::Eof) => break,
             Err(e) => {
                 return Err(format!(
