@@ -1762,6 +1762,11 @@
 }
 /* The right panel's head (mockup A); expanded over the whole area, it keeps clear of the titlebar's buttons at its start. */
 @utility right-panel-head {
+  padding-inline-end: calc(var(--spacing) * 2);
+  /* Windows and Linux: it reaches the window's end, so it clears the whole caption and 4px more, as the tab bar's end-2 does. */
+  :where([data-platform="win32"], [data-platform="linux"]) & {
+    padding-inline-end: calc(var(--spacing-caption) + var(--spacing) * 2);
+  }
   &[data-expanded] {
     padding-inline-start: max(calc(var(--spacing) * 2), calc(var(--tabs-start) - var(--sidebar-shown)));
   }

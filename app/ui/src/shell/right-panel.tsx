@@ -85,7 +85,7 @@ const TABS: { view: PanelView; name: string; icon: typeof Folder }[] = [
 /** The panel's head, beside the tab bar: its tabs, Expand (Devices only, D51) and the toggle where the shut panel's was. */
 function PanelHead({ owner, view, expanded, switched }: { owner: string; view: PanelView; expanded: boolean; switched: boolean }) {
   return (
-    <header data-expanded={expanded || undefined} className="right-panel-head app-drag flex h-tab-bar shrink-0 items-center gap-1 ps-2 pe-2 win:pe-caption">
+    <header data-expanded={expanded || undefined} className="right-panel-head app-drag flex h-tab-bar shrink-0 items-center gap-1 ps-2">
       <div role="tablist" aria-label="Side panel tabs" className="app-no-drag flex min-w-0 items-center gap-0.5">
         {TABS.map((tab) => (
           <button
@@ -95,13 +95,14 @@ function PanelHead({ owner, view, expanded, switched }: { owner: string; view: P
             aria-selected={view === tab.view}
             onClick={() => setPanelView(owner, tab.view)}
             className={cx(
-              "flex h-8 cursor-pointer items-center gap-1.5 rounded-session-tab px-2.5 text-sm focus-visible:focus-ring",
+              "flex h-8 min-w-0 cursor-pointer items-center gap-1.5 rounded-session-tab px-2.5 text-sm focus-visible:focus-ring",
               !switched && "transition-colors",
               view === tab.view ? "bg-fill text-foreground" : "text-muted-foreground hover:bg-fill-subtle hover:text-foreground",
             )}
           >
             <tab.icon className="size-icon-md shrink-0" />
-            {tab.name}
+            {/* Narrow, with Windows' caption buttons beside it, the names give way first. */}
+            <span className="truncate">{tab.name}</span>
           </button>
         ))}
       </div>
