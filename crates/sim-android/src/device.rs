@@ -127,19 +127,23 @@ pub(crate) async fn op(e: &Emu, op: &str, req: &Value) -> Result<Value, String> 
                 "No sensor {}: acceleration, gyroscope, magnetic-field, orientation, temperature, proximity, light, pressure, humidity, heading.",
                 req["sensor"].as_str().unwrap_or("")
             ))?;
-            let data = (req["value"].as_array().into_iter().flatten())
+            let data: Vec<f32> = (req["value"].as_array().into_iter().flatten())
                 .filter_map(|v| v.as_f64())
                 .map(|v| v as f32)
                 .collect();
-            sensor(e, target, data).await?;
-            let got = c
-                .get_sensor(pb::SensorValue {
-                    target: target as i32,
-                    ..Default::default()
-                })
-                .await;
-            let got = got.map_err(words)?.into_inner();
-            Ok(json!({"value": got.value.map(|v| v.data).unwrap_or_default()}))
+            sensor(e, target, data.clone()).await?;
+            // The write is queued on the emulator's looper: read till it shows, up to 1 s.
+            let mut now = vec![];
+            for _ in 0..20 {
+                now = read_sensor(e, target).await?;
+                if now.len() >= data.len()
+                    && data.iter().zip(&now).all(|(a, b)| (a - b).abs() < 0.01)
+                {
+                    break;
+                }
+                ms(50).await;
+            }
+            Ok(json!({"value": now}))
         }
         // The hinge to its angle, then the posture; a phone has neither. The screen's size goes with it.
         "posture" => {
@@ -215,52 +219,63 @@ async fn physical(e: &Emu, target: PhysicalType, data: Vec<f32>) -> Result<(), t
 /// Six jolts sideways, then the physical model again: a set sensor value sticks, and the device's
 /// auto-rotate with it. Answers the most the accelerometer read and what it reads at rest.
 async fn shake(e: &Emu) -> Result<Value, String> {
+    // The rotation as the emulator has it now (it may have turned before this helper came), put
+    // back after; this helper's own turns if it doesn't read.
+    let was = e
+        .client
+        .clone()
+        .get_physical_model(pb::PhysicalModelValue {
+            target: PhysicalType::Rotation as i32,
+            ..Default::default()
+        })
+        .await
+        .ok()
+        .and_then(|v| v.into_inner().value.map(|v| v.data))
+        .filter(|v| v.len() == 3)
+        .unwrap_or_else(|| vec![0.0, 0.0, 90.0 * *lock(&e.turns) as f32]);
     let mut most = 0f32;
     for i in 0..6 {
         let x = if i % 2 == 0 { 25.0 } else { -25.0 };
         sensor(e, SensorType::Acceleration, vec![x, 9.8, 0.0]).await?;
-        let got = e
-            .client
-            .clone()
-            .get_sensor(pb::SensorValue {
-                target: SensorType::Acceleration as i32,
-                ..Default::default()
-            })
-            .await;
-        let read = got
-            .map_err(words)?
-            .into_inner()
-            .value
-            .map(|v| v.data)
-            .unwrap_or_default();
-        most = most.max(read.first().map_or(0.0, |x| x.abs()));
+        // Queued on the emulator's looper: read till it shows, up to 300 ms.
+        for _ in 0..6 {
+            let read = read_sensor(e, SensorType::Acceleration).await?;
+            let x_now = read.first().map_or(0.0, |x| x.abs());
+            most = most.max(x_now);
+            if x_now >= 24.0 {
+                break;
+            }
+            ms(50).await;
+        }
         ms(80).await;
     }
-    let turns = *lock(&e.turns);
-    physical(
-        e,
-        PhysicalType::Rotation,
-        vec![0.0, 0.0, 90.0 * turns as f32],
-    )
-    .await
-    .map_err(words)?;
+    physical(e, PhysicalType::Rotation, was)
+        .await
+        .map_err(words)?;
     ms(100).await;
+    let rest = read_sensor(e, SensorType::Acceleration).await?;
+    Ok(json!({"most": most, "rest": rest}))
+}
+
+async fn read_sensor(e: &Emu, target: SensorType) -> Result<Vec<f32>, String> {
     let got = e
         .client
         .clone()
         .get_sensor(pb::SensorValue {
-            target: SensorType::Acceleration as i32,
+            target: target as i32,
             ..Default::default()
         })
         .await;
-    let rest = got
+    Ok(got
         .map_err(words)?
         .into_inner()
         .value
         .map(|v| v.data)
-        .unwrap_or_default();
-    Ok(json!({"most": most, "rest": rest}))
+        .unwrap_or_default())
 }
+
+const UPRIGHT: &str =
+    "Not sent: two fingers go on an upright screen: turn it back, then try again.";
 
 /// Points as the agent read the screen, in the emulator's pixels; refused on a screen turned from
 /// the panel's frame, which the emulator's touches are in.
@@ -285,12 +300,14 @@ pub(crate) fn pixels(e: &Emu, req: &Value, points: &Value) -> Result<Vec<(i32, i
 
 /// An agent's two fingers along their paths over `ms`, as one touch event a step.
 async fn fingers(e: &Emu, req: &Value) -> Result<Value, String> {
+    // Upside down reads as upright by its size, but its touches would land mirrored.
+    if rotation(e).await? != 0 {
+        return Err(UPRIGHT.into());
+    }
     let paths = (req["paths"].as_array().into_iter().flatten())
         .map(|p| pixels(e, req, p))
         .collect::<Result<Vec<_>, _>>()
-        .map_err(
-            |_| "Not sent: two fingers go on an upright screen: turn it back, then try again.",
-        )?;
+        .map_err(|_| UPRIGHT)?;
     let [a, b] = &paths[..] else {
         return Err("Not sent: two paths, one a finger.".into());
     };
@@ -314,7 +331,7 @@ async fn fingers(e: &Emu, req: &Value) -> Result<Value, String> {
         )
         .await;
         if let Err(err) = sent {
-            lift(e, a[i], b[i]).await;
+            let _ = lift(e, a[i], b[i]).await;
             return Err(if i > 0 {
                 crate::input::partly(err)
             } else {
@@ -323,24 +340,51 @@ async fn fingers(e: &Emu, req: &Value) -> Result<Value, String> {
         }
         ms(step).await;
     }
-    lift(e, a[steps - 1], b[steps - 1]).await;
+    lift(e, a[steps - 1], b[steps - 1])
+        .await
+        .map_err(crate::input::partly)?;
     Ok(json!({}))
 }
 
-async fn lift(e: &Emu, a: (i32, i32), b: (i32, i32)) {
+/// Both fingers up, tried twice: a finger left down would hold every later touch.
+async fn lift(e: &Emu, a: (i32, i32), b: (i32, i32)) -> Result<(), String> {
     let touches = vec![
         finger(FINGERS[0], a.0.into(), a.1.into(), false),
         finger(FINGERS[1], b.0.into(), b.1.into(), false),
     ];
-    let _ = send(
-        e,
+    let ev = || {
         pb::input_event::Type::TouchEvent(pb::TouchEvent {
-            touches,
+            touches: touches.clone(),
             display: 0,
-        }),
-        false,
-    )
-    .await;
+        })
+    };
+    if send(e, ev(), false).await.is_ok() {
+        return Ok(());
+    }
+    ms(100).await;
+    send(e, ev(), false)
+        .await
+        .map_err(|err| format!("{err}; the two fingers may still be down"))
+}
+
+/// The emulator's screen's turns from its natural frame, 0 to 3, as its pictures say.
+async fn rotation(e: &Emu) -> Result<i32, String> {
+    let f = pb::ImageFormat {
+        format: ImgFormat::Rgb888 as i32,
+        width: 8,
+        ..Default::default()
+    };
+    let img = e
+        .client
+        .clone()
+        .get_screenshot(f)
+        .await
+        .map_err(words)?
+        .into_inner();
+    Ok(img
+        .format
+        .and_then(|f| f.rotation)
+        .map_or(0, |r| r.rotation))
 }
 
 /// `picture`: the screen at a quarter of its width, coarsened, as a hash: a gesture's proof is
