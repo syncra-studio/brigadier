@@ -247,7 +247,7 @@ function Buttons({ ios, action, on }: { ios: boolean; action: boolean; on: Devic
  * calling the same set. A toggle's tick and the battery are the device's as last read; a change shows at once and
  * is read again once its answer comes, so a refused one goes back.
  */
-function Conditions({ ios, known, on, mark, read }: { ios: boolean; known: Known; on: DeviceActions; mark: (state: Known["state"]) => void; read: () => void }) {
+function Conditions({ ios, app, known, on, mark, read }: { ios: boolean; app?: string; known: Known; on: DeviceActions; mark: (state: Known["state"]) => void; read: () => void }) {
   const { names, state } = known;
   const set = (what: string, ...value: string[]) => on.control?.({ control: "set", what, value }, read);
   const sub = (title: string, rows: ReactNode) => (
@@ -295,7 +295,7 @@ function Conditions({ ios, known, on, mark, read }: { ios: boolean; known: Known
                   {name}
                 </DropdownMenuItem>
               ))}
-            {!ios && item(W.routeFile, route)}
+            {item(W.routeFile, route)}
             {item(W.stopRoute, () => set("route", "stop"))}
           </>,
         )}
@@ -329,6 +329,17 @@ function Conditions({ ios, known, on, mark, read }: { ios: boolean; known: Known
           (["closed", "half", "open"] as const).map((each) => (
             <DropdownMenuItem key={each} onClick={() => set("posture", each)}>
               {W.postures[each]}
+            </DropdownMenuItem>
+          )),
+        )}
+      {has("sensor") && sub(W.sensors, W.sensorRows.map((row) => <DropdownMenuItem key={row.name} onClick={() => set("sensor", row.sensor, row.value)}>{row.name}</DropdownMenuItem>))}
+      {has("trim-memory") &&
+        app &&
+        sub(
+          W.trimMemory,
+          W.trims.map((row) => (
+            <DropdownMenuItem key={row.level} onClick={() => set("trim-memory", app, row.level)}>
+              {row.name}
             </DropdownMenuItem>
           )),
         )}
@@ -423,7 +434,7 @@ export function DeviceMenu({ ios, action, flags, apps, app, on, run }: MenuProps
         <DropdownMenuSeparator />
         <Buttons ios={ios} action={action} on={on} />
         {known.names.length > 0 && <DropdownMenuLabel>{W.conditions}</DropdownMenuLabel>}
-        <Conditions ios={ios} known={known} on={on} mark={(state) => setKnown((was) => ({ ...was, state }))} read={() => read(false)} />
+        <Conditions ios={ios} app={app} known={known} on={on} mark={(state) => setKnown((was) => ({ ...was, state }))} read={() => read(false)} />
       </DropdownMenuContent>
     </DropdownMenu>
   );
