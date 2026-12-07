@@ -82,10 +82,18 @@ function set(next: Partial<View>): void {
 // none is refused as "no session" meanwhile [D30]. One gone (given back, deleted) answers each as a dropped link, which
 // no caller shows as an error, never sending it to a session Rust deleted.
 type Held = { request: object; onReply?: (frame: Record<string, any>) => void };
-const unmadeRuns = new Map<string, { held: Held[]; listed: boolean }>();
-export const holdRuns = (id: string, listed = false) => void (unmadeRuns.has(id) || unmadeRuns.set(id, { held: [], listed }));
+const unmadeRuns = new Map<string, { held: Held[]; listed: boolean; warm: boolean }>();
+export const holdRuns = (id: string, listed = false) => void (unmadeRuns.has(id) || unmadeRuns.set(id, { held: [], listed, warm: false }));
 /** Whether session `id`'s commands still wait for Rust to make it. */
-export const holding = (id: string): boolean => unmadeRuns.has(id);
+export const holding = (id: string): boolean => unmadeRuns.get(id)?.warm === false;
+/** A prewarmed chat can save draft edits while its panel and tabs still wait for Start. */
+export function warmRuns(id: string): void {
+  const waiting = unmadeRuns.get(id);
+  if (!waiting || waiting.warm) return;
+  waiting.warm = true;
+  for (const { request, onReply } of waiting.held.splice(0)) ask(request, onReply);
+}
+
 export function releaseRuns(id: string, gone = false): void {
   const waiting = unmadeRuns.get(id);
   unmadeRuns.delete(id);
@@ -101,7 +109,8 @@ export function ask(request: object, onReply?: (frame: Record<string, any>) => v
   // can wait on the agent long after it's made.
   const now = ["start", "recover", "delete"].includes(String(args?.[0])) || (args?.[0] === "stop" && rows.has(String(named)));
   const waiting = op === "run" && !now ? unmadeRuns.get(String(named)) : undefined;
-  if (waiting) {
+  const panelOrTabWrite = (args?.[0] === "panel" || args?.[0] === "tabs") && args.length > 2;
+  if (waiting && (!waiting.warm || panelOrTabWrite)) {
     waiting.held.push({ request, onReply });
     return 0;
   }

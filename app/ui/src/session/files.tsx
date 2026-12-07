@@ -14,6 +14,7 @@ import { giveChipTabs } from "../browser/give";
 import type { SentFile } from "../thread/item";
 import type { Runner } from "./composer";
 import { draftOf, HOME_DRAFT } from "./draft";
+import { inlineFiles } from "../../../shared/draft";
 import { COMPOSER_WORDS } from "../../../shared/session/composer";
 
 /*
@@ -76,6 +77,15 @@ export const base64 = (buffer: ArrayBuffer) => {
 /** Each file's store, settled once its tile says how it went; and each owner's files in the order they were attached. */
 const storing = new Map<string, Promise<unknown>>();
 const admitted = new Map<string, string[]>();
+
+/** Waits for the files Discard needs to copy back with the draft. */
+export async function flushFiles(owner: string): Promise<boolean> {
+  const draft = draftOf(owner);
+  if (!draft) return true;
+  const ids = [...inlineFiles(draft.parts), ...draft.attachmentIds];
+  const saved = await Promise.allSettled(ids.map((id) => storing.get(id)));
+  return saved.every((result) => result.status === "fulfilled") && ids.every((id) => filesOf(owner).all.get(id)?.state !== "failed");
+}
 
 /** Hands `file` to Rust; a file on disk goes by its path, so a too-large one is never read whole here. */
 async function store(run: Runner, owner: string, id: string, file: File, backend: string | undefined, others: readonly string[]) {

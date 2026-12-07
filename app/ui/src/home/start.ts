@@ -2,13 +2,13 @@ import { useEffect, useSyncExternalStore } from "react";
 
 import { daemonRun, failure } from "../session/composer";
 import { type Draft, EMPTY_DRAFT, isEmpty, plainText } from "../components/composer/draft";
-import { draftOf, HOME_DRAFT, keepDraft, loadDraft, moveDraft, oldProject, resyncDraft, revOf, takeBack } from "../session/draft";
+import { draftOf, flushDraft, HOME_DRAFT, keepDraft, loadDraft, moveDraft, oldProject, resyncDraft, revOf, takeBack } from "../session/draft";
 import { adopt, draftArgs, keep } from "../session/sent";
 import { flagOf, forget, goingOf, type Going, keptOf, loggedWhy, owned, startOutcome, UNCONFIRMED } from "../session/uncertain";
-import { dropTiles } from "../session/files";
+import { dropTiles, flushFiles } from "../session/files";
 import type { ModelChoice } from "../components/composer/model-picker";
 import type { PermissionLevel } from "../components/composer/pickers";
-import { ask, holding, holdRuns, openThread, releaseRuns, type Row, threadSource, useDaemon, useThread } from "../daemon";
+import { ask, holding, holdRuns, openThread, releaseRuns, type Row, threadSource, useDaemon, useThread, warmRuns } from "../daemon";
 import { store } from "../onboarding/api";
 import { type Shown, useAllProjects } from "../projects/projects";
 import { newId } from "../session/store";
@@ -229,10 +229,11 @@ function gone(id: string): void {
 function land(id: string, reply: Record<string, any>): void {
   const outcome = startOutcome(reply);
   const entry = get(id);
-  // Given back, its session is gone. Unknown, or refused before Rust's book took it (not `owned`: no session made), what
-  // waits for it waits on: the start asked again, or Try again, lands here with Rust's word; Discard drops it.
+  // A prewarmed chat can save edits even before the book has its first message.
+  // With no session or verdict, Try again can release the writes and Discard drops them.
   if (outcome === "back") gone(id);
   else if (outcome !== "unknown" && (owned(reply) || entry?.fork)) releaseRuns(id);
+  else if (outcome === "refused" && reply.session === id) warmRuns(id);
   if (!entry) return;
   if (outcome === "unknown") return put(id, { asking: false, unknown: true });
   const key = entry.draft ?? HOME_DRAFT;
@@ -415,12 +416,17 @@ export function discard(id: string): void {
     if (reply.ok) return (gone(id), put(id, null));
     put(id, { asking: false, error: reply.left ? reason(reply) : `Couldn't discard it: ${failure(reply)}`, left: reply.left === true });
   };
-  // Its chips and the diff comment still being written go with its draft: saved first, or the chat stays [C80]. With no
-  // session made yet, what it would save waits on its start, and goes with it.
-  void (holding(id) ? Promise.resolve({}) : flushChips(id)).then((saved: Record<string, any>) => {
-    if (saved.ok === false) return put(id, { asking: false, error: `Couldn't discard it: ${failure(saved)}` });
+  // Save what Rust copies back before it deletes the session [C80].
+  void (async () => {
+    if (!holding(id)) {
+      const saved = await flushChips(id);
+      if (saved.ok === false) return put(id, { asking: false, error: `Couldn't discard it: ${failure(saved)}` });
+      if (!(await flushFiles(id)) || !(await flushDraft(daemonRun, id))) {
+        return put(id, { asking: false, error: "Couldn't discard it: the draft or its files couldn't be saved." });
+      }
+    }
     return booked(entry).then((reply) => (reply ? dropped(reply) : void ask({ op: "run", args: ["draft", entry.draft ?? HOME_DRAFT, "drop", entry.cid] }, dropped)));
-  });
+  })();
 }
 
 /**
