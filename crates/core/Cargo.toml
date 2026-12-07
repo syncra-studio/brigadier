@@ -14,7 +14,7 @@ libc.workspace = true
 notify = "=9.0.0"
 serde = { version = "=1.0.229", features = ["derive"] }
 serde_json.workspace = true
-sha2 = "=0.11.1"
+sha2 = "=0.11.3"
 rusqlite = { version = "=0.43.0", features = ["bundled"] }
 toml_edit = "=0.25.21"
 
@@ -27,5 +27,5 @@ windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_Securit
 
 [target.'cfg(target_os = "linux")'.dependencies]
 secret-service = { version = "=6.0.0", features = ["crypto-rust"] }
-zbus = { version = "=6.5.0", default-features = false, features = ["default-rt"] }
+zbus = { version = "=6.6.0", default-features = false, features = ["default-rt"] }
 zruntime = "=0.2.4"
