@@ -76,6 +76,7 @@ pub fn starts_agent(command: &str) -> Option<String> {
         command,
         &|file, _| names.contains(&file.to_string()).then(|| file.into()),
         0,
+        false,
     )
 }
 
@@ -103,7 +104,7 @@ fn lone(command: &str, depth: u8) -> Option<String> {
         return None;
     }
     let mut kept = vec![];
-    for (at, part) in parts(command).into_iter().enumerate() {
+    for (at, part) in parts(command, false).into_iter().enumerate() {
         let mut words = (part.iter()).skip_while(|w| {
             redirection(w).is_some() || w.find('=').is_some_and(|at| !w[..at].contains('/'))
         });
@@ -155,8 +156,8 @@ fn lone(command: &str, depth: u8) -> Option<String> {
 /// What a program `command` starts, with its words, gives `found`, as `starts_agent` reads it.
 type Found<'a> = &'a dyn Fn(&str, std::vec::IntoIter<String>) -> Option<String>;
 
-fn started(command: &str, found: Found, depth: u8) -> Option<String> {
-    parts(command).into_iter().find_map(|words| {
+fn started(command: &str, found: Found, depth: u8, windows_paths: bool) -> Option<String> {
+    parts(command, windows_paths).into_iter().find_map(|words| {
         let (mut words, mut takes): (_, &[&str]) = (words.into_iter(), &[]);
         while let Some(word) = words.next() {
             if let Some(apart) = redirection(&word) {
@@ -216,7 +217,7 @@ fn started(command: &str, found: Found, depth: u8) -> Option<String> {
                     }
                 };
                 return (depth < 4)
-                    .then(|| started(&script, found, depth + 1))
+                    .then(|| started(&script, found, depth + 1, windows_paths))
                     .flatten();
             }
             // `command -v claude` only looks it up; `command claude` runs it.
@@ -284,7 +285,7 @@ fn redirection(word: &str) -> Option<bool> {
 /// separator inside quotes a word's, but a `$(…)` or backtick inside double quotes a part of its
 /// own, its outer words kept; comments dropped; a heredoc's body a last word of the part that opens
 /// it, marked `BODY`.
-fn parts(command: &str) -> Vec<Vec<String>> {
+fn parts(command: &str, windows_paths: bool) -> Vec<Vec<String>> {
     let c: Vec<char> = command.chars().chain([';']).collect();
     let (mut all, mut words, mut word, mut quote) = (vec![], vec![], String::new(), None);
     // Each substitution opened inside double quotes: the quote, closer, words and word to go back to.
@@ -305,6 +306,8 @@ fn parts(command: &str) -> Vec<Vec<String>> {
         match (quote, ch) {
             (Some('\''), '\'') => quote = None,
             (Some('\''), ch) => word.push(ch),
+            // Windows paths can reach the device guard from cmd as well as a Unix-style shell.
+            (None, '\\') if windows_paths => word.push(ch),
             (Some('"') | None, '\\') => {
                 // A newline after it joins the lines; in double quotes only `$`, a backtick, `"`
                 // and `\` are escaped.
@@ -349,7 +352,7 @@ fn parts(command: &str) -> Vec<Vec<String>> {
                     .map(|at| at + 2)
                     .or_else(|| expansion.find('`').map(|at| at + 1))
                 {
-                    all.extend(parts(&expansion[at..]));
+                    all.extend(parts(&expansion[at..], windows_paths));
                 }
                 word.push_str(&expansion);
             }

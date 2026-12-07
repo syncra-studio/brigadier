@@ -27,8 +27,8 @@ pub fn drives(command: &str) -> bool {
 pub(super) fn add(spec: &Spec, settings: &mut Value, me: &Path) {
     // Every command Claude runs passes `hook shell` as it runs, so a hook's rewrite of it, from any
     // settings, is checked too: hooks run side by side on the call as it was [D28, D65 Q10].
-    // `--settings` outranks the project's own `env`. Only a Mac has osascript and cliclick.
-    if cfg!(target_os = "macos") && !spec.dir.as_os_str().is_empty() {
+    // `--settings` outranks the project's own `env`. Linux runs the device guard for Android.
+    if cfg!(any(target_os = "macos", target_os = "linux")) && !spec.dir.as_os_str().is_empty() {
         settings["env"]["CLAUDE_CODE_SHELL_PREFIX"] = prefix(&spec.dir, me).into();
     }
     // The vendor computer-use skill held off too, so Claude refuses a hook's rewrite into it, from

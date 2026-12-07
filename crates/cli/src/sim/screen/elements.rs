@@ -2,7 +2,7 @@ use super::{ACTS, El};
 use crate::sim::{helper, layout, simctl::Device};
 use serde_json::{Value, json};
 use std::path::Path;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 pub(super) struct Elements {
     pub(super) app: String,
@@ -20,16 +20,19 @@ pub(super) fn elements(
     here: &dyn Fn() -> bool,
     d: &Device,
     turn: u64,
+    by: Option<Instant>,
 ) -> Result<Elements, String> {
     let udid = d.udid.as_str();
     let r = match &d.serial {
-        Some(s) if d.android() => layout::read(data, s)?,
-        _ => helper::call(
+        Some(s) if d.android() => layout::read(data, s, by)?,
+        _ => helper::call_until(
             data,
             here,
             json!({"op": "elements", "udid": udid}),
             Duration::from_secs(30),
-        )?,
+            &|| by.is_some_and(|by| Instant::now() >= by || !here()),
+        )?
+        .ok_or("Screen probe expired.")?,
     };
     let size = (
         r["screen"][0].as_f64().unwrap_or(0.0),
