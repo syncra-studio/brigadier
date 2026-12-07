@@ -67,7 +67,32 @@ pub(in crate::sim) fn permission(d: &Device, rest: &[&str]) -> Result<String, St
             d.name
         ));
     }
-    let names = android_names(name);
+    // The app's runtime permissions for that user, by `dumpsys package`: that user's block only,
+    // which ends where the next "User N:" begins.
+    let held = || -> Result<String, String> {
+        let dump = android::shell(serial, &["dumpsys", "package", app], 30)?;
+        let section = dump.split(&format!("User {user}:")).nth(1).unwrap_or("");
+        Ok((section.split('\n'))
+            .take_while(|l| {
+                !l.trim_start()
+                    .strip_prefix("User ")
+                    .is_some_and(|r| r.starts_with(|c: char| c.is_ascii_digit()))
+            })
+            .collect::<Vec<_>>()
+            .join("\n"))
+    };
+    let mut names = android_names(name);
+    // A group's permissions the app declares, known before any changes: an app with READ_CONTACTS
+    // alone gets that one, not a grant and then a failure on WRITE_CONTACTS.
+    if names.len() > 1 {
+        let before = held()?;
+        names.retain(|p| (before.lines()).any(|l| l.trim().starts_with(&format!("{p}: granted="))));
+        if names.is_empty() {
+            return Err(format!(
+                "Not sent: {app} doesn't ask for {name}: none of its permissions are among the app's."
+            ));
+        }
+    }
     for p in &names {
         let pm = |args: &[&str]| {
             let mut all = vec!["pm", args[0], "--user", user.as_str(), app, p.as_str()];
@@ -108,18 +133,7 @@ pub(in crate::sim) fn permission(d: &Device, rest: &[&str]) -> Result<String, St
         }
     }
     // What the device holds now, by `dumpsys package`'s runtime permissions for that user.
-    let dump = android::shell(serial, &["dumpsys", "package", app], 30)?;
-    // That user's block only: it ends where the next "User N:" begins.
-    let section = dump.split(&format!("User {user}:")).nth(1).unwrap_or("");
-    let section = section
-        .split('\n')
-        .take_while(|l| {
-            !l.trim_start()
-                .strip_prefix("User ")
-                .is_some_and(|r| r.starts_with(|c: char| c.is_ascii_digit()))
-        })
-        .collect::<Vec<_>>()
-        .join("\n");
+    let section = held()?;
     let mut proven = true;
     let reads: Vec<String> = names
         .iter()
