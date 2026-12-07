@@ -313,11 +313,7 @@ pub(super) fn serve(
                 });
             }
             // Where device views live, per project; each page hears the others' changes.
-            "sim_views" => {
-                let mut reply = brigadier::sim::views::views(data, conn, &req, &out);
-                reply["re"] = re;
-                let _ = out.send(reply.to_string());
-            }
+            "sim_views" => brigadier::sim::views::views(data, conn, &req, &out),
             // In order on this connection, so a drag's moves never pass its down.
             "sim_input" => {
                 let mut reply = brigadier::sim::live::input(conn, &req);
