@@ -461,14 +461,10 @@ fn attempt(
         let undo = home.then(|| place::intent(&g.op, false));
         Ok(settle(book, g, how, error, undo))
     }) {
-        // The book can settle this on its next read. The start's caller needs its verdict now.
-        Err(_) if home && how == How::Went => {
-            let mut reply = answer(out, how);
-            reply["cid"] = cid.into();
-            if data.is_some_and(|data| crate::start::existing(data, session).is_some()) {
-                reply["session"] = session.into();
-            }
-            return Ok(reply);
+        // The book can settle this on its next read. Start and Try again both need its verdict now.
+        Err(error) if let Some(data) = data => {
+            let confirmed = (how == How::Went).then(|| answer(out, how));
+            return crate::start::book_error(data, session, Some(&cid), error, confirmed);
         }
         result => result?,
     };
