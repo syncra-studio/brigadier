@@ -72,8 +72,6 @@ export function DeviceView({ owner, id, place = "tab", active = true, onExpand }
   // Whether this watch has said who drives it: a frame taken over from another view (below) doesn't.
   const [told, setTold] = useState(false);
   const watch = useRef<string | null>(null);
-  // Each body button held down, by name, as its lift: sent before its watch ends.
-  const downs = useRef(new Map<string, SimInput>());
   const shown = useRef<{ picture?: Picture; rot: number; turn: number }>(took ? { picture: took.picture, rot: took.rot, turn: took.turn } : { rot: 0, turn: 0 });
   const { canvas, canvasRef, side, videoRef, put, replay } = usePainter(shown);
   const sideNow = useRef(side);
@@ -263,9 +261,9 @@ export function DeviceView({ owner, id, place = "tab", active = true, onExpand }
     return () => {
       gone = true;
       simHandlers.delete(handler);
-      // Body buttons still held are let go first, so none stays down on the device.
-      for (const input of mine ? [...downs.current.values(), null] : []) ask(input ? { op: "sim_input", watch: mine, ...input } : { op: "sim_watch", watch: mine, stop: true });
-      (mine = watch.current = null), downs.current.clear();
+      // Body buttons still held are let go by the daemon as the watch ends (live.rs).
+      if (mine) ask({ op: "sim_watch", watch: mine, stop: true });
+      mine = watch.current = null;
       if (decoder && decoder.state !== "closed") decoder.close();
     };
     // A new connection (a socket process that died is forked again with no disconnect between) watches again.
@@ -486,10 +484,7 @@ export function DeviceView({ owner, id, place = "tab", active = true, onExpand }
         close: () => (place === "panel" ? askClose(device.id, device.name) : toPanel(device.id)),
         app: (id) => watch.current && ask({ op: "sim_launch", watch: watch.current, app: id }, (reply) => reply.ok || showToast(String(reply.error), { tone: "error" })),
         button: (name) => send({ button: { name } }),
-        bodyButton: (each, phase) => {
-          const input = (phase: "down" | "up"): SimInput => ({ button: { name: each.name, ...(device.platform === "ios" && { page: each.page, usage: each.usage }), phase } });
-          void (phase === "down" ? downs.current.set(each.name, input("up")) : downs.current.delete(each.name)), send(input(phase));
-        },
+        bodyButton: (each, phase) => send({ button: { name: each.name, ...(device.platform === "ios" && { page: each.page, usage: each.usage }), phase } }),
         continue: () => send({ paused: false }),
         stop: () => driver && run(["stop", driver]).catch(failed),
         action,
