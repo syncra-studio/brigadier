@@ -44,7 +44,7 @@ pub(super) fn refuse(d: &Device, name: &str) -> Result<(), String> {
 }
 
 /// Android's lock, volume and shake, pressed and read back; None for the buttons the screen proves.
-pub(super) fn read_back(
+pub(in crate::sim) fn read_back(
     data: &Path,
     here: &dyn Fn() -> bool,
     d: &Device,

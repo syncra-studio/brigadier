@@ -466,6 +466,8 @@ export function DeviceView({ owner, id, place = "tab", active = true, onExpand }
             // Rust's word, so every view of the device shows it, however many come and go.
             if (each.control === "record") list();
             if (each.control === "set" && !String(reply.text).startsWith("Done")) showToast(String(reply.text));
+            // The volume as the device reads it after the press (control.rs).
+            if (each.control === "button") showToast(String(reply.text));
           }, then),
         conditions: () => new Promise((then) => control({ control: "conditions" }, (reply) => then(reply.names ?? []))),
         toggles: () => new Promise((then) => control({ control: "toggles" }, (reply) => then(reply.state ?? {}))),

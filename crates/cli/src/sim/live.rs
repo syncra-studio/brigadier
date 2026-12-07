@@ -12,7 +12,7 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::Sender;
 use std::time::{Duration, Instant};
-pub(super) use takeover::{held, taken, wait_for_owner};
+pub(super) use takeover::{held, owner_pressed, taken, wait_for_owner};
 use takeover::{pause, resume};
 
 mod takeover;

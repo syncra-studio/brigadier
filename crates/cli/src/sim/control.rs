@@ -100,11 +100,16 @@ pub fn control(data: &Path, req: &Value) -> Value {
         _ if what == "set" => set(data, &|| true, &d, &args).map(|text| json!({"text": text})),
         _ if what == "conditions" => Ok(json!({"names": conditions(&d)})),
         _ if what == "toggles" => Ok(json!({"state": state::state(&d)})),
-        // The menu's Volume rows: adb's key event changes the level, as `sim key` does; the live
-        // view's button through the emulator's gRPC only shows the volume panel.
+        // The menu's Volume rows: adb's key event changes the level, as `sim key` does (the live
+        // view's button through the emulator's gRPC only shows the volume panel), and reads it back
+        // as `sim key` does. The owner's press: an agent holding the device pauses, as at the view.
         Some(serial) if d.android() && what == "button" => {
+            super::live::owner_pressed(&d.udid);
             let name = req["name"].as_str().unwrap_or("");
-            android::input(serial, &json!({"op": "button", "name": name})).map(|()| json!({}))
+            let send = |v: Value| android::input(serial, &v);
+            (super::act::read_back(data, &|| true, &d, name, &send))
+                .unwrap_or_else(|| Err(format!("Not sent: no {name} row.")))
+                .map(|text| json!({"text": text}))
         }
         Some(serial) if d.android() => droid(data, serial, &d, what, req),
         _ => ios(data, &d, what, req),
