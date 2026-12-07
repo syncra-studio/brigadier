@@ -60,7 +60,7 @@ fn words(args: &[String]) -> Result<Words<'_>, String> {
             // `set sms <from> "<text>"`: the text is the text, flag-shaped or not.
             v if w.verb == "set" && w.rest.len() == 2 && w.rest[0] == "sms" => w.rest.push(v),
             "--json" => w.json = true,
-            "--interactive" => w.flag.push(("--interactive", "")),
+            f @ ("--interactive" | "--ids") => w.flag.push((f, "")),
             // After `--`, all is the app's own arguments.
             "--" => w.rest.extend(&mut it),
             f if VALUED.contains(&f) => {
@@ -77,8 +77,9 @@ fn words(args: &[String]) -> Result<Words<'_>, String> {
     if args.iter().any(|a| a == "--errors") {
         w.flag.push(("--errors", ""));
     }
-    if w.verb != "snapshot" && (w.get("--interactive").is_some() || w.get("--query").is_some()) {
-        return Err("Only snapshot takes --interactive or --query.".into());
+    let snapshot_flags = ["--interactive", "--query", "--ids"];
+    if w.verb != "snapshot" && snapshot_flags.iter().any(|f| w.get(f).is_some()) {
+        return Err("Only snapshot takes --interactive, --query or --ids.".into());
     }
     if w.verb == "alert" {
         super::alert::action(&w.rest)?;
@@ -416,6 +417,7 @@ fn on_device(
             &screen::read(data, here, me, d)?,
             w.get("--interactive").is_some(),
             w.get("--query"),
+            w.get("--ids").is_some(),
         ),
         "tap" | "swipe" | "pinch" | "twist" | "type" | "key" | "button" | "alert" => {
             act::act(data, here, me, d, w)
