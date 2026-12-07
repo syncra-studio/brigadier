@@ -309,12 +309,18 @@ function FloatingDevice({ active, device, corner, width, at, offset, aside, area
   // Where it was dropped, moved in only as far as a smaller window or a wider right panel needs (D107, D121): inside the
   // chat's area, never up over the tab bar, whose window-drag band would take its presses.
   const [fit, setFit] = useState(at);
-  // Its height as drawn (the bar, and the phone once its shape is known).
+  // Its height as drawn (the bar, and the phone once its shape is known), and the phone's height to its width, turned
+  // as it is, which theme.css's device-pip keeps it no taller than the chat by.
   const [tall, setTall] = useState(0);
+  const [ratio, setRatio] = useState<number>();
   useLayoutEffect(() => {
     const own = box.current;
     if (!own) return;
-    const heard = new ResizeObserver(() => setTall(own.offsetHeight));
+    const heard = new ResizeObserver(() => {
+      setTall(own.offsetHeight);
+      const phone = own.querySelector(".device-box")?.getBoundingClientRect();
+      if (phone?.width) setRatio(phone.height / phone.width);
+    });
     heard.observe(own);
     return () => heard.disconnect();
   }, []);
@@ -357,8 +363,8 @@ function FloatingDevice({ active, device, corner, width, at, offset, aside, area
         const across = handle.x > 0 ? right - from.left : handle.x < 0 ? from.left + from.w : right;
         const topStays = handle.y > 0 || (!handle.y && top);
         const down = topStays ? room.bottom - REACH - from.top : from.top + from.h - room.top - REACH;
-        // No wider than theme.css's device-pip draws it either.
-        const w = clamp(asked, PIP_MIN, Math.min(PIP_MAX, across, (down - bar) / k, (room.height - 2 * GAP - bar) / k, ((room.height - 2 * GAP - BAR) * 9) / 19));
+        // As theme.css's device-pip caps it too: by this body's own proportions, turned as it is.
+        const w = clamp(asked, PIP_MIN, Math.min(PIP_MAX, across, (down - bar) / k, (room.height - 2 * GAP - bar) / k));
         const h = bar + w * k;
         const x = handle.x < 0 ? from.left + from.w - w : handle.x > 0 ? from.left : from.left + (from.w - w) / 2;
         const y = topStays ? from.top : from.top + from.h - h;
@@ -389,6 +395,7 @@ function FloatingDevice({ active, device, corner, width, at, offset, aside, area
       ref={box}
       data-slot="device-pip"
       {...place}
+      data-ratio={ratio}
       onPointerDown={(event) => start(event)}
       className={cx("device-pip app-no-drag pointer-events-auto flex flex-col", free ? "fixed" : "absolute", moving && !moving.handle && "cursor-grabbing")}
     >

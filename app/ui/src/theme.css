@@ -1357,8 +1357,8 @@
   box-shadow: inset 0 0 0 attr(data-ring px, 1px) var(--color-device-home);
 }
 /* Pictures in picture (device/places.tsx): their area a size container, each at its corner, as wide as asked, never
-   taller than the chat less a 12px gap each end and the 36px bar above the phone, so a short window can't lose its
-   bottom (D75). */
+   taller than the chat less a 12px gap each end and the 36px bar above the phone, by its phone's own height to width
+   (data-ratio), nor wider than the chat less its gaps, so a short or narrow window can't lose an edge (D75). */
 @utility device-pips {
   container-type: size;
 }
@@ -1368,7 +1368,7 @@
   top: attr(data-top px, auto);
   bottom: attr(data-bottom px, auto);
   width: attr(data-width px, auto);
-  max-width: calc((100cqh - 60px) * 9 / 19);
+  max-width: min(calc((100cqh - 60px) / attr(data-ratio type(<number>), 2.111)), calc(100cqw - 24px));
 }
 /* A mockup tab's floating bar, moved by its handle (mockup/bar.tsx). */
 @utility mockup-moved {
