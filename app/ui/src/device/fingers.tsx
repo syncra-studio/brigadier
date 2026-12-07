@@ -21,9 +21,13 @@ export function useTwoFingers(send: (input: SimInput) => void, rot: () => number
 
   const fingers = (canvas: HTMLCanvasElement, x: number, y: number): Point[] => {
     const at = placed(canvas);
-    const one: Point = [clamp((x - at.left) / at.width), clamp((y - at.top) / at.height)];
+    const [u, v] = [(x - at.left) / at.width, (y - at.top) / at.height];
     const offset = stroke.current?.offset;
-    return [one, offset ? [clamp(one[0] + offset[0]), clamp(one[1] + offset[1])] : [1 - one[0], 1 - one[1]]];
+    if (!offset) return [[clamp(u), clamp(v)], [1 - clamp(u), 1 - clamp(v)]];
+    // Panning, the pair moves as one and stops where either finger meets an edge, so their distance holds.
+    const fit = (n: number, d: number) => Math.min(1 - Math.max(0, d), Math.max(-Math.min(0, d), n));
+    const one: Point = [fit(u, offset[0]), fit(v, offset[1])];
+    return [one, [one[0] + offset[0], one[1] + offset[1]]];
   };
   const show = (canvas: HTMLCanvasElement, points?: Point[]) =>
     rings.forEach((ring, i) => {
