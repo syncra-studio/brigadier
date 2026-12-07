@@ -19,6 +19,11 @@ pub fn shell_step(command: &str) -> (&'static str, String) {
     {
         return ("", String::new());
     }
+    // A test or build anywhere in it runs, even after an edit (`sed -i … && cargo test`): its
+    // result's Checks line reads run steps only.
+    if crate::fold::runs::tests_or_builds(&command) {
+        return ("run", command);
+    }
     // The first program that runs or edits says what the line does; else the first that reads, searches or lists.
     let mut first = None;
     for part in parts(&command) {
@@ -160,8 +165,8 @@ fn step_of(words: &[String], piped: bool) -> Option<(&'static str, Option<String
 
 /// One program of a command line, its output redirects to files taken out as what it writes.
 #[derive(Default)]
-struct Part {
-    text: String,
+pub(super) struct Part {
+    pub(super) text: String,
     /// Behind a `|`: it filters what came before.
     piped: bool,
     writes: Vec<String>,
@@ -169,7 +174,7 @@ struct Part {
 
 /// A command line's programs, split at `|`, `&&`, `||`, `;`, `&` and newlines outside quotes and
 /// parentheses; comments and a heredoc's body are left out, but a shell's, its script.
-fn parts(command: &str) -> Vec<Part> {
+pub(super) fn parts(command: &str) -> Vec<Part> {
     let mut out = vec![Part::default()];
     let mut heredoc: Option<String> = None;
     let mut depth = 0u32;
@@ -344,39 +349,6 @@ fn pattern(args: &[String]) -> Option<&str> {
     None
 }
 
-/// A command line's programs as written, each shell `-c` script's (behind `timeout 60` too) and
-/// `( … )` group's and `brigadier check`'s taken in turn: `rg 'a|cargo build'` is one,
-/// `sh -c 'cd x && cargo test'` two, `echo sh -c 'cargo test'` one.
-pub fn programs(command: &str) -> Vec<String> {
-    (parts(command).into_iter())
-        .flat_map(|p| {
-            let text = p.text.trim();
-            // Its program, past wrappers and their options (`timeout 60`, `env A=1`).
-            let words = words(text);
-            let program = words.iter().position(|w| {
-                !(matches!(
-                    basename(w),
-                    "timeout" | "env" | "nice" | "nohup" | "time" | "exec"
-                ) || w.starts_with(['-', '0', '1', '2', '3', '4', '5', '6', '7', '8', '9'])
-                    || w.contains('='))
-            });
-            let inner = (program.and_then(|i| words.get(i..i + 3))).filter(|w| {
-                matches!(basename(&w[0]), "sh" | "bash" | "zsh") && matches!(&*w[1], "-c" | "-lc")
-                    || basename(&w[0]) == "brigadier" && w[1] == "check"
-            });
-            match (
-                text.strip_prefix('(').and_then(|t| t.strip_suffix(')')),
-                inner,
-            ) {
-                (Some(group), _) => programs(group),
-                (_, Some(w)) => programs(&w[2]),
-                _ if script(text).is_some() => programs(&unwrap_shell(text)),
-                _ => vec![text.to_string()],
-            }
-        })
-        .collect()
-}
-
 /// `/bin/zsh -lc 'wc -l a.py'`, `powershell.exe -NoProfile -Command "wc -l a.py"` and
 /// `cd /tmp/x && wc -l a.py` → `wc -l a.py`.
 pub fn unwrap_shell(command: &str) -> String {
@@ -410,7 +382,7 @@ pub fn unwrap_shell(command: &str) -> String {
 
 /// The script a shell runs: (whether the shell is a POSIX one, what follows its `-c`, `-lc`,
 /// `-Command` or `/c`), past other flags before it. Its program may be a quoted Windows path.
-fn script(command: &str) -> Option<(bool, &str)> {
+pub(super) fn script(command: &str) -> Option<(bool, &str)> {
     let (program, mut rest) = match command.strip_prefix('"') {
         Some(quoted) => quoted.split_once('"')?,
         None => command.split_once(char::is_whitespace)?,
@@ -433,7 +405,7 @@ fn script(command: &str) -> Option<(bool, &str)> {
 
 /// A simple command's words, quotes and backslashes undone as the shell does; an unclosed quote
 /// runs to the end.
-fn words(command: &str) -> Vec<String> {
+pub(super) fn words(command: &str) -> Vec<String> {
     let mut out = vec![];
     let mut chars = command.chars().peekable();
     loop {
@@ -461,7 +433,7 @@ fn words(command: &str) -> Vec<String> {
     }
 }
 
-fn basename(path: &str) -> &str {
+pub(super) fn basename(path: &str) -> &str {
     path.trim_end_matches(['/', '\\'])
         .rsplit(['/', '\\'])
         .next()

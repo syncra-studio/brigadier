@@ -29,8 +29,12 @@ impl Run {
             .find(|p| tests_or_builds(p))
             .unwrap_or(whole);
         let cmd: String = part.chars().take(200).collect();
-        // Its exit is the whole command's: `cargo test || true` exits 0 on a failing test.
-        let of = if part.len() < whole.len() {
+        // Its exit is the whole command's: `cargo test || true` exits 0 on a failing test. Alone in
+        // `brigadier check`, the exit is the test's own.
+        let checked = crate::adapters::runs_check(whole) && !whole.contains(['|', ';', '\n']);
+        let of = if checked {
+            " through `brigadier check`, which"
+        } else if part.len() < whole.len() {
             ", in a longer command that"
         } else {
             ""
@@ -46,7 +50,7 @@ impl Run {
             1 => "1 file edited after it".into(),
             n => format!("{n} files edited after it"),
         };
-        format!("Its last test or build: `{cmd}`{of}{exit}, {ago} before its end; {after}")
+        format!("Checks: its last test or build, `{cmd}`{of}{exit}, {ago} before its end; {after}")
     }
 }
 
@@ -110,12 +114,14 @@ const COMMANDS: &[&str] = &[
 /// Whether a command line runs a test or build: any of its programs, joined by `&&`, `;` or pipes
 /// outside quotes, or in a shell's `-c` script; not a search for one (`rg 'a|cargo build'`).
 pub fn tests_or_builds(line: &str) -> bool {
-    crate::adapters::programs(line).iter().any(|part| {
-        COMMANDS.iter().any(|c| {
-            part.strip_prefix(c)
-                .is_some_and(|rest| rest.is_empty() || rest.starts_with([' ', ':']))
+    // `brigadier check` runs a test, build or lint by its own help, whatever its command.
+    crate::adapters::runs_check(line)
+        || crate::adapters::programs(line).iter().any(|part| {
+            COMMANDS.iter().any(|c| {
+                part.strip_prefix(c)
+                    .is_some_and(|rest| rest.is_empty() || rest.starts_with([' ', ':']))
+            })
         })
-    })
 }
 
 #[derive(Default, Serialize, Deserialize, Clone)]
