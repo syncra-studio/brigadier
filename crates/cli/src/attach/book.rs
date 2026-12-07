@@ -390,7 +390,8 @@ fn attempt(
     mut g: Going,
     run: impl FnOnce(&[String]) -> io::Result<Value>,
 ) -> io::Result<Value> {
-    let (cid, home) = (g.cid.clone(), place.home().is_some());
+    let (cid, data) = (g.cid.clone(), place.home());
+    let home = data.is_some();
     let at = place
         .at(&g.op)
         .ok_or_else(|| io::Error::other(crate::USAGE))?;
@@ -424,8 +425,9 @@ fn attempt(
     } else {
         "send:inflight"
     });
+    let session = arg(&g.op, 1)?;
     let chips: Vec<&str> = opt(opts(&g.op), "--chips").map_or(vec![], |c| c.split(',').collect());
-    let out = match crate::chips::take(&at, &cid, arg(&g.op, 1)?, &chips) {
+    let out = match crate::chips::take(&at, &cid, session, &chips) {
         Ok(()) => run(&bare(&g.op, false)),
         Err(e) => Err(unsent(e)),
     };
@@ -463,13 +465,15 @@ fn attempt(
         Err(_) if home && how == How::Went => {
             let mut reply = answer(out, how);
             reply["cid"] = cid.into();
+            if data.is_some_and(|data| crate::start::existing(data, session).is_some()) {
+                reply["session"] = session.into();
+            }
             return Ok(reply);
         }
         result => result?,
     };
     crash_at(if home { "start:intent" } else { "send:settled" });
     let mut reply = answer(out, how);
-    let session = arg(&g.op, 1)?;
     if stays {
         reply["session"] = session.into();
     }

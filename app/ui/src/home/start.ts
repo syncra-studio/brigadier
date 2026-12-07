@@ -8,7 +8,7 @@ import { flagOf, forget, goingOf, type Going, keptOf, loggedWhy, owned, startOut
 import { dropTiles, flushFiles } from "../session/files";
 import type { ModelChoice } from "../components/composer/model-picker";
 import type { PermissionLevel } from "../components/composer/pickers";
-import { ask, holding, holdRuns, openThread, releaseRuns, type Row, threadSource, useDaemon, useThread, warmRuns } from "../daemon";
+import { allowDraftRuns, ask, holding, holdRuns, openThread, releaseRuns, type Row, threadSource, useDaemon, useThread } from "../daemon";
 import { store } from "../onboarding/api";
 import { type Shown, useAllProjects } from "../projects/projects";
 import { newId } from "../session/store";
@@ -229,11 +229,11 @@ function gone(id: string): void {
 function land(id: string, reply: Record<string, any>): void {
   const outcome = startOutcome(reply);
   const entry = get(id);
-  // A prewarmed chat can save edits even before the book has its first message.
+  // A chat Rust has made can save edits even before the book has its first message.
   // With no session or verdict, Try again can release the writes and Discard drops them.
   if (outcome === "back") gone(id);
   else if (outcome !== "unknown" && (owned(reply) || entry?.fork)) releaseRuns(id);
-  else if (outcome === "refused" && reply.session === id) warmRuns(id);
+  else if (outcome === "refused" && reply.session === id) allowDraftRuns(id);
   if (!entry) return;
   if (outcome === "unknown") return put(id, { asking: false, unknown: true });
   const key = entry.draft ?? HOME_DRAFT;
