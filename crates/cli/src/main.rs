@@ -167,12 +167,12 @@ fn complain(text: impl Display) {
     let _ = writeln!(std::io::stderr(), "{text}");
 }
 
-/// `sim install`, `push` and `screenshot` name files from this shell's folder; the daemon has none.
+/// Simulator commands that take a file resolve it from this shell's folder.
 fn sim_paths(mut args: Vec<String>) -> Vec<String> {
     if args.first().map(String::as_str) != Some("sim") {
         return args;
     }
-    // --device is the one flag with a value these verbs take, before the verb or after it.
+    // --device can appear before the verb or after it.
     let words: Vec<usize> = (1..args.len())
         .filter(|&i| !args[i].starts_with("--") && args[i - 1] != "--device")
         .collect();
@@ -186,6 +186,22 @@ fn sim_paths(mut args: Vec<String>) -> Vec<String> {
             return args;
         }
         Some("install" | "screenshot") => 1,
+        Some("launch")
+            if words.get(1).is_some_and(|&i| {
+                let arg = &args[i];
+                brigadier::sim::artifact_extension(arg).is_some_and(|ext| {
+                    let path = std::path::Path::new(arg);
+                    arg.contains(['/', '\\'])
+                        || if ext == "app" {
+                            path.is_dir()
+                        } else {
+                            path.is_file()
+                        }
+                })
+            }) =>
+        {
+            1
+        }
         Some("push") => 2,
         // `set route <file>`, not `set route stop`.
         Some("set")

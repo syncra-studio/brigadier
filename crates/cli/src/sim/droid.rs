@@ -35,13 +35,14 @@ pub(super) fn verb(
         }
         "install" => {
             let apk = arg(0, "the built .apk's path")?;
-            let (p, new) = android::install(s, apk)?;
-            records::installed(data, me, &d.udid, &p, new);
+            let p = records::install(data, me, d, apk)?.ok_or("The installed package couldn't be verified.")?;
             Ok(format!("Done: installed {p} on {}; brigadier sim launch {p} next.", d.name))
         }
         "launch" => {
-            let p = arg(0, "the app's package")?;
+            let id = records::launch_id(data, here, me, d, arg(0, "the package or .apk path")?)?;
+            let p = id.as_ref();
             let armed = screen::arm(data, here, d).slow();
+            records::installed_launch_ready(here, d, &id)?;
             let pid = android::launch(s, p)?;
             super::tail::launched(data, d, p);
             // Not running yet the moment `am start` returns, on a slow boot.
