@@ -3,7 +3,7 @@ import { askText, confirm, pick as picker } from "../ask";
 import { Skeleton } from "../Loader";
 import { File } from "expo-file-system";
 import * as ImagePicker from "expo-image-picker";
-import { createContext, Fragment, useContext, useEffect, useState, useSyncExternalStore } from "react";
+import { createContext, Fragment, useContext, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { decoded, EMOJI, headOf, type Listed, nameFor, NOTE_IMAGE, NOTE_KINDS, NOTE_STARTERS, NOTE_WORDS, type Picture, pictureOf, splitHead, UNTITLED_NOTE, written } from "../../../app/shared/notes";
 import { ago, type Project } from "../../../app/shared/rows";
@@ -39,7 +39,9 @@ const runIn = (project: string | undefined) => (args: string[]) => forMac().run(
 
 // Home's Notes are the desktop's Notes page (app/ui/src/notes): every project's notes or one's, the pick kept, Pinned
 // and Recents each folded or not, a row wearing its project's badge with All projects, where New note asks which.
-const ALL = "all";
+// The phone also keeps the notes of chats in no project ("", Rust's own notes folder), as it did [phone D42].
+// Outside a project id's characters (core check_id), so no project is taken for it.
+const ALL = "*";
 const kept = <T,>(key: string, none: T): T => {
   try {
     const value = localStorage.getItem(key);
@@ -59,10 +61,12 @@ export function Notes({ id, note: first, onChat, onOpen, onClose }: { id: string
   const home = id === "@home";
   const [open, setOpen] = useState<Open | null>(first ? { project: "", note: first } : null);
   const projects = useSyncExternalStore(lists.subscribe, () => lists.get().projects);
+  const ready = useSyncExternalStore(lists.subscribe, () => lists.get().ready);
   const [saved, setSaved] = useState(() => kept("notes.project", ALL));
   // All when the kept one is gone (the project removed).
-  const project = projects.some((each) => each.id === saved) ? saved : ALL;
-  const ids = !home ? [""] : project === ALL ? projects.map((each) => each.id) : [project];
+  const project = saved === "" || projects.some((each) => each.id === saved) ? saved : ALL;
+  // null: the computer hasn't said its projects yet.
+  const ids = !home || project === "" ? [""] : project !== ALL ? [project] : ready ? projects.map((each) => each.id) : null;
   const chat = async (note: string, name: string, had: string | null) => {
     if (onChat) return onChat(note, name, had);
     if (had) {onClose(); onOpen?.(had, name); return;}
@@ -78,21 +82,22 @@ export function Notes({ id, note: first, onChat, onOpen, onClose }: { id: string
   };
   // In one project New note makes it there; with All projects it asks which.
   const into = (then: (project: string) => void) => {
-    if (!home || project !== ALL) return then(ids[0]!);
+    if (!home || project !== ALL) return then(project === ALL ? "" : project);
     void picker({ title: NOTE_WORDS.newIn, options: projects.map((each) => each.name) }).then((at) => at !== null && projects[at] && then(projects[at].id));
   };
   return <ProjectScope.Provider value={open?.project || undefined}>
     <Sheet title="Notes" onClose={onClose}>
       <View style={st.tab}>
-        {home && !open ? <Choice label="Project" value={project} options={[{value: ALL, label: NOTE_WORDS.all}, ...projects.map((p) => ({value: p.id, label: p.name}))]} onChange={(next) => (keepAs("notes.project", next), setSaved(next))} /> : null}
-        {open ? <NotePage key={`${open.project}/${open.note}`} id={id} note={open.note} onBack={() => setOpen(null)} onChat={(...args) => void chat(...args)} /> : <NoteList key={ids.join("/")} id={id} ids={ids} badges={home && project === ALL ? projects : null} into={into} onOpen={(project, note) => setOpen({ project, note })} />}
+        {home && !open ? <Choice label="Project" value={project} options={[{value: ALL, label: NOTE_WORDS.all}, ...projects.map((p) => ({value: p.id, label: p.name})), {value: "", label: "Chats without a project"}]} onChange={(next) => (keepAs("notes.project", next), setSaved(next))} /> : null}
+        {open ? <NotePage key={`${open.project}/${open.note}`} id={id} note={open.note} onBack={() => setOpen(null)} onChat={(...args) => void chat(...args)} /> : <NoteList key={ids?.join("/") ?? "?"} id={id} ids={ids} badges={home && project === ALL ? projects : null} templates={!home} into={into} onOpen={(project, note) => setOpen({ project, note })} />}
       </View>
     </Sheet>
   </ProjectScope.Provider>;
 }
 
-/** `ids`' notes, pinned first then the newest; `badges`, the projects whose badge each row wears. */
-function NoteList({ id, ids, badges, into, onOpen }: { id: string; ids: string[]; badges: Project[] | null; into: (then: (project: string) => void) => void; onOpen: (project: string, note: string) => void }) {
+/** `ids`' notes, pinned first then the newest; `badges`, the projects whose badge each row wears; `templates`, New note
+ *  offers the starters (a chat's notes, which has no starter cards once it has a note). */
+function NoteList({ id, ids, badges, templates, into, onOpen }: { id: string; ids: string[] | null; badges: Project[] | null; templates: boolean; into: (then: (project: string) => void) => void; onOpen: (project: string, note: string) => void }) {
   const [notes, setNotes] = useState<NoteRow[] | null>(null);
   // A refused read is said, with Try again, never taken for "No notes".
   const [failed, setFailed] = useState<string | null>(null);
@@ -104,20 +109,26 @@ function NoteList({ id, ids, badges, into, onOpen }: { id: string; ids: string[]
   useEffect(() => {
     let live = true;
     const q = query.trim();
-    const timer = setTimeout(() => void Promise.all(ids.map((project) => runIn(project)(["note", id, "list", ...(q ? ["--q", q] : [])]).then((reply) => ({ project, reply })))).then((replies) => {
+    // Its projects not known yet, Rust's own notes are asked only so a computer that can't be reached says so.
+    const timer = setTimeout(() => void Promise.all((ids ?? [""]).map((project) => runIn(project)(["note", id, "list", ...(q ? ["--q", q] : [])]).then((reply) => ({ project, reply })))).then((replies) => {
       if (!live) return;
       const bad = replies.find((each) => !each.reply.ok);
       setFailed(bad ? failure(bad.reply) : null);
-      setNotes(replies.flatMap(({ project, reply }) => (reply.ok && Array.isArray(reply.notes) ? (reply.notes as Listed[]).map((note) => ({ ...note, project })) : [])).sort(byNewest));
+      if (ids) setNotes(replies.flatMap(({ project, reply }) => (reply.ok && Array.isArray(reply.notes) ? (reply.notes as Listed[]).map((note) => ({ ...note, project })) : [])).sort(byNewest));
     }), q ? SEARCH_AFTER_MS : 0);
     return () => ((live = false), clearTimeout(timer));
   }, [id, query, version]);
   const act = (row: NoteRow, args: string[]) => void runIn(row.project)(["note", id, ...args]).then((reply) => (reply.ok ? setVersion((n) => n + 1) : Alert.alert(failure(reply))));
+  // A laid-out note being written: a second tap waits for it, not a second note.
+  const writing = useRef(false);
   const start = (head: string, body: string) => into((project) => {
     const note = newId();
     if (!head) return onOpen(project, note);
-    void runIn(project)(["note", id, "write", note, head, body]).then((r) => r.ok ? onOpen(project, note) : Alert.alert(failure(r)));
+    if (writing.current) return;
+    writing.current = true;
+    void runIn(project)(["note", id, "write", note, head, body]).then((r) => ((writing.current = false), r.ok ? onOpen(project, note) : Alert.alert(failure(r))));
   });
+  const create = () => (templates ? void picker({ title: NOTE_WORDS.new, options: NOTE_STARTERS.map((each) => each.name) }).then((at) => at !== null && NOTE_STARTERS[at] && start(NOTE_STARTERS[at].head, NOTE_STARTERS[at].body)) : start("", ""));
   const pick = (then: () => void) => setNext(() => then);
   const rename = (row: NoteRow) =>
     askText("Rename note", row.name).then((name) => name?.trim() && name.trim() !== row.name && act(row, ["rename", row.id, name.trim()]));
@@ -169,14 +180,14 @@ function NoteList({ id, ids, badges, into, onOpen }: { id: string; ids: string[]
     <>
       <View style={st.bar}>
         <Input label={NOTE_WORDS.search} icon={<MagnifyingGlassSmSearch width={17} height={17} color={color.mutedForeground} />} value={query} onChange={setQuery} style={st.grow} />
-        <Pressable accessibilityRole="button" accessibilityLabel={NOTE_WORDS.new} accessibilityState={{ disabled: !ids.length }} disabled={!ids.length} onPress={() => start("", "")} hitSlop={space(2)} style={({ pressed }) => [st.icon, pressed && { backgroundColor: color.fill }]}>
-          <Plus width={20} height={20} color={ids.length ? color.link : color.faintForeground} />
+        <Pressable accessibilityRole="button" accessibilityLabel={NOTE_WORDS.new} accessibilityState={{ disabled: !ids?.length }} disabled={!ids?.length} onPress={create} hitSlop={space(2)} style={({ pressed }) => [st.icon, pressed && { backgroundColor: color.fill }]}>
+          <Plus width={20} height={20} color={ids?.length ? color.link : color.faintForeground} />
         </Pressable>
       </View>
       {failed ? <ErrorState summary={failed} onRetry={() => setVersion((n) => n + 1)} /> : null}
       {!notes && !failed ? <Skeleton words="Reading notes…" /> : null}
       {notes && !notes.length && !failed ? (
-        !ids.length ? <Text style={group.empty}>{NOTE_WORDS.noProjects}</Text>
+        !ids?.length ? <Text style={group.empty}>{NOTE_WORDS.noProjects}</Text>
         : query ? <Text style={group.empty}>{NOTE_WORDS.noMatch}</Text>
         : (
           // No notes yet: a blank note or one laid out already, as the desktop's main area offers.

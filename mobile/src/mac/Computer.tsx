@@ -113,18 +113,26 @@ function Grow({ children }: { children: ReactNode }) {
   const open = useSharedValue(children ? 1 : 0);
   const height = useSharedValue(0);
   const opens = !!children;
+  // Each open or shut its own: a shut that ends after the row opened again hides nothing.
+  const turn = useRef(0);
+  const hide = (at: number) => at === turn.current && setShown(false);
   useEffect(() => {
+    const at = ++turn.current;
     if (opens) setShown(true);
-    open.value = withTiming(opens ? 1 : 0, GROW, (done) => done && !opens && scheduleOnRN(setShown, false));
+    // Not measured yet: it opens once its height is known (onLayout), from nothing.
+    if (opens && !height.value) return;
+    open.value = withTiming(opens ? 1 : 0, GROW, (done) => done && !opens && scheduleOnRN(hide, at));
   }, [opens]); // eslint-disable-line react-hooks/exhaustive-deps
   const style = useAnimatedStyle(() => ({ height: height.value * open.value, opacity: open.value }));
   return (
     <Reanimated.View style={[c.grow, style]}>
-      {/* Laid out at its own height, so it is measured whole while the row around it is still short. */}
-      {shown ? <View style={c.grownAt} onLayout={(e) => {
+      {/* Laid out at its own height, so it is measured whole while the row around it is still short. Shutting, its
+          controls take no touch: they belong to the computer no longer in front. */}
+      {shown ? <View style={c.grownAt} pointerEvents={opens ? "auto" : "none"} accessibilityElementsHidden={!opens} onLayout={(e) => {
         const to = e.nativeEvent.layout.height;
-        // Its first height at once (the row opens over it); a later one (live values in) moves too.
-        height.value = height.value ? withTiming(to, GROW) : to;
+        if (height.value) return void (height.value = withTiming(to, GROW));
+        height.value = to;
+        if (opens) open.value = withTiming(1, GROW);
       }}>{last.current}</View> : null}
     </Reanimated.View>
   );
