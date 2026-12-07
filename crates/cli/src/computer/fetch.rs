@@ -148,11 +148,17 @@ pub(super) fn helper(data: &Path, retry: Option<Duration>, ask: Option<&str>) ->
     drop(state);
     let (data, size) = (data.to_path_buf(), m.size);
     thread::spawn(move || {
-        // Its final signature check under no lock, so status and Off never wait on it.
+        // Its final signature check under no lock, so status and Off never wait on it. One that
+        // fails it goes, so it reads as failed and not as a helper to launch; on macOS a failed
+        // download leaves the last build's helper as it was, as it only replaces it once checked.
+        #[cfg(not(windows))]
+        let done =
+            download(&data, &m).and_then(|()| verify(&app, &m.pin).inspect_err(|_| remove(&app)));
+        #[cfg(windows)]
         let done = download(&data, &m).and_then(|()| verify(&app, &m.pin));
         #[cfg(windows)]
         let done = super::fetch_windows::after_changed(done);
-        // One that fails it goes, so it reads as failed and not as a helper to launch.
+        #[cfg(windows)]
         if done.is_err() {
             remove(&app);
         }
@@ -331,31 +337,16 @@ pub(super) fn remove(app: &Path) {
 fn replace(dir: &Path, new: &Path, sha256: &str) -> Result<(), String> {
     let app = dir.join(APP);
     let old = dir.join(format!(".old-{}", process::id()));
-    let _ = fs::remove_file(dir.join("installed"));
     if app.exists() {
         fs::rename(&app, &old).map_err(|e| e.to_string())?;
     }
-    let moved = fs::rename(new, &app).map_err(|e| e.to_string());
-    let _ = fs::remove_dir_all(&old);
-    moved?;
-    fs::write(dir.join("installed"), sha256).map_err(|e| e.to_string())
-}
-
-/// macOS has shown its direct-capture alert for the helper at its one path: a capture went
-/// through it. Kept across builds, as macOS keeps its answer.
-#[cfg(not(windows))]
-pub(super) fn captured(data: &Path) -> bool {
-    data.join("computer").join("captured").exists()
-}
-
-/// Notes, once, a picture the driver's `name` call gave (`found`): macOS has shown the helper its
-/// direct-capture alert, so status stops asking for Test screen access. Windows has no such alert.
-pub(super) fn capture_seen(data: &Path, name: &str, found: &Value) {
-    let file = data.join("computer").join("captured");
-    let took = name == "get_window_state" && !found["screenshot_file_path"].is_null();
-    if cfg!(not(windows)) && took && !file.exists() {
-        let _ = fs::write(file, "");
+    // One that can't take its place leaves the last one back where it was.
+    if let Err(e) = fs::rename(new, &app) {
+        let _ = fs::rename(&old, &app);
+        return Err(e.to_string());
     }
+    let _ = fs::remove_dir_all(&old);
+    fs::write(dir.join("installed"), sha256).map_err(|e| e.to_string())
 }
 
 /// The cached helper is still the one this build pins.
