@@ -63,6 +63,9 @@ pub fn control(data: &Path, req: &Value) -> Value {
         }
         return json!({"ok": false, "error": format!("{} isn't running.", d.name)});
     }
+    if let Some(done) = super::tools::control(data, &d, what, req) {
+        return done;
+    }
     let start = what == "record" && req["value"] == true;
     if start {
         // Taken under one lock, so two views starting at once start one recorder; it's replaced as it starts.

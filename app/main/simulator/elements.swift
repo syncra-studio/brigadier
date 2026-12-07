@@ -29,9 +29,10 @@ final class Elements: NSObject {
 
   private typealias Frontmost = @convention(c) (AnyObject, Selector, UInt32, NSString) -> AnyObject?
   private typealias ToElement = @convention(c) (AnyObject, Selector, AnyObject) -> AnyObject?
+  private typealias AtPoint = @convention(c) (AnyObject, Selector, CGPoint, UInt32, NSString) -> AnyObject?
 
-  static func read(_ device: NSObject) throws -> [String: Any] {
-    let t = try translator.get()
+  /// `body` with a token the delegate carries to `device`'s requests, gone after.
+  private static func asking<T>(_ device: NSObject, _ body: (String) throws -> T) rethrows -> T {
     let token = UUID().uuidString
     shared.lock.lock()
     shared.devices[token] = device
@@ -42,6 +43,59 @@ final class Elements: NSObject {
       shared.late.remove(token)
       shared.lock.unlock()
     }
+    return try body(token)
+  }
+
+  /// The element under a point of the screen, 0–1 across and down as it stands upright, for the view's
+  /// inspector: AXPTranslator's objectAtPoint, in screen points from the top left of display 0, as
+  /// serve-sim's AccessibilityBridge.swift (MIT) asks it.
+  static func hit(_ device: NSObject, x: Double, y: Double) throws -> [String: Any] {
+    let t = try translator.get()
+    let screen = Sim.screen(device)
+    let (w, h) = (screen.width / max(screen.scale, 1), screen.height / max(screen.scale, 1))
+    let ps = NSSelectorFromString("objectAtPoint:displayId:bridgeDelegateToken:")
+    let ms = NSSelectorFromString("macPlatformElementFromTranslation:")
+    guard t.responds(to: ps), t.responds(to: ms) else { throw Failure(words: "This Mac's accessibility translator has changed, so the element under the pointer can't be read.") }
+    return asking(device) { token in
+      let at = CGPoint(x: x * w, y: y * h)
+      guard let translation = unsafeBitCast(t.method(for: ps), to: AtPoint.self)(t, ps, at, 0, token as NSString) as? NSObject else {
+        return ["hit": false, "screen": [w, h]]
+      }
+      translation.setValue(token, forKey: "bridgeDelegateToken")
+      guard let e = unsafeBitCast(t.method(for: ms), to: ToElement.self)(t, ms, translation) as? NSAccessibilityElement else {
+        return ["hit": false, "screen": [w, h]]
+      }
+      (e.value(forKey: "translation") as? NSObject)?.setValue(token, forKey: "bridgeDelegateToken")
+      let a = attributes(e)
+      let f = (a["AXFrame"] as? NSValue)?.rectValue ?? .zero
+      var item: [String: Any] = [
+        "hit": true, "screen": [w, h], "frame": [f.minX, f.minY, f.width, f.height],
+        "role": (a["AXRole"] as? String ?? "").replacingOccurrences(of: "AX", with: ""),
+      ]
+      if let s = text(a["AXDescription"]) { item["label"] = s }
+      if let s = text(a["AXValue"]) { item["value"] = s }
+      if let s = text(a["AXIdentifier"]) { item["id"] = s }
+      return item
+    }
+  }
+
+  /// The front app's process id, for the file a view's drop puts in its Documents.
+  static func front(_ device: NSObject) throws -> [String: Any] {
+    let t = try translator.get()
+    let fs = NSSelectorFromString("frontmostApplicationWithDisplayId:bridgeDelegateToken:")
+    guard t.responds(to: fs) else { throw Failure(words: "This Mac's accessibility translator has changed, so the front app can't be read.") }
+    return asking(device) { token in
+      let translation = unsafeBitCast(t.method(for: fs), to: Frontmost.self)(t, fs, 0, token as NSString) as? NSObject
+      return ["pid": (translation?.value(forKey: "pid") as? NSNumber)?.intValue ?? 0]
+    }
+  }
+
+  static func read(_ device: NSObject) throws -> [String: Any] {
+    try asking(device) { token in try read(device, token) }
+  }
+
+  private static func read(_ device: NSObject, _ token: String) throws -> [String: Any] {
+    let t = try translator.get()
     let fs = NSSelectorFromString("frontmostApplicationWithDisplayId:bridgeDelegateToken:")
     let ms = NSSelectorFromString("macPlatformElementFromTranslation:")
     guard t.responds(to: fs), t.responds(to: ms) else { throw Failure(words: "This Mac's accessibility translator has changed, so elements can't be read.") }

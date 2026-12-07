@@ -10,6 +10,7 @@ import { pressOf } from "../shortcuts";
 import { DEVICE_WORDS as W, type Conditions as Known, type Control, type Device, type DeviceButton } from "../../../shared/device";
 import type { DeviceActions, Flags, Place } from "./tab";
 import type { Where } from "./views";
+import { PermissionsMenu } from "./permissions";
 
 /* A device card's keys and menus (simulator.md "Controls"): Open in, the picker, Edit, Device and View. */
 export const MAC = window.brigadier ? window.brigadier.platform === "darwin" : /Mac/.test(navigator.platform);
@@ -388,6 +389,7 @@ export function DeviceMenu({ ios, flags, apps, app, on, run }: MenuProps & { app
           </DropdownMenuSubContent>
         </DropdownMenuSub>
         {item(W.addMedia, on.addMedia)}
+        <PermissionsMenu ios={ios} app={app} apps={apps} />
         <DropdownMenuCheckboxItem checked={flags.slow} onCheckedChange={(value) => (on.flags?.({ slow: value }), control({ control: "slowAnimations", value }))}>
           {W.slowAnimations}
         </DropdownMenuCheckboxItem>

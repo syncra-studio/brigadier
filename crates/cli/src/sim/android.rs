@@ -80,7 +80,7 @@ pub(super) fn adb(args: &[&str], secs: u64) -> Result<String, String> {
 }
 
 /// A word as the device's shell reads it: itself.
-fn quote(s: &str) -> String {
+pub(super) fn quote(s: &str) -> String {
     format!("'{}'", s.replace('\'', "'\\''"))
 }
 
@@ -158,21 +158,56 @@ pub(super) fn devices() -> Vec<Device> {
     all
 }
 
-/// `pm list packages -f`: each install gets a new folder, so a reinstall shows as a new line.
-fn packages(serial: &str) -> Result<Vec<String>, String> {
-    Ok(shell(serial, &["pm", "list", "packages", "-f"], 30)?
-        .lines()
-        .map(|l| l.trim().to_string())
-        .collect())
+/// The SDK's newest build-tools' aapt2, which reads an APK's package without installing it.
+fn aapt2() -> Option<PathBuf> {
+    let tools = sdk()?.join("build-tools");
+    let version = |p: &Path| -> Vec<u32> {
+        let name = p.file_name().and_then(|n| n.to_str()).unwrap_or("");
+        name.split(['.', '-'])
+            .filter_map(|n| n.parse().ok())
+            .collect()
+    };
+    let mut all: Vec<PathBuf> = (fs::read_dir(tools).ok()?.filter_map(Result::ok))
+        .map(|e| e.path().join(exe("aapt2")))
+        .filter(|p| p.is_file())
+        .collect();
+    all.sort_by_key(|p| p.parent().map(version));
+    all.pop()
 }
 
-fn package_of(line: &str) -> &str {
-    line.rsplit('=').next().unwrap_or("")
+/// `apk`'s package, read from the file before anything is installed; None with no build-tools to read it.
+pub(super) fn apk_package(apk: &str) -> Result<Option<String>, String> {
+    let Some(tool) = aapt2() else {
+        return Ok(None);
+    };
+    let o = setup::run(Command::new(tool).args(["dump", "packagename", apk]), 30)?;
+    let out = String::from_utf8_lossy(&o.stdout).trim().to_string();
+    match o.status.success() && !out.is_empty() && !out.contains(char::is_whitespace) {
+        true => Ok(Some(out)),
+        false => {
+            let err = String::from_utf8_lossy(&o.stderr);
+            let line = err
+                .lines()
+                .find(|l| !l.trim().is_empty())
+                .unwrap_or("it isn't one");
+            Err(format!(
+                "Not installed: {apk} doesn't read as an APK: {}",
+                line.trim()
+            ))
+        }
+    }
 }
 
-/// Installs `apk`; the package read back as just installed, and whether it wasn't there before.
+/// Whether `package` is on the device.
+pub(super) fn has(serial: &str, package: &str) -> bool {
+    shell(serial, &["pm", "path", package], 30).is_ok_and(|o| o.contains("package:"))
+}
+
+/// Installs `apk`; its package, read from the APK before installing and found on the device after,
+/// and whether it wasn't there before. None when the SDK has no build-tools to read the APK with.
 pub(super) fn install(serial: &str, apk: &str) -> Result<Option<(String, bool)>, String> {
-    let before = packages(serial)?;
+    let package = apk_package(apk)?;
+    let had = package.as_deref().is_some_and(|p| has(serial, p));
     let out = adb(&["-s", serial, "install", "-r", "-t", apk], 300)?;
     if !out.contains("Success") {
         let line = out.lines().rev().find(|l| !l.trim().is_empty());
@@ -181,11 +216,13 @@ pub(super) fn install(serial: &str, apk: &str) -> Result<Option<(String, bool)>,
             line.unwrap_or("it failed").trim()
         ));
     }
-    let after = packages(serial)?;
-    Ok(after.iter().find(|l| !before.contains(l)).map(|l| {
-        let p = package_of(l);
-        (p.to_string(), !before.iter().any(|b| package_of(b) == p))
-    }))
+    match package {
+        Some(p) if has(serial, &p) => Ok(Some((p, !had))),
+        Some(p) => Err(format!(
+            "adb install said Success, but {p} isn't on the device."
+        )),
+        None => Ok(None),
+    }
 }
 
 pub(super) fn uninstall(serial: &str, package: &str) -> bool {

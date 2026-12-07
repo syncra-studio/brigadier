@@ -19,8 +19,8 @@ export type Corner = "tl" | "tr" | "bl" | "br";
 export type Pip = { device: string; corner: Corner; width: number; x?: number; y?: number };
 export type Bounds = { x: number; y: number; w: number; h: number };
 export type DeviceWindow = Bounds & { device: string };
-/** A device in a session's main-area tab; `owner` "" until the main window's shown session takes it. */
-export type Main = { device: string; owner: string };
+/** A device in a session's main-area tab; `owner` "" until the main window's shown session takes it. `open`: an agent's `sim show --in tab` for chat `owner`, opened once that chat shows. */
+export type Main = { device: string; owner: string; open?: boolean };
 export type Views = { tabs: string[]; active: string | null; expanded: boolean; pips: Pip[]; windows: DeviceWindow[]; mains: Main[] };
 export type Where = "panel" | "tab" | "pip" | "window";
 
@@ -30,6 +30,10 @@ let views: Views = { tabs: [], active: null, expanded: false, pips: [], windows:
 let loaded = false;
 // The project shown; "" for Chats.
 let project = new URLSearchParams(location.search).get("project") ?? "";
+// The main window's page, and the chat it shows, told to Rust so an agent's `sim show` can say whether its view is in sight.
+let main = false;
+let shows = "";
+const asked = () => ({ op: "sim_views", project, ...(main && { main, shows }) });
 const listeners = new Set<() => void>();
 
 /** Rust's layout, if newer; `again` takes it at this page's rev too, over a change of this page's Rust didn't keep. */
@@ -39,7 +43,8 @@ function land(reply: Record<string, any>, opensPanel = false, again = false) {
   rev = reply.rev;
   // Back to Brigadier from a device's window: the main window shows it in its panel (the window's own call can't).
   const back = opensPanel && reply.active && views.windows.some((each) => each.device === reply.active) && !(reply.windows ?? []).some((each: DeviceWindow) => each.device === reply.active);
-  if (back) setPanelView("device");
+  // An agent's `sim show --in panel`: the Devices panel in front of Files.
+  if (back || (opensPanel && reply.show?.in === "panel")) setPanelView("device");
   loaded = true;
   views = { tabs: reply.tabs ?? [], active: reply.active ?? null, expanded: Boolean(reply.expanded), pips: reply.pips ?? [], windows: reply.windows ?? [], mains: reply.mains ?? [] };
   for (const listener of listeners) listener();
@@ -62,8 +67,9 @@ export function useViewsFromRust(opensPanel = false): void {
     return () => void simHandlers.delete(heard);
   }, [opensPanel]);
   useEffect(() => {
-    if (daemon) ask({ op: "sim_views", project }, (reply) => land(reply, false, true));
-  }, [daemon]);
+    main ||= opensPanel;
+    if (daemon) ask(asked(), (reply) => land(reply, false, true));
+  }, [daemon, opensPanel]);
 }
 
 /** The project whose devices this page shows. */
@@ -100,7 +106,7 @@ export function setViewsProject(next: string) {
   loaded = false;
   views = { tabs: [], active: null, expanded: false, pips: [], windows: [], mains: [] };
   for (const listener of listeners) listener();
-  ask({ op: "sim_views", project }, (reply) => land(reply, false, true));
+  ask(asked(), (reply) => land(reply, false, true));
 }
 
 function change(next: (now: Views) => Views) {
@@ -170,20 +176,27 @@ export function useMainDevices(owner: string, of: string | undefined) {
   useLayoutEffect(() => {
     if (of !== undefined) setViewsProject(of);
   }, [of]);
+  // Rust hears which chat shows, read again with it. Home's tabs are its current draft's, so its devices are kept under that draft's key.
+  const key = own(owner);
+  useEffect(() => {
+    if (shows === key) return;
+    shows = key;
+    if (main) ask(asked(), (reply) => land(reply, false, true));
+  }, [key]);
   useEffect(() => {
     if (!loaded || !read || of === undefined || at !== of) return;
-    // Home's tabs are its current draft's, so its devices are kept under that draft's key.
-    const key = own(owner);
     const shown = tabs.filter((tab) => tab.kind === "device" && tab.target);
-    const asked = now.mains.filter((each) => each.owner === "");
-    if (asked.length) {
-      change((was) => ({ ...was, mains: was.mains.map((each) => (each.owner === "" ? { ...each, owner: key } : each)) }));
-      for (const each of asked) openTab(owner, "device", each.device);
+    // Sent to a tab from anywhere, or by an agent's `sim show --in tab` to this chat.
+    const taking = (each: Main) => each.owner === "" || (each.open === true && each.owner === key);
+    const taken = now.mains.filter(taking);
+    if (taken.length) {
+      change((was) => ({ ...was, mains: was.mains.map((each) => (taking(each) ? { device: each.device, owner: key } : each)) }));
+      for (const each of taken) openTab(owner, "device", each.device);
       return;
     }
     for (const each of now.mains) if (each.owner === key && !shown.some((tab) => tab.target === each.device)) toPanel(each.device);
     for (const tab of shown) if (!now.mains.some((each) => each.owner === key && each.device === tab.target)) closeMainTab(owner, tab.id);
-  }, [loaded, read, tabs, now.mains, owner, of, at]);
+  }, [loaded, read, tabs, now.mains, owner, key, of, at]);
 }
 
 /** Home's device tabs go with its other tabs to the session its first message makes (`start --carry-tabs`). */

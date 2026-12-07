@@ -32,11 +32,17 @@ pub(super) fn one_at_a_time(serial: &str) -> Arc<Mutex<()>> {
 /// `{"windows": [as `android layout --flat`'s], "focus": "<front package>"}`, read just now. The caller
 /// holds one_at_a_time.
 pub(super) fn read(data: &Path, serial: &str) -> Option<Value> {
+    read_as(data, serial, "read")
+}
+
+/// As `read`, for `what`: `read all` keeps every visible node, containers too, with its depth, and each
+/// window's layer.
+pub(super) fn read_as(data: &Path, serial: &str, what: &str) -> Option<Value> {
     let at = server()?;
     let pin = fetch::reader()?;
     // Its version in its name: another build's is never asked.
     let name = format!("brigadier-reader-{}", &pin[..12]);
-    if let Ok(v) = ask(&at, serial, &name, "read") {
+    if let Ok(v) = ask(&at, serial, &name, what) {
         return Some(v);
     }
     // Stopped when it failed, so Google's tool can read.
@@ -51,7 +57,7 @@ pub(super) fn read(data: &Path, serial: &str) -> Option<Value> {
         let until = Instant::now() + Duration::from_secs(5);
         loop {
             thread::sleep(Duration::from_millis(50));
-            match ask(&at, serial, &name, "read") {
+            match ask(&at, serial, &name, what) {
                 Err(_) if Instant::now() < until => {}
                 r => return r,
             }

@@ -127,6 +127,8 @@ func handle(_ req: [String: Any]) throws -> [String: Any] {
     return [:]
   case "elements":
     return try Elements.read(device)
+  case "hit": return try Elements.hit(device, x: req["x"] as? Double ?? 0, y: req["y"] as? Double ?? 0)
+  case "front": return try Elements.front(device)
   case "quiet":
     return ["quiet": try Pulse.arm(device)]
   case "touch":

@@ -3,6 +3,8 @@ brigadier sim: iOS Simulators (on a Mac) and Android emulators, for building and
   brigadier sim list                          the devices: name, OS, booted, who has it, UDID or AVD name
   brigadier sim boot [ios|android] [--device <name|udid>]   boot one (a free iPhone, else an emulator) and wait till it's settled
   brigadier sim shutdown
+  brigadier sim show [--in tab|panel|pip|window] [--corner tl|tr|bl|br]   open the device's view in Brigadier (default the Devices panel), or move it there; the answer says whether the owner can see it
+  brigadier sim hide                          close the device's view; the device keeps running
   brigadier sim install <path/to/App.app|app.apk>   an iOS simulator build (xcodebuild -sdk iphonesimulator), or an APK
   brigadier sim launch <bundle id|package> [-- <args>]  starts it fresh and shows its first screen (args: iOS only)
   brigadier sim open <url> [--app <bundle id>]  a deep link or web page (iOS pre-approves declared custom schemes)
@@ -17,6 +19,7 @@ brigadier sim: iOS Simulators (on a Mac) and Android emulators, for building and
   brigadier sim run '<step>' '<step>' …        1–32 tap, type, key, swipe, open, launch, alert or wait steps; checked one by one, one diff at the end
   brigadier sim screenshot                    only when you need to see it; its file's path comes back
   brigadier sim logs [--app <bundle id|package>] [--errors] [--grep "<words>"] [--last 2m]
+  brigadier sim permission <bundle id|package> <name> grant|revoke|reset   iOS: simctl privacy's names (location, photos, contacts, microphone…); Android: camera, microphone, location, contacts, notifications or android.permission.<X>; reset makes the app ask again
   brigadier sim location <lat,lon|clear>   ·   push <bundle id> <payload.json> (iOS)   ·   appearance <light|dark>
   brigadier sim set <what> <value…>          a device condition, answered with what the device reads after it, or Sent where nothing reads it back:
       both: location <lat,lon> · route <file.gpx|file.kml>|stop (replayed at one point a second) · biometric match|nomatch · text-size <scale> (1 is normal)
@@ -24,7 +27,7 @@ brigadier sim: iOS Simulators (on a Mac) and Android emulators, for building and
       iOS: location clear · route "City Run"|"City Bicycle Ride"|"Freeway Drive"|Apple · biometric enrolled on|off (Face ID or Touch ID, as the device has) · memory warning · contrast on|off · text-size extra-small…large…accessibility-extra-extra-extra-large · reduce-motion on|off
       Android's biometric is a touch with finger 1 (nomatch: finger 7): enrol a fingerprint in the emulator's Settings › Security first. Network speed and latency can't be set: the emulator ignores them. A simulator has no network conditions, real battery or thermal state, so iOS has none of those.
 
-Every verb takes --device. Refs last while their element stays where it was; an action on one that left is refused: snapshot again. An action answers what changed. "Done:" means its effect was read back (the element changed state, the text is in the field, a swipe moved the content, a key changed the focused field, keyboard or app, or --expect's words appeared on an element new or changed since before it); "Sent:" means it was sent and not proven: check before you go on. Add --expect "<words>" to a tap that should open a screen. Words in place of a ref are looked up when the action runs, waiting up to 3 s for exactly one enabled element that holds still; several are refused with their refs. The first snapshot of an app takes a few seconds. Android types plain ASCII for now.
+A chat's lead runs list, boot, shutdown, show, hide, screenshot and logs itself and holds nothing by them; a worker drives the rest. Every verb takes --device. Refs last while their element stays where it was; an action on one that left is refused: snapshot again. An action answers what changed. "Done:" means its effect was read back (the element changed state, the text is in the field, a swipe moved the content, a key changed the focused field, keyboard or app, or --expect's words appeared on an element new or changed since before it); "Sent:" means it was sent and not proven: check before you go on. Add --expect "<words>" to a tap that should open a screen. Words in place of a ref are looked up when the action runs, waiting up to 3 s for exactly one enabled element that holds still; several are refused with their refs. The first snapshot of an app takes a few seconds. Android types plain ASCII for now.
 
 A run stops at the first step that isn't Done; later steps say Not run. Quote each step, and quote text inside it: brigadier sim run 'tap "Continue"' 'type "Search" "wifi"' 'wait "hello world" --for 8'. A wait answers on the first read holding its words (default 8 s, --for more than 0 and at most 100 s). Give --device outside the steps; refs carry over just as between calls, and each step starts from the screen the step before read, unless the owner took the device meanwhile.
 

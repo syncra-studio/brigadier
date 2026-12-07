@@ -286,3 +286,49 @@ fn unescape(s: &str) -> String {
         .replace("&#10;", "\n")
         .replace("&amp;", "&")
 }
+
+/// The element under a point, 0–1 of the screen as it's turned now, for the view's inspector: the deepest
+/// visible node there in the topmost window that holds it, the keyboard's and the system's too. The agent's
+/// snapshot (`read`) stays one app window's.
+pub(super) fn hit(data: &Path, serial: &str, x: f64, y: f64) -> Result<Value, String> {
+    let one = reader::one_at_a_time(serial);
+    let _one = lock(&one);
+    let r = reader::read_as(data, serial, "read all")
+        .ok_or("Brigadier's screen reader isn't running on this emulator, so the element under the pointer can't be read.")?;
+    let screen: Vec<f64> = (r["screen"].as_array().into_iter().flatten())
+        .filter_map(Value::as_f64)
+        .collect();
+    let [w, h] = screen[..] else {
+        return Err("The reader didn't say the screen's size.".into());
+    };
+    let (px, py) = (x * w, y * h);
+    let inside = |b: &[f64; 4]| b[0] <= px && px < b[2] && b[1] <= py && py < b[3];
+    let mut windows: Vec<&Value> = r["windows"].as_array().into_iter().flatten().collect();
+    windows.sort_by_key(|w| std::cmp::Reverse(w["layer"].as_i64().unwrap_or(0)));
+    let s = |n: &Value, k: &str| n[k].as_str().unwrap_or("").to_string();
+    for win in windows {
+        if !inside(&bounds(win["bounds"].as_str().unwrap_or(""))) {
+            continue;
+        }
+        let area = |b: &[f64; 4]| (b[2] - b[0]) * (b[3] - b[1]);
+        let deepest = (win["content"].as_array().into_iter().flatten())
+            .map(|n| (n, bounds(&s(n, "bounds"))))
+            .filter(|(_, b)| inside(b) && area(b) > 0.0)
+            .min_by(|(a, ab), (b, bb)| {
+                let depth = |n: &Value| n["depth"].as_i64().unwrap_or(0);
+                (depth(b).cmp(&depth(a))).then(area(ab).total_cmp(&area(bb)))
+            });
+        let Some((n, b)) = deepest else { continue };
+        let class = s(n, "class");
+        let role = class.rsplit('.').next().unwrap_or("").to_string();
+        let label = Some(s(n, "text"))
+            .filter(|t| !t.is_empty())
+            .unwrap_or_else(|| s(n, "content-desc"));
+        return Ok(json!({
+            "hit": true, "size": [w, h], "window": win["type"],
+            "element": {"role": role, "label": label, "id": s(n, "resource-id"),
+                "frame": [b[0], b[1], b[2] - b[0], b[3] - b[1]]},
+        }));
+    }
+    Ok(json!({"hit": false, "size": [w, h]}))
+}

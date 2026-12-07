@@ -23,6 +23,8 @@ const rect = (x: number, y: number, w: number, h: number): Rect => {
 const between = (a: Point, b: Point) => rect(Math.min(a.x, b.x), Math.min(a.y, b.y), Math.abs(b.x - a.x), Math.abs(b.y - a.y));
 const area = (r: Rect) => r.w * r.h;
 const wordsOf = (el: Element) => el.label ? `${el.role} “${el.label}”` : el.role;
+/** The inspector's words for the element under the pointer: its role and words, id, and frame in the screen's units. */
+const inspected = (el: Element) => [wordsOf(el), el.id, `${el.frame.map(Math.round).slice(0, 2).join(",")} ${Math.round(el.frame[2])}×${Math.round(el.frame[3])}`].filter(Boolean).join(" · ");
 const sizeLabel = (r: Rect, [w, h]: [number, number]) => `${Math.round(r.w * w)}×${Math.round(r.h * h)}`;
 
 function Outline({ r, className, children }: { r: Rect; className: string; children?: ReactNode }) {
@@ -66,6 +68,10 @@ export function useDevicePoint(
   const [drag, setDrag] = useState<Rect>();
   const start = useRef<{ point: Point; pointer: number; moved: boolean } | null>(null);
   const [pins, setPins] = useState<Pin[]>([]);
+  // The element under the pointer, read live from the device as it moves (crates/cli/src/sim/tools.rs `hit`): one ask at a
+  // time, the newest point next. Undefined till one answers; a turned iPhone's frames don't match the read, so the snapshot does.
+  const [under, setUnder] = useState<{ el: Element; box: Rect; at: Point } | null>();
+  const asking = useRef<{ busy: boolean; next?: Point }>({ busy: false });
   const { files, lit } = usePointTiles(owner ?? "");
   const picks = files.tiles.filter((id) => isPointAttachment(id) && files.all.get(id)?.state !== "failed");
   const pointing = available && enabled;
@@ -79,6 +85,23 @@ export function useDevicePoint(
     reset();
   };
   useEffect(stop, [owner, project, device, available]);
+  useEffect(() => setUnder(undefined), [device, pointing]);
+  const inspect = (p: Point) => {
+    const queue = asking.current;
+    if (queue.busy) return void (queue.next = p);
+    queue.busy = true;
+    ask({ op: "sim_control", project, device, control: "hit", x: p.x, y: p.y, turn: shown.current.turn }, (reply) => {
+      queue.busy = false;
+      if (reply.ok) {
+        const [w, h] = reply.size ?? [0, 0];
+        const el: Element | undefined = reply.hit && w > 0 && h > 0 ? { role: String(reply.element.role ?? ""), label: String(reply.element.label ?? ""), id: String(reply.element.id ?? ""), frame: reply.element.frame } : undefined;
+        setUnder(el ? { el, box: rect(el.frame[0] / w, el.frame[1] / h, el.frame[2] / w, el.frame[3] / h), at: p } : null);
+      }
+      const next = queue.next;
+      queue.next = undefined;
+      if (next) inspect(next);
+    });
+  };
   useEffect(() => {
     if (!pointing) return;
     let gone = false;
@@ -118,7 +141,9 @@ export function useDevicePoint(
     return { el, box: rect(x / size[0], y / size[1], w / size[0], h / size[1]) };
   }).filter(({ box }) => area(box) > 0).sort((a, b) => area(a.box) - area(b.box)) : [];
   const hit = (p: Point) => elements.find(({ box }) => p.x >= box.x && p.y >= box.y && p.x <= box.x + box.w && p.y <= box.y + box.h);
-  const hover = cursor && !start.current ? hit(cursor) : undefined;
+  // Live where the device can answer for the point: Android, or an upright iPhone.
+  const read = under && shown.current.turn % 4 === 0 ? under : undefined;
+  const hover = cursor && !start.current ? (under !== undefined && shown.current.turn % 4 === 0 ? (read ?? undefined) : hit(cursor)) : undefined;
   const above = hover && hover.box.y >= 0.08;
   const at = (event: PointerEvent<HTMLDivElement>) => {
     const box = event.currentTarget.getBoundingClientRect();
@@ -134,7 +159,7 @@ export function useDevicePoint(
     const p = at(event);
     const box = between(down.point, p);
     const isArea = (down.moved || moved(event, down.point, p)) && box.w > 0 && box.h > 0;
-    const target = isArea ? undefined : hit(p);
+    const target = isArea ? undefined : (read && p.x >= read.box.x && p.y >= read.box.y && p.x <= read.box.x + read.box.w && p.y <= read.box.y + read.box.h ? read : hit(p));
     const r = isArea ? box : target?.box ?? rect(p.x - 22 / size[0], p.y - 22 / size[1], 44 / size[0], 44 / size[1]);
     const inside = isArea ? elements.filter(({ box: e }) =>
       Math.max(0, Math.min(e.x + e.w, r.x + r.w) - Math.max(e.x, r.x)) *
@@ -174,7 +199,7 @@ export function useDevicePoint(
       onPointerMove={(event) => {
         const p = at(event);
         const down = start.current;
-        if (!down) return setCursor(p);
+        if (!down) return (setCursor(p), inspect(p));
         if (down.pointer !== event.pointerId) return;
         down.moved ||= moved(event, down.point, p);
         if (down.moved) setDrag(between(down.point, p));
@@ -200,7 +225,7 @@ export function useDevicePoint(
             data-above={above ? "" : undefined}
             className={cx("device-point-label pointer-events-none absolute w-max max-w-full truncate rounded-badge bg-foreground px-1.5 py-0.5 text-2xs font-medium text-background", above ? "-mt-1" : "mt-1")}
           >
-            {wordsOf(hover.el)} <span className="opacity-70 tabular-nums">{sizeLabel(hover.box, size)}</span>
+            {read ? inspected(hover.el) : wordsOf(hover.el)} {!read && <span className="opacity-70 tabular-nums">{sizeLabel(hover.box, size)}</span>}
           </span>
         </>
       )}

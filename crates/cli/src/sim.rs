@@ -11,6 +11,7 @@ mod asks;
 pub mod control;
 mod create;
 mod droid;
+mod dropped;
 mod emulator;
 mod fetch;
 mod helper;
@@ -28,6 +29,7 @@ mod setup;
 pub mod shape;
 mod simctl;
 mod tail;
+mod tools;
 mod verbs;
 pub mod views;
 
@@ -99,7 +101,7 @@ impl From<BootError> for String {
     }
 }
 
-/// An agent's `brigadier sim …`. A chat's lead hands it to a worker, as computer use [D931].
+/// An agent's `brigadier sim …`. A chat's lead hands driving to a worker, as computer use [D931].
 pub fn agent(
     data: &Path,
     me: &str,
@@ -111,16 +113,12 @@ pub fn agent(
     if help {
         return serde_json::json!({"ok": true, "text": HELP});
     }
+    // A lead places views and runs the lifecycle itself; its other verbs go to a worker (verbs/place.rs).
     let lead = brigadier_core::load(data, me).is_ok_and(|s| !s.naked);
-    match lead
+    let job = lead
         .then(|| crate::routing::job_for(data, &["simulator", "computer"]))
-        .flatten()
-    {
-        Some(job) => crate::agent::refuse(&format!(
-            "Simulators run in a worker: brigadier start --job \"{job}\" \"<brief>\""
-        )),
-        None => verbs::run(data, me, &args[1..], rows, here),
-    }
+        .flatten();
+    verbs::run(data, me, &args[1..], rows, here, job.as_deref())
 }
 
 /// A turn of `id`'s ended: its Ask yes goes, and so does its hold on any device. Heard late, with

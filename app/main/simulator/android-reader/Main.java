@@ -80,8 +80,9 @@ public final class Main {
                     out.flush();
                     quit(ua);
                 }
-                if ("read".equals(line)) {
-                    out.write((read(ua) + "\n").getBytes(StandardCharsets.UTF_8));
+                // `read all`, for the view's inspector: every visible node, containers too, in every window.
+                if ("read".equals(line) || "read all".equals(line)) {
+                    out.write((read(ua, line.endsWith("all")) + "\n").getBytes(StandardCharsets.UTF_8));
                     out.flush();
                 }
             } catch (Exception e) {
@@ -105,7 +106,7 @@ public final class Main {
         return b.toString();
     }
 
-    static String read(UiAutomation ua) throws Exception {
+    static String read(UiAutomation ua, boolean all) throws Exception {
         ua.clearCache();
         JSONArray windows = new JSONArray();
         String focus = "";
@@ -115,6 +116,7 @@ public final class Main {
             o.put("type", type(w.getType()));
             o.put("active", w.isActive());
             o.put("focused", w.isFocused());
+            o.put("layer", w.getLayer());
             Rect r = new Rect();
             w.getBoundsInScreen(r);
             o.put("bounds", bounds(r));
@@ -122,7 +124,7 @@ public final class Main {
             AccessibilityNodeInfo root = w.getRoot();
             if (root != null) {
                 if (w.isFocused() && root.getPackageName() != null) focus = root.getPackageName().toString();
-                walk(root, content, left, 0);
+                walk(root, content, left, 0, all);
             }
             o.put("content", content);
             windows.put(o);
@@ -141,7 +143,7 @@ public final class Main {
     }
 
     @SuppressWarnings("deprecation") // isChecked: getChecked is 36+ only
-    static void walk(AccessibilityNodeInfo n, JSONArray out, int[] left, int depth) throws Exception {
+    static void walk(AccessibilityNodeInfo n, JSONArray out, int[] left, int depth, boolean all) throws Exception {
         if (left[0] <= 0 || depth > 128) return;
         JSONObject o = new JSONObject();
         o.put("class", str(n.getClassName()));
@@ -178,13 +180,14 @@ public final class Main {
             words(n, b, 0);
             o.put("text", b.toString());
         }
-        if (n.isVisibleToUser() && (says || acts)) {
+        if (all) o.put("depth", depth);
+        if (n.isVisibleToUser() && (says || acts || all)) {
             out.put(o);
             left[0]--;
         }
         for (int i = 0; i < n.getChildCount(); i++) {
             AccessibilityNodeInfo c = n.getChild(i);
-            if (c != null) walk(c, out, left, depth + 1);
+            if (c != null) walk(c, out, left, depth + 1, all);
         }
     }
 
