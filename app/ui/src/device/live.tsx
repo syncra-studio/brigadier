@@ -251,7 +251,7 @@ export function DeviceView({ owner, id, place = "tab", active = true, onExpand }
       mine = watch.current = reply.watch;
       if (sideNow.current !== asked && sideNow.current) ask({ op: "sim_input", watch: mine, side: sideNow.current });
       keyframe();
-      firstFrame = setTimeout(() => (ask({ op: "sim_watch", watch: mine, stop: true }), lost("video", W.startingLine)), 5000);
+      firstFrame = setTimeout(() => (ask({ op: "sim_watch", watch: mine, stop: true }), lost("video", W.startingLine)), 10000);
     });
     return () => {
       gone = true;

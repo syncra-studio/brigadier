@@ -420,6 +420,10 @@ pub(super) fn event(mut v: Value) {
     let Some(stream) = v["watch"].as_str().map(String::from) else {
         return;
     };
+    if v["ev"] == "deviceDown" {
+        recovery::device_down(stream);
+        return;
+    }
     v.as_object_mut().map(|o| o.remove("watch"));
     let ended = v["ev"] == "ended";
     match ended {

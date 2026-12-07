@@ -68,27 +68,31 @@ final class Frames {
     idle.schedule(deadline: .now(), repeating: .milliseconds(200))
     idle.setEventHandler { [weak self] in
       guard let self else { return }
+      guard device.value(forKey: "stateString") as? String == "Booted" else {
+        self.end(["ev": "deviceDown"])
+        return
+      }
       self.current = nil
       self.capture()
       if self.current != nil {
         self.lastSurface = .now()
-      } else if DispatchTime.now() > self.lastSurface + .seconds(2),
-        device.value(forKey: "stateString") as? String == "Booted"
-      {
-        self.lostSurface()
+      } else if DispatchTime.now() > self.lastSurface + .seconds(5) {
+        self.end(["ev": "ended", "error": "The simulator stopped sharing its screen."])
       }
     }
     idle.resume()
   }
 
-  private func lostSurface() {
+  private func end(_ event: [String: Any]) {
     Frames.lock.lock()
     let owned = Frames.all[id] === self
     if owned { Frames.all[id] = nil }
     Frames.lock.unlock()
     guard owned else { return }
     idle.cancel()
-    emit(["ev": "ended", "watch": id, "error": "The simulator stopped sharing its screen."])
+    var event = event
+    event["watch"] = id
+    emit(event)
     DispatchQueue.global().async { self.stop() }
   }
 
