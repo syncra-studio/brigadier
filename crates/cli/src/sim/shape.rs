@@ -185,34 +185,32 @@ fn chrome(data: &Path, id: &str, (w, h): (f64, f64)) -> Option<Value> {
     let (bw, bh) = (w + insets[1] + insets[3], h + insets[0] + insets[2]);
     let cache = data.join("sim-masks").join(name);
     let png = |image: &str| pdf_png(&res.join(format!("{image}.pdf")), &cache.join(image));
-    // The body drawn whole for this screen, where the model has one its size (iPhone Duo's slices
-    // are all one placeholder size; its composite is the body).
-    let whole = (images["composite"].as_str().and_then(png))
-        .filter(|(_, cw, ch)| (cw - bw).abs() < 0.5 && (ch - bh).abs() < 0.5)
-        .map(|(url, ..)| ("whole", json!({"url": url})));
-    // Else clockwise from the top left: corners at their size, edges stretched between them; eight
-    // pieces all one size are placeholders, not a body.
-    let nine = || {
-        let keys = [
-            "topLeft",
-            "top",
-            "topRight",
-            "right",
-            "bottomRight",
-            "bottom",
-            "bottomLeft",
-            "left",
-        ];
-        let all = (keys.iter())
-            .map(|k| png(images[*k].as_str()?))
-            .collect::<Option<Vec<_>>>()?;
-        let placeholders = all.iter().all(|p| (p.1, p.2) == (all[0].1, all[0].2));
+    // Clockwise from the top left: corners at their size, edges stretched between them. Eight pieces
+    // all one size are placeholders, not a body (iPhone Duo's): then the composite, drawn whole, where
+    // it's this screen's body.
+    let keys = [
+        "topLeft",
+        "top",
+        "topRight",
+        "right",
+        "bottomRight",
+        "bottom",
+        "bottomLeft",
+        "left",
+    ];
+    let all = (keys.iter())
+        .map(|k| png(images[*k].as_str()?))
+        .collect::<Option<Vec<_>>>()?;
+    let (kind, drawn) = if all.iter().any(|p| (p.1, p.2) != (all[0].1, all[0].2)) {
         let pieces = all
             .into_iter()
             .map(|(url, w, h)| json!({"url": url, "w": w, "h": h}));
-        (!placeholders).then(|| ("nine", Value::from_iter(pieces)))
+        ("nine", Value::from_iter(pieces))
+    } else {
+        let (url, cw, ch) = images["composite"].as_str().and_then(png)?;
+        ((cw - bw).abs() < 0.5 && (ch - bh).abs() < 0.5)
+            .then_some(("whole", json!({"url": url})))?
     };
-    let (kind, drawn) = whole.or_else(nine)?;
     let buttons: Vec<Value> = (spec["inputs"].as_array().into_iter().flatten())
         .filter(|b| b["type"] == "button")
         .filter_map(|b| {
