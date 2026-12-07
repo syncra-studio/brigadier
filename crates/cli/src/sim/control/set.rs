@@ -181,7 +181,7 @@ fn droid(
             ))
         }
         "battery" => {
-            // Either or both: the charger alone leaves the level as the device has it.
+            // Either or both (the charger alone keeps the level); plugged in reads charging or full.
             let words = usage("[0-100] [charging|unplugged]");
             let (level, rest) = match first.parse::<i64>() {
                 Ok(l) if (0..=100).contains(&l) => (Some(l), &value[1..]),
@@ -195,7 +195,6 @@ fn droid(
                 _ => return Err(words),
             };
             grpc("battery", json!({"level": level, "charging": charging}))?;
-            // The level, and the power asked for: plugged in reads charging or full.
             let want = level.map(|l| format!("{l}%"));
             let is = |b: &str| {
                 let plugged = b.ends_with(", charging") || b.ends_with(", full");
@@ -204,8 +203,7 @@ fn droid(
             };
             let now = settle(|| battery(s).ok(), |b| b.as_deref().is_some_and(is), 3);
             let now = now.unwrap_or_default();
-            let ok = is(&now);
-            Ok(read(ok, &format!("the battery reads {now}")))
+            Ok(read(is(&now), &format!("the battery reads {now}")))
         }
         "signal" => {
             let n: u8 = first
