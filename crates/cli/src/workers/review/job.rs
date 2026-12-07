@@ -161,7 +161,9 @@ pub(super) fn reserve(
 /// A job that still stands: its discovery reviewer reserved and not stopped or failed for good, or
 /// finished with its batch. One that didn't run is no job: a new trigger starts it again.
 pub(super) fn live(data: &Path, job: &Value) -> bool {
-    if job["verdict"] == "incomplete" {
+    // One from before verdicts that didn't finish ("Review didn't run", "didn't finish") too.
+    let legacy = |l: &str| job["verdict"].is_null() && l.starts_with("Review didn't");
+    if job["verdict"] == "incomplete" || job["line"].as_str().is_some_and(legacy) {
         return false;
     }
     let Some(find) = job["find"].as_str() else {
@@ -207,6 +209,8 @@ pub(crate) fn prune(data: &Path) {
             .all(gone)
         {
             let _ = fs::remove_file(e.path());
+            // A version before kept its dropped candidates beside it.
+            let _ = fs::remove_file(e.path().with_extension("candidates.md"));
         }
     }
 }

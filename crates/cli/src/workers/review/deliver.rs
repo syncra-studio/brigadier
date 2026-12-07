@@ -130,6 +130,49 @@ pub(super) fn to_author(
 
 /// Its worktrees' heads now, as where its last decision and its last whole review ended: the next
 /// review covers only what came after.
+/// An asked-for review that ended unfinished: its record says incomplete, with its time.
+pub(super) fn unfinished(data: &Path, l: &mut Link, wid: &str, how: &str) {
+    let key = l.review["key"].as_str().filter(|_| how != "finished");
+    let Some(key) = key.filter(|_| l.review["switch"] != true).map(String::from) else {
+        return;
+    };
+    let why = format!("the reviewer {}", word(how));
+    job::ended(data, &key, &why, &l.review["spent"]);
+    let spent = line::spent(&l.review["spent"]);
+    l.review["line"] = format!("Review incomplete: {why}{spent}").into();
+    let _ = save(data, wid, l);
+}
+
+/// The switch's reviewer `l` ending after its author gave the review up (stopped while it ran):
+/// incomplete stays, now with its time and usage on its author's row, its job's record and its
+/// own row. True where so: it delivers nothing.
+pub(super) fn gave_up(data: &Path, l: &mut Link, wid: &str) -> bool {
+    let of = l.review["of"].as_str().unwrap_or("").to_string();
+    let off = |a: &Link| a.review["by"] == wid && a.review["state"] == "off";
+    let Some(mut a) = link(data, &of).filter(|a| l.review["switch"] == true && off(a)) else {
+        return false;
+    };
+    // Its why, as `off` wrote it before any time was known.
+    let was = a.review["line"].as_str().unwrap_or("").to_string();
+    let why = was
+        .strip_prefix("Review incomplete: ")
+        .unwrap_or("it was stopped");
+    a.review["spent"] = l.review["spent"].clone();
+    a.review["line"] = format!(
+        "Review incomplete: {why}{}",
+        line::spent(&a.review["spent"])
+    )
+    .into();
+    let _ = save(data, &of, &a);
+    if let Some(mut j) = job::of(data, l).filter(|j| j["verdict"] == "incomplete") {
+        j["spent"] = l.review["spent"].clone();
+        job::store(data, &j);
+    }
+    l.review["line"] = a.review["line"].clone();
+    let _ = save(data, wid, l);
+    true
+}
+
 pub(super) fn reviewed_at(data: &Path, a: &mut Link, of: &str) {
     (a.review["head"], a.review["at"]) = task::heads(data, of);
     (a.review["reviewed"], a.review["reviewed_at"]) =

@@ -315,8 +315,9 @@ fn make(data: &Path, pid: &str, r: &Record) -> io::Result<()> {
         (Some(w), Some(l)) if l < w => lead,
         _ => level,
     };
-    // A reviewer never runs wider than the code's author (D150, proposed).
+    // A reviewer never runs wider than the code's or the plan's author (D150, proposed).
     let author = (r.review["of"].as_str()).filter(|o| *o != "session");
+    let author = author.or(r.review["plan_of"].as_str());
     let author = author
         .and_then(|o| core::load(data, o).ok())
         .and_then(|s| s.level);

@@ -14,14 +14,30 @@ struct Said {
     body: String,
 }
 
+/// Its findings under numbered headings; else, where it counts some, under numbered lines at the
+/// margin ("1. …", "**2. …**"), each the next number, so a list inside one isn't a new one.
 fn parse(text: &str) -> Vec<Said> {
+    let out = parse_as(text, false);
+    match out.is_empty() && count(text, "findings:").is_some_and(|n| n > 0) {
+        true => parse_as(text, true),
+        false => out,
+    }
+}
+
+fn parse_as(text: &str, plain: bool) -> Vec<Said> {
     let mut out: Vec<Said> = vec![];
     for line in text.lines() {
         let t = line.trim_start();
-        let head = t.starts_with('#').then(|| {
-            let t = t.trim_start_matches('#').trim();
+        let marked = match plain {
+            true => line.starts_with(|c: char| c.is_ascii_digit() || c == '*'),
+            false => t.starts_with('#'),
+        };
+        let next = out.len() as u64 + 1;
+        let head = marked.then(|| {
+            let t = t.trim_start_matches('#').trim().trim_start_matches('*');
             let (n, rest) = t.split_once(['.', ')'])?;
-            n.trim().parse::<u64>().ok()?;
+            let n = n.trim().parse::<u64>().ok()?;
+            (!plain || n == next).then_some(())?;
             Some(rest.trim().trim_matches('*').trim().to_string())
         });
         match head.flatten() {
@@ -125,21 +141,42 @@ fn commit(span: &Value, path: &str, line: u64) -> Option<String> {
     Some(format!("{how} {} \"{subject}\"", &sha[..sha.len().min(9)]))
 }
 
-/// Whether finding `path:line` "`head`" is one its author rejected before (`rejected`), about a
-/// file unchanged since: its title alike or its line the same.
+/// The lines around a finding's anchor that say it's the same code: three either side (proposed).
+const AROUND: usize = 3;
+
+/// Whether finding `path:line` "`head`" is one its author rejected before (`rejected`), about code
+/// unchanged since: the lines around its old anchor still stand together in the file, wherever
+/// they moved, and its title is alike or its line is where the old one went.
 fn repeated(rejected: &[Value], span: &Value, path: &str, line: u64, head: &str) -> bool {
+    let (Some(at), Some(now)) = (span["at"].as_str(), span["head"].as_str()) else {
+        return false;
+    };
+    let file = |rev: &str| git(at, &["show", &format!("{rev}:{path}")]);
+    let Some(text) = file(now) else {
+        return false;
+    };
+    let lines: Vec<&str> = text.lines().collect();
     rejected.iter().any(|r| {
-        let same = r["path"] == path
-            && (r["line"] == line || alike(r["title"].as_str().unwrap_or(""), &title(head)));
-        let (Some(was), Some(at), Some(now)) = (
-            r["head"].as_str(),
-            span["at"].as_str(),
-            span["head"].as_str(),
-        ) else {
+        let (Some(was), Some(old)) = (r["head"].as_str(), r["line"].as_u64()) else {
             return false;
         };
-        same && r["repo"] == span["repo"]
-            && git(at, &["diff", "--quiet", was, now, "--", path]).is_some()
+        if r["path"] != path || r["repo"] != span["repo"] {
+            return false;
+        }
+        let Some(before) = file(was) else {
+            return false;
+        };
+        let before: Vec<&str> = before.lines().collect();
+        let mid = (old as usize).saturating_sub(1).min(before.len());
+        let from = mid.saturating_sub(AROUND);
+        let block = &before[from..(mid + AROUND + 1).min(before.len())];
+        if block.is_empty() {
+            return false;
+        }
+        // Where the block stands now, its anchor's line there.
+        let moved = (lines.windows(block.len()).position(|w| w == block))
+            .map(|i| (i + mid - from + 1) as u64);
+        moved.is_some_and(|m| m == line || alike(r["title"].as_str().unwrap_or(""), &title(head)))
     })
 }
 
@@ -151,7 +188,7 @@ pub(super) struct Batch {
     pub kept: Option<u64>,
     /// How many it raised.
     pub found: u64,
-    /// Each delivered: `{id, path, line, title, repo}`.
+    /// Each delivered: `{id, path, line, title, repo, head}`, `head` the commit it was seen at.
     pub list: Vec<Value>,
     /// How many were left out as rejected before, about unchanged code.
     pub repeated: u64,
@@ -210,8 +247,12 @@ pub(super) fn batch(key: &str, review: &Value, own: &Path, said: &str) -> Batch 
         let repo = span
             .as_ref()
             .map_or(Value::Null, |(s, ..)| s["repo"].clone());
+        // The commit the reviewer saw its line at, for a rejection's later compare.
+        let seen = (span.as_ref()).map_or(Value::Null, |(s, ..)| s["head"].clone());
+        let seen = if seen == "HEAD" { Value::Null } else { seen };
         list.push(
-            json!({"id": id, "path": path, "line": line, "title": title(&s.head), "repo": repo}),
+            json!({"id": id, "path": path, "line": line, "title": title(&s.head),
+            "repo": repo, "head": seen}),
         );
     }
     Batch {

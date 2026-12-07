@@ -321,7 +321,9 @@ pub(super) fn holds(
             let mut kept = l.review["rejected"].as_array().cloned().unwrap_or_default();
             for f in answered.iter().filter(|f| f["outcome"] == "rejected") {
                 let mut f = f.clone();
-                f["head"] = l.review["head"][f["repo"].as_str().unwrap_or("")].clone();
+                if f["head"].is_null() {
+                    f["head"] = l.review["head"][f["repo"].as_str().unwrap_or("")].clone();
+                }
                 kept.push(f);
             }
             l.review["rejected"] = kept.into();
@@ -377,28 +379,23 @@ pub(super) fn after(
         let mut l = link(data, wid).unwrap_or_else(|| l.clone());
         l.review["spent"] = spent(data, wid, &l, turn);
         let _ = save(data, wid, &l);
+        // Its author gave it up while it ran: incomplete stays, with its time now.
+        let gave_up = deliver::gave_up(data, &mut l, wid);
         // A finished reviewer's answer is its review's one batch, to all who asked; its own
         // result is written with it.
         let key = l.review["key"].as_str().map(String::from);
-        if let Some(key) = key.clone().filter(|_| how == "finished") {
+        if let Some(key) = key.filter(|_| how == "finished" && !gave_up) {
             l.review["held"] = turn.into();
             let _ = save(data, wid, &l);
             let said = last_of_turn(data, wid, turn);
             break 'next deliver::checked(data, wid, &key, said);
         }
-        // An asked-for review that ended unfinished: its record says incomplete, with its time.
-        if let Some(key) = key.as_deref().filter(|_| l.review["switch"] != true) {
-            let why = format!("the reviewer {}", word(how));
-            job::ended(data, key, &why, &l.review["spent"]);
-            l.review["line"] = format!(
-                "Review incomplete: {why}{}",
-                line::spent(&l.review["spent"])
-            )
-            .into();
-            let _ = save(data, wid, &l);
-        }
+        deliver::unfinished(data, &mut l, wid, how);
         if result::write_as(data, &l, wid, turn, how, error, of).is_err() {
             return;
+        }
+        if gave_up {
+            break 'next vec![];
         }
         act(data, &l, wid, turn, how)
     };

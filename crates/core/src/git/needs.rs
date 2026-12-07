@@ -265,8 +265,10 @@ pub fn needs(spans: &[Span], run: Option<&Run>, asked: Option<&str>) -> Need {
         }
     }
     let code = size(spans);
-    // Small and touching no risky file: skipped, whatever its commits or checks say.
-    if code <= SMALL_LINES && counted.len() <= SMALL_FILES {
+    // Small and touching no risky file: skipped, whatever its commits or checks say. A binary
+    // file's size git doesn't count, so a change with one is never small.
+    let measured = counted.iter().all(|(_, f)| f["binary"] != true);
+    if measured && code <= SMALL_LINES && counted.len() <= SMALL_FILES {
         return Need::Skip(format!(
             "small ({} in {}) and touches no risky file",
             plural(code, "line"),
