@@ -1,8 +1,9 @@
-//! The device's own buttons through `key`: each platform's, the other's refused by name. Home, back
-//! and the switcher change the screen and are proven by it (act.rs `after`); on Android lock, the
-//! volume and shake don't, so they answer what the device reads after them.
+//! The device's own buttons through `key`: each platform's, the other's refused by name. Home, back,
+//! the switcher and iOS's shake change the screen and are proven by it (act.rs `after`); on Android
+//! lock, the volume and shake don't, so they answer what the device reads after them, as iOS's lock
+//! and Action do.
 
-use crate::sim::simctl::Device;
+use crate::sim::simctl::{self, Device};
 use crate::sim::{android, droid, helper};
 use serde_json::{Value, json};
 use std::path::Path;
@@ -50,7 +51,10 @@ pub(super) fn read_back(
     name: &str,
     send: &dyn Fn(Value) -> Result<(), String>,
 ) -> Option<Result<String, String>> {
-    let serial = d.serial.as_deref().filter(|_| d.android())?;
+    if !d.android() {
+        return ios(d, name, send);
+    }
+    let serial = d.serial.as_deref()?;
     let press = || send(json!({"op": "button", "udid": d.udid, "name": name}));
     Some(match name {
         "lock" => (|| {
@@ -93,6 +97,60 @@ pub(super) fn read_back(
                 ),
             })
         })(),
+        _ => return None,
+    })
+}
+
+/// iOS's lock and Action, read back from SpringBoard's own notify states; the volume and Siri draw
+/// nothing a simulator shows, so they say so.
+fn ios(
+    d: &Device,
+    name: &str,
+    send: &dyn Fn(Value) -> Result<(), String>,
+) -> Option<Result<String, String>> {
+    let press = || send(json!({"op": "button", "udid": d.udid, "name": name}));
+    let state = |n: &str| {
+        let out = simctl::run(&["spawn", &d.udid, "notifyutil", "-g", n], 10)?;
+        Ok::<_, String>(out.split_whitespace().last().unwrap_or("").to_string())
+    };
+    Some(match name {
+        "lock" => (|| {
+            // Locked and blank, as "11": locking sets the first at once and blanks a moment later.
+            let screen = || {
+                let locked = state("com.apple.springboard.lockstate")?;
+                Ok(locked + &state("com.apple.springboard.hasBlankedScreen")?)
+            };
+            let was = screen()?;
+            press()?;
+            let now = changed(screen, &was);
+            Ok(match (now == was, &was[..1], now.as_str()) {
+                (true, ..) => format!("Sent: pressed lock, but the screen didn't change ({now})."),
+                (_, "0", "10") | (_, _, "11") => {
+                    "Done: pressed lock; the device is locked and its screen off.".into()
+                }
+                (_, _, "10") => {
+                    "Done: pressed lock; the screen is on, at the lock screen (home unlocks it).".into()
+                }
+                _ => "Done: pressed lock; the screen is on, unlocked.".to_string(),
+            })
+        })(),
+        "action" => (|| {
+            let ringer = || state("com.apple.springboard.ringerstate");
+            let was = ringer()?;
+            press()?;
+            let now = changed(ringer, &was);
+            let mode = if now == "0" { "Silent" } else { "Ring" };
+            Ok(match now == was {
+                true => format!("Sent: held action 1.2 s, but the ringer still reads {mode}."),
+                false => format!("Done: held action 1.2 s; the ringer is on {mode}."),
+            })
+        })(),
+        "volume-up" | "volume-down" => press().map(|_| format!(
+            "Sent: pressed {name}: a simulator draws no volume panel and its level can't be read here."
+        )),
+        "siri" => press().map(|_| {
+            "Sent: held siri 0.8 s: Siri's orb comes up on the screen, but whether it heard anything can't be read here.".into()
+        }),
         _ => return None,
     })
 }

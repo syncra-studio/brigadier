@@ -12,6 +12,7 @@ import { codecOf, edgeOf, handed, placed, sizeOf, take, unturn, usePainter, type
 import type { Shape } from "./frame";
 import { captured } from "./capture";
 import { useDevicePoint } from "./point";
+import { useTwoFingers } from "./fingers";
 import { cardKey, DeviceTab, FLAGS, type Flags, type Mod, type Place } from "./tab";
 import { useZoom } from "./zoom";
 import { inPlace, making, standIn, useAddDevice, useBootFrom } from "./add";
@@ -297,6 +298,7 @@ export function DeviceView({ owner, id, place = "tab", active = true, onExpand }
 
   // The stroke's edge, picked at its press and kept to its lift; each contact maps through the turn shown then.
   const edge = useRef<ReturnType<typeof edgeOf>>(undefined);
+  const two = useTwoFingers(send, () => shown.current.rot);
   function press(phase: "down" | "move" | "up", event: PointerEvent<HTMLCanvasElement>) {
     const at = placed(event.currentTarget);
     const clamp = (n: number) => Math.min(1, Math.max(0, n));
@@ -426,14 +428,15 @@ export function DeviceView({ owner, id, place = "tab", active = true, onExpand }
               event.currentTarget.setPointerCapture(event.pointerId);
               // Not scrolled into view: a zoomed screen taller than its view would move under the press it maps.
               event.currentTarget.focus({ preventScroll: true });
-              press("down", event);
+              if (!two.down(event)) press("down", event);
             }}
-            onPointerMove={(event) => event.currentTarget.hasPointerCapture(event.pointerId) && press("move", event)}
-            onPointerUp={(event) => event.currentTarget.hasPointerCapture(event.pointerId) && press("up", event)}
-            onPointerCancel={(event) => press("up", event)}
+            onPointerMove={(event) => two.move(event) || (event.currentTarget.hasPointerCapture(event.pointerId) && press("move", event))}
+            onPointerUp={(event) => two.up(event) || (event.currentTarget.hasPointerCapture(event.pointerId) && press("up", event))}
+            onPointerCancel={(event) => two.up(event) || press("up", event)}
             onKeyDown={point.pointing ? undefined : key}
           />
           {point.overlay}
+          {two.rings}
         </div>
       }
       on={{
@@ -461,7 +464,9 @@ export function DeviceView({ owner, id, place = "tab", active = true, onExpand }
             if (each.control === "screenshot" || (each.control === "record" && !each.value)) saved(reply);
             // Rust's word, so every view of the device shows it, however many come and go.
             if (each.control === "record") list();
+            if (each.control === "set" && !String(reply.text).startsWith("Done")) showToast(String(reply.text));
           }),
+        conditions: () => new Promise((then) => control({ control: "conditions" }, (reply) => then(reply.names ?? []))),
         flags: (next: Partial<Flags>) => setFlags((was) => ({ ...was, ...next })),
         addMedia: () =>
           void window.brigadier?.pickFile(W.addMedia).then((path) => path && control({ control: "addMedia", path }, () => showToast(W.added, { tone: "success" }))),

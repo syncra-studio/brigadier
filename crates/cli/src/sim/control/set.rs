@@ -14,7 +14,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 /// Each platform's names (help.txt lists them).
-const ANDROID: [&str; 14] = [
+pub(super) const ANDROID: [&str; 14] = [
     "location",
     "route",
     "biometric",
@@ -32,12 +32,11 @@ const ANDROID: [&str; 14] = [
 ];
 /// By device, the number its last call came from: a hangup names it.
 static CALLED: Mutex<Option<HashMap<String, String>>> = Mutex::new(None);
-const IOS: [&str; 8] = [
+pub(super) const IOS: [&str; 7] = [
     "location",
     "route",
     "biometric",
     "text-size",
-    "battery",
     "memory",
     "contrast",
     "reduce-motion",
@@ -70,7 +69,7 @@ pub(in crate::sim) fn set(
     }
     match &d.serial {
         Some(s) if d.android() => droid(data, here, d, s, what, value),
-        _ => Err(format!("Not sent: set {what} isn't built on iOS yet.")),
+        _ => super::ios::set(data, here, d, what, value),
     }
 }
 

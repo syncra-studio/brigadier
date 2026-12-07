@@ -53,6 +53,8 @@ export type SimInput =
   | { key: { key: string; mods: ("shift" | "ctrl" | "alt" | "meta")[] } }
   /** A button by name (home, back, rotate); a body's (the device frame) down at the press and up at the lift, by HID usage on iOS. */
   | { button: { name: string; page?: number; usage?: number; phase?: "down" | "up" } }
+  /** The owner's two fingers (Option-drag), 0–1 of the screen as `press`; a finger down takes the device over as a touch does. */
+  | { touches: { id: number; x: number; y: number; down: boolean }[] }
   | { paused: false }
   /** The decoder missed a key frame or lost its place: the next frame is one. */
   | { keyframe: true }
@@ -77,7 +79,11 @@ export type Control =
   | { control: "record"; value: boolean }
   | { control: "shutdown" }
   /** A device condition, as `brigadier sim set <what> <value…>` (crates/cli/src/sim/help.txt has the names): answers `{text}`, what the device reads after it. */
-  | { control: "set"; what: string; value: string[] };
+  | { control: "set"; what: string; value: string[] }
+  /** The `set` names this device has (the menus' Conditions): answers `{names}`. */
+  | { control: "conditions" };
+/** The device's buttons the Device menu presses, as `brigadier sim key` names them. */
+export type DeviceButton = "home" | "back" | "rotate" | "lock" | "volume-up" | "volume-down" | "shake" | "switcher" | "action" | "siri";
 /** What `sim_devices` lists: S.4's device, booted or not, the session holding it. */
 export type Listed = Device & { booted: boolean; holder: string | null; /** While it boots (a booting device can already read as booted): for how long, and whether in a first boot's setup. */ booting?: { seconds: number; setup: boolean } | null; /** When its recording under way started, in ms since 1970. */ recording?: number | null };
 
@@ -183,6 +189,52 @@ export const DEVICE_WORDS = {
   status941: "9:41",
   statusFull: "9:41, full signal and battery",
   openApp: "App",
+  // The Device menu's Buttons and Conditions, each `brigadier sim key` or `sim set` behind it.
+  buttons: "Buttons",
+  lock: "Lock",
+  volumeUp: "Volume up",
+  volumeDown: "Volume down",
+  shake: "Shake",
+  switcher: "App switcher",
+  actionButton: "Action button",
+  siri: "Siri",
+  conditions: "Conditions",
+  biometrics: "Biometrics",
+  enrolled: "Enrolled",
+  matching: "Matching",
+  nonMatching: "Non-matching",
+  location: "Location",
+  places: [
+    { name: "Cupertino", at: "37.3349,-122.0090" },
+    { name: "London", at: "51.5074,-0.1278" },
+    { name: "Tokyo", at: "35.6762,139.6503" },
+    { name: "Sydney", at: "-33.8688,151.2093" },
+  ],
+  clearLocation: "Clear",
+  scenarios: ["City Run", "City Bicycle Ride", "Freeway Drive", "Apple"],
+  routeFile: "Route from a GPX or KML file…",
+  stopRoute: "Stop route",
+  memoryWarning: "Memory warning",
+  contrast: "Increase contrast",
+  textSize: "Text size",
+  textSizes: [0.85, 1, 1.15, 1.3, 1.5, 2],
+  percent: (scale: number) => `${Math.round(scale * 100)}%`,
+  reduceMotion: "Reduce motion",
+  battery: "Battery",
+  levels: [100, 50, 20, 5],
+  charging: "Charging",
+  signal: "Signal",
+  bars: (n: number) => (n === 1 ? "1 bar" : `${n} bars`),
+  mobileData: "Mobile data",
+  wifi: "Wi-Fi",
+  airplane: "Airplane mode",
+  incomingCall: "Incoming call",
+  caller: "5550100",
+  hangUp: "Hang up",
+  sms: "Incoming SMS",
+  smsText: "Hello from Brigadier",
+  posture: "Posture",
+  postures: { closed: "Closed", half: "Half open", open: "Open" },
   zoomIn: "Zoom in",
   zoomOut: "Zoom out",
   zoomFit: "Zoom to fit",

@@ -19,7 +19,7 @@ import { DeviceMenu, EditMenu, KEYS, type KeyName, MAC, OpenIn, Picker, SHOWN, V
 import { useDensity } from "./picture";
 import type { Where } from "./views";
 import { pressOf, strokeOf } from "../shortcuts";
-import { DEVICE_WORDS as W, type Control, type Device, type DeviceState, type LogLine, type Platform, percent } from "../../../shared/device";
+import { DEVICE_WORDS as W, type Control, type Device, type DeviceButton, type DeviceState, type LogLine, type Platform, percent } from "../../../shared/device";
 
 /** Where a device view sits (simulator.md "Several device views at once"): a main-area tab (D56), the Devices panel (D64), a picture in picture or a window of its own (D57). */
 export type Place = "tab" | "panel" | "pip" | "window";
@@ -36,13 +36,15 @@ export type DeviceActions = {
   add?: (platform: Platform) => void;
   shutDown?: () => void;
   app?: (id: string) => void;
-  button?: (name: "home" | "back" | "rotate") => void;
+  button?: (name: DeviceButton) => void;
   /** A button on the device's body, down at the press and up at the lift. */
   bodyButton?: (button: BodyButton, phase: "down" | "up") => void;
   /** An Edit chord, as the device's own keyboard would send it. */
   chord?: (key: string, mods: Mod[]) => void;
   paste?: () => void;
   control?: (control: Control) => void;
+  /** The `sim set` names this device has, for the Device menu's Conditions. */
+  conditions?: () => Promise<string[]>;
   flags?: (next: Partial<Flags>) => void;
   addMedia?: () => void;
   getClipboard?: () => void;

@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useState, type ComponentProps } from "react";
+import { createContext, useContext, useEffect, useState, type ComponentProps, type ReactNode } from "react";
 
 import { DropdownMenu as Menu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuShortcut, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from "../components/menu";
 import { TooltipIconButton } from "../components/icon-button";
@@ -7,7 +7,7 @@ import { PictureInPicture, TabPlace } from "../icons/note";
 import { Undo } from "../icons/thread";
 import { cx } from "../components/cx";
 import { pressOf } from "../shortcuts";
-import { DEVICE_WORDS as W, type Control, type Device } from "../../../shared/device";
+import { DEVICE_WORDS as W, type Control, type Device, type DeviceButton } from "../../../shared/device";
 import type { DeviceActions, Flags, Place } from "./tab";
 import type { Where } from "./views";
 
@@ -219,10 +219,137 @@ export function EditMenu({ ios, flags, on, run }: MenuProps) {
   );
 }
 
+/** The device's own buttons, each `brigadier sim key`'s name; Home and Rotate are on the pill. */
+function Buttons({ ios, on }: { ios: boolean; on: DeviceActions }) {
+  const press = (title: string, name: DeviceButton) => item(title, () => on.button?.(name));
+  return (
+    <DropdownMenuSub>
+      <DropdownMenuSubTrigger>{W.buttons}</DropdownMenuSubTrigger>
+      <DropdownMenuSubContent className={cx("min-w-48", SURFACE)}>
+        {press(W.lock, "lock")}
+        {press(W.volumeUp, "volume-up")}
+        {press(W.volumeDown, "volume-down")}
+        {ios && press(W.actionButton, "action")}
+        {ios && press(W.siri, "siri")}
+        {!ios && press(W.back, "back")}
+        {press(W.switcher, "switcher")}
+        {press(W.shake, "shake")}
+      </DropdownMenuSubContent>
+    </DropdownMenuSub>
+  );
+}
+
+/** The Conditions' toggles and battery as last set here, kept by the menu's trigger: the rows go as it closes. */
+type Ticks = { ticks: Record<string, boolean>; battery: { level: number; charging: boolean } };
+const FRESH: Ticks = { ticks: { data: true, wifi: true }, battery: { level: 100, charging: false } };
+
+/**
+ * A row per `brigadier sim set` name the device has (Rust's list: a platform's own, posture on a foldable), each
+ * calling the same set. A toggle's tick is this menu's: it starts as a fresh device is, and the answer says the truth.
+ */
+function Conditions({ ios, names, on, kept, keep }: { ios: boolean; names: string[]; on: DeviceActions; kept: Ticks; keep: (next: Ticks) => void }) {
+  const { ticks, battery } = kept;
+  const setTicks = (next: (was: Ticks["ticks"]) => Ticks["ticks"]) => keep({ ...kept, ticks: next(ticks) });
+  const setBattery = (next: Ticks["battery"]) => keep({ ...kept, battery: next });
+  const set = (what: string, ...value: string[]) => on.control?.({ control: "set", what, value });
+  const sub = (title: string, rows: ReactNode) => (
+    <DropdownMenuSub>
+      <DropdownMenuSubTrigger>{title}</DropdownMenuSubTrigger>
+      <DropdownMenuSubContent className={cx("min-w-48", SURFACE)}>{rows}</DropdownMenuSubContent>
+    </DropdownMenuSub>
+  );
+  const tick = (title: string, what: string, words = (on: boolean) => [on ? "on" : "off"]) => (
+    <DropdownMenuCheckboxItem checked={ticks[what] ?? false} onCheckedChange={(on) => (setTicks((was) => ({ ...was, [what]: on })), set(what, ...words(on)))}>
+      {title}
+    </DropdownMenuCheckboxItem>
+  );
+  const charge = (next: Partial<typeof battery>) => {
+    const now = { ...battery, ...next };
+    setBattery(now);
+    set("battery", String(now.level), now.charging ? "charging" : "unplugged");
+  };
+  const has = (name: string) => names.includes(name);
+  const route = () => void window.brigadier?.pickFile(W.routeFile).then((path) => path && set("route", path));
+  return (
+    <>
+      {has("biometric") &&
+        sub(
+          W.biometrics,
+          <>
+            {ios && tick(W.enrolled, "biometric", (on) => ["enrolled", on ? "on" : "off"])}
+            {item(W.matching, () => set("biometric", "match"))}
+            {item(W.nonMatching, () => set("biometric", "nomatch"))}
+          </>,
+        )}
+      {has("location") &&
+        sub(
+          W.location,
+          <>
+            {W.places.map((place) => (
+              <DropdownMenuItem key={place.name} onClick={() => set("location", place.at)}>
+                {place.name}
+              </DropdownMenuItem>
+            ))}
+            {ios && item(W.clearLocation, () => set("location", "clear"))}
+            <DropdownMenuSeparator />
+            {ios &&
+              W.scenarios.map((name) => (
+                <DropdownMenuItem key={name} onClick={() => set("route", name)}>
+                  {name}
+                </DropdownMenuItem>
+              ))}
+            {!ios && item(W.routeFile, route)}
+            {item(W.stopRoute, () => set("route", "stop"))}
+          </>,
+        )}
+      {has("battery") &&
+        sub(
+          W.battery,
+          <>
+            <DropdownMenuRadioGroup value={String(battery.level)} onValueChange={(level: string) => charge({ level: Number(level) })}>
+              {W.levels.map((level) => (
+                <DropdownMenuRadioItem key={level} value={String(level)}>
+                  {`${level}%`}
+                </DropdownMenuRadioItem>
+              ))}
+            </DropdownMenuRadioGroup>
+            <DropdownMenuSeparator />
+            <DropdownMenuCheckboxItem checked={battery.charging} onCheckedChange={(charging) => charge({ charging })}>
+              {W.charging}
+            </DropdownMenuCheckboxItem>
+          </>,
+        )}
+      {has("signal") && sub(W.signal, [4, 3, 2, 1, 0].map((n) => <DropdownMenuItem key={n} onClick={() => set("signal", String(n))}>{W.bars(n)}</DropdownMenuItem>))}
+      {has("data") && tick(W.mobileData, "data")}
+      {has("wifi") && tick(W.wifi, "wifi")}
+      {has("airplane") && tick(W.airplane, "airplane")}
+      {has("call") && item(W.incomingCall, () => set("call", W.caller))}
+      {has("call") && item(W.hangUp, () => set("call", "hangup"))}
+      {has("sms") && item(W.sms, () => set("sms", W.caller, W.smsText))}
+      {has("posture") &&
+        sub(
+          W.posture,
+          (["closed", "half", "open"] as const).map((each) => (
+            <DropdownMenuItem key={each} onClick={() => set("posture", each)}>
+              {W.postures[each]}
+            </DropdownMenuItem>
+          )),
+        )}
+      {has("memory") && item(W.memoryWarning, () => set("memory", "warning"))}
+      {has("contrast") && tick(W.contrast, "contrast")}
+      {has("reduce-motion") && tick(W.reduceMotion, "reduce-motion")}
+      {has("text-size") && sub(W.textSize, W.textSizes.map((scale) => <DropdownMenuItem key={scale} onClick={() => set("text-size", String(scale))}>{W.percent(scale)}</DropdownMenuItem>))}
+    </>
+  );
+}
+
 export function DeviceMenu({ ios, flags, apps, app, on, run }: MenuProps & { apps: { id: string; name: string }[]; app?: string }) {
   const control = (each: Control) => on.control?.(each);
+  // Asked each time the menu opens: the card can show another device since.
+  const [names, setNames] = useState<string[]>([]);
+  const [kept, keep] = useState(FRESH);
   return (
-    <DropdownMenu>
+    <DropdownMenu onOpenChange={(open) => void (open && on.conditions?.().then(setNames))}>
       <DropdownMenuTrigger className={MENU_TRIGGER}>{W.deviceMenu}</DropdownMenuTrigger>
       <DropdownMenuContent align="start" collisionAvoidance={KEEP} className={cx("min-w-60", SURFACE)}>
         <DropdownMenuSub>
@@ -284,6 +411,10 @@ export function DeviceMenu({ ios, flags, apps, app, on, run }: MenuProps & { app
             </DropdownMenuSubContent>
           </DropdownMenuSub>
         )}
+        <DropdownMenuSeparator />
+        <Buttons ios={ios} on={on} />
+        {names.length > 0 && <DropdownMenuLabel>{W.conditions}</DropdownMenuLabel>}
+        <Conditions ios={ios} names={names} on={on} kept={kept} keep={keep} />
       </DropdownMenuContent>
     </DropdownMenu>
   );

@@ -5,6 +5,7 @@
 
 use super::create::Booting;
 pub use super::create::create;
+mod ios;
 mod reads;
 mod route;
 mod set;
@@ -93,6 +94,7 @@ pub fn control(data: &Path, req: &Value) -> Value {
     args.extend(words.iter().map(String::as_str));
     let done = match &d.serial {
         _ if what == "set" => set(data, &|| true, &d, &args).map(|text| json!({"text": text})),
+        _ if what == "conditions" => Ok(json!({"names": conditions(&d)})),
         Some(serial) if d.android() => droid(data, serial, &d, what, req),
         _ => ios(data, &d, what, req),
     };
@@ -106,6 +108,22 @@ pub fn control(data: &Path, req: &Value) -> Value {
         }
         Err(e) => json!({"ok": false, "error": e}),
     }
+}
+
+/// The menus' Conditions: the `set` names this device has, posture only where its AVD has a hinge.
+fn conditions(d: &simctl::Device) -> Vec<&'static str> {
+    if !d.android() {
+        return set::IOS.to_vec();
+    }
+    let config = android::avd_home().and_then(|home| {
+        let registered = std::fs::read_to_string(home.join(format!("{}.ini", d.udid)));
+        let dir = android::avd_dir(&home, &d.udid, &registered.unwrap_or_default());
+        std::fs::read_to_string(dir.join("config.ini")).ok()
+    });
+    let folds = config.and_then(|c| android::ini(&c, "hw.sensor.hinge")) == Some("yes".into());
+    (set::ANDROID.into_iter())
+        .filter(|n| *n != "posture" || folds)
+        .collect()
 }
 
 /// A new file on the Desktop: "<device> <date time>[ <n>].<ext>".

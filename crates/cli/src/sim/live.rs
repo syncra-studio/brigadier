@@ -308,7 +308,10 @@ pub fn input(conn: u64, req: &Value) -> Value {
     }
     // The owner's first touch, key or button while an agent holds the device is the take-over.
     let (b, key) = (&req["button"], req.get("key").is_some());
-    let owners = req["press"]["phase"] == "down" || key || (b.is_object() && b["phase"] != "up");
+    // Two fingers (Option-drag) as one: a finger down is the take-over.
+    let two = (req["touches"].as_array().into_iter().flatten()).any(|p| p["down"] == true);
+    let owners =
+        req["press"]["phase"] == "down" || key || two || (b.is_object() && b["phase"] != "up");
     if owners && holder::holder(&udid).is_some() {
         pause(&udid);
     }
@@ -339,6 +342,9 @@ pub fn input(conn: u64, req: &Value) -> Value {
         call["op"] = "key".into();
         call["key"] = k["key"].clone();
         call["mods"] = k["mods"].clone();
+    } else if let Some(t) = req.get("touches") {
+        call["op"] = "touches".into();
+        call["points"] = t.clone();
     } else if req["keyframe"] == true {
         // A decoder that missed the stream's first key frame, or lost its place, asks for another.
         // A PNG stream's last frame is whole: this view alone gets it again.
