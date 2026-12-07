@@ -1,6 +1,9 @@
 /** The latest turn's: still (it grows into the space), watching the work, following the work, following. */
 export type Mode = "still" | "watch" | "workFollow" | "follow";
-type Left = { distance: number; mode: Mode; stick: boolean };
+/** `row`: the row at the view's top when left up from the end, and `at`, its top's place in the view. */
+export type Left = { distance: number; mode: Mode; stick: boolean; row?: string; at?: number };
+
+import { slid } from "./slide";
 
 /** This window's sessionStorage item: the browser process keeps it, so it outlives the page. */
 const KEPT = "thread-left";
@@ -39,6 +42,27 @@ export function keepLeft(key: string, where: Left): void {
     writing = undefined;
     store(KEPT, Object.fromEntries(left));
   }, WRITE_MS);
+}
+
+/** The row at `el`'s top, the first whose bottom is in view, and its top's place in the view. */
+export function topRow(el: HTMLElement): { row: string; at: number } | null {
+  const top = el.getBoundingClientRect().top + slid(el);
+  for (const row of el.querySelectorAll<HTMLElement>("[data-item]")) {
+    const box = row.getBoundingClientRect();
+    if (box.bottom > top) return { row: row.getAttribute("data-item")!, at: Math.round(box.top - top) };
+  }
+  return null;
+}
+
+/**
+ * Row `row`, at `offset` in the list, put back `at` from the view's top, so rows that came or changed under it don't
+ * move it: whether it's there, drawn with its rows above measured, or as far as the list goes.
+ */
+export function toRow(el: HTMLElement, row: string, at: number, offset: number): boolean {
+  const top = Math.max(0, Math.round(offset - at));
+  if (el.scrollTop !== top) el.scrollTop = top;
+  const drawn = el.querySelector(`[data-item="${CSS.escape(row)}"]`);
+  return drawn !== null && (Math.abs(drawn.getBoundingClientRect().top - el.getBoundingClientRect().top - at) <= 1 || el.scrollTop !== top || top === 0);
 }
 
 /** A session's row heights as last drawn, by row id. */
