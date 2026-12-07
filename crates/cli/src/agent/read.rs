@@ -220,6 +220,7 @@ fn raw(data: &Path, me: &str, id: &str, at: &str) -> Value {
             "text" => s("text").to_string(),
             "failed" => s("message").to_string(),
             _ if item["event"] == "summary" => s("text").to_string(),
+            "compact_summary" => s("text").to_string(),
             _ if let Some(d) = core::archive::decision(item) => d,
             _ if let Some(e) = core::archive::noted(item, at) => e.text,
             // Only the kinds a read shows: no other record leaves its log, as a launch's argv may

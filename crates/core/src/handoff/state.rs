@@ -8,11 +8,16 @@ use super::text::{clock, fill, git, head};
 use super::{Past, WORK, pointers};
 use crate::{Spec, fold::Fold};
 use serde_json::Value;
+use std::path::Path;
 
 /// The most background jobs listed one by one; the rest are counted.
 const JOBS: usize = 5;
 /// The most files of the user's newest words listed; the rest are counted.
 const FILES: usize = 20;
+/// The most other repos listed, and folders looked at for them (proposed): each costs git calls.
+const REPOS: usize = 6;
+const FOLDERS: usize = 64;
+const WORKERS: usize = 8;
 
 /// A result not yet given to the lead, whatever its log holds.
 const UNSENT: [&str; 6] = ["written", "held", "quiet", "sent", "uncertain", "dropped"];
@@ -83,13 +88,31 @@ pub(super) fn newest(spec: &Spec, p: &Past) -> Option<Newest> {
     }
 }
 
+/// The turn that took the user's newest words (`at`) and was done: its last reply's reference.
+fn answered<'a>(p: &'a Past, at: &str) -> Option<&'a String> {
+    let done = (p.turns.iter()).find(|t| t.end == "done" && t.took.iter().any(|t| t == at));
+    done.and_then(|t| t.texts.last())
+}
+
+/// Where "since then" counts from: the end of the turn that answered the user's newest words,
+/// as `Next` says, or those words themselves; its reference and time.
+pub(super) fn since(spec: &Spec, p: &Past) -> Option<(String, u64)> {
+    let (at, ts, ..) = newest(spec, p)?;
+    let Some(end) = answered(p, &at) else {
+        return Some((at, ts));
+    };
+    let ts = (p.entries.iter())
+        .find(|e| e.at == *end)
+        .map_or(ts, |e| e.ts);
+    Some((end.clone(), ts))
+}
+
 /// `## Next` opens with the user's newest words, their files to open first [D19], then the old
 /// to-do list to bring up to date, with the workers it names that have finished since [D61].
 pub(super) fn next(spec: &Spec, f: &Fold, p: &Past) -> String {
     let mut out = newest(spec, p).map_or(String::new(), |(at, _, words, message, named)| {
         // A turn that took them and was done answered them: no step starts from them again.
-        let done = (p.turns.iter()).find(|t| t.end == "done" && t.took.contains(&at));
-        if let Some(last) = done.and_then(|t| t.texts.last()) {
+        if let Some(last) = answered(p, &at) {
             let id = &spec.id;
             return format!("Your {id}#{last} answered the user's newest words, {words}. Don't answer them again.\n");
         }
@@ -108,19 +131,25 @@ pub(super) fn next(spec: &Spec, f: &Fold, p: &Past) -> String {
     if open.is_empty() {
         return out;
     }
-    // Finished: back with a result that isn't a question or a hold; one in review isn't done.
+    // Ended: back with a result that isn't a question or a hold, said as it ended; one in review
+    // isn't done.
     let results = open::results(&spec.dir);
-    let finished = |w: &str| open::newest(&results, w).is_some_and(|(_, r)| r["how"] != "asks");
+    let ended = |w: &str| {
+        let r = open::newest(&results, w)
+            .map(|(_, r)| r)
+            .filter(|r| r["how"] != "asks");
+        r.map(|r| format!("{w} ({})", open::ended(&spec.dir.with_file_name(w), r)))
+    };
     let done: Vec<String> = (open::workers(&spec.dir, &p.entries).into_iter())
         .filter(|(w, ..)| open.iter().any(|t| t.contains(w.as_str())))
-        .filter(|(w, _, s)| matches!(s, Standing::Back) && finished(w))
-        .map(|(w, ..)| w)
+        .filter(|(_, _, s)| matches!(s, Standing::Back))
+        .filter_map(|(w, ..)| ended(&w))
         .collect();
     let done = match done.as_slice() {
         [] => String::new(),
-        [w] => format!(", and {w}, which it names, has finished"),
+        [w] => format!(", and {w}, which it names, has ended"),
         [rest @ .., last] => format!(
-            ", and {} and {last}, which it names, have finished",
+            ", and {} and {last}, which it names, have ended",
             rest.join(", ")
         ),
     };
@@ -146,7 +175,7 @@ pub(super) struct Row {
 
 /// The session's own workers, oldest first, and how many reviews reported to their workers.
 pub(super) fn rows(spec: &Spec, f: &Fold, p: &Past) -> (Vec<Row>, usize) {
-    let since = newest(spec, p).map(|n| n.1);
+    let since = since(spec, p).map(|n| n.1);
     let (records, results) = (open::records(&spec.dir), open::results(&spec.dir));
     let record = |wid: &str| {
         records
@@ -218,13 +247,17 @@ pub(super) fn rows(spec: &Spec, f: &Fold, p: &Past) -> (Vec<Row>, usize) {
                         .ok()?;
                     Some(at.as_millis() as u64)
                 });
+                // How it ended, not only that it did (issue 3).
+                let how = res.map_or("finished", |x| {
+                    open::ended(&spec.dir.with_file_name(wid), x)
+                });
                 match (logged.or(took), res) {
                     (Some(ts), _) => {
                         before = since.is_none_or(|n| ts < n);
-                        format!("finished, result delivered to you at {}", clock(ts, p.end))
+                        format!("{how}, result delivered to you at {}", clock(ts, p.end))
                     }
                     (None, Some(x)) => format!(
-                        "finished at {}; result {}, not delivered to you (`brigadier read {wid}`)",
+                        "{how} at {}; result {}, not delivered to you (`brigadier read {wid}`)",
                         at(Some(x), "end"),
                         if matches!(state, "uncertain" | "dropped") {
                             state
@@ -360,5 +393,103 @@ pub(super) fn work(spec: &Spec, p: &Past, was: Option<&str>) -> (String, String)
             touched.join(", ")
         );
     }
+    work += &others(spec, p, was);
     (work, branch)
+}
+
+/// The paths a step names: the files it changed, and each absolute or home path in its input,
+/// as a command's `cd` or `git -C` gives one.
+fn named(e: &crate::archive::Entry) -> Vec<String> {
+    let home = std::env::var("HOME").unwrap_or_default();
+    let words = (e.from == "tool")
+        .then(|| e.text.split_whitespace())
+        .into_iter()
+        .flatten();
+    let words = words.map(|w| w.trim_matches(|c: char| "'\"`;&|()<>,".contains(c)));
+    let words = words.filter_map(|w| match w.strip_prefix("~/") {
+        Some(rest) if !home.is_empty() => Some(format!("{home}/{rest}")),
+        _ => w.starts_with('/').then(|| w.to_string()),
+    });
+    e.files.iter().cloned().chain(words).collect()
+}
+
+/// Other repos the session worked in (issue 7): the roots of the files its steps named outside
+/// its folder, and the folders its workers run in outside their own worktree, each with its
+/// branch and what isn't committed or pushed. Checkouts of the session's own repo are not others.
+fn others(spec: &Spec, p: &Past, was: Option<&str>) -> String {
+    let common = |dir: &str| {
+        git(
+            dir,
+            &["rev-parse", "--path-format=absolute", "--git-common-dir"],
+        )
+    };
+    let mine = common(&spec.cwd);
+    let inside = |f: &str, base: &str| Path::new(f).starts_with(base);
+    let mut folders: Vec<String> = vec![];
+    let mut add = |dir: &Path| {
+        // The nearest folder still on disk.
+        let dir = dir
+            .ancestors()
+            .find(|d| d.is_dir())
+            .map(|d| d.display().to_string());
+        if let Some(d) = dir.filter(|d| !folders.contains(d) && folders.len() < FOLDERS) {
+            folders.push(d);
+        }
+    };
+    // Sessions' own worktrees are their workers', each on its own line already.
+    let sessions = spec
+        .dir
+        .parent()
+        .map_or(String::new(), |d| d.display().to_string());
+    let elsewhere = |f: &str, cwd: &str| {
+        f.starts_with('/') && !inside(f, cwd) && (sessions.is_empty() || !inside(f, &sessions))
+    };
+    let mut files: Vec<String> = (p.entries.iter().rev().flat_map(named))
+        .filter(|f| elsewhere(f, &spec.cwd) && was.is_none_or(|w| !inside(f, w)))
+        .collect();
+    // The newest workers' folders and the files their steps named outside them: reading each
+    // one's record costs, so only the newest few (proposed).
+    let mut records = open::records(&spec.dir);
+    records.reverse();
+    for r in records.iter().take(WORKERS) {
+        let dir = spec.dir.with_file_name(r["wid"].as_str().unwrap_or(""));
+        let link = std::fs::read(dir.join("session.json")).ok();
+        let link: Value = link
+            .and_then(|b| serde_json::from_slice(&b).ok())
+            .unwrap_or_default();
+        let cwd = link["cwd"].as_str().unwrap_or("");
+        if !cwd.is_empty() && elsewhere(cwd, &dir.display().to_string()) {
+            add(Path::new(cwd));
+        }
+        let _ = crate::archive::each(&dir, |item, at| {
+            let theirs = crate::archive::entry(item, at).map_or(vec![], |e| named(&e));
+            files.extend(theirs.into_iter().filter(|f| elsewhere(f, cwd)));
+        });
+    }
+    for f in &files {
+        add(Path::new(f));
+    }
+    let mut roots: Vec<String> = vec![];
+    for dir in &folders {
+        let root = git(dir, &["rev-parse", "--show-toplevel"]);
+        if !root.is_empty() && !roots.contains(&root) && (mine.is_empty() || common(&root) != mine)
+        {
+            roots.push(root);
+        }
+    }
+    // Only one with work left: nothing to say of a repo only read.
+    let lines = roots.iter().filter_map(|root| {
+        let dirty = git(root, &["status", "--porcelain"]).lines().count();
+        let ahead = git(root, &["rev-list", "--count", "HEAD", "--not", "--remotes"]);
+        let branch = git(root, &["rev-parse", "--abbrev-ref", "HEAD"]);
+        (dirty > 0 || ahead.parse().unwrap_or(0) > 0)
+            .then(|| format!("- {root}: branch {branch}, {dirty} uncommitted, {ahead} unpushed\n"))
+    });
+    let lines: String = lines.take(REPOS).collect();
+    match lines.is_empty() {
+        true => lines,
+        false => format!(
+            "Other repos you or your workers worked in, with work not committed or pushed:\n{lines}"
+        ),
+    }
 }

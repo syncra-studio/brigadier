@@ -72,7 +72,17 @@ pub fn server(v: &Value) -> Option<Vec<Event>> {
         }
         "brigadier.commands" => vec![Event::Commands(d.as_array().cloned().unwrap_or_default())],
         "session.compaction.started" => vec![Event::Compaction("running")],
-        "session.compaction.ended" => vec![Event::Compaction("done")],
+        // Its summary comes whole with its end.
+        "session.compaction.ended" => {
+            let text = Some(id("text")).filter(|t| !t.is_empty());
+            [
+                Some(Event::Compaction("done")),
+                text.map(Event::CompactSummary),
+            ]
+            .into_iter()
+            .flatten()
+            .collect()
+        }
         "session.compaction.failed" => vec![Event::Compaction("failed")],
         // A command's output file: the server is this session's alone, so its shells are too.
         "shell.created" => vec![Event::External(s(d, &["info", "file"]).into())],
