@@ -285,7 +285,9 @@ pub(super) fn after(
 
 /// `--expect`'s proof: `t` on an element that didn't say it before, nor stood in its place saying
 /// it. Words already there prove nothing, nor a countdown relabelled in place ("Ready 90", "Ready 92").
+/// Another app in front is all new, wherever its words are.
 fn fresh(before: Option<&Screen>, s: &Screen, t: &str) -> bool {
+    let before = before.filter(|b| b.app == s.app);
     (s.items.iter()).any(|(n, e)| {
         e.says(t)
             && before.is_none_or(|b| {
