@@ -122,11 +122,16 @@ fn ios(
             };
             let was = screen()?;
             press()?;
-            let now = changed(screen, &was);
+            let mut now = changed(screen, &was);
+            // Locked from unlocked, it blanks a moment later: waited for, up to 2 s more.
+            if now == "10" && was.starts_with('0') {
+                now = changed(screen, &now);
+            }
             Ok(match (now == was, &was[..1], now.as_str()) {
                 (true, ..) => format!("Sent: pressed lock, but the screen didn't change ({now})."),
-                (_, "0", "10") | (_, _, "11") => {
-                    "Done: pressed lock; the device is locked and its screen off.".into()
+                (_, _, "11") => "Done: pressed lock; the device is locked and its screen off.".into(),
+                (_, "0", "10") => {
+                    "Done: pressed lock; the device is locked, but its display still reads on.".into()
                 }
                 (_, _, "10") => {
                     "Done: pressed lock; the screen is on, at the lock screen (home unlocks it).".into()
