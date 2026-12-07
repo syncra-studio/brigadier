@@ -74,7 +74,9 @@ export type Control =
   | { control: "setClipboard"; text: string }
   | { control: "screenshot" }
   | { control: "record"; value: boolean }
-  | { control: "shutdown" };
+  | { control: "shutdown" }
+  /** A device condition, as `brigadier sim set <what> <value…>` (crates/cli/src/sim/help.txt has the names): answers `{text}`, what the device reads after it. */
+  | { control: "set"; what: string; value: string[] };
 /** What `sim_devices` lists: S.4's device, booted or not, the session holding it. */
 export type Listed = Device & { booted: boolean; holder: string | null; /** While it boots (a booting device can already read as booted): for how long, and whether in a first boot's setup. */ booting?: { seconds: number; setup: boolean } | null; /** When its recording under way started, in ms since 1970. */ recording?: number | null };
 

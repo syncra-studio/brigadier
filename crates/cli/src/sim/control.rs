@@ -5,8 +5,12 @@
 
 use super::create::Booting;
 pub use super::create::create;
+mod reads;
+mod route;
+mod set;
 use super::{android, droid, emulator, helper, lock, simctl, verbs};
 use serde_json::{Value, json};
+pub(super) use set::set;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -39,7 +43,8 @@ fn length(at: SystemTime) -> u64 {
     at.elapsed().map(|d| d.as_secs()).unwrap_or(0)
 }
 
-/// `{"op": "sim_control", "device", "control", "value"?, "path"?, "text"?}`.
+/// `{"op": "sim_control", "device", "control", "value"?, "path"?, "text"?}`; `control: "set"` with
+/// `what` and its `value` words.
 pub fn control(data: &Path, req: &Value) -> Value {
     let id = req["device"].as_str().unwrap_or("");
     let found = verbs::devices().map(|all| all.into_iter().find(|d| d.udid == id));
@@ -74,7 +79,19 @@ pub fn control(data: &Path, req: &Value) -> Value {
         std::thread::sleep(Duration::from_millis(100));
     }
     let _one = (what == "screenshot").then(|| lock(&SHOTS));
+    // Every device condition, the agents' `sim set` too: `what` and its words (set.rs).
+    let words: Vec<String> = match &req["value"] {
+        Value::Array(v) => v
+            .iter()
+            .filter_map(|w| w.as_str().map(String::from))
+            .collect(),
+        Value::String(w) => vec![w.clone()],
+        _ => vec![],
+    };
+    let mut args = vec![req["what"].as_str().unwrap_or("")];
+    args.extend(words.iter().map(String::as_str));
     let done = match &d.serial {
+        _ if what == "set" => set(data, &|| true, &d, &args).map(|text| json!({"text": text})),
         Some(serial) if d.android() => droid(data, serial, &d, what, req),
         _ => ios(data, &d, what, req),
     };

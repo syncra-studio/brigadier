@@ -6,6 +6,7 @@
 
 // Each platform's H.264 encoder, one `Encoder` interface and `wanted()`; PNG when it's off or refuses
 // (D27, D40, D60, D91).
+mod device;
 #[cfg(target_os = "macos")]
 mod h264;
 #[cfg(target_os = "linux")]
@@ -54,12 +55,13 @@ impl tonic::service::Interceptor for Auth {
 type Client = EmulatorControllerClient<InterceptedService<Channel, Auth>>;
 
 /// A `touch` on a screen turned from the panel's frame: the daemon sends it by adb instead (droid.rs).
-const TURNED: &str = "turned";
+pub(crate) const TURNED: &str = "turned";
 
-/// One emulator: its client, its screen in pixels in its natural frame, and the turns Rotate made.
+/// One emulator: its client, its screen in pixels in its natural frame (a foldable's changes with its
+/// posture: device.rs reads it again), and the turns Rotate made.
 struct Emu {
     client: Client,
-    size: (f64, f64),
+    size: Mutex<(f64, f64)>,
     turns: Mutex<u32>,
     input: Mutex<Option<tokio::sync::mpsc::UnboundedSender<pb::InputEvent>>>,
 }
@@ -129,7 +131,7 @@ async fn emu(req: &Value) -> Result<Arc<Emu>, String> {
     );
     let e = Arc::new(Emu {
         client,
-        size,
+        size: Mutex::new(size),
         turns: Mutex::new(0),
         input: Mutex::new(None),
     });
@@ -144,7 +146,8 @@ async fn emu(req: &Value) -> Result<Arc<Emu>, String> {
 async fn stream(e: &Emu, raw: bool, shown: u32) -> Result<tonic::Streaming<pb::Image>, String> {
     // A square box: the emulator fits the screen in it, so turned it's as sharp as upright. Half the
     // screen at most, and no more than the views show (D127).
-    let half = (e.size.0.max(e.size.1) / 2.0) as u32;
+    let size = *lock(&e.size);
+    let half = (size.0.max(size.1) / 2.0) as u32;
     let side = if shown > 0 { shown.min(half) } else { half };
     let format = [ImgFormat::Png, ImgFormat::Rgb888][usize::from(raw)];
     let format = pb::ImageFormat {
@@ -270,20 +273,25 @@ async fn handle(req: &Value) -> Result<Value, String> {
         _ => {}
     }
     let e = emu(req).await?;
+    if device::OPS.contains(&op) || req["name"] == "shake" {
+        return device::op(&e, op, req).await;
+    }
     match op {
         // The screen's own size: the page's physical zoom reads it, as the frames are smaller.
         "watch" => {
             let id = req["watch"].as_str().ok_or("No watch id.")?.into();
             let side = req["side"].as_u64().unwrap_or(0) as u32;
             watch(id, e.clone(), side).await?;
-            return Ok(json!({"w": e.size.0, "h": e.size.1}));
+            let size = *lock(&e.size);
+            return Ok(json!({"w": size.0, "h": size.1}));
         }
         "press" => {
+            let size = *lock(&e.size);
             let at = |k: &str, n: f64| (req[k].as_f64().unwrap_or(0.0).clamp(0.0, 1.0) * n) as i32;
             touch(
                 &e,
-                at("x", e.size.0),
-                at("y", e.size.1),
+                at("x", size.0),
+                at("y", size.1),
                 req["phase"] != "up",
                 true,
             )
@@ -291,22 +299,7 @@ async fn handle(req: &Value) -> Result<Value, String> {
         }
         // An agent's tap or swipe, in pixels of the screen as it read (`screen`).
         "touch" => {
-            let (w, h) = (
-                req["screen"][0].as_f64().unwrap_or(e.size.0),
-                req["screen"][1].as_f64().unwrap_or(e.size.1),
-            );
-            // The emulator's touches are in the panel's unturned frame; a turned screen goes by adb.
-            if (w > h) != (e.size.0 > e.size.1) {
-                return Err(TURNED.into());
-            }
-            let points: Vec<(i32, i32)> = (req["points"].as_array().into_iter().flatten())
-                .map(|p| {
-                    let v = |i: usize, n: f64, of: f64| {
-                        (p[i].as_f64().unwrap_or(0.0) * n / of).clamp(0.0, n) as i32
-                    };
-                    (v(0, e.size.0, w), v(1, e.size.1, h))
-                })
-                .collect();
+            let points = device::pixels(&e, req, &req["points"])?;
             let (Some(first), Some(last)) = (points.first(), points.last()) else {
                 return Err("No points.".into());
             };

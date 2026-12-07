@@ -20,7 +20,7 @@ brigadier: your tools for your own session and workers, the other sessions in Br
   brigadier mcp list|tools|call  the user's MCP servers and account connectors: list them, their tools, call one
   brigadier browser …         Brigadier's browser, one tab of yours: open pages in it, snapshot, click and type, close it when done
   brigadier computer …        the user's Mac apps, in the background, when files, shell and CLIs can't
-  brigadier sim …             iOS Simulators and Android emulators: boot, install, launch, open pre-approved iOS deep links, tap by refs or words, filter snapshots, answer alerts, run checked steps settled on the screen's frames with read-back proof, read logs
+  brigadier sim …             iOS Simulators and Android emulators: boot, install, launch, open pre-approved iOS deep links, tap by refs or words, filter snapshots, answer alerts, press the device's buttons, pinch and twist, set its conditions (location, routes, battery, network, calls, sensors, posture…), run checked steps settled on the screen's frames with read-back proof, read logs
   brigadier mockup "<what>" --title "<name>" [--count N]   before a big UI change, never a small fix: offer the user a mockup first
   brigadier overnight …       the user's Overnight, only once they turned it on: ready, decided, proven, left, report
   brigadier repo <name>       in a chat on a folder of repos: your own copy of a repo, before your first edit there

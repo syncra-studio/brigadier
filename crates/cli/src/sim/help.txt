@@ -10,12 +10,19 @@ brigadier sim: iOS Simulators (on a Mac) and Android emulators, for building and
   brigadier sim alert <accept|dismiss>         answer a system popup; unknown or ambiguous choices are refused
   brigadier sim tap <ref|x,y|"words"> [--expect "<words>"]   words: the one enabled element saying them
   brigadier sim type [<ref>|"words"] "<text>"   into that field (tapped first), else the focused one
-  brigadier sim key <return|escape|delete|tab|up|down|left|right|home|back|cmd+a…>   (back: Android)
+  brigadier sim key <return|escape|delete|tab|up|down|left|right|cmd+a…>   a key
+  brigadier sim key <home|switcher|lock|volume-up|volume-down|shake>   a button; back on Android, action and siri on iOS
   brigadier sim swipe <up|down|left|right|x1,y1,x2,y2> [--ms 300]   the finger's way: up scrolls down; iOS: --edge bottom|left|right|top starts at that system edge (bottom goes home)
+  brigadier sim pinch <in|out|<scale>> [--at x,y]   ·   twist <degrees> [--at x,y]   two fingers about a point (the centre by default); Done when the content changed
   brigadier sim run '<step>' '<step>' …        1–32 tap, type, key, swipe, open, launch, alert or wait steps; checked one by one, one diff at the end
   brigadier sim screenshot                    only when you need to see it; its file's path comes back
   brigadier sim logs [--app <bundle id|package>] [--errors] [--grep "<words>"] [--last 2m]
   brigadier sim location <lat,lon|clear>   ·   push <bundle id> <payload.json> (iOS)   ·   appearance <light|dark>
+  brigadier sim set <what> <value…>          a device condition, answered with what the device reads after it:
+      both: location <lat,lon>|clear · route <file.gpx|file.kml>|stop (replayed at one point a second) · biometric match|nomatch · text-size <scale> · battery <0-100> [charging|unplugged]
+      Android: signal <0-4> (taken within 15 s) · data on|off · wifi on|off · airplane on|off · call <number>|hangup · sms <from> "<text>" · sensor <name> <x,y,z> · posture closed|half|open (a foldable) · trim-memory <package> running-low|running-critical|hidden
+      iOS: biometric enrolled on|off · memory warning · contrast on|off · reduce-motion on|off
+      Android's biometric is a touch with finger 1 (nomatch: finger 7): enrol a fingerprint in the emulator's Settings › Security first. Network speed and latency can't be set: the emulator ignores them.
 
 Every verb takes --device. Refs last while their element stays where it was; an action on one that left is refused: snapshot again. An action answers what changed. "Done:" means its effect was read back (the element changed state, the text is in the field, a swipe moved the content, a key changed the focused field, keyboard or app, or --expect's words appeared on an element new or changed since before it); "Sent:" means it was sent and not proven: check before you go on. Add --expect "<words>" to a tap that should open a screen. Words in place of a ref are looked up when the action runs, waiting up to 3 s for exactly one enabled element that holds still; several are refused with their refs. The first snapshot of an app takes a few seconds. Android types plain ASCII for now.
 

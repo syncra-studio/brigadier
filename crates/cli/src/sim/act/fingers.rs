@@ -1,0 +1,126 @@
+//! `pinch` and `twist`: two fingers about a point, the centre by default. Done when the content
+//! changed: the helper's picture of the screen from before the fingers differs from the settled
+//! screen's (a touch's passing ripple isn't a change), or an element moved, as swipe's.
+
+use super::{moved, screen};
+use crate::sim::screen::{OWNER, Screen};
+use crate::sim::simctl::Device;
+use crate::sim::verbs::Words;
+use crate::sim::{droid, helper};
+use serde_json::json;
+use std::f64::consts::PI;
+use std::path::Path;
+use std::time::Duration;
+
+pub(super) fn gesture(
+    data: &Path,
+    here: &dyn Fn() -> bool,
+    me: &str,
+    d: &Device,
+    w: &Words,
+    before: Screen,
+) -> Result<String, String> {
+    let (sw, sh) = before.size;
+    let at = match w.get("--at") {
+        Some(p) => p
+            .split_once(',')
+            .and_then(|(x, y)| Some((x.trim().parse().ok()?, y.trim().parse().ok()?)))
+            .ok_or("Not sent: --at takes x,y.")?,
+        None => (sw / 2.0, sh / 2.0),
+    };
+    let arg = w.rest.first().copied().unwrap_or("");
+    // Fingers a third of the shorter side apart at most, never closer than 4% of it.
+    let r = 0.3 * sw.min(sh);
+    let least = 0.04 * sw.min(sh);
+    // Each finger's distance from the point and its angle, at the start and the end.
+    let ((r0, r1), (a0, a1), what) = match w.verb {
+        "pinch" => {
+            let scale = match arg {
+                "in" => 0.5,
+                "out" => 2.0,
+                n => n
+                    .parse::<f64>()
+                    .ok()
+                    .filter(|s| *s > 0.0 && s.is_finite())
+                    .ok_or("Not sent: pinch in|out|<scale> (0.5 halves, 2 doubles) [--at x,y].")?,
+            };
+            let (r0, r1) = if scale >= 1.0 {
+                (r / scale, r)
+            } else {
+                (r, r * scale)
+            };
+            (
+                (r0.max(least), r1.max(least)),
+                (0.0, 0.0),
+                format!("pinched {arg}"),
+            )
+        }
+        _ => {
+            let deg: f64 = arg
+                .trim_end_matches('°')
+                .parse()
+                .map_err(|_| "Not sent: twist <degrees> (positive turns clockwise) [--at x,y].")?;
+            (
+                (r * 0.6, r * 0.6),
+                (0.0, deg * PI / 180.0),
+                format!("twisted {deg}°"),
+            )
+        }
+    };
+    let steps = 16;
+    let path = |half: f64| -> Vec<[f64; 2]> {
+        (0..=steps)
+            .map(|i| {
+                let t = i as f64 / steps as f64;
+                let (rad, ang) = (r0 + (r1 - r0) * t, a0 + (a1 - a0) * t + half);
+                let x = (at.0 + rad * ang.cos()).clamp(0.0, sw - 1.0);
+                let y = (at.1 + rad * ang.sin()).clamp(0.0, sh - 1.0);
+                [x, y]
+            })
+            .collect()
+    };
+    let ms: f64 = w.get("--ms").and_then(|m| m.parse().ok()).unwrap_or(500.0);
+    if crate::sim::live::taken(&d.udid) {
+        return Err("Stopped: the owner took this device over. Wait for them to press Continue, then snapshot again.".into());
+    }
+    let mut req = droid::target(d)?;
+    let picture = |req: &serde_json::Value| {
+        let mut req = req.clone();
+        req["op"] = "picture".into();
+        let got = helper::call(data, here, req, Duration::from_secs(5)).ok()?;
+        got["picture"].as_str().map(String::from)
+    };
+    let was = picture(&req);
+    req["op"] = "fingers".into();
+    req["paths"] = json!([path(0.0), path(PI)]);
+    req["ms"] = ms.into();
+    req["screen"] = json!([sw, sh]);
+    let armed = screen::arm(data, here, d);
+    helper::call(
+        data,
+        here,
+        req.clone(),
+        Duration::from_millis(ms as u64 + 10_000),
+    )?;
+    let now = screen::settled(data, here, me, d, Duration::from_secs(3), armed, None)?;
+    let drawn = was.is_some_and(|was| picture(&req).is_some_and(|p| p != was));
+    let changed = match screen::diff(&before, &now) {
+        // The elements' diff: none moved says nothing of a picture (a map, a canvas).
+        c if w.batch || c.starts_with("Nothing") => String::new(),
+        c => c,
+    };
+    if now.owner {
+        return Ok(format!("Sent: {what}, {OWNER}. {changed}"));
+    }
+    let proof = match () {
+        _ if drawn => Some("the content changed"),
+        _ if moved(&before, &now) => Some("the content moved"),
+        _ => None,
+    };
+    Ok(match proof {
+        Some(p) => format!("Done: {what}; {p}. {changed}"),
+        None => format!(
+            "Sent: {what}, and nothing on the screen changed, so whatever is there may not take two fingers."
+        ),
+    })
+}

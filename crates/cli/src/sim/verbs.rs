@@ -18,27 +18,16 @@ use std::time::Duration;
 mod batch;
 
 /// Flags that take a value.
-const VALUED: [&str; 9] = [
+const VALUED: [&str; 10] = [
     "--device", "--expect", "--last", "--app", "--grep", "--ms", "--for", "--query", "--edge",
+    "--at",
 ];
 /// Verbs that change the device: they hold it, and at Ask they ask once a turn.
-const ACTS: [&str; 15] = [
-    "boot",
-    "shutdown",
-    "install",
-    "launch",
-    "open",
-    "tap",
-    "swipe",
-    "type",
-    "key",
-    "location",
-    "push",
-    "appearance",
-    "button",
-    "run",
-    "alert",
-];
+const ACTS: &str = "boot shutdown install launch open tap swipe pinch twist type key set location push appearance button run alert";
+
+fn acts(verb: &str) -> bool {
+    ACTS.split(' ').any(|a| a == verb)
+}
 
 pub(super) struct Words<'a> {
     pub verb: &'a str,
@@ -104,7 +93,7 @@ pub(super) fn run(
         Err(e) => return refuse(&e),
     };
     let done = verb(data, me, &w, rows, here).map(|text| match helper::unchecked() {
-        Some(note) if ACTS.contains(&w.verb) || w.verb == "snapshot" => format!("{text}\n{note}"),
+        Some(note) if acts(w.verb) || w.verb == "snapshot" => format!("{text}\n{note}"),
         _ => text,
     });
     match done {
@@ -219,14 +208,14 @@ fn verb(
             return Err(owners::refusal(data, p, &d.name));
         }
     }
-    if !ACTS.contains(&w.verb) && !["snapshot", "screenshot", "logs"].contains(&w.verb) {
+    if !acts(w.verb) && !["snapshot", "screenshot", "logs"].contains(&w.verb) {
         return Err(format!("No verb `{}`: brigadier sim --help.", w.verb));
     }
     let d = device(me, w, &all)?;
     let busy = holder::one_at_a_time(&d.udid);
-    let _one = ACTS.contains(&w.verb).then(|| lock(&busy));
+    let _one = acts(w.verb).then(|| lock(&busy));
     owners::check(data, &project, &d.udid)?;
-    if ACTS.contains(&w.verb) {
+    if acts(w.verb) {
         if let Err(other) = holder::take(me, &d.udid) {
             let title = (rows().iter())
                 .find(|r| r["id"] == other.as_str())
@@ -399,7 +388,10 @@ fn on_device(
             w.get("--interactive").is_some(),
             w.get("--query"),
         ),
-        "tap" | "swipe" | "type" | "key" | "button" | "alert" => act::act(data, here, me, d, w),
+        "tap" | "swipe" | "pinch" | "twist" | "type" | "key" | "button" | "alert" => {
+            act::act(data, here, me, d, w)
+        }
+        "set" => super::control::set(data, here, d, &w.rest),
         "screenshot" => {
             let file = act::screenshot_file(data, me)?;
             simctl::run(&["io", u, "screenshot", &file], 30)?;

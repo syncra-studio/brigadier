@@ -6,6 +6,8 @@ use super::simctl::{self, Device};
 use super::verbs::Words;
 use super::{alert, helper};
 mod aim;
+mod buttons;
+mod fingers;
 use aim::{focused, landed, target};
 use serde_json::{Value, json};
 use std::path::Path;
@@ -29,6 +31,9 @@ pub(super) fn act(
         .first()
         .copied()
         .ok_or("Not sent: brigadier sim --help for this verb's words.")?;
+    if ["pinch", "twist"].contains(&w.verb) {
+        return fingers::gesture(data, here, me, d, w, before);
+    }
     // tap's, and type's field when it's given one: a ref, a point, or words on the screen.
     let aimed = match (w.verb, w.rest.len()) {
         ("tap", _) | ("type", 2..) => Some(target(
@@ -164,10 +169,14 @@ pub(super) fn act(
                 armed,
             );
         }
-        "key" if arg == "home" => {
+        "key" if buttons::is(arg) => {
+            buttons::refuse(d, arg)?;
+            if let Some(done) = buttons::read_back(data, here, d, arg, &call) {
+                return done;
+            }
             let armed = arm();
-            call(json!({"op": "button", "udid": u, "name": "home"}))?;
-            ("pressed home".into(), None, armed)
+            call(json!({"op": "button", "udid": u, "name": arg}))?;
+            (format!("pressed {arg}"), None, armed)
         }
         "key" => {
             let armed = arm();
@@ -271,7 +280,11 @@ pub(super) fn after(
         "alert" => Some("the alert button disappeared".to_string()),
         _ if own => Some("it changed state".into()),
         "swipe" if b.is_some_and(|b| moved(b, &now)) => Some("the content moved".into()),
-        "key" | "button" => b.and_then(|b| keyed(b, &now)),
+        "key" | "button" => b.and_then(|b| keyed(b, &now)).or_else(|| {
+            // Home, back and the switcher are proven by the screen they bring.
+            let button = w.rest.first().is_some_and(|a| buttons::is(a));
+            (button && !unchanged).then(|| "the screen changed".into())
+        }),
         _ => None,
     };
     Ok(match proof {

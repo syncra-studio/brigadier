@@ -1,0 +1,141 @@
+//! The device's own buttons through `key`: each platform's, the other's refused by name. Home, back
+//! and the switcher change the screen and are proven by it (act.rs `after`); on Android lock, the
+//! volume and shake don't, so they answer what the device reads after them.
+
+use crate::sim::simctl::Device;
+use crate::sim::{android, droid, helper};
+use serde_json::{Value, json};
+use std::path::Path;
+use std::thread;
+use std::time::{Duration, Instant};
+
+const ANDROID: [&str; 7] = [
+    "home",
+    "back",
+    "switcher",
+    "lock",
+    "volume-up",
+    "volume-down",
+    "shake",
+];
+const IOS: [&str; 8] = [
+    "home",
+    "switcher",
+    "lock",
+    "volume-up",
+    "volume-down",
+    "shake",
+    "action",
+    "siri",
+];
+
+pub(super) fn is(name: &str) -> bool {
+    ANDROID.contains(&name) || IOS.contains(&name)
+}
+
+/// A button the device's platform lacks.
+pub(super) fn refuse(d: &Device, name: &str) -> Result<(), String> {
+    match d.android() {
+        true if !ANDROID.contains(&name) => Err(format!("Not sent: {name} is an iPhone button.")),
+        false if !IOS.contains(&name) => Err(format!("Not sent: {name} is an Android button.")),
+        _ => Ok(()),
+    }
+}
+
+/// Android's lock, volume and shake, pressed and read back; None for the buttons the screen proves.
+pub(super) fn read_back(
+    data: &Path,
+    here: &dyn Fn() -> bool,
+    d: &Device,
+    name: &str,
+    send: &dyn Fn(Value) -> Result<(), String>,
+) -> Option<Result<String, String>> {
+    let serial = d.serial.as_deref().filter(|_| d.android())?;
+    let press = || send(json!({"op": "button", "udid": d.udid, "name": name}));
+    Some(match name {
+        "lock" => (|| {
+            let was = awake(serial)?;
+            press()?;
+            let now = changed(|| awake(serial), &was);
+            Ok(match now == was {
+                true => format!("Sent: pressed lock, but the screen still reads {now}."),
+                false if now == "Awake" => "Done: pressed lock; the screen is on (Awake).".into(),
+                false => format!("Done: pressed lock; the screen is off ({now})."),
+            })
+        })(),
+        "volume-up" | "volume-down" => (|| {
+            let was = volume(serial)?;
+            press()?;
+            let now = changed(|| volume(serial), &was);
+            Ok(match now == was {
+                true => format!(
+                    "Sent: pressed {name}, and the media volume stays {now}: while nothing plays, Android's first press only shows its volume panel (press again), or it's at its end."
+                ),
+                false => format!("Done: pressed {name}; the media volume is {now}, from {was}."),
+            })
+        })(),
+        "shake" => (|| {
+            let mut req = droid::target(d)?;
+            req["op"] = "button".into();
+            req["name"] = "shake".into();
+            let got = helper::call(data, here, req, Duration::from_secs(10))?;
+            let most = got["most"].as_f64().unwrap_or(0.0);
+            let rest: Vec<String> = (got["rest"].as_array().into_iter().flatten())
+                .map(|v| format!("{:.1}", v.as_f64().unwrap_or(0.0)))
+                .collect();
+            Ok(match most >= 20.0 {
+                true => format!(
+                    "Done: shook the device; its accelerometer read {most:.0} m/s² side to side, and reads ({}) at rest again.",
+                    rest.join(", ")
+                ),
+                false => format!(
+                    "Sent: shook the device, but its accelerometer read only {most:.1} m/s²."
+                ),
+            })
+        })(),
+        _ => return None,
+    })
+}
+
+/// The read once it differs from `was`, up to 2 s.
+fn changed(read: impl Fn() -> Result<String, String>, was: &str) -> String {
+    let until = Instant::now() + Duration::from_secs(2);
+    loop {
+        thread::sleep(Duration::from_millis(150));
+        let now = read().unwrap_or_else(|_| was.into());
+        if now != was || Instant::now() > until {
+            return now;
+        }
+    }
+}
+
+/// Awake, Asleep or Dozing.
+fn awake(serial: &str) -> Result<String, String> {
+    let out = android::shell(serial, &["dumpsys", "power"], 10)?;
+    (out.lines()
+        .find_map(|l| l.trim().strip_prefix("mWakefulness=")))
+    .map(String::from)
+    .ok_or("dumpsys power has no wakefulness.".into())
+}
+
+/// The media stream's volume as "5 of 25".
+fn volume(serial: &str) -> Result<String, String> {
+    let out = android::shell(
+        serial,
+        &["cmd", "media_session", "volume", "--stream", "3", "--get"],
+        10,
+    )?;
+    // "volume is 5 in range [0..25]"
+    let line = out
+        .lines()
+        .find(|l| l.contains("volume is"))
+        .ok_or("The volume didn't read.")?;
+    let n: Vec<&str> = line
+        .split(|c: char| !c.is_ascii_digit())
+        .filter(|s| !s.is_empty())
+        .collect();
+    match n[..] {
+        [v, _, top, ..] => Ok(format!("{v} of {top}")),
+        _ => Err("The volume didn't read.".into()),
+    }
+}
