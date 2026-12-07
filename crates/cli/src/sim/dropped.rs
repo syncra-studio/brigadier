@@ -88,9 +88,12 @@ fn android_app(data: &Path, d: &Device, apk: &str) -> Result<String, String> {
     let (p, _) = android::install(s, apk)?;
     android::launch(s, &p).map_err(|e| format!("Installed {p}, but it didn't start: {e}"))?;
     // am start can take the launch and the app exit before it's read: still running a moment later, as on iOS.
+    // Any of its processes counts, the package's own or one named `<package>:<name>`: a launcher activity
+    // can run in either.
     thread::sleep(Duration::from_millis(1500));
-    let pid = android::shell(s, &["pidof", &p], 10).unwrap_or_default();
-    if pid.trim().is_empty() {
+    let ps = android::shell(s, &["ps", "-A", "-o", "NAME"], 10).unwrap_or_default();
+    let ours = |l: &str| l == p || l.strip_prefix(p.as_str()).is_some_and(|r| r.starts_with(':'));
+    if !ps.lines().map(str::trim).any(ours) {
         return Err(format!(
             "Installed {p}, but it isn't running: it quit as it started, or never did."
         ));
