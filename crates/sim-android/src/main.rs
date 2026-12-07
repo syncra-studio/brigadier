@@ -147,11 +147,11 @@ async fn emu(req: &Value) -> Result<Arc<Emu>, String> {
 }
 
 async fn stream(e: &Emu, raw: bool, shown: u32) -> Result<tonic::Streaming<pb::Image>, String> {
-    // A square box: the emulator fits the screen in it, so turned it's as sharp as upright. Half the
-    // screen at most, and no more than the views show (D127).
+    // A square box: the emulator fits the screen in it, so turned it's as sharp as upright. No more
+    // than the views show (D127), up to the screen's own size for Pixel accurate; half with none said.
     let size = *lock(&e.view);
-    let half = (size.0.max(size.1) / 2.0) as u32;
-    let side = if shown > 0 { shown.min(half) } else { half };
+    let full = size.0.max(size.1) as u32;
+    let side = if shown > 0 { shown.min(full) } else { full / 2 };
     let format = [ImgFormat::Png, ImgFormat::Rgb888][usize::from(raw)];
     let format = pb::ImageFormat {
         format: format as i32,
@@ -369,7 +369,13 @@ async fn handle(req: &Value) -> Result<Value, String> {
                 let k = keys::w3c(other).ok_or(format!(
                     "Not sent: there's no {other} key on Android: brigadier sim --help."
                 ))?;
-                key(&e, &k, KeyEventType::Keypress, false).await?
+                // A body's button goes down at the press and up at the lift, so a hold is held (live.rs).
+                let kind = match req["phase"].as_str() {
+                    Some("down") => KeyEventType::Keydown,
+                    Some("up") => KeyEventType::Keyup,
+                    _ => KeyEventType::Keypress,
+                };
+                key(&e, &k, kind, false).await?
             }
         },
         // The Device menu's clipboard, through the emulator's own (simulator.md "Controls").

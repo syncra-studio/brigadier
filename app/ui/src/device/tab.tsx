@@ -14,7 +14,7 @@ import { Undo } from "../icons/thread";
 import { AgentCursor } from "../browser/tab-icon";
 import { Banner } from "../browser/toolbar-parts";
 import { Captures, Elapsed } from "./capture";
-import { DeviceFrame, PLAIN, type Shape } from "./frame";
+import { type BodyButton, DeviceFrame, PLAIN, type Shape } from "./frame";
 import { DeviceMenu, EditMenu, KEYS, type KeyName, MAC, OpenIn, Picker, SHOWN, ViewMenu } from "./menus";
 import type { Where } from "./views";
 import { pressOf, strokeOf } from "../shortcuts";
@@ -22,8 +22,8 @@ import { DEVICE_WORDS as W, type Control, type Device, type DeviceState, type Lo
 
 /** Where a device view sits (simulator.md "Several device views at once"): a main-area tab (D56), the Devices panel (D64), a picture in picture or a window of its own (D57). */
 export type Place = "tab" | "panel" | "pip" | "window";
-/** "fit" fills the card; a number is the size against physical (1: one CSS pixel per device point). */
-export type Zoom = "fit" | number;
+/** "fit" fills the card; "pixel" shows one device pixel per screen pixel; a number is the size against Point accurate (1: one CSS pixel per device point). */
+export type Zoom = "fit" | "pixel" | number;
 export type Mod = "shift" | "ctrl" | "alt" | "meta";
 /** The menus' toggles as this view last set them. */
 export type Flags = { hardwareKeyboard: boolean; showKeyboard: boolean; slow: boolean; statusBar: "live" | "941" | "full"; macClipboard: boolean; /** When the recording under way started, in ms since 1970. */ recording: number | null };
@@ -36,6 +36,8 @@ export type DeviceActions = {
   shutDown?: () => void;
   app?: (id: string) => void;
   button?: (name: "home" | "back" | "rotate") => void;
+  /** A button on the device's body, down at the press and up at the lift. */
+  bodyButton?: (button: BodyButton, phase: "down" | "up") => void;
   /** An Edit chord, as the device's own keyboard would send it. */
   chord?: (key: string, mods: Mod[]) => void;
   paste?: () => void;
@@ -81,10 +83,11 @@ export function DeviceTab({
   state,
   screen,
   shape = PLAIN,
-  landscape,
+  turns = 0,
   logs,
   zoom = "fit",
   physical,
+  scale,
   flags = FLAGS,
   point,
   on = {},
@@ -103,11 +106,14 @@ export function DeviceTab({
   screen?: ReactNode;
   /** The device's screen as read from its data, which its frame is drawn around (D70). */
   shape?: Shape;
-  landscape?: boolean;
+  /** Quarter turns left the device is turned. */
+  turns?: number;
   logs: LogLine[];
   zoom?: Zoom;
-  /** The phone's width at physical size, in CSS pixels, once a frame came. */
+  /** The screen's width at Point accurate, in CSS pixels: its width in device points. */
   physical?: number;
+  /** The screen's native pixels to a device point, for Pixel accurate. */
+  scale?: number;
   flags?: Flags;
   point?: { pointing: boolean; count: number; toggle: () => void; stop: () => void };
   on?: DeviceActions;
@@ -115,7 +121,9 @@ export function DeviceTab({
   const live = state.kind === "live" || state.kind === "paused";
   const notice = live ? null : <Notice state={state} action={on.action} />;
   const ios = device.platform === "ios";
-  const width = zoom !== "fit" && physical ? Math.round(physical * zoom) : undefined;
+  // Pixel accurate: a device pixel to each of the display's.
+  const width = zoom !== "fit" && physical ? physical * (zoom === "pixel" ? (scale ?? 1) / devicePixelRatio : zoom) : undefined;
+  const onButton = live ? on.bodyButton : undefined;
 
   // The card's keys while it has focus; the rest go on to the app, or to the device from its screen.
   function keys(event: KeyboardEvent<HTMLDivElement>) {
@@ -141,6 +149,7 @@ export function DeviceTab({
     if (name === "zoomOut") return on.zoom?.("out");
     if (name === "fit") return on.zoom?.("fit");
     if (name === "physical") return on.zoom?.(1);
+    if (name === "pixel") return on.zoom?.("pixel");
     if (name === "softwareKeyboard") return ios ? on.control?.({ control: "softwareKeyboard" }) : false;
     if (name === "pip") return place === "pip" ? on.move?.("panel") : place === "panel" ? on.move?.("pip") : false;
     if (name === "window") return place === "window" ? false : on.move?.("window");
@@ -172,7 +181,7 @@ export function DeviceTab({
             <AgentCursor />
           </span>
         )}
-        <DeviceFrame shape={shape} ios={ios} landscape={landscape} live={live} className="w-full">
+        <DeviceFrame shape={shape} ios={ios} turns={turns} live={live} onButton={onButton} className="w-full">
           {notice ? <div className="m-auto w-full px-3">{notice}</div> : screen}
         </DeviceFrame>
         <Captures device={device.id} />
@@ -239,7 +248,10 @@ export function DeviceTab({
           {W.fit}
         </button>
         <button type="button" onClick={() => on.zoom?.(1)} className={cx("rounded-control px-1.5 py-1 text-xs", zoom === 1 ? "bg-fill" : "text-muted-foreground hover:bg-fill")}>
-          1×
+          {W.point}
+        </button>
+        <button type="button" onClick={() => on.zoom?.("pixel")} className={cx("rounded-control px-1.5 py-1 text-xs", zoom === "pixel" ? "bg-fill" : "text-muted-foreground hover:bg-fill")}>
+          {W.pixel}
         </button>
         <Icon tip={W.zoomIn} keys={SHOWN.zoomIn} onClick={() => on.zoom?.("in")}>
           <Plus />
@@ -271,10 +283,11 @@ export function DeviceTab({
           <DeviceFrame
             shape={shape}
             ios={ios}
-            landscape={landscape}
+            turns={turns}
             live={live}
             width={width}
-            className={width ? "m-auto" : landscape ? "max-h-full w-full min-h-0" : "max-w-full min-h-0 flex-1"}
+            onButton={onButton}
+            className={width ? "m-auto" : turns % 2 ? "max-h-full w-full min-h-0" : "max-w-full min-h-0 flex-1"}
           >
             {notice ? <div className="m-auto w-full px-5">{notice}</div> : screen}
           </DeviceFrame>

@@ -6,7 +6,7 @@ use super::simctl::Device;
 use brigadier_core::adapters::setup;
 use serde_json::Value;
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 pub(super) fn exe(name: &str) -> String {
@@ -111,6 +111,12 @@ pub(super) fn ini(text: &str, key: &str) -> Option<String> {
         .map(|v| v.trim().to_string())
 }
 
+/// An AVD's own folder: where its registration `<name>.ini` in `home` (`avd`, its text) points,
+/// else `<name>.avd` beside it.
+pub(super) fn avd_dir(home: &Path, name: &str, avd: &str) -> PathBuf {
+    ini(avd, "path").map_or(home.join(format!("{name}.avd")), PathBuf::from)
+}
+
 /// The AVDs, each with its serial while it runs.
 pub(super) fn devices() -> Vec<Device> {
     let Some(home) = avd_home() else {
@@ -126,7 +132,7 @@ pub(super) fn devices() -> Vec<Device> {
             let name = p.file_stem()?.to_str()?.to_string();
             (p.extension()? == "ini").then_some(())?;
             let avd = fs::read_to_string(&p).ok()?;
-            let at = ini(&avd, "path").map_or(home.join(format!("{name}.avd")), PathBuf::from);
+            let at = avd_dir(&home, &name, &avd);
             let config = fs::read_to_string(at.join("config.ini")).unwrap_or_default();
             let level = (ini(&config, "image.sysdir.1"))
                 .and_then(|s| {

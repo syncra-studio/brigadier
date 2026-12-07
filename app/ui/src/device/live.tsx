@@ -27,11 +27,6 @@ const MODIFIERS = new Set(["Shift", "Control", "Alt", "Meta", "CapsLock", "Fn", 
 const LOG_CAP = 500;
 
 const STEPS = [0.25, 0.33, 0.5, 0.67, 0.75, 1, 1.25, 1.5, 2, 3];
-/**
- * Device points per frame pixel. shortcut: iOS phones are 3×, smaller screens 2×; an Android phone is taken as 412 dp
- * wide. Ask the device for its scale (simctl's device type, `wm density`) if physical size reads wrong on one.
- */
-const scaleOf = (platform: Platform, w: number, h: number) => (platform === "ios" ? (Math.min(w, h) >= 1000 ? 3 : 2) : Math.min(w, h) / 412);
 
 /** Whether the page is shown: a minimized window or hidden tab stops its streams (simulator.md "Load"). */
 function useShown() {
@@ -64,7 +59,9 @@ export function DeviceView({ owner, id, place = "tab", active = true, onExpand }
   const [devices, list] = useDeviceList();
   const [picked, setPicked] = useState<string>();
   const [state, setState] = useState<DeviceState>({ kind: took ? "live" : "starting" });
-  const [landscape, setLandscape] = useState(took ? (sizeOf(took.picture).w > sizeOf(took.picture).h) !== (took.turn % 2 === 1) : false);
+  // How far the device is turned, in quarters left: its frames' `rot` (picture.ts), on either platform.
+  const [turns, setTurns] = useState(took ? took.rot % 4 : 0);
+  const landscape = turns % 2 === 1;
   const [logs, setLogs] = useState<LogLine[]>([]);
   const [apps, setApps] = useState<{ list: { id: string; name: string }[]; app?: string }>({ list: [] });
   const [bootAt, setBootAt] = useState<number>();
@@ -75,12 +72,12 @@ export function DeviceView({ owner, id, place = "tab", active = true, onExpand }
   // Whether this watch has said who drives it: a frame taken over from another view (below) doesn't.
   const [told, setTold] = useState(false);
   const watch = useRef<string | null>(null);
+  // Each body button held down, by name, as its lift: sent before its watch ends.
+  const downs = useRef(new Map<string, SimInput>());
   const shown = useRef<{ picture?: Picture; rot: number; turn: number }>(took ? { picture: took.picture, rot: took.rot, turn: took.turn } : { rot: 0, turn: 0 });
   const { canvas, canvasRef, side, videoRef, put, replay } = usePainter(shown);
   const sideNow = useRef(side);
   sideNow.current = side;
-  // The screen's own size, as the helper said: the frames are sized to the views (D127), so physical size reads this.
-  const [full, setFull] = useState<{ w: number; h: number }>();
   const adder = useAddDevice();
 
   const all = Array.isArray(devices) ? devices : [];
@@ -104,15 +101,18 @@ export function DeviceView({ owner, id, place = "tab", active = true, onExpand }
   useEffect(() => {
     if (daemon && !elsewhere) list();
   }, [daemon, list, elsewhere]);
-  // Its screen's shape, for its frame (D70); an emulator's cut-out is known once it runs.
-  useEffect(() => {
-    if (!daemon || !device || standIn(device.id)) return;
-    setShape(undefined);
-    ask({ op: "sim_shape", project, device: device.id }, (reply) => reply.ok && setShape(reply.shape));
-  }, [daemon, project, device?.id, device?.booted]);
   // Booting, whoever asked: a device reads as booted while it still boots, and a stream then would start too soon.
   const bootFrom = useBootFrom(device, all, id, bootAt);
   const booting = bootFrom !== undefined;
+  // Its screen's shape, for its frame (D70); an emulator's cut-out and corners are known once it runs, so it's read
+  // again when booting ends, the AVD's sizes kept meanwhile.
+  useEffect(() => setShape(undefined), [device?.id]);
+  useEffect(() => {
+    if (!daemon || !device || standIn(device.id)) return;
+    let current = true;
+    ask({ op: "sim_shape", project, device: device.id }, (reply) => current && reply.ok && setShape(reply.shape));
+    return () => void (current = false);
+  }, [daemon, project, device?.id, device?.booted, booting]);
   const bootFailed = bootError?.id === device?.id ? bootError : undefined;
   const watching = Boolean(daemon && active && shownPage && device?.booted && !booting && !bootFailed && !held && !elsewhere);
   const point = useDevicePoint(owner, project, device?.id, watching && Boolean(shown.current.picture) && (place === "tab" || place === "panel") && (state.kind === "live" || state.kind === "paused"), canvas, shown);
@@ -149,7 +149,7 @@ export function DeviceView({ owner, id, place = "tab", active = true, onExpand }
     if (!late) return;
     [shown.current.rot, shown.current.turn] = [late.rot, late.turn];
     const { w, h } = sizeOf(late.picture);
-    setSize({ w, h }), setLandscape(w > h !== (late.turn % 2 === 1));
+    setSize({ w, h }), setTurns(late.rot % 4);
     setState((was) => (was.kind === "starting" ? { kind: "live" } : was)), put(late.picture);
   }, []);
   // Gone from this place: its last frame goes to its next view (above). Before the reset below, which then finds none.
@@ -169,7 +169,6 @@ export function DeviceView({ owner, id, place = "tab", active = true, onExpand }
   useEffect(
     () => () => {
       setState({ kind: "starting" });
-      setFull(undefined);
       shown.current.picture?.close();
       shown.current = { rot: 0, turn: 0 };
     },
@@ -196,7 +195,7 @@ export function DeviceView({ owner, id, place = "tab", active = true, onExpand }
     const show = (picture: Picture, [rot, turn]: [number, number]) => {
       const { w: pw, h: ph } = sizeOf(picture);
       setSize((was) => (was?.w === pw && was.h === ph ? was : { w: pw, h: ph }));
-      setLandscape(pw > ph !== (turn % 2 === 1));
+      setTurns(rot % 4);
       [shown.current.rot, shown.current.turn] = [rot, turn];
       put(picture);
     };
@@ -248,7 +247,6 @@ export function DeviceView({ owner, id, place = "tab", active = true, onExpand }
       }
       else if (push.ev === "tap") ring(push.x, push.y);
       else if (push.ev === "ended") setState({ kind: "helperFailed", reason: push.error });
-      else if (push.ev === "full" && push.full.w) setFull(push.full);
     };
     simHandlers.add(handler);
     const asked = sideNow.current;
@@ -257,7 +255,6 @@ export function DeviceView({ owner, id, place = "tab", active = true, onExpand }
       if (gone) return reply.ok && ask({ op: "sim_watch", watch: reply.watch, stop: true });
       if (!reply.ok) return setState({ kind: "helperFailed", reason: String(reply.error) });
       mine = watch.current = reply.watch;
-      if (reply.full?.w) setFull(reply.full);
       // Resized while it started.
       if (sideNow.current !== asked && sideNow.current) ask({ op: "sim_input", watch: mine, side: sideNow.current });
       // Frames that came before this answer were dropped, the first key frame among them.
@@ -266,8 +263,9 @@ export function DeviceView({ owner, id, place = "tab", active = true, onExpand }
     return () => {
       gone = true;
       simHandlers.delete(handler);
-      if (mine) ask({ op: "sim_watch", watch: mine, stop: true });
-      mine = watch.current = null;
+      // Body buttons still held are let go first, so none stays down on the device.
+      for (const input of mine ? [...downs.current.values(), null] : []) ask(input ? { op: "sim_input", watch: mine, ...input } : { op: "sim_watch", watch: mine, stop: true });
+      (mine = watch.current = null), downs.current.clear();
       if (decoder && decoder.state !== "closed") decoder.close();
     };
     // A new connection (a socket process that died is forked again with no disconnect between) watches again.
@@ -382,13 +380,14 @@ export function DeviceView({ owner, id, place = "tab", active = true, onExpand }
   // A screenshot or recording lands on the Desktop, as Claude's do, and its thumbnail shows (D131).
   const saved = (reply: Record<string, any>) => captured(device.id, String(reply.path), typeof reply.seconds === "number" ? reply.seconds : undefined);
   const clipboard = () => navigator.clipboard.readText().catch(() => "");
-  const screen = full ?? size;
-  const physical = screen ? (landscape ? Math.max(screen.w, screen.h) : Math.min(screen.w, screen.h)) / scaleOf(device.platform, screen.w, screen.h) : undefined;
+  // The screen's width as shown, in device points, from its shape: its native pixels over their scale (shape.rs).
+  const pixels = shape?.pixels;
+  const physical = pixels && shape.scale ? (landscape ? Math.max(pixels.w, pixels.h) : Math.min(pixels.w, pixels.h)) / shape.scale : undefined;
   const zoomTo = (to: Zoom | "in" | "out") => {
     if (to !== "in" && to !== "out") return setZoom(to);
     // From fit, the steps start at the size the frame shows now.
     const frame = canvas.current?.parentElement?.parentElement;
-    const now = zoom !== "fit" ? zoom : frame && physical ? frame.getBoundingClientRect().width / physical : 1;
+    const now = typeof zoom === "number" ? zoom : zoom === "pixel" ? (shape?.scale ?? 1) / devicePixelRatio : frame && physical ? frame.getBoundingClientRect().width / physical : 1;
     const next = to === "in" ? STEPS.find((step) => step > now + 0.01) : STEPS.findLast((step) => step < now - 0.01);
     if (next) setZoom(next);
   };
@@ -415,10 +414,11 @@ export function DeviceView({ owner, id, place = "tab", active = true, onExpand }
       app={apps.app}
       state={shownState}
       shape={shape}
-      landscape={landscape}
+      turns={turns}
       logs={logs}
       zoom={zoom}
       physical={physical}
+      scale={shape?.scale}
       flags={{ ...flags, recording: device.recording ?? null }}
       point={point.available ? point : undefined}
       screen={
@@ -484,10 +484,12 @@ export function DeviceView({ owner, id, place = "tab", active = true, onExpand }
         expand: onExpand,
         // The panel's × closes it; anywhere else, home to the panel (D77).
         close: () => (place === "panel" ? askClose(device.id, device.name) : toPanel(device.id)),
-        app: (id) =>
-          watch.current &&
-          ask({ op: "sim_launch", watch: watch.current, app: id }, (reply) => reply.ok || showToast(String(reply.error), { tone: "error" })),
-        button: (name) => send({ button: name }),
+        app: (id) => watch.current && ask({ op: "sim_launch", watch: watch.current, app: id }, (reply) => reply.ok || showToast(String(reply.error), { tone: "error" })),
+        button: (name) => send({ button: { name } }),
+        bodyButton: (each, phase) => {
+          const input = (phase: "down" | "up"): SimInput => ({ button: { name: each.name, ...(device.platform === "ios" && { page: each.page, usage: each.usage }), phase } });
+          void (phase === "down" ? downs.current.set(each.name, input("up")) : downs.current.delete(each.name)), send(input(phase));
+        },
         continue: () => send({ paused: false }),
         stop: () => driver && run(["stop", driver]).catch(failed),
         action,

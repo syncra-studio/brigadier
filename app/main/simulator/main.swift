@@ -146,7 +146,9 @@ func handle(_ req: [String: Any]) throws -> [String: Any] {
     for f in views { f.queue.async { f.key = true; f.capture() } }
     return [:]
   case "button":
-    try HID.connection(device).button(req["name"] as? String ?? "")
+    let number = { (k: String) in req[k] as? NSNumber }
+    try HID.connection(device).button(req["name"] as? String ?? "", page: number("page")?.uint64Value, usage: number("usage")?.uint64Value,
+      phase: req["phase"] as? String ?? "press", hold: number("hold")?.doubleValue ?? 50)
     return [:]
   default:
     throw Failure(words: "No helper op `\(op)`.")
