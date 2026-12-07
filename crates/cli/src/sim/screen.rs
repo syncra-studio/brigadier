@@ -237,6 +237,10 @@ fn read_if(
 
 /// The whole screen as the agent reads it.
 pub(super) fn shown(device: &str, s: &Screen) -> String {
+    shown_with_ids(device, s, false)
+}
+
+fn shown_with_ids(device: &str, s: &Screen, ids: bool) -> String {
     let mut out = format!(
         "{device} · {}\n",
         if s.app.is_empty() {
@@ -246,7 +250,11 @@ pub(super) fn shown(device: &str, s: &Screen) -> String {
         }
     );
     for (r, e) in &s.items {
-        out += &format!("e{r} {}\n", e.line());
+        out += &format!("e{r} {}", e.line());
+        if ids && !e.id.is_empty() && e.id.len() <= 120 && !e.id.chars().any(char::is_control) {
+            out += &format!(" id:{:?}", e.id);
+        }
+        out.push('\n');
     }
     if s.items.is_empty() {
         out += "(no elements: the app may still be starting; snapshot again)\n";
@@ -267,9 +275,10 @@ pub(super) fn snapshot(
     s: &Screen,
     interactive: bool,
     query: Option<&str>,
+    ids: bool,
 ) -> Result<String, String> {
     if !interactive && query.is_none() {
-        return Ok(shown(device, s));
+        return Ok(shown_with_ids(device, s, ids));
     }
     let area = query
         .map(|q| {
@@ -318,7 +327,7 @@ pub(super) fn snapshot(
         offscreen: s.offscreen,
         scrollable: s.scrollable,
     };
-    let mut out = shown(device, &filtered);
+    let mut out = shown_with_ids(device, &filtered, ids);
     if filtered.items.is_empty() {
         out = out.replace(
             "(no elements: the app may still be starting; snapshot again)",

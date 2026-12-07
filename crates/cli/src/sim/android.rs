@@ -415,7 +415,7 @@ pub(super) fn input(serial: &str, req: &Value) -> Result<(), String> {
             let text = req["text"].as_str().unwrap_or("");
             if !text.chars().all(|c| c.is_ascii_graphic() || c == ' ') {
                 return Err(
-                    "Not sent: Android emulators type plain ASCII only for now; nothing was typed."
+                    "Not sent: Android's ADB fallback types printable ASCII only; nothing was typed."
                         .into(),
                 );
             }

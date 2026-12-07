@@ -65,7 +65,7 @@ pub(super) fn verb(
             android::open(s, url)?;
             act::after(data, here, me, d, before, w, &format!("opened {url}"), None, armed)
         }
-        "snapshot" => screen::snapshot(&d.name, &screen::read(data, here, me, d)?, w.get("--interactive").is_some(), w.get("--query")),
+        "snapshot" => screen::snapshot(&d.name, &screen::read(data, here, me, d)?, w.get("--interactive").is_some(), w.get("--query"), w.get("--ids").is_some()),
         "tap" | "swipe" | "pinch" | "twist" | "type" | "key" | "button" | "alert" => act::act(data, here, me, d, w),
         "set" => super::control::set(data, here, d, &w.rest),
         "screenshot" => {

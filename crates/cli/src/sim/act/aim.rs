@@ -1,4 +1,4 @@
-//! What an action is aimed at: a ref, a point, or words found on the screen as it holds still.
+//! What an action is aimed at: a ref, a point, an exact ID, or words found on the screen.
 
 use crate::sim::screen::{self, ACTS, El, Screen};
 use crate::sim::simctl::Device;
@@ -9,8 +9,8 @@ use std::time::{Duration, Instant};
 /// A ref and the point it's at, or a point alone.
 pub(super) type Aim = (Option<u32>, (f64, f64));
 
-/// `e5`, `x,y`, or words: the one enabled element saying them, found by its frame holding still
-/// across two reads within 3 s; `before` becomes the last of them.
+/// An ID or words must match one enabled element whose frame holds still across two reads
+/// within 3 s. `before` becomes the last read.
 pub(super) fn target(
     data: &Path,
     here: &dyn Fn() -> bool,
@@ -34,11 +34,19 @@ pub(super) fn target(
     if let Some(at) = point {
         return Ok((None, at));
     }
+    let id = s.strip_prefix("id:");
+    if id == Some("") {
+        return Err("Not sent: give an identifier after id:. See snapshot --ids.".into());
+    }
+    let find = |screen: &Screen| match id {
+        Some(id) => identified(screen, id, field),
+        None => named(screen, s, field),
+    };
     let until = Instant::now() + Duration::from_secs(3);
-    let mut found = named(before, s, field);
+    let mut found = find(before);
     loop {
         let now = screen::read(data, here, me, d)?;
-        let next = named(&now, s, field);
+        let next = find(&now);
         let frame = |sc: &Screen, n: &Result<u32, Vec<u32>>| {
             n.as_ref().ok().and_then(|n| sc.get(*n)).map(|e| e.frame)
         };
@@ -60,14 +68,32 @@ pub(super) fn target(
                 } else {
                     "nothing enabled"
                 };
-                return Err(format!(
-                    "Not sent: {what} on the screen says \"{s}\": snapshot for its refs."
-                ));
+                return Err(match id {
+                    Some(id) => format!(
+                        "Not sent: {what} on the screen has ID {id:?}: snapshot --ids for its refs."
+                    ),
+                    None => format!(
+                        "Not sent: {what} on the screen says \"{s}\": snapshot for its refs."
+                    ),
+                });
             }
             _ => {}
         }
         found = next;
         thread::sleep(Duration::from_millis(100));
+    }
+}
+
+fn identified(s: &Screen, id: &str, field: bool) -> Result<u32, Vec<u32>> {
+    let matches: Vec<_> = s
+        .items
+        .iter()
+        .filter(|(_, e)| e.id == id && !e.state.contains(&"disabled"))
+        .collect();
+    match matches.as_slice() {
+        [(n, e)] if !field || e.field() => Ok(*n),
+        [(_, _)] => Err(vec![]),
+        _ => Err(matches.iter().map(|(n, _)| *n).collect()),
     }
 }
 
