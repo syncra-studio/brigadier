@@ -221,6 +221,21 @@ export const DEVICE_WORDS = {
   routeFile: "Route from a GPX or KML file…",
   stopRoute: "Stop route",
   memoryWarning: "Memory warning",
+  sensors: "Sensors",
+  // `sim set sensor`'s values: the accelerometer as the device lies, in m/s², and the light in lux.
+  sensorRows: [
+    { name: "Upright", sensor: "acceleration", value: "0,9.81,0" },
+    { name: "Flat, face up", sensor: "acceleration", value: "0,0,9.81" },
+    { name: "On its side", sensor: "acceleration", value: "9.81,0,0" },
+    { name: "Dark", sensor: "light", value: "0" },
+    { name: "Bright", sensor: "light", value: "10000" },
+  ],
+  trimMemory: "Trim memory (the open app)",
+  trims: [
+    { name: "Running low", level: "running-low" },
+    { name: "Running critical", level: "running-critical" },
+    { name: "Hidden", level: "hidden" },
+  ],
   contrast: "Increase contrast",
   textSize: "Text size",
   textSizes: [0.85, 1, 1.15, 1.3, 1.5, 2],

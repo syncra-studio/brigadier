@@ -10,6 +10,7 @@ mod buttons;
 mod fingers;
 mod typed;
 use aim::{focused, landed, target};
+pub(super) use buttons::read_back;
 use serde_json::{Value, json};
 use std::path::Path;
 use std::time::Duration;
@@ -184,7 +185,7 @@ pub(super) fn act(
             );
         }
         "key" if buttons::is(arg) => {
-            buttons::refuse(d, arg)?;
+            buttons::refuse(data, d, arg)?;
             if let Some(done) = buttons::read_back(data, here, d, arg, &call) {
                 return done;
             }

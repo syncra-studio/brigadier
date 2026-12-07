@@ -33,6 +33,8 @@ export type Shape = {
   radii: number[];
   home: boolean;
   island: boolean;
+  /** iOS: the model has the Action button. */
+  action?: boolean;
   mask?: string;
   cutout?: string;
   pixels?: { w: number; h: number };

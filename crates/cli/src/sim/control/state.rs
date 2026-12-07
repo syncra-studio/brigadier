@@ -45,8 +45,17 @@ pub(super) fn state(d: &Device) -> Value {
                 });
                 let contrast =
                     t.spawn(|| run(&["ui", u, "increase_contrast"]).map(|v| v == "enabled"));
+                // Never set reads as off, as Settings shows it; any other failure leaves the row out.
                 let motion = t.spawn(|| {
-                    run(&["spawn", u, "defaults", "read", key[0], key[1]]).map(|v| v == "1")
+                    match simctl::run(&["spawn", u, "defaults", "read", key[0], key[1]], 10) {
+                        Ok(v) => Some(v.trim() == "1"),
+                        Err(e)
+                            if e.contains("Could not find key") || e.contains("does not exist") =>
+                        {
+                            Some(false)
+                        }
+                        Err(_) => None,
+                    }
                 });
                 for (k, h) in [
                     ("biometric", enrolled),

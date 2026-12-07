@@ -23,7 +23,7 @@ mod art;
 static SHAPES: Mutex<Option<HashMap<String, Value>>> = Mutex::new(None);
 
 /// `{"op": "sim_shape", "device"}`: `{ok, shape: {kind, w, h, unit, radii, home, island, pixels,
-/// scale, mask?, cutout?, body?}}`. `w`, `h` and `radii` (top left, top right, bottom right, bottom
+/// scale, action?, mask?, cutout?, body?}}`. `w`, `h` and `radii` (top left, top right, bottom right, bottom
 /// left) are in the screen's own units: points on iOS, pixels on Android, `unit` of them to a point.
 /// `pixels` is the screen's native size and `scale` its native pixels to a point (dp on Android).
 /// `body`, when the model's is found, in the same units: `insets` round the screen (top, right,
@@ -122,6 +122,8 @@ fn ios(data: &Path, udid: &str) -> Result<Value, String> {
         "radii": radii,
         "home": caps["HomeButtonType"].as_i64().is_some_and(|t| t != 2),
         "island": caps["DeviceSupportsDynamicIsland"] == true,
+        // The Action button (Xcode's own name for it): an iPad and older iPhones have none.
+        "action": caps["RingerButtonCapability"] == true,
         "pixels": {"w": pw, "h": ph},
         "scale": scale,
     });

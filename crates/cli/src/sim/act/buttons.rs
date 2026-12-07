@@ -4,7 +4,7 @@
 //! and Action do.
 
 use crate::sim::simctl::{self, Device};
-use crate::sim::{android, droid, helper};
+use crate::sim::{android, droid, helper, shape};
 use serde_json::{Value, json};
 use std::path::Path;
 use std::thread;
@@ -34,17 +34,20 @@ pub(super) fn is(name: &str) -> bool {
     ANDROID.contains(&name) || IOS.contains(&name)
 }
 
-/// A button the device's platform lacks.
-pub(super) fn refuse(d: &Device, name: &str) -> Result<(), String> {
+/// A button the device's platform lacks, or its model: Action as its device type has it (shape.rs).
+pub(super) fn refuse(data: &Path, d: &Device, name: &str) -> Result<(), String> {
     match d.android() {
         true if !ANDROID.contains(&name) => Err(format!("Not sent: {name} is an iPhone button.")),
         false if !IOS.contains(&name) => Err(format!("Not sent: {name} is an Android button.")),
+        false if name == "action" && shape::shape(data, &d.udid)["shape"]["action"] == false => {
+            Err(format!("Not sent: {} has no Action button.", d.name))
+        }
         _ => Ok(()),
     }
 }
 
 /// Android's lock, volume and shake, pressed and read back; None for the buttons the screen proves.
-pub(super) fn read_back(
+pub(in crate::sim) fn read_back(
     data: &Path,
     here: &dyn Fn() -> bool,
     d: &Device,
@@ -122,11 +125,16 @@ fn ios(
             };
             let was = screen()?;
             press()?;
-            let now = changed(screen, &was);
+            let mut now = changed(screen, &was);
+            // Locked from unlocked, it blanks a moment later: waited for, up to 2 s more.
+            if now == "10" && was.starts_with('0') {
+                now = changed(screen, &now);
+            }
             Ok(match (now == was, &was[..1], now.as_str()) {
                 (true, ..) => format!("Sent: pressed lock, but the screen didn't change ({now})."),
-                (_, "0", "10") | (_, _, "11") => {
-                    "Done: pressed lock; the device is locked and its screen off.".into()
+                (_, _, "11") => "Done: pressed lock; the device is locked and its screen off.".into(),
+                (_, "0", "10") => {
+                    "Done: pressed lock; the device is locked, but its display still reads on.".into()
                 }
                 (_, _, "10") => {
                     "Done: pressed lock; the screen is on, at the lock screen (home unlocks it).".into()

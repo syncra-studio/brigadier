@@ -12,7 +12,7 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::Sender;
 use std::time::{Duration, Instant};
-pub(super) use takeover::{held, taken, wait_for_owner};
+pub(super) use takeover::{held, owner_pressed, taken, wait_for_owner};
 use takeover::{pause, resume};
 
 mod takeover;
@@ -371,6 +371,11 @@ pub fn input(conn: u64, req: &Value) -> Value {
         call["watch"] = stream.into();
     } else {
         return json!({"ok": false, "error": "no input"});
+    }
+    // Any of the owner's input, phase or not: the helper marks the device before queueing it, so an
+    // agent's gesture running on the queue lifts at its next step.
+    if call["op"] != "keyframe" {
+        call["owner"] = true.into();
     }
     match helper::post(call) {
         Ok(()) => json!({"ok": true}),
