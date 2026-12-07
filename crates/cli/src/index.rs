@@ -306,7 +306,8 @@ impl Index {
                 .as_ref()
                 .map(|s| core::as_run(s, &f.fold, backend, None));
             let mut row = json!({"id": id, "title": title, "pinned": e.marks.pinned, "touched": e.marks.at, "state": state, "reason": reason, "mark": mark,
-                             "notice": e.error.is_none().then(|| fold::notice(&f.fold, state.as_str().unwrap_or(""))).flatten(),
+                             // A worker's asks and ends reach its lead, never the owner: only the lead's chat notifies [plan D119].
+                             "notice": (e.error.is_none() && worker.is_null()).then(|| fold::notice(&f.fold, state.as_str().unwrap_or(""))).flatten(),
                              "resets": f.fold.resets, "sent": f.fold.sent, "finished": f.fold.finished, "backend": backend,
                              "updated": updated, "items": f.fold.items, "error": e.error, "works": works,
                              "switchable": fold::switchable(&f.fold), "account": account,
