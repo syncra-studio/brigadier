@@ -12,7 +12,8 @@ import { codecOf, edgeOf, handed, placed, sizeOf, take, unturn, usePainter, type
 import type { Shape } from "./frame";
 import { captured } from "./capture";
 import { useDevicePoint } from "./point";
-import { cardKey, DeviceTab, FLAGS, type Flags, type Mod, type Place, type Zoom } from "./tab";
+import { cardKey, DeviceTab, FLAGS, type Flags, type Mod, type Place } from "./tab";
+import { useZoom } from "./zoom";
 import { inPlace, making, standIn, useAddDevice, useBootFrom } from "./add";
 import { askClose } from "./close";
 import { around, closeTab, setHolder, swap, toMain, toPanel, toPip, toWindow, useDeviceList, useHeld, useHolder, useViews, type Where } from "./views";
@@ -25,8 +26,6 @@ import { around, closeTab, setHolder, swap, toMain, toPanel, toPip, toWindow, us
 
 const MODIFIERS = new Set(["Shift", "Control", "Alt", "Meta", "CapsLock", "Fn", "Dead", "Process", "Unidentified"]);
 const LOG_CAP = 500;
-
-const STEPS = [0.25, 0.33, 0.5, 0.67, 0.75, 1, 1.25, 1.5, 2, 3];
 
 /** Whether the page is shown: a minimized window or hidden tab stops its streams (simulator.md "Load"). */
 function useShown() {
@@ -52,7 +51,6 @@ export function DeviceView({ owner, id, place = "tab", active = true, onExpand }
   const { daemon, rows } = useDaemon();
   const { views, project } = useViews();
   const shownPage = useShown();
-  const [zoom, setZoom] = useState<Zoom>("fit");
   const [took] = useState(() => take(id));
   const [size, setSize] = useState<{ w: number; h: number } | undefined>(took && sizeOf(took.picture));
   const [flags, setFlags] = useState<Flags>(FLAGS);
@@ -114,6 +112,7 @@ export function DeviceView({ owner, id, place = "tab", active = true, onExpand }
     return () => void (current = false);
   }, [daemon, project, device?.id, device?.booted, booting, proportion]);
   const bootFailed = bootError?.id === device?.id ? bootError : undefined;
+  const { zoom, physical, zoomTo, fits } = useZoom(shape, turns, place, device?.id, canvas);
   const watching = Boolean(daemon && active && shownPage && device?.booted && !booting && !bootFailed && !held && !elsewhere);
   const point = useDevicePoint(owner, project, device?.id, watching && Boolean(shown.current.picture) && (place === "tab" || place === "panel") && (state.kind === "live" || state.kind === "paused"), canvas, shown);
   // Who drives it now (D75): a watch hears it live, under `live:`, "" for nobody, once it has said; any view's last device list says it too.
@@ -380,17 +379,6 @@ export function DeviceView({ owner, id, place = "tab", active = true, onExpand }
   // A screenshot or recording lands on the Desktop, as Claude's do, and its thumbnail shows (D131).
   const saved = (reply: Record<string, any>) => captured(device.id, String(reply.path), typeof reply.seconds === "number" ? reply.seconds : undefined);
   const clipboard = () => navigator.clipboard.readText().catch(() => "");
-  // The screen's width as shown, in device points: its native pixels over their scale (shape.rs), as DeviceFrame turns it.
-  const pixels = shape?.pixels;
-  const physical = pixels && shape.scale ? (landscape ? pixels.h : pixels.w) / shape.scale : undefined;
-  const zoomTo = (to: Zoom | "in" | "out") => {
-    if (to !== "in" && to !== "out") return setZoom(to);
-    // From fit, the steps start at the size the frame shows now.
-    const frame = canvas.current?.parentElement?.parentElement;
-    const now = typeof zoom === "number" ? zoom : zoom === "pixel" ? (shape?.scale ?? 1) / devicePixelRatio : frame && physical ? frame.getBoundingClientRect().width / physical : 1;
-    const next = to === "in" ? STEPS.find((step) => step > now + 0.01) : STEPS.findLast((step) => step < now - 0.01);
-    if (next) setZoom(next);
-  };
   const move = (to: Where) => {
     if (to === "panel") return toPanel(device.id);
     if (to === "pip") return toPip(device.id);
@@ -480,6 +468,7 @@ export function DeviceView({ owner, id, place = "tab", active = true, onExpand }
         getClipboard: () => control({ control: "clipboard" }, (reply) => void navigator.clipboard.writeText(String(reply.text ?? "")).then(() => showToast(W.gotClipboard))),
         sendClipboard: () => void clipboard().then((text) => control({ control: "setClipboard", text }, () => showToast(W.sentClipboard))),
         zoom: zoomTo,
+        fits,
         move,
         expand: onExpand,
         // The panel's × closes it; anywhere else, home to the panel (D77).

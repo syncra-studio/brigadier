@@ -48,6 +48,8 @@ export type DeviceActions = {
   getClipboard?: () => void;
   sendClipboard?: () => void;
   zoom?: (to: Zoom | "in" | "out") => void;
+  /** In a PiP, whether Point or Pixel accurate's size fits the chat's area. */
+  fits?: (to: 1 | "pixel") => boolean;
   /** Panel ↔ PiP ↔ window ↔ back; from a main-area tab, into the panel. */
   move?: (to: Where) => void;
   expand?: () => void;
@@ -183,7 +185,7 @@ export function DeviceTab({
             <AgentCursor />
           </span>
         )}
-        <DeviceFrame shape={shape} ios={ios} turns={turns} live={live} onButton={onButton} className="w-full">
+        <DeviceFrame shape={shape} ios={ios} turns={turns} live={live} width={width} onButton={onButton} className={width ? undefined : "w-full"}>
           {notice ? <div className="m-auto w-full px-3">{notice}</div> : screen}
         </DeviceFrame>
         <Captures device={device.id} />

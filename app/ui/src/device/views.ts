@@ -203,6 +203,14 @@ export function toPip(device: string, corner: Corner = "tr") {
 export const placePip = (device: string, corner: Corner, width: number, at: { x: number; y: number }) =>
   change((now) => ({ ...now, pips: now.pips.map((each) => (each.device === device ? { device, corner, width: Math.round(width), x: Math.round(at.x), y: Math.round(at.y) } : each)) }));
 
+/** A PiP's width where it is: Point or Pixel accurate sizes it (zoom.ts). */
+export const sizePip = (device: string, width: number) => change((now) => ({ ...now, pips: now.pips.map((each) => (each.device === device ? { ...each, width: Math.round(width) } : each)) }));
+/** Whether a PiP whose body is `box` fits, with its bar, the chat's area holding `from`, as places.tsx keeps one (12px gaps, the 36px bar). */
+export function pipFits(from: Element | null, box?: { w: number; h: number }) {
+  const room = from?.closest(".device-pips")?.getBoundingClientRect();
+  return Boolean(room && box && box.w <= room.width - 24 && box.h + 36 <= room.height - 24);
+}
+
 /** In a window of its own at `bounds` (D57). */
 export function toWindow(device: string, bounds: Bounds) {
   leavePanel(device);

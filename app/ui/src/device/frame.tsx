@@ -60,6 +60,14 @@ function bodyOf(shape: Shape) {
   return { left: bezel, right: bezel, top: bezel, bottom: bezel, radii: shape.radii.map((r) => r + bezel) };
 }
 
+/** The whole body's width and height, turned `turns` quarters, with its screen `screen` pixels wide as shown. */
+export function bodyAt(shape: Shape, turns: number, screen: number) {
+  const body = bodyOf(shape);
+  const [bw, bh] = [shape.w + body.left + body.right, shape.h + body.top + body.bottom];
+  const k = screen / (turns % 2 ? shape.h : shape.w);
+  return turns % 2 ? { w: bh * k, h: bw * k } : { w: bw * k, h: bh * k };
+}
+
 /** The keyboard, as the one holding a body button pressed by Space or Return (DeviceFrame). */
 const KEYS = -1;
 

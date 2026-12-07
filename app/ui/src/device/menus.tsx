@@ -75,8 +75,24 @@ export function OpenIn({ place, on, className }: { place: Place; on: DeviceActio
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" collisionAvoidance={KEEP} className={cx("min-w-52", SURFACE)}>
         {places(place, on)}
+        {place === "pip" && <Accurate on={on} />}
       </DropdownMenuContent>
     </DropdownMenu>
+  );
+}
+
+/** A PiP's Point and Pixel accurate, which size the PiP itself: greyed where that size doesn't fit the chat's area. */
+function Accurate({ on }: { on: DeviceActions }) {
+  return (
+    <>
+      <DropdownMenuSeparator />
+      {(["physical", "pixel"] as const).map((name) => (
+        <DropdownMenuItem key={name} disabled={!on.fits?.(name === "pixel" ? name : 1)} onClick={() => on.zoom?.(name === "pixel" ? name : 1)}>
+          {name === "pixel" ? W.pixelAccurate : W.physical}
+          <DropdownMenuShortcut>{SHOWN[name]}</DropdownMenuShortcut>
+        </DropdownMenuItem>
+      ))}
+    </>
   );
 }
 
