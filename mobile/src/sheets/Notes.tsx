@@ -82,14 +82,15 @@ export function Notes({ id, note: first, onChat, onOpen, onClose }: { id: string
   };
   // In one project New note makes it there; with All projects it asks which.
   const into = (then: (project: string) => void) => {
-    if (!home || project !== ALL) return then(project === ALL ? "" : project);
+    // A chat's notes are in its own scope: no project is named.
+    if (!home || project !== ALL) return then(home ? project : "");
     void picker({ title: NOTE_WORDS.newIn, options: projects.map((each) => each.name) }).then((at) => at !== null && projects[at] && then(projects[at].id));
   };
   return <ProjectScope.Provider value={open?.project || undefined}>
     <Sheet title="Notes" onClose={onClose}>
       <View style={st.tab}>
         {home && !open ? <Choice label="Project" value={project} options={[{value: ALL, label: NOTE_WORDS.all}, ...projects.map((p) => ({value: p.id, label: p.name})), {value: "", label: "Chats without a project"}]} onChange={(next) => (keepAs("notes.project", next), setSaved(next))} /> : null}
-        {open ? <NotePage key={`${open.project}/${open.note}`} id={id} note={open.note} onBack={() => setOpen(null)} onChat={(...args) => void chat(...args)} /> : <NoteList key={ids?.join("/") ?? "?"} id={id} ids={ids} badges={home && project === ALL ? projects : null} templates={!home} into={into} onOpen={(project, note) => setOpen({ project, note })} />}
+        {open ? <NotePage key={`${open.project}/${open.note}`} id={id} note={open.note} onBack={() => setOpen(null)} onChat={(...args) => void chat(...args)} /> : <NoteList key={project} id={id} ids={ids} badges={home && project === ALL ? projects : null} templates={!home} into={into} onOpen={(project, note) => setOpen({ project, note })} />}
       </View>
     </Sheet>
   </ProjectScope.Provider>;
@@ -117,7 +118,7 @@ function NoteList({ id, ids, badges, templates, into, onOpen }: { id: string; id
       if (ids) setNotes(replies.flatMap(({ project, reply }) => (reply.ok && Array.isArray(reply.notes) ? (reply.notes as Listed[]).map((note) => ({ ...note, project })) : [])).sort(byNewest));
     }), q ? SEARCH_AFTER_MS : 0);
     return () => ((live = false), clearTimeout(timer));
-  }, [id, query, version]);
+  }, [id, query, version, ids?.join("/")]); // eslint-disable-line react-hooks/exhaustive-deps
   const act = (row: NoteRow, args: string[]) => void runIn(row.project)(["note", id, ...args]).then((reply) => (reply.ok ? setVersion((n) => n + 1) : Alert.alert(failure(reply))));
   // A laid-out note being written: a second tap waits for it, not a second note.
   const writing = useRef(false);
