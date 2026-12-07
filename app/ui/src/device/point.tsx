@@ -70,7 +70,8 @@ export function useDevicePoint(
   const [pins, setPins] = useState<Pin[]>([]);
   // The element under the pointer, read live from the device as it moves (crates/cli/src/sim/tools.rs `hit`): one ask at a
   // time, the newest point next. Undefined till one answers; a turned iPhone's frames don't match the read, so the snapshot does.
-  const [under, setUnder] = useState<{ el: Element; box: Rect; at: Point } | null>();
+  // Each answer keeps the point and turn it was asked for: it's used only there (`found`), never for a point the pointer moved to.
+  const [under, setUnder] = useState<{ el?: Element; box?: Rect; at: Point; turn: number }>();
   // Each Point session and device asks anew: a reply or queued point from the one before is dropped.
   const asking = useRef<{ busy: boolean; next?: Point; session: number }>({ busy: false, session: 0 });
   const { files, lit } = usePointTiles(owner ?? "");
@@ -96,13 +97,14 @@ export function useDevicePoint(
     if (shown.current.turn % 4 !== 0) return;
     if (queue.busy) return void (queue.next = p);
     queue.busy = true;
-    ask({ op: "sim_control", project, device, control: "hit", x: p.x, y: p.y, turn: shown.current.turn }, (reply) => {
+    const turn = shown.current.turn;
+    ask({ op: "sim_control", project, device, control: "hit", x: p.x, y: p.y, turn }, (reply) => {
       if (asking.current !== queue) return;
       queue.busy = false;
       const [w, h] = reply.ok ? reply.size ?? [0, 0] : [0, 0];
       const el: Element | undefined = reply.ok && reply.hit && w > 0 && h > 0 ? { role: String(reply.element.role ?? ""), label: String(reply.element.label ?? ""), id: String(reply.element.id ?? ""), frame: reply.element.frame } : undefined;
       // A failed read falls back to the snapshot rather than keep the last outline.
-      setUnder(!reply.ok ? undefined : el ? { el, box: rect(el.frame[0] / w, el.frame[1] / h, el.frame[2] / w, el.frame[3] / h), at: p } : null);
+      setUnder(!reply.ok ? undefined : el ? { el, box: rect(el.frame[0] / w, el.frame[1] / h, el.frame[2] / w, el.frame[3] / h), at: p, turn } : { at: p, turn });
       const next = queue.next;
       queue.next = undefined;
       if (next) inspect(next);
@@ -147,9 +149,13 @@ export function useDevicePoint(
     return { el, box: rect(x / size[0], y / size[1], w / size[0], h / size[1]) };
   }).filter(({ box }) => area(box) > 0).sort((a, b) => area(a.box) - area(b.box)) : [];
   const hit = (p: Point) => elements.find(({ box }) => p.x >= box.x && p.y >= box.y && p.x <= box.x + box.w && p.y <= box.y + box.h);
-  // Live where the device can answer for the point: Android, or an upright iPhone.
-  const read = under && shown.current.turn % 4 === 0 ? under : undefined;
-  const hover = cursor && !start.current ? (under !== undefined && shown.current.turn % 4 === 0 ? (read ?? undefined) : hit(cursor)) : undefined;
+  // Live where the device answered for this very point as it's turned now (Android, or an upright iPhone), else the snapshot.
+  const found = (p: Point) => {
+    const live = under && under.turn === shown.current.turn && shown.current.turn % 4 === 0 && Math.hypot(under.at.x - p.x, under.at.y - p.y) < 0.004;
+    if (!live) return hit(p);
+    return under.el && under.box ? { el: under.el, box: under.box } : undefined;
+  };
+  const hover = cursor && !start.current ? found(cursor) : undefined;
   const above = hover && hover.box.y >= 0.08;
   const at = (event: PointerEvent<HTMLDivElement>) => {
     const box = event.currentTarget.getBoundingClientRect();
@@ -165,7 +171,7 @@ export function useDevicePoint(
     const p = at(event);
     const box = between(down.point, p);
     const isArea = (down.moved || moved(event, down.point, p)) && box.w > 0 && box.h > 0;
-    const target = isArea ? undefined : (read && p.x >= read.box.x && p.y >= read.box.y && p.x <= read.box.x + read.box.w && p.y <= read.box.y + read.box.h ? read : hit(p));
+    const target = isArea ? undefined : found(p);
     const r = isArea ? box : target?.box ?? rect(p.x - 22 / size[0], p.y - 22 / size[1], 44 / size[0], 44 / size[1]);
     const inside = isArea ? elements.filter(({ box: e }) =>
       Math.max(0, Math.min(e.x + e.w, r.x + r.w) - Math.max(e.x, r.x)) *

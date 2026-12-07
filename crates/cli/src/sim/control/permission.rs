@@ -67,29 +67,18 @@ pub(in crate::sim) fn permission(d: &Device, rest: &[&str]) -> Result<String, St
             d.name
         ));
     }
-    // The app's runtime permissions for that user, by `dumpsys package`: that user's block only,
-    // which ends where the next "User N:" begins.
-    let held = || -> Result<String, String> {
-        let dump = android::shell(serial, &["dumpsys", "package", app], 30)?;
-        let section = dump.split(&format!("User {user}:")).nth(1).unwrap_or("");
-        Ok((section.split('\n'))
-            .take_while(|l| {
-                !l.trim_start()
-                    .strip_prefix("User ")
-                    .is_some_and(|r| r.starts_with(|c: char| c.is_ascii_digit()))
-            })
-            .collect::<Vec<_>>()
-            .join("\n"))
-    };
     let mut names = android_names(name);
-    // A group's permissions the app declares, known before any changes: an app with READ_CONTACTS
-    // alone gets that one, not a grant and then a failure on WRITE_CONTACTS.
+    // A group (Location: fine and coarse) is only what the app asks for of it: Android throws or skips a
+    // permission the package doesn't request, so each is sent, and read back, only when it's among them.
     if names.len() > 1 {
-        let before = held()?;
-        names.retain(|p| (before.lines()).any(|l| l.trim().starts_with(&format!("{p}: granted="))));
+        let asked = held(serial, app, &user)?;
+        let among =
+            |p: &String| (asked.lines()).any(|l| l.trim().starts_with(&format!("{p}: granted=")));
+        names.retain(among);
         if names.is_empty() {
             return Err(format!(
-                "Not sent: {app} doesn't ask for {name}: none of its permissions are among the app's."
+                "Not sent: {app} asks for none of {name}'s permissions ({}).",
+                android_names(name).join(", ")
             ));
         }
     }
@@ -132,8 +121,7 @@ pub(in crate::sim) fn permission(d: &Device, rest: &[&str]) -> Result<String, St
             }
         }
     }
-    // What the device holds now, by `dumpsys package`'s runtime permissions for that user.
-    let section = held()?;
+    let section = held(serial, app, &user)?;
     let mut proven = true;
     let reads: Vec<String> = names
         .iter()
@@ -172,4 +160,20 @@ pub(in crate::sim) fn permission(d: &Device, rest: &[&str]) -> Result<String, St
     Ok(format!(
         "Done: {name} for {app} {past}. The device reads {reads}."
     ))
+}
+
+/// What the device holds for `app` now: `dumpsys package`'s runtime permissions for that user's block only,
+/// which ends where the next "User N:" begins.
+fn held(serial: &str, app: &str, user: &str) -> Result<String, String> {
+    let dump = android::shell(serial, &["dumpsys", "package", app], 30)?;
+    let section = dump.split(&format!("User {user}:")).nth(1).unwrap_or("");
+    Ok(section
+        .split('\n')
+        .take_while(|l| {
+            !l.trim_start()
+                .strip_prefix("User ")
+                .is_some_and(|r| r.starts_with(|c: char| c.is_ascii_digit()))
+        })
+        .collect::<Vec<_>>()
+        .join("\n"))
 }

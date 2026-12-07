@@ -3,7 +3,8 @@ export const DEVICE_TOOL_WORDS = {
   dropHere: (ios: boolean) => (ios ? "Drop an .app to install and start it, or a file to add it" : "Drop an .apk to install and start it, or a file to add it"),
   installing: (name: string) => `Installing ${name}…`,
   adding: (name: string) => `Adding ${name}…`,
-  dropFailed: (name: string) => `${name} didn't go on the device`,
+  // Said over the tool's own words, which tell an install that went from a start that didn't.
+  dropFailed: (name: string) => `Dropping ${name} didn't finish`,
   dismiss: "Dismiss",
   showLogs: "Show logs",
   hideLogs: "Hide logs",
