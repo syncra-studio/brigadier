@@ -6,8 +6,8 @@ import { app, BrowserWindow, ipcMain, screen, type WebContents } from "electron"
 
 /*
  * Device windows (simulator.md "Several device views at once", D57): one device each, its page at `?device=`, wired as
- * the main window is, so it has its own socket and watch. The main page keeps them to the layout Rust holds (device/views.ts):
- * it sends the list, and hears a window closed, moved or resized.
+ * the main window is, so it has its own socket and watch. The main page keeps them to the layouts Rust holds (device/views.ts),
+ * every project's whichever it shows (owner, 2026-12-07): it sends the list, and hears a window closed, moved or resized.
  */
 type DeviceBounds = { device: string; x: number; y: number; w: number; h: number; project?: string };
 /** A device window's page: the device, and the project whose layout it is in (owner, 2026-12-06). */

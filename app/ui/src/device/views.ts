@@ -34,7 +34,7 @@ let project = new URLSearchParams(location.search).get("project") ?? "";
 // with no chat shown (Settings, Notes, Pull Requests), no device view is, so it's told as no main page.
 let main = false;
 let shows = "";
-// `home`: the main window whatever its page (it opens the project's device windows), `visible`: not minimized or hidden.
+// `home`: the main window whatever its page (it opens every project's device windows), `visible`: not minimized or hidden.
 const asked = () => ({ op: "sim_views", project, ...(main && { main: shows !== "", shows, home: true, visible: document.visibilityState === "visible" }) });
 const listeners = new Set<() => void>();
 // Projects an agent's `sim show --in panel` named while the main window showed another: Rust kept the placement, and the panel
@@ -44,8 +44,34 @@ const reveals = new Map<string, Set<string>>();
 // down since its last read, and a re-show changes no layout for it to notice.
 const shownTimes = new Map<string, number>();
 
+// The main window's: every project's windows and their rev, by project, as it keeps them all open whichever it shows (owner,
+// 2026-12-07); none till Rust's first read, so a reloaded page closes none.
+let every: Record<string, { rev: number; windows: DeviceWindow[] }> | undefined;
+const everyListeners = new Set<() => void>();
+function heardWindows(reply: Record<string, any>) {
+  if (!main) return;
+  const was = every;
+  // A read's list, but never older than a push heard first; a project not in it was removed.
+  if (reply.every && typeof reply.every === "object")
+    every = Object.fromEntries(Object.entries(reply.every as NonNullable<typeof every>).map(([id, each]) => [id, was?.[id] && was[id].rev > each.rev ? was[id] : each]));
+  const at = every?.[reply.project];
+  if (every && typeof reply.project === "string" && typeof reply.rev === "number" && Array.isArray(reply.windows) && !(at && at.rev >= reply.rev))
+    every = { ...every, [reply.project]: { rev: reply.rev, windows: reply.windows } };
+  if (every !== was) for (const listener of everyListeners) listener();
+}
+/** Every project's device windows, by project: the main window's to keep open. */
+export const useEveryWindow = () => useSyncExternalStore((listener) => (everyListeners.add(listener), () => void everyListeners.delete(listener)), () => every);
+/** A device window moved (`bounds`) or closed, kept in its own project's layout, whichever project shows here. */
+export function windowHeard(device: string, bounds?: Bounds) {
+  const owner = Object.entries(every ?? {}).find(([, each]) => each.windows.some((window) => window.device === device))?.[0];
+  if (owner !== undefined) ask({ op: "sim_views", project: owner, window: device, ...(bounds && { bounds }) }, (reply) => !reply.ok && reply.error && showToast(String(reply.error), { tone: "error" }));
+}
+
 /** Rust's layout, if newer; `again` takes it at this page's rev too, over a change of this page's Rust didn't keep. */
 function land(reply: Record<string, any>, opensPanel = false, again = false) {
+  heardWindows(reply);
+  // An agent's `sim show --in window`: that window brought forward, minimized or behind, whichever project shows here.
+  if (opensPanel && reply.show?.in === "window" && typeof reply.show.device === "string") window.brigadier?.focusDeviceWindow(reply.show.device);
   if (typeof reply.project === "string" && reply.project !== project) {
     if (opensPanel && reply.show?.in === "panel") reveals.set(reply.project, (reveals.get(reply.project) ?? new Set()).add(String(reply.show.device)));
     return;
@@ -60,8 +86,6 @@ function land(reply: Record<string, any>, opensPanel = false, again = false) {
   const back = opensPanel && reply.active && views.windows.some((each) => each.device === reply.active) && !(reply.windows ?? []).some((each: DeviceWindow) => each.device === reply.active);
   // An agent's `sim show --in panel`: the Devices panel in front of Files.
   if (back || deferred || (opensPanel && reply.show?.in === "panel")) setPanelView("device");
-  // Its `--in window`: that window brought forward, minimized or behind; a new one opens in front anyway.
-  if (opensPanel && reply.show?.in === "window" && typeof reply.show.device === "string") window.brigadier?.focusDeviceWindow(reply.show.device);
   // Its move of the panel's last device elsewhere leaves the chat the whole width, as the page's own move does.
   if (opensPanel && typeof reply.show?.device === "string" && reply.show.in !== "panel") leavePanel(reply.show.device);
   loaded = true;
@@ -265,10 +289,6 @@ export function toWindow(device: string, bounds: Bounds) {
   leavePanel(device);
   change((now) => ({ ...without(now, device), windows: [...now.windows.filter((each) => each.device !== device), { device, ...bounds }] }));
 }
-export const moveWindow = (device: string, bounds: Bounds) =>
-  change((now) => ({ ...now, windows: now.windows.map((each) => (each.device === device ? { device, ...bounds } : each)) }));
-/** A device window closed: by its ×, home to the panel; one closed as its device moved on stays where it went. */
-export const windowClosed = (device: string) => views.windows.some((each) => each.device === device) && toPanel(device);
 
 // The session holding each device, as its watch or the device list last told; `tab:<owner>` is a session's own
 // main-area Device tab (D75). A watch's `live:` word outranks the list's, "" its word that nobody does: a list read

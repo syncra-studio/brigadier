@@ -150,13 +150,16 @@ pub(in crate::sim) fn run(
         Some(was) if was != into => format!(" (moved from {})", where_words(was)),
         _ => String::new(),
     };
-    // By the surface's own window: a device window is opened by the main window whatever its page shows; the panel, a
-    // PiP and a tab are in its chat page, which can be minimized or hidden. It's said so, never brought forward.
+    // By the surface's own window: a device window is opened by the main window whatever project or page it shows; the
+    // panel, a PiP and a tab are in its chat page, which can be minimized or hidden. It's said so, never brought forward.
     let seen = match () {
+        _ if into == "window" && !placed.main_open => {
+            " It can't be seen now: no Brigadier window is open; its window opens when one is."
+        }
+        _ if into == "window" => "",
         _ if !placed.home_open => {
             " It can't be seen now: no Brigadier window shows this project; it's there when one does."
         }
-        _ if into == "window" => "",
         _ if !placed.project_open => {
             " It can't be seen now: the Brigadier window shows another page, not this project's chat; it's there when the chat shows."
         }

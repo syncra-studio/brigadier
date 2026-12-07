@@ -2,7 +2,8 @@
 //! and the one in front (D64), whether it's expanded, each picture in picture's corner and width, each
 //! window's bounds and each main-area tab's session, in `sim-views.json` by project id ("" for Chats),
 //! so a relaunch puts them back. Every window's page hears each change, so one window's move shows in
-//! the others. A device another project has (owners.rs) is in no other project's layout.
+//! the others. A device another project has (owners.rs) is in no other project's layout. The main
+//! window keeps every project's device windows open, whichever project it shows (owner, 2026-12-07).
 
 use super::lock;
 use brigadier_core as core;
@@ -104,6 +105,21 @@ fn layout(data: &Path, all: &mut All, project: &str) -> Views {
     views
 }
 
+/// Each project's windows and rev, by project: projects since removed have none.
+fn every(data: &Path) -> Value {
+    let mut all = read(data);
+    let known = core::projects::list(data).unwrap_or_default();
+    let ids = all.projects.keys().cloned().collect::<Vec<_>>();
+    let ids = ids
+        .into_iter()
+        .filter(|id| id.is_empty() || known.iter().any(|p| &p.id == id));
+    let each = ids.map(|id| {
+        let views = layout(data, &mut all, &id);
+        (id, json!({"rev": views.rev, "windows": views.windows}))
+    });
+    Value::Object(each.collect())
+}
+
 fn state(views: &Views, project: &str) -> Value {
     let mut v = serde_json::to_value(views).unwrap_or_default();
     v["ok"] = true.into();
@@ -113,14 +129,35 @@ fn state(views: &Views, project: &str) -> Value {
 
 /// `{"op": "sim_views", "project", "main"?, "shows"?}` answers the project's layout and tells this page every later change
 /// (`main`: the main window's page, `shows`: the chat it shows);
+/// the main window's (`home`) also gets `every` project's windows, as it keeps them all open;
 /// `{"op": "sim_views", "project", "set": {tabs, active, expanded, pips, windows, mains}, "base": rev}` replaces it
-/// if `base` is still the rev; else it answers `stale` with the layout now, for the page to redo its change on.
-/// Each push names its project, for the pages showing it.
+/// if `base` is still the rev; else it answers `stale` with the layout now, for the page to redo its change on;
+/// `{"op": "sim_views", "project", "window": device, "bounds"?: {x, y, w, h}}`: that project's device window moved,
+/// or closed, which sends its device home to the panel; one whose device moved on already changes nothing.
+/// Each push names its project, for the pages showing it and the main window's list of every window.
 pub fn views(data: &Path, conn: u64, req: &Value, out: &Sender<String>) -> Value {
     let _one = lock(&FILE);
     let project = req["project"].as_str().unwrap_or("");
     let mut all = read(data);
-    let views = layout(data, &mut all, project);
+    let mut views = layout(data, &mut all, project);
+    if let Some(device) = req["window"].as_str() {
+        let Some(at) = views.windows.iter().position(|w| w.device == device) else {
+            return state(&views, project);
+        };
+        let b = &req["bounds"];
+        let n = |k: &str| b[k].as_i64().unwrap_or_default();
+        if b.is_object() {
+            let w = &mut views.windows[at];
+            (w.x, w.y, w.w, w.h) = (n("x") as i32, n("y") as i32, n("w") as u32, n("h") as u32);
+        } else {
+            views.windows.remove(at);
+            views.tabs.retain(|t| t != device);
+            views.tabs.push(device.into());
+            views.active = Some(device.into());
+        }
+        let rev = views.rev;
+        return keep(data, all, project, views, rev, None);
+    }
     let Some(set) = req.get("set") else {
         let mut pages = lock(&PAGES);
         pages.retain(|p| p.conn != conn);
@@ -133,7 +170,11 @@ pub fn views(data: &Path, conn: u64, req: &Value, out: &Sender<String>) -> Value
             home: req["home"] == true,
             visible: req["visible"] != false,
         });
-        return state(&views, project);
+        let mut now = state(&views, project);
+        if req["home"] == true {
+            now["every"] = every(data);
+        }
+        return now;
     };
     if req["base"].as_u64() != Some(views.rev) {
         let mut now = state(&views, project);
@@ -217,8 +258,10 @@ pub(super) struct Placed {
     pub corner: String,
     pub project_open: bool,
     pub chat_open: bool,
-    /// The main window has this project, whatever its page: it opens the project's device windows.
+    /// The main window has this project, whatever its page.
     pub home_open: bool,
+    /// The main window is open, whatever it shows: it opens every project's device windows.
+    pub main_open: bool,
     /// Its chat page is minimized or hidden.
     pub hidden: bool,
 }
@@ -336,9 +379,31 @@ pub(super) fn place(
         project_open: mains().next().is_some(),
         chat_open: mains().any(|p| !chat.is_empty() && p.shows == chat),
         home_open: homes().next().is_some(),
+        main_open: pages.iter().any(|p| p.home),
         hidden: mains().next().is_some() && !mains().any(|p| p.visible),
         chat,
     })
+}
+
+/// Project `project` was removed: its layout goes, and the main window closes its device windows.
+pub(super) fn removed(data: &Path, project: &str) {
+    let _one = lock(&FILE);
+    let mut all = read(data);
+    let Some(views) = all.projects.remove(project) else {
+        return;
+    };
+    let bytes = serde_json::to_vec(&all).unwrap_or_default();
+    if core::write_atomic(&data.join("sim-views.json"), &bytes).is_ok() {
+        let gone = Views {
+            rev: views.rev + 1,
+            ..Views::default()
+        };
+        let mut push = state(&gone, project);
+        push["sim"] = "views".into();
+        push["ev"] = "views".into();
+        let push = push.to_string();
+        lock(&PAGES).retain(|page| page.out.send(push.clone()).is_ok());
+    }
 }
 
 /// The connection went.

@@ -22,9 +22,7 @@ import { BootingRow, MAC, KEEP, MenusShown, SURFACE, Unbooted } from "./menus";
 import { useAddDevice } from "./add";
 import {
   closeTab,
-  windowClosed,
   type Corner,
-  moveWindow,
   placePip,
   reorderTabs,
   setExpanded,
@@ -34,10 +32,12 @@ import {
   toPip,
   useDeviceList,
   useDeviceName,
+  useEveryWindow,
   useHeld,
   useHolder,
   useViews,
   useViewsFromRust,
+  windowHeard,
 } from "./views";
 
 /*
@@ -440,22 +440,19 @@ function FloatingDevice({ active, device, corner, width, most, onRatio, at, offs
   );
 }
 
-/** The main window keeps the device windows to the layout, and hears one closed, moved or resized (D57). */
+/**
+ * The main window keeps every project's device windows to their layouts, open whichever project it shows (owner, 2026-12-07),
+ * and hears one closed, moved or resized (D57).
+ */
 export function useDeviceWindows(): void {
   useViewsFromRust(true);
-  const { views, loaded, project } = useViews();
-  // Its project's windows: another project's close as it shows (owner, 2026-12-06).
+  const every = useEveryWindow();
   useEffect(() => {
-    if (loaded) window.brigadier?.deviceWindows(views.windows.map((each) => ({ ...each, project })));
-  }, [loaded, views.windows, project]);
-  useEffect(
-    () =>
-      window.brigadier?.onDeviceWindow((what, device, bounds) => {
-        if (what === "closed") windowClosed(device);
-        else if (bounds) moveWindow(device, bounds);
-      }),
-    [],
-  );
+    if (!every) return;
+    const list = Object.entries(every).flatMap(([project, each]) => each.windows.map((window) => ({ ...window, project })));
+    window.brigadier?.deviceWindows(list.filter((each, at) => list.findIndex((other) => other.device === each.device) === at));
+  }, [every]);
+  useEffect(() => window.brigadier?.onDeviceWindow((what, device, bounds) => windowHeard(device, what === "closed" ? undefined : bounds)), []);
 }
 
 /** A device's own window (D67): its header, then the card; it hears the layout as every window does. */
