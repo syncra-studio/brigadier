@@ -181,23 +181,26 @@ fn droid(
             ))
         }
         "battery" => {
-            let level: i64 = first
-                .parse()
-                .ok()
-                .filter(|l| (0..=100).contains(l))
-                .ok_or(usage("<0-100> [charging|unplugged]"))?;
-            let charging = match value.get(1).copied() {
-                Some("charging") => Some(true),
-                Some("unplugged") => Some(false),
-                None => None,
-                Some(_) => return Err(usage("<0-100> [charging|unplugged]")),
+            // Either or both: the charger alone leaves the level as the device has it.
+            let words = usage("[0-100] [charging|unplugged]");
+            let (level, rest) = match first.parse::<i64>() {
+                Ok(l) if (0..=100).contains(&l) => (Some(l), &value[1..]),
+                Ok(_) => return Err(words),
+                Err(_) => (None, value),
+            };
+            let charging = match rest {
+                ["charging"] => Some(true),
+                ["unplugged"] => Some(false),
+                [] if level.is_some() => None,
+                _ => return Err(words),
             };
             grpc("battery", json!({"level": level, "charging": charging}))?;
             // The level, and the power asked for: plugged in reads charging or full.
-            let want = format!("{level}%");
+            let want = level.map(|l| format!("{l}%"));
             let is = |b: &str| {
                 let plugged = b.ends_with(", charging") || b.ends_with(", full");
-                b.starts_with(&want) && charging.is_none_or(|c| c == plugged)
+                want.as_ref().is_none_or(|w| b.starts_with(w))
+                    && charging.is_none_or(|c| c == plugged)
             };
             let now = settle(|| battery(s).ok(), |b| b.as_deref().is_some_and(is), 3);
             let now = now.unwrap_or_default();

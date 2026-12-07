@@ -261,10 +261,10 @@ function Conditions({ ios, known, on, mark, read }: { ios: boolean; known: Known
       {title}
     </DropdownMenuCheckboxItem>
   );
-  // Each sends only what changed: a level alone keeps the charger as it is; the charger keeps the level read.
+  // Each sends only what changed: a level alone keeps the charger as it is, the charger alone the level.
   const battery = state.battery;
   const level = (next: number) => (battery && mark({ ...state, battery: { ...battery, level: next } }), set("battery", String(next)));
-  const charger = (charging: boolean) => battery && (mark({ ...state, battery: { ...battery, charging } }), set("battery", String(battery.level), charging ? "charging" : "unplugged"));
+  const charger = (charging: boolean) => battery && (mark({ ...state, battery: { ...battery, charging } }), set("battery", charging ? "charging" : "unplugged"));
   const has = (name: string) => names.includes(name);
   const route = () => void window.brigadier?.pickFile(W.routeFile).then((path) => path && set("route", path));
   return (

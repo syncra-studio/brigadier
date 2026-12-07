@@ -23,7 +23,7 @@ brigadier sim: iOS Simulators (on a Mac) and Android emulators, for building and
   brigadier sim location <lat,lon|clear>   ·   push <bundle id> <payload.json> (iOS)   ·   appearance <light|dark>
   brigadier sim set <what> <value…>          a device condition, answered with what the device reads after it, or Sent where nothing reads it back:
       both: location <lat,lon> · route <file.gpx|file.kml>|stop (replayed at one point a second) · biometric match|nomatch · text-size <scale> (1 is normal)
-      Android: battery <0-100> [charging|unplugged] · signal <0-4> (taken within 15 s) · data on|off · wifi on|off · airplane on|off · call <number>|hangup · sms <from> "<text>" · sensor <name> <x,y,z> · posture closed|half|open (a foldable) · trim-memory <package> running-low|running-critical|hidden
+      Android: battery [<0-100>] [charging|unplugged] (either or both) · signal <0-4> (taken within 15 s) · data on|off · wifi on|off · airplane on|off · call <number>|hangup · sms <from> "<text>" · sensor <name> <x,y,z> · posture closed|half|open (a foldable) · trim-memory <package> running-low|running-critical|hidden
       iOS: location clear · route "City Run"|"City Bicycle Ride"|"Freeway Drive"|Apple · biometric enrolled on|off (Face ID or Touch ID, as the device has) · memory warning · contrast on|off · text-size extra-small…large…accessibility-extra-extra-extra-large · reduce-motion on|off
       Android's biometric is a touch with finger 1 (nomatch: finger 7): enrol a fingerprint in the emulator's Settings › Security first. Network speed and latency can't be set: the emulator ignores them. A simulator has no network conditions, real battery or thermal state, so iOS has none of those.
 
