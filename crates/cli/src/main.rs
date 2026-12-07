@@ -66,7 +66,8 @@ fn main() {
         return;
     }
     // The computer-use guards: every agent's shell hook, and Claude's shell prefix, which sees each
-    // command as it runs, a hook's rewrite included [D28, D929]; the hook also refuses an agent CLI.
+    // command as it runs, a hook's rewrite included [D28, D929]; the hook also refuses an agent CLI
+    // and a device's screen driven past `brigadier sim`.
     if hook.is_some_and(|h| h == "drive") {
         let input: serde_json::Value =
             serde_json::from_reader(std::io::stdin()).unwrap_or_default();
@@ -87,6 +88,11 @@ fn main() {
         // Another agent's CLI, started by the agent itself [D175].
         if let Some(cli) = brigadier_core::adapters::guard::starts_agent(&command) {
             eprintln!("{}", brigadier_core::adapters::guard::refusal(&cli));
+            process::exit(2);
+        }
+        // A device's screen, driven or read past `brigadier sim`.
+        if let Some(why) = brigadier_core::adapters::guard::device::drives(&command) {
+            eprintln!("{why}");
             process::exit(2);
         }
         return;
@@ -387,6 +393,13 @@ fn shell(command: &str) -> ! {
         .flatten()
     {
         eprintln!("{}", brigadier_core::adapters::guard::refusal(&cli));
+        process::exit(1);
+    }
+    if let Some(why) = (!hook)
+        .then(|| brigadier_core::adapters::guard::device::drives(command))
+        .flatten()
+    {
+        eprintln!("{why}");
         process::exit(1);
     }
     let named = |v: &str| {
