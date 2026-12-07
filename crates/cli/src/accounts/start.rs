@@ -152,7 +152,8 @@ pub(crate) fn fell_back(
         Some(Value::Bool(false)) => "is signed out",
         _ => "couldn't be checked",
     };
-    let name = switching::label(data, &v, a, id);
+    // Half hidden, as every app shows an email [D135].
+    let name = crate::out::mask_emails(&switching::label(data, &v, a, id));
     if c.is_some_and(|c| c["profile_unavailable"] == true) {
         return Err(format!(
             "{name}'s linked profile folder is unavailable. Restore the folder or choose another account."
