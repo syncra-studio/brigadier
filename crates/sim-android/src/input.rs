@@ -12,14 +12,15 @@ use std::sync::atomic::{AtomicU64, Ordering};
 static TAKEN: Mutex<Option<HashMap<String, u64>>> = Mutex::new(None);
 static CAME: AtomicU64 = AtomicU64::new(1);
 
-/// Stamps a request as it comes. The owner's input (the view's, posted with no id: a press or two
-/// fingers down, a key, a button or the menus' Shake) takes the emulator over then, not when its
-/// turn in the queue comes, so an agent's gesture running ahead of it stops at its next step.
+/// Stamps a request as it comes. The owner's input (the view's, marked `owner` and posted with no
+/// id: a press or two fingers down, a key, a button or the menus' Shake) takes the emulator over
+/// then, not when its turn in the queue comes, so an agent's gesture ahead of it stops at its next
+/// step.
 pub(super) fn came(req: &mut Value) {
     let at = CAME.fetch_add(1, Ordering::Relaxed);
     req["came"] = at.into();
     let down = |p: &Value| p["down"] != false;
-    let owner = req["id"].is_null()
+    let owner = (req["owner"] == true || req["id"].is_null())
         && match req["op"].as_str() {
             Some("press") => req["phase"] == "down",
             Some("touches") => req["points"].as_array().is_some_and(|p| p.iter().any(down)),

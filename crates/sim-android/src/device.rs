@@ -300,8 +300,7 @@ async fn read_sensor(e: &Emu, target: SensorType) -> Result<Vec<f32>, String> {
         .unwrap_or_default())
 }
 
-const UPRIGHT: &str =
-    "Not sent: two fingers go on an upright screen: turn it back, then try again.";
+const UNSURE: &str = "Not sent: the screen is turned, and which way isn't known here: turn it upright, or try again once it has settled.";
 
 /// Points as the agent read the screen, in the emulator's pixels; refused on a screen turned from
 /// the panel's frame, which the emulator's touches are in.
@@ -324,16 +323,49 @@ pub(crate) fn pixels(e: &Emu, req: &Value, points: &Value) -> Result<Vec<(i32, i
         .collect())
 }
 
+/// The agent's points, read on the screen as the guest shows it turned `turns` quarters to the
+/// left, in the panel's own pixels, which the emulator's touches are in.
+fn panel(e: &Emu, req: &Value, points: &Value, turns: i64) -> Vec<(i32, i32)> {
+    let (nw, nh) = *lock(&e.size);
+    let (dw, dh) = if turns % 2 == 1 { (nh, nw) } else { (nw, nh) };
+    let (w, h) = (
+        req["screen"][0].as_f64().unwrap_or(dw),
+        req["screen"][1].as_f64().unwrap_or(dh),
+    );
+    (points.as_array().into_iter().flatten())
+        .map(|p| {
+            let x = (p[0].as_f64().unwrap_or(0.0) * dw / w).clamp(0.0, dw - 1.0);
+            let y = (p[1].as_f64().unwrap_or(0.0) * dh / h).clamp(0.0, dh - 1.0);
+            let (px, py) = match turns {
+                1 => (nw - 1.0 - y, x),
+                2 => (nw - 1.0 - x, nh - 1.0 - y),
+                3 => (y, nh - 1.0 - x),
+                _ => (x, y),
+            };
+            (px as i32, py as i32)
+        })
+        .collect()
+}
+
 /// An agent's two fingers along their paths over `ms`, as one touch event a step.
 async fn fingers(e: &Emu, req: &Value) -> Result<Value, String> {
-    // Upside down reads as upright by its size, but its touches would land mirrored.
-    if rotation(e).await? != 0 {
-        return Err(UPRIGHT.into());
-    }
-    let paths = (req["paths"].as_array().into_iter().flatten())
-        .map(|p| pixels(e, req, p))
-        .collect::<Result<Vec<_>, _>>()
-        .map_err(|_| UPRIGHT)?;
+    // The guest's own turn (`dumpsys window`'s mRotation, droid.rs), else the emulator's when the
+    // screen's shape agrees: the guest keeps its last turn where the app won't go upside down.
+    let (nw, nh) = *lock(&e.size);
+    let (w, h) = (req["screen"][0].as_f64(), req["screen"][1].as_f64());
+    let across = w.zip(h).is_some_and(|(w, h)| (w > h) != (nw > nh));
+    let turns = match req["rotation"].as_i64() {
+        Some(t) if (t % 2 == 1) == across => t,
+        Some(_) => return Err(UNSURE.into()),
+        None => match (across, rotation(e).await?) {
+            (false, 0) => 0,
+            (true, r) if r % 2 == 1 => r.into(),
+            _ => return Err(UNSURE.into()),
+        },
+    };
+    let paths: Vec<_> = (req["paths"].as_array().into_iter().flatten())
+        .map(|p| panel(e, req, p, turns))
+        .collect();
     let [a, b] = &paths[..] else {
         return Err("Not sent: two paths, one a finger.".into());
     };
