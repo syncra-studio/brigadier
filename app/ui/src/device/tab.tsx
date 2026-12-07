@@ -289,7 +289,7 @@ export function DeviceTab({
             live={live}
             width={width}
             onButton={onButton}
-            className={width ? "m-auto" : turns % 2 ? "max-h-full w-full min-h-0" : "max-w-full min-h-0 flex-1"}
+            className={width ? "m-auto" : cx("min-h-0 flex-1", turns % 2 ? "w-full" : "max-w-full")}
           >
             {notice ? <div className="m-auto w-full px-5">{notice}</div> : screen}
           </DeviceFrame>

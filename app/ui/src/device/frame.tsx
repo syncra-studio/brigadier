@@ -141,12 +141,12 @@ export function DeviceFrame({
   children: ReactNode;
 }) {
   const box = useRef<HTMLDivElement>(null);
-  const [across, setAcross] = useState(0);
+  const [room, setRoom] = useState({ w: 0, h: 0 });
   useLayoutEffect(() => {
     const node = box.current;
     if (!node) return;
-    // Its width as laid out, fractions kept: a Pixel accurate body may be 643.5 pixels wide.
-    const seen = new ResizeObserver(([each]) => each && setAcross(each.contentRect.width));
+    // Its size as laid out, fractions kept: a Pixel accurate body may be 643.5 pixels wide.
+    const seen = new ResizeObserver(([each]) => each && setRoom({ w: each.contentRect.width, h: each.contentRect.height }));
     seen.observe(node);
     return () => seen.disconnect();
   }, []);
@@ -159,8 +159,8 @@ export function DeviceFrame({
   const body = bodyOf(shape);
   const real = shape.body;
   const [bw, bh] = [shape.w + body.left + body.right, shape.h + body.top + body.bottom];
-  // Pixels to a screen unit, from the box's width as laid out.
-  const k = across / (landscape ? bh : bw);
+  // Pixels to a screen unit: the whole body inside the box as laid out, whichever side holds it (Fit may cap either).
+  const k = Math.min(room.w / (landscape ? bh : bw), room.h / (landscape ? bw : bh));
   const px = (n: number) => n * k;
   const thick = Math.max(2, px(4 * shape.unit));
   const screen = { left: px(body.left), top: px(body.top), width: px(shape.w), height: px(shape.h) };
