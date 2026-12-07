@@ -62,6 +62,8 @@ export type PendingQuestion = {
   held?: boolean;
   /** A mockup's round: each answer's `letter` is its variant, `shot` its picture then. */
   mockup?: { worker: string; round: number; title: string };
+  /** The mockup's offer, its own card: the kinds, the counts, Skip's and Reuse's words; answered as [kind, count, the user's words]. */
+  offer?: { kinds: string[]; counts: number[]; skip: string; reuse: string | null };
 };
 
 /** One answer: an option's label or the user's words, those with images or files as their draft; null for a skipped one. */

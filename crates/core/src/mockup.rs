@@ -160,6 +160,9 @@ pub struct Round {
     /// A new direction's step; none in a mockup from the app.
     #[serde(default)]
     pub step: Option<Step>,
+    /// What the tab asked it with: "New colours for A", "Surprise me".
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ask: Option<String>,
     #[serde(default)]
     pub variants: Vec<Variant>,
     /// The pinned notes sent on it, and its typed notes, which started the next.

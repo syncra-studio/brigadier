@@ -1,10 +1,12 @@
 // A mockup tab's Gallery, every round on the one canvas, a row per round [mockup-rebuild D80, D82]; Single's thumbnails of
 // the open variant's round [D83]; and the zoom menu.
+import type { ReactNode } from "react";
+
 import { Button } from "../components/button";
 import { cx } from "../components/cx";
 import { TooltipIconButton } from "../components/icon-button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "../components/menu";
-import { Check, ChevronDown, ExclamationMarkCircle, Spinner, X } from "../icons";
+import { ArrowRight, Check, ChevronDown, ExclamationMarkCircle, Expand, Spinner, X } from "../icons";
 import { count, drawn, listed, type Mockup, over, pictureOf, roundLabel, shown, stateWord, type Variant } from "../../../shared/mockup";
 import type { Zoom } from "./frame";
 import type { MockupNote } from "./notes";
@@ -36,6 +38,10 @@ export type CardRules = {
   /** It's being fixed after a failed check. */
   fixing: (round: number) => boolean;
   onClose: (round: number, v: Variant) => void;
+  /** Its buttons under it: Go with this, More like this, New style, New colours; Use for the app's own look [new flow]. */
+  actions: (round: number, v: Variant) => ReactNode;
+  /** The direction the flow round after it went with: its card says so. */
+  went: (round: number) => string | null;
 };
 
 /** The ✕ on a card or thumbnail: stop the one drawing, dismiss the one drawn, each asked first [mockup-rebuild D13]. */
@@ -50,10 +56,11 @@ function CloseButton({ v, className, onClick, small = false }: { v: Variant; cla
 
 /** A card: Brigadier's picture of the variant, or what it waits on; its letter, name, state and one-line difference. With
  *  Annotate off a click opens it in Single; on, a click pins a note on it, where it takes one [mockup-rebuild D82]. */
-function Card({ v, round, rules, annotate, onOpen }: { v: Variant; round: number; rules: CardRules; annotate: boolean; onOpen: () => void }) {
+function Card({ v, round, rules, annotate, onOpen, screen, small = false }: { v: Variant; round: number; rules: CardRules; annotate: boolean; onOpen: () => void; /** A flow's screen: its number, not its letter. */ screen?: number; /** A flow's screen, or a direction before the flow: smaller, no line. */ small?: boolean }) {
   const picture = pictureOf(v);
   const picked = rules.picked(round);
-  const word = stateWord(v, picked, rules.stopped);
+  const went = rules.went(round) === v.letter;
+  const word = went ? "Went with" : stateWord(v, picked, rules.stopped);
   const takes = annotate && rules.takes(round, v);
   const dim = word === "Dismissed";
   let face;
@@ -92,8 +99,8 @@ function Card({ v, round, rules, annotate, onOpen }: { v: Variant; round: number
   }
   const pins = rules.pins(round).filter((pin) => pin.variant === v.letter);
   return (
-    <div data-slot="mockup-card" className="group relative flex w-56 min-w-0 shrink-0 flex-col gap-2">
-      <div className={cx("relative aspect-16/10 rounded-control border border-border", pins.length > 0 && annotate && "outline-2 outline-mockup-pin")}>
+    <div data-slot="mockup-card" className={cx("group relative flex min-w-0 shrink-0 flex-col gap-2", small ? "w-44" : "w-64")}>
+      <div className={cx("relative aspect-16/10 rounded-control border", went ? "border-foreground" : "border-border", pins.length > 0 && annotate && "outline-2 outline-mockup-pin")}>
         {/* A picture to open, while it isn't taking a pin; a drag on it pans the canvas. Only the picture is clipped: a pin's field reaches past the card. */}
         <div className="size-full overflow-hidden rounded-control">
           {takes || v.state === "failed" || (!drawn(v) && !(v.dismissed && picture)) ? face : (
@@ -103,40 +110,58 @@ function Card({ v, round, rules, annotate, onOpen }: { v: Variant; round: number
           )}
         </div>
         {(takes || (annotate && pins.length > 0)) && <PinLayer variant={v.letter} picture={picture ?? undefined} notes={rules.pins(round)} pointing={takes} onNotes={takes ? rules.onNotes : undefined} />}
+        {/* Pins go down while Annotate is on: then ⤢ opens it large. */}
+        {takes && (
+          <TooltipIconButton tooltip="Open it large" size="icon-round" variant="secondary" className="absolute end-1.5 top-1.5 z-2 opacity-0 group-hover:opacity-100 focus-visible:opacity-100" onClick={onOpen}>
+            <Expand />
+          </TooltipIconButton>
+        )}
         {rules.closable(round, v) && !annotate && <CloseButton v={v} className="end-1.5 top-1.5" onClick={() => rules.onClose(round, v)} />}
       </div>
       <div className="flex min-w-0 flex-col text-sm">
         <span className="flex min-w-0 items-center gap-1.5">
-          <b className="shrink-0">{v.letter}</b>
+          {screen ? <span className="flex size-4 shrink-0 items-center justify-center rounded-capsule bg-fill text-2xs tabular-nums">{screen}</span> : <b className="shrink-0">{v.letter}</b>}
           <span className="min-w-0 truncate">{v.name}</span>
-          <span className={cx("ms-auto flex shrink-0 items-center gap-1 text-xs", word === "Failed" ? "text-destructive" : word.startsWith("Picked") ? "text-success" : "text-muted-foreground")}>
+          <span className={cx("ms-auto flex shrink-0 items-center gap-1 text-xs", word === "Failed" ? "text-destructive" : word.startsWith("Picked") ? "text-success" : went ? "text-foreground" : "text-muted-foreground")}>
             {word === "Drawing" && <Spinner className="size-icon-xs animate-spin motion-reduce:animate-none" />}
             {word === "Failed" && <span aria-hidden className="size-1.5 rounded-capsule bg-destructive" />}
             {word === "Picked · built" && <Check className="size-icon-xs" />}
             {word}
           </span>
         </span>
-        <span className="truncate text-xs text-muted-foreground">{v.why ?? " "}</span>
+        {!small && <span className="line-clamp-2 min-h-8 text-xs text-muted-foreground">{v.why ?? " "}</span>}
       </div>
+      {rules.actions(round, v)}
     </div>
   );
 }
 
-/** Every round shown, oldest first: the newest sits at the canvas's bottom, in view as the tab opens [mockup-rebuild D80]. */
-
+/** Every round shown, oldest first: the newest sits at the canvas's bottom, in view as the tab opens [mockup-rebuild D80].
+ *  The rounds before the newest are dimmed; a flow round shows its screens in order, numbered, an arrow between them. */
 export function Gallery({ rounds, rules, annotate, onOpen }: { rounds: readonly Round[]; rules: CardRules; annotate: boolean; onOpen: (round: number, letter: string) => void }) {
+  const newest = rounds.length - 1;
+  const flowing = rounds.at(-1)?.step === "flow";
   return (
-    <div data-slot="mockup-gallery" className="my-auto flex flex-col gap-8 self-center p-6">
-      {rounds.map((round, r) => (
-        <section key={r} aria-label={`Round ${r + 1}`} className="flex flex-col gap-2">
-          <p className="text-xs text-muted-foreground">{roundLabel(rounds, r)}</p>
-          <div className="flex gap-3.5">
-            {round.variants.filter(shown).map((v) => (
-              <Card key={v.letter} v={v} round={r} rules={rules} annotate={annotate} onOpen={() => onOpen(r, v.letter)} />
-            ))}
-          </div>
-        </section>
-      ))}
+    <div data-slot="mockup-gallery" className="my-auto flex flex-col gap-6 self-center p-6">
+      {rounds.map((round, r) => {
+        const flow = round.step === "flow";
+        const went = flow && round.from ? rounds[round.from.round - 1]?.variants.find((v) => v.letter === round.from?.letter) : null;
+        const label = flow && round.from ? [`Step 2 · ${round.from.letter}${went?.name ? ` · ${went.name}` : ""}, every screen`, rounds[r - 1]?.step === "flow" && "redrawn from your notes"].filter(Boolean).join(" · ") : roundLabel(rounds, r);
+        const picked = rules.picked(r);
+        return (
+          <section key={r} aria-label={`Round ${r + 1}`} className={cx("flex flex-col gap-2", r < newest && !picked?.letter && "opacity-disabled")}>
+            <p className="text-xs text-muted-foreground">{label}</p>
+            <div className={cx("flex", flow ? "items-start gap-2" : "gap-4")}>
+              {round.variants.filter(shown).map((v, i) => (
+                <div key={v.letter} className={cx(flow && "flex items-start gap-2")}>
+                  {flow && i > 0 && <ArrowRight className="mt-12 size-icon-sm shrink-0 text-faint-foreground" />}
+                  <Card v={v} round={r} rules={rules} annotate={annotate} screen={flow ? i + 1 : undefined} small={flow || (flowing && r < newest)} onOpen={() => onOpen(r, v.letter)} />
+                </div>
+              ))}
+            </div>
+          </section>
+        );
+      })}
     </div>
   );
 }

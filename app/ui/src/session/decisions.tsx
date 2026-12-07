@@ -7,6 +7,7 @@ import { type Footer, forgetQuestions, type Given, type PendingQuestion, Questio
 import { RailItem, WaitingRow } from "../components/composer/rail";
 import { ask, threadSource, useDaemon } from "../daemon";
 import { useMockup } from "../mockup/live";
+import { MockupOffer } from "../mockup/offer";
 import { pictureOf } from "../../../shared/mockup";
 import { openTab } from "../shell/tab-store";
 import type { Item, Session } from "../thread/item";
@@ -271,6 +272,23 @@ export function SessionQuestions({ id, run, source, night, ...takes }: { id: str
     if (refused >= 0) setShown({ id: rest[refused]!.request.id, index: questions.findIndex((each) => each.id === rest[refused]!.request.id) });
     return refused < 0;
   };
+  // The mockup's offer is its own card [new flow].
+  if (question.offer)
+    return (
+      <RailItem variant="decision" label={WAITING_FOR_YOU}>
+        <MockupOffer
+          key={question.id}
+          session={id}
+          run={run}
+          {...takes}
+          question={{ ...question, offer: question.offer }}
+          error={error(question.id)}
+          dismiss={dismiss(question.id)}
+          onAnswer={(answers) => send(run, id, { request: question, answers, state: "sending" })}
+          onDismiss={() => setAside(true)}
+        />
+      </RailItem>
+    );
   return (
     <RailItem variant="decision" label={night ? "Before you go" : WAITING_FOR_YOU}>
       <QuestionCard
