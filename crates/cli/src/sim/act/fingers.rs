@@ -79,7 +79,13 @@ pub(super) fn gesture(
             })
             .collect()
     };
-    let ms: f64 = w.get("--ms").and_then(|m| m.parse().ok()).unwrap_or(500.0);
+    // The helper sleeps between steps on the device's queue: a long or broken --ms would hold it.
+    let ms = match w.get("--ms") {
+        None => 500.0,
+        Some(m) => (m.parse::<f64>().ok())
+            .filter(|ms| (0.0..=10_000.0).contains(ms))
+            .ok_or("Not sent: --ms is 0 to 10000 milliseconds.")?,
+    };
     let mut req = droid::target(d)?;
     let picture = |req: &serde_json::Value| {
         let mut req = req.clone();
