@@ -13,6 +13,10 @@ const OTHER: &str = "Other…";
 
 pub(super) const REUSE: &str = "Reuse the other build";
 
+/// The card's kinds, its two tiles: a new direction, or the change from the app (the default).
+pub(super) const DIRECTION: &str = "New direction";
+pub(super) const FROM_APP: &str = "From my app";
+
 /// The offer's card: `mockup-<record id>`.
 pub(super) const OFFER: &str = "mockup-";
 
@@ -20,28 +24,45 @@ pub(super) const OFFER: &str = "mockup-";
 pub(super) static WAITERS: LazyLock<Mutex<HashMap<String, Sender<String>>>> =
     LazyLock::new(Mutex::default);
 
-/// The mockup worker's brief after the change [D2056, D2059]: fixture pages from the repo's own
-/// components with fake data in its dev server, one per named variant, each reported live.
-pub(super) fn brief(what: &str, count: usize, served: bool) -> String {
+/// The design guide every mockup worker gets, in our own words.
+const GUIDE: &str = "Design guide: one main action a screen; a clear order of importance, so the eye knows where to look first; a small palette, neutrals and one accent colour; no box inside a box; no decoration that carries no meaning; the app's real words, never filler text; the platform's own conventions and touch sizes (44 points on iOS, 48 dp on Android); the same title size on every screen; and every variant visibly different from the others. When an interface-design skill is installed (`brigadier skill` lists them), use it. The project's smallest-change rule is for wiring the pick in, never for how far a variant explores.";
+
+/// The mockup worker's brief after the change [D2056, D2059]: from the app, fixture pages from the
+/// repo's own components with fake data in its dev server; a new direction, free pages of one key
+/// screen each. Each named variant is reported live, with our design guide and the user's words.
+pub(super) fn brief(m: &Mockup, served: bool) -> String {
+    let count = m.count;
     let n = match count {
         1 => "one named variant (A)".into(),
         _ => format!("{count} named variants ({})", LETTERS[..count].join(", ")),
     };
+    let what = &m.what;
+    let theirs = theirs(&m.said, &m.refs);
+    let tail = "Report every variant before you say anything about picking, then end your turn: never sleep or poll waiting for the user. The user sees them side by side as pictures in the mockup's tab, one live at a time.";
+    let doing =
+        "Before each step, tell the user in a few words what it is, so the tab doesn't sit silent:";
+    let status = "`brigadier mockup status --json` shows the mockup as the user sees it now.";
+    let check = "Brigadier loads the page itself before the user sees it and answers with what it found: a page that fails to load or logs console errors stays drawing while you fix it and report it again; after two fixes fail, it shows as failed.";
+    if m.kind == Kind::Direction {
+        return format!(
+            "{what}{theirs}\n\n[mockup] You draw the user's mockup of a new direction for this: {n}, the number the user picked, whatever number the change above names. You are not bound to this repo's components or its current look: each variant is a different named direction (its type, colour, shape, and what it is modelled on), using the app's real words, steps and rules with fake data. Round 1 draws one key screen per variant, the screen that sets the tone, never the whole flow. Write each as one self-contained HTML file, its CSS and script inline and images as data: URLs, since it gets no network, in a folder named `mockup-fixtures` (git ignores them here, so never commit or force-add them), and report it with `brigadier mockup --round 1 --variant A --name \"<the direction's name>\" --why \"<what sets it apart: type, colour, shape, what it is modelled on>\" --file <its path>`. For a native app with no pages to serve, these are pictures of the screen at the device's size (393×852 for an iPhone, 412×915 for an Android phone), drawn as those --file pages, not the app itself. Change no real screen. {check} {tail} {doing} `brigadier mockup --doing \"Reading the app\"`, `--doing \"Drawing B\"`. When the user goes with a direction, you are told to draw the rest of the flow in it, as the next round; only after that is it wired into the app. {status}\n\n{GUIDE}"
+        );
+    }
     // Brigadier's own server, or one the worker starts as before; one-file pages only with no dev server [mockup-rebuild D8].
-    let (server, doing, none) = match served {
+    let (server, doing_first, none) = match served {
         true => (
-            "(Brigadier runs it for you and tells you its address once it answers; never start, stop or restart a server yourself)",
+            "(Brigadier runs it for you and tells you its address once it answers; don't start, stop or restart a server yourself, except when Brigadier tells you its own start failed: then serve the pages yourself with exactly `brigadier preview mockup -- '<the dev command>'`)",
             "Reading the code",
             "",
         ),
         false => (
             "(start it with `brigadier preview` if it isn't running, so it stays up while the user looks)",
             "Starting the dev server",
-            " Only when the project has no dev server: write each variant as one self-contained HTML file instead, its CSS and script inline and images as data: URLs, since it gets no network, and report it with `--file <its path>` in place of `--url`.",
+            " Only when the project has no dev server: write each variant as one self-contained HTML file instead, its CSS and script inline and images as data: URLs, since it gets no network, and report it with `--file <its path>` in place of `--url`. For a native app with no pages to serve, these are pictures of the screen at the device's size (393×852 for an iPhone, 412×915 for an Android phone), not the app itself.",
         ),
     };
     format!(
-        "{what}\n\n[mockup] You draw the user's mockup of this change before it is built: {n}, the number the user picked, whatever number the change above names. Build each as a fixture page from this repo's own components with fake data, served by the project's dev server {server}, one page per variant.{none} Keep the fixture code apart from the app's real screens, in folders named `mockup-fixtures`: git ignores them here, so never commit or force-add them. Change no real screen yet. As each variant's page works, report it with its page: `brigadier mockup --round 1 --variant A --name \"<a name of two words or so>\" --why \"<one line: what it tries>\" --url <its page>`. Brigadier loads the page itself before the user sees it and answers with what it found: a page that fails to load or logs console errors stays drawing while you fix it and report it again; after two fixes fail, it shows as failed. Report every variant before you say anything about picking, then end your turn: never sleep or poll waiting for the user. The user sees them side by side as pictures in the mockup's tab, one live at a time. Before each step, tell the user in a few words what it is, so the tab doesn't sit silent: `brigadier mockup --doing \"{doing}\"`, `--doing \"Drawing B\"`, `--doing \"Fixing your notes on A\"`. Their notes come as messages, each naming the round to report next; Use tells you which variant to wire in. `brigadier mockup status --json` shows the mockup as the user sees it now."
+        "{what}{theirs}\n\n[mockup] You draw the user's mockup of this change before it is built: {n}, the number the user picked, whatever number the change above names. Build each as a fixture page from this repo's own components with fake data, served by the project's dev server {server}, one page per variant.{none} Keep the fixture code apart from the app's real screens, in folders named `mockup-fixtures`: git ignores them here, so never commit or force-add them. Change no real screen yet. As each variant's page works, report it with its page: `brigadier mockup --round 1 --variant A --name \"<a name of two words or so>\" --why \"<one line: what it tries>\" --url <its page>`. {check} {tail} {doing} `brigadier mockup --doing \"{doing_first}\"`, `--doing \"Drawing B\"`, `--doing \"Fixing your notes on A\"`. Their notes come as messages, each naming the round to report next; Use tells you which variant to wire in. {status}\n\n{GUIDE}"
     )
 }
 
@@ -74,10 +95,10 @@ fn wait_key(me: &str, id: &str) -> String {
 pub(super) fn offer(
     data: &Path,
     me: &str,
-    what: &str,
-    title: String,
+    base: Mockup,
     reuse: Option<Reuse>,
     here: &dyn Fn() -> bool,
+    taken: &[String],
 ) -> Value {
     let id = new_id(&core::session_dir(data, me));
     let card = format!("{OFFER}{id}");
@@ -88,16 +109,16 @@ pub(super) fn offer(
             "description": format!("Opens {}'s mockup, from your other session", if title.is_empty() { "its" } else { &title })}));
     }
     // `field`: the field is open from the start with this hint, and the words typed are the answer.
-    let item = json!({"text": what, "options": options, "recommended": null, "multiSelect": false,
+    let item = json!({"text": base.what, "options": options, "recommended": null, "multiSelect": false,
         "field": "Or say how many, or skip it and just build"});
-    // `held`: its card offers only these answers and the field, no Skip of its own.
-    let request =
-        json!({"id": card, "title": "Want a mockup first?", "items": [item], "held": true});
+    // `held`: its card offers only these answers and the field, no Skip of its own. `offer`: the
+    // card the app draws [new flow], its kinds and counts, answered [kind, count, the user's words].
+    let offer = json!({"kinds": [FROM_APP, DIRECTION], "counts": [1, 2, 3, 4, 5, 6], "skip": SKIP,
+        "reuse": reuse.as_ref().map(|_| REUSE)});
+    let request = json!({"id": card, "title": "Want a mockup first?", "items": [item], "held": true,
+        "offer": offer});
     let mut m = Mockup {
         id: id.clone(),
-        lead: me.into(),
-        title,
-        what: what.into(),
         count: 3,
         sessions: vec![shown(me, Role::Lead)],
         cards: vec![Card {
@@ -108,11 +129,12 @@ pub(super) fn offer(
             answered: None,
         }],
         reuse,
-        ..Mockup::default()
+        ..base
     };
     if let Err(e) = save(data, &mut m) {
         return refuse(&format!("The user couldn't be asked: {e}"));
     }
+    forget(&core::session_dir(data, me), taken);
     let (to, answer) = mpsc::channel();
     WAITERS.lock().unwrap().insert(wait_key(me, &id), to);
     let note = json!({"event": "mockup", "phase": "asked", "id": card, "request": request});
@@ -141,25 +163,42 @@ pub(crate) fn answered(
     given: &Answers,
     sent: Option<&[Value]>,
 ) -> io::Result<Value> {
-    let choice = given.said.iter().find_map(Value::as_str).unwrap_or("");
+    // An offer's kind, its own option set, apart from its count, skip or words.
+    let kinds = [DIRECTION, FROM_APP];
+    let said = || given.said.iter().filter_map(Value::as_str);
+    let kind = said().find(|s| kinds.contains(s));
+    let choice = said().find(|s| !kinds.contains(s)).unwrap_or("");
     if let Some(on) = request.strip_prefix(PICK) {
         // Typed "Use A" is words, not Use A; they go to the worker as its agent reads them.
         let typed = sent.and_then(|a| a.first()).is_some_and(Value::is_object);
         let told = given.told.first().and_then(Value::as_str).filter(|_| typed);
-        return super::which::from_card(data, id, on, choice, told);
+        // Its answer as given: the offer's kinds mean nothing on a round's card.
+        let answer = said().next().unwrap_or("");
+        return super::which::from_card(data, id, on, answer, told);
     }
     let dir = core::session_dir(data, id);
     let _one = WRITING.lock().unwrap();
     let offered = (request.strip_prefix(OFFER))
         .and_then(|rid| record::read(&record::path(&dir, rid)))
-        .filter(|m| m.status == Status::Offered);
+        .filter(|m| m.status == Status::Offered && !answered_offer(m));
     let Some(mut m) = offered else {
         settle(data, id, request, choice)?;
         return Ok(json!({"ok": false, "error": "gone",
             "message": "This offer is from an older build of Brigadier. Ask the agent again."}));
     };
     let reuse = m.reuse.clone().filter(|_| choice == REUSE);
-    let count = COUNTS.iter().position(|c| *c == choice).map(|i| i + 1);
+    // A kind alone draws the card's first count; the card's own counter, 1 to 6, with its kind.
+    let count = (COUNTS.iter().position(|c| *c == choice).map(|i| i + 1))
+        .or_else(|| {
+            kind.and(choice.trim().parse().ok())
+                .filter(|n| (1..=6).contains(n))
+        })
+        .or_else(|| (choice.is_empty() && kind.is_some()).then_some(3));
+    match kind {
+        Some(DIRECTION) => m.kind = Kind::Direction,
+        Some(_) => m.kind = Kind::App,
+        None => {}
+    }
     // The field's words: anything typed, never an older card's Other… itself or a Reuse that isn't offered.
     let words = (count.is_none() && reuse.is_none() && ![SKIP, OTHER, REUSE].contains(&choice))
         .then(|| choice.trim())
@@ -169,17 +208,35 @@ pub(crate) fn answered(
             json!({"ok": false, "error": "invalid", "message": "Pick one of the card's answers."}),
         );
     }
-    settle(data, id, request, choice)?;
+    let took = match kind {
+        Some(k) if !choice.is_empty() => format!("{choice} · {k}"),
+        Some(k) => k.to_string(),
+        None => choice.to_string(),
+    };
+    settle(data, id, request, &took)?;
     if let Some(c) = m.cards.iter_mut().find(|c| c.id == request) {
-        c.answered = Some(choice.into());
+        c.answered = Some(took.clone());
     }
     let text = match (choice, reuse) {
         _ if let Some(words) = words => {
-            // The lead starts it from the words, with the count they name: the offer was only theirs.
-            let _ = fs::remove_file(record::path(&dir, &m.id));
+            // The lead starts it from the words, with the count they name; the record keeps them,
+            // verbatim, for the mockup the lead starts next.
+            m.said.push(words.into());
+            save(data, &mut m)?;
+            // The kind picked on the card is theirs; else the offer's, unless their words change it.
+            let kind = match kind {
+                Some(DIRECTION) => "with --direction, as they picked a new direction on the card",
+                Some(_) => "without --direction, as they picked from the app on the card",
+                None if m.kind == Kind::Direction => {
+                    "with --direction as offered, unless their words ask to keep the app's own look"
+                }
+                None => {
+                    "with --direction only if their words ask for a new look, style, direction or redesign"
+                }
+            };
             format!(
-                "The user answered \"Want a mockup first?\" with their own words: \"{words}\". If they want no mockup, answer in plain words anything they ask and build the change now, with no second offer. Else if they ask something or didn't follow the offer, answer that first, in plain words, and offer it again. Otherwise start the mockup from them now: `brigadier mockup \"<the change, with what else they asked for>\" --title \"{}\" --count <the number of variants they name, at most 6, else 3>`.",
-                m.title
+                "The user answered \"Want a mockup first?\" with their own words: \"{words}\". If they want no mockup, answer in plain words anything they ask and build the change now, with no second offer. Else if they ask something or didn't follow the offer, answer that first, in plain words, and offer it again. Otherwise start the mockup from them now: `brigadier mockup \"<the change, with what else they asked for>\" --title \"{}\" --answer {} --count <the number of variants they name, at most 6, else 3>`, {kind}, and --ref <link or image file> for each one they gave. Brigadier gives its worker their words as they wrote them.",
+                m.title, m.id
             )
         }
         (SKIP, _) => {
@@ -215,6 +272,10 @@ pub(crate) fn answered(
             )
         }
         _ => {
+            // The card's words, with its kind and count: the worker gets them verbatim.
+            let typed = (given.told.get(2).and_then(Value::as_str)).map(str::trim);
+            m.said
+                .extend(typed.filter(|w| !w.is_empty()).map(String::from));
             m.count = count.unwrap_or(3);
             m.rounds = vec![m.round(1, None)];
             start(data, &mut m)?
@@ -233,20 +294,20 @@ pub(crate) fn answered(
 
 /// A mockup the user's own words already asked for, with its count ("show me 3 options"): no card,
 /// its worker starts now [mockup-rebuild D16 flow 4].
-pub(super) fn begin(data: &Path, me: &str, what: &str, title: String, count: usize) -> Value {
+pub(super) fn begin(data: &Path, me: &str, base: Mockup, count: usize, taken: &[String]) -> Value {
     let _one = WRITING.lock().unwrap();
     let mut m = Mockup {
         id: new_id(&core::session_dir(data, me)),
-        lead: me.into(),
-        title,
-        what: what.into(),
         count,
         sessions: vec![shown(me, Role::Lead)],
-        ..Mockup::default()
+        ..base
     };
     m.rounds = vec![m.round(1, None)];
     match start(data, &mut m) {
-        Ok(text) => json!({"ok": true, "text": text}),
+        Ok(text) => {
+            forget(&core::session_dir(data, me), taken);
+            json!({"ok": true, "text": text})
+        }
         Err(e) => refuse(&format!("The mockup couldn't start: {e}")),
     }
 }
@@ -257,23 +318,19 @@ pub(super) fn settle(data: &Path, id: &str, request: &str, choice: &str) -> io::
     owner::call(data, id, json!({"op": "note", "data": note})).map(|_| ())
 }
 
-/// The mockup worker, on the user's "Write code" job [D555] at the parent's level [D313], counted
-/// as any worker [D196]; its tab opens behind [D2066].
+/// The mockup worker, on the user's own "Mockups" job, else "Write code" [D555], at the parent's
+/// level [D313], counted as any worker [D196]; its tab opens behind [D2066].
 pub(super) fn start(data: &Path, m: &mut Mockup) -> io::Result<String> {
     let (title, count) = (m.title.clone(), m.count);
+    let job = crate::routing::mockup_job(data);
     let flags = |k: &str| match k {
-        "--job" => Some("Write code".to_string()),
+        "--job" => Some(job.clone()),
         "--title" => Some(title.clone()),
         "--mockup" => Some(count.to_string()),
         _ => None,
     };
     let serves = serve::how(data, &m.lead);
-    let r = workers::start(
-        data,
-        &m.lead,
-        &brief(&m.what, count, serves.is_some()),
-        &flags,
-    );
+    let r = workers::ours(data, &m.lead, &brief(m, serves.is_some()), &flags);
     let Some(wid) = r["id"].as_str().filter(|_| r["ok"] == true) else {
         let why = r["error"]
             .as_str()
@@ -299,8 +356,12 @@ pub(super) fn start(data: &Path, m: &mut Mockup) -> io::Result<String> {
     } else {
         format!("{count} variants")
     };
+    let from = match m.kind {
+        Kind::App => "from the repo's components",
+        Kind::Direction => "as new directions, one key screen each",
+    };
     Ok(format!(
-        "The user wants a mockup first: mockup worker {title} ({wid}) draws {n} of it from the repo's components, live in its tab. Nothing is drawn yet: end your turn with one line saying the mockup is being drawn in its tab, and don't tell the user to pick, compare or press anything; Brigadier asks them when a round is ready. Don't build the change yourself: the variant the user then chooses is wired in by that worker, and its result comes to you then. `brigadier mockup status --json` shows where it is."
+        "The user wants a mockup first: mockup worker {title} ({wid}), on the job \"{job}\", draws {n} of it {from}, live in its tab. Nothing is drawn yet: end your turn with one line saying the mockup is being drawn in its tab, and don't tell the user to pick, compare or press anything; Brigadier asks them when a round is ready. Don't build the change yourself: the variant the user then chooses is wired in by that worker, and its result comes to you then. `brigadier mockup status --json` shows where it is."
     ))
 }
 

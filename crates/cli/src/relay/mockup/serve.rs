@@ -151,11 +151,14 @@ fn up(data: &Path, wid: &str, (pm, script, setup): How) -> io::Result<(String, S
     let at = cwd.to_string_lossy().replace('\'', r"'\''");
     let command = format!("cd '{at}' && {install}{pm} run {script}");
     let mut args = vec![NAME, "--json", "--", &command];
+    // The login shell's PATH, not the daemon's: its package manager may be only there.
+    let login = core::adapters::setup::login().path;
     wanted()?;
     loop {
-        let reply = crate::preview::hold(
+        let reply = crate::preview::hold_on(
             &dir,
             &args.iter().map(|a| a.to_string()).collect::<Vec<_>>(),
+            Some(&login),
         )?;
         if let Some(url) = reply["url"].as_str() {
             return Ok((url.into(), command));
@@ -211,20 +214,31 @@ fn settle(data: &Path, wid: &str, up: io::Result<(String, String)>) {
         }
         let _ = save(data, &mut m);
         // A built one's worker has nothing more to report on it.
-        (was, !draws(&m.status))
+        (was, !draws(&m.status), m.kind)
     };
-    let (was, built) = was;
+    let (was, built, kind) = was;
+    // A new direction's pages are its own files: the server is for the pick once wired in.
+    let pages = match kind {
+        record::Kind::App => "Report each variant's page on it with --url.",
+        record::Kind::Direction => {
+            "Draw the variants as --file pages, as your brief says: it serves the real screens once the pick is wired in."
+        }
+    };
     let at = brigadier_frames::log::now_ms();
     let text = match &up {
         Ok((url, _)) if was.as_ref() == Some(url) || built => return,
         Ok((url, command)) => format!(
-            "Brigadier's dev server for this mockup answers at {url} (`{command}`). Report each variant's page on it with --url. Never start, stop or restart a server yourself: Brigadier starts this one again if it stops."
+            "Brigadier's dev server for this mockup answers at {url} (`{command}`). {pages} Never start, stop or restart a server yourself: Brigadier starts this one again if it stops."
         ),
         Err(e) if was.is_some() => {
             format!("Brigadier couldn't start this mockup's dev server again: {e}.")
         }
+        Err(e) if kind == record::Kind::App => format!(
+            "Brigadier's own start of the dev server failed: {e}. As your brief says, now serve the variants yourself with exactly `brigadier preview {NAME} -- '<the dev command>'` and report each page on it."
+        ),
+        // A new direction's pages need no server: it waits for the real screens.
         Err(e) => format!(
-            "Brigadier couldn't start the project's dev server: {e}. Serve the variants yourself with `brigadier preview {NAME} -- '<command>'` and report each page on it."
+            "Brigadier's own start of the dev server failed: {e}. Your variants are --file pages and don't need it: go on drawing them as your brief says. Only once you wire the pick into the app, serve it yourself with exactly `brigadier preview {NAME} -- '<the dev command>'`."
         ),
     };
     check::tell(data, wid, &format!("mockup-server-{at}"), &text);
@@ -270,11 +284,13 @@ fn serve_real(data: &Path, wid: &str) -> io::Result<String> {
     let at = core::load(data, wid)?.cwd.replace('\'', r"'\''");
     let command = format!("cd '{at}' && python3 -m http.server \"$PORT\" --bind 127.0.0.1");
     let mut args = vec!["real", "--json", "--", &command];
+    let login = core::adapters::setup::login().path;
     let until = Instant::now() + Duration::from_secs(30);
     loop {
-        let reply = crate::preview::hold(
+        let reply = crate::preview::hold_on(
             &dir,
             &args.iter().map(|a| a.to_string()).collect::<Vec<_>>(),
+            Some(&login),
         )?;
         if let Some(url) = reply["url"].as_str() {
             return Ok(url.into());

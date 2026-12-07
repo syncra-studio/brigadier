@@ -24,9 +24,9 @@ mod retry;
 mod rules;
 
 pub(crate) use hold::{ask, due, held, real, refuses, set_ran, stopped, stops, unbriefed};
-pub(crate) use jobs::{picked, said};
+pub(crate) use jobs::{mockup_job, picked, said};
 pub(crate) use pick::{next, resolve};
-pub(crate) use place::{account_for, room};
+pub(crate) use place::{account_for, room, starts_on};
 pub(crate) use receipt::{label as account_label, receipt};
 pub(crate) use retry::plan as retry;
 use rules::{FULL, NO_EFFORT, NO_LOGIN, TRIED_REVIEW, allowed, barred, cap, effort_of, unusable};
@@ -99,6 +99,9 @@ fn str_of<'a>(v: &'a Value, k: &str) -> &'a str {
 /// Whether Settings › Routing's Adversarial review is on [D3026, C4]: on unless the user turned it
 /// off, so it's on by default; a saved choice stands [beat-competitors D46]. Saved as `reviews`, not
 /// the old `review`, so every install starts on once [beat-competitors D49].
+/// The pick's flag for the switch's reviewer's effort, by its change's size, from its plan's mark.
+pub(crate) const REVIEW_EFFORT: &str = "review-effort";
+
 pub(crate) fn review_on(data: &Path) -> bool {
     read(&data.join(FILE))["reviews"] != false
 }

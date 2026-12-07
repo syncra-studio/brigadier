@@ -259,11 +259,14 @@ pub(super) fn one_file(m: &Mockup, round: usize, letter: &str) -> bool {
 
 /// The pick's own page as the worker keeps it, and where it reports the real screen [mockup-rebuild D8, D50].
 pub(super) fn built_lines(m: &Mockup, round: usize, letter: &str) -> (&'static str, &'static str) {
+    let real = "Once the real screen works in the dev server, report its address with `brigadier mockup --real <url>`.";
     match one_file(m, round, letter) {
         false => (
             "fixture page working at its address in its `mockup-fixtures` folder",
-            "Once the real screen works in the dev server, report its address with `brigadier mockup --real <url>`.",
+            real,
         ),
+        // A new direction's page, in a project that has a dev server.
+        true if m.server.is_some() => ("one HTML file in a `mockup-fixtures` folder", real),
         true => (
             "one HTML file in a `mockup-fixtures` folder",
             "This project has no dev server: once the real screen works, serve it yourself, `brigadier preview real -- 'python3 -m http.server \"$PORT\" --bind 127.0.0.1'` from its folder or any static server on $PORT, and report its page with `brigadier mockup --real <url>`, so the review can open it.",

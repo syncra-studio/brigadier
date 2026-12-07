@@ -1,33 +1,33 @@
-// A mockup's tab, a canvas [mockup-rebuild D78, D82, D83]: top left the Gallery · Single switch, Review once a review starts
-// [D79], and a line saying where you are; top right the zoom, and More like B · Use B in Single; the canvas pans and zooms
-// freely; bottom centre the floating bar, Annotate · Try. The Gallery holds every round, a row each [D80]; Single, one
-// variant large with its round's thumbnails.
+// A mockup's tab, a canvas [mockup-rebuild D78, D82, D83; new flow, the picked mockup's A, "Open it large"]: top left the
+// steps (Directions › Flow › Build, or Variants › Build) and what the one it is in does; top right Review once a review
+// starts [D79], the zoom, and a flow's Use; the canvas pans and zooms freely; bottom centre the floating bar, the model
+// that draws and what it is doing, Annotate · Try. The Gallery holds every round, a row each [D80], each card's buttons
+// under it; a click opens one large (Single) with its round's thumbnails, ← All back.
 import { type PointerEvent as ReactPointerEvent, useEffect, useEffectEvent, useLayoutEffect, useState } from "react";
 
 import { Button } from "../components/button";
 import { cx } from "../components/cx";
 import { EmptyState } from "../components/empty-state";
-import { Segmented } from "../components/segmented";
 import { ConfirmDialog } from "../components/confirm-dialog";
-import { ArrowRotateCw, Check, CheckCircle, Spinner } from "../icons";
-import { Grid, ImageSquare } from "../icons/tab";
+import { Check, CheckCircle } from "../icons";
 import { matches } from "../shortcuts";
 import { FIT, fitCanvas, type PageOf, VariantColumn, type Zoom, zoomed, type Camera } from "./frame";
-import { drawingNow, drawn, listed, type Load, type Mockup, ready as allIn, reviewRuns, reviewWords, shown as stays, stateWord, statusOf, stopped, type Variant } from "../../../shared/mockup";
-import { type CardRules, Gallery, Thumbs, ZoomMenu } from "./gallery";
+import { busy, drawingNow, drawn, type Load, type Mockup, ready as allIn, reviewRuns, reviewWords, shown as stays, stateWord, statusOf, stopped, wentWith as flowFrom, type Variant } from "../../../shared/mockup";
+import { type CardRules, Gallery, OpenHead, Thumbs, ZoomMenu } from "./gallery";
 import { ReviewTabIcon, ReviewView } from "./review";
 import { showReview, useShowReview } from "./store";
 import { type MockupNote, noteCount, NO_NOTES, type Notes } from "./notes";
 import { Bar, type Mode, type Send } from "./bar";
+import { type How, Steps, stepsOf, UseConfirm, VariantActions } from "./choose";
 
-/** The switch's words [mockup-rebuild D83]. */
-const VIEWS = { gallery: "Gallery", one: "Single", review: "Review" } as const;
 type View = { kind: "gallery" } | { kind: "one"; round: number; letter: string } | { kind: "review" };
 
 /** Send and Use take a round, 1-based: the notes are on it, and the pick is its variant. */
+export type { How } from "./choose";
+
 export type MockupActions = {
   /** The notes, sent; with `from`, as new directions from that variant. */
-  send: (round: number, to?: { from?: string; /** A variant the round lacks, asked for. */ draw?: string }) => void;
+  send: (round: number, to?: { from?: string; /** A variant the round lacks, asked for. */ draw?: string; how?: How; /** None of these: what's missing. */ all?: string }) => void;
   use: (letter: string, round: number) => void;
   /** Loads a frame's page again: a variant's letter, or "Real"; with its round, Brigadier checks it again too. */
   retry: (key: string, round?: number) => void;
@@ -52,7 +52,10 @@ export function MockupView({
   page,
   actions,
   loads = {},
+  model = null,
 }: {
+  /** The model its worker draws with, as its chip names it. */
+  model?: string | null;
   /** The session whose tab this is: a variant's dot is its own. */
   owner: string;
   mockup: Mockup | null;
@@ -160,8 +163,30 @@ export function MockupView({
     onAsk: mockup && !drawingNow(mockup, mockup.rounds[newest]) && send !== "sending" ? (r, letter) => actions.send(r + 1, { draw: letter }) : undefined,
     fixing: (r) => Boolean(mockup && drawingNow(mockup, mockup.rounds[r])),
     onClose: (r, v) => setClosing({ round: r, v }),
+    actions: (r, v) => {
+      const buttons = act(r, v);
+      return buttons && <div className="flex flex-wrap items-center gap-1.5">{buttons}</div>;
+    },
+    went: (r) => (rounds[r + 1]?.step === "flow" && rounds[r + 1]?.from?.round === r + 1 ? (rounds[r + 1]?.from?.letter ?? null) : null),
   };
-
+  // A direction's buttons, under its card and under it open large; Use and More like for the app's own look. Only the
+  // newest round's, drawn and not dismissed, before a pick; a flow has none: its Use is in the header.
+  const act = (r: number, v: Variant) => {
+    if (!working || building || r !== newest || !drawn(v) || v.dismissed || rounds[r]?.step === "flow") return null;
+    const direction = rounds[r]?.step === "direction";
+    // Stopped, Use still goes (to the lead); nothing is drawn, so no redraw and no direction's flow.
+    if (isStopped && direction) return null;
+    // Back to the Gallery, its newest row in view, to watch the new round drawn [mockup-rebuild D97].
+    const go = () => {
+      actions.use(v.letter, r + 1);
+      show({ kind: "gallery" });
+    };
+    const ask = (how?: How) => {
+      actions.send(r + 1, { from: v.letter, how });
+      show({ kind: "gallery" });
+    };
+    return <VariantActions letter={v.letter} direction={direction} sending={send === "sending"} redraw={!isStopped} allIn={Boolean(mockup && allIn(mockup))} onUse={direction ? go : () => setConfirm({ letter: v.letter, round: r })} onAsk={ask} />;
+  };
   // Single's frames stay mounted behind the Gallery, at the size they open to [mockup-rebuild D100].
   const single = (): Extract<View, { kind: "one" }> => {
     const r = picked ? picked.round - 1 : lastDrawn;
@@ -170,9 +195,6 @@ export function MockupView({
   const individual = view.kind === "one" ? view : lastOpen && rounds[lastOpen.round]?.variants.some((v) => v.letter === lastOpen.letter && stays(v)) ? lastOpen : single();
   const openRound = individual.round;
   const open = rounds[openRound]?.variants.find((v) => v.letter === individual.letter && stays(v));
-  // Use and More like act on the open variant of the newest drawn round, before a pick [mockup-rebuild D16 #24, #30, D61].
-  const canPick = Boolean(view.kind === "one" && open && working && !building && drawn(open) && !open.dismissed && openRound === lastDrawn);
-  const more = canPick && Boolean(mockup && allIn(mockup)) && !isStopped && send !== "sending";
 
   const onKey = useEffectEvent((event: KeyboardEvent) => {
     const typing = event.target instanceof HTMLElement && event.target.closest("input, textarea, [contenteditable]");
@@ -289,34 +311,27 @@ export function MockupView({
   const takesOpen = Boolean(open && rules.takes(openRound, open));
   const reviewing = mockup.status.kind === "reviewing" && reviewRuns(mockup.review);
   const running = building || reviewing;
-  // Where you are, beside the switch [mockup-rebuild D83]: "Notes empty state · Drawing C…", "B · Big prompt · Round 3 · Ready",
-  // and in Try after the build, "… · the real screen, localhost:5173".
-  const where =
-    running ? statusOf(mockup) : view.kind === "one" && open
-      ? [`${open.letter}${open.name ? ` · ${open.name}` : ""}`, `Round ${openRound + 1}`, stateWord(open, rules.picked(openRound), isStopped), real && `the real screen, ${URL.parse(real)?.host ?? real}`].filter(Boolean).join(" · ")
-      : view.kind === "review" && mockup.review
-        ? `${mockup.title} · ${reviewWords(mockup.review)}`
-        : [mockup.title, statusOf(mockup)].filter(Boolean).join(" · ");
+  // The steps, and the one it is in [new flow]: Build once picked, done once built.
+  const { steps, at: stepAt } = stepsOf(mockup);
+  const done = mockup.status.kind === "built";
+  // A flow being drawn, before a pick: the direction it went with, and its first screen, which Use picks with the rest.
+  const wentWith = (r: number) => flowFrom(rounds, r);
+  const flowing = !picked && rounds[newest]?.step === "flow" ? wentWith(newest) : null;
+  const firstScreen = rounds[newest]?.variants.find((v) => drawn(v) && !v.dismissed);
+  // What it is doing, as its worker said for this round while it draws; else where it stands.
+  const status = mockup.status.kind === "drawing" && mockup.doing?.round === rounds.length ? mockup.doing.text : statusOf(mockup);
+  // Open large: its name and line, or a flow's screen, its place in the flow; its state, and the real screen in Try.
+  const where = open ? [stateWord(open, rules.picked(openRound), isStopped), real && `the real screen, ${URL.parse(real)?.host ?? real}`].filter(Boolean).join(" · ") : "";
+  const confirmFlow = confirm ? wentWith(confirm.round) : null;
   const lastOne = closing ? rounds[closing.round]!.variants.filter((v) => !v.dismissed).length === 1 : false;
   const closed = closing?.v;
-  const others = confirm ? (rounds[confirm.round]?.variants ?? []).filter((v) => v.letter !== confirm.letter && drawn(v) && !v.dismissed).map((v) => v.letter) : [];
   return (
     <section data-slot="mockup" aria-label={`Mockup: ${mockup.title}`} className="flex min-h-0 flex-1 flex-col bg-mockup-stage">
       <div className="flex h-12 shrink-0 items-center gap-2 px-3">
-        <Segmented
-          label="View"
-          value={view.kind}
-          options={[
-            { value: "gallery", label: <span className="flex items-center gap-1.5"><Grid className="size-icon-xs" />{VIEWS.gallery}</span> },
-            { value: "one", label: <span className="flex items-center gap-1.5"><ImageSquare className="size-icon-xs" />{VIEWS.one}</span> },
-            ...(mockup.review ? [{ value: "review" as const, label: <span className="flex items-center gap-1.5"><ReviewTabIcon review={mockup.review} />{VIEWS.review}{reviewing && <span className="rounded-capsule bg-success-wash px-1.5 text-2xs text-success">Live</span>}</span> }] : []),
-          ]}
-          onChange={(kind) => show(kind === "one" ? single() : { kind })}
-          className="shrink-0 rounded-capsule bg-popover p-0.5 shadow-mockup-control"
-        />
-        <span role="status" title={where ?? undefined} className={cx("flex min-w-0 items-center gap-1.5 text-sm", running ? "text-foreground" : "text-muted-foreground")}>{running && <Spinner className="size-icon-sm shrink-0 animate-spin motion-reduce:animate-none" />}<span className="truncate">{where}</span></span>
+        <Steps mockup={mockup} />
+        <span className="min-w-0 truncate text-xs text-muted-foreground">{view.kind === "review" && mockup.review ? `${mockup.title} · ${reviewWords(mockup.review)}` : steps[stepAt]!.line}</span>
         <span className="flex-1" />
-        {mockup.status.kind === "built" && (
+        {done && (
           <span className="flex shrink-0 items-center gap-1 text-xs text-success">
             <CheckCircle className="size-icon-sm" />
             Built into the app
@@ -327,28 +342,20 @@ export function MockupView({
             Ask again
           </Button>
         )}
+        {mockup.review && (
+          <Button variant={view.kind === "review" ? "soft" : "ghost"} size="xs" aria-pressed={view.kind === "review"} onClick={() => show(view.kind === "review" ? { kind: "gallery" } : { kind: "review" })}>
+            <ReviewTabIcon review={mockup.review} />
+            Review
+            {reviewing && <span className="rounded-capsule bg-success-wash px-1.5 text-2xs text-success">Live</span>}
+          </Button>
+        )}
         {view.kind !== "review" && <ZoomMenu zoom={zoom} onChange={zoomTo} />}
-        {open && more && (
-          <Button
-            variant="soft"
-            size="xs"
-            onClick={() => {
-              actions.send(openRound + 1, { from: open.letter });
-              // Back to the Gallery, its newest row in view, to watch the new round drawn [mockup-rebuild D97].
-              show({ kind: "gallery" });
-            }}
-          >
-            <ArrowRotateCw />
-            More like {open.letter}
-          </Button>
-        )}
-        {open && canPick && (
-          <Button size="xs" onClick={() => setConfirm({ letter: open.letter, round: openRound })}>
+        {flowing && working && (
+          <Button size="xs" disabled={!allIn(mockup) || !firstScreen || send === "sending"} onClick={() => firstScreen && setConfirm({ letter: firstScreen.letter, round: newest })}>
             <Check />
-            Use {open.letter}
+            Use {flowing.letter}
           </Button>
         )}
-        {building && <Button size="xs" disabled aria-busy><Spinner className="animate-spin motion-reduce:animate-none" />{statusOf(mockup)}</Button>}
       </div>
       {view.kind === "review" && mockup.review && <ReviewView owner={owner} lead={mockup.lead === owner} worker={mockup.worker ?? ""} review={mockup.review} active={active} />}
       {/* Both views keep their pictures and frames; switching only changes which is visible [mockup-rebuild D100]. */}
@@ -362,40 +369,46 @@ export function MockupView({
         </div>
         <div className={cx("absolute inset-0 flex", view.kind !== "one" && "invisible")} inert={view.kind !== "one"} aria-hidden={view.kind !== "one"}>
           <Thumbs round={openRound} variants={rounds[openRound]?.variants ?? []} open={individual.letter} rules={rules} onOpen={(letter) => show({ kind: "one", round: openRound, letter })} />
-          <div ref={view.kind === "one" ? setStage : undefined} data-slot="mockup-stage" className={cx("relative min-h-0 flex-1 overflow-hidden", grabbing ? "cursor-grabbing" : space && "cursor-grab")} onPointerDownCapture={startPan}>
-            <div data-slot="mockup-canvas" className="mockup-canvas flex size-full px-12 py-8" data-pan-x={view.kind === "one" ? camera.x : 0} data-pan-y={view.kind === "one" ? camera.y : 0} data-scale={view.kind === "one" ? camera.s : 1}>
-              {shown && (
-                  <div className="relative min-w-0 flex-1">
-                    {(rounds[openRound]?.variants ?? []).map((v) => {
-                      const one = v.letter === shown.letter ? shown : !ended && !v.dismissed && v.url && drawn(v) ? v : null;
-                      if (!one || !stays(one)) return null;
-                      const isOpen = one === shown;
-                      return (
-                        <div key={`${openRound}:${one.letter}:${one.url ?? one.shot ?? ""}`} className={cx("absolute inset-0 flex", !isOpen && "invisible")}>
-                          <VariantColumn
-                            // A new page or round starts the frame afresh, its screenshot fallback off.
-                            variant={one}
-                            label={one.name ? `${one.letter} · ${one.name}` : one.letter}
-                            drawing={one.state === "drawing"}
-                            stopped={isStopped}
-                            fixing={drawingNow(mockup, mockup.rounds[openRound])}
-                            load={loads[one.letter]}
-                            zoom={view.kind === "one" ? zoom : "fit"}
-                            page={(key, url, zoom, _round, _visible, fit) => page(key, url, zoom, isOpen && real ? 0 : openRound + 1, view.kind === "one" && isOpen, fit)}
-                            notes={rules.pins(openRound)}
-                            pointing={isOpen && mode === "annotate" && takesOpen}
-                            cover={mode !== "try"}
-                            visible={view.kind === "one" && isOpen}
-                            onNotes={isOpen && takesOpen ? changePins : undefined}
-                            onAsk={rules.asks(openRound) && rules.onAsk ? () => rules.onAsk?.(openRound, one.letter) : undefined}
-                            onAgain={rules.asks(openRound) ? () => actions.again(one.letter, openRound + 1) : undefined}
-                            onRetry={() => actions.retry(one.letter, openRound + 1)}
-                          />
-                        </div>
-                      );
-                    })}
-                  </div>
-              )}
+          <div className="flex min-w-0 flex-1 flex-col">
+            <OpenHead variant={open} flow={wentWith(openRound)} where={where} onBack={() => show({ kind: "gallery" })} />
+            <div ref={view.kind === "one" ? setStage : undefined} data-slot="mockup-stage" className={cx("relative min-h-0 flex-1 overflow-hidden", grabbing ? "cursor-grabbing" : space && "cursor-grab")} onPointerDownCapture={startPan}>
+              <div data-slot="mockup-canvas" className="mockup-canvas flex size-full px-12 py-3" data-pan-x={view.kind === "one" ? camera.x : 0} data-pan-y={view.kind === "one" ? camera.y : 0} data-scale={view.kind === "one" ? camera.s : 1}>
+                {shown && (
+                    <div className="relative min-w-0 flex-1">
+                      {(rounds[openRound]?.variants ?? []).map((v) => {
+                        const one = v.letter === shown.letter ? shown : !ended && !v.dismissed && v.url && drawn(v) ? v : null;
+                        if (!one || !stays(one)) return null;
+                        const isOpen = one === shown;
+                        return (
+                          <div key={`${openRound}:${one.letter}:${one.url ?? one.shot ?? ""}`} className={cx("absolute inset-0 flex", !isOpen && "invisible")}>
+                            <VariantColumn
+                              // A new page or round starts the frame afresh, its screenshot fallback off.
+                              variant={one}
+                              label={one.name ? `${one.letter} · ${one.name}` : one.letter}
+                              drawing={one.state === "drawing"}
+                              stopped={isStopped}
+                              fixing={drawingNow(mockup, mockup.rounds[openRound])}
+                              load={loads[one.letter]}
+                              zoom={view.kind === "one" ? zoom : "fit"}
+                              page={(key, url, zoom, _round, _visible, fit) => page(key, url, zoom, isOpen && real ? 0 : openRound + 1, view.kind === "one" && isOpen, fit)}
+                              notes={rules.pins(openRound)}
+                              pointing={isOpen && mode === "annotate" && takesOpen}
+                              cover={mode !== "try"}
+                              visible={view.kind === "one" && isOpen}
+                              onNotes={isOpen && takesOpen ? changePins : undefined}
+                              onAsk={rules.asks(openRound) && rules.onAsk ? () => rules.onAsk?.(openRound, one.letter) : undefined}
+                              onAgain={rules.asks(openRound) ? () => actions.again(one.letter, openRound + 1) : undefined}
+                              onRetry={() => actions.retry(one.letter, openRound + 1)}
+                            />
+                          </div>
+                        );
+                      })}
+                    </div>
+                )}
+              </div>
+            </div>
+            <div className="flex min-h-8 flex-wrap items-center gap-1.5 px-12 pb-1">
+              {open && act(openRound, open)}
             </div>
           </div>
         </div>
@@ -403,6 +416,16 @@ export function MockupView({
       {/* Review is the reviewer's real screen: notes are B's [mockup-rebuild D49]. */}
       {view.kind !== "review" && (
         <Bar
+          model={model}
+          status={status}
+          busy={busy(mockup)}
+          sendLabel={flowing ? "Send: redraw" : "Send: new round"}
+          // None of them yet: ask for others, on a round of directions all in [new flow].
+          asks={
+            view.kind === "gallery" && working && !isStopped && rounds[newest]?.step === "direction" && allIn(mockup)
+              ? { surprise: () => actions.send(newest + 1, { how: "surprise" }), none: (all) => actions.send(newest + 1, { how: "none", all }) }
+              : null
+          }
           mode={mode}
           // A picture with no page behind it (dismissed, or ended) takes no pin and has nothing to try: no modes.
           modes={view.kind === "one" && !shown?.url ? [] : [...(canNote ? (["annotate"] as const) : []), ...(view.kind === "one" ? (["try"] as const) : [])]}
@@ -422,18 +445,14 @@ export function MockupView({
           }}
         />
       )}
-      <ConfirmDialog
-        open={Boolean(confirm)}
-        onOpenChange={(open) => !open && setConfirm(null)}
-        title={confirm ? `Build ${confirm.letter} into the app?` : null}
-        // "Build B into the app? A and C are dismissed." [flow 30]
-        description={[
-          others.length ? `${listed(others)} ${others.length === 1 ? "is" : "are"} dismissed.` : "",
-          isStopped ? "Your session builds it, as its worker was stopped." : "",
-          unsent ? `${unsent === 1 ? "1 unsent note goes" : `${unsent} unsent notes go`} with it.` : "",
-        ].filter(Boolean).join(" ") || null}
-        confirm={confirm ? `Build ${confirm.letter}` : ""}
-        onConfirm={() => {
+      <UseConfirm
+        pick={confirm?.letter ?? null}
+        flow={confirmFlow?.letter ?? null}
+        variants={confirm ? (rounds[confirm.round]?.variants ?? []) : []}
+        stopped={isStopped}
+        unsent={unsent}
+        onClose={() => setConfirm(null)}
+        onUse={() => {
           if (!confirm) return;
           actions.use(confirm.letter, confirm.round + 1);
           show({ kind: "one", round: confirm.round, letter: confirm.letter });

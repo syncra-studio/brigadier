@@ -7,6 +7,7 @@ import { type Footer, forgetQuestions, type Given, type PendingQuestion, Questio
 import { RailItem, WaitingRow } from "../components/composer/rail";
 import { ask, threadSource, useDaemon } from "../daemon";
 import { useMockup } from "../mockup/live";
+import { forgetOffers, MockupOffer } from "../mockup/offer";
 import { pictureOf } from "../../../shared/mockup";
 import { openTab } from "../shell/tab-store";
 import type { Item, Session } from "../thread/item";
@@ -199,6 +200,7 @@ function useWaiting(id: string, source: Source) {
     const keep = new Set([...(raw.approvals ?? []), ...(raw.questions ?? []), ...workers].map((each) => each.id).concat([...(mine?.keys() ?? [])]));
     forgetReasons(id, keep);
     forgetQuestions(id, keep);
+    forgetOffers(id, keep);
   });
   const listed = (list: { id: string }[] | undefined, each: Answer) => list?.some((one) => one.id === each.request.id) === true;
   // Refused, and nothing waits on it any more (the turn ended, it was answered elsewhere): stale.
@@ -271,6 +273,39 @@ export function SessionQuestions({ id, run, source, night, ...takes }: { id: str
     if (refused >= 0) setShown({ id: rest[refused]!.request.id, index: questions.findIndex((each) => each.id === rest[refused]!.request.id) });
     return refused < 0;
   };
+  // The other decisions waiting, a step away, under either card.
+  const steps = questions.length > 1 && (
+    <div className="flex items-start">
+      <MoreWaiting more={questions.length - 1 - at} />
+      <StepCounter
+        noun="decision"
+        at={at}
+        count={questions.length}
+        canBack={at > 0}
+        canForward={at < questions.length - 1}
+        onStep={(by) => setShown({ id: questions[at + by]?.id ?? null, index: at + by })}
+        className="ms-auto pe-4 pb-3"
+      />
+    </div>
+  );
+  // The mockup's offer is its own card [new flow].
+  if (question.offer)
+    return (
+      <RailItem variant="decision" label={WAITING_FOR_YOU}>
+        <MockupOffer
+          key={question.id}
+          session={id}
+          run={run}
+          {...takes}
+          question={{ ...question, offer: question.offer }}
+          error={error(question.id)}
+          dismiss={dismiss(question.id)}
+          onAnswer={(answers) => send(run, id, { request: question, answers, state: "sending" })}
+          onDismiss={() => setAside(true)}
+          footer={steps}
+        />
+      </RailItem>
+    );
   return (
     <RailItem variant="decision" label={night ? "Before you go" : WAITING_FOR_YOU}>
       <QuestionCard
@@ -293,20 +328,7 @@ export function SessionQuestions({ id, run, source, night, ...takes }: { id: str
         footer={(round) => (
           <>
             {night?.({ ...round, finish: async () => (open(question) ? await round.finish() : true) && (await others()) })}
-            {questions.length > 1 && (
-              <div className="flex items-start">
-                <MoreWaiting more={questions.length - 1 - at} />
-                <StepCounter
-                  noun="decision"
-                  at={at}
-                  count={questions.length}
-                  canBack={at > 0}
-                  canForward={at < questions.length - 1}
-                  onStep={(by) => setShown({ id: questions[at + by]?.id ?? null, index: at + by })}
-                  className="ms-auto pe-4 pb-3"
-                />
-              </div>
-            )}
+            {steps}
           </>
         )}
       />

@@ -1,56 +1,26 @@
-//! A review's delivery [D18, D38]: its verifier's start after the discovery pass, and under the
-//! lock each reviewer's end: the switch's findings to its author, a verifier's one batch to all
-//! who asked.
+//! A review's delivery [D18]: under the lock each reviewer's end. A finished one's answer is its
+//! review's one batch, to all who asked: at most five findings to the author for its one fix turn,
+//! or "nothing worth your time", or "incomplete", which is never clean.
 
 use super::*;
-
-/// Starts `find`'s verifier, a sibling on the same Review job: its id, or why it can't.
-pub(super) fn verifier(data: &Path, l: &Link, find: &str) -> Result<String, String> {
-    let (of, plan) = (
-        l.review["of"].as_str().unwrap_or("session"),
-        &l.review["plan"],
-    );
-    let switch = l.review["switch"] == true;
-    let flags = |k: &str| match k {
-        "--reviewing" => Some(of.to_string()),
-        VERIFY => Some(find.to_string()),
-        SWITCH if switch => Some("1".into()),
-        plan::PLAN => plan.as_str().map(String::from),
-        _ => None,
-    };
-    let reply = crate::workers::make::start(data, &l.parent, "", &flags);
-    match reply["id"].as_str().filter(|_| reply["ok"] == true) {
-        Some(id) => Ok(id.to_string()),
-        None => Err(reply["error"]
-            .as_str()
-            .unwrap_or("its start failed")
-            .to_string()),
-    }
-}
 
 /// Under the lock, after a reviewer's result: its note; under the switch, its findings to its
 /// worker as one peer message, which starts the fix turn, the next reviewer after one that failed
 /// or met its limit, or the worker whose result goes now.
 pub(super) fn act(data: &Path, l: &Link, wid: &str, turn: &str, how: &str) -> Vec<String> {
-    if l.review["stage"] == "verify" {
-        return verified(data, l, wid, turn, how);
-    }
     let of = l.review["of"].as_str().unwrap_or("");
     let said = (how == "finished")
         .then(|| last_of_turn(data, wid, turn))
         .flatten();
     let findings = said.as_deref().and_then(|t| count(t, "findings:"));
     if l.review["plan"].is_string() {
-        // Its batch where its verifier made one, as a restart finds it.
+        // Its batch where one was made, as a restart finds it.
         let job = job::of(data, l).filter(|j| j["batch"].is_string());
         let said = job
             .as_ref()
             .and_then(|j| j["batch"].as_str().map(String::from))
             .or(said);
-        let findings = l.review["findings"]
-            .as_u64()
-            .filter(|_| job.is_some())
-            .or(findings);
+        let findings = job.as_ref().and_then(|j| j["kept"].as_u64()).or(findings);
         plan::reviewed(data, l, how, said, findings);
         return vec![];
     }
@@ -64,29 +34,29 @@ pub(super) fn act(data: &Path, l: &Link, wid: &str, turn: &str, how: &str) -> Ve
     else {
         return vec![];
     };
-    let model = l
-        .ran
-        .get("name")
-        .filter(|n| n.is_string())
-        .unwrap_or(&l.ran["model"])
-        .clone();
-    let name = model.as_str().unwrap_or("another model").to_string();
-    // A discovery pass whose verifier couldn't start: its candidates as they are, said so.
-    let framed = match l.review["unverified"].as_str() {
-        Some(v) => format!(
-            "Above are the findings {name}, a reviewer, made reviewing your work; no verifier checked them ({v})."
-        ),
-        None => format!("Above are the findings {name}, a reviewer, made reviewing your work."),
-    };
-    let reviewer = json!({"agent": l.ran["agent"], "model": l.ran["model"]});
-    (a.review["model"], a.review["reviewer"]) = (model, reviewer);
-    let tried = json!({"by": wid, "agent": l.ran["agent"], "model": l.ran["model"], "name": name, "how": how});
+    let model = name(l);
+    (a.review["model"], a.review["reviewer"]) = (
+        model.clone().into(),
+        json!({"agent": l.ran["agent"], "model": l.ran["model"]}),
+    );
+    a.review["spent"] = l.review["spent"].clone();
+    let framed = format!("Above are the findings {model}, a reviewer, made reviewing your work.");
+    let tried = json!({"by": wid, "agent": l.ran["agent"], "model": l.ran["model"], "name": model, "how": how});
     to_author(
         data, &mut a, of, wid, how, why, findings, said, &framed, tried,
     )
     .into_iter()
     .collect()
 }
+
+/// A reviewer's name as its row shows it: its routing name, else its model.
+fn name(x: &Link) -> String {
+    let n = x.ran["name"].as_str().or(x.ran["model"].as_str());
+    n.unwrap_or("another model").to_string()
+}
+
+/// What the author is asked to do with a batch: fix, triage each by id, one fix turn.
+const TRIAGE: &str = "Fix the valid ones, commit, and merge as before. For each one, write one line in your last message: `Fixed <id>`, or `Rejected <id>: <reason>`; a rejected one isn't raised again unless its code changes. Don't reply to the reviewer: your last message is kept with the review, and your parent gets a one-line status. End it with one line: `Fixed: N, rejected: M`.";
 
 /// The switch's review of worker `of` (its record `a`) by reviewer `by` ended `how`: the next
 /// reviewer after one that failed, its findings as one message that starts its fix turn, or its
@@ -119,21 +89,19 @@ pub(super) fn to_author(
                 Err(why) => off(data, a, of, &why),
             }
         }
-        // Stopped or out of context, it ran: its review didn't finish (proposed) [NH-A11].
-        (Some(why), ..) => {
-            off(data, a, of, &why);
-            a.review["line"] = format!("Review didn't finish: {why}").into();
-        }
+        // Stopped or out of context, it ran: its review is incomplete [NH-A11].
+        (Some(why), ..) => off(data, a, of, &why),
         (None, Some(0), _) => {
-            a.review["state"] = "done".into();
-            (a.review["head"], a.review["at"]) = task::heads(data, of);
-            a.review["line"] = reviewed(&a.review, None, None).into();
+            (a.review["state"], a.review["verdict"]) = ("done".into(), "nothing".into());
+            reviewed_at(data, a, of);
+            a.review["line"] = status(&a.review, None, None).into();
             note(data, of, &a.review, [Some(0), None, None], None);
         }
         (None, _, None) => off(data, a, of, "the reviewer ended without a message"),
         (None, _, Some(said)) => {
+            a.review["verdict"] = "findings".into();
             let text = format!(
-                "{}\n\n{framed} Fix the valid ones, commit, and merge as before; for each one you reject, give its id and the reason. Don't reply to it: your last message goes to your parent.{} End it with one line: `Fixed: N, rejected: M`.",
+                "{}\n\n{framed} {TRIAGE}{}",
                 cut(said, 15 << 10),
                 crate::relay::mockup::triage_line(a)
             );
@@ -160,57 +128,85 @@ pub(super) fn to_author(
     Some(of.to_string())
 }
 
-/// A verifier's end, under the lock: Rust's one batch from its answer, to every one who asked for
-/// this change's review, once each [D18, D38]; its discovery reviewer's result is written with it.
-/// The workers whose results go now.
-fn verified(data: &Path, l: &Link, wid: &str, turn: &str, how: &str) -> Vec<String> {
-    let said = (how == "finished")
-        .then(|| last_of_turn(data, wid, turn))
-        .flatten();
-    let (find, key) = (l.review["found"].as_str(), l.review["key"].as_str());
-    checked(data, l, find.unwrap_or(""), key.unwrap_or(""), said, how)
+/// Its worktrees' heads now, as where its last decision and its last whole review ended: the next
+/// review covers only what came after.
+/// An asked-for review that ended unfinished: its record says incomplete, with its time.
+pub(super) fn unfinished(data: &Path, l: &mut Link, wid: &str, how: &str) {
+    let key = l.review["key"].as_str().filter(|_| how != "finished");
+    let Some(key) = key.filter(|_| l.review["switch"] != true).map(String::from) else {
+        return;
+    };
+    let why = format!("the reviewer {}", word(how));
+    job::ended(data, &key, &why, &l.review["spent"]);
+    let spent = line::spent(&l.review["spent"]);
+    l.review["line"] = format!("Review incomplete: {why}{spent}").into();
+    let _ = save(data, wid, l);
 }
 
-/// The batch from `said`, the answer of `l`: the verifier, or the discovery reviewer itself when
-/// it found nothing, which leaves a verifier nothing to check [D43].
-pub(super) fn checked(
-    data: &Path,
-    l: &Link,
-    find: &str,
-    key: &str,
-    said: Option<String>,
-    how: &str,
-) -> Vec<String> {
+/// The switch's reviewer `l` ending after its author gave the review up (stopped while it ran):
+/// incomplete stays, now with its time and usage on its author's row, its job's record and its
+/// own row. True where so: it delivers nothing.
+pub(super) fn gave_up(data: &Path, l: &mut Link, wid: &str) -> bool {
+    let of = l.review["of"].as_str().unwrap_or("").to_string();
+    let off = |a: &Link| a.review["by"] == wid && a.review["state"] == "off";
+    let Some(mut a) = link(data, &of).filter(|a| l.review["switch"] == true && off(a)) else {
+        return false;
+    };
+    // Its why, as `off` wrote it before any time was known.
+    let was = a.review["line"].as_str().unwrap_or("").to_string();
+    let why = was
+        .strip_prefix("Review incomplete: ")
+        .unwrap_or("it was stopped");
+    a.review["spent"] = l.review["spent"].clone();
+    a.review["line"] = format!(
+        "Review incomplete: {why}{}",
+        line::spent(&a.review["spent"])
+    )
+    .into();
+    let _ = save(data, &of, &a);
+    if let Some(mut j) = job::of(data, l).filter(|j| j["verdict"] == "incomplete") {
+        j["spent"] = l.review["spent"].clone();
+        job::store(data, &j);
+    }
+    l.review["line"] = a.review["line"].clone();
+    let _ = save(data, wid, l);
+    true
+}
+
+pub(super) fn reviewed_at(data: &Path, a: &mut Link, of: &str) {
+    (a.review["head"], a.review["at"]) = task::heads(data, of);
+    (a.review["reviewed"], a.review["reviewed_at"]) =
+        (a.review["head"].clone(), a.review["at"].clone());
+}
+
+/// The checks a reviewer said it ran, from its `Checks:` line; none where it gave none.
+fn checks(said: &str) -> Option<String> {
+    said.lines().rev().find_map(|l| {
+        let t = l.trim().trim_start_matches(['*', '`', '-', ' ']);
+        let rest = t
+            .get(..7)
+            .filter(|h| h.eq_ignore_ascii_case("checks:"))
+            .map(|_| &t[7..])?;
+        let rest = rest
+            .trim()
+            .trim_matches(['*', '`', ' '])
+            .trim_end_matches('.');
+        (!rest.is_empty()).then(|| rest.to_string())
+    })
+}
+
+/// A finished reviewer's answer, under the lock: Rust's one batch from it, to every one who asked
+/// for this change's review, once each [D18]; its own result is written with it. The workers whose
+/// results go now.
+pub(super) fn checked(data: &Path, find: &str, key: &str, said: Option<String>) -> Vec<String> {
     let Some(mut f) = link(data, find) else {
         return vec![];
     };
-    let held = f.review["held"].as_str().unwrap_or("").to_string();
-    let name = |x: &Link| {
-        let n = x.ran["name"].as_str().or(x.ran["model"].as_str());
-        n.unwrap_or("another model").to_string()
-    };
-    let checked_by = match l.review["stage"] == "verify" {
-        true => name(l),
-        false => "no verifier, as it found nothing to check".into(),
-    };
-    let found_by = name(&f);
-    let candidates = last_of_turn(data, find, &held).unwrap_or_default();
-    let (text, kept, seen, receipt, line_why) = match said {
-        Some(said) => {
-            let own = core::session_dir(data, find).join("worktree");
-            let b = verify::batch(key, &f.review, &own, &said);
-            (b.text, b.kept, b.seen, b.receipt, None)
-        }
-        // Unverified is never clean: its candidates stay in the receipt, said so.
-        None => {
-            let why = format!("its verifier {}", word(how));
-            let receipt = format!(
-                "Its unverified candidates:\n{}\n",
-                cut(candidates, 8 << 10).trim()
-            );
-            (String::new(), None, 0, receipt, Some(why))
-        }
-    };
+    let by = name(&f);
+    let own = core::session_dir(data, find).join("worktree");
+    let b = said
+        .as_deref()
+        .map(|s| findings::batch(key, &f.review, &own, s));
     let range = (f.review["spans"].as_array().into_iter().flatten())
         .filter_map(|s| {
             Some(format!(
@@ -221,52 +217,77 @@ pub(super) fn checked(
         })
         .collect::<Vec<_>>()
         .join(", ");
-    let of = if range.is_empty() {
-        String::new()
-    } else {
-        format!(" of {range}")
+    let of = match range.is_empty() {
+        true => String::new(),
+        false => format!(" of {range}"),
     };
-    // Its own CLI's review where it ran one, else Brigadier's brief [D47, D60].
-    let own = if f.review["cmd"].is_object() {
-        "'s own review"
-    } else {
-        ""
+    let ran = said.as_deref().and_then(checks);
+    let again = match b.as_ref().map_or(0, |b| b.repeated) {
+        0 => String::new(),
+        1 => " One finding its author rejected before, about code unchanged since, was left out."
+            .into(),
+        n => format!(
+            " {n} findings its author rejected before, about code unchanged since, were left out."
+        ),
     };
-    let named = match f.review["plan"].is_string() {
-        true => "",
-        false => "; each names the commit it came from",
+    // Findings, nothing worth the author's time, or incomplete: never read as clean.
+    let (verdict, why) = match &b {
+        Some(b) if b.kept == Some(0) => ("nothing", None),
+        Some(b) if b.kept.is_some() && !b.text.is_empty() => ("findings", None),
+        // Not in its form: nothing counted, capped or placed reaches anyone as findings.
+        Some(b) if !b.text.is_empty() => (
+            "incomplete",
+            Some(
+                "the reviewer's answer wasn't in the asked form, so none of it was counted"
+                    .to_string(),
+            ),
+        ),
+        _ => (
+            "incomplete",
+            Some("the reviewer ended without findings or its count".to_string()),
+        ),
     };
+    let kept = b.as_ref().and_then(|b| b.kept);
+    let text = b.as_ref().map_or(String::new(), |b| b.text.clone());
     let framed = format!(
-        "Above are the verified findings of the review{of}: found by {found_by}{own}, each checked by {checked_by}{named}."
+        "Above are the findings of {by}'s review{of}: at most five, most severe first, each naming the commit its line came from.{again}"
     );
-    let mut job = job::load(data, key).unwrap_or_else(|| json!({"key": key}));
-    let batch = match (kept, &line_why) {
-        (Some(0), _) if l.review["stage"] != "verify" => {
-            format!("The review{of} by {found_by} found nothing to fix.\n")
+    let batch = match (verdict, &why) {
+        ("nothing", _) => format!(
+            "The review{of} by {by} found nothing worth your time; the checks it ran: {}.{again}\n",
+            ran.as_deref().unwrap_or("none")
+        ),
+        (_, Some(why)) => {
+            format!("The review{of} by {by} is incomplete: {why}. It isn't a clean review.\n")
         }
-        (Some(0), _) => format!(
-            "The review{of} by {found_by}, checked by {checked_by}, found nothing to fix.\n{receipt}"
-        ),
-        (Some(_), _) => format!("{text}\n\n{framed}\n{receipt}"),
-        (None, Some(why)) => format!("The review{of} didn't finish: {why}.\n{receipt}"),
-        // Its verifier answered out of its form: its answer as it is, uncounted.
-        (None, None) => format!(
-            "{text}\n\n{framed} Its verifier's answer wasn't in its usual form, so it's given as it is.\n{receipt}"
-        ),
+        _ => format!("{text}\n\n{framed}"),
     };
-    job["kept"] = json!(kept);
+    let mut job = job::load(data, key).unwrap_or_else(|| json!({"key": key}));
+    (job["kept"], job["found"]) = (json!(kept), json!(b.as_ref().map(|b| b.found)));
+    (job["verdict"], job["checks"], job["spent"]) =
+        (verdict.into(), json!(ran), f.review["spent"].clone());
+    job["findings"] = b.as_ref().map_or(json!([]), |b| json!(b.list));
+    job["by"] = find.into();
     (job["batch"], job["line"]) = (
         batch.clone().into(),
-        match &line_why {
-            Some(why) => format!("Review didn't finish: {why}"),
-            None => match kept {
-                Some(k) => format!("{k} verified of {seen} candidates"),
-                None => "verified, its count not given".into(),
+        match &why {
+            Some(why) => format!("Review incomplete: {why}"),
+            None if verdict == "nothing" => "nothing worth your time".into(),
+            None => match kept.unwrap_or(0) {
+                1 => "1 finding".into(),
+                k => format!("{k} findings"),
             },
         }
         .into(),
     );
-    (f.review["receipt"], f.review["findings"]) = (receipt.clone().into(), json!(kept));
+    f.review["findings"] = json!(kept);
+    // Its own row's line: its verdict and count, with its time and cost where known.
+    let mine = job["line"].as_str().unwrap_or("");
+    let mine = match why.is_some() {
+        true => mine.to_string(),
+        false => format!("Review: {mine}"),
+    };
+    f.review["line"] = format!("{mine}{}", line::spent(&f.review["spent"])).into();
     let _ = save(data, find, &f);
     let mut goes = vec![];
     let switch = (job["consumers"].as_array().into_iter().flatten()).any(|c| c["how"] == "switch");
@@ -281,22 +302,20 @@ pub(super) fn checked(
                     continue;
                 };
                 (a.review["model"], a.review["reviewer"]) = (
-                    format!("{found_by}, checked by {checked_by}").into(),
+                    by.clone().into(),
                     json!({"agent": f.ran["agent"], "model": f.ran["model"]}),
                 );
-                a.review["receipt"] = receipt.clone().into();
-                let tried = json!({"by": find, "agent": l.ran["agent"], "model": l.ran["model"], "name": checked_by, "how": how});
-                let why = line_why
-                    .clone()
-                    .map(|w| w.replace("its verifier", "the verifier"));
-                let said = (kept != Some(0) && !text.is_empty()).then(|| text.clone());
+                (a.review["spent"], a.review["checks"]) = (f.review["spent"].clone(), json!(ran));
+                a.review["range"] = range.clone().into();
+                let tried = json!({"by": find, "agent": f.ran["agent"], "model": f.ran["model"], "name": by, "how": "finished"});
+                let said = (verdict == "findings").then(|| text.clone());
                 goes.extend(to_author(
                     data,
                     &mut a,
                     to,
                     find,
                     if why.is_some() { "stopped" } else { "finished" },
-                    why,
+                    why.clone(),
                     kept,
                     said,
                     &framed,
@@ -304,22 +323,12 @@ pub(super) fn checked(
                 ));
             }
             "plan" => {
-                let said = Some(if kept.is_some_and(|k| k > 0) {
-                    format!("{text}\n\n{receipt}")
-                } else {
-                    batch.clone()
+                let said = Some(match kept.is_some_and(|k| k > 0) {
+                    true => text.clone(),
+                    false => batch.clone(),
                 });
-                plan::reviewed(
-                    data,
-                    &f,
-                    if line_why.is_some() {
-                        "stopped"
-                    } else {
-                        "finished"
-                    },
-                    said,
-                    kept,
-                );
+                let how = if why.is_some() { "stopped" } else { "finished" };
+                plan::reviewed(data, &f, how, said, kept);
             }
             _ => {
                 let also = match switch {
@@ -330,7 +339,7 @@ pub(super) fn checked(
                         "\nTriage: send each valid one to the worker that made it (`brigadier send <id> \"…\"`), and note each rejected one by its id with its reason. One review, one fix pass; never ask for it again."
                     }
                 };
-                let body = format!("{batch}{}", if kept != Some(0) { also } else { "" });
+                let body = format!("{batch}{}", if verdict == "findings" { also } else { "" });
                 // The asker's own reviewer: its result carries it; anyone else's, a message.
                 let own_result =
                     to == f.parent && f.review["switch"] != true && f.review["plan"].is_null();
@@ -360,19 +369,13 @@ pub(super) fn checked(
         job::mark_sent(&mut job, to);
     }
     job::store(data, &job);
-    found_result(data, &f, find, kept, line_why.as_deref());
+    found_result(data, &f, find, kept, why.as_deref());
     goes
 }
 
-/// A discovery reviewer's own result, which waited for its batch: its asker's, or a quiet one;
-/// once, so a restart between the batch and it writes it then.
-pub(super) fn found_result(
-    data: &Path,
-    f: &Link,
-    find: &str,
-    kept: Option<u64>,
-    why: Option<&str>,
-) {
+/// A reviewer's own result, which waited for its batch: its asker's, or a quiet one; once, so a
+/// restart between the batch and it writes it then.
+fn found_result(data: &Path, f: &Link, find: &str, kept: Option<u64>, why: Option<&str>) {
     let held = f.review["held"].as_str().unwrap_or("");
     if !result::path_of(data, &f.parent, find, held).exists() {
         let _ = result::write_as(data, f, find, held, "finished", None, Of::default());
@@ -393,10 +396,13 @@ pub(super) fn already(data: &Path, l: &mut Link, wid: &str) {
     let (Some(batch), Some(line)) = (job["batch"].as_str(), job["line"].as_str()) else {
         return;
     };
+    if job["verdict"] == "incomplete" {
+        return;
+    }
     let kept = job["kept"].as_u64();
-    if kept != Some(0) && !line.starts_with("Review didn't") {
+    if kept != Some(0) {
         let framed = format!(
-            "Above are the verified findings of {by}'s review of this same change, which another request started."
+            "Above are the findings of {by}'s review of this same change, which another request started."
         );
         let tried = json!({"by": by, "how": "finished"});
         let said = Some(batch.to_string());
@@ -405,18 +411,50 @@ pub(super) fn already(data: &Path, l: &mut Link, wid: &str) {
         );
         return;
     }
-    l.review["state"] = "done".into();
-    (l.review["head"], l.review["at"]) = task::heads(data, wid);
+    (l.review["state"], l.review["verdict"]) = ("done".into(), "nothing".into());
+    reviewed_at(data, l, wid);
     l.review["line"] =
         format!("Not reviewed again: {by} reviewed this same change already ({line})").into();
 }
 
-/// A discovery reviewer's verified batch, its result in place of its raw candidates [D38].
+/// An agent-asked reviewer's batch, its result in place of its raw answer.
 pub(crate) fn batch(l: &Link) -> Option<String> {
     l.review["batch"].as_str().map(String::from)
 }
 
-/// A review Brigadier itself started: the switch's, a plan's, a verifier; its result is a review's.
+/// A review Brigadier itself started: the switch's or a plan's; its result is a review's.
 pub(crate) fn ours(l: &Link) -> bool {
-    l.review["switch"] == true || l.review["plan"].is_string() || l.review["stage"] == "verify"
+    l.review["switch"] == true || l.review["plan"].is_string()
+}
+
+/// What a review took: its time from its reviewer's start to its end, and the tokens and cost its
+/// CLI reported, summed from its log; a value its CLI didn't report stays null [plan D74].
+pub(super) fn spent(data: &Path, wid: &str, l: &Link, turn: &str) -> Value {
+    let dir = core::session_dir(data, wid);
+    let f = core::fold(&dir, true).ok().map(|f| f.fold);
+    let end = (f.as_ref().and_then(|f| f.end(turn)))
+        .map(|e| e.at)
+        .filter(|at| *at > 0 && *at != u64::MAX)
+        .unwrap_or_else(brigadier_frames::log::now_ms);
+    let ms = (l.at > 0 && end >= l.at).then(|| end - l.at);
+    let mut tokens = serde_json::Map::new();
+    let (mut cost, mut last) = (None::<f64>, 0f64);
+    let _ = core::read(&dir, |i| {
+        if i["kind"] != "usage" {
+            return;
+        }
+        for (k, v) in i["usage"].as_object().into_iter().flatten() {
+            if let Some(n) = v.as_u64().filter(|_| k.ends_with("tokens")) {
+                let had = tokens.get(k).and_then(Value::as_u64).unwrap_or(0);
+                tokens.insert(k.clone(), (had + n).into());
+            }
+        }
+        // A CLI's cost is its process's running total, which a resumed process may carry on.
+        if let Some(t) = i["usage"]["cost_usd"].as_f64() {
+            let d = if t >= last { t - last } else { t };
+            (cost, last) = (Some(cost.unwrap_or(0.0) + d), t);
+        }
+    });
+    let tokens = (!tokens.is_empty()).then_some(Value::Object(tokens));
+    json!({"ms": ms, "tokens": tokens, "cost_usd": cost})
 }

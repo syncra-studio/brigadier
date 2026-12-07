@@ -27,8 +27,8 @@ own git worktree off the session's branch, so they never get in each other's way
 jobs itself and hands out the long or parallel parts, then brings the work back to your branch with
 plain git. [Workers](https://brigadier.sh/docs/workers) · [Sessions](https://brigadier.sh/docs/sessions)
 
-- Workers can start workers of their own, four layers deep by default, and Workers starting workers
-  sets 1 to 8. Nothing caps how many run at once.
+- Only the lead starts workers and reviews; workers and reviewers use their own subagents. Nothing
+  caps how many run at once.
 - Open any worker, read it live, and message it. A worker's question goes to the lead, which answers it
   or asks you.
 - Workers sit in the session's rail, never in your sidebar. Archive a session and its finished workers
@@ -52,8 +52,9 @@ planted bugs. [Adversarial review](https://brigadier.sh/docs/routing#adversarial
   look finds sensitive: sign-in, secrets, permissions, money, user data.
 - Claude Code's plans are reviewed before they're built, whenever a reviewer from another company has
   room.
-- A fresh verifier checks each finding. One review and one fix pass, never a loop; small, ordinary
-  changes go through without one, and each result says why.
+- One review per job, at most five findings each with the line and failure it rests on, and one fix
+  pass, never a loop; small changes go through without one, and each result says why, with the
+  review's time and cost.
 - Review a turn's exact diff with Last turn, comment on lines, and send the comments back. Every
   command shows as a row with its real output.
 

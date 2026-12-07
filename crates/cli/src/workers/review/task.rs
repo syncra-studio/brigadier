@@ -274,24 +274,15 @@ pub(crate) fn plan(
             "--reviewing takes no {f}: a review runs on your Review job, on another agent and company than the author's."
         )));
     }
-    // A discovery pass's candidates, to its fresh verifier: Rust's own start, after it [D38].
-    if let Some(find) = flags(VERIFY) {
-        return verify::plan(data, &find);
-    }
     let switch = flags(SWITCH).is_some();
     // The user asked for it reviewed again: a fresh job, never joined [D168].
     let again = flags("--again").is_some() && !switch;
-    let mut mark = json!({"of": of, "switch": switch, "stage": "find"});
+    let mut mark = json!({"of": of, "switch": switch});
     if let Some(id) = flags(plan::PLAN) {
-        mark["plan"] = id.clone().into();
-        let mut p = plan::plan_of(data, me, mark)?;
-        let key = job::key_of(&["plan", me, &id, &p.brief]);
-        // Its verifier checks the candidates against the plan itself, not its reviewer's account.
-        p.mark["task"] = format!(
-            "The plan review's brief, with the plan and its task:\n\n{}",
-            p.brief
-        )
-        .into();
+        let at = flags(plan::OF).unwrap_or_else(|| me.to_string());
+        (mark["plan"], mark["plan_of"]) = (id.clone().into(), at.clone().into());
+        let p = plan::plan_of(data, &at, mark)?;
+        let key = job::key_of(&["plan", &at, &id, &p.brief]);
         return job::reserve(data, me, p, key, "plan", vec![], false);
     }
     let given = match given.trim() {
@@ -372,7 +363,7 @@ pub(crate) fn plan(
         let _ = save(data, of, &a);
         return Err(
             json!({"ok": true, "id": null, "existing": true, "text": format!(
-                "A quick look is deciding whether {of}'s change needs a review; your ask makes it one, never a second. Its verified findings come to you when it ends; end your turn."
+                "A quick look is deciding whether {of}'s change needs a review; your ask makes it one, never a second. Its findings come to you when it ends; end your turn."
             )}),
         );
     }
@@ -428,11 +419,12 @@ pub(crate) fn plan(
         true => asked_since(data, of, &l, l.review["asked"].as_u64()),
     };
     let facts = format!(
-        "It is of {} ({of}). Its task, as it was given:\n{}{since}\n\n{}{given}{}{}",
+        "It is of {} ({of}). Its task, as it was given:\n{}{since}\n\n{}{given}{}{}{}",
         l.title,
         l.brief.trim_end(),
         work.trim_end(),
         crate::relay::mockup::brief_line(data, of),
+        line::rejected(&l.review["rejected"]),
         checked(
             &(spans.iter())
                 .map(|s| (s.repo.clone(), s.at.clone(), s.head.clone()))
@@ -460,6 +452,13 @@ pub(crate) fn plan(
     let Some(key) = job::key("code", "", &spans, &out) else {
         return Err(refuse(&format!("{of}'s commits couldn't be read.")));
     };
+    mark["rejected"] = l.review["rejected"].clone();
+    // The switch's reviewer works at an effort its change's size scales, never always high.
+    if switch {
+        let read: Option<Vec<_>> = spans.iter().map(|s| read(data, of, s)).collect();
+        let size = read.map_or(0, |r| core::git::needs::size(&r));
+        mark["effort"] = core::git::needs::effort(size).into();
+    }
     let p = Plan {
         brief,
         title,

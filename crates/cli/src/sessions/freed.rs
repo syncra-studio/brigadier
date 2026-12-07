@@ -72,7 +72,7 @@ pub(super) fn archive(data: &Path, id: &str, new: bool) -> Vec<String> {
             true => Guard::Named,
             false => Guard::Lossless,
         };
-        if let Err(e) = one(data, wid, guard) {
+        if let Err(e) = one(data, wid, guard, true) {
             let dir = core::session_dir(data, wid);
             let title =
                 core::load(data, wid).map_or(dir.display().to_string(), |s| core::share::title(&s));
@@ -98,13 +98,13 @@ pub(super) fn archive(data: &Path, id: &str, new: bool) -> Vec<String> {
     stayed
 }
 
-/// One worker's archive, unless it's at work again.
-fn one(data: &Path, wid: &str, guard: Guard) -> io::Result<()> {
+/// One worker's archive, unless it's at work again; `with` its chat's, so its restore brings it back.
+fn one(data: &Path, wid: &str, guard: Guard, with: bool) -> io::Result<()> {
     let spec = core::load(data, wid)?;
     crate::agent::new::settle(data, wid)?;
     crate::rewind::settled(data, &spec)?;
     core::git::recover::settled(data, wid)?;
-    match session::archive(&spec, true, guard, || stop_idle(data, wid)) {
+    match session::archive(&spec, with, guard, || stop_idle(data, wid)) {
         Err(_) if workers::at_work(data, wid, &procs::all()) => Ok(()),
         done => done,
     }
@@ -177,7 +177,7 @@ pub(crate) fn again_of(data: &Path, id: &str) -> io::Result<()> {
     }
     match session::lifecycle(&spec.dir) {
         (Some(_), _) => session::tidy(&spec),
-        (None, Value::Null) => one(data, id, Guard::Lossless),
+        (None, Value::Null) => one(data, id, Guard::Lossless, true),
         _ => Ok(()),
     }
 }
@@ -195,9 +195,35 @@ fn again(data: &Path, id: &str) {
     }
 }
 
+/// A reviewer once its review ended: archived as a finished worker is, so its worktree goes by
+/// archive's own path, never by hand, and its host stops; its session stays for `brigadier read`.
+/// One still at work, or with edits archive would lose, stays. Archived by itself, so its chat's
+/// restore never brings its checkout back.
+pub(crate) fn reviewed(data: &Path, wid: &str) {
+    let Some(l) = workers::link(data, wid).filter(|l| l.review["of"].is_string()) else {
+        return;
+    };
+    let dir = core::session_dir(data, wid);
+    if l.last.is_null() || !dir.join("session.json").exists() {
+        return;
+    }
+    let Ok(_family) = workers::family_lock(data, &l.root) else {
+        return;
+    };
+    if !unarchived(&dir) || workers::at_work(data, wid, &procs::all()) {
+        return;
+    }
+    if let Err(e) = one(data, wid, Guard::Lossless, false) {
+        eprintln!("brigadierd: reviewer {wid}'s folder: {e}");
+    }
+}
+
 /// The daemon's start, off its way: what archives, restores, deletes and Removes cut short, or from
-/// before workers went with them, left.
+/// before workers went with them, left; and each ended reviewer's worktree a past version left.
 pub fn sweep(data: &Path) {
+    for id in core::ids(data) {
+        reviewed(data, &id);
+    }
     // A delete a crash cut short before its host stopped goes on; a family's, with its family.
     for id in core::ids(data) {
         let dir = core::session_dir(data, &id);

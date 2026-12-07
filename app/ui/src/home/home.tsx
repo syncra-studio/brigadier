@@ -5,7 +5,7 @@ import type { PermissionLevel } from "../components/composer/pickers";
 import { Button } from "../components/button";
 import { Select } from "../components/select";
 import { useAccounts } from "../accounts/api";
-import { accountChoices, INHERIT_ACCOUNT } from "../../../shared/accounts";
+import { accountChoices, INHERIT_ACCOUNT, nowOn } from "../../../shared/accounts";
 import { ErrorLine } from "../components/error-line";
 import { UserBubble } from "../components/thread/message";
 import { SetupRow, launching } from "../components/thread/setup";
@@ -78,7 +78,7 @@ export function HomeDraft() {
   const waiting = !once && id !== undefined && draft.existing === id;
   const workIn = draft.review ? (id && held(id) ? "worktree" : "local") : project?.kind === "folder" ? "worktree" : once || waiting ? "existing" : saved.workIn;
   const trusted = savedProjects?.find((each) => each.id === id)?.trusted;
-  const globalPicks = (accounts ?? []).map((agent) => [agent.name, agent.accounts?.use]);
+  const globalPicks = (accounts ?? []).map((agent) => [agent.name, nowOn(agent)]);
   const listKey = JSON.stringify([id, trusted, project?.default_agent, project?.default_account, draft.accounts, globalPicks]);
   const spot = draft.spot?.project === id ? draft.spot : undefined;
   const known = <T,>(picked: string | undefined, list: T[] | undefined, same: (each: T) => boolean) => (picked && (!list || list.some(same)) ? picked : null);
@@ -174,11 +174,12 @@ export function HomeDraft() {
   const projectAccount = provider ? accountFor(provider) : undefined;
   const choices = providerAccounts ? accountChoices(providerAccounts) : [];
   const showAccount = Boolean(provider && (choices.length > 1 || override !== undefined || projectAccount !== undefined));
-  const effective = override ?? projectAccount ?? agent?.account ?? providerAccounts?.accounts?.use;
+  // Only a login picked here or the project's is sent: else Rust starts it on the one in use then, by usage.
+  const chosen = showAccount ? (override ?? projectAccount) : undefined;
   // Keep the provider rail mounted when an account changes. Models from the previous account can't be picked.
   const pickerGroups = (groups ?? (listed?.project === id ? listed?.groups : null))?.map((group) => {
     const wanted = draft.accounts?.[group.provider] ?? accountFor(group.provider)
-      ?? accounts?.find((each) => each.name === group.provider)?.accounts?.use;
+      ?? nowOn(accounts?.find((each) => each.name === group.provider));
     if (!freshOf(group.provider) && wanted !== undefined && (wanted !== group.account || (!group.unavailable && !group.models.length))) {
       return { ...group, models: [], loading: true };
     }
@@ -191,7 +192,8 @@ export function HomeDraft() {
     const picked = draft.accounts?.[name];
     const preferred = accountFor(name);
     if (options.length < 2 && picked === undefined && preferred === undefined) return null;
-    const inherited = preferred ?? (picked === undefined ? group.account : undefined) ?? settings?.accounts?.use;
+    // Rust's prediction for the model picked here, which a limit of its own can send elsewhere [D182].
+    const inherited = preferred ?? nowOn(settings, model?.provider === name ? model.model : undefined) ?? (picked === undefined ? group.account : undefined);
     const label = options.find((choice) => choice.value === inherited)?.label ?? "Account unavailable";
     return (
       <Select
@@ -272,11 +274,11 @@ export function HomeDraft() {
         onDraft={(text) => {
           keepDraft(daemonRun, key, text);
           // Nothing is made in a project whose Remove is on its way: a warm chat there would hold it up.
-          if (!project?.leaving) warmFor(id ?? null, workIn === "worktree" && !draft.review && project?.kind !== "folder", model ?? undefined, pick ?? agent?.level ?? undefined, showAccount ? effective : undefined);
+          if (!project?.leaving) warmFor(id ?? null, workIn === "worktree" && !draft.review && project?.kind !== "folder", model ?? undefined, pick ?? agent?.level ?? undefined, chosen);
         }}
         loadDraft={() => loadDraft(daemonRun, key)}
         focus={draft.focus}
-        onSend={(text, parts) => model && !accountBlocked && start(id ?? null, { workIn, base: base ?? repo.info?.current ?? null, worktree, review: draft.review }, model, text, pick ?? agent?.level ?? undefined, parts, draft.overnight, showAccount ? effective : undefined)}
+        onSend={(text, parts) => model && !accountBlocked && start(id ?? null, { workIn, base: base ?? repo.info?.current ?? null, worktree, review: draft.review }, model, text, pick ?? agent?.level ?? undefined, parts, draft.overnight, chosen)}
       />
       <SetUpAgentDialog
         name={setUp}

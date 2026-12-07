@@ -144,7 +144,9 @@ pub(crate) fn sweep(dir: &Path, keep: &str) {
     for entry in entries.flatten() {
         let path = entry.path();
         let name = entry.file_name().to_string_lossy().into_owned();
-        let left = name.starts_with(".part-") || name.starts_with(".stage-");
+        let left = [".part-", ".stage-", ".old-"]
+            .iter()
+            .any(|p| name.starts_with(p));
         let running = || {
             (procs.iter())
                 .any(|p| brigadier_frames::procs::exe(p.pid).is_some_and(|e| e.starts_with(&path)))

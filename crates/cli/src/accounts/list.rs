@@ -2,6 +2,7 @@
 
 use super::{accounts_of, agents, check, link, load, sign_in_id, usable};
 use crate::{setup, usage};
+use brigadier_core::Spec;
 use brigadier_core::account::external_home;
 use brigadier_core::adapters::{self, Adapter};
 use serde_json::{Value, json};
@@ -38,8 +39,13 @@ pub(super) fn list(data: &Path, fresh: impl Fn(&dyn Adapter) -> bool + Sync) -> 
                                 if c["signed_in"] == true {
                                     c = usage::with_known(data, a.name(), &id, c);
                                 }
-                                json!({"id": id, "name": name, "check": c, "external": external_home(data, &id).is_some(), "usage": usage::limits(&usage::of(data, a.name(), &id)),
-                                    "limited_until": v["limited"][format!("{}/{id}", a.name())],
+                                let (key, windows) = (format!("{}/{id}", a.name()), usage::of(data, a.name(), &id));
+                                // Its limit mark until a reading since, of a window every model runs under, says
+                                // how full it is: then placement goes by the windows for any model too.
+                                let marked = v["limited_at"][&key].as_u64().unwrap_or(0);
+                                let read = windows.iter().any(|w| w.models.is_none() && w.used.is_some() && w.at > marked);
+                                json!({"id": id, "name": name, "check": c, "external": external_home(data, &id).is_some(), "usage": usage::limits(&windows),
+                                    "limited_until": if read { &Value::Null } else { &v["limited"][&key] },
                                     "sign_in": (!id.is_empty()).then(|| setup::run_state(data, &sign_in_id(a.name(), &id), Some(a)))})
                             })
                             .collect();
@@ -53,22 +59,45 @@ pub(super) fn list(data: &Path, fresh: impl Fn(&dyn Adapter) -> bool + Sync) -> 
                                 .then(|| (c["email"].as_str().unwrap_or("").to_lowercase(), c["org"].clone()))
                         };
                         let own = who(&rows[0]);
+                        let mut login = String::new();
                         if let Some(at) = own.and_then(|own| {
                             (1..rows.len()).find(|&i| who(&rows[i]).as_ref() == Some(&own))
                         }) {
                             rows[at]["own_login"] = true.into();
                             let in_use = picked.is_empty() || rows.iter().all(|r| r["id"] != picked);
                             rows.remove(0);
+                            login = rows[at - 1]["id"].as_str().unwrap_or("").to_string();
                             if in_use {
-                                picked = rows[at - 1]["id"].as_str().unwrap_or("").to_string();
+                                picked.clone_from(&login);
                             }
                         }
                         let in_use = rows.iter().any(|r| r["id"] == picked.as_str() && (usable(&r["check"]) || r["external"] == true));
+                        // Where new work starts now, by the start's own rule from the same base: the
+                        // pick, else the login, placed as routing places it [D182]. `now` for a model
+                        // under no window of its own, the default; `now_for` each model one of its own
+                        // sends elsewhere, as a chat on it starts there.
+                        let base = if in_use { v["use"][a.name()].as_str().unwrap_or("") } else { "" };
+                        let on = |model: &str| {
+                            let spec = Spec { backend: a.name().into(), model: (!model.is_empty()).then(|| model.into()), ..Default::default() };
+                            let id = crate::routing::starts_on(data, a, model, base, "", false, &|id| crate::models::fits(data, &spec, id));
+                            // The login's, on the one row it shares with an added account.
+                            if id.is_empty() { login.clone() } else { id }
+                        };
+                        let now = on("");
+                        let scoped: std::collections::BTreeSet<String> = (accounts_of(v, a.name()).into_iter())
+                            .flat_map(|(id, _)| usage::of(data, a.name(), &id))
+                            .flat_map(|w| w.models.unwrap_or_default())
+                            .collect();
+                        let now_for: serde_json::Map<String, Value> = (scoped.into_iter())
+                            .map(|m| (on(&m), m))
+                            .filter(|(id, _)| *id != now)
+                            .map(|(id, m)| (m, id.into()))
+                            .collect();
                         // What the last settle said, for a screen that didn't close it (the phone).
                         let note = &v["notes"][a.name()];
                         let fresh = note["at"].as_u64().unwrap_or(0) + 10 * 60 * 1000 > brigadier_frames::log::now_ms();
                         json!({"vendor": acc.vendor, "list": rows, "note": if fresh { note["text"].clone() } else { Value::Null },
-                            "use": if in_use { picked.as_str() } else { "" }})
+                            "use": if in_use { picked.as_str() } else { "" }, "now": now, "now_for": now_for})
                     });
                     json!({"name": a.name(), "label": a.label(), "installed": a.exe().is_some(), "accounts": rows})
                 })

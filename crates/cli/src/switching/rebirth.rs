@@ -152,7 +152,7 @@ pub fn run(data: &Path, id: &str) -> io::Result<Value> {
     }
     // Another agent picked carries on from the hand-off; a stricter level, in the same
     // conversation, told why it stopped [D110, D70].
-    // A turn of the CLI's own review command (the user's `/review`, a reviewer's discovery) is no
+    // A turn of the CLI's own review command (the user's `/review`) is no
     // note's to carry on (Codex's runs as `review/start`, a task of its own): the stricter level
     // runs that command again [D47, D91].
     let backend = served["backend"].as_str().unwrap_or(&spec.backend);

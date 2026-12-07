@@ -261,8 +261,14 @@ pub(super) fn status(data: &Path, me: &str, of: Option<String>) -> Value {
     let text = (all.iter())
         .map(|m| {
             let s = serde_json::to_value(&m.status).unwrap_or_default();
+            // A new direction's round says its step: a direction round or a flow round.
+            let step = match m.last().and_then(|r| r.step) {
+                Some(record::Step::Direction) => " · a direction round",
+                Some(record::Step::Flow) => " · a flow round",
+                None => "",
+            };
             format!(
-                "{} \"{}\" ({}): {}",
+                "{} \"{}\" ({}): {}{step}",
                 m.id,
                 m.title,
                 m.worker.as_deref().unwrap_or("no worker"),

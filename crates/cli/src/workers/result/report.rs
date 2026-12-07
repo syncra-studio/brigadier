@@ -268,12 +268,12 @@ pub(in crate::workers) fn write_as(
     if error.is_none() {
         text += &format!("Ran on {}.\n", ran.join(" · "));
     }
-    text += &review::said(data, l, wid, turn);
+    let held = review::said(data, l, wid, turn, &mut text);
     // That turn's own last message, not a later turn's the user started in the worker [D3006].
     let (said, until) =
         (of.said).unwrap_or_else(|| (f.end(turn).map_or(turn, |e| &e.id).into(), u64::MAX));
-    let last = last_by(data, wid, &said, until).or_else(|| last_by(data, wid, turn, until));
-    let last = review::batch(l).or(last);
+    let last = (review::batch(l).or(held))
+        .or_else(|| last_by(data, wid, &said, until).or_else(|| last_by(data, wid, turn, until)));
     // Past a summary turn it wrote since, the turn that summary served [D92].
     let summary = (f.last.as_ref()).is_some_and(|l| l["origin"] == "summary");
     let ended = &(core::summary::served(&f).filter(|_| summary)).or(f.last.clone());

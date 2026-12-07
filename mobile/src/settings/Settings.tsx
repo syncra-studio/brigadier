@@ -135,7 +135,7 @@ function Home({ computers, go }: { computers: Record<string, string>; go: Go }) 
   const lineOf = (page: string) =>
     page === "general" ? awake && `Awake: ${awake}`
     : page === "projects" ? projects.length > 0 && `${projects.length} ${projects.length === 1 ? "project" : "projects"}`
-    : page === "configuration" ? level && now && `${level} · workers ${now.depth} deep`
+    : page === "configuration" ? level
     : page === "git" ? now && [{ repository: "Match repository", conventional: "Conventional commits", custom: "Custom" }[now.commit_style], now.branch_prefix].filter(Boolean).join(" · ")
     : page === "browser" ? now && `Links open in ${LINK_TARGETS.find((each) => each.value === now.web_links_in)?.label ?? "Brigadier's browser"}`
     : undefined;

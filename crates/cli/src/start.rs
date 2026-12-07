@@ -181,15 +181,17 @@ fn ready(data: &Path, args: &[String], warmed: bool) -> io::Result<Result<(Spec,
                 ..spec
             }
         } else {
-            let (spec, c) = accounts::picked(data, spec);
-            if let Err(why) =
-                accounts::fell_back(data, &spec, c.as_ref(), "chat").map(|why| told = why)
-            {
-                return Ok(Err(
-                    json!({"ok": false, "error": "sign_in", "message": why}),
-                ));
+            match accounts::placed(data, spec, "chat") {
+                Ok((spec, why)) => {
+                    told = why;
+                    spec
+                }
+                Err(why) => {
+                    return Ok(Err(
+                        json!({"ok": false, "error": "sign_in", "message": why}),
+                    ));
+                }
             }
-            spec
         };
         models::check_start(data, &spec, project.as_ref(), account)?;
         plugins::sync(data);

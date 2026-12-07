@@ -100,7 +100,8 @@ fn probe(data: &Path, id: &str, spec: &Spec) -> io::Result<()> {
     // A fresh reading still full with no reset says the one kept from before didn't free it.
     let full = (windows.iter()).any(|w| w.used.is_some_and(|u| u >= 100) && w.resets.is_none());
     let before = before.filter(|_| !full);
-    let Some(resets) = frees().or(before).or(room.then(log::now_ms)) else {
+    // Room now over the reset a window full before the check gave: it may have been freed early.
+    let Some(resets) = frees().or(room.then(log::now_ms)).or(before) else {
         return Ok(());
     };
     let note = json!({"event": "limit_resets", "resets": resets});

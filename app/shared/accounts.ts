@@ -95,13 +95,75 @@ export type Limit = { name: string; used: number; resets: number | null; at?: nu
 /** How long ago an old limit was read ("read 25m ago"); null for one read in the last 10 minutes. */
 export const readAgo = (limit: Limit, now: number) => (limit.at !== undefined && now - limit.at > 10 * 60_000 ? `read ${countdown(now + (now - limit.at), now)} ago` : null);
 
-/** An agent with its accounts; `accounts` is null for one that keeps one login. `use`: the account new sessions start on. */
+/**
+ * An agent with its accounts; `accounts` is null for one that keeps one login. `use`: the account picked with Use, the
+ * user's own; `now`: the one new work starts on by default, where Rust's routing puts it from the pick (the pick while
+ * it has room); `now_for`: each model a limit of its own sends elsewhere, by its id [D182].
+ */
 export type SwitchAgent = {
   name: string;
   label: string;
   installed: boolean;
   /** `note`: what Rust's last settle of a sign-in said, for 10 min (an account already added) [D221]. */
-  accounts: { vendor: string; use: string; list: Account[]; note?: string | null } | null;
+  accounts: { vendor: string; use: string; now?: string; now_for?: Record<string, string>; list: Account[]; note?: string | null } | null;
+};
+
+/** The account new work starts on, with `model` where it's known, the one every screen names as in use; an older Mac's word, its pick. */
+export const nowOn = (agent: SwitchAgent | undefined, model?: string | null) => (model ? agent?.accounts?.now_for?.[model] : undefined) ?? agent?.accounts?.now ?? agent?.accounts?.use;
+
+/** The account in use, as `nowOn` names it. */
+export const inUseOf = (agent: SwitchAgent | undefined, model?: string | null) => agent?.accounts?.list.find((each) => each.id === nowOn(agent, model));
+
+/** Whether some model starts on another account than the default in use: the provider-wide views say theirs is the default. */
+export const byModel = (agent: SwitchAgent | undefined) => Object.keys(agent?.accounts?.now_for ?? {}).length > 0;
+
+/** The words for the account in use, a provider-wide view's: the default where a model of its own limit starts elsewhere. */
+export const IN_USE = {
+  badge: "In use",
+  title: (scoped: boolean) => (scoped ? "New work starts on this account by default. A model with a limit of its own can start on another." : "New work starts on this account"),
+  line: (scoped: boolean) => (scoped ? "In use by default" : "In use"),
+};
+
+/**
+ * Whether `account`'s kept usage leaves it room, by Rust's rule as far as a screen can tell: signed in, no limit lately,
+ * its shortest window under 90% and each other under 98% (D343).
+ */
+export const hasRoom = (account: Account | undefined, now: number) =>
+  account?.check.signed_in === true &&
+  !(account.limited_until !== null && now < account.limited_until) &&
+  (account.check.usage ?? []).every((limit, index) => limit.used < (index === 0 ? 90 : 98));
+
+/** `accounts` with `id` picked with Use, as shown at once: in use too where its kept usage has room; Rust's answer settles it. */
+export function picking<T extends NonNullable<SwitchAgent["accounts"]>>(accounts: T, id: string, now: number): T {
+  const room = hasRoom(accounts.list.find((each) => each.id === id), now);
+  return { ...accounts, use: id, ...(room ? { now: id, now_for: {} } : {}) };
+}
+
+/** One agent in Usage: its account in use's tightest limit, or none while it needs signing in; `account`, that account's masked name where it has added ones. */
+export type UsageEntry = { name: string; label: string; mark: string | null; limit: Limit | null; account?: string | null };
+
+/**
+ * Usage's rows, both apps' [D41]: the agents on and set up that report usage or need signing in, each by the account in
+ * use (`nowOn`), those needing the user first, then the most used.
+ */
+export function usageEntries(accounts: readonly SwitchAgent[], agents: readonly Agent[]): UsageEntry[] {
+  const entries = accounts.flatMap((each): UsageEntry[] => {
+    const agent = agents.find((card) => card.name === each.name);
+    if (!each.installed || agent?.enabled === false) return [];
+    const inUse = inUseOf(each);
+    const base = { name: each.name, label: each.label, mark: agent?.mark ?? null, account: each.accounts && inUse ? accountName(inUse) : null };
+    if (inUse?.check.signed_in === false || stateOf(agent) === "signIn") return [{ ...base, limit: null }];
+    const limit = inUse?.check.signed_in ? tightest(inUse.check.usage ?? []) : null;
+    return limit ? [{ ...base, limit }] : [];
+  });
+  return entries.sort((a, b) => (b.limit?.used ?? Infinity) - (a.limit?.used ?? Infinity));
+}
+
+/** The words for a pick new work doesn't start on now: routing puts it on `to`, which has more room, till the pick has again. */
+export const PICK_FULL = {
+  badge: "Picked",
+  title: (to: string) => `Your pick. New work starts on ${to} for now, as it has more room.`,
+  line: (to: string) => `Picked · new work starts on ${to} for now`,
 };
 
 export type State = "checking" | "running" | "error" | "install" | "signIn" | "noModel" | "ready";

@@ -1,5 +1,5 @@
 //! What each job would run now, for Settings › Routing: each model's quota or why it can't run, on
-//! the account new work starts on. Only shown: nothing is reserved and no CLI is asked.
+//! the account new work starts on, named. Only shown: nothing is reserved and no CLI is asked.
 
 use super::place::place;
 use super::*;
@@ -13,8 +13,9 @@ fn state(data: &Path, groups: &[Value], rules: &[Value], v: &Value, e: &Value) -
         let why = why.split(['(', ')']).nth(1).unwrap_or(why);
         return (capital(why).into(), true);
     };
-    let base = v["use"][agent].as_str().unwrap_or("");
-    match place(data, a, id, base, "", "", "\0", false) {
+    // From the base a start takes, so a line names the account new work starts on [D182].
+    let base = accounts::start::base(data, v, agent);
+    match place(data, a, id, &base, "", "", &[], false) {
         Ok((account, _)) => {
             // The shortest window with a fresh sample that meters it.
             let meters =
@@ -28,7 +29,11 @@ fn state(data: &Path, groups: &[Value], rules: &[Value], v: &Value, e: &Value) -
                     .map_or(String::new(), |at| format!(", resets {}", clock(at)));
                 format!("{} {}%{resets}", w.name, w.used.unwrap_or(0))
             });
-            (json!(text), false)
+            // On the account it would take, as Providers and Usage name the one in use [D182].
+            let on =
+                Some(super::receipt::label(data, v, agent, &account)).filter(|l| !l.is_empty());
+            let text = [text, on].into_iter().flatten().collect::<Vec<_>>();
+            (json!((!text.is_empty()).then(|| text.join(" · "))), false)
         }
         Err(Some(at)) => (format!("Full until {}", clock(at)).into(), true),
         Err(None) => ("Full".into(), true),

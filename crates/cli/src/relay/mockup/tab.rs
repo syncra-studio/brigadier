@@ -5,7 +5,7 @@
 
 use super::{LETTERS, WRITING, save, settle_cards, state};
 use crate::{owner, workers};
-use brigadier_core::mockup::{Mockup, Pick, Status};
+use brigadier_core::mockup::{Mockup, Pick, Status, Step};
 use brigadier_core::{self as core};
 use serde_json::{Value, json};
 use std::io;
@@ -164,7 +164,7 @@ pub(super) fn message(
 }
 
 /// The variant a typed note is for, when the tab had that one alone in view.
-fn only(notes: &Value) -> Option<&str> {
+pub(super) fn only(notes: &Value) -> Option<&str> {
     notes["only"].as_str().filter(|l| LETTERS.contains(l))
 }
 
@@ -173,14 +173,6 @@ pub(super) fn parts<'a>(data: &Path, wid: &str, notes: &'a Value) -> (Vec<Value>
     let mut pins = notes["pins"].as_array().cloned().unwrap_or_default();
     super::subtab::crops(data, wid, &mut pins);
     (pins, notes["all"].as_str().unwrap_or("").trim())
-}
-
-/// The round the notes are on, 1-based: the one the tab showed, else the newest.
-fn on_round(m: &Mockup, notes: &Value) -> usize {
-    let rounds = m.rounds.len().max(1);
-    notes["round"]
-        .as_u64()
-        .map_or(rounds, |r| (r as usize).clamp(1, rounds))
 }
 
 /// Send: the notes go to the worker as the user's one message, steered into a turn that runs
@@ -229,15 +221,19 @@ pub(super) fn send_held(data: &Path, wid: &str, notes: &Value) -> io::Result<Val
     } else {
         parts(data, wid, notes)
     };
-    let round = on_round(&was, notes);
+    let round = super::asks::on_round(&was, notes);
     // New directions: the next round's variants are all new takes on this one, the others dropped.
     let from = notes["from"].as_str().filter(|l| LETTERS.contains(l));
+    let how = super::asks::how(notes);
+    let last = was.rounds.len().max(1);
+    if let Some((error, why)) = super::asks::refused(how, from, round, last) {
+        return no(error, &why);
+    }
     let only = only(notes);
     let head = message(&was, round, &pins, all, only);
-    if head.is_none() && from.is_none() && draw.is_none() {
+    if head.is_none() && from.is_none() && draw.is_none() && how.is_none() {
         return no("empty", "There are no notes to send.");
     }
-    let last = was.rounds.len().max(1);
     let has = |l: &str| was.rounds[last - 1].variant(l).is_some_and(|v| v.drawn());
     if let Some(l) = draw.filter(|l| has(l)) {
         return no("drawn", &format!("{l} is in now."));
@@ -245,35 +241,35 @@ pub(super) fn send_held(data: &Path, wid: &str, notes: &Value) -> io::Result<Val
     // As the tab shows it: a round all in is drawn, though its worker's turn goes on.
     let drawing = ((draw.is_some() || super::working(data, wid)) && !was.all_in())
         || !was.rounds[last - 1].variants.iter().any(|v| v.drawn());
-    let next = if drawing { last } else { last + 1 };
-    let ask = match from {
-        Some(l) => format!(
-            "New directions from {l}: drop the other variants and draw round {next} as new takes on {l}, each variant its own idea of where {l} could go next, reported with --round {next}."
-        ),
-        None if let Some(l) = draw => format!(
-            "Draw {l}, which round {next} still lacks, and report it with --round {next} --variant {l} and its screenshot."
-        ),
-        None if drawing => format!(
-            "Fold these into round {next}, the one you draw now, and report each variant again with --round {next}."
-        ),
-        None => {
-            // A round made by notes draws the variants still in the bar; a dismissed one isn't redrawn.
-            let kept: Vec<&str> = (was.rounds[last - 1].variants.iter())
-                .filter(|v| !v.dismissed)
-                .map(|v| v.letter.as_str())
-                .collect();
-            format!(
-                "Draw round {next}: change {} as asked, and report each again with --round {next}.",
-                kept.join(" and ")
-            )
-        }
-    };
+    let one = pins.is_empty() && only.is_none() && from.is_none() && draw.is_none();
+    // A whole-round note on a direction round, or the tab's None of these: none of them fit.
+    let none_fit =
+        how == Some("none") || how.is_none() && one && super::flow::rejects(&was, round, all);
+    // The newest round while it draws; a rejection and the tab's asks always start a new one.
+    let next = last + usize::from(!drawing || none_fit || how.is_some());
+    let ask = super::asks::ask(&super::asks::Next {
+        was: &was,
+        last,
+        next,
+        from,
+        how,
+        draw,
+        drawing,
+        none_fit,
+    });
+    // The user's own words and references the lead passed with it, verbatim.
+    let list =
+        |k: &str| serde_json::from_value::<Vec<String>>(notes[k].clone()).unwrap_or_default();
+    let (theirs, refs) = (list("theirs"), list("refs"));
     let text = [head, Some(ask)]
         .into_iter()
         .flatten()
         .collect::<Vec<_>>()
-        .join("\n\n");
+        .join("\n\n")
+        + &super::theirs(&theirs, &refs);
     let mut m = was.clone();
+    m.refs
+        .extend(refs.into_iter().filter(|r| !was.refs.contains(r)));
     let on = &mut m.rounds[round - 1];
     on.sent.extend(pins.iter().cloned());
     on.all = [on.all.as_str(), all]
@@ -281,14 +277,19 @@ pub(super) fn send_held(data: &Path, wid: &str, notes: &Value) -> io::Result<Val
         .filter(|a| !a.is_empty())
         .collect::<Vec<_>>()
         .join("\n\n");
+    if none_fit {
+        super::flow::stop_rest(&mut m.rounds[last - 1]);
+    }
     if next > last {
         // New directions are drawn from the variant they start from.
         let from = from.map(|l| core::mockup::From {
             round,
             letter: l.into(),
         });
-        let by_notes = from.is_none();
-        let mut new = m.round(next, from);
+        // None of these asks as many as are left, as a whole-round note does: the dismissed stay so.
+        let by_notes = from.is_none() && how.is_none_or(|h| h == "none");
+        let mut new = super::flow::next(&was, next, from);
+        new.ask = how.map(|h| super::asks::asked(h, notes["from"].as_str().unwrap_or("")));
         if by_notes {
             let gone = |l: &str| was.rounds[last - 1].variant(l).is_some_and(|v| v.dismissed);
             (new.variants.iter_mut()).for_each(|v| v.dismissed = gone(&v.letter));
@@ -372,7 +373,9 @@ pub(super) fn pick_held(data: &Path, wid: &str, letter: &str, notes: &Value) -> 
     }
     // The round shown, else the newest that drew it.
     let rounds = m.rounds.len();
-    let shown = notes["round"].is_u64().then(|| on_round(&m, notes));
+    let shown = notes["round"]
+        .is_u64()
+        .then(|| super::asks::on_round(&m, notes));
     let found = (m.rounds.iter().enumerate().rev())
         .filter(|(i, _)| shown.is_none_or(|s| s == i + 1))
         .find_map(|(i, r)| {
@@ -382,9 +385,16 @@ pub(super) fn pick_held(data: &Path, wid: &str, letter: &str, notes: &Value) -> 
     let Some((round, name)) = found else {
         return no("missing", &format!("There's no variant {letter} to use."));
     };
-    let mut link = workers::link(data, wid).ok_or_else(none)?;
-    let dir = core::session_dir(data, wid);
-    let branch = core::worktrees::branch(&dir)?;
+    // By letter alone, a direction already gone on means its flow, once drawn.
+    let flowed = shown
+        .is_none()
+        .then(|| super::flow::flow_of(&m, round, letter));
+    let (round, letter, name) = flowed.flatten().unwrap_or((round, letter.into(), name));
+    let letter = letter.as_str();
+    let direction = m.rounds[round - 1].step == Some(Step::Direction);
+    if let Some(went) = super::flow::went_on(&m, round).filter(|_| direction) {
+        return Ok(went);
+    }
     let (mut pins, all) = parts(data, wid, notes);
     let (mut all, mut on) = (all.to_string(), round);
     // Not from the tab, which sends its own: the notes saved in it go too, on the round they're on.
@@ -392,16 +402,20 @@ pub(super) fn pick_held(data: &Path, wid: &str, letter: &str, notes: &Value) -> 
         let draft = m.draft.clone().unwrap_or_default();
         let (saved, for_all) = parts(data, wid, &draft);
         if !saved.is_empty() || !for_all.is_empty() {
-            (pins, on) = (saved, on_round(&m, &draft));
+            (pins, on) = (saved, super::asks::on_round(&m, &draft));
             all = format!("{for_all}\n\n{all}").trim().to_string();
         }
     }
     let with =
         message(&m, on, &pins, &all, only(notes)).map_or(String::new(), |t| format!("\n\n{t}"));
+    if direction {
+        return super::flow::flow(data, wid, m, round, letter, &name, &with);
+    }
+    let mut link = workers::link(data, wid).ok_or_else(none)?;
+    let dir = core::session_dir(data, wid);
+    let branch = core::worktrees::branch(&dir)?;
     let picked = format!("The user picked {letter} ({name}) from round {round} of the mockup");
-    let keep = format!(
-        "{letter}'s fixture code into the app's real screen as it is, without redrawing it"
-    );
+    let keep = super::flow::keep(&m, letter);
     let (to, text) = if super::stopped(data, wid) {
         let title = &m.title;
         let from = branch

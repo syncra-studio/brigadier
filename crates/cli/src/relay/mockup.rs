@@ -1,12 +1,13 @@
 //! `brigadier mockup` [D2055, D2056, D2058, D2067]: the lead's card offering a mockup of a big UI
-//! change before it's built, the mockup worker its Yes starts on the user's "Write code" job [D555],
+//! change before it's built, the mockup worker its Yes starts on the user's "Mockups" job, else
+//! "Write code" [D555],
 //! and that worker's reports of its variants and of the real screen. All of it is one record
 //! (`core::mockup`) in the lead's folder, born with the offer [mockup-rebuild D7].
 
 use crate::agent::refuse;
 use crate::{owner, workers};
 use brigadier_core::mockup::{
-    self as record, Card, CardKind, Doing, Mockup, Reuse, Role, Shown, Status,
+    self as record, Card, CardKind, Doing, Kind, Mockup, Reuse, Role, Shown, Status, Step,
 };
 use brigadier_core::{self as core};
 use brigadier_frames::lock_held;
@@ -19,7 +20,9 @@ use std::sync::mpsc::{self, Sender};
 use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 
+mod asks;
 mod check;
+mod flow;
 mod kept;
 mod offer;
 mod review;
@@ -27,6 +30,7 @@ mod serve;
 mod subtab;
 mod tab;
 mod which;
+mod words;
 pub use kept::Watch;
 use kept::*;
 pub(crate) use kept::{pass, state};
@@ -37,6 +41,7 @@ pub(crate) use review::{
 };
 pub(crate) use subtab::{end, phone_holds};
 pub(crate) use tab::{deleted, halted, run as app};
+use words::*;
 /// A round's letters: at most 6 variants a round [mockup-rebuild D16 flow 5].
 pub(crate) const LETTERS: [&str; 6] = ["A", "B", "C", "D", "E", "F"];
 
@@ -112,25 +117,49 @@ pub(super) fn run(
         Some(Ok(t)) if t.chars().count() <= TITLE_MAX => t,
         Some(_) => return refuse("--title takes two or three words."),
     };
-    // A card still up: its pick starts the mockup, so a second call never makes a second record.
+    // One mockup per change: the user's words on an open one go to it as a note.
     let lead = core::session_dir(data, me);
-    if let Some(up) = record::all(&lead)
-        .into_iter()
-        .find(|m| m.status == Status::Offered)
+    let all = record::all(&lead);
+    if value("--another").is_none()
+        && let Some(open) = all.iter().find(|m| m.open())
     {
+        let wid = open.worker.as_deref().unwrap_or("");
+        return refuse(&format!(
+            "The mockup {} ({wid}) is still open: pass the user's words to it with `brigadier mockup --note \"<their words>\" --of {wid}`, or add --another if this is a different change.",
+            open.title
+        ));
+    }
+    // A card still up: its pick starts the mockup, so a second call never makes a second record.
+    if let Some(up) = (all.iter()).find(|m| m.status == Status::Offered && !answered_offer(m)) {
         return refuse(&format!(
             "The user's \"Want a mockup first?\" card for {} is still up: their pick comes as a message, maybe before your reply is in, so don't tell them to pick. End your turn.",
             up.title
         ));
     }
+    let refs = match refs(data, me, value("--ref")) {
+        Ok(r) => r,
+        Err(e) => return refuse(&e),
+    };
+    let mut base = Mockup {
+        lead: me.into(),
+        title,
+        what: what.into(),
+        kind: match value("--direction") {
+            Some(_) => Kind::Direction,
+            None => Kind::App,
+        },
+        said: said(data, me),
+        refs,
+        ..Mockup::default()
+    };
     // The user's message names the count: no card, it starts now.
-    if let Some(n) = value("--count") {
-        return match n.trim().parse::<usize>() {
-            Ok(n @ 1..=6) => begin(data, me, what, title, n),
-            _ => refuse("--count takes 1 to 6: at most 6 variants a round."),
-        };
-    }
-    let reuse = match value("--reuse") {
+    let count = match value("--count").map(|n| n.trim().parse::<usize>()) {
+        None => None,
+        Some(Ok(n @ 1..=6)) => Some(n),
+        Some(_) => return refuse("--count takes 1 to 6: at most 6 variants a round."),
+    };
+    // An immediate start offers no other mockup: --reuse is the card's alone.
+    let reuse = match value("--reuse").filter(|_| count.is_none()) {
         Some(s) => match which::one(data, &s, value("--of"), false) {
             Ok(w) => Some(Reuse {
                 session: s,
@@ -140,7 +169,11 @@ pub(super) fn run(
         },
         None => None,
     };
-    offer(data, me, what, title, reuse, here)
+    let taken = carry(&lead, all, &mut base, value("--answer").as_deref());
+    match count {
+        Some(n) => begin(data, me, base, n, &taken),
+        None => offer(data, me, base, reuse, here, &taken),
+    }
 }
 
 /// A mockup worker's report: a variant of the round it draws, by letter, or the real screen once
@@ -208,7 +241,7 @@ fn report(data: &Path, me: &str, value: &dyn Fn(&str) -> Option<String>) -> io::
     };
     // Brigadier loads the page itself before the user sees it: a picture alone can't be checked.
     let file = value("--file");
-    if file.is_some() && m.server.is_some() {
+    if file.is_some() && m.server.is_some() && m.kind == Kind::App {
         return no("Brigadier runs this project's dev server: report the page on it with --url, not --file.".into());
     }
     let url = match (file, value("--url").filter(|u| web(u))) {
@@ -317,12 +350,18 @@ fn ready(data: &Path, me: &str, m: &mut Mockup, round: usize, again: bool) {
     // A variant that failed for good isn't offered; each one's picture is Brigadier's.
     let open = |v: &&brigadier_core::mockup::Variant| v.drawn() && !v.dismissed;
     let others = (m.rounds[round - 1].variants.iter()).filter(open).count() > 1;
+    // A new direction's round: Use goes on to the whole flow in that direction, nothing built yet.
+    let directions = m.rounds[round - 1].step == Some(Step::Direction);
     let options: Vec<Value> = (m.rounds[round - 1].variants.iter())
         .filter(open)
         .map(|v| {
             let (letter, name) = (&v.letter, &v.name);
             let gone = if others { ", the others' code deleted" } else { "" };
-            json!({"label": format!("Use {letter}"), "description": format!("{letter} · {name}: built for real{gone}"),
+            let then = match directions {
+                true => "the whole flow drawn in this direction next".to_string(),
+                false => format!("built for real{gone}"),
+            };
+            json!({"label": format!("Use {letter}"), "description": format!("{letter} · {name}: {then}"),
                 "letter": letter, "name": name, "shot": v.picture()})
         })
         .collect();
@@ -331,7 +370,9 @@ fn ready(data: &Path, me: &str, m: &mut Mockup, round: usize, again: bool) {
     } else {
         &m.title
     };
-    let ask = if m.count == 1 {
+    let ask = if directions {
+        "Pick a direction to draw the whole flow in"
+    } else if m.rounds[round - 1].variants.len() == 1 {
         "Build it for real"
     } else {
         "Pick one to build for real"

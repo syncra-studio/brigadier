@@ -18,14 +18,13 @@ import { BarChart, ChevronRight, Lightbulb, Settings, ThumbMixed } from "../icon
 import { openFeedback } from "../feedback/dialog";
 import { keysOf } from "../shortcuts";
 import { UpdatesRow } from "./updates";
-import { type Limit, type SwitchAgent, useAccounts } from "../accounts/api";
+import { useAccounts } from "../accounts/api";
 import { agentHref } from "../accounts/providers";
-import { Share, countdown, tightest } from "../accounts/usage";
-import { readAgo } from "../../../shared/accounts";
+import { Share, countdown } from "../accounts/usage";
+import { readAgo, usageEntries } from "../../../shared/accounts";
 import { Button } from "../components/button";
 import { ProviderMark } from "../components/composer/model-picker";
-import { stateOf } from "../onboarding/agents";
-import { type Agent, errorText, useAgents } from "../onboarding/api";
+import { errorText, useAgents } from "../onboarding/api";
 
 // Whether the foot lies as the expanded sidebar's row, or stands in the strip [D226].
 const FootRow = createContext(false);
@@ -122,25 +121,8 @@ function KeepAwakeMenu() {
   );
 }
 
-/** One agent in Usage: its account in use's tightest limit, or none while it needs signing in. */
-type UsageEntry = { name: string; label: string; mark: string | null; limit: Limit | null };
-
-/** The agents on and set up that report usage or need signing in: those needing the user first, then the most used. */
-function usageEntries(accounts: readonly SwitchAgent[], agents: readonly Agent[]): UsageEntry[] {
-  const entries = accounts.flatMap((each): UsageEntry[] => {
-    const agent = agents.find((card) => card.name === each.name);
-    if (!each.installed || agent?.enabled === false) return [];
-    const base = { name: each.name, label: each.label, mark: agent?.mark ?? null };
-    const inUse = each.accounts?.list.find((account) => account.id === each.accounts?.use);
-    if (inUse?.check.signed_in === false || stateOf(agent) === "signIn") return [{ ...base, limit: null }];
-    const limit = inUse?.check.signed_in ? tightest(inUse.check.usage ?? []) : null;
-    return limit ? [{ ...base, limit }] : [];
-  });
-  return entries.toSorted((a, b) => (b.limit?.used ?? Infinity) - (a.limit?.used ?? Infinity));
-}
-
 /**
- * Usage, the old app's [D41]: one row per agent, the tightest limit of its account in use (the one new work starts on), most
+ * Usage, the old app's [D41]: one row per agent, the tightest limit of its account in use (the one new work starts on now), most
  * used first; its icon tinted with a dot from 80% used. The accounts Settings › Providers reads, read again as it opens. A
  * row opens its agent's page; one that needs signing in says so with Sign in.
  */
@@ -168,7 +150,7 @@ function UsageMenu() {
           <TooltipIconButton
             look="rail"
             side={placement.side}
-            tooltip={top?.limit ? `Usage · ${top.label} ${used}% used` : "Usage"}
+            tooltip={top?.limit ? `Usage · ${top.label}${top.account ? ` (${top.account})` : ""} ${used}% used` : "Usage"}
             dot={alert === "destructive" ? "bg-destructive" : alert === "warning" ? "bg-warning" : undefined}
           />
         }
@@ -193,13 +175,14 @@ function UsageMenu() {
         {entries.length === 0 ? (
           <p className="px-2 py-1.5 text-xs text-muted-foreground">No agent has reported usage yet.</p>
         ) : (
-          entries.map(({ name, label, mark, limit }) =>
+          entries.map(({ name, label, mark, limit, account }) =>
             limit ? (
               <button key={name} type="button" onClick={() => go(name)} className={cx(USAGE_ROW, "cursor-pointer text-start outline-none hover:bg-fill focus-visible:focus-ring")}>
                 <ProviderMark mark={mark} className="size-icon-md" />
                 <span className="truncate">{label}</span>
                 <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
-                  {[limit.used >= 100 ? "At limit" : limit.name, readAgo(limit, now) ?? (limit.resets !== null && `resets in ${countdown(limit.resets, now)}`)].filter(Boolean).join(" · ")}
+                  {/* The account the meter is of, masked: a move to another reads as one, not as the same account's usage changing. */}
+                  {[account, limit.used >= 100 ? "At limit" : limit.name, readAgo(limit, now) ?? (limit.resets !== null && `resets in ${countdown(limit.resets, now)}`)].filter(Boolean).join(" · ")}
                 </span>
                 <Share limit={limit} />
               </button>

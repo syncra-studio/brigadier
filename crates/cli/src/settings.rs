@@ -25,7 +25,7 @@ const SWITCH: &[&str] = &["true", "false"];
 const SWITCH_OFF: &[&str] = &["false", "true"];
 
 /// Each setting: its key, its choices and its default, the first.
-const KEYS: [(&str, &[&str]); 22] = [
+const KEYS: [(&str, &[&str]); 21] = [
     // The level a new session starts on where its project is trusted [D187].
     ("default_level", &["auto", "ask", "full"]),
     // When a finished session sends a notice [D200, D2022].
@@ -62,9 +62,7 @@ const KEYS: [(&str, &[&str]); 22] = [
     ),
     // What the last notice did: none sent yet, shown, or refused by macOS [D2024].
     ("notices", &["unasked", "sent", "blocked"]),
-    // How deep workers may start workers: only a guard against runaway recursion, no count cap
-    // [D42, D65 Q17].
-    ("depth", &["4", "1", "2", "3", "5", "6", "7", "8"]),
+    // No `depth`: only the lead starts workers, so a saved one is read past and ignored.
     // Each CLI's own memory in sessions, read at each launch; workers never [D2049, D89].
     ("memory", SWITCH_OFF),
     // The user's own Claude Code hooks and their plugins' run in agents, on unless turned off [D61].

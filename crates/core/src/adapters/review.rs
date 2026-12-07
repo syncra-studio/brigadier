@@ -1,6 +1,6 @@
-//! Each CLI's own code review of the commits `base..head`, run as a reviewer's first message
-//! [D47, D60]: the command's name and its words. None: it has none, and a review takes Brigadier's
-//! brief.
+//! Each CLI's own code review of the commits `base..head`: the command's name and its words, as
+//! the user's own `/review` runs it [D47]; None: it has none. Brigadier's reviewers take its own
+//! brief, with this stance.
 
 /// Every review's stance, in plain factual words: reviewers stay adversarial [D167]; "Try to break
 /// it" went, as OpenAI's filter refused Codex reviewers on such words (research/review §2).
@@ -16,7 +16,7 @@ pub fn command(
 ) -> Option<(&'static str, String)> {
     match agent {
         // Its bundled `/code-review` on a revision range; never `max`, which its own guide keeps for
-        // an explicit ask. The stance follows the range as its words; its verifier has the task.
+        // an explicit ask. The stance follows the range as its words.
         "claude" => {
             let level = effort.filter(|e| ["low", "medium", "high", "xhigh"].contains(e));
             Some((

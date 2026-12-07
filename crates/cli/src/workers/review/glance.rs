@@ -91,6 +91,7 @@ pub(super) fn held(
 /// The full review, saying why.
 fn full(data: &Path, l: &mut Link, wid: &str, why: &str) {
     (l.review["state"], l.review["why"]) = ("running".into(), why.into());
+    widen(data, l, wid);
     match next(data, l, wid) {
         Ok(by) => l.review["by"] = by.into(),
         Err(why) => off(data, l, wid, &why),

@@ -40,7 +40,7 @@ pub(super) fn fell_back(
     };
     let (spec, c) = accounts::picked(data, spec);
     if spec.starts_on.is_none() {
-        return accounts::fell_back(data, &spec, c.as_ref(), "worker");
+        return accounts::fell_back(data, &spec, c.as_ref(), "worker", None);
     }
     // Its Use pick usable since `place` chose the login: nothing to tell, but the login it runs on
     // must still be one Providers shows [C36].
@@ -130,7 +130,7 @@ pub(super) fn place(
     base: &str,
     cwd: &str,
     wid: &str,
-    skip: &str,
+    skip: &[&str],
     ask: bool,
 ) -> Result<(String, Value), Option<u64>> {
     let name = a.name();
@@ -140,14 +140,14 @@ pub(super) fn place(
     prune(data, &mut held);
     let ids: Vec<String> = match auto {
         true => (accounts_of(&v, name).into_iter().map(|(id, _)| id))
-            .filter(|id| id != skip)
+            .filter(|id| !skip.contains(&id.as_str()))
             // Its last check's word, so a pick makes no sample newer than the reservations.
             .filter(|id| {
                 usage::usable(data, name, id)
                     .unwrap_or_else(|| !ask || accounts::usable(&accounts::check(a, data, id, cwd)))
             })
             .collect(),
-        false => (base != skip)
+        false => (!skip.contains(&base))
             .then(|| base.to_string())
             .into_iter()
             .collect(),
@@ -199,6 +199,31 @@ pub(super) fn place(
     }
     let label = label(data, &v, name, &id);
     Ok((id, json!({"label": label, "quota": quota})))
+}
+
+/// The account new work with `model` on `a` starts on now, the one every screen names as in use:
+/// `place`'s own pick from `base`, the Use pick or the login it fell back to, so Routing, starts
+/// and screens never differ [D182]; nothing reserved. One `fits` says can't run the model or effort
+/// asked is passed for the next. None with room, or none that fits, `base`, where the work waits.
+/// The pick stays the user's own: a switch never moves it (proposed). `ask` as `place`'s.
+pub(crate) fn starts_on(
+    data: &Path,
+    a: &dyn adapters::Adapter,
+    model: &str,
+    base: &str,
+    cwd: &str,
+    ask: bool,
+    fits: &dyn Fn(&str) -> bool,
+) -> String {
+    let mut skip: Vec<String> = vec![];
+    loop {
+        let skipped: Vec<&str> = skip.iter().map(String::as_str).collect();
+        match place(data, a, model, base, cwd, "", &skipped, ask) {
+            Ok((id, _)) if fits(&id) => return id,
+            Ok((id, _)) => skip.push(id),
+            Err(_) => return base.into(),
+        }
+    }
 }
 
 /// Whether `name`'s account `id` has room for `model` by `place`'s rule, `n` reservations counted

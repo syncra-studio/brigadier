@@ -7,7 +7,7 @@ import { DropdownMenuItem, DropdownMenuSeparator } from "../components/menu";
 import { showToast } from "../components/toast";
 import { X } from "../icons";
 import { store } from "../onboarding/api";
-import { useThread } from "../daemon";
+import { useDaemon, useThread } from "../daemon";
 import { followLayout } from "../browser/follow";
 import { useAgentHoldsAny } from "../browser/overlay";
 import { AgentCursor } from "../browser/tab-icon";
@@ -21,7 +21,7 @@ import { daemonRun, failure } from "../session/composer";
 import { CHAT, closeTab, openTab, selectTab, type Tab } from "../shell/tab-store";
 import type { Zoom } from "./frame";
 import { type MockupActions, MockupView } from "./mockup";
-import { busy, type Load, type Mockup, unseen } from "../../../shared/mockup";
+import { busy, type Load, type Mockup, unseen, pickSettled, type Picking } from "../../../shared/mockup";
 import { markSeen, useGone, useMockup } from "./store";
 
 export { useMockup } from "./store";
@@ -185,8 +185,10 @@ function OneFilePage({ url, label, fit, onLoad }: { url: string; label: string; 
 export function MockupTab({ owner, tab, active }: { owner: string; tab: Tab; active: boolean }) {
   const worker = tab.target ?? "";
   const mockup = useMockup(worker);
-  const [picking, setPicking] = useState<string | null>(null);
-  useEffect(() => { if (mockup?.pick) setPicking(null); }, [mockup?.pick]);
+  // The model its worker draws with, its chip's words without the effort: "Opus 5.5".
+  const model = useDaemon().rows?.find((row) => row.id === worker)?.worker?.model.split(" · ")[0] ?? null;
+  const [picking, setPicking] = useState<Picking | null>(null);
+  useEffect(() => { if (pickSettled(mockup, picking)) setPicking(null); }, [mockup?.pick, mockup?.rounds.length, picking]);
   // The notes as Rust keeps them till changed here; each change goes back, so they survive closing the tab [D2055].
   const [changed, setChanged] = useState<Notes | null>(null);
   const notes = changed ?? mockup?.draft ?? NO_NOTES;
@@ -249,7 +251,7 @@ export function MockupTab({ owner, tab, active }: { owner: string; tab: Tab; act
     },
     // The pick goes to the worker to wire in, the unsent notes with it [D2068]; to the lead if the worker was stopped.
     use: (letter, shown) => {
-      setPicking(letter);
+      setPicking({ letter, round: shown });
       const sent = notes;
       unsaved.current = null;
       void daemonRun(["mockup", worker, "use", letter, JSON.stringify({ ...sent, round: shown })]).then((reply) => {
@@ -293,7 +295,8 @@ export function MockupTab({ owner, tab, active }: { owner: string; tab: Tab; act
       <ConfirmDialog open={ending.use() === worker} onOpenChange={(open) => !open && ending.set(null)} title="End this mockup?" description="Its worker stops drawing and the tab closes." confirm="End mockup" destructive onConfirm={end} />
       <MockupView
       owner={owner}
-      mockup={mockup && picking && !mockup.pick ? { ...mockup, status: { kind: "building", pick: picking } } : mockup}
+      model={model}
+      mockup={mockup && picking && !mockup.pick ? { ...mockup, status: { kind: "building", pick: picking.letter } } : mockup}
       notes={notes}
       onNotes={setChanged}
       send={send}

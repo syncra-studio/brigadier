@@ -1,11 +1,11 @@
-//! A worker's start [D3000, D3001, D3007, D2040]: checked against its family's depth and count,
-//! reserved under the family's lock, answered at once, then made off the caller's turn, each
-//! step safe to run again under the same ids after a restart [D54].
+//! A worker's start [D3000, D3001, D3007, D2040]: the lead's only, or Brigadier's own; reserved
+//! under the family's lock, answered at once, then made off the caller's turn, each step safe to
+//! run again under the same ids after a restart [D54].
 
 use super::brief::{edits, fixed_line, land_line, sh};
+use super::lead::LEAD_ONLY;
 use super::{
-    Link, Record, closing, family_lock, git, place, record, refuse, result, save, setting,
-    write_json,
+    Link, Record, closing, family_lock, git, place, record, refuse, result, save, write_json,
 };
 use crate::{control, models, owner, routing, settings};
 use brigadier_core::{self as core, Spec, adapters, projects};
@@ -23,15 +23,20 @@ static MAKING: Mutex<Option<HashSet<String>>> = Mutex::new(None);
 
 /// `brigadier start --job J "<brief>" [--agent A] [--model M] [--effort E] [--title T]`, for session `me`'s
 /// agent: reserves the worker under its family's lock and answers at once [D3000]; the worker is
-/// made and launched off this call.
+/// made and launched off this call. Only the lead's: a worker's or a reviewer's is refused.
 pub fn start(data: &Path, me: &str, brief: &str, flags: &dyn Fn(&str) -> Option<String>) -> Value {
+    super::link(data, me).map_or_else(|| ours(data, me, brief, flags), |_| refuse(LEAD_ONLY))
+}
+
+/// A start Brigadier makes itself, for session `me`: a worker's review for its lead, a held plan's
+/// reviewer for its session, a mockup worker for its lead. No count cap [D42, D65 Q17].
+pub(crate) fn ours(
+    data: &Path,
+    me: &str,
+    brief: &str,
+    flags: &dyn Fn(&str) -> Option<String>,
+) -> Value {
     let (root, depth) = place(data, me);
-    // No cap on how many: only the owner's depth guard against runaway recursion [D42, D65 Q17].
-    if depth >= setting(data, "depth", 4) {
-        return refuse(&format!(
-            "You're a worker on layer {depth}, the last one Settings › Configuration › Workers starting workers allows, so you can't start workers. Do it yourself, or use your own subagents."
-        ));
-    }
     // A review is reserved once, under `review.lock` [D18].
     let _review = match super::review::hold(data, flags) {
         Ok(l) => l,
@@ -58,7 +63,14 @@ pub fn start(data: &Path, me: &str, brief: &str, flags: &dyn Fn(&str) -> Option<
         None => None,
     };
     let brief = retry.as_ref().map_or(brief, |r| r.brief.as_str());
-    let picked = |k: &str| retry.as_ref().map_or_else(|| flags(k), |r| r.flag(k));
+    // The switch's reviewer runs at its change's size's effort [plan NH-5.1].
+    let sized = review
+        .as_ref()
+        .and_then(|r| r.mark["effort"].as_str().map(String::from));
+    let picked = |k: &str| match k {
+        routing::REVIEW_EFFORT => sized.clone(),
+        k => retry.as_ref().map_or_else(|| flags(k), |r| r.flag(k)),
+    };
     if brief.trim().is_empty() {
         return refuse("`brigadier start` needs a brief: what to do, in quotes.");
     }
@@ -77,9 +89,7 @@ pub fn start(data: &Path, me: &str, brief: &str, flags: &dyn Fn(&str) -> Option<
         Err(e) => return refuse(&e.to_string()),
     };
     // A review Brigadier itself starts takes the slot of the work that waits on it.
-    let own = |r: &super::review::Plan| {
-        r.mark["switch"] == true || r.mark["plan"].is_string() || r.mark["stage"] == "verify"
-    };
+    let own = |r: &super::review::Plan| r.mark["switch"] == true || r.mark["plan"].is_string();
     // Not on the daemon's pass, where Brigadier's own reviews start: it never waits on a probe [C66].
     if !review.as_ref().is_some_and(own) {
         routing::check_unchecked(data, &parent.cwd);
@@ -147,19 +157,9 @@ pub fn start(data: &Path, me: &str, brief: &str, flags: &dyn Fn(&str) -> Option<
             .filter(|l| (!held || *l == "ask") && a.can().levels.contains(l))
             .or_else(|| models::default_level(a, held, &settings::get(data, "default_level")))
             .map(String::from);
-        // A change's discovery pass is its reviewer's own CLI review [D47, D60].
-        let mut mark = review.as_ref().map_or(Value::Null, |r| r.mark.clone());
-        let found = review
-            .as_ref()
-            .filter(|r| r.mark["stage"] == "find")
-            .and_then(|r| super::review::discovery(data, me, a, p.effort.as_deref(), &r.mark));
-        let brief = match found {
-            Some((text, cmd)) => {
-                mark["cmd"] = cmd;
-                text
-            }
-            None => brief.to_string(),
-        };
+        // Every review takes Brigadier's brief, whose form its findings are read in.
+        let mark = review.as_ref().map_or(Value::Null, |r| r.mark.clone());
+        let brief = brief.to_string();
         let r = Record {
             wid,
             cid: control::new_cid(),
@@ -315,8 +315,9 @@ fn make(data: &Path, pid: &str, r: &Record) -> io::Result<()> {
         (Some(w), Some(l)) if l < w => lead,
         _ => level,
     };
-    // A reviewer never runs wider than the code's author (D150, proposed).
+    // A reviewer never runs wider than the code's or the plan's author (D150, proposed).
     let author = (r.review["of"].as_str()).filter(|o| *o != "session");
+    let author = author.or(r.review["plan_of"].as_str());
     let author = author
         .and_then(|o| core::load(data, o).ok())
         .and_then(|s| s.level);
