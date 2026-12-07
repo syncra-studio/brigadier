@@ -91,7 +91,11 @@ fn ios_asker(data: &Path, d: &Device) -> Option<String> {
     // A permission prompt: elements read as an alert, or, as iOS 27.2's own prompt reads (it is the front
     // itself, flagged as no alert), buttons whose identifiers name a privacy service, `kTCCService…`.
     let all = r["elements"].as_array().cloned().unwrap_or_default();
-    let tcc = |e: &Value| e["id"].as_str().is_some_and(|i| i.starts_with("kTCCService"));
+    let tcc = |e: &Value| {
+        e["id"]
+            .as_str()
+            .is_some_and(|i| i.starts_with("kTCCService"))
+    };
     let flagged = all.iter().any(|e| e["alert"] == true);
     if !flagged && !all.iter().any(tcc) {
         return None;
