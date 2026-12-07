@@ -18,23 +18,35 @@ pub(crate) fn from_home(data: &Path, args: &[String], key: &str) -> io::Result<V
     let id = arg(args, 1)?;
     attach::place(data, key, None)
         .and_then(|place| attach::book::going(&place, args, |a| start(data, a)))
-        .or_else(|e| {
-            let Some(spec) = existing(data, id) else {
-                return Err(e);
-            };
-            if let Some(cid) =
-                flag(args, "--cid").filter(|cid| attach::book::present(&spec.dir, cid))
-            {
-                return Ok(json!({"ok": true, "result": "went", "session": id, "cid": cid}));
-            }
-            Ok(json!({"ok": false, "error": e.to_string(), "session": id}))
-        })
+        .or_else(|error| book_error(data, id, flag(args, "--cid"), error, None))
 }
 
-pub(crate) fn existing(data: &Path, id: &str) -> Option<Spec> {
-    core::load(data, id)
+/// The reply to a book error, including a verdict the attempt has already confirmed.
+pub(crate) fn book_error(
+    data: &Path,
+    id: &str,
+    cid: Option<&str>,
+    error: io::Error,
+    confirmed: Option<Value>,
+) -> io::Result<Value> {
+    let session = core::load(data, id)
         .ok()
-        .filter(|spec| !spec.dir.join(core::SWEPT).exists())
+        .filter(|spec| !spec.dir.join(core::SWEPT).exists());
+    let mut reply = match (confirmed, &session) {
+        (Some(reply), _) => reply,
+        (None, Some(spec)) if cid.is_some_and(|cid| attach::book::present(&spec.dir, cid)) => {
+            json!({"ok": true, "result": "went"})
+        }
+        (None, Some(_)) => json!({"ok": false, "error": error.to_string()}),
+        (None, None) => return Err(error),
+    };
+    if session.is_some() {
+        reply["session"] = id.into();
+    }
+    if let Some(cid) = cid {
+        reply["cid"] = cid.into();
+    }
+    Ok(reply)
 }
 
 pub(crate) fn start(data: &Path, args: &[String]) -> io::Result<Value> {
