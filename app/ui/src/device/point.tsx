@@ -148,12 +148,17 @@ export function useDevicePoint(
     const [x, y, w, h] = el.frame;
     return { el, box: rect(x / size[0], y / size[1], w / size[0], h / size[1]) };
   }).filter(({ box }) => area(box) > 0).sort((a, b) => area(a.box) - area(b.box)) : [];
-  const hit = (p: Point) => elements.find(({ box }) => p.x >= box.x && p.y >= box.y && p.x <= box.x + box.w && p.y <= box.y + box.h);
+  const holds = (box: Rect, p: Point) => p.x >= box.x && p.y >= box.y && p.x <= box.x + box.w && p.y <= box.y + box.h;
+  const hit = (p: Point) => elements.find(({ box }) => holds(box, p));
   // Live where the device answered for this very point as it's turned now (Android, or an upright iPhone), else the snapshot.
+  // An answer for a point a pixel off counts only if its frame holds this one, and "nothing here" only for this exact point:
+  // a click just past an element's edge is never given that element.
   const found = (p: Point) => {
     const live = under && under.turn === shown.current.turn && shown.current.turn % 4 === 0 && Math.hypot(under.at.x - p.x, under.at.y - p.y) < 0.004;
     if (!live) return hit(p);
-    return under.el && under.box ? { el: under.el, box: under.box } : undefined;
+    const { el, box } = under;
+    if (!el || !box) return under.at.x === p.x && under.at.y === p.y ? undefined : hit(p);
+    return holds(box, p) ? { el, box } : hit(p);
   };
   const hover = cursor && !start.current ? found(cursor) : undefined;
   const above = hover && hover.box.y >= 0.08;
