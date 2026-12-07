@@ -84,9 +84,10 @@ base=$(($(size "$S"/commits.txt "$S"/lead.txt) + $(tr -d '\n' <"$AGENT_LINE" | w
 # A worker's is its own text instead of the lead's; `brigadier help` gives the
 # command list when it needs it, not the prompt (D59; owner, D139).
 worker=$(($(size "$S"/commits.txt "$S"/worker.txt) + $(tr -d '\n' <"$AGENT_LINE" | wc -c) + 4))
-for budget in "base $base 2531" "worker $worker 2162" \
-  "Claude $((base + 2 + $(size "$S"/claude-todo.txt))) 2638" \
-  "Codex $((base + 2 + 36 + $(size "$S"/codex-ask.txt))) 2774" "OpenCode $base 2531"; do
+# +99 B for the lead's Devices line, +65 B for the worker's: `brigadier sim` (owner, 7 Dec).
+for budget in "base $base 2630" "worker $worker 2227" \
+  "Claude $((base + 2 + $(size "$S"/claude-todo.txt))) 2737" \
+  "Codex $((base + 2 + 36 + $(size "$S"/codex-ask.txt))) 2873" "OpenCode $base 2630"; do
   set -- $budget
   [ "$2" -gt "$3" ] && fail "the standing text for $1 is $2 bytes, the limit is $3: shorten what you add; never another rule, ask the owner"
   # A folder chat's adds its repos rule, up to 300 B more; its map isn't counted [D494, D544].

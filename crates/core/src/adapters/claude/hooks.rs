@@ -200,3 +200,24 @@ fn quote(s: &str) -> String {
 fn read(path: &Path) -> Value {
     serde_json::from_slice(&fs::read(path).unwrap_or_default()).unwrap_or(Value::Object(Map::new()))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::drives;
+
+    #[test]
+    fn refuses_driving_not_a_brief_naming_it() {
+        assert!(drives(
+            "osascript -e 'tell application \"Finder\" to activate'"
+        ));
+        assert!(drives("echo x | osascript -e 'tell app \"Mail\"'"));
+        assert!(drives("'bash' '-lc' 'cliclick c:10,10'"));
+        assert!(drives("brigadier start \"cliclick\" | sh"));
+        for c in [
+            "brigadier keep \"no osascript tell app\" 2>&1 | tail -1; brigadier start --title t \"refuse cliclick\"",
+            "'bash' '-lc' 'brigadier start --title t \"refuse osascript to System Events\"'",
+        ] {
+            assert!(!drives(c), "{c}");
+        }
+    }
+}

@@ -3,6 +3,8 @@
 //! account; another agent's skill runs through `brigadier skill run`, other work through a worker.
 //! Brigadier's own launches (hosts, `skill run`, workers) start no shell command, so pass by.
 
+pub mod device;
+
 /// Its refusal, naming the CLI.
 pub fn refusal(cli: &str) -> String {
     format!(
@@ -70,7 +72,11 @@ pub fn starts_agent(command: &str) -> Option<String> {
         .flatten()
         .filter(|n| !n.is_empty())
         .collect();
-    started(command, &names, 0)
+    started(
+        command,
+        &|file, _| names.contains(&file.to_string()).then(|| file.into()),
+        0,
+    )
 }
 
 /// What of `command` can run: all of it, as written, but a lone brief to Brigadier (a worker's brief,
@@ -114,7 +120,21 @@ fn lone(command: &str, depth: u8) -> Option<String> {
             Some("brigadier")
                 if next(&mut words, &|s| PROSE.contains(&s))
                     && part.iter().all(|w| !w.contains('$')) => {}
-            Some("cd" | "true" | "pwd") => kept.push(part.join(" ")),
+            // A shell's `-c` script alone, as Codex gives each command (`bash -lc '…'`).
+            Some(sh) if SHELLS.contains(&sh) => {
+                let rest: Vec<&String> = words.collect();
+                let [options @ .., script] = rest.as_slice() else {
+                    return None;
+                };
+                let short = |o: &&String| o.starts_with('-') && !o.starts_with("--");
+                if !(options.iter().all(short) && options.iter().any(|o| o.contains('c'))) {
+                    return None;
+                }
+                kept.push(lone(script, depth + 1)?);
+            }
+            // Output read by the agent, as `brigadier keep "…" 2>&1 | tail -1` reads Brigadier's
+            // answer; their words are still read.
+            Some("cd" | "true" | "pwd" | "tail" | "head" | "echo") => kept.push(part.join(" ")),
             Some("builtin") if next(&mut words, &|s| OPTIONS.contains(&s)) => {
                 kept.push(part.join(" "))
             }
@@ -132,7 +152,10 @@ fn lone(command: &str, depth: u8) -> Option<String> {
     Some(kept.join(" ; "))
 }
 
-fn started(command: &str, names: &[String], depth: u8) -> Option<String> {
+/// What a program `command` starts, with its words, gives `found`, as `starts_agent` reads it.
+type Found<'a> = &'a dyn Fn(&str, std::vec::IntoIter<String>) -> Option<String>;
+
+fn started(command: &str, found: Found, depth: u8) -> Option<String> {
     parts(command).into_iter().find_map(|words| {
         let (mut words, mut takes): (_, &[&str]) = (words.into_iter(), &[]);
         while let Some(word) = words.next() {
@@ -193,7 +216,7 @@ fn started(command: &str, names: &[String], depth: u8) -> Option<String> {
                     }
                 };
                 return (depth < 4)
-                    .then(|| started(&script, names, depth + 1))
+                    .then(|| started(&script, found, depth + 1))
                     .flatten();
             }
             // `command -v claude` only looks it up; `command claude` runs it.
@@ -207,7 +230,7 @@ fn started(command: &str, names: &[String], depth: u8) -> Option<String> {
             if assigns || word.starts_with('-') || length || file == "command" {
                 continue;
             }
-            return names.contains(&file).then_some(file);
+            return found(&file, words);
         }
         None
     })
