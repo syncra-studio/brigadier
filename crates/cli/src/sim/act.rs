@@ -105,6 +105,8 @@ pub(super) fn act(
             (format!("swiped {arg}"), None, armed)
         }
         "type" => {
+            // `--expect`'s words are new since before the tap: tap and type are one action.
+            let from = before.clone();
             // `type <field> "text"` taps the field first, then waits for its focus.
             let (field, text) = match (aimed, w.rest.get(1)) {
                 (Some((n, at)), Some(text)) => {
@@ -149,7 +151,18 @@ pub(super) fn act(
                 json!({"op": "keys", "udid": u, "text": text}),
                 most,
             )?;
-            return typed(data, here, me, d, &before, field, was, text, w, armed);
+            return typed(
+                data,
+                here,
+                me,
+                d,
+                (&from, &before),
+                field,
+                was,
+                text,
+                w,
+                armed,
+            );
         }
         "key" if arg == "home" => {
             let armed = arm();
@@ -345,7 +358,7 @@ fn typed(
     here: &dyn Fn() -> bool,
     me: &str,
     d: &Device,
-    before: &Screen,
+    (from, before): (&Screen, &Screen),
     field: Option<u32>,
     was: Option<String>,
     text: &str,
@@ -405,7 +418,7 @@ fn typed(
         (true, None) => Ok(format!(
             "Done: typed {shown}; the field holds it. {changed}"
         )),
-        (true, Some(t)) if fresh(Some(before), &now, t) => Ok(format!(
+        (true, Some(t)) if fresh(Some(from), &now, t) => Ok(format!(
             "Done: typed {shown}; \"{t}\" is on the screen. {changed}"
         )),
         (true, Some(t)) => Ok(format!(
