@@ -30,6 +30,17 @@ pub(super) fn of(data: &Path, l: &Link) -> Option<Value> {
     load(data, l.review["key"].as_str()?)
 }
 
+/// Review `key` ended unfinished, `why`, after `spent`: its record says incomplete, unless its
+/// reviewer's answer already gave it a verdict.
+pub(super) fn ended(data: &Path, key: &str, why: &str, spent: &Value) {
+    let Some(mut j) = load(data, key).filter(|j| j["verdict"].is_null()) else {
+        return;
+    };
+    (j["verdict"], j["spent"]) = ("incomplete".into(), spent.clone());
+    j["line"] = format!("Review incomplete: {why}").into();
+    store(data, &j);
+}
+
 /// `git` with its output as bytes, a diff's whitespace and binary parts kept.
 fn bytes(dir: &str, args: &[&str]) -> Option<Vec<u8>> {
     let out = brigadier_frames::spawn::windowless("git")

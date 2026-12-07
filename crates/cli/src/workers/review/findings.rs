@@ -69,17 +69,35 @@ fn alike(a: &str, b: &str) -> bool {
     !norm(a).is_empty() && norm(a) == norm(b)
 }
 
-/// The span of the reviewed checkout `path` is in: its own record, or the reviewer's own worktree
-/// `own` at its head for a session's review, which has no range.
-fn span_of(review: &Value, own: &Path, path: &str) -> Value {
+/// The span of the reviewed checkout `path` is in, with its path there: the span whose repository
+/// names the path's first folder, else the one checkout holding it, else the reviewer's own
+/// worktree `own` at its head for a session's review, which has no range. None where several
+/// checkouts hold it and it names none: its finding can't be placed in one.
+fn span_of(review: &Value, own: &Path, path: &str) -> Option<(Value, String)> {
     let spans = review["spans"].as_array().cloned().unwrap_or_default();
-    (spans.into_iter())
-        .find(|s| {
+    let named = spans.iter().find_map(|s| {
+        let repo = s["repo"].as_str().filter(|r| !r.is_empty())?;
+        let rest = path.strip_prefix(repo)?.strip_prefix('/')?;
+        Some((s.clone(), rest.to_string()))
+    });
+    if named.is_some() {
+        return named;
+    }
+    let held: Vec<Value> = (spans.into_iter())
+        .filter(|s| {
             Path::new(s["at"].as_str().unwrap_or(""))
                 .join(path)
                 .exists()
         })
-        .unwrap_or_else(|| json!({"repo": "", "at": own.display().to_string(), "head": "HEAD"}))
+        .collect();
+    match held.len() {
+        0 => Some((
+            json!({"repo": "", "at": own.display().to_string(), "head": "HEAD"}),
+            path.to_string(),
+        )),
+        1 => held.into_iter().next().map(|s| (s, path.to_string())),
+        _ => None,
+    }
 }
 
 /// The commit that introduced `path:line` in the reviewed checkout, by `git blame` at its head: its
@@ -160,9 +178,11 @@ pub(super) fn batch(key: &str, review: &Value, own: &Path, said: &str) -> Batch 
     let short = &key[..key.len().min(6)];
     let (mut text, mut list, mut again) = (String::new(), vec![], 0);
     for s in &all {
+        // Its place in the checkout it names: path there, line, span.
         let at = place(&s.head);
-        let span = at.as_ref().map(|(p, _)| span_of(review, own, p));
-        if let (Some((p, l)), Some(span)) = (&at, &span)
+        let span =
+            (at.as_ref()).and_then(|(p, l)| span_of(review, own, p).map(|(s, p)| (s, p, *l)));
+        if let Some((span, p, l)) = &span
             && repeated(&rejected, span, p, *l, &s.head)
         {
             again += 1;
@@ -176,15 +196,20 @@ pub(super) fn batch(key: &str, review: &Value, own: &Path, said: &str) -> Batch 
         let named = match review["plan"].is_string() {
             true => String::new(),
             false => {
-                let named = (at.as_ref().zip(span.as_ref()))
-                    .and_then(|((p, l), sp)| commit(sp, p, *l))
+                let named = (span.as_ref())
+                    .and_then(|(sp, p, l)| commit(sp, p, *l))
                     .unwrap_or_else(|| "its commit couldn't be named".into());
                 format!(" · {named}")
             }
         };
         text += &format!("### {id} · {}{named}\n{}\n", s.head, s.body.trim());
-        let (path, line) = at.clone().unwrap_or_default();
-        let repo = span.as_ref().map_or(Value::Null, |s| s["repo"].clone());
+        let (path, line) = match &span {
+            Some((_, p, l)) => (p.clone(), *l),
+            None => at.clone().unwrap_or_default(),
+        };
+        let repo = span
+            .as_ref()
+            .map_or(Value::Null, |(s, ..)| s["repo"].clone());
         list.push(
             json!({"id": id, "path": path, "line": line, "title": title(&s.head), "repo": repo}),
         );
@@ -206,25 +231,31 @@ pub(super) fn outcomes(said: &str, list: &[Value]) -> Vec<Value> {
     for line in said.lines() {
         let t = line.trim_start_matches(|c: char| " -*•`>#".contains(c));
         let lower = t.to_lowercase();
-        let how = match () {
-            _ if lower.starts_with("fixed") => "fixed",
-            _ if lower.starts_with("rejected") => "rejected",
+        let (how, rest) = match () {
+            _ if lower.starts_with("fixed") => ("fixed", &t["fixed".len()..]),
+            _ if lower.starts_with("rejected") => ("rejected", &t["rejected".len()..]),
             _ => continue,
         };
-        for f in out.iter_mut() {
-            let id = f["id"].as_str().unwrap_or("").to_string();
-            let Some((_, rest)) = t.split_once(id.as_str()).filter(|_| !id.is_empty()) else {
-                continue;
-            };
-            f["outcome"] = how.into();
-            if how == "rejected" {
-                // Past the id's own closing quote, never one that opens the reason.
-                let rest = rest.strip_prefix('`').unwrap_or(rest);
-                let why = rest
-                    .trim_start_matches(|c: char| " *:—–-".contains(c))
-                    .trim();
-                f["reason"] = why.into();
-            }
+        // The one id right after its word; the rest of the line, a rejection's reason.
+        let rest = rest.trim_start_matches(|c: char| " *`:".contains(c));
+        let Some(f) = out.iter_mut().find(|f| {
+            let id = f["id"].as_str().unwrap_or("");
+            !id.is_empty()
+                && rest.starts_with(id)
+                && !rest[id.len()..].starts_with(|c: char| c.is_ascii_alphanumeric())
+        }) else {
+            continue;
+        };
+        let id_len = f["id"].as_str().unwrap_or("").len();
+        f["outcome"] = how.into();
+        if how == "rejected" {
+            // Past the id's own closing quote, never one that opens the reason.
+            let why = &rest[id_len..];
+            let why = why.strip_prefix('`').unwrap_or(why);
+            let why = why
+                .trim_start_matches(|c: char| " *:—–-".contains(c))
+                .trim();
+            f["reason"] = why.into();
         }
     }
     out
