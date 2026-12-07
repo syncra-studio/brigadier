@@ -94,11 +94,25 @@ pub(super) fn running() -> Vec<(String, String)> {
     (list.lines())
         .filter_map(|l| l.strip_suffix("\tdevice"))
         .filter(|s| s.starts_with("emulator-"))
-        .filter_map(|s| {
-            let name = adb(&["-s", s, "emu", "avd", "name"], 10).ok()?;
-            Some((s.to_string(), name.lines().next()?.trim().to_string()))
-        })
+        .filter_map(|s| Some((s.to_string(), avd_name(s)?)))
         .collect()
+}
+
+/// The console requires a credential from the emulator's launch HOME. The guest knows its AVD too.
+pub(super) fn avd_name(serial: &str) -> Option<String> {
+    let name = |output: String| {
+        let name = output.lines().next()?.trim();
+        (!name.is_empty() && !name.starts_with("KO:")).then(|| name.to_string())
+    };
+    adb(&["-s", serial, "emu", "avd", "name"], 10)
+        .ok()
+        .and_then(name)
+        .filter(|name| name != "OK")
+        .or_else(|| {
+            shell(serial, &["getprop", "ro.boot.qemu.avd_name"], 10)
+                .ok()
+                .and_then(name)
+        })
 }
 
 pub(super) fn ini(text: &str, key: &str) -> Option<String> {

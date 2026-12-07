@@ -118,10 +118,7 @@ pub(super) fn verb(
 /// since be another emulator's (verbs.rs keeps the list 10 s), or the emulator gone.
 pub(super) fn verify(d: &Device) -> Result<(), String> {
     let serial = d.serial.as_deref().unwrap_or("");
-    let avd = avd_of(serial).or_else(|| {
-        let name = android::adb(&["-s", serial, "emu", "avd", "name"], 10).ok()?;
-        Some(name.lines().next()?.trim().to_string())
-    });
+    let avd = avd_of(serial).or_else(|| android::avd_name(serial));
     if avd.as_deref() == Some(d.udid.as_str()) {
         return Ok(());
     }
