@@ -380,9 +380,9 @@ export function DeviceView({ owner, id, place = "tab", active = true, onExpand }
   // A screenshot or recording lands on the Desktop, as Claude's do, and its thumbnail shows (D131).
   const saved = (reply: Record<string, any>) => captured(device.id, String(reply.path), typeof reply.seconds === "number" ? reply.seconds : undefined);
   const clipboard = () => navigator.clipboard.readText().catch(() => "");
-  // The screen's width as shown, in device points, from its shape: its native pixels over their scale (shape.rs).
+  // The screen's width as shown, in device points: its native pixels over their scale (shape.rs), as DeviceFrame turns it.
   const pixels = shape?.pixels;
-  const physical = pixels && shape.scale ? (landscape ? Math.max(pixels.w, pixels.h) : Math.min(pixels.w, pixels.h)) / shape.scale : undefined;
+  const physical = pixels && shape.scale ? (landscape ? pixels.h : pixels.w) / shape.scale : undefined;
   const zoomTo = (to: Zoom | "in" | "out") => {
     if (to !== "in" && to !== "out") return setZoom(to);
     // From fit, the steps start at the size the frame shows now.
