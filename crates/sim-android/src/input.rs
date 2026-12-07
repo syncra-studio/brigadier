@@ -24,7 +24,7 @@ pub(super) fn came(req: &mut Value) {
         && match req["op"].as_str() {
             Some("press") => req["phase"] == "down",
             Some("touches") => req["points"].as_array().is_some_and(|p| p.iter().any(down)),
-            Some("key") => true,
+            Some("key" | "take") => true,
             Some("button") => req["phase"] != "up",
             _ => false,
         };

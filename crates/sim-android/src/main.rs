@@ -432,6 +432,10 @@ async fn main() {
             continue;
         };
         input::came(&mut req);
+        // The owner pressed outside the view's stream (the menus' Volume rows): only marked.
+        if req["op"] == "take" {
+            continue;
+        }
         // A settle waits beside the input it times, never behind it.
         if req["op"] == "quiet" || req["op"] == "settle" {
             tokio::spawn(async move { reply(&req, handle(&req).await) });

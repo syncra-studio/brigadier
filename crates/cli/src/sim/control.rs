@@ -108,6 +108,11 @@ pub fn control(data: &Path, req: &Value) -> Value {
         // as `sim key` does. The owner's press: an agent holding the device pauses, as at the view.
         Some(serial) if d.android() && what == "button" => {
             super::live::owner_pressed(&d.udid);
+            // An agent's two fingers running in the helper lift at their next step (input.rs).
+            if let Ok(mut take) = droid::target(&d) {
+                take["op"] = "take".into();
+                let _ = helper::post(take);
+            }
             let name = req["name"].as_str().unwrap_or("");
             let send = |v: Value| android::input(serial, &v);
             (super::act::read_back(data, &|| true, &d, name, &send))
