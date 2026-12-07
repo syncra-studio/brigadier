@@ -227,6 +227,12 @@ export function Thread({ id, source, footer, ref }: { id?: string; source: Sourc
         const at = drawnData.current.findIndex((line) => line.id === id);
         return at < 0 ? undefined : list.current?.getItemOffset(at);
       },
+      // From the list's own offsets, never stale as the rows drawn can be mid-scroll.
+      seen: (top) => {
+        const at = list.current?.findItemIndex(top);
+        const line = at === undefined ? undefined : drawnData.current[at];
+        return line ? { row: line.id, at: Math.round(list.current!.getItemOffset(at!) - top) } : null;
+      },
     });
     return made;
   }, [space]);
@@ -386,6 +392,8 @@ export function Thread({ id, source, footer, ref }: { id?: string; source: Sourc
             // Virtua's average: a guess too tall shrinks once measured and pulls the screen with it [D45].
             itemSize={54}
             onScrollEnd={letGo}
+            // After Virtua drew the rows for the scroll: a row being brought back, drawn now, is put in place.
+            onScroll={follow.drawn}
             // Rows Virtua measured: put right in the same pass as its own correction, before the paint. The observer
             // below hears the list's height a frame later, as its box is shallower than the rows.
             onResize={() => follow.resized()}
