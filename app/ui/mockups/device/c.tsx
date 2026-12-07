@@ -58,7 +58,7 @@ const tab = (state: DeviceState, more: { device?: Device; landscape?: boolean; l
     app={state.kind === "live" || state.kind === "paused" ? "trail" : undefined}
     state={state}
     screen={<Screen tap={more.tap} />}
-    landscape={more.landscape}
+    turns={more.landscape ? 1 : 0}
     logs={more.logs ?? (state.kind === "live" || state.kind === "paused" ? LOGS : [])}
   />
 );

@@ -387,14 +387,18 @@ fn skin(data: &Path, avd: &str, shape: &Value) -> Option<Value> {
     let spec = layout(&fs::read_to_string(dir.join("layout")).ok()?);
     let n = |v: &Value| v.as_str().and_then(|s| s.parse::<f64>().ok());
     let display = &spec["parts"]["device"]["display"];
-    let frame = &spec["layouts"]["portrait"];
+    // The device's own way up: portrait, or landscape for a model that only has that (Pixel Tablet).
+    let layouts = &spec["layouts"];
+    let frame = (layouts.get("portrait"))
+        .or(layouts.get("landscape"))
+        .filter(|f| f.is_object())?;
     let parts = frame.as_object()?.values();
     let at = parts.clone().find(|p| p["name"] == "device")?;
     let back_at = parts.clone().find(|p| p["name"] == "portrait");
     let (dw, dh) = (n(&display["width"])?, n(&display["height"])?);
-    // Another screen than this device's never takes it: the opening must be the real screen's.
-    let (w, h) = (shape["w"].as_f64()?, shape["h"].as_f64()?);
-    if (dw, dh) != (w.min(h), w.max(h)) {
+    // Another screen than this device's never takes it: the opening must be the real screen's, the
+    // same way up.
+    if (Some(dw), Some(dh)) != (shape["w"].as_f64(), shape["h"].as_f64()) {
         return None;
     }
     let left = n(&at["x"])? + n(&display["x"]).unwrap_or(0.0);

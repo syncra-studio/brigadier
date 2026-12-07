@@ -6,12 +6,16 @@
 
 use super::{android, helper, holder, lock, verbs};
 use serde_json::{Value, json};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::path::Path;
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::Sender;
-use std::sync::{Condvar, Mutex};
 use std::time::{Duration, Instant};
+pub(super) use takeover::{held, taken, wait_for_owner};
+use takeover::{pause, resume};
+
+mod takeover;
 
 struct Watch {
     conn: u64,
@@ -25,6 +29,8 @@ struct Watch {
     side: Option<u32>,
     /// The screen's own size, as the helper said: frames sized to the views are smaller.
     full: Value,
+    /// Body buttons this view holds down, by name, each as its release: sent if the view goes first.
+    held: HashMap<String, Value>,
 }
 
 static WATCHES: Mutex<Option<HashMap<String, Watch>>> = Mutex::new(None);
@@ -33,11 +39,6 @@ static LAST: Mutex<Option<HashMap<String, Value>>> = Mutex::new(None);
 static NEXT: AtomicU64 = AtomicU64::new(1);
 /// Held from a change of a stream's views to its size posted, so the helper hears sizes in order.
 static SIZING: Mutex<()> = Mutex::new(());
-/// Devices the owner took over, by UDID, and the agents' calls waiting on them.
-static PAUSED: Mutex<Option<HashSet<String>>> = Mutex::new(None);
-static RESUMED: Condvar = Condvar::new();
-/// How long an agent's action waits for Continue before it answers that the owner has the device.
-const PAUSE_WAIT: Duration = Duration::from_secs(50);
 
 /// The longest side any view of `stream` shows; 0, the stream's own size, if one shows it whole.
 fn side(map: &HashMap<String, Watch>, stream: &str) -> u32 {
@@ -77,7 +78,7 @@ pub(super) fn tell(udid: &str, frame: Value) {
 }
 
 fn state(udid: &str) -> Value {
-    match lock(&PAUSED).as_ref().is_some_and(|p| p.contains(udid)) {
+    match taken(udid) {
         true => json!({"kind": "paused", "driver": holder::holder(udid).unwrap_or_default()}),
         false => match holder::holder(udid) {
             Some(driver) => json!({"kind": "live", "driver": driver}),
@@ -169,6 +170,7 @@ pub fn watch(
             stream: stream.clone(),
             side: shown,
             full: joined.as_ref().map_or(Value::Null, |j| j.1.clone()),
+            held: HashMap::new(),
         };
         map.insert(id.clone(), w);
         (
@@ -248,6 +250,9 @@ pub fn unwatch(id: &str) {
     let last = !map.values().any(|o| o.stream == w.stream);
     let post = resized(map, &w.stream, was);
     drop(all);
+    for up in w.held.into_values() {
+        let _ = helper::post(up);
+    }
     if last {
         stop(&w.stream, w.target);
     } else if let Some(req) = post {
@@ -316,6 +321,20 @@ pub fn input(conn: u64, req: &Value) -> Value {
         for k in ["phase", "x", "y", "edge", "name", "page", "usage", "hold"] {
             call[k] = v[k].clone();
         }
+        // A body button's down is kept as its release, till its up.
+        if op == "button" && v["phase"].is_string() {
+            let (name, mut up) = (
+                v["name"].as_str().unwrap_or_default().to_string(),
+                call.clone(),
+            );
+            up["phase"] = "up".into();
+            if let Some(w) = lock(&WATCHES).get_or_insert_default().get_mut(id) {
+                match v["phase"] == "down" {
+                    true => w.held.insert(name, up),
+                    false => w.held.remove(&name),
+                };
+            }
+        }
     } else if let Some(k) = req.get("key") {
         call["op"] = "key".into();
         call["key"] = k["key"].clone();
@@ -369,48 +388,6 @@ pub fn launch(data: &Path, conn: u64, req: &Value) -> Value {
             json!({"ok": true})
         }
         Err(e) => json!({"ok": false, "error": e}),
-    }
-}
-
-/// `udid`'s holder changed: its views show who drives it now. A pause ends with the turn that held it.
-pub(super) fn held(udid: &str) {
-    if holder::holder(udid).is_none() && lock(&PAUSED).get_or_insert_default().remove(udid) {
-        RESUMED.notify_all();
-    }
-    tell(udid, json!({"ev": "state", "state": state(udid)}));
-}
-
-fn pause(udid: &str) {
-    if lock(&PAUSED).get_or_insert_default().insert(udid.into()) {
-        tell(udid, json!({"ev": "state", "state": state(udid)}));
-    }
-}
-
-fn resume(udid: &str) {
-    if lock(&PAUSED).get_or_insert_default().remove(udid) {
-        RESUMED.notify_all();
-        tell(udid, json!({"ev": "state", "state": state(udid)}));
-    }
-}
-
-/// The owner has `udid` now: an agent's input already on its way isn't sent (act.rs).
-pub(super) fn taken(udid: &str) -> bool {
-    lock(&PAUSED).as_ref().is_some_and(|p| p.contains(udid))
-}
-
-/// Before an agent acts on `udid`: waits while the owner has it. Its refs aren't reset; the
-/// action reads the screen afresh after Continue, so a ref that went is refused (act.rs).
-pub(super) fn wait_for_owner(udid: &str) -> Result<(), String> {
-    let paused = lock(&PAUSED);
-    let (paused, wait) = RESUMED
-        .wait_timeout_while(paused, PAUSE_WAIT, |p| {
-            p.as_ref().is_some_and(|p| p.contains(udid))
-        })
-        .unwrap_or_else(|e| e.into_inner());
-    drop(paused);
-    match wait.timed_out() {
-        true => Err("Not sent: the owner is using this device. Wait for them to press Continue, then snapshot again.".into()),
-        false => Ok(()),
     }
 }
 
