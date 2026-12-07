@@ -112,6 +112,12 @@ pub(super) fn gesture(
     if now.owner {
         return Ok(format!("Sent: {what}, {OWNER}. {changed}"));
     }
+    // A screen still moving proves nothing of the fingers.
+    if !now.settled {
+        return Ok(format!(
+            "Sent: {what}, but the screen didn't settle in 3 s, so whether it took the fingers isn't known: snapshot to see."
+        ));
+    }
     let proof = match () {
         _ if drawn => Some("the content changed"),
         _ if moved(&before, &now) => Some("the content moved"),

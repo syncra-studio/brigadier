@@ -241,7 +241,8 @@ fn verb(
     if !here() {
         return Err("Stopped.".into());
     }
-    if !acts(w.verb) {
+    // A snapshot starts the reader; logs and screenshots don't.
+    if w.verb == "snapshot" {
         holder::read(me, &d.udid);
     }
     if w.verb == "boot" || d.booted {

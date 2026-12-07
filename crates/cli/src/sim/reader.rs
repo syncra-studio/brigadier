@@ -79,10 +79,10 @@ fn start(serial: &str, dex: &Path, name: &str) -> Result<(), String> {
     android::adb(&["-s", serial, "shell", &run], 15).map(drop)
 }
 
-/// Ends any reader on the device, ours and the one Google's `android layout` leaves running, and
-/// with them their hold on UiAutomation; Google's starts its own again on its next call.
+/// Ends Brigadier's reader on the device, and with it its hold on UiAutomation. Google's, which the
+/// owner's own `android layout` may be using, is left.
 pub(super) fn stop(serial: &str) {
-    let kill = "for p in $(pidof brigadier-reader); do kill $p; done; am force-stop com.android.cli.interact.instrumentation; true";
+    let kill = "for p in $(pidof brigadier-reader); do kill $p; done; true";
     let _ = android::adb(&["-s", serial, "shell", kill], 15);
 }
 
