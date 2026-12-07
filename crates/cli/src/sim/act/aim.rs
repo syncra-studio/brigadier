@@ -106,19 +106,21 @@ pub(super) fn focused(s: &Screen) -> Option<u32> {
     s.items.iter().find(|(_, e)| e.focused()).map(|(n, _)| *n)
 }
 
-/// The field a tap at `at` on `aim` landed in: still that ref, else (a search field rises as it
-/// focuses) the focused field, if it holds the tap's point or is the aimed one by its id, or with
-/// none by its role, label and value (iOS's search field has no id).
+/// The field a tap at `at` on `aim` landed in: that ref if it has the focus (or nothing reads as
+/// focused), else (a search field rises as it focuses) the focused field, if it holds the tap's
+/// point or is the aimed one by its id, or with none by its role, label and value (iOS's search
+/// field has no id). Another field keeping the focus: None.
 pub(super) fn landed(
     s: &Screen,
     aim: Option<u32>,
     was: Option<&El>,
     at: (f64, f64),
 ) -> Option<u32> {
-    if let Some(n) = aim.filter(|n| s.get(*n).is_some()) {
+    let f = focused(s);
+    if let Some(n) = aim.filter(|n| s.get(*n).is_some() && f.is_none_or(|f| f == *n)) {
         return Some(n);
     }
-    let n = focused(s)?;
+    let n = f?;
     let e = s.get(n)?;
     let [x, y, w, h] = e.frame;
     let inside = at.0 >= x && at.0 <= x + w && at.1 >= y && at.1 <= y + h;

@@ -121,7 +121,16 @@ pub(super) fn act(
                         before =
                             screen::wait_for(data, here, me, d, more, &found)?.unwrap_or(before);
                     }
-                    (landed(&before, n, was.as_ref(), at), *text)
+                    let field = landed(&before, n, was.as_ref(), at);
+                    // Keys go to the focused field: another one has it, so none are sent.
+                    if let (None, Some(other)) = (field, focused(&before)) {
+                        let e = before.get(other).expect("read here");
+                        return Err(format!(
+                            "Not sent: tapped the field, but {} (e{other}) has the focus, so nothing was typed: tap the field you mean, then type.",
+                            e.line()
+                        ));
+                    }
+                    (field, *text)
                 }
                 _ => (focused(&before), arg),
             };
