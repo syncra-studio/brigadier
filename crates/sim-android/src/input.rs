@@ -154,7 +154,7 @@ pub(super) async fn text(e: &Emu, text: &str) -> Result<(), String> {
 
 /// The agent's points, read on the screen as the guest shows it turned `turns` quarters to the
 /// left, in the panel's own pixels, which the emulator's touches are in.
-/// `size` is the panel's, upright, as the pictures show it now (a folded foldable's is its cover's).
+/// `size` is the guest's screen upright, which the emulator's touches are in.
 pub(crate) fn panel(
     (nw, nh): (f64, f64),
     screen: Option<(f64, f64)>,

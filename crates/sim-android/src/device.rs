@@ -328,7 +328,9 @@ pub(crate) fn pixels(e: &Emu, req: &Value, points: &Value) -> Result<Vec<(i32, i
 async fn fingers(e: &Emu, req: &Value) -> Result<Value, String> {
     // The guest's own turn (`dumpsys window`'s mRotation, droid.rs), else the emulator's when the
     // screen's shape agrees: the guest keeps its last turn where the app won't go upside down.
-    // The panel taking the touches now, read fresh: a foldable's folds from its own controls too.
+    // The panel's shape now, read fresh (a foldable folds from its own controls too), tells whether
+    // the screen is turned; the touches are in the guest's own pixels, the screen as the agent read
+    // it: a folded foldable's guest may keep its whole display.
     resize(e).await?;
     let (nw, nh) = *lock(&e.view);
     let (w, h) = (req["screen"][0].as_f64(), req["screen"][1].as_f64());
@@ -342,8 +344,13 @@ async fn fingers(e: &Emu, req: &Value) -> Result<Value, String> {
             _ => return Err(UNSURE.into()),
         },
     };
+    let size = match w.zip(h) {
+        Some((w, h)) if turns % 2 == 1 => (h, w),
+        Some(s) => s,
+        None => (nw, nh),
+    };
     let paths: Vec<_> = (req["paths"].as_array().into_iter().flatten())
-        .map(|p| crate::input::panel((nw, nh), w.zip(h), p, turns))
+        .map(|p| crate::input::panel(size, w.zip(h), p, turns))
         .collect();
     let [a, b] = &paths[..] else {
         return Err("Not sent: two paths, one a finger.".into());
