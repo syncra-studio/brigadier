@@ -84,12 +84,20 @@ pub(super) fn front_app(data: &Path, d: &Device) -> Result<String, String> {
 }
 
 /// The app under a system alert on an iPhone, as an app's own permission prompt is (SpringBoard shows it, so it reads as in
-/// front): the one app running (the simulator's own `launchctl list`), or of several the one whose name the alert says.
+/// front): the one app running (the simulator's own `launchctl list`), or of several the one whose name the alert quotes.
 fn ios_asker(data: &Path, d: &Device) -> Option<String> {
     let read = json!({"op": "elements", "udid": d.udid});
     let r = helper::call(data, &|| true, read, std::time::Duration::from_secs(15)).ok()?;
-    let alert: Vec<String> = (r["elements"].as_array().into_iter().flatten())
-        .filter(|e| e["alert"] == true)
+    // A permission prompt: elements read as an alert, or, as iOS 27.2's own prompt reads (it is the front
+    // itself, flagged as no alert), buttons whose identifiers name a privacy service, `kTCCService…`.
+    let all = r["elements"].as_array().cloned().unwrap_or_default();
+    let tcc = |e: &Value| e["id"].as_str().is_some_and(|i| i.starts_with("kTCCService"));
+    let flagged = all.iter().any(|e| e["alert"] == true);
+    if !flagged && !all.iter().any(tcc) {
+        return None;
+    }
+    let alert: Vec<String> = (all.iter())
+        .filter(|e| !flagged || e["alert"] == true)
         .map(|e| {
             format!(
                 "{} {}",
@@ -98,9 +106,6 @@ fn ios_asker(data: &Path, d: &Device) -> Option<String> {
             )
         })
         .collect();
-    if alert.is_empty() {
-        return None;
-    }
     // `PID Status Label`, an app's label `UIKitApplication:<bundle>[…]`; a pid of `-` isn't running.
     let jobs = super::simctl::run(&["spawn", &d.udid, "launchctl", "list"], 15).ok()?;
     let mut apps: Vec<String> = (jobs.lines())
@@ -125,7 +130,8 @@ fn ios_asker(data: &Path, d: &Device) -> Option<String> {
             .find_map(|l| l.trim().strip_prefix("CFBundleDisplayName = "))
             .map(|n| n.trim_end_matches(';').trim_matches('"').to_string())
             .filter(|n| !n.is_empty());
-        name.is_some_and(|n| alert.iter().any(|t| t.contains(&n)))
+        // As the prompt quotes it, “Night Ask”: a short name like Calendar isn't found inside other words.
+        name.is_some_and(|n| alert.iter().any(|t| t.contains(&format!("“{n}”"))))
     })
 }
 
