@@ -31,16 +31,29 @@ fn free_as(dir: &Path, checked: bool) -> io::Result<()> {
         return Ok(());
     };
     checkpoint::keep(dir, &mut owned)?;
-    if let Some(path) = live(&owned) {
-        modes::keep(dir, path)?;
+    let aside = || {
+        if let Some(path) = live(&owned) {
+            modes::keep(dir, path)?;
+        }
+        // Checked last, counting one that came in meanwhile; then what a free cut short set aside.
+        if checked {
+            busy::in_use(dir, &[dir])?;
+        }
+        drop_aside(dir, &owned)?;
+        // Whole, in one step: a free cut short then never checkpoints a folder half removed.
+        live(&owned).map_or(Ok(()), |path| set_aside(dir, &owned, path))
+    };
+    // Refused with its folder still there, its checkpoint is undone: the work is as it was, and a
+    // try again takes it as it is then. One a crash cut short keeps it, to go on with.
+    if let Err(e) = aside() {
+        let Some(path) = live(&owned).map(Path::to_path_buf) else {
+            return Err(e);
+        };
+        return match checkpoint::restored(dir, &mut owned, &path)? {
+            Some(note) => err(format!("{e} {note}")),
+            None => Err(e),
+        };
     }
-    // Checked last, counting one that came in meanwhile; then what a free cut short set aside.
-    if checked {
-        busy::in_use(dir, &[dir])?;
-    }
-    drop_aside(dir, &owned)?;
-    // Whole, in one step: a free cut short then never checkpoints a folder half removed.
-    live(&owned).map_or(Ok(()), |path| set_aside(dir, &owned, path))?;
     unregister(&owned)?;
     drop_aside(dir, &owned)
 }
