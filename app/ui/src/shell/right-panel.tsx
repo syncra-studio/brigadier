@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 
 import { cx } from "../components/cx";
 import { TooltipIconButton, type TooltipIconButtonProps } from "../components/icon-button";
@@ -83,7 +83,7 @@ const TABS: { view: PanelView; name: string; icon: typeof Folder }[] = [
 ];
 
 /** The panel's head, beside the tab bar: its tabs, Expand (Devices only, D51) and the toggle where the shut panel's was. */
-function PanelHead({ owner, view, expanded }: { owner: string; view: PanelView; expanded: boolean }) {
+function PanelHead({ owner, view, expanded, switched }: { owner: string; view: PanelView; expanded: boolean; switched: boolean }) {
   return (
     <header data-expanded={expanded || undefined} className="right-panel-head app-drag flex h-tab-bar shrink-0 items-center gap-1 ps-2 pe-2 win:pe-caption">
       <div role="tablist" aria-label="Side panel tabs" className="app-no-drag flex min-w-0 items-center gap-0.5">
@@ -95,7 +95,8 @@ function PanelHead({ owner, view, expanded }: { owner: string; view: PanelView; 
             aria-selected={view === tab.view}
             onClick={() => setPanelView(owner, tab.view)}
             className={cx(
-              "flex h-8 cursor-pointer items-center gap-1.5 rounded-session-tab px-2.5 text-sm transition-colors focus-visible:focus-ring",
+              "flex h-8 cursor-pointer items-center gap-1.5 rounded-session-tab px-2.5 text-sm focus-visible:focus-ring",
+              !switched && "transition-colors",
               view === tab.view ? "bg-fill text-foreground" : "text-muted-foreground hover:bg-fill-subtle hover:text-foreground",
             )}
           >
@@ -143,15 +144,15 @@ export function RightPanelSlot({ owner }: { owner: string }) {
   const [shown, setShown] = useState(open);
   // Another chat, or Rust's first word since launch: its own panel at once, no slide, nothing of the last one's kept.
   const key = memory.known ? own(owner) : "";
-  const last = useRef(key);
-  const switched = last.current !== key;
+  const [settled, setSettled] = useState(key);
+  const switched = settled !== key;
   if (switched && shown !== open) setShown(open);
-  const motion = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    // Its new width taken now, while its slide is off, so turning it back on slides nothing.
-    if (switched) motion.current?.getBoundingClientRect();
-    last.current = key;
-  });
+  // Its slide comes back once a frame has drawn it in place.
+  useEffect(() => {
+    if (!switched) return;
+    let frame = requestAnimationFrame(() => (frame = requestAnimationFrame(() => setSettled(key))));
+    return () => cancelAnimationFrame(frame);
+  }, [switched, key]);
   if (open && !shown) setShown(true);
   useEffect(() => {
     if (!open && shown && matchMedia("(prefers-reduced-motion: reduce)").matches) setShown(false);
@@ -182,14 +183,13 @@ export function RightPanelSlot({ owner }: { owner: string }) {
       className={cx("right-panel-width-source start-hairline relative -mt-tab-bar flex min-h-0", expanded ? "flex-1" : "shrink-0", !switched && "before:transition-opacity before:duration-300 before:ease-sidebar motion-reduce:before:transition-none", !open && "before:opacity-0")}
     >
       <div
-        ref={motion}
         inert={!open}
         data-resizing={resizing || switched || undefined}
         onTransitionEnd={(event) => event.target === event.currentTarget && !open && setShown(false)}
         className={cx("sidebar-motion h-full overflow-clip", expanded ? "w-full" : open ? "right-panel-width" : "w-0")}
       >
         <div className={cx(expanded ? "w-full" : "right-panel-width", "flex h-full min-h-0 flex-col")}>
-          <PanelHead owner={owner} view={memory.view} expanded={expanded} />
+          <PanelHead owner={owner} view={memory.view} expanded={expanded} switched={switched} />
           <div id="right-panel-content" className="flex min-h-0 flex-1 flex-col border-t border-divider">
             {memory.view === "device" ? <DevicesPanel active={open} owner={owner} /> : shown && <Files key={owner} owner={owner} />}
           </div>
