@@ -190,9 +190,18 @@ export function DeviceTab({
     // A bubble: its screen in a circle ringed in its driver's hue, the agent's cursor on it; a click opens it (places.tsx).
     if (floating?.bubble)
       return (
-        <div data-pane="device" data-place="pip" aria-label={W.fromBubble(device.name)} className="relative flex w-18 flex-col items-center gap-1">
+        // Focusable, so Enter or Space opens it as a click does; its screen inert, so no key reaches the device.
+        <div
+          data-pane="device"
+          data-place="pip"
+          role="button"
+          tabIndex={0}
+          aria-label={W.fromBubble(device.name)}
+          onKeyDown={(event) => (event.key === "Enter" || event.key === " ") && (event.preventDefault(), floating.toBubble?.(false))}
+          className="relative flex w-18 flex-col items-center gap-1 rounded-full outline-none focus-visible:focus-ring"
+        >
           <div data-hue={driving?.hue} className="device-bubble relative size-18 overflow-hidden rounded-full bg-surface-under">
-            <div className="absolute -top-2 left-1/2 w-28 -translate-x-1/2">
+            <div inert className="absolute -top-2 left-1/2 w-28 -translate-x-1/2">
               <DeviceFrame shape={shape} ios={ios} turns={turns} live={live} className="w-full">
                 {notice ? null : screen}
               </DeviceFrame>
@@ -212,9 +221,12 @@ export function DeviceTab({
       <MenuDevice value={device.id}>
       <div data-pane="device" data-place="pip" tabIndex={-1} onKeyDown={keys} {...drop.handlers} className="group/pip relative flex min-h-0 flex-1 flex-col items-center gap-2 outline-none">
         {/* Its buttons beside the phone, never over it, brighter while the pointer is near; its body and tag drag it (places.tsx). */}
-        <div className={cx("absolute top-6 z-10 flex flex-col gap-0.5 rounded-capsule border border-border bg-menu p-0.5 opacity-40 shadow-overlay transition-opacity group-hover/pip:opacity-100 group-focus-within/pip:opacity-100", floating?.end ? "-start-10" : "-end-10")}>
-          <Icon tip={W.toBubble} round onClick={() => floating?.toBubble?.()}>
+        <div className={cx("absolute top-6 z-10 flex flex-col gap-0.5 rounded-capsule border border-border bg-menu p-0.5 opacity-40 shadow-overlay transition-opacity group-hover/pip:opacity-100 group-focus-within/pip:opacity-100", { before: "-start-10", after: "-end-10", inside: "end-1" }[floating?.bar ?? "after"])}>
+          <Icon tip={W.toBubble} round onClick={() => floating?.toBubble?.(true)}>
             <Minus />
+          </Icon>
+          <Icon tip={showLogs ? T.hideLogs : T.showLogs} round pressed={showLogs} onClick={() => setShowLogs(!showLogs)}>
+            <Terminal />
           </Icon>
           <OpenIn place={place} on={on} className="rounded-capsule" />
           <Icon tip={W.backToPanel} keys={SHOWN.pip} round onClick={() => on.move?.("panel")}>
@@ -228,6 +240,7 @@ export function DeviceTab({
           {notice ? <div className="m-auto w-full px-3">{notice}</div> : screen}
         </DeviceFrame>
         <DriverTag driving={driving} small />
+        {showLogs && <DeviceLogs logs={logs} pip />}
         <Captures device={device.id} />
         {drop.overlay}
       </div>
@@ -313,7 +326,7 @@ export function DeviceTab({
           >
             {notice ? <div className="m-auto w-full px-5">{notice}</div> : screen}
           </DeviceFrame>
-          <DriverTag driving={driving} onTakeOver={on.takeOver} onContinue={on.continue} />
+          <DriverTag driving={driving} onTakeOver={on.takeOver} onContinue={on.continue} onStop={on.stop} />
           <div className={cx("flex shrink-0 items-center gap-0.5 rounded-capsule border border-border bg-menu p-0.5 shadow-overlay", grey)}>
             {!ios && (
               <Icon tip={W.back} round onClick={() => on.button?.("back")}>

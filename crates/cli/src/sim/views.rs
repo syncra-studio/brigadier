@@ -306,11 +306,17 @@ pub(super) fn place(
     let mut at = String::new();
     let mut chat = String::new();
     let name = match (spot, was) {
-        // Left where the owner has it, a window's bounds and a dropped PiP's spot with it: only brought in sight.
+        // Left where the owner has it, a window's bounds and a dropped PiP's spot with it: only brought in sight, the
+        // panel's tab in front, a main-area tab opened again in its chat, both in their place and order.
         (Spot::Stay, Some(was)) => {
             at = pip.map(|p| p.0).unwrap_or_default();
-            let main = views.mains.iter().find(|m| m.device == device);
-            chat = main.map(|m| m.owner.clone()).unwrap_or_default();
+            if was == "panel" {
+                views.active = Some(d);
+            }
+            if let Some(main) = views.mains.iter_mut().find(|m| m.device == device) {
+                main.open = true;
+                chat = main.owner.clone();
+            }
             was
         }
         (spot, _) => {

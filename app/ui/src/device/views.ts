@@ -67,6 +67,8 @@ export function windowHeard(device: string, owner: string, bounds?: Bounds) {
   // Closed: out of the list at once, so another project's push meanwhile doesn't open it again; Rust's push settles it.
   if (!bounds && every[owner]) {
     every = { ...every, [owner]: { ...every[owner], windows: every[owner].windows.filter((each) => each.device !== device) } };
+    // Home to its project's panel: opened on it once that project shows, as for the one shown here (`land`'s `back`).
+    if (owner !== project) reveals.set(owner, (reveals.get(owner) ?? new Set()).add(device));
     for (const listener of everyListeners) listener();
   }
   ask({ op: "sim_views", project: owner, window: device, ...(bounds && { bounds }) }, (reply) => {
@@ -282,8 +284,8 @@ export function toPip(device: string, corner: Corner = "tr") {
   leavePanel(device);
   change((now) => ({ ...without(now, device), pips: [...now.pips.filter((each) => each.device !== device), { device, corner, width: PIP_WIDTH }] }));
 }
-export const placePip = (device: string, corner: Corner, width: number, at: { x: number; y: number }) =>
-  change((now) => ({ ...now, pips: now.pips.map((each) => (each.device === device ? { ...each, corner, width: Math.round(width), x: Math.round(at.x), y: Math.round(at.y) } : each)) }));
+export const placePip = (device: string, corner: Corner, width: number | undefined, at: { x: number; y: number }) =>
+  change((now) => ({ ...now, pips: now.pips.map((each) => (each.device === device ? { ...each, corner, width: width === undefined ? each.width : Math.round(width), x: Math.round(at.x), y: Math.round(at.y) } : each)) }));
 /** A PiP shrunk to a bubble or opened again, where it is. */
 export const setBubble = (device: string, bubble: boolean) => change((now) => ({ ...now, pips: now.pips.map((each) => (each.device === device ? { ...each, bubble: bubble || undefined } : each)) }));
 

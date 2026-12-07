@@ -63,6 +63,7 @@ import { Thread, type ThreadHandle } from "./thread/thread";
 import { installBrowserAgent } from "./browser/agent";
 import { installTabLayer } from "./browser/layer";
 import { DeviceWindowPage, useDeviceWindows } from "./device/places";
+import { CloseDeviceDialog } from "./device/close";
 import { installLinks } from "./browser/links";
 import "./theme.css";
 
@@ -250,6 +251,8 @@ function Shell({ hash, launched, active, rows, settings, prs, notes, children }:
       <ProjectSettingsHost />
       <RemoveProjectHost />
       <FeedbackDialog />
+      {/* A device's ✕ asks here, from the panel or a PiP, whatever the right panel shows. */}
+      <CloseDeviceDialog />
       <FolderDrop />
       <TourHost home={home} />
     </div>

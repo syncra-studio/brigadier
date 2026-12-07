@@ -34,7 +34,7 @@ export function askClose(device: string, name: string) {
   asking.set({ project: viewsProject(), device, name });
 }
 
-/** Mounted once, beside the Devices panel. */
+/** Mounted once, in the main window's shell, so a PiP's ✕ asks with Files open too. */
 export function CloseDeviceDialog() {
   const pending = asking.use();
   const { project } = useViews();

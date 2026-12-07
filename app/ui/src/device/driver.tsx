@@ -17,7 +17,8 @@ import { DEVICE_WORDS as W } from "../../../shared/device";
 export type Driving = { session: string; title: string; project?: string; hue?: number; working: boolean; waiting: boolean; here: boolean };
 
 const hearHash = (listener: () => void) => (addEventListener("hashchange", listener), () => removeEventListener("hashchange", listener));
-const shownChat = () => (location.hash.startsWith("#thread/") ? decodeURIComponent(location.hash.slice("#thread/".length)) : "");
+// A device window shows no chat, whatever route its main window handed it.
+const shownChat = () => (!new URLSearchParams(location.search).has("device") && location.hash.startsWith("#thread/") ? decodeURIComponent(location.hash.slice("#thread/".length)) : "");
 
 /** `holder`'s chat as a driver, read from the session list; none while nobody holds the device. */
 export function useDriving(holder: string | null | undefined, waiting: boolean): Driving | undefined {
@@ -50,21 +51,35 @@ export function DriverCursor({ driving, at, small }: { driving?: Driving; at?: {
   );
 }
 
-/** Under the phone, always while a chat holds it: who, its project, and the two ways in; `small` in a PiP, who alone. */
-export function DriverTag({ driving, small, onTakeOver, onContinue }: { driving?: Driving; small?: boolean; onTakeOver?: () => void; onContinue?: () => void }) {
+/**
+ * Under the phone, always while a chat holds it: who, its project, and the ways in, Stop while its agent works; `small` in
+ * a PiP, who alone. Narrow, its buttons wrap under who, and a long project name gives way before the chat's.
+ */
+export function DriverTag({ driving, small, onTakeOver, onContinue, onStop }: { driving?: Driving; small?: boolean; onTakeOver?: () => void; onContinue?: () => void; onStop?: () => void }) {
   if (!driving) return null;
   return (
-    <span data-slot="device-driver" className="flex max-w-full shrink-0 items-center gap-1.5 rounded-capsule border border-border bg-menu py-0.5 ps-2 pe-0.5 text-xs shadow-overlay">
-      <span className={cx("size-2.5 shrink-0 rounded-full", driving.hue === undefined ? "bg-fill-active" : TAGS[driving.hue])} />
-      <span className="min-w-0 truncate font-medium">{driving.title}</span>
-      {!small && driving.project && <span className="shrink-0 text-muted-foreground">{driving.project}</span>}
-      {driving.waiting ? <span className="shrink-0 text-warning">{W.waitsForYou}</span> : driving.working && <RowMark mark="working" label={driving.title} />}
-      {!small && !driving.here && (
-        <Button size="xs" variant="ghost" onClick={() => openChat(driving.session)}>
-          {W.openChat}
-        </Button>
+    <span data-slot="device-driver" className="flex max-w-full shrink-0 flex-wrap items-center justify-center gap-x-1.5 gap-y-0.5 rounded-menu border border-border bg-menu py-0.5 ps-2 pe-0.5 text-xs shadow-overlay">
+      <span className="flex min-w-0 items-center gap-1.5">
+        <span className={cx("size-2.5 shrink-0 rounded-full", driving.hue === undefined ? "bg-fill-active" : TAGS[driving.hue])} />
+        <span className="min-w-12 truncate font-medium">{driving.title}</span>
+        {!small && driving.project && <span className="max-w-32 min-w-0 truncate text-muted-foreground">{driving.project}</span>}
+        {driving.waiting ? <span className="shrink-0 text-warning">{W.waitsForYou}</span> : driving.working && <RowMark mark="working" label={driving.title} />}
+      </span>
+      {!small && (
+        <span className="flex shrink-0 items-center gap-1">
+          {!driving.here && (
+            <Button size="xs" variant="ghost" onClick={() => openChat(driving.session)}>
+              {W.openChat}
+            </Button>
+          )}
+          {!driving.waiting && driving.working && onStop && (
+            <Button size="xs" variant="ghost" onClick={onStop}>
+              {W.stop}
+            </Button>
+          )}
+          {driving.waiting ? <Button size="xs" onClick={onContinue}>{W.continue}</Button> : <Button size="xs" onClick={onTakeOver}>{W.takeOver}</Button>}
+        </span>
       )}
-      {!small && (driving.waiting ? <Button size="xs" onClick={onContinue}>{W.continue}</Button> : <Button size="xs" onClick={onTakeOver}>{W.takeOver}</Button>)}
     </span>
   );
 }

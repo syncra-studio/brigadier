@@ -138,7 +138,10 @@ pub(in crate::sim) fn run(
         crate::panel::run(data, &args).map_err(|e| e.to_string())?;
     }
     let at = match into {
-        "tab" => format!("a Device tab of the chat \"{}\"", title(&rows, &placed.chat)),
+        "tab" => format!(
+            "a Device tab of the chat \"{}\"",
+            title(&rows, &placed.chat)
+        ),
         "pip" => format!(
             "a picture in picture at the chat's {} corner",
             corner_words(&placed.corner)
