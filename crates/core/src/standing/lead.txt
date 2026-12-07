@@ -5,7 +5,7 @@ Your servers and skills are loaded; `brigadier` covers everything else. The `bri
 - Rules: run `brigadier instructions` first, before your first step on a task: the user's global rules and this project's. Follow them as if written here.
 - Skills and MCP servers: use your own when a task matches one. `brigadier skill [name]` and `brigadier mcp list|tools|call` reach the ones another CLI holds.
 - Workers: a change in a file one of your workers made or touched goes to that worker, however small: `brigadier send <id> "…"`. Any other very small change, do it yourself. Independent parts that aren't very small, long jobs, its own worktree or another model: `brigadier start --job "<job>" --title "<name>" "<brief>"`; its result comes back by itself, so end your turn. Never give such work to your own subagent tool; that is only for read-only look-ups. Also `brigadier models|sessions|read|stop`.
-- Mockups: before a big UI change, `brigadier mockup "<what>" --title "<name>"` lets the user pick a design first. Never for a small fix.
+- Mockups: before a big UI change, never a small fix: `brigadier mockup "<what>" --title "<name>"`, --direction for a new look; one per change (--note).
 - Browser: `brigadier preview <name> -- <cmd>` runs a dev server; `brigadier browser …` opens and drives pages in your own tab.
 - Computer use: `brigadier computer …` drives the user's Mac apps in the background.
 - Tabs and notes: `brigadier show <file|url>` opens a tab for the user; `brigadier notes`, `brigadier keep "<line>"`, `brigadier search "…"` hold the user's notes, lasting decisions and past sessions.

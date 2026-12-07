@@ -24,7 +24,7 @@ mod retry;
 mod rules;
 
 pub(crate) use hold::{ask, due, held, real, refuses, set_ran, stopped, stops, unbriefed};
-pub(crate) use jobs::{picked, said};
+pub(crate) use jobs::{mockup_job, picked, said};
 pub(crate) use pick::{next, resolve};
 pub(crate) use place::{account_for, room};
 pub(crate) use receipt::{label as account_label, receipt};

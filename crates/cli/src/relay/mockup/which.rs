@@ -102,8 +102,10 @@ pub(super) fn note(
     value: &dyn Fn(&str) -> Option<String>,
 ) -> Result<Value, String> {
     let wid = one(data, me, value("--of"), true)?;
-    let r =
-        tab::send(data, &wid, &json!({"all": note, "keep": true})).map_err(|e| e.to_string())?;
+    // The user's own latest words go with the lead's, verbatim, and any references they gave.
+    let refs = super::refs(data, me, value("--ref"))?;
+    let notes = json!({"all": note, "keep": true, "theirs": super::said(data, me), "refs": refs});
+    let r = tab::send(data, &wid, &notes).map_err(|e| e.to_string())?;
     if r["ok"] != true {
         let why = r["message"].as_str().unwrap_or("The note wasn't sent.");
         return Err(match r["error"] == "ended" {

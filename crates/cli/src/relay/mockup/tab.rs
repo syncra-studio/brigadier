@@ -5,7 +5,7 @@
 
 use super::{LETTERS, WRITING, save, settle_cards, state};
 use crate::{owner, workers};
-use brigadier_core::mockup::{Mockup, Pick, Status};
+use brigadier_core::mockup::{Mockup, Pick, Status, Step};
 use brigadier_core::{self as core};
 use serde_json::{Value, json};
 use std::io;
@@ -164,7 +164,7 @@ pub(super) fn message(
 }
 
 /// The variant a typed note is for, when the tab had that one alone in view.
-fn only(notes: &Value) -> Option<&str> {
+pub(super) fn only(notes: &Value) -> Option<&str> {
     notes["only"].as_str().filter(|l| LETTERS.contains(l))
 }
 
@@ -246,7 +246,16 @@ pub(super) fn send_held(data: &Path, wid: &str, notes: &Value) -> io::Result<Val
     let drawing = ((draw.is_some() || super::working(data, wid)) && !was.all_in())
         || !was.rounds[last - 1].variants.iter().any(|v| v.drawn());
     let next = if drawing { last } else { last + 1 };
+    // A note on the whole of a direction round, none on one variant: none of them fit.
+    let none_fit = was.rounds[last - 1].step == Some(Step::Direction)
+        && pins.is_empty()
+        && !all.is_empty()
+        && only.is_none()
+        && from.is_none()
+        && draw.is_none()
+        && !drawing;
     let ask = match from {
+        _ if none_fit => super::flow::none_fit(&was.rounds[last - 1], next),
         Some(l) => format!(
             "New directions from {l}: drop the other variants and draw round {next} as new takes on {l}, each variant its own idea of where {l} could go next, reported with --round {next}."
         ),
@@ -268,12 +277,19 @@ pub(super) fn send_held(data: &Path, wid: &str, notes: &Value) -> io::Result<Val
             )
         }
     };
+    // The user's own words and references the lead passed with it, verbatim.
+    let list =
+        |k: &str| serde_json::from_value::<Vec<String>>(notes[k].clone()).unwrap_or_default();
+    let (theirs, refs) = (list("theirs"), list("refs"));
     let text = [head, Some(ask)]
         .into_iter()
         .flatten()
         .collect::<Vec<_>>()
-        .join("\n\n");
+        .join("\n\n")
+        + &super::theirs(&theirs, &refs);
     let mut m = was.clone();
+    m.refs
+        .extend(refs.into_iter().filter(|r| !was.refs.contains(r)));
     let on = &mut m.rounds[round - 1];
     on.sent.extend(pins.iter().cloned());
     on.all = [on.all.as_str(), all]
@@ -288,7 +304,7 @@ pub(super) fn send_held(data: &Path, wid: &str, notes: &Value) -> io::Result<Val
             letter: l.into(),
         });
         let by_notes = from.is_none();
-        let mut new = m.round(next, from);
+        let mut new = super::flow::next(&was, next, from);
         if by_notes {
             let gone = |l: &str| was.rounds[last - 1].variant(l).is_some_and(|v| v.dismissed);
             (new.variants.iter_mut()).for_each(|v| v.dismissed = gone(&v.letter));
@@ -382,6 +398,9 @@ pub(super) fn pick_held(data: &Path, wid: &str, letter: &str, notes: &Value) -> 
     let Some((round, name)) = found else {
         return no("missing", &format!("There's no variant {letter} to use."));
     };
+    if m.rounds[round - 1].step == Some(Step::Direction) {
+        return super::flow::flow(data, wid, m, round, letter, &name, notes);
+    }
     let mut link = workers::link(data, wid).ok_or_else(none)?;
     let dir = core::session_dir(data, wid);
     let branch = core::worktrees::branch(&dir)?;
@@ -399,9 +418,7 @@ pub(super) fn pick_held(data: &Path, wid: &str, letter: &str, notes: &Value) -> 
     let with =
         message(&m, on, &pins, &all, only(notes)).map_or(String::new(), |t| format!("\n\n{t}"));
     let picked = format!("The user picked {letter} ({name}) from round {round} of the mockup");
-    let keep = format!(
-        "{letter}'s fixture code into the app's real screen as it is, without redrawing it"
-    );
+    let keep = super::flow::keep(&m, letter);
     let (to, text) = if super::stopped(data, wid) {
         let title = &m.title;
         let from = branch
