@@ -234,7 +234,6 @@ export const DEVICE_WORDS = {
   trims: [
     { name: "Running low", level: "running-low" },
     { name: "Running critical", level: "running-critical" },
-    { name: "Hidden", level: "hidden" },
   ],
   contrast: "Increase contrast",
   textSize: "Text size",
