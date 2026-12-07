@@ -47,9 +47,12 @@ pub(super) fn elements(
         0
     };
     let (width, height) = (size.0.min(size.1), size.0.max(size.1));
+    // Unturned, a prompt's frames are the framebuffer's, so its size is too: the helper then
+    // takes them as they are, and unturns only a landscape app's (hid.swift `ratio`).
     let size = match turn {
         1 | 3 => (height, width),
         2 => (width, height),
+        _ if app.trim().is_empty() && !d.android() => (width, height),
         _ => size,
     };
     let mut offscreen = 0;

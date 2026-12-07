@@ -126,9 +126,25 @@ final class HID {
   }
 
   /// One finger along `points` (screen points) over `ms`: a single point is a tap.
-  func touch(_ points: [[Double]], ms: Double, edge: String? = nil, screen: (width: Double, height: Double, scale: Double)) throws {
+  /// A point of the screen as the agent read it, `shown` its size in points, as 0–1 of the panel. An app laid out in
+  /// landscape reads landscape frames on a portrait panel: they're unturned by the device's quarter turns left
+  /// (Frames.turns), as the view's `unturn` does; a turn made outside Brigadier is taken as one.
+  static func ratio(_ p: [Double], shown: [Double]?, udid: String, screen: (width: Double, height: Double, scale: Double)) -> [String: Any] {
+    let (w, h) = (screen.width / screen.scale, screen.height / screen.scale)
+    guard let shown, shown.count == 2, shown[0] > 0, shown[1] > 0, (shown[0] > shown[1]) != (w > h) else {
+      return ["x": p[0] / w, "y": p[1] / h]
+    }
+    Frames.lock.lock()
+    let turns = Frames.turns[udid] ?? 0
+    Frames.lock.unlock()
+    let (u, v) = (p[0] / shown[0], p[1] / shown[1])
+    let (x, y) = turns % 4 == 3 ? (v, 1 - u) : (1 - v, u)
+    return ["x": x, "y": y]
+  }
+
+  func touch(_ points: [[Double]], ms: Double, edge: String? = nil, shown: [Double]? = nil, udid: String = "", screen: (width: Double, height: Double, scale: Double)) throws {
     func event(_ p: [Double], _ type: UInt64) throws {
-      let ratio = ["x": p[0] * screen.scale / screen.width, "y": p[1] * screen.scale / screen.height]
+      let ratio = HID.ratio(p, shown: shown, udid: udid, screen: screen)
       try send("IndigoDigitizerEvent", ["pointOne": ratio, "eventType": type, "edge": HID.edge(edge), "target": UInt64(0)])
     }
     let path = points.count == 1 ? [points[0], points[0]] : points
@@ -201,17 +217,44 @@ final class HID {
 
   /// Two fingers along `a` and `b` (screen points) over `ms`: one digitizer event carries both, as idb's
   /// DTUHIDModels.swift and SimulatorDigitizerHIDTransport.swift send them.
-  func fingers(_ a: [[Double]], _ b: [[Double]], ms: Double, screen: (width: Double, height: Double, scale: Double)) throws {
+  /// The owner's input, marked on the stdin thread as it's read (main.swift), stops this at its next step: both
+  /// fingers lift there, and the owner's input waiting on the device's queue goes next.
+  func fingers(_ a: [[Double]], _ b: [[Double]], ms: Double, shown: [Double]?, udid: String, screen: (width: Double, height: Double, scale: Double)) throws {
     let n = min(a.count, b.count)
     guard n >= 2 else { throw Failure(words: "Not sent: each finger needs a path.") }
-    let at = { (p: [Double]) -> [String: Any] in ["x": p[0] * screen.scale / screen.width, "y": p[1] * screen.scale / screen.height] }
+    let at = { (p: [Double]) in HID.ratio(p, shown: shown, udid: udid, screen: screen) }
+    let event = { (i: Int, type: UInt64) in
+      try self.send("IndigoDigitizerEvent", ["pointOne": at(a[i]), "pointTwo": at(b[i]), "eventType": type, "edge": UInt64(0), "target": UInt64(0)])
+    }
     let gap = max(ms, 16) / 1000 / Double(n - 1)
+    _ = Owner.pressed(udid)
     for i in 0..<n {
       if i > 0 { Thread.sleep(forTimeInterval: gap) }
-      let type: UInt64 = i == 0 ? 0 : i == n - 1 ? 2 : 1
-      try send("IndigoDigitizerEvent", ["pointOne": at(a[i]), "pointTwo": at(b[i]), "eventType": type, "edge": UInt64(0), "target": UInt64(0)])
+      if i > 0, Owner.pressed(udid) {
+        try event(i - 1, 2)
+        flush()
+        throw Failure(words: "Stopped: the owner took this device over. Wait for them to press Continue, then snapshot again.")
+      }
+      try event(i, i == 0 ? 0 : i == n - 1 ? 2 : 1)
     }
     flush()
+  }
+
+  /// Devices the owner pressed, keyed, pressed or held a button on since a gesture began.
+  enum Owner {
+    private static var marked = Set<String>()
+    private static let lock = NSLock()
+    static func mark(_ udid: String) {
+      lock.lock()
+      marked.insert(udid)
+      lock.unlock()
+    }
+    /// Whether the owner pressed since this was last asked; asking clears it.
+    static func pressed(_ udid: String) -> Bool {
+      lock.lock()
+      defer { lock.unlock() }
+      return marked.remove(udid) != nil
+    }
   }
 
   /// Whether the owner's two fingers are down now.

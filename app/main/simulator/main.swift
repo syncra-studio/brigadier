@@ -103,7 +103,9 @@ func handle(_ req: [String: Any]) throws -> [String: Any] {
     guard let paths = req["paths"] as? [[[Double]]], paths.count == 2, paths.joined().allSatisfy({ $0.count == 2 }) else {
       throw Failure(words: "Not sent: two paths, one a finger.")
     }
-    try HID.connection(device).fingers(paths[0], paths[1], ms: req["ms"] as? Double ?? 400, screen: Sim.screen(device))
+    let udid = (device.value(forKey: "UDID") as? NSUUID)?.uuidString ?? ""
+    try HID.connection(device).fingers(paths[0], paths[1], ms: req["ms"] as? Double ?? 400, shown: req["screen"] as? [Double], udid: udid,
+      screen: Sim.screen(device))
     return [:]
   case "touches":
     try HID.connection(device).touches(req["points"] as? [[String: Any]] ?? [])
@@ -131,7 +133,9 @@ func handle(_ req: [String: Any]) throws -> [String: Any] {
     guard let points = req["points"] as? [[Double]], !points.isEmpty, points.allSatisfy({ $0.count == 2 }) else {
       throw Failure(words: "No points to touch.")
     }
-    try HID.connection(device).touch(points, ms: req["ms"] as? Double ?? 60, edge: req["edge"] as? String, screen: Sim.screen(device))
+    let udid = (device.value(forKey: "UDID") as? NSUUID)?.uuidString ?? ""
+    try HID.connection(device).touch(points, ms: req["ms"] as? Double ?? 60, edge: req["edge"] as? String, shown: req["screen"] as? [Double], udid: udid,
+      screen: Sim.screen(device))
     return [:]
   case "keys":
     // Not waited on: the agent's settle counts the frames they cause (screen.swift Pulse).
@@ -215,6 +219,10 @@ Thread.detachNewThread {
     if op == "settle" {
       Pulse.settle(req, id)
       continue
+    }
+    // The owner's live input (live.rs), before it queues: an agent's gesture on the queue stops for it.
+    if ["press", "touches", "key"].contains(op) || (op == "button" && req["phase"] is String) {
+      HID.Owner.mark(req["udid"] as? String ?? "")
     }
     let key = (op == "elements" ? "ax." : "") + (req["udid"] as? String ?? "")
     (op == "quiet" ? DispatchQueue.global(qos: .userInteractive) : queue(key)).async {
