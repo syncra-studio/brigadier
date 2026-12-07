@@ -51,7 +51,7 @@ pub(super) fn stop_rest(r: &mut Round) {
 
 /// A direction of round `round` the user already went on from: its flow round is the one to use.
 pub(super) fn went_on(m: &Mockup, round: usize) -> Option<Value> {
-    let f = (m.rounds.iter()).find(|r| {
+    let f = (m.rounds.iter().rev()).find(|r| {
         r.step == Some(Step::Flow) && r.from.as_ref().is_some_and(|f| f.round == round)
     })?;
     let message = format!(
@@ -61,13 +61,29 @@ pub(super) fn went_on(m: &Mockup, round: usize) -> Option<Value> {
     Some(json!({"ok": false, "error": "advanced", "message": message}))
 }
 
+/// The newest flow drawn from direction `letter` of round `round`, its round, letter and name: the
+/// chat's `--use B` with no round, after going with B, means that flow.
+pub(super) fn flow_of(m: &Mockup, round: usize, letter: &str) -> Option<(usize, String, String)> {
+    let f = (m.rounds.iter().rev()).find(|r| {
+        r.step == Some(Step::Flow)
+            && (r.from.as_ref()).is_some_and(|f| f.round == round && f.letter == letter)
+    })?;
+    let v = f.variants.iter().find(|v| v.drawn() && !v.dismissed)?;
+    Some((f.n, v.letter.clone(), v.name.clone()))
+}
+
 /// Round `next`'s slots after `was`'s newest: new takes on one direction are directions again;
-/// else it stays at its step, a flow round as many slots as the flow had.
+/// else it stays at its step, a flow round as many slots as the flow had, and the direction it
+/// went with, so its redraw takes Use as it did.
 pub(super) fn next(was: &Mockup, next: usize, from: Option<record::From>) -> Round {
     let last = &was.rounds[was.rounds.len() - 1];
     let step = match from {
         Some(_) if was.kind == Kind::Direction => Some(Step::Direction),
         _ => last.step,
+    };
+    let from = match step {
+        Some(Step::Flow) => from.or_else(|| last.from.clone()),
+        _ => from,
     };
     let count = match step {
         Some(Step::Flow) => last.variants.len(),
@@ -112,8 +128,17 @@ pub(super) fn flow(
     }
     let link = workers::link(data, wid).ok_or_else(none)?;
     let next = m.rounds.len() + 1;
+    // The round's directions still drawing stop, as a rejection stops them.
+    let unfinished = m.rounds[round - 1]
+        .variants
+        .iter()
+        .any(|v| !v.drawn() && !v.dismissed);
+    let stop = match unfinished {
+        true => format!(" Stop drawing the rest of round {round}."),
+        false => String::new(),
+    };
     let text = format!(
-        "The user goes with direction {letter} ({name}) from round {round}. Draw round {next}: the rest of the flow in that direction, every step of it with the app's real words, steps and rules and fake data, as one page showing the steps in order (each at the device's size for a native app), and report it with `brigadier mockup --round {next} --variant A --name \"<its name>\" --why \"<one line>\" --file <its path>`. Nothing is wired in yet: the user picks it with Use once it's in.{with}"
+        "The user goes with direction {letter} ({name}) from round {round}.{stop} Draw round {next}: the rest of the flow in that direction, every step of it with the app's real words, steps and rules and fake data, as one page showing the steps in order (each at the device's size for a native app), and report it with `brigadier mockup --round {next} --variant A --name \"<its name>\" --why \"<one line>\" --file <its path>`. Nothing is wired in yet: the user picks it with Use once it's in.{with}"
     );
     let rounds = m.rounds.len();
     let mut new = m.slots(
@@ -127,6 +152,7 @@ pub(super) fn flow(
     );
     new.variants[0].name = format!("{name} · flow");
     let was = m.clone();
+    stop_rest(&mut m.rounds[round - 1]);
     m.rounds.push(new);
     (m.draft, m.doing) = (None, None);
     save(data, &mut m)?;

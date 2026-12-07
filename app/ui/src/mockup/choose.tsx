@@ -35,9 +35,10 @@ export function Steps({ mockup }: { mockup: Mockup }) {
 }
 
 /** A variant's buttons, under its card and under it open large: Go with this, More like this, New style and New colours for
- *  a direction; Use and More like this for the app's own look. More like waits for the round to be all in. */
-export function VariantActions({ letter, direction, sending, allIn, onUse, onAsk }: { letter: string; direction: boolean; sending: boolean; allIn: boolean; onUse: () => void; onAsk: (how?: How) => void }) {
-  const more = (
+ *  a direction; Use and More like this for the app's own look. More like waits for the round to be all in; with no worker to
+ *  redraw, Use alone. */
+export function VariantActions({ letter, direction, sending, redraw, allIn, onUse, onAsk }: { letter: string; direction: boolean; sending: boolean; redraw: boolean; allIn: boolean; onUse: () => void; onAsk: (how?: How) => void }) {
+  const more = redraw && (
     <Button size="xs" variant="soft" disabled={sending || !allIn} onClick={() => onAsk()}>
       <ArrowRotateCw />
       More like this

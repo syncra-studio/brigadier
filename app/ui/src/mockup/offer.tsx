@@ -2,12 +2,12 @@
 // keep its look; New direction, explore a new look), how many by − 3 +, the user's words, and a link or a screenshot
 // they like in the drop zone under them. Start sends [kind, count, words]; Just build it, Skip's words; Reuse, the other
 // session's mockup.
-import { type KeyboardEvent, useRef, useState } from "react";
+import { type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from "react";
 
 import { cx } from "../components/cx";
 import { ErrorLine } from "../components/error-line";
 import { TooltipIconButton } from "../components/icon-button";
-import { ActionCard, ActionCardQuestion, actionButton, cardKey, DismissButton } from "../components/composer/decision-parts";
+import { ActionCard, ActionCardQuestion, actionButton, cardKey, DismissButton, forgetCards } from "../components/composer/decision-parts";
 import { type Draft, isEmpty } from "../components/composer/draft";
 import { type ComposerFieldHandle, ComposerField } from "../components/composer/field";
 import { Link, Minus, Plus, X } from "../icons";
@@ -22,6 +22,13 @@ const KIND_LOOK: Record<string, { line: string; tiles: string[] }> = {
   "New direction": { line: "Explore a new look", tiles: ["bg-tile-sunflower", "bg-tile-ink", "bg-tile-mint"] },
 };
 
+/** Where the user is on an offer, kept by session and card id outside it, as a question card's is: Escape or a refused
+ *  answer unmounts it, and coming back finds it as it was. Dropped once answered, or by `forgetOffers`. */
+type Kept = { kind: string; count: number; typed: Draft["parts"]; links: string[]; link: string };
+const keptOffers = new Map<string, Kept>();
+/** Drops the session's kept offers no longer waiting. */
+export const forgetOffers = (session: string, keep: ReadonlySet<string>) => forgetCards(keptOffers, session, keep);
+
 /** A web address the user gave as a reference. */
 const isLink = (text: string) => /^https?:\/\/\S+$|^[\w-]+(\.[\w-]+)+\/\S*$/i.test(text.trim());
 
@@ -35,6 +42,7 @@ export function MockupOffer({
   onDismiss,
   error: refused = null,
   dismiss,
+  footer,
 }: {
   question: PendingQuestion & { offer: NonNullable<PendingQuestion["offer"]> };
   session: string;
@@ -45,18 +53,26 @@ export function MockupOffer({
   onDismiss: () => void;
   error?: string | null;
   dismiss?: () => void;
+  /** Under it: the rail's other decisions, a step away. */
+  footer?: ReactNode;
 }) {
   const { offer } = question;
   const kinds = offer.kinds;
-  const [kind, setKind] = useState(kinds.at(-1) ?? "");
-  const [count, setCount] = useState(3);
-  const [typed, setTyped] = useState<Draft["parts"]>([]);
-  const [links, setLinks] = useState<string[]>([]);
-  const [link, setLink] = useState("");
+  const key = cardKey(session, question.id);
+  const [kept] = useState(() => keptOffers.get(key));
+  const [kind, setKind] = useState(kept?.kind ?? kinds.at(-1) ?? "");
+  const [count, setCount] = useState(kept?.count ?? 3);
+  const [typed, setTyped] = useState<Draft["parts"]>(kept?.typed ?? []);
+  const [links, setLinks] = useState<string[]>(kept?.links ?? []);
+  const [link, setLink] = useState(kept?.link ?? "");
+  const answered = useRef(false);
+  useEffect(() => {
+    if (!answered.current) keptOffers.set(key, { kind, count, typed, links, link });
+  }, [key, kind, count, typed, links, link]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const field = useRef<ComposerFieldHandle>(null);
-  const draftKey = `${cardKey(session, question.id)}\n2`;
+  const draftKey = `${key}\n2`;
   const files = useComposerFiles({ owner: session, draft: draftKey, run, field, backend, images, main: false });
   const min = Math.min(...offer.counts);
   const max = Math.max(...offer.counts);
@@ -67,11 +83,17 @@ export function MockupOffer({
     setBusy(true);
     setError(null);
     void onAnswer(answers)
-      .then(() => dropTiles(draftKey))
+      .then(() => {
+        answered.current = true;
+        keptOffers.delete(key);
+        dropTiles(draftKey);
+      })
       .catch((cause: unknown) => setError(cause instanceof Error ? cause.message : String(cause)))
       .finally(() => setBusy(false));
   };
+  // Enter in the field too: not while a file still uploads, which Rust can't take yet.
   const start = () => {
+    if (waits !== undefined) return;
     const kept = [...links, ...(isLink(link) ? [link.trim()] : [])];
     const parts: Draft["parts"] = kept.length ? [...typed, `${typed.length ? "\n" : ""}Like: ${kept.join(", ")}`] : typed;
     const words: Draft = { parts, attachmentIds: files.tiles() };
@@ -133,7 +155,7 @@ export function MockupOffer({
             size="card"
             label="Your words"
             placeholder="In your words: what should it feel like?"
-            initial={{ parts: [], attachmentIds: [] }}
+            initial={{ parts: kept?.typed ?? [], attachmentIds: [] }}
             attachments={files.attachments}
             onAttach={files.attach}
             onOpen={(chip, id) => openChip(session, chip, id)}
@@ -188,6 +210,7 @@ export function MockupOffer({
           Start the mockup
         </button>
       </div>
+      {footer}
     </ActionCard>
   );
 }

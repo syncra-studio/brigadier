@@ -10,6 +10,14 @@ pub(super) fn how(notes: &Value) -> Option<&str> {
     (notes["how"].as_str()).filter(|h| ["style", "colours", "surprise", "none"].contains(h))
 }
 
+/// The round the notes are on, 1-based: the one the tab showed, else the newest.
+pub(super) fn on_round(m: &Mockup, notes: &Value) -> usize {
+    let rounds = m.rounds.len().max(1);
+    notes["round"]
+        .as_u64()
+        .map_or(rounds, |r| (r as usize).clamp(1, rounds))
+}
+
 /// Why the tab's ask can't go: New style or New colours names no variant, or None of these is on
 /// round `round`, no longer the newest `last` (a stale tab's stops nothing).
 pub(super) fn refused(
