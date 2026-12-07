@@ -4,7 +4,7 @@
 import { askText } from "../ask";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { Pressable, Text, View } from "react-native";
-import { type Agent as AgentRow, AT_LIMIT, OVERVIEW_ROWS, type SwitchAgent, standing, stateOf, SWITCH_ASKS, tightest, versionText } from "../../../app/shared/accounts";
+import { type Agent as AgentRow, AT_LIMIT, inUseOf, OVERVIEW_ROWS, type SwitchAgent, standing, stateOf, SWITCH_ASKS, tightest, versionText } from "../../../app/shared/accounts";
 import { store } from "../../../app/shared/store";
 import { Reload } from "../../../app/ui/src/icons/review";
 import { DialogButton } from "../Button";
@@ -139,7 +139,7 @@ export function Providers({ go }: { go: Go }) {
         {setUp.map((agent) => {
           const mine = accounts.find((each) => each.name === agent.name);
           const { tone, line } = standing(agent, mine);
-          const inUse = mine?.accounts?.list.find((each) => each.id === mine.accounts?.use);
+          const inUse = inUseOf(mine);
           const limit = inUse?.check.signed_in ? tightest(inUse.check.usage ?? []) : null;
           // One row an agent: its mark, its name, how it stands, its usage; on or off is on its own page [D87].
           return (

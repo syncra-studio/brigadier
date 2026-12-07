@@ -95,14 +95,46 @@ export type Limit = { name: string; used: number; resets: number | null; at?: nu
 /** How long ago an old limit was read ("read 25m ago"); null for one read in the last 10 minutes. */
 export const readAgo = (limit: Limit, now: number) => (limit.at !== undefined && now - limit.at > 10 * 60_000 ? `read ${countdown(now + (now - limit.at), now)} ago` : null);
 
-/** An agent with its accounts; `accounts` is null for one that keeps one login. `use`: the account new sessions start on. */
+/**
+ * An agent with its accounts; `accounts` is null for one that keeps one login. `use`: the account picked with Use, the
+ * user's own; `now`: the one new work starts on, the pick while it has room, else the one with room Rust puts work on.
+ */
 export type SwitchAgent = {
   name: string;
   label: string;
   installed: boolean;
   /** `note`: what Rust's last settle of a sign-in said, for 10 min (an account already added) [D221]. */
-  accounts: { vendor: string; use: string; list: Account[]; note?: string | null } | null;
+  accounts: { vendor: string; use: string; now?: string; list: Account[]; note?: string | null } | null;
 };
+
+/** The account new work starts on, the one every screen names as in use; an older Mac's word, its pick. */
+export const nowOn = (agent: SwitchAgent | undefined) => agent?.accounts?.now ?? agent?.accounts?.use;
+
+/** The account in use, as `nowOn` names it. */
+export const inUseOf = (agent: SwitchAgent | undefined) => agent?.accounts?.list.find((each) => each.id === nowOn(agent));
+
+/** One agent in Usage: its account in use's tightest limit, or none while it needs signing in. */
+export type UsageEntry = { name: string; label: string; mark: string | null; limit: Limit | null };
+
+/**
+ * Usage's rows, both apps' [D41]: the agents on and set up that report usage or need signing in, each by the account in
+ * use (`nowOn`), those needing the user first, then the most used.
+ */
+export function usageEntries(accounts: readonly SwitchAgent[], agents: readonly Agent[]): UsageEntry[] {
+  const entries = accounts.flatMap((each): UsageEntry[] => {
+    const agent = agents.find((card) => card.name === each.name);
+    if (!each.installed || agent?.enabled === false) return [];
+    const base = { name: each.name, label: each.label, mark: agent?.mark ?? null };
+    const inUse = inUseOf(each);
+    if (inUse?.check.signed_in === false || stateOf(agent) === "signIn") return [{ ...base, limit: null }];
+    const limit = inUse?.check.signed_in ? tightest(inUse.check.usage ?? []) : null;
+    return limit ? [{ ...base, limit }] : [];
+  });
+  return entries.sort((a, b) => (b.limit?.used ?? Infinity) - (a.limit?.used ?? Infinity));
+}
+
+/** The words for a pick that's full: new work goes to `to` until it has room. */
+export const PICK_FULL = { badge: "Picked", title: (to: string) => `Your pick. It's full, so new work starts on ${to} until it has room.` };
 
 export type State = "checking" | "running" | "error" | "install" | "signIn" | "noModel" | "ready";
 

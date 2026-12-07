@@ -201,6 +201,25 @@ pub(super) fn place(
     Ok((id, json!({"label": label, "quota": quota})))
 }
 
+/// The account new work on `a` starts on now, the one every screen names as in use: `base`, the
+/// Use pick or the login it fell back to, while it has room for `model` by `place`'s rule; else
+/// the one `place` picks, nothing reserved; none with room, `base`, where the work waits. The pick
+/// stays the user's own: a switch never moves it (proposed). `ask` as `place`'s.
+pub(crate) fn starts_on(
+    data: &Path,
+    a: &dyn adapters::Adapter,
+    model: &str,
+    base: &str,
+    cwd: &str,
+    ask: bool,
+) -> String {
+    let v = accounts::load(data);
+    if a.accounts().is_none() || room(data, &v, a.name(), base, model, 0).is_ok() {
+        return base.into();
+    }
+    place(data, a, model, base, cwd, "", base, ask).map_or(base.into(), |(id, _)| id)
+}
+
 /// Whether `name`'s account `id` has room for `model` by `place`'s rule, `n` reservations counted
 /// on it: its quota and rank, or out of room the soonest its limit mark or a full window frees.
 pub(crate) fn room(

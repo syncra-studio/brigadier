@@ -189,6 +189,7 @@ fn ready(data: &Path, args: &[String], warmed: bool) -> io::Result<Result<(Spec,
                     json!({"ok": false, "error": "sign_in", "message": why}),
                 ));
             }
+            told = told.or_else(|| accounts::start::moved(data, &spec, c.as_ref(), "chat"));
             spec
         };
         models::check_start(data, &spec, project.as_ref(), account)?;

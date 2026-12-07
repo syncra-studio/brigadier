@@ -2,6 +2,7 @@ import { DragDropProvider } from "@dnd-kit/react";
 import { isSortable, useSortable } from "@dnd-kit/react/sortable";
 import { useState } from "react";
 
+import { maskEmails } from "../../../shared/accounts";
 import { Button } from "../components/button";
 import { cx } from "../components/cx";
 import { TooltipIconButton } from "../components/icon-button";
@@ -152,7 +153,7 @@ function OrderPlace({
           )}
         />
       </span>
-      {state?.text && <span className="shrink-0 text-xs text-muted-foreground">{state.text}</span>}
+      {state?.text && <span className="shrink-0 text-xs text-muted-foreground">{maskEmails(state.text)}</span>}
       <TooltipIconButton tooltip="Remove" aria-label={`Remove ${name}`} onClick={onRemove} className="shrink-0 text-muted-foreground">
         <X />
       </TooltipIconButton>

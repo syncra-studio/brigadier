@@ -12,7 +12,7 @@ import type { Agent } from "../onboarding/api";
 import { type Account, type SwitchAgent, addAccount, closeSignIn, linkAccount, loadAccounts, readAccounts, renameAccount, signIn, signInRun, startOn } from "./api";
 import { ROW_LINE, ROW_TITLE, SetupLine, hasEmail, maskEmails, planName, useFailed } from "./parts";
 import { LimitLine, TightestUsage, tightest } from "./usage";
-import { OWN_LOGIN, PROFILE_UNAVAILABLE } from "../../../shared/accounts";
+import { accountName, inUseOf, nowOn, OWN_LOGIN, PICK_FULL, PROFILE_UNAVAILABLE } from "../../../shared/accounts";
 
 /** How often the accounts are checked again while a sign-in runs. */
 const RECHECK_MS = 2000;
@@ -136,6 +136,7 @@ export function AccountRows({
     list ?? (agent.logins?.length ? agent.logins.map((login) => own(login, true)) : [own("", agent.signed_in, agent.how ?? undefined)])
   ).filter((each) => (each.id !== "" || each.check.signed_in === true) && !(((signing?.fresh && each.id === signing.id) || each.id === leaving) && each.check.signed_in !== true));
   const anySignedIn = rows.some((each) => each.check.signed_in === true);
+  const nowIn = inUseOf(accounts);
   const addLabel = anySignedIn ? `Add another ${agent.label} account` : `Add ${/^[aeiou]/i.test(agent.label) ? "an" : "a"} ${agent.label} account`;
   return (
     <>
@@ -152,7 +153,8 @@ export function AccountRows({
             label={agent.label}
             online={online}
             busy={signing !== null || starting}
-            inUse={each.id === (accounts?.accounts?.use ?? "")}
+            inUse={each.id === (nowOn(accounts) ?? "")}
+            full={each.id === (accounts?.accounts?.use ?? "") && each.id !== nowOn(accounts) ? PICK_FULL.title(nowIn ? accountName(nowIn) : OWN_LOGIN) : undefined}
             error={failed[each.id]}
             revealed={revealed.has(each.id)}
             onReveal={() =>
@@ -236,6 +238,7 @@ function AccountRow({
   online,
   busy,
   inUse,
+  full,
   error,
   revealed,
   onReveal,
@@ -253,6 +256,8 @@ function AccountRow({
   online: boolean;
   busy: boolean;
   inUse: boolean;
+  /** The pick, full: why new work starts on another. */
+  full?: string;
   error: string | undefined;
   revealed: boolean;
   onReveal: () => void;
@@ -382,8 +387,12 @@ function AccountRow({
               Sign in
             </Button>
           ) : inUse && signedIn && c.kept_apart !== false ? (
-            <Badge variant="success" title="New chats start on this account" className="shrink-0">
+            <Badge variant="success" title="New work starts on this account" className="shrink-0">
               In use
+            </Badge>
+          ) : full && signedIn ? (
+            <Badge variant="outline" title={full} className="shrink-0">
+              {PICK_FULL.badge}
             </Badge>
           ) : (
             <Button variant="soft" size="sm" disabled={!online || !signedIn || c.kept_apart === false} title="Start new chats on this account" onClick={onUse}>

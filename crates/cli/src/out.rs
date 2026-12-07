@@ -65,7 +65,7 @@ pub(crate) fn read(data: &Path, id: &str, args: &[String]) -> io::Result<Value> 
 
 /// Every email in `text` half hidden, "gol•••••@•••••.com": the app's `maskEmails` rule
 /// (app/shared/accounts.ts), so an agent's thread never shows a full address [D135].
-fn mask_emails(text: &str) -> String {
+pub(crate) fn mask_emails(text: &str) -> String {
     const DOTS: &str = "•••••";
     let part = |c: char| !c.is_whitespace() && !"@;,()<>\"'".contains(c);
     let (mut out, mut rest) = (String::new(), text);
