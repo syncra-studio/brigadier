@@ -189,9 +189,13 @@ fn verb(
         true => devices()?,
         false => known()?,
     };
+    // Unnamed, the device is the one `me` holds, else the one booted: a device booted since the
+    // list was read would make that two, so only one held lets the list stand.
     let miss = match w.get("--device") {
         Some(n) => !listed.iter().any(|x| named(x, n) && x.booted),
-        None => !listed.iter().any(|x| x.booted),
+        None => {
+            !(listed.iter()).any(|x| x.booted && holder::holder(&x.udid).as_deref() == Some(me))
+        }
     };
     if miss && w.verb != "list" {
         listed = devices()?;
