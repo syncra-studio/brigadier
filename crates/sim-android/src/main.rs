@@ -57,11 +57,13 @@ type Client = EmulatorControllerClient<InterceptedService<Channel, Auth>>;
 /// A `touch` on a screen turned from the panel's frame: the daemon sends it by adb instead (droid.rs).
 pub(crate) const TURNED: &str = "turned";
 
-/// One emulator: its client, its screen in pixels in its natural frame (a foldable's changes with its
-/// posture: device.rs reads it again), and the turns Rotate made.
+/// One emulator: its client, its panel in pixels in its natural frame (the agent's touches are in it),
+/// the part of it the pictures show (a foldable's folded is less: device.rs reads it again; the
+/// owner's presses are on it), and the turns Rotate made.
 struct Emu {
     client: Client,
     size: Mutex<(f64, f64)>,
+    view: Mutex<(f64, f64)>,
     turns: Mutex<u32>,
     input: Mutex<Option<tokio::sync::mpsc::UnboundedSender<pb::InputEvent>>>,
 }
@@ -132,6 +134,7 @@ async fn emu(req: &Value) -> Result<Arc<Emu>, String> {
     let e = Arc::new(Emu {
         client,
         size: Mutex::new(size),
+        view: Mutex::new(size),
         turns: Mutex::new(0),
         input: Mutex::new(None),
     });
@@ -146,7 +149,7 @@ async fn emu(req: &Value) -> Result<Arc<Emu>, String> {
 async fn stream(e: &Emu, raw: bool, shown: u32) -> Result<tonic::Streaming<pb::Image>, String> {
     // A square box: the emulator fits the screen in it, so turned it's as sharp as upright. Half the
     // screen at most, and no more than the views show (D127).
-    let size = *lock(&e.size);
+    let size = *lock(&e.view);
     let half = (size.0.max(size.1) / 2.0) as u32;
     let side = if shown > 0 { shown.min(half) } else { half };
     let format = [ImgFormat::Png, ImgFormat::Rgb888][usize::from(raw)];
@@ -282,11 +285,11 @@ async fn handle(req: &Value) -> Result<Value, String> {
             let id = req["watch"].as_str().ok_or("No watch id.")?.into();
             let side = req["side"].as_u64().unwrap_or(0) as u32;
             watch(id, e.clone(), side).await?;
-            let size = *lock(&e.size);
+            let size = *lock(&e.view);
             return Ok(json!({"w": size.0, "h": size.1}));
         }
         "press" => {
-            let size = *lock(&e.size);
+            let size = *lock(&e.view);
             let at = |k: &str, n: f64| (req[k].as_f64().unwrap_or(0.0).clamp(0.0, 1.0) * n) as i32;
             touch(
                 &e,

@@ -38,7 +38,7 @@ pub(crate) async fn op(e: &Emu, op: &str, req: &Value) -> Result<Value, String> 
         "fingers" => fingers(e, req).await,
         // The owner's two fingers (the view's Option-drag): 0–1 of the screen, on the live stream.
         "touches" => {
-            let size = *lock(&e.size);
+            let size = *lock(&e.view);
             let touches = (req["points"].as_array().into_iter().flatten())
                 .map(|p| {
                     let at = |k: &str, n: f64| p[k].as_f64().unwrap_or(0.0).clamp(0.0, 1.0) * n;
@@ -347,7 +347,7 @@ async fn lift(e: &Emu, a: (i32, i32), b: (i32, i32)) {
 /// another one once the screen settled (crates/cli/src/sim/act/fingers.rs).
 async fn picture(e: &Emu) -> Result<Value, String> {
     use std::hash::{Hash, Hasher};
-    let width = (lock(&e.size).0 / 4.0) as u32;
+    let width = (lock(&e.view).0 / 4.0) as u32;
     let f = pb::ImageFormat {
         format: ImgFormat::Rgb888 as i32,
         width,
@@ -369,8 +369,8 @@ async fn picture(e: &Emu) -> Result<Value, String> {
     Ok(json!({"picture": format!("{:016x}", h.finish())}))
 }
 
-/// The screen's size in its natural frame, read from a picture of it now: a foldable's display is
-/// another size folded.
+/// The size the pictures show in the natural frame, read from one now: a foldable's folded is part of
+/// its panel. The agent's touches stay in the panel's pixels, as the guest's screen reads them.
 async fn resize(e: &Emu) -> Result<Value, String> {
     let f = pb::ImageFormat {
         format: ImgFormat::Rgb888 as i32,
@@ -388,7 +388,7 @@ async fn resize(e: &Emu) -> Result<Value, String> {
     let (w, h) = (f.width as f64, f.height as f64);
     let size = if turned { (h, w) } else { (w, h) };
     if size.0 > 0.0 && size.1 > 0.0 {
-        *lock(&e.size) = size;
+        *lock(&e.view) = size;
     }
     Ok(json!({"w": size.0, "h": size.1}))
 }
