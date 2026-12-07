@@ -87,6 +87,11 @@ fn start(data: &Path, avd: &str, gpu: &str) -> Result<String, BootError> {
     .stdin(Stdio::null())
     .stdout(log.try_clone().map_err(|e| e.to_string())?)
     .stderr(log);
+    // A Mac's host GPU gives Android only GLES 3.0, on which Chrome and every WebView abort seconds
+    // after a page opens; ANGLE in Android, over the host's Vulkan, gives 3.1 on the same GPU.
+    if cfg!(target_os = "macos") && gpu == "host" {
+        c.args(["-feature", "GuestAngle"]);
+    }
     // Its own group: a daemon restart leaves it running, as simctl's devices.
     #[cfg(unix)]
     std::os::unix::process::CommandExt::process_group(&mut c, 0);
