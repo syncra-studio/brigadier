@@ -7,8 +7,13 @@ use serde_json::{Value, json};
 /// `{"op": "sim_input", "watch", "press" | "key" | "button" | "paused" | "keyframe"}`; `paused: true` is Take over, from this connection's view.
 pub fn input(conn: u64, req: &Value) -> Value {
     let id = req["watch"].as_str().unwrap_or("");
-    let (udid, target, stream) = match lock(&WATCHES).get_or_insert_default().get(id) {
-        Some(w) if w.conn == conn => (w.udid.clone(), w.target.clone(), w.stream.clone()),
+    let (udid, target, stream, full) = match lock(&WATCHES).get_or_insert_default().get(id) {
+        Some(w) if w.conn == conn => (
+            w.udid.clone(),
+            w.target.clone(),
+            w.stream.clone(),
+            w.full.clone(),
+        ),
         _ => return json!({"ok": false, "error": "not_watching"}),
     };
     if let Some(paused) = req["paused"].as_bool() {
@@ -62,6 +67,7 @@ pub fn input(conn: u64, req: &Value) -> Value {
         .into_iter()
         .find(|(_, v)| v.is_object());
     let mut call = target;
+    call["full"] = full;
     if let Some((op, v)) = input {
         call["op"] = op.into();
         for k in ["phase", "x", "y", "edge", "name", "page", "usage", "hold"] {

@@ -9,6 +9,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+mod kept;
+pub(super) mod view;
+
 pub(super) fn exe(name: &str) -> String {
     if cfg!(windows) {
         format!("{name}.exe")
@@ -91,11 +94,25 @@ pub(super) fn running() -> Vec<(String, String)> {
     (list.lines())
         .filter_map(|l| l.strip_suffix("\tdevice"))
         .filter(|s| s.starts_with("emulator-"))
-        .filter_map(|s| {
-            let name = adb(&["-s", s, "emu", "avd", "name"], 10).ok()?;
-            Some((s.to_string(), name.lines().next()?.trim().to_string()))
-        })
+        .filter_map(|s| Some((s.to_string(), avd_name(s)?)))
         .collect()
+}
+
+/// The console requires a credential from the emulator's launch HOME. The guest knows its AVD too.
+pub(super) fn avd_name(serial: &str) -> Option<String> {
+    let name = |output: String| {
+        let name = output.lines().next()?.trim();
+        (!name.is_empty() && !name.starts_with("KO:")).then(|| name.to_string())
+    };
+    adb(&["-s", serial, "emu", "avd", "name"], 10)
+        .ok()
+        .and_then(name)
+        .filter(|name| name != "OK")
+        .or_else(|| {
+            shell(serial, &["getprop", "ro.boot.qemu.avd_name"], 10)
+                .ok()
+                .and_then(name)
+        })
 }
 
 pub(super) fn ini(text: &str, key: &str) -> Option<String> {
@@ -374,7 +391,7 @@ fn keycode(name: &str) -> Option<String> {
     Some(format!("KEYCODE_{k}"))
 }
 
-/// The helper's input requests (touch, keys, button), sent through `adb shell input`.
+/// The helper's input requests (touch, keys, button), sent through `input` on the kept shell.
 pub(super) fn input(serial: &str, req: &Value) -> Result<(), String> {
     let n = |v: &Value| format!("{}", v.as_f64().unwrap_or(0.0).round() as i64);
     let none =
@@ -387,10 +404,10 @@ pub(super) fn input(serial: &str, req: &Value) -> Result<(), String> {
             };
             let (x1, y1, x2, y2) = (n(&a[0]), n(&a[1]), n(&b[0]), n(&b[1]));
             match p.len() {
-                1 => shell(serial, &["input", "tap", &x1, &y1], 15)?,
+                1 => kept::run(serial, &["input", "tap", &x1, &y1], 15)?,
                 _ => {
                     let ms = n(&req["ms"]);
-                    shell(serial, &["input", "swipe", &x1, &y1, &x2, &y2, &ms], 30)?
+                    kept::run(serial, &["input", "swipe", &x1, &y1, &x2, &y2, &ms], 30)?
                 }
             };
         }
@@ -413,7 +430,7 @@ pub(super) fn input(serial: &str, req: &Value) -> Result<(), String> {
                 let part = format!("{s}{part}{pct}");
                 if !part.is_empty() {
                     let line = part.replace(' ', "%s");
-                    shell(
+                    kept::run(
                         serial,
                         &["input", "text", &line],
                         15 + line.len() as u64 / 10,
@@ -434,12 +451,12 @@ pub(super) fn input(serial: &str, req: &Value) -> Result<(), String> {
                 },
             ];
             a.extend(codes.iter().map(String::as_str));
-            shell(serial, &a, 15)?;
+            kept::run(serial, &a, 15)?;
         }
         _ => {
             let name = req["name"].as_str().unwrap_or("");
             let code = keycode(name).ok_or_else(|| none(name))?;
-            shell(serial, &["input", "keyevent", &code], 15)?;
+            kept::run(serial, &["input", "keyevent", &code], 15)?;
         }
     }
     Ok(())

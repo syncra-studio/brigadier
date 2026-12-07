@@ -234,12 +234,14 @@ export function DeviceView({ owner, id, place = "tab", active = true, onExpand }
       // An answer that lands after the view went stops its stream.
       if (gone) return reply.ok && ask({ op: "sim_watch", watch: reply.watch, stop: true });
       if (!reply.ok) {
+        if (reply.native) return switchToStream(String(reply.error));
         if (reply.error === "The device isn't booted.") list();
         return lost("video", String(reply.error));
       }
       mine = watch.current = reply.watch;
       if (sideNow.current !== asked && sideNow.current) ask({ op: "sim_input", watch: mine, side: sideNow.current });
       const nativeWatch = Boolean(native && reply.native);
+      if (reply.nativeError) console.warn("Native screen:", reply.nativeError);
       setNative(nativeWatch);
       firstFrame = nativeWatch
         ? window.setTimeout(() => switchToStream("The app got no screen in 5 s."), 5000)

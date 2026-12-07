@@ -6,6 +6,7 @@
 
 // Each platform's H.264 encoder, one `Encoder` interface and `wanted()`; PNG when it's off or refuses
 // (D27, D40, D60, D91).
+mod adb;
 mod device;
 #[cfg(target_os = "macos")]
 mod h264;
@@ -20,6 +21,7 @@ mod keys;
 mod quiet;
 #[cfg(target_os = "macos")]
 mod surface;
+mod wire;
 #[cfg(any(windows, target_os = "linux"))]
 mod yuv;
 #[allow(clippy::all)]
@@ -36,20 +38,22 @@ use pb::{
 use quiet::{quiet, settle};
 use serde_json::{Value, json};
 use std::collections::HashMap;
-use std::io::Write;
 use std::sync::{Arc, Mutex};
 use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::task::AbortHandle;
 use tonic::metadata::{Ascii, MetadataValue};
 use tonic::service::interceptor::InterceptedService;
 use tonic::transport::Channel;
+use wire::{line, reply};
 
 #[derive(Clone)]
-struct Auth(MetadataValue<Ascii>);
+struct Auth(Option<MetadataValue<Ascii>>);
 
 impl tonic::service::Interceptor for Auth {
     fn call(&mut self, mut req: tonic::Request<()>) -> Result<tonic::Request<()>, tonic::Status> {
-        req.metadata_mut().insert("authorization", self.0.clone());
+        if let Some(token) = &self.0 {
+            req.metadata_mut().insert("authorization", token.clone());
+        }
         Ok(req)
     }
 }
@@ -83,12 +87,6 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-fn line(v: &Value) {
-    let mut out = std::io::stdout().lock();
-    let _ = writeln!(out, "{v}");
-    let _ = out.flush();
-}
-
 fn words(s: tonic::Status) -> String {
     match s.code() {
         tonic::Code::Unavailable => {
@@ -109,8 +107,11 @@ async fn emu(req: &Value) -> Result<Arc<Emu>, String> {
     if let Some(e) = lock(&EMUS).get_or_insert_default().get(&key) {
         return Ok(e.clone());
     }
-    let auth =
-        MetadataValue::try_from(format!("Bearer {token}")).map_err(|_| "A bad gRPC token.")?;
+    // Empty for an emulator started with `-grpc` and no token (droid.rs `grpc`).
+    let auth = (!token.is_empty())
+        .then(|| MetadataValue::try_from(format!("Bearer {token}")))
+        .transpose()
+        .map_err(|_| "A bad gRPC token.")?;
     let channel = (Channel::from_shared(format!("http://{at}")).map_err(|e| e.to_string())?)
         // Room for a raw frame in flight (Expo's serve-emu uses 8 MiB windows).
         .initial_stream_window_size(8 << 20)
@@ -192,6 +193,7 @@ async fn watch(id: String, e: Arc<Emu>, shown: u32) -> Result<(), String> {
     let mut frames = stream(&e, format(raw), shown).await?;
     let key = Arc::new(tokio::sync::Notify::new());
     let (for_task, asked) = (id.clone(), key.clone());
+    let mut watches = lock(&WATCHES);
     let task = tokio::spawn(async move {
         let id = for_task;
         let mut enc: Option<h264::Encoder> = None;
@@ -256,14 +258,39 @@ async fn watch(id: String, e: Arc<Emu>, shown: u32) -> Result<(), String> {
                 "w": f.width, "h": f.height, "rot": rot, "data": data}),
             );
         };
-        if lock(&WATCHES).get_or_insert_default().remove(&id).is_some() {
-            line(&json!({"ev": "ended", "watch": id, "error": error}));
-        }
+        end_watch(&id, &asked, error);
     });
-    lock(&WATCHES)
+    if let Some((old, _, _)) = watches
         .get_or_insert_default()
-        .insert(id, (task.abort_handle(), key, sized));
+        .insert(id, (task.abort_handle(), key, sized))
+    {
+        old.abort();
+    }
     Ok(())
+}
+
+fn end_watch(id: &str, key: &Arc<tokio::sync::Notify>, error: String) {
+    let mut all = lock(&WATCHES);
+    let watches = all.get_or_insert_default();
+    if watches.get(id).is_some_and(|w| Arc::ptr_eq(&w.1, key)) {
+        watches.remove(id);
+        line(&json!({"ev": "ended", "watch": id, "error": error}));
+    }
+}
+
+async fn start_watch(req: &Value) -> Result<Value, String> {
+    let id = req["watch"].as_str().ok_or("No watch id.")?;
+    let e = emu(req).await?;
+    let side = req["side"].as_u64().unwrap_or(0) as u32;
+    #[cfg(target_os = "macos")]
+    let native = surface::start(id, &e, side, req)?;
+    #[cfg(not(target_os = "macos"))]
+    let native = false;
+    if !native {
+        watch(id.into(), e.clone(), side).await?;
+    }
+    let size = *lock(&e.view);
+    Ok(json!({"w": size.0, "h": size.1}))
 }
 
 async fn handle(req: &Value) -> Result<Value, String> {
@@ -307,25 +334,19 @@ async fn handle(req: &Value) -> Result<Value, String> {
         "settle" => return settle(req).await,
         _ => {}
     }
+    if op == "watch" {
+        if req["adb"].is_string() {
+            return adb::watch(req["watch"].as_str().ok_or("No watch id.")?.into(), req).await;
+        }
+        return tokio::time::timeout(std::time::Duration::from_secs(5), start_watch(req))
+            .await
+            .map_err(|_| "The emulator's gRPC didn't open a stream.")?;
+    }
     let e = emu(req).await?;
     if device::OPS.contains(&op) || req["name"] == "shake" {
         return device::op(&e, op, req).await;
     }
     match op {
-        // The screen's own size: the page's physical zoom reads it, as the frames are smaller.
-        "watch" => {
-            let id = req["watch"].as_str().ok_or("No watch id.")?;
-            let side = req["side"].as_u64().unwrap_or(0) as u32;
-            #[cfg(target_os = "macos")]
-            let native = surface::start(id, &e, side, req)?;
-            #[cfg(not(target_os = "macos"))]
-            let native = false;
-            if !native {
-                watch(id.into(), e.clone(), side).await?;
-            }
-            let size = *lock(&e.view);
-            return Ok(json!({"w": size.0, "h": size.1}));
-        }
         "press" => {
             let size = *lock(&e.view);
             let at = |k: &str, n: f64| (req[k].as_f64().unwrap_or(0.0).clamp(0.0, 1.0) * n) as i32;
@@ -430,26 +451,6 @@ async fn handle(req: &Value) -> Result<Value, String> {
     Ok(json!({}))
 }
 
-fn reply(req: &Value, done: Result<Value, String>) {
-    let mut body = match done {
-        Ok(mut body) => {
-            body["ok"] = true.into();
-            body
-        }
-        Err(e) => json!({"ok": false, "error": e}),
-    };
-    if req["id"].is_null() {
-        if req["view"].is_string() && (body["ok"] == false || req["confirm"] == true) {
-            body["ev"] = "input".into();
-            body["view"] = req["view"].clone();
-            line(&body);
-        }
-    } else {
-        body["id"] = req["id"].clone();
-        line(&body);
-    }
-}
-
 #[tokio::main]
 async fn main() {
     let mut lines = BufReader::new(tokio::io::stdin()).lines();
@@ -472,33 +473,13 @@ async fn main() {
         // A key frame or size asked for doesn't wait behind an agent's swipe.
         let at = match req["op"] == "keyframe" || req["op"] == "size" {
             true => "keyframe".into(),
-            false => req["grpc"].as_str().unwrap_or("").to_string(),
+            false => (req["grpc"].as_str().or(req["serial"].as_str()))
+                .unwrap_or("")
+                .to_string(),
         };
         let queue = queues.entry(at).or_insert_with(|| {
-            let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<Value>();
-            tokio::spawn(async move {
-                let mut next = None;
-                while let Some(req) = match next.take() {
-                    None => rx.recv().await,
-                    req => req,
-                } {
-                    // The owner's drag fell behind: a move with another waiting right after it is
-                    // skipped, never a press or a lift (Expo Device Hub's input queue).
-                    let moved = |r: &Value| {
-                        r["id"].is_null()
-                            && r["op"] == "press"
-                            && r["phase"] == "move"
-                            && r["confirm"] != true
-                    };
-                    if moved(&req) {
-                        next = rx.try_recv().ok();
-                        if next.as_ref().is_some_and(moved) {
-                            continue;
-                        }
-                    }
-                    reply(&req, handle(&req).await);
-                }
-            });
+            let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+            tokio::spawn(input::run_queue(rx));
             tx
         });
         let _ = queue.send(req);

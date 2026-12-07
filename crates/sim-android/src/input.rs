@@ -12,6 +12,26 @@ use std::sync::atomic::{AtomicU64, Ordering};
 static TAKEN: Mutex<Option<HashMap<String, u64>>> = Mutex::new(None);
 static CAME: AtomicU64 = AtomicU64::new(1);
 
+/// An emulator's requests in order. When a drag falls behind, skip superseded moves.
+pub(super) async fn run_queue(mut rx: tokio::sync::mpsc::UnboundedReceiver<Value>) {
+    let mut next = None;
+    let moved = |r: &Value| {
+        r["id"].is_null() && r["op"] == "press" && r["phase"] == "move" && r["confirm"] != true
+    };
+    while let Some(req) = match next.take() {
+        None => rx.recv().await,
+        req => req,
+    } {
+        if moved(&req) {
+            next = rx.try_recv().ok();
+            if next.as_ref().is_some_and(moved) {
+                continue;
+            }
+        }
+        super::reply(&req, super::handle(&req).await);
+    }
+}
+
 /// Stamps a request as it comes. The owner's input (the view's, marked `owner` and posted with no
 /// id: a press or two fingers down, a key, a button or the menus' Shake) takes the emulator over
 /// then, not when its turn in the queue comes, so an agent's gesture ahead of it stops at its next

@@ -5,34 +5,28 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type Pointer
 import { cx } from "../components/cx";
 import { CLOSE_UNPLACED } from "../shell/chat-tab";
 import { EmptyState } from "../components/empty-state";
-import { TooltipIconButton } from "../components/icon-button";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuShortcut, DropdownMenuTrigger } from "../components/menu";
 import { useDaemon } from "../daemon";
 import { RowMark } from "../sidebar/row";
 import { AgentCursor } from "../browser/tab-icon";
-import { Phone, Plus } from "../icons";
+import { Phone } from "../icons";
 import { TabFace } from "../shell/other-tab";
 import { SENSORS } from "../shell/tab-bar";
 import { SLIDE } from "../shell/tab-group";
-import { DEVICE_WORDS as W, type Listed, type Platform } from "../../../shared/device";
+import { DEVICE_WORDS as W } from "../../../shared/device";
 import { askClose } from "./close";
-import { bootOnShow, DeviceView } from "./live";
+import { DeviceView } from "./live";
 import { PipWidth } from "./zoom";
 import { BUBBLE, BUBBLE_TALL, nearest, type Spot, spotsIn } from "./spots";
-import { BootingRow, MAC, KEEP, MenusShown, SURFACE, Unbooted } from "./menus";
-import { useAddDevice } from "./add";
+import { MenusShown } from "./menus";
+import { DevicePanelPicker } from "./panel-picker";
 import {
-  closeTab,
   type Corner,
   placePip,
   reorderTabs,
   setBubble,
   setExpanded,
   showTab,
-  swap,
-  toPanel,
   toPip,
-  useDeviceList,
   useDeviceName,
   useEveryWindow,
   useHeld,
@@ -65,22 +59,6 @@ export function DeviceTabIcon({ owner, device, idle = <Phone className="size-ico
   return row?.mark === "working" ? <RowMark mark="working" label={row.title ?? ""} /> : held ? <AgentCursor /> : idle;
 }
 
-/** Every device, listed afresh when asked; each one's holder goes to the store (D75). */
-function useDevices(active = false): [Listed[], () => void] {
-  const { daemon } = useDaemon();
-  const [listed, list] = useDeviceList();
-  useEffect(() => {
-    if (daemon) list();
-  }, [daemon, list]);
-  // Read again while the panel shows, so a tab not in front learns who holds its device (D75).
-  useEffect(() => {
-    if (!daemon || !active) return;
-    const again = setInterval(list, 5000);
-    return () => clearInterval(again);
-  }, [daemon, active, list]);
-  return [Array.isArray(listed) ? listed : [], list];
-}
-
 /** A drop at a page point: over the chat, a PiP. A window of its own is Open in's alone (D120). */
 function dropped(device: string, at: { x: number; y: number }, chatEnd: number): boolean {
   if (at.x < chatEnd) {
@@ -93,13 +71,7 @@ function dropped(device: string, at: { x: number; y: number }, chatEnd: number):
 /** The Devices panel (D64): a tab per device with "+", the one in front live; Expand takes the whole area (D51). */
 export function DevicesPanel({ active, owner }: { active: boolean; owner: string }) {
   const { views } = useViews();
-  const [devices, list] = useDevices(active);
   const panel = useRef<HTMLDivElement>(null);
-  // A device added since the list was read (Add simulator, Add emulator) is read again for its name.
-  const unknown = views.tabs.some((id) => !devices.some((each) => each.id === id));
-  useEffect(() => {
-    if (unknown) list();
-  }, [unknown, views.tabs.length, list]);
   const front = views.active && views.tabs.includes(views.active) ? views.active : views.tabs[0];
   const strip = useRef<HTMLDivElement>(null);
   // The front tab in sight, as the main tabs keep theirs (a new device's tab opens at the end), and again as a tab's
@@ -110,21 +82,6 @@ export function DevicesPanel({ active, owner }: { active: boolean; owner: string
     for (const tab of strip.current?.children ?? []) sizes.observe(tab);
     return () => sizes.disconnect();
   }, [front, views.tabs]);
-  const unopened = devices.filter((each) => !views.tabs.includes(each.id) && !views.pips.some((pip) => pip.device === each.id));
-  const [booting, booted, resting] = [unopened.filter((each) => each.booting), unopened.filter((each) => each.booted && !each.booting), unopened.filter((each) => !each.booted && !each.booting)];
-  // Add's chooser; the new device opens here as Creating and boots as it shows, as the picker's Add does; with none
-  // yet, this is the only Add.
-  const adder = useAddDevice();
-  const add = (platform: Platform) =>
-    adder.open(platform, {
-      placed: toPanel,
-      made: (temp, real) => {
-        if (!real) return closeTab(temp);
-        bootOnShow.add(real);
-        swap(temp, real);
-        list();
-      },
-    });
   return (
     <div ref={panel} data-slot="devices-panel" data-resting={active ? undefined : ""} className="flex min-h-0 flex-1 flex-col">
       <DragDropProvider
@@ -155,38 +112,9 @@ export function DevicesPanel({ active, owner }: { active: boolean; owner: string
               <DeviceTab key={id} id={id} index={index} front={id === front} />
             ))}
           </div>
-          <DropdownMenu onOpenChange={(open) => open && list()}>
-            <DropdownMenuTrigger render={<TooltipIconButton tooltip={W.addDevice} size="icon-md" className="shrink-0" />}>
-              <Plus />
-            </DropdownMenuTrigger>
-            {/* Its end under "+", never flipped: "+" sits at the panel's end once tabs fill the row. */}
-            <DropdownMenuContent align="end" collisionAvoidance={KEEP} className={cx("min-w-60", SURFACE)}>
-              {unopened.length === 0 && devices.length > 0 && <DropdownMenuLabel>{W.noMore}</DropdownMenuLabel>}
-              {/* As the picker: booted ones listed, the rest a submenu per kind (D117). */}
-              {booting.length > 0 && <DropdownMenuLabel>{W.bootingNow}</DropdownMenuLabel>}
-              {booting.map((each) => (
-                <BootingRow key={each.id} device={each} onClick={() => toPanel(each.id)} />
-              ))}
-              {booted.length > 0 && <DropdownMenuLabel>{W.booted}</DropdownMenuLabel>}
-              {booted.map((each) => (
-                <DropdownMenuItem key={each.id} onClick={() => toPanel(each.id)}>
-                  <span className="flex w-4 shrink-0 justify-center">
-                    <span className="size-1.5 rounded-full bg-success" />
-                  </span>
-                  <span className="min-w-0 flex-1 truncate">{each.name}</span>
-                  <DropdownMenuShortcut>{each.os}</DropdownMenuShortcut>
-                </DropdownMenuItem>
-              ))}
-              {resting.length > 0 && <DropdownMenuLabel>{W.available}</DropdownMenuLabel>}
-              <Unbooted devices={resting} pick={(id) => (bootOnShow.add(id), toPanel(id))} />
-              {devices.length > 0 && <DropdownMenuSeparator />}
-              {MAC && <DropdownMenuItem onClick={() => add("ios")}>{W.addSimulator}</DropdownMenuItem>}
-              <DropdownMenuItem onClick={() => add("android")}>{W.addEmulator}</DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
+          <DevicePanelPicker active={active} owner={owner} />
         </div>
       </DragDropProvider>
-      {adder.dialog}
       {front ? (
         // Each tab's view stays mounted and laid out, the ones behind invisible and paused on their last frame, so a switch
         // never starts one over (D101) nor redraws a resized canvas (D110).

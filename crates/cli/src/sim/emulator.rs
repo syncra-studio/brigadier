@@ -107,6 +107,8 @@ fn start(data: &Path, avd: &str, gpu: &str) -> Result<String, BootError> {
     }
     drop(ports);
     let serial = format!("emulator-{port}");
+    // Save the token once the emulator binds, while its discovery file is still available.
+    let _ = super::droid::grpc(&serial);
     let limit = Duration::from_secs(300);
     let until = Instant::now() + limit;
     loop {
@@ -176,6 +178,8 @@ fn start(data: &Path, avd: &str, gpu: &str) -> Result<String, BootError> {
     }
     // Reaped when it ends.
     thread::spawn(move || child.wait());
+    // Its gRPC token kept now, in case its discovery ini goes while it runs (droid.rs).
+    let _ = super::droid::grpc(&serial);
     Ok(serial)
 }
 

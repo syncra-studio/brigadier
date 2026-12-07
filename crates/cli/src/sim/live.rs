@@ -20,9 +20,12 @@ pub(super) use takeover::{held, owner_pressed, taken, wait_for_owner};
 
 mod input;
 mod lag;
+mod native;
+use native::{refused, reshared, shared};
 mod picker;
 mod recovery;
 mod takeover;
+mod upgrade;
 pub use input::input;
 
 struct Watch {
@@ -55,33 +58,6 @@ static NEXT: AtomicU64 = AtomicU64::new(1);
 static NATIVE: Mutex<Option<HashMap<String, Value>>> = Mutex::new(None);
 /// Held from a change of a stream's views to its size posted, so the helper hears sizes in order.
 static SIZING: Mutex<()> = Mutex::new(());
-
-/// The app's ports `stream`'s screen goes to, and whether any of its views still takes frames.
-fn shared(map: &HashMap<String, Watch>, stream: &str) -> (Vec<String>, bool) {
-    let views = || map.values().filter(|w| w.stream == stream);
-    let mut ports: Vec<String> = (views().filter(|w| w.wanted))
-        .filter_map(|w| w.native.clone())
-        .collect();
-    ports.sort();
-    ports.dedup();
-    (ports, views().any(|w| w.native.is_none()))
-}
-
-/// The helper's ask to share `stream` as its views now want, if that changed from `was`.
-fn reshared(
-    map: &HashMap<String, Watch>,
-    stream: &str,
-    was: &(Vec<String>, bool),
-) -> Option<Value> {
-    let now = shared(map, stream);
-    let w = map.values().find(|w| w.stream == stream)?;
-    let mut req = w.target.clone();
-    req["op"] = "share".into();
-    req["watch"] = stream.into();
-    req["services"] = json!(now.0);
-    req["encode"] = now.1.into();
-    (now != *was).then_some(req)
-}
 
 /// The longest side any view of `stream` shows; 0, the stream's own size, if one shows it whole.
 fn side(map: &HashMap<String, Watch>, stream: &str) -> u32 {
@@ -191,7 +167,7 @@ pub fn watch(
     if !d.booted {
         return answer(json!({"ok": false, "error": "The device isn't booted."}));
     }
-    let target = match super::droid::target(&d) {
+    let mut target = match super::droid::view(&d) {
         Ok(t) => t,
         Err(e) => return answer(json!({"ok": false, "error": e})),
     };
@@ -202,6 +178,9 @@ pub fn watch(
     let native = native.filter(|service| {
         cfg!(target_os = "macos") && service.starts_with("sh.brigadier.screens.")
     });
+    let native_error =
+        (native.is_some() && target["adb"].is_string()).then_some("Android gRPC is unavailable.");
+    let native = native.filter(|_| native_error.is_none());
     // Android keeps its native capture separate from the encoded stream.
     let sizing = lock(&SIZING);
     let (joined, post) = {
@@ -210,14 +189,14 @@ pub fn watch(
         let joined = map
             .values()
             .find(|w| w.udid == d.udid && (!d.android() || w.native.is_some() == native.is_some()))
-            .map(|w| (w.stream.clone(), w.full.clone()));
+            .map(|w| (w.stream.clone(), w.full.clone(), w.target.clone()));
         let stream = joined.as_ref().map_or(id.clone(), |j| j.0.clone());
         let was = side(map, &stream);
         let had = shared(map, &stream);
         let w = Watch {
             conn,
             udid: d.udid.clone(),
-            target: target.clone(),
+            target: joined.as_ref().map_or(&target, |j| &j.2).clone(),
             out: out.clone(),
             stream: stream.clone(),
             side: shown,
@@ -240,14 +219,10 @@ pub fn watch(
     }
     drop(sizing);
     if !joined {
-        let mut req = target.clone();
-        req["op"] = "watch".into();
-        req["watch"] = id.as_str().into();
-        req["side"] = shown.unwrap_or(0).into();
-        req["device"] = device.into();
-        req["services"] = json!(native.iter().collect::<Vec<_>>());
-        req["encode"] = native.is_none().into();
-        let started = helper::call(data, &|| true, req, Duration::from_secs(20));
+        let started = match &native {
+            Some(service) => native::start(data, &target, &id, device, shown.unwrap_or(0), service),
+            None => upgrade::start(data, &d, &id, &mut target, shown.unwrap_or(0)),
+        };
         if let Ok(reply) = &started {
             let full = json!({"w": reply["w"], "h": reply["h"]});
             let _sizing = lock(&SIZING);
@@ -278,7 +253,8 @@ pub fn watch(
         }
         if let Err(e) = started {
             // Views that joined meanwhile end with it.
-            let ended = json!({"ev": "ended", "error": e});
+            let native_failed = d.android() && native.is_some();
+            let ended = json!({"ev": "ended", "error": e, "native": native_failed});
             lock(&WATCHES).get_or_insert_default().retain(|o, w| {
                 if w.stream == id && *o != id {
                     push(w, o, ended.clone());
@@ -286,7 +262,7 @@ pub fn watch(
                 w.stream != id
             });
             stop(&id, target); // A watch the helper was only slow on may still start: it's stopped again.
-            return answer(json!({"ok": false, "error": e}));
+            return answer(json!({"ok": false, "error": e, "native": native_failed}));
         }
         // Every view went while the helper started it: it stops again.
         if !lock(&WATCHES)
@@ -303,8 +279,10 @@ pub fn watch(
         .get_or_insert_default()
         .get(&id)
         .map_or(Value::Null, |w| w.full.clone());
-    let shown = native.is_some();
-    answer(json!({"ok": true, "watch": id, "platform": platform, "full": full, "native": shown}));
+    answer(json!({
+        "ok": true, "watch": id, "platform": platform, "full": full,
+        "native": native.is_some(), "nativeError": native_error,
+    }));
     if let Some(w) = lock(&WATCHES).get_or_insert_default().get(&id) {
         push(w, &id, json!({"ev": "state", "state": state(&d.udid)}));
     }
@@ -416,30 +394,6 @@ pub(super) fn event(mut v: Value) {
     });
 }
 
-/// The helper couldn't hand the screen to an app's port: its views take frames instead, told why.
-fn refused(stream: &str, v: &Value) {
-    let service = v["service"].as_str().unwrap_or_default();
-    let said = json!({"ev": "native", "ok": false, "error": v["error"]});
-    let post = {
-        let mut all = lock(&WATCHES);
-        let map = all.get_or_insert_default();
-        let had = shared(map, stream);
-        for (id, w) in map.iter_mut() {
-            if w.stream == stream && w.native.as_deref() == Some(service) {
-                // An Android native capture lasts until its view unwatches.
-                if w.target.get("grpc").is_none() {
-                    w.native = None;
-                }
-                push(w, id, said.clone());
-            }
-        }
-        reshared(map, stream, &had)
-    };
-    if let Some(req) = post {
-        let _ = helper::post(req);
-    }
-}
-
 /// The H.264 switch or Linux's codec install changed: replace each Android stream without stopping its
 /// emulator.
 #[cfg(any(target_os = "linux", windows))]
@@ -450,7 +404,7 @@ pub(super) fn codec_changed(data: &Path) {
         let mut all = lock(&WATCHES);
         let map = all.get_or_insert_default();
         (map.values())
-            .filter(|w| w.target.get("grpc").is_some())
+            .filter(|w| w.target["grpc"].is_string())
             .map(|w| {
                 let mut target = w.target.clone();
                 target["side"] = side(map, &w.stream).into();

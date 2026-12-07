@@ -47,11 +47,12 @@ pub(super) fn start(udid: &str, serial: &str, points: Vec<(f64, f64)>) -> Result
     if points.is_empty() {
         return Err("Not sent: the file has no points.".into());
     }
-    let token = droid::token(serial).ok_or("Not sent: the emulator's gRPC port isn't open yet.")?;
+    let pid = droid::which(serial)
+        .ok_or("Not sent: the emulator isn't answering: brigadier sim list.")?;
     let serial = serial.to_string();
     let same = {
         let serial = serial.clone();
-        move || droid::token(&serial).as_deref() == Some(token.as_str())
+        move || droid::which(&serial) == Some(pid)
     };
     replay(udid, points, same, move |lat, lon| {
         android::location(&serial, &lat.to_string(), &lon.to_string())
