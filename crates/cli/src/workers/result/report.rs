@@ -272,8 +272,38 @@ pub(in crate::workers) fn write_as(
     // That turn's own last message, not a later turn's the user started in the worker [D3006].
     let (said, until) =
         (of.said).unwrap_or_else(|| (f.end(turn).map_or(turn, |e| &e.id).into(), u64::MAX));
-    let last = (review::batch(l).or(held))
-        .or_else(|| last_by(data, wid, &said, until).or_else(|| last_by(data, wid, turn, until)));
+    // A late wake's own words only: its turn's were in that turn's result already.
+    let turns = || last_by(data, wid, turn, until).filter(|_| !of.late);
+    let last =
+        (review::batch(l).or(held)).or_else(|| last_by(data, wid, &said, until).or_else(turns));
+    // A late wake that said nothing and changed nothing its turn's result shows is that result
+    // again: not sent. A new outcome or repo change differs above, so it goes.
+    // Its newest one, a late one's too: a wake that recovers from a failed one differs from it.
+    let newest = || {
+        super::all(data, &l.parent)
+            .into_iter()
+            .rev()
+            .map(|(_, r)| r)
+    };
+    let repeat = (of.late && how == "finished" && last.is_none())
+        .then(|| newest().find(|r| r.wid == wid && r.turn == turn))
+        .flatten()
+        // The same lines, past its Checks lines at `head`.
+        .filter(|r| r.text.get(..head) == text.get(..head))
+        .filter(|r| {
+            r.text
+                .get(head..)
+                .is_some_and(|t| t.contains(&text[head..]))
+        });
+    if let Some(r) = repeat {
+        // Its wake settled all the same (`told`, `over` see the file); a string, read as no result.
+        let path = path_of(data, &l.parent, wid, &format!("{turn}.{}", of.end));
+        let _one = review::lock_at(&core::session_dir(data, &l.parent).join("results.lock"))?;
+        return match path.exists() {
+            true => Ok(()),
+            false => write_json(&path, &format!("repeats {}", r.id)),
+        };
+    }
     // Past a summary turn it wrote since, the turn that summary served [D92].
     let summary = (f.last.as_ref()).is_some_and(|l| l["origin"] == "summary");
     let ended = &(core::summary::served(&f).filter(|_| summary)).or(f.last.clone());
