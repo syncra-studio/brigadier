@@ -175,14 +175,6 @@ pub(super) fn parts<'a>(data: &Path, wid: &str, notes: &'a Value) -> (Vec<Value>
     (pins, notes["all"].as_str().unwrap_or("").trim())
 }
 
-/// The round the notes are on, 1-based: the one the tab showed, else the newest.
-fn on_round(m: &Mockup, notes: &Value) -> usize {
-    let rounds = m.rounds.len().max(1);
-    notes["round"]
-        .as_u64()
-        .map_or(rounds, |r| (r as usize).clamp(1, rounds))
-}
-
 /// Send: the notes go to the worker as the user's one message, steered into a turn that runs
 /// [D300]; the round they're on keeps them, read-only, and the next starts [D2070], or, while a
 /// newer round still draws, they fold into it. A send that fails leaves the mockup as it was, the
@@ -229,7 +221,7 @@ pub(super) fn send_held(data: &Path, wid: &str, notes: &Value) -> io::Result<Val
     } else {
         parts(data, wid, notes)
     };
-    let round = on_round(&was, notes);
+    let round = super::asks::on_round(&was, notes);
     // New directions: the next round's variants are all new takes on this one, the others dropped.
     let from = notes["from"].as_str().filter(|l| LETTERS.contains(l));
     let how = super::asks::how(notes);
@@ -294,7 +286,8 @@ pub(super) fn send_held(data: &Path, wid: &str, notes: &Value) -> io::Result<Val
             round,
             letter: l.into(),
         });
-        let by_notes = from.is_none() && how.is_none();
+        // None of these asks as many as are left, as a whole-round note does: the dismissed stay so.
+        let by_notes = from.is_none() && how.is_none_or(|h| h == "none");
         let mut new = super::flow::next(&was, next, from);
         new.ask = how.map(|h| super::asks::asked(h, notes["from"].as_str().unwrap_or("")));
         if by_notes {
@@ -380,7 +373,9 @@ pub(super) fn pick_held(data: &Path, wid: &str, letter: &str, notes: &Value) -> 
     }
     // The round shown, else the newest that drew it.
     let rounds = m.rounds.len();
-    let shown = notes["round"].is_u64().then(|| on_round(&m, notes));
+    let shown = notes["round"]
+        .is_u64()
+        .then(|| super::asks::on_round(&m, notes));
     let found = (m.rounds.iter().enumerate().rev())
         .filter(|(i, _)| shown.is_none_or(|s| s == i + 1))
         .find_map(|(i, r)| {
@@ -390,6 +385,12 @@ pub(super) fn pick_held(data: &Path, wid: &str, letter: &str, notes: &Value) -> 
     let Some((round, name)) = found else {
         return no("missing", &format!("There's no variant {letter} to use."));
     };
+    // By letter alone, a direction already gone on means its flow, once drawn.
+    let flowed = shown
+        .is_none()
+        .then(|| super::flow::flow_of(&m, round, letter));
+    let (round, letter, name) = flowed.flatten().unwrap_or((round, letter.into(), name));
+    let letter = letter.as_str();
     let direction = m.rounds[round - 1].step == Some(Step::Direction);
     if let Some(went) = super::flow::went_on(&m, round).filter(|_| direction) {
         return Ok(went);
@@ -401,7 +402,7 @@ pub(super) fn pick_held(data: &Path, wid: &str, letter: &str, notes: &Value) -> 
         let draft = m.draft.clone().unwrap_or_default();
         let (saved, for_all) = parts(data, wid, &draft);
         if !saved.is_empty() || !for_all.is_empty() {
-            (pins, on) = (saved, on_round(&m, &draft));
+            (pins, on) = (saved, super::asks::on_round(&m, &draft));
             all = format!("{for_all}\n\n{all}").trim().to_string();
         }
     }

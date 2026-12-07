@@ -172,8 +172,10 @@ export function MockupView({
   // A direction's buttons, under its card and under it open large; Use and More like for the app's own look. Only the
   // newest round's, drawn and not dismissed, before a pick; a flow has none: its Use is in the header.
   const act = (r: number, v: Variant) => {
-    if (!working || building || isStopped || r !== newest || !drawn(v) || v.dismissed || rounds[r]?.step === "flow") return null;
+    if (!working || building || r !== newest || !drawn(v) || v.dismissed || rounds[r]?.step === "flow") return null;
     const direction = rounds[r]?.step === "direction";
+    // Stopped, Use still goes (to the lead); nothing is drawn, so no redraw and no direction's flow.
+    if (isStopped && direction) return null;
     // Back to the Gallery, its newest row in view, to watch the new round drawn [mockup-rebuild D97].
     const go = () => {
       actions.use(v.letter, r + 1);
@@ -183,7 +185,7 @@ export function MockupView({
       actions.send(r + 1, { from: v.letter, how });
       show({ kind: "gallery" });
     };
-    return <VariantActions letter={v.letter} direction={direction} sending={send === "sending"} allIn={Boolean(mockup && allIn(mockup))} onUse={direction ? go : () => setConfirm({ letter: v.letter, round: r })} onAsk={ask} />;
+    return <VariantActions letter={v.letter} direction={direction} sending={send === "sending"} redraw={!isStopped} allIn={Boolean(mockup && allIn(mockup))} onUse={direction ? go : () => setConfirm({ letter: v.letter, round: r })} onAsk={ask} />;
   };
   // Single's frames stay mounted behind the Gallery, at the size they open to [mockup-rebuild D100].
   const single = (): Extract<View, { kind: "one" }> => {

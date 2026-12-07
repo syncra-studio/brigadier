@@ -163,7 +163,7 @@ pub(crate) fn answered(
     given: &Answers,
     sent: Option<&[Value]>,
 ) -> io::Result<Value> {
-    // A kind the card's own option set, apart from its count, skip or words.
+    // An offer's kind, its own option set, apart from its count, skip or words.
     let kinds = [DIRECTION, FROM_APP];
     let said = || given.said.iter().filter_map(Value::as_str);
     let kind = said().find(|s| kinds.contains(s));
@@ -172,7 +172,9 @@ pub(crate) fn answered(
         // Typed "Use A" is words, not Use A; they go to the worker as its agent reads them.
         let typed = sent.and_then(|a| a.first()).is_some_and(Value::is_object);
         let told = given.told.first().and_then(Value::as_str).filter(|_| typed);
-        return super::which::from_card(data, id, on, choice, told);
+        // Its answer as given: the offer's kinds mean nothing on a round's card.
+        let answer = said().next().unwrap_or("");
+        return super::which::from_card(data, id, on, answer, told);
     }
     let dir = core::session_dir(data, id);
     let _one = WRITING.lock().unwrap();

@@ -32,6 +32,8 @@ export function Mockup({ worker, onClose }: { worker: string; onClose: () => voi
   const tab = useMockupTab(worker);
   const { mockup, notes } = tab;
   const [chosen, setChosen] = useState<View_ | null>(null);
+  /** The direction round gone on from: its flow opens by itself once drawn, unless the user picked a view since. */
+  const [going, setGoing] = useState<number | null>(null);
   const [mode, setMode] = useState<Mode>("none");
   const [selected, setSelected] = useState<string | null>(null);
   const [dismissed, setDismissed] = useState<ReadonlySet<string>>(new Set());
@@ -64,7 +66,9 @@ export function Mockup({ worker, onClose }: { worker: string; onClose: () => voi
 
   // One variant opens in Single, several in the Gallery, as the desktop's [mockup-rebuild D78].
   const settled = Math.max(0, rounds.findLastIndex((r) => r.variants.some((v) => drawn(v) || v.state === "failed")));
-  const asked: View_ = chosen ?? (mockup?.count === 1 ? { kind: "one", round: settled, letter: rounds[settled]?.variants.find(stays)?.letter ?? "A" } : { kind: "gallery" });
+  const flowAt = going === null ? -1 : rounds.findLastIndex((r) => r.step === "flow" && r.from?.round === going + 1 && r.variants.some(drawn));
+  const flowLetter = rounds[flowAt]?.variants.find(drawn)?.letter;
+  const asked: View_ = chosen ?? (flowLetter ? { kind: "one", round: flowAt, letter: flowLetter } : mockup?.count === 1 ? { kind: "one", round: settled, letter: rounds[settled]?.variants.find(stays)?.letter ?? "A" } : { kind: "gallery" });
   const lost = (asked.kind === "review" && !mockup?.review) || (asked.kind === "one" && !rounds[asked.round]?.variants.some((v) => v.letter === asked.letter && stays(v)));
   const view: View_ = lost ? { kind: "gallery" } : asked;
   const single = (): Extract<View_, { kind: "one" }> => {
@@ -109,7 +113,16 @@ export function Mockup({ worker, onClose }: { worker: string; onClose: () => voi
     // A direction draws its whole flow first, the others kept.
     const direction = isDirection(mockup, round);
     const words = [direction ? "Its worker draws the whole flow in it next; nothing is built yet." : others.length ? `${listed(others)} ${others.length === 1 ? "is" : "are"} dismissed.` : "", unsent ? `${unsent === 1 ? "1 unsent note goes" : `${unsent} unsent notes go`} with it.` : ""].filter(Boolean).join(" ");
-    void confirm({ title: direction ? `Go with ${letter}'s direction?` : `Build ${letter} into the app?`, body: words || undefined, confirm: direction ? "Draw the flow" : `Build ${letter}` }).then((ok) => ok && (show({ kind: "one", round, letter }), void tab.use(letter, round + 1)));
+    void confirm({ title: direction ? `Go with ${letter}'s direction?` : `Build ${letter} into the app?`, body: words || undefined, confirm: direction ? "Draw the flow" : `Build ${letter}` }).then((ok) => {
+      if (!ok) return;
+      // A direction's view goes on to its flow once drawn; a build's stays on the pick.
+      if (direction) {
+        setChosen(null);
+        setSelected(null);
+        setGoing(round);
+      } else show({ kind: "one", round, letter });
+      void tab.use(letter, round + 1);
+    });
   };
   const end = () =>
     void confirm({ title: "End this mockup?", body: "Its worker stops drawing.", confirm: "End mockup", destructive: true }).then((ok) => ok && void tab.end().then((failed) => failed || onClose()));
