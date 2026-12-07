@@ -8,7 +8,7 @@ import { flagOf, forget, goingOf, type Going, keptOf, loggedWhy, owned, startOut
 import { dropTiles } from "../session/files";
 import type { ModelChoice } from "../components/composer/model-picker";
 import type { PermissionLevel } from "../components/composer/pickers";
-import { ask, holdRuns, openThread, releaseRuns, type Row, threadSource, useDaemon, useThread } from "../daemon";
+import { ask, holding, holdRuns, openThread, releaseRuns, type Row, threadSource, useDaemon, useThread } from "../daemon";
 import { store } from "../onboarding/api";
 import { type Shown, useAllProjects } from "../projects/projects";
 import { newId } from "../session/store";
@@ -218,18 +218,21 @@ function put(id: string, change: Partial<Starting> | null): void {
 
 const reason = (reply: Record<string, any>) => String(reply.message ?? reply.error ?? "Refused");
 const isOpen = (id: string) => window.location.hash === `#thread/${encodeURIComponent(id)}`;
+/** A start that made no session: what waited for it is dropped, never sent, its tabs Home's again. */
+function gone(id: string): void {
+  releaseRuns(id, true);
+  dropTabs(id);
+  dropPanel(id);
+}
 
 /** A start's or recover's reply, read by its outcome (app/shared/session/uncertain.ts), never by the session merely existing. */
 function land(id: string, reply: Record<string, any>): void {
   const outcome = startOutcome(reply);
-  // Given back, its session is gone: what waited for it is dropped, its tabs Home's again. Unknown, it waits on: the
-  // start asked again once reconnected lands here with Rust's word.
-  if (outcome !== "unknown") releaseRuns(id, outcome === "back");
-  if (outcome === "back") {
-    dropTabs(id);
-    dropPanel(id);
-  }
   const entry = get(id);
+  // Given back, its session is gone. Unknown, or refused before Rust's book took it (not `owned`: no session made), what
+  // waits for it waits on: the start asked again, or Try again, lands here with Rust's word; Discard drops it.
+  if (outcome === "back") gone(id);
+  else if (outcome !== "unknown" && (owned(reply) || entry?.fork)) releaseRuns(id);
   if (!entry) return;
   if (outcome === "unknown") return put(id, { asking: false, unknown: true });
   const key = entry.draft ?? HOME_DRAFT;
@@ -408,11 +411,13 @@ export function discard(id: string): void {
   }
   const dropped = (reply: Record<string, any>) => {
     if (reply.given_back || reply.went) return land(id, reply);
-    if (reply.ok) return put(id, null);
+    // Back already, or never in Rust's book.
+    if (reply.ok) return (gone(id), put(id, null));
     put(id, { asking: false, error: reply.left ? reason(reply) : `Couldn't discard it: ${failure(reply)}`, left: reply.left === true });
   };
-  // Its chips and the diff comment still being written go with its draft: saved first, or the chat stays [C80].
-  void flushChips(id).then((saved) => {
+  // Its chips and the diff comment still being written go with its draft: saved first, or the chat stays [C80]. With no
+  // session made yet, what it would save waits on its start, and goes with it.
+  void (holding(id) ? Promise.resolve({}) : flushChips(id)).then((saved: Record<string, any>) => {
     if (saved.ok === false) return put(id, { asking: false, error: `Couldn't discard it: ${failure(saved)}` });
     return booked(entry).then((reply) => (reply ? dropped(reply) : void ask({ op: "run", args: ["draft", entry.draft ?? HOME_DRAFT, "drop", entry.cid] }, dropped)));
   });
