@@ -9,22 +9,21 @@ import { Button } from "../components/button";
 import { cx } from "../components/cx";
 import { EmptyState } from "../components/empty-state";
 import { ConfirmDialog } from "../components/confirm-dialog";
-import { ArrowLeft, ArrowRotateCw, Check, CheckCircle, ChevronRight } from "../icons";
+import { Check, CheckCircle } from "../icons";
 import { matches } from "../shortcuts";
 import { FIT, fitCanvas, type PageOf, VariantColumn, type Zoom, zoomed, type Camera } from "./frame";
-import { busy, drawingNow, drawn, listed, type Load, type Mockup, ready as allIn, reviewRuns, reviewWords, shown as stays, stateWord, statusOf, STEPS, stepOf, stopped, type Variant } from "../../../shared/mockup";
-import { type CardRules, Gallery, Thumbs, ZoomMenu } from "./gallery";
+import { busy, drawingNow, drawn, type Load, type Mockup, ready as allIn, reviewRuns, reviewWords, shown as stays, stateWord, statusOf, stopped, wentWith as flowFrom, type Variant } from "../../../shared/mockup";
+import { type CardRules, Gallery, OpenHead, Thumbs, ZoomMenu } from "./gallery";
 import { ReviewTabIcon, ReviewView } from "./review";
 import { showReview, useShowReview } from "./store";
 import { type MockupNote, noteCount, NO_NOTES, type Notes } from "./notes";
 import { Bar, type Mode, type Send } from "./bar";
+import { type How, Steps, stepsOf, UseConfirm, VariantActions } from "./choose";
 
 type View = { kind: "gallery" } | { kind: "one"; round: number; letter: string } | { kind: "review" };
 
 /** Send and Use take a round, 1-based: the notes are on it, and the pick is its variant. */
-/** What a direction's buttons ask [new flow]: a new style or new colours for it; for the round, a surprise or none of these.
- *  Go with this is Use on a direction: Rust draws its whole flow next. */
-export type How = "style" | "colours" | "surprise" | "none";
+export type { How } from "./choose";
 
 export type MockupActions = {
   /** The notes, sent; with `from`, as new directions from that variant. */
@@ -174,52 +173,18 @@ export function MockupView({
   // newest round's, drawn and not dismissed, before a pick; a flow has none: its Use is in the header.
   const act = (r: number, v: Variant) => {
     if (!working || building || isStopped || r !== newest || !drawn(v) || v.dismissed || rounds[r]?.step === "flow") return null;
-    const sending = send === "sending";
-    const ask = (how?: How) => {
-      actions.send(r + 1, { from: v.letter, how });
-      // Back to the Gallery, its newest row in view, to watch the new round drawn [mockup-rebuild D97].
+    const direction = rounds[r]?.step === "direction";
+    // Back to the Gallery, its newest row in view, to watch the new round drawn [mockup-rebuild D97].
+    const go = () => {
+      actions.use(v.letter, r + 1);
       show({ kind: "gallery" });
     };
-    const more = (
-      <Button size="xs" variant="soft" disabled={sending || !(mockup && allIn(mockup))} onClick={() => ask()}>
-        <ArrowRotateCw />
-        More like this
-      </Button>
-    );
-    if (rounds[r]?.step !== "direction") {
-      return (
-        <>
-          <Button size="xs" onClick={() => setConfirm({ letter: v.letter, round: r })}>
-            <Check />
-            Use {v.letter}
-          </Button>
-          {more}
-        </>
-      );
-    }
-    return (
-      <>
-        <Button
-          size="xs"
-          disabled={sending}
-          onClick={() => {
-            actions.use(v.letter, r + 1);
-            show({ kind: "gallery" });
-          }}
-        >
-          Go with this
-        </Button>
-        {more}
-        <Button size="xs" variant="soft" disabled={sending} onClick={() => ask("style")}>
-          New style
-        </Button>
-        <Button size="xs" variant="soft" disabled={sending} onClick={() => ask("colours")}>
-          New colours
-        </Button>
-      </>
-    );
+    const ask = (how?: How) => {
+      actions.send(r + 1, { from: v.letter, how });
+      show({ kind: "gallery" });
+    };
+    return <VariantActions letter={v.letter} direction={direction} sending={send === "sending"} allIn={Boolean(mockup && allIn(mockup))} onUse={direction ? go : () => setConfirm({ letter: v.letter, round: r })} onAsk={ask} />;
   };
-
   // Single's frames stay mounted behind the Gallery, at the size they open to [mockup-rebuild D100].
   const single = (): Extract<View, { kind: "one" }> => {
     const r = picked ? picked.round - 1 : lastDrawn;
@@ -345,42 +310,23 @@ export function MockupView({
   const reviewing = mockup.status.kind === "reviewing" && reviewRuns(mockup.review);
   const running = building || reviewing;
   // The steps, and the one it is in [new flow]: Build once picked, done once built.
-  const steps = STEPS[mockup.kind ?? "app"];
-  const stepAt = Math.max(0, steps.findIndex((s) => s.step === stepOf(mockup)));
+  const { steps, at: stepAt } = stepsOf(mockup);
   const done = mockup.status.kind === "built";
   // A flow being drawn, before a pick: the direction it went with, and its first screen, which Use picks with the rest.
-  const wentWith = (r: number) => {
-    const from = rounds[r]?.step === "flow" ? rounds[r]?.from : null;
-    return from ? { letter: from.letter, name: rounds[from.round - 1]?.variants.find((v) => v.letter === from.letter)?.name ?? "" } : null;
-  };
+  const wentWith = (r: number) => flowFrom(rounds, r);
   const flowing = !picked && rounds[newest]?.step === "flow" ? wentWith(newest) : null;
   const firstScreen = rounds[newest]?.variants.find((v) => drawn(v) && !v.dismissed);
   // What it is doing, as its worker said for this round while it draws; else where it stands.
   const status = mockup.status.kind === "drawing" && mockup.doing?.round === rounds.length ? mockup.doing.text : statusOf(mockup);
   // Open large: its name and line, or a flow's screen, its place in the flow; its state, and the real screen in Try.
-  const flowOpen = rounds[openRound]?.step === "flow";
-  const dir = wentWith(openRound);
-  const title = open ? (flowOpen && dir ? `${dir.letter} · ${dir.name || open.name}, every screen` : `${open.letter}${open.name ? ` · ${open.name}` : ""}`) : "";
-  const line = open ? (open.why ?? "") : "";
   const where = open ? [stateWord(open, rules.picked(openRound), isStopped), real && `the real screen, ${URL.parse(real)?.host ?? real}`].filter(Boolean).join(" · ") : "";
   const confirmFlow = confirm ? wentWith(confirm.round) : null;
   const lastOne = closing ? rounds[closing.round]!.variants.filter((v) => !v.dismissed).length === 1 : false;
   const closed = closing?.v;
-  const others = confirm && !confirmFlow ? (rounds[confirm.round]?.variants ?? []).filter((v) => v.letter !== confirm.letter && drawn(v) && !v.dismissed).map((v) => v.letter) : [];
   return (
     <section data-slot="mockup" aria-label={`Mockup: ${mockup.title}`} className="flex min-h-0 flex-1 flex-col bg-mockup-stage">
       <div className="flex h-12 shrink-0 items-center gap-2 px-3">
-        <ol aria-label="Steps" className="flex shrink-0 items-center gap-1 rounded-capsule bg-popover p-0.5 text-xs shadow-mockup-control">
-          {steps.map((s, i) => (
-            <li key={s.step} title={s.line} aria-current={i === stepAt ? "step" : undefined} className="flex items-center gap-1">
-              {i > 0 && <ChevronRight className="size-icon-xs text-faint-foreground" />}
-              <span className={cx("flex items-center gap-1.5 rounded-capsule px-2 py-0.5", i === stepAt ? "bg-fill text-foreground" : "text-faint-foreground")}>
-                {i < stepAt || done ? <Check className="size-icon-xs" /> : <span className="tabular-nums">{i + 1}</span>}
-                {s.name}
-              </span>
-            </li>
-          ))}
-        </ol>
+        <Steps mockup={mockup} />
         <span className="min-w-0 truncate text-xs text-muted-foreground">{view.kind === "review" && mockup.review ? `${mockup.title} · ${reviewWords(mockup.review)}` : steps[stepAt]!.line}</span>
         <span className="flex-1" />
         {done && (
@@ -422,17 +368,7 @@ export function MockupView({
         <div className={cx("absolute inset-0 flex", view.kind !== "one" && "invisible")} inert={view.kind !== "one"} aria-hidden={view.kind !== "one"}>
           <Thumbs round={openRound} variants={rounds[openRound]?.variants ?? []} open={individual.letter} rules={rules} onOpen={(letter) => show({ kind: "one", round: openRound, letter })} />
           <div className="flex min-w-0 flex-1 flex-col">
-            <div className="flex items-center gap-2 px-6">
-              <Button size="xs" variant="ghost" onClick={() => show({ kind: "gallery" })}>
-                <ArrowLeft />
-                All
-              </Button>
-              <span className="flex min-w-0 flex-col">
-                <span className="truncate text-sm font-medium">{title}</span>
-                <span className="truncate text-xs text-muted-foreground">{line}</span>
-              </span>
-              <span className="ms-auto shrink-0 text-xs text-muted-foreground">{where}</span>
-            </div>
+            <OpenHead variant={open} flow={wentWith(openRound)} where={where} onBack={() => show({ kind: "gallery" })} />
             <div ref={view.kind === "one" ? setStage : undefined} data-slot="mockup-stage" className={cx("relative min-h-0 flex-1 overflow-hidden", grabbing ? "cursor-grabbing" : space && "cursor-grab")} onPointerDownCapture={startPan}>
               <div data-slot="mockup-canvas" className="mockup-canvas flex size-full px-12 py-3" data-pan-x={view.kind === "one" ? camera.x : 0} data-pan-y={view.kind === "one" ? camera.y : 0} data-scale={view.kind === "one" ? camera.s : 1}>
                 {shown && (
@@ -507,19 +443,14 @@ export function MockupView({
           }}
         />
       )}
-      <ConfirmDialog
-        open={Boolean(confirm)}
-        onOpenChange={(open) => !open && setConfirm(null)}
-        title={confirm ? `Build ${confirmFlow?.letter ?? confirm.letter} into the app?` : null}
-        // "Build B into the app? A and C are dismissed." [flow 30]
-        description={[
-          confirmFlow ? "Every screen of its flow is built." : "",
-          others.length ? `${listed(others)} ${others.length === 1 ? "is" : "are"} dismissed.` : "",
-          isStopped ? "Your session builds it, as its worker was stopped." : "",
-          unsent ? `${unsent === 1 ? "1 unsent note goes" : `${unsent} unsent notes go`} with it.` : "",
-        ].filter(Boolean).join(" ") || null}
-        confirm={confirm ? `Build ${confirmFlow?.letter ?? confirm.letter}` : ""}
-        onConfirm={() => {
+      <UseConfirm
+        pick={confirm?.letter ?? null}
+        flow={confirmFlow?.letter ?? null}
+        variants={confirm ? (rounds[confirm.round]?.variants ?? []) : []}
+        stopped={isStopped}
+        unsent={unsent}
+        onClose={() => setConfirm(null)}
+        onUse={() => {
           if (!confirm) return;
           actions.use(confirm.letter, confirm.round + 1);
           show({ kind: "one", round: confirm.round, letter: confirm.letter });

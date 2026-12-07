@@ -164,6 +164,12 @@ export const ready = (mockup: Mockup) => mockup.status.kind === "ready";
 /** Round `r` (0-based) is a new direction's round: Use on it draws the whole flow in that direction, nothing built yet. */
 export const isDirection = (mockup: Mockup | null | undefined, r: number) => mockup?.rounds[r]?.step === "direction";
 
+/** Round `r` (0-based) is a flow: the direction it went with, its letter and name. */
+export const wentWith = (rounds: readonly Round[], r: number) => {
+  const from = rounds[r]?.step === "flow" ? rounds[r]?.from : null;
+  return from ? { letter: from.letter, name: rounds[from.round - 1]?.variants.find((v) => v.letter === from.letter)?.name ?? "" } : null;
+};
+
 /** Round `r` (0-based) is a direction round the user already went on from: its flow round takes Use, never it again. */
 export const wentOn = (mockup: Mockup | null | undefined, r: number) =>
   Boolean(isDirection(mockup, r) && mockup?.rounds.some((x) => x.step === "flow" && x.from?.round === r + 1));
