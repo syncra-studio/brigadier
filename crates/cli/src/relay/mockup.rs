@@ -151,14 +151,12 @@ pub(super) fn run(
         refs,
         ..Mockup::default()
     };
-    carry(&lead, all, &mut base);
     // The user's message names the count: no card, it starts now.
-    if let Some(n) = value("--count") {
-        return match n.trim().parse::<usize>() {
-            Ok(n @ 1..=6) => begin(data, me, base, n),
-            _ => refuse("--count takes 1 to 6: at most 6 variants a round."),
-        };
-    }
+    let count = match value("--count").map(|n| n.trim().parse::<usize>()) {
+        None => None,
+        Some(Ok(n @ 1..=6)) => Some(n),
+        Some(_) => return refuse("--count takes 1 to 6: at most 6 variants a round."),
+    };
     let reuse = match value("--reuse") {
         Some(s) => match which::one(data, &s, value("--of"), false) {
             Ok(w) => Some(Reuse {
@@ -169,7 +167,11 @@ pub(super) fn run(
         },
         None => None,
     };
-    offer(data, me, base, reuse, here)
+    let taken = carry(&lead, all, &mut base);
+    match count {
+        Some(n) => begin(data, me, base, n, &taken),
+        None => offer(data, me, base, reuse, here, &taken),
+    }
 }
 
 /// A mockup worker's report: a variant of the round it draws, by letter, or the real screen once

@@ -21,7 +21,7 @@ import { daemonRun, failure } from "../session/composer";
 import { CHAT, closeTab, openTab, selectTab, type Tab } from "../shell/tab-store";
 import type { Zoom } from "./frame";
 import { type MockupActions, MockupView } from "./mockup";
-import { busy, type Load, type Mockup, unseen } from "../../../shared/mockup";
+import { busy, type Load, type Mockup, unseen, pickSettled } from "../../../shared/mockup";
 import { markSeen, useGone, useMockup } from "./store";
 
 export { useMockup } from "./store";
@@ -186,7 +186,7 @@ export function MockupTab({ owner, tab, active }: { owner: string; tab: Tab; act
   const worker = tab.target ?? "";
   const mockup = useMockup(worker);
   const [picking, setPicking] = useState<string | null>(null);
-  useEffect(() => { if (mockup?.pick) setPicking(null); }, [mockup?.pick]);
+  useEffect(() => { if (pickSettled(mockup)) setPicking(null); }, [mockup?.pick, mockup?.rounds.length]);
   // The notes as Rust keeps them till changed here; each change goes back, so they survive closing the tab [D2055].
   const [changed, setChanged] = useState<Notes | null>(null);
   const notes = changed ?? mockup?.draft ?? NO_NOTES;

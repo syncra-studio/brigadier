@@ -3,7 +3,7 @@
 // dev server up while the sheet is open, and what asks its worker for work or stops it, signed by this iPhone's key
 // with no prompt [phone-polish D40, D73, D142].
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import type { Mockup, Notes } from "../../../app/shared/mockup";
+import { type Mockup, type Notes, pickSettled } from "../../../app/shared/mockup";
 import { failure } from "../../../app/shared/session/run";
 import { signed } from "../act/act";
 import { forMac, newId } from "../compose/state";
@@ -59,8 +59,8 @@ export function useMockupTab(worker: string) {
     return () => (clearInterval(timer), save());
   }, [worker]);
   useEffect(() => {
-    if (mockup?.pick) setPicking(null);
-  }, [mockup?.pick]);
+    if (pickSettled(mockup)) setPicking(null);
+  }, [mockup?.pick, mockup?.rounds.length]);
 
   /** A write that starts or stops work, signed; its failure in words, else null. */
   const act = async (args: string[]) => {

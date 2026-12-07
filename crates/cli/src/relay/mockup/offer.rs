@@ -99,6 +99,7 @@ pub(super) fn offer(
     base: Mockup,
     reuse: Option<Reuse>,
     here: &dyn Fn() -> bool,
+    taken: &[String],
 ) -> Value {
     let id = new_id(&core::session_dir(data, me));
     let card = format!("{OFFER}{id}");
@@ -131,6 +132,7 @@ pub(super) fn offer(
     if let Err(e) = save(data, &mut m) {
         return refuse(&format!("The user couldn't be asked: {e}"));
     }
+    forget(&core::session_dir(data, me), taken);
     let (to, answer) = mpsc::channel();
     WAITERS.lock().unwrap().insert(wait_key(me, &id), to);
     let note = json!({"event": "mockup", "phase": "asked", "id": card, "request": request});
@@ -269,7 +271,7 @@ pub(crate) fn answered(
 
 /// A mockup the user's own words already asked for, with its count ("show me 3 options"): no card,
 /// its worker starts now [mockup-rebuild D16 flow 4].
-pub(super) fn begin(data: &Path, me: &str, base: Mockup, count: usize) -> Value {
+pub(super) fn begin(data: &Path, me: &str, base: Mockup, count: usize, taken: &[String]) -> Value {
     let _one = WRITING.lock().unwrap();
     let mut m = Mockup {
         id: new_id(&core::session_dir(data, me)),
@@ -279,7 +281,10 @@ pub(super) fn begin(data: &Path, me: &str, base: Mockup, count: usize) -> Value 
     };
     m.rounds = vec![m.round(1, None)];
     match start(data, &mut m) {
-        Ok(text) => json!({"ok": true, "text": text}),
+        Ok(text) => {
+            forget(&core::session_dir(data, me), taken);
+            json!({"ok": true, "text": text})
+        }
         Err(e) => refuse(&format!("The mockup couldn't start: {e}")),
     }
 }

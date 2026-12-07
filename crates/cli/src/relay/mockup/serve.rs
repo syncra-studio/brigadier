@@ -233,8 +233,12 @@ fn settle(data: &Path, wid: &str, up: io::Result<(String, String)>) {
         Err(e) if was.is_some() => {
             format!("Brigadier couldn't start this mockup's dev server again: {e}.")
         }
-        Err(e) => format!(
+        Err(e) if kind == record::Kind::App => format!(
             "Brigadier's own start of the dev server failed: {e}. As your brief says, now serve the variants yourself with exactly `brigadier preview {NAME} -- '<the dev command>'` and report each page on it."
+        ),
+        // A new direction's pages need no server: it waits for the real screens.
+        Err(e) => format!(
+            "Brigadier's own start of the dev server failed: {e}. Your variants are --file pages and don't need it: go on drawing them as your brief says. Only once you wire the pick into the app, serve it yourself with exactly `brigadier preview {NAME} -- '<the dev command>'`."
         ),
     };
     check::tell(data, wid, &format!("mockup-server-{at}"), &text);

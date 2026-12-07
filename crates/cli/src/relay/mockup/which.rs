@@ -78,6 +78,11 @@ pub(super) fn use_(
     // A reused mockup's worker builds for, and reports to, the session that drew it.
     let other = (workers::link(data, &wid).map(|l| l.parent)).filter(|p| p != me);
     let text = match (said, other) {
+        // A direction picked: its worker draws the whole flow in it first, wherever it reports.
+        _ if r["flow"] == true => format!(
+            "{name}: the user goes with direction {letter}. Its mockup worker draws the rest of the flow in it as round {}, in its tab; nothing is built until the user picks that with Use.",
+            r["round"]
+        ),
         ("", Some(s)) => format!(
             "{letter} went to mockup worker {name} to build into session {s}'s branch; its tab shows it, and its result goes to that session."
         ),
