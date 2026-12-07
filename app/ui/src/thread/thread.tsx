@@ -223,6 +223,10 @@ export function Thread({ id, source, footer, ref }: { id?: string; source: Sourc
     const made: Follow = new Follow(space, {
       older: () => sourceRef.current.older?.(),
       changed: () => setAway(made.shown()),
+      offset: (id) => {
+        const at = drawnData.current.findIndex((line) => line.id === id);
+        return at < 0 ? undefined : list.current?.getItemOffset(at);
+      },
     });
     return made;
   }, [space]);
@@ -382,6 +386,9 @@ export function Thread({ id, source, footer, ref }: { id?: string; source: Sourc
             // Virtua's average: a guess too tall shrinks once measured and pulls the screen with it [D45].
             itemSize={54}
             onScrollEnd={letGo}
+            // Rows Virtua measured: put right in the same pass as its own correction, before the paint. The observer
+            // below hears the list's height a frame later, as its box is shallower than the rows.
+            onResize={() => follow.resized()}
           >
             {/* The newest row a message: its time and actions in view, as its bubble's on its way, which hide their kept room otherwise. */}
             {(line: Line) => <LineRow key={line.id} {...line} dated={dated.has(line.id)} older={line.id !== latest && !(after === null && line.id === tail?.id && line.type === "item" && line.item.kind === "message" && line.item.role === "user")} onToggle={toggle} />}

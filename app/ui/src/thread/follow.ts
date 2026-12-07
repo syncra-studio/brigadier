@@ -9,8 +9,8 @@
  */
 
 import { inner, keyWay, touches, type Way } from "./inner";
-import { keepLeft, left, type Mode } from "./left";
-import { reduced, slide, slid } from "./slide";
+import { keepLeft, left, topRow, toRow, type Left, type Mode } from "./left";
+import { reduced, slide, slid, toEndEased } from "./slide";
 
 /** Within this of the end counts as at the end. */
 export const AT_END = 24;
@@ -18,13 +18,13 @@ export const AT_END = 24;
 export const OLDER = 64;
 /** A wheel, key, scrollbar or touch counts as the user's for this long after their last scroll. */
 const INTENT_MS = 1000;
-/** The jump to the end: an ease-out cubic over this long. */
-const JUMP_MS = 260;
 /** The glide to a sent message's space: a spring with no bounce settling in this long (rate per second) [D56]. */
 const PLACE_MS = 200;
 const PLACE_RATE = 46.25;
 /** Rust's rows come in bursts that regroup a moment later: work is followed only if it still outgrows the view then. */
 const SETTLE_MS = 150;
+/** Just opened (`opened`), rows measured and the snapshot replacing the kept rows put the view in place, never slide. */
+const OPEN_MS = 500;
 
 const canSnap = () => CSS.supports("container-type", "scroll-state") && CSS.supports("scroll-snap-type", "block proximity");
 
@@ -65,19 +65,24 @@ export class Follow {
   private height = 0;
   /** The row that came last with no turn running, kept in view until the user or a turn moves on. */
   private arriving: string | null = null;
-  /** A distance to bring back once the rows are drawn (a session opened again). */
-  private restore: number | null = null;
+  /** Where to bring back once the rows are drawn (a session opened again). */
+  private restore: Left | null = null;
+  /** The row at the view's top as last seen, and its top's place in the view. */
+  private seen: { row: string; at: number } | null = null;
+  private opened = 0;
 
   constructor(
     readonly space: Space,
-    private readonly hooks: { older(): void; changed(): void },
+    /** `offset`: where row `id` starts in the list, measured or guessed; none if it isn't held. */
+    private readonly hooks: { older(): void; changed(): void; offset(id: string): number | undefined },
   ) {}
 
   /** Opened: at the end, or where the session was left. */
   open(key: string | undefined, running: boolean) {
     live.add(this);
     const was = key === undefined ? undefined : left.get(key);
-    this.restore = was && was.distance > 0 ? was.distance : null;
+    this.restore = was && was.distance > 0 ? was : null;
+    this.opened = performance.now();
     this.stick = was ? was.stick : true;
     this.mode = running && (was?.distance ?? 0) <= AT_END ? (this.phase === "work" ? "workFollow" : "follow") : (was?.mode ?? "still");
   }
@@ -96,7 +101,7 @@ export class Follow {
     const distance = Math.max(0, this.last - this.space.get());
     // Left at the end, coming back follows it, as a first open does: a reply grown into a send's space ends there
     // without following, and nothing to bring back would open the list at its top.
-    if (this.restore === null) keepLeft(key, { distance, mode: this.mode, stick: this.stick || distance <= AT_END });
+    if (this.restore === null) keepLeft(key, { distance, mode: this.mode, stick: this.stick || distance <= AT_END, ...(distance > AT_END && this.seen) });
   }
 
   distance() {
@@ -118,7 +123,7 @@ export class Follow {
     this.stick = true;
     this.setDistance(0);
     this.snap();
-    if (slides && !this.intent && this.el && this.phase !== "idle") slide(this.el.firstElementChild?.firstElementChild, this.el.scrollTop - from, this.el.clientHeight);
+    if (slides && !this.intent && this.el && this.phase !== "idle" && performance.now() - this.opened > OPEN_MS) slide(this.el.firstElementChild?.firstElementChild, this.el.scrollTop - from, this.el.clientHeight);
   }
   private ceiling() {
     const view = this.el?.clientHeight ?? 0;
@@ -235,18 +240,7 @@ export class Follow {
     const from = this.distance();
     this.stopJump();
     if (reduced() || from <= AT_END) return this.toEnd();
-    const start = performance.now();
-    let frame = 0;
-    const step = (now: number) => {
-      const a = Math.min(1, (now - start) / JUMP_MS);
-      const top = Math.max(0, el.scrollHeight - el.clientHeight - from * (1 - a) ** 3);
-      el.scrollTop = top;
-      if (a < 1 && this.distance() > AT_END) return (frame = requestAnimationFrame(step));
-      this.jumping = null;
-      this.toEnd();
-    };
-    frame = requestAnimationFrame(step);
-    this.jumping = () => cancelAnimationFrame(frame);
+    this.jumping = toEndEased(el, from, AT_END, () => ((this.jumping = null), this.toEnd()));
   }
   /** Away from the end, as a jump far up does: the space goes with it. */
   away() {
@@ -384,6 +378,7 @@ export class Follow {
     const now = this.distance();
     this.last = now;
     this.top = el.scrollTop;
+    this.seen = topRow(el);
     const intent = this.intent;
     if (intent && performance.now() - intent.at > INTENT_MS) this.intent = null;
     else if (intent && (now > before ? "away" : now < before ? "toward" : null) === intent.way) {
@@ -452,9 +447,13 @@ export class Follow {
   }
   private bringBack() {
     const want = this.restore!;
-    this.setDistance(want);
-    // There, or as far up as it goes.
-    if (Math.abs(this.distance() - want) <= AT_END || this.el!.scrollTop === 0) this.restore = null;
+    const offset = want.row === undefined ? undefined : this.hooks.offset(want.row);
+    if (offset === undefined) this.setDistance(want.distance);
+    // On the row it was left on (left.ts), else the distance: there, or as far up as it goes.
+    const there = offset === undefined ? Math.abs(this.distance() - want.distance) <= AT_END || this.el!.scrollTop === 0 : toRow(this.el!, want.row!, want.at ?? 0, offset);
+    this.last = this.distance();
+    this.top = this.el!.scrollTop;
+    if (there) this.restore = null;
   }
   /** The rows grew: followed, or taken from the space; the work that outgrows the view starts being followed. */
   private grew() {
