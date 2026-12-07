@@ -110,14 +110,17 @@ pub(super) fn serve(
         let refused = json!({"status": "refused", "error": format!("protocol version mismatch: daemon speaks {PROTOCOL_VERSION}, client sent {version}"), "build": wire::build()});
         return wire::write_frame(&mut stream, &refused.to_string());
     }
-    // One writer per connection, so replies and pushes never interleave and a slow client never
-    // holds up the others.
+    // One writer per connection. Device frames have a separate limit for each view before
+    // entering this queue, and are skipped here when that view needs to catch up.
     let (out, queue) = mpsc::channel::<String>();
     let mut writer = stream.try_clone()?;
     writer.set_write_timeout(Some(WRITE_TIMEOUT))?;
     thread::spawn(move || {
-        for frame in queue {
-            if wire::write_frame(&mut writer, &frame).is_err() {
+        for line in queue {
+            let wrote = brigadier::sim::live::write_queued(&line, |frame| {
+                wire::write_frame(&mut writer, frame)
+            });
+            if wrote.is_err() {
                 break;
             }
         }
@@ -270,6 +273,7 @@ pub(super) fn serve(
                     let device = req["device"].as_str().unwrap_or("").to_string();
                     let project = req["project"].as_str().unwrap_or("").to_string();
                     let side = req["side"].as_u64().map(|n| n as u32);
+                    let again = req["again"] == true;
                     let (out, data) = (out.clone(), PathBuf::from(data));
                     thread::spawn(move || {
                         if let Err(error) = brigadier::sim::owners::check(&data, &project, &device)
@@ -278,7 +282,7 @@ pub(super) fn serve(
                                 .send(json!({"re": re, "ok": false, "error": error}).to_string());
                             return;
                         }
-                        brigadier::sim::live::watch(&data, conn, &device, side, re, out)
+                        brigadier::sim::live::watch(&data, conn, &device, side, again, re, out)
                     });
                 }
             },

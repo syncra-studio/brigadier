@@ -408,9 +408,6 @@ async fn handle(req: &Value) -> Result<Value, String> {
 }
 
 fn reply(req: &Value, done: Result<Value, String>) {
-    if req["id"].is_null() {
-        return;
-    }
     let mut body = match done {
         Ok(mut body) => {
             body["ok"] = true.into();
@@ -418,8 +415,16 @@ fn reply(req: &Value, done: Result<Value, String>) {
         }
         Err(e) => json!({"ok": false, "error": e}),
     };
-    body["id"] = req["id"].clone();
-    line(&body);
+    if req["id"].is_null() {
+        if req["view"].is_string() && (body["ok"] == false || req["confirm"] == true) {
+            body["ev"] = "input".into();
+            body["view"] = req["view"].clone();
+            line(&body);
+        }
+    } else {
+        body["id"] = req["id"].clone();
+        line(&body);
+    }
 }
 
 #[tokio::main]
@@ -449,7 +454,25 @@ async fn main() {
         let queue = queues.entry(at).or_insert_with(|| {
             let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<Value>();
             tokio::spawn(async move {
-                while let Some(req) = rx.recv().await {
+                let mut next = None;
+                while let Some(req) = match next.take() {
+                    None => rx.recv().await,
+                    req => req,
+                } {
+                    // The owner's drag fell behind: a move with another waiting right after it is
+                    // skipped, never a press or a lift (Expo Device Hub's input queue).
+                    let moved = |r: &Value| {
+                        r["id"].is_null()
+                            && r["op"] == "press"
+                            && r["phase"] == "move"
+                            && r["confirm"] != true
+                    };
+                    if moved(&req) {
+                        next = rx.try_recv().ok();
+                        if next.as_ref().is_some_and(moved) {
+                            continue;
+                        }
+                    }
                     reply(&req, handle(&req).await);
                 }
             });

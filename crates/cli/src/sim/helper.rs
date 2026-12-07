@@ -5,6 +5,10 @@
 //! the pipe is private to the two, and its signature is checked before each launch (fetch.rs).
 //! A line with an `id` answers a call; one with an `ev` is the helper's own news, a live view's
 //! frame or its end, and goes to live.rs. When the helper dies, live.rs hears it at once.
+//! A helper that died starts again at the next call, after 0.5 s doubling to 8 s; five deaths in a
+//! row leave it off till the owner opens a view. One that hangs (two calls in a row unanswered, none
+//! counted while a device boots) gets SIGQUIT, so macOS writes its crash report, then SIGKILL (as
+//! Claude desktop does).
 
 use super::{fetch, lock};
 use serde_json::{Value, json};
@@ -12,11 +16,11 @@ use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Write};
 use std::path::Path;
 use std::process::{Child, ChildStdin, Stdio};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{RecvTimeoutError, Sender, channel};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 type Waiting = Arc<Mutex<HashMap<u64, Sender<Value>>>>;
 
@@ -25,8 +29,30 @@ struct Link {
     stdin: ChildStdin,
     waiting: Waiting,
     /// CoreSimulator's version, and whether this helper was checked on it.
-    version: (String, bool),
+    version: Arc<Mutex<Option<String>>>,
+    /// Set as Remove ends it: no crash.
+    quit: Arc<AtomicBool>,
+    ended: Arc<AtomicBool>,
+    terminating: bool,
 }
+
+/// Each helper's deaths in a row, the last one's time, and the calls since its last answer that
+/// went unanswered.
+#[derive(Clone, Copy)]
+struct Health {
+    deaths: u32,
+    last: Option<Instant>,
+    strikes: u32,
+}
+static HEALTH: Mutex<[Health; 2]> = Mutex::new(
+    [Health {
+        deaths: 0,
+        last: None,
+        strikes: 0,
+    }; 2],
+);
+const PARK: u32 = 5;
+const PARKED: &str = "Brigadier Simulator stopped 5 times in a row, so it's left off: open the device's view again to restart it.";
 
 /// iOS's, then Android's.
 static LINKS: Mutex<[Option<Link>; 2]> = Mutex::new([None, None]);
@@ -60,19 +86,12 @@ pub(super) fn call_until(
     let (tx, rx) = channel();
     let k = which(&req);
     let pid = {
-        let mut links = lock(&LINKS);
-        let link = &mut links[k];
-        if link
-            .as_mut()
-            .is_none_or(|l| l.child.try_wait().is_ok_and(|s| s.is_some()))
-        {
-            *link = Some(launch(data, here, k == 1)?);
-        }
-        let l = link.as_mut().expect("launched");
+        let mut links = running(data, here, k)?;
+        let l = links[k].as_mut().expect("launched");
         lock(&l.waiting).insert(id, tx);
         let line = format!("{req}\n");
         if l.stdin.write_all(line.as_bytes()).is_err() {
-            *link = None;
+            lock(&l.waiting).remove(&id);
             return Err("Brigadier Simulator stopped; nothing was sent. Try again.".into());
         }
         l.child.id()
@@ -98,16 +117,27 @@ pub(super) fn call_until(
             Err("Brigadier Simulator stopped mid-call; it may or may not have been done: read the screen again.".into())
         }
         Err(RecvTimeoutError::Timeout) => {
-            // Every view shares the helper, so one slow call fails alone; only a helper that
-            // doesn't answer a ping either is stuck: it's ended, and the next call starts another.
-            if answers(k, pid, id) {
+            let mut links = lock(&LINKS);
+            let timed_out = links[k].as_mut().filter(|l| l.child.id() == pid);
+            let terminate = timed_out.is_some_and(|l| {
+                lock(&l.waiting).remove(&id);
+                if l.terminating || l.ended.load(Ordering::Acquire) || super::create::any_booting() {
+                    return false;
+                }
+                let mut health = lock(&HEALTH);
+                health[k].strikes += 1;
+                if health[k].strikes < 2 {
+                    return false;
+                }
+                l.terminating = true;
+                end(l, k);
+                true
+            });
+            if !terminate {
                 return Err(format!(
                     "Brigadier Simulator didn't answer this in {} s; it may or may not have been done: read the screen again.",
                     wait.as_secs()
                 ));
-            }
-            if let Some(mut l) = lock(&LINKS)[k].take_if(|l| l.child.id() == pid) {
-                let _ = l.child.kill();
             }
             Err(format!(
                 "Brigadier Simulator didn't answer in {} s and was restarted; it may or may not have been done: read the screen again.",
@@ -117,31 +147,79 @@ pub(super) fn call_until(
     }
 }
 
-/// Whether helper `k`, still process `pid`, answers a `version` ping (its own queue in both
-/// helpers, so a slow device doesn't hold it) within 5 s. `late`, the call that timed out, is
-/// forgotten. One already gone or replaced isn't this call's to end.
-fn answers(k: usize, pid: u32, late: u64) -> bool {
-    let id = NEXT.fetch_add(1, Ordering::SeqCst);
-    let (tx, rx) = channel();
-    {
+/// The helpers, with `k` running: started again if it died, after its backoff; refused while parked.
+fn running(
+    data: &Path,
+    here: &dyn Fn() -> bool,
+    k: usize,
+) -> Result<MutexGuard<'static, [Option<Link>; 2]>, String> {
+    loop {
         let mut links = lock(&LINKS);
-        let Some(l) = links[k].as_mut().filter(|l| l.child.id() == pid) else {
-            return true;
-        };
-        let mut waiting = lock(&l.waiting);
-        waiting.remove(&late);
-        waiting.insert(id, tx);
-        drop(waiting);
-        let ping = format!("{{\"id\":{id},\"op\":\"version\"}}\n");
-        if l.stdin.write_all(ping.as_bytes()).is_err() {
-            return false;
+        let link = &mut links[k];
+        if let Some(l) = link {
+            if !l.ended.load(Ordering::Acquire) {
+                if !l.terminating && l.child.try_wait().is_ok_and(|status| status.is_none()) {
+                    return Ok(links);
+                }
+                // Let the reply reader account for the death and end the old views first.
+                drop(links);
+                thread::sleep(Duration::from_millis(20));
+                continue;
+            }
+            if let Some(mut l) = link.take() {
+                let _ = l.child.kill();
+                let _ = l.child.wait();
+            }
+        }
+        let h = lock(&HEALTH)[k];
+        if h.deaths >= PARK {
+            return Err(PARKED.into());
+        }
+        let backoff = Duration::from_millis(500 << h.deaths.saturating_sub(1).min(4));
+        let left = h
+            .last
+            .map_or(Duration::ZERO, |at| backoff.saturating_sub(at.elapsed()));
+        if left.is_zero() {
+            *link = Some(launch(data, here, k == 1)?);
+            lock(&HEALTH)[k].strikes = 0;
+            return Ok(links);
+        }
+        drop(links);
+        thread::sleep(left);
+    }
+}
+
+/// A hung helper: SIGQUIT first, so macOS writes a crash report with its threads, then SIGKILL 2 s
+/// later. Its death counts as a crash.
+fn end(l: &Link, k: usize) {
+    let ended = l.ended.clone();
+    #[cfg(unix)]
+    unsafe {
+        libc::kill(l.child.id() as i32, libc::SIGQUIT);
+    }
+    thread::spawn(move || {
+        #[cfg(unix)]
+        thread::sleep(Duration::from_secs(2));
+        if let Some(l) = lock(&LINKS)[k]
+            .as_mut()
+            .filter(|l| Arc::ptr_eq(&l.ended, &ended))
+        {
+            let _ = l.child.kill();
+        }
+    });
+}
+
+/// Start the helper before registering views so an old helper's exit cannot end their watches.
+pub(super) fn prepare(data: &Path, req: &Value, again: bool) -> Result<(), String> {
+    let k = which(req);
+    if !again {
+        let mut health = lock(&HEALTH);
+        let h = &mut health[k];
+        if h.deaths >= PARK {
+            (h.deaths, h.last) = (0, None);
         }
     }
-    let ok = rx.recv_timeout(Duration::from_secs(5)).is_ok();
-    if let Some(l) = lock(&LINKS)[k].as_ref() {
-        lock(&l.waiting).remove(&id);
-    }
-    ok
+    running(data, &|| true, k).map(drop)
 }
 
 /// `req` written to the running helper with no answer awaited: a live view's input, in order.
@@ -157,8 +235,8 @@ pub(super) fn post(mut req: Value) -> Result<(), String> {
 /// A line for the results while CoreSimulator is one this helper wasn't checked on.
 pub(super) fn unchecked() -> Option<String> {
     let links = lock(&LINKS);
-    let (version, checked) = &links[0].as_ref()?.version;
-    (!checked).then(|| format!("(CoreSimulator {version} is one Brigadier wasn't checked on: if a step misbehaves, that's likely why.)"))
+    let version = lock(&links[0].as_ref()?.version);
+    version.as_ref().map(|version| format!("(CoreSimulator {version} is one Brigadier wasn't checked on: if a step misbehaves, that's likely why.)"))
 }
 
 fn launch(data: &Path, here: &dyn Fn() -> bool, android: bool) -> Result<Link, String> {
@@ -185,6 +263,16 @@ fn launch(data: &Path, here: &dyn Fn() -> bool, android: bool) -> Result<Link, S
         .ok_or("Brigadier Simulator has no output.")?;
     let waiting: Waiting = Arc::default();
     let replies = waiting.clone();
+    let version = Arc::new(Mutex::new(None));
+    let reported = version.clone();
+    let quit = Arc::new(AtomicBool::new(false));
+    let ended = Arc::new(AtomicBool::new(false));
+    let (quitting, finished, born, k) = (
+        quit.clone(),
+        ended.clone(),
+        Instant::now(),
+        usize::from(android),
+    );
     thread::spawn(move || {
         for line in BufReader::new(stdout).lines().map_while(Result::ok) {
             let Ok(reply) = serde_json::from_str::<Value>(&line) else {
@@ -194,6 +282,11 @@ fn launch(data: &Path, here: &dyn Fn() -> bool, android: bool) -> Result<Link, S
                 super::live::event(reply);
                 continue;
             }
+            lock(&HEALTH)[k].strikes = 0;
+            if !android && reply["id"] == 0 && reply["ok"] == true && reply["checked"] != true {
+                *lock(&reported) =
+                    Some(reply["coreSimulator"].as_str().unwrap_or("unknown").into());
+            }
             let to = reply["id"]
                 .as_u64()
                 .and_then(|id| lock(&replies).remove(&id));
@@ -201,36 +294,40 @@ fn launch(data: &Path, here: &dyn Fn() -> bool, android: bool) -> Result<Link, S
                 let _ = to.send(reply);
             }
         }
-        // Gone: whoever waits hears it at once, and so does every live view.
-        lock(&replies).clear();
+        // Gone: whoever waits hears it at once, and so does every live view. Unless Remove ended
+        // it, it died: a crash in a row with the last, unless it ran a minute first.
+        if !quitting.load(Ordering::SeqCst) {
+            let mut health = lock(&HEALTH);
+            let h = &mut health[k];
+            h.deaths = if born.elapsed() > Duration::from_secs(60) {
+                1
+            } else {
+                h.deaths + 1
+            };
+            h.last = Some(Instant::now());
+            eprintln!(
+                "sim: {} helper died ({} in a row)",
+                ["iOS", "Android"][k],
+                h.deaths
+            );
+        }
         super::live::helper_gone(android);
+        finished.store(true, Ordering::Release);
+        lock(&replies).clear();
     });
     let mut link = Link {
         child,
         stdin,
         waiting,
-        version: (String::new(), true),
+        version,
+        quit,
+        ended,
+        terminating: false,
     };
-    // Its first answer says which CoreSimulator it loaded, for the version gate.
-    let (tx, rx) = channel();
-    lock(&link.waiting).insert(0, tx);
-    let _ = link.stdin.write_all(b"{\"id\":0,\"op\":\"version\"}\n");
-    let v = rx
-        .recv_timeout(Duration::from_secs(20))
-        .unwrap_or(json!({}));
-    if v["ok"] != true {
-        let _ = link.child.kill();
-        return Err(v["error"]
-            .as_str()
-            .map_or("Brigadier Simulator didn't come up.".into(), |e| {
-                format!("Brigadier Simulator couldn't start: {e}")
-            }));
+    // Query the version first. Ordinary calls still use the same two-timeout rule during startup.
+    if !android {
+        let _ = link.stdin.write_all(b"{\"id\":0,\"op\":\"version\"}\n");
     }
-    if android {
-        return Ok(link);
-    }
-    let version = v["coreSimulator"].as_str().unwrap_or("unknown").to_string();
-    link.version = (version, v["checked"] == true);
     Ok(link)
 }
 
@@ -238,6 +335,7 @@ fn launch(data: &Path, here: &dyn Fn() -> bool, android: bool) -> Result<Link, S
 pub(super) fn stop() {
     for l in lock(&LINKS).iter_mut().filter_map(Option::take) {
         let mut l = l;
+        l.quit.store(true, Ordering::SeqCst);
         let _ = l.child.kill();
         // Gone before Remove deletes its files (Windows can't delete a running exe).
         let _ = l.child.wait();

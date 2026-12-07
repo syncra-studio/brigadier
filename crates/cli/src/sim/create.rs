@@ -143,6 +143,11 @@ impl Drop for Booting {
     }
 }
 
+/// Whether any device boots now: a helper's slow answer then is no sign it hangs (helper.rs).
+pub(super) fn any_booting() -> bool {
+    lock(&BOOTING).as_ref().is_some_and(|b| !b.is_empty())
+}
+
 /// bootstatus's step for a booting device: `setup` while a first boot migrates its data.
 pub(super) fn booting_step(udid: &str, setup: bool) {
     if let Some(at) = lock(&BOOTING).get_or_insert_default().get_mut(udid) {

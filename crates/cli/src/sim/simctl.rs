@@ -55,10 +55,14 @@ pub(super) fn run(args: &[&str], secs: u64) -> Result<String, String> {
     }
 }
 
+pub(super) fn device_list() -> Result<Value, String> {
+    serde_json::from_str(&run(&["list", "devices", "available", "--json"], 30)?)
+        .map_err(|e| format!("simctl's device list didn't read: {e}"))
+}
+
 /// The available iOS devices, newest OS first.
 pub(super) fn devices() -> Result<Vec<Device>, String> {
-    let list: Value = serde_json::from_str(&run(&["list", "devices", "available", "--json"], 30)?)
-        .map_err(|e| format!("simctl's device list didn't read: {e}"))?;
+    let list = device_list()?;
     let mut all = vec![];
     for (runtime, devices) in list["devices"].as_object().into_iter().flatten() {
         let Some(os) = os_of(runtime) else { continue };
@@ -102,6 +106,7 @@ pub(super) fn boot(udid: &str) -> Result<(), String> {
 /// Boots `udid` and waits till bootstatus says it has finished, telling the booting list when a first
 /// boot is in its setup (about 35 s of data migration on Xcode 27.2, 50 with two at once).
 pub(super) fn up(udid: &str) -> Result<(), BootError> {
+    lock(&SETTLED).get_or_insert_default().remove(udid);
     if NO_IOS {
         return Err(INTEL.into());
     }
@@ -191,6 +196,7 @@ pub(super) fn settle(udid: &str) -> Result<(), String> {
 }
 
 pub(super) fn shutdown(udid: &str) -> Result<(), String> {
+    super::live::shutting_down(udid);
     lock(&SETTLED).get_or_insert_default().remove(udid);
     match run(&["shutdown", udid], 60) {
         Err(e) if !e.contains("current state: Shutdown") => Err(e),
