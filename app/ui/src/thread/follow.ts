@@ -9,7 +9,7 @@
  */
 
 import { inner, keyWay, touches, type Way } from "./inner";
-import { keepLeft, left, topRow, toRow, type Left, type Mode } from "./left";
+import { keepLeft, left, toPlace, type Left, type Mode } from "./left";
 import { reduced, slide, slid, toEndEased } from "./slide";
 
 /** Within this of the end counts as at the end. */
@@ -73,8 +73,8 @@ export class Follow {
 
   constructor(
     readonly space: Space,
-    /** `offset`: where row `id` starts in the list, measured or guessed; none if it isn't held. */
-    private readonly hooks: { older(): void; changed(): void; offset(id: string): number | undefined },
+    /** `offset`: where row `id` starts in the list, measured or guessed, none if it isn't held; `seen`: the row at `top`. */
+    private readonly hooks: { older(): void; changed(): void; offset(id: string): number | undefined; seen(top: number): Follow["seen"] },
   ) {}
 
   /** Opened: at the end, or where the session was left. */
@@ -222,7 +222,7 @@ export class Follow {
 
   /** The jump button: follow again; while a turn runs, or the space is still there, at once, else a short glide. */
   jump(running: boolean) {
-    this.arriving = null;
+    this.arriving = this.restore = null;
     this.mode = "follow";
     this.intent = null;
     if (running || this.space.get() > AT_END) {
@@ -244,6 +244,7 @@ export class Follow {
   }
   /** Away from the end, as a jump far up does: the space goes with it. */
   away() {
+    this.restore = null;
     this.hold();
     this.clear();
   }
@@ -378,7 +379,7 @@ export class Follow {
     const now = this.distance();
     this.last = now;
     this.top = el.scrollTop;
-    this.seen = topRow(el);
+    this.seen = this.hooks.seen(this.top);
     const intent = this.intent;
     if (intent && performance.now() - intent.at > INTENT_MS) this.intent = null;
     else if (intent && (now > before ? "away" : now < before ? "toward" : null) === intent.way) {
@@ -420,7 +421,7 @@ export class Follow {
     const was = this.height;
     const viewChanged = el.clientHeight !== was;
     this.height = el.clientHeight;
-    if (this.restore !== null) return this.bringBack();
+    if (this.restore !== null && this.bringBack()) return;
     if (viewChanged) {
       // The space fits the new view; a glide under way starts again from where it is.
       const gliding = this.placing !== null;
@@ -445,16 +446,17 @@ export class Follow {
     else if (el.scrollTop === this.top) this.last = now;
     this.hooks.changed();
   }
+  /** Still bringing back: once there, the row at the view's top is seen and the rest of `resized` runs. */
   private bringBack() {
-    const want = this.restore!;
-    const offset = want.row === undefined ? undefined : this.hooks.offset(want.row);
-    if (offset === undefined) this.setDistance(want.distance);
-    // On the row it was left on (left.ts), else the distance: there, or as far up as it goes.
-    const there = offset === undefined ? Math.abs(this.distance() - want.distance) <= AT_END || this.el!.scrollTop === 0 : toRow(this.el!, want.row!, want.at ?? 0, offset);
+    const there = toPlace(this.el!, this.restore!, AT_END, this.hooks.offset);
     this.last = this.distance();
     this.top = this.el!.scrollTop;
-    if (there) this.restore = null;
+    if (there) [this.restore, this.seen] = [null, this.hooks.seen(this.top)];
+    return !there;
   }
+  /** The list drew its rows for a scroll: one being brought back is put right. */
+  drawn = () => void (this.restore !== null && this.resized());
+
   /** The rows grew: followed, or taken from the space; the work that outgrows the view starts being followed. */
   private grew() {
     const el = this.el;
