@@ -56,7 +56,7 @@ fn record(
     serial: &str,
     w: u32,
     h: u32,
-) -> Result<(Recording, tokio::sync::mpsc::UnboundedReceiver<Vec<u8>>), String> {
+) -> Result<(Recording, tokio::sync::mpsc::Receiver<Vec<u8>>), String> {
     let mut c = adb(exe, serial);
     c.args([
         "exec-out",
@@ -69,11 +69,11 @@ fn record(
     .stdout(Stdio::piped());
     let mut child = c.spawn().map_err(|e| format!("Couldn't run adb: {e}"))?;
     let mut out = child.stdout.take().ok_or("No screenrecord output.")?;
-    let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+    let (tx, rx) = tokio::sync::mpsc::channel(8);
     std::thread::spawn(move || {
         let mut buf = vec![0; 1 << 16];
         while let Ok(n @ 1..) = out.read(&mut buf) {
-            if tx.send(buf[..n].to_vec()).is_err() {
+            if tx.blocking_send(buf[..n].to_vec()).is_err() {
                 return;
             }
         }

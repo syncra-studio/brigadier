@@ -1,19 +1,20 @@
 //! Owner input on a view streamed over adb, on the same shell as agent input.
 
 use super::{kept, keycode};
-use crate::sim::lock;
-use serde_json::Value;
+use crate::sim::{live, lock};
+use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::sync::Mutex;
-use std::sync::mpsc::{Sender, channel};
-use std::time::{Duration, Instant};
+use std::sync::mpsc::{Receiver, Sender, channel};
 
-struct Queue {
-    send: Sender<Vec<String>>,
-    last: Option<Instant>,
+struct Input {
+    args: Vec<String>,
+    view: Option<String>,
+    confirm: bool,
+    moved: bool,
 }
 
-static QUEUES: Mutex<Option<HashMap<String, Queue>>> = Mutex::new(None);
+static QUEUES: Mutex<Option<HashMap<String, Sender<Input>>>> = Mutex::new(None);
 
 pub(in crate::sim) fn post(req: &Value) -> Result<(), String> {
     let serial = req["serial"].as_str().ok_or("No emulator given.")?;
@@ -71,33 +72,42 @@ pub(in crate::sim) fn post(req: &Value) -> Result<(), String> {
         }
         _ => return Err(unsupported.into()),
     }
-    let mut queues = lock(&QUEUES);
-    let queue = queues
+    lock(&QUEUES)
         .get_or_insert_default()
         .entry(serial.into())
         .or_insert_with(|| {
-            let (send, recv) = channel::<Vec<String>>();
+            let (send, recv) = channel();
             let serial = serial.to_string();
-            std::thread::spawn(move || {
-                for args in recv {
-                    let args: Vec<&str> = args.iter().map(String::as_str).collect();
-                    if let Err(error) = kept::run(&serial, &args, 5) {
-                        eprintln!("sim: {serial}: {error}");
-                    }
-                }
-            });
-            Queue { send, last: None }
-        });
-    if !moved
-        || queue
-            .last
-            .is_none_or(|at| at.elapsed() >= Duration::from_millis(30))
-    {
-        queue
-            .send
-            .send(args)
-            .map_err(|_| "The emulator's input queue stopped.")?;
-        queue.last = Some(Instant::now());
+            std::thread::spawn(move || run(&serial, recv));
+            send
+        })
+        .send(Input {
+            args,
+            view: req["view"].as_str().map(String::from),
+            confirm: req["confirm"] == true,
+            moved,
+        })
+        .map_err(|_| "The emulator's input queue stopped.".into())
+}
+
+fn run(serial: &str, recv: Receiver<Input>) {
+    let mut next = None;
+    let coalesce = |input: &Input| input.moved && !input.confirm;
+    while let Some(input) = next.take().or_else(|| recv.recv().ok()) {
+        if coalesce(&input) {
+            next = recv.try_recv().ok();
+            if next.as_ref().is_some_and(coalesce) {
+                continue;
+            }
+        }
+        let args: Vec<&str> = input.args.iter().map(String::as_str).collect();
+        let result = kept::run(serial, &args, 5);
+        if let Some(view) = input.view.filter(|_| result.is_err() || input.confirm) {
+            live::event(
+                json!({"ev": "input", "view": view, "ok": result.is_ok(), "error": result.err()}),
+            );
+        } else if let Err(error) = result {
+            eprintln!("sim: {serial}: {error}");
+        }
     }
-    Ok(())
 }

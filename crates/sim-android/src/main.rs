@@ -479,30 +479,8 @@ async fn main() {
                 .to_string(),
         };
         let queue = queues.entry(at).or_insert_with(|| {
-            let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<Value>();
-            tokio::spawn(async move {
-                let mut next = None;
-                while let Some(req) = match next.take() {
-                    None => rx.recv().await,
-                    req => req,
-                } {
-                    // The owner's drag fell behind: a move with another waiting right after it is
-                    // skipped, never a press or a lift (Expo Device Hub's input queue).
-                    let moved = |r: &Value| {
-                        r["id"].is_null()
-                            && r["op"] == "press"
-                            && r["phase"] == "move"
-                            && r["confirm"] != true
-                    };
-                    if moved(&req) {
-                        next = rx.try_recv().ok();
-                        if next.as_ref().is_some_and(moved) {
-                            continue;
-                        }
-                    }
-                    reply(&req, handle(&req).await);
-                }
-            });
+            let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+            tokio::spawn(input::run_queue(rx));
             tx
         });
         let _ = queue.send(req);
