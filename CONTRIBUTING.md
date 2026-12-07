@@ -38,6 +38,7 @@ lengths come only from `app/ui/src/theme.css`, and your commit messages.
 
 1. For anything bigger than a small fix, open a [proposal](https://github.com/syncra-studio/brigadier/issues/new/choose)
    first and agree on the problem before writing code. Bugs go in a bug report, reproduced on the latest `main`.
+   Name any new dependency, setting, theme token or copied outside code in the proposal, so it's agreed first.
 2. Fork, branch from `main`, and keep each pull request to one change.
 3. Write each commit message as one plain line saying what Brigadier now does, as `git log` shows,
    for example `Uninstall stops the daemon on Windows, deb and rpm`. No `Co-authored-by` or
