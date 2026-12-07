@@ -56,6 +56,7 @@ export function ApprovalRow({
   subject,
   toParent,
   byReview,
+  cut,
 }: {
   keep: string;
   title: string;
@@ -71,10 +72,12 @@ export function ApprovalRow({
   toParent?: boolean;
   /** The review answered it: a plan it sent back with findings [D394]. */
   byReview?: boolean;
+  /** Withdrawn because its agent stopped. */
+  cut?: boolean;
 }) {
   const icon = <StepIcon icon={ACTIONS[action]} />;
   const parent = useContext(ParentName);
-  const verb = approvalWords(decision, action, waiting, toParent ? parent : undefined, byReview);
+  const verb = approvalWords(decision, action, waiting, toParent ? parent : undefined, byReview, cut);
   if (decision === null || decision === "withdrawn") {
     return (
       <p className={ROW}>
@@ -115,6 +118,7 @@ export function QuestionRow({
   answers,
   files,
   toParent,
+  cut,
 }: {
   keep: string;
   question: string;
@@ -128,13 +132,15 @@ export function QuestionRow({
   files?: (SentFile[] | null)[] | null;
   /** A worker's, which only its parent answers: "Asking ‹parent›", then "‹parent› answered" [D121, D131]. */
   toParent?: boolean;
+  /** Withdrawn because its agent stopped. */
+  cut?: boolean;
 }) {
   const icon = <StepIcon icon={QuestionMarkCircle} />;
   const parent = useContext(ParentName);
   const session = useContext(SessionOfThread)?.id;
   const items = round?.items ?? [];
   const count = Math.max(items.length, 1);
-  const verb = questionWords(answer !== null, waiting, count, round?.title, toParent ? parent : undefined);
+  const verb = questionWords(answer !== null, waiting, count, round?.title, toParent ? parent : undefined, cut);
   if (answer === null) {
     return (
       <p className={ROW}>

@@ -282,7 +282,7 @@ impl Thread {
         for t in std::mem::take(&mut self.fold.closed_now) {
             // A turn opened only for a held turn's ask ends only what it asked: the block runs on.
             if t.held {
-                self.withdraw_all();
+                self.withdraw_all(outcome == "interrupted");
                 self.end_wait(ts);
                 continue;
             }
@@ -316,7 +316,7 @@ impl Thread {
             self.changed_items.insert(at);
         }
         // What still waited ends with its turn: undecided, it reads as withdrawn.
-        self.withdraw_all();
+        self.withdraw_all(outcome == "interrupted");
         // Its card goes with it, so the list is re-sent even when nothing else waited.
         if self.revising.take().is_some() {
             self.pending_changed = true;
