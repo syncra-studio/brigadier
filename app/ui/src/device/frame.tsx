@@ -59,6 +59,9 @@ function bodyOf(shape: Shape) {
   return { left: bezel, right: bezel, top: bezel, bottom: bezel, radii: shape.radii.map((r) => r + bezel) };
 }
 
+/** A quarter turn left for each, as Tailwind's rotations. */
+const TURNED = ["", "-rotate-90", "rotate-180", "rotate-90"];
+
 /** The drawn body's side buttons, as shares of its height down its left or right edge: drawn, not pressable. */
 function buttonsOf(shape: Shape, ios: boolean): { right: boolean; at: number; len: number }[] {
   if (shape.kind === "tablet") return [{ right: true, at: 0.1, len: 0.05 }, { right: true, at: 0.17, len: 0.05 }];
@@ -105,13 +108,13 @@ function sideButtons(image: HTMLImageElement, from: number, at: { x: number; y: 
  * The device as hardware around its screen: the real model's body where its data is found (shape.rs), with its
  * buttons pressed through `onButton`, down at the press and up at the lift; else an even black bezel and rim (an SE's
  * or older iPad's chins and home button). The screen is clipped to its own outline, with the cut-out where the device
- * has one. The island shows only with no picture, as iOS draws it in its frames. Landscape turns the whole body a
- * quarter left; `children` fill the screen the right way up. `width` is the screen's, at a zoom.
+ * has one. The island shows only with no picture, as iOS draws it in its frames. `turns` turns the whole body that many
+ * quarters left; `children` fill the screen the right way up. `width` is the screen's, at a zoom.
  */
 export function DeviceFrame({
   shape,
   ios,
-  landscape,
+  turns = 0,
   live,
   width,
   className,
@@ -120,7 +123,7 @@ export function DeviceFrame({
 }: {
   shape: Shape;
   ios: boolean;
-  landscape?: boolean;
+  turns?: number;
   live?: boolean;
   width?: number;
   className?: string;
@@ -139,6 +142,7 @@ export function DeviceFrame({
   // An Android back image's own size and the buttons found in it, once it loads.
   const [back, setBack] = useState<{ url: string; w: number; h: number; buttons: BodyButton[] }>();
   const [pressed, setPressed] = useState<string>();
+  const landscape = turns % 2 === 1;
   const body = bodyOf(shape);
   const real = shape.body;
   const [bw, bh] = [shape.w + body.left + body.right, shape.h + body.top + body.bottom];
@@ -205,7 +209,7 @@ export function DeviceFrame({
       data-width={width ? (width * (landscape ? bh : bw)) / (landscape ? shape.h : shape.w) : undefined}
     >
       {k > 0 && (
-        <div className={cx("device-size absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2", landscape && "-rotate-90")} data-width={px(bw)} data-height={px(bh)}>
+        <div className={cx("device-size absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2", TURNED[turns % 4])} data-width={px(bw)} data-height={px(bh)}>
           {real ? (
             <>
               {buttons.filter((each) => !each.onTop).map(button)}
@@ -245,8 +249,8 @@ export function DeviceFrame({
               </>
             )}
             <div data-screen className="device-at device-size device-corners pointer-events-auto absolute overflow-hidden bg-surface-under" {...at(screen.left, screen.top, screen.width, screen.height)} {...corners(shape.radii)}>
-              {landscape ? (
-                <div className="device-size absolute top-1/2 left-1/2 flex -translate-x-1/2 -translate-y-1/2 rotate-90" data-width={screen.height} data-height={screen.width}>
+              {turns % 4 ? (
+                <div className={cx("device-size absolute top-1/2 left-1/2 flex -translate-x-1/2 -translate-y-1/2", TURNED[4 - (turns % 4)])} data-width={landscape ? screen.height : screen.width} data-height={landscape ? screen.width : screen.height}>
                   {children}
                 </div>
               ) : (

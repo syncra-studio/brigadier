@@ -274,7 +274,6 @@ pub fn leave(conn: u64) {
 }
 
 /// `{"op": "sim_input", "watch", "press" | "key" | "button" | "paused" | "keyframe"}`, from this connection's view.
-/// `button` is a name (`home`, `back`, `rotate`) or a body's `{name, page?, usage?, phase, hold?}`.
 pub fn input(conn: u64, req: &Value) -> Value {
     let id = req["watch"].as_str().unwrap_or("");
     let (udid, target, stream) = match lock(&WATCHES).get_or_insert_default().get(id) {
@@ -303,34 +302,24 @@ pub fn input(conn: u64, req: &Value) -> Value {
         };
     }
     // The owner's first touch, key or button while an agent holds the device is the take-over.
-    let button = &req["button"];
-    let owners = req["press"]["phase"] == "down"
-        || req.get("key").is_some()
-        || button.is_string()
-        || (button.is_object() && button["phase"] != "up");
+    let (b, key) = (&req["button"], req.get("key").is_some());
+    let owners = req["press"]["phase"] == "down" || key || (b.is_object() && b["phase"] != "up");
     if owners && holder::holder(&udid).is_some() {
         pause(&udid);
     }
+    let input = [("press", &req["press"]), ("button", b)]
+        .into_iter()
+        .find(|(_, v)| v.is_object());
     let mut call = target;
-    if let Some(p) = req.get("press") {
-        call["op"] = "press".into();
-        for k in ["phase", "x", "y", "edge"] {
-            call[k] = p[k].clone();
+    if let Some((op, v)) = input {
+        call["op"] = op.into();
+        for k in ["phase", "x", "y", "edge", "name", "page", "usage", "hold"] {
+            call[k] = v[k].clone();
         }
     } else if let Some(k) = req.get("key") {
         call["op"] = "key".into();
         call["key"] = k["key"].clone();
         call["mods"] = k["mods"].clone();
-    } else if let Some(b) = button.as_str() {
-        call["op"] = "button".into();
-        call["name"] = b.into();
-    } else if button.is_object() {
-        // A body's button (shape.rs): down at the press and up at the lift, so a hold is held; by its HID
-        // usage on iOS, by its name on Android.
-        call["op"] = "button".into();
-        for k in ["name", "page", "usage", "phase", "hold"] {
-            call[k] = button[k].clone();
-        }
     } else if req["keyframe"] == true {
         // A decoder that missed the stream's first key frame, or lost its place, asks for another.
         // A PNG stream's last frame is whole: this view alone gets it again.

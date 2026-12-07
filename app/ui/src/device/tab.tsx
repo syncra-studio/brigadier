@@ -83,7 +83,7 @@ export function DeviceTab({
   state,
   screen,
   shape = PLAIN,
-  landscape,
+  turns = 0,
   logs,
   zoom = "fit",
   physical,
@@ -106,7 +106,8 @@ export function DeviceTab({
   screen?: ReactNode;
   /** The device's screen as read from its data, which its frame is drawn around (D70). */
   shape?: Shape;
-  landscape?: boolean;
+  /** Quarter turns left the device is turned. */
+  turns?: number;
   logs: LogLine[];
   zoom?: Zoom;
   /** The screen's width at Point accurate, in CSS pixels: its width in device points. */
@@ -180,7 +181,7 @@ export function DeviceTab({
             <AgentCursor />
           </span>
         )}
-        <DeviceFrame shape={shape} ios={ios} landscape={landscape} live={live} onButton={onButton} className="w-full">
+        <DeviceFrame shape={shape} ios={ios} turns={turns} live={live} onButton={onButton} className="w-full">
           {notice ? <div className="m-auto w-full px-3">{notice}</div> : screen}
         </DeviceFrame>
         <Captures device={device.id} />
@@ -282,11 +283,11 @@ export function DeviceTab({
           <DeviceFrame
             shape={shape}
             ios={ios}
-            landscape={landscape}
+            turns={turns}
             live={live}
             width={width}
             onButton={onButton}
-            className={width ? "m-auto" : landscape ? "max-h-full w-full min-h-0" : "max-w-full min-h-0 flex-1"}
+            className={width ? "m-auto" : turns % 2 ? "max-h-full w-full min-h-0" : "max-w-full min-h-0 flex-1"}
           >
             {notice ? <div className="m-auto w-full px-5">{notice}</div> : screen}
           </DeviceFrame>

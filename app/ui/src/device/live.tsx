@@ -59,7 +59,9 @@ export function DeviceView({ owner, id, place = "tab", active = true, onExpand }
   const [devices, list] = useDeviceList();
   const [picked, setPicked] = useState<string>();
   const [state, setState] = useState<DeviceState>({ kind: took ? "live" : "starting" });
-  const [landscape, setLandscape] = useState(took ? (sizeOf(took.picture).w > sizeOf(took.picture).h) !== (took.turn % 2 === 1) : false);
+  // How far the device is turned, in quarters left: its frames' `rot` (picture.ts), on either platform.
+  const [turns, setTurns] = useState(took ? took.rot % 4 : 0);
+  const landscape = turns % 2 === 1;
   const [logs, setLogs] = useState<LogLine[]>([]);
   const [apps, setApps] = useState<{ list: { id: string; name: string }[]; app?: string }>({ list: [] });
   const [bootAt, setBootAt] = useState<number>();
@@ -97,15 +99,18 @@ export function DeviceView({ owner, id, place = "tab", active = true, onExpand }
   useEffect(() => {
     if (daemon && !elsewhere) list();
   }, [daemon, list, elsewhere]);
-  // Its screen's shape, for its frame (D70); an emulator's cut-out is known once it runs.
-  useEffect(() => {
-    if (!daemon || !device || standIn(device.id)) return;
-    setShape(undefined);
-    ask({ op: "sim_shape", project, device: device.id }, (reply) => reply.ok && setShape(reply.shape));
-  }, [daemon, project, device?.id, device?.booted]);
   // Booting, whoever asked: a device reads as booted while it still boots, and a stream then would start too soon.
   const bootFrom = useBootFrom(device, all, id, bootAt);
   const booting = bootFrom !== undefined;
+  // Its screen's shape, for its frame (D70); an emulator's cut-out and corners are known once it runs, so it's read
+  // again when booting ends, the AVD's sizes kept meanwhile.
+  useEffect(() => setShape(undefined), [device?.id]);
+  useEffect(() => {
+    if (!daemon || !device || standIn(device.id)) return;
+    let current = true;
+    ask({ op: "sim_shape", project, device: device.id }, (reply) => current && reply.ok && setShape(reply.shape));
+    return () => void (current = false);
+  }, [daemon, project, device?.id, device?.booted, booting]);
   const bootFailed = bootError?.id === device?.id ? bootError : undefined;
   const watching = Boolean(daemon && active && shownPage && device?.booted && !booting && !bootFailed && !held && !elsewhere);
   const point = useDevicePoint(owner, project, device?.id, watching && Boolean(shown.current.picture) && (place === "tab" || place === "panel") && (state.kind === "live" || state.kind === "paused"), canvas, shown);
@@ -142,7 +147,7 @@ export function DeviceView({ owner, id, place = "tab", active = true, onExpand }
     if (!late) return;
     [shown.current.rot, shown.current.turn] = [late.rot, late.turn];
     const { w, h } = sizeOf(late.picture);
-    setSize({ w, h }), setLandscape(w > h !== (late.turn % 2 === 1));
+    setSize({ w, h }), setTurns(late.rot % 4);
     setState((was) => (was.kind === "starting" ? { kind: "live" } : was)), put(late.picture);
   }, []);
   // Gone from this place: its last frame goes to its next view (above). Before the reset below, which then finds none.
@@ -188,7 +193,7 @@ export function DeviceView({ owner, id, place = "tab", active = true, onExpand }
     const show = (picture: Picture, [rot, turn]: [number, number]) => {
       const { w: pw, h: ph } = sizeOf(picture);
       setSize((was) => (was?.w === pw && was.h === ph ? was : { w: pw, h: ph }));
-      setLandscape(pw > ph !== (turn % 2 === 1));
+      setTurns(rot % 4);
       [shown.current.rot, shown.current.turn] = [rot, turn];
       put(picture);
     };
@@ -406,7 +411,7 @@ export function DeviceView({ owner, id, place = "tab", active = true, onExpand }
       app={apps.app}
       state={shownState}
       shape={shape}
-      landscape={landscape}
+      turns={turns}
       logs={logs}
       zoom={zoom}
       physical={physical}
@@ -479,7 +484,7 @@ export function DeviceView({ owner, id, place = "tab", active = true, onExpand }
         app: (id) =>
           watch.current &&
           ask({ op: "sim_launch", watch: watch.current, app: id }, (reply) => reply.ok || showToast(String(reply.error), { tone: "error" })),
-        button: (name) => send({ button: name }),
+        button: (name) => send({ button: { name } }),
         bodyButton: (each, phase) => send({ button: { name: each.name, ...(device.platform === "ios" && { page: each.page, usage: each.usage }), phase } }),
         continue: () => send({ paused: false }),
         stop: () => driver && run(["stop", driver]).catch(failed),
