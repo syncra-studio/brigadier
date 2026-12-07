@@ -275,9 +275,9 @@ export function Pips({ active = true, below = false }: { active?: boolean; below
   // across (its columns, or its widest PiP before they're placed), it goes a bar's height further from the corner than
   // the one before, over its phone but clear of its bar: at a bottom corner it's drawn under the one before (`drawn`),
   // whose bar it would else cover. One left where dropped isn't in a stack. A right corner's that would reach the
-  // left one's starts that bar's height further from its corner too (`stepped`), drawn over it at the top, under it at
-  // the bottom, so both bars stay clear; where that step would pass the chat's far edge, both corners' narrow to sit
-  // side by side instead (`wide`).
+  // left one's steps clear of its bar (`stepped`, `step`): at the top a bar's height further down, drawn over it; at
+  // the bottom, with the bars on top, so its own bar is a bar's height above the left one's top, drawn under it. Where
+  // that step would pass the chat's far edge, both corners' narrow to sit side by side instead (`wide`).
   const wide = new Map(views.pips.map((each) => [each.device, each.width]));
   const most = new Map<string, number>();
   const tallOf = (pip: (typeof views.pips)[number]) => BAR + (wide.get(pip.device) ?? pip.width) * (ratios[pip.device] ?? 19 / 9);
@@ -285,11 +285,13 @@ export function Pips({ active = true, below = false }: { active?: boolean; below
   const stack = (corner: string) => views.pips.filter((each) => each.corner === corner && each.x === undefined);
   const reach = new Map<string, number>();
   const stepped = new Set<string>();
+  // How far the right corner's first goes from its corner, below or above the left corner's top `across`.
+  const step = (side: string, across: number, first: (typeof views.pips)[number]) => (side === "t" ? BAR + GAP : Math.max(0, across - tallOf(first) + BAR + GAP));
   for (const side of ["t", "b"]) {
     const [start, end] = [stack(`${side}l`), stack(`${side}r`)];
     const widest = (pips: typeof start) => Math.max(0, ...pips.map((each) => each.width));
     if (!room || !start.length || !end.length || widest(start) + GAP + widest(end) <= room.width - 2 * GAP) continue;
-    if (BAR + GAP + Math.max(...end.map(tallOf)) <= room.height - 2 * GAP) continue;
+    if (step(side, Math.max(...start.map(tallOf)), end[0]) + Math.max(...end.map(tallOf)) <= room.height - 2 * GAP) continue;
     const half = (room.width - 3 * GAP) / 2;
     for (const pip of [...start, ...end]) {
       wide.set(pip.device, Math.min(pip.width, half));
@@ -300,7 +302,8 @@ export function Pips({ active = true, below = false }: { active?: boolean; below
     const across = `${corner[0]}${corner[1] === "l" ? "r" : "l"}`;
     const taken = reach.get(across) ?? Math.max(0, ...stack(across).map((each) => wide.get(each.device) ?? each.width));
     if (corner[1] === "r" && room && taken && taken + GAP + Math.max(0, ...stack(corner).map((each) => wide.get(each.device) ?? each.width)) > room.width - 2 * GAP) stepped.add(corner);
-    let [offset, aside, widest, last] = [stepped.has(corner) ? BAR + GAP : 0, 0, 0, 0];
+    const top = Math.max(0, ...stack(across).map((each) => (stacked.get(each.device)?.offset ?? 0) + tallOf(each)));
+    let [offset, aside, widest, last] = [stepped.has(corner) ? step(corner[0], top, stack(corner)[0]) : 0, 0, 0, 0];
     for (const pip of stack(corner)) {
       const [width, tall] = [wide.get(pip.device) ?? pip.width, tallOf(pip)];
       if (widest && room && offset + tall > room.height - 2 * GAP) {
