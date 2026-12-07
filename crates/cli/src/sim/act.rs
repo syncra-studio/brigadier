@@ -31,6 +31,14 @@ pub(super) fn act(
         .first()
         .copied()
         .ok_or("Not sent: brigadier sim --help for this verb's words.")?;
+    // In a run, the step before's read may be a wait's passing match: a ref is checked on the
+    // screen as it is now, and refused if its element went.
+    let is_ref = arg
+        .strip_prefix('e')
+        .is_some_and(|n| n.parse::<u32>().is_ok());
+    if w.batch && is_ref && ["tap", "type"].contains(&w.verb) {
+        before = screen::read(data, here, me, d)?;
+    }
     if ["pinch", "twist"].contains(&w.verb) {
         return fingers::gesture(data, here, me, d, w, before);
     }
