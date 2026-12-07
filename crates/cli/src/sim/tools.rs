@@ -43,9 +43,11 @@ pub(super) fn quick(data: &Path, req: &Value) -> Option<Value> {
 /// user may have left.
 pub(super) fn front_app(data: &Path, d: &Device) -> Result<String, String> {
     let Some(serial) = d.serial.as_deref().filter(|_| d.android()) else {
-        return super::dropped::front(data, d).map_err(|_| {
-            "Not sent: no app is in front (the home screen or a system alert is): open the app first.".to_string()
-        });
+        return super::dropped::front(data, d)
+            .or_else(|_| ios_asker(data, d).ok_or(()))
+            .map_err(|_| {
+                "Not sent: no app is in front (the home screen or a system alert is): open the app first.".to_string()
+            });
     };
     // `mCurrentFocus=Window{… u0 com.example/.Main}`, and the home screen's own package to leave out.
     let focus = android::shell(serial, &["dumpsys", "window"], 15)?;
@@ -79,6 +81,52 @@ pub(super) fn front_app(data: &Path, d: &Device) -> Result<String, String> {
         Some(p) if !home.lines().any(|l| l.trim().starts_with(&format!("{p}/"))) => Ok(p),
         _ => Err("Not sent: no app is in front (the home screen is): open the app first.".into()),
     }
+}
+
+/// The app under a system alert on an iPhone, as an app's own permission prompt is (SpringBoard shows it, so it reads as in
+/// front): the one app running (the simulator's own `launchctl list`), or of several the one whose name the alert says.
+fn ios_asker(data: &Path, d: &Device) -> Option<String> {
+    let read = json!({"op": "elements", "udid": d.udid});
+    let r = helper::call(data, &|| true, read, std::time::Duration::from_secs(15)).ok()?;
+    let alert: Vec<String> = (r["elements"].as_array().into_iter().flatten())
+        .filter(|e| e["alert"] == true)
+        .map(|e| {
+            format!(
+                "{} {}",
+                e["label"].as_str().unwrap_or(""),
+                e["value"].as_str().unwrap_or("")
+            )
+        })
+        .collect();
+    if alert.is_empty() {
+        return None;
+    }
+    // `PID Status Label`, an app's label `UIKitApplication:<bundle>[…]`; a pid of `-` isn't running.
+    let jobs = super::simctl::run(&["spawn", &d.udid, "launchctl", "list"], 15).ok()?;
+    let mut apps: Vec<String> = (jobs.lines())
+        .filter_map(|l| {
+            let f: Vec<&str> = l.split_whitespace().collect();
+            let app = f
+                .get(2)?
+                .strip_prefix("UIKitApplication:")?
+                .split('[')
+                .next()?;
+            (f[0] != "-").then(|| app.to_string())
+        })
+        .collect();
+    apps.sort();
+    apps.dedup();
+    if let [one] = &apps[..] {
+        return Some(one.clone());
+    }
+    apps.into_iter().find(|b| {
+        let info = super::simctl::run(&["appinfo", &d.udid, b], 15).unwrap_or_default();
+        let name = (info.lines())
+            .find_map(|l| l.trim().strip_prefix("CFBundleDisplayName = "))
+            .map(|n| n.trim_end_matches(';').trim_matches('"').to_string())
+            .filter(|n| !n.is_empty());
+        name.is_some_and(|n| alert.iter().any(|t| t.contains(&n)))
+    })
 }
 
 /// The app whose own runtime permission prompt `focus` is, when it's the system's permission controller (whichever

@@ -7,6 +7,23 @@
 use crate::sim::android;
 use crate::sim::simctl::{self, Device};
 
+/// The services `simctl help privacy` lists (Xcode 27.2); a name outside them that simctl refuses is said so.
+const IOS_SERVICES: [&str; 13] = [
+    "all",
+    "calendar",
+    "contacts-limited",
+    "contacts",
+    "location",
+    "location-always",
+    "photos-add",
+    "photos",
+    "media-library",
+    "microphone",
+    "motion",
+    "reminders",
+    "siri",
+];
+
 /// Android's words for the names both platforms' menus offer; any other is `android.permission.<NAME>`
 /// or a full name as given.
 fn android_names(name: &str) -> Vec<String> {
@@ -40,7 +57,19 @@ pub(in crate::sim) fn permission(d: &Device, rest: &[&str]) -> Result<String, St
         return Err(format!("Not sent: {action} isn't grant, revoke or reset."));
     }
     let Some(serial) = d.serial.as_deref().filter(|_| d.android()) else {
-        simctl::run(&["privacy", &d.udid, action, name, app], 30)?;
+        // simctl privacy takes any bundle id, installed or not, and answers a name it lacks with a POSIX error.
+        if simctl::run(&["get_app_container", &d.udid, app, "app"], 30).is_err() {
+            return Err(format!("Not sent: {app} isn't installed on {}.", d.name));
+        }
+        simctl::run(&["privacy", &d.udid, action, name, app], 30).map_err(|e| {
+            match IOS_SERVICES.contains(&name) {
+                true => e,
+                false => format!(
+                    "Not sent: the simulator has no {name} permission to set. `simctl privacy` takes {}.",
+                    IOS_SERVICES.join(", ")
+                ),
+            }
+        })?;
         let after = match action {
             "grant" => "granted",
             "revoke" => "revoked; a running app sees it once it starts again",
