@@ -215,12 +215,25 @@ fn android_file(d: &Device, path: &str, name: &str, media: bool) -> Result<Strin
         .collect();
     let script = format!("{}; rm -f {t}; exit 1", tries.join("; "));
     let to = android::adb(&["-s", s, "shell", &script], 60)
-        .map(|o| o.trim().to_string())
+        // Only echo's own line end: a name's leading or trailing spaces are its own.
+        .map(|o| {
+            let line = o.strip_suffix('\n').unwrap_or(&o);
+            line.strip_suffix('\r').unwrap_or(line).to_string()
+        })
         .map_err(|_| {
             format!("Not added: {dir} has every name {name} could take, or it couldn't be written.")
         })?;
     let at = format!("{dir}/{to}");
-    let uri = format!("file://{}", at.replace('%', "%25").replace(' ', "%20"));
+    // Every byte but a path's own percent-encoded, so a space, # or ? stays part of the name the scan reads.
+    let path: String = (at.bytes())
+        .map(
+            |b| match b.is_ascii_alphanumeric() || b"/-._~".contains(&b) {
+                true => (b as char).to_string(),
+                false => format!("%{b:02X}"),
+            },
+        )
+        .collect();
+    let uri = format!("file://{path}");
     android::shell(
         s,
         &[

@@ -13,6 +13,8 @@ const pageOf = (origin: string, { device, project = "" }: { device: string; proj
 /** What a device window takes from the main window's: the app's origin, title and theme, the page's wiring, links' way out. */
 type Kit = { origin: string; title: string; background: string; foreground: string; platform: string; wire: (window: BrowserWindow) => void; openLink: (url: string) => void };
 const deviceWindows = new Map<string, BrowserWindow>();
+// The main page that keeps each in line with the layout: one gone (closed, or its renderer died) leaves none to close it.
+const keepers = new WeakMap<BrowserWindow, WebContents>();
 // Quitting closes them too, and they stay in the layout, so a relaunch opens them again.
 let quitting = false;
 
@@ -43,6 +45,7 @@ function openDeviceWindow(kit: Kit, { device, x, y, w, h, project }: DeviceBound
     },
   });
   deviceWindows.set(device, window);
+  keepers.set(window, owner);
   // Its device now, which its title's picker can change (D131).
   const own = () => [...deviceWindows].find(([, each]) => each === window)?.[0];
   window.webContents.setWindowOpenHandler(({ url }) => (kit.openLink(url), { action: "deny" }));
@@ -87,6 +90,15 @@ export function serveDeviceWindows(kit: Kit): void {
       window.destroy();
     }
     for (const each of coming) openDeviceWindow(kit, each, event.sender);
+  });
+  // A device window's page whose device left the layout (`sim hide`, another window's move): with its main page there,
+  // that page closes it, or swaps its device, as it keeps the list; with none, it closes now.
+  ipcMain.on("device-window-left", (event) => {
+    const window = BrowserWindow.fromWebContents(event.sender);
+    const keeper = window && keepers.get(window);
+    if (!window || (keeper && !keeper.isDestroyed())) return;
+    for (const [device, each] of deviceWindows) if (each === window) deviceWindows.delete(device);
+    window.destroy();
   });
   // A device window's page asks to be shown, from the main page's Show in window or an agent's `sim show --in window`:
   // a minimized one comes back first, as focus alone leaves it in the Dock.

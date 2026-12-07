@@ -30,6 +30,19 @@ pub(in crate::sim) fn title(rows: &[Value], id: &str) -> String {
         .unwrap_or_else(|| id.into())
 }
 
+/// What a boot's answer says of who drives the device next: a lead's boot holds nothing, but a worker that
+/// held the device already still does, by name.
+pub(super) fn after_boot(lead: bool, me: &str, udid: &str, rows: &[Value]) -> String {
+    match (lead, crate::sim::holder::holder(udid).filter(|h| h != me)) {
+        (true, Some(h)) => format!(
+            "The session \"{}\" holds it till its turn ends.",
+            title(rows, &h)
+        ),
+        (true, None) => "Nobody holds it: a worker's first action takes it.".into(),
+        (false, _) => "It's yours till your turn ends; brigadier sim install <app> next.".into(),
+    }
+}
+
 /// The chat `me` works in: a worker's is its lead's, up its parents.
 fn chat_of(rows: &[Value], me: &str) -> String {
     let mut at = me.to_string();
@@ -100,7 +113,8 @@ pub(in crate::sim) fn run(
     let placed = views::place(data, project, &d.udid, spot)?;
     let off = match d.booted {
         true => "",
-        false => " The device is shut down: the view shows its Shut down state, with Boot.",
+        // What the device is, never what its view draws, which only the page knows once it has read the device again.
+        false => " The device is shut down; brigadier sim boot starts it.",
     };
     if w.verb == "hide" {
         return Ok(match placed.was {
@@ -135,9 +149,18 @@ pub(in crate::sim) fn run(
         Some(was) if was != into => format!(" (moved from {})", where_words(was)),
         _ => String::new(),
     };
+    // By the surface's own window: a device window is opened by the main window whatever its page shows; the panel, a
+    // PiP and a tab are in its chat page, which can be minimized or hidden. It's said so, never brought forward.
     let seen = match () {
-        _ if !placed.project_open => {
+        _ if !placed.home_open => {
             " It can't be seen now: no Brigadier window shows this project; it's there when one does."
+        }
+        _ if into == "window" => "",
+        _ if !placed.project_open => {
+            " It can't be seen now: the Brigadier window shows another page, not this project's chat; it's there when the chat shows."
+        }
+        _ if placed.hidden => {
+            " It can't be seen now: the Brigadier window is minimized or hidden; it's there when the owner brings it back."
         }
         _ if into == "tab" && !placed.chat_open => {
             " It can't be seen now: that chat isn't the one shown; its tab opens when the owner opens it."

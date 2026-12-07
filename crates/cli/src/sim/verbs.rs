@@ -288,10 +288,7 @@ fn verb(
         }
         owed(data);
         forget();
-        let next = match lead {
-            true => "Nobody holds it: a worker's first action takes it.",
-            false => "It's yours till your turn ends; brigadier sim install <app> next.",
-        };
+        let next = place::after_boot(lead, me, &d.udid, &rows());
         return Ok(format!(
             "Done: {} is booted and settled ({} s). {next}",
             label(&d),

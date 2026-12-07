@@ -461,6 +461,12 @@ export function useDeviceWindows(): void {
 /** A device's own window (D67): its header, then the card; it hears the layout as every window does. */
 export function DeviceWindowPage({ device }: { device: string }) {
   useViewsFromRust();
+  const { views, loaded } = useViews();
+  // Its device gone from the layout's windows: closed, by the main page or, with that one gone, by itself.
+  const placed = views.windows.some((each) => each.device === device);
+  useEffect(() => {
+    if (loaded && !placed) window.brigadier?.deviceWindowLeft();
+  }, [loaded, placed]);
   return (
     <div className="flex h-dvh min-h-0 flex-col bg-background">
       <DeviceView id={device} place="window" />
