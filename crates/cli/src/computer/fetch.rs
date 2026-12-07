@@ -1,9 +1,12 @@
 //! Brigadier Computer Use isn't in the package: it downloads on first use, pinned by the sha256 in
 //! the build's computer-use.json (scripts/package). That sits beside this daemon in its build
-//! folder, so it's trusted as the daemon is. One download at a time, to `<data>/computer/<sha256>/`,
-//! which only appears whole; no other copy is ever used in its place: the json pins the helper's
-//! cdhash too, checked at every launch, since that folder is the user's to write. On Windows it
-//! pins each file's sha256 instead (fetch_windows.rs).
+//! folder, so it's trusted as the daemon is. One download at a time, which only appears whole; no
+//! other copy is ever used in its place: the json pins the helper's cdhash too, checked at every
+//! launch, since that folder is the user's to write. On macOS each build's helper takes the place
+//! of the last at one path, `<data>/computer/Brigadier Computer Use.app`, with `installed` naming
+//! its zip: macOS keeps its direct-capture consent by the app's path (replayd's log: "identifier
+//! from executablePath"), so a folder per build had it ask again after every update. On Windows
+//! each is in `<data>/computer/<sha256>/`, pinned by each file's sha256 (fetch_windows.rs).
 
 #[cfg(windows)]
 use super::fetch_windows::{APP, OFFLINE, Pin, pin, unpack, verify};
@@ -128,8 +131,8 @@ pub(super) fn helper(data: &Path, retry: Option<Duration>, ask: Option<&str>) ->
             size: *size,
         };
     }
-    let app = data.join("computer").join(&m.sha256).join(APP);
-    if app.is_dir() {
+    let app = installed(data, &m.sha256);
+    if current(data, &m.sha256, &app) {
         return Helper::Ready(app);
     }
     if let State::Failed(why, at) = &*state
@@ -151,7 +154,7 @@ pub(super) fn helper(data: &Path, retry: Option<Duration>, ask: Option<&str>) ->
         let done = super::fetch_windows::after_changed(done);
         // One that fails it goes, so it reads as failed and not as a helper to launch.
         if done.is_err() {
-            let _ = app.parent().map(fs::remove_dir_all);
+            remove(&app);
         }
         // Running until it has launched the one it pinned, but FETCH held only for moments: an
         // ask that lands meanwhile is carried, and one after it took its own is launched after.
@@ -272,14 +275,87 @@ fn unpacked(dir: &Path, part: &Path, stage: &Path, m: &Manifest) -> Result<(), S
         _ => return Err("Couldn't unpack Brigadier Computer Use. Try again.".into()),
     }
     verify(&stage.join(APP), &m.pin)?;
+    #[cfg(not(windows))]
+    return replace(dir, &stage.join(APP), &m.sha256);
+    #[cfg(windows)]
     let dest = dir.join(&m.sha256);
     // One there without its app is broken (emptied by hand, a removal cut off): this one takes its
     // place, or every launch would find none and download again.
+    #[cfg(windows)]
     if !dest.join(APP).is_dir() {
         let _ = fs::remove_dir_all(&dest).or_else(|_| fs::remove_file(&dest));
         fs::rename(stage, &dest).map_err(|e| e.to_string())?;
     }
+    #[cfg(windows)]
     Ok(())
+}
+
+/// Where this build's helper is: one path for every build on macOS, a folder per zip on Windows.
+#[cfg(not(windows))]
+fn installed(data: &Path, _: &str) -> PathBuf {
+    data.join("computer").join(APP)
+}
+#[cfg(windows)]
+fn installed(data: &Path, sha256: &str) -> PathBuf {
+    data.join("computer").join(sha256).join(APP)
+}
+
+/// The helper at `app` is this build's: on macOS, `installed` names its zip.
+#[cfg(not(windows))]
+fn current(data: &Path, sha256: &str, app: &Path) -> bool {
+    fs::read_to_string(data.join("computer").join("installed"))
+        .is_ok_and(|kept| kept.trim() == sha256)
+        && app.is_dir()
+}
+#[cfg(windows)]
+fn current(_: &Path, _: &str, app: &Path) -> bool {
+    app.is_dir()
+}
+
+/// Removes the helper at `app`, so it reads as missing and downloads afresh.
+pub(super) fn remove(app: &Path) {
+    #[cfg(not(windows))]
+    {
+        let _ = app
+            .parent()
+            .map(|dir| fs::remove_file(dir.join("installed")));
+        let _ = fs::remove_dir_all(app);
+    }
+    #[cfg(windows)]
+    let _ = app.parent().map(fs::remove_dir_all);
+}
+
+/// Puts the checked `new` helper in place of the last build's, at the one path macOS keeps its
+/// consent by. One running from the old keeps running from its moved files until it's ended.
+#[cfg(not(windows))]
+fn replace(dir: &Path, new: &Path, sha256: &str) -> Result<(), String> {
+    let app = dir.join(APP);
+    let old = dir.join(format!(".old-{}", process::id()));
+    let _ = fs::remove_file(dir.join("installed"));
+    if app.exists() {
+        fs::rename(&app, &old).map_err(|e| e.to_string())?;
+    }
+    let moved = fs::rename(new, &app).map_err(|e| e.to_string());
+    let _ = fs::remove_dir_all(&old);
+    moved?;
+    fs::write(dir.join("installed"), sha256).map_err(|e| e.to_string())
+}
+
+/// macOS has shown its direct-capture alert for the helper at its one path: a capture went
+/// through it. Kept across builds, as macOS keeps its answer.
+#[cfg(not(windows))]
+pub(super) fn captured(data: &Path) -> bool {
+    data.join("computer").join("captured").exists()
+}
+
+/// Notes, once, a picture the driver's `name` call gave (`found`): macOS has shown the helper its
+/// direct-capture alert, so status stops asking for Test screen access. Windows has no such alert.
+pub(super) fn capture_seen(data: &Path, name: &str, found: &Value) {
+    let file = data.join("computer").join("captured");
+    let took = name == "get_window_state" && !found["screenshot_file_path"].is_null();
+    if cfg!(not(windows)) && took && !file.exists() {
+        let _ = fs::write(file, "");
+    }
 }
 
 /// The cached helper is still the one this build pins.

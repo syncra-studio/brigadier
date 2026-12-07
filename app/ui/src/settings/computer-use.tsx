@@ -29,9 +29,11 @@ type Status = {
   noCursor?: string | null;
   /** The grants a helper was launched to ask macOS for: their steps open System Settings. */
   asked?: Permission[];
+  /** macOS has asked its one direct-capture question: a picture went through the helper (macOS only). */
+  captured?: boolean;
 } & Record<Permission, PermissionState>;
 /** Where setup stands: the one line at the top says it, and the step it names is the next thing to do. */
-type Stage = "off" | "absent" | "downloading" | "starting" | "failed" | Permission | "ready";
+type Stage = "off" | "absent" | "downloading" | "starting" | "failed" | Permission | "capture" | "ready";
 
 const PERMISSIONS: readonly Permission[] = ["accessibility", "screenRecording"];
 const WORDS = COMPUTER_USE_WORDS;
@@ -56,7 +58,11 @@ function stageOf(status: Status | null, wanted: boolean | null): Stage {
   const grantsKnown = PERMISSIONS.every((each) => status[each] !== "unknown");
   if (status.helper !== "ready" && !(status.helper === "starting" && grantsKnown)) return status.helper === "off" ? "starting" : status.helper;
   if (!grantsKnown) return "starting";
-  return PERMISSIONS.find((each) => status[each] === "notGranted") ?? (status.helper === "ready" ? "ready" : "starting");
+  const missing = PERMISSIONS.find((each) => status[each] === "notGranted");
+  if (missing) return missing;
+  if (status.helper !== "ready") return "starting";
+  // Both granted, yet macOS still asks once at the first picture: Test screen access is the last step.
+  return status.captured === false ? "capture" : "ready";
 }
 
 /**
@@ -136,10 +142,10 @@ export function ComputerUsePage() {
   const cursor = COMPUTER_USE_ROWS.cursor;
   const noCursor = status?.noCursor ? `The cursor can't show in this build: ${status.noCursor}` : null;
   // Where setup stands, in words. A failure's words are the row's error, an alert of its own.
-  const said = stage === "failed" ? null : stage === "accessibility" || stage === "screenRecording" ? WORDS.next[stage] : WORDS[stage];
+  const said = stage === "failed" ? null : stage === "accessibility" || stage === "screenRecording" || stage === "capture" ? WORDS.next[stage] : WORDS[stage];
   const bar = stage === "downloading" && !!status?.size;
   // The steps' buttons work once the helper runs; before, each step shows only what's known.
-  const live = stage === "accessibility" || stage === "screenRecording" || stage === "ready";
+  const live = stage === "accessibility" || stage === "screenRecording" || stage === "capture" || stage === "ready";
   // Asked by a helper's launch, as Rust says (the switch turned on [D911], here or not), or by a click here.
   const askedNow = [...new Set([...asked, ...(status?.asked ?? [])])];
   return (
@@ -173,7 +179,8 @@ export function ComputerUsePage() {
                 permission={permission}
                 state={status?.[permission] ?? "unknown"}
                 live={live}
-                next={stage === permission}
+                next={stage === permission || (permission === "screenRecording" && stage === "capture")}
+                uncaptured={status?.captured === false}
                 asked={askedNow.includes(permission)}
                 onAsk={(yes) => ask(permission, yes)}
               />
@@ -207,6 +214,7 @@ function PermissionRow({
   state,
   live,
   next,
+  uncaptured,
   asked,
   onAsk,
 }: {
@@ -214,6 +222,8 @@ function PermissionRow({
   state: PermissionState;
   live: boolean;
   next: boolean;
+  /** Screen Recording only: macOS hasn't yet asked its direct-capture question, so it isn't Allowed yet. */
+  uncaptured: boolean;
   asked: boolean;
   /** Asked (at the click, so the step moves at once), or not after all: the request failed. */
   onAsk: (yes: boolean) => void;
@@ -226,6 +236,7 @@ function PermissionRow({
   const missing = live && state === "notGranted";
   // Only once Screen Recording reads granted; its words go with the button.
   const testable = permission === "screenRecording" && state === "granted" && live;
+  const pending = testable && uncaptured && !tested;
   const allow = () => {
     onAsk(true);
     // Screen Recording's list can lack the app though it was asked (a request macOS dropped): asking again lists it first.
@@ -257,15 +268,15 @@ function PermissionRow({
   return (
     <SettingsRow
       label={row.label}
-      description={testable && tested ? WORDS.test.done : missing && asked ? WORDS.asked : row.description}
+      description={testable && tested ? WORDS.test.done : pending ? WORDS.test.ask : missing && asked ? WORDS.asked : row.description}
       error={act.error ?? (testable ? test.error : null)}
     >
       {testable && (
-        <Button variant="soft" size="sm" disabled={testing} onClick={() => test.run(capture)}>
+        <Button variant={pending ? "default" : "soft"} size="sm" disabled={testing} onClick={() => test.run(capture)}>
           {testing ? WORDS.test.busy : WORDS.test.label}
         </Button>
       )}
-      {state === "granted" && (
+      {state === "granted" && !pending && (
         <Badge data-slot="permission-state" variant="success">
           {WORDS.allowed}
         </Badge>
