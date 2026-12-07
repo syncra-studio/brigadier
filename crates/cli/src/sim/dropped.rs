@@ -53,8 +53,11 @@ pub(super) fn dropped(data: &Path, d: &Device, path: &str) -> Result<Value, Stri
     Ok(json!({"text": text}))
 }
 
+/// The owner's drop of an app changes what's in front: an agent holding the device pauses first, as the
+/// view's app picker pauses it (live.rs), so it doesn't drive on into the new app.
 fn ios_app(data: &Path, d: &Device, p: &Path, name: &str) -> Result<String, String> {
     let u = d.udid.as_str();
+    super::live::owner_pressed(u);
     let bundle = simctl::bundle_of(p).ok_or(format!(
         "Not installed: {name} has no bundle id in its Info.plist: is it a built .app?"
     ))?;
@@ -80,8 +83,18 @@ fn ios_app(data: &Path, d: &Device, p: &Path, name: &str) -> Result<String, Stri
 
 fn android_app(data: &Path, d: &Device, apk: &str) -> Result<String, String> {
     let s = d.serial.as_deref().ok_or("The emulator isn't running.")?;
+    // An agent holding the device pauses first, as in ios_app.
+    super::live::owner_pressed(&d.udid);
     let (p, _) = android::install(s, apk)?;
     android::launch(s, &p).map_err(|e| format!("Installed {p}, but it didn't start: {e}"))?;
+    // am start can take the launch and the app exit before it's read: still running a moment later, as on iOS.
+    thread::sleep(Duration::from_millis(1500));
+    let pid = android::shell(s, &["pidof", &p], 10).unwrap_or_default();
+    if pid.trim().is_empty() {
+        return Err(format!(
+            "Installed {p}, but it isn't running: it quit as it started, or never did."
+        ));
+    }
     tail::launched(data, d, &p);
     Ok(format!("Installed and started {p}."))
 }
