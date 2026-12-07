@@ -19,6 +19,8 @@ const ART: &str = "https://android.googlesource.com/platform/tools/adt/idea/+/ff
 /// AGAIN has passed.
 static UNFETCHED: Mutex<Option<HashMap<String, Instant>>> = Mutex::new(None);
 const AGAIN: Duration = Duration::from_secs(10 * 60);
+/// Held while a fetched folder is put in place.
+static PUBLISH: Mutex<()> = Mutex::new(());
 
 /// A model's device art folder, fetched whole once (its `layout` written last), each file checked
 /// against the pinned tree's length and git blob id. None when it has none or the fetch failed.
@@ -42,7 +44,9 @@ pub(super) fn art(data: &Path, model: &str) -> Option<PathBuf> {
     // model at once never reads or removes a part of it.
     let part = staging(&dir);
     let fetched = fetch_art(&part, model).is_some() && {
-        // One left from before folders were put in place whole is cleared first.
+        // One at a time, so a folder another request just put in place is never taken for one left
+        // from before folders were put in place whole, which is cleared first.
+        let _one = lock(&PUBLISH);
         if !dir.join("layout").is_file() {
             let _ = fs::remove_dir_all(&dir);
         }
