@@ -52,14 +52,16 @@ An agent in a window is a start. Brigadier gives you a brigade, and here is wher
 - **An agent in your browser, done better.** Like Claude in Chrome, only better: every agent you run,
   in tabs of its own behind yours, never in the browser you browse in. It opens your dev server,
   clicks, types and reads the console and the network while you watch, take over, or drive it from
-  your phone. Password fields stay closed at every level.
+  your phone, each click in about a quarter of a second. Screenshot a page or pick its parts into the
+  chat. Password fields stay closed at every level.
 - **Computer use, faster and quieter.** Background lanes, so your pointer never moves and your window
   usually keeps focus. It reads each app as text, about 370 tokens where a screenshot costs 1.9k to
   4.2k, does eight clicks and a read in 1.3 s, runs 32 steps in one command, pauses at your own
   input, and lets one session drive at a time.
 - **Simulators your agents drive.** Agents boot iOS simulators and Android emulators, tap, type and
-  read the screen in 38 ms while you watch live and take over with a click. Android sets up in about
-  4 minutes, with no Android Studio.
+  read the screen in 38 ms, each action proven on the device, while you watch live in the real model's
+  body and take over with a click. Point at the screen to put it in the chat, and set Face ID,
+  location, battery and more. Android sets up in about 4 minutes, with no Android Studio.
 - **Mockups before the big change.** Before a big UI change the lead offers live mockups, A, B and C,
   to click through and pick from. You choose; it builds that one, and has it reviewed.
 - **Reviewed by a rival company.** Adversarial review is on by default: another company's model than

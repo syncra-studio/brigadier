@@ -27,7 +27,8 @@ own git worktree off the session's branch, so they never get in each other's way
 jobs itself and hands out the long or parallel parts, then brings the work back to your branch with
 plain git. [Workers](https://brigadier.sh/docs/workers) · [Sessions](https://brigadier.sh/docs/sessions)
 
-- Workers can start workers of their own, four levels deep by default.
+- Workers can start workers of their own, four layers deep by default, and Workers starting workers
+  sets 1 to 8. Nothing caps how many run at once.
 - Open any worker, read it live, and message it. A worker's question goes to the lead, which answers it
   or asks you.
 - Workers sit in the session's rail, never in your sidebar. Archive a session and its finished workers
@@ -35,6 +36,8 @@ plain git. [Workers](https://brigadier.sh/docs/workers) · [Sessions](https://br
 - Sessions message each other across agents, and search and read past sessions.
 - Each worker's result carries its branch, commits, diff stat and last test or build, read from git, not
   just what the worker says.
+- A worker at its usage limit goes on at the reset, or once a usage reading shows its window renewed,
+  never on a guess. The lead's message to it waits in line, and its row shows each run as it went.
 
 ## Proof, not claims
 
@@ -133,11 +136,17 @@ you browse in, while you watch, stop them, take over, or drive their tabs from y
   agents don't ask you to sign in again. Each profile stays its own profile. Current Chrome on
   Windows locks its cookies to itself, so an import from it brings few or none.
 - Agents read a page as text with every control named, so they rarely need a screenshot.
+- Fast: each action waits for the page's own activity to settle, not a fixed time. A click takes about a
+  quarter of a second, and every action is under the 500 ms Playwright MCP always waits.
+- **Screenshot** puts the visible area or the whole page into the chat, or copies it. **Pick** outlines
+  what you hover: click an element or drag a box, add a note, and it goes into the chat as a numbered
+  tile; the agent gets its selector, text, size and styles. Password fields are painted out of every
+  picture.
 - At Ask and Auto, paying, sending, deleting and signing in ask you first. Password fields stay closed
   at every level: at a sign-in or a captcha the agent hands the tab to you.
 - Give an agent one of your tabs, or take one back. Each agent's tabs sit in a group with its name on
   its own colour.
-- DevTools, element picking into the chat, and device sizes from iPhone SE to desktop.
+- DevTools and device sizes from iPhone SE to desktop.
 - Agents start your dev server on a free port and show you the page with `brigadier show`.
 
 ## Computer use
@@ -153,6 +162,8 @@ costs 1.9k to 4.2k. [Computer use](https://brigadier.sh/docs/computer-use)
 - Brigadier picks the quietest lane per window: the page, the accessibility tree, and the front only
   when a step truly needs it, which is asked once per chat and app.
 - Up to 32 steps in one command, each reported as done, sent or not sent.
+- Works in any browser too, though agents are told Brigadier's browser is faster for web pages and
+  leaves your own browsers alone.
 - One session drives the computer at a time, first come, first served, so agents never fight over your
   apps.
 - Never types into a password field. Brigadier itself and macOS security prompts are off limits at
@@ -167,9 +178,21 @@ app, tap, type, swipe, open links, read the screen as a list of elements and rea
 steps in one command. You watch live at around 60 fps and take over with a click: the agent waits,
 then carries on. [Simulators](https://brigadier.sh/docs/simulators)
 
-- A reader on the device returns the screen in 38 ms, 29× faster than Android's own tool.
-- Each device in the panel, picture in picture over the chat, a tab, or a window of its own, in a frame
-  that matches the platform, with Home, Rotate, zoom, Screenshot and Record.
+- A reader on the device returns the screen in 38 ms, 29× faster than Android's own tool. Actions
+  settle on the device's own frames, so a tap takes about a second, and each one ends Done only when its
+  effect is read back: the text in the field, the content moved, the words expected on screen.
+- **Point mode** (⇧⌘P): hover outlines an element; click or drag and a
+  numbered, cropped screenshot goes into your message with the element's label, role and frame.
+- Each device in the panel, picture in picture over the chat, a tab, or a window of its own, in its real
+  model's body, from your own Xcode or the emulator's skin, with buttons that press. Fit, Point accurate
+  (⇧⌘1) and Pixel accurate (⇧⌘2), Home, Rotate, Screenshot, Record and Logs in every view; agents can
+  place a view themselves.
+- Buttons and gestures (lock, volume, shake, app switcher, pinch, twist, a swipe up to go home), and
+  device conditions read back from the device: Face ID or a fingerprint, location and routes, text size,
+  battery, signal, airplane mode, calls and SMS, each where the platform has it.
+- Developer tools: drop an .app or .apk on a view to install and start it, and grant, revoke or reset an
+  app's permissions.
+- Each project keeps its own devices; removing a project deletes the emulators Brigadier made for it.
 - Android sets up with one Install button in about 4 minutes: no Android Studio, no JDK.
 - Works with every agent you run in Brigadier. iOS needs an Apple silicon Mac with Xcode; Android runs
   on Mac, Windows and Linux.
@@ -206,7 +229,8 @@ local changes first. Review and merge GitHub pull requests from one inbox, and p
 comments, failed checks or conflicts to an agent. [Pull requests](https://brigadier.sh/docs/pull-requests) ·
 [Projects and git](https://brigadier.sh/docs/git)
 
-- Several GitHub accounts through `gh`, one chosen per project.
+- Several GitHub accounts through `gh`, one chosen per project. Each project also keeps where new chats
+  work (a new worktree, your checkout or an existing one) and its default model.
 - Attach a pull request to a session. Branches you've published are fetched in the background.
 - New worktrees get the env files you pick, and in a trusted project your setup script runs before the
   first turn.
@@ -243,7 +267,8 @@ once and every agent gets it in new sessions. [Plugins](https://brigadier.sh/doc
   the running turn. Edit, reorder or delete what's queued.
 - **Fork and rewind.** Fork from any answer into a new worktree with the files as they were then, where
   Brigadier recorded them, or onto another agent. Edit an earlier message to rewind, and keep your
-  files or undo the agent's changes Brigadier recorded, with Redo to put them back.
+  files or undo the agent's changes Brigadier recorded, with Redo to put them back. A rewind also stops
+  the workers its dropped turns started.
 - **Switch agents.** Move a chat to another agent mid-way; it carries on from a hand-off.
 - **Dictate.** Press the mic and talk. The voice model runs on your computer, offline, in 25 languages.
   [Voice](https://brigadier.sh/docs/voice)
@@ -276,5 +301,6 @@ provider you give it a key for, or on local models through ollama, LM Studio or 
 - Ask, Auto or Full access per session, mapped to each CLI's own modes; a project marked untrusted
   runs at Ask.
 - Runs locally. No Brigadier account, no telemetry, and Brigadier's servers never see your code.
-- Free and MIT. Updates download in the background and land on Restart to update, with sessions still
-  running; every release ships GPG-signed checksums.
+- Free and MIT. Brigadier checks for updates every hour; one pill holds them with your agents' own, an
+  update downloads in the background and lands on Restart to update, with sessions still running.
+  Every release ships GPG-signed checksums.
