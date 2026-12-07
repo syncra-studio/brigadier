@@ -167,7 +167,7 @@ export const COMPUTER_USE_WORDS = {
   downloading: "Downloading Brigadier Computer Use…",
   starting: "Starting Brigadier Computer Use…",
   absent: "This build of Brigadier has no Brigadier Computer Use, so sessions can't use apps here.",
-  next: { accessibility: "Next: allow Accessibility below.", screenRecording: "Next: allow Screen Recording below." },
+  next: { accessibility: "Next: allow Accessibility below.", screenRecording: "Next: allow Screen Recording below.", capture: "Next: test screen access below." },
   ready: "Ready. Sessions can see and control apps on this Mac.",
   windowsReady: "Ready. Sessions can see and control apps on this computer.",
   retry: "Try again",
@@ -180,5 +180,12 @@ export const COMPUTER_USE_WORDS = {
   importOnMac: "Import your sign-ins on your Mac, in Settings › Import Browser Data.",
   /** A step asked once: macOS doesn't ask again, so the step says where to turn it on. */
   asked: "In System Settings, turn on Brigadier Computer Use, then come back here.",
-  test: { label: "Test screen access", busy: "Testing…", done: "Done. macOS may ask you to allow it: choose Allow.", noWindow: "Couldn't find Brigadier's window." },
+  test: {
+    label: "Test screen access",
+    busy: "Testing…",
+    done: "Done. macOS may ask you to allow it: choose Allow.",
+    noWindow: "Couldn't find Brigadier's window.",
+    /** Screen Recording is on, but macOS asks once more at the helper's first picture, then about monthly [C91]. */
+    ask: "macOS asks once more before the first picture. Test now and choose Allow.",
+  },
 } as const;

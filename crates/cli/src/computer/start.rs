@@ -47,7 +47,7 @@ fn start_checked(data: &Path, ask: Option<&str>, seen: Option<Option<Instant>>) 
     }
     let app = fetch::need(data, &|| false).map_err(io::Error::other)?;
     if fetch::cached(&app).is_err() {
-        let _ = app.parent().map(std::fs::remove_dir_all);
+        fetch::remove(&app);
         #[cfg(windows)]
         super::fetch_windows::changed();
         fetch::helper(data, Some(Duration::ZERO), ask);

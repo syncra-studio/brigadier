@@ -75,6 +75,12 @@ pub(super) fn status(data: &Path) -> Value {
         if let Some(e) = error {
             r["error"] = e.into();
         }
+        // Screen Recording alone isn't all: macOS asks once more, at the helper's first capture,
+        // whether it may capture directly. Until one went through, Settings says so.
+        #[cfg(not(windows))]
+        {
+            r["captured"] = fetch::captured(data).into();
+        }
         r
     };
     if !on(data) {
