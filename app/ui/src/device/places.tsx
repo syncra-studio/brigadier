@@ -270,17 +270,21 @@ export function Pips({ active = true, below = false }: { active?: boolean; below
   // beside, so every bar stays in reach and none sits over another. With no room for a column, clear of the corner
   // across (its columns, or its widest PiP before they're placed), it goes a bar's height further from the corner than
   // the one before, over its phone but clear of its bar: at a bottom corner it's drawn under the one before (`drawn`),
-  // whose bar it would else cover. One left where dropped isn't in a stack.
+  // whose bar it would else cover. One left where dropped isn't in a stack. A right corner's that would reach the
+  // left one's starts that bar's height further from its corner too (`stepped`), drawn over it at the top, under it at
+  // the bottom, so both bars stay clear.
   const stacked = new Map<string, { offset: number; aside: number }>();
   const stack = (corner: string) => views.pips.filter((each) => each.corner === corner && each.x === undefined);
   const reach = new Map<string, number>();
+  const stepped = new Set<string>();
   for (const corner of ["tl", "tr", "bl", "br"]) {
     const across = `${corner[0]}${corner[1] === "l" ? "r" : "l"}`;
     const taken = reach.get(across) ?? Math.max(0, ...stack(across).map((each) => each.width));
-    let [offset, aside, widest, last] = [0, 0, 0, 0];
+    if (corner[1] === "r" && room && taken && taken + GAP + Math.max(0, ...stack(corner).map((each) => each.width)) > room.width - 2 * GAP) stepped.add(corner);
+    let [offset, aside, widest, last] = [stepped.has(corner) ? BAR + GAP : 0, 0, 0, 0];
     for (const pip of stack(corner)) {
       const tall = BAR + (pip.width * 19) / 9;
-      if (offset && room && offset + tall > room.height - 2 * GAP) {
+      if (widest && room && offset + tall > room.height - 2 * GAP) {
         const beside = aside + widest + GAP;
         if (beside + pip.width <= room.width - 2 * GAP - (taken && taken + GAP)) [offset, aside, widest] = [0, beside, 0];
         else offset = last + BAR + GAP;
@@ -290,7 +294,8 @@ export function Pips({ active = true, below = false }: { active?: boolean; below
     }
     reach.set(corner, widest && aside + widest);
   }
-  const drawn = views.pips.map((pip, i) => ({ pip, at: pip.corner[0] === "b" && pip.x === undefined ? -i : i })).sort((a, b) => a.at - b.at).map((each) => each.pip);
+  const order = (pip: (typeof views.pips)[number], i: number) => (pip.x !== undefined ? i : (stepped.has(pip.corner) ? 1e4 : 0) + i) * (pip.corner[0] === "b" && pip.x === undefined ? -1 : 1);
+  const drawn = views.pips.map((pip, i) => ({ pip, at: order(pip, i) })).sort((a, b) => a.at - b.at).map((each) => each.pip);
   return (
     // A size container, so a PiP's width can follow the chat's height.
     <div ref={area} className={cx("device-pips pointer-events-none absolute inset-x-0 bottom-0 z-20 overflow-hidden", below ? "top-17" : "top-0")}>
