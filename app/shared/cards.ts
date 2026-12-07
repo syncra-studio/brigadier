@@ -145,6 +145,8 @@ export function grantTip({ scope, pattern }: NonNullable<PendingApproval["grant"
 }
 
 export const WITHDRAWN = "withdrawn";
+/** Withdrawn because its agent stopped (its process gone), not by the agent: it may ask again. */
+export const CUT = "withdrawn: its agent stopped";
 
 /** The session that started a worker, which a request it answers names [D131], until its title is known. */
 export const PARENT = "Its parent";
@@ -154,12 +156,12 @@ export const PARENT = "Its parent";
  * sent back, by the review or with a reply [D394]; undecided once the turn moved on, withdrawn. `parent`: a worker's,
  * which only its parent answers: "Asking ‹parent›", "‹parent› allowed:" [D121, D131].
  */
-export function approvalWords(decision: "approved" | "denied" | "withdrawn" | null, action: ApprovalAction, waiting: boolean, parent?: string, byReview?: boolean): string {
+export function approvalWords(decision: "approved" | "denied" | "withdrawn" | null, action: ApprovalAction, waiting: boolean, parent?: string, byReview?: boolean, cut?: boolean): string {
   if (decision === null || decision === "withdrawn") {
     const live = waiting && decision === null;
     const asking = parent !== undefined ? `Asking ${parent}` : "Asking for approval";
     const asked = parent !== undefined ? `Asked ${parent}` : "Asked for approval";
-    return live ? `${asking} · waiting` : `${asked} · ${WITHDRAWN}`;
+    return live ? `${asking} · waiting` : `${asked} · ${cut ? CUT : WITHDRAWN}`;
   }
   const said = decision === "approved" ? "allowed" : action !== "plan" ? "denied" : byReview ? "sent back by review" : "sent back";
   return parent !== undefined ? `${parent} ${said}:` : `Asked for approval · ${said}`;
@@ -169,13 +171,13 @@ export function approvalWords(decision: "approved" | "denied" | "withdrawn" | nu
  * A question's row: "Asking a question · waiting" or "Asking questions · waiting"; answered, "Asked a question ·" or "Asked 3
  * questions ·", its answers after it; unanswered once the turn moved on, withdrawn. `parent`: a worker's, "‹parent› answered".
  */
-export function questionWords(answered: boolean, waiting: boolean, count: number, title?: string | null, parent?: string): string {
+export function questionWords(answered: boolean, waiting: boolean, count: number, title?: string | null, parent?: string, cut?: boolean): string {
   const named = title ? ` · ${title}` : "";
   const asked = parent !== undefined ? `${parent} answered${named}` : `Asked ${count === 1 ? "a question" : `${count} questions`}${named}`;
   // Answered, the answers follow it (`answersLine`), not the round's title.
   if (answered) return parent !== undefined ? `${parent} answered ·` : `Asked ${count === 1 ? "a question" : `${count} questions`} ·`;
   const asking = parent !== undefined ? `Asking ${parent}` : count === 1 ? "Asking a question" : "Asking questions";
-  return waiting ? `${asking} · waiting` : `${parent !== undefined ? `Asked ${parent}${named}` : asked} · ${WITHDRAWN}`;
+  return waiting ? `${asking} · waiting` : `${parent !== undefined ? `Asked ${parent}${named}` : asked} · ${cut ? CUT : WITHDRAWN}`;
 }
 
 /** An option as its card shows it: a label the CLI marked "(Recommended)" drops the mark for the card's one badge. */

@@ -1,0 +1,47 @@
+//! Which programs a shell command line runs, through its wrappers, scripts and `brigadier check`.
+
+use super::shell::{basename, parts, script, unwrap_shell, words};
+
+/// A command line's programs as written, each shell `-c` script's (behind `timeout 60` too) and
+/// `( … )` group's and `brigadier check`'s taken in turn: `rg 'a|cargo build'` is one,
+/// `sh -c 'cd x && cargo test'` two, `echo sh -c 'cargo test'` one.
+pub fn programs(command: &str) -> Vec<String> {
+    (parts(command).into_iter())
+        .flat_map(|p| {
+            let text = p.text.trim();
+            // Its program, past wrappers and their options (`timeout 60`, `env A=1`).
+            let words = words(text);
+            let program = words.iter().position(|w| {
+                !(matches!(
+                    basename(w),
+                    "timeout" | "env" | "nice" | "nohup" | "time" | "exec"
+                ) || w.starts_with(['-', '0', '1', '2', '3', '4', '5', '6', '7', '8', '9'])
+                    || w.contains('='))
+            });
+            let inner = (program.and_then(|i| words.get(i..i + 3))).filter(|w| {
+                matches!(basename(&w[0]), "sh" | "bash" | "zsh") && matches!(&*w[1], "-c" | "-lc")
+                    || basename(&w[0]) == "brigadier" && w[1] == "check"
+            });
+            match (
+                text.strip_prefix('(').and_then(|t| t.strip_suffix(')')),
+                inner,
+            ) {
+                (Some(group), _) => programs(group),
+                (_, Some(w)) => programs(&w[2]),
+                _ if script(text).is_some() => programs(&unwrap_shell(text)),
+                _ => vec![text.to_string()],
+            }
+        })
+        .collect()
+}
+
+/// Whether a command line runs `brigadier check`, by any path to it, in any of its parts or a shell
+/// `-c` script's.
+pub fn runs_check(command: &str) -> bool {
+    parts(command).iter().any(|p| {
+        let text = p.text.trim();
+        let w = words(text);
+        (w.len() > 1 && basename(&w[0]) == "brigadier" && w[1] == "check")
+            || script(text).is_some() && runs_check(&unwrap_shell(text))
+    })
+}

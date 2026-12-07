@@ -336,9 +336,20 @@ pub const SHOWN: usize = 6_000;
 
 /// The hand-off's summary section: the note at reference `at`, written `ago` renewals before
 /// this one (0: for this one), checked and capped at `shown`, its whole text one command away.
+/// Past `shown`, its start and its end stay, the end being where it stood: the middle goes.
+/// A CLI's own summary at its compaction is shown as it wrote it.
 pub fn section(id: &str, at: &str, note: &Value, ago: usize, shown: usize) -> String {
     let s = |k: &str| note[k].as_str().unwrap_or("");
+    let renewals = |n: usize| match n {
+        0 => String::new(),
+        1 => ", 1 renewal ago".into(),
+        n => format!(", {n} renewals ago"),
+    };
     let head = match ago {
+        _ if note["kind"] == "compact_summary" => format!(
+            "written by the old conversation at its compaction ({id}#{at}){}; what happened since is only in the records below",
+            renewals(ago)
+        ),
         0 => format!(
             "written by {} as its conversation ended ({id}#{}–{})",
             s("model"),
@@ -352,26 +363,38 @@ pub fn section(id: &str, at: &str, note: &Value, ago: usize, shown: usize) -> St
             if n == 1 { "" } else { "s" }
         ),
     };
-    let (mut body, mut left) = (String::new(), false);
-    for line in render(id, note).split_inclusive('\n') {
-        // Its headings sit under the hand-off's own section, not beside them.
-        let line = if line.starts_with("## ") {
-            format!("#{line}")
-        } else {
-            line.into()
-        };
-        left |= super::estimate::tokens(&body) + super::estimate::tokens(&line) > shown;
-        if !left {
-            body += &line;
+    let text = render(id, note);
+    // Its headings sit under the hand-off's own section, not beside them.
+    let lines: Vec<String> = (text.split_inclusive('\n'))
+        .map(|l| match l.starts_with("## ") {
+            true => format!("#{l}"),
+            false => l.into(),
+        })
+        .collect();
+    let tokens = |l: &String| super::estimate::tokens(l);
+    let (mut a, mut b, mut used) = (0, lines.len(), 0);
+    if lines.iter().map(tokens).sum::<usize>() > shown {
+        while a < b && used + tokens(&lines[a]) <= shown / 2 {
+            used += tokens(&lines[a]);
+            a += 1;
         }
+        while b > a && used + tokens(&lines[b - 1]) <= shown {
+            used += tokens(&lines[b - 1]);
+            b -= 1;
+        }
+    } else {
+        a = b;
     }
-    if left {
-        let (gap, what) = match body.is_empty() {
-            true => ("", "left out to fit the room"),
-            false => ("\n", "the rest"),
+    let mut body = lines[..a].concat();
+    if a < b {
+        let what = match a == 0 && b == lines.len() {
+            true => "left out to fit the room",
+            false => "the middle, cut to fit",
         };
-        body += &format!("{gap}… ({what}: `brigadier read {id}#{at} --raw`)");
+        let gap = if a == 0 { "" } else { "\n" };
+        body += &format!("{gap}… ({what}: `brigadier read {id}#{at} --raw`)\n");
     }
+    body += &lines[b..].concat();
     format!("\n## Summary, {head}\n{}\n", body.trim_end())
 }
 

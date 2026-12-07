@@ -431,15 +431,21 @@ impl Thread {
         self.changed_items.insert(at);
     }
 
-    pub(super) fn withdraw_all(&mut self) {
-        let ids: Vec<String> = (self.pending.iter())
+    /// `cut`: its agent stopped (its process gone), not withdrawn by its CLI: its row says so.
+    pub(super) fn withdraw_all(&mut self, cut: bool) {
+        let ids: Vec<(usize, String)> = (self.pending.iter())
             // A mockup offer outlives its turn: a later pick comes as a message [D2055]. So does
             // Brigadier's own approval card, a later answer too [D518, D31].
             .filter(|&&at| self.items[at]["offer"] != true)
             .filter(|&&at| !crate::fold::outlives(&self.items[at]["request"]))
-            .filter_map(|&at| self.items[at]["request"]["id"].as_str().map(String::from))
+            .filter_map(|&at| Some((at, self.items[at]["request"]["id"].as_str()?.to_string())))
             .collect();
-        ids.iter().for_each(|id| self.withdraw(id, None, 0));
+        for (at, id) in ids {
+            self.withdraw(&id, None, 0);
+            if cut {
+                self.items[at]["cut"] = true.into();
+            }
+        }
     }
 
     /// What still waits on the user, oldest first, in D177's shapes.

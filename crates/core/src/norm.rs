@@ -366,6 +366,8 @@ impl Norm {
                 Event::Level(level) => json!({"kind": "level", "level": level}),
                 Event::Answer(id, t) => json!({"kind": "answer", "id": id, "text": t}),
                 Event::Compaction(progress) => json!({"kind": "compaction", "progress": progress}),
+                // No row: only the hand-off reads it.
+                Event::CompactSummary(text) => json!({"kind": "compact_summary", "text": text}),
                 Event::Commands(list) => {
                     json!({"kind": "commands", "backend": self.backend, "list": list})
                 }

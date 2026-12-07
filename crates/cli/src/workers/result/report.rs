@@ -1,6 +1,7 @@
 //! The text one result writes [D3006]: how it ended, its branch and commits, the diff stat,
 //! uncommitted files, the receipt and the `read` pointer [D3029].
 
+use super::measured::{measured, unchecked};
 use super::review::{self, last_by};
 use super::{Res, open, path_of, take};
 use crate::owner;
@@ -9,7 +10,7 @@ use brigadier_core::{self as core};
 use brigadier_frames::log;
 use serde_json::{Value, json};
 use std::collections::HashSet;
-use std::{fs, io, path::Path};
+use std::{io, path::Path};
 
 fn git_lines(dir: &str, args: &[&str], most: usize) -> Vec<String> {
     let out = git(dir, args).unwrap_or_default();
@@ -102,79 +103,6 @@ pub(in crate::workers) struct Of {
     pub by: Option<String>,
 }
 
-/// The turn's time and computer calls as Brigadier measured them, not as the worker tells them,
-/// with each turn it carried on: a rebirth's `rb-<turn>`, a switch's or reconnect's [D51, D339].
-/// shortcut: an earlier turn's wait on an answer counts as work, as `End` keeps no wait; add one
-/// if it matters. The calls log is the worker's own folder's, so a worker could write lines in it:
-/// log in the daemon if one does.
-fn measured(dir: &Path, f: &core::fold::Fold, turn: &str, ended: Option<&Value>) -> String {
-    let Some(e) = ended else {
-        return String::new();
-    };
-    let (from, to) = (
-        e["began_at"].as_u64().unwrap_or(0),
-        e["ts"].as_u64().unwrap_or(0),
-    );
-    if from == 0 || to < from {
-        return String::new();
-    }
-    let mut spans = vec![(from, to)];
-    let (mut t, mut seen) = (turn.to_string(), HashSet::new());
-    // The recorded link first: a reborn turn's reconnect is `rb-<turn>.n1` [D339].
-    let of = |t: &str| {
-        (f.carried.iter())
-            .find_map(|(of, to)| (to == t).then(|| of.clone()))
-            .or_else(|| t.strip_prefix("rb-").map(String::from))
-    };
-    while let Some(was) = of(&t).filter(|was| seen.insert(was.clone())) {
-        let own = (f.ends.get(&was).into_iter().flatten()).filter(|e| e.id == was);
-        spans.extend(
-            own.filter(|e| e.began > 0 && e.at >= e.began)
-                .map(|e| (e.began, e.at)),
-        );
-        t = was;
-    }
-    let calls = fs::read_to_string(dir.join("computer").join("calls")).unwrap_or_default();
-    let verbs: Vec<&str> = (calls.lines())
-        .filter_map(|l| l.split_once(' '))
-        .filter(|(at, _)| {
-            at.parse::<u64>()
-                .is_ok_and(|at| spans.iter().any(|s| (s.0..=s.1).contains(&at)))
-        })
-        // "<verb>", with "<driver calls> <ms>" after it in an older line; a "spent …" line is no call.
-        .map(|(_, rest)| rest.split(' ').next().unwrap_or(rest))
-        .filter(|v| crate::computer::VERBS.contains(v))
-        .collect();
-    // Its time working: what it waited on an answer is left out.
-    let waited = e["waited"].as_u64().unwrap_or(0).min(to - from);
-    let work: u64 = spans.iter().map(|(a, b)| b - a).sum::<u64>() - waited;
-    let mins = work as f64 / 60_000.0;
-    let mut said =
-        format!("Measured by Brigadier: {mins:.1} min of work from its input to its end");
-    if waited >= 6_000 {
-        said += &format!(
-            ", and {:.1} min more waiting on an answer",
-            waited as f64 / 60_000.0
-        );
-    }
-    if !verbs.is_empty() {
-        let looks = (verbs.iter())
-            .filter(|v| ["apps", "read", "screenshot"].contains(v))
-            .count();
-        said += &format!(
-            ", {} computer calls ({} actions, {looks} reads or screenshots)",
-            verbs.len(),
-            verbs.len() - looks
-        );
-    }
-    // Its last test or build, as the fold saw it [B-3]: none from a later turn, when a `wait` writes
-    // this one while the next runs.
-    if let Some(r) = f.runs.last.as_ref().filter(|r| r.at <= to) {
-        said += &format!(". {}", r.said(to));
-    }
-    said + ".\n"
-}
-
 /// The most a turn the user started in a worker tells its parent, all of it [D303].
 const DIRECT: usize = 1 << 10;
 
@@ -226,6 +154,8 @@ pub(in crate::workers) fn write_as(
     if let Some(e) = error {
         text += &format!("It didn't start: {e}\n");
     }
+    // What it checked goes here, under how it ended, so no cut or long message hides it.
+    let head = text.len();
     // Proposed: the extras past how it ended, its last message, branch and commits: the diff
     // stat, uncommitted files, the receipt and the `read` pointer [D3029].
     let (mut added, mut removed, mut commits) = (0u64, 0u64, 0usize);
@@ -347,7 +277,10 @@ pub(in crate::workers) fn write_as(
     // Past a summary turn it wrote since, the turn that summary served [D92].
     let summary = (f.last.as_ref()).is_some_and(|l| l["origin"] == "summary");
     let ended = &(core::summary::served(&f).filter(|_| summary)).or(f.last.clone());
-    text += &measured(&dir, &f, turn, (ended.as_ref()).filter(|e| e["id"] == turn));
+    let (said, checks) = measured(&dir, &f, turn, (ended.as_ref()).filter(|e| e["id"] == turn));
+    text += &said;
+    let checks = checks + &unchecked(last.as_deref()).unwrap_or_default();
+    text.insert_str(head, &checks);
     // A failure that passes by itself: the parent may try it again [D340].
     let why = (ended.as_ref()).filter(|e| how == "failed" && e["id"] == turn);
     let why = why.and_then(|e| e["why"].as_str().filter(|w| core::adapters::temporary(w)));
@@ -379,7 +312,7 @@ pub(in crate::workers) fn write_as(
         text = compact(
             wid,
             &format!(
-                "Worker {} ({wid}): the turn the user started in it {word}.\n",
+                "Worker {} ({wid}): the turn the user started in it {word}.\n{checks}",
                 l.title
             ),
             &merge,
@@ -485,7 +418,13 @@ fn compact(wid: &str, head: &str, merge: &str, commits: usize, last: Option<Stri
         None => String::new(),
     };
     let tail = format!("`brigadier read {wid}` for more.");
-    let mut text = format!("{head}{merge}");
+    // The head carries the Checks lines: half the budget at most, so the message keeps the rest.
+    let mut end = head.len().min(DIRECT / 2);
+    while !head.is_char_boundary(end) {
+        end -= 1;
+    }
+    let cut = if end < head.len() { "…\n" } else { "" };
+    let mut text = format!("{}{cut}{merge}", &head[..end]);
     if let Some(last) = last.map(|l| l.trim().to_string()).filter(|l| !l.is_empty()) {
         let lead = "Its last message:\n";
         let room = DIRECT.saturating_sub(text.len() + lead.len() + tail.len() + 6);

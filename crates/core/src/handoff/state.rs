@@ -83,13 +83,31 @@ pub(super) fn newest(spec: &Spec, p: &Past) -> Option<Newest> {
     }
 }
 
+/// The turn that took the user's newest words (`at`) and was done: its last reply's reference.
+fn answered<'a>(p: &'a Past, at: &str) -> Option<&'a String> {
+    let done = (p.turns.iter()).find(|t| t.end == "done" && t.took.iter().any(|t| t == at));
+    done.and_then(|t| t.texts.last())
+}
+
+/// Where "since then" counts from: the end of the turn that answered the user's newest words,
+/// as `Next` says, or those words themselves; its reference and time.
+pub(super) fn since(spec: &Spec, p: &Past) -> Option<(String, u64)> {
+    let (at, ts, ..) = newest(spec, p)?;
+    let Some(end) = answered(p, &at) else {
+        return Some((at, ts));
+    };
+    let ts = (p.entries.iter())
+        .find(|e| e.at == *end)
+        .map_or(ts, |e| e.ts);
+    Some((end.clone(), ts))
+}
+
 /// `## Next` opens with the user's newest words, their files to open first [D19], then the old
 /// to-do list to bring up to date, with the workers it names that have finished since [D61].
 pub(super) fn next(spec: &Spec, f: &Fold, p: &Past) -> String {
     let mut out = newest(spec, p).map_or(String::new(), |(at, _, words, message, named)| {
         // A turn that took them and was done answered them: no step starts from them again.
-        let done = (p.turns.iter()).find(|t| t.end == "done" && t.took.contains(&at));
-        if let Some(last) = done.and_then(|t| t.texts.last()) {
+        if let Some(last) = answered(p, &at) {
             let id = &spec.id;
             return format!("Your {id}#{last} answered the user's newest words, {words}. Don't answer them again.\n");
         }
@@ -108,19 +126,25 @@ pub(super) fn next(spec: &Spec, f: &Fold, p: &Past) -> String {
     if open.is_empty() {
         return out;
     }
-    // Finished: back with a result that isn't a question or a hold; one in review isn't done.
+    // Ended: back with a result that isn't a question or a hold, said as it ended; one in review
+    // isn't done.
     let results = open::results(&spec.dir);
-    let finished = |w: &str| open::newest(&results, w).is_some_and(|(_, r)| r["how"] != "asks");
+    let ended = |w: &str| {
+        let r = open::newest(&results, w)
+            .map(|(_, r)| r)
+            .filter(|r| r["how"] != "asks");
+        r.map(|r| format!("{w} ({})", open::ended(&spec.dir.with_file_name(w), r)))
+    };
     let done: Vec<String> = (open::workers(&spec.dir, &p.entries).into_iter())
         .filter(|(w, ..)| open.iter().any(|t| t.contains(w.as_str())))
-        .filter(|(w, _, s)| matches!(s, Standing::Back) && finished(w))
-        .map(|(w, ..)| w)
+        .filter(|(_, _, s)| matches!(s, Standing::Back))
+        .filter_map(|(w, ..)| ended(&w))
         .collect();
     let done = match done.as_slice() {
         [] => String::new(),
-        [w] => format!(", and {w}, which it names, has finished"),
+        [w] => format!(", and {w}, which it names, has ended"),
         [rest @ .., last] => format!(
-            ", and {} and {last}, which it names, have finished",
+            ", and {} and {last}, which it names, have ended",
             rest.join(", ")
         ),
     };
@@ -146,7 +170,7 @@ pub(super) struct Row {
 
 /// The session's own workers, oldest first, and how many reviews reported to their workers.
 pub(super) fn rows(spec: &Spec, f: &Fold, p: &Past) -> (Vec<Row>, usize) {
-    let since = newest(spec, p).map(|n| n.1);
+    let since = since(spec, p).map(|n| n.1);
     let (records, results) = (open::records(&spec.dir), open::results(&spec.dir));
     let record = |wid: &str| {
         records
@@ -218,13 +242,17 @@ pub(super) fn rows(spec: &Spec, f: &Fold, p: &Past) -> (Vec<Row>, usize) {
                         .ok()?;
                     Some(at.as_millis() as u64)
                 });
+                // How it ended, not only that it did (issue 3).
+                let how = res.map_or("finished", |x| {
+                    open::ended(&spec.dir.with_file_name(wid), x)
+                });
                 match (logged.or(took), res) {
                     (Some(ts), _) => {
                         before = since.is_none_or(|n| ts < n);
-                        format!("finished, result delivered to you at {}", clock(ts, p.end))
+                        format!("{how}, result delivered to you at {}", clock(ts, p.end))
                     }
                     (None, Some(x)) => format!(
-                        "finished at {}; result {}, not delivered to you (`brigadier read {wid}`)",
+                        "{how} at {}; result {}, not delivered to you (`brigadier read {wid}`)",
                         at(Some(x), "end"),
                         if matches!(state, "uncertain" | "dropped") {
                             state
@@ -317,7 +345,8 @@ pub(super) fn section(spec: &Spec, f: &Fold, p: &Past) -> String {
 
 /// The work's state: branch, uncommitted files, last commits, files this conversation touched,
 /// under `was` too, a fork's source folder; and the branch, empty outside a git checkout.
-pub(super) fn work(spec: &Spec, p: &Past, was: Option<&str>) -> (String, String) {
+/// The other repos come apart, bounded by their own count, so they never push this one's out.
+pub(super) fn work(spec: &Spec, p: &Past, was: Option<&str>) -> (String, String, String) {
     let cwd = spec.cwd.as_str();
     let mut work = String::new();
     let branch = git(cwd, &["rev-parse", "--abbrev-ref", "HEAD"]);
@@ -360,5 +389,5 @@ pub(super) fn work(spec: &Spec, p: &Past, was: Option<&str>) -> (String, String)
             touched.join(", ")
         );
     }
-    (work, branch)
+    (work, super::repos::others(spec, p, was), branch)
 }

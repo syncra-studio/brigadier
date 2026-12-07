@@ -6,6 +6,7 @@ use std::path::PathBuf;
 
 /// The inputs this frame says the turn took, by the `uuid` each was written with: the Agent SDK's
 /// `user_message_uuid(s)` on the turn's first reply, its `thinking_tokens` and its result [D66].
+/// And the one it gives itself after a compaction: that compaction's summary [D13].
 pub fn echoed(v: &Value) -> Vec<Event> {
     let documented = match s(v, &["type"]) {
         "stream_event" | "assistant" | "result" => true,
@@ -22,6 +23,7 @@ pub fn echoed(v: &Value) -> Vec<Event> {
             error: None,
             level: None,
         })
+        .chain(compacted(v))
         .collect()
 }
 
@@ -141,4 +143,26 @@ pub fn status(v: &Value) -> Vec<Event> {
         .into_iter()
         .chain(compacting)
         .collect()
+}
+
+/// The summary in Claude's compaction message, without the lines it wraps it in: what's after
+/// "Summary:", up to its closing lines on the transcript and carrying on.
+fn compacted(v: &Value) -> Option<Event> {
+    if v["isSynthetic"] != true || !v["parent_tool_use_id"].is_null() {
+        return None;
+    }
+    // A string after its `/compact`, text blocks after one of its own mid-turn.
+    let c = &v["message"]["content"];
+    let blocks = (c.as_array().into_iter().flatten()).filter_map(|b| b["text"].as_str());
+    let text = c
+        .as_str()
+        .map_or_else(|| blocks.collect::<String>(), String::from);
+    let (_, body) = text.split_once("Summary:\n")?;
+    let ends = [
+        "\n\nIf you need specific details from before compaction",
+        "\nContinue the conversation from where it left off",
+    ];
+    let end = (ends.iter().filter_map(|e| body.find(e)).min()).unwrap_or(body.len());
+    let text = Some(body[..end].trim().to_string()).filter(|t| !t.is_empty());
+    text.map(Event::CompactSummary)
 }

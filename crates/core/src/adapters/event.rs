@@ -69,6 +69,8 @@ pub enum Event {
     Answer(String, Option<String>),
     /// "running" or "done".
     Compaction(&'static str),
+    /// The summary the CLI's own compaction wrote, as it wrote it: the hand-off's summary [D13].
+    CompactSummary(String),
     /// The CLI tries a request again by itself: which try, of how many, when the next goes (ms), each
     /// where it says, and whether it says its provider is rate-limiting it [D487, D209].
     Retrying {

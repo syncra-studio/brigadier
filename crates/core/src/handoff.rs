@@ -16,6 +16,7 @@ mod note;
 pub(crate) mod open;
 mod pointers;
 mod records;
+mod repos;
 mod room;
 pub use open::{Standing, settled, workers};
 pub use room::remember;
@@ -46,8 +47,13 @@ struct Past {
     turns: Vec<records::Turn>,
     stopped: bool,
     led: bool,
-    /// The newest good summary note: its reference, the note, and the renewals since it.
+    /// The newest good summary, a summary turn's note or the CLI's own at its compaction: its
+    /// reference, the record, and the renewals since it.
     summary: Option<(String, Value, usize)>,
+    /// The paths its steps named, oldest first: where the other repos it worked in are found.
+    named: Vec<String>,
+    /// The user's newest pick of each mockup worker's: worker → letter.
+    picks: std::collections::HashMap<String, String>,
     /// The last to-do list's reference and time, from the log: a cached fold may predate both.
     plan: Option<(String, u64)>,
     /// The newest record's time.
@@ -102,8 +108,15 @@ fn past(spec: &Spec, tails: bool) -> io::Result<Past> {
         }
         p.stopped |= cutting == "user";
         p.led |= cutting == "lead";
-        if item["kind"] == "note" && item["event"] == "summary" && item["failed"].is_null() {
+        let native = item["kind"] == "compact_summary";
+        if native
+            || item["kind"] == "note" && item["event"] == "summary" && item["failed"].is_null()
+        {
             p.summary = Some((at.clone(), item.clone(), p.starts.len()));
+        }
+        if item["kind"] == "note" && item["event"] == "mockup" && item["phase"] == "picked" {
+            let s = |k: &str| item[k].as_str().unwrap_or("").to_string();
+            p.picks.insert(s("id"), s("letter"));
         }
         // A summary turn, the conversation's own before its renewal, is no record but its Stop.
         if item["kind"] == "input" && c.is_null() {
@@ -113,6 +126,7 @@ fn past(spec: &Spec, tails: bool) -> io::Result<Past> {
         if let Some(d) = records::decided(item, &at) {
             p.answers.push(d);
         }
+        p.named.extend(repos::named(item));
         let ts = item["ts"].as_u64().unwrap_or(0);
         if item["kind"] == "plan" {
             p.plan = Some((at.clone(), ts));
@@ -300,6 +314,11 @@ pub fn build(
     // The old conversation's own summary first, checked; the records after it win [rev 3 §2.5].
     // It's put in once the rest is built, fitted to what's left.
     let summary_at = out.len();
+    // The steps after the newest message: the open ones and the last exchange.
+    let at = (p.entries.iter())
+        .rposition(|e| said(&e))
+        .map_or(0, |i| i + 1);
+    out += &note::replies(spec, &p, at.saturating_sub(1));
     out += &skills::section(spec, &p);
 
     // The agent's own kept lines, whole: `brigadier keep` caps them [D87].
@@ -328,17 +347,13 @@ pub fn build(
             folder.display()
         );
     }
-    // The steps after the newest message: the open ones and the last exchange.
-    let at = (p.entries.iter())
-        .rposition(|e| said(&e))
-        .map_or(0, |i| i + 1);
     let steps = (p.entries.get(at).zip(p.entries.last())).map_or(String::new(), |(a, b)| {
         format!("`brigadier read {id}#{} --to {}`", a.at, b.at)
     });
     // The work's state: branch, uncommitted files, last commits, files this conversation touched.
-    let (work, branch) = state::work(spec, &p, was.as_deref());
-    if !work.is_empty() {
-        out += &format!("\n## The work\n{}", tail(&work, WORK));
+    let (work, others, branch) = state::work(spec, &p, was.as_deref());
+    if !work.is_empty() || !others.is_empty() {
+        out += &format!("\n## The work\n{}{others}", tail(&work, WORK));
     }
 
     // The agent's own last to-do list, as it wrote it [D104].

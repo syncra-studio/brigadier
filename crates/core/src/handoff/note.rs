@@ -5,7 +5,8 @@
 
 use super::estimate::tokens;
 use super::records::key;
-use super::state::{newest, rows, short};
+use super::state::{newest, rows, short, since};
+use super::text::clock;
 use super::{Past, pointers};
 use crate::Spec;
 use crate::fold::Fold;
@@ -13,8 +14,12 @@ use crate::fold::Fold;
 /// The whole note's most, in bytes, so never more characters; then each budgeted section's.
 const CAP: usize = 40_000;
 const WORDS: usize = 14_000;
-/// The summary's, in estimated tokens: about 12,000 characters.
-pub(super) const SUMMARY: usize = 3_000;
+/// The summary's, in estimated tokens: about 27,000 characters, the most a CLI's own compaction
+/// summary was seen to take (9,278 tokens, 26,473 characters) [D13].
+pub(super) const SUMMARY: usize = 9_500;
+/// The agent's own replies since the summary, and each one's most, in bytes.
+const REPLIES: usize = 8_000;
+const REPLY: usize = 1_200;
 const WORKERS: usize = 5_000;
 pub(super) const EXCHANGE: usize = 3_000;
 /// The conversations the pointers name one by one, and the workers the must-read list does.
@@ -26,7 +31,7 @@ const SAID: usize = 160;
 const CUT: &str = "\n(The rest of this part was cut to fit the note: `brigadier read` has it.)\n";
 
 /// Said in the note's first line [D33].
-pub(super) const START: &str = "Read what's under \"Must read\" at the end first, then do the next step. `brigadier` is yours at any time for anything this note doesn't hold: `brigadier help` lists what it gives; find a specific fact with `brigadier search` or `brigadier read";
+pub(super) const START: &str = "Read what's under \"Must read\" at the end first, then do the next step. `brigadier` is yours at any time for anything this note doesn't hold: `brigadier read` gives the user's words and workers' results, `brigadier sessions` where each worker stands, `brigadier notes` and `brigadier search` the decisions, `brigadier help` the rest. Find a specific fact with `brigadier search` or `brigadier read";
 
 /// `s` cut to `max` bytes on a character boundary, marked where cut.
 fn upto(s: &str, max: usize) -> String {
@@ -87,10 +92,9 @@ fn read_newest(spec: &Spec, p: &Past) -> Option<String> {
 }
 
 /// Each of the session's workers on one line, running ones first, then the newest finished,
-/// never its result whole [D32]; past the budget, `brigadier workers` lists the rest (D65 Q17).
+/// never its result whole [D32]; past the budget, `brigadier sessions` lists the rest (D65 Q17).
 /// With the workers whose results came in since the user's newest words, to be read first.
 pub(super) fn workers(spec: &Spec, f: &Fold, p: &Past) -> (String, Vec<String>) {
-    let id = spec.id.as_str();
     let (rows, reviews) = rows(spec, f, p);
     if rows.is_empty() && reviews == 0 {
         return ("\n## Your workers\nNone.\n".into(), vec![]);
@@ -109,8 +113,9 @@ pub(super) fn workers(spec: &Spec, f: &Fold, p: &Past) -> (String, Vec<String>) 
             false => format!("; it reported \"{}\"", short(&r.said, SAID)),
         };
         let wid = &r.wid;
+        let picked = (p.picks.get(wid)).map_or(String::new(), |l| format!("; the user picked {l}"));
         format!(
-            "- {wid} ({}): {}{branch}{said}; `brigadier read {wid}`\n",
+            "- {wid} ({}): {}{branch}{picked}{said}; `brigadier read {wid}`\n",
             short(&r.title, 30),
             r.words
         )
@@ -119,7 +124,7 @@ pub(super) fn workers(spec: &Spec, f: &Fold, p: &Past) -> (String, Vec<String>) 
     out += &super::fill(
         lines,
         WORKERS,
-        &format!("`brigadier workers {id}` lists them all"),
+        "`brigadier sessions --limit 100` lists them all",
     );
     if reviews > 0 {
         out += &format!("- {reviews} reviews reported to their workers, not you\n");
@@ -136,10 +141,13 @@ pub(super) fn must(spec: &Spec, p: &Past, fresh: &[String], cut: &str) -> String
     let mut out = String::from(
         "\n## Must read before you go on\nRun each command below now, one at a time, before you reply.\n",
     );
-    let last = newest(spec, p).map(|n| key(&n.0));
+    let newest_at = newest(spec, p).map(|n| key(&n.0));
     // The goal first, so a long newest message read with it can't push it out; the newest-first
     // read below drops it once later messages fill it [D131].
-    if let Some(first) = user.first().filter(|f| last.is_none_or(|l| key(f) != l)) {
+    if let Some(first) = user
+        .first()
+        .filter(|f| newest_at.is_none_or(|l| key(f) != l))
+    {
         out += &format!(
             "- the user's first message, the goal: `brigadier read {id}#{first} --around 0`\n"
         );
@@ -148,7 +156,9 @@ pub(super) fn must(spec: &Spec, p: &Past, fresh: &[String], cut: &str) -> String
         out += &format!("- the user's newest words: {read}\n");
     }
     // Words since from anyone else, newest first: another session's messages, a lead's to its
-    // worker among them, and answers to the agent's questions not the user's.
+    // worker among them, and answers to the agent's questions not the user's; since the turn that
+    // answered the user's newest words, as `Next` says, when one did.
+    let last = since(spec, p).map(|s| key(&s.0));
     let since = |k: &(u8, u64)| last.is_none_or(|l| *k > l);
     let peers = (p.entries.iter())
         .filter(|e| e.from == "peer" && since(&key(&e.at)))
@@ -183,7 +193,9 @@ pub(super) fn must(spec: &Spec, p: &Past, fresh: &[String], cut: &str) -> String
     }
     if fresh.len() > MUST {
         let n = fresh.len() - MUST;
-        out += &format!("- {n} more workers' results in since then: `brigadier workers {id}`\n");
+        out += &format!(
+            "- {n} more workers' results in since then: `brigadier sessions --limit 100`\n"
+        );
     }
     if !cut.is_empty() {
         out += &format!("- the last exchange, cut above: {cut}\n");
@@ -192,6 +204,37 @@ pub(super) fn must(spec: &Spec, p: &Past, fresh: &[String], cut: &str) -> String
         out += &format!("- every message of the user's: {}\n", every(id, user.len()));
     }
     out
+}
+
+/// Your own replies since the summary, or since the session began without one, before the
+/// user's newest words (`end`, the last exchange has what's after): newest first, each cut, in
+/// a budget. What you promised or found after the summary is in no summary [D14].
+pub(super) fn replies(spec: &Spec, p: &Past, end: usize) -> String {
+    let id = spec.id.as_str();
+    // Without one, since the session began: no earlier conversation's note carried them.
+    let from = (p.summary.as_ref()).map(|(at, ..)| (key(at), "the summary above"));
+    let after = |e: &&crate::archive::Entry| from.is_none_or(|(k, _)| key(&e.at) > k);
+    let mine: Vec<_> = (p.entries[..end].iter().rev())
+        .filter(|e| e.from == "agent" && !e.text.trim().is_empty())
+        .filter(after)
+        .collect();
+    let (Some(newest), Some(oldest)) = (mine.first(), mine.last()) else {
+        return String::new();
+    };
+    let lines = mine.iter().map(|e| {
+        let text = e.text.lines().map(str::trim).filter(|l| !l.is_empty());
+        let text = short(&text.collect::<Vec<_>>().join(" / "), REPLY);
+        format!("- {id}#{} ({}): {text}\n", e.at, clock(e.ts, p.end))
+    });
+    let what = from.map_or("the session began", |f| f.1);
+    format!(
+        "\n## Your own replies since {what}, newest first, each cut at {REPLY} characters\nWhat you promised, decided or found there holds unless the records below say otherwise.\n{}",
+        super::fill(
+            lines,
+            REPLIES,
+            &format!("`brigadier read {id}#{} --to {}`", oldest.at, newest.at)
+        )
+    )
 }
 
 /// Who answered for the user [O50].

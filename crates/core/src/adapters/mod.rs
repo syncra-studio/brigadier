@@ -11,6 +11,7 @@ pub mod links;
 mod model;
 mod opencode;
 pub mod overhead;
+mod programs;
 pub mod review;
 mod rewind;
 pub mod setup;
@@ -24,9 +25,10 @@ pub use files::{
     uuid_of,
 };
 pub use model::{Check, Limit, ModelInfo, Subagents, Who, family, iso_ms, mark_superseded};
+pub use programs::{programs, runs_check};
 pub use rewind::{Cut, Failed, Fork, Forked, Landing, Rewound};
 pub use setup::{base_env, cli_home, memory, probe, probe_as, version};
-pub use shell::{programs, relay_call, shell_step, unwrap_shell};
+pub use shell::{relay_call, shell_step, unwrap_shell};
 
 use crate::Spec;
 use serde_json::{Value, json};

@@ -61,6 +61,27 @@ pub(crate) fn newest<'a>(results: &'a [(String, Value)], wid: &str) -> Option<&'
         })
 }
 
+/// How a worker's result `r` says it ended, in the words its card uses; `dir` its folder, whose
+/// link says whether Brigadier cut it off (issue 3). Mirrors `workers/result/report.rs`'s first
+/// line and `take.rs`'s cut test, which core can't import.
+pub(crate) fn ended(dir: &Path, r: &Value) -> &'static str {
+    let link = std::fs::read(dir.join("worker.json")).ok();
+    let link: Value = link
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .unwrap_or_default();
+    let cut = link["last"]["cut"] == true && link["last"]["at"] == r["at"];
+    match r["how"].as_str().unwrap_or("") {
+        "finished" => "finished",
+        "failed" if cut => "cut off",
+        "failed" => "failed",
+        "limit" => "stopped at a usage limit",
+        "context" => "stopped: its context is full",
+        "refused" => "refused by its provider",
+        "stopped" => "stopped",
+        _ => "ended",
+    }
+}
+
 /// How an input logged under `id` came out, by the session's fold and state; none while open.
 pub fn settled(f: &fold::Fold, id: &str, state: &str) -> Option<&'static str> {
     let turn = f.turns().find(|t| t.id == id);
