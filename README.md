@@ -52,8 +52,8 @@ An agent in a window is a start. Brigadier gives you a brigade, and here is wher
 - **An agent in your browser, done better.** Like Claude in Chrome, only better: every agent you run,
   in tabs of its own behind yours, never in the browser you browse in. It opens your dev server,
   clicks, types and reads the console and the network while you watch, take over, or drive it from
-  your phone, each click in about a quarter of a second. Screenshot a page or pick its parts into the
-  chat. Password fields stay closed at every level.
+  your phone, a click on a quiet page in about a quarter of a second. Screenshot a page or pick its
+  parts into the chat. Password fields stay closed at every level.
 - **Computer use, faster and quieter.** Background lanes, so your pointer never moves and your window
   usually keeps focus. It reads each app as text, about 370 tokens where a screenshot costs 1.9k to
   4.2k, does eight clicks and a read in 1.3 s, runs 32 steps in one command, pauses at your own

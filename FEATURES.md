@@ -136,11 +136,12 @@ you browse in, while you watch, stop them, take over, or drive their tabs from y
   agents don't ask you to sign in again. Each profile stays its own profile. Current Chrome on
   Windows locks its cookies to itself, so an import from it brings few or none.
 - Agents read a page as text with every control named, so they rarely need a screenshot.
-- Fast: each action waits for the page's own activity to settle, not a fixed time. A click takes about a
-  quarter of a second, and every action is under the 500 ms Playwright MCP always waits.
+- Fast: each action waits for the page's own activity to settle, not a fixed time. A click that loads
+  nothing takes about a quarter of a second; one that loads a page or starts requests waits for them.
 - **Screenshot** puts the visible area or the whole page into the chat, or copies it. **Pick** outlines
-  what you hover: click an element or drag a box, add a note, and it goes into the chat as a numbered
-  tile; the agent gets its selector, text, size and styles. Password fields are painted out of every
+  what you hover: click an element or drag a box and add a note. Each pick sends an outlined crop; an
+  element adds its selector, text, size and styles, a box its size and place on the page. In an open
+  chat it's a numbered tile; on Home it goes into the draft. Password fields are painted out of every
   picture.
 - At Ask and Auto, paying, sending, deleting and signing in ask you first. Password fields stay closed
   at every level: at a sign-in or a captcha the agent hands the tab to you.
@@ -181,8 +182,9 @@ then carries on. [Simulators](https://brigadier.sh/docs/simulators)
 - A reader on the device returns the screen in 38 ms, 29× faster than Android's own tool. Actions
   settle on the device's own frames, so a tap takes about a second, and each one ends Done only when its
   effect is read back: the text in the field, the content moved, the words expected on screen.
-- **Point mode** (⇧⌘P): hover outlines an element; click or drag and a
-  numbered, cropped screenshot goes into your message with the element's label, role and frame.
+- **Point mode** (⇧⌘P), on a live device in a chat's tab or Devices panel: hover outlines an
+  element; click or drag and a numbered, cropped screenshot goes into your message with the
+  element's label, role and frame.
 - Each device in the panel, picture in picture over the chat, a tab, or a window of its own, in its real
   model's body, from your own Xcode or the emulator's skin, with buttons that press. Fit, Point accurate
   (⇧⌘1) and Pixel accurate (⇧⌘2), Home, Rotate, Screenshot, Record and Logs in every view; agents can
