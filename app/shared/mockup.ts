@@ -58,8 +58,23 @@ export type Variant = {
   over?: boolean;
 };
 
+/** A new direction's round: one key screen each, or the whole flow in the one picked. */
+export type Step = "direction" | "flow";
+
 /** A round: its variants, the variant it was drawn from, and the notes sent on it, which start the next. */
-type Round = { n: number; from?: { round: number; letter: string } | null; /** A new direction's step: one key screen each, or the whole flow in the one picked. */ step?: "direction" | "flow" | null; variants: Variant[]; sent: MockupNote[]; all?: string; asked?: boolean | null; /** When it started (ms); 0 from an older record. */ at?: number };
+type Round = {
+  n: number;
+  from?: { round: number; letter: string } | null;
+  step?: Step | null;
+  variants: Variant[];
+  sent: MockupNote[];
+  all?: string;
+  asked?: boolean | null;
+  /** When it started (ms); 0 from an older record. */
+  at?: number;
+  /** What the tab asked it with: "New colours for A", "Surprise me". */
+  ask?: string | null;
+};
 
 /** A mockup's one record, as Rust keeps it in its lead's folder and pushes it with each thread that shows it [mockup-rebuild D7]. */
 export type Mockup = {
@@ -183,14 +198,14 @@ export function statusOf(mockup: Mockup): string | null {
     case "reviewing":
       return [`Reviewing${picked ? ` ${picked}` : ""}`, mockup.review?.reviewer, mockup.review?.waits].filter(Boolean).join(" · ") + (mockup.review?.reviewer ? "" : "…");
     case "ready":
-      return last?.step === "direction" ? "Ready · pick a direction with Use, or leave a note" : "Ready · pick one with Use, or leave a note";
+      return last?.step === "direction" ? "Ready · go with one, or ask for others" : last?.step === "flow" ? "Ready · note what to change, or Use it" : "Ready · pick one with Use, or leave a note";
     case "starting":
     case "drawing":
       // Brigadier's own server, till it answers, or while it's started again [mockup-rebuild D8].
       if (mockup.server && !mockup.server.alive) return mockup.server.url ? "Restarting the dev server…" : "Starting the dev server…";
       if (last?.step === "flow" && missing.length) return `Drawing the whole flow in ${last.from?.letter ?? "the direction picked"}…`;
       // A later round redraws every variant from the notes, the worker on all at once: named as a round, not one letter.
-      if (last && last.n > 1 && missing.length) return `Round ${last.n} · redrawing ${listed(missing)} from your notes…`;
+      if (last && last.n > 1 && missing.length) return `Round ${last.n} · ${last.ask ? `${last.ask}: drawing ${listed(missing)}` : `redrawing ${listed(missing)} from your notes`}…`;
       // The one Rust says draws now, not every one still to come.
       return now.length ? `Drawing ${listed(now)}…` : missing.length ? `Drawing ${listed(missing)}…` : null;
     case "waitingNotes":
@@ -227,7 +242,7 @@ export function roundLabel(rounds: readonly Round[], at: number): string {
   const before = rounds[at - 1];
   const notes = (before?.sent.length ?? 0) + (before?.all?.trim() ? 1 : 0);
   const on = [...new Set(before?.sent.map((pin) => pin.variant))];
-  const from = at === 0 ? "first draw" : round.step === "flow" && round.from ? `the whole flow in ${round.from.letter}` : round.from ? `More like ${round.from.letter}` : notes ? `from your ${count(notes)}${on.length ? ` on ${listed(on)}` : ""}` : null;
+  const from = at === 0 ? "first draw" : round.ask ? round.ask : round.step === "flow" && round.from ? `the whole flow in ${round.from.letter}` : round.from ? `More like ${round.from.letter}` : notes ? `from your ${count(notes)}${on.length ? ` on ${listed(on)}` : ""}` : null;
   const time = round.at ? new Date(round.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : null;
   return [`Round ${at + 1}`, round.step === "direction" ? "directions" : null, from, time].filter(Boolean).join(" · ");
 }
@@ -259,3 +274,22 @@ export function reviewWords(review: Review): string {
 }
 
 export const reviewRuns = (review: Review | null | undefined) => Boolean(review && ["deciding", "reviewing", "fixing"].includes(review.state));
+
+/** The tab's steps, each with what it does, for a new direction's mockup and for one from the app's own look [new flow]. */
+export const STEPS = {
+  direction: [
+    { step: "direction", name: "Directions", line: "One key screen per look. Open one to see it large, or go with it." },
+    { step: "flow", name: "Flow", line: "Every screen of the one you went with, in its look. Note what to change, then Use it." },
+    { step: "build", name: "Build", line: "Use builds it into your real screens; Try then shows the real app." },
+  ],
+  app: [
+    { step: "variants", name: "Variants", line: "Your app’s own look, drawn a few ways. Open one to see it large, or Use it." },
+    { step: "build", name: "Build", line: "Use builds it into your real screens; Try then shows the real app." },
+  ],
+} as const;
+
+/** The step a mockup is in: its newest round's, Build once picked. */
+export function stepOf(mockup: Mockup): "variants" | Step | "build" {
+  if (mockup.pick) return "build";
+  return mockup.rounds.at(-1)?.step ?? "variants";
+}

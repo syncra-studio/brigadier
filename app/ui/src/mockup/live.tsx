@@ -7,7 +7,7 @@ import { DropdownMenuItem, DropdownMenuSeparator } from "../components/menu";
 import { showToast } from "../components/toast";
 import { X } from "../icons";
 import { store } from "../onboarding/api";
-import { useThread } from "../daemon";
+import { useDaemon, useThread } from "../daemon";
 import { followLayout } from "../browser/follow";
 import { useAgentHoldsAny } from "../browser/overlay";
 import { AgentCursor } from "../browser/tab-icon";
@@ -185,6 +185,8 @@ function OneFilePage({ url, label, fit, onLoad }: { url: string; label: string; 
 export function MockupTab({ owner, tab, active }: { owner: string; tab: Tab; active: boolean }) {
   const worker = tab.target ?? "";
   const mockup = useMockup(worker);
+  // The model its worker draws with, its chip's words without the effort: "Opus 5.5".
+  const model = useDaemon().rows?.find((row) => row.id === worker)?.worker?.model.split(" · ")[0] ?? null;
   const [picking, setPicking] = useState<string | null>(null);
   useEffect(() => { if (pickSettled(mockup)) setPicking(null); }, [mockup?.pick, mockup?.rounds.length]);
   // The notes as Rust keeps them till changed here; each change goes back, so they survive closing the tab [D2055].
@@ -293,6 +295,7 @@ export function MockupTab({ owner, tab, active }: { owner: string; tab: Tab; act
       <ConfirmDialog open={ending.use() === worker} onOpenChange={(open) => !open && ending.set(null)} title="End this mockup?" description="Its worker stops drawing and the tab closes." confirm="End mockup" destructive onConfirm={end} />
       <MockupView
       owner={owner}
+      model={model}
       mockup={mockup && picking && !mockup.pick ? { ...mockup, status: { kind: "building", pick: picking } } : mockup}
       notes={notes}
       onNotes={setChanged}

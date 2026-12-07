@@ -13,10 +13,9 @@ const OTHER: &str = "Other…";
 
 pub(super) const REUSE: &str = "Reuse the other build";
 
-/// The card's kinds, for an option the card may offer beside its counts: a new direction, or the
-/// change from the app (the default).
-pub(super) const DIRECTION: &str = "A new direction";
-pub(super) const FROM_APP: &str = "From the app";
+/// The card's kinds, its two tiles: a new direction, or the change from the app (the default).
+pub(super) const DIRECTION: &str = "New direction";
+pub(super) const FROM_APP: &str = "From my app";
 
 /// The offer's card: `mockup-<record id>`.
 pub(super) const OFFER: &str = "mockup-";
@@ -112,9 +111,12 @@ pub(super) fn offer(
     // `field`: the field is open from the start with this hint, and the words typed are the answer.
     let item = json!({"text": base.what, "options": options, "recommended": null, "multiSelect": false,
         "field": "Or say how many, or skip it and just build"});
-    // `held`: its card offers only these answers and the field, no Skip of its own.
-    let request =
-        json!({"id": card, "title": "Want a mockup first?", "items": [item], "held": true});
+    // `held`: its card offers only these answers and the field, no Skip of its own. `offer`: the
+    // card the app draws [new flow], its kinds and counts, answered [kind, count, the user's words].
+    let offer = json!({"kinds": [FROM_APP, DIRECTION], "counts": [1, 2, 3, 4, 5, 6], "skip": SKIP,
+        "reuse": reuse.as_ref().map(|_| REUSE)});
+    let request = json!({"id": card, "title": "Want a mockup first?", "items": [item], "held": true,
+        "offer": offer});
     let mut m = Mockup {
         id: id.clone(),
         count: 3,
@@ -183,8 +185,12 @@ pub(crate) fn answered(
             "message": "This offer is from an older build of Brigadier. Ask the agent again."}));
     };
     let reuse = m.reuse.clone().filter(|_| choice == REUSE);
-    // A kind alone draws the card's first count.
+    // A kind alone draws the card's first count; the card's own counter, 1 to 6, with its kind.
     let count = (COUNTS.iter().position(|c| *c == choice).map(|i| i + 1))
+        .or_else(|| {
+            kind.and(choice.trim().parse().ok())
+                .filter(|n| (1..=6).contains(n))
+        })
         .or_else(|| (choice.is_empty() && kind.is_some()).then_some(3));
     match kind {
         Some(DIRECTION) => m.kind = Kind::Direction,
@@ -253,6 +259,10 @@ pub(crate) fn answered(
             )
         }
         _ => {
+            // The card's words, with its kind and count: the worker gets them verbatim.
+            let typed = (given.told.get(2).and_then(Value::as_str)).map(str::trim);
+            m.said
+                .extend(typed.filter(|w| !w.is_empty()).map(String::from));
             m.count = count.unwrap_or(3);
             m.rounds = vec![m.round(1, None)];
             start(data, &mut m)?
