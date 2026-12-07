@@ -51,7 +51,8 @@ export type Edge = "top" | "left" | "bottom" | "right";
 export type SimInput =
   | { press: { phase: "down" | "move" | "up"; x: number; y: number; edge?: Edge } }
   | { key: { key: string; mods: ("shift" | "ctrl" | "alt" | "meta")[] } }
-  | { button: "home" | "back" | "rotate" }
+  /** A button by name (home, back, rotate); a body's (the device frame) down at the press and up at the lift, by HID usage on iOS. */
+  | { button: { name: string; page?: number; usage?: number; phase?: "down" | "up" } }
   | { paused: false }
   /** The decoder missed a key frame or lost its place: the next frame is one. */
   | { keyframe: true }
@@ -183,8 +184,11 @@ export const DEVICE_WORDS = {
   zoomIn: "Zoom in",
   zoomOut: "Zoom out",
   zoomFit: "Zoom to fit",
-  physical: "Physical size",
+  physical: "Point accurate",
+  pixelAccurate: "Pixel accurate",
   fit: "Fit",
+  point: "Point",
+  pixel: "Pixel",
   toPanel: "Show in the Devices panel",
   screenshot: "Save screenshot",
   record: "Record video",
