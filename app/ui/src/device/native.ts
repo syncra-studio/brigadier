@@ -60,19 +60,66 @@ const clear = (colour: string) => /^rgba\(.*,\s*0\)$/.test(colour) || colour ===
 const solid = (colour: string) => !/^rgba\(/.test(colour) && colour !== "transparent";
 const channels = (colour: string) => (colour.match(/[\d.]+/g) ?? ["0", "0", "0"]).slice(0, 3).map(Number);
 
-// What each element is cut for, by view: an element under two views' screens shows the last one's hole.
-const marks = new Map<Element, Map<string, Record<string, string>>>();
+type Cut = Record<string, string>;
+const marks = new Map<Element, Map<string, Cut>>();
 const ATTRIBUTES = ["data-screen-clear", "data-screen-hole", "data-screen-under", "data-hole-x", "data-hole-y", "data-hole-w", "data-hole-h", "data-hole-r", "data-hole-colour"];
-function mark(element: Element, view: string, attributes: Record<string, string> | null) {
-  const each = marks.get(element) ?? new Map<string, Record<string, string>>();
+const sharedMasks = new Map<Element, string>();
+let maskRules: CSSStyleSheet | undefined;
+let nextMask = 0;
+let pendingMasks = false;
+
+// A shared backdrop can have overlapping cuts. Composite the colour (or mask alpha) outside their union.
+function cutImage(element: Element, cuts: Cut[], colour?: string) {
+  const width = element.clientWidth, height = element.clientHeight;
+  const rects = cuts.map((cut) => `<rect x="${cut["data-hole-x"]}" y="${cut["data-hole-y"]}" width="${cut["data-hole-w"]}" height="${cut["data-hole-h"]}" rx="${cut["data-hole-r"]}"/>`).join("");
+  const tint = colour && CSS.supports("color", colour) ? ` flood-color="${colour}"` : "";
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" preserveAspectRatio="none"><filter id="c" filterUnits="userSpaceOnUse" x="0" y="0" width="${width}" height="${height}"><feFlood${tint} result="fill"/><feComposite in="fill" in2="SourceGraphic" operator="out"/></filter><g filter="url(#c)">${rects}</g></svg>`;
+  return `url("data:image/svg+xml,${encodeURIComponent(svg)}") 0 0 / 100% 100% no-repeat`;
+}
+
+function paintSharedMask(element: Element, cuts: Cut[], colour: string | null) {
+  if (cuts.length > 1 && !cuts.every((cut) => "data-screen-clear" in cut)) {
+    const id = element.getAttribute("data-screen-multiple") ?? String(++nextMask);
+    element.setAttribute("data-screen-multiple", id);
+    const clear = cuts.some((cut) => "data-screen-clear" in cut);
+    const backgrounds = cuts.filter((cut) => "data-screen-hole" in cut);
+    const beneath = cuts.filter((cut) => "data-screen-under" in cut);
+    const background = clear ? "background: none !important" : backgrounds.length ? `background: ${cutImage(element, backgrounds, colour ?? undefined)} !important` : "";
+    const mask = beneath.length ? `mask: ${cutImage(element, beneath)} padding-box` : "";
+    sharedMasks.set(element, `[data-screen-multiple="${id}"] { ${background}; ${mask}; }`);
+  } else if (sharedMasks.delete(element)) {
+    element.removeAttribute("data-screen-multiple");
+  } else return false;
+  if (!pendingMasks) {
+    pendingMasks = true;
+    queueMicrotask(() => {
+      pendingMasks = false;
+      if (!maskRules) {
+        maskRules = new CSSStyleSheet();
+        document.adoptedStyleSheets = [...document.adoptedStyleSheets, maskRules];
+      }
+      maskRules.replaceSync([...sharedMasks.values()].join("\n"));
+    });
+  }
+  return sharedMasks.has(element);
+}
+
+function mark(element: Element, view: string, attributes: Cut | null) {
+  const each = marks.get(element) ?? new Map<string, Cut>();
   if (attributes) each.set(view, attributes);
   else each.delete(view);
   // Its own colour, read before any mark cleared it.
-  const colour = element.getAttribute("data-hole-colour");
+  const cuts = [...each.values()];
+  const colour = element.getAttribute("data-hole-colour") ?? cuts[0]?.["data-hole-colour"] ?? null;
   for (const name of ATTRIBUTES) element.removeAttribute(name);
-  const last = [...each.values()].at(-1);
+  const shared = paintSharedMask(element, cuts, colour);
+  const last = cuts.at(-1);
   if (!last) return void marks.delete(element);
   marks.set(element, each);
+  if (shared) {
+    if (colour) element.setAttribute("data-hole-colour", colour);
+    return;
+  }
   for (const [name, value] of Object.entries({ ...last, ...(colour && { "data-hole-colour": colour }) })) element.setAttribute(name, value);
 }
 const colourOf = (element: Element) => element.getAttribute("data-hole-colour") ?? getComputedStyle(element).backgroundColor;
@@ -135,7 +182,7 @@ function under(screen: Element, at: Rect, radius: number, base: string, skip: El
   };
   const paints = (element: Element) => {
     const style = getComputedStyle(element);
-    return !clear(colourOf(element)) || (style.backgroundImage !== "none" && !element.hasAttribute("data-screen-clear"));
+    return !clear(colourOf(element)) || (style.backgroundImage !== "none" && !element.matches("[data-screen-clear], [data-screen-multiple]"));
   };
   const shown = (element: Element) => {
     const style = getComputedStyle(element);
