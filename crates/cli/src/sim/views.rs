@@ -135,8 +135,15 @@ fn state(views: &Views, project: &str) -> Value {
 /// `{"op": "sim_views", "project", "window": device, "bounds"?: {x, y, w, h}}`: that project's device window moved,
 /// or closed, which sends its device home to the panel; one whose device moved on already changes nothing.
 /// Each push names its project, for the pages showing it and the main window's list of every window.
-pub fn views(data: &Path, conn: u64, req: &Value, out: &Sender<String>) -> Value {
+/// The reply goes out under the lock pushes go out under, so no later change's push comes before it.
+pub fn views(data: &Path, conn: u64, req: &Value, out: &Sender<String>) {
     let _one = lock(&FILE);
+    let mut reply = answer(data, conn, req, out);
+    reply["re"] = req["id"].clone();
+    let _ = out.send(reply.to_string());
+}
+
+fn answer(data: &Path, conn: u64, req: &Value, out: &Sender<String>) -> Value {
     let project = req["project"].as_str().unwrap_or("");
     let mut all = read(data);
     let mut views = layout(data, &mut all, project);
@@ -383,27 +390,6 @@ pub(super) fn place(
         hidden: mains().next().is_some() && !mains().any(|p| p.visible),
         chat,
     })
-}
-
-/// Project `project` was removed: its layout goes, and the main window closes its device windows.
-pub(super) fn removed(data: &Path, project: &str) {
-    let _one = lock(&FILE);
-    let mut all = read(data);
-    let Some(views) = all.projects.remove(project) else {
-        return;
-    };
-    let bytes = serde_json::to_vec(&all).unwrap_or_default();
-    if core::write_atomic(&data.join("sim-views.json"), &bytes).is_ok() {
-        let gone = Views {
-            rev: views.rev + 1,
-            ..Views::default()
-        };
-        let mut push = state(&gone, project);
-        push["sim"] = "views".into();
-        push["ev"] = "views".into();
-        let push = push.to_string();
-        lock(&PAGES).retain(|page| page.out.send(push.clone()).is_ok());
-    }
 }
 
 /// The connection went.

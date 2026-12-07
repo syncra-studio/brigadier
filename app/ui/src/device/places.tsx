@@ -447,11 +447,15 @@ function FloatingDevice({ active, device, corner, width, most, onRatio, at, offs
 export function useDeviceWindows(): void {
   useViewsFromRust(true);
   const every = useEveryWindow();
+  // A removed project's windows close; its saved layout stays, as before.
+  const projects = useDaemon().projects?.map((each) => each.id).join("\n");
   useEffect(() => {
-    if (!every) return;
-    const list = Object.entries(every).flatMap(([project, each]) => each.windows.map((window) => ({ ...window, project })));
+    if (!every || projects === undefined) return;
+    const list = Object.entries(every)
+      .filter(([project]) => project === "" || projects.split("\n").includes(project))
+      .flatMap(([project, each]) => each.windows.map((window) => ({ ...window, project })));
     window.brigadier?.deviceWindows(list.filter((each, at) => list.findIndex((other) => other.device === each.device) === at));
-  }, [every]);
+  }, [every, projects]);
   useEffect(() => window.brigadier?.onDeviceWindow((what, device, bounds) => windowHeard(device, what === "closed" ? undefined : bounds)), []);
 }
 

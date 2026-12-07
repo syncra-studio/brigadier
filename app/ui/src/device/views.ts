@@ -51,9 +51,8 @@ const everyListeners = new Set<() => void>();
 function heardWindows(reply: Record<string, any>) {
   if (!main) return;
   const was = every;
-  // A read's list, but never older than a push heard first; a project not in it was removed.
-  if (reply.every && typeof reply.every === "object")
-    every = Object.fromEntries(Object.entries(reply.every as NonNullable<typeof every>).map(([id, each]) => [id, was?.[id] && was[id].rev > each.rev ? was[id] : each]));
+  // A read's list: Rust sends it before any later change's push, so it holds every push heard before it.
+  if (reply.every && typeof reply.every === "object") every = reply.every;
   const at = every?.[reply.project];
   if (every && typeof reply.project === "string" && typeof reply.rev === "number" && Array.isArray(reply.windows) && !(at && at.rev >= reply.rev))
     every = { ...every, [reply.project]: { rev: reply.rev, windows: reply.windows } };
@@ -64,7 +63,17 @@ export const useEveryWindow = () => useSyncExternalStore((listener) => (everyLis
 /** A device window moved (`bounds`) or closed, kept in its own project's layout, whichever project shows here. */
 export function windowHeard(device: string, bounds?: Bounds) {
   const owner = Object.entries(every ?? {}).find(([, each]) => each.windows.some((window) => window.device === device))?.[0];
-  if (owner !== undefined) ask({ op: "sim_views", project: owner, window: device, ...(bounds && { bounds }) }, (reply) => !reply.ok && reply.error && showToast(String(reply.error), { tone: "error" }));
+  if (owner === undefined || !every) return;
+  // Closed: out of the list at once, so another project's push meanwhile doesn't open it again; Rust's push settles it.
+  if (!bounds) {
+    every = { ...every, [owner]: { ...every[owner], windows: every[owner].windows.filter((each) => each.device !== device) } };
+    for (const listener of everyListeners) listener();
+  }
+  ask({ op: "sim_views", project: owner, window: device, ...(bounds && { bounds }) }, (reply) => {
+    if (reply.ok) return;
+    if (reply.error) showToast(String(reply.error), { tone: "error" });
+    ask(asked(), (now) => land(now, false, true));
+  });
 }
 
 /** Rust's layout, if newer; `again` takes it at this page's rev too, over a change of this page's Rust didn't keep. */
