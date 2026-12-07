@@ -79,7 +79,7 @@ pub(super) fn status(data: &Path) -> Value {
         // capture and about monthly after, whether it may capture directly. Nothing says how it
         // was answered, so Settings shows the last Test screen access, read from a file: never
         // behind the driver, so the page's kept copy is set right at once [C91].
-        #[cfg(not(windows))]
+        #[cfg(target_os = "macos")]
         {
             r["consent"] = consent().into();
             r["tested"] = std::fs::read(data.join("computer").join("tested"))
@@ -180,7 +180,7 @@ pub(super) fn test(
     // Pixels only: a PNG read with no session would also mint the driver's capture, which needs a
     // session ("capture binding is invalid", Cua 0.54.0) [C130].
     let shot = json!({"pid": pid, "window_id": window, "include_accessibility_tree": false, "display_only": true});
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
     let record = data.join("computer").join("tested");
     let (to, answer) = mpsc::channel();
     let data = data.to_path_buf();
@@ -206,7 +206,7 @@ pub(super) fn test(
     let found = answer.recv_timeout(CALL_WAIT).unwrap_or(Err(Fail::Unknown));
     let passed = matches!(&found, Ok(Ok(f)) if !f["screenshot_file_path"].is_null());
     // The last test's result and when, for status: a failed one replaces a pass.
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
     {
         let at = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -232,7 +232,7 @@ pub(super) fn test(
 }
 
 /// macOS asks for its direct-capture consent from 15 on; 13 and 14 have only the grant.
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
 fn consent() -> bool {
     static MAJOR: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
     *MAJOR.get_or_init(|| {
