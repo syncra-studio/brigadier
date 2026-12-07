@@ -29,10 +29,15 @@ pub(crate) fn of(
     let plan = |wid: &str| link(data, wid).is_some_and(|l| l.review["plan"].is_string());
     let owes = |wid: &str| crate::workers::busy::owes(data, wid);
     let alive = |wid: &str| crate::owner::state(data, wid) == fold::Owner::Alive;
-    // Its turn waits on an answer: yours (its question or prompt comes to you), or the user's.
+    // Its turn waits on an answer (yours: its question comes to you; or the user's), or isn't
+    // running at all, as its status proves: never "running" then.
     let waits = |wid: &str| match crate::status_of(data, wid, table).ok()?["state"].as_str()? {
         "asking" => Some("waiting on your answer"),
         "waiting_answer" | "sign_in" => Some("waiting on the user"),
+        "uncertain" => Some("cut off: couldn't confirm it got its message"),
+        "undelivered" => Some("cut off: its message never reached it"),
+        "unresponsive" => Some("not responding: its process is frozen"),
+        "interrupted" => Some("cut off: its agent is gone"),
         _ => None,
     };
     // Neither guess below holds while a turn of it runs: a message sent after may set it going.
