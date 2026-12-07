@@ -149,9 +149,10 @@ export function useDevicePoint(
     return { el, box: rect(x / size[0], y / size[1], w / size[0], h / size[1]) };
   }).filter(({ box }) => area(box) > 0).sort((a, b) => area(a.box) - area(b.box)) : [];
   const hit = (p: Point) => elements.find(({ box }) => p.x >= box.x && p.y >= box.y && p.x <= box.x + box.w && p.y <= box.y + box.h);
-  // Live where the device answered for this very point as it's turned now (Android, or an upright iPhone), else the snapshot.
+  // Live where the device answered for this very point as it's turned now (Android, or an upright iPhone), else the snapshot:
+  // a point a hair off may be across an edge.
   const found = (p: Point) => {
-    const live = under && under.turn === shown.current.turn && shown.current.turn % 4 === 0 && Math.hypot(under.at.x - p.x, under.at.y - p.y) < 0.004;
+    const live = under && under.turn === shown.current.turn && shown.current.turn % 4 === 0 && under.at.x === p.x && under.at.y === p.y;
     if (!live) return hit(p);
     return under.el && under.box ? { el: under.el, box: under.box } : undefined;
   };
