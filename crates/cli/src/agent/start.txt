@@ -20,10 +20,10 @@ effort up, or once more where it has no more, then the job's next model, at most
 decides. One blocked or cut off isn't wrong: once it can go on, `brigadier send <id>` carries it on. After
 a passing failure or a cut, --retry runs on the same pick again.
 --reviewing starts a review on the user's Review job, on another agent and company than the author's: one
-discovery pass, then a fresh verifier; you get one batch of verified findings. It commits nothing. <id> reviews
-your worker's commits against its brief; session your own plan or merged work, given in the brief. A change
-under review or reviewed already isn't reviewed twice: you get that review. Only when the user asks for it to be
-reviewed again, add --again: a fresh reviewer and verifier. `brigadier help reviews` says when.
+reviewer; you get its findings, at most five, or "nothing worth your time", or "incomplete" and why. It commits
+nothing. <id> reviews your worker's commits against its brief; session your own plan or merged work, given in the
+brief. A change under review or reviewed already isn't reviewed twice: you get that review. Only when the user
+asks for it to be reviewed again, add --again: a fresh reviewer. `brigadier help reviews` says when.
 
 --title, required, names the worker in the user's team list and in its result: what this one does that its siblings don't ("Send invoice to Telegram"), never the tool it uses.
 Write the brief as a task for someone new: Target, Change, Do not touch, Files it owns, Acceptance.

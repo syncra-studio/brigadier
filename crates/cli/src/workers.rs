@@ -30,6 +30,7 @@ pub use result::{
 pub(crate) use result::{
     hop as result_hop, settled, standing, take_shell, told_notice, told_shell, unrun,
 };
+pub(crate) use review::record as review_record;
 pub(crate) use review::{at, fix_ended, last_of_turn, moves, prune_reviews};
 pub use row::{holding, holds, row};
 pub use {make::start, pause::held, skill::still};

@@ -1,9 +1,10 @@
-//! One review job per change [D18, D38]: every trigger (the switch, `--reviewing`, a held plan,
+//! One review job per change [D18]: every trigger (the switch, `--reviewing`, a held plan,
 //! Overnight's) reserves it by the change's key under `review.lock`, and a second trigger of the
 //! same change joins the job instead of starting another reviewer. Each one that asked is a
-//! consumer and gets the verified batch once. `reviews/<key>.json` under the data folder:
-//! `{"key", "of", "kind", "find": <discovery wid>, "verify": <verifier wid>, "consumers": [{"to",
-//! "how": switch|agent|plan, "sent"}], "batch", "line"}`.
+//! consumer and gets the batch once. `reviews/<key>.json` under the data folder is the review's
+//! record: `{"key", "of", "find": <reviewer wid>, "consumers": [{"to", "how": switch|agent|plan,
+//! "sent"}], "batch", "line", "verdict": findings|nothing|incomplete, "findings": [{"id", "path",
+//! "line", "title", "outcome", "reason"}], "checks", "spent", "fixed", "rejected", "answer"}`.
 
 use super::*;
 use sha2::{Digest, Sha256};
@@ -148,10 +149,7 @@ pub(super) fn reserve(
 /// A job that still stands: its discovery reviewer reserved and not stopped or failed for good, or
 /// finished with its batch. One that didn't run is no job: a new trigger starts it again.
 pub(super) fn live(data: &Path, job: &Value) -> bool {
-    if job["line"]
-        .as_str()
-        .is_some_and(|l| l.starts_with("Review didn't"))
-    {
+    if job["verdict"] == "incomplete" {
         return false;
     }
     let Some(find) = job["find"].as_str() else {
@@ -182,7 +180,7 @@ pub(crate) fn prune(data: &Path) {
         let Some(job) = super::super::read_json::<Value>(&e.path()) else {
             continue;
         };
-        let mut ids = vec![&job["find"], &job["verify"], &job["of"], &job["parent"]];
+        let mut ids = vec![&job["find"], &job["of"], &job["parent"]];
         ids.extend(
             job["consumers"]
                 .as_array()
@@ -197,7 +195,6 @@ pub(crate) fn prune(data: &Path) {
             .all(gone)
         {
             let _ = fs::remove_file(e.path());
-            let _ = fs::remove_file(e.path().with_extension("candidates.md"));
         }
     }
 }
@@ -223,11 +220,11 @@ pub(super) fn joined(data: &Path, job: &mut Value, me: &str) -> Value {
             mark_sent(job, me);
             store(data, job);
             format!(
-                "This change was reviewed already ({find}), so it isn't reviewed again. Its verified findings:\n\n{batch}"
+                "This change was reviewed already ({find}), so it isn't reviewed again. Its findings:\n\n{batch}"
             )
         }
         None => format!(
-            "This change is being reviewed already ({find}), so no second reviewer starts. Its verified findings come to you when it ends; end your turn."
+            "This change is being reviewed already ({find}), so no second reviewer starts. Its findings come to you when it ends; end your turn."
         ),
     };
     json!({"ok": true, "id": find, "existing": true, "text": text})
@@ -241,33 +238,23 @@ pub(super) fn mark_sent(job: &mut Value, to: &str) {
     }
 }
 
-/// Under the lock, once `rid` is reserved for `mark`: a discovery reviewer is its change's job,
-/// with those who asked so far; a verifier is that job's second stage.
+/// Under the lock, once `rid` is reserved for `mark`: its reviewer is its change's job, with those
+/// who asked so far.
 pub(crate) fn reserved(data: &Path, me: &str, mark: &Value, rid: &str) {
     let Some(key) = mark["key"].as_str() else {
         return;
     };
-    if mark["stage"] == "verify" {
-        let find = mark["found"].as_str().unwrap_or("");
-        if let Some(mut f) = link(data, find) {
-            f.review["verify"] = rid.into();
-            let _ = save(data, find, &f);
-        }
-        if let Some(mut job) = job::load(data, key) {
-            job["verify"] = rid.into();
-            job::store(data, &job);
-        }
-        return;
-    }
     // One whose reviewer failed starts again under the same key: who asked stays, each owed the
     // new attempt's batch.
     let mut job = job::load(data, key).unwrap_or_else(|| json!({"key": key, "consumers": []}));
     for c in job["consumers"].as_array_mut().into_iter().flatten() {
         c["sent"] = false.into();
     }
-    (job["of"], job["find"], job["verify"]) = (mark["of"].clone(), rid.into(), Value::Null);
+    (job["of"], job["find"]) = (mark["of"].clone(), rid.into());
     (job["parent"], job["again"]) = (me.into(), mark["again"].clone());
-    (job["batch"], job["line"]) = (Value::Null, Value::Null);
+    for k in ["batch", "line", "verdict", "findings", "spent"] {
+        job[k] = Value::Null;
+    }
     job::store(data, &job);
     for c in mark["consumers"].as_array().into_iter().flatten() {
         job::consume(
@@ -279,31 +266,32 @@ pub(crate) fn reserved(data: &Path, me: &str, mark: &Value, rid: &str) {
     }
 }
 
-/// A change's discovery pass on its reviewer's own CLI, as that CLI's own review command with the
-/// reviewed range (Codex's `review/start`, Claude's `/code-review`, OpenCode's `review`), as a
-/// skill run's first message: its text and command. None for a plan, a session's work or a folder
-/// chat's several repositories, which take Brigadier's brief [D47, D60].
-pub(crate) fn discovery(
-    data: &Path,
-    me: &str,
-    a: &dyn core::adapters::Adapter,
-    effort: Option<&str>,
-    mark: &Value,
-) -> Option<(String, Value)> {
-    // Edits outside its folders aren't in a commit range: those take the brief, which names them.
-    if mark["outside"].as_array().is_some_and(|o| !o.is_empty()) {
-        return None;
+/// A reviewer's review record for `brigadier read`: its verdict and line, then each finding with
+/// how its author answered, and its time and cost. None for a session that isn't a reviewer.
+pub(crate) fn record(data: &Path, rid: &str) -> Option<String> {
+    let l = link(data, rid).filter(|l| l.review["key"].is_string())?;
+    let job = of(data, &l).filter(|j| j["find"] == rid)?;
+    let mut out = format!(
+        "Review record of {rid}: {}{}.\n",
+        job["line"].as_str().unwrap_or("not finished"),
+        super::line::spent(&job["spent"])
+    );
+    for f in job["findings"].as_array().into_iter().flatten() {
+        let answer = match (f["outcome"].as_str(), f["reason"].as_str()) {
+            (Some("rejected"), Some(why)) if !why.is_empty() => format!("rejected: {why}"),
+            (Some(how), _) => how.to_string(),
+            (None, _) => "not answered".into(),
+        };
+        out += &format!(
+            "- {} · {}:{} — {} · {answer}\n",
+            f["id"].as_str().unwrap_or(""),
+            f["path"].as_str().unwrap_or(""),
+            f["line"],
+            f["title"].as_str().unwrap_or("")
+        );
     }
-    let spans = mark["spans"].as_array().filter(|s| s.len() == 1)?;
-    let s = spans.first().filter(|s| s["repo"] == "")?;
-    let (base, head) = (s["base"].as_str()?, s["head"].as_str()?);
-    let task = mark["task"].as_str().unwrap_or("");
-    let (name, args) = core::adapters::review::command(a.name(), base, head, effort, task)?;
-    let (all, _) = crate::relay::skills::all(data, me);
-    let found = all.iter().find(|k| k["name"] == name);
-    let by = found.map(|k| &k["by"][a.name()]);
-    let kind = by.and_then(|b| b["kind"].as_str()).unwrap_or("command");
-    let path = by.map_or(Value::Null, |b| b["path"].clone());
-    let cmd = json!({"name": name, "kind": kind, "path": path, "args": args});
-    Some((format!("/{name} {args}").trim_end().to_string(), cmd))
+    if let Some(batch) = job["batch"].as_str() {
+        out += &format!("\nAs delivered:\n{}\n", batch.trim_end());
+    }
+    Some(out)
 }

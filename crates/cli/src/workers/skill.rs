@@ -293,10 +293,9 @@ pub(super) fn opts(r: &Record) -> Vec<(String, String)> {
 }
 
 /// A skill run's first message, as `send`'s args: the command alone, its chip naming its file
-/// (Claude's `/<name>`, Codex's skill item, OpenCode's command), or a connector's ask. A review's
-/// discovery pass starts the same way, with its CLI's own review command (`review.cmd`).
+/// (Claude's `/<name>`, Codex's skill item, OpenCode's command), or a connector's ask.
 pub(super) fn first(r: &Record) -> Option<Vec<String>> {
-    let s = (r.asked["skill"].as_object()).or(r.review["cmd"].as_object())?;
+    let s = r.asked["skill"].as_object()?;
     let mut args: Vec<String> = ["send", &r.wid, &r.brief, "--cid", &r.cid]
         .map(String::from)
         .into();

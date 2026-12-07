@@ -172,6 +172,16 @@ impl Agent {
                 emit(json!({"t": "done"}));
                 return false;
             }
+            // `answer:<file>`: the turn ends on that file's text as its last message, as a demo
+            // scripts a reviewer's or an author's answer; a quote after the path is left out.
+            "answer" => {
+                let file = word.split_once(':').map_or("", |w| w.1);
+                let file = file.trim_end_matches(['"', '\'', '.', ',']);
+                self.say(fs::read_to_string(file).unwrap_or_default().trim_end());
+                emit(json!({"t": "mark", "end": self.conv().len().to_string()}));
+                emit(json!({"t": "done"}));
+                return false;
+            }
             // `out:N`: a passing shell step with N KiB of numbered output, for reads that give it whole.
             "out" => {
                 self.tools += 1;

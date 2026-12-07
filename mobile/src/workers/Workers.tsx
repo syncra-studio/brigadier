@@ -23,7 +23,7 @@ import { ErrorLine } from "../thread/rows/parts";
 import { useSecond } from "../thread/rows/work";
 
 type Agent = Extract<Item, { kind: "childAgent" }>;
-export type Worker = { id: string; name: string; kind: WorkerRow["kind"]; word: string; startedAt: number; lastAt?: number };
+export type Worker = { id: string; name: string; kind: WorkerRow["kind"]; word: string; startedAt: number; lastAt?: number; review?: string | null };
 
 const asWorker = (row: ListRow & { worker: WorkerRow }): Worker => ({
   id: row.id,
@@ -32,6 +32,7 @@ const asWorker = (row: ListRow & { worker: WorkerRow }): Worker => ({
   word: row.worker.word,
   startedAt: row.worker.started,
   lastAt: row.worker.ended ?? row.updated,
+  review: row.worker.review,
 });
 
 /** Session `parent`'s own workers, newest first, as the desktop's tab lists them. */
@@ -169,6 +170,7 @@ function WorkerPage({ lead, worker, busy, error, onAct, onBack, onClose }: { lea
         <Text style={group.backText}>Workers</Text>
       </Pressable>
       <Card><WorkerLine worker={worker} busy={busy} onAct={onAct} /></Card>
+      {worker.review && <Text style={st.muted}>{worker.review}</Text>}
       <ErrorLine error={error} />
       {!session ? <Text style={st.muted}>Opening…</Text> : lines.length === 0 ? <Text style={st.muted}>Nothing yet</Text> : <View>{lines.map((line) => <Row key={line.id} line={line} onToggle={toggle} />)}</View>}
     </Sheet>

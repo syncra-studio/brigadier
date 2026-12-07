@@ -330,12 +330,6 @@ pub(super) fn unsaid(
     let Some(r) = since else { return vec![] };
     if once {
         // An older build's, whose result doesn't name its end, stays over.
-        // A verifier whose batch a restart cut short is heard again, to make it.
-        if review::owed(data, l, wid) {
-            return (ends.into_iter().filter(|e| e.at >= r.end).take(1))
-                .map(|e| (e, false))
-                .collect();
-        }
         if r.end == 0 || (r.how == "finished" && review::found(&r.text)) {
             return vec![];
         }

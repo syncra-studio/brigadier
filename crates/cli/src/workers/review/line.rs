@@ -29,15 +29,81 @@ pub(super) fn word(how: &str) -> &'static str {
     }
 }
 
-/// "Reviewed by ‹model› because it changes `package.json`: 4 findings, 3 fixed, 1 rejected", each
-/// count only where it was said; the why only where rule A gave one [D46].
-pub(super) fn reviewed(r: &Value, fixed: Option<u64>, rejected: Option<u64>) -> String {
+/// A review's one status line, on its worker's row and in its result to the lead: its verdict, the
+/// count and how the author answered, its time and cost where known, and where its findings are.
+/// "Reviewed by ‹model› because it changes `package.json` (‹id›): 4 findings, 3 fixed, 1 rejected
+/// · 3.2 min · 41k in, 6k out tokens · $0.41 · findings: `brigadier read ‹id›`" [D46].
+pub(super) fn status(r: &Value, fixed: Option<u64>, rejected: Option<u64>) -> String {
     let mut r = r.clone();
-    if let Some(why) = r["why"].as_str() {
-        let model = r["model"].as_str().unwrap_or("another model");
-        r["model"] = format!("{model} because {why}").into();
+    let by = r["by"].as_str().unwrap_or("").to_string();
+    let model = r["model"].as_str().unwrap_or("another model").to_string();
+    let why = r["why"]
+        .as_str()
+        .map_or(String::new(), |w| format!(" because {w}"));
+    let spent = spent(&r["spent"]);
+    if r["verdict"] == "nothing" {
+        let range = r["range"].as_str().filter(|x| !x.is_empty());
+        let range = range.map_or(String::new(), |x| format!(" in {x}"));
+        let checks = r["checks"].as_str().unwrap_or("none");
+        return format!(
+            "Reviewed by {model}{why} ({by}): nothing worth your time{range}; checks: {checks}{spent}"
+        );
     }
-    brigadier_core::fold::plan::reviewed("Reviewed by", &r, fixed, rejected)
+    r["model"] = format!("{model}{why} ({by})").into();
+    let line = brigadier_core::fold::plan::reviewed("Reviewed by", &r, fixed, rejected);
+    format!("{line}{spent} · findings: `brigadier read {by}`")
+}
+
+/// " · 3.2 min · 41k in, 6k out tokens · $0.41", each part only where it was measured or reported.
+pub(super) fn spent(s: &Value) -> String {
+    let k = |n: u64| match n {
+        n if n >= 10_000 => format!("{}k", n / 1000),
+        n if n >= 1000 => format!("{:.1}k", n as f64 / 1000.0),
+        n => n.to_string(),
+    };
+    let mut out = String::new();
+    if let Some(ms) = s["ms"].as_u64() {
+        out += &format!(" · {:.1} min", ms as f64 / 60_000.0);
+    }
+    let (i, o) = (
+        s["tokens"]["input_tokens"].as_u64(),
+        s["tokens"]["output_tokens"].as_u64(),
+    );
+    match (i, o) {
+        (Some(i), Some(o)) => out += &format!(" · {} in, {} out tokens", k(i), k(o)),
+        (Some(n), None) | (None, Some(n)) => out += &format!(" · {} tokens", k(n)),
+        _ => {}
+    }
+    if let Some(c) = s["cost_usd"].as_f64() {
+        out += &format!(" · ${c:.2}");
+    }
+    out
+}
+
+/// The findings its author rejected in earlier reviews, with its reasons: not raised again unless
+/// the code they concern changed.
+pub(super) fn rejected(list: &Value) -> String {
+    let lines: Vec<String> = (list.as_array().into_iter().flatten())
+        .map(|f| {
+            format!(
+                "- {}:{} — {}: {}",
+                f["path"].as_str().unwrap_or(""),
+                f["line"],
+                f["title"].as_str().unwrap_or(""),
+                f["reason"]
+                    .as_str()
+                    .filter(|r| !r.is_empty())
+                    .unwrap_or("no reason given")
+            )
+        })
+        .collect();
+    match lines.is_empty() {
+        true => String::new(),
+        false => format!(
+            "\n\nIts author rejected these findings of earlier reviews, for the reasons given; don't raise them again unless the code they concern changed since:\n{}",
+            cut(lines.join("\n"), 4 << 10)
+        ),
+    }
 }
 
 /// A turn's own last message, by the turn's stable id: its own rows, a wake's or a rebirth's

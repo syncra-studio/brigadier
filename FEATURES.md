@@ -52,8 +52,9 @@ planted bugs. [Adversarial review](https://brigadier.sh/docs/routing#adversarial
   look finds sensitive: sign-in, secrets, permissions, money, user data.
 - Claude Code's plans are reviewed before they're built, whenever a reviewer from another company has
   room.
-- A fresh verifier checks each finding. One review and one fix pass, never a loop; small, ordinary
-  changes go through without one, and each result says why.
+- One review per job, at most five findings each with the line and failure it rests on, and one fix
+  pass, never a loop; small changes go through without one, and each result says why, with the
+  review's time and cost.
 - Review a turn's exact diff with Last turn, comment on lines, and send the comments back. Every
   command shows as a row with its real output.
 
