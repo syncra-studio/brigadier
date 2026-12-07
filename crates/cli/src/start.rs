@@ -29,6 +29,7 @@ pub(crate) fn book_error(
     error: io::Error,
     confirmed: Option<Value>,
 ) -> io::Result<Value> {
+    core::check_id(id)?;
     let session = core::load(data, id)
         .ok()
         .filter(|spec| !spec.dir.join(core::SWEPT).exists());
