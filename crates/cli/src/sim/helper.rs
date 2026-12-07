@@ -11,7 +11,7 @@
 //! Claude desktop does).
 
 use super::{fetch, lock};
-use serde_json::{Value, json};
+use serde_json::Value;
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Write};
 use std::path::Path;

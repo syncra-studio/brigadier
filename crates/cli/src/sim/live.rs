@@ -135,7 +135,7 @@ pub fn watch(
     // A view switched back to starts at once from a list read in the last 10 s (the page polls every
     // 5) that showed the device booted; one that stopped since fails at the helper's start.
     let recent = match lock(&SEEN).as_ref() {
-        Some((at, all)) if at.elapsed() < Duration::from_secs(10) => {
+        Some((at, all)) if !again && at.elapsed() < Duration::from_secs(10) => {
             all.iter().find(|d| d.udid == device && d.booted).cloned()
         }
         _ => None,

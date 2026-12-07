@@ -88,7 +88,6 @@ export function DeviceView({ owner, id, place = "tab", active = true, onExpand }
   const held = mine && device?.holder && device.holder !== owner ? device.holder : null;
   // A device in its own window rests elsewhere, with Show here (D57).
   const elsewhere = place !== "window" && Boolean(device && views.windows.some((each) => each.device === device.id));
-  // Read again when it comes back from its window, or an agent shows it again: it may have booted or shut down meanwhile.
   const reshown = useShownTimes(device?.id);
   useEffect(() => {
     if (daemon && !elsewhere) list();
@@ -162,12 +161,14 @@ export function DeviceView({ owner, id, place = "tab", active = true, onExpand }
     let askedKey = false;
     let skipping = false;
     let pngs = 0;
+    let firstFrame: ReturnType<typeof setTimeout> | undefined;
     // Each frame's turns, by its timestamp, till it's decoded: the picture and how it's turned show together, so a
     // press meanwhile never maps through the next frame's turn.
     const turns = new Map<number, [number, number]>();
     let driverState: DeviceState = { kind: "live" };
     const show = (picture: Picture, [rot, turn]: [number, number]) => {
       if (gone) return picture.close();
+      clearTimeout(firstFrame);
       if (again.current === "video") again.current = null;
       setState((was) => was.kind === "starting" || was.kind === "reconnecting" ? driverState : was);
       const { w: pw, h: ph } = sizeOf(picture);
@@ -229,9 +230,10 @@ export function DeviceView({ owner, id, place = "tab", active = true, onExpand }
         setApps({ list: push.apps, app: push.app ?? undefined });
       } else if (push.ev === "tap") (ring(push.x, push.y), setTap({ x: push.x, y: push.y }));
       else if (push.ev === "input" && watch.current === mine) {
-        if (push.ok) again.current = null;
-        else if (watch.current) (watch.current = null, lost("input", push.error));
+        if (push.ok && again.current === "input") again.current = null;
+        if (!push.ok && watch.current) (watch.current = null, lost("input", push.error));
       } else if (push.ev === "ended") {
+        clearTimeout(firstFrame);
         watch.current = null;
         lost("video", push.error, push.retry !== false);
         if (push.retry !== undefined) list();
@@ -242,22 +244,24 @@ export function DeviceView({ owner, id, place = "tab", active = true, onExpand }
     ask({ op: "sim_watch", project, device: device.id, side: asked, again: Boolean(again.current) }, (reply) => {
       // An answer that lands after the view went stops its stream.
       if (gone) return reply.ok && ask({ op: "sim_watch", watch: reply.watch, stop: true });
-      if (!reply.ok) return lost("video", String(reply.error));
+      if (!reply.ok) {
+        if (reply.error === "The device isn't booted.") list();
+        return lost("video", String(reply.error));
+      }
       mine = watch.current = reply.watch;
-      // Resized while it started.
       if (sideNow.current !== asked && sideNow.current) ask({ op: "sim_input", watch: mine, side: sideNow.current });
-      // Frames that came before this answer were dropped, the first key frame among them.
       keyframe();
+      firstFrame = setTimeout(() => (ask({ op: "sim_watch", watch: mine, stop: true }), lost("video", W.startingLine)), 5000);
     });
     return () => {
       gone = true;
+      clearTimeout(firstFrame);
       simHandlers.delete(handler);
       // Body buttons still held are let go by the daemon as the watch ends (live.rs).
       if (mine) ask({ op: "sim_watch", watch: mine, stop: true });
       mine = watch.current = null;
       if (decoder && decoder.state !== "closed") decoder.close();
     };
-    // A new connection (a socket process that died is forked again with no disconnect between) watches again.
   }, [watching, daemon, project, device?.id, attempt, put, replay]);
 
   useEffect(() => {

@@ -42,6 +42,7 @@ final class Frames {
   var current: IOSurface?
   /// serve-sim's idle floor: the surface can appear after registering, and a callback can be missed.
   let idle: DispatchSourceTimer
+  private var lastSurface = DispatchTime.now()
 
   init(id: String, device: NSObject, side: Int) throws {
     self.id = id
@@ -66,10 +67,29 @@ final class Frames {
     }
     idle.schedule(deadline: .now(), repeating: .milliseconds(200))
     idle.setEventHandler { [weak self] in
-      self?.current = nil
-      self?.capture()
+      guard let self else { return }
+      self.current = nil
+      self.capture()
+      if self.current != nil {
+        self.lastSurface = .now()
+      } else if DispatchTime.now() > self.lastSurface + .seconds(2),
+        device.value(forKey: "stateString") as? String == "Booted"
+      {
+        self.lostSurface()
+      }
     }
     idle.resume()
+  }
+
+  private func lostSurface() {
+    Frames.lock.lock()
+    let owned = Frames.all[id] === self
+    if owned { Frames.all[id] = nil }
+    Frames.lock.unlock()
+    guard owned else { return }
+    idle.cancel()
+    emit(["ev": "ended", "watch": id, "error": "The simulator stopped sharing its screen."])
+    DispatchQueue.global().async { self.stop() }
   }
 
   /// The display's framebuffer descriptors.
