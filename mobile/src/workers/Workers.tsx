@@ -132,6 +132,8 @@ export function WorkerLine({ worker, busy = false, onOpen, onAct }: { worker: Wo
         <Text style={[st.lineText, styles.shrink]} numberOfLines={1}>{worker.name}</Text>
         {time ? <Text style={styles.time}>{time}</Text> : null}
       </View>
+      {/* Its review's one line in the list; its page shows it whole. */}
+      {onOpen && worker.review ? <Text style={st.muted} numberOfLines={1}>{worker.review}</Text> : null}
     </Line>
   );
 }

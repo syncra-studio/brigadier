@@ -58,7 +58,7 @@ use std::path::Path;
 /// line the change made, with a concrete failure, at most five, most severe first.
 const BRIEF: &str = "Check this work against its task and the repository's rules. Read the code and trace the callers it affects first. Report only problems this change introduced, that can happen through real inputs and matter to a user: wrong or lost work, wrong order, broken permissions, data loss, a crash, or missing work the task asked for; not style. Give at most five, most severe first, each under its own heading:
 ## <n>. <path>:<line> — <title in a few words>
-with <path>:<line> a line this change made, then these lines:
+with <path>:<line> a line this change made (where the work spans several repositories, <path> starts with its repository's name), then these lines:
 Introduced: what in this change does it; the code at its base doesn't.
 Failure: the inputs or state, then the wrong result, and what should happen instead.
 Evidence: a command you ran with its output; or, where you ran nothing, start it with `Not run:` and give the code path from the caller to the wrong result.
@@ -166,22 +166,21 @@ fn off(data: &Path, a: &mut Link, wid: &str, why: &str) {
     let spent = line::spent(&a.review["spent"]);
     a.review["line"] = format!("Review incomplete: {why}{spent}").into();
     // Its record says so too, where its reviewer never answered.
-    let by = a.review["by"].as_str().unwrap_or("");
-    let job = link(data, by).and_then(|r| job::of(data, &r));
-    if let Some(mut j) = job.filter(|j| j["verdict"].is_null()) {
-        (j["verdict"], j["spent"]) = ("incomplete".into(), a.review["spent"].clone());
-        j["line"] = format!("Review incomplete: {why}").into();
-        job::store(data, &j);
+    let by = link(data, a.review["by"].as_str().unwrap_or(""));
+    if let Some(key) = by.as_ref().and_then(|r| r.review["key"].as_str()) {
+        job::ended(data, key, why, &a.review["spent"]);
     }
     note(data, wid, &a.review, [None; 3], Some(why));
 }
 
-/// A new review covers everything since its worker's last whole review, not only this job's.
-fn widen(l: &mut Link) {
+/// A new review covers everything since its worker's last whole review, not only this job's:
+/// saved before its reviewer starts, as its brief is made from the saved record.
+fn widen(data: &Path, l: &mut Link, wid: &str) {
     (l.review["since"], l.review["asked"]) = (
         l.review["reviewed"].clone(),
         l.review["reviewed_at"].clone(),
     );
+    let _ = save(data, wid, l);
 }
 
 /// `write_ended`'s one call, for a reported turn of `wid` that ended `how` with no result yet: the
@@ -233,7 +232,7 @@ pub(super) fn holds(
             match task::needs(data, wid, turn, &spans, f, &out) {
                 Need::Review(why) => {
                     l.review["why"] = why.into();
-                    widen(l);
+                    widen(data, l, wid);
                 }
                 Need::Skip(why) => {
                     skip(data, l, wid, turn, &why);
@@ -381,11 +380,22 @@ pub(super) fn after(
         // A finished reviewer's answer is its review's one batch, to all who asked; its own
         // result is written with it.
         let key = l.review["key"].as_str().map(String::from);
-        if let Some(key) = key.filter(|_| how == "finished") {
+        if let Some(key) = key.clone().filter(|_| how == "finished") {
             l.review["held"] = turn.into();
             let _ = save(data, wid, &l);
             let said = last_of_turn(data, wid, turn);
             break 'next deliver::checked(data, wid, &key, said);
+        }
+        // An asked-for review that ended unfinished: its record says incomplete, with its time.
+        if let Some(key) = key.as_deref().filter(|_| l.review["switch"] != true) {
+            let why = format!("the reviewer {}", word(how));
+            job::ended(data, key, &why, &l.review["spent"]);
+            l.review["line"] = format!(
+                "Review incomplete: {why}{}",
+                line::spent(&l.review["spent"])
+            )
+            .into();
+            let _ = save(data, wid, &l);
         }
         if result::write_as(data, &l, wid, turn, how, error, of).is_err() {
             return;
@@ -478,10 +488,12 @@ pub(super) fn said(
     turn: &str,
     text: &mut String,
 ) -> Option<String> {
-    let line = l.review["line"].as_str()?;
+    let r = &l.review;
+    // Only the result of the job it decided, or of its fix turn: never a later job's.
+    let line = (r["line"].as_str()).filter(|_| r["turn"] == turn || r["fix"] == turn)?;
     *text += &format!("{line}.\n");
-    let held = l.review["turn"]
+    let held = r["turn"]
         .as_str()
-        .filter(|t| *t != turn && l.review["state"] == "done");
+        .filter(|_| r["fix"] == turn && r["state"] == "done");
     held.and_then(|t| last_of_turn(data, wid, t))
 }

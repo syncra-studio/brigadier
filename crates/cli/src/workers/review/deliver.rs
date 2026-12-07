@@ -190,7 +190,15 @@ pub(super) fn checked(data: &Path, find: &str, key: &str, said: Option<String>) 
     // Findings, nothing worth the author's time, or incomplete: never read as clean.
     let (verdict, why) = match &b {
         Some(b) if b.kept == Some(0) => ("nothing", None),
-        Some(b) if !b.text.is_empty() => ("findings", None),
+        Some(b) if b.kept.is_some() && !b.text.is_empty() => ("findings", None),
+        // Not in its form: nothing counted, capped or placed reaches anyone as findings.
+        Some(b) if !b.text.is_empty() => (
+            "incomplete",
+            Some(
+                "the reviewer's answer wasn't in the asked form, so none of it was counted"
+                    .to_string(),
+            ),
+        ),
         _ => (
             "incomplete",
             Some("the reviewer ended without findings or its count".to_string()),
@@ -209,10 +217,6 @@ pub(super) fn checked(data: &Path, find: &str, key: &str, said: Option<String>) 
         (_, Some(why)) => {
             format!("The review{of} by {by} is incomplete: {why}. It isn't a clean review.\n")
         }
-        // Not in its form: its answer as it is, uncounted.
-        _ if kept.is_none() => format!(
-            "{text}\n\n{framed} Its answer wasn't in the asked form, so it's given as it is."
-        ),
         _ => format!("{text}\n\n{framed}"),
     };
     let mut job = job::load(data, key).unwrap_or_else(|| json!({"key": key}));
@@ -226,15 +230,21 @@ pub(super) fn checked(data: &Path, find: &str, key: &str, said: Option<String>) 
         match &why {
             Some(why) => format!("Review incomplete: {why}"),
             None if verdict == "nothing" => "nothing worth your time".into(),
-            None => match kept {
-                Some(1) => "1 finding".into(),
-                Some(k) => format!("{k} findings"),
-                None => "findings, uncounted".into(),
+            None => match kept.unwrap_or(0) {
+                1 => "1 finding".into(),
+                k => format!("{k} findings"),
             },
         }
         .into(),
     );
     f.review["findings"] = json!(kept);
+    // Its own row's line: its verdict and count, with its time and cost where known.
+    let mine = job["line"].as_str().unwrap_or("");
+    let mine = match why.is_some() {
+        true => mine.to_string(),
+        false => format!("Review: {mine}"),
+    };
+    f.review["line"] = format!("{mine}{}", line::spent(&f.review["spent"])).into();
     let _ = save(data, find, &f);
     let mut goes = vec![];
     let switch = (job["consumers"].as_array().into_iter().flatten()).any(|c| c["how"] == "switch");
@@ -255,7 +265,7 @@ pub(super) fn checked(data: &Path, find: &str, key: &str, said: Option<String>) 
                 (a.review["spent"], a.review["checks"]) = (f.review["spent"].clone(), json!(ran));
                 a.review["range"] = range.clone().into();
                 let tried = json!({"by": find, "agent": f.ran["agent"], "model": f.ran["model"], "name": by, "how": "finished"});
-                let said = (kept != Some(0) && !text.is_empty()).then(|| text.clone());
+                let said = (verdict == "findings").then(|| text.clone());
                 goes.extend(to_author(
                     data,
                     &mut a,

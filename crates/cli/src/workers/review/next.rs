@@ -35,8 +35,13 @@ pub(super) fn next(data: &Path, a: &Link, wid: &str) -> Result<String, String> {
     let tried = a.review["tried"].as_array().cloned().unwrap_or_default();
     let past = a.review["past"].as_array().cloned().unwrap_or_default();
     let new = |x: &str| tried.iter().all(|t| t["by"] != x) && past.iter().all(|p| p != x);
-    let made = (records(data, &a.parent).into_iter())
-        .find(|x| x.review["of"] == wid && x.review["switch"] == true && new(&x.wid));
+    // Never a verifier a version before left, which carries its review's key.
+    let made = (records(data, &a.parent).into_iter()).find(|x| {
+        x.review["of"] == wid
+            && x.review["switch"] == true
+            && x.review["stage"] != "verify"
+            && new(&x.wid)
+    });
     if let Some(x) = made {
         return Ok(x.wid);
     }
