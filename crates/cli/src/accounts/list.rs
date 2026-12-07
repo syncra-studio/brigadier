@@ -38,8 +38,13 @@ pub(super) fn list(data: &Path, fresh: impl Fn(&dyn Adapter) -> bool + Sync) -> 
                                 if c["signed_in"] == true {
                                     c = usage::with_known(data, a.name(), &id, c);
                                 }
-                                json!({"id": id, "name": name, "check": c, "external": external_home(data, &id).is_some(), "usage": usage::limits(&usage::of(data, a.name(), &id)),
-                                    "limited_until": v["limited"][format!("{}/{id}", a.name())],
+                                let (key, windows) = (format!("{}/{id}", a.name()), usage::of(data, a.name(), &id));
+                                // Its limit mark until a reading since, of a window every model runs under, says
+                                // how full it is: then placement goes by the windows for any model too.
+                                let marked = v["limited_at"][&key].as_u64().unwrap_or(0);
+                                let read = windows.iter().any(|w| w.models.is_none() && w.used.is_some() && w.at > marked);
+                                json!({"id": id, "name": name, "check": c, "external": external_home(data, &id).is_some(), "usage": usage::limits(&windows),
+                                    "limited_until": if read { &Value::Null } else { &v["limited"][&key] },
                                     "sign_in": (!id.is_empty()).then(|| setup::run_state(data, &sign_in_id(a.name(), &id), Some(a)))})
                             })
                             .collect();

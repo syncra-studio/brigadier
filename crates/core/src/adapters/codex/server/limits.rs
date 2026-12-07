@@ -10,7 +10,8 @@ pub(super) fn tell_limits(st: &State) {
     say(json!({"type": "brigadier.limits", "data": {"rateLimitsByLimitId": st.limits}}));
 }
 
-/// `account/rateLimits/read`'s answer: every bucket it names, kept and passed on.
+/// `account/rateLimits/read`'s answer: every bucket it names, kept and passed on; a read that failed
+/// passes nothing on, as what's kept from before isn't a reading of now.
 pub(super) fn read(st: &mut State, result: Result<Value, String>) {
     if let Ok(r) = result {
         let by_id = r["rateLimitsByLimitId"].as_object().cloned();
@@ -21,8 +22,8 @@ pub(super) fn read(st: &mut State, result: Result<Value, String>) {
         {
             st.limits.insert(limit_id(&snap), snap);
         }
+        tell_limits(st);
     }
-    tell_limits(st);
 }
 
 fn limit_id(snap: &Value) -> String {
