@@ -149,7 +149,7 @@ fn ios(
             "Sent: pressed {name}: a simulator draws no volume panel and its level can't be read here."
         )),
         "siri" => press().map(|_| {
-            "Sent: held siri 0.8 s: Siri's orb comes up on the screen, but whether it heard anything can't be read here.".into()
+            "Sent: held siri 0.8 s: whether Siri came up, or heard anything, can't be read here; a snapshot or screenshot shows its orb if it did.".into()
         }),
         _ => return None,
     })
