@@ -101,6 +101,8 @@ pub(super) fn run(data: &Path, args: &[String]) -> io::Result<Value> {
     let _lock: File = if home {
         projects::lock(data, "panel.lock")?
     } else {
+        // Looked up first, for a plain "no session", and again once held, as a delete may come between.
+        core::load(data, owner)?;
         let lock = worktrees::lock(&core::session_dir(data, owner))?;
         core::load(data, owner)?;
         lock

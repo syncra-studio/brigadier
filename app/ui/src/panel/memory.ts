@@ -14,7 +14,8 @@ import { own } from "../shell/tab-store";
 
 export type PanelView = "files" | "device";
 type Chat = { open: boolean; view: PanelView };
-type Memory = Chat & { width: number | null };
+// `known`: Rust's word read since launch.
+type Memory = Chat & { width: number | null; known: boolean };
 // `owner` "" for the width, the whole app's.
 type Change = { owner: string; args: string[]; change: (now: Memory) => Memory; out?: boolean };
 
@@ -23,12 +24,13 @@ const rust = new Map<string, { rev: number; chat: Chat }>();
 let width = { rev: -1, px: null as number | null };
 let pending: Change[] = [];
 let shown = new Map<string, Memory>();
+let known = false;
 const listeners = new Set<() => void>();
 
 function memoryOf(key: string): Memory {
   let now = shown.get(key);
   if (!now) {
-    const base = { ...(rust.get(key)?.chat ?? CLOSED), width: width.px };
+    const base = { ...(rust.get(key)?.chat ?? CLOSED), width: width.px, known };
     now = pending.reduce((was, each) => (each.owner === key || each.owner === "" ? each.change(was) : was), base);
     shown.set(key, now);
   }
@@ -84,6 +86,7 @@ export function usePanelFromRust(): void {
     if (!daemon) return;
     ask({ op: "run", args: ["panel"] }, (reply) => {
       if (!reply.ok) return;
+      known = true;
       take("", reply);
       for (const [owner, chat] of Object.entries(reply.owners ?? {})) take(owner, chat as Record<string, any>);
       draw();

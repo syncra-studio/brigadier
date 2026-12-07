@@ -97,8 +97,8 @@ export function RightPanelSlot({ owner }: { owner: string }) {
   // Its contents stay through the closing slide, then go, so a closed panel reads nothing. Devices stays, paused, so
   // its tabs keep their titles and its views their last frame when it opens again (D97).
   const [shown, setShown] = useState(open);
-  // Another chat: its own panel at once, no slide from the last one's, and nothing of the last one's kept.
-  const key = own(owner);
+  // Another chat, or Rust's first word since launch: its own panel at once, no slide, nothing of the last one's kept.
+  const key = memory.known ? own(owner) : "";
   const last = useRef(key);
   const switched = last.current !== key;
   if (switched && shown !== open) setShown(open);
