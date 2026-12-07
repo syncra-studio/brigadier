@@ -107,8 +107,7 @@ pub(crate) fn cut_off(data: &Path, wid: &str) -> bool {
 
 /// The workers session `id` started at or after its message `cid`, as its chat stands now: those
 /// a rewind to `cid` cuts off. A mockup's worker ends with its mockup [mockup-rebuild D107]; a
-/// reviewer of work from before the point stays with that work, and a verifier with the discovery
-/// reviewer it checks [D3026].
+/// reviewer of work from before the point stays with that work [D3026].
 pub(crate) fn after(data: &Path, id: &str, cid: &str) -> Vec<String> {
     let dir = core::session_dir(data, id);
     let all = started(&dir);
@@ -119,12 +118,9 @@ pub(crate) fn after(data: &Path, id: &str, cid: &str) -> Vec<String> {
     let cut = |w: &str| all.iter().any(|a| a == w);
     ids.retain(|w| {
         let mark = link(data, w).map(|l| l.review).unwrap_or_default();
-        // A verifier goes with the discovery reviewer it checks, whenever it started.
-        match (mark["found"].as_str(), mark["of"].as_str()) {
-            (Some(find), _) => cut(find),
-            (None, Some(of)) => of == "session" || cut(of),
-            _ => true,
-        }
+        mark["of"]
+            .as_str()
+            .is_none_or(|of| of == "session" || cut(of))
     });
     ids
 }

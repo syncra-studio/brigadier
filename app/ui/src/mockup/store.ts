@@ -49,7 +49,7 @@ export const useMockups = (): ReadonlyMap<string, Mockup> => useSyncExternalStor
 type BrowserLike = { id: string; kind: string; driver?: string };
 
 /** The browser tabs of `tabs` that are mockups' Review sub-tabs, never the strip's: the pages Rust kept as theirs, and
- *  every tab of their reviewer or of the agent working their page, a verifier too [D38]. Gives the mockup's worker, else null. */
+ *  every tab of their reviewer or of the agent working their page. Gives the mockup's worker, else null. */
 export function useInMockup(tabs: readonly BrowserLike[]): (tab: BrowserLike) => string | null {
   const all = useMockups();
   return useMemo(() => {

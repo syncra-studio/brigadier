@@ -182,8 +182,23 @@ pub(crate) fn resolve(
             }
             continue;
         }
-        let high = (m["efforts"].as_array().into_iter().flatten()).any(|x| x == "high");
-        let want = (e["effort"].as_str()).or((review.is_some() && high).then_some("high"));
+        let efforts: Vec<&str> = (m["efforts"].as_array().into_iter().flatten())
+            .filter_map(Value::as_str)
+            .collect();
+        let high = efforts.contains(&"high");
+        // The switch's effort by its change's size, never past its entry's own [plan NH-5.1].
+        let rank = |x: &str| efforts.iter().position(|e| *e == x);
+        let sized = flags(super::REVIEW_EFFORT).filter(|s| {
+            rank(s).is_some_and(|at| {
+                e["effort"]
+                    .as_str()
+                    .and_then(rank)
+                    .is_none_or(|top| at <= top)
+            })
+        });
+        let want = (sized.as_deref())
+            .or(e["effort"].as_str())
+            .or((review.is_some() && high).then_some("high"));
         // An effort a job's entry lacks passes it by, as a model it can't run does [D375].
         let (runs_at, capped) = match effort_of(&rules, a, m, want) {
             Ok(e) => e,

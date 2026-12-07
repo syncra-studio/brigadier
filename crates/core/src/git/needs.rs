@@ -1,8 +1,9 @@
 //! Whether a worker's new commits need an adversarial review, from the commits [beat-competitors
 //! D35, D46, D56; review-design rev 2 §3 A]. Docs, lockfiles and generated files leave first, for
-//! every trigger alike; what's left is reviewed when it touches risky files, is large, took many
-//! commits, or its last check failed; its author may ask, never waive. What none of these decide
-//! goes to a quick look by a small model (`Need::Look`): no list of path words [D52, D59].
+//! every trigger alike; a small change that touches no risky file is skipped; what's left is
+//! reviewed when it touches risky files, is large, took many commits, or its last check failed;
+//! its author may ask, never waive. What none of these decide goes to a quick look by a small model
+//! (`Need::Look`): no list of path words [D52, D59]. The reviewer's effort scales with the size.
 
 use super::listed::listed;
 use super::risk::{LOCKS, flag, is_test};
@@ -29,11 +30,19 @@ pub fn made(how: &str) -> bool {
 }
 
 const DOCS: &[&str] = &[".md", ".mdx", ".rst", ".txt", ".adoc"];
-/// More changed lines than this in counted files outside tests, or files, is large.
+/// Every size threshold of the switch's review, in one place (proposed). Changed lines are those
+/// in counted files outside tests.
+/// At most this many changed lines in at most this many files, none risky, is small: no review.
+const SMALL_LINES: u64 = 40;
+const SMALL_FILES: usize = 3;
+/// More changed lines than this, or files, is large: always reviewed.
 const LINES: u64 = 150;
 const FILES: usize = 10;
 /// This many counted commits or more is many tries.
 const COMMITS: usize = 4;
+/// The reviewer's effort by changed lines: up to the first, low; up to the second, medium; past
+/// it, high. Never past what its Review job's entry names.
+const EFFORT: [(u64, &str); 2] = [(60, "low"), (300, "medium")];
 
 /// One repository's commits `base..head` in `dir`: each file with its status and counts, as
 /// Review's list reads them, and each commit's paths; `repo` names it where there are several.
@@ -255,10 +264,15 @@ pub fn needs(spans: &[Span], run: Option<&Run>, asked: Option<&str>) -> Need {
             return Need::Review(format!("it changes {}", shown(s, &was)));
         }
     }
-    let code: u64 = (counted.iter())
-        .filter(|(_, f)| !test(f["path"].as_str().unwrap_or("")))
-        .map(|(_, f)| lines(f))
-        .sum();
+    let code = size(spans);
+    // Small and touching no risky file: skipped, whatever its commits or checks say.
+    if code <= SMALL_LINES && counted.len() <= SMALL_FILES {
+        return Need::Skip(format!(
+            "small ({} in {}) and touches no risky file",
+            plural(code, "line"),
+            plural(counted.len() as u64, "file")
+        ));
+    }
     if code > LINES {
         return Need::Review(format!("it changes {code} lines"));
     }
@@ -298,6 +312,22 @@ pub fn needs(spans: &[Span], run: Option<&Run>, asked: Option<&str>) -> Need {
         plural(all, "line"),
         plural(counted.len() as u64, "file")
     ))
+}
+
+/// Its changed lines in counted files outside tests: the size the floor and the effort go by.
+pub fn size(spans: &[Span]) -> u64 {
+    (spans.iter())
+        .flat_map(counted)
+        .filter(|f| !test(f["path"].as_str().unwrap_or("")))
+        .map(lines)
+        .sum()
+}
+
+/// The reviewer's effort for a change of `size` lines.
+pub fn effort(size: u64) -> &'static str {
+    (EFFORT.iter())
+        .find(|(most, _)| size <= *most)
+        .map_or("high", |(_, e)| e)
 }
 
 /// Its files that count: all but docs, lockfiles and generated files.

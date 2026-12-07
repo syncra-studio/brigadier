@@ -6,12 +6,17 @@ use crate::workers::records;
 use serde_json::{Value, json};
 use std::path::Path;
 
-/// Whether `turn` may be reviewed after `r`: the first, or one asked for after the last review
-/// ended; a mockup's rounds are the user's to judge. An agent's own review is the only one.
+/// Whether `turn` may be reviewed after `r`: the first, or a later job asked for after the last
+/// review ended, never that review's own fix turn; a mockup's rounds are the user's to judge. An
+/// agent's own review is the only one.
 pub(super) fn again(l: &Link, r: &Value, turn: &str) -> bool {
     let known = r["state"] != "done" || r["head"].is_object();
     r.is_null()
-        || (l.asked["mockup"].is_null() && known && r["turn"].is_string() && r["turn"] != turn)
+        || (l.asked["mockup"].is_null()
+            && known
+            && r["turn"].is_string()
+            && r["turn"] != turn
+            && r["fix"] != turn)
 }
 
 /// The reviewers of its earlier reviews, so a new one never takes one of theirs.
@@ -30,12 +35,8 @@ pub(super) fn next(data: &Path, a: &Link, wid: &str) -> Result<String, String> {
     let tried = a.review["tried"].as_array().cloned().unwrap_or_default();
     let past = a.review["past"].as_array().cloned().unwrap_or_default();
     let new = |x: &str| tried.iter().all(|t| t["by"] != x) && past.iter().all(|p| p != x);
-    let made = (records(data, &a.parent).into_iter()).find(|x| {
-        x.review["of"] == wid
-            && x.review["switch"] == true
-            && x.review["stage"] != "verify"
-            && new(&x.wid)
-    });
+    let made = (records(data, &a.parent).into_iter())
+        .find(|x| x.review["of"] == wid && x.review["switch"] == true && new(&x.wid));
     if let Some(x) = made {
         return Ok(x.wid);
     }

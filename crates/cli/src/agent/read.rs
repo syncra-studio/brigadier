@@ -82,6 +82,16 @@ pub(super) fn run(
     // Last, by its last message, so the cap, which cuts from the start, keeps it.
     let all = brigadier_frames::procs::all();
     let standing = crate::workers::standing::mine(data, me, &all).remove(id);
+    // A reviewer's own review record: its verdict, each finding and how its author answered.
+    let record = (at.is_none())
+        .then(|| crate::workers::review_record(data, id))
+        .flatten();
+    let reply = reply.map(|mut r| {
+        if let Some(rec) = record.filter(|_| r["ok"] == true) {
+            r["text"] = format!("{}\n\n{rec}", r["text"].as_str().unwrap_or("").trim_end()).into();
+        }
+        r
+    });
     reply.map(|mut r| {
         if let Some(w) = standing.filter(|_| r["ok"] == true) {
             r["text"] = format!(

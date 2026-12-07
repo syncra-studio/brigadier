@@ -58,7 +58,14 @@ pub fn start(data: &Path, me: &str, brief: &str, flags: &dyn Fn(&str) -> Option<
         None => None,
     };
     let brief = retry.as_ref().map_or(brief, |r| r.brief.as_str());
-    let picked = |k: &str| retry.as_ref().map_or_else(|| flags(k), |r| r.flag(k));
+    // The switch's reviewer runs at its change's size's effort [plan NH-5.1].
+    let sized = review
+        .as_ref()
+        .and_then(|r| r.mark["effort"].as_str().map(String::from));
+    let picked = |k: &str| match k {
+        routing::REVIEW_EFFORT => sized.clone(),
+        k => retry.as_ref().map_or_else(|| flags(k), |r| r.flag(k)),
+    };
     if brief.trim().is_empty() {
         return refuse("`brigadier start` needs a brief: what to do, in quotes.");
     }
@@ -77,9 +84,7 @@ pub fn start(data: &Path, me: &str, brief: &str, flags: &dyn Fn(&str) -> Option<
         Err(e) => return refuse(&e.to_string()),
     };
     // A review Brigadier itself starts takes the slot of the work that waits on it.
-    let own = |r: &super::review::Plan| {
-        r.mark["switch"] == true || r.mark["plan"].is_string() || r.mark["stage"] == "verify"
-    };
+    let own = |r: &super::review::Plan| r.mark["switch"] == true || r.mark["plan"].is_string();
     // Not on the daemon's pass, where Brigadier's own reviews start: it never waits on a probe [C66].
     if !review.as_ref().is_some_and(own) {
         routing::check_unchecked(data, &parent.cwd);
@@ -147,19 +152,9 @@ pub fn start(data: &Path, me: &str, brief: &str, flags: &dyn Fn(&str) -> Option<
             .filter(|l| (!held || *l == "ask") && a.can().levels.contains(l))
             .or_else(|| models::default_level(a, held, &settings::get(data, "default_level")))
             .map(String::from);
-        // A change's discovery pass is its reviewer's own CLI review [D47, D60].
-        let mut mark = review.as_ref().map_or(Value::Null, |r| r.mark.clone());
-        let found = review
-            .as_ref()
-            .filter(|r| r.mark["stage"] == "find")
-            .and_then(|r| super::review::discovery(data, me, a, p.effort.as_deref(), &r.mark));
-        let brief = match found {
-            Some((text, cmd)) => {
-                mark["cmd"] = cmd;
-                text
-            }
-            None => brief.to_string(),
-        };
+        // Every review takes Brigadier's brief, whose form its findings are read in.
+        let mark = review.as_ref().map_or(Value::Null, |r| r.mark.clone());
+        let brief = brief.to_string();
         let r = Record {
             wid,
             cid: control::new_cid(),
