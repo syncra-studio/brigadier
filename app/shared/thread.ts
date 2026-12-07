@@ -194,8 +194,8 @@ export type Item = Base &
         command?: string | null;
       }
     | { kind: "fileChange"; changes: FileChange[]; progress: Progress; approval?: PendingApproval }
-    | { kind: "approval"; request: PendingApproval; decision: "approved" | "denied" | "withdrawn" | null; to?: "parent" | "brigadier" | "review"; by?: "parent" | "review" }
-    | { kind: "question"; question: string; options: string[]; answer: string | null; request?: PendingQuestion; answers?: (string | null)[]; /** Each answer's files, as a sent message's. */ files?: (SentFile[] | null)[] | null; withdrawn?: boolean; to?: "parent"; /** A worker's routing hold: it waits with no turn running [D2028]. */ held?: true }
+    | { kind: "approval"; request: PendingApproval; decision: "approved" | "denied" | "withdrawn" | null; to?: "parent" | "brigadier" | "review"; by?: "parent" | "review"; /** Withdrawn because its agent stopped. */ cut?: true }
+    | { kind: "question"; question: string; options: string[]; answer: string | null; request?: PendingQuestion; answers?: (string | null)[]; /** Each answer's files, as a sent message's. */ files?: (SentFile[] | null)[] | null; withdrawn?: boolean; /** Withdrawn because its agent stopped. */ cut?: true; to?: "parent"; /** A worker's routing hold: it waits with no turn running [D2028]. */ held?: true }
     | {
         kind: "childAgent";
         sessionId: string;

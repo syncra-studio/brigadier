@@ -354,11 +354,8 @@ impl Fold {
 
     pub(super) fn close(&mut self, outcome: &str, reason: Value, ts: u64) {
         if let Some(turn) = self.turn.as_ref().cloned() {
-            self.end_asks(if outcome == "interrupted" {
-                "withdrawn"
-            } else {
-                outcome
-            });
+            // Interrupted stays so: its agent stopped, not the CLI withdrawing them.
+            self.end_asks(outcome);
             if turn.held {
                 return self.close_held();
             }
@@ -414,8 +411,14 @@ impl Fold {
             if turn.first_tool > 0 {
                 self.windows.push((turn.first_tool, ts));
             }
+            // Questions its agent's end left unanswered, for Recover to name [issue 12].
+            let unanswered: Vec<&Value> = (turn.asks.values())
+                .filter(|r| outcome == "interrupted" && !super::outlives(r))
+                .flat_map(|r| r["items"].as_array().into_iter().flatten())
+                .map(|q| &q["text"])
+                .collect();
             self.last = Some(
-                json!({"id": turn.id, "cid": turn.cid, "origin": turn.origin, "of": turn.of, "backend": turn.backend, "retry_of": turn.retry_of, "text": turn.text, "parts": turn.parts, "outcome": outcome, "reason": reason, "why": turn.why, "ts": ts, "began_at": turn.delivered.unwrap_or(turn.ts), "quiet": turn.quiet,
+                json!({"id": turn.id, "unanswered": unanswered, "cid": turn.cid, "origin": turn.origin, "of": turn.of, "backend": turn.backend, "retry_of": turn.retry_of, "text": turn.text, "parts": turn.parts, "outcome": outcome, "reason": reason, "why": turn.why, "ts": ts, "began_at": turn.delivered.unwrap_or(turn.ts), "quiet": turn.quiet,
                        "waited": turn.waited + if turn.asks.is_empty() { 0 } else { ts.saturating_sub(turn.asked_at) },
                        "delivered": turn.delivered.is_some(), "began": turn.began, "switch": turn.switch, "moved": turn.moved || (turn.replying && outcome == "done"), "said": turn.said, "reply": turn.reply, "unchecked": turn.unchecked,
                        // The log's proof by command id that no child read it: no `spawned` record, and its spawn failed or its owner died [D300].

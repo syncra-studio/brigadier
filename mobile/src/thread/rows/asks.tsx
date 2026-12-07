@@ -149,7 +149,7 @@ export function ApprovalRow({ item, turn }: { item: Extract<Item, { kind: "appro
   const subject = approvalSubject(request);
   const waiting = turn?.status === "running" || turn?.held === true || (request.outlives === true && decision === null);
   const parent = useParentOf(item.to);
-  const verb = approvalWords(decision, request.action, waiting, parent, item.by === "review");
+  const verb = approvalWords(decision, request.action, waiting, parent, item.by === "review", item.cut);
   const icon = <StepIcon icon={ACTIONS[request.action] ?? ACTIONS.other} />;
   if (decision === null || decision === "withdrawn") return <Line>{icon}<Words verb={verb} object={subject} live={waiting && decision === null} /></Line>;
   const shown = describe(request);
@@ -180,7 +180,7 @@ export function QuestionRow({ item, turn }: { item: Extract<Item, { kind: "quest
   const round: PendingQuestion | undefined = item.request;
   const items = round?.items ?? [];
   const parent = useParentOf(item.to);
-  const verb = questionWords(item.answer !== null, waiting, Math.max(items.length, 1), round?.title, parent);
+  const verb = questionWords(item.answer !== null, waiting, Math.max(items.length, 1), round?.title, parent, item.cut);
   const icon = <StepIcon icon={QuestionMarkCircle} />;
   if (item.answer === null) return <Line>{icon}<Words verb={verb} live={waiting} /></Line>;
   const answers = item.answers;

@@ -129,7 +129,24 @@ pub fn recover(
             if !f.resume.contains_key(&backend) {
                 return json!({"ok": false, "swept": swept, "error": "no resume id was announced, so there is nothing to continue; send a new message"});
             }
-            let text = "Continue where you left off; your previous run was cut off.";
+            // A question it asked went unanswered with it: it asks again, not the user [issue 12].
+            // Still open with a dead host, or closed with its turn at its agent's exit.
+            let open = (f.turn.iter().flat_map(|t| t.asks.values()))
+                .filter(|r| !fold::outlives(r))
+                .flat_map(|r| r["items"].as_array().into_iter().flatten())
+                .map(|q| &q["text"]);
+            let closed = (f.last.as_ref().filter(|_| f.turn.is_none()))
+                .and_then(|l| l["unanswered"].as_array())
+                .into_iter()
+                .flatten();
+            let asked: Vec<&str> = open.chain(closed).filter_map(|q| q.as_str()).collect();
+            let text = match asked.is_empty() {
+                true => "Continue where you left off; your previous run was cut off.".to_string(),
+                false => format!(
+                    "Continue where you left off; your previous run was cut off while your question waited, unanswered: \"{}\". Ask it again if you still need the answer.",
+                    asked.join("\" \"")
+                ),
+            };
             let cid = format!("rc{now}");
             let mut reply = with_back(
                 spec,
@@ -138,7 +155,7 @@ pub fn recover(
                 call,
                 &cid,
                 "system",
-                &followed(Message::plain(text), more),
+                &followed(Message::plain(&text), more),
                 Some(&backend),
                 Some(&root),
             );
