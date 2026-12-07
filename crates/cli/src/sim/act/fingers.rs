@@ -80,9 +80,6 @@ pub(super) fn gesture(
             .collect()
     };
     let ms: f64 = w.get("--ms").and_then(|m| m.parse().ok()).unwrap_or(500.0);
-    if crate::sim::live::taken(&d.udid) {
-        return Err("Stopped: the owner took this device over. Wait for them to press Continue, then snapshot again.".into());
-    }
     let mut req = droid::target(d)?;
     let picture = |req: &serde_json::Value| {
         let mut req = req.clone();
@@ -96,6 +93,10 @@ pub(super) fn gesture(
     req["ms"] = ms.into();
     req["screen"] = json!([sw, sh]);
     let armed = screen::arm(data, here, d);
+    // Checked last, after the picture and the arming: the owner may have pressed meanwhile.
+    if crate::sim::live::taken(&d.udid) {
+        return Err("Stopped: the owner took this device over. Wait for them to press Continue, then snapshot again.".into());
+    }
     helper::call(
         data,
         here,
