@@ -143,13 +143,17 @@ pub(super) fn act(
                         ));
                     }
                     let field = landed(&before, n, was.as_ref(), at);
-                    // Keys go to the focused field: another one has it, so none are sent.
-                    if let (None, Some(other)) = (field, focused(&before)) {
-                        let e = before.get(other).expect("read here");
-                        return Err(format!(
-                            "Not sent: tapped the field, but {} (e{other}) has the focus, so nothing was typed: tap the field you mean, then type.",
-                            e.line()
-                        ));
+                    // Keys go to the focused field: another one has it, or none took it, so none are sent.
+                    match (field, focused(&before)) {
+                        (Some(_), _) => {}
+                        (None, Some(other)) => {
+                            let e = before.get(other).expect("read here");
+                            return Err(format!(
+                                "Not sent: tapped the field, but {} (e{other}) has the focus, so nothing was typed: tap the field you mean, then type.",
+                                e.line()
+                            ));
+                        }
+                        (None, None) => return Err("Not sent: tapped there, but no field took the focus, so nothing was typed: snapshot, then aim at a text field.".into()),
                     }
                     (field, *text)
                 }

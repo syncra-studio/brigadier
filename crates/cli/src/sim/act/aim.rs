@@ -55,8 +55,13 @@ pub(super) fn target(
                 ));
             }
             _ if Instant::now() >= until || !here() => {
+                let what = if field {
+                    "no text field"
+                } else {
+                    "nothing enabled"
+                };
                 return Err(format!(
-                    "Not sent: nothing enabled on the screen says \"{s}\": snapshot for its refs."
+                    "Not sent: {what} on the screen says \"{s}\": snapshot for its refs."
                 ));
             }
             _ => {}
@@ -67,11 +72,12 @@ pub(super) fn target(
 }
 
 /// The one enabled element saying `words`: those saying exactly them first, then those holding
-/// them; of several, the one field (for type) or the one that acts. Err: every candidate.
+/// them; for type only fields, else of several the one that acts. Err: every candidate.
 pub(super) fn named(s: &Screen, words: &str, field: bool) -> Result<u32, Vec<u32>> {
     let t = words.to_lowercase();
+    // A label saying the words exactly mustn't win over the field that says them in its own.
     let all: Vec<&(u32, El)> = (s.items.iter())
-        .filter(|(_, e)| !e.state.contains(&"disabled") && e.says(words))
+        .filter(|(_, e)| !e.state.contains(&"disabled") && e.says(words) && (!field || e.field()))
         .collect();
     let exact: Vec<&(u32, El)> = (all.iter().copied())
         .filter(|(_, e)| e.label.to_lowercase() == t || e.value.to_lowercase() == t)
@@ -106,8 +112,9 @@ pub(super) fn focused(s: &Screen) -> Option<u32> {
     s.items.iter().find(|(_, e)| e.focused()).map(|(n, _)| *n)
 }
 
-/// The field a tap at `at` on `aim` landed in: that ref if it has the focus (or nothing reads as
-/// focused), else (a search field rises as it focuses) the focused field holding the tap's point.
+/// The field a tap at `at` on `aim` landed in: that ref if it has the focus (or, a field, nothing
+/// reads as focused while the keyboard is up), else (a search field rises as it focuses) the
+/// focused field holding the tap's point.
 /// Once the ref is gone, also the focused one that is the aimed one by its id, or with none by its
 /// role, label and value (iOS's search field has no id).
 pub(super) fn landed(
@@ -118,7 +125,8 @@ pub(super) fn landed(
 ) -> Option<u32> {
     let f = focused(s);
     let kept = aim.filter(|n| s.get(*n).is_some());
-    if let Some(n) = kept.filter(|n| f.is_none_or(|f| f == *n)) {
+    let typing = |n: &u32| s.keyboard && s.get(*n).is_some_and(El::field);
+    if let Some(n) = kept.filter(|n| f.map_or(typing(n), |f| f == *n)) {
         return Some(n);
     }
     let n = f?;
