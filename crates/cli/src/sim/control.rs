@@ -9,6 +9,7 @@ mod ios;
 mod reads;
 mod route;
 mod set;
+mod state;
 use super::{android, droid, emulator, helper, lock, simctl, verbs};
 pub(super) use route::stop as stop_route;
 use serde_json::{Value, json};
@@ -95,6 +96,13 @@ pub fn control(data: &Path, req: &Value) -> Value {
     let done = match &d.serial {
         _ if what == "set" => set(data, &|| true, &d, &args).map(|text| json!({"text": text})),
         _ if what == "conditions" => Ok(json!({"names": conditions(&d)})),
+        _ if what == "toggles" => Ok(json!({"state": state::state(&d)})),
+        // The menu's Volume rows: adb's key event changes the level, as `sim key` does; the live
+        // view's button through the emulator's gRPC only shows the volume panel.
+        Some(serial) if d.android() && what == "button" => {
+            let name = req["name"].as_str().unwrap_or("");
+            android::input(serial, &json!({"op": "button", "name": name})).map(|()| json!({}))
+        }
         Some(serial) if d.android() => droid(data, serial, &d, what, req),
         _ => ios(data, &d, what, req),
     };

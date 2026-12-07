@@ -376,8 +376,9 @@ export function DeviceView({ owner, id, place = "tab", active = true, onExpand }
         ? () => void (window.location.hash = `#thread/${encodeURIComponent(held ?? "")}`)
         : () => (list(), setState({ kind: "starting" }), setAttempt((n) => n + 1));
 
-  const control = (each: Control, then?: (reply: Record<string, any>) => void) =>
-    ask({ op: "sim_control", project, device: device.id, ...each }, (reply) => (reply.ok ? then?.(reply) : failed(reply.error)));
+  // `after` comes once the answer's in, refused or not.
+  const control = (each: Control, then?: (reply: Record<string, any>) => void, after?: () => void) =>
+    ask({ op: "sim_control", project, device: device.id, ...each }, (reply) => (reply.ok ? then?.(reply) : failed(reply.error), after?.()));
   // A screenshot or recording lands on the Desktop, as Claude's do, and its thumbnail shows (D131).
   const saved = (reply: Record<string, any>) => captured(device.id, String(reply.path), typeof reply.seconds === "number" ? reply.seconds : undefined);
   const clipboard = () => navigator.clipboard.readText().catch(() => "");
@@ -459,14 +460,15 @@ export function DeviceView({ owner, id, place = "tab", active = true, onExpand }
           if (!flags.macClipboard) return chord();
           void clipboard().then((text) => control({ control: "setClipboard", text }, chord));
         },
-        control: (each: Control) =>
+        control: (each: Control, then?: () => void) =>
           control(each, (reply) => {
             if (each.control === "screenshot" || (each.control === "record" && !each.value)) saved(reply);
             // Rust's word, so every view of the device shows it, however many come and go.
             if (each.control === "record") list();
             if (each.control === "set" && !String(reply.text).startsWith("Done")) showToast(String(reply.text));
-          }),
+          }, then),
         conditions: () => new Promise((then) => control({ control: "conditions" }, (reply) => then(reply.names ?? []))),
+        toggles: () => new Promise((then) => control({ control: "toggles" }, (reply) => then(reply.state ?? {}))),
         flags: (next: Partial<Flags>) => setFlags((was) => ({ ...was, ...next })),
         addMedia: () =>
           void window.brigadier?.pickFile(W.addMedia).then((path) => path && control({ control: "addMedia", path }, () => showToast(W.added, { tone: "success" }))),

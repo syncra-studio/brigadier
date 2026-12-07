@@ -81,7 +81,13 @@ export type Control =
   /** A device condition, as `brigadier sim set <what> <value…>` (crates/cli/src/sim/help.txt has the names): answers `{text}`, what the device reads after it. */
   | { control: "set"; what: string; value: string[] }
   /** The `set` names this device has (the menus' Conditions): answers `{names}`. */
-  | { control: "conditions" };
+  | { control: "conditions" }
+  | { control: "toggles" }
+  | { control: "button"; name: DeviceButton };
+/** The Conditions rows the device has, and its toggles as it has them (Rust's control/state.rs); a read that failed is absent. */
+export type Conditions = { names: string[]; state: Toggles };
+export type Toggles = { [toggle: string]: boolean | Battery | undefined; battery?: Battery };
+type Battery = { level: number; charging: boolean };
 /** The device's buttons the Device menu presses, as `brigadier sim key` names them. */
 export type DeviceButton = "home" | "back" | "rotate" | "lock" | "volume-up" | "volume-down" | "shake" | "switcher" | "action" | "siri";
 /** What `sim_devices` lists: S.4's device, booted or not, the session holding it. */
