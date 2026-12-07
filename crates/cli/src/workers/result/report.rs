@@ -280,8 +280,8 @@ pub(in crate::workers) fn write_as(
         (of.said).unwrap_or_else(|| (f.end(turn).map_or(turn, |e| &e.id).into(), u64::MAX));
     // A late wake's own words only: its turn's were in that turn's result already.
     let turns = || last_by(data, wid, turn, until).filter(|_| !of.late);
-    let last =
-        (review::batch(l).or(held)).or_else(|| last_by(data, wid, &said, until).or_else(turns));
+    let own = last_by(data, wid, &said, until).or_else(turns);
+    let last = (review::batch(l).or(held)).or_else(|| own.clone());
     // A late wake that said nothing and changed nothing its turn's result shows is that result
     // again: not sent. A new outcome or repo change differs above, so it goes.
     // Its newest one, a late one's too: a wake that recovers from a failed one differs from it.
@@ -315,7 +315,9 @@ pub(in crate::workers) fn write_as(
     let ended = &(core::summary::served(&f).filter(|_| summary)).or(f.last.clone());
     let (said, checks) = measured(&dir, &f, turn, (ended.as_ref()).filter(|e| e["id"] == turn));
     text += &said;
-    let checks = checks + &unchecked(last.as_deref()).unwrap_or_default();
+    // Its fix turn's own caveat first, as Checks above is that turn's: the held report's is older.
+    let unsure = unchecked(own.as_deref()).or_else(|| unchecked(last.as_deref()));
+    let checks = checks + &unsure.unwrap_or_default();
     text.insert_str(head, &checks);
     // A failure that passes by itself: the parent may try it again [D340].
     let why = (ended.as_ref()).filter(|e| how == "failed" && e["id"] == turn);
