@@ -12,7 +12,7 @@ import type { Agent } from "../onboarding/api";
 import { type Account, type SwitchAgent, addAccount, closeSignIn, linkAccount, loadAccounts, readAccounts, renameAccount, signIn, signInRun, startOn } from "./api";
 import { ROW_LINE, ROW_TITLE, SetupLine, hasEmail, maskEmails, planName, useFailed } from "./parts";
 import { LimitLine, TightestUsage, tightest } from "./usage";
-import { accountName, inUseOf, nowOn, OWN_LOGIN, PICK_FULL, PROFILE_UNAVAILABLE } from "../../../shared/accounts";
+import { accountName, byModel, IN_USE, inUseOf, nowOn, OWN_LOGIN, PICK_FULL, PROFILE_UNAVAILABLE } from "../../../shared/accounts";
 
 /** How often the accounts are checked again while a sign-in runs. */
 const RECHECK_MS = 2000;
@@ -153,7 +153,8 @@ export function AccountRows({
             label={agent.label}
             online={online}
             busy={signing !== null || starting}
-            inUse={each.id === (nowOn(accounts) ?? "")}
+            inUse={each.id === (nowOn(accounts) ?? "") ? IN_USE.title(byModel(accounts)) : undefined}
+            picked={each.id === (accounts?.accounts?.use ?? "")}
             full={each.id === (accounts?.accounts?.use ?? "") && each.id !== nowOn(accounts) ? PICK_FULL.title(nowIn ? accountName(nowIn) : OWN_LOGIN) : undefined}
             error={failed[each.id]}
             revealed={revealed.has(each.id)}
@@ -238,6 +239,7 @@ function AccountRow({
   online,
   busy,
   inUse,
+  picked,
   full,
   error,
   revealed,
@@ -255,8 +257,11 @@ function AccountRow({
   label: string;
   online: boolean;
   busy: boolean;
-  inUse: boolean;
-  /** The pick, full: why new work starts on another. */
+  /** In use, new work starting on it: what its badge says on hover. */
+  inUse?: string;
+  /** The account picked with Use: no Use on it. */
+  picked: boolean;
+  /** The pick, not in use now: why new work starts on another. */
   full?: string;
   error: string | undefined;
   revealed: boolean;
@@ -272,6 +277,16 @@ function AccountRow({
   const c = account.check;
   const own = account.id === "";
   const signedIn = c.signed_in === true;
+  const badge =
+    inUse && signedIn && c.kept_apart !== false ? (
+      <Badge variant="success" title={inUse} className="shrink-0">
+        {IN_USE.badge}
+      </Badge>
+    ) : full && signedIn ? (
+      <Badge variant="outline" title={full} className="shrink-0">
+        {PICK_FULL.badge}
+      </Badge>
+    ) : null;
   // Who it is, as the old row named it: its name, else its email, masked until its eye is pressed [D26].
   const show = (text: string) => (revealed ? text : maskEmails(text));
   const email = c.email ?? null;
@@ -381,23 +396,21 @@ function AccountRow({
         <span className="flex w-37.5 shrink-0 items-center justify-end">
           {limited ? <Badge variant="warning">Hit its limit</Badge> : usage}
         </span>
-        <div className="flex w-24 shrink-0 items-center justify-end gap-2.5">
+        <div className="flex min-w-24 shrink-0 items-center justify-end gap-2.5">
           {!own && !account.external && !signedIn && !account.sign_in?.running ? (
             <Button variant="soft" size="sm" disabled={!online || !c.installed || busy} onClick={onSignIn}>
               Sign in
             </Button>
-          ) : inUse && signedIn && c.kept_apart !== false ? (
-            <Badge variant="success" title="New work starts on this account" className="shrink-0">
-              In use
-            </Badge>
-          ) : full && signedIn ? (
-            <Badge variant="outline" title={full} className="shrink-0">
-              {PICK_FULL.badge}
-            </Badge>
           ) : (
-            <Button variant="soft" size="sm" disabled={!online || !signedIn || c.kept_apart === false} title="Start new chats on this account" onClick={onUse}>
-              Use
-            </Button>
+            <>
+              {/* Its badge apart from Use: an account in use that isn't the pick can still be made it. */}
+              {badge}
+              {!(picked && badge) && (
+                <Button variant="soft" size="sm" disabled={!online || !signedIn || c.kept_apart === false} title="Start new chats on this account" onClick={onUse}>
+                  Use
+                </Button>
+              )}
+            </>
           )}
           {menu && (
             <DropdownMenu modal={false}>

@@ -13,8 +13,9 @@ fn state(data: &Path, groups: &[Value], rules: &[Value], v: &Value, e: &Value) -
         let why = why.split(['(', ')']).nth(1).unwrap_or(why);
         return (capital(why).into(), true);
     };
-    let base = v["use"][agent].as_str().unwrap_or("");
-    match place(data, a, id, base, "", "", "\0", false) {
+    // From the base a start takes, so a line names the account new work starts on [D182].
+    let base = accounts::start::base(data, v, agent);
+    match place(data, a, id, &base, "", "", &[], false) {
         Ok((account, _)) => {
             // The shortest window with a fresh sample that meters it.
             let meters =

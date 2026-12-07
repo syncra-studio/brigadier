@@ -68,16 +68,17 @@ pub(crate) fn for_account(data: &Path, a: &dyn Adapter, id: &str, cwd: &Path) ->
 }
 
 /// A new session's spec with the account it starts on [D2082]: the one picked with Use while it is
-/// still added and usable, else the computer's login. A session already made never moves.
+/// still added and usable, else the computer's login. A session already made never moves. Its
+/// usage isn't weighed: this is the account an agent's connectors and pinned helpers run as, which
+/// only the user changes [D2040]; new chats and writers go by `placed`.
 pub(crate) fn starting(data: &Path, spec: Spec) -> Spec {
     picked(data, spec).0
 }
 
-/// `starting` for a commit or feedback writer, which has no thread to tell: Err where a chat on
+/// `placed` for a commit or feedback writer, which has no thread to tell: Err where a chat on
 /// its Use pick wouldn't start, such as a linked profile that's unavailable.
 pub(crate) fn writing(data: &Path, spec: Spec) -> Result<Spec, String> {
-    let (spec, c) = picked(data, spec);
-    fell_back(data, &spec, c.as_ref(), "writer").map(|_| spec)
+    placed(data, spec, "writer").map(|(spec, _)| spec)
 }
 
 /// The same, with what the check of its Use pick said, where one ran.
@@ -87,55 +88,85 @@ pub(crate) fn picked(data: &Path, spec: Spec) -> (Spec, Option<Value>) {
     let home = adapters::home_path("").display().to_string();
     let added = !id.is_empty() && accounts_of(&v, &spec.backend).iter().any(|(x, _)| x == id);
     let c = (added.then(|| agent(&spec.backend).ok()).flatten()).map(|a| check(a, data, id, &home));
-    // Full, it starts where routing puts work: the one every screen names as in use [D182].
-    let base = c.as_ref().filter(|c| usable(c)).map_or("", |_| id);
-    let model = spec.model.as_deref().unwrap_or("");
-    let now = agent(&spec.backend).map_or(base.into(), |a| {
-        crate::routing::starts_on(data, a, model, base, &home, true)
-    });
-    let starts_on = Some(now).filter(|x| !x.is_empty());
+    let starts_on = c.as_ref().filter(|c| usable(c)).map(|_| id.to_string());
     (Spec { starts_on, ..spec }, c)
 }
 
-/// Why a new `what` on `spec` from `picked` isn't on its Use pick, or the login it fell back to:
-/// that one is full [D182]. "Work (Claude Code) is full until 15:10, so this chat started on …".
-pub(crate) fn moved(data: &Path, spec: &Spec, c: Option<&Value>, what: &str) -> Option<String> {
-    let (v, a) = (load(data), agent(&spec.backend).ok()?);
-    let base = c
-        .filter(|c| usable(c))
-        .map_or("", |_| v["use"][a.name()].as_str().unwrap_or(""));
-    let now = spec.starts_on.as_deref().unwrap_or("");
-    if now == base {
-        return None;
+/// The base placement starts from, by the last word kept: the Use pick while it's added and not
+/// known unusable, else the computer's login, "" [D2082]. As `picked`, no CLI run.
+pub(crate) fn base(data: &Path, v: &Value, agent: &str) -> String {
+    let id = v["use"][agent].as_str().unwrap_or("");
+    let added = accounts_of(v, agent).iter().any(|(x, _)| x == id);
+    match added && usage::usable(data, agent, id) != Some(false) {
+        true => id.into(),
+        false => String::new(),
     }
-    let model = spec.model.as_deref().unwrap_or("");
-    let until = match crate::routing::room(data, &v, a.name(), base, model, 0) {
+}
+
+/// A new chat's or writer's spec on the account it starts on, and its thread note: its Use pick, or
+/// the login it fell back to, refused first where that must be [C36]; then where routing puts new
+/// work with its model and effort, as every screen names in use [D182].
+pub(crate) fn placed(
+    data: &Path,
+    spec: Spec,
+    what: &str,
+) -> Result<(Spec, Option<String>), String> {
+    let (spec, c) = picked(data, spec);
+    let base = spec.starts_on.clone().unwrap_or_default();
+    let now = agent(&spec.backend).map_or(base.clone(), |a| {
+        let (model, home) = (spec.model.as_deref().unwrap_or(""), adapters::home_path(""));
+        let fits = |id: &str| crate::models::fits(data, &spec, id);
+        let home = home.display().to_string();
+        crate::routing::starts_on(data, a, model, &base, &home, true, &fits)
+    });
+    let to = (now != base).then_some(now.as_str());
+    let note = fell_back(data, &spec, c.as_ref(), what, to)?;
+    let note = note.or_else(|| to.and_then(|to| moved(data, &spec, &base, to, what)));
+    let starts_on = Some(now).filter(|x| !x.is_empty());
+    Ok((Spec { starts_on, ..spec }, note))
+}
+
+/// " until 15:10" where `agent`'s account `id` is out of room for `model` till a known time.
+fn until(data: &Path, v: &Value, agent: &str, id: &str, model: &str) -> String {
+    match crate::routing::room(data, v, agent, id, model, 0) {
         Err(Some(at)) => format!(" until {}", crate::workers::row::clock(at)),
         _ => String::new(),
+    }
+}
+
+/// Why a new `what` on `spec` isn't on `base`, its Use pick or the login it fell back to, but on
+/// `to`: routing put it there [D182]. "Work (Claude Code) is full until 15:10, so this chat started
+/// on …", its emails half hidden [D135].
+fn moved(data: &Path, spec: &Spec, base: &str, to: &str, what: &str) -> Option<String> {
+    let (v, a) = (load(data), agent(&spec.backend).ok()?);
+    let model = spec.model.as_deref().unwrap_or("");
+    let full = match crate::routing::room(data, &v, a.name(), base, model, 0) {
+        Ok(_) => " has less room".to_string(),
+        Err(_) => format!(" is full{}", until(data, &v, a.name(), base, model)),
     };
     let (from, to) = (
         switching::label(data, &v, a, base),
-        switching::label(data, &v, a, now),
+        switching::label(data, &v, a, to),
     );
-    // Half hidden, as every app shows an email [D135].
-    let note = format!("{from} is full{until}, so this {what} started on {to}.");
+    let note = format!("{from}{full}, so this {what} started on {to}.");
     Some(crate::out::mask_emails(&note))
 }
 
 /// What a new session on `spec`, a "chat" or a "worker", says when the account picked with Use,
-/// checked `c`, can't take it [C36, C38]. A linked profile must be usable. A managed account can
+/// checked `c`, can't take it [C36, C38]; `to`, the account routing then put it on, if not that
+/// login. A linked profile must be usable. A managed account can
 /// fall back to the computer's login while it is signed in [D2065], with a note in the thread.
 pub(crate) fn fell_back(
     data: &Path,
     spec: &Spec,
     c: Option<&Value>,
     what: &str,
+    to: Option<&str>,
 ) -> Result<Option<String>, String> {
     let v = load(data);
     let id = v["use"][&spec.backend].as_str().unwrap_or("");
-    // A usable pick it left, full, is no fallback: `moved` says why.
     let a = match agent(&spec.backend) {
-        Ok(a) if spec.starts_on.is_none() && !c.is_some_and(usable) => a,
+        Ok(a) if spec.starts_on.is_none() => a,
         _ => return Ok(None),
     };
     if id.is_empty() {
@@ -168,9 +199,18 @@ pub(crate) fn fell_back(
         false => Err(format!(
             "{name} {why}, and this computer's login is signed out. Sign in to start this {what}."
         )),
-        true => Ok(Some(format!(
-            "{name} {why}, so this {what} started on this computer's login."
-        ))),
+        true => Ok(Some(match to {
+            None => format!("{name} {why}, so this {what} started on this computer's login."),
+            // Routing put it on another account from that login [D182].
+            Some(to) => {
+                let model = spec.model.as_deref().unwrap_or("");
+                let until = until(data, &v, a.name(), "", model);
+                let to = crate::out::mask_emails(&switching::label(data, &v, a, to));
+                format!(
+                    "{name} {why}, and this computer's login is full{until}, so this {what} started on {to}."
+                )
+            }
+        })),
     }
 }
 

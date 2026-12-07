@@ -40,6 +40,33 @@ fn start_folder(cwd: &str, project: Option<&core::projects::Project>) -> PathBuf
     }
 }
 
+/// The check last read on `agent`'s account `id`: its own, else the one made with none picked
+/// where that ran on it.
+fn on_account(data: &Path, agent: &str, id: &str, cwd: &Path) -> Option<serde_json::Value> {
+    core::checked::kept_on(data, agent, Some(id), cwd)
+        .or_else(|| core::checked::kept(data, agent, cwd).filter(|c| c["account"] == id))
+}
+
+/// Whether account `id` can run `spec`'s model and effort, by its catalogue last read: one never
+/// read is taken as able, as Home offered them; none asked, any can [D182].
+pub(crate) fn fits(data: &Path, spec: &Spec, id: &str) -> bool {
+    if spec.model.is_none() && spec.effort.is_none() {
+        return true;
+    }
+    let c = on_account(data, &spec.backend, id, &start_folder(&spec.cwd, None));
+    let Some(models) = (c.as_ref())
+        .and_then(|c| c["models"].as_array())
+        .filter(|m| !m.is_empty())
+    else {
+        return true;
+    };
+    let found = models.iter().find(|m| match &spec.model {
+        Some(x) => m["id"] == *x,
+        None => m["default"] == true,
+    });
+    found.is_some_and(|m| (spec.effort.as_deref()).is_none_or(|e| has_effort(m, e)))
+}
+
 /// Warm the session's catalogue before start takes the projects lock.
 /// `warmed`: a chat opened ahead, whose record isn't a retry's.
 pub(crate) fn prepare_start(data: &Path, args: &[String], warmed: bool) -> io::Result<()> {
@@ -186,7 +213,13 @@ pub(crate) fn check_start(
     }
     let cwd = start_folder(&spec.cwd, project);
     let name = setup::check_name(&spec.backend, account);
-    let check = core::checked::kept(data, &name, &cwd).unwrap_or_default();
+    // Unpicked, the catalogue of the account it was placed on, where one was read [D182].
+    let check = (account
+        .is_none()
+        .then_some(spec.starts_on.as_deref().unwrap_or("")))
+    .and_then(|id| on_account(data, &spec.backend, id, &cwd))
+    .or_else(|| core::checked::kept(data, &name, &cwd))
+    .unwrap_or_default();
     if fixed
         && (check["enabled"] != true
             || check["path"].is_null()

@@ -235,7 +235,7 @@ pub(crate) fn resolve(
         if flags("pinned").is_some() {
             return Ok(pick);
         }
-        match place(data, adapter, id, &base, &parent.cwd, wid, "\0", true) {
+        match place(data, adapter, id, &base, &parent.cwd, wid, &[], true) {
             Ok((account, kept)) => {
                 // Decided by where it was placed, so a switch onto another account says nothing [C36].
                 match fell_back(data, parent, f, a, &account) {
@@ -399,7 +399,7 @@ pub(crate) fn next(
             continue;
         };
         let base = account_for(data, &parent, &pf, a);
-        let skip = if same { cur } else { "\0" };
+        let skip: &[&str] = if same { &[cur] } else { &[] };
         let placed = place(data, adapter, id, &base, &spec.cwd, wid, skip, true);
         // A move onto the login its Use pick fell back to says so, as a start does (proposed).
         let placed = placed.map(|(x, kept)| (fell_back(data, &parent, &pf, a, &x), x, kept));

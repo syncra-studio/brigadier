@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 
 mod start;
 pub(crate) use start::{
-    check_first_login, check_start, prepare_start, saved_model, start_account, start_backend,
+    check_first_login, check_start, fits, prepare_start, saved_model, start_account, start_backend,
     start_cwd,
 };
 

@@ -2,6 +2,7 @@
 
 use super::{accounts_of, agents, check, link, load, sign_in_id, usable};
 use crate::{setup, usage};
+use brigadier_core::Spec;
 use brigadier_core::account::external_home;
 use brigadier_core::adapters::{self, Adapter};
 use serde_json::{Value, json};
@@ -72,18 +73,31 @@ pub(super) fn list(data: &Path, fresh: impl Fn(&dyn Adapter) -> bool + Sync) -> 
                         }
                         let in_use = rows.iter().any(|r| r["id"] == picked.as_str() && (usable(&r["check"]) || r["external"] == true));
                         // Where new work starts now, by the start's own rule from the same base: the
-                        // pick, else the login, while it has room [D182].
+                        // pick, else the login, placed as routing places it [D182]. `now` for a model
+                        // under no window of its own, the default; `now_for` each model one of its own
+                        // sends elsewhere, as a chat on it starts there.
                         let base = if in_use { v["use"][a.name()].as_str().unwrap_or("") } else { "" };
-                        let mut now = crate::routing::starts_on(data, a, "", base, "", false);
-                        // The login's, on the one row it shares with an added account.
-                        if now.is_empty() {
-                            now = login;
-                        }
+                        let on = |model: &str| {
+                            let spec = Spec { backend: a.name().into(), model: (!model.is_empty()).then(|| model.into()), ..Default::default() };
+                            let id = crate::routing::starts_on(data, a, model, base, "", false, &|id| crate::models::fits(data, &spec, id));
+                            // The login's, on the one row it shares with an added account.
+                            if id.is_empty() { login.clone() } else { id }
+                        };
+                        let now = on("");
+                        let scoped: std::collections::BTreeSet<String> = (accounts_of(v, a.name()).into_iter())
+                            .flat_map(|(id, _)| usage::of(data, a.name(), &id))
+                            .flat_map(|w| w.models.unwrap_or_default())
+                            .collect();
+                        let now_for: serde_json::Map<String, Value> = (scoped.into_iter())
+                            .map(|m| (on(&m), m))
+                            .filter(|(id, _)| *id != now)
+                            .map(|(id, m)| (m, id.into()))
+                            .collect();
                         // What the last settle said, for a screen that didn't close it (the phone).
                         let note = &v["notes"][a.name()];
                         let fresh = note["at"].as_u64().unwrap_or(0) + 10 * 60 * 1000 > brigadier_frames::log::now_ms();
                         json!({"vendor": acc.vendor, "list": rows, "note": if fresh { note["text"].clone() } else { Value::Null },
-                            "use": if in_use { picked.as_str() } else { "" }, "now": now})
+                            "use": if in_use { picked.as_str() } else { "" }, "now": now, "now_for": now_for})
                     });
                     json!({"name": a.name(), "label": a.label(), "installed": a.exe().is_some(), "accounts": rows})
                 })

@@ -4,7 +4,7 @@
 import { askText } from "../ask";
 import { useState } from "react";
 import { Pressable } from "react-native";
-import { type Account, type Agent, maskEmails, nowOn, OWN_LOGIN, PICK_FULL, planName, PROFILE_UNAVAILABLE, resetsWords, type SwitchAgent, SWITCH_ASKS } from "../../../app/shared/accounts";
+import { type Account, accountName, type Agent, byModel, IN_USE, inUseOf, maskEmails, nowOn, OWN_LOGIN, PICK_FULL, planName, PROFILE_UNAVAILABLE, resetsWords, type SwitchAgent, SWITCH_ASKS } from "../../../app/shared/accounts";
 import { DotsHorizontal } from "../../../app/ui/src/icons";
 import { DialogButton } from "../Button";
 import { color } from "../theme";
@@ -58,6 +58,7 @@ export function Accounts({ agent, mine, changes, onChanged, onSignIn }: { agent:
       ask(account.id, { destructive: true, title: SWITCH_ASKS.removeTitle(titleOf(account)), body: SWITCH_ASKS.remove(name, account.check.kept_apart, reply.ok ? reply.chats : null, account.external), shown: titleOf(account), args: ["accounts", "remove", account.id], confirm: "Remove" }, onChanged),
     );
   const now = Date.now();
+  const nowIn = inUseOf(mine);
   return (
     <>
       <Section title="Accounts" aside={kept ? "Usage refreshes every few minutes" : undefined}>
@@ -71,7 +72,7 @@ export function Accounts({ agent, mine, changes, onChanged, onSignIn }: { agent:
             <Row
               key={account.id || account.name}
               label={titleOf(account)}
-              line={[lineOf(account, name), inUse && (!account.external || account.check.signed_in === true && account.check.kept_apart !== false) ? "In use" : null, full ? `${PICK_FULL.badge}, full` : null, limited ? "Hit its limit" : null].filter(Boolean).join(" · ")}
+              line={[lineOf(account, name), inUse && (!account.external || account.check.signed_in === true && account.check.kept_apart !== false) ? IN_USE.line(byModel(mine)) : null, full ? PICK_FULL.line(nowIn ? accountName(nowIn) : OWN_LOGIN) : null, limited ? "Hit its limit" : null].filter(Boolean).join(" · ")}
               error={failed[account.id]}
               below={
                 <>
@@ -80,7 +81,8 @@ export function Accounts({ agent, mine, changes, onChanged, onSignIn }: { agent:
                 </>
               }
             >
-              {kept && (account.id || !inUse) ? (
+              {/* The login's actions are only Use: there while it isn't the pick, in use or not. */}
+              {kept && (account.id || account.id !== kept.use) ? (
                 <Pressable accessibilityRole="button" accessibilityLabel={`${titleOf(account)}, actions`} hitSlop={12} onPress={() => setMenu(account)}>
                   <DotsHorizontal width={22} height={22} color={color.link} />
                 </Pressable>
