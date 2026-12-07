@@ -412,8 +412,16 @@ fn droid(
             {
                 return Err(usage("<package> running-low|running-critical|hidden"));
             }
-            let out = sh(&["am", "send-trim-memory", first, &level])
-                .map_err(|_| format!("Not sent: {first} has no running process to tell."))?;
+            let out = sh(&["am", "send-trim-memory", first, &level]).map_err(|e| {
+                match (e.contains("Exception"), trimmed(s, first)) {
+                    // Android takes no lower level than the process has now.
+                    (true, Some(n)) => format!(
+                        "Not sent: Android refused: {first}'s trim level is {n} already, and Android sets none lower than the one it has."
+                    ),
+                    (true, None) => format!("Not sent: Android refused: {e}"),
+                    _ => format!("Not sent: {first} has no running process to tell."),
+                }
+            })?;
             if let Some(e) = out
                 .lines()
                 .find(|l| l.contains("Error") || l.contains("Unknown"))
