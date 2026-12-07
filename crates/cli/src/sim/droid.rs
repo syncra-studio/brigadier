@@ -310,6 +310,9 @@ fn running(serial: &str) -> Option<(u32, String)> {
     let dir = match std::env::consts::OS {
         "macos" => PathBuf::from(std::env::var_os("HOME")?).join("Library/Caches/TemporaryItems"),
         "linux" => std::env::var_os("XDG_RUNTIME_DIR").map_or(std::env::temp_dir(), PathBuf::from),
+        // Android Studio reads Windows emulator discovery files under Local AppData's Temp.
+        "windows" => std::env::var_os("LOCALAPPDATA")
+            .map_or(std::env::temp_dir(), |d| PathBuf::from(d).join("Temp")),
         _ => std::env::temp_dir(),
     };
     let ini = android::ini;
