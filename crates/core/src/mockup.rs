@@ -8,6 +8,9 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
+mod kind;
+pub use kind::{Kind, Step};
+
 /// Where it stands: one status, set by Rust alone, which the UI words once (`app/shared/mockup.ts`).
 #[derive(Serialize, Deserialize, Clone, Default, PartialEq, Debug)]
 #[serde(tag = "kind", rename_all = "camelCase")]
@@ -154,6 +157,9 @@ pub struct Round {
     /// 1-based.
     pub n: usize,
     pub from: Option<From>,
+    /// A new direction's step; none in a mockup from the app.
+    #[serde(default)]
+    pub step: Option<Step>,
     #[serde(default)]
     pub variants: Vec<Variant>,
     /// The pinned notes sent on it, and its typed notes, which started the next.
@@ -314,6 +320,14 @@ pub struct Mockup {
     pub what: String,
     /// Variants a round draws.
     pub count: usize,
+    #[serde(default)]
+    pub kind: Kind,
+    /// The user's own words about it, verbatim, as Brigadier took them from their chat or the card.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub said: Vec<String>,
+    /// Links and image files the user gave to anchor the variants on.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub refs: Vec<String>,
     pub worker: Option<String>,
     #[serde(default)]
     pub status: Status,
@@ -349,23 +363,6 @@ impl Mockup {
     /// The newest round has every variant in.
     pub fn all_in(&self) -> bool {
         self.last().is_some_and(Round::all_in)
-    }
-
-    /// Round `n`'s empty slots, A, B, C… up to the count.
-    pub fn round(&self, n: usize, from: Option<From>) -> Round {
-        let variants = (0..self.count)
-            .map(|i| Variant {
-                letter: ((b'A' + i as u8) as char).to_string(),
-                ..Variant::default()
-            })
-            .collect();
-        Round {
-            n,
-            from,
-            variants,
-            at: brigadier_frames::log::now_ms(),
-            ..Round::default()
-        }
     }
 
     /// The status for where it is now, given whether its worker works (a turn runs or its brief

@@ -65,6 +65,12 @@ fn go(args: &[String]) -> io::Result<Value> {
 
 /// The call for session folder `dir`: its agent's, or Brigadier's own for a mockup's worker [mockup-rebuild D8].
 pub(crate) fn hold(dir: &Path, args: &[String]) -> io::Result<Value> {
+    hold_on(dir, args, None)
+}
+
+/// The call, its command on `path` when given: the daemon's own starts take the login shell's, as
+/// one started from the Finder has only the system's.
+pub(crate) fn hold_on(dir: &Path, args: &[String], login: Option<&str>) -> io::Result<Value> {
     let (flags, command) = match args.iter().position(|a| a == "--") {
         Some(i) => (&args[..i], args[i + 1..].join(" ")),
         None => (args, String::new()),
@@ -166,6 +172,9 @@ pub(crate) fn hold(dir: &Path, args: &[String]) -> io::Result<Value> {
         // An agent's test copy of Brigadier never takes the front (app/main/main.ts); a command
         // starting with BRIGADIER_BEHIND=0 shows it there.
         .env("BRIGADIER_BEHIND", "1");
+    if let Some(login) = login {
+        cmd.env("PATH", login);
+    }
     cmd.stdin(Stdio::null())
         .stdout(out.try_clone()?)
         .stderr(out);

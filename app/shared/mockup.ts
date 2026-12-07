@@ -59,7 +59,7 @@ export type Variant = {
 };
 
 /** A round: its variants, the variant it was drawn from, and the notes sent on it, which start the next. */
-type Round = { n: number; from?: { round: number; letter: string } | null; variants: Variant[]; sent: MockupNote[]; all?: string; asked?: boolean | null; /** When it started (ms); 0 from an older record. */ at?: number };
+type Round = { n: number; from?: { round: number; letter: string } | null; /** A new direction's step: one key screen each, or the whole flow in the one picked. */ step?: "direction" | "flow" | null; variants: Variant[]; sent: MockupNote[]; all?: string; asked?: boolean | null; /** When it started (ms); 0 from an older record. */ at?: number };
 
 /** A mockup's one record, as Rust keeps it in its lead's folder and pushes it with each thread that shows it [mockup-rebuild D7]. */
 export type Mockup = {
@@ -70,6 +70,12 @@ export type Mockup = {
   what: string;
   /** How many variants a round draws: 3 or 1 [D2067]. */
   count: number;
+  /** From the app's own components (the default), or a new direction free of them. */
+  kind?: "app" | "direction";
+  /** The user's own words about it, verbatim, as its worker got them. */
+  said?: string[];
+  /** The links and image files the user gave to anchor it on. */
+  refs?: string[];
   worker: string | null;
   status: Status;
   rounds: Round[];
@@ -167,11 +173,12 @@ export function statusOf(mockup: Mockup): string | null {
     case "reviewing":
       return [`Reviewing${picked ? ` ${picked}` : ""}`, mockup.review?.reviewer, mockup.review?.waits].filter(Boolean).join(" · ") + (mockup.review?.reviewer ? "" : "…");
     case "ready":
-      return "Ready · pick one with Use, or leave a note";
+      return last?.step === "direction" ? "Ready · pick a direction with Use, or leave a note" : "Ready · pick one with Use, or leave a note";
     case "starting":
     case "drawing":
       // Brigadier's own server, till it answers, or while it's started again [mockup-rebuild D8].
       if (mockup.server && !mockup.server.alive) return mockup.server.url ? "Restarting the dev server…" : "Starting the dev server…";
+      if (last?.step === "flow" && missing.length) return `Drawing the whole flow in ${last.from?.letter ?? "the direction picked"}…`;
       // A later round redraws every variant from the notes, the worker on all at once: named as a round, not one letter.
       if (last && last.n > 1 && missing.length) return `Round ${last.n} · redrawing ${listed(missing)} from your notes…`;
       // The one Rust says draws now, not every one still to come.
@@ -204,15 +211,15 @@ export function stateWord(v: Variant, picked: { letter: string; built: boolean }
   return stopped ? "Stopped" : "Waiting";
 }
 
-/** "Round 3 · from your 2 notes on B · 10:42": where a round came from, and when it started. */
+/** "Round 3 · from your 2 notes on B · 10:42", "Round 2 · the whole flow in B": where a round came from, and when it started. */
 export function roundLabel(rounds: readonly Round[], at: number): string {
   const round = rounds[at]!;
   const before = rounds[at - 1];
   const notes = (before?.sent.length ?? 0) + (before?.all?.trim() ? 1 : 0);
   const on = [...new Set(before?.sent.map((pin) => pin.variant))];
-  const from = at === 0 ? "first draw" : round.from ? `More like ${round.from.letter}` : notes ? `from your ${count(notes)}${on.length ? ` on ${listed(on)}` : ""}` : null;
+  const from = at === 0 ? "first draw" : round.step === "flow" && round.from ? `the whole flow in ${round.from.letter}` : round.from ? `More like ${round.from.letter}` : notes ? `from your ${count(notes)}${on.length ? ` on ${listed(on)}` : ""}` : null;
   const time = round.at ? new Date(round.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : null;
-  return [`Round ${at + 1}`, from, time].filter(Boolean).join(" · ");
+  return [`Round ${at + 1}`, round.step === "direction" ? "directions" : null, from, time].filter(Boolean).join(" · ");
 }
 
 /** A variant closed with its ✕ leaves the canvas [mockup-rebuild D94]; one dismissed before this round drew it has nothing to show here. */

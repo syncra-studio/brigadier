@@ -150,6 +150,7 @@ fn parse(args: &[String]) -> Result<Call<'_>, Value> {
             call.values.push((a, v));
         } else if plain.contains(&a) || matches!(a, "--json" | "--help") {
             call.flags.push(a);
+            call.values.push((a, ""));
         } else if cmd == "start" && a == "--row" {
             // Rows became jobs [D388 Q8].
             return Err(refuse(
@@ -231,14 +232,17 @@ pub fn run(
         };
         return json!({"ok": true, "text": text});
     }
+    // A plain flag reads as an empty value; a repeated one, as its values one a line (`--ref`).
+    let value = |name: &str| {
+        let all: Vec<&str> = (call.values.iter())
+            .filter_map(|&(k, v)| (k == name).then_some(v))
+            .collect();
+        (!all.is_empty()).then(|| all.join("\n"))
+    };
     if call.cmd == "start" {
-        let flag = |name: &str| {
-            (call.value(name).map(String::from)).or_else(|| call.has(name).then(String::new))
-        };
-        let reply = workers::start(data, me, call.id.unwrap_or(""), &flag);
+        let reply = workers::start(data, me, call.id.unwrap_or(""), &value);
         return finish(&call, reply);
     }
-    let value = |name: &str| call.value(name).map(String::from);
     if call.cmd == "new" {
         let reply = new::new(data, me, call.id.unwrap_or(""), &value, &|f| call.has(f));
         return finish(&call, reply);
