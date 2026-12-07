@@ -57,10 +57,9 @@ pub(super) fn gesture(
             )
         }
         _ => {
-            let deg: f64 = arg
-                .trim_end_matches('°')
-                .parse()
-                .map_err(|_| "Not sent: twist <degrees> (positive turns clockwise) [--at x,y].")?;
+            let deg: f64 = (arg.trim_end_matches('°').parse().ok())
+                .filter(|d: &f64| d.is_finite())
+                .ok_or("Not sent: twist <degrees> (positive turns clockwise) [--at x,y].")?;
             (
                 (r * 0.6, r * 0.6),
                 (0.0, deg * PI / 180.0),
@@ -68,15 +67,35 @@ pub(super) fn gesture(
             )
         }
     };
+    // Both fingers stay centred on the point: the pair shrinks to fit the screen about it, as a
+    // clipped finger would move the centre. A pinch's fingers keep to the row, a twist's circle.
+    let row = at.0.min(sw - 1.0 - at.0);
+    let room = match w.verb {
+        "pinch" => row,
+        _ => row.min(at.1).min(sh - 1.0 - at.1),
+    };
+    let k = (room / r0.max(r1)).min(1.0);
+    let on = (0.0..sw).contains(&at.0) && (0.0..sh).contains(&at.1);
+    if !on || k * r0.max(r1) < 2.0 * least {
+        return Err(format!(
+            "Not sent: {},{} is off the screen or too near its edge for two fingers about it.",
+            at.0, at.1
+        ));
+    }
+    let (r0, r1) = (r0 * k, r1 * k);
+    // Fingers that don't move are a two-finger tap, which proves nothing of a zoom or a turn.
+    if (r1 - r0).abs() < 1.0 && r0 * (a1 - a0).abs() < 1.0 {
+        return Err(format!(
+            "Not sent: {what} moves neither finger; give a scale other than 1 or an angle other than 0."
+        ));
+    }
     let steps = 16;
     let path = |half: f64| -> Vec<[f64; 2]> {
         (0..=steps)
             .map(|i| {
                 let t = i as f64 / steps as f64;
                 let (rad, ang) = (r0 + (r1 - r0) * t, a0 + (a1 - a0) * t + half);
-                let x = (at.0 + rad * ang.cos()).clamp(0.0, sw - 1.0);
-                let y = (at.1 + rad * ang.sin()).clamp(0.0, sh - 1.0);
-                [x, y]
+                [at.0 + rad * ang.cos(), at.1 + rad * ang.sin()]
             })
             .collect()
     };
