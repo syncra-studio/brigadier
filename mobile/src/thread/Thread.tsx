@@ -1,7 +1,7 @@
 import { type ReactNode, type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Dimensions, FlatList, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent, Pressable, type StyleProp, StyleSheet, Text, View, type ViewStyle } from "react-native";
-import { KeyboardChatScrollView, KeyboardStickyView } from "react-native-keyboard-controller";
-import Reanimated, { LinearTransition, type SharedValue, useAnimatedStyle, useSharedValue } from "react-native-reanimated";
+import { KeyboardChatScrollView } from "react-native-keyboard-controller";
+import Reanimated, { LinearTransition, type SharedValue, useAnimatedStyle, useDerivedValue, useSharedValue } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ArrowDown } from "../../../app/ui/src/icons";
 import { Skeleton, Spinning } from "../Loader";
@@ -10,12 +10,12 @@ import { TopFade } from "../kit";
 import { Glass } from "../Glass";
 import type { Session } from "../../../app/shared/thread";
 import { datedMessages } from "../../../app/shared/words";
-import { lists, older, openThread, thread } from "../mac/mac";
+import { lists, older, openThread, rememberThreadPlace, thread, threadPlace } from "../mac/mac";
 import { macNow, request, shownStream } from "../link";
 import { Composer } from "../compose/Composer";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import type { Screens } from "../mac/MacScreens";
-import { useReduceTransparency } from "../sheets/Sheet";
+import { sheetHeld, useHeldKeyboardStyle, useReduceTransparency } from "../sheets/Sheet";
 import { Sheets } from "../sheets/Sheets";
 import type { Paired } from "../mac/Drawer";
 import { useDown } from "../compose/Live";
@@ -31,6 +31,8 @@ import { Trouble } from "../pair/PairCard";
 /** The open session's thread, read only: its rows as the desktop draws them; what waits on you is in the composer's place [D104]. */
 export function Thread({ navigation, route, paired, onConnect }: NativeStackScreenProps<Screens, "thread"> & { paired: Paired; onConnect: (mac: Mac) => void }) {
   const { id, mac } = route.params;
+  const pk = mac ?? macNow();
+  const key = `${pk}\n${id}`;
   // The computer follows one thread: a page come back to (from a session it opened) asks for its own again [D60].
   useEffect(() => navigation.addListener("focus", () => openThread(id, mac ?? macNow())), [id]);
   const now = useSyncExternalStore(thread.subscribe, thread.get);
@@ -55,17 +57,23 @@ export function Thread({ navigation, route, paired, onConnect }: NativeStackScre
     return () => (off(), cancelAnimationFrame(frame));
   }, [listed, flat]);
   useSeen(open?.status === "missing" ? undefined : open?.id);
-  // The composer's height, read by the list on the UI thread: no re-render as it grows [D48].
-  const pad = useSharedValue(0);
-  const lift = useLift();
+  // The composer's height, read by the list on the UI thread: no re-render as it grows [D48]. As it last was, so the
+  // rows open above it on the first frame instead of moving once it's measured.
+  const pad = useSharedValue(pads.get(key) ?? 0);
+  // Never measured yet: the rows wait for it, which the composer gives before the first frame is drawn.
+  const [padded, setPadded] = useState(() => pads.has(key));
+  const find = useSyncExternalStore(finding.subscribe, finding.get) === id;
+  const measured = useCallback((height: number) => {
+    pad.value = height;
+    if (!find) pads.set(key, height);
+    setPadded(true);
+  }, [find, key, pad]);
   const top = useSafeAreaInsets().top;
   // The floating bar's height: the oldest row starts under it.
   const head = top + 52;
-  const find = useSyncExternalStore(finding.subscribe, finding.get) === id;
   const status = open?.status ?? "loading";
   const session = open?.session ?? null;
   // A lost link says so in the strip over the composer, Reconnecting and then, if it doesn't come back, Try again [D32].
-  const pk = mac ?? macNow();
   useDown(id, pk, paired, onConnect);
   const problem = status === "missing" ? `This session is no longer on your computer.` : status === "error" ? "Couldn't open this session." : null;
   const retry = status === "error" ? () => openThread(id, pk) : null;
@@ -83,8 +91,8 @@ export function Thread({ navigation, route, paired, onConnect }: NativeStackScre
         </View>
       )}
       {session ? (
-        <>
-          <Rows session={session} pad={pad} head={problem ? 0 : head} />
+        (padded || status === "missing") && <>
+          <Rows key={`${key}\n${flat}`} flat={flat} mac={pk} session={session} pad={pad} head={problem ? 0 : head} />
           {problem ? null : <TopFade top={top} head={head} />}
         </>
       ) : status === "loading" ? (
@@ -99,15 +107,15 @@ export function Thread({ navigation, route, paired, onConnect }: NativeStackScre
       )}
       {/* The composer floats over the thread's end, glass, the rows scrolling under it; it rides the keyboard frame by frame. */}
       {status !== "missing" && (
-        <KeyboardStickyView offset={{ opened: lift }} style={styles.float} pointerEvents="box-none" onLayout={(e) => (pad.value = e.nativeEvent.layout.height)}>
+        <Sticky style={styles.float} onLayout={(e) => measured(e.nativeEvent.layout.height)}>
           {/* Find takes the composer's place while open, as Safari's find on page; the composer stays, hidden. */}
           {find && session && <FindBar id={id} session={session} />}
           <View style={find ? { display: "none" } : undefined}>
             <DrawBoundary summary="The composer couldn’t be shown">
-              <Composer key={id} id={id} />
+              <Composer key={id} id={id} onHeight={find ? undefined : measured} />
             </DrawBoundary>
           </View>
-        </KeyboardStickyView>
+        </Sticky>
       )}
       {/* A sheet that throws leaves the thread standing (it draws nothing of its own while shut). */}
       <DrawBoundary summary="This sheet couldn’t be shown">
@@ -158,18 +166,22 @@ function seen(id: string, finished: number) {
 }
 
 /** Rows of a session, newest at the bottom; scrolling up past the first loads the page before it. */
-export function Rows({ session, onOlder = older, pad, head = 0 }: { session: Session; onOlder?: () => void; /** The composer's height over the newest row. */ pad: SharedValue<number>; /** The floating bar over the oldest row. */ head?: number }) {
+function Rows({ flat, mac, session, onOlder = older, pad, head = 0 }: { flat: boolean; mac: string; session: Session; onOlder?: () => void; /** The composer's height over the newest row. */ pad: SharedValue<number>; /** The floating bar over the oldest row. */ head?: number }) {
   const make = useMemo(lineMaker, []);
-  const [opened, setOpened] = useState<ReadonlySet<string>>(new Set());
+  const [back] = useState(() => {
+    const saved = threadPlace(mac, session.id);
+    return saved?.flat === flat ? saved : undefined;
+  });
+  const [opened, setOpened] = useState<ReadonlySet<string>>(() => back?.opened ?? new Set());
   const turns = useMemo(() => new Map(session.turns.map((t) => [t.id, t])), [session.turns]);
   const work = useMemo(() => new Map((session.work ?? []).map((w) => [w.turnId, w])), [session.work]);
   const lines = useMemo(() => setupRow(make(session.items, turns, work, opened), session), [make, session.items, turns, work, opened, session.setup, session.id]);
   const dated = useMemo(() => datedMessages(session.items), [session.items]);
-  const flat = useReduceTransparency();
   const lift = useLift();
+  const frozen = useDerivedValue(() => sheetHeld.value > 0);
   const list = useRef<FlatList<Line>>(null);
   const retried = useRef(0);
-  const atEnd = useRef(true);
+  const atEnd = useRef(!back);
   // The reader's distance from the end, and when the first row last changed (an older page came in above).
   const fromEnd = useRef(0);
   const top = useRef<{ id: string; at: number; session?: Session }>({ id: "", at: 0 });
@@ -178,10 +190,28 @@ export function Rows({ session, onOlder = older, pad, head = 0 }: { session: Ses
   const view = useRef(0);
   // The list's inset at the newest end, the keyboard's and the composer's, as the list last set it.
   const inset = useRef(0);
-  // Inverted: following the newest row, which only the reader's own scroll (or the jump, or Find) changes, as the
-  // desktop's follow.ts; and the list moving under a finger or a glide.
-  const follow = useRef(true);
+  // The reader's own scroll, the jump and Find can stop or start following the newest row.
+  const follow = useRef(!back);
   const held = useRef(false);
+  const from = useRef(back?.from ?? 0);
+  const seen = useRef((back?.rows ?? 1) - 1);
+  const first = useRef<Line | undefined>(undefined);
+  const offsets = useRef(new Map<string, number>());
+  const viewed = useRef(({ viewableItems }: { viewableItems: { item: Line; index?: number }[] }) => {
+    first.current = viewableItems[0]?.item;
+    seen.current = Math.max(0, ...viewableItems.map((each) => each.index ?? 0));
+  });
+  const [away, setAway] = useState(back?.away ?? false);
+  const current = useRef({ session, opened, away });
+  current.current = { session, opened, away };
+  useLayoutEffect(() => () => {
+    const { session, opened, away } = current.current;
+    const following = flat ? atEnd.current : from.current < 40;
+    const id = first.current?.id;
+    const y = id === undefined ? undefined : offsets.current.get(id);
+    const anchor = flat && id !== undefined && y !== undefined ? { id, offset: from.current - y } : back?.anchor;
+    rememberThreadPlace(mac, session, following ? undefined : { from: from.current, rows: seen.current + 1, opened, flat, away, anchor });
+  }, [flat, mac]);
   // At the newest row as the inset changes (the composer measured, or grown, after the list): still there after.
   const onInset = useCallback(
     (e: { top: number; bottom: number }) => {
@@ -194,21 +224,15 @@ export function Rows({ session, onOlder = older, pad, head = 0 }: { session: Ses
     held.current = false;
     follow.current = e.contentOffset.y + e.contentInset.top < 40;
   };
-  // Inverted, it opens above the composer measured already: the list's own shift skips the first inset it sees.
-  const opening = useMemo(() => ({ x: 0, y: -pad.value }), [flat]);
+  const [opening] = useState(() => ({ x: 0, y: from.current }));
+  // Inverted, the composer's room is the newest end's own: as tall from the first frame (the list's inset is none till
+  // it's measured), and grown on the UI thread, the rows over it moving with it at the newest and held up the thread.
+  const room = useAnimatedStyle(() => ({ height: pad.value }));
   // Inverted, at the newest: it follows new rows by itself, so the list doesn't hold the row read in place.
-  const [pinned, setPinned] = useState(true);
-  // Not before the reader scrolls: the flat list opens at its top for a moment, before it is at its end.
+  const [pinned, setPinned] = useState(!back);
+  // A flat list must measure its newest rows before their end can be placed.
+  const [placed, setPlaced] = useState(!flat || Boolean(back && !back.anchor));
   const [scrolled, setScrolled] = useState(false);
-  // Read far enough from the newest row for the jump back to it to show.
-  const [away, setAway] = useState(false);
-  // A list remade for the setting opens at its end, not where the other one was.
-  useLayoutEffect(() => {
-    atEnd.current = true;
-    follow.current = true;
-    setPinned(true);
-    setScrolled(false);
-  }, [flat]);
   // From the measured heights: scrollToEnd reckons from its rows' measurements, none yet as the list opens.
   // The newest row's offset: flat, the end plus the inset; inverted, the inset before offset 0.
   const end = () => (flat ? Math.max(0, height.current - view.current + inset.current) : -inset.current);
@@ -220,7 +244,16 @@ export function Rows({ session, onOlder = older, pad, head = 0 }: { session: Ses
   const smooth = !flat && pinned;
   const slides = useRef(smooth);
   slides.current = smooth;
-  const Cell = useMemo(() => cellOf(slides), []);
+  const target = useRef(back?.anchor);
+  const targetOffset = useRef<number | null>(null);
+  const Cell = useMemo(() => cellOf(slides, flat ? (id, y) => {
+    offsets.current.set(id, y);
+    if (target.current?.id !== id) return;
+    targetOffset.current = Math.max(0, y + target.current.offset);
+    list.current?.scrollToOffset({ offset: targetOffset.current, animated: false });
+    if (Math.abs(from.current - targetOffset.current) < 1) (target.current = undefined, setPlaced(true));
+  } : undefined), []);
+  const hasAnchor = back?.anchor && data.some((line) => line.id === back.anchor?.id);
   const drawn = useRef(lines);
   const fresh = useMemo(() => {
     const came = smooth ? cameUnder(drawn.current, lines) : [];
@@ -251,23 +284,32 @@ export function Rows({ session, onOlder = older, pad, head = 0 }: { session: Ses
     ? {
         // Oldest first, opening at the end and following new rows while the reader is there; a page put on top keeps the row being read in place.
         contentContainerStyle: [styles.content, styles.flat, { paddingTop: head }],
-        maintainVisibleContentPosition: { minIndexForVisible: 0 },
+        maintainVisibleContentPosition: placed ? { minIndexForVisible: 0 } : undefined,
         onScroll: ({ nativeEvent: e }: NativeSyntheticEvent<NativeScrollEvent>) => {
+          from.current = e.contentOffset.y;
           fromEnd.current = e.contentSize.height - e.contentOffset.y;
           const left = fromEnd.current - e.layoutMeasurement.height + inset.current;
+          if (!placed) {
+            const reached = targetOffset.current === null ? !hasAnchor && left <= 1 : Math.abs(from.current - targetOffset.current) < 1;
+            if (reached) (target.current = undefined, setPlaced(true));
+            return;
+          }
           atEnd.current = left < 40;
           setAway(left > AWAY);
         },
         // The list taller or shorter keeps the newest row in sight (the keyboard and the composer inset it instead).
         onLayout: (e: LayoutChangeEvent) => {
           view.current = e.nativeEvent.layout.height;
+          if (!placed && height.current > 0 && height.current + inset.current <= view.current) setPlaced(true);
           if (atEnd.current) toEnd();
         },
         onContentSizeChange: (_w: number, h: number) => {
           const grew = h - height.current;
           height.current = h;
+          if (!placed && h + inset.current <= view.current) setPlaced(true);
           if (data[0]?.id !== top.current.id) top.current = { id: data[0]?.id, at: Date.now(), session };
-          if (atEnd.current) toEnd();
+          if (atEnd.current || (!placed && !hasAnchor)) toEnd();
+          else if (!placed) return;
           // The list's own shift misses a page's rows it draws a moment later (it anchors on their placeholder): for a second, the reader stays as far from the end.
           else if (Date.now() - top.current.at < 1000) {
             // But news from the Mac meanwhile grew below the reader, whom the list keeps in place: as far from the new end, then.
@@ -290,6 +332,7 @@ export function Rows({ session, onOlder = older, pad, head = 0 }: { session: Ses
         onScroll: ({ nativeEvent: e }: NativeSyntheticEvent<NativeScrollEvent>) => {
           // The inset as this offset saw it: the one held may not have come yet.
           const left = e.contentOffset.y + e.contentInset.top;
+          from.current = left;
           setPinned(left < 40);
           setAway(left > AWAY);
           // Following, the list moved by anything but the reader (its shift for the composer's height reckoned from an
@@ -302,12 +345,17 @@ export function Rows({ session, onOlder = older, pad, head = 0 }: { session: Ses
         onMomentumScrollEnd: settle,
         contentContainerStyle: [styles.content, { paddingBottom: head }],
         // Rows coming in keep the one being read in place. Not at the newest: iOS's autoscroll there goes to offset 0, under the inset.
-        maintainVisibleContentPosition: pinned ? undefined : { minIndexForVisible: 0 },
+        maintainVisibleContentPosition: pinned ? undefined : { minIndexForVisible: 1 },
         onEndReached: () => void onOlder(),
         onEndReachedThreshold: 0.5,
         // Inverted: the footer is at the top, over the oldest row; the header at the newest end.
         ListFooterComponent: loading,
-        ListHeaderComponent: sent,
+        ListHeaderComponent: (
+          <>
+            {sent}
+            <Reanimated.View style={room} />
+          </>
+        ),
       };
   const newest = () => {
     // Followed from here; held while it glides there.
@@ -320,11 +368,12 @@ export function Rows({ session, onOlder = older, pad, head = 0 }: { session: Ses
   return (
     <View style={styles.fill}>
       <FlatList
-        // Remade when the setting changes: an offset of one list is the other end of the other.
-        key={flat ? "flat" : "inverted"}
         ref={list}
-        style={styles.page}
+        style={[styles.page, !placed && data.length > 0 && { opacity: 0 }]}
         data={data}
+        onViewableItemsChanged={viewed.current}
+        initialNumToRender={back ? Math.max(10, back.rows + 2) : undefined}
+        contentOffset={opening}
         keyExtractor={(line) => line.id}
         // A drag down takes the keyboard away, as Messages does.
         keyboardDismissMode="interactive"
@@ -342,13 +391,12 @@ export function Rows({ session, onOlder = older, pad, head = 0 }: { session: Ses
           retried.current = Date.now();
           setTimeout(() => list.current?.scrollToIndex({ index, viewPosition: 0.5, animated: true }), 100);
         }}
-        // The keyboard and the composer inset the list, so its first row stays reachable; it lifts the rows on the
-        // composer's own track (the keyboard less the home indicator's inset), frame by frame [D48 D64].
-        renderScrollComponent={(props) => <KeyboardChatScrollView {...props} contentOffset={flat ? undefined : opening} inverted={!flat} offset={lift} extraContentPadding={pad} onContentInsetChange={onInset} />}
+        // Lift with the composer while following, and hold still through a sheet's keyboard handoff.
+        renderScrollComponent={(props) => <KeyboardChatScrollView {...props} contentOffset={opening} inverted={!flat} offset={lift} extraContentPadding={flat ? pad : undefined} keyboardLiftBehavior="whenAtEnd" freeze={frozen} onContentInsetChange={onInset} />}
         {...shape}
       />
       {away && (
-        <KeyboardStickyView offset={{ opened: lift }} style={styles.jump} pointerEvents="box-none">
+        <Sticky style={styles.jump}>
           {/* Just over the composer, as it grows. */}
           <Reanimated.View style={jumpAt}>
             <Pressable accessibilityRole="button" accessibilityLabel="Jump to the newest" onPress={newest}>
@@ -357,7 +405,7 @@ export function Rows({ session, onOlder = older, pad, head = 0 }: { session: Ses
               </Glass>
             </Pressable>
           </Reanimated.View>
-        </KeyboardStickyView>
+        </Sticky>
       )}
     </View>
   );
@@ -392,6 +440,19 @@ function useFindGoTo(id: string, lines: Line[], flat: boolean, list: React.RefOb
 const holds = (line: Line, item: string) =>
   line.type === "group" ? line.item.id === item || line.members.some((each) => each.id === item) : line.type === "item" ? line.item.id === item || Boolean(line.batch?.some((each) => each.id === item)) : false;
 
+/** Composer heights for the first frame, before the composer lays out. */
+const pads = new Map<string, number>();
+
+/** Rides the keyboard frame by frame, as KeyboardStickyView; held where it is while a sheet is up (sheetHeld). */
+function Sticky({ style, onLayout, children }: { style: StyleProp<ViewStyle>; onLayout?: (e: LayoutChangeEvent) => void; children: ReactNode }) {
+  const ride = useHeldKeyboardStyle(useLift());
+  return (
+    <Reanimated.View style={[style, ride]} pointerEvents="box-none" onLayout={onLayout}>
+      {children}
+    </Reanimated.View>
+  );
+}
+
 /** The home indicator's inset the composer keeps under it, which the keyboard covers already: it lifts that much less. */
 export function useLift() {
   return Math.max(0, useSafeAreaInsets().bottom - 8);
@@ -403,11 +464,11 @@ const AWAY = 200;
 /** The rows above what came slide up into place over this long, as the desktop's thread/slide.ts [D130]. */
 const SLIDE = LinearTransition.duration(180);
 /** A list cell: those within a screen of the newest row slide; the rest are out of sight, so a long thread costs no more. */
-const cellOf = (slides: RefObject<boolean>) =>
-  function Cell({ index, onLayout, style, children }: { index: number; onLayout?: (event: LayoutChangeEvent) => void; style?: StyleProp<ViewStyle>; children: ReactNode }) {
+const cellOf = (slides: RefObject<boolean>, measured?: (id: string, y: number) => void) =>
+  function Cell({ item, index, onLayout, style, children }: { item: Line; index: number; onLayout?: (event: LayoutChangeEvent) => void; style?: StyleProp<ViewStyle>; children: ReactNode }) {
     const near = slides.current && index <= Dimensions.get("window").height / 20;
     return (
-      <Reanimated.View layout={near ? SLIDE : undefined} onLayout={onLayout} style={style}>
+      <Reanimated.View layout={near ? SLIDE : undefined} onLayout={measured ? (e) => { onLayout?.(e); measured(item.id, e.nativeEvent.layout.y); } : onLayout} style={style}>
         {children}
       </Reanimated.View>
     );

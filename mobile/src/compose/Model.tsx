@@ -198,6 +198,7 @@ function Sheet({ groups, own, login, logins, on, onLogin, value, onPick, onClose
   const agents = groups.filter((each) => each.provider === own || !each.unavailable);
   const [older, setOlder] = useState(() => group?.models.find((model) => model.id === value.model)?.legacy === true);
   const [query, setQuery] = useState("");
+  const [after, setAfter] = useState<(() => void) | null>(null);
   const needle = query.trim();
   const models = group?.models ?? [];
   const keyOf = (model: Model) => `${group?.provider}/${model.id}`;
@@ -219,10 +220,10 @@ function Sheet({ groups, own, login, logins, on, onLogin, value, onPick, onClose
   const level = value.effort ?? used?.defaultEffort;
   const pick = (model: Model, also: { effort?: string; fast?: boolean } = {}, stay = false) => {
     const effort = effortOf(model, group!.provider, value, inUse(model), also.effort);
-    onPick({ provider: group!.provider, model: model.id, effort, ...(model.fast && (also.fast ?? value.fast) ? { fast: true } : {}) });
-    if (stay) return;
+    const choice = { provider: group!.provider, model: model.id, effort, ...(model.fast && (also.fast ?? value.fast) ? { fast: true } : {}) };
+    if (stay) return onPick(choice);
     void Haptics.selectionAsync();
-    onClose();
+    setAfter(() => () => onPick(choice));
   };
   const row = (model: Model, mixed: boolean) => {
     const on = stars.includes(keyOf(model));
@@ -246,7 +247,7 @@ function Sheet({ groups, own, login, logins, on, onLogin, value, onPick, onClose
   };
   const fastOn = Boolean(value.fast && used?.fast);
   return (
-    <Frame title={MODEL_WORDS.title} onClose={onClose}>
+    <Frame title={MODEL_WORDS.title} shut={after !== null} onClose={() => (onClose(), after?.())}>
       {agents.length > 1 ? (
         <Card inset={48}>
           {agents.map((each) => (
@@ -267,7 +268,7 @@ function Sheet({ groups, own, login, logins, on, onLogin, value, onPick, onClose
           <Text style={g.heading}>{MODEL_WORDS.account}</Text>
           <Card inset={16}>
             {logins.map((each) => (
-              <Pressable key={each.value} accessibilityRole="radio" accessibilityState={{ checked: each.value === on, disabled: each.disabled }} disabled={each.disabled} onPress={() => each.value !== on && onLogin(each.value)} style={({ pressed }) => [st.item, pressed && st.pressed]}>
+              <Pressable key={each.value} accessibilityRole="radio" accessibilityState={{ checked: each.value === on, disabled: each.disabled }} disabled={each.disabled} onPress={() => each.value !== on && setAfter(() => () => onLogin(each.value))} style={({ pressed }) => [st.item, pressed && st.pressed]}>
                 <Text style={[st.name, { flex: 1 }, each.disabled && { color: color.placeholder }]} numberOfLines={1}>{each.label}</Text>
                 {each.value === on ? <Check width={17} height={17} color={color.link} /> : each.hint ? <Text style={g.detail}>{each.hint}</Text> : null}
               </Pressable>

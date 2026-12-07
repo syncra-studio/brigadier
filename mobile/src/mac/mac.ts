@@ -81,6 +81,23 @@ export type Thread =
 export const thread = store<Thread | null>(null);
 // The open thread's newest rows, kept on the device as each snapshot and push lands, so it opens on them next time.
 const TRIM = 200;
+type ThreadPlace = { from: number; rows: number; opened: ReadonlySet<string>; flat: boolean; away: boolean; anchor?: { id: string; offset: number } };
+const places = new Map<string, ThreadPlace>();
+const placeKey = (mac: string, id: string) => `${mac}\n${id}`;
+
+export const threadPlace = (mac: string, id: string) => places.get(placeKey(mac, id));
+
+/** Keep the page under a reader who went back past the cached tail. */
+export function rememberThreadPlace(mac: string, session: Session, place?: ThreadPlace) {
+  const key = placeKey(mac, session.id);
+  if (!place) {
+    places.delete(key);
+    return;
+  }
+  places.set(key, place);
+  if (session.items.length > TRIM) keep(mac, `thread:${session.id}`, session);
+}
+
 thread.subscribe(() => {
   const open = thread.get();
   if (open?.status !== "ready") return;
@@ -163,8 +180,9 @@ export function openThread(id: string, mac = macNow()) {
   focus(mac);
   const open = thread.get();
   if (open?.id === id && threadMac === mac && open.status !== "error") return;
-  thread.set({ id, status: "loading", session: cached<Session>(mac, `thread:${id}`) });
-  watch(id, null, mac);
+  const session = cached<Session>(mac, `thread:${id}`);
+  thread.set({ id, status: "loading", session });
+  watch(id, threadPlace(mac, id) ? session : null, mac);
 }
 
 export function closeThread() {
