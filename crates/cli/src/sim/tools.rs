@@ -39,9 +39,9 @@ pub(super) fn quick(data: &Path, req: &Value) -> Option<Value> {
     control(data, &d, "hit", req)
 }
 
-/// The app in front, for the Device menu's Permissions: never the one Brigadier launched last, which the
+/// The app in front, for the Device menu's Permissions and Trim memory: never the one Brigadier launched last, which the
 /// user may have left.
-fn front_app(data: &Path, d: &Device) -> Result<String, String> {
+pub(super) fn front_app(data: &Path, d: &Device) -> Result<String, String> {
     let Some(serial) = d.serial.as_deref().filter(|_| d.android()) else {
         return super::dropped::front(data, d).map_err(|_| {
             "Not sent: no app is in front (the home screen or a system alert is): open the app first.".to_string()
