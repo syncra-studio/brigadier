@@ -373,8 +373,8 @@ fn no_daemon(data: &Path, blocked: bool) -> Option<Value> {
     }
 }
 
-/// Claude's shell prefix [D28]: a command that drives the user's apps is refused (exit 1, so a hook
-/// refused never blocks a tool); any other runs as Claude runs it, a hook under `/bin/sh` and a
+/// Claude's shell prefix [D28] checks device commands on macOS and Linux, and Mac app commands on
+/// macOS. It refuses with exit 1; any other command runs as Claude runs it, a hook under `/bin/sh` and a
 /// Bash call under its own shell: `CLAUDE_CODE_SHELL`, else `$SHELL`, as bash or zsh, else the
 /// first zsh, then bash (code.claude.com/docs/en/env-vars).
 /// shortcut: a hook is told by `CLAUDE_PROJECT_DIR`, which Claude Code 2.1.336 sets for hooks and
@@ -382,13 +382,13 @@ fn no_daemon(data: &Path, blocked: bool) -> Option<Value> {
 #[cfg(unix)]
 fn shell(command: &str) -> ! {
     use std::os::unix::process::CommandExt;
-    if brigadier_core::adapters::claude::hooks::drives(command) {
+    if cfg!(target_os = "macos") && brigadier_core::adapters::claude::hooks::drives(command) {
         eprintln!("{}", brigadier_core::adapters::claude::hooks::DRIVE);
         process::exit(1);
     }
     let hook = env::var_os("CLAUDE_PROJECT_DIR").is_some();
     // The Bash tool's command as it runs, a user hook's rewrite included; a hook's own command is the user's [D175].
-    if let Some(cli) = (!hook)
+    if let Some(cli) = (cfg!(target_os = "macos") && !hook)
         .then(|| brigadier_core::adapters::guard::starts_agent(command))
         .flatten()
     {

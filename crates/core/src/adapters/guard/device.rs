@@ -18,88 +18,192 @@ fn refusal(what: &str, verbs: &[&str]) -> String {
     )
 }
 
-/// `adb emu` commands `brigadier sim set`, `location` and `key` do.
-const EMU: [&str; 11] = [
-    "event", "finger", "geo", "gsm", "sms", "power", "sensor", "rotate", "fold", "unfold",
-    "posture",
-];
-
-/// What `command` runs that `brigadier sim` does, as its refusal, read as `starts_agent` reads a
-/// command: past wrappers, into `sh -c`'s and `eval`'s scripts, and never a brief's words.
+/// Reads wrappers and shell scripts the way the agent CLI guard does.
 pub fn drives(command: &str) -> Option<String> {
-    super::started(command, &program, 0)
+    super::started(command, &program, 0, cfg!(windows))
 }
 
-/// A program and its words: `xcrun simctl`, `simctl`, `idb`, `adb` or `scrcpy`.
-fn program(file: &str, mut words: std::vec::IntoIter<String>) -> Option<String> {
-    let file = match file {
-        // xcrun's options before its tool, and those that take a value.
-        "xcrun" => loop {
-            let w = words.next()?;
-            match w.as_str() {
-                "--sdk" | "-sdk" | "--toolchain" | "-toolchain" => {
+/// Shell redirections and their targets disappear before the program sees its arguments.
+fn arguments(mut words: impl Iterator<Item = String>) -> impl Iterator<Item = String> {
+    std::iter::from_fn(move || {
+        loop {
+            let word = words.next()?;
+            match super::redirection(&word) {
+                Some(true) => {
                     words.next();
                 }
-                o if o.starts_with('-') => {}
-                tool => break tool.rsplit('/').next().unwrap_or(tool).to_string(),
+                Some(false) => {}
+                None => return Some(word),
             }
-        },
-        f => f.to_string(),
-    };
-    // The verb: the first word past the options, and the values `values` take.
-    let verb = |words: &mut dyn Iterator<Item = String>, values: &[&str]| loop {
-        let w = words.next()?;
-        if values.contains(&w.as_str()) {
-            words.next();
-        } else if !w.starts_with('-') {
-            return Some(w);
         }
+    })
+}
+
+fn verb(words: &mut impl Iterator<Item = String>, values: &[&str]) -> Option<String> {
+    loop {
+        let word = words.next()?;
+        if values.contains(&word.as_str()) {
+            words.next();
+        } else if !word.starts_with('-') {
+            return Some(word);
+        }
+    }
+}
+
+fn program(file: &str, words: std::vec::IntoIter<String>) -> Option<String> {
+    let mut words = arguments(words);
+    let file = if file == "xcrun" {
+        verb(&mut words, &["--sdk", "-sdk", "--toolchain", "-toolchain"])?
+    } else {
+        file.to_string()
     };
-    match file.as_str() {
-        "simctl" => match verb(&mut words, &["--set", "--profiles"])?.as_str() {
-            "io" if words.any(|w| w == "screenshot") => {
-                Some(refusal("simctl io screenshot", &["screenshot"]))
-            }
-            "ui" => Some(refusal(
-                "simctl ui",
-                &["appearance", "set text-size|contrast"],
-            )),
-            _ => None,
-        },
-        "idb" => match verb(&mut words, &["--log", "--companion"])?.as_str() {
-            "ui" => Some(refusal(
-                "idb ui",
-                &["tap", "type", "key", "swipe", "snapshot"],
-            )),
-            "screenshot" => Some(refusal("idb screenshot", &["screenshot"])),
-            _ => None,
-        },
-        "adb" => match verb(&mut words, &["-s", "-t", "-H", "-P", "-L"])?.as_str() {
-            "shell" | "exec-out" => {
-                // The device's command line, whether one word or many.
-                let line = words.collect::<Vec<_>>().join(" ");
-                super::parts(&line).into_iter().find_map(|part| {
-                    let w: Vec<&str> = part.iter().map(String::as_str).collect();
-                    match *w.iter().find(|w| !w.starts_with('-') && !w.contains('='))? {
-                        "input" => {
-                            Some(refusal("adb shell input", &["tap", "type", "key", "swipe"]))
-                        }
-                        "screencap" => Some(refusal("adb screencap", &["screenshot"])),
-                        "uiautomator" if w.contains(&"dump") => {
-                            Some(refusal("adb shell uiautomator dump", &["snapshot"]))
-                        }
-                        _ => None,
-                    }
-                })
-            }
-            "emu" => (words.next())
-                .filter(|w| EMU.contains(&w.as_str()))
-                .map(|w| refusal(&format!("adb emu {w}"), &["set", "location", "key"])),
-            _ => None,
-        },
-        "scrcpy" => Some(refusal("scrcpy", &["show", "tap", "type", "key", "swipe"])),
+    let file = file.rsplit(['/', '\\']).next()?.to_ascii_lowercase();
+    match file.strip_suffix(".exe").unwrap_or(&file) {
+        "simctl" => simctl(&mut words),
+        "idb" => idb(&mut words),
+        "adb" => adb(&mut words),
+        "scrcpy"
+            if !words.any(|w| {
+                matches!(
+                    w.as_str(),
+                    "-d" | "--select-usb"
+                        | "--otg"
+                        | "-h"
+                        | "--help"
+                        | "-v"
+                        | "--version"
+                        | "--list-apps"
+                        | "--list-cameras"
+                        | "--list-camera-sizes"
+                        | "--list-displays"
+                        | "--list-encoders"
+                )
+            }) =>
+        {
+            Some(refusal("scrcpy", &["show", "tap", "type", "key", "swipe"]))
+        }
         _ => None,
     }
+}
+
+fn simctl(words: &mut impl Iterator<Item = String>) -> Option<String> {
+    let command = verb(words, &["--set", "--profiles"])?;
+    let _device = words.next()?;
+    let action = words.next()?;
+    match (command.as_str(), action.as_str()) {
+        ("io", "screenshot") => Some(refusal("simctl io screenshot", &["screenshot"])),
+        // Each of these is also a query when called without a value.
+        ("ui", action) if words.next().is_some_and(|w| !w.starts_with('-')) => {
+            let verb = match action {
+                "appearance" => "appearance",
+                "increase_contrast" => "set contrast",
+                "content_size" => "set text-size",
+                _ => return None,
+            };
+            Some(refusal(&format!("simctl ui {action}"), &[verb]))
+        }
+        _ => None,
+    }
+}
+
+fn idb(words: &mut impl Iterator<Item = String>) -> Option<String> {
+    let command = verb(words, &["--log", "--companion", "--companion-path"])?;
+    let (what, way) = match command.as_str() {
+        "ui" => {
+            let action = words.next()?;
+            let way = match action.as_str() {
+                "tap" => "tap",
+                "text" => "type",
+                "key" | "key-sequence" | "button" => "key",
+                "swipe" => "swipe",
+                "describe-all" | "describe-point" => "snapshot",
+                _ => return None,
+            };
+            (format!("idb ui {action}"), way)
+        }
+        "screenshot" => ("idb screenshot".into(), "screenshot"),
+        _ => return None,
+    };
+    (!words.any(|w| matches!(w.as_str(), "-h" | "--help"))).then(|| refusal(&what, &[way]))
+}
+
+fn adb(words: &mut impl Iterator<Item = String>) -> Option<String> {
+    let command = loop {
+        let word = words.next()?;
+        match word.as_str() {
+            "-d" => return None, // A USB device, outside Brigadier's emulator support.
+            "-s" | "-t" | "-H" | "-P" | "-L" => {
+                words.next();
+            }
+            w if w.starts_with('-') => {}
+            _ => break word,
+        }
+    };
+    match command.as_str() {
+        "shell" | "exec-out" => {
+            let first = verb(words, &["-e"])?;
+            // adb joins a single script or a list of words into a remote shell command.
+            let line = std::iter::once(first)
+                .chain(words)
+                .collect::<Vec<_>>()
+                .join(" ");
+            super::started(&line, &android_shell, 0, false)
+        }
+        "emu" => emulator(words),
+        _ => None,
+    }
+}
+
+fn android_shell(file: &str, words: std::vec::IntoIter<String>) -> Option<String> {
+    let mut words = arguments(words);
+    let file = match file {
+        "cmd" if words.next().as_deref() == Some("input") => "input",
+        file => file,
+    };
+    match file {
+        "input"
+            if words
+                .next()
+                .is_some_and(|w| !matches!(w.as_str(), "-h" | "--help" | "help")) =>
+        {
+            Some(refusal("adb shell input", &["tap", "type", "key", "swipe"]))
+        }
+        "screencap" if !words.any(|w| w == "-h" || w == "--help") => {
+            Some(refusal("adb screencap", &["screenshot"]))
+        }
+        "uiautomator" if words.next().as_deref() == Some("dump") => {
+            Some(refusal("adb shell uiautomator dump", &["snapshot"]))
+        }
+        _ => None,
+    }
+}
+
+fn emulator(words: &mut impl Iterator<Item = String>) -> Option<String> {
+    let line = words.collect::<Vec<_>>().join(" ");
+    let mut words = line.split_whitespace();
+    let command = words.next()?;
+    let action = words.next().unwrap_or("");
+    let verbs: &[&str] = match (command, action) {
+        ("event", "send")
+            if words
+                .any(|w| matches!(w.split(':').next(), Some("EV_KEY" | "EV_ABS" | "1" | "3"))) =>
+        {
+            &["tap", "key", "swipe"]
+        }
+        ("event", "text") => &["type"],
+        ("finger", "touch") => &["set biometric"],
+        ("geo", "fix") => &["location"],
+        ("gsm", "call" | "cancel") => &["set call"],
+        ("gsm", "signal-profile") => &["set signal"],
+        ("sms", "send") => &["set sms"],
+        ("power", "ac" | "capacity") => &["set battery"],
+        ("sensor", "set") => &["set sensor"],
+        ("fold" | "unfold", "") => &["set posture"],
+        ("posture", _) if action.parse::<u8>().is_ok() => &["set posture"],
+        _ => return None,
+    };
+    let what = format!("adb emu {command} {action}");
+    Some(refusal(what.trim_end(), verbs))
 }
 
 #[cfg(test)]
