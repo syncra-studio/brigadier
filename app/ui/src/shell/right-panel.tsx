@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { cx } from "../components/cx";
 import { TooltipIconButton, type TooltipIconButtonProps } from "../components/icon-button";
@@ -14,12 +14,13 @@ import { type PanelView, setPanelOpen, setPanelView, setPanelWidth, usePanelFrom
 import { useArchivedGitNotice } from "../panel/notice";
 import { useProjects } from "../projects/projects";
 import { keysOf, matches } from "../shortcuts";
-import { HOME, openFile, useTabs, useTabsProject } from "./tab-store";
+import { HOME, openFile, own, useTabs, useTabsProject } from "./tab-store";
 
 /*
  * The right panel [D410, D1014], as the old app's (WorkspacePane): a column at the window's end holding Files [D1284]
  * or the session's Device (D1287), one at a time, sliding open and closed as the sidebar does and pushing the chat
  * aside. Its edge drags to resize it; dragged below half its least width, it closes. ⌥⌘B and ⇧⌘E show or hide Files [D1284].
+ * Each chat has its own, open or not (owner, 2026-12-07): another chat shows its own at once, with no slide.
  */
 
 /** Sessions and project chats have it; a chat in no project doesn't, before or after its first message [D1014, D1039, D421]. */
@@ -35,7 +36,7 @@ export function useHasPanel(owner: string): boolean {
 
 /** The Devices panel expanded over the whole area right of the sidebar, the chat hidden (D51). */
 export function useDevicesExpanded(owner: string): boolean {
-  const memory = usePanelMemory();
+  const memory = usePanelMemory(owner);
   const has = useHasPanel(owner);
   const { views } = useViews();
   return has && memory.open && memory.view === "device" && views.expanded;
@@ -52,19 +53,20 @@ export function PanelToggleButton({ open, ...props }: { open: boolean } & Omit<T
 }
 
 /** A click on the view shown hides the panel; on the other, the panel shows that one. */
-const toggle = (memory: { open: boolean; view: PanelView }, view: PanelView) => (memory.open && memory.view === view ? setPanelOpen(false) : setPanelView(view));
+const toggle = (owner: string, memory: { open: boolean; view: PanelView }, view: PanelView) =>
+  memory.open && memory.view === view ? setPanelOpen(owner, false) : setPanelView(owner, view);
 
 /** The toolbar's rightmost buttons [D1014]: Device, then Files, each pressed while the panel shows it. */
 export function RightPanelToggle({ owner, className }: { owner: string; className?: string | false }) {
-  const memory = usePanelMemory();
+  const memory = usePanelMemory(owner);
   const has = useHasPanel(owner);
   if (!has) return null;
   return (
     <span className={cx("app-no-drag flex gap-1", className)}>
-      <TooltipIconButton look="round" tooltip="Devices" pressed={memory.open && memory.view === "device"} aria-controls="right-panel-content" onClick={() => toggle(memory, "device")}>
+      <TooltipIconButton look="round" tooltip="Devices" pressed={memory.open && memory.view === "device"} aria-controls="right-panel-content" onClick={() => toggle(owner, memory, "device")}>
         <Phone />
       </TooltipIconButton>
-      <PanelToggleButton open={memory.open && memory.view === "files"} onClick={() => toggle(memory, "files")} />
+      <PanelToggleButton open={memory.open && memory.view === "files"} onClick={() => toggle(owner, memory, "files")} />
     </span>
   );
 }
@@ -85,7 +87,7 @@ function Files({ owner }: { owner: string }) {
 export function RightPanelSlot({ owner }: { owner: string }) {
   useArchivedGitNotice(owner);
   const has = useHasPanel(owner);
-  const memory = usePanelMemory();
+  const memory = usePanelMemory(owner);
   const open = has && memory.open;
   usePanelFromRust();
   useGitWatch(has ? owner : null);
@@ -95,6 +97,17 @@ export function RightPanelSlot({ owner }: { owner: string }) {
   // Its contents stay through the closing slide, then go, so a closed panel reads nothing. Devices stays, paused, so
   // its tabs keep their titles and its views their last frame when it opens again (D97).
   const [shown, setShown] = useState(open);
+  // Another chat: its own panel at once, no slide from the last one's, and nothing of the last one's kept.
+  const key = own(owner);
+  const last = useRef(key);
+  const switched = last.current !== key;
+  if (switched && shown !== open) setShown(open);
+  const motion = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    // Its new width taken now, while its slide is off, so turning it back on slides nothing.
+    if (switched) motion.current?.getBoundingClientRect();
+    last.current = key;
+  });
   if (open && !shown) setShown(true);
   useEffect(() => {
     if (!open && shown && matchMedia("(prefers-reduced-motion: reduce)").matches) setShown(false);
@@ -105,11 +118,11 @@ export function RightPanelSlot({ owner }: { owner: string }) {
     const onKeyDown = (event: KeyboardEvent) => {
       if (!panelKey(event) || event.defaultPrevented) return;
       event.preventDefault();
-      toggle(memory, "files");
+      toggle(owner, memory, "files");
     };
     addEventListener("keydown", onKeyDown);
     return () => removeEventListener("keydown", onKeyDown);
-  }, [has, memory]);
+  }, [has, memory, owner]);
 
   if (!has) return null;
   const name = memory.view === "device" ? "Devices" : "Files";
@@ -119,11 +132,12 @@ export function RightPanelSlot({ owner }: { owner: string }) {
       data-slot="right-panel"
       data-state={open ? "expanded" : "collapsed"}
       data-width={memory.width ?? undefined}
-      className={cx("right-panel-width-source start-hairline relative flex h-full min-h-0", expanded ? "flex-1" : "shrink-0", " before:transition-opacity before:duration-300 before:ease-sidebar motion-reduce:before:transition-none", !open && "before:opacity-0")}
+      className={cx("right-panel-width-source start-hairline relative flex h-full min-h-0", expanded ? "flex-1" : "shrink-0", !switched && "before:transition-opacity before:duration-300 before:ease-sidebar motion-reduce:before:transition-none", !open && "before:opacity-0")}
     >
       <div
+        ref={motion}
         inert={!open}
-        data-resizing={resizing || undefined}
+        data-resizing={resizing || switched || undefined}
         onTransitionEnd={(event) => event.target === event.currentTarget && !open && setShown(false)}
         className={cx("sidebar-motion h-full overflow-clip", expanded ? "w-full" : open ? "right-panel-width" : "w-0")}
       >
@@ -134,7 +148,7 @@ export function RightPanelSlot({ owner }: { owner: string }) {
         </div>
       </div>
       {open && !expanded && (
-        <ResizeHandle label={`Resize ${name}`} resizing={resizing} setResizing={setResizing} onWidth={setPanelWidth} onClose={() => setPanelOpen(false)} />
+        <ResizeHandle label={`Resize ${name}`} resizing={resizing} setResizing={setResizing} onWidth={setPanelWidth} onClose={() => setPanelOpen(owner, false)} />
       )}
     </aside>
   );

@@ -2,34 +2,48 @@ import { useEffect, useSyncExternalStore } from "react";
 
 import { showToast } from "../components/toast";
 import { ask, useDaemon } from "../daemon";
+import { own } from "../shell/tab-store";
 
 /*
- * What the right panel remembers [D1014, D1033]: open or closed, its width and its view (Files or Device, D1287) for the whole app. Rust keeps it (crates/cli/src/panel.rs); this shows each change at once and takes Rust's answer when it's
- * newer, as the tabs do [D30, D71]. A change the link took is sent again on reconnect: each is safe twice.
+ * What the right panel remembers [D1014, D1033], per chat (owner, 2026-12-07): open or closed and its view (Files or
+ * Device, D1287); a chat never opened starts closed. Its width is one for the whole app. Rust keeps it
+ * (crates/cli/src/panel.rs), every chat's read on connect so a chat shows its own from the first frame; this shows each
+ * change at once and takes Rust's answer when it's newer, as the tabs do [D30, D71]. A change the link took is sent
+ * again on reconnect: each is safe twice.
  */
 
 export type PanelView = "files" | "device";
-type Memory = { open: boolean; width: number | null; view: PanelView };
-type Change = { args: string[]; change: (now: Memory) => Memory; out?: boolean };
+type Chat = { open: boolean; view: PanelView };
+type Memory = Chat & { width: number | null };
+// `owner` "" for the width, the whole app's.
+type Change = { owner: string; args: string[]; change: (now: Memory) => Memory; out?: boolean };
 
-let rev = -1;
-let rust: Memory = { open: false, width: null, view: "files" };
-let memory = rust;
+const CLOSED: Chat = { open: false, view: "files" };
+const rust = new Map<string, { rev: number; chat: Chat }>();
+let width = { rev: -1, px: null as number | null };
 let pending: Change[] = [];
+let shown = new Map<string, Memory>();
 const listeners = new Set<() => void>();
 
+function memoryOf(key: string): Memory {
+  let now = shown.get(key);
+  if (!now) {
+    const base = { ...(rust.get(key)?.chat ?? CLOSED), width: width.px };
+    now = pending.reduce((was, each) => (each.owner === key || each.owner === "" ? each.change(was) : was), base);
+    shown.set(key, now);
+  }
+  return now;
+}
+
 function draw() {
-  memory = pending.reduce((now, each) => each.change(now), rust);
+  shown = new Map();
   for (const listener of listeners) listener();
 }
 
-/** Rust's word, only when newer than the last. */
-function land(reply: Record<string, any>) {
-  if (reply.rev > rev) {
-    rust = { open: reply.open, width: reply.width ?? null, view: reply.view ?? "files" };
-    rev = reply.rev;
-  }
-  draw();
+/** Rust's word on one chat, or the width, only when newer than the last. */
+function take(owner: string, reply: Record<string, any>) {
+  if (typeof reply.rev === "number" && reply.rev > (rust.get(owner)?.rev ?? -1)) rust.set(owner, { rev: reply.rev, chat: { open: Boolean(reply.open), view: reply.view === "device" ? "device" : "files" } });
+  if (typeof reply.wrev === "number" && reply.wrev > width.rev) width = { rev: reply.wrev, px: reply.width ?? null };
 }
 
 function pump() {
@@ -40,17 +54,15 @@ function pump() {
     if (pending[0] !== change) return;
     if (reply.error === "disconnected") return void (change.out = false);
     pending.shift();
-    if (reply.ok) land(reply);
-    else {
-      draw();
-      showToast(String(reply.error), { tone: "error" });
-    }
+    if (reply.ok) take(change.owner, reply);
+    else showToast(String(reply.error), { tone: "error" });
+    draw();
     pump();
   });
 }
 
-function act(args: string[], change: (now: Memory) => Memory) {
-  pending.push({ args, change });
+function act(owner: string, args: string[], change: (now: Memory) => Memory) {
+  pending.push({ owner, args, change });
   draw();
   pump();
 }
@@ -60,29 +72,44 @@ function subscribe(listener: () => void) {
   return () => listeners.delete(listener);
 }
 
-export function usePanelMemory(): Memory {
-  return useSyncExternalStore(subscribe, () => memory);
+/** `owner`'s panel: a session's, or Home's draft's. */
+export function usePanelMemory(owner: string): Memory {
+  return useSyncExternalStore(subscribe, () => memoryOf(own(owner)));
 }
 
-/** Reads it on every connect, and sends again what the link took. */
+/** Reads every chat's on every connect, and sends again what the link took. */
 export function usePanelFromRust(): void {
   const { daemon } = useDaemon();
   useEffect(() => {
     if (!daemon) return;
-    ask({ op: "run", args: ["panel"] }, (reply) => reply.ok && land(reply));
+    ask({ op: "run", args: ["panel"] }, (reply) => {
+      if (!reply.ok) return;
+      take("", reply);
+      for (const [owner, chat] of Object.entries(reply.owners ?? {})) take(owner, chat as Record<string, any>);
+      draw();
+    });
     pump();
   }, [daemon]);
 }
 
-export function setPanelOpen(open: boolean) {
-  act(["open", open ? "on" : "off"], (now) => ({ ...now, open }));
+export function setPanelOpen(owner: string, open: boolean) {
+  const key = own(owner);
+  act(key, [key, "open", open ? "on" : "off"], (now) => ({ ...now, open }));
 }
 
 export function setPanelWidth(width: number) {
-  act(["width", String(width)], (now) => ({ ...now, width }));
+  act("", ["width", String(width)], (now) => ({ ...now, width }));
 }
 
-/** Shows the panel on this view. */
-export function setPanelView(view: PanelView) {
-  act(["view", view], (now) => ({ ...now, view, open: true }));
+/** Shows `owner`'s panel on this view. */
+export function setPanelView(owner: string, view: PanelView) {
+  const key = own(owner);
+  act(key, [key, "view", view], (now) => ({ ...now, view, open: true }));
+}
+
+/** A session made from Home opens as its draft was (`start --carry-tabs`), from its first frame. */
+export function carryPanel(from: string, to: string) {
+  const chat = memoryOf(from);
+  if (chat.open && !rust.has(to)) rust.set(to, { rev: 0, chat: { open: true, view: chat.view } });
+  draw();
 }

@@ -196,7 +196,8 @@ fn keep(
 pub(super) enum Spot<'a> {
     /// A main-area tab in this chat.
     Tab(&'a str),
-    Panel,
+    /// The Devices panel, opened in this chat.
+    Panel(&'a str),
     /// At this corner; None keeps the one it has, else the app's own default.
     Pip(Option<&'a str>),
     Window,
@@ -256,7 +257,7 @@ pub(super) fn place(
     let d = device.to_string();
     let mut at = String::new();
     let name = match spot {
-        Spot::Panel => {
+        Spot::Panel(_) => {
             views.tabs.push(d.clone());
             views.active = Some(d);
             "panel"
@@ -299,7 +300,11 @@ pub(super) fn place(
     if matches!(name, "tab" | "pip") {
         views.expanded = false;
     }
-    let show = (!name.is_empty()).then(|| json!({"device": device, "in": name}));
+    let chat = match spot {
+        Spot::Tab(chat) | Spot::Panel(chat) => chat,
+        _ => "",
+    };
+    let show = (!name.is_empty()).then(|| json!({"device": device, "in": name, "chat": chat}));
     let kept = keep(data, all, project, views, rev, show);
     if kept["ok"] != true {
         return Err(kept["error"]

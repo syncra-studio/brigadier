@@ -21,6 +21,7 @@ import type { WorkIn } from "./pills";
 import { sendFailed } from "../thread/follow";
 import { placeOnOpen } from "../thread/place";
 import { carryMains } from "../device/views";
+import { carryPanel } from "../panel/memory";
 import { takeWarm } from "./warm";
 
 /*
@@ -338,7 +339,10 @@ export function start(project: string | null, place: Place, model: ModelChoice, 
   holdRuns(id);
   window.location.hash = place.review ? prPageHash(place.review) : `#thread/${encodeURIComponent(id)}`;
   carryHome(id, () => runStart(entry));
-  if (!place.review) carryMains(key, id);
+  if (!place.review) {
+    carryMains(key, id);
+    carryPanel(key, id);
+  }
 }
 
 export const reviewTitle = (ref: string) => `Reviewing ${prName(ref)}`;

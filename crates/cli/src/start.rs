@@ -224,6 +224,9 @@ fn ready(data: &Path, args: &[String], warmed: bool) -> io::Result<Result<(Spec,
     // The tabs are extras: a failure here never stops the session from starting.
     if fresh && has(args, "--carry-tabs") {
         let _ = tabs::carry(data, id);
+        if let Some(home) = flag(args, "--home") {
+            crate::panel::carry(data, home, id);
+        }
     }
     if let Some(dir) = &scratch {
         fs::create_dir_all(dir)?;

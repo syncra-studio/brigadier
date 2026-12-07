@@ -37,29 +37,21 @@ let shows = "";
 // `home`: the main window whatever its page (it opens the project's device windows), `visible`: not minimized or hidden.
 const asked = () => ({ op: "sim_views", project, ...(main && { main: shows !== "", shows, home: true, visible: document.visibilityState === "visible" }) });
 const listeners = new Set<() => void>();
-// Projects an agent's `sim show --in panel` named while the main window showed another: Rust kept the placement, and the panel
-// comes forward once the main window shows that project (its layout read in `setViewsProject`), if one is still in its panel.
-const reveals = new Map<string, Set<string>>();
 // Each device's count of agents' `sim show`s heard: a card reads its device afresh on each, as it may have booted or shut
 // down since its last read, and a re-show changes no layout for it to notice.
 const shownTimes = new Map<string, number>();
 
 /** Rust's layout, if newer; `again` takes it at this page's rev too, over a change of this page's Rust didn't keep. */
 function land(reply: Record<string, any>, opensPanel = false, again = false) {
-  if (typeof reply.project === "string" && reply.project !== project) {
-    if (opensPanel && reply.show?.in === "panel") reveals.set(reply.project, (reveals.get(reply.project) ?? new Set()).add(String(reply.show.device)));
-    return;
-  }
+  // An agent's `sim show --in panel`: its chat's Devices panel in front of Files, there now or when it shows (Rust kept it too).
+  if (opensPanel && reply.show?.in === "panel" && reply.show.chat) setPanelView(reply.show.chat, "device");
+  if (typeof reply.project === "string" && reply.project !== project) return;
   if (typeof reply.rev !== "number" || reply.rev < rev || (reply.rev === rev && !again)) return;
   rev = reply.rev;
-  const named = reveals.get(project);
-  reveals.delete(project);
-  const deferred = [...(named ?? [])].some((device) => (reply.tabs ?? []).includes(device));
   if (typeof reply.show?.device === "string") shownTimes.set(reply.show.device, (shownTimes.get(reply.show.device) ?? 0) + 1);
   // Back to Brigadier from a device's window: the main window shows it in its panel (the window's own call can't).
   const back = opensPanel && reply.active && views.windows.some((each) => each.device === reply.active) && !(reply.windows ?? []).some((each: DeviceWindow) => each.device === reply.active);
-  // An agent's `sim show --in panel`: the Devices panel in front of Files.
-  if (back || deferred || (opensPanel && reply.show?.in === "panel")) setPanelView("device");
+  if (back && shows) setPanelView(shows, "device");
   // Its `--in window`: that window brought forward, minimized or behind; a new one opens in front anyway.
   if (opensPanel && reply.show?.in === "window" && typeof reply.show.device === "string") window.brigadier?.focusDeviceWindow(reply.show.device);
   // Its move of the panel's last device elsewhere leaves the chat the whole width, as the page's own move does.
@@ -178,11 +170,11 @@ export function toPanel(device: string) {
     const rest = without(now, device);
     return { ...rest, tabs: [...rest.tabs, device], active: device };
   });
-  setPanelView("device");
+  if (shows) setPanelView(shows, "device");
 }
 
 // The panel's last device leaving it leaves the chat the whole width (look 5).
-const leavePanel = (device: string) => views.tabs.length === 1 && views.tabs[0] === device && setPanelOpen(false);
+const leavePanel = (device: string) => shows && views.tabs.length === 1 && views.tabs[0] === device && setPanelOpen(shows, false);
 
 /** Into a main-area tab of the session the main window shows (D77). */
 export function toMain(device: string) {
