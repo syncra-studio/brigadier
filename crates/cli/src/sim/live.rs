@@ -29,7 +29,8 @@ struct Watch {
     side: Option<u32>,
     /// The screen's own size, as the helper said: frames sized to the views are smaller.
     full: Value,
-    /// Body buttons this view holds down, by name, each as its release: sent if the view goes first.
+    /// Body buttons and two fingers this view holds down, by name, each as its release: sent if the
+    /// view goes first.
     held: HashMap<String, Value>,
 }
 
@@ -345,6 +346,17 @@ pub fn input(conn: u64, req: &Value) -> Value {
     } else if let Some(t) = req.get("touches") {
         call["op"] = "touches".into();
         call["points"] = t.clone();
+        // Down, both fingers' lift is kept as a body button's release is, till they lift.
+        let mut up = call.clone();
+        for p in up["points"].as_array_mut().into_iter().flatten() {
+            p["down"] = false.into();
+        }
+        if let Some(w) = lock(&WATCHES).get_or_insert_default().get_mut(id) {
+            match two {
+                true => w.held.insert("two fingers".into(), up),
+                false => w.held.remove("two fingers"),
+            };
+        }
     } else if req["keyframe"] == true {
         // A decoder that missed the stream's first key frame, or lost its place, asks for another.
         // A PNG stream's last frame is whole: this view alone gets it again.
