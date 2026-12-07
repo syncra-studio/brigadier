@@ -18,12 +18,12 @@ hkdf = "=0.13.0"
 hpke = { version = "=0.15.2", default-features = false, features = ["x25519", "chacha", "getrandom", "alloc"] }
 p256 = { version = "=0.14.0", default-features = false, features = ["ecdsa", "std"] }
 qrcode = { version = "=0.15.0", default-features = false, features = ["svg"] }
-sha2 = "=0.11.1"
+sha2 = "=0.11.3"
 snow = { version = "=0.10.0", default-features = false, features = ["use-chacha20poly1305", "use-sha2", "use-curve25519", "use-getrandom"] }
 serde_json.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
-zbus = { version = "=6.5.0", default-features = false, features = ["default-rt"] }
+zbus = { version = "=6.6.0", default-features = false, features = ["default-rt"] }
 zruntime = "=0.2.4"
 
 [target.'cfg(windows)'.dependencies]

@@ -5,10 +5,20 @@ updates:
     directory: /
     schedule: { interval: weekly }
     groups: { cargo: { update-types: [minor, patch] } }
+    ignore:
+      # 0.23.48 deprecates the ring provider the gateway uses, so it fails -D warnings; held until it moves off ring.
+      - { dependency-name: rustls, versions: [">= 0.23.47"] }
+      # 0.101 breaks the Windows build and adds a second copy beside tokio's, mio's, zbus's and sysinfo's.
+      - { dependency-name: windows, versions: [">= 0.101"] }
+      - { dependency-name: windows-sys, versions: [">= 0.101"] }
   - package-ecosystem: npm
     directory: /
     schedule: { interval: weekly }
     groups: { npm: { update-types: [minor, patch] } }
+    ignore:
+      # 0.54's Markdown reading drops bold from some saved notes (`**©︎**2024`) on their next save.
+      - { dependency-name: "lexical", versions: [">= 0.54"] }
+      - { dependency-name: "@lexical/*", versions: [">= 0.54"] }
   - package-ecosystem: github-actions
     directory: /
     schedule: { interval: weekly }
