@@ -232,6 +232,9 @@ fn verb(
     if !here() {
         return Err("Stopped.".into());
     }
+    if !acts(w.verb) {
+        holder::read(me, &d.udid);
+    }
     if w.verb == "boot" || d.booted {
         owners::claim(data, &project, &d.udid)?;
     }

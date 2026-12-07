@@ -47,11 +47,26 @@ pub(super) fn put_down(me: &str, udid: &str) {
         held.retain(|d, s| !(d == udid && s == me));
     }
     super::live::held(udid);
+    unread(vec![udid.into()]);
+}
+
+/// By session, the devices it read without holding them (a snapshot alone): their readers go too.
+static READ: Mutex<Option<HashMap<String, Vec<String>>>> = Mutex::new(None);
+
+pub(super) fn read(me: &str, udid: &str) {
+    let mut all = lock(&READ);
+    let mine = all.get_or_insert_default().entry(me.into()).or_default();
+    if !mine.iter().any(|u| u == udid) {
+        mine.push(udid.into());
+    }
 }
 
 /// `me` lets go of every device it holds.
 pub(super) fn release(me: &str) {
-    let gone: Vec<String> = match lock(&HELD).as_mut() {
+    let read = (lock(&READ).as_mut())
+        .and_then(|r| r.remove(me))
+        .unwrap_or_default();
+    let mut gone: Vec<String> = match lock(&HELD).as_mut() {
         Some(held) => {
             let gone = held
                 .iter()
@@ -64,4 +79,28 @@ pub(super) fn release(me: &str) {
         None => vec![],
     };
     gone.iter().for_each(|udid| super::live::held(udid));
+    gone.extend(read.into_iter().filter(|u| holder(u).is_none()));
+    unread(gone);
+}
+
+/// The hold on these devices ended: an emulator's screen reader goes, and its UiAutomation with it,
+/// so the owner's own instrumented tests and `uiautomator` can have it. Not if another session took
+/// the device meanwhile.
+fn unread(udids: Vec<String>) {
+    if udids.is_empty() {
+        return;
+    }
+    std::thread::spawn(move || {
+        let all = super::verbs::devices().unwrap_or_default();
+        for d in all.iter().filter(|d| udids.contains(&d.udid)) {
+            let Some(serial) = d.serial.as_deref().filter(|_| d.android()) else {
+                continue;
+            };
+            let one = super::reader::one_at_a_time(serial);
+            let _one = lock(&one);
+            if holder(&d.udid).is_none() {
+                super::reader::stop(serial);
+            }
+        }
+    });
 }
