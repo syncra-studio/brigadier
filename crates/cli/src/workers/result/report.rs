@@ -418,7 +418,13 @@ fn compact(wid: &str, head: &str, merge: &str, commits: usize, last: Option<Stri
         None => String::new(),
     };
     let tail = format!("`brigadier read {wid}` for more.");
-    let mut text = format!("{head}{merge}");
+    // The head carries the Checks lines: half the budget at most, so the message keeps the rest.
+    let mut end = head.len().min(DIRECT / 2);
+    while !head.is_char_boundary(end) {
+        end -= 1;
+    }
+    let cut = if end < head.len() { "…\n" } else { "" };
+    let mut text = format!("{}{cut}{merge}", &head[..end]);
     if let Some(last) = last.map(|l| l.trim().to_string()).filter(|l| !l.is_empty()) {
         let lead = "Its last message:\n";
         let room = DIRECT.saturating_sub(text.len() + lead.len() + tail.len() + 6);

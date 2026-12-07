@@ -21,7 +21,9 @@ pub fn shell_step(command: &str) -> (&'static str, String) {
     }
     // A test or build anywhere in it runs, even after an edit (`sed -i … && cargo test`): its
     // result's Checks line reads run steps only.
-    if crate::fold::runs::tests_or_builds(&command) {
+    if crate::fold::runs::tests_or_builds(&command)
+        && !command.split_whitespace().any(|w| w == "--help")
+    {
         return ("run", command);
     }
     // The first program that runs or edits says what the line does; else the first that reads, searches or lists.

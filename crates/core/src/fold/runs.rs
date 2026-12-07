@@ -29,9 +29,10 @@ impl Run {
             .find(|p| tests_or_builds(p))
             .unwrap_or(whole);
         let cmd: String = part.chars().take(200).collect();
-        // Its exit is the whole command's: `cargo test || true` exits 0 on a failing test. Alone in
-        // `brigadier check`, the exit is the test's own.
-        let checked = crate::adapters::runs_check(whole) && !whole.contains(['|', ';', '\n']);
+        // Its exit is the whole command's: `cargo test || true` exits 0 on a failing test. A
+        // `brigadier check` alone, past a leading `cd … &&`, exits as its test did.
+        let alone = crate::adapters::unwrap_shell(whole);
+        let checked = crate::adapters::runs_check(&alone) && !alone.contains(['|', ';', '\n', '&']);
         let of = if checked {
             " through `brigadier check`, which"
         } else if part.len() < whole.len() {
