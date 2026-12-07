@@ -58,22 +58,32 @@ pub(super) fn list(data: &Path, fresh: impl Fn(&dyn Adapter) -> bool + Sync) -> 
                                 .then(|| (c["email"].as_str().unwrap_or("").to_lowercase(), c["org"].clone()))
                         };
                         let own = who(&rows[0]);
+                        let mut login = String::new();
                         if let Some(at) = own.and_then(|own| {
                             (1..rows.len()).find(|&i| who(&rows[i]).as_ref() == Some(&own))
                         }) {
                             rows[at]["own_login"] = true.into();
                             let in_use = picked.is_empty() || rows.iter().all(|r| r["id"] != picked);
                             rows.remove(0);
+                            login = rows[at - 1]["id"].as_str().unwrap_or("").to_string();
                             if in_use {
-                                picked = rows[at - 1]["id"].as_str().unwrap_or("").to_string();
+                                picked.clone_from(&login);
                             }
                         }
                         let in_use = rows.iter().any(|r| r["id"] == picked.as_str() && (usable(&r["check"]) || r["external"] == true));
+                        // Where new work starts now, by the start's own rule from the same base: the
+                        // pick, else the login, while it has room [D182].
+                        let base = if in_use { v["use"][a.name()].as_str().unwrap_or("") } else { "" };
+                        let mut now = crate::routing::starts_on(data, a, "", base, "", false);
+                        // The login's, on the one row it shares with an added account.
+                        if now.is_empty() {
+                            now = login;
+                        }
                         // What the last settle said, for a screen that didn't close it (the phone).
                         let note = &v["notes"][a.name()];
                         let fresh = note["at"].as_u64().unwrap_or(0) + 10 * 60 * 1000 > brigadier_frames::log::now_ms();
                         json!({"vendor": acc.vendor, "list": rows, "note": if fresh { note["text"].clone() } else { Value::Null },
-                            "use": if in_use { picked.as_str() } else { "" }})
+                            "use": if in_use { picked.as_str() } else { "" }, "now": now})
                     });
                     json!({"name": a.name(), "label": a.label(), "installed": a.exe().is_some(), "accounts": rows})
                 })

@@ -4,7 +4,7 @@
 import { askText } from "../ask";
 import { useState } from "react";
 import { Pressable } from "react-native";
-import { type Account, type Agent, maskEmails, OWN_LOGIN, planName, PROFILE_UNAVAILABLE, resetsWords, type SwitchAgent, SWITCH_ASKS } from "../../../app/shared/accounts";
+import { type Account, type Agent, maskEmails, nowOn, OWN_LOGIN, PICK_FULL, planName, PROFILE_UNAVAILABLE, resetsWords, type SwitchAgent, SWITCH_ASKS } from "../../../app/shared/accounts";
 import { DotsHorizontal } from "../../../app/ui/src/icons";
 import { DialogButton } from "../Button";
 import { color } from "../theme";
@@ -63,14 +63,15 @@ export function Accounts({ agent, mine, changes, onChanged, onSignIn }: { agent:
       <Section title="Accounts" aside={kept ? "Usage refreshes every few minutes" : undefined}>
         {kept?.note ? <Row label={kept.note} /> : null}
         {rows.map((account) => {
-          const inUse = account.id === (kept?.use ?? "");
+          const inUse = account.id === (nowOn(mine) ?? "");
+          const full = !inUse && account.id === (kept?.use ?? "") && account.check.signed_in === true;
           const limited = account.limited_until !== null && now < account.limited_until;
           const limits = account.check.signed_in === true ? (account.check.usage ?? []) : [];
           return (
             <Row
               key={account.id || account.name}
               label={titleOf(account)}
-              line={[lineOf(account, name), inUse && (!account.external || account.check.signed_in === true && account.check.kept_apart !== false) ? "In use" : null, limited ? "Hit its limit" : null].filter(Boolean).join(" · ")}
+              line={[lineOf(account, name), inUse && (!account.external || account.check.signed_in === true && account.check.kept_apart !== false) ? "In use" : null, full ? `${PICK_FULL.badge}, full` : null, limited ? "Hit its limit" : null].filter(Boolean).join(" · ")}
               error={failed[account.id]}
               below={
                 <>

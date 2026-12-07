@@ -20,7 +20,7 @@ import { AgentPage } from "./agent-page";
 import { type Account, type SwitchAgent, accountChats, loadAccounts, removeAccount, setAgents, useAccounts } from "./api";
 import { AgentMark, CheckAgainButton, OVERVIEW_ROWS, PlanChip, ROW_TITLE, SetupLine, standing, useFailed } from "./parts";
 import { UsageMeter, tightest } from "./usage";
-import { AT_LIMIT, SWITCH_ASKS, accountName } from "../../../shared/accounts";
+import { AT_LIMIT, SWITCH_ASKS, accountName, inUseOf } from "../../../shared/accounts";
 
 /** The page's rows, for Settings search: only those drawn on it, not on an agent's own page. */
 export const PROVIDERS_ROWS = {
@@ -267,7 +267,7 @@ function AgentRow({
 }) {
   const { tone, line } = standing(agent, accounts);
   const on = agent.enabled !== false;
-  const inUse = accounts?.accounts?.list.find((each) => each.id === accounts.accounts?.use);
+  const inUse = inUseOf(accounts);
   const busiest = inUse?.check.signed_in ? tightest(inUse.check.usage ?? []) : null;
   const open = (event: MouseEvent) => {
     // The row's switch toggles the agent; it doesn't open its page.

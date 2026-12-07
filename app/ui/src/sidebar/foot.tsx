@@ -18,14 +18,13 @@ import { BarChart, ChevronRight, Lightbulb, Settings, ThumbMixed } from "../icon
 import { openFeedback } from "../feedback/dialog";
 import { keysOf } from "../shortcuts";
 import { UpdatesRow } from "./updates";
-import { type Limit, type SwitchAgent, useAccounts } from "../accounts/api";
+import { useAccounts } from "../accounts/api";
 import { agentHref } from "../accounts/providers";
-import { Share, countdown, tightest } from "../accounts/usage";
-import { readAgo } from "../../../shared/accounts";
+import { Share, countdown } from "../accounts/usage";
+import { readAgo, usageEntries } from "../../../shared/accounts";
 import { Button } from "../components/button";
 import { ProviderMark } from "../components/composer/model-picker";
-import { stateOf } from "../onboarding/agents";
-import { type Agent, errorText, useAgents } from "../onboarding/api";
+import { errorText, useAgents } from "../onboarding/api";
 
 // Whether the foot lies as the expanded sidebar's row, or stands in the strip [D226].
 const FootRow = createContext(false);
@@ -122,25 +121,8 @@ function KeepAwakeMenu() {
   );
 }
 
-/** One agent in Usage: its account in use's tightest limit, or none while it needs signing in. */
-type UsageEntry = { name: string; label: string; mark: string | null; limit: Limit | null };
-
-/** The agents on and set up that report usage or need signing in: those needing the user first, then the most used. */
-function usageEntries(accounts: readonly SwitchAgent[], agents: readonly Agent[]): UsageEntry[] {
-  const entries = accounts.flatMap((each): UsageEntry[] => {
-    const agent = agents.find((card) => card.name === each.name);
-    if (!each.installed || agent?.enabled === false) return [];
-    const base = { name: each.name, label: each.label, mark: agent?.mark ?? null };
-    const inUse = each.accounts?.list.find((account) => account.id === each.accounts?.use);
-    if (inUse?.check.signed_in === false || stateOf(agent) === "signIn") return [{ ...base, limit: null }];
-    const limit = inUse?.check.signed_in ? tightest(inUse.check.usage ?? []) : null;
-    return limit ? [{ ...base, limit }] : [];
-  });
-  return entries.toSorted((a, b) => (b.limit?.used ?? Infinity) - (a.limit?.used ?? Infinity));
-}
-
 /**
- * Usage, the old app's [D41]: one row per agent, the tightest limit of its account in use (the one new work starts on), most
+ * Usage, the old app's [D41]: one row per agent, the tightest limit of its account in use (the one new work starts on now), most
  * used first; its icon tinted with a dot from 80% used. The accounts Settings › Providers reads, read again as it opens. A
  * row opens its agent's page; one that needs signing in says so with Sign in.
  */

@@ -6,7 +6,7 @@ import { pick } from "../ask";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { Alert, StyleSheet, Text, View } from "react-native";
 import { Switch } from "../kit";
-import { type Agent, countdown, type Limit, stateOf, type SwitchAgent, tightest } from "../../../app/shared/accounts";
+import { countdown, type UsageEntry as Entry, usageEntries } from "../../../app/shared/accounts";
 import { KEEP_AWAKE, type Settings } from "../../../app/shared/settings";
 import { BarChart, Lightbulb } from "../../../app/ui/src/icons";
 import { signed } from "../act/act";
@@ -18,21 +18,6 @@ import { color } from "../theme";
 import { Chip, ROW_TEXT } from "./Computer";
 import { computers } from "./mac";
 import { keepSettings, readOrder, settings as saved } from "../settings/state";
-
-type Entry = { label: string; limit: Limit | null };
-
-// shortcut: the desktop's usageEntries (sidebar/foot.tsx) copied, not shared; move it to app/shared/accounts.ts when foot.tsx is next touched on main.
-function usageEntries(accounts: readonly SwitchAgent[], agents: readonly Agent[]): Entry[] {
-  const entries = accounts.flatMap((each): Entry[] => {
-    const agent = agents.find((card) => card.name === each.name);
-    if (!each.installed || agent?.enabled === false) return [];
-    const inUse = each.accounts?.list.find((account) => account.id === each.accounts?.use);
-    if (inUse?.check.signed_in === false || stateOf(agent) === "signIn") return [{ label: each.label, limit: null }];
-    const limit = inUse?.check.signed_in ? tightest(inUse.check.usage ?? []) : null;
-    return limit ? [{ label: each.label, limit }] : [];
-  });
-  return entries.sort((a, b) => (b.limit?.used ?? Infinity) - (a.limit?.used ?? Infinity));
-}
 
 // Each computer's accounts stamp Usage and Settings were last read at: tapping through the computers shows the kept ones at once.
 const read = new Map<string, number>();

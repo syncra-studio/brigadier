@@ -87,8 +87,39 @@ pub(crate) fn picked(data: &Path, spec: Spec) -> (Spec, Option<Value>) {
     let home = adapters::home_path("").display().to_string();
     let added = !id.is_empty() && accounts_of(&v, &spec.backend).iter().any(|(x, _)| x == id);
     let c = (added.then(|| agent(&spec.backend).ok()).flatten()).map(|a| check(a, data, id, &home));
-    let starts_on = c.as_ref().filter(|c| usable(c)).map(|_| id.to_string());
+    // Full, it starts where routing puts work: the one every screen names as in use [D182].
+    let base = c.as_ref().filter(|c| usable(c)).map_or("", |_| id);
+    let model = spec.model.as_deref().unwrap_or("");
+    let now = agent(&spec.backend).map_or(base.into(), |a| {
+        crate::routing::starts_on(data, a, model, base, &home, true)
+    });
+    let starts_on = Some(now).filter(|x| !x.is_empty());
     (Spec { starts_on, ..spec }, c)
+}
+
+/// Why a new `what` on `spec` from `picked` isn't on its Use pick, or the login it fell back to:
+/// that one is full [D182]. "Work (Claude Code) is full until 15:10, so this chat started on …".
+pub(crate) fn moved(data: &Path, spec: &Spec, c: Option<&Value>, what: &str) -> Option<String> {
+    let (v, a) = (load(data), agent(&spec.backend).ok()?);
+    let base = c
+        .filter(|c| usable(c))
+        .map_or("", |_| v["use"][a.name()].as_str().unwrap_or(""));
+    let now = spec.starts_on.as_deref().unwrap_or("");
+    if now == base {
+        return None;
+    }
+    let model = spec.model.as_deref().unwrap_or("");
+    let until = match crate::routing::room(data, &v, a.name(), base, model, 0) {
+        Err(Some(at)) => format!(" until {}", crate::workers::row::clock(at)),
+        _ => String::new(),
+    };
+    let (from, to) = (
+        switching::label(data, &v, a, base),
+        switching::label(data, &v, a, now),
+    );
+    // Half hidden, as every app shows an email [D135].
+    let note = format!("{from} is full{until}, so this {what} started on {to}.");
+    Some(crate::out::mask_emails(&note))
 }
 
 /// What a new session on `spec`, a "chat" or a "worker", says when the account picked with Use,
@@ -102,8 +133,9 @@ pub(crate) fn fell_back(
 ) -> Result<Option<String>, String> {
     let v = load(data);
     let id = v["use"][&spec.backend].as_str().unwrap_or("");
+    // A usable pick it left, full, is no fallback: `moved` says why.
     let a = match agent(&spec.backend) {
-        Ok(a) if spec.starts_on.is_none() => a,
+        Ok(a) if spec.starts_on.is_none() && !c.is_some_and(usable) => a,
         _ => return Ok(None),
     };
     if id.is_empty() {
