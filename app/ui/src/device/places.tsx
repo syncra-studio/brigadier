@@ -17,6 +17,7 @@ import { SLIDE } from "../shell/tab-group";
 import { DEVICE_WORDS as W, type Listed, type Platform } from "../../../shared/device";
 import { askClose, CloseDeviceDialog } from "./close";
 import { bootOnShow, DeviceView } from "./live";
+import { PipWidth } from "./zoom";
 import { BootingRow, MAC, KEEP, MenusShown, SURFACE, Unbooted } from "./menus";
 import { useAddDevice } from "./add";
 import {
@@ -410,7 +411,9 @@ function FloatingDevice({ active, device, corner, width, at, offset, aside, area
       {HANDLES.map((handle) => (
         <div key={handle.className} aria-hidden onPointerDown={(event) => start(event, handle)} className={cx("absolute", handle.className)} />
       ))}
-      <DeviceView id={device} place="pip" active={active} />
+      <PipWidth value={moving?.w ?? width}>
+        <DeviceView id={device} place="pip" active={active} />
+      </PipWidth>
     </div>
   );
 }
