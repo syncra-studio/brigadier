@@ -218,8 +218,9 @@ final class HID {
   /// Two fingers along `a` and `b` (screen points) over `ms`: one digitizer event carries both, as idb's
   /// DTUHIDModels.swift and SimulatorDigitizerHIDTransport.swift send them.
   /// The owner's input, marked on the stdin thread as it's read (main.swift), stops this at its next step: both
-  /// fingers lift there, and the owner's input waiting on the device's queue goes next.
-  func fingers(_ a: [[Double]], _ b: [[Double]], ms: Double, shown: [Double]?, udid: String, screen: (width: Double, height: Double, scale: Double)) throws {
+  /// fingers lift there, and the owner's input waiting on the device's queue goes next. `since` is the owner's count
+  /// as this gesture was read, so input that came while it waited on the queue stops it before its first contact.
+  func fingers(_ a: [[Double]], _ b: [[Double]], ms: Double, since: Int, shown: [Double]?, udid: String, screen: (width: Double, height: Double, scale: Double)) throws {
     let n = min(a.count, b.count)
     guard n >= 2 else { throw Failure(words: "Not sent: each finger needs a path.") }
     let at = { (p: [Double]) in HID.ratio(p, shown: shown, udid: udid, screen: screen) }
@@ -227,11 +228,10 @@ final class HID {
       try self.send("IndigoDigitizerEvent", ["pointOne": at(a[i]), "pointTwo": at(b[i]), "eventType": type, "edge": UInt64(0), "target": UInt64(0)])
     }
     let gap = max(ms, 16) / 1000 / Double(n - 1)
-    _ = Owner.pressed(udid)
     for i in 0..<n {
       if i > 0 { Thread.sleep(forTimeInterval: gap) }
-      if i > 0, Owner.pressed(udid) {
-        try event(i - 1, 2)
+      if Owner.count(udid) != since {
+        if i > 0 { try event(i - 1, 2) }
         flush()
         throw Failure(words: "Stopped: the owner took this device over. Wait for them to press Continue, then snapshot again.")
       }
@@ -240,20 +240,19 @@ final class HID {
     flush()
   }
 
-  /// Devices the owner pressed, keyed, pressed or held a button on since a gesture began.
+  /// How many of the owner's inputs each device has had: a gesture that read one count stops once it changes.
   enum Owner {
-    private static var marked = Set<String>()
+    private static var counts = [String: Int]()
     private static let lock = NSLock()
     static func mark(_ udid: String) {
       lock.lock()
-      marked.insert(udid)
+      counts[udid, default: 0] += 1
       lock.unlock()
     }
-    /// Whether the owner pressed since this was last asked; asking clears it.
-    static func pressed(_ udid: String) -> Bool {
+    static func count(_ udid: String) -> Int {
       lock.lock()
       defer { lock.unlock() }
-      return marked.remove(udid) != nil
+      return counts[udid, default: 0]
     }
   }
 

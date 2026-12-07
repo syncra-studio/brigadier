@@ -104,7 +104,7 @@ func handle(_ req: [String: Any]) throws -> [String: Any] {
       throw Failure(words: "Not sent: two paths, one a finger.")
     }
     let udid = (device.value(forKey: "UDID") as? NSUUID)?.uuidString ?? ""
-    try HID.connection(device).fingers(paths[0], paths[1], ms: req["ms"] as? Double ?? 400, shown: req["screen"] as? [Double], udid: udid,
+    try HID.connection(device).fingers(paths[0], paths[1], ms: req["ms"] as? Double ?? 400, since: req["since"] as? Int ?? 0, shown: req["screen"] as? [Double], udid: udid,
       screen: Sim.screen(device))
     return [:]
   case "touches":
@@ -215,7 +215,7 @@ func picture(_ device: NSObject) throws -> String {
 Thread.detachNewThread {
   while let line = readLine() {
     guard let data = line.data(using: .utf8),
-      let req = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any], let id = req["id"]
+      var req = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any], let id = req["id"]
     else { continue }
     let op = req["op"] as? String ?? ""
     if op == "settle" {
@@ -226,6 +226,8 @@ Thread.detachNewThread {
     if req["owner"] as? Bool == true {
       HID.Owner.mark(req["udid"] as? String ?? "")
     }
+    // An agent's gesture takes the owner's count as it arrives, not as it starts after the queue ahead of it.
+    if op == "fingers" { req["since"] = HID.Owner.count(req["udid"] as? String ?? "") }
     let key = (op == "elements" ? "ax." : "") + (req["udid"] as? String ?? "")
     (op == "quiet" ? DispatchQueue.global(qos: .userInteractive) : queue(key)).async {
       do {
