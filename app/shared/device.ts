@@ -230,7 +230,7 @@ export const DEVICE_WORDS = {
     { name: "Dark", sensor: "light", value: "0" },
     { name: "Bright", sensor: "light", value: "10000" },
   ],
-  trimMemory: "Trim memory (the open app)",
+  trimMemory: "Trim memory (the app in front)",
   trims: [
     { name: "Running low", level: "running-low" },
     { name: "Running critical", level: "running-critical" },

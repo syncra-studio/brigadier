@@ -68,13 +68,18 @@ pub(super) fn gesture(
         }
     };
     // Both fingers stay centred on the point: the pair shrinks to fit the screen about it, as a
-    // clipped finger would move the centre. A pinch's fingers keep to the row, a twist's circle.
-    let row = at.0.min(sw - 1.0 - at.0);
-    let room = match w.verb {
-        "pinch" => row,
-        _ => row.min(at.1).min(sh - 1.0 - at.1),
-    };
-    let k = (room / r0.max(r1)).min(1.0);
+    // clipped finger would move the centre. The fingers' reach each way over the arc asked for.
+    let steps = 16;
+    let (mut dx, mut dy) = (0.0f64, 0.0f64);
+    for i in 0..=steps {
+        let t = i as f64 / steps as f64;
+        let (rad, ang) = (r0 + (r1 - r0) * t, a0 + (a1 - a0) * t);
+        (dx, dy) = (dx.max(rad * ang.cos().abs()), dy.max(rad * ang.sin().abs()));
+    }
+    let fit = |room: f64, reach: f64| if reach > 0.0 { room / reach } else { f64::MAX };
+    let k = fit(at.0.min(sw - 1.0 - at.0), dx)
+        .min(fit(at.1.min(sh - 1.0 - at.1), dy))
+        .min(1.0);
     let on = (0.0..sw).contains(&at.0) && (0.0..sh).contains(&at.1);
     if !on || k * r0.max(r1) < 2.0 * least {
         return Err(format!(
@@ -89,7 +94,6 @@ pub(super) fn gesture(
             "Not sent: {what} moves neither finger; give a scale other than 1 or an angle other than 0."
         ));
     }
-    let steps = 16;
     let path = |half: f64| -> Vec<[f64; 2]> {
         (0..=steps)
             .map(|i| {

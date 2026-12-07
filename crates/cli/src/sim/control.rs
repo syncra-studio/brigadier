@@ -89,7 +89,7 @@ pub fn control(data: &Path, req: &Value) -> Value {
     }
     let _one = (what == "screenshot").then(|| lock(&SHOTS));
     // Every device condition, the agents' `sim set` too: `what` and its words (set.rs).
-    let words: Vec<String> = match &req["value"] {
+    let mut words: Vec<String> = match &req["value"] {
         Value::Array(v) => v
             .iter()
             .filter_map(|w| w.as_str().map(String::from))
@@ -97,6 +97,13 @@ pub fn control(data: &Path, req: &Value) -> Value {
         Value::String(w) => vec![w.clone()],
         _ => vec![],
     };
+    // The menu's Trim memory (an empty app): the app in front as it's sent, as Permissions' is.
+    if req["what"] == "trim-memory" && words.first().is_some_and(|w| w.is_empty()) {
+        match super::tools::front_app(data, &d) {
+            Ok(app) => words[0] = app,
+            Err(e) => return json!({"ok": false, "error": e}),
+        }
+    }
     let mut args = vec![req["what"].as_str().unwrap_or("")];
     args.extend(words.iter().map(String::as_str));
     let done = match &d.serial {

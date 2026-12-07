@@ -301,7 +301,7 @@ export function Pips({ active = true, below = false }: { active?: boolean; below
   for (const corner of ["tl", "tr", "bl", "br"]) {
     const across = `${corner[0]}${corner[1] === "l" ? "r" : "l"}`;
     const taken = reach.get(across) ?? Math.max(0, ...stack(across).map((each) => wide.get(each.device) ?? each.width));
-    if (corner[1] === "r" && room && taken && taken + GAP + Math.max(0, ...stack(corner).map((each) => wide.get(each.device) ?? each.width)) > room.width - 2 * GAP) stepped.add(corner);
+    if (corner[1] === "r" && room && taken && stack(corner).length && taken + GAP + Math.max(0, ...stack(corner).map((each) => wide.get(each.device) ?? each.width)) > room.width - 2 * GAP) stepped.add(corner);
     const top = Math.max(0, ...stack(across).map((each) => (stacked.get(each.device)?.offset ?? 0) + tallOf(each)));
     let [offset, aside, widest, last] = [stepped.has(corner) ? step(corner[0], top, stack(corner)[0]) : 0, 0, 0, 0];
     for (const pip of stack(corner)) {
