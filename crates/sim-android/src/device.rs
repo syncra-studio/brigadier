@@ -127,10 +127,20 @@ pub(crate) async fn op(e: &Emu, op: &str, req: &Value) -> Result<Value, String> 
                 "No sensor {}: acceleration, gyroscope, magnetic-field, orientation, temperature, proximity, light, pressure, humidity, heading.",
                 req["sensor"].as_str().unwrap_or("")
             ))?;
-            let data: Vec<f32> = (req["value"].as_array().into_iter().flatten())
-                .filter_map(|v| v.as_f64())
-                .map(|v| v as f32)
+            let data: Option<Vec<f32>> = (req["value"].as_array().into_iter().flatten())
+                .map(|v| v.as_f64().map(|v| v as f32))
                 .collect();
+            let data = data.ok_or("Not sent: each sensor value is a number.")?;
+            // As many values as the sensor has, before any write: three for acceleration, one for light.
+            let has = read_sensor(e, target).await?.len();
+            if has > 0 && data.len() != has {
+                return Err(format!(
+                    "Not sent: the {} sensor takes {has} value{}, not {}.",
+                    req["sensor"].as_str().unwrap_or(""),
+                    if has == 1 { "" } else { "s" },
+                    data.len()
+                ));
+            }
             sensor(e, target, data.clone()).await?;
             // The write is queued on the emulator's looper: read till it shows, up to 1 s.
             let mut now = vec![];

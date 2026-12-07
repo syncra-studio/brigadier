@@ -112,8 +112,11 @@ pub(super) fn inbox(s: &str) -> Option<(u64, String, String)> {
         .ok()?;
     let (head, body) = row.split_once(", body=")?;
     let from = head.split("address=").nth(1)?.trim();
-    // A body's own newlines go on to the next line, up to the next row.
-    let body = body.split("\nRow: ").next()?.trim_end();
+    // A body's own newlines go on to the next line, up to the next row; its spaces are its own,
+    // and only the row's line ending goes.
+    let body = body.split("\nRow: ").next()?;
+    let body = body.strip_suffix('\n').unwrap_or(body);
+    let body = body.strip_suffix('\r').unwrap_or(body);
     Some((id, from.to_string(), body.to_string()))
 }
 

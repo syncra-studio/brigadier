@@ -351,15 +351,15 @@ fn droid(
             })
         }
         "sensor" => {
-            let v: Vec<f64> = value
-                .get(1)
-                .unwrap_or(&"")
-                .split(',')
-                .filter_map(|v| v.trim().parse().ok())
+            // Every field a number, none left out (the helper checks how many the sensor takes).
+            let v: Option<Vec<f64>> = (value.get(1).unwrap_or(&"").split(','))
+                .map(|v| v.trim().parse().ok().filter(|v: &f64| v.is_finite()))
                 .collect();
-            if first.is_empty() || v.is_empty() {
-                return Err(usage("<name> <x,y,z>"));
-            }
+            let (false, Some(v)) = (first.is_empty() || value.len() > 2, v) else {
+                return Err(usage(
+                    "<name> <x,y,z> (a number each, as many as the sensor takes)",
+                ));
+            };
             let got = grpc("sensor", json!({"sensor": first, "value": v}))?;
             let now: Vec<f64> = (got["value"].as_array().into_iter().flatten())
                 .filter_map(Value::as_f64)
