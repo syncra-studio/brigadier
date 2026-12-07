@@ -75,6 +75,9 @@ struct Page {
     project: String,
     main: bool,
     shows: String,
+    /// The main window, whatever page it shows, and whether it's in sight (not minimized or hidden).
+    home: bool,
+    visible: bool,
 }
 
 /// The pages that asked, by connection.
@@ -127,6 +130,8 @@ pub fn views(data: &Path, conn: u64, req: &Value, out: &Sender<String>) -> Value
             project: project.into(),
             main: req["main"] == true,
             shows: req["shows"].as_str().unwrap_or("").into(),
+            home: req["home"] == true,
+            visible: req["visible"] != false,
         });
         return state(&views, project);
     };
@@ -206,6 +211,10 @@ pub(super) struct Placed {
     pub corner: String,
     pub project_open: bool,
     pub chat_open: bool,
+    /// The main window has this project, whatever its page: it opens the project's device windows.
+    pub home_open: bool,
+    /// Its chat page is minimized or hidden.
+    pub hidden: bool,
 }
 
 /// Where `device` is in `views`.
@@ -299,7 +308,8 @@ pub(super) fn place(
             .into());
     }
     let pages = lock(&PAGES);
-    let mains = || pages.iter().filter(|p| p.main && p.project == project);
+    let homes = || pages.iter().filter(|p| p.home && p.project == project);
+    let mains = || homes().filter(|p| p.main);
     let owner = match spot {
         Spot::Tab(owner) => owner,
         _ => "",
@@ -309,6 +319,8 @@ pub(super) fn place(
         corner: at,
         project_open: mains().next().is_some(),
         chat_open: mains().any(|p| !owner.is_empty() && p.shows == owner),
+        home_open: homes().next().is_some(),
+        hidden: mains().next().is_some() && !mains().any(|p| p.visible),
     })
 }
 

@@ -34,11 +34,15 @@ let project = new URLSearchParams(location.search).get("project") ?? "";
 // with no chat shown (Settings, Notes, Pull Requests), no device view is, so it's told as no main page.
 let main = false;
 let shows = "";
-const asked = () => ({ op: "sim_views", project, ...(main && { main: shows !== "", shows }) });
+// `home`: the main window whatever its page (it opens the project's device windows), `visible`: not minimized or hidden.
+const asked = () => ({ op: "sim_views", project, ...(main && { main: shows !== "", shows, home: true, visible: document.visibilityState === "visible" }) });
 const listeners = new Set<() => void>();
 // Projects an agent's `sim show --in panel` named while the main window showed another: Rust kept the placement, and the panel
 // comes forward on it once the main window shows that project (its layout read in `setViewsProject`).
 const reveals = new Set<string>();
+// Each device's count of agents' `sim show`s heard: a card reads its device afresh on each, as it may have booted or shut
+// down since its last read, and a re-show changes no layout for it to notice.
+const shownTimes = new Map<string, number>();
 
 /** Rust's layout, if newer; `again` takes it at this page's rev too, over a change of this page's Rust didn't keep. */
 function land(reply: Record<string, any>, opensPanel = false, again = false) {
@@ -49,12 +53,15 @@ function land(reply: Record<string, any>, opensPanel = false, again = false) {
   if (typeof reply.rev !== "number" || reply.rev < rev || (reply.rev === rev && !again)) return;
   rev = reply.rev;
   const deferred = reveals.delete(project);
+  if (typeof reply.show?.device === "string") shownTimes.set(reply.show.device, (shownTimes.get(reply.show.device) ?? 0) + 1);
   // Back to Brigadier from a device's window: the main window shows it in its panel (the window's own call can't).
   const back = opensPanel && reply.active && views.windows.some((each) => each.device === reply.active) && !(reply.windows ?? []).some((each: DeviceWindow) => each.device === reply.active);
   // An agent's `sim show --in panel`: the Devices panel in front of Files.
   if (back || deferred || (opensPanel && reply.show?.in === "panel")) setPanelView("device");
   // Its `--in window`: that window brought forward, minimized or behind; a new one opens in front anyway.
   if (opensPanel && reply.show?.in === "window" && typeof reply.show.device === "string") window.brigadier?.focusDeviceWindow(reply.show.device);
+  // Its move of the panel's last device elsewhere leaves the chat the whole width, as the page's own move does.
+  if (opensPanel && typeof reply.show?.device === "string" && reply.show.in !== "panel") leavePanel(reply.show.device);
   loaded = true;
   views = { tabs: reply.tabs ?? [], active: reply.active ?? null, expanded: Boolean(reply.expanded), pips: reply.pips ?? [], windows: reply.windows ?? [], mains: reply.mains ?? [] };
   for (const listener of listeners) listener();
@@ -68,6 +75,9 @@ export function useViews(): { views: Views; loaded: boolean; project: string } {
   return useSyncExternalStore(subscribe, read);
 }
 
+/** How many times an agent has shown `device` here: a card's cue to read it again. */
+export const useShownTimes = (device: string | undefined) => useSyncExternalStore(subscribe, () => shownTimes.get(device ?? "") ?? 0);
+
 /** Reads it on every connect and hears every window's change; the main window's panel `opensPanel` for a device sent back. */
 export function useViewsFromRust(opensPanel = false): void {
   const { daemon } = useDaemon();
@@ -79,6 +89,13 @@ export function useViewsFromRust(opensPanel = false): void {
   useEffect(() => {
     main ||= opensPanel;
     if (daemon) ask(asked(), (reply) => land(reply, false, true));
+  }, [daemon, opensPanel]);
+  // The main window minimized or brought back: told again, so `sim show` says whether its view can be seen.
+  useEffect(() => {
+    if (!opensPanel || !daemon) return;
+    const told = () => ask(asked(), (reply) => land(reply, false, true));
+    document.addEventListener("visibilitychange", told);
+    return () => document.removeEventListener("visibilitychange", told);
   }, [daemon, opensPanel]);
 }
 

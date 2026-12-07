@@ -17,7 +17,7 @@ import { cardKey, DeviceTab, FLAGS, type Flags, type Mod, type Place } from "./t
 import { useZoom } from "./zoom";
 import { inPlace, making, standIn, useAddDevice, useBootFrom } from "./add";
 import { askClose } from "./close";
-import { around, closeTab, setHolder, swap, toMain, toPanel, toPip, toWindow, useDeviceList, useHeld, useHolder, useViews, type Where } from "./views";
+import { around, closeTab, setHolder, swap, toMain, toPanel, toPip, toWindow, useDeviceList, useHeld, useHolder, useShownTimes, useViews, type Where } from "./views";
 
 /*
  * The Device tab, live (simulator.md "The tab"): the helper's frames over the daemon socket, H.264 through WebCodecs or
@@ -94,10 +94,11 @@ export function DeviceView({ owner, id, place = "tab", active = true, onExpand }
   const held = mine && device?.holder && device.holder !== owner ? device.holder : null;
   // A device in its own window rests elsewhere, with Show here (D57).
   const elsewhere = place !== "window" && Boolean(device && views.windows.some((each) => each.device === device.id));
-  // Read again when it comes back from its window: it may have booted or shut down there.
+  // Read again when it comes back from its window, or an agent shows it again: it may have booted or shut down meanwhile.
+  const reshown = useShownTimes(device?.id);
   useEffect(() => {
     if (daemon && !elsewhere) list();
-  }, [daemon, list, elsewhere]);
+  }, [daemon, list, elsewhere, reshown]);
   // Booting, whoever asked: a device reads as booted while it still boots, and a stream then would start too soon.
   const bootFrom = useBootFrom(device, all, id, bootAt);
   const booting = bootFrom !== undefined;
