@@ -95,6 +95,16 @@ fn main() {
             eprintln!("{why}");
             process::exit(2);
         }
+        // A kill by name is refused; a raw step a `brigadier` command covers runs with a hint
+        // (archived-bench D39), which Claude and Codex add to the agent's context.
+        if let Some(why) = brigadier_core::adapters::guard::steer::kills(&command) {
+            eprintln!("{why}");
+            process::exit(2);
+        }
+        if let Some(hint) = brigadier_core::adapters::guard::steer::hint(&command) {
+            let hook = json!({"hookEventName": "PreToolUse", "additionalContext": hint});
+            println!("{}", json!({ "hookSpecificOutput": hook }));
+        }
         return;
     }
     #[cfg(unix)]
@@ -414,6 +424,7 @@ fn shell(command: &str) -> ! {
     if let Some(why) = (!hook)
         .then(|| brigadier_core::adapters::guard::device::drives(command))
         .flatten()
+        .or_else(|| (!hook).then(|| brigadier_core::adapters::guard::steer::kills(command))?)
     {
         eprintln!("{why}");
         process::exit(1);

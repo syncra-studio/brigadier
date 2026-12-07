@@ -4,6 +4,7 @@
 //! Brigadier's own launches (hosts, `skill run`, workers) start no shell command, so pass by.
 
 pub mod device;
+pub mod steer;
 
 /// Its refusal, naming the CLI.
 pub fn refusal(cli: &str) -> String {
