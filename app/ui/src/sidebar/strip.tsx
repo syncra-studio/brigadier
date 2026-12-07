@@ -6,13 +6,15 @@ import { ScrollFade } from "../components/scroll-fade";
 import { useSidebar } from "../components/sidebar";
 import { newChat } from "../home/start";
 import { ComposeEditSquare, Plugin, PullRequestOpen } from "../icons";
+import { StickyNote } from "../icons/tab";
+import { notesPageOf, openNote } from "../notes/route";
 import { BrigadierMark } from "../onboarding/mark";
 import { prPageOf } from "../pull-requests/route";
 import { openSettings, settingsPageOf } from "../settings/shell";
 import { StripFoot } from "./foot";
 
 /**
- * The strip, the sidebar folded [D11 D226]: the logo (Home), New chat, Plugins and Pull Requests (Search
+ * The strip, the sidebar folded [D11 D226]: the logo (Home), New chat, Notes, Plugins and Pull Requests (Search
  * is in the titlebar [D297]); then
  * a rule, the squares and their lists (`children`) [D189 D194 D55 D58]. Only the squares scroll, under a fade at
  * either end while there is more that way, and the foot's rule shows while they do [D191 D284]; the foot at the bottom,
@@ -66,6 +68,19 @@ export function Strip({ hash, launched, pulls, settings, children }: {
         <HomeMark rail />
         <TooltipIconButton look="rail" side="right" tooltip="New chat" onClick={newChat}>
           <ComposeEditSquare />
+        </TooltipIconButton>
+        {/* Notes' nav takes the sidebar's place, so it unfolds the sidebar, as Plugins does. */}
+        <TooltipIconButton
+          look="rail"
+          side="right"
+          tooltip="Notes"
+          pressed={notesPageOf(hash) !== null}
+          onClick={() => {
+            setOpen(true);
+            openNote();
+          }}
+        >
+          <StickyNote />
         </TooltipIconButton>
         <TooltipIconButton
           look="rail"
