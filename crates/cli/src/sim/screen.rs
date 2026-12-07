@@ -325,10 +325,14 @@ pub(super) fn snapshot(
 /// What changed from `a` to `b`, a line each, at most 40.
 pub(super) fn diff(a: &Screen, b: &Screen) -> String {
     let mut lines = vec![];
-    if a.app != b.app {
+    if a.app.trim() != b.app.trim() {
         lines.push(format!(
             "now in {}",
-            if b.app.is_empty() { "no app" } else { &b.app }
+            if b.app.trim().is_empty() {
+                "no app"
+            } else {
+                &b.app
+            }
         ));
     }
     for (r, e) in &b.items {

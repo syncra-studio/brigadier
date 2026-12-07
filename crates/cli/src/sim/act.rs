@@ -366,10 +366,14 @@ fn keyed(a: &Screen, b: &Screen) -> Option<String> {
             )
         })
     };
-    if a.app != b.app {
+    if a.app.trim() != b.app.trim() {
         return Some(format!(
             "now in {}",
-            if b.app.is_empty() { "no app" } else { &b.app }
+            if b.app.trim().is_empty() {
+                "no app"
+            } else {
+                &b.app
+            }
         ));
     }
     if a.keyboard != b.keyboard {
