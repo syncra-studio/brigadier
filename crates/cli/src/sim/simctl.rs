@@ -217,6 +217,17 @@ pub(super) fn launch(udid: &str, bundle: &str, args: &[String]) -> Result<String
     Ok(out.rsplit(':').next().unwrap_or("").trim().into())
 }
 
+/// Install a build and read its bundle back from the device, with whether this is a new install.
+pub(super) fn install(udid: &str, app: &str) -> Result<Option<(String, bool)>, String> {
+    let bundle = bundle_of(std::path::Path::new(app));
+    let container = |id: &str| run(&["get_app_container", udid, id, "app"], 30);
+    let new = bundle.as_deref().is_some_and(|id| container(id).is_err());
+    run(&["install", udid, app], 300)?;
+    Ok(bundle
+        .filter(|id| container(id).is_ok())
+        .map(|id| (id, new)))
+}
+
 /// The bundle id an installed app's folder names.
 pub(super) fn bundle_of(app: &std::path::Path) -> Option<String> {
     let o = Command::new("/usr/bin/plutil")

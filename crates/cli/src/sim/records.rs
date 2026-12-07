@@ -2,7 +2,11 @@
 //! the apps each session newly installed (uninstalled when the session is deleted, on a device that
 //! is down then at its next boot). In `<data>/sim-records/`.
 
-use super::lock;
+use super::{
+    android, artifact_extension, droid, live, lock,
+    simctl::{self, Device},
+};
+use std::borrow::Cow;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -37,9 +41,77 @@ pub(super) fn take_booted(data: &Path) -> Vec<String> {
     all.lines().map(String::from).collect()
 }
 
+/// Install an app and keep the verified install with its session for cleanup.
+pub(super) fn install(
+    data: &Path,
+    me: &str,
+    d: &Device,
+    path: &str,
+) -> Result<Option<String>, String> {
+    let app = if let Some(serial) = &d.serial {
+        Some(android::install(serial, path)?)
+    } else {
+        simctl::install(&d.udid, path)?
+    };
+    Ok(app.map(|(id, new)| {
+        installed(data, me, &d.udid, &id, new);
+        id
+    }))
+}
+
+/// An ID goes straight to launch. An artifact first takes the same install path as `sim install`.
+pub(super) fn launch_id<'a>(
+    data: &Path,
+    here: &dyn Fn() -> bool,
+    me: &str,
+    d: &Device,
+    arg: &'a str,
+) -> Result<Cow<'a, str>, String> {
+    let Some(ext) = artifact_extension(arg).filter(|_| arg.contains(['/', '\\'])) else {
+        return Ok(Cow::Borrowed(arg));
+    };
+    let expected = if d.android() { "apk" } else { "app" };
+    if ext != expected {
+        return Err(format!(
+            "Not sent: {} takes a built .{expected}, and {arg} is a .{ext}.",
+            d.name
+        ));
+    }
+    if !Path::new(arg).is_absolute() {
+        return Err("Not sent: give the artifact's absolute path in a launch step.".into());
+    }
+    let id = Cow::Owned(install(data, me, d, arg)?.ok_or_else(|| {
+        format!("Installed {arg}. Launch stopped because the bundle ID couldn't be verified.")
+    })?);
+    installed_launch_ready(here, d, &id)?;
+    Ok(id)
+}
+
+/// The install is already recorded. Recheck the launch after waiting and after arming its read-back.
+pub(super) fn installed_launch_ready(
+    here: &dyn Fn() -> bool,
+    d: &Device,
+    id: &Cow<'_, str>,
+) -> Result<(), String> {
+    if let Cow::Owned(id) = id {
+        let stopped = |why| format!("Installed {id}. Launch stopped. {why}");
+        if !here() {
+            return Err(stopped("The call was cancelled.".into()));
+        }
+        live::wait_for_owner(&d.udid).map_err(stopped)?;
+        if d.android() {
+            droid::verify(d).map_err(stopped)?;
+        }
+        if !here() {
+            return Err(stopped("The call was cancelled.".into()));
+        }
+    }
+    Ok(())
+}
+
 /// Session `me` installed `app` on `device`: recorded if it wasn't there before (`new`), or if
 /// another session's record already holds it, so that one's delete leaves it to `me`.
-pub(super) fn installed(data: &Path, me: &str, device: &str, app: &str, new: bool) {
+fn installed(data: &Path, me: &str, device: &str, app: &str, new: bool) {
     let line = format!("{device}\t{app}");
     if new || others(data, me, &line) {
         add(&dir(data).join("apps").join(me), &line);

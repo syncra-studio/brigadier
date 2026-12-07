@@ -123,6 +123,14 @@ pub fn agent(
     verbs::run(data, me, &args[1..], rows, here, job.as_deref())
 }
 
+/// A launchable build's extension, shared with the CLI's path resolution.
+pub fn artifact_extension(arg: &str) -> Option<&'static str> {
+    let ext = std::path::Path::new(arg).extension()?.to_str()?;
+    ["app", "apk"]
+        .into_iter()
+        .find(|e| ext.eq_ignore_ascii_case(e))
+}
+
 /// A turn of `id`'s ended: its Ask yes goes, and so does its hold on any device. Heard late, with
 /// its next turn `running` already: that turn keeps its yes, its card and the device.
 pub fn turn_ended(data: &Path, id: &str, running: bool) {
