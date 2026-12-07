@@ -13,22 +13,16 @@ permissions:
 
 jobs:
   check:
-    runs-on: ubuntu-latest
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
       - run: rustup show active-toolchain || rustup toolchain install
       - run: cargo fmt --all --check
-      # The daemon is Mac only, so clippy checks it for the Mac target. Linux can't compile the
-      # bundled SQLite for a Mac, so this check links the system one instead; builds stay bundled.
-      # Nor can it compile ring's C for a Mac: the gateway (brigadier-remote) is unix code alike on
-      # both, so port-linux's clippy checks it. Nor the voice feature's C++ (transcribe-cpp, D151):
-      # Linux has no Apple cross toolchain for it, so this turns the cli crate's default "voice"
-      # feature off; the rest of brigadier and brigadierd still gets checked for the Mac target.
+      # Build the native device screens against the macOS SDK. The port jobs check Linux and
+      # Windows separately. Leave the optional voice feature to the release build.
       - run: cargo clippy --locked --target aarch64-apple-darwin --workspace --exclude brigadier-remote --no-default-features -- -D warnings
-        env:
-          LIBSQLITE3_SYS_USE_PKG_CONFIG: 1
       - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v7
         with:
