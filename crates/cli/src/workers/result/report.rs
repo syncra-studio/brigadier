@@ -132,6 +132,12 @@ pub(in crate::workers) fn write_as(
     let unended = of.end == u64::MAX || (of.end == 0 && f.turns().any(|t| t.id == turn));
     // Brigadier stopped it, overnight or the like: cut off, as by a host's end.
     let cut = unended || logged.is_some_and(|e| e.how == "interrupted") || of.by.is_some();
+    // Whose `brigadier stop` it was: its parent's, or a session above it.
+    let stopper = match l.last["who"].as_str() {
+        Some(w) if w == l.parent => "was stopped by you (`brigadier stop`)".to_string(),
+        Some(w) => format!("was stopped by session {w} (`brigadier stop`)"),
+        None => "was stopped".into(),
+    };
     let word = match how {
         "finished" => "finished",
         "stopped" if l.last["by"] == "user" => "was ended by the user",
@@ -139,7 +145,7 @@ pub(in crate::workers) fn write_as(
         "stopped" if l.last["by"] != "agent" && of.by.as_deref() == Some("user") => {
             "was stopped by the user"
         }
-        "stopped" => "was stopped",
+        "stopped" => &stopper,
         "limit" => "stopped at a usage limit",
         "context" if of.by.as_deref() == Some("stall") => {
             "stopped: its context kept filling with no progress"

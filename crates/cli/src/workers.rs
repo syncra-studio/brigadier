@@ -311,8 +311,9 @@ fn end(data: &Path, top: &str, wid: &str, by: &str) -> io::Result<()> {
         link(data, wid).filter(|l| l.paused || l.last.is_null() || at_work(data, wid, &all))
     {
         l.paused = false;
-        // Who ended it, for its result: one the user ended goes quietly [D330].
-        l.last = json!({"how": "stopped", "at": brigadier_frames::log::now_ms(), "by": by});
+        // Who ended it (`who`: whose `brigadier stop`), for its result: one the user's goes quietly [D330].
+        let who = (by == "agent").then_some(top);
+        l.last = json!({"how": "stopped", "at": log::now_ms(), "by": by, "who": who});
         write_json(&core::session_dir(data, wid).join("worker.json"), &l)?;
     }
     halt(data, top, wid, if by == "agent" { "lead" } else { "user" })?; // its line names it [C76]

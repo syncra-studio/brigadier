@@ -92,7 +92,7 @@ pub fn with_next(data: &Path, pid: &str, cid: Option<&str>, msg: &mut Message) -
         msg.took = true;
     }
     if due.iter().any(|(_, r)| r.ended) {
-        *agent += "\n\nThese workers were ended, by the user or by you. Mention them only if something matters (say, a file one left uncommitted), in one short line of your reply:";
+        *agent += "\n\nThese workers were ended; each one's first line says by whom. Mention them only if something matters (say, a file one left uncommitted), in one short line of your reply:";
         for (_, r) in due.iter().filter(|(_, r)| r.ended) {
             *agent += &format!("\n\n{}", r.text);
         }
