@@ -27,8 +27,8 @@ struct Failure: Error { let words: String }
 /// The CoreSimulator versions this helper was checked on; on any other it still tries, and says so.
 let checked = ["1174.21"]
 
-/// Per device, calls go one at a time; the element walk has one queue of its own, as its
-/// translator is the process's.
+/// Per device, calls go one at a time; its element walk has a queue of its own, so a read doesn't
+/// wait behind input. A settle's `quiet` and `settle` wait on neither (screen.swift).
 var queues: [String: DispatchQueue] = [:]
 let queuesLock = NSLock()
 func queue(_ udid: String) -> DispatchQueue {
@@ -110,6 +110,8 @@ func handle(_ req: [String: Any]) throws -> [String: Any] {
     return [:]
   case "elements":
     return try Elements.read(device)
+  case "quiet":
+    return ["quiet": try Pulse.arm(device)]
   case "touch":
     guard let points = req["points"] as? [[Double]], !points.isEmpty, points.allSatisfy({ $0.count == 2 }) else {
       throw Failure(words: "No points to touch.")
@@ -117,11 +119,12 @@ func handle(_ req: [String: Any]) throws -> [String: Any] {
     try HID.connection(device).touch(points, ms: req["ms"] as? Double ?? 60, edge: req["edge"] as? String, screen: Sim.screen(device))
     return [:]
   case "keys":
+    // Not waited on: the agent's settle counts the frames they cause (screen.swift Pulse).
     let hid = try HID.connection(device)
     if let text = req["text"] as? String {
-      try hid.keys(try Keyboard.strokes(text))
+      try hid.keys(try Keyboard.strokes(text), wait: false)
     } else if let combo = req["combo"] as? String {
-      try hid.keys([try Keyboard.combo(combo)])
+      try hid.keys([try Keyboard.combo(combo)], wait: false)
     } else {
       throw Failure(words: "No keys to send.")
     }
@@ -157,8 +160,13 @@ Thread.detachNewThread {
     guard let data = line.data(using: .utf8),
       let req = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any], let id = req["id"]
     else { continue }
-    let key = (req["op"] as? String) == "elements" ? "ax" : (req["udid"] as? String ?? "")
-    queue(key).async {
+    let op = req["op"] as? String ?? ""
+    if op == "settle" {
+      Pulse.settle(req, id)
+      continue
+    }
+    let key = (op == "elements" ? "ax." : "") + (req["udid"] as? String ?? "")
+    (op == "quiet" ? DispatchQueue.global(qos: .userInteractive) : queue(key)).async {
       do {
         var body = try handle(req)
         body["ok"] = true

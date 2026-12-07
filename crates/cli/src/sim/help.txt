@@ -8,8 +8,8 @@ brigadier sim: iOS Simulators (on a Mac) and Android emulators, for building and
   brigadier sim open <url> [--app <bundle id>]  a deep link or web page (iOS pre-approves declared custom schemes)
   brigadier sim snapshot [--interactive] [--query <ref|x,y,width,height>]  the screen's elements, each with a ref (e5), role, words, state and @x,y
   brigadier sim alert <accept|dismiss>         answer a system popup; unknown or ambiguous choices are refused
-  brigadier sim tap <ref|x,y> [--expect "<words>"]
-  brigadier sim type [<ref>] "<text>"         into the field <ref> (tapped first), else the focused one
+  brigadier sim tap <ref|x,y|"words"> [--expect "<words>"]   words: the one enabled element saying them
+  brigadier sim type [<ref>|"words"] "<text>"   into that field (tapped first), else the focused one
   brigadier sim key <return|escape|delete|tab|up|down|left|right|home|back|cmd+a…>   (back: Android)
   brigadier sim swipe <up|down|left|right|x1,y1,x2,y2> [--ms 300]   the finger's way: up scrolls down; iOS: --edge bottom|left|right|top starts at that system edge (bottom goes home)
   brigadier sim run '<step>' '<step>' …        1–32 tap, type, key, swipe, open, launch, alert or wait steps; checked one by one, one diff at the end
@@ -17,11 +17,11 @@ brigadier sim: iOS Simulators (on a Mac) and Android emulators, for building and
   brigadier sim logs [--app <bundle id|package>] [--errors] [--grep "<words>"] [--last 2m]
   brigadier sim location <lat,lon|clear>   ·   push <bundle id> <payload.json> (iOS)   ·   appearance <light|dark>
 
-Every verb takes --device. Refs last while their element stays where it was; an action on one that left is refused: snapshot again. An action answers what changed. "Done:" means its effect was read back (the element changed state, the text is in the field, or --expect's words appeared); "Sent:" means it was sent and not proven: check before you go on. Add --expect "<words>" to a tap that should open a screen. The first snapshot of an app takes a few seconds. Android types plain ASCII for now.
+Every verb takes --device. Refs last while their element stays where it was; an action on one that left is refused: snapshot again. An action answers what changed. "Done:" means its effect was read back (the element changed state, the text is in the field, a swipe moved the content, a key changed the focused field, keyboard or app, or --expect's words appeared on an element new or changed since before it); "Sent:" means it was sent and not proven: check before you go on. Add --expect "<words>" to a tap that should open a screen. Words in place of a ref are looked up when the action runs, waiting up to 3 s for exactly one enabled element that holds still; several are refused with their refs. The first snapshot of an app takes a few seconds. Android types plain ASCII for now.
 
-A run stops at the first step that isn't Done; later steps say Not run. Quote each step, and quote text inside it: brigadier sim run 'tap e5' 'type "hello world"' 'wait "hello world" --for 8'. A wait reads until its words appear (default 8 s, --for more than 0 and at most 100 s). Give --device outside the steps; refs carry over just as between calls.
+A run stops at the first step that isn't Done; later steps say Not run. Quote each step, and quote text inside it: brigadier sim run 'tap "Continue"' 'type "Search" "wifi"' 'wait "hello world" --for 8'. A wait answers on the first read holding its words (default 8 s, --for more than 0 and at most 100 s). Give --device outside the steps; refs carry over just as between calls, and each step starts from the screen the step before read, unless the owner took the device meanwhile.
 
-Actions wait for a 500 ms quiet screen (1.5 s after most elements change). Fewer than five elements need the 1.5 s too; none never settles. The action timeout is 3 s on iOS, 4 s on Android (its screen reads are slower), or 8 s with --expect.
+Actions wait till the device draws no new frame for 200 ms (500 ms after launch or open; none at all within 300 ms: nothing changed), then read once; a screen that never stops drawing is still once two reads 250 ms apart are equal. The action timeout is 3 s, or 8 s with --expect.
 
 Snapshot filters keep the same refs: --interactive shows enabled tappable elements; --query shows elements whose centres fall inside a ref’s frame or an area. Filtered snapshots summarize off-screen content; the keyboard stays one notice. Omit both for the usual full list.
 

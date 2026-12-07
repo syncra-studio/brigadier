@@ -16,6 +16,7 @@ mod h264;
 mod h264;
 mod input;
 mod keys;
+mod quiet;
 #[cfg(any(windows, target_os = "linux"))]
 mod yuv;
 #[allow(clippy::all)]
@@ -29,6 +30,7 @@ use pb::emulator_controller_client::EmulatorControllerClient;
 use pb::{
     image_format::ImgFormat, keyboard_event::KeyEventType, physical_model_value::PhysicalType,
 };
+use quiet::{quiet, settle};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::io::Write;
@@ -113,10 +115,12 @@ async fn emu(req: &Value) -> Result<Arc<Emu>, String> {
     let mut client = EmulatorControllerClient::with_interceptor(channel, Auth(auth))
         .max_decoding_message_size(64 << 20);
     let status = client.get_status(()).await.map_err(words)?.into_inner();
+    // Emulator 37.3.10 leaves platform_config empty: the hardware config has the same keys.
+    #[allow(deprecated)]
+    let hardware = status.hardware_config.map(|h| h.entry).unwrap_or_default();
     let px = |k: &str| {
-        status
-            .platform_config
-            .get(k)
+        (status.platform_config.get(k))
+            .or_else(|| hardware.iter().find(|e| e.key == k).map(|e| &e.value))
             .and_then(|v| v.parse::<f64>().ok())
     };
     let size = (
@@ -260,6 +264,11 @@ async fn handle(req: &Value) -> Result<Value, String> {
         }
         return Ok(json!({}));
     }
+    match op {
+        "quiet" => return quiet(req).await,
+        "settle" => return settle(req).await,
+        _ => {}
+    }
     let e = emu(req).await?;
     match op {
         // The screen's own size: the page's physical zoom reads it, as the frames are smaller.
@@ -387,6 +396,21 @@ async fn handle(req: &Value) -> Result<Value, String> {
     Ok(json!({}))
 }
 
+fn reply(req: &Value, done: Result<Value, String>) {
+    if req["id"].is_null() {
+        return;
+    }
+    let mut body = match done {
+        Ok(mut body) => {
+            body["ok"] = true.into();
+            body
+        }
+        Err(e) => json!({"ok": false, "error": e}),
+    };
+    body["id"] = req["id"].clone();
+    line(&body);
+}
+
 #[tokio::main]
 async fn main() {
     let mut lines = BufReader::new(tokio::io::stdin()).lines();
@@ -396,6 +420,11 @@ async fn main() {
         let Ok(req) = serde_json::from_str::<Value>(&text) else {
             continue;
         };
+        // A settle waits beside the input it times, never behind it.
+        if req["op"] == "quiet" || req["op"] == "settle" {
+            tokio::spawn(async move { reply(&req, handle(&req).await) });
+            continue;
+        }
         // A key frame or size asked for doesn't wait behind an agent's swipe.
         let at = match req["op"] == "keyframe" || req["op"] == "size" {
             true => "keyframe".into(),
@@ -405,19 +434,7 @@ async fn main() {
             let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel::<Value>();
             tokio::spawn(async move {
                 while let Some(req) = rx.recv().await {
-                    let reply = handle(&req).await;
-                    if req["id"].is_null() {
-                        continue;
-                    }
-                    let mut body = match reply {
-                        Ok(mut body) => {
-                            body["ok"] = true.into();
-                            body
-                        }
-                        Err(e) => json!({"ok": false, "error": e}),
-                    };
-                    body["id"] = req["id"].clone();
-                    line(&body);
+                    reply(&req, handle(&req).await);
                 }
             });
             tx

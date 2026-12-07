@@ -1,16 +1,15 @@
 //! The verbs that touch the screen, and the log: each settles, then says `Done:` only once its
 //! asked effect was read back, else `Sent:` with what changed.
 
-use super::screen::{self, Screen};
+use super::screen::{self, Armed, El, Screen};
 use super::simctl::{self, Device};
 use super::verbs::Words;
 use super::{alert, helper};
+mod aim;
+use aim::{focused, landed, target};
 use serde_json::{Value, json};
 use std::path::Path;
 use std::time::Duration;
-
-/// A ref and the point it's at.
-type Aim = Option<(u32, (f64, f64))>;
 
 /// tap, swipe, type, key and button: refused on a stale ref, sent, settled, then proven or not.
 pub(super) fn act(
@@ -24,57 +23,51 @@ pub(super) fn act(
         alert::action(&w.rest)?;
     }
     let u = d.udid.as_str();
-    let before = screen::read(data, here, me, d)?;
-    let target = |s: &str| -> Result<Aim, String> {
-        let Some(n) = s.strip_prefix('e').and_then(|n| n.parse::<u32>().ok()) else {
-            return Ok(None);
-        };
-        match before.get(n) {
-            Some(e) => Ok(Some((n, e.aim()))),
-            None => Err(format!(
-                "Not sent: e{n} isn't on the screen as it was read, so nothing was done: snapshot again for its refs."
-            )),
-        }
-    };
-    let point = |s: &str| -> Option<(f64, f64)> {
-        let (x, y) = s.split_once(',')?;
-        Some((x.trim().parse().ok()?, y.trim().parse().ok()?))
-    };
-    let call = |req: Value| send(data, here, d, req, Duration::from_secs(15));
-    let tap = |(x, y): (f64, f64)| {
-        super::live::tapped(u, x / before.size.0, y / before.size.1);
-        call(
-            json!({"op": "touch", "udid": u, "points": [[x, y]], "screen": [before.size.0, before.size.1]}),
-        )
-    };
+    let mut before = screen::before(data, here, me, d, w.batch)?;
     let arg = w
         .rest
         .first()
         .copied()
         .ok_or("Not sent: brigadier sim --help for this verb's words.")?;
-    let (what, aim) = match w.verb {
+    // tap's, and type's field when it's given one: a ref, a point, or words on the screen.
+    let aimed = match (w.verb, w.rest.len()) {
+        ("tap", _) | ("type", 2..) => Some(target(
+            data,
+            here,
+            me,
+            d,
+            &mut before,
+            arg,
+            w.verb == "type",
+        )?),
+        _ => None,
+    };
+    let call = |req: Value| send(data, here, d, req, Duration::from_secs(15));
+    let size = before.size;
+    let tap = |(x, y): (f64, f64)| {
+        super::live::tapped(u, x / size.0, y / size.1);
+        call(json!({"op": "touch", "udid": u, "points": [[x, y]], "screen": [size.0, size.1]}))
+    };
+    let arm = || screen::arm(data, here, d);
+    let (what, aim, armed) = match w.verb {
         "alert" => {
             let n = alert::button(&before, d.android(), alert::action(&w.rest)?)?;
             let e = before.get(n).expect("selected from this screen");
+            let armed = arm();
             tap(e.aim())?;
-            (format!("{arg} alert via \"{}\"", e.label), Some(n))
+            (format!("{arg} alert via \"{}\"", e.label), Some(n), armed)
         }
         "tap" => {
-            let (aim, at) = match target(arg)? {
-                Some((n, at)) => (Some(n), at),
-                None => (
-                    None,
-                    point(arg).ok_or("Not sent: tap takes a ref (e5) or points x,y.")?,
-                ),
-            };
+            let (aim, at) = aimed.expect("tap aims");
+            let armed = arm();
             tap(at)?;
             let said = aim
                 .and_then(|n| before.get(n))
                 .map_or(format!("{},{}", at.0, at.1), |e| e.line());
-            (format!("tapped {said}"), aim)
+            (format!("tapped {said}"), aim, armed)
         }
         "swipe" => {
-            let (w2, h2) = (before.size.0 / 2.0, before.size.1 / 2.0);
+            let (w2, h2) = (size.0 / 2.0, size.1 / 2.0);
             let (a, b) = match arg {
                 "up" => ((w2, h2 * 1.4), (w2, h2 * 0.6)),
                 "down" => ((w2, h2 * 0.6), (w2, h2 * 1.4)),
@@ -105,23 +98,37 @@ pub(super) fn act(
                     [a.0 + (b.0 - a.0) * t, a.1 + (b.1 - a.1) * t]
                 })
                 .collect();
+            let armed = arm();
             call(
-                json!({"op": "touch", "udid": u, "points": path, "ms": ms, "edge": edge, "screen": [before.size.0, before.size.1]}),
+                json!({"op": "touch", "udid": u, "points": path, "ms": ms, "edge": edge, "screen": [size.0, size.1]}),
             )?;
-            (format!("swiped {arg}"), None)
+            (format!("swiped {arg}"), None, armed)
         }
         "type" => {
-            // `type e4 "text"` taps the field first.
-            let (aim, text) = match (target(arg)?, w.rest.get(1)) {
+            // `type <field> "text"` taps the field first, then waits for its focus.
+            let (field, text) = match (aimed, w.rest.get(1)) {
                 (Some((n, at)), Some(text)) => {
+                    let was = n.and_then(|n| before.get(n).cloned());
+                    let armed = arm();
                     tap(at)?;
-                    std::thread::sleep(Duration::from_millis(400));
-                    (Some(n), *text)
+                    let focus = |s: &Screen| s.keyboard || s.items.iter().any(|(_, e)| e.focused());
+                    let most = Duration::from_secs(3);
+                    before = screen::settled(data, here, me, d, most, armed, Some(&focus))?;
+                    // The keyboard can come up a moment before the risen field reads as focused.
+                    let found = |s: &Screen| landed(s, n, was.as_ref(), at).is_some();
+                    if !found(&before) {
+                        let more = Duration::from_secs(1);
+                        before =
+                            screen::wait_for(data, here, me, d, more, &found)?.unwrap_or(before);
+                    }
+                    (landed(&before, n, was.as_ref(), at), *text)
                 }
-                _ => (None, arg),
+                _ => (focused(&before), arg),
             };
             // Up to four key events of 8 ms each per character, a shifted one.
             let most = Duration::from_millis(15_000 + 50 * text.chars().count() as u64);
+            let was = field.and_then(|n| before.get(n)).map(|e| e.value.clone());
+            let armed = arm();
             send(
                 data,
                 here,
@@ -129,22 +136,25 @@ pub(super) fn act(
                 json!({"op": "keys", "udid": u, "text": text}),
                 most,
             )?;
-            return typed(data, here, me, d, &before, aim, text, w);
+            return typed(data, here, me, d, &before, field, was, text, w, armed);
         }
         "key" if arg == "home" => {
+            let armed = arm();
             call(json!({"op": "button", "udid": u, "name": "home"}))?;
-            ("pressed home".into(), None)
+            ("pressed home".into(), None, armed)
         }
         "key" => {
+            let armed = arm();
             call(json!({"op": "keys", "udid": u, "combo": arg}))?;
-            (format!("pressed {arg}"), None)
+            (format!("pressed {arg}"), None, armed)
         }
         _ => {
+            let armed = arm();
             call(json!({"op": "button", "udid": u, "name": arg}))?;
-            (format!("pressed {arg}"), None)
+            (format!("pressed {arg}"), None, armed)
         }
     };
-    after(data, here, me, d, Some(before), w, &what, aim)
+    after(data, here, me, d, Some(before), w, &what, aim, armed)
 }
 
 /// One input to the device: the helper's on iOS, the emulator's gRPC or adb on Android (droid.rs).
@@ -176,7 +186,9 @@ pub(super) fn screenshot_file(data: &Path, me: &str) -> Result<String, String> {
         .into_owned())
 }
 
-/// Settles, then `Done:` if the asked effect is read back, else `Sent:`, with what changed.
+/// Settles, then `Done:` if the asked effect is read back, else `Sent:`, with what changed. The
+/// effect: `--expect`'s words on an element new or changed since `before`; else the aimed element's
+/// own state; a swipe's content moved; a key's focused field, keyboard or front app changed.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn after(
     data: &Path,
@@ -187,29 +199,18 @@ pub(super) fn after(
     w: &Words,
     what: &str,
     aim: Option<u32>,
+    armed: Armed,
 ) -> Result<String, String> {
     let expect = w.get("--expect");
-    let want = |s: &Screen| expect.is_some_and(|t| s.items.iter().any(|(_, e)| e.says(t)));
-    // Words already on the screen before the action prove nothing about it.
-    let had = before.as_ref().is_some_and(want);
-    let expect = expect.filter(|_| !had);
-    // Android's one-shot layout needs three ~0.9 s reads to confirm a broad replacement.
-    let most = Duration::from_secs(if expect.is_some() {
-        8
-    } else if d.android() {
-        4
-    } else {
-        3
-    });
-    let now = screen::settled(
-        data,
-        here,
-        me,
-        d,
-        most,
-        before.as_ref(),
-        expect.map(|_| &want as &dyn Fn(&Screen) -> bool),
-    )?;
+    // Words already there, as they were, prove nothing about this action.
+    let fresh = |s: &Screen, t: &str| {
+        (s.items.iter())
+            .any(|(n, e)| e.says(t) && before.as_ref().is_none_or(|b| b.get(*n) != Some(e)))
+    };
+    let want = |s: &Screen| expect.is_some_and(|t| fresh(s, t));
+    let most = Duration::from_secs(if expect.is_some() { 8 } else { 3 });
+    let wanted = expect.map(|_| &want as &dyn Fn(&Screen) -> bool);
+    let now = screen::settled(data, here, me, d, most, armed, wanted)?;
     let changed = before
         .as_ref()
         .map_or("(the screen before it wasn't read)".into(), |b| {
@@ -217,40 +218,37 @@ pub(super) fn after(
         });
     let unchanged = changed.starts_with("Nothing");
     let changed = if w.batch { "" } else { &changed };
+    if w.verb == "alert" && aim.is_none_or(|n| now.get(n).is_some()) {
+        return Ok(format!(
+            "Sent: {what}, but the alert button is still on the screen. {changed}"
+        ));
+    }
+    if let Some(t) = expect {
+        return Ok(match want(&now) {
+            true => format!("Done: {what}; \"{t}\" is on the screen. {changed}"),
+            false => format!(
+                "Sent: {what}, but \"{t}\" didn't appear (new or changed) in {} s. {changed}",
+                most.as_secs()
+            ),
+        });
+    }
     if !now.settled {
         return Ok(format!(
             "Sent: {what}, but the screen didn't settle in {} s. {changed}",
             most.as_secs()
         ));
     }
+    let b = before.as_ref();
     // The tapped element itself changed state: a switch, a selection, a focused field.
     let own = aim
-        .and_then(|n| Some((before.as_ref()?.get(n)?, now.get(n)?)))
+        .and_then(|n| Some((b?.get(n)?, now.get(n)?)))
         .is_some_and(|(a, b)| a.value != b.value || a.state != b.state);
-    if w.verb == "alert" && aim.is_none_or(|n| now.get(n).is_some()) {
-        return Ok(format!(
-            "Sent: {what}, but the alert button is still on the screen. {changed}"
-        ));
-    }
-    let proof = match expect {
-        Some(t) if want(&now) => Some(format!("\"{t}\" is on the screen")),
-        Some(t) => {
-            return Ok(format!(
-                "Sent: {what}, but \"{t}\" didn't appear in {} s. {changed}",
-                most.as_secs()
-            ));
-        }
-        None if w.verb == "alert" && aim.is_some_and(|n| now.get(n).is_none()) => {
-            Some("the alert button disappeared".into())
-        }
-        None if own && w.verb != "alert" => Some("it changed state".into()),
-        None if had => {
-            return Ok(format!(
-                "Sent: {what}, but \"{}\" was on the screen before it too, so that proves nothing. {changed}",
-                w.get("--expect").unwrap_or_default()
-            ));
-        }
-        None => None,
+    let proof = match w.verb {
+        "alert" => Some("the alert button disappeared".to_string()),
+        _ if own => Some("it changed state".into()),
+        "swipe" if b.is_some_and(|b| moved(b, &now)) => Some("the content moved".into()),
+        "key" | "button" => b.and_then(|b| keyed(b, &now)),
+        _ => None,
     };
     Ok(match proof {
         Some(p) => format!("Done: {what}; {p}. {changed}"),
@@ -261,7 +259,52 @@ pub(super) fn after(
     })
 }
 
-/// `Done:` once the field holds the text: the aimed one, else the focused one.
+/// A swipe's proof: an element still there moved, or another came into view.
+fn moved(a: &Screen, b: &Screen) -> bool {
+    let near = |x: &El, y: &El| (0..2).all(|i| (x.frame[i] - y.frame[i]).abs() <= 1.0);
+    // An element gone from where a new one now is was relabelled in place (a countdown), not moved.
+    let gone: Vec<&El> = (a.items.iter())
+        .filter(|(n, _)| b.get(*n).is_none())
+        .map(|(_, e)| e)
+        .collect();
+    (b.items.iter()).any(|(n, e)| match a.get(*n) {
+        Some(was) => !near(was, e),
+        None => !gone.iter().any(|g| near(g, e)),
+    })
+}
+
+/// A key's proof: what changed of the front app, the keyboard and the focused field.
+fn keyed(a: &Screen, b: &Screen) -> Option<String> {
+    let field = |s: &Screen| {
+        (s.items.iter()).find(|(_, e)| e.focused()).map(|(_, e)| {
+            (
+                e.role.clone(),
+                e.label.clone(),
+                e.id.clone(),
+                e.value.clone(),
+            )
+        })
+    };
+    if a.app != b.app {
+        return Some(format!(
+            "now in {}",
+            if b.app.is_empty() { "no app" } else { &b.app }
+        ));
+    }
+    if a.keyboard != b.keyboard {
+        return Some(format!(
+            "the keyboard is {}",
+            if b.keyboard { "up" } else { "down" }
+        ));
+    }
+    match (field(a), field(b)) {
+        (x, y) if x == y => None,
+        (_, Some((.., v))) => Some(format!("the focused field reads \"{v}\"")),
+        (_, None) => Some("the field lost its focus".into()),
+    }
+}
+
+/// `Done:` once the field reads the text back: the one the tap landed in, else the focused one.
 #[allow(clippy::too_many_arguments)]
 fn typed(
     data: &Path,
@@ -269,51 +312,58 @@ fn typed(
     me: &str,
     d: &Device,
     before: &Screen,
-    aim: Option<u32>,
+    field: Option<u32>,
+    was: Option<String>,
     text: &str,
     w: &Words,
+    armed: Armed,
 ) -> Result<String, String> {
-    let field = |s: &Screen| -> Option<screen::El> {
-        match aim {
-            Some(n) => s.get(n).cloned(),
-            None => s
-                .items
-                .iter()
-                .map(|(_, e)| e)
-                .find(|e| e.state.contains(&"focused"))
-                .cloned(),
-        }
-    };
-    let secure = |e: &screen::El| e.role == "SecureTextField";
-    let was = field(before).map(|e| e.value).unwrap_or_default();
+    let secure = |e: &El| e.role == "SecureTextField";
+    let was = was.unwrap_or_default();
     let had = was.chars().count();
+    // The field as read now: its ref, else (Android narrows it for its clear button, and the ref
+    // goes) the focused field with its id.
+    let start = field.and_then(|n| before.get(n));
+    let now_field = |s: &Screen| {
+        let n = field?;
+        s.get(n).map(|_| n).or_else(|| {
+            let (f, e) = s.items.iter().find(|(_, e)| e.focused() && e.field())?;
+            let it = start?;
+            // With no id, the same kind of field with the same label where it was.
+            let [x, y, w, h] = it.frame;
+            let [cx, cy] = [e.frame[0] + e.frame[2] / 2.0, e.frame[1] + e.frame[3] / 2.0];
+            let same = match it.id.is_empty() {
+                false => it.id == e.id,
+                true => {
+                    (&it.role, &it.label) == (&e.role, &e.label)
+                        && (x..=x + w).contains(&cx)
+                        && (y..=y + h).contains(&cy)
+                }
+            };
+            same.then_some(*f)
+        })
+    };
     let holds = |s: &Screen| {
-        field(s).is_some_and(|e| {
+        now_field(s).and_then(|n| s.get(n)).is_some_and(|e| {
             e.value != was
-                && match secure(&e) {
+                && match secure(e) {
                     true => e.value.chars().count() >= had + text.chars().count(),
                     false => e.value.contains(text),
                 }
         })
     };
-    let most = Duration::from_secs(if d.android() { 4 } else { 3 });
-    let now = screen::settled(data, here, me, d, most, Some(before), Some(&holds))?;
+    let most = Duration::from_secs(3);
+    let now = screen::settled(data, here, me, d, most, armed, Some(&holds))?;
     let changed = if w.batch {
         String::new()
     } else {
         screen::diff(before, &now)
     };
-    let shown = if field(&now).as_ref().is_some_and(secure) {
+    let shown = if now_field(&now).and_then(|n| now.get(n)).is_some_and(secure) {
         "the text".to_string()
     } else {
         format!("\"{text}\"")
     };
-    if !now.settled {
-        return Ok(format!(
-            "Sent: typed {shown}, but the screen didn't settle in {} s. {changed}",
-            most.as_secs()
-        ));
-    }
     match (holds(&now), w.get("--expect")) {
         (true, None) => Ok(format!(
             "Done: typed {shown}; the field holds it. {changed}"
@@ -324,8 +374,11 @@ fn typed(
         (true, Some(t)) => Ok(format!(
             "Sent: typed {shown}, and the field holds it, but \"{t}\" isn't on the screen. {changed}"
         )),
+        (false, _) if field.is_none() => Ok(format!(
+            "Sent: typed {shown}, but no focused field was read to check it (aim it: type <field> \"text\"). {changed}"
+        )),
         (false, _) => Ok(format!(
-            "Sent: typed {shown}, but no field reads it back (is one focused?). {changed}"
+            "Sent: typed {shown}, but the field doesn't read it back. {changed}"
         )),
     }
 }

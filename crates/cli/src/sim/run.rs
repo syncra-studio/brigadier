@@ -1,4 +1,5 @@
-//! A few simulator actions in one call: every step still settles and checks its effect.
+//! A few simulator actions in one call: every step still settles and checks its effect, starting
+//! from the screen the step before read.
 
 use super::{Words, on_device, screen, words};
 use crate::sim::simctl::Device;
@@ -93,31 +94,53 @@ pub(super) fn run(
     d: &Device,
     steps: &[Vec<String>],
 ) -> Result<String, String> {
+    screen::in_run(me, &d.udid, || ran(data, here, me, d, steps))
+}
+
+fn ran(
+    data: &Path,
+    here: &dyn Fn() -> bool,
+    me: &str,
+    d: &Device,
+    steps: &[Vec<String>],
+) -> Result<String, String> {
     let before = screen::read(data, here, me, d)?;
+    // Each step starts from the step before's last read (screen::before), unless the owner had
+    // the device since (verbs.rs on_device).
     let lines = results(steps, &mut |step| {
         let mut w = words(step)?;
         w.batch = true;
-        if w.verb != "wait" {
-            return on_device(data, here, me, d, &w);
-        }
-        crate::sim::live::wait_for_owner(&d.udid)?;
-        if !here() {
-            return Err("Not sent: stopped.".into());
-        }
-        let text = w.rest[0];
-        let want = |s: &screen::Screen| s.items.iter().any(|(_, e)| e.says(text));
-        let now = screen::settled(data, here, me, d, wait_for(&w)?, None, Some(&want))?;
-        Ok(match now.settled && want(&now) {
-            true => format!("Done: \"{text}\" is on the screen."),
-            false => format!("Sent: waited, but \"{text}\" didn't appear."),
-        })
+        let owner = crate::sim::live::taken(&d.udid);
+        let done = match w.verb {
+            "wait" => {
+                let text = w.rest[0];
+                let want = |s: &screen::Screen| s.items.iter().any(|(_, e)| e.says(text));
+                match screen::wait_for(data, here, me, d, wait_for(&w)?, &want)? {
+                    _ if !here() => return Err("Not sent: stopped.".into()),
+                    Some(_) => format!("Done: \"{text}\" is on the screen."),
+                    None => format!("Sent: waited, but \"{text}\" didn't appear."),
+                }
+            }
+            _ => on_device(data, here, me, d, &w)?,
+        };
+        Ok(done.lines().next().unwrap_or("").trim_end().to_string() + afresh(owner))
     });
-    // Every step has already settled. Read the final screen even after a failed step.
-    let diff = match screen::read(data, here, me, d) {
+    // Every step has already settled: its last read is the final screen.
+    let diff = match screen::before(data, here, me, d, true) {
         Ok(now) => screen::diff(&before, &now),
         Err(e) => format!("The final screen couldn't be read: {e}"),
     };
     Ok(format!("{lines}\n{diff}"))
+}
+
+/// A step begun while the owner had the device read the screen after their Continue.
+fn afresh(owner: bool) -> &'static str {
+    match owner {
+        true => {
+            " (The owner had the device: this step read the screen afresh after their Continue.)"
+        }
+        false => "",
+    }
 }
 
 fn results(

@@ -1,17 +1,17 @@
 //! The screen as elements with refs, as the browser's snapshot: `e<n>` names one element for as
 //! long as it stays where it was with the same role and name (or is the only one with them), across reads and actions; a ref whose
-//! element left or moved is refused, never guessed at. An action settles, then says what changed.
+//! element left or moved is refused, never guessed at. An action settles on the screen's frames, then says what changed.
 
 use super::lock;
 use super::simctl::Device;
 mod elements;
+mod settle;
 use elements::{Elements, elements};
 use serde_json::{Value, json};
+pub(super) use settle::{Armed, arm, before, drop_kept, in_run, settled, wait_for};
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Mutex;
-use std::thread;
-use std::time::{Duration, Instant};
 
 #[derive(Clone, PartialEq)]
 pub(super) struct El {
@@ -65,6 +65,15 @@ impl El {
         s + &format!(" @{x},{y}")
     }
 
+    pub fn focused(&self) -> bool {
+        self.state.contains(&"focused")
+    }
+
+    /// One that takes typed text.
+    pub fn field(&self) -> bool {
+        ["TextField", "SecureTextField", "TextArea", "SearchField"].contains(&self.role.as_str())
+    }
+
     /// Its words or value hold `text`.
     pub fn says(&self, text: &str) -> bool {
         let t = text.to_lowercase();
@@ -80,6 +89,7 @@ fn clip(s: &str) -> String {
     }
 }
 
+#[derive(Clone)]
 pub(super) struct Screen {
     pub app: String,
     pub size: (f64, f64),
@@ -118,10 +128,11 @@ pub(super) fn forget(me: &str, udid: Option<&str>) {
     if let Some(r) = lock(&REFS).as_mut() {
         r.retain(|(s, d), _| s != me || udid.is_some_and(|u| u != d));
     }
+    settle::unkeep(me, udid);
 }
 
 /// Roles that do something when tapped, kept even with no words.
-const ACTS: [&str; 10] = [
+pub(super) const ACTS: [&str; 10] = [
     "Button",
     "TextField",
     "SecureTextField",
@@ -192,7 +203,7 @@ pub(super) fn read(
         items.push((r, el.clone()));
     }
     refs.live = items.clone();
-    Ok(Screen {
+    let s = Screen {
         app,
         size,
         items,
@@ -201,7 +212,9 @@ pub(super) fn read(
         settled: false,
         offscreen,
         scrollable,
-    })
+    };
+    settle::keep(me, udid, &s);
+    Ok(s)
 }
 
 /// The whole screen as the agent reads it.
@@ -303,84 +316,6 @@ pub(super) fn snapshot(
             "\n(off-screen: scrollable content may continue beyond this read; scroll to reveal it)";
     }
     Ok(out)
-}
-
-/// Reads until the screen has held its quiet window and the requested effect, within `most`.
-#[allow(clippy::too_many_arguments)]
-pub(super) fn settled(
-    data: &Path,
-    here: &dyn Fn() -> bool,
-    me: &str,
-    d: &Device,
-    most: Duration,
-    before: Option<&Screen>,
-    want: Option<&dyn Fn(&Screen) -> bool>,
-) -> Result<Screen, String> {
-    let until = Instant::now() + most;
-    thread::sleep(Duration::from_millis(250).min(most));
-    // Between two windows Android has no app window for a moment: such a read is still changing.
-    let mut last = loop {
-        match read(data, here, me, d) {
-            Err(_) if here() && Instant::now() + Duration::from_millis(250) < until => {
-                thread::sleep(Duration::from_millis(250))
-            }
-            r => break r?,
-        }
-    };
-    let mut quiet_since = Instant::now();
-    let mut broad = before.is_some_and(|b| replaced(b, &last));
-    // The deadline ends the waiting, not a read: under load one read can take seconds, and the
-    // screen it reads back still counts, so a slow first read still gets one to compare with.
-    loop {
-        thread::sleep(Duration::from_millis(250));
-        if !here() {
-            return Ok(last);
-        }
-        match read(data, here, me, d) {
-            Err(_) => quiet_since = Instant::now(),
-            Ok(mut now) => {
-                broad |= replaced(&last, &now);
-                if now.app != last.app || now.keyboard != last.keyboard || now.key() != last.key() {
-                    quiet_since = Instant::now();
-                }
-                now.settled = quiet_enough(&now, quiet_since.elapsed(), broad)
-                    && want.is_none_or(|w| w(&now));
-                last = now;
-                if last.settled {
-                    return Ok(last);
-                }
-            }
-        }
-        if Instant::now() >= until {
-            return Ok(last);
-        }
-    }
-}
-
-fn quiet_enough(s: &Screen, quiet: Duration, broad: bool) -> bool {
-    // Under five elements may be a splash screen: it must hold the long window. None proves nothing.
-    let ms = if broad || s.items.len() < 5 {
-        1500
-    } else {
-        500
-    };
-    !s.items.is_empty() && quiet >= Duration::from_millis(ms)
-}
-
-/// Most semantic identities were replaced; movement alone isn't a new screen.
-fn replaced(a: &Screen, b: &Screen) -> bool {
-    if a.app != b.app {
-        return true;
-    }
-    let mut remaining: Vec<_> = a.items.iter().map(|(_, e)| e.who()).collect();
-    let mut shared = 0;
-    for (_, e) in &b.items {
-        if let Some(i) = remaining.iter().position(|who| *who == e.who()) {
-            remaining.swap_remove(i);
-            shared += 1;
-        }
-    }
-    shared * 2 < a.items.len().max(b.items.len())
 }
 
 /// What changed from `a` to `b`, a line each, at most 40.

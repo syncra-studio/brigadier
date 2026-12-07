@@ -7,6 +7,9 @@ use super::screen::{self, Screen};
 use super::simctl::{self, Device};
 use super::{act, android, asks, droid, emulator, helper, holder, lock, owners, records};
 use crate::agent::refuse;
+mod known;
+use known::known;
+pub(super) use known::{devices, forget};
 use serde_json::{Value, json};
 use std::path::Path;
 use std::time::Duration;
@@ -189,13 +192,27 @@ fn verb(
         .ok()
         .and_then(|s| s.project)
         .unwrap_or_default();
-    let (all, others) = owners::visible(data, &project, devices()?);
+    // The list as it was in the last 10 s, read afresh when it can't name the device or the verb
+    // changes it.
+    let named =
+        |x: &Device, n: &str| x.udid.eq_ignore_ascii_case(n) || x.name.eq_ignore_ascii_case(n);
+    let mut listed = match ["list", "boot", "shutdown"].contains(&w.verb) {
+        true => devices()?,
+        false => known()?,
+    };
+    let miss = match w.get("--device") {
+        Some(n) => !listed.iter().any(|x| named(x, n) && x.booted),
+        None => !listed.iter().any(|x| x.booted),
+    };
+    if miss && w.verb != "list" {
+        listed = devices()?;
+    }
+    let (all, others) = owners::visible(data, &project, listed);
     if w.verb == "list" {
         return Ok(list(me, &all, rows));
     }
-    if let Some(named) = w.get("--device") {
-        let is =
-            |x: &Device| x.udid.eq_ignore_ascii_case(named) || x.name.eq_ignore_ascii_case(named);
+    if let Some(name) = w.get("--device") {
+        let is = |x: &Device| named(x, name);
         if !all.iter().any(is)
             && let Some((d, p)) = others.iter().find(|(x, _)| is(x))
         {
@@ -246,6 +263,7 @@ fn verb(
             false => simctl::boot(&d.udid)?,
         }
         owed(data);
+        forget();
         return Ok(format!(
             "Done: {} is booted and settled ({} s). It's yours till your turn ends; brigadier sim install <app> next.",
             label(&d),
@@ -258,10 +276,18 @@ fn verb(
             d.name, d.name
         ));
     }
-    match steps {
+    if d.android() {
+        droid::verify(&d)?;
+    }
+    let done = match steps {
         Some(steps) => batch::run(data, here, me, &d, &steps),
         None => on_device(data, here, me, &d, w),
+    };
+    // It went down, or was shut down: the next call lists afresh.
+    if w.verb == "shutdown" || done.as_ref().is_err_and(|e| e.contains("booted")) {
+        forget();
     }
+    done
 }
 
 /// The device is held and approved for the whole call, including every step of a run.
@@ -272,6 +298,10 @@ fn on_device(
     d: &Device,
     w: &Words,
 ) -> Result<String, String> {
+    // The owner has it: the last read may not be the screen once they give it back.
+    if super::live::taken(&d.udid) {
+        screen::drop_kept(me, &d.udid);
+    }
     super::live::wait_for_owner(&d.udid)?;
     if !here() {
         return Err("Not sent: stopped.".into());
@@ -323,21 +353,14 @@ fn on_device(
             let rest: Vec<String> = w.rest[1..].iter().map(|s| s.to_string()).collect();
             let name = (simctl::app_key(u, bundle, "CFBundleDisplayName"))
                 .or_else(|| simctl::app_key(u, bundle, "CFBundleName"));
-            let before = screen::read(data, here, me, d).ok();
+            let armed = screen::arm(data, here, d).slow();
             let pid = simctl::launch(u, bundle, &rest)?;
             super::tail::launched(data, d, bundle);
             // Its own screen, not the one it came up over.
             let front =
                 |s: &Screen| !s.items.is_empty() && name.as_ref().is_none_or(|n| &s.app == n);
-            let s = screen::settled(
-                data,
-                here,
-                me,
-                d,
-                Duration::from_secs(10),
-                before.as_ref(),
-                Some(&front),
-            )?;
+            let most = Duration::from_secs(10);
+            let s = screen::settled(data, here, me, d, most, armed, Some(&front))?;
             let shown = if w.batch {
                 String::new()
             } else {
@@ -352,10 +375,21 @@ fn on_device(
         }
         "open" => {
             let url = arg(0, "a URL")?;
-            let before = screen::read(data, here, me, d).ok();
+            let before = screen::before(data, here, me, d, w.batch).ok();
             simctl::approve_url(u, url, w.get("--app"))?;
+            let armed = screen::arm(data, here, d).slow();
             simctl::run(&["openurl", u, url], 30)?;
-            act::after(data, here, me, d, before, w, &format!("opened {url}"), None)
+            act::after(
+                data,
+                here,
+                me,
+                d,
+                before,
+                w,
+                &format!("opened {url}"),
+                None,
+                armed,
+            )
         }
         "snapshot" => screen::snapshot(
             &d.name,
@@ -437,23 +471,6 @@ fn list(me: &str, all: &[Device], rows: &dyn Fn() -> Vec<Value>) -> String {
     match lines.is_empty() {
         true => "No simulators or emulators: Settings › Simulators installs them.".into(),
         false => lines.join("\n"),
-    }
-}
-
-/// iOS Simulators (on a Mac with Xcode) and Android emulators (with an SDK), iOS first.
-pub(super) fn devices() -> Result<Vec<Device>, String> {
-    let ios = match cfg!(target_os = "macos") {
-        true => simctl::devices(),
-        false => Ok(vec![]),
-    };
-    let android = android::devices();
-    match ios {
-        Ok(mut all) => {
-            all.extend(android);
-            Ok(all)
-        }
-        Err(e) if android.is_empty() => Err(e),
-        Err(_) => Ok(android),
     }
 }
 

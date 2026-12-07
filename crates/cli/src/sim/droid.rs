@@ -43,13 +43,13 @@ pub(super) fn verb(
         }
         "launch" => {
             let p = arg(0, "the app's package")?;
-            let before = screen::read(data, here, me, d).ok();
+            let armed = screen::arm(data, here, d).slow();
             let pid = android::launch(s, p)?;
             super::tail::launched(data, d, p);
             // Not running yet the moment `am start` returns, on a slow boot.
             let pid = if pid.is_empty() { "not read yet".into() } else { pid };
             let front = |sc: &Screen| !sc.items.is_empty() && sc.app == p;
-            let sc = screen::settled(data, here, me, d, Duration::from_secs(10), before.as_ref(), Some(&front))?;
+            let sc = screen::settled(data, here, me, d, Duration::from_secs(10), armed, Some(&front))?;
             let shown = if w.batch { String::new() } else { screen::shown(&d.name, &sc) };
             Ok(match sc.settled && front(&sc) {
                 true => format!("Done: launched {p} (pid {pid}).\n{shown}"),
@@ -60,9 +60,10 @@ pub(super) fn verb(
         }
         "open" => {
             let url = arg(0, "a URL")?;
-            let before = screen::read(data, here, me, d).ok();
+            let before = screen::before(data, here, me, d, w.batch).ok();
+            let armed = screen::arm(data, here, d).slow();
             android::open(s, url)?;
-            act::after(data, here, me, d, before, w, &format!("opened {url}"), None)
+            act::after(data, here, me, d, before, w, &format!("opened {url}"), None, armed)
         }
         "snapshot" => screen::snapshot(&d.name, &screen::read(data, here, me, d)?, w.get("--interactive").is_some(), w.get("--query")),
         "tap" | "swipe" | "type" | "key" | "button" | "alert" => act::act(data, here, me, d, w),
@@ -112,6 +113,24 @@ pub(super) fn verb(
     }
 }
 
+/// Before a call reads or changes anything: a listed serial may since be another emulator's
+/// (verbs.rs keeps the list 10 s).
+pub(super) fn verify(d: &Device) -> Result<(), String> {
+    let serial = d.serial.as_deref().unwrap_or("");
+    let avd = avd_of(serial).or_else(|| {
+        let name = android::adb(&["-s", serial, "emu", "avd", "name"], 10).ok()?;
+        Some(name.lines().next()?.trim().to_string())
+    });
+    if avd.as_deref() == Some(d.udid.as_str()) {
+        return Ok(());
+    }
+    super::verbs::forget();
+    Err(format!(
+        "Not sent: {serial} isn't {} any more: brigadier sim list.",
+        d.name
+    ))
+}
+
 /// An agent's input: through the emulator's own gRPC, as the live view's, so it doesn't wait on adb's
 /// shell; by adb when the gRPC isn't open (an emulator started without it) or the screen is turned
 /// from the panel's frame, which the gRPC's touches are in, or the helper isn't there to send it.
@@ -149,6 +168,20 @@ pub(super) fn target(d: &super::simctl::Device) -> Result<Value, String> {
 
 /// A running emulator's gRPC port and token, from its discovery ini (`-grpc-use-token`).
 fn grpc(serial: &str) -> Option<(u16, String)> {
+    let text = running(serial)?;
+    Some((
+        android::ini(&text, "grpc.port")?.parse().ok()?,
+        android::ini(&text, "grpc.token")?,
+    ))
+}
+
+/// The AVD a running emulator says it is, from its discovery ini.
+fn avd_of(serial: &str) -> Option<String> {
+    android::ini(&running(serial)?, "avd.name")
+}
+
+/// The discovery ini of the emulator at `serial`.
+fn running(serial: &str) -> Option<String> {
     let console = serial.strip_prefix("emulator-")?;
     let dir = match std::env::consts::OS {
         "macos" => PathBuf::from(std::env::var_os("HOME")?).join("Library/Caches/TemporaryItems"),
@@ -161,10 +194,6 @@ fn grpc(serial: &str) -> Option<(u16, String)> {
         .filter_map(Result::ok)
         .find_map(|e| {
             let text = fs::read_to_string(e.path()).ok()?;
-            (ini(&text, "port.serial")? == console).then_some(())?;
-            Some((
-                ini(&text, "grpc.port")?.parse().ok()?,
-                ini(&text, "grpc.token")?,
-            ))
+            (ini(&text, "port.serial")? == console).then_some(text)
         })
 }
