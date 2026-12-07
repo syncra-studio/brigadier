@@ -11,8 +11,29 @@ use brigadier_frames::procs;
 use serde_json::{Value, json};
 use std::path::Path;
 
-/// A plan its review holds, by its request's id [§6].
+/// A plan its review holds, by its request's id [§6]; and the session that holds it, whose lead
+/// the reviewer belongs to, as every worker and reviewer does.
 pub(super) const PLAN: &str = "review-plan";
+pub(super) const OF: &str = "review-plan-of";
+
+/// The session whose plan reviewer `l` reviews: its parent, before reviewers went to the lead.
+fn author(l: &Link) -> &str {
+    l.review["plan_of"].as_str().unwrap_or(&l.parent)
+}
+
+/// Session `id`'s plan reviewers, of plan `request` or any: under its lead.
+fn of_plan(data: &Path, id: &str, request: Option<&str>) -> (String, Vec<crate::workers::Record>) {
+    let lead = crate::workers::place(data, id).0;
+    let mut all = records(data, &lead);
+    // One from before this rule has no `plan_of`: its parent's, the lead's own plan here.
+    let of = |x: &crate::workers::Record| x.review["plan_of"].as_str().unwrap_or(&lead) == id;
+    let asked = |x: &crate::workers::Record| match request {
+        Some(r) => x.review["plan"] == r,
+        None => x.review["plan"].is_string(),
+    };
+    all.retain(|x| of(x) && asked(x));
+    (lead, all)
+}
 /// A plan's, the same asking for what to change, which its author needs to revise [§6] (F's
 /// caveat: a reply without one gets a question back). Proposed.
 const PLAN_BRIEF: &str = "Check this plan against its task and the code it changes. Read the code it names first. Report only what in the plan would give wrong or lost work, broken permissions, data loss, a crash, or miss work the task asked for; not style. Give at most five, most severe first. For each, say what is wrong, the evidence (file:line, a command with its output, or the code path), and exactly what to change in the plan. No findings is a valid answer. Don't edit files or commit.";
@@ -25,6 +46,11 @@ pub(super) fn plan_of(data: &Path, me: &str, mark: Value) -> Result<Plan, Value>
     let Some(plan) = asked.and_then(|r| r["body"].as_str()) else {
         return Err(refuse("The plan no longer waits."));
     };
+    // A worker's plan: its reviewer's worktree at the worker's head, not its lead's.
+    let worker = link(data, me).is_some();
+    let base = worker
+        .then(|| crate::workers::git(&spec.cwd, &["rev-parse", "HEAD"]))
+        .flatten();
     let asked = match link(data, me) {
         Some(l) => format!("Its task, as it was given:\n{}", l.brief.trim_end()),
         None => last_user(data, me).map_or(String::new(), |m| {
@@ -40,7 +66,7 @@ pub(super) fn plan_of(data: &Path, me: &str, mark: Value) -> Result<Plan, Value>
     Ok(Plan {
         brief,
         title: "Adversarial review of the plan".into(),
-        base: None,
+        base,
         authors: super::task::authors(&spec),
         mark,
     })
@@ -64,7 +90,8 @@ pub(crate) fn plan_held(data: &Path, id: &str, request: &str) {
         // A restart cut its reviewer's end short: its result is written, never acted on, or its
         // findings said to go but never sent; the plan still held, no reply reached the log [D54].
         let by = now["by"].as_str().unwrap_or("");
-        let ended = super::result::all(data, id)
+        let lead = crate::workers::place(data, id).0;
+        let ended = super::result::all(data, &lead)
             .into_iter()
             .find(|(_, x)| x.wid == by);
         match (ended, link(data, by)) {
@@ -78,20 +105,19 @@ pub(crate) fn plan_held(data: &Path, id: &str, request: &str) {
         return;
     }
     // One a restart cut short is reserved already: taken, never a second [D54].
-    let made = records(data, id)
-        .into_iter()
-        .find(|x| x.review["plan"] == request);
-    let by = match made {
+    let (lead, made) = of_plan(data, id, Some(request));
+    let by = match made.into_iter().next() {
         Some(x) => Ok(x),
         None => {
             let flags = |k: &str| match k {
                 "--reviewing" => Some("session".to_string()),
                 PLAN => Some(request.to_string()),
+                OF => Some(id.to_string()),
                 _ => None,
             };
-            let reply = crate::workers::make::ours(data, id, "", &flags);
+            let reply = crate::workers::make::ours(data, &lead, "", &flags);
             let made = (reply["id"].as_str().filter(|_| reply["ok"] == true))
-                .and_then(|rid| records(data, id).into_iter().find(|x| x.wid == rid));
+                .and_then(|rid| records(data, &lead).into_iter().find(|x| x.wid == rid));
             made.ok_or_else(|| {
                 let why = reply["error"].as_str().unwrap_or("its start failed");
                 (why.strip_prefix("Review didn't run: ").unwrap_or(why))
@@ -116,12 +142,12 @@ pub(crate) fn plan_held(data: &Path, id: &str, request: &str) {
 /// waits on it (its turn stopped, the session closed, or it was answered without the review) is
 /// stopped as `brigadier stop` does; its one result is written as any stopped reviewer's [D385].
 pub(crate) fn plan_gone(data: &Path, id: &str) {
-    let mut open = records(data, id);
-    open.retain(|x| x.review["plan"].is_string() && x.state == "started");
+    let (lead, mut open) = of_plan(data, id, None);
+    open.retain(|x| x.state == "started");
     if open.is_empty() {
         return;
     }
-    let ended = super::result::all(data, id);
+    let ended = super::result::all(data, &lead);
     open.retain(|x| ended.iter().all(|(_, r)| r.wid != x.wid));
     if open.is_empty() {
         return;
@@ -137,8 +163,8 @@ pub(crate) fn plan_gone(data: &Path, id: &str) {
         {
             continue;
         }
-        if crate::workers::end(data, id, &x.wid, "user").is_ok() {
-            crate::workers::ended(data, id, &[x.wid], "user");
+        if crate::workers::end(data, &lead, &x.wid, "user").is_ok() {
+            crate::workers::ended(data, &lead, &[x.wid], "user");
         }
     }
 }
@@ -161,7 +187,7 @@ pub(super) fn reviewed(
     said: Option<String>,
     findings: Option<u64>,
 ) {
-    let (of, request) = (&l.parent, l.review["plan"].as_str().unwrap_or(""));
+    let (of, request) = (author(l), l.review["plan"].as_str().unwrap_or(""));
     let name = (l.ran["name"].as_str()).or(l.ran["model"].as_str());
     let name = name.unwrap_or("another model");
     let off = |why: &str| plan_note(data, of, request, json!({"phase": "off", "why": why}));
