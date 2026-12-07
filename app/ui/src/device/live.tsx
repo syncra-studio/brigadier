@@ -125,6 +125,7 @@ export function DeviceView({ owner, id, place = "tab", active = true, onExpand }
   const driven = useHeld(device?.id);
   const holds = useHolder(device?.id);
   const driving = useDriving((state.kind === "live" || state.kind === "paused" ? state.driver : undefined) || holds, state.kind === "paused");
+  useEffect(() => setTap(undefined), [driving?.session]); // Another chat's cursor starts in the middle.
   useEffect(() => {
     if (!device) return;
     setHolder(`live:${device.id}`, agent);
@@ -369,7 +370,6 @@ export function DeviceView({ owner, id, place = "tab", active = true, onExpand }
             : state.kind === "paused"
               ? { kind: "paused", driver: title(state.driver) }
               : state;
-  const driver = state.kind === "live" || state.kind === "paused" ? state.driver : undefined;
   const action =
     shownState.kind === "elsewhere"
       ? () => toPanel(device.id)
@@ -491,7 +491,7 @@ export function DeviceView({ owner, id, place = "tab", active = true, onExpand }
         bodyButton: (each, phase) => send({ button: { name: each.name, ...(device.platform === "ios" && { page: each.page, usage: each.usage }), phase } }),
         continue: () => send({ paused: false }),
         takeOver: () => send({ paused: true }),
-        stop: () => driver && run(["stop", driver]).catch(failed),
+        stop: () => driving && run(["stop", driving.session]).catch(failed),
         action,
       }}
     />

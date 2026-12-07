@@ -15,7 +15,7 @@ import { TabFace } from "../shell/other-tab";
 import { SENSORS } from "../shell/tab-bar";
 import { SLIDE } from "../shell/tab-group";
 import { DEVICE_WORDS as W, type Listed, type Platform } from "../../../shared/device";
-import { askClose, CloseDeviceDialog } from "./close";
+import { askClose } from "./close";
 import { bootOnShow, DeviceView } from "./live";
 import { PipWidth } from "./zoom";
 import { BUBBLE, BUBBLE_TALL, nearest, type Spot, spotsIn } from "./spots";
@@ -92,7 +92,7 @@ function dropped(device: string, at: { x: number; y: number }, chatEnd: number):
 
 /** The Devices panel (D64): a tab per device with "+", the one in front live; Expand takes the whole area (D51). */
 export function DevicesPanel({ active, owner }: { active: boolean; owner: string }) {
-  const { views, project } = useViews();
+  const { views } = useViews();
   const [devices, list] = useDevices(active);
   const panel = useRef<HTMLDivElement>(null);
   // A device added since the list was read (Add simulator, Add emulator) is read again for its name.
@@ -204,7 +204,6 @@ export function DevicesPanel({ active, owner }: { active: boolean; owner: string
       ) : (
         <EmptyState variant="centered" icon={Phone} title={W.noDevices} detail={W.noDevicesLine} className="m-auto" />
       )}
-      <CloseDeviceDialog key={project} />
     </div>
   );
 }
@@ -234,6 +233,7 @@ const PIP_MAX = 520;
 const GAP = 12;
 /** The driver's tag under a PiP's phone and the gap above it (tab.tsx, driver.tsx; theme.css device-pip). */
 const BAR = 36;
+const BUTTONS = 40; // Its buttons' column beside it (tab.tsx's -start-10, -end-10).
 /** How far its resize handles reach past its edges (HANDLES), kept inside the chat's area too. */
 const REACH = 12;
 const clamp = (value: number, least: number, most: number) => Math.min(Math.max(value, least), Math.max(most, least));
@@ -409,13 +409,13 @@ function FloatingDevice({ active, device, bubble, corner, width, most, onRatio, 
       removeEventListener("pointermove", onMove);
       removeEventListener("pointerup", onUp);
       setMoving(null);
-      // A bubble pressed and let go where it was opens again; one dragged moves.
+      // A bubble pressed and let go where it was opens again; one dragged moves, its width still the open PiP's.
       if (bubble && Math.hypot(up.clientX - from.x, up.clientY - from.y) < 4) return setBubble(device, false);
       const near = spots && nearest(spots, now);
       if (near) now = { ...now, ...near };
       const middle = { x: now.x - room.left + now.w / 2, y: now.y - room.top + (bar + now.w * k) / 2 };
       const next = `${middle.y < room.height / 2 ? "t" : "b"}${middle.x < room.width / 2 ? "l" : "r"}` as Corner;
-      placePip(device, next, now.w, now);
+      placePip(device, next, bubble ? undefined : now.w, now);
     };
     addEventListener("pointermove", onMove);
     addEventListener("pointerup", onUp);
@@ -425,9 +425,12 @@ function FloatingDevice({ active, device, bubble, corner, width, most, onRatio, 
   // Placed by theme.css's device-pip, which also keeps it no taller than the chat, GAP clear of its edges; in its
   // corner's stack at `offset`, in the column `aside` from the corner (Pips), kept inside the chat.
   const free = moving ?? (fit && { ...fit, w: width });
-  // Its buttons go on the side with more room: left of it in the chat's right half.
-  const end = free ? free.x + free.w / 2 > (room ? room.left + room.width / 2 : innerWidth / 2) : !left;
-  const place = free ? { "data-left": free.x, "data-top": free.y, "data-width": free.w } : { [`data-${left ? "left" : "right"}`]: GAP + (room ? clamp(aside, 0, room.width - 2 * GAP - width) : aside), [`data-${top ? "top" : "bottom"}`]: GAP + (room ? clamp(offset, 0, room.height - 2 * GAP - tall) : offset), "data-width": width };
+  const across = room ? clamp(aside, 0, room.width - 2 * GAP - width) : aside;
+  // Its buttons go beside it, before it in the chat's right half, else on the side with room; with room on neither, inside it.
+  const [w, x] = free ? [free.w, free.x] : room ? [Math.min(width, room.width - 2 * GAP), left ? room.left + GAP + across : room.right - GAP - across - Math.min(width, room.width - 2 * GAP)] : [width];
+  const fits = (side: "before" | "after") => !room || x === undefined || (side === "before" ? x - room.left : room.right - x - w) >= BUTTONS;
+  const bar = (x !== undefined && room ? x + w / 2 > room.left + room.width / 2 : !left) ? (fits("before") ? "before" : fits("after") ? "after" : "inside") : fits("after") ? "after" : fits("before") ? "before" : "inside";
+  const place = free ? { "data-left": free.x, "data-top": free.y, "data-width": free.w } : { [`data-${left ? "left" : "right"}`]: GAP + across, [`data-${top ? "top" : "bottom"}`]: GAP + (room ? clamp(offset, 0, room.height - 2 * GAP - tall) : offset), "data-width": width };
   return (
     <>
     {moving?.spots?.map((spot, i) => (
@@ -455,7 +458,7 @@ function FloatingDevice({ active, device, bubble, corner, width, most, onRatio, 
             )}
           </div>
         ))}
-      <PipWidth value={{ width: moving?.w ?? width, most, end, bubble, toBubble: () => setBubble(device, true) }}>
+      <PipWidth value={{ width: moving?.w ?? width, most, bar, bubble, toBubble: (to) => setBubble(device, to) }}>
         <DeviceView id={device} place="pip" active={active} />
       </PipWidth>
     </div>
@@ -474,9 +477,7 @@ export function useDeviceWindows(): void {
   const projects = useDaemon().projects?.map((each) => each.id).join("\n");
   useEffect(() => {
     if (!every || projects === undefined) return;
-    const list = Object.entries(every)
-      .filter(([project]) => project === "" || projects.split("\n").includes(project))
-      .flatMap(([project, each]) => each.windows.map((window) => ({ ...window, project })));
+    const list = Object.entries(every).filter(([project]) => project === "" || projects.split("\n").includes(project)).flatMap(([project, each]) => each.windows.map((window) => ({ ...window, project })));
     window.brigadier?.deviceWindows(list.filter((each, at) => list.findIndex((other) => other.device === each.device) === at));
   }, [every, projects]);
   useEffect(() => window.brigadier?.onDeviceWindow((what, device, bounds) => windowHeard(device, what === "closed" ? undefined : bounds)), []);
