@@ -214,6 +214,7 @@ dependencies = [
  "brigadier-core",
  "brigadier-frames",
  "libc",
+ "quick-xml",
  "rusqlite",
  "serde",
  "serde_json",

@@ -99,6 +99,7 @@ pub(super) fn verb(
             let Some((lat, lon)) = at.split_once(',') else {
                 return Err("Not sent: an emulator's location is set as lat,lon; it can't be cleared.".into());
             };
+            super::control::stop_route(&d.udid);
             android::location(s, lat.trim(), lon.trim())?;
             Ok(format!("Sent: the location {at} to the emulator's GPS."))
         }
@@ -169,6 +170,11 @@ pub(super) fn target(d: &super::simctl::Device) -> Result<Value, String> {
     let serial = d.serial.as_deref().ok_or("The emulator isn't running.")?;
     let (port, token) = grpc(serial).ok_or("The emulator's gRPC port isn't open yet.")?;
     Ok(json!({"grpc": format!("127.0.0.1:{port}"), "token": token}))
+}
+
+/// The running emulator's gRPC token: another emulator on the serial has another.
+pub(super) fn token(serial: &str) -> Option<String> {
+    grpc(serial).map(|(_, t)| t)
 }
 
 /// A running emulator's gRPC port and token, from its discovery ini (`-grpc-use-token`).

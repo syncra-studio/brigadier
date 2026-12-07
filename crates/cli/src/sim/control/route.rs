@@ -1,7 +1,10 @@
 //! `set route`: a GPX or KML file's points replayed into the emulator's GPS at one a second, till
-//! the last, `set route stop`, another route or place, or the device going.
+//! the last, `set route stop`, another route or place (`sim location` too), or the emulator going:
+//! a replay keeps to the emulator it began on, known by its gRPC token, not to its serial.
 
-use crate::sim::{android, lock};
+use crate::sim::{android, droid, lock};
+use quick_xml::Reader;
+use quick_xml::events::Event;
 use std::collections::HashMap;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -12,8 +15,9 @@ use std::time::Duration;
 static RUNS: Mutex<Option<HashMap<String, u64>>> = Mutex::new(None);
 static NEXT: AtomicU64 = AtomicU64::new(1);
 
-/// Ends the device's replay, if one runs; whether one did.
-pub(super) fn stop(udid: &str) -> bool {
+/// Ends the device's replay, if one runs; whether one did. A sample being written finishes first
+/// (it holds RUNS), so none lands after this returns.
+pub(in crate::sim) fn stop(udid: &str) -> bool {
     lock(&RUNS).get_or_insert_default().remove(udid).is_some()
 }
 
@@ -23,15 +27,22 @@ pub(super) fn start(udid: &str, serial: &str, points: Vec<(f64, f64)>) -> Result
         return Err("Not sent: the file has no points.".into());
     };
     stop(udid);
+    let token = droid::token(serial).ok_or("Not sent: the emulator's gRPC port isn't open yet.")?;
     android::location(serial, &lat.to_string(), &lon.to_string())?;
     let me = NEXT.fetch_add(1, Ordering::Relaxed);
     lock(&RUNS).get_or_insert_default().insert(udid.into(), me);
     let (udid, serial) = (udid.to_string(), serial.to_string());
-    let mine = move || lock(&RUNS).as_ref().and_then(|r| r.get(&udid).copied()) == Some(me);
     thread::spawn(move || {
         for (lat, lon) in points.into_iter().skip(1) {
             thread::sleep(Duration::from_secs(1));
-            if !mine() || android::location(&serial, &lat.to_string(), &lon.to_string()).is_err() {
+            // Checked and written under RUNS: a stop or a place set meanwhile waits for it.
+            let runs = lock(&RUNS);
+            let mine = runs.as_ref().and_then(|r| r.get(&udid).copied()) == Some(me);
+            let same = droid::token(&serial).as_deref() == Some(token.as_str());
+            if !mine
+                || !same
+                || android::location(&serial, &lat.to_string(), &lon.to_string()).is_err()
+            {
                 break;
             }
         }
@@ -42,48 +53,56 @@ pub(super) fn start(udid: &str, serial: &str, points: Vec<(f64, f64)>) -> Result
     Ok(())
 }
 
-/// A GPX file's track, route or way points, or a KML file's coordinates, in order.
+/// A GPX file's track, route or way points (the first of these it has), or a KML file's coordinates
+/// and gx:Track's coords, in order; elements by their local name, whatever their prefix.
 pub(super) fn points(text: &str) -> Vec<(f64, f64)> {
-    let mut out = vec![];
-    // GPX: <trkpt lat=".." lon="..">, <rtept …>, <wpt …>.
-    for tag in ["<trkpt", "<rtept", "<wpt"] {
-        for el in text.split(tag).skip(1) {
-            let head = el.split('>').next().unwrap_or("");
-            if let (Some(lat), Some(lon)) = (attr(head, "lat"), attr(head, "lon")) {
-                out.push((lat, lon));
+    let mut r = Reader::from_str(text);
+    let mut gpx: [Vec<(f64, f64)>; 3] = Default::default();
+    let mut kml = vec![];
+    // In <coordinates> ("lon,lat[,alt] …") or <gx:coord> ("lon lat alt").
+    let mut inside: Option<bool> = None;
+    loop {
+        match r.read_event() {
+            Ok(Event::Start(e)) | Ok(Event::Empty(e)) => {
+                let name = e.local_name();
+                let at = ["trkpt", "rtept", "wpt"]
+                    .iter()
+                    .position(|t| name.as_ref() == *t);
+                if let Some(i) = at {
+                    let get = |k: &str| {
+                        (e.attributes().flatten())
+                            .find(|a| a.key.local_name().as_ref() == k)
+                            .and_then(|a| a.value.trim().parse().ok())
+                    };
+                    if let (Some(lat), Some(lon)) = (get("lat"), get("lon")) {
+                        gpx[i].push((lat, lon));
+                    }
+                }
+                inside = match name.as_ref() {
+                    "coordinates" => Some(true),
+                    "coord" => Some(false),
+                    _ => None,
+                };
             }
-        }
-        if !out.is_empty() {
-            return out;
-        }
-    }
-    // KML: <coordinates>lon,lat[,alt] …</coordinates>, and gx:Track's <gx:coord>lon lat alt</gx:coord>.
-    for chunk in text.split("<coordinates>").skip(1) {
-        let body = chunk.split("</coordinates>").next().unwrap_or("");
-        for p in body.split_whitespace() {
-            let n: Vec<f64> = p.split(',').filter_map(|v| v.parse().ok()).collect();
-            if let [lon, lat, ..] = n[..] {
-                out.push((lat, lon));
+            Ok(Event::Text(t)) if inside.is_some() => {
+                let body: &str = &t;
+                let all: Vec<Vec<f64>> = match inside == Some(true) {
+                    true => (body.split_whitespace())
+                        .map(|p| p.split(',').filter_map(|v| v.parse().ok()).collect())
+                        .collect(),
+                    false => vec![body.split_whitespace().filter_map(|v| v.parse().ok()).collect()],
+                };
+                kml.extend(all.iter().filter_map(|n| match n[..] {
+                    [lon, lat, ..] => Some((lat, lon)),
+                    _ => None,
+                }));
             }
+            Ok(Event::End(_)) => inside = None,
+            Ok(Event::Eof) | Err(_) => break,
+            _ => {}
         }
     }
-    for chunk in text.split("<gx:coord>").skip(1) {
-        let body = chunk.split("</gx:coord>").next().unwrap_or("");
-        let n: Vec<f64> = body
-            .split_whitespace()
-            .filter_map(|v| v.parse().ok())
-            .collect();
-        if let [lon, lat, ..] = n[..] {
-            out.push((lat, lon));
-        }
-    }
+    let mut out = (gpx.into_iter().find(|g| !g.is_empty())).unwrap_or(kml);
     out.retain(|(lat, lon)| (-90.0..=90.0).contains(lat) && (-180.0..=180.0).contains(lon));
     out
-}
-
-fn attr(head: &str, name: &str) -> Option<f64> {
-    let at = head.find(&format!(" {name}="))? + name.len() + 2;
-    let rest = &head[at..];
-    let q = rest.chars().next()?;
-    rest[1..].split(q).next()?.trim().parse().ok()
 }

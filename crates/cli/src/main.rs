@@ -179,6 +179,13 @@ fn sim_paths(mut args: Vec<String>) -> Vec<String> {
         }
         Some("install" | "screenshot") => 1,
         Some("push") => 2,
+        // `set route <file>`, not `set route stop`.
+        Some("set")
+            if words.get(1).is_some_and(|&i| args[i] == "route")
+                && words.get(2).is_some_and(|&i| args[i] != "stop") =>
+        {
+            2
+        }
         _ => return args,
     };
     if let (Some(&at), Ok(here)) = (words.get(nth), std::env::current_dir()) {
