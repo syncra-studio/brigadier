@@ -10,6 +10,7 @@ use crate::sim::{droid, helper};
 use serde_json::json;
 use std::f64::consts::PI;
 use std::path::Path;
+use std::thread;
 use std::time::Duration;
 
 pub(super) fn gesture(
@@ -90,15 +91,20 @@ pub(super) fn gesture(
     let picture = |req: &serde_json::Value| {
         let mut req = req.clone();
         req["op"] = "picture".into();
-        let got = helper::call(data, here, req, Duration::from_secs(5)).ok()?;
-        got["picture"].as_str().map(String::from)
+        // The surface can come a moment after the arm registers for it: a few tries.
+        (0..3).find_map(|i| {
+            thread::sleep(Duration::from_millis(50 * i));
+            let got = helper::call(data, here, req.clone(), Duration::from_secs(5)).ok()?;
+            got["picture"].as_str().map(String::from)
+        })
     };
+    // Armed before the picture: on iOS the arm is what has the simulator fill the screen's surface.
+    let armed = screen::arm(data, here, d);
     let was = picture(&req);
     req["op"] = "fingers".into();
     req["paths"] = json!([path(0.0), path(PI)]);
     req["ms"] = ms.into();
     req["screen"] = json!([sw, sh]);
-    let armed = screen::arm(data, here, d);
     // Checked last, after the picture and the arming: the owner may have pressed meanwhile.
     if crate::sim::live::taken(&d.udid) {
         return Err("Stopped: the owner took this device over. Wait for them to press Continue, then snapshot again.".into());
@@ -110,7 +116,11 @@ pub(super) fn gesture(
         Duration::from_millis(ms as u64 + 10_000),
     )?;
     let now = screen::settled(data, here, me, d, Duration::from_secs(3), armed, None)?;
-    let drawn = was.is_some_and(|was| picture(&req).is_some_and(|p| p != was));
+    // A changed picture proves the fingers only if it holds still: a video or an animation changes
+    // on its own, and a settle that timed out on frames was decided by the elements alone.
+    let after = picture(&req);
+    thread::sleep(Duration::from_millis(250));
+    let drawn = after.is_some_and(|a| was.is_some_and(|w| a != w) && picture(&req) == Some(a));
     let changed = match screen::diff(&before, &now) {
         // The elements' diff: none moved says nothing of a picture (a map, a canvas).
         c if w.batch || c.starts_with("Nothing") => String::new(),
