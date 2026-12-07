@@ -261,9 +261,15 @@ pub(super) fn after(
 
 /// A swipe's proof: an element still there moved, or another came into view.
 fn moved(a: &Screen, b: &Screen) -> bool {
+    let near = |x: &El, y: &El| (0..2).all(|i| (x.frame[i] - y.frame[i]).abs() <= 1.0);
+    // An element gone from where a new one now is was relabelled in place (a countdown), not moved.
+    let gone: Vec<&El> = (a.items.iter())
+        .filter(|(n, _)| b.get(*n).is_none())
+        .map(|(_, e)| e)
+        .collect();
     (b.items.iter()).any(|(n, e)| match a.get(*n) {
-        Some(was) => (0..2).any(|i| (was.frame[i] - e.frame[i]).abs() > 1.0),
-        None => true,
+        Some(was) => !near(was, e),
+        None => !gone.iter().any(|g| near(g, e)),
     })
 }
 
@@ -316,16 +322,23 @@ fn typed(
     let was = was.unwrap_or_default();
     let had = was.chars().count();
     // The field as read now: its ref, else (Android narrows it for its clear button, and the ref
-    // goes) the focused field with its id, or with none its role.
+    // goes) the focused field with its id.
     let start = field.and_then(|n| before.get(n));
     let now_field = |s: &Screen| {
         let n = field?;
         s.get(n).map(|_| n).or_else(|| {
             let (f, e) = s.items.iter().find(|(_, e)| e.focused() && e.field())?;
             let it = start?;
+            // With no id, the same kind of field with the same label where it was.
+            let [x, y, w, h] = it.frame;
+            let [cx, cy] = [e.frame[0] + e.frame[2] / 2.0, e.frame[1] + e.frame[3] / 2.0];
             let same = match it.id.is_empty() {
                 false => it.id == e.id,
-                true => it.role == e.role,
+                true => {
+                    (&it.role, &it.label) == (&e.role, &e.label)
+                        && (x..=x + w).contains(&cx)
+                        && (y..=y + h).contains(&cy)
+                }
             };
             same.then_some(*f)
         })

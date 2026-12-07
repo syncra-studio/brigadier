@@ -44,27 +44,23 @@ pub(crate) async fn quiet(req: &Value) -> Result<Value, String> {
     }));
     let counting = count.clone();
     lock(&count).task = Some(
+        // Never settled (the input failed and no cancel came): the stream closes after a minute.
         tokio::spawn(async move {
-            while let Ok(Some(_)) = frames.message().await {
-                let mut c = lock(&counting);
-                c.frames += 1;
-                c.last = Instant::now();
-            }
+            let counted = async {
+                while let Ok(Some(_)) = frames.message().await {
+                    let mut c = lock(&counting);
+                    c.frames += 1;
+                    c.last = Instant::now();
+                }
+            };
+            let _ = tokio::time::timeout(Duration::from_secs(60), counted).await;
         })
         .abort_handle(),
     );
     let token = NEXT.fetch_add(1, Ordering::Relaxed).to_string();
     let mut quiets = lock(&QUIETS);
     let quiets = quiets.get_or_insert_default();
-    // One never settled goes after a minute.
-    quiets.retain(|_, c| {
-        let c = lock(c);
-        let keep = c.made.elapsed() < Duration::from_secs(60);
-        if let Some(t) = c.task.as_ref().filter(|_| !keep) {
-            t.abort();
-        }
-        keep
-    });
+    quiets.retain(|_, c| lock(c).made.elapsed() < Duration::from_secs(60));
     quiets.insert(token.clone(), count);
     Ok(json!({"quiet": token}))
 }
@@ -75,8 +71,15 @@ pub(crate) async fn settle(req: &Value) -> Result<Value, String> {
     let token = req["quiet"].as_str().unwrap_or("");
     let count =
         (lock(&QUIETS).get_or_insert_default().get(token).cloned()).ok_or("No such quiet.")?;
+    // Cancelled: the stream closes now; a settle waiting on it answers cancelled.
     if req["cancel"] == true {
-        lock(&count).cancel = true;
+        let mut c = lock(&count);
+        c.cancel = true;
+        if let Some(t) = c.task.take() {
+            t.abort();
+        }
+        drop(c);
+        lock(&QUIETS).get_or_insert_default().remove(token);
         return Ok(json!({}));
     }
     let cap = Duration::from_millis(req["cap"].as_f64().unwrap_or(2000.0) as u64);

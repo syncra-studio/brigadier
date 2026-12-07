@@ -77,17 +77,15 @@ pub(super) fn named(s: &Screen, words: &str, field: bool) -> Result<u32, Vec<u32
         .filter(|(_, e)| e.label.to_lowercase() == t || e.value.to_lowercase() == t)
         .collect();
     let pool = if exact.is_empty() { all } else { exact };
-    // A row and its own label saying the same words are one place to tap: the outer one stands.
+    // A row and its own label saying the same words are one place to tap: the label inside goes.
+    // A control inside another (a card's Open button) stays, and both are listed.
+    let acts = |e: &El| e.field() || ACTS.contains(&e.role.as_str());
     let within = |a: &El, b: &El| {
         let ([ax, ay, aw, ah], [bx, by, bw, bh]) = (a.frame, b.frame);
         ax >= bx && ay >= by && ax + aw <= bx + bw && ay + ah <= by + bh
     };
-    let mut pool: Vec<&(u32, El)> = (pool.iter().enumerate())
-        .filter(|(i, (_, a))| {
-            !(pool.iter().enumerate())
-                .any(|(j, (_, b))| j != *i && within(a, b) && (!within(b, a) || j < *i))
-        })
-        .map(|(_, x)| *x)
+    let mut pool: Vec<&(u32, El)> = (pool.iter().copied())
+        .filter(|(n, a)| acts(a) || !pool.iter().any(|(m, b)| m != n && within(a, b)))
         .collect();
     let kind = |e: &El| match field {
         true => e.field(),

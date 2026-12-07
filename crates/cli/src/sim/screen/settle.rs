@@ -3,6 +3,7 @@
 use super::{Screen, read};
 use crate::sim::{droid, helper, live, lock, simctl::Device};
 use serde_json::Value;
+use std::cell::Cell;
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Mutex;
@@ -22,6 +23,16 @@ impl Armed {
             req["still"] = 500.into();
         }
         self
+    }
+}
+
+/// Armed and never settled (the input failed): the helper stops counting at once.
+impl Drop for Armed {
+    fn drop(&mut self) {
+        if let Some(mut req) = self.0.take() {
+            req["cancel"] = true.into();
+            let _ = helper::post(req);
+        }
     }
 }
 
@@ -50,14 +61,14 @@ pub(in crate::sim) fn settled(
     me: &str,
     d: &Device,
     most: Duration,
-    armed: Armed,
+    mut armed: Armed,
     want: Option<&dyn Fn(&Screen) -> bool>,
 ) -> Result<Screen, String> {
     let until = Instant::now() + most;
     let left = || until.saturating_duration_since(Instant::now());
     let taken = || live::taken(&d.udid);
     let mut quiet = false;
-    if let Armed(Some(mut req)) = armed {
+    if let Some(mut req) = armed.0.take() {
         req["cap"] = (left().min(FRAMES_MOST).as_millis() as u64).into();
         let stop = || !here() || taken();
         let wait = left() + Duration::from_secs(2);
@@ -75,10 +86,13 @@ pub(in crate::sim) fn settled(
         drop_kept(me, &d.udid);
         live::wait_for_owner(&d.udid)?;
     }
+    // Sent by now: once one read is in, a later one failing ends the settle with it, not an error.
     let mut last = read_by(data, here, me, d, until)?;
     while !quiet && here() && !left().is_zero() {
         thread::sleep(Duration::from_millis(250).min(left()));
-        let now = read_by(data, here, me, d, until)?;
+        let Ok(now) = read_by(data, here, me, d, until) else {
+            break;
+        };
         quiet = now.app == last.app && now.keyboard == last.keyboard && now.key() == last.key();
         last = now;
     }
@@ -86,7 +100,10 @@ pub(in crate::sim) fn settled(
     while want.is_some_and(|w| !w(&last)) && here() && !left().is_zero() {
         let ms = steps.next().unwrap_or(250);
         thread::sleep(Duration::from_millis(ms).min(left()));
-        last = read_by(data, here, me, d, until)?;
+        match read_by(data, here, me, d, until) {
+            Ok(now) => last = now,
+            Err(_) => break,
+        }
     }
     last.settled = quiet;
     if taken() {
@@ -142,11 +159,35 @@ fn read_by(
     }
 }
 
-/// By session and device, its last read: a run's next step starts from it (run.rs).
+/// By session and device, a running run's last read: its next step starts from it (run.rs).
 static KEPT: Mutex<Option<HashMap<(String, String), Screen>>> = Mutex::new(None);
 
-/// Each read is kept, for the next step.
+/// The session left the device, or it was shut down: its kept read goes with its refs.
+pub(super) fn unkeep(me: &str, udid: Option<&str>) {
+    if let Some(k) = lock(&KEPT).as_mut() {
+        k.retain(|(s, d), _| s != me || udid.is_some_and(|u| u != d));
+    }
+}
+
+thread_local! {
+    /// This thread runs a `brigadier sim run`: only its reads are kept.
+    static IN_RUN: Cell<bool> = const { Cell::new(false) };
+}
+
+/// A run's steps, each starting from the read before it; none is kept once it ends.
+pub(in crate::sim) fn in_run<T>(me: &str, udid: &str, steps: impl FnOnce() -> T) -> T {
+    IN_RUN.set(true);
+    let done = steps();
+    IN_RUN.set(false);
+    unkeep(me, Some(udid));
+    done
+}
+
+/// In a run, each read is kept for the next step.
 pub(super) fn keep(me: &str, udid: &str, s: &Screen) {
+    if !IN_RUN.get() {
+        return;
+    }
     lock(&KEPT)
         .get_or_insert_default()
         .insert((me.into(), udid.into()), s.clone());

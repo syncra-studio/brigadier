@@ -276,6 +276,9 @@ fn verb(
             d.name, d.name
         ));
     }
+    if d.android() {
+        droid::verify(&d)?;
+    }
     let done = match steps {
         Some(steps) => batch::run(data, here, me, &d, &steps),
         None => on_device(data, here, me, &d, w),

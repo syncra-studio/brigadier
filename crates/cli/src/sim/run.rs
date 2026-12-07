@@ -94,6 +94,16 @@ pub(super) fn run(
     d: &Device,
     steps: &[Vec<String>],
 ) -> Result<String, String> {
+    screen::in_run(me, &d.udid, || ran(data, here, me, d, steps))
+}
+
+fn ran(
+    data: &Path,
+    here: &dyn Fn() -> bool,
+    me: &str,
+    d: &Device,
+    steps: &[Vec<String>],
+) -> Result<String, String> {
     let before = screen::read(data, here, me, d)?;
     // Each step starts from the step before's last read (screen::before), unless the owner had
     // the device since (verbs.rs on_device).

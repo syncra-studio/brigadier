@@ -113,6 +113,24 @@ pub(super) fn verb(
     }
 }
 
+/// Before a call reads or changes anything: a listed serial may since be another emulator's
+/// (verbs.rs keeps the list 10 s).
+pub(super) fn verify(d: &Device) -> Result<(), String> {
+    let serial = d.serial.as_deref().unwrap_or("");
+    let avd = avd_of(serial).or_else(|| {
+        let name = android::adb(&["-s", serial, "emu", "avd", "name"], 10).ok()?;
+        Some(name.lines().next()?.trim().to_string())
+    });
+    if avd.as_deref() == Some(d.udid.as_str()) {
+        return Ok(());
+    }
+    super::verbs::forget();
+    Err(format!(
+        "Not sent: {serial} isn't {} any more: brigadier sim list.",
+        d.name
+    ))
+}
+
 /// An agent's input: through the emulator's own gRPC, as the live view's, so it doesn't wait on adb's
 /// shell; by adb when the gRPC isn't open (an emulator started without it) or the screen is turned
 /// from the panel's frame, which the gRPC's touches are in, or the helper isn't there to send it.
@@ -124,18 +142,6 @@ pub(super) fn input(
     mut req: Value,
     wait: Duration,
 ) -> Result<(), String> {
-    // A listed serial may since be another emulator's (verbs.rs keeps the list 10 s).
-    let avd = avd_of(serial).or_else(|| {
-        let name = android::adb(&["-s", serial, "emu", "avd", "name"], 10).ok()?;
-        Some(name.lines().next()?.trim().to_string())
-    });
-    if avd.as_deref() != Some(d.udid.as_str()) {
-        super::verbs::forget();
-        return Err(format!(
-            "Not sent: {serial} isn't {} any more: brigadier sim list.",
-            d.name
-        ));
-    }
     if let Ok(t) = target(d) {
         req["grpc"] = t["grpc"].clone();
         req["token"] = t["token"].clone();

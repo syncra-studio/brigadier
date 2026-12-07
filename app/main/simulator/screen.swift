@@ -265,6 +265,8 @@ final class Pulse {
   /// Each armed count: the frames at its arm, and when.
   var armed: [String: (at: Int, made: DispatchTime)] = [:]
   var cancelled: Set<String> = []
+  /// The tokens a `settle` waits on now.
+  var waiting: Set<String> = []
 
   static func arm(_ device: NSObject) throws -> String {
     let udid = (device.value(forKey: "UDID") as? NSUUID)?.uuidString ?? ""
@@ -279,10 +281,12 @@ final class Pulse {
     tokens[token] = p
     Frames.lock.unlock()
     p.queue.sync {
-      p.look()
       let now = DispatchTime.now()
       // One never settled goes after a minute.
       for (t, a) in p.armed where ms(a.made, now) > 60_000 { p.armed[t] = nil }
+      // Armed first, so this look takes the picture as it is now.
+      p.armed[token] = (p.count, now)
+      p.look()
       p.armed[token] = (p.count, now)
     }
     return token
@@ -297,7 +301,15 @@ final class Pulse {
     Frames.lock.unlock()
     guard let p else { return answer(id, ["ok": false, "error": "No such quiet."]) }
     if req["cancel"] as? Bool == true {
-      p.queue.async { if p.armed[token] != nil { p.cancelled.insert(token) } }
+      // A waiting settle answers cancelled; one never settled (the input failed) goes now.
+      p.queue.async {
+        guard p.armed[token] != nil else { return }
+        if p.waiting.contains(token) { p.cancelled.insert(token); return }
+        p.armed[token] = nil
+        Frames.lock.lock()
+        tokens[token] = nil
+        Frames.lock.unlock()
+      }
       return answer(id, ["ok": true])
     }
     let cap = UInt64(req["cap"] as? Double ?? 2000)
@@ -305,10 +317,12 @@ final class Pulse {
     p.queue.async {
       guard let a = p.armed[token] else { return answer(id, ["ok": false, "error": "No such quiet."]) }
       p.look()
+      p.waiting.insert(token)
       let (sent, at) = (p.count, DispatchTime.now())
       let timer = DispatchSource.makeTimerSource(queue: p.queue)
       func done(_ body: [String: Any]) {
         timer.cancel()
+        p.waiting.remove(token)
         p.armed[token] = nil
         p.cancelled.remove(token)
         Frames.lock.lock()
@@ -345,8 +359,10 @@ final class Pulse {
     }
   }
 
-  /// On the queue: a frame is a move of a surface's seed, or another surface, that `moved` the picture.
+  /// On the queue: a frame is a move of a surface's seed, or another surface, that `moved` the picture. With
+  /// nothing armed it isn't looked at: `arm` looks first, so its count starts from the picture then.
   func look() {
+    guard !armed.isEmpty else { return }
     let surfaces = descriptors.compactMap { $0.perform(NSSelectorFromString("framebufferSurface"))?.takeUnretainedValue() }
       .map { unsafeBitCast($0, to: IOSurface.self) }
     let s = surfaces.map { "\(IOSurfaceGetID($0)):\(IOSurfaceGetSeed($0))" }.joined(separator: ",")

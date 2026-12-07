@@ -8,7 +8,7 @@ mod elements;
 mod settle;
 use elements::{Elements, elements};
 use serde_json::{Value, json};
-pub(super) use settle::{Armed, arm, before, drop_kept, settled, wait_for};
+pub(super) use settle::{Armed, arm, before, drop_kept, in_run, settled, wait_for};
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Mutex;
@@ -128,6 +128,7 @@ pub(super) fn forget(me: &str, udid: Option<&str>) {
     if let Some(r) = lock(&REFS).as_mut() {
         r.retain(|(s, d), _| s != me || udid.is_some_and(|u| u != d));
     }
+    settle::unkeep(me, udid);
 }
 
 /// Roles that do something when tapped, kept even with no words.
