@@ -7,7 +7,7 @@
 // it [phone-polish D31 D38 D120 D135 D136].
 import { type DrawerContentComponentProps, useDrawerProgress, useDrawerStatus } from "@react-navigation/drawer";
 import { type ComponentType, type ReactNode, useSyncExternalStore } from "react";
-import { LayoutAnimation, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import * as Haptics from "expo-haptics";
 import Reanimated, { interpolate, useAnimatedStyle } from "react-native-reanimated";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -40,13 +40,10 @@ export function Drawer({ navigation, paired, onConnect, onForget, onAdd }: Drawe
   const pc = useSyncExternalStore(showing.subscribe, showing.get);
   const line = useStanding();
   const names = useNames(paired.macs);
-  // On the tap's frame, one native step: the list's rows that leave fade as the rest close up over them, those that
-  // come fade in as the rest open, and the grown line moves to the new front row. scaleY showed rows' swipe actions.
+  // The ring moves on the tap's frame; the grown line shuts on the row it leaves as it opens on the new front row
+  // (ComputerCard's Grow).
   const pick = (key: string) => {
-    if (key !== pc) {
-      void Haptics.selectionAsync();
-      LayoutAnimation.configureNext(LayoutAnimation.create(250, "easeInEaseOut", "opacity"));
-    }
+    if (key !== pc) void Haptics.selectionAsync();
     if (key !== "all") focus(key);
     showing.set(key);
   };
