@@ -368,8 +368,9 @@ function FloatingDevice({ active, device, corner, width, at, offset, aside, area
         const across = handle.x > 0 ? right - from.left : handle.x < 0 ? from.left + from.w : right;
         const topStays = handle.y > 0 || (!handle.y && top);
         const down = topStays ? room.bottom - REACH - from.top : from.top + from.h - room.top - REACH;
-        // As theme.css's device-pip caps it too: by this body's own proportions, turned as it is.
-        const w = clamp(asked, PIP_MIN, Math.min(PIP_MAX, across, (down - bar) / k, (room.height - 2 * GAP - bar) / k));
+        // As theme.css's device-pip caps it too, before it's anchored: by this body's own proportions, turned as it is,
+        // and the chat's width, which a PiP over the sidebar could else ask past.
+        const w = clamp(asked, PIP_MIN, Math.min(PIP_MAX, across, room.width - 2 * GAP, (down - bar) / k, (room.height - 2 * GAP - bar) / k));
         const h = bar + w * k;
         const x = handle.x < 0 ? from.left + from.w - w : handle.x > 0 ? from.left : from.left + (from.w - w) / 2;
         const y = topStays ? from.top : from.top + from.h - h;
