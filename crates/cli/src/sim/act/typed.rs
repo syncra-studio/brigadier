@@ -70,6 +70,11 @@ pub(super) fn typed(
     if now.owner {
         return Ok(format!("Sent: typed {shown}, {OWNER}. {changed}"));
     }
+    if holds(&now) && !now.settled {
+        return Ok(format!(
+            "Sent: typed {shown}, and the field holds it, but the screen didn't settle in 3 s, so it may still change. {changed}"
+        ));
+    }
     match (holds(&now), w.get("--expect")) {
         (true, None) => Ok(format!(
             "Done: typed {shown}; the field holds it. {changed}"

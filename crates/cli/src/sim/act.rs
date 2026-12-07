@@ -267,8 +267,13 @@ pub(super) fn after(
         ));
     }
     if let Some(t) = expect {
+        // Done only on a read both settled and holding the words.
         return Ok(match want(&now) {
-            true => format!("Done: {what}; \"{t}\" is on the screen. {changed}"),
+            true if now.settled => format!("Done: {what}; \"{t}\" is on the screen. {changed}"),
+            true => format!(
+                "Sent: {what}; \"{t}\" is on the screen, but it didn't settle in {} s, so it may still change. {changed}",
+                most.as_secs()
+            ),
             false => format!(
                 "Sent: {what}, but \"{t}\" didn't appear (new or changed) in {} s. {changed}",
                 most.as_secs()
