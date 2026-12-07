@@ -10,7 +10,8 @@ const STEPS = [0.25, 0.33, 0.5, 0.67, 0.75, 1, 1.25, 1.5, 2, 3];
  * A PiP's width as drawn (places.tsx): while dragged, or narrowed beside the one across, it isn't its saved width;
  * and narrowed, the most it may be drawn at.
  */
-export const PipWidth = createContext<{ width: number; most?: number } | undefined>(undefined);
+/** `end`: its buttons go before it, as it sits in the chat's right half; `bubble`, shrunk to one, `toBubble` shrinks it. */
+export const PipWidth = createContext<{ width: number; most?: number; end?: boolean; bubble?: boolean; toBubble?: () => void } | undefined>(undefined);
 
 /**
  * A view's zoom (tab.tsx): the screen's width at Point accurate, in device points, from its native pixels over their

@@ -55,7 +55,8 @@ export type SimInput =
   | { button: { name: string; page?: number; usage?: number; phase?: "down" | "up" } }
   /** The owner's two fingers (Option-drag), 0–1 of the screen as `press`; a finger down takes the device over as a touch does. */
   | { touches: { id: number; x: number; y: number; down: boolean }[] }
-  | { paused: false }
+  /** `false` is Continue; `true` is Take over, as a first touch. */
+  | { paused: boolean }
   /** The decoder missed a key frame or lost its place: the next frame is one. */
   | { keyframe: true }
   /** The longest side the view shows, in device pixels: its device's stream is sent at the largest any view asks (D127). */
@@ -133,6 +134,13 @@ export const DEVICE_WORDS = {
   stop: "Stop",
   paused: (driver: string) => `You're using this device, so ${driver} is waiting.`,
   continue: "Continue",
+  // The driver's tag under every phone, and its cursor's name on the screen.
+  takeOver: "Take over",
+  openChat: "Open chat",
+  waitsForYou: "waits for you",
+  waits: "waits",
+  toBubble: "Make it a bubble",
+  fromBubble: (name: string) => `${name}: click to open, drag to move it`,
   bootTimedOut: "Boot timed out",
   helperFailed: "The device stopped responding",
   retry: "Retry",

@@ -1,4 +1,4 @@
-import { useState, type KeyboardEvent, type ReactNode } from "react";
+import { useContext, useState, type KeyboardEvent, type ReactNode } from "react";
 
 import { Button } from "../components/button";
 import { cx } from "../components/cx";
@@ -8,12 +8,14 @@ import { TooltipIconButton } from "../components/icon-button";
 import { ProgressLine } from "../components/progress-line";
 import { ArrowLeft, ArrowRotateCw, ArrowUpRight, Download, ExternalLink, House, Minus, Phone, Plus, Spinner, X } from "../icons";
 import { Camera } from "../icons/browser";
-import { DragDots } from "../icons/note";
+import { MinimizeRight } from "../icons/note";
 import { Cursor } from "../icons/settings";
 import { Terminal, Undo } from "../icons/thread";
 import { AgentCursor } from "../browser/tab-icon";
-import { Banner } from "../browser/toolbar-parts";
 import { Captures, Elapsed } from "./capture";
+import { askClose } from "./close";
+import { DriverTag, type Driving } from "./driver";
+import { PipWidth } from "./zoom";
 import { useDeviceDrop } from "./drop";
 import { DeviceLogs } from "./logs";
 import { MenuDevice } from "./permissions";
@@ -63,6 +65,8 @@ export type DeviceActions = {
   expand?: () => void;
   close?: () => void;
   continue?: () => void;
+  /** The driver's tag's Take over: the owner has the device, as at a first touch. */
+  takeOver?: () => void;
   stop?: () => void;
   action?: () => void;
 };
@@ -87,7 +91,7 @@ export function DeviceTab({
   devices,
   device,
   place = "tab",
-  holder,
+  driving,
   driven,
   apps,
   app,
@@ -106,8 +110,8 @@ export function DeviceTab({
   devices: (Device & { booted?: boolean })[];
   device: Device & { booted?: boolean };
   place?: Place;
-  /** The session holding it, shown under the header (D52). */
-  holder?: string | null;
+  /** The chat holding it: its tag under the phone, its cursor on the screen (driver.tsx). */
+  driving?: Driving;
   /** An agent holds or drives it: its orange cursor on the header (D75). */
   driven?: boolean;
   apps: { id: string; name: string }[];
@@ -130,6 +134,8 @@ export function DeviceTab({
   on?: DeviceActions;
 }) {
   const live = state.kind === "live" || state.kind === "paused";
+  // A PiP's place over the chat: which side its buttons go, and whether it's a bubble (places.tsx).
+  const floating = useContext(PipWidth);
   const notice = live ? null : <Notice state={state} action={on.action} />;
   const ios = device.platform === "ios";
   // Pixel accurate: a device pixel to each of the display's, whichever display it's on now.
@@ -181,33 +187,47 @@ export function DeviceTab({
   }
 
   if (place === "pip") {
+    // A bubble: its screen in a circle ringed in its driver's hue, the agent's cursor on it; a click opens it (places.tsx).
+    if (floating?.bubble)
+      return (
+        <div data-pane="device" data-place="pip" aria-label={W.fromBubble(device.name)} className="relative flex w-18 flex-col items-center gap-1">
+          <div data-hue={driving?.hue} className="device-bubble relative size-18 overflow-hidden rounded-full bg-surface-under">
+            <div className="absolute -top-2 left-1/2 w-28 -translate-x-1/2">
+              <DeviceFrame shape={shape} ios={ios} turns={turns} live={live} className="w-full">
+                {notice ? null : screen}
+              </DeviceFrame>
+            </div>
+            {/* Over the screen, so a press drags or opens the bubble and never reaches the device. */}
+            <div className="absolute inset-0" />
+          </div>
+          {driving && (
+            <span className="absolute -end-1 top-12 flex size-6 items-center justify-center rounded-full bg-menu shadow-overlay">
+              <AgentCursor />
+            </span>
+          )}
+          <span className="max-w-24 truncate rounded-capsule bg-menu px-1.5 text-2xs shadow-overlay">{driving ? driving.title : device.name}</span>
+        </div>
+      );
     return (
       <MenuDevice value={device.id}>
-      <div data-pane="device" data-place="pip" tabIndex={-1} onKeyDown={keys} {...drop.handlers} className="group/pip relative flex min-h-0 flex-1 flex-col gap-1 outline-none">
-        {/* Its bar, above the phone and off its screen, shown on hover or focus; it and the bezel drag the PiP (places.tsx). */}
-        <div
-          data-grip
-          className="flex h-8 shrink-0 cursor-grab items-center gap-0.5 rounded-full bg-menu ps-2 pe-0.5 text-foreground shadow-overlay backdrop-blur-popover opacity-0 transition-opacity group-hover/pip:opacity-100 group-focus-within/pip:opacity-100"
-        >
-          {/* Its handle, so the bar reads as what moves it (D121). */}
-          <DragDots className="h-3.5 w-2.5 shrink-0 text-muted-foreground" />
-          {driven && <AgentCursor />}
-          <span className="min-w-0 flex-1 truncate ps-1 text-xs font-medium">{device.name}</span>
-          {logsButton}
-          <OpenIn place={place} on={on} />
-          <Icon tip={W.backToPanel} onClick={on.close}>
-            <Undo />
+      <div data-pane="device" data-place="pip" tabIndex={-1} onKeyDown={keys} {...drop.handlers} className="group/pip relative flex min-h-0 flex-1 flex-col items-center gap-2 outline-none">
+        {/* Its buttons beside the phone, never over it, brighter while the pointer is near; its body and tag drag it (places.tsx). */}
+        <div className={cx("absolute top-6 z-10 flex flex-col gap-0.5 rounded-capsule border border-border bg-menu p-0.5 opacity-40 shadow-overlay transition-opacity group-hover/pip:opacity-100 group-focus-within/pip:opacity-100", floating?.end ? "-start-10" : "-end-10")}>
+          <Icon tip={W.toBubble} round onClick={() => floating?.toBubble?.()}>
+            <Minus />
+          </Icon>
+          <OpenIn place={place} on={on} className="rounded-capsule" />
+          <Icon tip={W.backToPanel} keys={SHOWN.pip} round onClick={() => on.move?.("panel")}>
+            <MinimizeRight className="-scale-x-100" />
+          </Icon>
+          <Icon tip={W.close} round onClick={() => askClose(device.id, device.name)}>
+            <X />
           </Icon>
         </div>
-        {driven && (
-          <span className="pointer-events-none absolute start-2 top-0 flex h-8 items-center transition-opacity group-hover/pip:opacity-0 group-focus-within/pip:opacity-0">
-            <AgentCursor />
-          </span>
-        )}
         <DeviceFrame shape={shape} ios={ios} turns={turns} live={live} width={width} onButton={onButton} className={width ? undefined : "w-full"}>
           {notice ? <div className="m-auto w-full px-3">{notice}</div> : screen}
         </DeviceFrame>
-        {showLogs && <DeviceLogs logs={logs} pip />}
+        <DriverTag driving={driving} small />
         <Captures device={device.id} />
         {drop.overlay}
       </div>
@@ -257,12 +277,6 @@ export function DeviceTab({
           )}
         </div>
       )}
-      {holder && (
-        <div data-slot="device-holder" className="flex items-center gap-1.5 px-3 pt-1.5 text-xs text-muted-foreground">
-          <span className="size-1.5 shrink-0 rounded-full bg-success" />
-          <span className="truncate">{holder}</span>
-        </div>
-      )}
       <div className={cx("flex h-8 shrink-0 items-center gap-0.5 px-1.5 text-label", grey)}>
         <EditMenu ios={ios} flags={flags} on={on} run={run} />
         <DeviceMenu ios={ios} action={shape.action !== false} flags={flags} apps={apps} app={app} on={on} run={run} />
@@ -285,28 +299,8 @@ export function DeviceTab({
           <Plus />
         </Icon>
       </div>
-      {state.kind === "paused" && (
-        <Banner slot="device-paused" text={W.paused(state.driver)}>
-          <Button size="sm" onClick={on.continue}>
-            {W.continue}
-          </Button>
-        </Banner>
-      )}
       <div className="flex min-h-0 flex-1 flex-col @2xl:flex-row">
-        <div data-slot="device-screen" className={cx("relative flex min-w-0 flex-1 flex-col items-center gap-3 p-4", width ? "overflow-auto" : "justify-center", state.kind === "live" && state.driver && "pt-14")}>
-          {state.kind === "live" && state.driver && (
-            // The browser's agent pill, hanging from the pane's top; the owner's first touch is the take-over.
-            <div className="brigadier-agent-pill">
-              <div role="status" data-slot="browser-agent-pill">
-                <span aria-hidden>✳</span>
-                <span className="min-w-0 truncate">{W.working(state.driver)}</span>
-                <button type="button" data-stop onClick={on.stop}>
-                  <span aria-hidden data-square />
-                  {W.stop}
-                </button>
-              </div>
-            </div>
-          )}
+        <div data-slot="device-screen" className={cx("relative flex min-w-0 flex-1 flex-col items-center gap-3 p-4", width ? "overflow-auto" : "justify-center")}>
           {/* With no screen yet, what's happening shows inside the frame, so the card keeps its shape (run D5). */}
           <DeviceFrame
             shape={shape}
@@ -319,6 +313,7 @@ export function DeviceTab({
           >
             {notice ? <div className="m-auto w-full px-5">{notice}</div> : screen}
           </DeviceFrame>
+          <DriverTag driving={driving} onTakeOver={on.takeOver} onContinue={on.continue} />
           <div className={cx("flex shrink-0 items-center gap-0.5 rounded-capsule border border-border bg-menu p-0.5 shadow-overlay", grey)}>
             {!ios && (
               <Icon tip={W.back} round onClick={() => on.button?.("back")}>

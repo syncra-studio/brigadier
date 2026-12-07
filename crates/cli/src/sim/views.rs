@@ -56,6 +56,9 @@ struct Pip {
     x: Option<i32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     y: Option<i32>,
+    /// Shrunk to a bubble: its screen in a circle, opened again by a click.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    bubble: bool,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -339,6 +342,7 @@ pub(super) fn place(
                         width,
                         x: None,
                         y: None,
+                        bubble: false,
                     });
                     "pip"
                 }

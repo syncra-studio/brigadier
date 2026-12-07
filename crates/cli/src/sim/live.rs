@@ -13,7 +13,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::Sender;
 use std::time::{Duration, Instant};
 pub(super) use takeover::{held, owner_pressed, taken, wait_for_owner};
-use takeover::{pause, resume};
+use takeover::{pause, set_paused};
 
 mod takeover;
 
@@ -279,15 +279,15 @@ pub fn leave(conn: u64) {
     super::views::leave(conn);
 }
 
-/// `{"op": "sim_input", "watch", "press" | "key" | "button" | "paused" | "keyframe"}`, from this connection's view.
+/// `{"op": "sim_input", "watch", "press" | "key" | "button" | "paused" | "keyframe"}`; `paused: true` is Take over, from this connection's view.
 pub fn input(conn: u64, req: &Value) -> Value {
     let id = req["watch"].as_str().unwrap_or("");
     let (udid, target, stream) = match lock(&WATCHES).get_or_insert_default().get(id) {
         Some(w) if w.conn == conn => (w.udid.clone(), w.target.clone(), w.stream.clone()),
         _ => return json!({"ok": false, "error": "not_watching"}),
     };
-    if req["paused"] == false {
-        resume(&udid);
+    if let Some(paused) = req["paused"].as_bool() {
+        set_paused(&udid, paused);
         return json!({"ok": true});
     }
     // The view shows another size: its stream's is the largest any of its views shows.

@@ -104,6 +104,17 @@ export function serveDeviceWindows(kit: Kit): void {
   });
   // A device window's page asks to be shown, from the main page's Show in window or an agent's `sim show --in window`:
   // a minimized one comes back first, as focus alone leaves it in the Dock.
+  // A device window's Open chat: its main window comes forward on that chat, as a notice's click does (notices.ts).
+  ipcMain.on("device-window-chat", (event, session: string) => {
+    const window = BrowserWindow.fromWebContents(event.sender);
+    const keeper = window && keepers.get(window);
+    const main = keeper && !keeper.isDestroyed() ? BrowserWindow.fromWebContents(keeper) : null;
+    if (!main || !keeper) return;
+    if (main.isMinimized()) main.restore();
+    main.show();
+    main.focus();
+    keeper.send("notice-click", session);
+  });
   ipcMain.on("device-window-focus", (_event, device: string) => {
     const window = deviceWindows.get(device);
     if (window?.isMinimized()) window.restore();

@@ -54,6 +54,7 @@ contextBridge.exposeInMainWorld("brigadier", {
     return () => void ipcRenderer.off("device-window", heard);
   },
   focusDeviceWindow: (device: string) => ipcRenderer.send("device-window-focus", device),
+  openChat: (session: string) => ipcRenderer.send("device-window-chat", session),
   deviceWindowLeft: () => ipcRenderer.send("device-window-left"),
   saveAttachment: (at: string, name: string): Promise<boolean> => ipcRenderer.invoke("save-attachment", at, name),
   /** A device's screenshot or recording, by `/capture/<name>` (captures.ts): dragged out, shown in the file manager, opened or trashed. */

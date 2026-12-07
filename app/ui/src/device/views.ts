@@ -16,7 +16,8 @@ import { closeTab as closeMainTab, openTab, own, useTabs, useTabsRead } from "..
 
 export type Corner = "tl" | "tr" | "bl" | "br";
 // `x`, `y`: where it was dropped, its top-left in the main window's pixels (D121); none while at its corner.
-export type Pip = { device: string; corner: Corner; width: number; x?: number; y?: number };
+// `bubble`: shrunk to its screen in a circle, opened again by a click.
+export type Pip = { device: string; corner: Corner; width: number; x?: number; y?: number; bubble?: boolean };
 export type Bounds = { x: number; y: number; w: number; h: number };
 export type DeviceWindow = Bounds & { device: string };
 /** A device in a session's main-area tab; `owner` "" until the main window's shown session takes it. `open`: an agent's `sim show --in tab` for chat `owner`, opened once that chat shows. */
@@ -274,7 +275,9 @@ export function toPip(device: string, corner: Corner = "tr") {
   change((now) => ({ ...without(now, device), pips: [...now.pips.filter((each) => each.device !== device), { device, corner, width: PIP_WIDTH }] }));
 }
 export const placePip = (device: string, corner: Corner, width: number, at: { x: number; y: number }) =>
-  change((now) => ({ ...now, pips: now.pips.map((each) => (each.device === device ? { device, corner, width: Math.round(width), x: Math.round(at.x), y: Math.round(at.y) } : each)) }));
+  change((now) => ({ ...now, pips: now.pips.map((each) => (each.device === device ? { ...each, corner, width: Math.round(width), x: Math.round(at.x), y: Math.round(at.y) } : each)) }));
+/** A PiP shrunk to a bubble or opened again, where it is. */
+export const setBubble = (device: string, bubble: boolean) => change((now) => ({ ...now, pips: now.pips.map((each) => (each.device === device ? { ...each, bubble: bubble || undefined } : each)) }));
 
 /** A PiP's width where it is: Point or Pixel accurate sizes it (zoom.ts). */
 export const sizePip = (device: string, width: number) => change((now) => ({ ...now, pips: now.pips.map((each) => (each.device === device ? { ...each, width: Math.round(width) } : each)) }));

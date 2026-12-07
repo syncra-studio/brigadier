@@ -68,6 +68,8 @@ declare global {
       /** A device window closed by its own button, or moved or resized. */
       onDeviceWindow(listener: (what: "closed" | "bounds", device: string, bounds?: { x: number; y: number; w: number; h: number }) => void): () => void;
       focusDeviceWindow(device: string): void;
+      /** From a device window: its main window comes forward on the chat `session`, as a notice's click opens it. */
+      openChat(session: string): void;
       deviceWindowLeft(): void;
       /** Opens an attachment (`/attachment/<home|session>/<id>`) in its default app. */
       /** False when the file would run a program, so it wasn't opened. */

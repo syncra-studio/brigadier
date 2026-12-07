@@ -35,7 +35,16 @@ pub(in crate::sim) fn owner_pressed(udid: &str) {
     }
 }
 
-pub(super) fn resume(udid: &str) {
+/// Continue (`false`), or Take over from the driver's tag (`true`): the owner has it, as at a first touch.
+pub(super) fn set_paused(udid: &str, paused: bool) {
+    if paused {
+        owner_pressed(udid)
+    } else {
+        resume(udid)
+    }
+}
+
+fn resume(udid: &str) {
     if lock(&PAUSED).get_or_insert_default().remove(udid) {
         RESUMED.notify_all();
         tell(udid, json!({"ev": "state", "state": state(udid)}));

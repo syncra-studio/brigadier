@@ -17,6 +17,7 @@ import { cardKey, DeviceTab, FLAGS, type Flags, type Mod, type Place } from "./t
 import { useZoom } from "./zoom";
 import { inPlace, making, standIn, useAddDevice, useBootFrom } from "./add";
 import { askClose } from "./close";
+import { DriverCursor, useDriving } from "./driver";
 import { around, closeTab, setHolder, swap, toMain, toPanel, toPip, toWindow, useDeviceList, useHeld, useHolder, useShownTimes, useViews, type Where } from "./views";
 
 /*
@@ -70,6 +71,8 @@ export function DeviceView({ owner, id, place = "tab", active = true, onExpand }
   const [shape, setShape] = useState<Shape>();
   // Whether this watch has said who drives it: a frame taken over from another view (below) doesn't.
   const [told, setTold] = useState(false);
+  // Its agent's last press, 0–1 of the screen, where its cursor stays (driver.tsx).
+  const [tap, setTap] = useState<{ x: number; y: number }>();
   const watch = useRef<string | null>(null);
   const shown = useRef<{ picture?: Picture; rot: number; turn: number }>(took ? { picture: took.picture, rot: took.rot, turn: took.turn } : { rot: 0, turn: 0 });
   const { canvas, canvasRef, side, videoRef, put, replay } = usePainter(shown);
@@ -121,6 +124,7 @@ export function DeviceView({ owner, id, place = "tab", active = true, onExpand }
   const agent = watching && told && (state.kind === "live" || state.kind === "paused") ? (state.driver ?? "") : null;
   const driven = useHeld(device?.id);
   const holds = useHolder(device?.id);
+  const driving = useDriving((state.kind === "live" || state.kind === "paused" ? state.driver : undefined) || holds, state.kind === "paused");
   useEffect(() => {
     if (!device) return;
     setHolder(`live:${device.id}`, agent);
@@ -238,15 +242,13 @@ export function DeviceView({ owner, id, place = "tab", active = true, onExpand }
       } else if (push.ev === "state") {
         // Live with no driver, from the watch itself: nobody holds it, whatever the last list said.
         setState(push.state), setTold(true), push.state.kind === "live" && !push.state.driver && setHolder(device.id, null);
-      }
-      else if (push.ev === "logs") setLogs((was) => [...was, ...push.lines].slice(-LOG_CAP));
+      } else if (push.ev === "logs") setLogs((was) => [...was, ...push.lines].slice(-LOG_CAP));
       else if (push.ev === "apps") {
         // Another app's logs start afresh.
         if (push.app !== app) setLogs([]);
         app = push.app;
         setApps({ list: push.apps, app: push.app ?? undefined });
-      }
-      else if (push.ev === "tap") ring(push.x, push.y);
+      } else if (push.ev === "tap") (ring(push.x, push.y), setTap({ x: push.x, y: push.y }));
       else if (push.ev === "ended") setState({ kind: "helperFailed", reason: push.error });
     };
     simHandlers.add(handler);
@@ -400,7 +402,7 @@ export function DeviceView({ owner, id, place = "tab", active = true, onExpand }
       devices={all}
       device={device}
       place={place}
-      holder={holds ? title(holds) : null}
+      driving={driving}
       driven={driven}
       apps={apps.list}
       app={apps.app}
@@ -439,6 +441,7 @@ export function DeviceView({ owner, id, place = "tab", active = true, onExpand }
           />
           {point.overlay}
           {two.rings}
+          <DriverCursor driving={driving} at={tap} small={place === "pip"} />
         </div>
       }
       on={{
@@ -487,6 +490,7 @@ export function DeviceView({ owner, id, place = "tab", active = true, onExpand }
         button: (name) => send({ button: { name } }),
         bodyButton: (each, phase) => send({ button: { name: each.name, ...(device.platform === "ios" && { page: each.page, usage: each.usage }), phase } }),
         continue: () => send({ paused: false }),
+        takeOver: () => send({ paused: true }),
         stop: () => driver && run(["stop", driver]).catch(failed),
         action,
       }}
