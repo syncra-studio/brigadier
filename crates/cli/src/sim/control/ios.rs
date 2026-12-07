@@ -130,7 +130,7 @@ pub(super) fn set(
                     SCENARIOS.join("|")
                 ))
             })?;
-            let points = route::points(&text);
+            let points = route::points(&text, first)?;
             if points.len() < 2 {
                 return Err(format!(
                     "Not sent: {first} has fewer than two GPX or KML points."

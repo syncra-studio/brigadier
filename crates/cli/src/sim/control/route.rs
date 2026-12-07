@@ -54,8 +54,9 @@ pub(super) fn start(udid: &str, serial: &str, points: Vec<(f64, f64)>) -> Result
 }
 
 /// A GPX file's track, route or way points (the first of these it has), or a KML file's coordinates
-/// and gx:Track's coords, in order; elements by their local name, whatever their prefix.
-pub(super) fn points(text: &str) -> Vec<(f64, f64)> {
+/// and gx:Track's coords, in order; elements by their local name, whatever their prefix. A file
+/// that isn't well-formed XML is refused whole, not replayed up to its fault.
+pub(super) fn points(text: &str, file: &str) -> Result<Vec<(f64, f64)>, String> {
     let mut r = Reader::from_str(text);
     let mut gpx: [Vec<(f64, f64)>; 3] = Default::default();
     let mut kml = vec![];
@@ -102,11 +103,16 @@ pub(super) fn points(text: &str) -> Vec<(f64, f64)> {
                 }));
             }
             Ok(Event::End(_)) => inside = None,
-            Ok(Event::Eof) | Err(_) => break,
+            Ok(Event::Eof) => break,
+            Err(e) => {
+                return Err(format!(
+                    "Not sent: {file} isn't well-formed GPX or KML: {e}."
+                ));
+            }
             _ => {}
         }
     }
     let mut out = (gpx.into_iter().find(|g| !g.is_empty())).unwrap_or(kml);
     out.retain(|(lat, lon)| (-90.0..=90.0).contains(lat) && (-180.0..=180.0).contains(lon));
-    out
+    Ok(out)
 }

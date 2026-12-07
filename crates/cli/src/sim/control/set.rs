@@ -120,7 +120,7 @@ fn droid(
             }
             let text =
                 std::fs::read_to_string(first).map_err(|e| format!("Not sent: {first}: {e}."))?;
-            let points = route::points(&text);
+            let points = route::points(&text, first)?;
             let n = points.len();
             route::start(&d.udid, s, points).map_err(|e| {
                 if e.contains("no points") {
