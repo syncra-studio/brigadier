@@ -27,6 +27,7 @@ asks for it to be reviewed again, add --again: a fresh reviewer. `brigadier help
 
 --title, required, names the worker in the user's team list and in its result: what this one does that its siblings don't ("Send invoice to Telegram"), never the tool it uses.
 Write the brief as a task for someone new: Target, Change, Do not touch, Files it owns, Acceptance.
+Only you start workers and reviews: your workers start none of their own, so give each a part it does itself.
 Your uncommitted edits aren't in its worktree. It commits on its branch and merges it into yours itself; its result says if it did, or why not.
 It reaches MCP servers through `brigadier mcp`, on Brigadier's one sign-in, so such a job can go to it too.
 Do small work yourself, code changes of a few files with their checks too; start no worker for it. A worker is for independent parallel parts, a long job (a build, a live run, long research or an audit), work needing its own worktree or another agent, and computer use; web pages go to `brigadier browser` first, to computer use when the task needs another browser. Your own subagents suit read-only look-ups. If the user says who does a job, that wins.

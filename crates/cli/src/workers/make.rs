@@ -1,11 +1,11 @@
-//! A worker's start [D3000, D3001, D3007, D2040]: checked against its family's depth and count,
-//! reserved under the family's lock, answered at once, then made off the caller's turn, each
-//! step safe to run again under the same ids after a restart [D54].
+//! A worker's start [D3000, D3001, D3007, D2040]: the lead's only, or Brigadier's own; reserved
+//! under the family's lock, answered at once, then made off the caller's turn, each step safe to
+//! run again under the same ids after a restart [D54].
 
 use super::brief::{edits, fixed_line, land_line, sh};
+use super::lead::LEAD_ONLY;
 use super::{
-    Link, Record, closing, family_lock, git, place, record, refuse, result, save, setting,
-    write_json,
+    Link, Record, closing, family_lock, git, place, record, refuse, result, save, write_json,
 };
 use crate::{control, models, owner, routing, settings};
 use brigadier_core::{self as core, Spec, adapters, projects};
@@ -23,15 +23,20 @@ static MAKING: Mutex<Option<HashSet<String>>> = Mutex::new(None);
 
 /// `brigadier start --job J "<brief>" [--agent A] [--model M] [--effort E] [--title T]`, for session `me`'s
 /// agent: reserves the worker under its family's lock and answers at once [D3000]; the worker is
-/// made and launched off this call.
+/// made and launched off this call. Only the lead's: a worker's or a reviewer's is refused.
 pub fn start(data: &Path, me: &str, brief: &str, flags: &dyn Fn(&str) -> Option<String>) -> Value {
+    super::link(data, me).map_or_else(|| ours(data, me, brief, flags), |_| refuse(LEAD_ONLY))
+}
+
+/// A start Brigadier makes itself, for session `me`: a worker's review for its lead, a held plan's
+/// reviewer for its session, a mockup worker for its lead. No count cap [D42, D65 Q17].
+pub(crate) fn ours(
+    data: &Path,
+    me: &str,
+    brief: &str,
+    flags: &dyn Fn(&str) -> Option<String>,
+) -> Value {
     let (root, depth) = place(data, me);
-    // No cap on how many: only the owner's depth guard against runaway recursion [D42, D65 Q17].
-    if depth >= setting(data, "depth", 4) {
-        return refuse(&format!(
-            "You're a worker on layer {depth}, the last one Settings › Configuration › Workers starting workers allows, so you can't start workers. Do it yourself, or use your own subagents."
-        ));
-    }
     // A review is reserved once, under `review.lock` [D18].
     let _review = match super::review::hold(data, flags) {
         Ok(l) => l,

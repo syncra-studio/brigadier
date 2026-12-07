@@ -55,7 +55,7 @@ pub(super) fn next(data: &Path, a: &Link, wid: &str) -> Result<String, String> {
         TRIED => Some(past.clone()),
         _ => None,
     };
-    let reply = crate::workers::make::start(data, &a.parent, "", &flags);
+    let reply = crate::workers::make::ours(data, &a.parent, "", &flags);
     if let Some(id) = reply["id"].as_str().filter(|_| reply["ok"] == true) {
         return Ok(id.to_string());
     }

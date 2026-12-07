@@ -6,7 +6,7 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import { FULL_ACCESS_WORDS, LEVEL_WORDS } from "../../../app/shared/session/composer";
 import { asGroups, type ModelGroup } from "../../../app/shared/session/model";
 import { refusal } from "../powers/powers";
-import { CHAT_LAYOUTS, BROWSER_ROWS, COMPUTER_USE_ROWS, COMPUTER_USE_WORDS, CONFIGURATION_LINE, CONFIGURATION_WORDS, GENERAL_WORDS, GIT_ROWS, LINK_TARGETS, KEEP_AWAKE, type LidState, lidHint, NOTIFY_FINISHED, NOTICE_SOUNDS, type Settings, WORKER_DEPTHS } from "../../../app/shared/settings";
+import { CHAT_LAYOUTS, BROWSER_ROWS, COMPUTER_USE_ROWS, COMPUTER_USE_WORDS, CONFIGURATION_LINE, CONFIGURATION_WORDS, GENERAL_WORDS, GIT_ROWS, LINK_TARGETS, KEEP_AWAKE, type LidState, lidHint, NOTIFY_FINISHED, NOTICE_SOUNDS, type Settings } from "../../../app/shared/settings";
 import { DialogButton } from "../Button";
 import { Skeleton } from "../Loader";
 import { SettingsSlider } from "../../../app/ui/src/icons/sidebar";
@@ -121,11 +121,6 @@ export function Configuration() {
         <Row label={W.permission.label} line={W.permission.description} error={failed.default_level}>
           {/* Full access says what it reaches first and is confirmed, as the desktop's picker does [D21]. */}
           <Choice label={W.permission.label} value={now.default_level} options={levels} onChange={(v) => (v === "full" ? ask("default_level", { ...change(W.permission.label, labelOf(levels, v), ["settings", "default_level", v], FULL_ACCESS_WORDS.body), ...FULL_ACCESS, shown: "", note: "New chats start at Full access. Change it back here any time." }, keepSettings(macNow(), true)) : set("default_level", W.permission.label, v, labelOf(levels, v)))} />
-        </Row>
-      </Section>
-      <Section title={W.depth.section}>
-        <Row label={W.depth.label} line={W.depth.description} error={failed.depth}>
-          <Choice label={W.depth.label} value={now.depth} options={WORKER_DEPTHS} onChange={(v) => set("depth", W.depth.label, v, v)} />
         </Row>
       </Section>
       <Section title={W.memory.section}>

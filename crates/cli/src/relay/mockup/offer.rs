@@ -328,7 +328,7 @@ pub(super) fn start(data: &Path, m: &mut Mockup) -> io::Result<String> {
         _ => None,
     };
     let serves = serve::how(data, &m.lead);
-    let r = workers::start(data, &m.lead, &brief(m, serves.is_some()), &flags);
+    let r = workers::ours(data, &m.lead, &brief(m, serves.is_some()), &flags);
     let Some(wid) = r["id"].as_str().filter(|_| r["ok"] == true) else {
         let why = r["error"]
             .as_str()

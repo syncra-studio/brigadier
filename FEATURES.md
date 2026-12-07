@@ -27,8 +27,8 @@ own git worktree off the session's branch, so they never get in each other's way
 jobs itself and hands out the long or parallel parts, then brings the work back to your branch with
 plain git. [Workers](https://brigadier.sh/docs/workers) · [Sessions](https://brigadier.sh/docs/sessions)
 
-- Workers can start workers of their own, four layers deep by default, and Workers starting workers
-  sets 1 to 8. Nothing caps how many run at once.
+- Only the lead starts workers and reviews; workers and reviewers use their own subagents. Nothing
+  caps how many run at once.
 - Open any worker, read it live, and message it. A worker's question goes to the lead, which answers it
   or asks you.
 - Workers sit in the session's rail, never in your sidebar. Archive a session and its finished workers

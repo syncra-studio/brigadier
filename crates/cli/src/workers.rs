@@ -9,6 +9,7 @@ mod asks;
 pub(crate) mod brief;
 mod busy;
 mod family;
+pub(crate) mod lead;
 mod make;
 mod pause;
 mod result;
@@ -23,6 +24,7 @@ use busy::busy_in;
 pub use busy::{busy, owes};
 pub use family::{delete, outside, tree};
 pub(crate) use make::begin;
+pub(crate) use make::ours;
 pub(crate) use result::reported;
 pub use result::{
     carry_cut, cut_short, deliver, handing, take, take_ask, told_take, went_with, with_next,
@@ -35,7 +37,7 @@ pub(crate) use review::{at, fix_ended, last_of_turn, moves, prune_reviews};
 pub use row::{holding, holds, row};
 pub use {make::start, pause::held, skill::still};
 
-use crate::{arg, owner, queue, settings};
+use crate::{arg, owner, queue};
 use brigadier_core as core;
 use brigadier_frames::{log, procs};
 use serde::{Deserialize, Serialize};
@@ -202,10 +204,6 @@ pub(crate) fn git(dir: &str, args: &[&str]) -> Option<String> {
 
 pub(crate) fn refuse(message: &str) -> Value {
     json!({"ok": false, "error": message})
-}
-
-pub(crate) fn setting(data: &Path, key: &str, default: u64) -> u64 {
-    settings::get(data, key).parse().unwrap_or(default)
 }
 
 /// Whether parent `pid`'s worker `wid` ended with nothing left to wake it for: not being made, not

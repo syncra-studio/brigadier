@@ -213,7 +213,9 @@ pub fn run(
                 )
             })
         });
+        let mine = workers::lead::help(data, me, call.id, call.cmd);
         let text: &str = match call.id {
+            _ if mine.is_some() => mine.as_deref().unwrap_or(HELP),
             Some("commits" | "commit") => &commits,
             Some("reviews") => include_str!("agent/reviews.txt"),
             Some("checks") => crate::check::HELP,

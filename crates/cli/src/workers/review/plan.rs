@@ -89,22 +89,14 @@ pub(crate) fn plan_held(data: &Path, id: &str, request: &str) {
                 PLAN => Some(request.to_string()),
                 _ => None,
             };
-            let reply = crate::workers::make::start(data, id, "", &flags);
+            let reply = crate::workers::make::ours(data, id, "", &flags);
             let made = (reply["id"].as_str().filter(|_| reply["ok"] == true))
                 .and_then(|rid| records(data, id).into_iter().find(|x| x.wid == rid));
             made.ok_or_else(|| {
                 let why = reply["error"].as_str().unwrap_or("its start failed");
-                match why.starts_with("You're a worker on layer") {
-                    true => {
-                        "this session is a worker on the last layer allowed, so it starts no reviewer"
-                            .into()
-                    }
-                    false => why
-                        .strip_prefix("Review didn't run: ")
-                        .unwrap_or(why)
-                        .trim_end_matches('.')
-                        .to_string(),
-                }
+                (why.strip_prefix("Review didn't run: ").unwrap_or(why))
+                    .trim_end_matches('.')
+                    .to_string()
             })
         }
     };
