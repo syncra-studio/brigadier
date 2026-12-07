@@ -37,18 +37,20 @@ let shows = "";
 const asked = () => ({ op: "sim_views", project, ...(main && { main: shows !== "", shows }) });
 const listeners = new Set<() => void>();
 // Projects an agent's `sim show --in panel` named while the main window showed another: Rust kept the placement, and the panel
-// comes forward on it once the main window shows that project (its layout read in `setViewsProject`).
-const reveals = new Set<string>();
+// comes forward once the main window shows that project (its layout read in `setViewsProject`), if one is still in its panel.
+const reveals = new Map<string, Set<string>>();
 
 /** Rust's layout, if newer; `again` takes it at this page's rev too, over a change of this page's Rust didn't keep. */
 function land(reply: Record<string, any>, opensPanel = false, again = false) {
   if (typeof reply.project === "string" && reply.project !== project) {
-    if (opensPanel && reply.show?.in === "panel") reveals.add(reply.project);
+    if (opensPanel && reply.show?.in === "panel") reveals.set(reply.project, (reveals.get(reply.project) ?? new Set()).add(String(reply.show.device)));
     return;
   }
   if (typeof reply.rev !== "number" || reply.rev < rev || (reply.rev === rev && !again)) return;
   rev = reply.rev;
-  const deferred = reveals.delete(project);
+  const named = reveals.get(project);
+  reveals.delete(project);
+  const deferred = [...(named ?? [])].some((device) => (reply.tabs ?? []).includes(device));
   // Back to Brigadier from a device's window: the main window shows it in its panel (the window's own call can't).
   const back = opensPanel && reply.active && views.windows.some((each) => each.device === reply.active) && !(reply.windows ?? []).some((each: DeviceWindow) => each.device === reply.active);
   // An agent's `sim show --in panel`: the Devices panel in front of Files.
