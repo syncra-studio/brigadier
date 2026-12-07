@@ -146,6 +146,14 @@ fn answers(k: usize, pid: u32, late: u64) -> bool {
 
 /// `req` written to the running helper with no answer awaited: a live view's input, in order.
 pub(super) fn post(mut req: Value) -> Result<(), String> {
+    if req["adb"].is_string()
+        && matches!(
+            req["op"].as_str(),
+            Some("press" | "key" | "button" | "touches")
+        )
+    {
+        return super::android::view::post(&req);
+    }
     req["id"] = Value::Null;
     let mut links = lock(&LINKS);
     let l = (links[which(&req)].as_mut())

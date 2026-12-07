@@ -173,33 +173,139 @@ pub(super) fn target(d: &super::simctl::Device) -> Result<Value, String> {
         return Ok(json!({"udid": d.udid}));
     }
     let serial = d.serial.as_deref().ok_or("The emulator isn't running.")?;
-    let (port, token) = grpc(serial).ok_or("The emulator's gRPC port isn't open yet.")?;
+    let (port, token) = grpc(serial).ok_or(NO_GRPC)?;
     Ok(json!({"grpc": format!("127.0.0.1:{port}"), "token": token}))
 }
 
-/// The running emulator's gRPC token: another emulator on the serial has another.
-pub(super) fn token(serial: &str) -> Option<String> {
-    grpc(serial).map(|(_, t)| t)
+const NO_GRPC: &str = "This emulator has no gRPC Brigadier can reach: it was started without `-grpc`, or its token is lost. Shut it down and boot it from Brigadier.";
+
+/// The live view's: `target`, else an emulator's adb serial, streamed and pressed over adb (the
+/// helper's adb.rs). `grpc` is null, so it goes to the Android helper as gRPC's would.
+pub(super) fn view(d: &super::simctl::Device) -> Result<Value, String> {
+    target(d).or_else(|e| if d.android() { adb_view(d) } else { Err(e) })
 }
 
-/// A running emulator's gRPC port and token, from its discovery ini (`-grpc-use-token`).
-fn grpc(serial: &str) -> Option<(u16, String)> {
-    let text = running(serial)?;
+pub(super) fn adb_view(d: &Device) -> Result<Value, String> {
+    let serial = d.serial.as_deref().ok_or("The emulator isn't running.")?;
+    Ok(json!({"grpc": null, "adb": android::adb_exe()?, "serial": serial}))
+}
+
+/// Which emulator runs at `serial` now: its pid.
+pub(super) fn which(serial: &str) -> Option<u32> {
+    found(serial)
+        .map(|(pid, _)| pid)
+        .or_else(|| kept(serial).map(|r| r.0))
+}
+
+/// A running emulator's gRPC port and token (empty where it serves without one). From its
+/// discovery ini, Brigadier's record, or the command line when it asks for no authentication.
+pub(super) fn grpc(serial: &str) -> Option<(u16, String)> {
+    let Some((pid, text)) = found(serial) else {
+        return kept(serial).map(|(_, port, token)| (port, token));
+    };
+    if let Some(credentials) = text.as_deref().and_then(discovered_grpc) {
+        return Some(credentials);
+    }
+    if let Some((_, port, token)) = kept(serial).filter(|r| r.0 == pid) {
+        return Some((port, token));
+    }
+    let ini = |k| android::ini(text.as_deref()?, k);
+    let args = brigadier_frames::procs::args(pid.try_into().ok()?)
+        .map(|(args, _)| args)
+        .or_else(|| {
+            Some(
+                ini("cmdline")?
+                    .split_whitespace()
+                    .map(String::from)
+                    .collect(),
+            )
+        })?;
+    if args
+        .iter()
+        .any(|a| a.starts_with("-grpc-use-") || a.starts_with("-grpc-tls"))
+    {
+        return None;
+    }
+    let port = ini("grpc.port")
+        .and_then(|p| p.parse().ok())
+        .or_else(|| args.windows(2).find(|a| a[0] == "-grpc")?[1].parse().ok())?;
+    if port == 0 {
+        return None;
+    }
+    keep(serial, pid, port, "");
+    Some((port, String::new()))
+}
+
+fn discovered_grpc(text: &str) -> Option<(u16, String)> {
+    let port = android::ini(text, "grpc.port")?.parse().ok()?;
+    let token = android::ini(text, "grpc.token")?;
+    (port != 0 && !token.is_empty()).then_some((port, token))
+}
+
+/// Each serial's current emulator, identified by its PID and process start time.
+fn record(serial: &str) -> Option<PathBuf> {
+    let console: u16 = serial.strip_prefix("emulator-")?.parse().ok()?;
+    Some(brigadier_core::data_dir().join(format!("sim-records/grpc/{console}")))
+}
+
+fn keep(serial: &str, pid: u32, port: u16, token: &str) {
+    let Some(file) = record(serial) else { return };
+    let Some(process) = brigadier_frames::procs::info(pid as i32) else {
+        return;
+    };
+    let line = format!("{pid} {} {port} {token}", process.start_us);
+    let _ = fs::create_dir_all(file.parent().unwrap_or(&file));
+    let _ = brigadier_core::write_atomic(&file, line.as_bytes());
+}
+
+fn kept(serial: &str) -> Option<(u32, u16, String)> {
+    let text = fs::read_to_string(record(serial)?).ok()?;
+    let mut fields = text.splitn(4, ' ');
+    let pid: u32 = fields.next()?.parse().ok()?;
+    brigadier_frames::procs::same(pid.try_into().ok()?, fields.next()?.parse().ok()?)?;
     Some((
-        android::ini(&text, "grpc.port")?.parse().ok()?,
-        android::ini(&text, "grpc.token")?,
+        pid,
+        fields.next()?.parse().ok()?,
+        fields.next()?.to_string(),
     ))
 }
 
 /// The AVD a running emulator says it is, from its discovery ini: `avd.id`, as `avd.name` is the
 /// display name where the AVD has one ("Pixel 10" for Brigadier_Pixel_10).
 fn avd_of(serial: &str) -> Option<String> {
-    let text = running(serial)?;
+    let text = found(serial)?.1?;
     android::ini(&text, "avd.id").or_else(|| android::ini(&text, "avd.name"))
 }
 
-/// The discovery ini of the emulator at `serial`.
-fn running(serial: &str) -> Option<String> {
+/// The emulator at `serial`: its pid and its discovery ini's text, if there still is one. The ini
+/// is under the HOME it started with, which another Brigadier or a tool may have set elsewhere: the
+/// emulator's console says where.
+fn found(serial: &str) -> Option<(u32, Option<String>)> {
+    let (pid, text) = if let Some((pid, text)) = running(serial) {
+        (pid, Some(text))
+    } else {
+        let said = android::adb(&["-s", serial, "emu", "avd", "discoverypath"], 10).ok()?;
+        let path = PathBuf::from(said.lines().next()?.trim());
+        (pid_of(&path)?, fs::read_to_string(path).ok())
+    };
+    if let Some((port, token)) = text.as_deref().and_then(discovered_grpc)
+        && !kept(serial).is_some_and(|(p, n, t)| (p, n, t.as_str()) == (pid, port, token.as_str()))
+    {
+        keep(serial, pid, port, &token);
+    }
+    Some((pid, text))
+}
+
+fn pid_of(ini: &Path) -> Option<u32> {
+    ini.file_stem()?
+        .to_str()?
+        .strip_prefix("pid_")?
+        .parse()
+        .ok()
+}
+
+/// The discovery ini in this HOME of the emulator at `serial`, and its pid.
+fn running(serial: &str) -> Option<(u32, String)> {
     let console = serial.strip_prefix("emulator-")?;
     let dir = match std::env::consts::OS {
         "macos" => PathBuf::from(std::env::var_os("HOME")?).join("Library/Caches/TemporaryItems"),
@@ -212,6 +318,9 @@ fn running(serial: &str) -> Option<String> {
         .filter_map(Result::ok)
         .find_map(|e| {
             let text = fs::read_to_string(e.path()).ok()?;
-            (ini(&text, "port.serial")? == console).then_some(text)
+            let pid = pid_of(&e.path())?;
+            (ini(&text, "port.serial")? == console
+                && brigadier_frames::procs::info(pid.try_into().ok()?).is_some_and(|p| !p.zombie))
+            .then_some((pid, text))
         })
 }

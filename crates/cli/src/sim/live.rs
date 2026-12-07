@@ -16,6 +16,7 @@ pub(super) use takeover::{held, owner_pressed, taken, wait_for_owner};
 use takeover::{pause, set_paused};
 
 mod takeover;
+mod upgrade;
 
 struct Watch {
     conn: u64,
@@ -147,7 +148,7 @@ pub fn watch(
     if !d.booted {
         return answer(json!({"ok": false, "error": "The device isn't booted."}));
     }
-    let target = match super::droid::target(&d) {
+    let mut target = match super::droid::view(&d) {
         Ok(t) => t,
         Err(e) => return answer(json!({"ok": false, "error": e})),
     };
@@ -160,13 +161,13 @@ pub fn watch(
         let joined = map
             .values()
             .find(|w| w.udid == d.udid)
-            .map(|w| (w.stream.clone(), w.full.clone()));
+            .map(|w| (w.stream.clone(), w.full.clone(), w.target.clone()));
         let stream = joined.as_ref().map_or(id.clone(), |j| j.0.clone());
         let was = side(map, &stream);
         let w = Watch {
             conn,
             udid: d.udid.clone(),
-            target: target.clone(),
+            target: joined.as_ref().map_or(&target, |j| &j.2).clone(),
             out: out.clone(),
             stream: stream.clone(),
             side: shown,
@@ -179,16 +180,10 @@ pub fn watch(
             resized(map, &stream, was).filter(|_| joined.is_some()),
         )
     };
-    if let Some(req) = post {
-        let _ = helper::post(req);
-    }
+    let _ = post.map(helper::post);
     drop(sizing);
     if !joined {
-        let mut req = target.clone();
-        req["op"] = "watch".into();
-        req["watch"] = id.as_str().into();
-        req["side"] = shown.unwrap_or(0).into();
-        let started = helper::call(data, &|| true, req, Duration::from_secs(20));
+        let started = upgrade::start(data, &d, &id, &mut target, shown.unwrap_or(0));
         if let Ok(reply) = &started {
             let full = json!({"w": reply["w"], "h": reply["h"]});
             let _sizing = lock(&SIZING);
@@ -206,9 +201,7 @@ pub fn watch(
                 // Views that joined while it started may show it larger.
                 resized(map, &id, shown.unwrap_or(0))
             };
-            if let Some(req) = post {
-                let _ = helper::post(req);
-            }
+            let _ = post.map(helper::post);
         }
         if let Err(e) = started {
             // Views that joined meanwhile end with it.
@@ -282,8 +275,13 @@ pub fn leave(conn: u64) {
 /// `{"op": "sim_input", "watch", "press" | "key" | "button" | "paused" | "keyframe"}`; `paused: true` is Take over, from this connection's view.
 pub fn input(conn: u64, req: &Value) -> Value {
     let id = req["watch"].as_str().unwrap_or("");
-    let (udid, target, stream) = match lock(&WATCHES).get_or_insert_default().get(id) {
-        Some(w) if w.conn == conn => (w.udid.clone(), w.target.clone(), w.stream.clone()),
+    let (udid, target, stream, full) = match lock(&WATCHES).get_or_insert_default().get(id) {
+        Some(w) if w.conn == conn => (
+            w.udid.clone(),
+            w.target.clone(),
+            w.stream.clone(),
+            w.full.clone(),
+        ),
         _ => return json!({"ok": false, "error": "not_watching"}),
     };
     if let Some(paused) = req["paused"].as_bool() {
@@ -320,6 +318,7 @@ pub fn input(conn: u64, req: &Value) -> Value {
         .into_iter()
         .find(|(_, v)| v.is_object());
     let mut call = target;
+    call["full"] = full;
     if let Some((op, v)) = input {
         call["op"] = op.into();
         for k in ["phase", "x", "y", "edge", "name", "page", "usage", "hold"] {
@@ -450,7 +449,7 @@ pub(super) fn codec_changed(data: &Path) {
         let mut all = lock(&WATCHES);
         let map = all.get_or_insert_default();
         (map.values())
-            .filter(|w| w.target.get("grpc").is_some())
+            .filter(|w| w.target["grpc"].is_string())
             .map(|w| {
                 let mut target = w.target.clone();
                 target["side"] = side(map, &w.stream).into();

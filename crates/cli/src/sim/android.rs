@@ -9,6 +9,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+mod kept;
+pub(super) mod view;
+
 pub(super) fn exe(name: &str) -> String {
     if cfg!(windows) {
         format!("{name}.exe")
@@ -374,7 +377,7 @@ fn keycode(name: &str) -> Option<String> {
     Some(format!("KEYCODE_{k}"))
 }
 
-/// The helper's input requests (touch, keys, button), sent through `adb shell input`.
+/// The helper's input requests (touch, keys, button), sent through `input` on the kept shell.
 pub(super) fn input(serial: &str, req: &Value) -> Result<(), String> {
     let n = |v: &Value| format!("{}", v.as_f64().unwrap_or(0.0).round() as i64);
     let none =
@@ -387,10 +390,10 @@ pub(super) fn input(serial: &str, req: &Value) -> Result<(), String> {
             };
             let (x1, y1, x2, y2) = (n(&a[0]), n(&a[1]), n(&b[0]), n(&b[1]));
             match p.len() {
-                1 => shell(serial, &["input", "tap", &x1, &y1], 15)?,
+                1 => kept::run(serial, &["input", "tap", &x1, &y1], 15)?,
                 _ => {
                     let ms = n(&req["ms"]);
-                    shell(serial, &["input", "swipe", &x1, &y1, &x2, &y2, &ms], 30)?
+                    kept::run(serial, &["input", "swipe", &x1, &y1, &x2, &y2, &ms], 30)?
                 }
             };
         }
@@ -413,7 +416,7 @@ pub(super) fn input(serial: &str, req: &Value) -> Result<(), String> {
                 let part = format!("{s}{part}{pct}");
                 if !part.is_empty() {
                     let line = part.replace(' ', "%s");
-                    shell(
+                    kept::run(
                         serial,
                         &["input", "text", &line],
                         15 + line.len() as u64 / 10,
@@ -434,12 +437,12 @@ pub(super) fn input(serial: &str, req: &Value) -> Result<(), String> {
                 },
             ];
             a.extend(codes.iter().map(String::as_str));
-            shell(serial, &a, 15)?;
+            kept::run(serial, &a, 15)?;
         }
         _ => {
             let name = req["name"].as_str().unwrap_or("");
             let code = keycode(name).ok_or_else(|| none(name))?;
-            shell(serial, &["input", "keyevent", &code], 15)?;
+            kept::run(serial, &["input", "keyevent", &code], 15)?;
         }
     }
     Ok(())
