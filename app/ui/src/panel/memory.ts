@@ -48,25 +48,27 @@ function take(owner: string, reply: Record<string, any>) {
   if (typeof reply.wrev === "number" && reply.wrev > width.rev) width = { rev: reply.wrev, px: reply.width ?? null };
 }
 
-function pump() {
-  const change = pending[0];
+/** One chat's changes go in order, each chat's apart, as the tabs': a session still being made holds only its own
+ * (daemon.ts holds a run naming it till Rust has it). */
+function pump(owner: string) {
+  const change = pending.find((each) => each.owner === owner);
   if (!change || change.out) return;
   change.out = true;
   ask({ op: "run", args: ["panel", ...change.args] }, (reply) => {
-    if (pending[0] !== change) return;
+    if (!pending.includes(change)) return;
     if (reply.error === "disconnected") return void (change.out = false);
-    pending.shift();
+    pending = pending.filter((each) => each !== change);
     if (reply.ok) take(change.owner, reply);
     else showToast(String(reply.error), { tone: "error" });
     draw();
-    pump();
+    pump(owner);
   });
 }
 
 function act(owner: string, args: string[], change: (now: Memory) => Memory) {
   pending.push({ owner, args, change });
   draw();
-  pump();
+  pump(owner);
 }
 
 function subscribe(listener: () => void) {
@@ -91,7 +93,7 @@ export function usePanelFromRust(): void {
       for (const [owner, chat] of Object.entries(reply.owners ?? {})) take(owner, chat as Record<string, any>);
       draw();
     });
-    pump();
+    for (const owner of new Set(pending.map((each) => each.owner))) pump(owner);
   }, [daemon]);
 }
 
@@ -114,5 +116,12 @@ export function setPanelView(owner: string, view: PanelView) {
 export function carryPanel(from: string, to: string) {
   const chat = memoryOf(from);
   if (chat.open && !rust.has(to)) rust.set(to, { rev: 0, chat: { open: true, view: chat.view } });
+  draw();
+}
+
+/** A start Rust gave back made no session: what it held for that one goes, never sent. */
+export function dropPanel(owner: string) {
+  pending = pending.filter((each) => each.owner !== owner);
+  rust.delete(owner);
   draw();
 }

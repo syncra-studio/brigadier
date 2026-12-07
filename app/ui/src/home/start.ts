@@ -21,7 +21,7 @@ import type { WorkIn } from "./pills";
 import { sendFailed } from "../thread/follow";
 import { placeOnOpen } from "../thread/place";
 import { carryMains } from "../device/views";
-import { carryPanel } from "../panel/memory";
+import { carryPanel, dropPanel } from "../panel/memory";
 import { takeWarm } from "./warm";
 
 /*
@@ -225,7 +225,10 @@ function land(id: string, reply: Record<string, any>): void {
   // Given back, its session is gone: what waited for it is dropped, its tabs Home's again. Unknown, it waits on: the
   // start asked again once reconnected lands here with Rust's word.
   if (outcome !== "unknown") releaseRuns(id, outcome === "back");
-  if (outcome === "back") dropTabs(id);
+  if (outcome === "back") {
+    dropTabs(id);
+    dropPanel(id);
+  }
   const entry = get(id);
   if (!entry) return;
   if (outcome === "unknown") return put(id, { asking: false, unknown: true });
