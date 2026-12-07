@@ -31,17 +31,22 @@ pub(super) fn none_fit(r: &Round, next: usize) -> String {
     )
 }
 
-/// A note `all` on the whole of direction round `r`, with one of its directions in view and the
-/// note on no one variant: none of them fit, and a new round starts now, even while the rest draw.
-pub(super) fn rejects(r: &Round, all: &str) -> bool {
+/// A note `all` on the whole of direction round `round`, the newest (a stale tab's note on an older
+/// one stops nothing), with one of its directions in view and on no one variant: none of them fit,
+/// and a new round starts now, even while the rest draw.
+pub(super) fn rejects(m: &Mockup, round: usize, all: &str) -> bool {
+    let Some(r) = m.rounds.last().filter(|r| r.n == round) else {
+        return false;
+    };
     r.step == Some(Step::Direction) && !all.is_empty() && r.variants.iter().any(|v| v.drawn())
 }
 
-/// Rejected, round `r`'s directions still drawing stop, as the tab's ✕ stops one.
+/// Rejected, round `r`'s directions still drawing stop, as the tab's ✕ stops one: dropped, with no
+/// check to come, as a round no longer the newest isn't settled again.
 pub(super) fn stop_rest(r: &mut Round) {
-    (r.variants.iter_mut())
-        .filter(|v| !v.drawn())
-        .for_each(|v| v.dismissed = true);
+    for v in r.variants.iter_mut().filter(|v| !v.drawn()) {
+        (v.dismissed, v.pending, v.state) = (true, false, record::State::Dropped);
+    }
 }
 
 /// A direction of round `round` the user already went on from: its flow round is the one to use.

@@ -168,8 +168,12 @@ export const isDirection = (mockup: Mockup | null | undefined, r: number) => moc
 export const wentOn = (mockup: Mockup | null | undefined, r: number) =>
   Boolean(isDirection(mockup, r) && mockup?.rounds.some((x) => x.step === "flow" && x.from?.round === r + 1));
 
-/** Use's pending state ends with the pick, or with the flow round a direction's Use starts. */
-export const pickSettled = (mockup: Mockup | null | undefined) => Boolean(mockup?.pick || mockup?.rounds.at(-1)?.step === "flow");
+/** A Use asked for, before the record shows it: its letter and round (1-based). */
+export type Picking = { letter: string; round: number };
+
+/** Use's pending state ends with a pick, or with the flow round that direction's Use starts. */
+export const pickSettled = (mockup: Mockup | null | undefined, p: Picking | null) =>
+  Boolean(!p || mockup?.pick || mockup?.rounds.some((x) => x.step === "flow" && x.from?.round === p.round && x.from.letter === p.letter));
 
 /** The user stopped its worker; notes can't reach it [D560]. */
 export const stopped = (mockup: Mockup | null) => mockup?.status.kind === "stopped";

@@ -221,9 +221,20 @@ pub(crate) fn answered(
             // verbatim, for the mockup the lead starts next.
             m.said.push(words.into());
             save(data, &mut m)?;
+            // The kind picked on the card is theirs; else the offer's, unless their words change it.
+            let kind = match kind {
+                Some(DIRECTION) => "with --direction, as they picked a new direction on the card",
+                Some(_) => "without --direction, as they picked from the app on the card",
+                None if m.kind == Kind::Direction => {
+                    "with --direction as offered, unless their words ask to keep the app's own look"
+                }
+                None => {
+                    "with --direction only if their words ask for a new look, style, direction or redesign"
+                }
+            };
             format!(
-                "The user answered \"Want a mockup first?\" with their own words: \"{words}\". If they want no mockup, answer in plain words anything they ask and build the change now, with no second offer. Else if they ask something or didn't follow the offer, answer that first, in plain words, and offer it again. Otherwise start the mockup from them now: `brigadier mockup \"<the change, with what else they asked for>\" --title \"{}\" --count <the number of variants they name, at most 6, else 3>`, with --direction when their words ask for a new look, style, direction or redesign, and --ref <link or image file> for each one they gave. Brigadier gives its worker their words as they wrote them.",
-                m.title
+                "The user answered \"Want a mockup first?\" with their own words: \"{words}\". If they want no mockup, answer in plain words anything they ask and build the change now, with no second offer. Else if they ask something or didn't follow the offer, answer that first, in plain words, and offer it again. Otherwise start the mockup from them now: `brigadier mockup \"<the change, with what else they asked for>\" --title \"{}\" --answer {} --count <the number of variants they name, at most 6, else 3>`, {kind}, and --ref <link or image file> for each one they gave. Brigadier gives its worker their words as they wrote them.",
+                m.title, m.id
             )
         }
         (SKIP, _) => {

@@ -3,7 +3,7 @@
 // dev server up while the sheet is open, and what asks its worker for work or stops it, signed by this iPhone's key
 // with no prompt [phone-polish D40, D73, D142].
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { type Mockup, type Notes, pickSettled } from "../../../app/shared/mockup";
+import { type Mockup, type Notes, pickSettled, type Picking } from "../../../app/shared/mockup";
 import { failure } from "../../../app/shared/session/run";
 import { signed } from "../act/act";
 import { forMac, newId } from "../compose/state";
@@ -34,7 +34,7 @@ export function useMockupTab(worker: string) {
   const [changed, setChanged] = useState<Notes | null>(() => unsaved.current);
   const notes = changed ?? (mockup?.draft as Notes | null | undefined) ?? NO_NOTES;
   const [send, setSend] = useState<Send>("idle");
-  const [picking, setPicking] = useState<string | null>(null);
+  const [picking, setPicking] = useState<Picking | null>(null);
   const [error, setError] = useState<string | null>(null);
   // A send's id, the same on its retries till one goes through.
   const cid = useRef<string | null>(null);
@@ -59,8 +59,8 @@ export function useMockupTab(worker: string) {
     return () => (clearInterval(timer), save());
   }, [worker]);
   useEffect(() => {
-    if (pickSettled(mockup)) setPicking(null);
-  }, [mockup?.pick, mockup?.rounds.length]);
+    if (pickSettled(mockup, picking)) setPicking(null);
+  }, [mockup?.pick, mockup?.rounds.length, picking]);
 
   /** A write that starts or stops work, signed; its failure in words, else null. */
   const act = async (args: string[]) => {
@@ -72,7 +72,7 @@ export function useMockupTab(worker: string) {
     return words;
   };
   return {
-    mockup: mockup && picking && !mockup.pick ? { ...mockup, status: { kind: "building" as const, pick: picking } } : mockup,
+    mockup: mockup && picking && !mockup.pick ? { ...mockup, status: { kind: "building" as const, pick: picking.letter } } : mockup,
     notes,
     sending: send,
     picking,
@@ -99,7 +99,7 @@ export function useMockupTab(worker: string) {
     },
     /** The pick goes to the worker to wire in, the unsent notes with it. */
     use: async (letter: string, round: number) => {
-      setPicking(letter);
+      setPicking({ letter, round });
       unsaved.current = null;
       if (await act(["use", letter, JSON.stringify({ ...notes, round })])) {
         setPicking(null);

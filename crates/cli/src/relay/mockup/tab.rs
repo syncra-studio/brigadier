@@ -264,8 +264,8 @@ pub(super) fn send_held(data: &Path, wid: &str, notes: &Value) -> io::Result<Val
         || !was.rounds[last - 1].variants.iter().any(|v| v.drawn());
     let one = pins.is_empty() && only.is_none() && from.is_none() && draw.is_none();
     // A whole-round note on a direction round, or the tab's None of these: none of them fit.
-    let none_fit = how == Some("none")
-        || how.is_none() && one && super::flow::rejects(&was.rounds[last - 1], all);
+    let none_fit =
+        how == Some("none") || how.is_none() && one && super::flow::rejects(&was, round, all);
     // The tab's asks always start a new round.
     let next = if drawing && !none_fit && how.is_none() {
         last

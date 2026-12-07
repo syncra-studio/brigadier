@@ -9,11 +9,16 @@ pub(super) fn answered_offer(m: &Mockup) -> bool {
         && (m.cards.iter()).any(|c| c.kind == CardKind::Offer && c.answered.is_some())
 }
 
-/// The offers the user answered in their own words that the lead starts from now, the one change
-/// named by the same title: their words and references go on into `base`, theirs first, and the
-/// kind they picked on the card, else the lead's. One older than an hour is only cleared. Their
-/// ids, for [`forget`] once the new record is saved.
-pub(super) fn carry(lead: &Path, all: Vec<Mockup>, base: &mut Mockup) -> Vec<String> {
+/// The offer the user answered in their own words that the lead starts from now, by `answer`, its
+/// id, else the one of the same title: its words and references go on into `base`, theirs first.
+/// The kind is the lead's flag, as that answer's message told it. One older than an hour is only
+/// cleared. Its id, for [`forget`] once the new record is saved.
+pub(super) fn carry(
+    lead: &Path,
+    all: Vec<Mockup>,
+    base: &mut Mockup,
+    answer: Option<&str>,
+) -> Vec<String> {
     let now = brigadier_frames::log::now_ms();
     let mut taken = vec![];
     for was in all.into_iter().filter(answered_offer) {
@@ -22,15 +27,12 @@ pub(super) fn carry(lead: &Path, all: Vec<Mockup>, base: &mut Mockup) -> Vec<Str
             let _ = fs::remove_file(record::path(lead, &was.id));
             continue;
         }
-        if !was.title.eq_ignore_ascii_case(&base.title) {
+        let this = match answer {
+            Some(id) => was.id == id.trim(),
+            None => was.title.eq_ignore_ascii_case(&base.title),
+        };
+        if !this {
             continue;
-        }
-        // The card's own kind option is the user's choice; their words alone, the lead reads.
-        let picked = (was.cards.iter())
-            .filter_map(|c| c.answered.as_deref())
-            .any(|a| a.ends_with(super::offer::DIRECTION) || a.ends_with(super::offer::FROM_APP));
-        if picked {
-            base.kind = was.kind;
         }
         let mut said = was.said;
         for w in std::mem::take(&mut base.said) {

@@ -157,7 +157,8 @@ pub(super) fn run(
         Some(Ok(n @ 1..=6)) => Some(n),
         Some(_) => return refuse("--count takes 1 to 6: at most 6 variants a round."),
     };
-    let reuse = match value("--reuse") {
+    // An immediate start offers no other mockup: --reuse is the card's alone.
+    let reuse = match value("--reuse").filter(|_| count.is_none()) {
         Some(s) => match which::one(data, &s, value("--of"), false) {
             Ok(w) => Some(Reuse {
                 session: s,
@@ -167,7 +168,7 @@ pub(super) fn run(
         },
         None => None,
     };
-    let taken = carry(&lead, all, &mut base);
+    let taken = carry(&lead, all, &mut base, value("--answer").as_deref());
     match count {
         Some(n) => begin(data, me, base, n, &taken),
         None => offer(data, me, base, reuse, here, &taken),

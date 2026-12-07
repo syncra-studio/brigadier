@@ -104,7 +104,7 @@ a different direction free of the repo's components, one key screen each; the on
 next, and only that is wired in. Without it, the variants are drawn from the app's own components.
 --ref <link|image file>, once for each link or image the user gave: the worker anchors the variants on it.
 The field's words come back: if they ask to skip mockups, build it; otherwise start the mockup from them
-with --count (their number, else 3). Outside that field, --count N (1 to 6) only when the user's own message names how many
+with the --answer <id> and --count (their number, else 3) that message gives. Outside that field, --count N (1 to 6) only when the user's own message names how many
 variants (\"show me 3 options\"): no card, it starts at once. \"A mockup\" names none: offer the card. --reuse <session>: another session already drew this
 change; the card offers its mockup.
 One mockup per change: while one of yours is open (starting, drawing, ready or waiting on notes), another is refused.
@@ -117,7 +117,7 @@ record: status, kind, rounds (a new direction's each a direction or a flow round
 A mockup worker reports each variant: --round N --variant A…F --name \"<name>\" --why \"<line>\"
 --url <page> (or --file <one html file>) [--shot <png>], each step it starts with
 --doing \"<a few words>\", and --real <url> once the pick is wired in. Brigadier loads each page itself before the user sees it.",
-            &["--title", "--count", "--reuse", "--of", "--round", "--variant", "--name", "--why", "--url", "--file", "--shot", "--real", "--doing", "--use", "--note", "--ref"],
+            &["--title", "--count", "--answer", "--reuse", "--of", "--round", "--variant", "--name", "--why", "--url", "--file", "--shot", "--real", "--doing", "--use", "--note", "--ref"],
             &["--direction", "--another"],
         ),
         "instructions" => (
