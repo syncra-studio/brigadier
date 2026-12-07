@@ -241,7 +241,17 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
         // A new chat from Home's draft (`--home`) is kept in its book until it settles [C65].
         "start" => match attach::book::opt(args, "--home") {
             Some(key) if key == HOME_DRAFT || key.starts_with("@home:") => {
-                attach::book::going(&attach::place(data, key, None)?, args, |a| start(data, a))
+                let id = arg(args, 1)?;
+                let place = attach::place(data, key, None)?;
+                attach::book::going(&place, args, |a| start(data, a)).or_else(|e| {
+                    // A prewarmed chat can keep draft edits even if the start never took it.
+                    if core::session_dir(data, id).join(core::WARM).is_file()
+                        && core::load(data, id).is_ok()
+                    {
+                        return Ok(json!({"ok": false, "error": e.to_string(), "session": id}));
+                    }
+                    Err(e)
+                })
             }
             Some(_) => Err(io::Error::other(USAGE)),
             None => start(data, args),

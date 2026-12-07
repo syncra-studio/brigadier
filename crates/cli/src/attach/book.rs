@@ -439,7 +439,7 @@ fn attempt(
     };
     // A start refused whose session took work stays, with why, for Try again or Discard [C65, D35].
     let stays = home && how == How::Refused && !place::undoable(&at, place.device());
-    let given = change(place, |book| {
+    let given = match change(place, |book| {
         let list = book.list(queue);
         let Some(i) = list.iter().position(|each| each.cid == cid) else {
             return Ok(None);
@@ -458,7 +458,15 @@ fn attempt(
         let g = list.remove(i);
         let undo = home.then(|| place::intent(&g.op, false));
         Ok(settle(book, g, how, error, undo))
-    })?;
+    }) {
+        // The book can settle this on its next read. The start's caller needs its verdict now.
+        Err(_) if home && how == How::Went => {
+            let mut reply = answer(out, how);
+            reply["cid"] = cid.into();
+            return Ok(reply);
+        }
+        result => result?,
+    };
     crash_at(if home { "start:intent" } else { "send:settled" });
     let mut reply = answer(out, how);
     let session = arg(&g.op, 1)?;

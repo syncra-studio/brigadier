@@ -132,6 +132,12 @@ export function draftState(uncertain: Uncertain) {
     timers.set(id, setTimeout(() => void write(run, id), isEmpty(draft) ? 0 : SAVE_MS));
   }
 
+  /** Saves the latest draft before Rust takes it back to Home on Discard. */
+  function flushDraft(run: Runner, id: string): Promise<boolean> {
+    clearTimeout(timers.get(id));
+    return drafts.has(id) ? write(run, id) : Promise.resolve(true);
+  }
+
   /** Draft `from` becomes `to`'s, saved there before it goes from here; not saved, it's in both. */
   function moveDraft(run: Runner, from: string, to: string): void {
     const draft = drafts.get(from);
@@ -187,7 +193,7 @@ export function draftState(uncertain: Uncertain) {
     drafts.set(id, draft);
     return isEmpty(draft) ? null : draft;
   }
-  return { draftOf, onDraft, revOf, givenRefused, givenError, onGiven, resyncDraft, takeBack, keepDraft, moveDraft, oldProject, loadDraft };
+  return { draftOf, onDraft, revOf, givenRefused, givenError, onGiven, resyncDraft, takeBack, keepDraft, flushDraft, moveDraft, oldProject, loadDraft };
 }
 
 export type Drafts = ReturnType<typeof draftState>;
