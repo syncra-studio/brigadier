@@ -23,7 +23,7 @@ const rect = (x: number, y: number, w: number, h: number): Rect => {
 const between = (a: Point, b: Point) => rect(Math.min(a.x, b.x), Math.min(a.y, b.y), Math.abs(b.x - a.x), Math.abs(b.y - a.y));
 const area = (r: Rect) => r.w * r.h;
 const wordsOf = (el: Element) => el.label ? `${el.role} “${el.label}”` : el.role;
-/** The inspector's words for the element under the pointer: its role and words, id, and frame in the screen's units. */
+/** The inspector's words for the element under the pointer, read live or from the snapshot: its role and words, id, and frame in the screen's units. */
 const inspected = (el: Element) => [wordsOf(el), el.id, `${el.frame.map(Math.round).slice(0, 2).join(",")} ${Math.round(el.frame[2])}×${Math.round(el.frame[3])}`].filter(Boolean).join(" · ");
 const sizeLabel = (r: Rect, [w, h]: [number, number]) => `${Math.round(r.w * w)}×${Math.round(r.h * h)}`;
 
@@ -71,7 +71,8 @@ export function useDevicePoint(
   // The element under the pointer, read live from the device as it moves (crates/cli/src/sim/tools.rs `hit`): one ask at a
   // time, the newest point next. Undefined till one answers; a turned iPhone's frames don't match the read, so the snapshot does.
   const [under, setUnder] = useState<{ el: Element; box: Rect; at: Point } | null>();
-  const asking = useRef<{ busy: boolean; next?: Point }>({ busy: false });
+  // Each Point session and device asks anew: a reply or queued point from the one before is dropped.
+  const asking = useRef<{ busy: boolean; next?: Point; session: number }>({ busy: false, session: 0 });
   const { files, lit } = usePointTiles(owner ?? "");
   const picks = files.tiles.filter((id) => isPointAttachment(id) && files.all.get(id)?.state !== "failed");
   const pointing = available && enabled;
@@ -85,18 +86,23 @@ export function useDevicePoint(
     reset();
   };
   useEffect(stop, [owner, project, device, available]);
-  useEffect(() => setUnder(undefined), [device, pointing]);
+  useEffect(() => {
+    asking.current = { busy: false, session: asking.current.session + 1 };
+    setUnder(undefined);
+  }, [device, pointing]);
   const inspect = (p: Point) => {
     const queue = asking.current;
+    // A turned iPhone's read is in its own axes, not the picture's: the snapshot, turned as it's drawn, answers instead.
+    if (shown.current.turn % 4 !== 0) return;
     if (queue.busy) return void (queue.next = p);
     queue.busy = true;
     ask({ op: "sim_control", project, device, control: "hit", x: p.x, y: p.y, turn: shown.current.turn }, (reply) => {
+      if (asking.current !== queue) return;
       queue.busy = false;
-      if (reply.ok) {
-        const [w, h] = reply.size ?? [0, 0];
-        const el: Element | undefined = reply.hit && w > 0 && h > 0 ? { role: String(reply.element.role ?? ""), label: String(reply.element.label ?? ""), id: String(reply.element.id ?? ""), frame: reply.element.frame } : undefined;
-        setUnder(el ? { el, box: rect(el.frame[0] / w, el.frame[1] / h, el.frame[2] / w, el.frame[3] / h), at: p } : null);
-      }
+      const [w, h] = reply.ok ? reply.size ?? [0, 0] : [0, 0];
+      const el: Element | undefined = reply.ok && reply.hit && w > 0 && h > 0 ? { role: String(reply.element.role ?? ""), label: String(reply.element.label ?? ""), id: String(reply.element.id ?? ""), frame: reply.element.frame } : undefined;
+      // A failed read falls back to the snapshot rather than keep the last outline.
+      setUnder(!reply.ok ? undefined : el ? { el, box: rect(el.frame[0] / w, el.frame[1] / h, el.frame[2] / w, el.frame[3] / h), at: p } : null);
       const next = queue.next;
       queue.next = undefined;
       if (next) inspect(next);
@@ -225,7 +231,7 @@ export function useDevicePoint(
             data-above={above ? "" : undefined}
             className={cx("device-point-label pointer-events-none absolute w-max max-w-full truncate rounded-badge bg-foreground px-1.5 py-0.5 text-2xs font-medium text-background", above ? "-mt-1" : "mt-1")}
           >
-            {read ? inspected(hover.el) : wordsOf(hover.el)} {!read && <span className="opacity-70 tabular-nums">{sizeLabel(hover.box, size)}</span>}
+            {inspected(hover.el)}
           </span>
         </>
       )}

@@ -30,10 +30,11 @@ let views: Views = { tabs: [], active: null, expanded: false, pips: [], windows:
 let loaded = false;
 // The project shown; "" for Chats.
 let project = new URLSearchParams(location.search).get("project") ?? "";
-// The main window's page, and the chat it shows, told to Rust so an agent's `sim show` can say whether its view is in sight.
+// The main window's page, and the chat it shows, told to Rust so an agent's `sim show` can say whether its view is in sight:
+// with no chat shown (Settings, Notes, Pull Requests), no device view is, so it's told as no main page.
 let main = false;
 let shows = "";
-const asked = () => ({ op: "sim_views", project, ...(main && { main, shows }) });
+const asked = () => ({ op: "sim_views", project, ...(main && { main: shows !== "", shows }) });
 const listeners = new Set<() => void>();
 
 /** Rust's layout, if newer; `again` takes it at this page's rev too, over a change of this page's Rust didn't keep. */
@@ -45,6 +46,8 @@ function land(reply: Record<string, any>, opensPanel = false, again = false) {
   const back = opensPanel && reply.active && views.windows.some((each) => each.device === reply.active) && !(reply.windows ?? []).some((each: DeviceWindow) => each.device === reply.active);
   // An agent's `sim show --in panel`: the Devices panel in front of Files.
   if (back || (opensPanel && reply.show?.in === "panel")) setPanelView("device");
+  // Its `--in window`: that window brought forward, minimized or behind; a new one opens in front anyway.
+  if (opensPanel && reply.show?.in === "window" && typeof reply.show.device === "string") window.brigadier?.focusDeviceWindow(reply.show.device);
   loaded = true;
   views = { tabs: reply.tabs ?? [], active: reply.active ?? null, expanded: Boolean(reply.expanded), pips: reply.pips ?? [], windows: reply.windows ?? [], mains: reply.mains ?? [] };
   for (const listener of listeners) listener();
@@ -121,7 +124,7 @@ function change(next: (now: Views) => Views) {
     land(reply, false, true);
     if (reply.stale) return change(next);
     showToast(String(reply.error), { tone: "error" });
-    ask({ op: "sim_views", project }, (now) => land(now, false, true));
+    ask(asked(), (now) => land(now, false, true));
   });
 }
 
@@ -179,9 +182,16 @@ export function useMainDevices(owner: string, of: string | undefined) {
   // Rust hears which chat shows, read again with it. Home's tabs are its current draft's, so its devices are kept under that draft's key.
   const key = own(owner);
   useEffect(() => {
-    if (shows === key) return;
-    shows = key;
-    if (main) ask(asked(), (reply) => land(reply, false, true));
+    if (shows !== key) {
+      shows = key;
+      if (main) ask(asked(), (reply) => land(reply, false, true));
+    }
+    // Left for a page with no chat: Rust hears none shows, unless the next chat already said it does.
+    return () => {
+      if (shows !== key) return;
+      shows = "";
+      if (main) ask(asked(), (reply) => land(reply, false, true));
+    };
   }, [key]);
   useEffect(() => {
     if (!loaded || !read || of === undefined || at !== of) return;

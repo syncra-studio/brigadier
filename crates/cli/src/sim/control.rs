@@ -49,6 +49,9 @@ fn length(at: SystemTime) -> u64 {
 /// `{"op": "sim_control", "device", "control", "value"?, "path"?, "text"?}`; `control: "set"` with
 /// `what` and its `value` words.
 pub fn control(data: &Path, req: &Value) -> Value {
+    if let Some(done) = super::tools::quick(data, req) {
+        return done;
+    }
     let id = req["device"].as_str().unwrap_or("");
     let found = verbs::devices().map(|all| all.into_iter().find(|d| d.udid == id));
     let d = match found {

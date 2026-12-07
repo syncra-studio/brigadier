@@ -3,25 +3,132 @@
 //! for Point mode's inspector. Each reaches control.rs's `sim_control` as its own control.
 
 use super::simctl::Device;
-use super::{helper, layout};
+use super::{android, helper, layout, verbs};
 use serde_json::{Value, json};
 use std::path::Path;
-use std::time::Duration;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 #[path = "control/permission.rs"]
 mod permission;
 pub(super) use permission::permission;
 
-/// `drop {path}`, `permission {value: [app, name, grant|revoke|reset]}` and `hit {x, y}` (0–1 of the
+/// The device a hover's `hit` last named, so Point's reads, one after another as the pointer moves, don't each list
+/// every simulator and emulator first (200–400 ms, verbs/known.rs): kept for a few seconds.
+static LAST: Mutex<Option<(Device, Instant)>> = Mutex::new(None);
+
+/// `hit` ahead of control.rs's device list, through the device it last named; None for every other control.
+pub(super) fn quick(data: &Path, req: &Value) -> Option<Value> {
+    if req["control"] != "hit" {
+        return None;
+    }
+    let id = req["device"].as_str().unwrap_or("");
+    let kept = (LAST.lock().ok()?.clone())
+        .filter(|(d, at)| d.udid == id && at.elapsed() < Duration::from_secs(5));
+    let d = match kept {
+        Some((d, _)) => d,
+        None => {
+            let found = verbs::devices()
+                .ok()?
+                .into_iter()
+                .find(|d| d.udid == id && d.booted)?;
+            *LAST.lock().ok()? = Some((found.clone(), Instant::now()));
+            found
+        }
+    };
+    control(data, &d, "hit", req)
+}
+
+/// The app in front, for the Device menu's Permissions: never the one Brigadier launched last, which the
+/// user may have left.
+fn front_app(data: &Path, d: &Device) -> Result<String, String> {
+    let Some(serial) = d.serial.as_deref().filter(|_| d.android()) else {
+        return super::dropped::front(data, d).map_err(|_| {
+            "Not sent: no app is in front (the home screen or a system alert is): open the app first.".to_string()
+        });
+    };
+    // `mCurrentFocus=Window{… u0 com.example/.Main}`, and the home screen's own package to leave out.
+    let focus = android::shell(serial, &["dumpsys", "window"], 15)?;
+    let app = (focus
+        .lines()
+        .find(|l| l.contains("mCurrentFocus"))
+        .unwrap_or(""))
+    .split_whitespace()
+    .find_map(|w| {
+        w.split_once('/')
+            .map(|(p, _)| p.trim_start_matches('{').to_string())
+    })
+    .filter(|p| p.contains('.'));
+    let home = android::shell(
+        serial,
+        &[
+            "cmd",
+            "package",
+            "resolve-activity",
+            "--brief",
+            "-a",
+            "android.intent.action.MAIN",
+            "-c",
+            "android.intent.category.HOME",
+        ],
+        15,
+    )
+    .unwrap_or_default();
+    let app = app.map(|p| asker(serial, &p).unwrap_or(p));
+    match app {
+        Some(p) if !home.lines().any(|l| l.trim().starts_with(&format!("{p}/"))) => Ok(p),
+        _ => Err("Not sent: no app is in front (the home screen is): open the app first.".into()),
+    }
+}
+
+/// The app whose own runtime permission prompt `focus` is, when it's the system's permission controller (whichever
+/// package answers REQUEST_PERMISSIONS): that app, which the prompt is over, is the one in front for Permissions.
+fn asker(serial: &str, focus: &str) -> Option<String> {
+    let resolve = [
+        "cmd",
+        "package",
+        "resolve-activity",
+        "--brief",
+        "-a",
+        "android.content.pm.action.REQUEST_PERMISSIONS",
+    ];
+    let controller = android::shell(serial, &resolve, 15).ok()?;
+    if !controller
+        .lines()
+        .any(|l| l.trim().starts_with(&format!("{focus}/")))
+    {
+        return None;
+    }
+    // The prompt's own activity record, top first, then its `launchedFromPackage=` line.
+    let stack = android::shell(serial, &["dumpsys", "activity", "activities"], 15).ok()?;
+    let mut lines = stack
+        .lines()
+        .skip_while(|l| !(l.contains("* Hist") && l.contains(&format!(" {focus}/"))));
+    lines
+        .find_map(|l| {
+            l.split_once("launchedFromPackage=")
+                .and_then(|(_, rest)| rest.split_whitespace().next().map(String::from))
+        })
+        .filter(|p| p.contains('.') && p != focus)
+}
+
+/// `drop {path}`, `permission {value: [app, name, grant|revoke|reset]}` (an empty app: the one in front) and `hit {x, y}` (0–1 of the
 /// screen as it's turned now); None for every other control.
 pub(super) fn control(data: &Path, d: &Device, what: &str, req: &Value) -> Option<Value> {
     let done = match what {
         "drop" => super::dropped::dropped(data, d, req["path"].as_str().unwrap_or("")),
         "permission" => {
-            let words: Vec<&str> = (req["value"].as_array().into_iter().flatten())
-                .filter_map(Value::as_str)
+            let mut words: Vec<String> = (req["value"].as_array().into_iter().flatten())
+                .filter_map(|w| w.as_str().map(String::from))
                 .collect();
-            permission(d, &words).map(|text| json!({"text": text}))
+            let front = match words.first().is_some_and(|w| w.is_empty()) {
+                true => front_app(data, d).map(|app| words[0] = app),
+                false => Ok(()),
+            };
+            let words: Vec<&str> = words.iter().map(String::as_str).collect();
+            front
+                .and_then(|()| permission(d, &words))
+                .map(|text| json!({"text": text}))
         }
         "hit" => hit(
             data,

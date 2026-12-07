@@ -8,7 +8,7 @@ export const DEVICE_TOOL_WORDS = {
   showLogs: "Show logs",
   hideLogs: "Hide logs",
   permissions: "Permissions",
-  noApp: "Launch an app first",
+  frontApp: "the app in front",
   grant: "Grant",
   revoke: "Revoke",
   reset: "Reset, so it asks again",
