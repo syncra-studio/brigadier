@@ -266,18 +266,29 @@ export function Pips({ active = true, below = false }: { active?: boolean; below
     heard.observe(own);
     return () => heard.disconnect();
   }, []);
+  // Each corner's stack, from the corner along the chat's height; one that would pass its far edge starts a column
+  // beside, so every bar stays in reach and none sits over another. One left where dropped isn't in a stack.
+  const stacked = new Map<string, { offset: number; aside: number }>();
+  for (const corner of ["tl", "tr", "bl", "br"]) {
+    let [offset, aside, widest] = [0, 0, 0];
+    for (const pip of views.pips.filter((each) => each.corner === corner && each.x === undefined)) {
+      const tall = BAR + (pip.width * 19) / 9;
+      if (offset && room && offset + tall > room.height - 2 * GAP) [offset, aside, widest] = [0, aside + widest + GAP, 0];
+      stacked.set(pip.device, { offset, aside });
+      [offset, widest] = [offset + tall + GAP, Math.max(widest, pip.width)];
+    }
+  }
   return (
     // A size container, so a PiP's width can follow the chat's height.
     <div ref={area} className={cx("device-pips pointer-events-none absolute inset-x-0 bottom-0 z-20 overflow-hidden", below ? "top-17" : "top-0")}>
-      {views.pips.map((pip) => {
-        const before = views.pips.filter((each) => each.corner === pip.corner && views.pips.indexOf(each) < views.pips.indexOf(pip));
-        return <FloatingDevice key={pip.device} active={active} device={pip.device} corner={pip.corner} width={pip.width} at={pip.x === undefined || pip.y === undefined ? undefined : { x: pip.x, y: pip.y }} offset={before.reduce((sum, each) => sum + BAR + (each.width * 19) / 9 + GAP, 0)} area={area} room={room} />;
-      })}
+      {views.pips.map((pip) => (
+        <FloatingDevice key={pip.device} active={active} device={pip.device} corner={pip.corner} width={pip.width} at={pip.x === undefined || pip.y === undefined ? undefined : { x: pip.x, y: pip.y }} {...(stacked.get(pip.device) ?? { offset: 0, aside: 0 })} area={area} room={room} />
+      ))}
     </div>
   );
 }
 
-function FloatingDevice({ active, device, corner, width, at, offset, area, room }: { active: boolean; device: string; corner: Corner; width: number; at?: { x: number; y: number }; offset: number; area: React.RefObject<HTMLDivElement | null>; room?: DOMRect }) {
+function FloatingDevice({ active, device, corner, width, at, offset, aside, area, room }: { active: boolean; device: string; corner: Corner; width: number; at?: { x: number; y: number }; offset: number; aside: number; area: React.RefObject<HTMLDivElement | null>; room?: DOMRect }) {
   // While dragged or resized: where it is, in the window's pixels (fixed, so it can pass over the sidebar), and by which handle.
   const [moving, setMoving] = useState<{ x: number; y: number; w: number; handle?: Handle } | null>(null);
   const box = useRef<HTMLDivElement>(null);
@@ -327,13 +338,17 @@ function FloatingDevice({ active, device, corner, width, at, offset, area, room 
         const byX = from.w + handle.x * dx;
         const byY = (from.h - bar + handle.y * dy) / k;
         const asked = !handle.y ? byX : !handle.x ? byY : Math.abs(byX - from.w) > Math.abs(byY - from.w) ? byX : byY;
-        const across = handle.x > 0 ? room.right - REACH - from.left : handle.x < 0 ? from.left + from.w : room.right - REACH;
-        // No wider than theme.css's device-pip draws it either, so the side across stays where it is.
-        const w = clamp(asked, PIP_MIN, Math.min(PIP_MAX, across, (room.height - 2 * GAP - bar) / k, ((room.height - 2 * GAP - BAR) * 9) / 19));
+        // The room from the edges that stay put, so the side or corner across from the handle never moves; a top or
+        // bottom handle keeps no side, so it may shift across.
+        const right = room.right - REACH;
+        const across = handle.x > 0 ? right - from.left : handle.x < 0 ? from.left + from.w : right;
+        const topStays = handle.y > 0 || (!handle.y && top);
+        const down = topStays ? room.bottom - REACH - from.top : from.top + from.h - room.top - REACH;
+        // No wider than theme.css's device-pip draws it either.
+        const w = clamp(asked, PIP_MIN, Math.min(PIP_MAX, across, (down - bar) / k, (room.height - 2 * GAP - bar) / k, ((room.height - 2 * GAP - BAR) * 9) / 19));
         const h = bar + w * k;
-        // The side or corner across from the handle stays put.
         const x = handle.x < 0 ? from.left + from.w - w : handle.x > 0 ? from.left : from.left + (from.w - w) / 2;
-        const y = handle.y < 0 ? from.top + from.h - h : handle.y > 0 || top ? from.top : from.top + from.h - h;
+        const y = topStays ? from.top : from.top + from.h - h;
         now = { ...now, w, x: clamp(x, 0, room.right - REACH - w), y: clamp(y, room.top + REACH, room.bottom - REACH - h) };
       }
       setMoving(now);
@@ -351,10 +366,10 @@ function FloatingDevice({ active, device, corner, width, at, offset, area, room 
   }
 
   // The height is the bar's and the frame's own, from the device's shape.
-  // Placed by theme.css's device-pip, which also keeps it no taller than the chat, GAP clear of its edges; one stacked
-  // past the chat's far edge comes back over the one before, so its bar stays in reach.
+  // Placed by theme.css's device-pip, which also keeps it no taller than the chat, GAP clear of its edges; in its
+  // corner's stack at `offset`, in the column `aside` from the corner (Pips), kept inside the chat.
   const free = moving ?? (fit && { ...fit, w: width });
-  const place = free ? { "data-left": free.x, "data-top": free.y, "data-width": free.w } : { [`data-${left ? "left" : "right"}`]: GAP, [`data-${top ? "top" : "bottom"}`]: GAP + (room ? clamp(offset, 0, room.height - 2 * GAP - tall) : offset), "data-width": width };
+  const place = free ? { "data-left": free.x, "data-top": free.y, "data-width": free.w } : { [`data-${left ? "left" : "right"}`]: GAP + (room ? clamp(aside, 0, room.width - 2 * GAP - width) : aside), [`data-${top ? "top" : "bottom"}`]: GAP + (room ? clamp(offset, 0, room.height - 2 * GAP - tall) : offset), "data-width": width };
   return (
     // Never part of the window's drag band, which Electron keeps over whatever is stacked on it (theme.css [D716]).
     <div
