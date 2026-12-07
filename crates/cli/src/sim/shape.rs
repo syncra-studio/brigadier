@@ -7,14 +7,17 @@
 //! either is shipped: it's read or fetched on the user's machine and kept in the data folder.
 
 use super::{android, lock, simctl, verbs};
+use art::art;
 use base64::Engine;
 use serde_json::{Map, Value, json};
-use sha1::{Digest, Sha1};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+mod art;
 
 /// iOS shapes found, by device. An emulator's is read each time: its density and cut-out can change.
 static SHAPES: Mutex<Option<HashMap<String, Value>>> = Mutex::new(None);
@@ -139,19 +142,29 @@ fn mask_png(data: &Path, pdf: &Path, name: &str) -> Result<String, String> {
     let png = data.join("sim-masks").join(format!("{name}.png"));
     if !png.exists() {
         fs::create_dir_all(png.parent().unwrap_or(data)).map_err(|e| e.to_string())?;
+        let part = staging(&png);
         let ok = Command::new("/usr/bin/sips")
             .args(["-s", "format", "png"])
             .arg(pdf)
             .arg("--out")
-            .arg(&png)
+            .arg(&part)
             .output()
             .is_ok_and(|o| o.status.success());
-        if !ok {
+        if !ok || fs::rename(&part, &png).is_err() {
+            let _ = fs::remove_file(&part);
             return Err(format!("Couldn't draw {}.", pdf.display()));
         }
     }
     let bytes = fs::read(&png).map_err(|e| e.to_string())?;
     Ok(data_url("png", &bytes))
+}
+
+/// A path beside `path` that only this call writes: two views asking at once never share one.
+fn staging(path: &Path) -> PathBuf {
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let n = NEXT.fetch_add(1, Ordering::Relaxed);
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    path.with_file_name(format!(".{name}.{}-{n}.part", std::process::id()))
 }
 
 /// Xcode's own device bodies, one bundle per model, named by a device type's chromeIdentifier.
@@ -172,23 +185,34 @@ fn chrome(data: &Path, id: &str, (w, h): (f64, f64)) -> Option<Value> {
     let (bw, bh) = (w + insets[1] + insets[3], h + insets[0] + insets[2]);
     let cache = data.join("sim-masks").join(name);
     let png = |image: &str| pdf_png(&res.join(format!("{image}.pdf")), &cache.join(image));
-    // Clockwise from the top left: corners at their size, edges stretched between them.
-    let nine = [
-        "topLeft",
-        "top",
-        "topRight",
-        "right",
-        "bottomRight",
-        "bottom",
-        "bottomLeft",
-        "left",
-    ]
-    .iter()
-    .map(|k| {
-        let (url, w, h) = png(images[*k].as_str()?)?;
-        Some(json!({"url": url, "w": w, "h": h}))
-    })
-    .collect::<Option<Vec<_>>>()?;
+    // The body drawn whole for this screen, where the model has one its size (iPhone Duo's slices
+    // are all one placeholder size; its composite is the body).
+    let whole = (images["composite"].as_str().and_then(png))
+        .filter(|(_, cw, ch)| (cw - bw).abs() < 0.5 && (ch - bh).abs() < 0.5)
+        .map(|(url, ..)| ("whole", json!({"url": url})));
+    // Else clockwise from the top left: corners at their size, edges stretched between them; eight
+    // pieces all one size are placeholders, not a body.
+    let nine = || {
+        let keys = [
+            "topLeft",
+            "top",
+            "topRight",
+            "right",
+            "bottomRight",
+            "bottom",
+            "bottomLeft",
+            "left",
+        ];
+        let all = (keys.iter())
+            .map(|k| png(images[*k].as_str()?))
+            .collect::<Option<Vec<_>>>()?;
+        let placeholders = all.iter().all(|p| (p.1, p.2) == (all[0].1, all[0].2));
+        let pieces = all
+            .into_iter()
+            .map(|(url, w, h)| json!({"url": url, "w": w, "h": h}));
+        (!placeholders).then(|| ("nine", Value::from_iter(pieces)))
+    };
+    let (kind, drawn) = whole.or_else(nine)?;
     let buttons: Vec<Value> = (spec["inputs"].as_array().into_iter().flatten())
         .filter(|b| b["type"] == "button")
         .filter_map(|b| {
@@ -218,7 +242,9 @@ fn chrome(data: &Path, id: &str, (w, h): (f64, f64)) -> Option<Value> {
         })
         .collect();
     let radius = n(&spec["paths"]["simpleOutsideBorder"]["cornerRadiusX"]);
-    Some(json!({"insets": insets, "radius": radius, "nine": nine, "buttons": buttons}))
+    let mut body = json!({"insets": insets, "radius": radius, "buttons": buttons});
+    body[kind] = drawn;
+    Some(body)
 }
 
 /// A chrome PDF as a PNG data URL at RES and its size in points, drawn once by sips and kept.
@@ -237,7 +263,7 @@ fn pdf_png(pdf: &Path, kept: &Path) -> Option<(String, f64, f64)> {
         let (w, h) = (get("pixelWidth:")?, get("pixelHeight:")?);
         fs::create_dir_all(png.parent()?).ok()?;
         // Whole or not at all: a cut-off draw is never read as the piece.
-        let part = png.with_extension("part");
+        let part = staging(&png);
         let size = |n: f64| (n * RES).round().to_string();
         let ok = Command::new("/usr/bin/sips")
             .args(["-s", "format", "png", "-z", &size(h), &size(w)])
@@ -264,13 +290,14 @@ fn running_android(serial: &str) -> Result<Value, String> {
     let size = android::shell(serial, &["wm", "size"], 15)?;
     let density = android::shell(serial, &["wm", "density"], 15)?;
     let windows = android::shell(serial, &["dumpsys", "window", "displays"], 15)?;
-    // "Physical size: 1080x2400", an "Override size: …" after it wins.
-    let (w, h) = (size
-        .lines()
-        .filter_map(|l| l.split(": ").nth(1)?.split_once('x'))
-        .next_back())
-    .and_then(|(w, h)| Some((w.trim().parse::<f64>().ok()?, h.trim().parse::<f64>().ok()?)))
-    .ok_or("`wm size` didn't read.")?;
+    // "Physical size: 1080x2424", then any "Override size: 720x1600": frames and the body are the
+    // physical size, the override only lays out what's drawn in it, scaled to fit.
+    let sized = |which: &str| {
+        let (w, h) = (size.lines()).find_map(|l| l.strip_prefix(which)?.trim().split_once('x'))?;
+        Some((w.trim().parse::<f64>().ok()?, h.trim().parse::<f64>().ok()?))
+    };
+    let (w, h) = sized("Physical size:").ok_or("`wm size` didn't read.")?;
+    let laid = sized("Override size:").map_or(1.0, |(ow, _)| w / ow);
     let dpi = (density
         .lines()
         .filter_map(|l| l.split(": ").nth(1)?.trim().parse::<f64>().ok())
@@ -281,8 +308,8 @@ fn running_android(serial: &str) -> Result<Value, String> {
         .iter()
         .map(|p| {
             (windows.split(&format!("position={p}, radius=")).nth(1))
-                .and_then(|r| r.split(',').next()?.parse().ok())
-                .unwrap_or(0.0)
+                .and_then(|r| r.split(',').next()?.parse::<f64>().ok())
+                .map_or(0.0, |r| r * laid)
         })
         .collect();
     // cutoutSpec={M 128,83 A 44,44 0 0 1 84,127 … Z @left}: Android's own path language, empty for none.
@@ -290,15 +317,19 @@ fn running_android(serial: &str) -> Result<Value, String> {
         .and_then(|s| s.split('}').next())
         .map(str::trim)
         .filter(|s| !s.is_empty());
+    // A dp is `laid` times more physical pixels under an override.
+    let unit = dpi / 160.0 * laid;
     Ok(json!({
-        "kind": "phone", "w": w, "h": h, "unit": dpi / 160.0, "radii": radii, "home": false,
-        "island": false, "cutout": cutout, "pixels": {"w": w, "h": h}, "scale": dpi / 160.0,
+        "kind": "phone", "w": w, "h": h, "unit": unit, "radii": radii, "home": false,
+        "island": false, "cutout": cutout, "pixels": {"w": w, "h": h}, "scale": unit,
     }))
 }
 
 fn config(name: &str) -> Option<String> {
-    (android::avd_home().map(|h| h.join(format!("{name}.avd")).join("config.ini")))
-        .and_then(|p| fs::read_to_string(p).ok())
+    let home = android::avd_home()?;
+    let registered = fs::read_to_string(home.join(format!("{name}.ini"))).ok()?;
+    let dir = android::avd_dir(&home, name, &registered);
+    fs::read_to_string(dir.join("config.ini")).ok()
 }
 
 /// An emulator that isn't running: its AVD's screen, square, with no cut-out known yet.
@@ -319,12 +350,6 @@ fn avd(name: &str) -> Result<Value, String> {
         "island": false, "pixels": {"w": w, "h": h}, "scale": dpi / 160.0,
     }))
 }
-
-/// Android Studio's device art (Apache-2.0), at a pinned commit; a model's folder is fetched on
-/// first use into the simulator's data folder, never shipped.
-const ART: &str = "https://android.googlesource.com/platform/tools/adt/idea/+/ffa01542c9913977fa2cb8e518b49b8de0c05c9e/artwork/resources/device-art-resources";
-/// Models whose art didn't fetch in this run: they keep the drawn body rather than wait again.
-static UNFETCHED: Mutex<Option<HashSet<String>>> = Mutex::new(None);
 
 /// `shape` with its AVD's body, when its skin or its model's art is found and fits its screen;
 /// else as it was, for the drawn body.
@@ -416,77 +441,4 @@ fn layout(text: &str) -> Value {
         Value::Object(out)
     }
     block(&mut text.lines())
-}
-
-/// A model's device art folder, fetched whole once (its `layout` written last), each file checked
-/// against the pinned tree's length and git blob id. None when it has none or the fetch failed.
-fn art(data: &Path, model: &str) -> Option<PathBuf> {
-    if model.is_empty()
-        || !model
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b == b'_')
-    {
-        return None;
-    }
-    let dir = data.join("simulator").join("device-art").join(model);
-    if dir.join("layout").is_file() {
-        return Some(dir);
-    }
-    if lock(&UNFETCHED).get_or_insert_default().contains(model) {
-        return None;
-    }
-    let fetched = fetch_art(&dir, model);
-    if fetched.is_none() {
-        let _ = fs::remove_dir_all(&dir);
-        lock(&UNFETCHED)
-            .get_or_insert_default()
-            .insert(model.into());
-    }
-    fetched.map(|()| dir)
-}
-
-fn fetch_art(dir: &Path, model: &str) -> Option<()> {
-    let listing = get(&format!("{ART}/{model}/?format=JSON&long=1"))?;
-    // Gitiles guards its JSON with a `)]}'` line.
-    let listing = listing.splitn(2, |b| *b == b'\n').nth(1)?;
-    let listing: Value = serde_json::from_slice(listing).ok()?;
-    let mut files: Vec<&Value> = (listing["entries"].as_array()?.iter())
-        .filter(|e| e["type"] == "blob")
-        .collect();
-    files.sort_by_key(|e| e["name"] == "layout");
-    fs::create_dir_all(dir).ok()?;
-    for e in files {
-        let (name, size, id) = (e["name"].as_str()?, e["size"].as_u64()?, e["id"].as_str()?);
-        if name.contains(['/', '\\']) || name.starts_with('.') || size > 8 << 20 {
-            return None;
-        }
-        let text = get(&format!("{ART}/{model}/{name}?format=TEXT"))?;
-        let text: Vec<u8> = text
-            .into_iter()
-            .filter(|b| !b.is_ascii_whitespace())
-            .collect();
-        let bytes = base64::engine::general_purpose::STANDARD
-            .decode(text)
-            .ok()?;
-        let mut blob = Sha1::new();
-        blob.update(format!("blob {}\0", bytes.len()));
-        blob.update(&bytes);
-        let sum: String = blob.finalize().iter().map(|b| format!("{b:02x}")).collect();
-        if bytes.len() as u64 != size || sum != id {
-            return None;
-        }
-        fs::write(dir.join(name), bytes).ok()?;
-    }
-    Some(())
-}
-
-fn get(url: &str) -> Option<Vec<u8>> {
-    let curl = brigadier_core::adapters::setup::find("curl", &[])?;
-    let o = brigadier_frames::spawn::windowless(curl)
-        .args(["-fsSL", "--connect-timeout", "10", "--max-time", "60", url])
-        .stdin(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .output()
-        .ok()?;
-    o.status.success().then_some(o.stdout)
 }

@@ -6,13 +6,14 @@ import { cx } from "../components/cx";
 export type BodyButton = { name: string; title?: string; x: number; y: number; w: number; h: number; image?: string; down?: string | null; onTop?: boolean; page?: number; usage?: number };
 /**
  * The real model's body round its screen (shape.rs), in the screen's units: `insets` top, right, bottom, left. iOS:
- * Xcode's chrome as eight nine-slice pieces, clockwise from the top left. Android: the skin's back image at its place,
- * and its mask over the display.
+ * Xcode's chrome as eight nine-slice pieces, clockwise from the top left, or `whole` where the model's composite is the
+ * body's size. Android: the skin's back image at its place, and its mask over the display.
  */
 export type Body = {
   insets: number[];
   radius?: number;
   nine?: { url: string; w: number; h: number }[];
+  whole?: { url: string };
   back?: { url: string; x: number; y: number };
   mask?: string | null;
   buttons: BodyButton[];
@@ -59,6 +60,9 @@ function bodyOf(shape: Shape) {
   return { left: bezel, right: bezel, top: bezel, bottom: bezel, radii: shape.radii.map((r) => r + bezel) };
 }
 
+/** The keyboard, as the one holding a body button pressed by Space or Return (DeviceFrame). */
+const KEYS = -1;
+
 /** A quarter turn left for each, as Tailwind's rotations. */
 const TURNED = ["", "-rotate-90", "rotate-180", "rotate-90"];
 
@@ -75,28 +79,34 @@ function buttonsOf(shape: Shape, ios: boolean): { right: boolean; at: number; le
 }
 
 /**
- * An Android skin's side buttons, found in its back image: what stands out past the frame's right edge (`from`, its
- * width in the image's pixels), each run of rows a button.
+ * An Android skin's side buttons, found in its back image: what stands out past the body's right edge, each run of rows
+ * a button. The edge is the one most rows end at, as a button may stand past the frame (Pixel 10) or inside it (Pixel 9).
  * shortcut: named as every Pixel's art has them, the power key above the volume rocker; read a skin's own button
  * data if a model ever differs.
  */
-function sideButtons(image: HTMLImageElement, from: number, at: { x: number; y: number }): BodyButton[] {
-  const [w, h] = [image.naturalWidth - Math.ceil(from), image.naturalHeight];
+function sideButtons(image: HTMLImageElement, at: { x: number; y: number }): BodyButton[] {
+  const [w, h] = [Math.min(64, image.naturalWidth), image.naturalHeight];
   const draw = w > 0 ? document.createElement("canvas").getContext("2d", { willReadFrequently: true }) : null;
   if (!draw) return [];
   [draw.canvas.width, draw.canvas.height] = [w, h];
-  draw.drawImage(image, -Math.ceil(from), 0);
+  draw.drawImage(image, w - image.naturalWidth, 0);
   const alpha = draw.getImageData(0, 0, w, h).data;
+  // Each row's last solid column in the strip, -1 for none.
+  const ends = Array.from({ length: h }, (_, y) => {
+    for (let x = w - 1; x >= 0; x--) if (alpha[(y * w + x) * 4 + 3]! > 128) return x + 1;
+    return -1;
+  });
+  const solid = ends.filter((end) => end >= 0).sort((a, b) => a - b);
+  const edge = solid[solid.length >> 1] ?? w;
   const runs: [number, number][] = [];
   for (let y = 0, start = -1; y <= h; y++) {
-    let solid = false;
-    for (let x = 0; y < h && x < w && !solid; x++) solid = alpha[(y * w + x) * 4 + 3]! > 128;
-    if (solid && start < 0) start = y;
-    if (!solid && start >= 0) (y - start > 20 && runs.push([start, y]), (start = -1));
+    const out = y < h && ends[y]! > edge + 2;
+    if (out && start < 0) start = y;
+    if (!out && start >= 0) (y - start > 20 && runs.push([start, y]), (start = -1));
   }
   // Pressed from a little inside the edge too, as only a sliver stands out.
-  const reach = 24;
-  const button = (name: string, [top, bottom]: [number, number]) => ({ name, x: at.x + from - reach, y: at.y + top, w: w + reach, h: bottom - top });
+  const [reach, from] = [24, image.naturalWidth - w + edge];
+  const button = (name: string, [top, bottom]: [number, number]) => ({ name, x: at.x + from - reach, y: at.y + top, w: image.naturalWidth - from + reach, h: bottom - top });
   const [power, rocker] = runs;
   if (!power) return [];
   if (!rocker) return [button("power", power)];
@@ -135,13 +145,16 @@ export function DeviceFrame({
   useLayoutEffect(() => {
     const node = box.current;
     if (!node) return;
-    const seen = new ResizeObserver(() => setAcross(node.clientWidth));
+    // Its width as laid out, fractions kept: a Pixel accurate body may be 643.5 pixels wide.
+    const seen = new ResizeObserver(([each]) => each && setAcross(each.contentRect.width));
     seen.observe(node);
     return () => seen.disconnect();
   }, []);
   // An Android back image's own size and the buttons found in it, once it loads.
   const [back, setBack] = useState<{ url: string; w: number; h: number; buttons: BodyButton[] }>();
-  const [pressed, setPressed] = useState<string>();
+  // The buttons held down, by the pointer (or KEYS, the keyboard) holding each: every one let go at its own lift.
+  const held = useRef(new Map<number, string>());
+  const [pressed, setPressed] = useState<string[]>([]);
   const landscape = turns % 2 === 1;
   const body = bodyOf(shape);
   const real = shape.body;
@@ -160,29 +173,46 @@ export function DeviceFrame({
   const home = px(60 * shape.unit);
   const backNow = real?.back && back?.url === real.back.url ? back : undefined;
   const buttons = real?.back ? (backNow?.buttons ?? []) : (real?.buttons ?? []);
-  const press = (each: BodyButton, phase: "down" | "up") => {
-    if ((phase === "up") !== (pressed === each.name)) return;
-    setPressed(phase === "down" ? each.name : undefined);
+  const press = (each: BodyButton, phase: "down" | "up", by: number) => {
+    const holding = held.current.get(by);
+    if (phase === "up" ? holding !== each.name : holding !== undefined || [...held.current.values()].includes(each.name)) return;
+    if (phase === "down") held.current.set(by, each.name);
+    else held.current.delete(by);
+    setPressed([...held.current.values()]);
     onButton?.(each, phase);
   };
   const button = (each: BodyButton) => (
     <button
       key={each.name}
       type="button"
-      tabIndex={-1}
+      tabIndex={onButton ? 0 : -1}
       aria-label={each.title ?? each.name}
-      className={cx("device-at device-size absolute", !onButton && "pointer-events-none", pressed === each.name && !each.image && "brightness-75")}
+      className={cx("device-at device-size absolute rounded-sm focus-visible:focus-ring", !onButton && "pointer-events-none", pressed.includes(each.name) && !each.image && "brightness-75")}
       {...at(px(each.x), px(each.y), px(each.w), px(each.h))}
       onPointerDown={(event) => {
         if (event.button !== 0) return;
         event.currentTarget.setPointerCapture(event.pointerId);
-        press(each, "down");
+        press(each, "down", event.pointerId);
       }}
-      onPointerUp={() => press(each, "up")}
-      onPointerCancel={() => press(each, "up")}
-      onLostPointerCapture={() => press(each, "up")}
+      onPointerUp={(event) => press(each, "up", event.pointerId)}
+      onPointerCancel={(event) => press(each, "up", event.pointerId)}
+      onLostPointerCapture={(event) => press(each, "up", event.pointerId)}
+      // Space or Return holds it as a press does, so an Action held a while is a hold here too; the device doesn't hear the key.
+      onKeyDown={(event) => {
+        if (event.key !== " " && event.key !== "Enter") return;
+        event.preventDefault();
+        event.stopPropagation();
+        if (!event.repeat) press(each, "down", KEYS);
+      }}
+      onKeyUp={(event) => {
+        if (event.key !== " " && event.key !== "Enter") return;
+        event.preventDefault();
+        event.stopPropagation();
+        press(each, "up", KEYS);
+      }}
+      onBlur={() => press(each, "up", KEYS)}
     >
-      {each.image && <img alt="" draggable={false} src={(pressed === each.name && each.down) || each.image} className="pointer-events-none size-full" />}
+      {each.image && <img alt="" draggable={false} src={(pressed.includes(each.name) && each.down) || each.image} className="pointer-events-none size-full" />}
     </button>
   );
   // The nine-slice pieces' places, clockwise from the top left: corners at their size, edges stretched between them.
@@ -214,6 +244,7 @@ export function DeviceFrame({
             <>
               {buttons.filter((each) => !each.onTop).map(button)}
               {real.nine && nine(real.nine)}
+              {real.whole && <img alt="" draggable={false} src={real.whole.url} className="device-at device-size pointer-events-none absolute max-w-none" {...at(0, 0, px(bw), px(bh))} />}
               {real.back && (
                 <img
                   alt=""
@@ -223,8 +254,7 @@ export function DeviceFrame({
                   {...at(px(real.back.x), px(real.back.y), px(backNow?.w ?? 0), px(backNow?.h ?? 0))}
                   onLoad={(event) => {
                     const image = event.currentTarget;
-                    const from = bw - real.back!.x;
-                    setBack({ url: image.src, w: image.naturalWidth, h: image.naturalHeight, buttons: sideButtons(image, from, real.back!) });
+                    setBack({ url: image.src, w: image.naturalWidth, h: image.naturalHeight, buttons: sideButtons(image, real.back!) });
                   }}
                 />
               )}

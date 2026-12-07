@@ -267,21 +267,28 @@ export function Pips({ active = true, below = false }: { active?: boolean; below
     return () => heard.disconnect();
   }, []);
   // Each corner's stack, from the corner along the chat's height; one that would pass its far edge starts a column
-  // beside, so every bar stays in reach and none sits over another. One left where dropped isn't in a stack.
+  // beside, so every bar stays in reach and none sits over another. With no room for a column it goes a bar's height
+  // further from the corner than the one before, over its phone but clear of its bar: at a bottom corner it's drawn
+  // under the one before (`drawn`), whose bar it would else cover. One left where dropped isn't in a stack.
   const stacked = new Map<string, { offset: number; aside: number }>();
   for (const corner of ["tl", "tr", "bl", "br"]) {
-    let [offset, aside, widest] = [0, 0, 0];
+    let [offset, aside, widest, last] = [0, 0, 0, 0];
     for (const pip of views.pips.filter((each) => each.corner === corner && each.x === undefined)) {
       const tall = BAR + (pip.width * 19) / 9;
-      if (offset && room && offset + tall > room.height - 2 * GAP) [offset, aside, widest] = [0, aside + widest + GAP, 0];
+      if (offset && room && offset + tall > room.height - 2 * GAP) {
+        const beside = aside + widest + GAP;
+        if (beside + pip.width <= room.width - 2 * GAP) [offset, aside, widest] = [0, beside, 0];
+        else offset = last + BAR + GAP;
+      }
       stacked.set(pip.device, { offset, aside });
-      [offset, widest] = [offset + tall + GAP, Math.max(widest, pip.width)];
+      [last, offset, widest] = [offset, offset + tall + GAP, Math.max(widest, pip.width)];
     }
   }
+  const drawn = views.pips.map((pip, i) => ({ pip, at: pip.corner[0] === "b" && pip.x === undefined ? -i : i })).sort((a, b) => a.at - b.at).map((each) => each.pip);
   return (
     // A size container, so a PiP's width can follow the chat's height.
     <div ref={area} className={cx("device-pips pointer-events-none absolute inset-x-0 bottom-0 z-20 overflow-hidden", below ? "top-17" : "top-0")}>
-      {views.pips.map((pip) => (
+      {drawn.map((pip) => (
         <FloatingDevice key={pip.device} active={active} device={pip.device} corner={pip.corner} width={pip.width} at={pip.x === undefined || pip.y === undefined ? undefined : { x: pip.x, y: pip.y }} {...(stacked.get(pip.device) ?? { offset: 0, aside: 0 })} area={area} room={room} />
       ))}
     </div>
@@ -379,11 +386,12 @@ function FloatingDevice({ active, device, corner, width, at, offset, aside, area
       onPointerDown={(event) => start(event)}
       className={cx("device-pip app-no-drag pointer-events-auto flex flex-col", free ? "fixed" : "absolute", moving && !moving.handle && "cursor-grabbing")}
     >
-      <DeviceView id={device} place="pip" active={active} />
-      {/* No line or colour: only the cursor says it resizes. */}
+      {/* No line or colour: only the cursor says it resizes. Under the device, drawn after: a body button standing past
+          its edge takes the press there, the rest of the edge still resizes. */}
       {HANDLES.map((handle) => (
-        <div key={handle.className} aria-hidden onPointerDown={(event) => start(event, handle)} className={cx("absolute z-20", handle.className)} />
+        <div key={handle.className} aria-hidden onPointerDown={(event) => start(event, handle)} className={cx("absolute", handle.className)} />
       ))}
+      <DeviceView id={device} place="pip" active={active} />
     </div>
   );
 }
