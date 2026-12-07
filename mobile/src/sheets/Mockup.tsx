@@ -6,7 +6,7 @@
 import { type ReactNode, useState, useSyncExternalStore } from "react";
 import { ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { confirm } from "../ask";
-import { drawingNow, drawn, listed, type MockupNote, ready as allIn, reviewRuns, reviewWords, shown as stays, stateWord, statusOf, stopped, type Variant } from "../../../app/shared/mockup";
+import { drawingNow, drawn, isDirection, listed, type MockupNote, ready as allIn, reviewRuns, reviewWords, shown as stays, stateWord, statusOf, stopped, type Variant, wentOn } from "../../../app/shared/mockup";
 import { Check, X } from "../../../app/ui/src/icons";
 import { DialogButton } from "../Button";
 import { newId } from "../compose/state";
@@ -73,7 +73,7 @@ export function Mockup({ worker, onClose }: { worker: string; onClose: () => voi
   };
   const one = view.kind === "one" ? view : single();
   const open = rounds[one.round]?.variants.find((v) => v.letter === one.letter && stays(v));
-  const canPick = Boolean(view.kind === "one" && open && working && !building && drawn(open) && !open.dismissed && one.round === lastDrawn);
+  const canPick = Boolean(view.kind === "one" && open && working && !building && drawn(open) && !open.dismissed && one.round === lastDrawn && !wentOn(mockup, one.round));
   const more = canPick && Boolean(mockup && allIn(mockup)) && !isStopped && tab.sending !== "sending";
   const show = (next: View_) => {
     setChosen(next);
@@ -106,8 +106,10 @@ export function Mockup({ worker, onClose }: { worker: string; onClose: () => voi
   };
   const use = (letter: string, round: number) => {
     const others = (rounds[round]?.variants ?? []).filter((v) => v.letter !== letter && drawn(v) && !v.dismissed).map((v) => v.letter);
-    const words = [others.length ? `${listed(others)} ${others.length === 1 ? "is" : "are"} dismissed.` : "", unsent ? `${unsent === 1 ? "1 unsent note goes" : `${unsent} unsent notes go`} with it.` : ""].filter(Boolean).join(" ");
-    void confirm({ title: `Build ${letter} into the app?`, body: words || undefined, confirm: `Build ${letter}` }).then((ok) => ok && (show({ kind: "one", round, letter }), void tab.use(letter, round + 1)));
+    // A direction draws its whole flow first, the others kept.
+    const direction = isDirection(mockup, round);
+    const words = [direction ? "Its worker draws the whole flow in it next; nothing is built yet." : others.length ? `${listed(others)} ${others.length === 1 ? "is" : "are"} dismissed.` : "", unsent ? `${unsent === 1 ? "1 unsent note goes" : `${unsent} unsent notes go`} with it.` : ""].filter(Boolean).join(" ");
+    void confirm({ title: direction ? `Go with ${letter}'s direction?` : `Build ${letter} into the app?`, body: words || undefined, confirm: direction ? "Draw the flow" : `Build ${letter}` }).then((ok) => ok && (show({ kind: "one", round, letter }), void tab.use(letter, round + 1)));
   };
   const end = () =>
     void confirm({ title: "End this mockup?", body: "Its worker stops drawing.", confirm: "End mockup", destructive: true }).then((ok) => ok && void tab.end().then((failed) => failed || onClose()));

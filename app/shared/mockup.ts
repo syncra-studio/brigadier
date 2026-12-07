@@ -146,6 +146,16 @@ export const busy = (mockup: Mockup | null) => Boolean(mockup && ["starting", "d
 /** The newest round has every variant in, nothing picked yet: the user's move, Use or a note. */
 export const ready = (mockup: Mockup) => mockup.status.kind === "ready";
 
+/** Round `r` (0-based) is a new direction's round: Use on it draws the whole flow in that direction, nothing built yet. */
+export const isDirection = (mockup: Mockup | null | undefined, r: number) => mockup?.rounds[r]?.step === "direction";
+
+/** Round `r` (0-based) is a direction round the user already went on from: its flow round takes Use, never it again. */
+export const wentOn = (mockup: Mockup | null | undefined, r: number) =>
+  Boolean(isDirection(mockup, r) && mockup?.rounds.some((x) => x.step === "flow" && x.from?.round === r + 1));
+
+/** Use's pending state ends with the pick, or with the flow round a direction's Use starts. */
+export const pickSettled = (mockup: Mockup | null | undefined) => Boolean(mockup?.pick || mockup?.rounds.at(-1)?.step === "flow");
+
 /** The user stopped its worker; notes can't reach it [D560]. */
 export const stopped = (mockup: Mockup | null) => mockup?.status.kind === "stopped";
 

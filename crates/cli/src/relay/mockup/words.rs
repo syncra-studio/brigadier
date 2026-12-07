@@ -9,35 +9,55 @@ pub(super) fn answered_offer(m: &Mockup) -> bool {
         && (m.cards.iter()).any(|c| c.kind == CardKind::Offer && c.answered.is_some())
 }
 
-/// An offer the user answered in their own words, which the lead starts from now: its words, kind
-/// and references go on into `base`, theirs first; one older than an hour is only cleared.
-pub(super) fn carry(lead: &Path, all: Vec<Mockup>, base: &mut Mockup) {
+/// The offers the user answered in their own words that the lead starts from now, the one change
+/// named by the same title: their words and references go on into `base`, theirs first, and the
+/// kind they picked on the card, else the lead's. One older than an hour is only cleared. Their
+/// ids, for [`forget`] once the new record is saved.
+pub(super) fn carry(lead: &Path, all: Vec<Mockup>, base: &mut Mockup) -> Vec<String> {
     let now = brigadier_frames::log::now_ms();
+    let mut taken = vec![];
     for was in all.into_iter().filter(answered_offer) {
         let at = was.id.trim_start_matches("m-").parse::<u64>().unwrap_or(0);
-        if now.saturating_sub(at) < 3_600_000 {
-            if was.kind == Kind::Direction {
-                base.kind = Kind::Direction;
-            }
-            let mut said = was.said;
-            for w in std::mem::take(&mut base.said) {
-                if !said.contains(&w) {
-                    said.push(w);
-                }
-            }
-            base.said = said;
-            for r in was.refs {
-                if !base.refs.contains(&r) {
-                    base.refs.push(r);
-                }
+        if now.saturating_sub(at) >= 3_600_000 {
+            let _ = fs::remove_file(record::path(lead, &was.id));
+            continue;
+        }
+        if !was.title.eq_ignore_ascii_case(&base.title) {
+            continue;
+        }
+        // The card's own kind option is the user's choice; their words alone, the lead reads.
+        let picked = (was.cards.iter())
+            .filter_map(|c| c.answered.as_deref())
+            .any(|a| a.ends_with(super::offer::DIRECTION) || a.ends_with(super::offer::FROM_APP));
+        if picked {
+            base.kind = was.kind;
+        }
+        let mut said = was.said;
+        for w in std::mem::take(&mut base.said) {
+            if !said.contains(&w) {
+                said.push(w);
             }
         }
-        let _ = fs::remove_file(record::path(lead, &was.id));
+        base.said = said;
+        for r in was.refs {
+            if !base.refs.contains(&r) {
+                base.refs.push(r);
+            }
+        }
+        taken.push(was.id);
+    }
+    taken
+}
+
+/// The offers [`carry`] took, gone once the mockup started from them is saved.
+pub(super) fn forget(lead: &Path, ids: &[String]) {
+    for id in ids {
+        let _ = fs::remove_file(record::path(lead, id));
     }
 }
 
 /// The user's latest message or messages in session `me`'s chat, verbatim: those since its agent's
-/// last word before them, the newest three at most, each cut at 4,000 characters.
+/// last word before them, the newest three at most, each whole.
 pub(super) fn said(data: &Path, me: &str) -> Vec<String> {
     let all = crate::relay::archive(data, me, false);
     let mut out: Vec<String> = (all.iter().rev())
@@ -46,10 +66,7 @@ pub(super) fn said(data: &Path, me: &str) -> Vec<String> {
         .map(|e| e.text.trim())
         .filter(|t| !t.is_empty())
         .take(3)
-        .map(|t| match t.char_indices().nth(4000) {
-            Some((at, _)) => format!("{}…", &t[..at]),
-            None => t.to_string(),
-        })
+        .map(String::from)
         .collect();
     out.reverse();
     out

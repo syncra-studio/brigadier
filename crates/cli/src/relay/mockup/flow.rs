@@ -2,7 +2,7 @@
 //! new directions unlike the rejected ones, and Use on one goes on to the rest of the flow in it,
 //! drawn as the next round, which alone is wired in.
 
-use super::tab::{message, none, only, parts};
+use super::tab::none;
 use super::{save, settle_cards};
 use crate::workers;
 use brigadier_core::mockup::{self as record, Kind, Mockup, Round, Step};
@@ -10,20 +10,50 @@ use serde_json::{Value, json};
 use std::io;
 use std::path::Path;
 
-/// None of round `r`'s directions fit: round `next` draws as many new ones, unlike them.
+/// None of round `r`'s directions fit: round `next` draws as many new ones, unlike those drawn, and
+/// the ones still drawing stop.
 pub(super) fn none_fit(r: &Round, next: usize) -> String {
+    let count = r.variants.iter().filter(|v| !v.dismissed).count();
     let gone: Vec<String> = (r.variants.iter())
-        .filter(|v| !v.dismissed)
+        .filter(|v| v.drawn())
         .map(|v| match v.name.is_empty() {
             true => v.letter.clone(),
             false => format!("{} \"{}\"", v.letter, v.name),
         })
         .collect();
+    let stop = match count > gone.len() {
+        true => format!("; stop drawing the rest of round {}", r.n),
+        false => String::new(),
+    };
     format!(
-        "None of these directions fit. Draw round {next} as {} new directions, one key screen each, unlike the ones rejected ({}) and unlike each other, from the user's words above; don't change the rejected ones. Report each with --round {next}.",
-        gone.len(),
+        "None of these directions fit{stop}. Draw round {next} as {count} new directions, one key screen each, unlike the ones rejected ({}) and unlike each other, from the user's words above; don't change the rejected ones. Report each with --round {next}.",
         gone.join(", ")
     )
+}
+
+/// A note `all` on the whole of direction round `r`, with one of its directions in view and the
+/// note on no one variant: none of them fit, and a new round starts now, even while the rest draw.
+pub(super) fn rejects(r: &Round, all: &str) -> bool {
+    r.step == Some(Step::Direction) && !all.is_empty() && r.variants.iter().any(|v| v.drawn())
+}
+
+/// Rejected, round `r`'s directions still drawing stop, as the tab's ✕ stops one.
+pub(super) fn stop_rest(r: &mut Round) {
+    (r.variants.iter_mut())
+        .filter(|v| !v.drawn())
+        .for_each(|v| v.dismissed = true);
+}
+
+/// A direction of round `round` the user already went on from: its flow round is the one to use.
+pub(super) fn went_on(m: &Mockup, round: usize) -> Option<Value> {
+    let f = (m.rounds.iter()).find(|r| {
+        r.step == Some(Step::Flow) && r.from.as_ref().is_some_and(|f| f.round == round)
+    })?;
+    let message = format!(
+        "Round {round} already went on to round {}, its flow: use that.",
+        f.n
+    );
+    Some(json!({"ok": false, "error": "advanced", "message": message}))
 }
 
 /// Round `next`'s slots after `was`'s newest: new takes on one direction are directions again;
@@ -57,7 +87,7 @@ pub(super) fn keep(m: &Mockup, letter: &str) -> String {
 
 /// Use on a new direction's round: the user goes with that direction, and its worker draws the rest
 /// of the flow in it as the next round, one page; nothing is wired in till that round's Use.
-/// WRITING held.
+/// `with`: the notes that go with it. WRITING held.
 pub(super) fn flow(
     data: &Path,
     wid: &str,
@@ -65,7 +95,7 @@ pub(super) fn flow(
     round: usize,
     letter: &str,
     name: &str,
-    notes: &Value,
+    with: &str,
 ) -> io::Result<Value> {
     let no =
         |error: &str, message: &str| Ok(json!({"ok": false, "error": error, "message": message}));
@@ -76,9 +106,6 @@ pub(super) fn flow(
         );
     }
     let link = workers::link(data, wid).ok_or_else(none)?;
-    let (pins, all) = parts(data, wid, notes);
-    let with =
-        message(&m, round, &pins, all, only(notes)).map_or(String::new(), |t| format!("\n\n{t}"));
     let next = m.rounds.len() + 1;
     let text = format!(
         "The user goes with direction {letter} ({name}) from round {round}. Draw round {next}: the rest of the flow in that direction, every step of it with the app's real words, steps and rules and fake data, as one page showing the steps in order (each at the device's size for a native app), and report it with `brigadier mockup --round {next} --variant A --name \"<its name>\" --why \"<one line>\" --file <its path>`. Nothing is wired in yet: the user picks it with Use once it's in.{with}"

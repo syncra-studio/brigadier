@@ -245,15 +245,9 @@ pub(super) fn send_held(data: &Path, wid: &str, notes: &Value) -> io::Result<Val
     // As the tab shows it: a round all in is drawn, though its worker's turn goes on.
     let drawing = ((draw.is_some() || super::working(data, wid)) && !was.all_in())
         || !was.rounds[last - 1].variants.iter().any(|v| v.drawn());
-    let next = if drawing { last } else { last + 1 };
-    // A note on the whole of a direction round, none on one variant: none of them fit.
-    let none_fit = was.rounds[last - 1].step == Some(Step::Direction)
-        && pins.is_empty()
-        && !all.is_empty()
-        && only.is_none()
-        && from.is_none()
-        && draw.is_none()
-        && !drawing;
+    let one = pins.is_empty() && only.is_none() && from.is_none() && draw.is_none();
+    let none_fit = one && super::flow::rejects(&was.rounds[last - 1], all);
+    let next = if drawing && !none_fit { last } else { last + 1 };
     let ask = match from {
         _ if none_fit => super::flow::none_fit(&was.rounds[last - 1], next),
         Some(l) => format!(
@@ -297,6 +291,9 @@ pub(super) fn send_held(data: &Path, wid: &str, notes: &Value) -> io::Result<Val
         .filter(|a| !a.is_empty())
         .collect::<Vec<_>>()
         .join("\n\n");
+    if none_fit {
+        super::flow::stop_rest(&mut m.rounds[last - 1]);
+    }
     if next > last {
         // New directions are drawn from the variant they start from.
         let from = from.map(|l| core::mockup::From {
@@ -398,12 +395,10 @@ pub(super) fn pick_held(data: &Path, wid: &str, letter: &str, notes: &Value) -> 
     let Some((round, name)) = found else {
         return no("missing", &format!("There's no variant {letter} to use."));
     };
-    if m.rounds[round - 1].step == Some(Step::Direction) {
-        return super::flow::flow(data, wid, m, round, letter, &name, notes);
+    let direction = m.rounds[round - 1].step == Some(Step::Direction);
+    if let Some(went) = super::flow::went_on(&m, round).filter(|_| direction) {
+        return Ok(went);
     }
-    let mut link = workers::link(data, wid).ok_or_else(none)?;
-    let dir = core::session_dir(data, wid);
-    let branch = core::worktrees::branch(&dir)?;
     let (mut pins, all) = parts(data, wid, notes);
     let (mut all, mut on) = (all.to_string(), round);
     // Not from the tab, which sends its own: the notes saved in it go too, on the round they're on.
@@ -417,6 +412,12 @@ pub(super) fn pick_held(data: &Path, wid: &str, letter: &str, notes: &Value) -> 
     }
     let with =
         message(&m, on, &pins, &all, only(notes)).map_or(String::new(), |t| format!("\n\n{t}"));
+    if direction {
+        return super::flow::flow(data, wid, m, round, letter, &name, &with);
+    }
+    let mut link = workers::link(data, wid).ok_or_else(none)?;
+    let dir = core::session_dir(data, wid);
+    let branch = core::worktrees::branch(&dir)?;
     let picked = format!("The user picked {letter} ({name}) from round {round} of the mockup");
     let keep = super::flow::keep(&m, letter);
     let (to, text) = if super::stopped(data, wid) {

@@ -13,7 +13,7 @@ import { ArrowRotateCw, Check, CheckCircle, Spinner } from "../icons";
 import { Grid, ImageSquare } from "../icons/tab";
 import { matches } from "../shortcuts";
 import { FIT, fitCanvas, type PageOf, VariantColumn, type Zoom, zoomed, type Camera } from "./frame";
-import { drawingNow, drawn, listed, type Load, type Mockup, ready as allIn, reviewRuns, reviewWords, shown as stays, stateWord, statusOf, stopped, type Variant } from "../../../shared/mockup";
+import { drawingNow, drawn, isDirection, listed, type Load, type Mockup, ready as allIn, reviewRuns, reviewWords, shown as stays, stateWord, statusOf, stopped, type Variant, wentOn } from "../../../shared/mockup";
 import { type CardRules, Gallery, Thumbs, ZoomMenu } from "./gallery";
 import { ReviewTabIcon, ReviewView } from "./review";
 import { showReview, useShowReview } from "./store";
@@ -171,7 +171,7 @@ export function MockupView({
   const openRound = individual.round;
   const open = rounds[openRound]?.variants.find((v) => v.letter === individual.letter && stays(v));
   // Use and More like act on the open variant of the newest drawn round, before a pick [mockup-rebuild D16 #24, #30, D61].
-  const canPick = Boolean(view.kind === "one" && open && working && !building && drawn(open) && !open.dismissed && openRound === lastDrawn);
+  const canPick = Boolean(view.kind === "one" && open && working && !building && drawn(open) && !open.dismissed && openRound === lastDrawn && !wentOn(mockup, openRound));
   const more = canPick && Boolean(mockup && allIn(mockup)) && !isStopped && send !== "sending";
 
   const onKey = useEffectEvent((event: KeyboardEvent) => {
@@ -425,14 +425,14 @@ export function MockupView({
       <ConfirmDialog
         open={Boolean(confirm)}
         onOpenChange={(open) => !open && setConfirm(null)}
-        title={confirm ? `Build ${confirm.letter} into the app?` : null}
-        // "Build B into the app? A and C are dismissed." [flow 30]
+        title={!confirm ? null : isDirection(mockup, confirm.round) ? `Go with ${confirm.letter}'s direction?` : `Build ${confirm.letter} into the app?`}
+        // "Build B into the app? A and C are dismissed." [flow 30]; a direction draws its whole flow first, the others kept.
         description={[
-          others.length ? `${listed(others)} ${others.length === 1 ? "is" : "are"} dismissed.` : "",
+          confirm && isDirection(mockup, confirm.round) ? "Its worker draws the whole flow in it next; nothing is built yet." : others.length ? `${listed(others)} ${others.length === 1 ? "is" : "are"} dismissed.` : "",
           isStopped ? "Your session builds it, as its worker was stopped." : "",
           unsent ? `${unsent === 1 ? "1 unsent note goes" : `${unsent} unsent notes go`} with it.` : "",
         ].filter(Boolean).join(" ") || null}
-        confirm={confirm ? `Build ${confirm.letter}` : ""}
+        confirm={!confirm ? "" : isDirection(mockup, confirm.round) ? "Draw the flow" : `Build ${confirm.letter}`}
         onConfirm={() => {
           if (!confirm) return;
           actions.use(confirm.letter, confirm.round + 1);
