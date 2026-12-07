@@ -54,6 +54,7 @@ pub(super) fn verb(
             let sc = screen::settled(data, here, me, d, Duration::from_secs(10), armed, Some(&front))?;
             let shown = if w.batch { String::new() } else { screen::shown(&d.name, &sc) };
             Ok(match sc.settled && front(&sc) {
+                _ if sc.owner => format!("Sent: launched {p} (pid {pid}), {}.\n{shown}", screen::OWNER),
                 true => format!("Done: launched {p} (pid {pid}).\n{shown}"),
                 false => format!(
                     "Sent: launched {p} (pid {pid}), but its screen isn't up yet: snapshot again.\n{shown}"

@@ -115,10 +115,14 @@ fn ran(
             "wait" => {
                 let text = w.rest[0];
                 let want = |s: &screen::Screen| s.items.iter().any(|(_, e)| e.says(text));
-                match screen::wait_for(data, here, me, d, wait_for(&w)?, &want)? {
+                let now = screen::wait_for(data, here, me, d, wait_for(&w)?, &want)?;
+                match want(&now) {
                     _ if !here() => return Err("Not sent: stopped.".into()),
-                    Some(_) => format!("Done: \"{text}\" is on the screen."),
-                    None => format!("Sent: waited, but \"{text}\" didn't appear."),
+                    true if now.owner => {
+                        format!("Sent: \"{text}\" is on the screen, {}.", screen::OWNER)
+                    }
+                    true => format!("Done: \"{text}\" is on the screen."),
+                    false => format!("Sent: waited, but \"{text}\" didn't appear."),
                 }
             }
             _ => on_device(data, here, me, d, &w)?,

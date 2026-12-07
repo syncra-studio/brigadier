@@ -366,7 +366,9 @@ fn on_device(
             } else {
                 screen::shown(&d.name, &s)
             };
+            let owner = screen::OWNER;
             Ok(match s.settled && front(&s) {
+                _ if s.owner => format!("Sent: launched {bundle} (pid {pid}), {owner}.\n{shown}"),
                 true => format!("Done: launched {bundle} (pid {pid}).\n{shown}"),
                 false => format!(
                     "Sent: launched {bundle} (pid {pid}), but its screen isn't up yet: snapshot again.\n{shown}"

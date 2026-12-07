@@ -49,12 +49,27 @@ pub(in crate::sim) fn arm(data: &Path, here: &dyn Fn() -> bool, d: &Device) -> A
     }))
 }
 
+/// An action the owner took the device over in the middle of: what's read after is theirs too.
+pub(in crate::sim) const OWNER: &str =
+    "but the owner took the device over during it, so it's unproven: snapshot again";
+
+/// The owner has the device: waits for their Continue, and the read before it goes. True if so.
+fn owner_had(me: &str, d: &Device) -> Result<bool, String> {
+    if !live::taken(&d.udid) {
+        return Ok(false);
+    }
+    drop_kept(me, &d.udid);
+    live::wait_for_owner(&d.udid)?;
+    Ok(true)
+}
+
 /// The longest a settle waits for the frames to stop, before two equal reads decide instead.
 const FRAMES_MOST: Duration = Duration::from_secs(2);
 
 /// After an input sent since `armed`: the frames' quiet (none within 300 ms: nothing changed), then
 /// one read; a screen that never goes quiet (a caret, a spinner, a video) is still once two reads
 /// 250 ms apart are equal. A `want` not read yet is read again at 50, 100, then every 250 ms, to `most`.
+/// The owner taking the device over ends it, read afresh after their Continue, as `owner`.
 pub(in crate::sim) fn settled(
     data: &Path,
     here: &dyn Fn() -> bool,
@@ -67,7 +82,7 @@ pub(in crate::sim) fn settled(
     let until = Instant::now() + most;
     let left = || until.saturating_duration_since(Instant::now());
     let taken = || live::taken(&d.udid);
-    let mut quiet = false;
+    let (mut quiet, mut owner) = (false, false);
     if let Some(mut req) = armed.0.take() {
         req["cap"] = (left().min(FRAMES_MOST).as_millis() as u64).into();
         let stop = || !here() || taken();
@@ -81,15 +96,12 @@ pub(in crate::sim) fn settled(
             Err(e) => eprintln!("sim: {}'s frames: {e}", d.name),
         }
     }
-    // The owner took it mid-step: its effect is read once they give it back.
-    if taken() {
-        drop_kept(me, &d.udid);
-        live::wait_for_owner(&d.udid)?;
-    }
+    owner |= owner_had(me, d)?;
     // Sent by now: once one read is in, a later one failing ends the settle with it, not an error.
     let mut last = read_by(data, here, me, d, until)?;
-    while !quiet && here() && !left().is_zero() {
+    while !quiet && !owner && here() && !left().is_zero() {
         thread::sleep(Duration::from_millis(250).min(left()));
+        owner |= owner_had(me, d)?;
         let Ok(now) = read_by(data, here, me, d, until) else {
             break;
         };
@@ -97,23 +109,30 @@ pub(in crate::sim) fn settled(
         last = now;
     }
     let mut steps = [50, 100].into_iter().chain(std::iter::repeat(250));
-    while want.is_some_and(|w| !w(&last)) && here() && !left().is_zero() {
+    while want.is_some_and(|w| !w(&last)) && !owner && here() && !left().is_zero() {
         let ms = steps.next().unwrap_or(250);
         thread::sleep(Duration::from_millis(ms).min(left()));
+        owner |= owner_had(me, d)?;
         match read_by(data, here, me, d, until) {
             Ok(now) => last = now,
             Err(_) => break,
         }
     }
+    if owner_had(me, d)? {
+        owner = true;
+        last = read_by(data, here, me, d, until)?;
+    }
     last.settled = quiet;
-    if taken() {
+    last.owner = owner;
+    if owner {
         drop_kept(me, &d.udid);
     }
     Ok(last)
 }
 
-/// The first read holding `want`, read again at 50, 100, then every 250 ms; None by `most`. While
-/// the owner has the device it waits for their Continue, then reads afresh.
+/// The first read holding `want`, read again at 50, 100, then every 250 ms; else the last, at
+/// `most`. While the owner has the device it waits for their Continue, reads afresh, and the read
+/// says `owner`.
 pub(in crate::sim) fn wait_for(
     data: &Path,
     here: &dyn Fn() -> bool,
@@ -121,21 +140,17 @@ pub(in crate::sim) fn wait_for(
     d: &Device,
     most: Duration,
     want: &dyn Fn(&Screen) -> bool,
-) -> Result<Option<Screen>, String> {
+) -> Result<Screen, String> {
     let until = Instant::now() + most;
     let mut steps = [50, 100].into_iter().chain(std::iter::repeat(250));
+    let mut owner = false;
     loop {
-        if live::taken(&d.udid) {
-            drop_kept(me, &d.udid);
-            live::wait_for_owner(&d.udid)?;
-        }
-        let now = read_by(data, here, me, d, until)?;
-        if want(&now) {
-            return Ok(Some(now));
-        }
+        owner |= owner_had(me, d)?;
+        let mut now = read_by(data, here, me, d, until)?;
+        now.owner = owner;
         let left = until.saturating_duration_since(Instant::now());
-        if left.is_zero() || !here() {
-            return Ok(None);
+        if want(&now) || left.is_zero() || !here() {
+            return Ok(now);
         }
         thread::sleep(Duration::from_millis(steps.next().unwrap_or(250)).min(left));
     }

@@ -1,7 +1,7 @@
 //! The verbs that touch the screen, and the log: each settles, then says `Done:` only once its
 //! asked effect was read back, else `Sent:` with what changed.
 
-use super::screen::{self, Armed, El, Screen};
+use super::screen::{self, Armed, El, OWNER, Screen};
 use super::simctl::{self, Device};
 use super::verbs::Words;
 use super::{alert, helper};
@@ -116,10 +116,14 @@ pub(super) fn act(
                     before = screen::settled(data, here, me, d, most, armed, Some(&focus))?;
                     // The keyboard can come up a moment before the risen field reads as focused.
                     let found = |s: &Screen| landed(s, n, was.as_ref(), at).is_some();
-                    if !found(&before) {
+                    if !found(&before) && !before.owner {
                         let more = Duration::from_secs(1);
-                        before =
-                            screen::wait_for(data, here, me, d, more, &found)?.unwrap_or(before);
+                        before = screen::wait_for(data, here, me, d, more, &found)?;
+                    }
+                    if before.owner {
+                        return Ok(format!(
+                            "Sent: tapped the field, {OWNER}; nothing was typed."
+                        ));
                     }
                     let field = landed(&before, n, was.as_ref(), at);
                     // Keys go to the focused field: another one has it, so none are sent.
@@ -222,6 +226,9 @@ pub(super) fn after(
         });
     let unchanged = changed.starts_with("Nothing");
     let changed = if w.batch { "" } else { &changed };
+    if now.owner {
+        return Ok(format!("Sent: {what}, {OWNER}. {changed}"));
+    }
     if w.verb == "alert" && aim.is_none_or(|n| now.get(n).is_some()) {
         return Ok(format!(
             "Sent: {what}, but the alert button is still on the screen. {changed}"
@@ -391,6 +398,9 @@ fn typed(
     } else {
         format!("\"{text}\"")
     };
+    if now.owner {
+        return Ok(format!("Sent: typed {shown}, {OWNER}. {changed}"));
+    }
     match (holds(&now), w.get("--expect")) {
         (true, None) => Ok(format!(
             "Done: typed {shown}; the field holds it. {changed}"

@@ -8,7 +8,7 @@ mod elements;
 mod settle;
 use elements::{Elements, elements};
 use serde_json::{Value, json};
-pub(super) use settle::{Armed, arm, before, drop_kept, in_run, settled, wait_for};
+pub(super) use settle::{Armed, OWNER, arm, before, drop_kept, in_run, settled, wait_for};
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Mutex;
@@ -98,6 +98,8 @@ pub(super) struct Screen {
     pub keyboard: bool,
     pub cut: bool,
     pub settled: bool,
+    /// The owner took the device over while it settled: it proves nothing of the agent's action.
+    pub owner: bool,
     pub offscreen: usize,
     pub scrollable: bool,
 }
@@ -210,6 +212,7 @@ pub(super) fn read(
         keyboard,
         cut,
         settled: false,
+        owner: false,
         offscreen,
         scrollable,
     };
@@ -296,6 +299,7 @@ pub(super) fn snapshot(
         keyboard: s.keyboard,
         cut: s.cut,
         settled: s.settled,
+        owner: s.owner,
         offscreen: s.offscreen,
         scrollable: s.scrollable,
     };
