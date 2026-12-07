@@ -31,7 +31,7 @@ A chat's lead runs list, boot, shutdown, show, hide, screenshot and logs itself 
 
 A run stops at the first step that isn't Done; later steps say Not run. Quote each step, and quote text inside it: brigadier sim run 'tap "Continue"' 'type "Search" "wifi"' 'wait "hello world" --for 8'. A wait answers on the first read holding its words (default 8 s, --for more than 0 and at most 100 s). Give --device outside the steps; refs carry over just as between calls, and each step starts from the screen the step before read, unless the owner took the device meanwhile.
 
-Actions wait till the device draws no new frame for 200 ms (500 ms after launch or open; none at all within 300 ms: nothing changed), then read once; a screen that never stops drawing is still once two reads 250 ms apart are equal. The action timeout is 3 s, or 8 s with --expect.
+Actions wait till the device draws no new frame for 200 ms (500 ms after launch or open; none at all within 300 ms: nothing changed), then read once; a screen that never stops drawing is still once two reads 250 ms apart are equal. A standalone tap with --expect can finish sooner when a fresh read proves the change during the frame wait. The action timeout is 3 s, or 8 s with --expect.
 
 Snapshot filters keep the same refs: --interactive shows enabled tappable elements; --query shows elements whose centres fall inside a ref’s frame or an area. Filtered snapshots summarize off-screen content; the keyboard stays one notice. Omit both for the usual full list.
 

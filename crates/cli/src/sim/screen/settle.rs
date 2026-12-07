@@ -1,9 +1,9 @@
 //! An action's settle: the device's frames counted by its helper till they stop, then reads.
 
-use super::{Screen, read};
+use super::{Screen, read, read_if};
 use crate::sim::{droid, helper, live, lock, simctl::Device};
 use serde_json::Value;
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Mutex;
@@ -13,40 +13,54 @@ use std::time::{Duration, Instant};
 /// A settle's frame count, armed on the helper just before an input goes (the helpers' `quiet`):
 /// its `settle` request, or None where frames can't be counted (no helper, no gRPC yet), and then
 /// reads alone tell when the screen is still.
-pub(in crate::sim) struct Armed(Option<Value>);
+pub(in crate::sim) struct Armed {
+    request: Option<Value>,
+    early: bool,
+}
 
 impl Armed {
     /// A launched app or an opened page fills in late, after its first animation: quiet is 500 ms
     /// without a frame, not 200.
     pub(in crate::sim) fn slow(mut self) -> Self {
-        if let Some(req) = &mut self.0 {
+        if let Some(req) = &mut self.request {
             req["still"] = 500.into();
         }
         self
     }
+
+    pub(in crate::sim) fn prove_early(mut self) -> Self {
+        self.early = true;
+        self
+    }
+}
+
+fn cancel(mut req: Value) {
+    req["cancel"] = true.into();
+    let _ = helper::post(req);
 }
 
 /// Armed and never settled (the input failed): the helper stops counting at once.
 impl Drop for Armed {
     fn drop(&mut self) {
-        if let Some(mut req) = self.0.take() {
-            req["cancel"] = true.into();
-            let _ = helper::post(req);
+        if let Some(req) = self.request.take() {
+            cancel(req);
         }
     }
 }
 
 pub(in crate::sim) fn arm(data: &Path, here: &dyn Fn() -> bool, d: &Device) -> Armed {
-    let Ok(mut req) = droid::target(d) else {
-        return Armed(None);
-    };
-    req["op"] = "quiet".into();
-    let got = helper::call(data, here, req.clone(), Duration::from_secs(5));
-    Armed(got.ok().filter(|v| v["quiet"].is_string()).map(|v| {
+    let request = droid::target(d).ok().and_then(|mut req| {
+        req["op"] = "quiet".into();
+        let got = helper::call(data, here, req.clone(), Duration::from_secs(5)).ok()?;
+        let token = got["quiet"].as_str()?;
         req["op"] = "settle".into();
-        req["quiet"] = v["quiet"].clone();
-        req
-    }))
+        req["quiet"] = token.into();
+        Some(req)
+    });
+    Armed {
+        request,
+        early: false,
+    }
 }
 
 /// An action the owner took the device over in the middle of: what's read after is theirs too.
@@ -69,6 +83,7 @@ const FRAMES_MOST: Duration = Duration::from_secs(2);
 /// After an input sent since `armed`: the frames' quiet (none within 300 ms: nothing changed), then
 /// one read; a screen that never goes quiet (a caret, a spinner, a video) is still once two reads
 /// 250 ms apart are equal. A `want` not read yet is read again at 50, 100, then every 250 ms, to `most`.
+/// An explicit tap expectation can finish on its proving read during the frame wait.
 /// The owner taking the device over ends it, read afresh after their Continue, as `owner`.
 pub(in crate::sim) fn settled(
     data: &Path,
@@ -85,22 +100,51 @@ pub(in crate::sim) fn settled(
     let (mut quiet, mut owner) = (false, false);
     // The input went: the owner keeping the device past the wait still ends it as Sent, not an error.
     let had = || owner_had(me, d).unwrap_or(true);
-    if let Some(mut req) = armed.0.take() {
-        req["cap"] = (left().min(FRAMES_MOST).as_millis() as u64).into();
-        let stop = || !here() || taken();
+    let proven = RefCell::new(None);
+    let saw_owner = Cell::new(false);
+    if let Some(mut req) = armed.request.take() {
+        let frame_wait = left().min(FRAMES_MOST);
+        let frame_end = Instant::now() + frame_wait;
+        req["cap"] = (frame_wait.as_millis() as u64).into();
+        let early = want.filter(|_| armed.early);
+        let stopped = || {
+            let owner = taken();
+            saw_owner.set(saw_owner.get() || (early.is_some() && owner));
+            !here() || owner || saw_owner.get()
+        };
+        let stop = || {
+            let Some(want) = early.filter(|_| Instant::now() < frame_end) else {
+                return stopped();
+            };
+            if stopped() {
+                return true;
+            }
+            let by = frame_end.min(Instant::now() + Duration::from_millis(150));
+            if let Ok(Some(s)) = read_if(data, &|| !stopped(), me, d, Some(by), want) {
+                proven.replace(Some(s));
+                return true;
+            }
+            stopped()
+        };
         let wait = left() + Duration::from_secs(2);
         match helper::call_until(data, here, req.clone(), wait, &stop) {
             Ok(Some(v)) => quiet = v["quiet"] == true,
-            Ok(None) => {
-                req["cancel"] = true.into();
-                let _ = helper::post(req);
+            Ok(None) => cancel(req),
+            Err(e) => {
+                cancel(req);
+                eprintln!("sim: {}'s frames: {e}", d.name);
             }
-            Err(e) => eprintln!("sim: {}'s frames: {e}", d.name),
         }
     }
-    owner |= had();
+    owner |= had() || saw_owner.get();
     // Sent by now: once one read is in, a later one failing ends the settle with it, not an error.
-    let mut last = read_by(data, here, me, d, until)?;
+    let mut last = match proven.into_inner().filter(|_| !owner && here()) {
+        Some(s) => {
+            quiet = true;
+            s
+        }
+        None => read_by(data, here, me, d, until)?,
+    };
     while !quiet && !owner && here() && !left().is_zero() {
         thread::sleep(Duration::from_millis(250).min(left()));
         owner |= had();

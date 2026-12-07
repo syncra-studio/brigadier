@@ -12,6 +12,7 @@ pub(super) use settle::{Armed, OWNER, arm, before, drop_kept, in_run, settled, w
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Mutex;
+use std::time::Instant;
 
 #[derive(Clone, PartialEq)]
 pub(super) struct El {
@@ -148,7 +149,7 @@ pub(super) const ACTS: [&str; 10] = [
 ];
 
 pub(super) fn pointing(data: &Path, d: &Device, turn: u64) -> Result<Value, String> {
-    let Elements { size, items, .. } = elements(data, &|| true, d, turn)?;
+    let Elements { size, items, .. } = elements(data, &|| true, d, turn, None)?;
     let elements: Vec<_> = items.iter().map(|el| json!({
         "role": clip(&el.role), "label": clip(&el.label), "id": clip(&el.id), "frame": el.frame,
     })).collect();
@@ -162,6 +163,18 @@ pub(super) fn read(
     me: &str,
     d: &Device,
 ) -> Result<Screen, String> {
+    read_if(data, here, me, d, None, &|_| true).map(|s| s.expect("unconditional read"))
+}
+
+/// A probe publishes its refs and run screen only if accepted before its deadline.
+fn read_if(
+    data: &Path,
+    here: &dyn Fn() -> bool,
+    me: &str,
+    d: &Device,
+    by: Option<Instant>,
+    accept: &dyn Fn(&Screen) -> bool,
+) -> Result<Option<Screen>, String> {
     let Elements {
         app,
         size,
@@ -170,7 +183,7 @@ pub(super) fn read(
         cut,
         offscreen,
         scrollable,
-    } = elements(data, here, d, 0)?;
+    } = elements(data, here, d, 0, by)?;
     let udid = d.udid.as_str();
     let mut refs = lock(&REFS);
     let refs = refs
@@ -178,10 +191,8 @@ pub(super) fn read(
         .entry((me.into(), udid.into()))
         .or_default();
     // Another app in front: none of the last one's refs name anything in it.
-    if refs.app != app {
-        refs.live.clear();
-        refs.app = app.clone();
-    }
+    let live = if refs.app == app { &refs.live[..] } else { &[] };
+    let mut next = refs.next;
     let mut items: Vec<(u32, El)> = vec![];
     for el in &els {
         let taken = |n: &u32| items.iter().any(|(m, _)| m == n);
@@ -190,21 +201,19 @@ pub(super) fn read(
         // A layout shift (the keyboard coming up) moves everything: an element alone with its
         // role, name and size in both reads is still the same one.
         let alone = els.iter().filter(|e| one(e)).count() == 1
-            && refs.live.iter().filter(|(_, e)| one(e)).count() == 1;
-        let r = match refs
-            .live
+            && live.iter().filter(|(_, e)| one(e)).count() == 1;
+        let r = match live
             .iter()
             .find(|(n, old)| (old.same(el) || alone && one(old)) && !taken(n))
         {
             Some((n, _)) => *n,
             None => {
-                refs.next += 1;
-                refs.next
+                next += 1;
+                next
             }
         };
         items.push((r, el.clone()));
     }
-    refs.live = items.clone();
     let s = Screen {
         app,
         size,
@@ -216,8 +225,14 @@ pub(super) fn read(
         offscreen,
         scrollable,
     };
+    if !accept(&s) || by.is_some_and(|by| Instant::now() >= by || !here()) {
+        return Ok(None);
+    }
+    refs.next = next;
+    refs.app.clone_from(&s.app);
+    refs.live.clone_from(&s.items);
     settle::keep(me, udid, &s);
-    Ok(s)
+    Ok(Some(s))
 }
 
 /// The whole screen as the agent reads it.

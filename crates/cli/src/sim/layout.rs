@@ -7,6 +7,7 @@
 use super::{android, lock, reader, setup};
 use serde_json::{Value, json};
 use std::path::Path;
+use std::time::Instant;
 
 #[derive(Default)]
 struct Node {
@@ -28,10 +29,17 @@ struct Node {
 }
 
 /// `{"screen": [w, h], "elements": [{the app}, …], "keyboard": bool}` for the front window.
-pub(super) fn read(data: &Path, serial: &str) -> Result<Value, String> {
+pub(super) fn read(data: &Path, serial: &str, by: Option<Instant>) -> Result<Value, String> {
     let one = reader::one_at_a_time(serial);
-    let _one = lock(&one);
-    let ((mut size, nodes, keyboard), app, screen) = match reader::read(data, serial) {
+    let _one = match by {
+        Some(_) => one.try_lock().map_err(|_| "The screen reader is busy.")?,
+        None => lock(&one),
+    };
+    let got = match by {
+        Some(by) => Some(reader::probe(serial, by).ok_or("No quick screen read.")?),
+        None => reader::read(data, serial),
+    };
+    let ((mut size, nodes, keyboard), app, screen) = match got {
         Some(r) => (
             windows(r["windows"].as_array().cloned().unwrap_or_default())?,
             Some(r["focus"].as_str().unwrap_or_default().to_string())

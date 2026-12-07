@@ -255,6 +255,12 @@ pub(super) fn after(
     let want = |s: &Screen| expect.is_some_and(|t| fresh(before.as_ref(), s, t));
     let most = Duration::from_secs(if expect.is_some() { 8 } else { 3 });
     let wanted = expect.map(|_| &want as &dyn Fn(&Screen) -> bool);
+    // Run's next step can send input immediately while the old screen is still sliding out.
+    let armed = if w.verb == "tap" && expect.is_some() && !w.batch {
+        armed.prove_early()
+    } else {
+        armed
+    };
     let now = screen::settled(data, here, me, d, most, armed, wanted)?;
     let changed = before
         .as_ref()
@@ -272,7 +278,7 @@ pub(super) fn after(
         ));
     }
     if let Some(t) = expect {
-        // Done only on a read both settled and holding the words.
+        // The proving read can finish a tap during the frame wait.
         return Ok(match want(&now) {
             true if now.settled => format!("Done: {what}; \"{t}\" is on the screen. {changed}"),
             true => format!(
