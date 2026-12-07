@@ -185,7 +185,7 @@ pub(super) fn act(
             );
         }
         "key" if buttons::is(arg) => {
-            buttons::refuse(d, arg)?;
+            buttons::refuse(data, d, arg)?;
             if let Some(done) = buttons::read_back(data, here, d, arg, &call) {
                 return done;
             }

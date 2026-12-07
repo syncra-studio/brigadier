@@ -265,7 +265,7 @@ export function DeviceTab({
       )}
       <div className={cx("flex h-8 shrink-0 items-center gap-0.5 px-1.5 text-label", grey)}>
         <EditMenu ios={ios} flags={flags} on={on} run={run} />
-        <DeviceMenu ios={ios} flags={flags} apps={apps} app={app} on={on} run={run} />
+        <DeviceMenu ios={ios} action={shape.action !== false} flags={flags} apps={apps} app={app} on={on} run={run} />
         <ViewMenu place={place} on={on} run={run} />
         <div className="flex-1" />
         {logsButton}

@@ -4,7 +4,7 @@
 //! and Action do.
 
 use crate::sim::simctl::{self, Device};
-use crate::sim::{android, droid, helper};
+use crate::sim::{android, droid, helper, shape};
 use serde_json::{Value, json};
 use std::path::Path;
 use std::thread;
@@ -34,11 +34,14 @@ pub(super) fn is(name: &str) -> bool {
     ANDROID.contains(&name) || IOS.contains(&name)
 }
 
-/// A button the device's platform lacks.
-pub(super) fn refuse(d: &Device, name: &str) -> Result<(), String> {
+/// A button the device's platform lacks, or its model: Action as its device type has it (shape.rs).
+pub(super) fn refuse(data: &Path, d: &Device, name: &str) -> Result<(), String> {
     match d.android() {
         true if !ANDROID.contains(&name) => Err(format!("Not sent: {name} is an iPhone button.")),
         false if !IOS.contains(&name) => Err(format!("Not sent: {name} is an Android button.")),
+        false if name == "action" && shape::shape(data, &d.udid)["shape"]["action"] == false => {
+            Err(format!("Not sent: {} has no Action button.", d.name))
+        }
         _ => Ok(()),
     }
 }

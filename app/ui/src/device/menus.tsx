@@ -221,7 +221,7 @@ export function EditMenu({ ios, flags, on, run }: MenuProps) {
 }
 
 /** The device's own buttons, each `brigadier sim key`'s name; Home and Rotate are on the pill. */
-function Buttons({ ios, on }: { ios: boolean; on: DeviceActions }) {
+function Buttons({ ios, action, on }: { ios: boolean; action: boolean; on: DeviceActions }) {
   const press = (title: string, name: DeviceButton) => item(title, () => on.button?.(name));
   // An emulator's volume through adb's key event: the live button only shows the panel (control.rs).
   const volume = (title: string, name: DeviceButton) => (ios ? press(title, name) : item(title, () => on.control?.({ control: "button", name })));
@@ -232,7 +232,7 @@ function Buttons({ ios, on }: { ios: boolean; on: DeviceActions }) {
         {press(W.lock, "lock")}
         {volume(W.volumeUp, "volume-up")}
         {volume(W.volumeDown, "volume-down")}
-        {ios && press(W.actionButton, "action")}
+        {ios && action && press(W.actionButton, "action")}
         {ios && press(W.siri, "siri")}
         {!ios && press(W.back, "back")}
         {press(W.switcher, "switcher")}
@@ -342,7 +342,7 @@ function Conditions({ ios, known, on, mark, read }: { ios: boolean; known: Known
 
 const NONE: Known = { names: [], state: {} };
 
-export function DeviceMenu({ ios, flags, apps, app, on, run }: MenuProps & { apps: { id: string; name: string }[]; app?: string }) {
+export function DeviceMenu({ ios, action, flags, apps, app, on, run }: MenuProps & { action: boolean; apps: { id: string; name: string }[]; app?: string }) {
   const control = (each: Control) => on.control?.(each);
   // Asked each time the menu opens, the toggles after each change too. The card can show another device since, so
   // its rows go till this device's answer comes, and an answer to an older ask is dropped.
@@ -421,7 +421,7 @@ export function DeviceMenu({ ios, flags, apps, app, on, run }: MenuProps & { app
           </DropdownMenuSub>
         )}
         <DropdownMenuSeparator />
-        <Buttons ios={ios} on={on} />
+        <Buttons ios={ios} action={action} on={on} />
         {known.names.length > 0 && <DropdownMenuLabel>{W.conditions}</DropdownMenuLabel>}
         <Conditions ios={ios} known={known} on={on} mark={(state) => setKnown((was) => ({ ...was, state }))} read={() => read(false)} />
       </DropdownMenuContent>
