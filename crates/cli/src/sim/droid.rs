@@ -17,6 +17,8 @@ pub(super) fn verb(
     d: &Device,
     w: &Words,
 ) -> Result<String, String> {
+    // Each step of a run too: the emulator may have gone, and another taken its serial.
+    verify(d)?;
     let s = d.serial.as_deref().unwrap_or("");
     let arg = |i: usize, what: &str| {
         w.rest
@@ -113,8 +115,8 @@ pub(super) fn verb(
     }
 }
 
-/// Before a call reads or changes anything: a listed serial may since be another emulator's
-/// (verbs.rs keeps the list 10 s).
+/// Before a call or a step reads or changes anything, and before each input: a listed serial may
+/// since be another emulator's (verbs.rs keeps the list 10 s), or the emulator gone.
 pub(super) fn verify(d: &Device) -> Result<(), String> {
     let serial = d.serial.as_deref().unwrap_or("");
     let avd = avd_of(serial).or_else(|| {
@@ -126,7 +128,7 @@ pub(super) fn verify(d: &Device) -> Result<(), String> {
     }
     super::verbs::forget();
     Err(format!(
-        "Not sent: {serial} isn't {} any more: brigadier sim list.",
+        "Not sent: {} is gone from {serial} (shut down, or another emulator has the serial now): brigadier sim list.",
         d.name
     ))
 }
@@ -142,6 +144,7 @@ pub(super) fn input(
     mut req: Value,
     wait: Duration,
 ) -> Result<(), String> {
+    verify(d)?;
     if let Ok(t) = target(d) {
         req["grpc"] = t["grpc"].clone();
         req["token"] = t["token"].clone();
