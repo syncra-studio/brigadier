@@ -328,3 +328,14 @@ fn handler<'a>(handlers: &[&'a str], app: Option<&str>) -> Result<Option<&'a str
         _ => Err("Not sent: more than one app declares this URL scheme; name one with --app <bundle id>.".into()),
     }
 }
+
+/// `sim location <lat,lon>|clear` on an iPhone: a route replaying (`sim set route`) stops first, as `sim set location`
+/// stops it, so its next fix doesn't move the device off the place just set.
+pub(super) fn location(udid: &str, at: &str) -> Result<String, String> {
+    super::control::stop_route(udid);
+    match at {
+        "clear" => run(&["location", udid, "clear"], 30)?,
+        _ => run(&["location", udid, "set", at], 30)?,
+    };
+    Ok(format!("Done: the location is {at}."))
+}

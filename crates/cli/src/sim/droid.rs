@@ -35,13 +35,9 @@ pub(super) fn verb(
         }
         "install" => {
             let apk = arg(0, "the built .apk's path")?;
-            match android::install(s, apk)? {
-                Some((p, new)) => {
-                    records::installed(data, me, &d.udid, &p, new);
-                    Ok(format!("Done: installed {p} on {}; brigadier sim launch {p} next.", d.name))
-                }
-                None => Ok(format!("Sent: adb installed {apk}, but its package couldn't be read back.")),
-            }
+            let (p, new) = android::install(s, apk)?;
+            records::installed(data, me, &d.udid, &p, new);
+            Ok(format!("Done: installed {p} on {}; brigadier sim launch {p} next.", d.name))
         }
         "launch" => {
             let p = arg(0, "the app's package")?;

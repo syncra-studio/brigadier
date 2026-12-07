@@ -286,6 +286,10 @@ pub(super) fn place(
         }
         Spot::Hide => "",
     };
+    // An expanded Devices panel covers the chat, its tabs and PiPs with it: one placed there brings the chat back.
+    if matches!(name, "tab" | "pip") {
+        views.expanded = false;
+    }
     let show = (!name.is_empty()).then(|| json!({"device": device, "in": name}));
     let kept = keep(data, all, project, views, rev, show);
     if kept["ok"] != true {

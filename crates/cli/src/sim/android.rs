@@ -175,25 +175,26 @@ fn aapt2() -> Option<PathBuf> {
     all.pop()
 }
 
-/// `apk`'s package, read from the file before anything is installed; None with no build-tools to read it.
-pub(super) fn apk_package(apk: &str) -> Result<Option<String>, String> {
-    let Some(tool) = aapt2() else {
-        return Ok(None);
-    };
+/// `apk`'s package, read from the file before anything is installed: from its manifest (apk.rs), else by
+/// build-tools' aapt2 when the SDK has them.
+pub(super) fn apk_package(apk: &str) -> Result<String, String> {
+    if let Some(p) = super::apk::package(apk) {
+        return Ok(p);
+    }
+    let unread = format!(
+        "Not installed: {apk} doesn't read as an APK: its AndroidManifest.xml names no package."
+    );
+    let tool = aapt2().ok_or(unread.clone())?;
     let o = setup::run(Command::new(tool).args(["dump", "packagename", apk]), 30)?;
     let out = String::from_utf8_lossy(&o.stdout).trim().to_string();
     match o.status.success() && !out.is_empty() && !out.contains(char::is_whitespace) {
-        true => Ok(Some(out)),
+        true => Ok(out),
         false => {
             let err = String::from_utf8_lossy(&o.stderr);
-            let line = err
-                .lines()
-                .find(|l| !l.trim().is_empty())
-                .unwrap_or("it isn't one");
-            Err(format!(
-                "Not installed: {apk} doesn't read as an APK: {}",
-                line.trim()
-            ))
+            let line = err.lines().find(|l| !l.trim().is_empty());
+            Err(line.map_or(unread, |l| {
+                format!("Not installed: {apk} doesn't read as an APK: {}", l.trim())
+            }))
         }
     }
 }
@@ -204,10 +205,10 @@ pub(super) fn has(serial: &str, package: &str) -> bool {
 }
 
 /// Installs `apk`; its package, read from the APK before installing and found on the device after,
-/// and whether it wasn't there before. None when the SDK has no build-tools to read the APK with.
-pub(super) fn install(serial: &str, apk: &str) -> Result<Option<(String, bool)>, String> {
+/// and whether it wasn't there before.
+pub(super) fn install(serial: &str, apk: &str) -> Result<(String, bool), String> {
     let package = apk_package(apk)?;
-    let had = package.as_deref().is_some_and(|p| has(serial, p));
+    let had = has(serial, &package);
     let out = adb(&["-s", serial, "install", "-r", "-t", apk], 300)?;
     if !out.contains("Success") {
         let line = out.lines().rev().find(|l| !l.trim().is_empty());
@@ -216,12 +217,11 @@ pub(super) fn install(serial: &str, apk: &str) -> Result<Option<(String, bool)>,
             line.unwrap_or("it failed").trim()
         ));
     }
-    match package {
-        Some(p) if has(serial, &p) => Ok(Some((p, !had))),
-        Some(p) => Err(format!(
-            "adb install said Success, but {p} isn't on the device."
+    match has(serial, &package) {
+        true => Ok((package, !had)),
+        false => Err(format!(
+            "adb install said Success, but {package} isn't on the device."
         )),
-        None => Ok(None),
     }
 }
 

@@ -50,36 +50,49 @@ pub(in crate::sim) fn permission(d: &Device, rest: &[&str]) -> Result<String, St
             "Sent: {name} for {app} is {after}. The simulator can't read a permission back: the app's own prompt or status shows it."
         ));
     };
-    if !android::has(serial, app) {
-        return Err(format!("Not sent: {app} isn't installed on {}.", d.name));
-    }
+    // The foreground user's, first: the install check, each change and the read-back all name it.
     let user = android::shell(serial, &["am", "get-current-user"], 15)
         .map(|u| u.trim().to_string())
-        .unwrap_or_else(|_| "0".into());
+        .ok()
+        .filter(|u| !u.is_empty() && u.chars().all(|c| c.is_ascii_digit()))
+        .ok_or(format!(
+            "Not sent: {}'s current user couldn't be read.",
+            d.name
+        ))?;
+    let path =
+        android::shell(serial, &["pm", "path", "--user", &user, app], 30).unwrap_or_default();
+    if !path.contains("package:") {
+        return Err(format!(
+            "Not sent: {app} isn't installed for {}'s user {user}.",
+            d.name
+        ));
+    }
     let names = android_names(name);
     for p in &names {
         let pm = |args: &[&str]| {
             let mut all = vec!["pm", args[0], "--user", user.as_str(), app, p.as_str()];
             all.extend_from_slice(&args[1..]);
-            // pm fails on stderr with a Java trace; folded into its output, the exception's own line says why.
+            // pm fails on stderr with a Java trace; folded into its output, with its exit status after,
+            // the exception's own line says why.
             let line: Vec<String> = all.iter().map(|a| android::quote(a)).collect();
             let out = android::adb(
                 &[
                     "-s",
                     serial,
                     "shell",
-                    &format!("{} 2>&1; true", line.join(" ")),
+                    &format!("{} 2>&1; echo \"exit=$?\"", line.join(" ")),
                 ],
                 30,
             )?;
-            match out.contains("Exception") {
+            let (said, code) = out.trim_end().rsplit_once("exit=").unwrap_or((&out, ""));
+            match out.contains("Exception") || code.trim() != "0" {
                 true => Err(format!(
                     "pm {}: {}",
                     args[0],
-                    (out.lines())
+                    (said.lines())
                         .find_map(|l| l.split_once("Exception: ").map(|(_, why)| why))
-                        .or_else(|| out.lines().find(|l| !l.trim().is_empty()))
-                        .unwrap_or("")
+                        .or_else(|| said.lines().find(|l| !l.trim().is_empty()))
+                        .unwrap_or(&format!("it exited {}", code.trim()))
                         .trim()
                 )),
                 false => Ok(()),
@@ -96,7 +109,17 @@ pub(in crate::sim) fn permission(d: &Device, rest: &[&str]) -> Result<String, St
     }
     // What the device holds now, by `dumpsys package`'s runtime permissions for that user.
     let dump = android::shell(serial, &["dumpsys", "package", app], 30)?;
-    let section = (dump.split(&format!("User {user}:")).nth(1)).unwrap_or(&dump);
+    // That user's block only: it ends where the next "User N:" begins.
+    let section = dump.split(&format!("User {user}:")).nth(1).unwrap_or("");
+    let section = section
+        .split('\n')
+        .take_while(|l| {
+            !l.trim_start()
+                .strip_prefix("User ")
+                .is_some_and(|r| r.starts_with(|c: char| c.is_ascii_digit()))
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
     let mut proven = true;
     let reads: Vec<String> = names
         .iter()
@@ -120,14 +143,19 @@ pub(in crate::sim) fn permission(d: &Device, rest: &[&str]) -> Result<String, St
             }
         })
         .collect();
-    let lead = if proven { "Done" } else { "Sent" };
+    let reads = reads.join("; ");
+    if !proven {
+        // A policy-fixed or system grant can stay as it was: say what the device reads, not that it changed.
+        return Ok(format!(
+            "Sent: {action} for {name} on {app}, but the device doesn't read it as done: {reads}."
+        ));
+    }
     let past = match action {
         "grant" => "granted",
         "revoke" => "revoked",
         _ => "reset: it asks again",
     };
     Ok(format!(
-        "{lead}: {name} for {app} {past}. The device reads {}.",
-        reads.join("; ")
+        "Done: {name} for {app} {past}. The device reads {reads}."
     ))
 }

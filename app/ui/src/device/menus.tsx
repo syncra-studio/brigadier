@@ -221,7 +221,7 @@ export function EditMenu({ ios, flags, on, run }: MenuProps) {
 }
 
 /** The device's own buttons, each `brigadier sim key`'s name; Home and Rotate are on the pill. */
-function Buttons({ ios, on }: { ios: boolean; on: DeviceActions }) {
+function Buttons({ ios, action, on }: { ios: boolean; action: boolean; on: DeviceActions }) {
   const press = (title: string, name: DeviceButton) => item(title, () => on.button?.(name));
   // An emulator's volume through adb's key event: the live button only shows the panel (control.rs).
   const volume = (title: string, name: DeviceButton) => (ios ? press(title, name) : item(title, () => on.control?.({ control: "button", name })));
@@ -232,7 +232,7 @@ function Buttons({ ios, on }: { ios: boolean; on: DeviceActions }) {
         {press(W.lock, "lock")}
         {volume(W.volumeUp, "volume-up")}
         {volume(W.volumeDown, "volume-down")}
-        {ios && press(W.actionButton, "action")}
+        {ios && action && press(W.actionButton, "action")}
         {ios && press(W.siri, "siri")}
         {!ios && press(W.back, "back")}
         {press(W.switcher, "switcher")}
@@ -247,7 +247,7 @@ function Buttons({ ios, on }: { ios: boolean; on: DeviceActions }) {
  * calling the same set. A toggle's tick and the battery are the device's as last read; a change shows at once and
  * is read again once its answer comes, so a refused one goes back.
  */
-function Conditions({ ios, known, on, mark, read }: { ios: boolean; known: Known; on: DeviceActions; mark: (state: Known["state"]) => void; read: () => void }) {
+function Conditions({ ios, app, known, on, mark, read }: { ios: boolean; app?: string; known: Known; on: DeviceActions; mark: (state: Known["state"]) => void; read: () => void }) {
   const { names, state } = known;
   const set = (what: string, ...value: string[]) => on.control?.({ control: "set", what, value }, read);
   const sub = (title: string, rows: ReactNode) => (
@@ -261,10 +261,10 @@ function Conditions({ ios, known, on, mark, read }: { ios: boolean; known: Known
       {title}
     </DropdownMenuCheckboxItem>
   );
-  // Each sends only what changed: a level alone keeps the charger as it is; the charger keeps the level read.
+  // Each sends only what changed: a level alone keeps the charger as it is, the charger alone the level.
   const battery = state.battery;
   const level = (next: number) => (battery && mark({ ...state, battery: { ...battery, level: next } }), set("battery", String(next)));
-  const charger = (charging: boolean) => battery && (mark({ ...state, battery: { ...battery, charging } }), set("battery", String(battery.level), charging ? "charging" : "unplugged"));
+  const charger = (charging: boolean) => battery && (mark({ ...state, battery: { ...battery, charging } }), set("battery", charging ? "charging" : "unplugged"));
   const has = (name: string) => names.includes(name);
   const route = () => void window.brigadier?.pickFile(W.routeFile).then((path) => path && set("route", path));
   return (
@@ -295,7 +295,7 @@ function Conditions({ ios, known, on, mark, read }: { ios: boolean; known: Known
                   {name}
                 </DropdownMenuItem>
               ))}
-            {!ios && item(W.routeFile, route)}
+            {item(W.routeFile, route)}
             {item(W.stopRoute, () => set("route", "stop"))}
           </>,
         )}
@@ -332,6 +332,17 @@ function Conditions({ ios, known, on, mark, read }: { ios: boolean; known: Known
             </DropdownMenuItem>
           )),
         )}
+      {has("sensor") && sub(W.sensors, W.sensorRows.map((row) => <DropdownMenuItem key={row.name} onClick={() => set("sensor", row.sensor, row.value)}>{row.name}</DropdownMenuItem>))}
+      {has("trim-memory") &&
+        app &&
+        sub(
+          W.trimMemory,
+          W.trims.map((row) => (
+            <DropdownMenuItem key={row.level} onClick={() => set("trim-memory", app, row.level)}>
+              {row.name}
+            </DropdownMenuItem>
+          )),
+        )}
       {has("memory") && item(W.memoryWarning, () => set("memory", "warning"))}
       {has("contrast") && tick(W.contrast, "contrast")}
       {has("reduce-motion") && tick(W.reduceMotion, "reduce-motion")}
@@ -342,7 +353,7 @@ function Conditions({ ios, known, on, mark, read }: { ios: boolean; known: Known
 
 const NONE: Known = { names: [], state: {} };
 
-export function DeviceMenu({ ios, flags, apps, app, on, run }: MenuProps & { apps: { id: string; name: string }[]; app?: string }) {
+export function DeviceMenu({ ios, action, flags, apps, app, on, run }: MenuProps & { action: boolean; apps: { id: string; name: string }[]; app?: string }) {
   const control = (each: Control) => on.control?.(each);
   // Asked each time the menu opens, the toggles after each change too. The card can show another device since, so
   // its rows go till this device's answer comes, and an answer to an older ask is dropped.
@@ -421,9 +432,9 @@ export function DeviceMenu({ ios, flags, apps, app, on, run }: MenuProps & { app
           </DropdownMenuSub>
         )}
         <DropdownMenuSeparator />
-        <Buttons ios={ios} on={on} />
+        <Buttons ios={ios} action={action} on={on} />
         {known.names.length > 0 && <DropdownMenuLabel>{W.conditions}</DropdownMenuLabel>}
-        <Conditions ios={ios} known={known} on={on} mark={(state) => setKnown((was) => ({ ...was, state }))} read={() => read(false)} />
+        <Conditions ios={ios} app={app} known={known} on={on} mark={(state) => setKnown((was) => ({ ...was, state }))} read={() => read(false)} />
       </DropdownMenuContent>
     </DropdownMenu>
   );

@@ -28,6 +28,13 @@ pub(super) fn pause(udid: &str) {
     }
 }
 
+/// The owner pressed something outside the live stream (a menu row through `sim_control`).
+pub(in crate::sim) fn owner_pressed(udid: &str) {
+    if holder::holder(udid).is_some() {
+        pause(udid);
+    }
+}
+
 pub(super) fn resume(udid: &str) {
     if lock(&PAUSED).get_or_insert_default().remove(udid) {
         RESUMED.notify_all();
