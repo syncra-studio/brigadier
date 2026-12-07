@@ -178,7 +178,8 @@ export function TabbedMain({ owner, archived, children }: { owner: string; archi
   const row = rows?.find((each) => each.id === owner);
   useMainDevices(owner, owner === HOME ? (home?.id ?? "") : row ? (row.project ?? "") : undefined);
   return (
-    <main className="flex min-h-0 flex-1 overflow-clip bg-background">
+    // Clipped sideways only: the right panel reaches up beside the tab bar, to the window's top.
+    <main className="flex min-h-0 flex-1 overflow-x-clip bg-background">
       <div className={cx("relative flex min-h-0 min-w-0 flex-1", expanded && "hidden")}>
         <Pips active={!expanded} below={tabs.some((tab) => tab.id === active && tab.kind === "device")} />
         <div inert={active !== CHAT} className="flex min-h-0 min-w-0 flex-1 flex-col">

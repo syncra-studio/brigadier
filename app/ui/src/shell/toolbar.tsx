@@ -30,7 +30,7 @@ function ContextButton({ owner, className }: { owner: string; className: string 
 }
 
 /**
- * The row's end [D38 D39 D40 D360]: Context, then Files; the chat's "…" is
+ * The row's end [D38 D39 D40 D360]: Context, then the side panel's toggle while it's shut; the chat's "…" is
  * on its tab (chat-tab.tsx) [D200].
  * Context waits for the first message [D420], and Home's new chat, in no project, has no right panel [D421]. What the
  * first message brings fades in; opening a session that has them shows them at once.
