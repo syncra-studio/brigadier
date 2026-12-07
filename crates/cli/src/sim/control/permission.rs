@@ -99,11 +99,11 @@ pub(in crate::sim) fn permission(d: &Device, rest: &[&str]) -> Result<String, St
     let mut names = android_names(name);
     // A group (Location: fine and coarse) is only what the app asks for of it: Android throws or skips a
     // permission the package doesn't request, so each is sent, and read back, only when it's among them.
+    // By the package's requested permissions, not its runtime rows: Android can keep no row for a
+    // permission nothing has set yet, as on a fresh install.
     if names.len() > 1 {
-        let asked = held(serial, app, &user)?;
-        let among =
-            |p: &String| (asked.lines()).any(|l| l.trim().starts_with(&format!("{p}: granted=")));
-        names.retain(among);
+        let asked = requested(&android::shell(serial, &["dumpsys", "package", app], 30)?);
+        names.retain(|p| asked.contains(p));
         if names.is_empty() {
             return Err(format!(
                 "Not sent: {app} asks for none of {name}'s permissions ({}).",
@@ -155,21 +155,21 @@ pub(in crate::sim) fn permission(d: &Device, rest: &[&str]) -> Result<String, St
     let reads: Vec<String> = names
         .iter()
         .map(|p| {
+            // No row is a permission with nothing set: not granted, no flags.
             let line = (section.lines().map(str::trim))
                 .find(|l| l.starts_with(&format!("{p}: granted=")))
                 .unwrap_or("");
             let granted = line.contains("granted=true");
             let flags = line.split_once("flags=").map_or("", |(_, f)| f);
             let fixed = flags.contains("USER_SET") || flags.contains("USER_FIXED");
-            proven &= !line.is_empty()
-                && match action {
-                    "grant" => granted,
-                    "revoke" => !granted,
-                    _ => !granted && !fixed,
-                };
+            proven &= match action {
+                "grant" => granted,
+                "revoke" => !granted,
+                _ => !granted && !fixed,
+            };
             let short = p.rsplit('.').next().unwrap_or(p);
             match line.is_empty() {
-                true => format!("{short}: not among {app}'s runtime permissions"),
+                true => format!("{short}: no runtime row, so not granted and no flags"),
                 false => format!("{short} granted={granted} flags={}", flags.trim()),
             }
         })
@@ -191,6 +191,20 @@ pub(in crate::sim) fn permission(d: &Device, rest: &[&str]) -> Result<String, St
     ))
 }
 
+/// The permissions a `dumpsys package` names under "requested permissions:", each line deeper than that
+/// heading, a name before any `: restricted=true`.
+fn requested(dump: &str) -> Vec<String> {
+    let mut lines = dump.lines().skip_while(|l| l.trim() != "requested permissions:");
+    let Some(head) = lines.next() else {
+        return vec![];
+    };
+    let deep = |l: &str| l.len() - l.trim_start().len();
+    lines
+        .take_while(|l| deep(l) > deep(head) && !l.trim().is_empty())
+        .map(|l| l.trim().split(':').next().unwrap_or("").to_string())
+        .collect()
+}
+
 /// What the device holds for `app` now: `dumpsys package`'s runtime permissions for that user's block only,
 /// which ends where the next "User N:" begins.
 fn held(serial: &str, app: &str, user: &str) -> Result<String, String> {
@@ -205,4 +219,19 @@ fn held(serial: &str, app: &str, user: &str) -> Result<String, String> {
         })
         .collect::<Vec<_>>()
         .join("\n"))
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn requested_reads_only_its_own_section() {
+        let dump = "    requested permissions:\n      android.permission.ACCESS_COARSE_LOCATION\n      android.permission.READ_SMS: restricted=true\n    install permissions:\n      android.permission.INTERNET: granted=true\n";
+        assert_eq!(
+            super::requested(dump),
+            [
+                "android.permission.ACCESS_COARSE_LOCATION",
+                "android.permission.READ_SMS"
+            ]
+        );
+    }
 }
