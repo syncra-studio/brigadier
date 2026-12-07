@@ -158,6 +158,15 @@ pub(super) fn input(
     android::input(serial, &req)
 }
 
+/// The guest's own turn, 0 to 3 quarters to the left (`dumpsys window`'s mRotation): the emulator's
+/// says how the device is held, and an app that won't go upside down keeps its last.
+pub(super) fn rotation(d: &Device) -> Option<u8> {
+    let out = android::shell(d.serial.as_deref()?, &["dumpsys", "window", "displays"], 10).ok()?;
+    (out.split("mRotation=").skip(1))
+        .find_map(|v| v.chars().next()?.to_digit(10))
+        .map(|n| n as u8)
+}
+
 /// What the helper's ops take to reach `d`: its `udid`, or an emulator's `grpc` and `token`.
 pub(super) fn target(d: &super::simctl::Device) -> Result<Value, String> {
     if !d.android() {

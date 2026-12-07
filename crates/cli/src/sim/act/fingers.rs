@@ -124,6 +124,9 @@ pub(super) fn gesture(
     req["paths"] = json!([path(0.0), path(PI)]);
     req["ms"] = ms.into();
     req["screen"] = json!([sw, sh]);
+    if d.android() {
+        req["rotation"] = droid::rotation(d).into();
+    }
     // Checked last, after the picture and the arming: the owner may have pressed meanwhile.
     if crate::sim::live::taken(&d.udid) {
         return Err("Stopped: the owner took this device over. Wait for them to press Continue, then snapshot again.".into());

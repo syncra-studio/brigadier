@@ -270,15 +270,13 @@ async fn shake(e: &Emu) -> Result<Value, String> {
     let apart = |a: &[f32], b: &[f32]| {
         a.len() != b.len() || a.iter().zip(b).any(|(a, b)| (a - b).abs() > 0.05)
     };
-    if apart(&held, &rest) {
-        sensor(e, SensorType::Acceleration, held.clone()).await?;
-        for _ in 0..10 {
-            rest = read_sensor(e, SensorType::Acceleration).await?;
-            if !apart(&held, &rest) {
-                break;
-            }
-            ms(50).await;
+    for _ in 0..10 {
+        if !apart(&held, &rest) {
+            break;
         }
+        sensor(e, SensorType::Acceleration, held.clone()).await?;
+        ms(50).await;
+        rest = read_sensor(e, SensorType::Acceleration).await?;
     }
     Ok(json!({"most": most, "rest": rest}))
 }
@@ -325,13 +323,10 @@ pub(crate) fn pixels(e: &Emu, req: &Value, points: &Value) -> Result<Vec<(i32, i
 
 /// The agent's points, read on the screen as the guest shows it turned `turns` quarters to the
 /// left, in the panel's own pixels, which the emulator's touches are in.
-fn panel(e: &Emu, req: &Value, points: &Value, turns: i64) -> Vec<(i32, i32)> {
+fn panel(e: &Emu, screen: Option<(f64, f64)>, points: &Value, turns: i64) -> Vec<(i32, i32)> {
     let (nw, nh) = *lock(&e.size);
     let (dw, dh) = if turns % 2 == 1 { (nh, nw) } else { (nw, nh) };
-    let (w, h) = (
-        req["screen"][0].as_f64().unwrap_or(dw),
-        req["screen"][1].as_f64().unwrap_or(dh),
-    );
+    let (w, h) = screen.unwrap_or((dw, dh));
     (points.as_array().into_iter().flatten())
         .map(|p| {
             let x = (p[0].as_f64().unwrap_or(0.0) * dw / w).clamp(0.0, dw - 1.0);
@@ -364,7 +359,7 @@ async fn fingers(e: &Emu, req: &Value) -> Result<Value, String> {
         },
     };
     let paths: Vec<_> = (req["paths"].as_array().into_iter().flatten())
-        .map(|p| panel(e, req, p, turns))
+        .map(|p| panel(e, w.zip(h), p, turns))
         .collect();
     let [a, b] = &paths[..] else {
         return Err("Not sent: two paths, one a finger.".into());
