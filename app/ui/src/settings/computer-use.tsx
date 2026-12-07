@@ -29,9 +29,12 @@ type Status = {
   noCursor?: string | null;
   /** The grants a helper was launched to ask macOS for: their steps open System Settings. */
   asked?: Permission[];
-  /** macOS has asked its one direct-capture question: a picture went through the helper (macOS only). */
-  captured?: boolean;
+  /** macOS 15 and later ask once more, at the helper's first capture and about monthly after, whether it may capture directly. */
+  consent?: boolean;
+  /** The last Test screen access: passed or not, and when (Unix seconds). None yet: null. */
+  tested?: Tested | null;
 } & Record<Permission, PermissionState>;
+type Tested = { ok: boolean; at: number };
 /** Where setup stands: the one line at the top says it, and the step it names is the next thing to do. */
 type Stage = "off" | "absent" | "downloading" | "starting" | "failed" | Permission | "capture" | "ready";
 
@@ -61,8 +64,9 @@ function stageOf(status: Status | null, wanted: boolean | null): Stage {
   const missing = PERMISSIONS.find((each) => status[each] === "notGranted");
   if (missing) return missing;
   if (status.helper !== "ready") return "starting";
-  // Both granted, yet macOS still asks once at the first picture: Test screen access is the last step.
-  return status.captured === false ? "capture" : "ready";
+  // Both granted, yet from macOS 15 it asks once more at the first picture: until a test passed, that's the last step.
+  // A kept copy from before this field is taken as it says; the next read settles it.
+  return status.consent && !status.tested?.ok ? "capture" : "ready";
 }
 
 /**
@@ -180,7 +184,9 @@ export function ComputerUsePage() {
                 state={status?.[permission] ?? "unknown"}
                 live={live}
                 next={stage === permission || (permission === "screenRecording" && stage === "capture")}
-                uncaptured={status?.captured === false}
+                consent={!!status?.consent}
+                tested={status?.tested ?? null}
+                onTested={() => void load()}
                 asked={askedNow.includes(permission)}
                 onAsk={(yes) => ask(permission, yes)}
               />
@@ -214,7 +220,9 @@ function PermissionRow({
   state,
   live,
   next,
-  uncaptured,
+  consent,
+  tested,
+  onTested,
   asked,
   onAsk,
 }: {
@@ -222,8 +230,11 @@ function PermissionRow({
   state: PermissionState;
   live: boolean;
   next: boolean;
-  /** Screen Recording only: macOS hasn't yet asked its direct-capture question, so it isn't Allowed yet. */
-  uncaptured: boolean;
+  /** Screen Recording only: macOS asks about direct capture too (15 and later), and the last test of it. */
+  consent: boolean;
+  tested: Tested | null;
+  /** A test ended: status reads its result at once. */
+  onTested: () => void;
   asked: boolean;
   /** Asked (at the click, so the step moves at once), or not after all: the request failed. */
   onAsk: (yes: boolean) => void;
@@ -231,12 +242,14 @@ function PermissionRow({
   const act = useSave();
   const test = useSave();
   const [testing, setTesting] = useState(false);
-  const [tested, setTested] = useState(false);
   const row = COMPUTER_USE_ROWS[permission];
   const missing = live && state === "notGranted";
   // Only once Screen Recording reads granted; its words go with the button.
   const testable = permission === "screenRecording" && state === "granted" && live;
-  const pending = testable && uncaptured && !tested;
+  // From macOS 15, the step to take until a test passed; on 13 and 14 an option.
+  const pending = testable && consent && !tested?.ok;
+  const when = tested && new Date(tested.at * 1000).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+  const said = !testable || !consent || !when ? null : tested?.ok ? WORDS.test.passed(when) : WORDS.test.failed(when);
   const allow = () => {
     onAsk(true);
     // Screen Recording's list can lack the app though it was asked (a request macOS dropped): asking again lists it first.
@@ -254,21 +267,20 @@ function PermissionRow({
   };
   // One throwaway capture of this window on the user's click, so macOS's capture alert comes while they're here [C91, D2032].
   const capture = async () => {
-    setTested(false);
     setTesting(true);
     try {
       const own = await window.brigadier?.ownWindow();
       if (!own) throw new Error(WORDS.test.noWindow);
       await run(["computer", "test", String(own.pid), String(own.window)]);
-      setTested(true);
     } finally {
       setTesting(false);
+      onTested();
     }
   };
   return (
     <SettingsRow
       label={row.label}
-      description={testable && tested ? WORDS.test.done : pending ? WORDS.test.ask : missing && asked ? WORDS.asked : row.description}
+      description={said ?? (pending ? WORDS.test.ask : missing && asked ? WORDS.asked : row.description)}
       error={act.error ?? (testable ? test.error : null)}
     >
       {testable && (
@@ -276,7 +288,7 @@ function PermissionRow({
           {testing ? WORDS.test.busy : WORDS.test.label}
         </Button>
       )}
-      {state === "granted" && !pending && (
+      {state === "granted" && (
         <Badge data-slot="permission-state" variant="success">
           {WORDS.allowed}
         </Badge>

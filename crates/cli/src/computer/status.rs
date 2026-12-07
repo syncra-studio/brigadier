@@ -75,11 +75,17 @@ pub(super) fn status(data: &Path) -> Value {
         if let Some(e) = error {
             r["error"] = e.into();
         }
-        // Screen Recording alone isn't all: macOS asks once more, at the helper's first capture,
-        // whether it may capture directly. Until one went through, Settings says so.
+        // From macOS 15 Screen Recording isn't all: macOS asks once more, at the helper's first
+        // capture and about monthly after, whether it may capture directly. Nothing says how it
+        // was answered, so Settings shows the last Test screen access, read from a file: never
+        // behind the driver, so the page's kept copy is set right at once [C91].
         #[cfg(not(windows))]
         {
-            r["captured"] = fetch::captured(data).into();
+            r["consent"] = consent().into();
+            r["tested"] = std::fs::read(data.join("computer").join("tested"))
+                .ok()
+                .and_then(|b| serde_json::from_slice(&b).ok())
+                .unwrap_or(Value::Null);
         }
         r
     };
@@ -174,6 +180,8 @@ pub(super) fn test(
     // Pixels only: a PNG read with no session would also mint the driver's capture, which needs a
     // session ("capture binding is invalid", Cua 0.54.0) [C130].
     let shot = json!({"pid": pid, "window_id": window, "include_accessibility_tree": false, "display_only": true});
+    #[cfg(not(windows))]
+    let record = data.join("computer").join("tested");
     let (to, answer) = mpsc::channel();
     let data = data.to_path_buf();
     thread::spawn(move || {
@@ -196,8 +204,17 @@ pub(super) fn test(
         let _ = to.send(found);
     });
     let found = answer.recv_timeout(CALL_WAIT).unwrap_or(Err(Fail::Unknown));
+    let passed = matches!(&found, Ok(Ok(f)) if !f["screenshot_file_path"].is_null());
+    // The last test's result and when, for status: a failed one replaces a pass.
+    #[cfg(not(windows))]
+    {
+        let at = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs());
+        let _ = std::fs::write(record, json!({"ok": passed, "at": at}).to_string());
+    }
     let why = match found {
-        Ok(Ok(found)) if !found["screenshot_file_path"].is_null() => return Ok(json!({"ok": true})),
+        _ if passed => return Ok(json!({"ok": true})),
         // The driver's own words go to the log; the row gets plain ones (proposed) [C130].
         Ok(found) => {
             let raw = match found {
@@ -212,6 +229,31 @@ pub(super) fn test(
         Err(Fail::Unknown) => "Brigadier Computer Use didn't answer in time. If macOS asks you to allow it, choose Allow.".into(),
     };
     Err(io::Error::other(why))
+}
+
+/// macOS asks for its direct-capture consent from 15 on; 13 and 14 have only the grant.
+#[cfg(not(windows))]
+fn consent() -> bool {
+    static MAJOR: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+    *MAJOR.get_or_init(|| {
+        let mut buf = [0u8; 32];
+        let mut len = buf.len();
+        let ok = unsafe {
+            libc::sysctlbyname(
+                c"kern.osproductversion".as_ptr(),
+                buf.as_mut_ptr().cast(),
+                &mut len,
+                std::ptr::null_mut(),
+                0,
+            )
+        } == 0;
+        let version = String::from_utf8_lossy(&buf[..len]);
+        let major = version.trim_end_matches('\0').split('.').next();
+        major
+            .filter(|_| ok)
+            .and_then(|m| m.parse().ok())
+            .unwrap_or(15)
+    }) >= 15
 }
 
 fn word(granted: Option<bool>) -> &'static str {

@@ -183,9 +183,10 @@ export const COMPUTER_USE_WORDS = {
   test: {
     label: "Test screen access",
     busy: "Testing…",
-    done: "Done. macOS may ask you to allow it: choose Allow.",
     noWindow: "Couldn't find Brigadier's window.",
     /** Screen Recording is on, but macOS asks once more at the helper's first picture, then about monthly [C91]. */
     ask: "macOS asks once more before the first picture. Test now and choose Allow.",
+    passed: (when: string) => `Last test passed ${when}. macOS may ask again about once a month: choose Allow.`,
+    failed: (when: string) => `Last test failed ${when}. Test again, and choose Allow if macOS asks.`,
   },
 } as const;

@@ -322,7 +322,6 @@ pub(crate) fn waited(
     if result["isError"] == true {
         return Ok(Err(text.join("\n")));
     }
-    fetch::capture_seen(data, name, &structured);
     structured["_text"] = text.join("\n").into();
     Ok(Ok(structured))
 }
