@@ -83,6 +83,8 @@ pub(in crate::sim) fn settled(
     let left = || until.saturating_duration_since(Instant::now());
     let taken = || live::taken(&d.udid);
     let (mut quiet, mut owner) = (false, false);
+    // The input went: the owner keeping the device past the wait still ends it as Sent, not an error.
+    let had = || owner_had(me, d).unwrap_or(true);
     if let Some(mut req) = armed.0.take() {
         req["cap"] = (left().min(FRAMES_MOST).as_millis() as u64).into();
         let stop = || !here() || taken();
@@ -96,12 +98,12 @@ pub(in crate::sim) fn settled(
             Err(e) => eprintln!("sim: {}'s frames: {e}", d.name),
         }
     }
-    owner |= owner_had(me, d)?;
+    owner |= had();
     // Sent by now: once one read is in, a later one failing ends the settle with it, not an error.
     let mut last = read_by(data, here, me, d, until)?;
     while !quiet && !owner && here() && !left().is_zero() {
         thread::sleep(Duration::from_millis(250).min(left()));
-        owner |= owner_had(me, d)?;
+        owner |= had();
         let Ok(now) = read_by(data, here, me, d, until) else {
             break;
         };
@@ -112,15 +114,16 @@ pub(in crate::sim) fn settled(
     while want.is_some_and(|w| !w(&last)) && !owner && here() && !left().is_zero() {
         let ms = steps.next().unwrap_or(250);
         thread::sleep(Duration::from_millis(ms).min(left()));
-        owner |= owner_had(me, d)?;
+        owner |= had();
         match read_by(data, here, me, d, until) {
             Ok(now) => last = now,
             Err(_) => break,
         }
     }
-    if owner_had(me, d)? {
+    // Read afresh after their Continue; failing that, the last read, marked as theirs.
+    if had() {
         owner = true;
-        last = read_by(data, here, me, d, until)?;
+        last = read_by(data, here, me, d, until).unwrap_or(last);
     }
     last.settled = quiet;
     last.owner = owner;
