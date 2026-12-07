@@ -7,19 +7,29 @@ use crate::sim::{android, droid, lock};
 use quick_xml::Reader;
 use quick_xml::events::Event;
 use std::collections::HashMap;
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
-/// By device, the replay running now; a newer one or a stop takes its place, and the old one ends.
-static RUNS: Mutex<Option<HashMap<String, u64>>> = Mutex::new(None);
+/// By device, its slot: the replay running on it now (0: none); a newer one or a stop takes its
+/// place, and the old one ends. A device's fixes are written holding its slot, so a stop waits for
+/// the one in flight, and no other device waits on it.
+static RUNS: Mutex<Option<HashMap<String, Arc<Mutex<u64>>>>> = Mutex::new(None);
 static NEXT: AtomicU64 = AtomicU64::new(1);
 
-/// Ends the device's replay, if one runs; whether one did. A sample being written finishes first
-/// (it holds RUNS), so none lands after this returns.
+fn slot(udid: &str) -> Arc<Mutex<u64>> {
+    lock(&RUNS)
+        .get_or_insert_default()
+        .entry(udid.into())
+        .or_default()
+        .clone()
+}
+
+/// Ends the device's replay, if one runs; whether one did. A fix being written finishes first, so
+/// none lands after this returns.
 pub(in crate::sim) fn stop(udid: &str) -> bool {
-    lock(&RUNS).get_or_insert_default().remove(udid).is_some()
+    std::mem::take(&mut *lock(&slot(udid))) != 0
 }
 
 /// "lat,lon" as a place on Earth, checked before any replay stops for it.
@@ -51,7 +61,7 @@ pub(super) fn start(udid: &str, serial: &str, points: Vec<(f64, f64)>) -> Result
 /// Replays `points` through `send`, one a second, each fix as the file has it; the first is sent
 /// before it answers. It ends at the last, a stop or newer replay, `alive` turning false, or a
 /// send failing. It takes the place of the one running, and is registered and sends its first fix
-/// under RUNS, so a stop meanwhile waits for both and then ends it.
+/// holding the device's slot, so a stop meanwhile waits for both and then ends it.
 pub(super) fn replay(
     udid: &str,
     points: Vec<(f64, f64)>,
@@ -62,29 +72,28 @@ pub(super) fn replay(
         return Err("Not sent: the file has no points.".into());
     };
     let me = NEXT.fetch_add(1, Ordering::Relaxed);
+    let slot = slot(udid);
     {
-        let mut runs = lock(&RUNS);
-        let runs = runs.get_or_insert_default();
-        runs.insert(udid.into(), me);
+        let mut run = lock(&slot);
+        *run = me;
         if let Err(e) = send(lat, lon) {
-            runs.remove(udid);
+            *run = 0;
             return Err(e);
         }
     }
-    let udid = udid.to_string();
     thread::spawn(move || {
         for (lat, lon) in points.into_iter().skip(1) {
             thread::sleep(Duration::from_secs(1));
-            // Checked and written under RUNS: a stop or a place set meanwhile waits for it.
-            let runs = lock(&RUNS);
-            let mine = runs.as_ref().and_then(|r| r.get(&udid).copied()) == Some(me);
-            if !mine || !alive() || send(lat, lon).is_err() {
+            // Checked and written holding the slot: a stop or a place set meanwhile waits for it.
+            let run = lock(&slot);
+            if *run != me || !alive() || send(lat, lon).is_err() {
                 break;
             }
         }
-        let mut runs = lock(&RUNS);
-        let runs = runs.get_or_insert_default();
-        runs.retain(|_, run| *run != me);
+        let mut run = lock(&slot);
+        if *run == me {
+            *run = 0;
+        }
     });
     Ok(())
 }
@@ -139,6 +148,17 @@ pub(super) fn points(text: &str, file: &str) -> Result<Vec<(f64, f64)>, String> 
                     "coord" => Some(false),
                     _ => None,
                 };
+            }
+            // Words after the root (or before it) are a file cut or pasted wrong.
+            Ok(Event::Text(t)) if open == 0 && !t.trim().is_empty() => {
+                return Err(format!(
+                    "Not sent: {file} has text outside its root element."
+                ));
+            }
+            Ok(Event::CData(_) | Event::GeneralRef(_)) if open == 0 => {
+                return Err(format!(
+                    "Not sent: {file} has text outside its root element."
+                ));
             }
             Ok(Event::Text(t)) if inside.is_some() => {
                 let body: &str = &t;
