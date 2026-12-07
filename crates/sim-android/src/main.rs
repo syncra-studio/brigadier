@@ -428,9 +428,10 @@ async fn main() {
     // Input for one emulator goes in the order it came; each emulator's calls run one at a time.
     let mut queues: HashMap<String, tokio::sync::mpsc::UnboundedSender<Value>> = HashMap::new();
     while let Ok(Some(text)) = lines.next_line().await {
-        let Ok(req) = serde_json::from_str::<Value>(&text) else {
+        let Ok(mut req) = serde_json::from_str::<Value>(&text) else {
             continue;
         };
+        input::came(&mut req);
         // A settle waits beside the input it times, never behind it.
         if req["op"] == "quiet" || req["op"] == "settle" {
             tokio::spawn(async move { reply(&req, handle(&req).await) });

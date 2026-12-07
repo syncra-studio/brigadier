@@ -243,6 +243,8 @@ async fn shake(e: &Emu) -> Result<Value, String> {
         .and_then(|v| v.into_inner().value.map(|v| v.data))
         .filter(|v| v.len() == 3)
         .unwrap_or_else(|| vec![0.0, 0.0, 90.0 * *lock(&e.turns) as f32]);
+    // The accelerometer before: a value set on it (sim set sensor) is put back after.
+    let held = read_sensor(e, SensorType::Acceleration).await?;
     let mut most = 0f32;
     for i in 0..6 {
         let x = if i % 2 == 0 { 25.0 } else { -25.0 };
@@ -263,7 +265,21 @@ async fn shake(e: &Emu) -> Result<Value, String> {
         .await
         .map_err(words)?;
     ms(100).await;
-    let rest = read_sensor(e, SensorType::Acceleration).await?;
+    let mut rest = read_sensor(e, SensorType::Acceleration).await?;
+    // At rest the device reads its gravity; one that read otherwise before had a value set.
+    let apart = |a: &[f32], b: &[f32]| {
+        a.len() != b.len() || a.iter().zip(b).any(|(a, b)| (a - b).abs() > 0.05)
+    };
+    if apart(&held, &rest) {
+        sensor(e, SensorType::Acceleration, held.clone()).await?;
+        for _ in 0..10 {
+            rest = read_sensor(e, SensorType::Acceleration).await?;
+            if !apart(&held, &rest) {
+                break;
+            }
+            ms(50).await;
+        }
+    }
     Ok(json!({"most": most, "rest": rest}))
 }
 
@@ -327,6 +343,15 @@ async fn fingers(e: &Emu, req: &Value) -> Result<Value, String> {
     }
     let step = req["ms"].as_f64().unwrap_or(400.0) as u64 / (steps as u64 - 1);
     for i in 0..steps {
+        // The owner's input came after this gesture did: both fingers up, and theirs goes next.
+        if crate::input::taken(req) {
+            if i > 0 {
+                lift(e, a[i - 1], b[i - 1]).await?;
+            }
+            return Err(format!(
+                "Stopped: the owner took the device over, so the fingers lifted at step {i} of {steps}."
+            ));
+        }
         let touches = vec![
             finger(FINGERS[0], a[i].0.into(), a[i].1.into(), true),
             finger(FINGERS[1], b[i].0.into(), b[i].1.into(), true),
