@@ -284,7 +284,7 @@ export function Frames() {
     const ios = !name.startsWith("Medium");
     return (
       <figure className="flex flex-col items-center gap-3">
-        <DeviceFrame shape={shape} ios={ios} landscape={extra?.landscape} width={width}>
+        <DeviceFrame shape={shape} ios={ios} turns={extra?.landscape ? 1 : 0} width={width}>
           {extra?.off ? (
             <InFrame title="Shut down" detail={`${name} isn't running.`} action="Boot" />
           ) : (

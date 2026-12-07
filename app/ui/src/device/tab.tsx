@@ -16,6 +16,7 @@ import { Banner } from "../browser/toolbar-parts";
 import { Captures, Elapsed } from "./capture";
 import { type BodyButton, DeviceFrame, PLAIN, type Shape } from "./frame";
 import { DeviceMenu, EditMenu, KEYS, type KeyName, MAC, OpenIn, Picker, SHOWN, ViewMenu } from "./menus";
+import { useDensity } from "./picture";
 import type { Where } from "./views";
 import { pressOf, strokeOf } from "../shortcuts";
 import { DEVICE_WORDS as W, type Control, type Device, type DeviceState, type LogLine, type Platform, percent } from "../../../shared/device";
@@ -121,8 +122,9 @@ export function DeviceTab({
   const live = state.kind === "live" || state.kind === "paused";
   const notice = live ? null : <Notice state={state} action={on.action} />;
   const ios = device.platform === "ios";
-  // Pixel accurate: a device pixel to each of the display's.
-  const width = zoom !== "fit" && physical ? physical * (zoom === "pixel" ? (scale ?? 1) / devicePixelRatio : zoom) : undefined;
+  // Pixel accurate: a device pixel to each of the display's, whichever display it's on now.
+  const density = useDensity();
+  const width = zoom !== "fit" && physical ? physical * (zoom === "pixel" ? (scale ?? 1) / density : zoom) : undefined;
   const onButton = live ? on.bodyButton : undefined;
 
   // The card's keys while it has focus; the rest go on to the app, or to the device from its screen.

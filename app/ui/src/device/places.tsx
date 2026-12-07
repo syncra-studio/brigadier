@@ -267,22 +267,28 @@ export function Pips({ active = true, below = false }: { active?: boolean; below
     return () => heard.disconnect();
   }, []);
   // Each corner's stack, from the corner along the chat's height; one that would pass its far edge starts a column
-  // beside, so every bar stays in reach and none sits over another. With no room for a column it goes a bar's height
-  // further from the corner than the one before, over its phone but clear of its bar: at a bottom corner it's drawn
-  // under the one before (`drawn`), whose bar it would else cover. One left where dropped isn't in a stack.
+  // beside, so every bar stays in reach and none sits over another. With no room for a column, clear of the corner
+  // across (its columns, or its widest PiP before they're placed), it goes a bar's height further from the corner than
+  // the one before, over its phone but clear of its bar: at a bottom corner it's drawn under the one before (`drawn`),
+  // whose bar it would else cover. One left where dropped isn't in a stack.
   const stacked = new Map<string, { offset: number; aside: number }>();
+  const stack = (corner: string) => views.pips.filter((each) => each.corner === corner && each.x === undefined);
+  const reach = new Map<string, number>();
   for (const corner of ["tl", "tr", "bl", "br"]) {
+    const across = `${corner[0]}${corner[1] === "l" ? "r" : "l"}`;
+    const taken = reach.get(across) ?? Math.max(0, ...stack(across).map((each) => each.width));
     let [offset, aside, widest, last] = [0, 0, 0, 0];
-    for (const pip of views.pips.filter((each) => each.corner === corner && each.x === undefined)) {
+    for (const pip of stack(corner)) {
       const tall = BAR + (pip.width * 19) / 9;
       if (offset && room && offset + tall > room.height - 2 * GAP) {
         const beside = aside + widest + GAP;
-        if (beside + pip.width <= room.width - 2 * GAP) [offset, aside, widest] = [0, beside, 0];
+        if (beside + pip.width <= room.width - 2 * GAP - (taken && taken + GAP)) [offset, aside, widest] = [0, beside, 0];
         else offset = last + BAR + GAP;
       }
       stacked.set(pip.device, { offset, aside });
       [last, offset, widest] = [offset, offset + tall + GAP, Math.max(widest, pip.width)];
     }
+    reach.set(corner, widest && aside + widest);
   }
   const drawn = views.pips.map((pip, i) => ({ pip, at: pip.corner[0] === "b" && pip.x === undefined ? -i : i })).sort((a, b) => a.at - b.at).map((each) => each.pip);
   return (
