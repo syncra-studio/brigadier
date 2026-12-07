@@ -200,6 +200,8 @@ pub(super) enum Spot<'a> {
     /// At this corner; None keeps the one it has, else the app's own default.
     Pip(Option<&'a str>),
     Window,
+    /// Where it is already, else the Devices panel: a `sim show` that names no place.
+    Stay,
     Hide,
 }
 
@@ -207,6 +209,10 @@ pub(super) enum Spot<'a> {
 /// and, for a tab, its chat.
 pub(super) struct Placed {
     pub was: Option<&'static str>,
+    /// Where it is now: `tab`, `panel`, `pip` or `window`; "" once hidden.
+    pub now: &'static str,
+    /// A tab's chat.
+    pub chat: String,
     /// A picture in picture's corner now.
     pub corner: String,
     pub project_open: bool,
@@ -243,57 +249,70 @@ pub(super) fn place(
     let (rev, was) = (views.rev, place_of(&views, device));
     let pip = (views.pips.iter().find(|p| p.device == device)).map(|p| (p.corner.clone(), p.width));
     let window = (views.windows.iter().find(|w| w.device == device)).map(|w| (w.x, w.y, w.w, w.h));
-    // Nowhere first, as the page's `without`: the panel's front tab falls to the one before it.
-    if let Some(at) = views.tabs.iter().position(|t| t == device) {
-        views.tabs.remove(at);
-        if views.active.as_deref() == Some(device) {
-            views.active = views.tabs.get(at.saturating_sub(1)).cloned();
-        }
-    }
-    views.pips.retain(|p| p.device != device);
-    views.windows.retain(|w| w.device != device);
-    views.mains.retain(|m| m.device != device);
     let d = device.to_string();
     let mut at = String::new();
-    let name = match spot {
-        Spot::Panel => {
-            views.tabs.push(d.clone());
-            views.active = Some(d);
-            "panel"
+    let mut chat = String::new();
+    let name = match (spot, was) {
+        // Left where the owner has it, a window's bounds and a dropped PiP's spot with it: only brought in sight.
+        (Spot::Stay, Some(was)) => {
+            at = pip.map(|p| p.0).unwrap_or_default();
+            let main = views.mains.iter().find(|m| m.device == device);
+            chat = main.map(|m| m.owner.clone()).unwrap_or_default();
+            was
         }
-        Spot::Tab(owner) => {
-            views.mains.push(Main {
-                device: d,
-                owner: owner.into(),
-                open: true,
-            });
-            "tab"
+        (spot, _) => {
+            // Nowhere first, as the page's `without`: the panel's front tab falls to the one before it.
+            if let Some(at) = views.tabs.iter().position(|t| t == device) {
+                views.tabs.remove(at);
+                if views.active.as_deref() == Some(device) {
+                    views.active = views.tabs.get(at.saturating_sub(1)).cloned();
+                }
+            }
+            views.pips.retain(|p| p.device != device);
+            views.windows.retain(|w| w.device != device);
+            views.mains.retain(|m| m.device != device);
+            match spot {
+                Spot::Panel | Spot::Stay => {
+                    views.tabs.push(d.clone());
+                    views.active = Some(d);
+                    "panel"
+                }
+                Spot::Tab(owner) => {
+                    chat = owner.into();
+                    views.mains.push(Main {
+                        device: d,
+                        owner: owner.into(),
+                        open: true,
+                    });
+                    "tab"
+                }
+                Spot::Pip(corner) => {
+                    let (kept, width) = pip.unwrap_or(("tr".into(), 180));
+                    at = corner.map(String::from).unwrap_or(kept);
+                    let corner = at.clone();
+                    views.pips.push(Pip {
+                        device: d,
+                        corner,
+                        width,
+                        x: None,
+                        y: None,
+                    });
+                    "pip"
+                }
+                Spot::Window => {
+                    let (x, y, w, h) = window.unwrap_or((160, 80, 380, 820));
+                    views.windows.push(Window {
+                        device: d,
+                        x,
+                        y,
+                        w,
+                        h,
+                    });
+                    "window"
+                }
+                Spot::Hide => "",
+            }
         }
-        Spot::Pip(corner) => {
-            let (kept, width) = pip.unwrap_or(("tr".into(), 180));
-            at = corner.map(String::from).unwrap_or(kept);
-            let corner = at.clone();
-            views.pips.push(Pip {
-                device: d,
-                corner,
-                width,
-                x: None,
-                y: None,
-            });
-            "pip"
-        }
-        Spot::Window => {
-            let (x, y, w, h) = window.unwrap_or((160, 80, 380, 820));
-            views.windows.push(Window {
-                device: d,
-                x,
-                y,
-                w,
-                h,
-            });
-            "window"
-        }
-        Spot::Hide => "",
     };
     // An expanded Devices panel covers the chat, its tabs and PiPs with it: one placed there brings the chat back.
     if matches!(name, "tab" | "pip") {
@@ -310,17 +329,15 @@ pub(super) fn place(
     let pages = lock(&PAGES);
     let homes = || pages.iter().filter(|p| p.home && p.project == project);
     let mains = || homes().filter(|p| p.main);
-    let owner = match spot {
-        Spot::Tab(owner) => owner,
-        _ => "",
-    };
     Ok(Placed {
         was,
+        now: name,
         corner: at,
         project_open: mains().next().is_some(),
-        chat_open: mains().any(|p| !owner.is_empty() && p.shows == owner),
+        chat_open: mains().any(|p| !chat.is_empty() && p.shows == chat),
         home_open: homes().next().is_some(),
         hidden: mains().next().is_some() && !mains().any(|p| p.visible),
+        chat,
     })
 }
 

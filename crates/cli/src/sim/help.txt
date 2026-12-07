@@ -3,7 +3,7 @@ brigadier sim: iOS Simulators (on a Mac) and Android emulators, for building and
   brigadier sim list                          the devices: name, OS, booted, who has it, UDID or AVD name
   brigadier sim boot [ios|android] [--device <name|udid>]   boot one (a free iPhone, else an emulator) and wait till it's settled
   brigadier sim shutdown
-  brigadier sim show [--in tab|panel|pip|window] [--corner tl|tr|bl|br]   open the device's view in Brigadier (default the Devices panel), or move it there; the answer says whether the owner can see it
+  brigadier sim show [--in tab|panel|pip|window] [--corner tl|tr|bl|br]   bring the device's view in sight where the owner has it (the Devices panel when it has none); --in moves it, and only when the user asked for that place: you drive and read a device wherever its view is, or with none; the answer says whether the owner can see it
   brigadier sim hide                          close the device's view; the device keeps running
   brigadier sim install <path/to/App.app|app.apk>   an iOS simulator build (xcodebuild -sdk iphonesimulator), or an APK
   brigadier sim launch <bundle id|package> [-- <args>]  starts it fresh and shows its first screen (args: iOS only)

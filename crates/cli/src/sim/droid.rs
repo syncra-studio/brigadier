@@ -191,9 +191,11 @@ fn grpc(serial: &str) -> Option<(u16, String)> {
     ))
 }
 
-/// The AVD a running emulator says it is, from its discovery ini.
+/// The AVD a running emulator says it is, from its discovery ini: `avd.id`, as `avd.name` is the
+/// display name where the AVD has one ("Pixel 10" for Brigadier_Pixel_10).
 fn avd_of(serial: &str) -> Option<String> {
-    android::ini(&running(serial)?, "avd.name")
+    let text = running(serial)?;
+    android::ini(&text, "avd.id").or_else(|| android::ini(&text, "avd.name"))
 }
 
 /// The discovery ini of the emulator at `serial`.

@@ -89,7 +89,7 @@ pub(in crate::sim) fn run(
     }
     let into = match w.get("--in") {
         None if corner.is_some() => "pip",
-        None => "panel",
+        None => "",
         Some(at @ ("tab" | "panel" | "pip" | "window")) => at,
         Some(other) => {
             return Err(format!(
@@ -107,10 +107,11 @@ pub(in crate::sim) fn run(
         (_, "tab") => Spot::Tab(&chat),
         (_, "pip") => Spot::Pip(corner),
         (_, "window") => Spot::Window,
-        _ => Spot::Panel,
+        (_, "panel") => Spot::Panel,
+        _ => Spot::Stay,
     };
-    let panel = matches!(spot, Spot::Panel);
     let placed = views::place(data, project, &d.udid, spot)?;
+    let into = placed.now;
     let off = match d.booted {
         true => "",
         // What the device is, never what its view draws, which only the page knows once it has read the device again.
@@ -132,12 +133,12 @@ pub(in crate::sim) fn run(
         });
     }
     // The Devices panel in front of Files, kept for the next launch too; an open window turns to it as it hears the move.
-    if panel {
+    if into == "panel" {
         let args = ["panel", "view", "device"].map(String::from);
         crate::panel::run(data, &args).map_err(|e| e.to_string())?;
     }
     let at = match into {
-        "tab" => format!("a Device tab of the chat \"{}\"", title(&rows, &chat)),
+        "tab" => format!("a Device tab of the chat \"{}\"", title(&rows, &placed.chat)),
         "pip" => format!(
             "a picture in picture at the chat's {} corner",
             corner_words(&placed.corner)
