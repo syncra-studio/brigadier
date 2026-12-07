@@ -27,11 +27,6 @@ const MODIFIERS = new Set(["Shift", "Control", "Alt", "Meta", "CapsLock", "Fn", 
 const LOG_CAP = 500;
 
 const STEPS = [0.25, 0.33, 0.5, 0.67, 0.75, 1, 1.25, 1.5, 2, 3];
-/**
- * Device points per frame pixel. shortcut: iOS phones are 3×, smaller screens 2×; an Android phone is taken as 412 dp
- * wide. Ask the device for its scale (simctl's device type, `wm density`) if physical size reads wrong on one.
- */
-const scaleOf = (platform: Platform, w: number, h: number) => (platform === "ios" ? (Math.min(w, h) >= 1000 ? 3 : 2) : Math.min(w, h) / 412);
 
 /** Whether the page is shown: a minimized window or hidden tab stops its streams (simulator.md "Load"). */
 function useShown() {
@@ -79,8 +74,6 @@ export function DeviceView({ owner, id, place = "tab", active = true, onExpand }
   const { canvas, canvasRef, side, videoRef, put, replay } = usePainter(shown);
   const sideNow = useRef(side);
   sideNow.current = side;
-  // The screen's own size, as the helper said: the frames are sized to the views (D127), so physical size reads this.
-  const [full, setFull] = useState<{ w: number; h: number }>();
   const adder = useAddDevice();
 
   const all = Array.isArray(devices) ? devices : [];
@@ -169,7 +162,6 @@ export function DeviceView({ owner, id, place = "tab", active = true, onExpand }
   useEffect(
     () => () => {
       setState({ kind: "starting" });
-      setFull(undefined);
       shown.current.picture?.close();
       shown.current = { rot: 0, turn: 0 };
     },
@@ -248,7 +240,6 @@ export function DeviceView({ owner, id, place = "tab", active = true, onExpand }
       }
       else if (push.ev === "tap") ring(push.x, push.y);
       else if (push.ev === "ended") setState({ kind: "helperFailed", reason: push.error });
-      else if (push.ev === "full" && push.full.w) setFull(push.full);
     };
     simHandlers.add(handler);
     const asked = sideNow.current;
@@ -257,7 +248,6 @@ export function DeviceView({ owner, id, place = "tab", active = true, onExpand }
       if (gone) return reply.ok && ask({ op: "sim_watch", watch: reply.watch, stop: true });
       if (!reply.ok) return setState({ kind: "helperFailed", reason: String(reply.error) });
       mine = watch.current = reply.watch;
-      if (reply.full?.w) setFull(reply.full);
       // Resized while it started.
       if (sideNow.current !== asked && sideNow.current) ask({ op: "sim_input", watch: mine, side: sideNow.current });
       // Frames that came before this answer were dropped, the first key frame among them.
@@ -382,13 +372,14 @@ export function DeviceView({ owner, id, place = "tab", active = true, onExpand }
   // A screenshot or recording lands on the Desktop, as Claude's do, and its thumbnail shows (D131).
   const saved = (reply: Record<string, any>) => captured(device.id, String(reply.path), typeof reply.seconds === "number" ? reply.seconds : undefined);
   const clipboard = () => navigator.clipboard.readText().catch(() => "");
-  const screen = full ?? size;
-  const physical = screen ? (landscape ? Math.max(screen.w, screen.h) : Math.min(screen.w, screen.h)) / scaleOf(device.platform, screen.w, screen.h) : undefined;
+  // The screen's width as shown, in device points, from its shape: its native pixels over their scale (shape.rs).
+  const pixels = shape?.pixels;
+  const physical = pixels && shape.scale ? (landscape ? Math.max(pixels.w, pixels.h) : Math.min(pixels.w, pixels.h)) / shape.scale : undefined;
   const zoomTo = (to: Zoom | "in" | "out") => {
     if (to !== "in" && to !== "out") return setZoom(to);
     // From fit, the steps start at the size the frame shows now.
     const frame = canvas.current?.parentElement?.parentElement;
-    const now = zoom !== "fit" ? zoom : frame && physical ? frame.getBoundingClientRect().width / physical : 1;
+    const now = typeof zoom === "number" ? zoom : zoom === "pixel" ? (shape?.scale ?? 1) / devicePixelRatio : frame && physical ? frame.getBoundingClientRect().width / physical : 1;
     const next = to === "in" ? STEPS.find((step) => step > now + 0.01) : STEPS.findLast((step) => step < now - 0.01);
     if (next) setZoom(next);
   };
@@ -419,6 +410,7 @@ export function DeviceView({ owner, id, place = "tab", active = true, onExpand }
       logs={logs}
       zoom={zoom}
       physical={physical}
+      scale={shape?.scale}
       flags={{ ...flags, recording: device.recording ?? null }}
       point={point.available ? point : undefined}
       screen={
@@ -488,6 +480,7 @@ export function DeviceView({ owner, id, place = "tab", active = true, onExpand }
           watch.current &&
           ask({ op: "sim_launch", watch: watch.current, app: id }, (reply) => reply.ok || showToast(String(reply.error), { tone: "error" })),
         button: (name) => send({ button: name }),
+        bodyButton: (each, phase) => send({ button: { name: each.name, ...(device.platform === "ios" && { page: each.page, usage: each.usage }), phase } }),
         continue: () => send({ paused: false }),
         stop: () => driver && run(["stop", driver]).catch(failed),
         action,

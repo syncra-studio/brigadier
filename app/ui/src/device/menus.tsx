@@ -24,6 +24,7 @@ export const KEYS = {
   zoomOut: "CmdOrCtrl+-",
   fit: "CmdOrCtrl+0",
   physical: "CmdOrCtrl+1",
+  pixel: "CmdOrCtrl+2",
   softwareKeyboard: "CmdOrCtrl+K",
   pip: "CmdOrCtrl+Alt+P",
   window: "CmdOrCtrl+Alt+N",
@@ -281,6 +282,7 @@ export function ViewMenu({ place, on, run }: Omit<MenuProps, "ios" | "flags"> & 
         {item(W.zoomOut, () => run("zoomOut"), SHOWN.zoomOut)}
         {item(W.zoomFit, () => run("fit"), SHOWN.fit)}
         {item(W.physical, () => run("physical"), SHOWN.physical)}
+        {item(W.pixelAccurate, () => run("pixel"), SHOWN.pixel)}
         <DropdownMenuSeparator />
         {place === "panel" && item(W.expand, on.expand)}
         <DropdownMenuSub>

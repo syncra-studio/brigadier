@@ -164,16 +164,19 @@ final class HID {
     if wait { flush() }
   }
 
-  func button(_ name: String) throws {
+  /// A button by name, or by its HID usage page and usage as a device body's chrome names it. `phase` `down` or
+  /// `up` is the owner's live press, sent at once; `press` is both, held `hold` ms.
+  func button(_ name: String, page: UInt64? = nil, usage: UInt64? = nil, phase: String = "press", hold: Double = 50) throws {
     // Consumer page usages: Menu is home, Power the side button.
     let usages: [String: UInt64] = ["eject": 0xB8, "home": 0x40, "lock": 0x30, "side": 0x30, "siri": 0xCF, "volumeup": 0xE9, "volumedown": 0xEA]
-    guard let code = usages[name.lowercased()] else {
+    guard let code = usage ?? usages[name.lowercased()] else {
       throw Failure(words: "No button `\(name)`: home, lock, siri, volumeup or volumedown.")
     }
-    try send("IndigoButtonEvent", ["usagePage": UInt64(0x0C), "usageCode": code, "state": UInt64(1)])
-    Thread.sleep(forTimeInterval: 0.05)
-    try send("IndigoButtonEvent", ["usagePage": UInt64(0x0C), "usageCode": code, "state": UInt64(2)])
-    flush()
+    let page = usage == nil ? 0x0C : page ?? 0x0C
+    if phase != "up" { try send("IndigoButtonEvent", ["usagePage": page, "usageCode": code, "state": UInt64(1)]) }
+    if phase == "press" { Thread.sleep(forTimeInterval: hold / 1000) }
+    if phase != "down" { try send("IndigoButtonEvent", ["usagePage": page, "usageCode": code, "state": UInt64(2)]) }
+    if phase == "press" { flush() }
   }
 
   /// Turns the device as Simulator.app does: a GSEvent to the guest's PurpleWorkspacePort (idb's SimulatorPurpleHID,
