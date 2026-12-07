@@ -239,7 +239,7 @@ export function DeviceTab({
         <DeviceFrame shape={shape} ios={ios} turns={turns} live={live} width={width} onButton={onButton} className={width ? undefined : "w-full"}>
           {notice ? <div className="m-auto w-full px-3">{notice}</div> : screen}
         </DeviceFrame>
-        <DriverTag driving={driving} small />
+        <DriverTag driving={driving} small onTakeOver={on.takeOver} onContinue={on.continue} onStop={on.stop} />
         {showLogs && <DeviceLogs logs={logs} pip />}
         <Captures device={device.id} />
         {drop.overlay}

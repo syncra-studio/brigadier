@@ -2,6 +2,9 @@ import { useSyncExternalStore } from "react";
 
 import { Button } from "../components/button";
 import { cx } from "../components/cx";
+import { TooltipIconButton } from "../components/icon-button";
+import { HandRaised, Play } from "../icons";
+import { Stop } from "../icons/thread";
 import { useDaemon } from "../daemon";
 import { RowMark, TAGS } from "../sidebar/row";
 import { hueOf } from "../sidebar/words";
@@ -42,7 +45,7 @@ export function openChat(session: string) {
 export function DriverCursor({ driving, at, small }: { driving?: Driving; at?: { x: number; y: number }; small?: boolean }) {
   if (!driving) return null;
   return (
-    <div aria-hidden className="device-agent-cursor" data-hue={driving.hue} data-x={at?.x} data-y={at?.y} data-small={small || undefined} data-waiting={driving.waiting || undefined}>
+    <div aria-hidden className="device-agent-cursor" data-hue={driving.hue} data-x={at?.x} data-y={at?.y} data-flip={(at?.x ?? 0.5) > 0.5 || undefined} data-small={small || undefined} data-waiting={driving.waiting || undefined}>
       <svg viewBox="0 0 20 22">
         <path d="M2 1.5 L2 17.5 L6.4 13.6 L9.3 20 L12.2 18.7 L9.4 12.4 L15.4 12.2 Z" />
       </svg>
@@ -53,33 +56,56 @@ export function DriverCursor({ driving, at, small }: { driving?: Driving; at?: {
 
 /**
  * Under the phone, always while a chat holds it: who, its project, and the ways in, Stop while its agent works; `small` in
- * a PiP, who alone. Narrow, its buttons wrap under who, and a long project name gives way before the chat's.
+ * a PiP, who and its icons alone. Narrow, its buttons wrap under who, and a long project name gives way before the chat's.
+ * Take over and Continue only where this view watches the device, so a press reaches it.
  */
 export function DriverTag({ driving, small, onTakeOver, onContinue, onStop }: { driving?: Driving; small?: boolean; onTakeOver?: () => void; onContinue?: () => void; onStop?: () => void }) {
   if (!driving) return null;
+  const stop = !driving.waiting && driving.working && onStop;
+  const hand = driving.waiting ? onContinue : onTakeOver;
+  if (small)
+    return (
+      <span data-slot="device-driver" className="flex max-w-full shrink-0 items-center gap-1 rounded-capsule border border-border bg-menu py-0.5 ps-2 pe-0.5 text-xs shadow-overlay">
+        <span className={cx("size-2.5 shrink-0 rounded-full", driving.hue === undefined ? "bg-fill-active" : TAGS[driving.hue])} />
+        <span className="min-w-0 truncate font-medium">{driving.title}</span>
+        {driving.waiting ? <span className="shrink-0 text-warning">{W.waits}</span> : driving.working && <RowMark mark="working" label={driving.title} />}
+        {stop && (
+          <TooltipIconButton tooltip={W.stop} size="icon-round" onClick={onStop}>
+            <Stop />
+          </TooltipIconButton>
+        )}
+        {hand && (
+          <TooltipIconButton tooltip={driving.waiting ? W.continue : W.takeOver} size="icon-round" variant="default" onClick={hand}>
+            {driving.waiting ? <Play /> : <HandRaised />}
+          </TooltipIconButton>
+        )}
+      </span>
+    );
   return (
     <span data-slot="device-driver" className="flex max-w-full shrink-0 flex-wrap items-center justify-center gap-x-1.5 gap-y-0.5 rounded-menu border border-border bg-menu py-0.5 ps-2 pe-0.5 text-xs shadow-overlay">
-      <span className="flex min-w-0 items-center gap-1.5">
+      <span className="flex min-w-0 items-center gap-1.5 pe-1">
         <span className={cx("size-2.5 shrink-0 rounded-full", driving.hue === undefined ? "bg-fill-active" : TAGS[driving.hue])} />
         <span className="min-w-12 truncate font-medium">{driving.title}</span>
-        {!small && driving.project && <span className="max-w-32 min-w-0 truncate text-muted-foreground">{driving.project}</span>}
+        {driving.project && <span className="max-w-32 min-w-0 truncate text-muted-foreground">{driving.project}</span>}
         {driving.waiting ? <span className="shrink-0 text-warning">{W.waitsForYou}</span> : driving.working && <RowMark mark="working" label={driving.title} />}
       </span>
-      {!small && (
-        <span className="flex shrink-0 items-center gap-1">
-          {!driving.here && (
-            <Button size="xs" variant="ghost" onClick={() => openChat(driving.session)}>
-              {W.openChat}
-            </Button>
-          )}
-          {!driving.waiting && driving.working && onStop && (
-            <Button size="xs" variant="ghost" onClick={onStop}>
-              {W.stop}
-            </Button>
-          )}
-          {driving.waiting ? <Button size="xs" onClick={onContinue}>{W.continue}</Button> : <Button size="xs" onClick={onTakeOver}>{W.takeOver}</Button>}
-        </span>
-      )}
+      <span className="flex shrink-0 items-center gap-1">
+        {!driving.here && (
+          <Button size="xs" variant="ghost" onClick={() => openChat(driving.session)}>
+            {W.openChat}
+          </Button>
+        )}
+        {stop && (
+          <Button size="xs" variant="ghost" onClick={onStop}>
+            {W.stop}
+          </Button>
+        )}
+        {hand && (
+          <Button size="xs" onClick={hand}>
+            {driving.waiting ? W.continue : W.takeOver}
+          </Button>
+        )}
+      </span>
     </span>
   );
 }

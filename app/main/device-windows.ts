@@ -13,7 +13,7 @@ type DeviceBounds = { device: string; x: number; y: number; w: number; h: number
 /** A device window's page: the device, and the project whose layout it is in (owner, 2026-12-06). */
 const pageOf = (origin: string, { device, project = "" }: { device: string; project?: string }) => `${origin}/?device=${encodeURIComponent(device)}&project=${encodeURIComponent(project)}`;
 /** What a device window takes from the main window's: the app's origin, title and theme, the page's wiring, links' way out. */
-type Kit = { origin: string; title: string; background: string; foreground: string; platform: string; wire: (window: BrowserWindow) => void; openLink: (url: string) => void };
+type Kit = { origin: string; title: string; background: string; foreground: string; platform: string; wire: (window: BrowserWindow) => void; openLink: (url: string) => void; openMain: (route: string) => void };
 const deviceWindows = new Map<string, BrowserWindow>();
 // The main page that keeps each in line with the layout: one gone (closed, or its renderer died) leaves none to close it.
 const keepers = new WeakMap<BrowserWindow, WebContents>();
@@ -111,7 +111,8 @@ export function serveDeviceWindows(kit: Kit): void {
     const window = BrowserWindow.fromWebContents(event.sender);
     const keeper = window && keepers.get(window);
     const main = keeper && !keeper.isDestroyed() ? BrowserWindow.fromWebContents(keeper) : null;
-    if (!main || !keeper) return;
+    // Its main window closed (Linux destroys it): a new one, opened on that chat.
+    if (!main || !keeper) return kit.openMain(`#thread/${encodeURIComponent(session)}`);
     if (main.isMinimized()) main.restore();
     main.show();
     main.focus();

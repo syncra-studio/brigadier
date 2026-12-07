@@ -489,8 +489,8 @@ export function DeviceView({ owner, id, place = "tab", active = true, onExpand }
         app: (id) => watch.current && ask({ op: "sim_launch", watch: watch.current, app: id }, (reply) => reply.ok || showToast(String(reply.error), { tone: "error" })),
         button: (name) => send({ button: { name } }),
         bodyButton: (each, phase) => send({ button: { name: each.name, ...(device.platform === "ios" && { page: each.page, usage: each.usage }), phase } }),
-        continue: () => send({ paused: false }),
-        takeOver: () => send({ paused: true }),
+        continue: watching ? () => send({ paused: false }) : undefined, // Only where this view watches the device.
+        takeOver: watching ? () => send({ paused: true }) : undefined,
         stop: () => driving && run(["stop", driving.session]).catch(failed),
         action,
       }}

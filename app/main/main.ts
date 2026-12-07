@@ -210,7 +210,7 @@ function serveUi(): void {
   });
 }
 
-function openWindow(): void {
+function openWindow(route = ""): void {
   // On macOS a first launch holds the window clear for the intro, which needs it transparent from birth.
   // Not behind: the intro's stage comes to the front above every window, so a test copy's intro shows unstaged.
   const hold = process.platform === "darwin" && !introSeen(dataDir) && !behind;
@@ -292,7 +292,7 @@ function openWindow(): void {
   // The Windows or Linux stand-in on a Mac has no traffic lights; the page draws its caption buttons.
   if (process.platform === "darwin" && platform !== "darwin") window.setWindowButtonVisibility(false);
   keepOnClose(window);
-  void window.loadURL(`${ORIGIN}/`);
+  void window.loadURL(`${ORIGIN}/${route}`);
 }
 
 
@@ -452,7 +452,7 @@ void app.whenReady().then(() => {
   serveNotices(panel);
   useLocationAddon(panel);
   serveTray();
-  serveDeviceWindows({ origin: ORIGIN, title: APP_NAME, background: themeBackground, foreground: themeForeground, platform, wire: (window) => connect(window, socketPath), openLink });
+  serveDeviceWindows({ origin: ORIGIN, title: APP_NAME, background: themeBackground, foreground: themeForeground, platform, wire: (window) => connect(window, socketPath), openLink, openMain: (route) => openWindow(route) });
   serveCaptures();
   serveUpdates();
   startDaemon();
