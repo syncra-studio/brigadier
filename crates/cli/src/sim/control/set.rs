@@ -195,15 +195,15 @@ fn droid(
                 _ => return Err(words),
             };
             grpc("battery", json!({"level": level, "charging": charging}))?;
-            let want = level.map(|l| format!("{l}%"));
+            let w = level.map(|l| format!("{l}%"));
             let is = |b: &str| {
                 let plugged = b.ends_with(", charging") || b.ends_with(", full");
-                want.as_ref().is_none_or(|w| b.starts_with(w))
-                    && charging.is_none_or(|c| c == plugged)
+                w.as_ref().is_none_or(|l| b.starts_with(l)) && charging.is_none_or(|c| c == plugged)
             };
             let now = settle(|| battery(s).ok(), |b| b.as_deref().is_some_and(is), 3);
-            let now = now.unwrap_or_default();
-            Ok(read(is(&now), &format!("the battery reads {now}")))
+            let ok = now.as_deref().is_some_and(is);
+            let now = now.map_or("didn't read back".into(), |b| format!("reads {b}"));
+            Ok(read(ok, &format!("the battery {now}")))
         }
         "signal" => {
             let n: u8 = first
