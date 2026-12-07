@@ -199,16 +199,18 @@ pub(super) fn apk_package(apk: &str) -> Result<String, String> {
     }
 }
 
-/// Whether `package` is on the device.
-pub(super) fn has(serial: &str, package: &str) -> bool {
-    shell(serial, &["pm", "path", package], 30).is_ok_and(|o| o.contains("package:"))
+/// Whether `package` is on the device; an error when the device didn't say, never a guess.
+pub(super) fn has(serial: &str, package: &str) -> Result<bool, String> {
+    let out = shell(serial, &["pm", "list", "packages", package], 30)?;
+    Ok(out.lines().any(|l| l.trim() == format!("package:{package}")))
 }
 
 /// Installs `apk`; its package, read from the APK before installing and found on the device after,
 /// and whether it wasn't there before.
 pub(super) fn install(serial: &str, apk: &str) -> Result<(String, bool), String> {
     let package = apk_package(apk)?;
-    let had = has(serial, &package);
+    // Ours to uninstall later only once the device said it wasn't there.
+    let had = has(serial, &package)?;
     let out = adb(&["-s", serial, "install", "-r", "-t", apk], 300)?;
     if !out.contains("Success") {
         let line = out.lines().rev().find(|l| !l.trim().is_empty());
@@ -217,7 +219,7 @@ pub(super) fn install(serial: &str, apk: &str) -> Result<(String, bool), String>
             line.unwrap_or("it failed").trim()
         ));
     }
-    match has(serial, &package) {
+    match has(serial, &package)? {
         true => Ok((package, !had)),
         false => Err(format!(
             "adb install said Success, but {package} isn't on the device."
