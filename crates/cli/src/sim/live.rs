@@ -372,6 +372,11 @@ pub fn input(conn: u64, req: &Value) -> Value {
     } else {
         return json!({"ok": false, "error": "no input"});
     }
+    // Any of the owner's input, phase or not: the helper marks the device before queueing it, so an
+    // agent's gesture running on the queue lifts at its next step.
+    if call["op"] != "keyframe" {
+        call["owner"] = true.into();
+    }
     match helper::post(call) {
         Ok(()) => json!({"ok": true}),
         Err(e) => json!({"ok": false, "error": e}),

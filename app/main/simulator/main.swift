@@ -223,7 +223,7 @@ Thread.detachNewThread {
       continue
     }
     // The owner's live input (live.rs), before it queues: an agent's gesture on the queue stops for it.
-    if ["press", "touches", "key"].contains(op) || (op == "button" && req["phase"] is String) {
+    if req["owner"] as? Bool == true {
       HID.Owner.mark(req["udid"] as? String ?? "")
     }
     let key = (op == "elements" ? "ax." : "") + (req["udid"] as? String ?? "")
