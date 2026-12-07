@@ -53,12 +53,9 @@ fn words(args: &[String]) -> Result<Words<'_>, String> {
     };
     let mut it = args.iter().map(String::as_str);
     while let Some(a) = it.next() {
-        // `set sms <from> "<text>"`: the text is the text, flag-shaped or not.
-        if w.verb == "set" && w.rest.len() == 2 && w.rest[0] == "sms" {
-            w.rest.push(a);
-            continue;
-        }
         match a {
+            // `set sms <from> "<text>"`: the text is the text, flag-shaped or not.
+            v if w.verb == "set" && w.rest.len() == 2 && w.rest[0] == "sms" => w.rest.push(v),
             "--json" => w.json = true,
             "--interactive" => w.flag.push(("--interactive", "")),
             // After `--`, all is the app's own arguments.
