@@ -77,7 +77,7 @@ pub fn start(id: &str, emu: &Arc<Emu>, side: u32, req: &Value) -> Result<bool, S
             .remove(&watch_id)
             .is_some()
         {
-            line(&json!({"ev": "ended", "watch": watch_id, "error": error}));
+            line(&json!({"ev": "ended", "watch": watch_id, "error": error, "native": true}));
         }
     });
     watches

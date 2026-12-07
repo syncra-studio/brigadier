@@ -260,7 +260,7 @@ export function DeviceFrame({
                   alt=""
                   draggable={false}
                   src={real.back.url}
-                  className={cx("device-at device-size pointer-events-none absolute max-w-none", !backNow && "invisible")}
+                  className={cx("device-at device-size device-skin pointer-events-none absolute max-w-none", !backNow && "invisible")}
                   {...at(px(real.back.x), px(real.back.y), px(backNow?.w ?? 0), px(backNow?.h ?? 0))}
                   onLoad={(event) => {
                     const image = event.currentTarget;

@@ -136,7 +136,8 @@ export function DeviceTab({
   const live = state.kind === "live" || state.kind === "paused";
   // A PiP's place over the chat: which side its buttons go, and whether it's a bubble (places.tsx).
   const floating = useContext(PipWidth);
-  const notice = live ? null : <Notice state={state} action={on.action} />;
+  // Reconnecting keeps its last frame on the screen (live.tsx).
+  const notice = live || state.kind === "reconnecting" ? null : <Notice state={state} action={on.action} />;
   const ios = device.platform === "ios";
   // Pixel accurate: a device pixel to each of the display's, whichever display it's on now.
   const density = useDensity();
@@ -379,17 +380,17 @@ const SpinnerIcon = ({ className }: { className?: string }) => <Spinner classNam
 
 /** What the screen shows while there's no screen yet: what's happening, or what's wrong and the one thing to do. */
 function Notice({ state, action }: { state: DeviceState; action?: () => void }) {
-  if (state.kind === "live" || state.kind === "paused") return null;
+  if (state.kind === "live" || state.kind === "paused" || state.kind === "reconnecting") return null;
   if (state.kind === "booting") return <EmptyState variant="centered" icon={SpinnerIcon} title={W.booting(state.seconds, state.step)} />;
   if (state.kind === "starting") return <EmptyState variant="centered" icon={SpinnerIcon} title={W.starting} detail={W.startingLine} />;
   if (state.kind === "downloading") return <ProgressLine title={W.downloading} done={state.done} total={state.size} meta={percent(state.done, state.size)} />;
-  if (state.kind === "bootTimedOut" || state.kind === "helperFailed" || state.kind === "downloadFailed") {
+  if (state.kind === "bootTimedOut" || state.kind === "helperFailed" || state.kind === "inputFailed" || state.kind === "downloadFailed") {
     return (
       <div className="flex flex-col items-center gap-3 text-center">
         <p className="text-sm font-medium">{W[state.kind]}</p>
         <ErrorLine error={state.reason} wrap />
         <Button variant="soft" size="sm" onClick={action}>
-          {state.kind === "downloadFailed" ? W.tryAgain : W.retry}
+          {state.kind === "downloadFailed" ? W.tryAgain : state.kind === "inputFailed" ? W.reconnect : W.retry}
         </Button>
       </div>
     );

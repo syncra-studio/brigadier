@@ -49,6 +49,7 @@ final class Frames {
   var handed: [String: IOSurfaceID] = [:]
   /// The size and turn the app's views last heard, so they hear each change once.
   var told: [Int]?
+  private var lastSurface = DispatchTime.now()
 
   init(id: String, device: NSObject, side: Int, encode: Bool) throws {
     self.id = id
@@ -74,10 +75,37 @@ final class Frames {
     }
     idle.schedule(deadline: .now(), repeating: .milliseconds(200))
     idle.setEventHandler { [weak self] in
-      self?.current = nil
-      self?.capture()
+      guard let self else { return }
+      guard device.value(forKey: "stateString") as? String == "Booted" else {
+        self.end(["ev": "deviceDown"])
+        return
+      }
+      guard self.encode || !self.sinks.isEmpty else {
+        self.lastSurface = .now()
+        return
+      }
+      self.current = nil
+      self.capture()
+      if self.current != nil {
+        self.lastSurface = .now()
+      } else if DispatchTime.now() > self.lastSurface + .seconds(5) {
+        self.end(["ev": "ended", "error": "The simulator stopped sharing its screen."])
+      }
     }
     idle.resume()
+  }
+
+  private func end(_ event: [String: Any]) {
+    Frames.lock.lock()
+    let owned = Frames.all[id] === self
+    if owned { Frames.all[id] = nil }
+    Frames.lock.unlock()
+    guard owned else { return }
+    idle.cancel()
+    var event = event
+    event["watch"] = id
+    emit(event)
+    DispatchQueue.global().async { self.stop() }
   }
 
   /// The display's framebuffer descriptors.

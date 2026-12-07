@@ -1295,6 +1295,11 @@
   left: attr(data-left px, 0px);
   top: attr(data-top px, 0px);
 }
+/* An Android model's device art in its own finish (Pixel 10's is blue), shown graphite like the drawn bodies' rim, so
+   no phone's colour competes with the driving project's (owner, 7 Dec). Its side buttons are still read from the art. */
+@utility device-skin {
+  filter: grayscale(1) brightness(0.7);
+}
 @utility device-size {
   width: attr(data-width px, 0px);
   height: attr(data-height px, 0px);

@@ -8,7 +8,7 @@ import { ask, simHandlers, useDaemon } from "../daemon";
 import { Phone } from "../icons";
 import { run } from "../onboarding/api";
 import { DEVICE_WORDS as W, type Control, type DeviceState, type LogLine, type Platform, type SimInput, type SimPush } from "../../../shared/device";
-import { edgeOf, h264Frames, handed, placed, sizeOf, take, unturn, usePainter, type Picture } from "./picture";
+import { edgeOf, h264Frames, placed, sizeOf, take, unturn, usePainter, type Picture } from "./picture";
 import { fallBack, nativeService, sized, streamed, useNativeScreen, whenReady } from "./native";
 import type { Shape } from "./frame";
 import { captured } from "./capture";
@@ -19,27 +19,12 @@ import { useZoom } from "./zoom";
 import { inPlace, making, standIn, useAddDevice, useBootFrom } from "./add";
 import { askClose } from "./close";
 import { DriverCursor, useDriving } from "./driver";
+import { Reconnecting, useFrameHandoff, useReconnect, useShown } from "./reconnect";
 import { around, closeTab, setHolder, swap, toMain, toPanel, toPip, toWindow, useDeviceList, useHeld, useHolder, useShownTimes, useViews, type Where } from "./views";
 
-/*
- * The Device tab, live (simulator.md "The tab"): the helper's frames over the daemon socket, H.264 through WebCodecs or
- * whole PNGs, drawn on a canvas; the owner's touches as 0–1 of the screen and keys while the canvas has focus. Rust
- * decides the take-over (sim/live.rs): the owner's first touch pauses the agent holding the device.
- */
-
+// The daemon owns takeover and input routing. The page displays native screens or decoded frames.
 const MODIFIERS = new Set(["Shift", "Control", "Alt", "Meta", "CapsLock", "Fn", "Dead", "Process", "Unidentified"]);
 const LOG_CAP = 500;
-
-/** Whether the page is shown: a minimized window or hidden tab stops its streams (simulator.md "Load"). */
-function useShown() {
-  const [shown, setShown] = useState(!document.hidden);
-  useEffect(() => {
-    const heard = () => setShown(!document.hidden);
-    document.addEventListener("visibilitychange", heard);
-    return () => document.removeEventListener("visibilitychange", heard);
-  }, []);
-  return shown;
-}
 
 /** Devices picked or added shut down in the panel, to boot once their card shows. */
 export const bootOnShow = new Set<string>();
@@ -69,6 +54,7 @@ export function DeviceView({ owner, id, place = "tab", active = true, onExpand }
   const [bootError, setBootError] = useState<{ id: string; reason: string; timedOut: boolean }>();
   const [now, setNow] = useState(0);
   const [attempt, setAttempt] = useState(0);
+  const { again, lost } = useReconnect(setState, setAttempt);
   const [shape, setShape] = useState<Shape>();
   // Whether this watch has said who drives it: a frame taken over from another view (below) doesn't.
   const [told, setTold] = useState(false);
@@ -101,7 +87,6 @@ export function DeviceView({ owner, id, place = "tab", active = true, onExpand }
   const held = mine && device?.holder && device.holder !== owner ? device.holder : null;
   // A device in its own window rests elsewhere, with Show here (D57).
   const elsewhere = place !== "window" && Boolean(device && views.windows.some((each) => each.device === device.id));
-  // Read again when it comes back from its window, or an agent shows it again: it may have booted or shut down meanwhile.
   const reshown = useShownTimes(device?.id);
   useEffect(() => {
     if (daemon && !elsewhere) list();
@@ -125,10 +110,12 @@ export function DeviceView({ owner, id, place = "tab", active = true, onExpand }
   const switchToStream = useCallback((reason: string) => {
     if (!device?.id) return;
     fallBack(device.id, reason);
+    again.current = null;
     setAttempt((n) => n + 1);
-  }, [device?.id]);
+  }, [device?.id, again]);
   useNativeScreen(native && size ? device?.id : undefined, canvas, shown, wanted, `${size?.w}x${size?.h} ${turns}`, switchToStream);
-  const watching = Boolean(daemon && active && shownPage && device?.booted && !booting && !bootFailed && !held && !elsewhere);
+  const reconnecting = state.kind === "reconnecting";
+  const watching = Boolean(daemon && active && shownPage && (reconnecting || (device?.booted && !booting)) && !bootFailed && !held && !elsewhere);
   const point = useDevicePoint(owner, project, device?.id, watching && Boolean(shown.current.picture) && (place === "tab" || place === "panel") && (state.kind === "live" || state.kind === "paused"), canvas, shown);
   // Who drives it now (D75): a watch hears it live, under `live:`, "" for nobody, once it has said; any view's last device list says it too.
   const agent = watching && told && (state.kind === "live" || state.kind === "paused") ? (state.driver ?? "") : null;
@@ -159,49 +146,33 @@ export function DeviceView({ owner, id, place = "tab", active = true, onExpand }
   }, [held, active, place, unwatched, daemon, booting, list]);
   const title = (id: string) => rows?.find((row) => row.id === id)?.title || W.agent;
 
-  // Remounted in one commit (its panel drawn again), a view renders before the old one hands its frame over below: it takes it here.
-  useEffect(() => {
-    const late = shown.current.picture ? undefined : take(id);
-    if (!late) return;
-    [shown.current.rot, shown.current.turn] = [late.rot, late.turn];
-    const { w, h } = sizeOf(late.picture);
-    setSize({ w, h }), setTurns(late.rot % 4);
-    setState((was) => (was.kind === "starting" ? { kind: "live" } : was)), put(late.picture);
-  }, []);
-  // Gone from this place: its last frame goes to its next view (above). Before the reset below, which then finds none.
-  useEffect(
-    () => () => {
-      const { picture, rot, turn } = shown.current;
-      if (!picture || id === undefined) return;
-      handed.get(id)?.picture.close();
-      handed.set(id, { picture, rot, turn, at: performance.now() });
-      shown.current = { rot: 0, turn: 0 };
-    },
-    [id],
-  );
-
-  // Another device, the daemon gone, or a boot or shut down: no picture and not shown as live. A view only hidden
-  // keeps both, so it resumes on its last frame instead of Starting up (D74).
-  useEffect(
-    () => () => {
-      setState({ kind: "starting" });
-      shown.current.picture?.close();
-      shown.current = { rot: 0, turn: 0 };
-    },
-    [daemon, device?.id, device?.booted],
-  );
+  useFrameHandoff(id, daemon, device?.id, device?.booted, reconnecting, shown, again, setState, (frame) => {
+    setSize(sizeOf(frame.picture));
+    setTurns(frame.rot % 4);
+    put(frame.picture);
+  });
 
   useEffect(() => {
     if (!watching || !device) return;
-    // With a frame, it again as the view comes to the front (a hidden view's video may never have taken it); else Starting up.
-    void (shown.current.picture ? replay() : setState({ kind: "starting" })), setTold(false);
+    if (shown.current.picture) replay();
+    else if (!again.current) setState({ kind: "starting" });
+    setTold(false);
     setLogs([]);
     setApps({ list: [] });
     let app: string | null = null;
     let mine: string | null = null;
     let gone = false;
     let pngs = 0;
-    const show = (picture: Picture, [rot, turn]: [number, number]) => {
+    let firstFrame: number | undefined;
+    let driverState: DeviceState = { kind: "live" };
+    const painted = () => {
+      clearTimeout(firstFrame);
+      if (again.current === "video") again.current = null;
+      setState((was) => was.kind === "starting" || was.kind === "reconnecting" ? driverState : was);
+    };
+    const show = (picture: Picture, [rot, turn]: [number, number], pixels = true) => {
+      if (gone) return picture.close();
+      if (pixels) painted();
       const { w: pw, h: ph } = sizeOf(picture);
       setSize((was) => (was?.w === pw && was.h === ph ? was : { w: pw, h: ph }));
       setTurns(rot % 4);
@@ -210,9 +181,9 @@ export function DeviceView({ owner, id, place = "tab", active = true, onExpand }
     };
     const h264 = h264Frames(show, () => Boolean(mine && (ask({ op: "sim_input", watch: mine, keyframe: true }), true)), () => [shown.current.rot, shown.current.turn]);
     const keyframe = () => h264.keyframe();
-    let nativeWatch = false, surfaceReady = false, shapeReady = false, late = 0;
+    let surfaceReady = false, shapeReady = false;
     let stopWaiting = () => {};
-    const ready = () => { if (surfaceReady && shapeReady) clearTimeout(late); };
+    const ready = () => { if (surfaceReady && shapeReady) painted(); };
     const handler = (frame: Record<string, any>) => {
       if (frame.sim !== mine) return;
       const push = frame as SimPush;
@@ -220,9 +191,9 @@ export function DeviceView({ owner, id, place = "tab", active = true, onExpand }
       if (push.ev === "native") return switchToStream(push.error);
       if (push.ev === "frame") {
         if (push.codec === "native") {
+          show(sized(push.w, push.h), [push.rot ?? push.turn ?? 0, push.turn ?? 0], false);
           shapeReady = true;
-          ready();
-          return show(sized(push.w, push.h), [push.rot ?? push.turn ?? 0, push.turn ?? 0]);
+          return ready();
         }
         if (push.codec === "h264") return h264.frame(push);
         // The newest PNG only: one still decoding when a newer lands is dropped.
@@ -231,7 +202,14 @@ export function DeviceView({ owner, id, place = "tab", active = true, onExpand }
         void createImageBitmap(new Blob([Uint8Array.fromBase64(push.data)], { type: "image/png" })).then((bitmap) => (n === pngs && mine ? show(bitmap, at) : bitmap.close()));
       } else if (push.ev === "state") {
         // Live with no driver, from the watch itself: nobody holds it, whatever the last list said.
-        setState(push.state), setTold(true), push.state.kind === "live" && !push.state.driver && setHolder(device.id, null);
+        if (push.state.kind === "reconnecting") {
+          setState(push.state);
+        } else {
+          driverState = push.state;
+          setState((was) => was.kind === "reconnecting" ? was : push.state);
+        }
+        setTold(true);
+        if (push.state.kind === "live" && !push.state.driver) setHolder(device.id, null);
       } else if (push.ev === "logs") setLogs((was) => [...was, ...push.lines].slice(-LOG_CAP));
       else if (push.ev === "apps") {
         // Another app's logs start afresh.
@@ -239,31 +217,40 @@ export function DeviceView({ owner, id, place = "tab", active = true, onExpand }
         app = push.app;
         setApps({ list: push.apps, app: push.app ?? undefined });
       } else if (push.ev === "tap") (ring(push.x, push.y), setTap({ x: push.x, y: push.y }));
-      else if (push.ev === "ended") {
-        if (nativeWatch) switchToStream(push.error);
-        else setState({ kind: "helperFailed", reason: push.error });
+      else if (push.ev === "input" && watch.current === mine) {
+        if (push.ok && again.current === "input") again.current = null;
+        if (!push.ok && watch.current) (watch.current = null, lost("input", push.error));
+      } else if (push.ev === "ended") {
+        clearTimeout(firstFrame);
+        watch.current = null;
+        if (push.native) switchToStream(push.error);
+        else lost("video", push.error, push.retry !== false);
+        if (push.retry !== undefined) list();
       }
     };
     simHandlers.add(handler);
     const asked = sideNow.current;
-    const start = (native?: string) => ask({ op: "sim_watch", project, device: device.id, side: asked, ...(native && { native }) }, (reply) => {
+    const start = (native?: string) => ask({ op: "sim_watch", project, device: device.id, side: asked, again: Boolean(again.current), ...(native && { native }) }, (reply) => {
       // An answer that lands after the view went stops its stream.
       if (gone) return reply.ok && ask({ op: "sim_watch", watch: reply.watch, stop: true });
-      if (!reply.ok) return native ? switchToStream(String(reply.error)) : setState({ kind: "helperFailed", reason: String(reply.error) });
-      mine = watch.current = reply.watch;
-      setNative((nativeWatch = Boolean(native && reply.native)));
-      if (nativeWatch) {
-        late = window.setTimeout(() => switchToStream("The app got no screen in 5 s."), 5000);
-        stopWaiting = whenReady(device.id, () => { surfaceReady = true; ready(); });
+      if (!reply.ok) {
+        if (reply.error === "The device isn't booted.") list();
+        return lost("video", String(reply.error));
       }
-      // Resized while it started.
+      mine = watch.current = reply.watch;
       if (sideNow.current !== asked && sideNow.current) ask({ op: "sim_input", watch: mine, side: sideNow.current });
+      const nativeWatch = Boolean(native && reply.native);
+      setNative(nativeWatch);
+      firstFrame = nativeWatch
+        ? window.setTimeout(() => switchToStream("The app got no screen in 5 s."), 5000)
+        : window.setTimeout(() => (ask({ op: "sim_watch", watch: mine, stop: true }), lost("video", W.startingLine)), 10000);
+      if (nativeWatch) stopWaiting = whenReady(device.id, () => { surfaceReady = true; ready(); });
       keyframe();
     });
     void nativeService().then((service) => gone || start(service && !streamed.has(device.id) ? service : undefined));
     return () => {
       gone = true;
-      clearTimeout(late);
+      clearTimeout(firstFrame);
       stopWaiting();
       setNative(false);
       simHandlers.delete(handler);
@@ -281,7 +268,15 @@ export function DeviceView({ owner, id, place = "tab", active = true, onExpand }
     return () => clearInterval(tick);
   }, [booting]);
 
-  const send = (input: SimInput) => watch.current && ask({ op: "sim_input", watch: watch.current, ...input });
+  const send = (input: SimInput) => {
+    const id = watch.current;
+    if (!id || (reconnecting && !("side" in input))) return;
+    return ask({ op: "sim_input", watch: id, ...input, confirm: again.current === "input" }, (reply) => {
+      if (reply.ok || watch.current !== id || "side" in input || "keyframe" in input || "paused" in input) return;
+      watch.current = null;
+      lost("input", String(reply.error));
+    });
+  };
   useEffect(() => void (side && send({ side })), [side]);
 
   /** An agent's tap: the browser's press ring, at its point on the screen (overlay.ts pressAt). */
@@ -356,6 +351,8 @@ export function DeviceView({ owner, id, place = "tab", active = true, onExpand }
     ? { kind: "elsewhere", name: device.name }
     : held
     ? { kind: "inUse", session: title(held) }
+    : reconnecting
+    ? state
     : booting
       ? { kind: "booting", seconds: Math.max(0, Math.floor((now - bootFrom) / 1000)), step: standIn(device.id) ? "creating" : device.booting?.setup ? "setup" : undefined }
       : bootFailed
@@ -376,7 +373,7 @@ export function DeviceView({ owner, id, place = "tab", active = true, onExpand }
       ? () => boot()
       : shownState.kind === "inUse"
         ? () => void (window.location.hash = `#thread/${encodeURIComponent(held ?? "")}`)
-        : () => (list(), setState({ kind: "starting" }), setAttempt((n) => n + 1));
+        : () => (list(), (again.current = null), setState({ kind: "starting" }), setAttempt((n) => n + 1));
 
   // `after` comes once the answer's in, refused or not.
   const control = (each: Control, then?: (reply: Record<string, any>) => void, after?: () => void) =>
@@ -439,6 +436,7 @@ export function DeviceView({ owner, id, place = "tab", active = true, onExpand }
             onKeyDown={point.pointing ? undefined : key}
           />
           {point.overlay}
+          <Reconnecting shown={state.kind === "reconnecting"} />
           {two.rings}
           <DriverCursor driving={driving} at={tap} small={place === "pip"} />
         </div>

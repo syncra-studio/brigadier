@@ -1,6 +1,6 @@
 use super::takeover::{pause, set_paused};
 use super::{
-    LAST, NATIVE, SIZING, WATCHES, helper, holder, lock, push, reshared, resized, shared, side,
+    LAST, NATIVE, SIZING, WATCHES, helper, holder, lag, lock, push, reshared, resized, shared, side,
 };
 use serde_json::{Value, json};
 
@@ -109,8 +109,12 @@ pub fn input(conn: u64, req: &Value) -> Value {
             .get(&stream)
             .cloned();
         if let Some(frame) = last {
-            if let Some(w) = lock(&WATCHES).get_or_insert_default().get(id) {
-                push(w, id, frame);
+            if let Some(w) = lock(&WATCHES).get_or_insert_default().get_mut(id) {
+                if native {
+                    push(w, id, frame);
+                } else {
+                    lag::push(w, id, frame);
+                }
             }
             return json!({"ok": true});
         }
@@ -123,6 +127,8 @@ pub fn input(conn: u64, req: &Value) -> Value {
     // agent's gesture running on the queue lifts at its next step.
     if call["op"] != "keyframe" {
         call["owner"] = true.into();
+        call["view"] = id.into();
+        call["confirm"] = (req["confirm"] == true).into();
     }
     match helper::post(call) {
         Ok(()) => json!({"ok": true}),

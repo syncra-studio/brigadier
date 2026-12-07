@@ -1,6 +1,7 @@
 // Brigadier Simulator: the daemon's iOS Simulator helper. One JSON request per line on stdin, one
 // answer per line on stdout, matched by `id`. It only reaches devices; refs, diffs, settling and
 // approval are the daemon's.
+import AppKit
 import Foundation
 import IOSurface
 
@@ -222,6 +223,42 @@ func picture(_ device: NSObject) throws -> String {
   return String(format: "%016llx", hash)
 }
 
+/// Each device's owner's move still waiting on its queue: a newer one takes its place instead of
+/// queueing behind it, so a drag never lags; a press, a lift or anything else queues after it
+/// (Expo Device Hub's input queue).
+final class Move { var req: [String: Any]; init(_ req: [String: Any]) { self.req = req } }
+var moves: [String: Move] = [:]
+let movesLock = NSLock()
+
+func run(_ req: [String: Any], _ id: Any) {
+  var result: [String: Any]
+  do {
+    result = try handle(req)
+    result["ok"] = true
+  } catch let f as Failure {
+    result = ["ok": false, "error": f.words]
+  } catch {
+    result = ["ok": false, "error": "\(error)"]
+  }
+  if !(id is NSNull) { return answer(id, result) }
+  if let view = req["view"] as? String, result["ok"] as? Bool == false || req["confirm"] as? Bool == true {
+    result["ev"] = "input"
+    result["view"] = view
+    emit(result)
+  } else if let error = result["error"] {
+    FileHandle.standardError.write(Data("\(req["op"] ?? ""): \(error)\n".utf8))
+  }
+}
+
+let hostQuit = NSWorkspace.shared.notificationCenter.addObserver(
+  forName: NSWorkspace.didTerminateApplicationNotification, object: nil, queue: .main
+) { notice in
+  guard let app = notice.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
+    let id = app.bundleIdentifier, ["com.apple.iphonesimulator", "com.apple.dt.Devices"].contains(id)
+  else { return }
+  emit(["ev": "hostQuit"])
+}
+
 Thread.detachNewThread {
   while let line = readLine() {
     guard let data = line.data(using: .utf8),
@@ -238,20 +275,29 @@ Thread.detachNewThread {
     }
     // An agent's gesture takes the owner's count as it arrives, not as it starts after the queue ahead of it.
     if op == "fingers" { req["since"] = HID.Owner.count(req["udid"] as? String ?? "") }
-    let key = (op == "elements" ? "ax." : "") + (req["udid"] as? String ?? "")
-    (op == "quiet" ? DispatchQueue.global(qos: .userInteractive) : queue(key)).async {
-      do {
-        var body = try handle(req)
-        body["ok"] = true
-        // A posted call (null id) is never answered.
-        if !(id is NSNull) { answer(id, body) }
-      } catch let f as Failure {
-        if id is NSNull { return FileHandle.standardError.write(Data("\(req["op"] ?? ""): \(f.words)\n".utf8)) }
-        answer(id, ["ok": false, "error": f.words])
-      } catch {
-        answer(id, ["ok": false, "error": "\(error)"])
-      }
+    let udid = req["udid"] as? String ?? ""
+    let move = op == "press" && req["phase"] as? String == "move" && id is NSNull && req["confirm"] as? Bool != true
+    movesLock.lock()
+    if move, let waiting = moves[udid] {
+      waiting.req = req
+      movesLock.unlock()
+      continue
     }
+    let m = move ? Move(req) : nil
+    moves[udid] = m
+    movesLock.unlock()
+    if let m {
+      queue(udid).async {
+        movesLock.lock()
+        if moves[udid] === m { moves[udid] = nil }
+        let req = m.req
+        movesLock.unlock()
+        run(req, id)
+      }
+      continue
+    }
+    let key = (op == "elements" ? "ax." : "") + udid
+    (op == "quiet" ? DispatchQueue.global(qos: .userInteractive) : queue(key)).async { run(req, id) }
   }
   // The daemon closed the pipe: it's gone, and so is this.
   exit(0)
