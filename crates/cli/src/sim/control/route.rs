@@ -22,12 +22,21 @@ pub(in crate::sim) fn stop(udid: &str) -> bool {
     lock(&RUNS).get_or_insert_default().remove(udid).is_some()
 }
 
+/// "lat,lon" as a place on Earth, checked before any replay stops for it.
+pub(in crate::sim) fn place(text: &str) -> Option<(f64, f64)> {
+    let (lat, lon) = text.split_once(',')?;
+    let (lat, lon) = (
+        lat.trim().parse::<f64>().ok()?,
+        lon.trim().parse::<f64>().ok()?,
+    );
+    ((-90.0..=90.0).contains(&lat) && (-180.0..=180.0).contains(&lon)).then_some((lat, lon))
+}
+
 /// Starts replaying `points` (lat, lon) into the emulator; the first is sent before it answers.
 pub(super) fn start(udid: &str, serial: &str, points: Vec<(f64, f64)>) -> Result<(), String> {
     if points.is_empty() {
         return Err("Not sent: the file has no points.".into());
     }
-    stop(udid);
     let token = droid::token(serial).ok_or("Not sent: the emulator's gRPC port isn't open yet.")?;
     let serial = serial.to_string();
     let same = {
@@ -41,7 +50,8 @@ pub(super) fn start(udid: &str, serial: &str, points: Vec<(f64, f64)>) -> Result
 
 /// Replays `points` through `send`, one a second, each fix as the file has it; the first is sent
 /// before it answers. It ends at the last, a stop or newer replay, `alive` turning false, or a
-/// send failing.
+/// send failing. It takes the place of the one running, and is registered and sends its first fix
+/// under RUNS, so a stop meanwhile waits for both and then ends it.
 pub(super) fn replay(
     udid: &str,
     points: Vec<(f64, f64)>,
@@ -51,10 +61,16 @@ pub(super) fn replay(
     let Some(&(lat, lon)) = points.first() else {
         return Err("Not sent: the file has no points.".into());
     };
-    stop(udid);
-    send(lat, lon)?;
     let me = NEXT.fetch_add(1, Ordering::Relaxed);
-    lock(&RUNS).get_or_insert_default().insert(udid.into(), me);
+    {
+        let mut runs = lock(&RUNS);
+        let runs = runs.get_or_insert_default();
+        runs.insert(udid.into(), me);
+        if let Err(e) = send(lat, lon) {
+            runs.remove(udid);
+            return Err(e);
+        }
+    }
     let udid = udid.to_string();
     thread::spawn(move || {
         for (lat, lon) in points.into_iter().skip(1) {
@@ -75,17 +91,25 @@ pub(super) fn replay(
 
 /// A GPX file's track, route or way points (the first of these it has), or a KML file's coordinates
 /// and gx:Track's coords, in order; elements by their local name, whatever their prefix. A file
-/// that isn't well-formed XML is refused whole, not replayed up to its fault.
+/// that isn't well-formed XML with one root, or has a point that isn't a place, is refused whole,
+/// never replayed up to its fault or with the point left out.
 pub(super) fn points(text: &str, file: &str) -> Result<Vec<(f64, f64)>, String> {
     let mut r = Reader::from_str(text);
     let mut gpx: [Vec<(f64, f64)>; 3] = Default::default();
     let mut kml = vec![];
     // In <coordinates> ("lon,lat[,alt] …") or <gx:coord> ("lon lat alt").
     let mut inside: Option<bool> = None;
-    // Elements open now: a file that ends inside one was cut short.
-    let mut open = 0usize;
+    // Elements open now: a file that ends inside one was cut short. And the roots seen.
+    let (mut open, mut roots) = (0usize, 0usize);
+    let bad = |what: &str| format!("Not sent: {file} has a point that isn't a place: {what}.");
     loop {
         let event = r.read_event();
+        if let Ok(Event::Start(_) | Event::Empty(_)) = &event {
+            roots += usize::from(open == 0);
+            if roots > 1 {
+                return Err(format!("Not sent: {file} has more than one root element."));
+            }
+        }
         match &event {
             Ok(Event::Start(_)) => open += 1,
             Ok(Event::End(_)) => open = open.saturating_sub(1),
@@ -101,11 +125,14 @@ pub(super) fn points(text: &str, file: &str) -> Result<Vec<(f64, f64)>, String> 
                     let get = |k: &str| {
                         (e.attributes().flatten())
                             .find(|a| a.key.local_name().as_ref() == k)
-                            .and_then(|a| a.value.trim().parse().ok())
+                            .map(|a| a.value.trim().to_string())
+                            .unwrap_or_default()
                     };
-                    if let (Some(lat), Some(lon)) = (get("lat"), get("lon")) {
-                        gpx[i].push((lat, lon));
-                    }
+                    let (lat, lon) = (get("lat"), get("lon"));
+                    let p = place(&format!("{lat},{lon}")).ok_or_else(|| {
+                        bad(&format!("<{} lat=\"{lat}\" lon=\"{lon}\">", name.as_ref()))
+                    })?;
+                    gpx[i].push(p);
                 }
                 inside = match name.as_ref() {
                     "coordinates" => Some(true),
@@ -115,20 +142,22 @@ pub(super) fn points(text: &str, file: &str) -> Result<Vec<(f64, f64)>, String> 
             }
             Ok(Event::Text(t)) if inside.is_some() => {
                 let body: &str = &t;
-                let all: Vec<Vec<f64>> = match inside == Some(true) {
-                    true => (body.split_whitespace())
-                        .map(|p| p.split(',').filter_map(|v| v.parse().ok()).collect())
+                // Each tuple whole: lon and lat, and an altitude or not, every field a number.
+                let tuples: Vec<Vec<&str>> = match inside == Some(true) {
+                    true => body
+                        .split_whitespace()
+                        .map(|p| p.split(',').collect())
                         .collect(),
-                    false => vec![
-                        body.split_whitespace()
-                            .filter_map(|v| v.parse().ok())
-                            .collect(),
-                    ],
+                    false => vec![body.split_whitespace().collect()],
                 };
-                kml.extend(all.iter().filter_map(|n| match n[..] {
-                    [lon, lat, ..] => Some((lat, lon)),
-                    _ => None,
-                }));
+                for n in tuples.iter().filter(|n| !n.is_empty()) {
+                    let alt = n.get(2).is_none_or(|a| a.parse::<f64>().is_ok());
+                    let p = match n[..] {
+                        [lon, lat] | [lon, lat, _] if alt => place(&format!("{lat},{lon}")),
+                        _ => None,
+                    };
+                    kml.push(p.ok_or_else(|| bad(&n.join(",")))?);
+                }
             }
             Ok(Event::End(_)) => inside = None,
             Ok(Event::Eof) if open > 0 => {
@@ -145,7 +174,5 @@ pub(super) fn points(text: &str, file: &str) -> Result<Vec<(f64, f64)>, String> 
             _ => {}
         }
     }
-    let mut out = (gpx.into_iter().find(|g| !g.is_empty())).unwrap_or(kml);
-    out.retain(|(lat, lon)| (-90.0..=90.0).contains(lat) && (-180.0..=180.0).contains(lon));
-    Ok(out)
+    Ok((gpx.into_iter().find(|g| !g.is_empty())).unwrap_or(kml))
 }

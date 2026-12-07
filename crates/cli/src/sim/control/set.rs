@@ -106,9 +106,9 @@ fn droid(
             if first == "clear" {
                 return Err("Not sent: an emulator's GPS can't be cleared: set another place (a route stops with set route stop).".into());
             }
-            let (lat, lon) = first.split_once(',').ok_or(usage("<lat,lon>"))?;
+            let (lat, lon) = route::place(first).ok_or(usage("<lat,lon>"))?;
             route::stop(&d.udid);
-            android::location(s, lat.trim(), lon.trim())?;
+            android::location(s, &lat.to_string(), &lon.to_string())?;
             Ok(gps(&grpc, &format!("the location {first}")))
         }
         "route" => {

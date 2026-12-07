@@ -96,11 +96,11 @@ pub(super) fn verb(
         }
         "location" => {
             let at = arg(0, "lat,lon")?;
-            let Some((lat, lon)) = at.split_once(',') else {
-                return Err("Not sent: an emulator's location is set as lat,lon; it can't be cleared.".into());
+            let Some((lat, lon)) = super::control::place(at) else {
+                return Err("Not sent: an emulator's location is set as lat,lon (each a number on Earth); it can't be cleared.".into());
             };
             super::control::stop_route(&d.udid);
-            android::location(s, lat.trim(), lon.trim())?;
+            android::location(s, &lat.to_string(), &lon.to_string())?;
             Ok(format!("Sent: the location {at} to the emulator's GPS."))
         }
         "push" => Err("Not sent: Android emulators have no simulated push; send a real one through your push service.".into()),

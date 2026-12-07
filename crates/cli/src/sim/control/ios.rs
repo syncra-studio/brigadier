@@ -93,17 +93,14 @@ pub(super) fn set(
             ))
         }
         "location" => {
-            // A place or a clear ends a file's replay, as on Android.
-            route::stop(u);
+            // A place or a clear ends a file's replay, as on Android; a bad place leaves it running.
             if first == "clear" {
+                route::stop(u);
                 sim(&["location", u, "clear"])?;
                 return Ok("Sent: cleared the simulated location (and any route); simctl doesn't read the location back.".into());
             }
-            let (lat, lon) = first.split_once(',').ok_or(usage("<lat,lon>|clear"))?;
-            let n = |v: &str| v.trim().parse::<f64>().ok();
-            let (Some(lat), Some(lon)) = (n(lat), n(lon)) else {
-                return Err(usage("<lat,lon>|clear"));
-            };
+            let (lat, lon) = route::place(first).ok_or(usage("<lat,lon>|clear"))?;
+            route::stop(u);
             sim(&["location", u, "set", &format!("{lat},{lon}")])?;
             Ok(format!(
                 "Sent: the location is {lat},{lon} for apps that ask; simctl doesn't read it back."
