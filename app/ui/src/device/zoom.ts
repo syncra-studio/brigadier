@@ -6,8 +6,11 @@ import { pipFits, sizePip, useViews } from "./views";
 
 const STEPS = [0.25, 0.33, 0.5, 0.67, 0.75, 1, 1.25, 1.5, 2, 3];
 
-/** A PiP's width as drawn (places.tsx): while dragged, or narrowed beside the one across, it isn't its saved width. */
-export const PipWidth = createContext<number | undefined>(undefined);
+/**
+ * A PiP's width as drawn (places.tsx): while dragged, or narrowed beside the one across, it isn't its saved width;
+ * and narrowed, the most it may be drawn at.
+ */
+export const PipWidth = createContext<{ width: number; most?: number } | undefined>(undefined);
 
 /**
  * A view's zoom (tab.tsx): the screen's width at Point accurate, in device points, from its native pixels over their
@@ -22,9 +25,9 @@ export function useZoom(shape: Shape | undefined, turns: number, place: Place, d
   const physical = pixels && shape.scale ? (turns % 2 ? pixels.h : pixels.w) / shape.scale : undefined;
   // The whole body's size with its screen at Point or Pixel accurate.
   const accurate = (to: Zoom) => ((to === 1 || to === "pixel") && physical && shape ? bodyAt(shape, turns, physical * (to === "pixel" ? (shape.scale ?? 1) / devicePixelRatio : 1)) : undefined);
-  const fits = (to: 1 | "pixel") => pipFits(canvas.current, accurate(to));
   const drawn = useContext(PipWidth);
-  const width = drawn ?? views.pips.find((each) => each.device === device)?.width;
+  const fits = (to: 1 | "pixel") => pipFits(canvas.current, accurate(to)) && (accurate(to)?.w ?? 0) <= (drawn?.most ?? Infinity);
+  const width = drawn?.width ?? views.pips.find((each) => each.device === device)?.width;
   const shown = place !== "pip" || ((zoom === 1 || zoom === "pixel") && Math.round(accurate(zoom)?.w ?? 0) === Math.round(width ?? 0) && fits(zoom)) ? zoom : "fit";
   const zoomTo = (to: Zoom | "in" | "out") => {
     if (place === "pip") {

@@ -1,6 +1,6 @@
 import { DragDropProvider } from "@dnd-kit/react";
 import { isSortable, useSortable } from "@dnd-kit/react/sortable";
-import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 
 import { cx } from "../components/cx";
 import { CLOSE_UNPLACED } from "../shell/chat-tab";
@@ -267,31 +267,49 @@ export function Pips({ active = true, below = false }: { active?: boolean; below
     heard.observe(own);
     return () => heard.disconnect();
   }, []);
+  // Each one's phone height to its width, heard from it (FloatingDevice), so its height as drawn is known here.
+  const [ratios, setRatios] = useState<Record<string, number>>({});
+  const heardRatio = useCallback((device: string, ratio: number) => setRatios((now) => (now[device] === ratio ? now : { ...now, [device]: ratio })), []);
   // Each corner's stack, from the corner along the chat's height; one that would pass its far edge starts a column
   // beside, so every bar stays in reach and none sits over another. With no room for a column, clear of the corner
   // across (its columns, or its widest PiP before they're placed), it goes a bar's height further from the corner than
   // the one before, over its phone but clear of its bar: at a bottom corner it's drawn under the one before (`drawn`),
   // whose bar it would else cover. One left where dropped isn't in a stack. A right corner's that would reach the
   // left one's starts that bar's height further from its corner too (`stepped`), drawn over it at the top, under it at
-  // the bottom, so both bars stay clear.
+  // the bottom, so both bars stay clear; where that step would pass the chat's far edge, both corners' narrow to sit
+  // side by side instead (`wide`).
+  const wide = new Map(views.pips.map((each) => [each.device, each.width]));
+  const most = new Map<string, number>();
+  const tallOf = (pip: (typeof views.pips)[number]) => BAR + (wide.get(pip.device) ?? pip.width) * (ratios[pip.device] ?? 19 / 9);
   const stacked = new Map<string, { offset: number; aside: number }>();
   const stack = (corner: string) => views.pips.filter((each) => each.corner === corner && each.x === undefined);
   const reach = new Map<string, number>();
   const stepped = new Set<string>();
+  for (const side of ["t", "b"]) {
+    const [start, end] = [stack(`${side}l`), stack(`${side}r`)];
+    const widest = (pips: typeof start) => Math.max(0, ...pips.map((each) => each.width));
+    if (!room || !start.length || !end.length || widest(start) + GAP + widest(end) <= room.width - 2 * GAP) continue;
+    if (BAR + GAP + Math.max(...end.map(tallOf)) <= room.height - 2 * GAP) continue;
+    const half = (room.width - 3 * GAP) / 2;
+    for (const pip of [...start, ...end]) {
+      wide.set(pip.device, Math.min(pip.width, half));
+      most.set(pip.device, half);
+    }
+  }
   for (const corner of ["tl", "tr", "bl", "br"]) {
     const across = `${corner[0]}${corner[1] === "l" ? "r" : "l"}`;
-    const taken = reach.get(across) ?? Math.max(0, ...stack(across).map((each) => each.width));
-    if (corner[1] === "r" && room && taken && taken + GAP + Math.max(0, ...stack(corner).map((each) => each.width)) > room.width - 2 * GAP) stepped.add(corner);
+    const taken = reach.get(across) ?? Math.max(0, ...stack(across).map((each) => wide.get(each.device) ?? each.width));
+    if (corner[1] === "r" && room && taken && taken + GAP + Math.max(0, ...stack(corner).map((each) => wide.get(each.device) ?? each.width)) > room.width - 2 * GAP) stepped.add(corner);
     let [offset, aside, widest, last] = [stepped.has(corner) ? BAR + GAP : 0, 0, 0, 0];
     for (const pip of stack(corner)) {
-      const tall = BAR + (pip.width * 19) / 9;
+      const [width, tall] = [wide.get(pip.device) ?? pip.width, tallOf(pip)];
       if (widest && room && offset + tall > room.height - 2 * GAP) {
         const beside = aside + widest + GAP;
-        if (beside + pip.width <= room.width - 2 * GAP - (taken && taken + GAP)) [offset, aside, widest] = [0, beside, 0];
+        if (beside + width <= room.width - 2 * GAP - (taken && taken + GAP)) [offset, aside, widest] = [0, beside, 0];
         else offset = last + BAR + GAP;
       }
       stacked.set(pip.device, { offset, aside });
-      [last, offset, widest] = [offset, offset + tall + GAP, Math.max(widest, pip.width)];
+      [last, offset, widest] = [offset, offset + tall + GAP, Math.max(widest, width)];
     }
     reach.set(corner, widest && aside + widest);
   }
@@ -301,13 +319,13 @@ export function Pips({ active = true, below = false }: { active?: boolean; below
     // A size container, so a PiP's width can follow the chat's height.
     <div ref={area} className={cx("device-pips pointer-events-none absolute inset-x-0 bottom-0 z-20 overflow-hidden", below ? "top-17" : "top-0")}>
       {drawn.map((pip) => (
-        <FloatingDevice key={pip.device} active={active} device={pip.device} corner={pip.corner} width={pip.width} at={pip.x === undefined || pip.y === undefined ? undefined : { x: pip.x, y: pip.y }} {...(stacked.get(pip.device) ?? { offset: 0, aside: 0 })} area={area} room={room} />
+        <FloatingDevice key={pip.device} active={active} device={pip.device} corner={pip.corner} width={wide.get(pip.device) ?? pip.width} most={most.get(pip.device)} onRatio={heardRatio} at={pip.x === undefined || pip.y === undefined ? undefined : { x: pip.x, y: pip.y }} {...(stacked.get(pip.device) ?? { offset: 0, aside: 0 })} area={area} room={room} />
       ))}
     </div>
   );
 }
 
-function FloatingDevice({ active, device, corner, width, at, offset, aside, area, room }: { active: boolean; device: string; corner: Corner; width: number; at?: { x: number; y: number }; offset: number; aside: number; area: React.RefObject<HTMLDivElement | null>; room?: DOMRect }) {
+function FloatingDevice({ active, device, corner, width, most, onRatio, at, offset, aside, area, room }: { active: boolean; device: string; corner: Corner; width: number; most?: number; onRatio: (device: string, ratio: number) => void; at?: { x: number; y: number }; offset: number; aside: number; area: React.RefObject<HTMLDivElement | null>; room?: DOMRect }) {
   // While dragged or resized: where it is, in the window's pixels (fixed, so it can pass over the sidebar), and by which handle.
   const [moving, setMoving] = useState<{ x: number; y: number; w: number; handle?: Handle } | null>(null);
   const box = useRef<HTMLDivElement>(null);
@@ -325,11 +343,12 @@ function FloatingDevice({ active, device, corner, width, at, offset, aside, area
     const heard = new ResizeObserver(() => {
       setTall(own.offsetHeight);
       const phone = own.querySelector(".device-box")?.getBoundingClientRect();
-      if (phone?.width) setRatio(phone.height / phone.width);
+      if (phone?.width) setRatio(Math.round((1000 * phone.height) / phone.width) / 1000);
     });
     heard.observe(own);
     return () => heard.disconnect();
   }, []);
+  useEffect(() => void (ratio && onRatio(device, ratio)), [ratio, device, onRatio]);
   useLayoutEffect(() => {
     const own = box.current;
     if (!at || !own || !room) return setFit(at);
@@ -411,7 +430,7 @@ function FloatingDevice({ active, device, corner, width, at, offset, aside, area
       {HANDLES.map((handle) => (
         <div key={handle.className} aria-hidden onPointerDown={(event) => start(event, handle)} className={cx("absolute", handle.className)} />
       ))}
-      <PipWidth value={moving?.w ?? width}>
+      <PipWidth value={{ width: moving?.w ?? width, most }}>
         <DeviceView id={device} place="pip" active={active} />
       </PipWidth>
     </div>
