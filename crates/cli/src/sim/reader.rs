@@ -35,6 +35,13 @@ pub(super) fn read(data: &Path, serial: &str) -> Option<Value> {
     read_as(data, serial, "read")
 }
 
+/// Ask the running reader during frame settling. Recovery belongs to the normal read.
+pub(super) fn probe(serial: &str, by: Instant) -> Option<Value> {
+    let pin = fetch::reader()?;
+    let name = format!("brigadier-reader-{}", &pin[..12]);
+    ask(&server()?, serial, &name, "read", Some(by)).ok()
+}
+
 /// As `read`, for `what`: `read all` keeps every visible node, containers too, with its depth, and each
 /// window's layer.
 pub(super) fn read_as(data: &Path, serial: &str, what: &str) -> Option<Value> {
@@ -42,7 +49,7 @@ pub(super) fn read_as(data: &Path, serial: &str, what: &str) -> Option<Value> {
     let pin = fetch::reader()?;
     // Its version in its name: another build's is never asked.
     let name = format!("brigadier-reader-{}", &pin[..12]);
-    if let Ok(v) = ask(&at, serial, &name, what) {
+    if let Ok(v) = ask(&at, serial, &name, what, None) {
         return Some(v);
     }
     // Stopped when it failed, so Google's tool can read.
@@ -57,7 +64,7 @@ pub(super) fn read_as(data: &Path, serial: &str, what: &str) -> Option<Value> {
         let until = Instant::now() + Duration::from_secs(5);
         loop {
             thread::sleep(Duration::from_millis(50));
-            match ask(&at, serial, &name, what) {
+            match ask(&at, serial, &name, what, None) {
                 Err(_) if Instant::now() < until => {}
                 r => return r,
             }
@@ -93,17 +100,34 @@ pub(super) fn stop(serial: &str) {
 }
 
 /// One request to the reader `name` on `serial`, through the adb server at `at`, and its one line.
-fn ask(at: &[SocketAddr], serial: &str, name: &str, what: &str) -> Result<Value, String> {
+fn ask(
+    at: &[SocketAddr],
+    serial: &str,
+    name: &str,
+    what: &str,
+    by: Option<Instant>,
+) -> Result<Value, String> {
     let err = |e: std::io::Error| e.to_string();
+    let left = |usual| match by {
+        Some(by) => by.saturating_duration_since(Instant::now()),
+        None => usual,
+    };
     let mut s = (at.iter())
-        .find_map(|a| TcpStream::connect_timeout(a, Duration::from_secs(1)).ok())
+        .find_map(|a| TcpStream::connect_timeout(a, left(Duration::from_secs(1))).ok())
         .ok_or("no adb server")?;
-    s.set_read_timeout(Some(Duration::from_secs(10)))
-        .map_err(err)?;
+    let timeout = |s: &TcpStream| -> Result<(), String> {
+        let wait = Some(left(Duration::from_secs(10)));
+        s.set_read_timeout(wait).map_err(err)?;
+        if by.is_some() {
+            s.set_write_timeout(wait).map_err(err)?;
+        }
+        Ok(())
+    };
     for req in [
         format!("host:transport:{serial}"),
         format!("localabstract:{name}"),
     ] {
+        timeout(&s)?;
         write!(s, "{:04x}{req}", req.len()).map_err(err)?;
         let mut ok = [0u8; 4];
         s.read_exact(&mut ok).map_err(err)?;
@@ -111,6 +135,7 @@ fn ask(at: &[SocketAddr], serial: &str, name: &str, what: &str) -> Result<Value,
             return Err(format!("adb refused {req}"));
         }
     }
+    timeout(&s)?;
     s.write_all(format!("{what}\n").as_bytes()).map_err(err)?;
     let mut out = String::new();
     s.read_to_string(&mut out).map_err(err)?;
