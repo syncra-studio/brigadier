@@ -3,7 +3,7 @@
 //! (sim.rs), which takes the device as any session does.
 
 use super::lock;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 
 /// By device, held through one action's read, send and read back, so parallel calls can't send
@@ -59,6 +59,20 @@ pub(super) fn read(me: &str, udid: &str) {
     if !mine.iter().any(|u| u == udid) {
         mine.push(udid.into());
     }
+}
+
+/// Devices an agent is driving or has an open screen reader for.
+pub(super) fn in_use() -> HashSet<String> {
+    let mut devices: HashSet<_> = lock(&HELD)
+        .iter()
+        .flat_map(|all| all.keys().cloned())
+        .collect();
+    devices.extend(
+        lock(&READ)
+            .iter()
+            .flat_map(|all| all.values().flatten().cloned()),
+    );
+    devices
 }
 
 /// `me` lets go of every device it holds.
