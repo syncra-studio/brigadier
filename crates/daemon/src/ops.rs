@@ -270,6 +270,8 @@ pub(super) fn serve(
                     let _ = out.send(json!({"re": re, "ok": true}).to_string());
                 }
                 false => {
+                    use brigadier::sim::live::{self, WatchRequest};
+
                     let device = req["device"].as_str().unwrap_or("").to_string();
                     let project = req["project"].as_str().unwrap_or("").to_string();
                     let side = req["side"].as_u64().map(|n| n as u32);
@@ -286,9 +288,13 @@ pub(super) fn serve(
                                 .send(json!({"re": re, "ok": false, "error": error}).to_string());
                             return;
                         }
-                        brigadier::sim::live::watch(
-                            &data, conn, &device, side, native, again, re, out,
-                        )
+                        let request = WatchRequest {
+                            device: &device,
+                            side,
+                            native,
+                            again,
+                        };
+                        live::watch(&data, conn, request, re, out)
                     });
                 }
             },

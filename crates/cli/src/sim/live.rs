@@ -127,18 +127,22 @@ pub fn devices(data: &Path, project: &str) -> Value {
     }
 }
 
+pub struct WatchRequest<'a> {
+    pub device: &'a str,
+    pub side: Option<u32>,
+    pub native: Option<String>,
+    pub again: bool,
+}
+
 /// `{"op": "sim_watch", "device", "side"?, "again"?}`: answers `{"re", "ok", "watch", "platform", "full"}`,
 /// then pushes until `unwatch` or the connection goes. `again`: the view's own reconnect, not the owner's open.
-pub fn watch(
-    data: &Path,
-    conn: u64,
-    device: &str,
-    shown: Option<u32>,
-    native: Option<String>,
-    again: bool,
-    re: Value,
-    out: Sender<String>,
-) {
+pub fn watch(data: &Path, conn: u64, request: WatchRequest<'_>, re: Value, out: Sender<String>) {
+    let WatchRequest {
+        device,
+        side: shown,
+        native,
+        again,
+    } = request;
     let answer = |v: Value| {
         let mut v = v;
         v["re"] = re.clone();
