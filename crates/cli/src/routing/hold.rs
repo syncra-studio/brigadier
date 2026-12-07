@@ -44,7 +44,7 @@ pub(super) fn other(
             let has = |w: &&str| (m["efforts"].as_array().into_iter().flatten()).any(|x| x == w);
             let (effort, _) = effort_of(&rules, a, m, want.filter(has)).ok()?;
             let base = account_for(data, parent, f, a);
-            let (x, _) = place(data, adapters::get(a)?, id, &base, &parent.cwd, "", "\0", true).ok()?;
+            let (x, _) = place(data, adapters::get(a)?, id, &base, &parent.cwd, "", &[], true).ok()?;
             fell_back(data, parent, f, a, &x).ok()?;
             let effort = effort.or(m["default_effort"].as_str().map(String::from));
             // Passed by in its own job (an effort it lacks) is still in it, at another effort.
@@ -343,7 +343,7 @@ fn go(data: &Path, wid: &str, entry: Option<&Value>, card: Option<&Value>) -> io
                 &base,
                 &spec.cwd,
                 wid,
-                "\0",
+                &[],
                 true,
             );
             if let (Err(at), Some(card)) = (&placed, card) {

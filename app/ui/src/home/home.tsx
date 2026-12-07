@@ -192,7 +192,8 @@ export function HomeDraft() {
     const picked = draft.accounts?.[name];
     const preferred = accountFor(name);
     if (options.length < 2 && picked === undefined && preferred === undefined) return null;
-    const inherited = preferred ?? (picked === undefined ? group.account : undefined) ?? nowOn(settings);
+    // Rust's prediction for the model picked here, which a limit of its own can send elsewhere [D182].
+    const inherited = preferred ?? nowOn(settings, model?.provider === name ? model.model : undefined) ?? (picked === undefined ? group.account : undefined);
     const label = options.find((choice) => choice.value === inherited)?.label ?? "Account unavailable";
     return (
       <Select

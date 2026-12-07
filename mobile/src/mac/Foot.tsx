@@ -79,9 +79,11 @@ export function Foot({ pk, open, away }: { pk: string; open: boolean; away: (go:
     });
   return (
     <>
-      <Chip label={[top ? `${top.label} usage` : "Usage", usage, resets && `resets in ${resets}`].filter(Boolean).join(", ")} onPress={() => away(() => settingsAsk.set({ at: { page: "providers" } }))}>
+      <Chip label={[top ? `${top.label} usage` : "Usage", top?.account, usage, resets && `resets in ${resets}`].filter(Boolean).join(", ")} onPress={() => away(() => settingsAsk.set({ at: { page: "providers" } }))}>
         <BarChart width={16} height={16} color={alert ?? color.mutedForeground} />
         <Text style={[f.value, f.used, alert ? { color: alert } : null]} numberOfLines={1} maxFontSizeMultiplier={ROW_TEXT}>{usage}</Text>
+        {/* The account the meter is of, masked; it shortens before the percent. */}
+        {top?.limit && top.account ? <Text style={f.resets} numberOfLines={1} maxFontSizeMultiplier={ROW_TEXT}>{top.account}</Text> : null}
         {top?.limit ? <View style={f.bar}><View style={[f.fill, { width: `${Math.min(100, used)}%` }, alert ? { backgroundColor: alert } : null]} /></View> : null}
         {resets ? <Text style={f.resets} numberOfLines={1} maxFontSizeMultiplier={ROW_TEXT} adjustsFontSizeToFit minimumFontScale={0.8}>{resets}</Text> : null}
       </Chip>

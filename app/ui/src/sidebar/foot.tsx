@@ -150,7 +150,7 @@ function UsageMenu() {
           <TooltipIconButton
             look="rail"
             side={placement.side}
-            tooltip={top?.limit ? `Usage · ${top.label} ${used}% used` : "Usage"}
+            tooltip={top?.limit ? `Usage · ${top.label}${top.account ? ` (${top.account})` : ""} ${used}% used` : "Usage"}
             dot={alert === "destructive" ? "bg-destructive" : alert === "warning" ? "bg-warning" : undefined}
           />
         }
@@ -175,13 +175,14 @@ function UsageMenu() {
         {entries.length === 0 ? (
           <p className="px-2 py-1.5 text-xs text-muted-foreground">No agent has reported usage yet.</p>
         ) : (
-          entries.map(({ name, label, mark, limit }) =>
+          entries.map(({ name, label, mark, limit, account }) =>
             limit ? (
               <button key={name} type="button" onClick={() => go(name)} className={cx(USAGE_ROW, "cursor-pointer text-start outline-none hover:bg-fill focus-visible:focus-ring")}>
                 <ProviderMark mark={mark} className="size-icon-md" />
                 <span className="truncate">{label}</span>
                 <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
-                  {[limit.used >= 100 ? "At limit" : limit.name, readAgo(limit, now) ?? (limit.resets !== null && `resets in ${countdown(limit.resets, now)}`)].filter(Boolean).join(" · ")}
+                  {/* The account the meter is of, masked: a move to another reads as one, not as the same account's usage changing. */}
+                  {[account, limit.used >= 100 ? "At limit" : limit.name, readAgo(limit, now) ?? (limit.resets !== null && `resets in ${countdown(limit.resets, now)}`)].filter(Boolean).join(" · ")}
                 </span>
                 <Share limit={limit} />
               </button>

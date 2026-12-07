@@ -1,6 +1,6 @@
 import { useEffect, useSyncExternalStore } from "react";
 
-import type { Account, SwitchAgent } from "../../../shared/accounts";
+import { type Account, picking, type SwitchAgent } from "../../../shared/accounts";
 import type { Connections } from "../../../shared/words";
 import { showToast } from "../components/toast";
 import { errorText, readAgents, run } from "../onboarding/api";
@@ -158,7 +158,7 @@ const changed = (name: string, change: (accounts: NonNullable<SwitchAgent["accou
 });
 
 /** New sessions of `agent` start on the account `id` ("" the computer's login); sessions already made stay where they are [D2082]. */
-export const startOn = (agent: string, id: string) => setAccounts(["accounts", "use", agent, id], changed(agent, (accounts) => ({ ...accounts, use: id })));
+export const startOn = (agent: string, id: string) => setAccounts(["accounts", "use", agent, id], changed(agent, (accounts) => picking(accounts, id, Date.now())));
 
 /** Names an account; emptied, Rust gives it back its own name [D2082]. */
 export const renameAccount = (agent: string, id: string, name: string) =>

@@ -128,7 +128,8 @@ export function Note({ children }: { children: string }) {
 
 /** The page in Settings: Rust's table and models, a change sent through the routing op, in order [C5, D30]. */
 export function RoutingSettings() {
-  const online = Boolean(useDaemon().daemon);
+  const { daemon, usage } = useDaemon();
+  const online = Boolean(daemon);
   const [value, setValue] = useState<Routing | null>(kept.table);
   const [groups, setGroups] = useState<ModelGroup[]>(kept.groups);
   const [error, setError] = useState<string | null>(null);
@@ -149,6 +150,21 @@ export function RoutingSettings() {
   // One send at a time, in edit order, as settings' own; only the latest one's reply, or the last
   // reply before it when that one fails, becomes the table, so an older one never covers a newer edit.
   const saving = useRef({ chain: Promise.resolve() as Promise<unknown>, latest: 0, kept: null as Routing | null });
+  // Rust's word that usage changed: each line's account and quota read again, as Providers' [D213]. After the edits
+  // going, and only while none came since, so a pending edit is never covered.
+  const seen = useRef(usage);
+  useEffect(() => {
+    if (!online || usage === seen.current) return;
+    seen.current = usage;
+    const mine = saving.current;
+    const at = mine.latest;
+    void mine.chain
+      .then(() => readRouting())
+      .then(
+        (table) => at === mine.latest && setValue(table),
+        () => undefined,
+      );
+  }, [online, usage]);
   const send = (args: string[]) => {
     const mine = saving.current;
     const n = ++mine.latest;
