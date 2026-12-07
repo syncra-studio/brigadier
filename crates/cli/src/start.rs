@@ -12,6 +12,31 @@ use serde_json::{Value, json};
 use std::path::Path;
 use std::{fs, io};
 
+/// A book error cannot say whether the session exists or the message went. Read each from the
+/// session, even when the book's own path couldn't be resolved.
+pub(crate) fn from_home(data: &Path, args: &[String], key: &str) -> io::Result<Value> {
+    let id = arg(args, 1)?;
+    attach::place(data, key, None)
+        .and_then(|place| attach::book::going(&place, args, |a| start(data, a)))
+        .or_else(|e| {
+            let Some(spec) = existing(data, id) else {
+                return Err(e);
+            };
+            if let Some(cid) =
+                flag(args, "--cid").filter(|cid| attach::book::present(&spec.dir, cid))
+            {
+                return Ok(json!({"ok": true, "result": "went", "session": id, "cid": cid}));
+            }
+            Ok(json!({"ok": false, "error": e.to_string(), "session": id}))
+        })
+}
+
+pub(crate) fn existing(data: &Path, id: &str) -> Option<Spec> {
+    core::load(data, id)
+        .ok()
+        .filter(|spec| !spec.dir.join(core::SWEPT).exists())
+}
+
 pub(crate) fn start(data: &Path, args: &[String]) -> io::Result<Value> {
     // A chat opened ahead is this start's once it takes the mark, which the daemon's sweep takes
     // the same way: one of them only [D202]. One the sweep took is being deleted: refused, its
