@@ -134,7 +134,7 @@ pub(super) fn forget_all(dir: &Path, repo: &Path, kept: Option<&Kept>) -> io::Re
 /// in the commit either way, and the branch moves only once the index is back.
 pub(super) fn undo(kept: &Kept, path: &Path) -> Option<String> {
     let Some(commit) = &kept.commit else {
-        return kept.forget(path).err().map(|e| e.to_string());
+        return staged(kept, path);
     };
     let undone = || -> io::Result<Option<&'static str>> {
         let base = match kept.base.is_empty() {
@@ -268,11 +268,33 @@ pub(super) fn keep(dir: &Path, owned: &mut Owned) -> io::Result<()> {
     if head != kept.base {
         kept.commit = Some(head);
     }
-    if kept.commit.is_none() {
+    // Nothing to commit can still be staging that differs from the branch: kept to come back.
+    let tip = git(path, &["rev-parse", "HEAD^{tree}"])?;
+    if kept.commit.is_none() && kept.index.as_ref().is_none_or(|index| *index == tip) {
         kept.forget(path)?;
         owned.checkpoint = None;
     } else {
         owned.checkpoint = Some(kept);
     }
     super::write(dir, owned)
+}
+
+/// A checkpoint that made no commit, its folder as the branch's tip but its staging not: the index
+/// comes back over that tip while it's still where it was; else it stays kept, and the note says
+/// where.
+fn staged(kept: &Kept, path: &Path) -> Option<String> {
+    let (Some(name), Some(tree)) = (kept.name(), &kept.index) else {
+        return kept.forget(path).err().map(|e| e.to_string());
+    };
+    let why = match git(path, &["rev-parse", "HEAD"]) {
+        Ok(head) if head != kept.base => "commits went on top of it while it was archived",
+        Ok(_) if git(path, &["read-tree", tree]).is_ok() => {
+            let _ = git(path, &["update-index", "-q", "--refresh"]);
+            return kept.forget(path).err().map(|e| e.to_string());
+        }
+        _ => "Git was busy in its folder as it came back",
+    };
+    Some(format!(
+        "What was staged didn't come back: {why}. It's kept in Git as {name}."
+    ))
 }
