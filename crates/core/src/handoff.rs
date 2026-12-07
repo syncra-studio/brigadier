@@ -16,6 +16,7 @@ mod note;
 pub(crate) mod open;
 mod pointers;
 mod records;
+mod repos;
 mod room;
 pub use open::{Standing, settled, workers};
 pub use room::remember;
@@ -49,6 +50,8 @@ struct Past {
     /// The newest good summary, a summary turn's note or the CLI's own at its compaction: its
     /// reference, the record, and the renewals since it.
     summary: Option<(String, Value, usize)>,
+    /// The paths its steps named, oldest first: where the other repos it worked in are found.
+    named: Vec<String>,
     /// The user's newest pick of each mockup worker's: worker → letter.
     picks: std::collections::HashMap<String, String>,
     /// The last to-do list's reference and time, from the log: a cached fold may predate both.
@@ -123,6 +126,7 @@ fn past(spec: &Spec, tails: bool) -> io::Result<Past> {
         if let Some(d) = records::decided(item, &at) {
             p.answers.push(d);
         }
+        p.named.extend(repos::named(item));
         let ts = item["ts"].as_u64().unwrap_or(0);
         if item["kind"] == "plan" {
             p.plan = Some((at.clone(), ts));
@@ -347,9 +351,9 @@ pub fn build(
         format!("`brigadier read {id}#{} --to {}`", a.at, b.at)
     });
     // The work's state: branch, uncommitted files, last commits, files this conversation touched.
-    let (work, branch) = state::work(spec, &p, was.as_deref());
-    if !work.is_empty() {
-        out += &format!("\n## The work\n{}", tail(&work, WORK));
+    let (work, others, branch) = state::work(spec, &p, was.as_deref());
+    if !work.is_empty() || !others.is_empty() {
+        out += &format!("\n## The work\n{}{others}", tail(&work, WORK));
     }
 
     // The agent's own last to-do list, as it wrote it [D104].

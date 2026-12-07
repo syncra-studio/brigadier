@@ -8,16 +8,11 @@ use super::text::{clock, fill, git, head};
 use super::{Past, WORK, pointers};
 use crate::{Spec, fold::Fold};
 use serde_json::Value;
-use std::path::Path;
 
 /// The most background jobs listed one by one; the rest are counted.
 const JOBS: usize = 5;
 /// The most files of the user's newest words listed; the rest are counted.
 const FILES: usize = 20;
-/// The most other repos listed, and folders looked at for them (proposed): each costs git calls.
-const REPOS: usize = 6;
-const FOLDERS: usize = 64;
-const WORKERS: usize = 8;
 
 /// A result not yet given to the lead, whatever its log holds.
 const UNSENT: [&str; 6] = ["written", "held", "quiet", "sent", "uncertain", "dropped"];
@@ -350,7 +345,8 @@ pub(super) fn section(spec: &Spec, f: &Fold, p: &Past) -> String {
 
 /// The work's state: branch, uncommitted files, last commits, files this conversation touched,
 /// under `was` too, a fork's source folder; and the branch, empty outside a git checkout.
-pub(super) fn work(spec: &Spec, p: &Past, was: Option<&str>) -> (String, String) {
+/// The other repos come apart, bounded by their own count, so they never push this one's out.
+pub(super) fn work(spec: &Spec, p: &Past, was: Option<&str>) -> (String, String, String) {
     let cwd = spec.cwd.as_str();
     let mut work = String::new();
     let branch = git(cwd, &["rev-parse", "--abbrev-ref", "HEAD"]);
@@ -393,103 +389,5 @@ pub(super) fn work(spec: &Spec, p: &Past, was: Option<&str>) -> (String, String)
             touched.join(", ")
         );
     }
-    work += &others(spec, p, was);
-    (work, branch)
-}
-
-/// The paths a step names: the files it changed, and each absolute or home path in its input,
-/// as a command's `cd` or `git -C` gives one.
-fn named(e: &crate::archive::Entry) -> Vec<String> {
-    let home = std::env::var("HOME").unwrap_or_default();
-    let words = (e.from == "tool")
-        .then(|| e.text.split_whitespace())
-        .into_iter()
-        .flatten();
-    let words = words.map(|w| w.trim_matches(|c: char| "'\"`;&|()<>,".contains(c)));
-    let words = words.filter_map(|w| match w.strip_prefix("~/") {
-        Some(rest) if !home.is_empty() => Some(format!("{home}/{rest}")),
-        _ => w.starts_with('/').then(|| w.to_string()),
-    });
-    e.files.iter().cloned().chain(words).collect()
-}
-
-/// Other repos the session worked in (issue 7): the roots of the files its steps named outside
-/// its folder, and the folders its workers run in outside their own worktree, each with its
-/// branch and what isn't committed or pushed. Checkouts of the session's own repo are not others.
-fn others(spec: &Spec, p: &Past, was: Option<&str>) -> String {
-    let common = |dir: &str| {
-        git(
-            dir,
-            &["rev-parse", "--path-format=absolute", "--git-common-dir"],
-        )
-    };
-    let mine = common(&spec.cwd);
-    let inside = |f: &str, base: &str| Path::new(f).starts_with(base);
-    let mut folders: Vec<String> = vec![];
-    let mut add = |dir: &Path| {
-        // The nearest folder still on disk.
-        let dir = dir
-            .ancestors()
-            .find(|d| d.is_dir())
-            .map(|d| d.display().to_string());
-        if let Some(d) = dir.filter(|d| !folders.contains(d) && folders.len() < FOLDERS) {
-            folders.push(d);
-        }
-    };
-    // Sessions' own worktrees are their workers', each on its own line already.
-    let sessions = spec
-        .dir
-        .parent()
-        .map_or(String::new(), |d| d.display().to_string());
-    let elsewhere = |f: &str, cwd: &str| {
-        f.starts_with('/') && !inside(f, cwd) && (sessions.is_empty() || !inside(f, &sessions))
-    };
-    let mut files: Vec<String> = (p.entries.iter().rev().flat_map(named))
-        .filter(|f| elsewhere(f, &spec.cwd) && was.is_none_or(|w| !inside(f, w)))
-        .collect();
-    // The newest workers' folders and the files their steps named outside them: reading each
-    // one's record costs, so only the newest few (proposed).
-    let mut records = open::records(&spec.dir);
-    records.reverse();
-    for r in records.iter().take(WORKERS) {
-        let dir = spec.dir.with_file_name(r["wid"].as_str().unwrap_or(""));
-        let link = std::fs::read(dir.join("session.json")).ok();
-        let link: Value = link
-            .and_then(|b| serde_json::from_slice(&b).ok())
-            .unwrap_or_default();
-        let cwd = link["cwd"].as_str().unwrap_or("");
-        if !cwd.is_empty() && elsewhere(cwd, &dir.display().to_string()) {
-            add(Path::new(cwd));
-        }
-        let _ = crate::archive::each(&dir, |item, at| {
-            let theirs = crate::archive::entry(item, at).map_or(vec![], |e| named(&e));
-            files.extend(theirs.into_iter().filter(|f| elsewhere(f, cwd)));
-        });
-    }
-    for f in &files {
-        add(Path::new(f));
-    }
-    let mut roots: Vec<String> = vec![];
-    for dir in &folders {
-        let root = git(dir, &["rev-parse", "--show-toplevel"]);
-        if !root.is_empty() && !roots.contains(&root) && (mine.is_empty() || common(&root) != mine)
-        {
-            roots.push(root);
-        }
-    }
-    // Only one with work left: nothing to say of a repo only read.
-    let lines = roots.iter().filter_map(|root| {
-        let dirty = git(root, &["status", "--porcelain"]).lines().count();
-        let ahead = git(root, &["rev-list", "--count", "HEAD", "--not", "--remotes"]);
-        let branch = git(root, &["rev-parse", "--abbrev-ref", "HEAD"]);
-        (dirty > 0 || ahead.parse().unwrap_or(0) > 0)
-            .then(|| format!("- {root}: branch {branch}, {dirty} uncommitted, {ahead} unpushed\n"))
-    });
-    let lines: String = lines.take(REPOS).collect();
-    match lines.is_empty() {
-        true => lines,
-        false => format!(
-            "Other repos you or your workers worked in, with work not committed or pushed:\n{lines}"
-        ),
-    }
+    (work, super::repos::others(spec, p, was), branch)
 }
