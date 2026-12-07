@@ -84,6 +84,8 @@ function set(next: Partial<View>): void {
 type Held = { request: object; onReply?: (frame: Record<string, any>) => void };
 const unmadeRuns = new Map<string, { held: Held[]; listed: boolean }>();
 export const holdRuns = (id: string, listed = false) => void (unmadeRuns.has(id) || unmadeRuns.set(id, { held: [], listed }));
+/** Whether session `id`'s commands still wait for Rust to make it. */
+export const holding = (id: string): boolean => unmadeRuns.has(id);
 export function releaseRuns(id: string, gone = false): void {
   const waiting = unmadeRuns.get(id);
   unmadeRuns.delete(id);
