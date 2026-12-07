@@ -163,16 +163,6 @@ pub(super) fn message(
     Some(blocks.join("\n\n"))
 }
 
-/// The tab's words for what started a round: "New colours for A", "Surprise me".
-fn asked(how: &str, from: &str) -> String {
-    match how {
-        "style" => format!("New style for {from}"),
-        "colours" => format!("New colours for {from}"),
-        "surprise" => "Surprise me".into(),
-        _ => "None of these".into(),
-    }
-}
-
 /// The variant a typed note is for, when the tab had that one alone in view.
 pub(super) fn only(notes: &Value) -> Option<&str> {
     notes["only"].as_str().filter(|l| LETTERS.contains(l))
@@ -242,19 +232,16 @@ pub(super) fn send_held(data: &Path, wid: &str, notes: &Value) -> io::Result<Val
     let round = on_round(&was, notes);
     // New directions: the next round's variants are all new takes on this one, the others dropped.
     let from = notes["from"].as_str().filter(|l| LETTERS.contains(l));
-    // The tab's asks for a new direction [new flow]: a new style or new colours for one, or for the
-    // round a surprise or none of these.
-    let how =
-        (notes["how"].as_str()).filter(|h| ["style", "colours", "surprise", "none"].contains(h));
-    if how.is_some_and(|h| ["style", "colours"].contains(&h)) && from.is_none() {
-        return no("invalid", "Say which variant it's for.");
+    let how = super::asks::how(notes);
+    let last = was.rounds.len().max(1);
+    if let Some((error, why)) = super::asks::refused(how, from, round, last) {
+        return no(error, &why);
     }
     let only = only(notes);
     let head = message(&was, round, &pins, all, only);
     if head.is_none() && from.is_none() && draw.is_none() && how.is_none() {
         return no("empty", "There are no notes to send.");
     }
-    let last = was.rounds.len().max(1);
     let has = |l: &str| was.rounds[last - 1].variant(l).is_some_and(|v| v.drawn());
     if let Some(l) = draw.filter(|l| has(l)) {
         return no("drawn", &format!("{l} is in now."));
@@ -266,45 +253,18 @@ pub(super) fn send_held(data: &Path, wid: &str, notes: &Value) -> io::Result<Val
     // A whole-round note on a direction round, or the tab's None of these: none of them fit.
     let none_fit =
         how == Some("none") || how.is_none() && one && super::flow::rejects(&was, round, all);
-    // The tab's asks always start a new round.
-    let next = if drawing && !none_fit && how.is_none() {
-        last
-    } else {
-        last + 1
-    };
-    let n = was.count;
-    let ask = match from {
-        _ if none_fit => super::flow::none_fit(&was.rounds[last - 1], next),
-        Some(l) if how == Some("style") => format!(
-            "New style for {l}: draw round {next} as {n} new directions, each {l}'s layout and content in a style of its own: other type, shapes, spacing and feel, its colours free to follow. Report each with --round {next}."
-        ),
-        Some(l) if how == Some("colours") => format!(
-            "New colours for {l}: draw round {next} as {n} new directions, each {l} exactly, its layout, type and shapes kept, in a colour palette of its own. Report each with --round {next}."
-        ),
-        _ if how == Some("surprise") => format!(
-            "Surprise me: draw round {next} as {n} new directions, each bold and unlike every one so far, from the same brief. Report each with --round {next}."
-        ),
-        Some(l) => format!(
-            "New directions from {l}: drop the other variants and draw round {next} as new takes on {l}, each variant its own idea of where {l} could go next, reported with --round {next}."
-        ),
-        None if let Some(l) = draw => format!(
-            "Draw {l}, which round {next} still lacks, and report it with --round {next} --variant {l} and its screenshot."
-        ),
-        None if drawing => format!(
-            "Fold these into round {next}, the one you draw now, and report each variant again with --round {next}."
-        ),
-        None => {
-            // A round made by notes draws the variants still in the bar; a dismissed one isn't redrawn.
-            let kept: Vec<&str> = (was.rounds[last - 1].variants.iter())
-                .filter(|v| !v.dismissed)
-                .map(|v| v.letter.as_str())
-                .collect();
-            format!(
-                "Draw round {next}: change {} as asked, and report each again with --round {next}.",
-                kept.join(" and ")
-            )
-        }
-    };
+    // The newest round while it draws; a rejection and the tab's asks always start a new one.
+    let next = last + usize::from(!drawing || none_fit || how.is_some());
+    let ask = super::asks::ask(&super::asks::Next {
+        was: &was,
+        last,
+        next,
+        from,
+        how,
+        draw,
+        drawing,
+        none_fit,
+    });
     // The user's own words and references the lead passed with it, verbatim.
     let list =
         |k: &str| serde_json::from_value::<Vec<String>>(notes[k].clone()).unwrap_or_default();
@@ -336,7 +296,7 @@ pub(super) fn send_held(data: &Path, wid: &str, notes: &Value) -> io::Result<Val
         });
         let by_notes = from.is_none() && how.is_none();
         let mut new = super::flow::next(&was, next, from);
-        new.ask = how.map(|h| asked(h, notes["from"].as_str().unwrap_or("")));
+        new.ask = how.map(|h| super::asks::asked(h, notes["from"].as_str().unwrap_or("")));
         if by_notes {
             let gone = |l: &str| was.rounds[last - 1].variant(l).is_some_and(|v| v.dismissed);
             (new.variants.iter_mut()).for_each(|v| v.dismissed = gone(&v.letter));

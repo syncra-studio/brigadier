@@ -6,7 +6,7 @@ import { Button } from "../components/button";
 import { cx } from "../components/cx";
 import { TooltipIconButton } from "../components/icon-button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "../components/menu";
-import { ArrowRight, Check, ChevronDown, ExclamationMarkCircle, Expand, Spinner, X } from "../icons";
+import { ArrowLeft, ArrowRight, Check, ChevronDown, ExclamationMarkCircle, Expand, Spinner, X } from "../icons";
 import { count, drawn, listed, type Mockup, over, pictureOf, roundLabel, shown, stateWord, type Variant } from "../../../shared/mockup";
 import type { Zoom } from "./frame";
 import type { MockupNote } from "./notes";
@@ -162,6 +162,24 @@ export function Gallery({ rounds, rules, annotate, onOpen }: { rounds: readonly 
           </section>
         );
       })}
+    </div>
+  );
+}
+
+/** Open large, above it: All to go back, its name and line, or a flow's, the direction it went with; and where it stands. */
+export function OpenHead({ variant, flow, where, onBack }: { variant: Variant | undefined; flow: { letter: string; name: string } | null; where: string; onBack: () => void }) {
+  const title = !variant ? "" : flow ? `${flow.letter} · ${flow.name || variant.name}, every screen` : `${variant.letter}${variant.name ? ` · ${variant.name}` : ""}`;
+  return (
+    <div className="flex items-center gap-2 px-6">
+      <Button size="xs" variant="ghost" onClick={onBack}>
+        <ArrowLeft />
+        All
+      </Button>
+      <span className="flex min-w-0 flex-col">
+        <span className="truncate text-sm font-medium">{title}</span>
+        <span className="truncate text-xs text-muted-foreground">{variant?.why ?? ""}</span>
+      </span>
+      <span className="ms-auto shrink-0 text-xs text-muted-foreground">{where}</span>
     </div>
   );
 }
