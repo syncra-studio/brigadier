@@ -207,7 +207,7 @@ dependencies = [
 
 [[package]]
 name = "brigadier"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "base64 0.23.1",
  "brigadier-browser-data",
@@ -228,7 +228,7 @@ dependencies = [
 
 [[package]]
 name = "brigadier-browser-data"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "aes",
  "aes-gcm",
@@ -251,7 +251,7 @@ dependencies = [
 
 [[package]]
 name = "brigadier-computer"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "brigadier-frames",
  "core-foundation",
@@ -264,7 +264,7 @@ dependencies = [
 
 [[package]]
 name = "brigadier-core"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "brigadier-frames",
  "core-foundation",
@@ -287,7 +287,7 @@ dependencies = [
 
 [[package]]
 name = "brigadier-fake"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "brigadier-frames",
  "libc",
@@ -296,7 +296,7 @@ dependencies = [
 
 [[package]]
 name = "brigadier-frames"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "crc32fast",
  "libc",
@@ -307,7 +307,7 @@ dependencies = [
 
 [[package]]
 name = "brigadier-host"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "brigadier-frames",
  "getrandom 0.4.3",
@@ -317,11 +317,11 @@ dependencies = [
 
 [[package]]
 name = "brigadier-panel"
-version = "0.1.5"
+version = "0.1.6"
 
 [[package]]
 name = "brigadier-procs"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "brigadier-frames",
  "libc",
@@ -331,7 +331,7 @@ dependencies = [
 
 [[package]]
 name = "brigadier-remote"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "libc",
  "quinn",
@@ -346,7 +346,7 @@ dependencies = [
 
 [[package]]
 name = "brigadier-sim-android"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "base64 0.23.1",
  "objc2-core-foundation",
@@ -368,7 +368,7 @@ dependencies = [
 
 [[package]]
 name = "brigadierd"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "base64 0.23.1",
  "brigadier",
