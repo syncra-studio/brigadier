@@ -65,8 +65,8 @@ declare global {
       openLink(url: string): void;
       /** Device windows (device/views.ts): keeps these open, the rest closed. */
       deviceWindows(list: { device: string; x: number; y: number; w: number; h: number; project?: string }[]): void;
-      /** A device window closed by its own button, or moved or resized. */
-      onDeviceWindow(listener: (what: "closed" | "bounds", device: string, bounds?: { x: number; y: number; w: number; h: number }) => void): () => void;
+      /** A device window closed by its own button, or moved or resized; `project` is the layout it's in. */
+      onDeviceWindow(listener: (what: "closed" | "bounds", device: string, project: string, bounds?: { x: number; y: number; w: number; h: number }) => void): () => void;
       focusDeviceWindow(device: string): void;
       /** From a device window: its main window comes forward on the chat `session`, as a notice's click opens it. */
       openChat(session: string): void;

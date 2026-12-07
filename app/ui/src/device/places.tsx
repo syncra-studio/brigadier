@@ -479,7 +479,7 @@ export function useDeviceWindows(): void {
       .flatMap(([project, each]) => each.windows.map((window) => ({ ...window, project })));
     window.brigadier?.deviceWindows(list.filter((each, at) => list.findIndex((other) => other.device === each.device) === at));
   }, [every, projects]);
-  useEffect(() => window.brigadier?.onDeviceWindow((what, device, bounds) => windowHeard(device, what === "closed" ? undefined : bounds)), []);
+  useEffect(() => window.brigadier?.onDeviceWindow((what, device, project, bounds) => windowHeard(device, project, what === "closed" ? undefined : bounds)), []);
 }
 
 /** A device's own window (D67): its header, then the card; it hears the layout as every window does. */

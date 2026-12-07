@@ -61,12 +61,11 @@ function heardWindows(reply: Record<string, any>) {
 }
 /** Every project's device windows, by project: the main window's to keep open. */
 export const useEveryWindow = () => useSyncExternalStore((listener) => (everyListeners.add(listener), () => void everyListeners.delete(listener)), () => every);
-/** A device window moved (`bounds`) or closed, kept in its own project's layout, whichever project shows here. */
-export function windowHeard(device: string, bounds?: Bounds) {
-  const owner = Object.entries(every ?? {}).find(([, each]) => each.windows.some((window) => window.device === device))?.[0];
-  if (owner === undefined || !every) return;
+/** A device window moved (`bounds`) or closed, kept in its own project's layout (`owner`), whichever project shows here. */
+export function windowHeard(device: string, owner: string, bounds?: Bounds) {
+  if (!every) return;
   // Closed: out of the list at once, so another project's push meanwhile doesn't open it again; Rust's push settles it.
-  if (!bounds) {
+  if (!bounds && every[owner]) {
     every = { ...every, [owner]: { ...every[owner], windows: every[owner].windows.filter((each) => each.device !== device) } };
     for (const listener of everyListeners) listener();
   }

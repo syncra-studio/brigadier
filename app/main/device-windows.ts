@@ -17,6 +17,8 @@ type Kit = { origin: string; title: string; background: string; foreground: stri
 const deviceWindows = new Map<string, BrowserWindow>();
 // The main page that keeps each in line with the layout: one gone (closed, or its renderer died) leaves none to close it.
 const keepers = new WeakMap<BrowserWindow, WebContents>();
+// Each one's project: its moves and close go to that layout, even where another project's still lists its device.
+const projectOf = new WeakMap<BrowserWindow, string>();
 // Quitting closes them too, and they stay in the layout, so a relaunch opens them again.
 let quitting = false;
 
@@ -48,6 +50,7 @@ function openDeviceWindow(kit: Kit, { device, x, y, w, h, project }: DeviceBound
   });
   deviceWindows.set(device, window);
   keepers.set(window, owner);
+  projectOf.set(window, project ?? "");
   // Its device now, which its title's picker can change (D131).
   const own = () => [...deviceWindows].find(([, each]) => each === window)?.[0];
   window.webContents.setWindowOpenHandler(({ url }) => (kit.openLink(url), { action: "deny" }));
@@ -59,12 +62,12 @@ function openDeviceWindow(kit: Kit, { device, x, y, w, h, project }: DeviceBound
     const device = own();
     if (device === undefined) return;
     deviceWindows.delete(device);
-    if (!quitting && !owner.isDestroyed()) owner.send("device-window", "closed", device);
+    if (!quitting && !owner.isDestroyed()) owner.send("device-window", "closed", device, projectOf.get(window));
   });
   const tell = (): void => {
     const b = window.getBounds();
     const device = own();
-    if (device !== undefined && !owner.isDestroyed()) owner.send("device-window", "bounds", device, { x: b.x, y: b.y, w: b.width, h: b.height });
+    if (device !== undefined && !owner.isDestroyed()) owner.send("device-window", "bounds", device, projectOf.get(window), { x: b.x, y: b.y, w: b.width, h: b.height });
   };
   window.on("moved", tell);
   window.on("resized", tell);
@@ -79,8 +82,7 @@ export function serveDeviceWindows(kit: Kit): void {
     const coming = list.filter((each) => !deviceWindows.has(each.device));
     // One device swapped for another, by the window's own picker: the same window shows the new one. Another project's
     // windows aren't a swap.
-    const sameProject = (window: BrowserWindow, project = "") => new URL(window.webContents.getURL() || "about:blank").searchParams.get("project") === project;
-    if (gone.length === 1 && coming.length === 1 && sameProject(gone[0][1], coming[0].project)) {
+    if (gone.length === 1 && coming.length === 1 && projectOf.get(gone[0][1]) === (coming[0].project ?? "")) {
       const [[old, window]] = gone;
       deviceWindows.delete(old);
       deviceWindows.set(coming[0].device, window);
