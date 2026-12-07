@@ -243,8 +243,15 @@ async fn shake(e: &Emu) -> Result<Value, String> {
         .and_then(|v| v.into_inner().value.map(|v| v.data))
         .filter(|v| v.len() == 3)
         .unwrap_or_else(|| vec![0.0, 0.0, 90.0 * *lock(&e.turns) as f32]);
-    // The accelerometer before: a value set on it (sim set sensor) is put back after.
+    // At rest the device reads its gravity; one that read otherwise before had a value set.
+    let apart = |a: &[f32], b: &[f32]| {
+        a.len() != b.len() || a.iter().zip(b).any(|(a, b)| (a - b).abs() > 0.05)
+    };
+    // The accelerometer before, put back after only if it held still (a value set on it, sim set
+    // sensor), never the physical model's reading as it moves.
     let held = read_sensor(e, SensorType::Acceleration).await?;
+    ms(100).await;
+    let set = !apart(&held, &read_sensor(e, SensorType::Acceleration).await?);
     let mut most = 0f32;
     for i in 0..6 {
         let x = if i % 2 == 0 { 25.0 } else { -25.0 };
@@ -266,12 +273,8 @@ async fn shake(e: &Emu) -> Result<Value, String> {
         .map_err(words)?;
     ms(100).await;
     let mut rest = read_sensor(e, SensorType::Acceleration).await?;
-    // At rest the device reads its gravity; one that read otherwise before had a value set.
-    let apart = |a: &[f32], b: &[f32]| {
-        a.len() != b.len() || a.iter().zip(b).any(|(a, b)| (a - b).abs() > 0.05)
-    };
     for _ in 0..10 {
-        if !apart(&held, &rest) {
+        if !set || !apart(&held, &rest) {
             break;
         }
         sensor(e, SensorType::Acceleration, held.clone()).await?;
@@ -321,32 +324,13 @@ pub(crate) fn pixels(e: &Emu, req: &Value, points: &Value) -> Result<Vec<(i32, i
         .collect())
 }
 
-/// The agent's points, read on the screen as the guest shows it turned `turns` quarters to the
-/// left, in the panel's own pixels, which the emulator's touches are in.
-fn panel(e: &Emu, screen: Option<(f64, f64)>, points: &Value, turns: i64) -> Vec<(i32, i32)> {
-    let (nw, nh) = *lock(&e.size);
-    let (dw, dh) = if turns % 2 == 1 { (nh, nw) } else { (nw, nh) };
-    let (w, h) = screen.unwrap_or((dw, dh));
-    (points.as_array().into_iter().flatten())
-        .map(|p| {
-            let x = (p[0].as_f64().unwrap_or(0.0) * dw / w).clamp(0.0, dw - 1.0);
-            let y = (p[1].as_f64().unwrap_or(0.0) * dh / h).clamp(0.0, dh - 1.0);
-            let (px, py) = match turns {
-                1 => (nw - 1.0 - y, x),
-                2 => (nw - 1.0 - x, nh - 1.0 - y),
-                3 => (y, nh - 1.0 - x),
-                _ => (x, y),
-            };
-            (px as i32, py as i32)
-        })
-        .collect()
-}
-
 /// An agent's two fingers along their paths over `ms`, as one touch event a step.
 async fn fingers(e: &Emu, req: &Value) -> Result<Value, String> {
     // The guest's own turn (`dumpsys window`'s mRotation, droid.rs), else the emulator's when the
     // screen's shape agrees: the guest keeps its last turn where the app won't go upside down.
-    let (nw, nh) = *lock(&e.size);
+    // The panel taking the touches now, read fresh: a foldable's folds from its own controls too.
+    resize(e).await?;
+    let (nw, nh) = *lock(&e.view);
     let (w, h) = (req["screen"][0].as_f64(), req["screen"][1].as_f64());
     let across = w.zip(h).is_some_and(|(w, h)| (w > h) != (nw > nh));
     let turns = match req["rotation"].as_i64() {
@@ -359,7 +343,7 @@ async fn fingers(e: &Emu, req: &Value) -> Result<Value, String> {
         },
     };
     let paths: Vec<_> = (req["paths"].as_array().into_iter().flatten())
-        .map(|p| panel(e, w.zip(h), p, turns))
+        .map(|p| crate::input::panel((nw, nh), w.zip(h), p, turns))
         .collect();
     let [a, b] = &paths[..] else {
         return Err("Not sent: two paths, one a finger.".into());

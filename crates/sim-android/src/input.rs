@@ -151,3 +151,29 @@ pub(super) async fn text(e: &Emu, text: &str) -> Result<(), String> {
     }
     pasted
 }
+
+/// The agent's points, read on the screen as the guest shows it turned `turns` quarters to the
+/// left, in the panel's own pixels, which the emulator's touches are in.
+/// `size` is the panel's, upright, as the pictures show it now (a folded foldable's is its cover's).
+pub(crate) fn panel(
+    (nw, nh): (f64, f64),
+    screen: Option<(f64, f64)>,
+    points: &Value,
+    turns: i64,
+) -> Vec<(i32, i32)> {
+    let (dw, dh) = if turns % 2 == 1 { (nh, nw) } else { (nw, nh) };
+    let (w, h) = screen.unwrap_or((dw, dh));
+    (points.as_array().into_iter().flatten())
+        .map(|p| {
+            let x = (p[0].as_f64().unwrap_or(0.0) * dw / w).clamp(0.0, dw - 1.0);
+            let y = (p[1].as_f64().unwrap_or(0.0) * dh / h).clamp(0.0, dh - 1.0);
+            let (px, py) = match turns {
+                1 => (nw - 1.0 - y, x),
+                2 => (nw - 1.0 - x, nh - 1.0 - y),
+                3 => (y, nh - 1.0 - x),
+                _ => (x, y),
+            };
+            (px as i32, py as i32)
+        })
+        .collect()
+}
