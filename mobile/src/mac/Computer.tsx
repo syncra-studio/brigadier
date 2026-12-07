@@ -1,8 +1,10 @@
 // The drawer's computer rows, all one 58 pt height [D126 D135 V1]: art, name, live line and ⋯; the picked one ringed.
 // The computer in front grows by one line, its Usage and Keep awake (`grown`). ⋯ or a touch and hold offers Try again
 // and Forget.
-import type { ReactNode } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
+import Reanimated, { Easing, useAnimatedStyle, useSharedValue, withTiming } from "react-native-reanimated";
+import { scheduleOnRN } from "react-native-worklets";
 import { Button as UIButton, ContextMenu, Host, Image as UIImage, Menu, RNHostView } from "../menu";
 import Svg, { Path, Rect } from "react-native-svg";
 import { DeskLabel } from "../desk";
@@ -92,8 +94,39 @@ export function ComputerCard({ name, kind, line, dot, width, lit, again, onPress
           </ContextMenu>
         </Host>
       ) : row}
-      {grown ? <View style={c.grown}>{grown}</View> : null}
+      <Grow>{grown ? <View style={c.grown}>{grown}</View> : null}</Grow>
     </View>
+  );
+}
+
+const GROW = { duration: 250, easing: Easing.inOut(Easing.quad) };
+
+/**
+ * The grown line opening and shutting on the UI thread: the row's height and its words move together, clipped, and
+ * what it held stays till it has shut. RN's LayoutAnimation does nothing on iOS here (Fabric), so the line came and
+ * went on one frame and the rows under it jumped.
+ */
+function Grow({ children }: { children: ReactNode }) {
+  const last = useRef(children);
+  if (children) last.current = children;
+  const [shown, setShown] = useState(!!children);
+  const open = useSharedValue(children ? 1 : 0);
+  const height = useSharedValue(0);
+  const opens = !!children;
+  useEffect(() => {
+    if (opens) setShown(true);
+    open.value = withTiming(opens ? 1 : 0, GROW, (done) => done && !opens && scheduleOnRN(setShown, false));
+  }, [opens]); // eslint-disable-line react-hooks/exhaustive-deps
+  const style = useAnimatedStyle(() => ({ height: height.value * open.value, opacity: open.value }));
+  return (
+    <Reanimated.View style={[c.grow, style]}>
+      {/* Laid out at its own height, so it is measured whole while the row around it is still short. */}
+      {shown ? <View style={c.grownAt} onLayout={(e) => {
+        const to = e.nativeEvent.layout.height;
+        // Its first height at once (the row opens over it); a later one (live values in) moves too.
+        height.value = height.value ? withTiming(to, GROW) : to;
+      }}>{last.current}</View> : null}
+    </Reanimated.View>
   );
 }
 
@@ -119,6 +152,8 @@ const c = StyleSheet.create({
   standing: { flexDirection: "row", alignItems: "baseline", gap: 6 },
   dot: { width: 8, height: 8, borderRadius: 4 },
   line: { flexShrink: 1, fontSize: 13, color: color.mutedForeground },
+  grow: { overflow: "hidden" },
+  grownAt: { position: "absolute", top: 0, left: 0, right: 0 },
   grown: { flexDirection: "row", flexWrap: "wrap", gap: 6, paddingHorizontal: 7, paddingBottom: 7 },
   chip: { flexGrow: 1, flexBasis: "40%", minHeight: 40, flexDirection: "row", alignItems: "center", gap: 5, paddingHorizontal: 9, paddingVertical: 6, borderRadius: 14, backgroundColor: color.fill },
 });

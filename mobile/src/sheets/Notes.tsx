@@ -3,12 +3,12 @@ import { askText, confirm, pick as picker } from "../ask";
 import { Skeleton } from "../Loader";
 import { File } from "expo-file-system";
 import * as ImagePicker from "expo-image-picker";
-import { createContext, useContext, useEffect, useState, useSyncExternalStore } from "react";
+import { createContext, Fragment, useContext, useEffect, useState, useSyncExternalStore } from "react";
 import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
-import { decoded, EMOJI, headOf, type Listed, nameFor, NOTE_IMAGE, NOTE_KINDS, NOTE_WORDS, type Picture, pictureOf, splitHead, UNTITLED_NOTE, written } from "../../../app/shared/notes";
-import { ago } from "../../../app/shared/rows";
+import { decoded, EMOJI, headOf, type Listed, nameFor, NOTE_IMAGE, NOTE_KINDS, NOTE_STARTERS, NOTE_WORDS, type Picture, pictureOf, splitHead, UNTITLED_NOTE, written } from "../../../app/shared/notes";
+import { ago, type Project } from "../../../app/shared/rows";
 import { failure } from "../../../app/shared/session/run";
-import { Chat, ChevronLeft, DotsHorizontal, EditPencil, ImageSquare, MagnifyingGlassSmSearch, Pin, Plus, StickyNote, Trash, Unpin } from "../../../app/ui/src/icons";
+import { Bug, Chat, Chats, ChevronDown, ChevronLeft, ChevronRight, DotsHorizontal, EditPencil, ImageSquare, ListBullets, MagnifyingGlassSmSearch, Pin, Plus, StickyNote, Trash, Unpin } from "../../../app/ui/src/icons";
 import { DialogButton } from "../Button";
 import { Input } from "../kit";
 import { signed } from "../act/act";
@@ -20,7 +20,8 @@ import { keepImage, ThreadImage } from "../thread/Image";
 import { Markdown } from "../thread/Markdown";
 import { AnswerRefs } from "../thread/Refs";
 import { color, fontWeight, opacity, radius, space, text, touch } from "../theme";
-import { Card, group, icon } from "./group";
+import { Card, group, icon, ListRow } from "./group";
+import { ProjectBadge } from "../lists/rows";
 import { Line, MenuItem, MenuSheet, Sheet, st as sheet } from "./Sheet";
 import { ErrorState } from "../thread/rows/parts";
 
@@ -31,114 +32,169 @@ type Read = { head: string; body: string; revision: string; title: string; chat:
 const ProjectScope = createContext<string | undefined>(undefined);
 function useNoteRun() {
   const project = useContext(ProjectScope);
-  const {run} = forMac();
-  return {run: (args: string[]) => run([...args, ...(project ? ["--project", project] : [])]), project};
+  return {run: runIn(project), project};
 }
-const STARTERS = [
-  {name: "Blank note", head: "", body: ""},
-  {name: "Checklist", head: "✅ Checklist", body: "- [ ] First thing\n- [ ] Next thing\n"},
-  {name: "Meeting notes", head: "🗓️ Meeting notes", body: "## Who\n\n## What we said\n\n## Next steps\n- "},
-  {name: "Bug report", head: "🐛 Bug report", body: "## What happens\n\n## Steps\n1. \n\n## Expected\n"},
-];
+/** A note command on the focused computer, in `project`'s notes (the allowlist takes `--project` last). */
+const runIn = (project: string | undefined) => (args: string[]) => forMac().run([...args, ...(project ? ["--project", project] : [])]);
+
+// Home's Notes are the desktop's Notes page (app/ui/src/notes): every project's notes or one's, the pick kept, Pinned
+// and Recents each folded or not, a row wearing its project's badge with All projects, where New note asks which.
+const ALL = "all";
+const kept = <T,>(key: string, none: T): T => {
+  try {
+    const value = localStorage.getItem(key);
+    return value === null ? none : (JSON.parse(value) as T);
+  } catch {
+    return none;
+  }
+};
+const keepAs = (key: string, value: unknown) => localStorage.setItem(key, JSON.stringify(value));
+type Open = { project: string; note: string };
+type NoteRow = Listed & { project: string };
+const byNewest = (a: NoteRow, b: NoteRow) => Number(b.pinned) - Number(a.pinned) || b.at - a.at;
+const STARTER_ICONS = [StickyNote, ListBullets, Chats, Bug];
 
 /** `note`: one opened from the start (Save as note); `onChat`: its chat, made (signed) when it has none. */
 export function Notes({ id, note: first, onChat, onOpen, onClose }: { id: string; note?: string; onChat?: (note: string, name: string, chat: string | null) => void; onOpen?: (id: string, title: string) => void; onClose: () => void }) {
-  const [open, setOpen] = useState<string | null>(first ?? null);
-  const [project, setProject] = useState("");
-  const projects = useSyncExternalStore(lists.subscribe, () => lists.get().projects);
   const home = id === "@home";
-  const chat = async (note: string, name: string, kept: string | null) => {
-    if (onChat) return onChat(note, name, kept);
-    if (kept) {onClose(); onOpen?.(kept, name); return;}
+  const [open, setOpen] = useState<Open | null>(first ? { project: "", note: first } : null);
+  const projects = useSyncExternalStore(lists.subscribe, () => lists.get().projects);
+  const [saved, setSaved] = useState(() => kept("notes.project", ALL));
+  // All when the kept one is gone (the project removed).
+  const project = projects.some((each) => each.id === saved) ? saved : ALL;
+  const ids = !home ? [""] : project === ALL ? projects.map((each) => each.id) : [project];
+  const chat = async (note: string, name: string, had: string | null) => {
+    if (onChat) return onChat(note, name, had);
+    if (had) {onClose(); onOpen?.(had, name); return;}
     const computer = macNow();
-    const {run} = forMac();
-    const reply = await run(["models", ...(project ? ["--project", project] : [])]);
+    const where = open?.project ? ["--project", open.project] : [];
+    const reply = await forMac().run(["models", ...where]);
     if (macNow() !== computer) return Alert.alert("The computer changed. Open the note again.");
     const group = reply.groups?.find((g: {unavailable?: string; models: unknown[]}) => !g.unavailable && g.models?.length);
     if (!group) return Alert.alert("No model is available on this computer.");
-    const result = await signed(["note", id, "chat", note, newId(), "--backend", group.provider, "--model", group.models[0].id, ...(project ? ["--project", project] : [])]);
+    const result = await signed(["note", id, "chat", note, newId(), "--backend", group.provider, "--model", group.models[0].id, ...where]);
     if (!result.ok) return Alert.alert(failure(result));
     onClose(); onOpen?.(String(result.chat), name);
   };
-  return <ProjectScope.Provider value={home ? project || undefined : undefined}>
+  // In one project New note makes it there; with All projects it asks which.
+  const into = (then: (project: string) => void) => {
+    if (!home || project !== ALL) return then(ids[0]!);
+    void picker({ title: NOTE_WORDS.newIn, options: projects.map((each) => each.name) }).then((at) => at !== null && projects[at] && then(projects[at].id));
+  };
+  return <ProjectScope.Provider value={open?.project || undefined}>
     <Sheet title="Notes" onClose={onClose}>
       <View style={st.tab}>
-        {home ? <Choice label="Project" value={project} options={[{value: "", label: "Chats without a project"}, ...projects.map((p) => ({value: p.id, label: p.name}))]} onChange={(p) => {setProject(p); setOpen(null);}} /> : null}
-        {open ? <NotePage key={`${project}/${open}`} id={id} note={open} onBack={() => setOpen(null)} onChat={(...args) => void chat(...args)} /> : <NoteList key={project} id={id} onOpen={setOpen} />}
+        {home && !open ? <Choice label="Project" value={project} options={[{value: ALL, label: NOTE_WORDS.all}, ...projects.map((p) => ({value: p.id, label: p.name}))]} onChange={(next) => (keepAs("notes.project", next), setSaved(next))} /> : null}
+        {open ? <NotePage key={`${open.project}/${open.note}`} id={id} note={open.note} onBack={() => setOpen(null)} onChat={(...args) => void chat(...args)} /> : <NoteList key={ids.join("/")} id={id} ids={ids} badges={home && project === ALL ? projects : null} into={into} onOpen={(project, note) => setOpen({ project, note })} />}
       </View>
     </Sheet>
   </ProjectScope.Provider>;
 }
 
-function NoteList({ id, onOpen }: { id: string; onOpen: (note: string) => void }) {
-  const { run } = useNoteRun();
-  const [notes, setNotes] = useState<Listed[] | null>(null);
+/** `ids`' notes, pinned first then the newest; `badges`, the projects whose badge each row wears. */
+function NoteList({ id, ids, badges, into, onOpen }: { id: string; ids: string[]; badges: Project[] | null; into: (then: (project: string) => void) => void; onOpen: (project: string, note: string) => void }) {
+  const [notes, setNotes] = useState<NoteRow[] | null>(null);
   // A refused read is said, with Try again, never taken for "No notes".
   const [failed, setFailed] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [version, setVersion] = useState(0);
-  const [menu, setMenu] = useState<Listed | null>(null);
+  const [menu, setMenu] = useState<NoteRow | null>(null);
   const [next, setNext] = useState<(() => void) | null>(null);
+  const [folded, setFolded] = useState(() => kept<string[]>("notes.folded", []));
   useEffect(() => {
     let live = true;
     const q = query.trim();
-    const timer = setTimeout(() => void run(["note", id, "list", ...(q ? ["--q", q] : [])]).then((reply) => live && (reply.ok ? (setNotes(Array.isArray(reply.notes) ? reply.notes : []), setFailed(null)) : setFailed(failure(reply)))), q ? SEARCH_AFTER_MS : 0);
+    const timer = setTimeout(() => void Promise.all(ids.map((project) => runIn(project)(["note", id, "list", ...(q ? ["--q", q] : [])]).then((reply) => ({ project, reply })))).then((replies) => {
+      if (!live) return;
+      const bad = replies.find((each) => !each.reply.ok);
+      setFailed(bad ? failure(bad.reply) : null);
+      setNotes(replies.flatMap(({ project, reply }) => (reply.ok && Array.isArray(reply.notes) ? (reply.notes as Listed[]).map((note) => ({ ...note, project })) : [])).sort(byNewest));
+    }), q ? SEARCH_AFTER_MS : 0);
     return () => ((live = false), clearTimeout(timer));
   }, [id, query, version]);
-  const act = (args: string[]) => void run(["note", id, ...args]).then((reply) => (reply.ok ? setVersion((n) => n + 1) : Alert.alert(failure(reply))));
-  const create = () => picker({ title: "New note", options: STARTERS.map((s) => s.name) }).then((at) => {
-    if (at === null) return;
-    const starter = STARTERS[at];
-    if (!starter) return;
+  const act = (row: NoteRow, args: string[]) => void runIn(row.project)(["note", id, ...args]).then((reply) => (reply.ok ? setVersion((n) => n + 1) : Alert.alert(failure(reply))));
+  const start = (head: string, body: string) => into((project) => {
     const note = newId();
-    if (!starter.head) return onOpen(note);
-    void run(["note", id, "write", note, starter.head, starter.body]).then((r) => r.ok ? onOpen(note) : Alert.alert(failure(r)));
+    if (!head) return onOpen(project, note);
+    void runIn(project)(["note", id, "write", note, head, body]).then((r) => r.ok ? onOpen(project, note) : Alert.alert(failure(r)));
   });
   const pick = (then: () => void) => setNext(() => then);
-  const rename = (row: Listed) =>
-    askText("Rename note", row.name).then((name) => name?.trim() && name.trim() !== row.name && act(["rename", row.id, name.trim()]));
-  const remove = (row: Listed) =>
-    void confirm({ title: NOTE_WORDS.deleteTitle, body: `“${row.title || UNTITLED_NOTE}” ${NOTE_WORDS.deleted}`, confirm: "Delete", destructive: true }).then((ok) => ok && act(["delete", row.id]));
+  const rename = (row: NoteRow) =>
+    askText("Rename note", row.name).then((name) => name?.trim() && name.trim() !== row.name && act(row, ["rename", row.id, name.trim()]));
+  const remove = (row: NoteRow) =>
+    void confirm({ title: NOTE_WORDS.deleteTitle, body: `“${row.title || UNTITLED_NOTE}” ${NOTE_WORDS.deleted}`, confirm: "Delete", destructive: true }).then((ok) => ok && act(row, ["delete", row.id]));
+  const line = (row: NoteRow) => {
+    const { emoji } = splitHead(row.head);
+    return (
+      <Line
+        key={`${row.project}/${row.id}`}
+        label={`${row.title || UNTITLED_NOTE}${row.pinned ? ", pinned" : ""}`}
+        onPress={() => onOpen(row.project, row.id)}
+        icon={emoji ? <Text style={sheet.lineText}>{emoji}</Text> : icon(StickyNote)}
+        end={
+          <>
+            {badges ? <ProjectBadge project={badges.find((each) => each.id === row.project)} /> : null}
+            <Pressable accessibilityRole="button" accessibilityLabel="More" onPress={() => (setNext(null), setMenu(row))} hitSlop={space(2)} style={({ pressed }) => [st.icon, pressed && { backgroundColor: color.fill }]}>
+              {icon(DotsHorizontal)}
+            </Pressable>
+          </>
+        }
+      >
+        <Text style={[sheet.lineText, st.grow]} numberOfLines={1}>{row.title || UNTITLED_NOTE}</Text>
+        {/* The time leads the line under the name, as the desktop's list. */}
+        <Text style={group.detail} numberOfLines={1}>{ago(row.at, Date.now())}  {row.preview}</Text>
+        {row.match ? <Text style={group.detail} numberOfLines={1}>{row.match}</Text> : null}
+      </Line>
+    );
+  };
+  const section = (key: string, title: string, rows: NoteRow[]) => {
+    if (!rows.length) return null;
+    const shut = folded.includes(key);
+    const fold = () => {
+      const now = shut ? folded.filter((each) => each !== key) : [...folded, key];
+      keepAs("notes.folded", now);
+      setFolded(now);
+    };
+    return (
+      <Fragment key={key}>
+        <Pressable accessibilityRole="button" accessibilityState={{ expanded: !shut }} onPress={fold} hitSlop={space(2)} style={st.fold}>
+          <Text style={[group.heading, st.foldText]}>{title}</Text>
+          {shut ? <ChevronRight width={11} height={11} color={color.quietForeground} /> : <ChevronDown width={11} height={11} color={color.quietForeground} />}
+        </Pressable>
+        {shut ? null : <Card>{rows.map(line)}</Card>}
+      </Fragment>
+    );
+  };
   return (
     <>
       <View style={st.bar}>
         <Input label={NOTE_WORDS.search} icon={<MagnifyingGlassSmSearch width={17} height={17} color={color.mutedForeground} />} value={query} onChange={setQuery} style={st.grow} />
-        <Pressable accessibilityRole="button" accessibilityLabel={NOTE_WORDS.new} onPress={create} hitSlop={space(2)} style={({ pressed }) => [st.icon, pressed && { backgroundColor: color.fill }]}>
-          <Plus width={20} height={20} color={color.link} />
+        <Pressable accessibilityRole="button" accessibilityLabel={NOTE_WORDS.new} accessibilityState={{ disabled: !ids.length }} disabled={!ids.length} onPress={() => start("", "")} hitSlop={space(2)} style={({ pressed }) => [st.icon, pressed && { backgroundColor: color.fill }]}>
+          <Plus width={20} height={20} color={ids.length ? color.link : color.faintForeground} />
         </Pressable>
       </View>
       {failed ? <ErrorState summary={failed} onRetry={() => setVersion((n) => n + 1)} /> : null}
       {!notes && !failed ? <Skeleton words="Reading notes…" /> : null}
-      {notes && !notes.length && !failed ? <Text style={group.empty}>{query ? NOTE_WORDS.noMatch : NOTE_WORDS.none}</Text> : null}
-      {notes?.length ? <Card>{notes.map((row) => {
-        const { emoji } = splitHead(row.head);
-        return (
-          <Line
-            key={row.id}
-            label={`${row.title || UNTITLED_NOTE}${row.pinned ? ", pinned" : ""}`}
-            onPress={() => onOpen(row.id)}
-            icon={emoji ? <Text style={sheet.lineText}>{emoji}</Text> : icon(StickyNote)}
-            end={
-              <Pressable accessibilityRole="button" accessibilityLabel="More" onPress={() => (setNext(null), setMenu(row))} hitSlop={space(2)} style={({ pressed }) => [st.icon, pressed && { backgroundColor: color.fill }]}>
-                {icon(DotsHorizontal)}
-              </Pressable>
-            }
-          >
-            <View style={st.line}>
-              <Text style={[sheet.lineText, st.grow]} numberOfLines={1}>{row.title || UNTITLED_NOTE}</Text>
-              {row.pinned ? <Pin width={13} height={13} color={color.mutedForeground} /> : null}
+      {notes && !notes.length && !failed ? (
+        !ids.length ? <Text style={group.empty}>{NOTE_WORDS.noProjects}</Text>
+        : query ? <Text style={group.empty}>{NOTE_WORDS.noMatch}</Text>
+        : (
+          // No notes yet: a blank note or one laid out already, as the desktop's main area offers.
+          <>
+            <View style={st.first}>
+              <Text accessibilityRole="header" style={st.title}>{NOTE_WORDS.first}</Text>
+              <Text style={group.detail}>{NOTE_WORDS.firstLine}</Text>
             </View>
-            {/* The time leads the line under the name, as the desktop's list. */}
-            <Text style={group.detail} numberOfLines={1}>{ago(row.at, Date.now())}  {row.preview}</Text>
-            {row.match ? <Text style={group.detail} numberOfLines={1}>{row.match}</Text> : null}
-          </Line>
-        );
-      })}</Card> : null}
+            <Card>{NOTE_STARTERS.map((each, at) => <ListRow key={each.name} icon={icon(STARTER_ICONS[at]!)} title={each.name} line={each.line} onPress={() => start(each.head, each.body)} />)}</Card>
+          </>
+        )
+      ) : null}
+      {notes ? [section("pinned", NOTE_WORDS.pinned, notes.filter((each) => each.pinned)), section("recents", NOTE_WORDS.recents, notes.filter((each) => !each.pinned))] : null}
       {menu ? (
         // A pick acts once the menu has gone: iOS shows one at a time.
         <MenuSheet visible={next === null} onClose={() => setMenu(null)} onDismiss={() => (next?.(), setMenu(null))}>
           <MenuItem icon={icon(EditPencil)} title="Rename" onPress={() => pick(() => rename(menu))} />
-          <MenuItem icon={icon(menu.pinned ? Unpin : Pin)} title={menu.pinned ? "Unpin" : "Pin"} onPress={() => pick(() => act(["pin", menu.id, menu.pinned ? "off" : "on"]))} />
+          <MenuItem icon={icon(menu.pinned ? Unpin : Pin)} title={menu.pinned ? "Unpin" : "Pin"} onPress={() => pick(() => act(menu, ["pin", menu.id, menu.pinned ? "off" : "on"]))} />
           <MenuItem icon={icon(Trash)} title="Delete" onPress={() => pick(() => remove(menu))} />
         </MenuSheet>
       ) : null}
@@ -306,10 +362,12 @@ const st = StyleSheet.create({
   tab: { gap: 16, minHeight: space(60) },
   bar: { flexDirection: "row", alignItems: "center", gap: space(2) },
   icon: { width: touch, height: touch, alignItems: "center", justifyContent: "center", borderRadius: radius.capsule },
-  line: { flexDirection: "row", alignItems: "center", gap: space(1) },
   grow: { flex: 1 },
   page: { gap: space(3) },
   emoji: { fontSize: space(8), lineHeight: space(10) },
+  fold: { flexDirection: "row", alignItems: "center", alignSelf: "flex-start", gap: space(1), marginBottom: -10 },
+  foldText: { marginBottom: 0 },
+  first: { gap: space(1) },
   title: { ...text.base, fontSize: space(6), lineHeight: space(8), fontWeight: fontWeight.semibold, color: color.foreground },
   image: { width: "100%", height: space(50), borderRadius: 12 },
   banner: { gap: space(2), padding: space(4), borderRadius: 12, backgroundColor: color.warningWash },
