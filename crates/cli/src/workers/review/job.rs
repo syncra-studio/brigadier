@@ -133,6 +133,7 @@ pub(super) fn reserve(
 ) -> Result<Plan, Value> {
     let to = match how {
         "switch" => p.mark["of"].as_str().unwrap_or(me).to_string(),
+        "plan" => p.mark["plan_of"].as_str().unwrap_or(me).to_string(),
         _ => me.to_string(),
     };
     if again {

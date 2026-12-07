@@ -279,9 +279,10 @@ pub(crate) fn plan(
     let again = flags("--again").is_some() && !switch;
     let mut mark = json!({"of": of, "switch": switch});
     if let Some(id) = flags(plan::PLAN) {
-        mark["plan"] = id.clone().into();
-        let p = plan::plan_of(data, me, mark)?;
-        let key = job::key_of(&["plan", me, &id, &p.brief]);
+        let at = flags(plan::OF).unwrap_or_else(|| me.to_string());
+        (mark["plan"], mark["plan_of"]) = (id.clone().into(), at.clone().into());
+        let p = plan::plan_of(data, &at, mark)?;
+        let key = job::key_of(&["plan", &at, &id, &p.brief]);
         return job::reserve(data, me, p, key, "plan", vec![], false);
     }
     let given = match given.trim() {
