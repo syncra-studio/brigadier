@@ -3,9 +3,10 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { cx } from "../components/cx";
 import { TooltipIconButton, type TooltipIconButtonProps } from "../components/icon-button";
 import { ResizeHandle } from "../components/resize-handle";
+import { TitlebarTips } from "../components/tooltip";
 import { DevicesPanel } from "../device/places";
-import { useViews } from "../device/views";
-import { Phone, Sidebar } from "../icons";
+import { setExpanded, useViews } from "../device/views";
+import { Expand, Folder, Phone, Sidebar } from "../icons";
 import { useDaemon } from "../daemon";
 import { FilesView, useFilesAhead } from "../files/views";
 import { useStart } from "../home/start";
@@ -17,9 +18,10 @@ import { keysOf, matches } from "../shortcuts";
 import { HOME, openFile, own, useTabs, useTabsProject } from "./tab-store";
 
 /*
- * The right panel [D410, D1014], as the old app's (WorkspacePane): a column at the window's end holding Files [D1284]
- * or the session's Device (D1287), one at a time, sliding open and closed as the sidebar does and pushing the chat
- * aside. Its edge drags to resize it; dragged below half its least width, it closes. ⌥⌘B and ⇧⌘E show or hide Files [D1284].
+ * The right panel [D410, D1014], Claude's side panel (mockup A): a column at the window's end, its full height as the
+ * left sidebar's, holding Files [D1284] or the session's Devices (D1287), one at a time, picked by the tabs in its own
+ * head beside the tab bar. It slides open and closed as the sidebar does, pushing the chat and the tab bar aside. Its
+ * edge drags to resize it; dragged below half its least width, it closes. ⌥⌘B shows or hides it, ⇧⌘E Files [D1284].
  * Each chat has its own, open or not (owner, 2026-12-07): another chat shows its own at once, with no slide.
  */
 
@@ -42,39 +44,81 @@ export function useDevicesExpanded(owner: string): boolean {
   return has && memory.open && memory.view === "device" && views.expanded;
 }
 
-/** The toggle as drawn: 32 round at the row's end, pressed while open [D40]. */
+/** How the tab bar meets the panel: none, open beside it (the bar ends at its edge), or expanded over the whole area. */
+export function usePanelShown(owner: string): { shown: "open" | "expanded" | undefined; width: number | null } {
+  const memory = usePanelMemory(owner);
+  const has = useHasPanel(owner);
+  const expanded = useDevicesExpanded(owner);
+  return { shown: !has || !memory.open ? undefined : expanded ? "expanded" : "open", width: memory.width };
+}
+
+/** The toggle: the left sidebar's icon, mirrored [D40], at the row's end; the open panel's own in its head. */
 export function PanelToggleButton({ open, ...props }: { open: boolean } & Omit<TooltipIconButtonProps, "tooltip">) {
   return (
-    <TooltipIconButton look="round" tooltip="Files" shortcut={keysOf("show-files")[0]} pressed={open} aria-controls="right-panel-content" {...props}>
-      {/* The sidebar's icon, mirrored [D40]. */}
+    <TooltipIconButton look="bar" tooltip={open ? "Hide side panel" : "Show side panel"} shortcut={keysOf("right-panel")[0]} pressed={open} aria-controls="right-panel-content" {...props}>
       <Sidebar className="-scale-x-100" />
     </TooltipIconButton>
   );
 }
 
-/** A click on the view shown hides the panel; on the other, the panel shows that one. */
+/** ⇧⌘E on the view shown hides the panel; else the panel shows that one. */
 const toggle = (owner: string, memory: { open: boolean; view: PanelView }, view: PanelView) =>
   memory.open && memory.view === view ? setPanelOpen(owner, false) : setPanelView(owner, view);
 
-/** The toolbar's rightmost buttons [D1014]: Device, then Files, each pressed while the panel shows it. */
+/** The toolbar's rightmost button while the panel is shut [D1014]: open, the panel's head holds it. */
 export function RightPanelToggle({ owner, className }: { owner: string; className?: string | false }) {
   const memory = usePanelMemory(owner);
   const has = useHasPanel(owner);
-  if (!has) return null;
+  if (!has || memory.open) return null;
   return (
-    <span className={cx("app-no-drag flex gap-1", className)}>
-      <TooltipIconButton look="round" tooltip="Devices" pressed={memory.open && memory.view === "device"} aria-controls="right-panel-content" onClick={() => toggle(owner, memory, "device")}>
-        <Phone />
-      </TooltipIconButton>
-      <PanelToggleButton open={memory.open && memory.view === "files"} onClick={() => toggle(owner, memory, "files")} />
+    <span className={cx("app-no-drag flex", className)}>
+      <PanelToggleButton open={false} onClick={() => setPanelOpen(owner, true)} />
     </span>
   );
 }
 
-/** Both Files shortcuts show or hide Files [D1284]. */
-function panelKey(event: KeyboardEvent): boolean {
-  return !event.repeat && (matches(event, "right-panel") || matches(event, "show-files"));
+const TABS: { view: PanelView; name: string; icon: typeof Folder }[] = [
+  { view: "files", name: "Files", icon: Folder },
+  { view: "device", name: "Devices", icon: Phone },
+];
+
+/** The panel's head, beside the tab bar: its tabs, Expand (Devices only, D51) and the toggle where the shut panel's was. */
+function PanelHead({ owner, view, expanded }: { owner: string; view: PanelView; expanded: boolean }) {
+  return (
+    <header data-expanded={expanded || undefined} className="right-panel-head app-drag flex h-tab-bar shrink-0 items-center gap-1 ps-2 pe-2 win:pe-caption">
+      <div role="tablist" aria-label="Side panel tabs" className="app-no-drag flex min-w-0 items-center gap-0.5">
+        {TABS.map((tab) => (
+          <button
+            key={tab.view}
+            type="button"
+            role="tab"
+            aria-selected={view === tab.view}
+            onClick={() => setPanelView(owner, tab.view)}
+            className={cx(
+              "flex h-8 cursor-pointer items-center gap-1.5 rounded-session-tab px-2.5 text-sm transition-colors focus-visible:focus-ring",
+              view === tab.view ? "bg-fill text-foreground" : "text-muted-foreground hover:bg-fill-subtle hover:text-foreground",
+            )}
+          >
+            <tab.icon className="size-icon-md shrink-0" />
+            {tab.name}
+          </button>
+        ))}
+      </div>
+      <span className="flex-1" />
+      <span className="app-no-drag flex gap-1">
+        <TitlebarTips>
+          {view === "device" && (
+            <TooltipIconButton look="bar" tooltip={expanded ? "Collapse" : "Expand"} pressed={expanded} onClick={() => setExpanded(!expanded)}>
+              <Expand />
+            </TooltipIconButton>
+          )}
+          <PanelToggleButton open onClick={() => setPanelOpen(owner, false)} />
+        </TitlebarTips>
+      </span>
+    </header>
+  );
 }
+
 
 /** Files lights up the file whose tab is in front; a click opens it in the preview tab, a double click keeps it. */
 function Files({ owner }: { owner: string }) {
@@ -116,9 +160,12 @@ export function RightPanelSlot({ owner }: { owner: string }) {
   useEffect(() => {
     if (!has) return;
     const onKeyDown = (event: KeyboardEvent) => {
-      if (!panelKey(event) || event.defaultPrevented) return;
+      if (event.repeat || event.defaultPrevented) return;
+      const files = matches(event, "show-files");
+      if (!files && !matches(event, "right-panel")) return;
       event.preventDefault();
-      toggle(owner, memory, "files");
+      if (files) toggle(owner, memory, "files");
+      else setPanelOpen(owner, !memory.open);
     };
     addEventListener("keydown", onKeyDown);
     return () => removeEventListener("keydown", onKeyDown);
@@ -132,7 +179,7 @@ export function RightPanelSlot({ owner }: { owner: string }) {
       data-slot="right-panel"
       data-state={open ? "expanded" : "collapsed"}
       data-width={memory.width ?? undefined}
-      className={cx("right-panel-width-source start-hairline relative flex h-full min-h-0", expanded ? "flex-1" : "shrink-0", !switched && "before:transition-opacity before:duration-300 before:ease-sidebar motion-reduce:before:transition-none", !open && "before:opacity-0")}
+      className={cx("right-panel-width-source start-hairline relative -mt-tab-bar flex min-h-0", expanded ? "flex-1" : "shrink-0", !switched && "before:transition-opacity before:duration-300 before:ease-sidebar motion-reduce:before:transition-none", !open && "before:opacity-0")}
     >
       <div
         ref={motion}
@@ -142,7 +189,8 @@ export function RightPanelSlot({ owner }: { owner: string }) {
         className={cx("sidebar-motion h-full overflow-clip", expanded ? "w-full" : open ? "right-panel-width" : "w-0")}
       >
         <div className={cx(expanded ? "w-full" : "right-panel-width", "flex h-full min-h-0 flex-col")}>
-          <div id="right-panel-content" className="flex min-h-0 flex-1 flex-col">
+          <PanelHead owner={owner} view={memory.view} expanded={expanded} />
+          <div id="right-panel-content" className="flex min-h-0 flex-1 flex-col border-t border-divider">
             {memory.view === "device" ? <DevicesPanel active={open} owner={owner} /> : shown && <Files key={owner} owner={owner} />}
           </div>
         </div>

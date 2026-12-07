@@ -73,8 +73,8 @@ export class Follow {
 
   constructor(
     readonly space: Space,
-    /** `offset`: where row `id` starts in the list, measured or guessed, none if it isn't held; `seen`: the row at `top`. */
-    private readonly hooks: { older(): void; changed(): void; offset(id: string): number | undefined; seen(top: number): Follow["seen"] },
+    /** `offset`: where row `id` starts in the list and its height, measured or guessed, none if it isn't held; `seen`: the row at `top`. */
+    private readonly hooks: { older(): void; changed(): void; offset(id: string): { start: number; size: number } | undefined; seen(top: number): Follow["seen"] },
   ) {}
 
   /** Opened: at the end, or where the session was left. */

@@ -1747,9 +1747,8 @@
    room beside the left sidebar, as the old workspace-pane-width. */
 @utility right-panel-width-source {
   --right-panel-width: attr(data-width px, var(--spacing-sidebar));
-}
-@utility right-panel-width {
-  width: clamp(
+  /* Its width as shown, for the tab bar beside it to end at (session-tab-bar). */
+  --right-panel-shown: clamp(
     var(--spacing-sidebar-min),
     var(--right-panel-width, var(--spacing-sidebar)),
     max(
@@ -1757,6 +1756,15 @@
       min(var(--spacing-sidebar-max), 100vw - var(--spacing) * 7 - var(--spacing-sidebar-thread-min) - var(--sidebar-shown, 0px))
     )
   );
+}
+@utility right-panel-width {
+  width: var(--right-panel-shown);
+}
+/* The right panel's head (mockup A); expanded over the whole area, it keeps clear of the titlebar's buttons at its start. */
+@utility right-panel-head {
+  &[data-expanded] {
+    padding-inline-start: max(calc(var(--spacing) * 2), calc(var(--tabs-start) - var(--sidebar-shown)));
+  }
 }
 /* The right panel's start edge: a hairline and soft shadow over the chat [D41], fading with its slide. */
 @utility start-hairline {
@@ -1800,27 +1808,6 @@
   transition: border-color var(--duration-fold) var(--ease-sidebar);
   [data-state="collapsed"] > & {
     border-color: transparent;
-  }
-  /* With the right panel open, a hairline under the titlebar row, across the whole main area [D41]; folded, no
-     line, as the row's own (session-tab-bar): it fades with the sidebar. */
-  &::after {
-    content: "";
-    position: absolute;
-    inset-inline: 0;
-    top: var(--spacing-tab-bar);
-    height: 0.5px;
-    background-color: var(--color-divider);
-    opacity: 0;
-    pointer-events: none;
-    z-index: 11;
-    /* A fade, so Reduce Motion keeps it. */
-    transition: background-color var(--duration-fold) var(--ease-sidebar);
-  }
-  &:has([data-slot="right-panel"][data-state="expanded"])::after {
-    opacity: 1;
-  }
-  [data-state="collapsed"] > &::after {
-    background-color: transparent;
   }
   @media (prefers-reduced-motion: reduce) {
     transition: none;
@@ -2056,6 +2043,32 @@
   &[data-ruled]::before,
   &[data-ruled]::after {
     opacity: 1;
+  }
+  /* The open right panel's head takes the row's end (mockup A): the row ends at its edge, as it slides and is dragged;
+     expanded over the whole area, the row gives way to it. */
+  /* titlebar-clear's slide too, which this outweighs. */
+  &[data-slot] {
+    transition:
+      padding-inline-start var(--duration-fold) var(--ease-sidebar),
+      inset-inline-end var(--duration-fold) var(--ease-sidebar);
+  }
+  &[data-panel="open"] {
+    inset-inline-end: var(--right-panel-shown);
+    padding-inline-end: calc(var(--spacing) * 2);
+    &::after {
+      inset-inline-end: 0;
+    }
+  }
+  &[data-panel="expanded"] {
+    visibility: hidden;
+  }
+  [data-slot="sidebar-wrapper"]:has([data-slot="right-panel"] [data-resizing]) &[data-slot] {
+    transition: none;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    &[data-slot] {
+      transition: none;
+    }
   }
   [data-slot="sidebar-wrapper"][data-state="expanded"] &::before,
   [data-slot="sidebar-wrapper"][data-state="collapsed"] &::after {

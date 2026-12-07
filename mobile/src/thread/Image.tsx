@@ -5,13 +5,14 @@ import * as Clipboard from "expo-clipboard";
 import { File, Paths } from "expo-file-system";
 import * as MediaLibrary from "expo-media-library/legacy";
 import { type ComponentType, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { ActivityIndicator, Alert, Animated, FlatList, Image as Native, type ImageStyle, Modal, Pressable, ScrollView, type ScrollViewInstance, Share, type StyleProp, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { ActivityIndicator, Alert, Animated, FlatList, Image as Native, type ImageStyle, Modal, Platform, Pressable, ScrollView, type ScrollViewInstance, Share, type StyleProp, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import * as Haptics from "expo-haptics";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Download, type IconProps, X } from "../../../app/ui/src/icons";
 import { Glass } from "../Glass";
 import { ask, fromBase64, macNow, toBase64 } from "../link";
 import { lists, thread } from "../mac/mac";
+import { useSheetHold } from "../sheets/Sheet";
 import { color, fontWeight, space, touch } from "../theme";
 
 // shortcut: every image read this run stays in memory as a data URI; fine for a thread's few, upgrade to a file cache if threads hold many.
@@ -144,11 +145,14 @@ export function ThreadImage({ set, style, whole, fit, ...picture }: Picture & { 
 export function Viewer({ images, index, onClose }: { images: readonly Picture[]; index: number; onClose: () => void }) {
   const { width, height } = useWindowDimensions();
   const [at, setAt] = useState(index);
+  const [visible, setVisible] = useState(true);
+  useSheetHold();
+  const close = () => Platform.OS === "ios" ? setVisible(false) : onClose();
   const pull = useRef(new Animated.Value(0)).current;
   const fade = pull.interpolate({ inputRange: [-240, 0, 240], outputRange: [0, 1, 0], extrapolate: "clamp" });
   const { uri } = usePicture(images[at] ?? images[0]!);
   return (
-    <Modal visible transparent animationType="fade" statusBarTranslucent supportedOrientations={["portrait", "landscape"]} onRequestClose={onClose}>
+    <Modal visible={visible} transparent animationType="fade" statusBarTranslucent supportedOrientations={["portrait", "landscape"]} onRequestClose={close} onDismiss={onClose}>
       <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: color.imageViewer, opacity: fade }]} />
       <FlatList
         horizontal
@@ -159,10 +163,10 @@ export function Viewer({ images, index, onClose }: { images: readonly Picture[];
         keyExtractor={(each, i) => `${i}\n${each.attachment}`}
         showsHorizontalScrollIndicator={false}
         onMomentumScrollEnd={(e) => setAt(Math.round(e.nativeEvent.contentOffset.x / width))}
-        renderItem={({ item }) => <Page picture={item} width={width} height={height} pull={pull} onClose={onClose} />}
+        renderItem={({ item }) => <Page picture={item} width={width} height={height} pull={pull} onClose={close} />}
       />
       <SafeAreaView edges={["top", "left", "right"]} style={vs.bar} pointerEvents="box-none">
-        <Round icon={X} label="Close image preview" onPress={onClose} />
+        <Round icon={X} label="Close image preview" onPress={close} />
         <Text style={vs.count}>{images.length > 1 ? `${at + 1} of ${images.length}` : ""}</Text>
         <Round icon={Download} label="Download image" disabled={!uri} onPress={() => uri && void saveToPhotos(uri)} />
       </SafeAreaView>
