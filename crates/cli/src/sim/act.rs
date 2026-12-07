@@ -187,7 +187,7 @@ pub(super) fn screenshot_file(data: &Path, me: &str) -> Result<String, String> {
 }
 
 /// Settles, then `Done:` if the asked effect is read back, else `Sent:`, with what changed. The
-/// effect: `--expect`'s words on an element new or changed since `before`; else the aimed element's
+/// effect: `--expect`'s words newly on the screen (fresh); else the aimed element's
 /// own state; a swipe's content moved; a key's focused field, keyboard or front app changed.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn after(
@@ -202,12 +202,7 @@ pub(super) fn after(
     armed: Armed,
 ) -> Result<String, String> {
     let expect = w.get("--expect");
-    // Words already there, as they were, prove nothing about this action.
-    let fresh = |s: &Screen, t: &str| {
-        (s.items.iter())
-            .any(|(n, e)| e.says(t) && before.as_ref().is_none_or(|b| b.get(*n) != Some(e)))
-    };
-    let want = |s: &Screen| expect.is_some_and(|t| fresh(s, t));
+    let want = |s: &Screen| expect.is_some_and(|t| fresh(before.as_ref(), s, t));
     let most = Duration::from_secs(if expect.is_some() { 8 } else { 3 });
     let wanted = expect.map(|_| &want as &dyn Fn(&Screen) -> bool);
     let now = screen::settled(data, here, me, d, most, armed, wanted)?;
@@ -259,9 +254,19 @@ pub(super) fn after(
     })
 }
 
+/// `--expect`'s proof: `t` on an element that didn't say it before, nor stood in its place saying
+/// it. Words already there prove nothing, nor a countdown relabelled in place ("Ready 90", "Ready 92").
+fn fresh(before: Option<&Screen>, s: &Screen, t: &str) -> bool {
+    (s.items.iter()).any(|(n, e)| {
+        e.says(t)
+            && before.is_none_or(|b| {
+                !(b.items.iter()).any(|(m, was)| was.says(t) && (m == n || over(was, e)))
+            })
+    })
+}
+
 /// A swipe's proof: an element still there moved, or another came into view.
 fn moved(a: &Screen, b: &Screen) -> bool {
-    let near = |x: &El, y: &El| (0..2).all(|i| (x.frame[i] - y.frame[i]).abs() <= 1.0);
     // An element gone from where a new one now is was relabelled in place (a countdown), not moved.
     let gone: Vec<&El> = (a.items.iter())
         .filter(|(n, _)| b.get(*n).is_none())
@@ -271,6 +276,19 @@ fn moved(a: &Screen, b: &Screen) -> bool {
         Some(was) => !near(was, e),
         None => !gone.iter().any(|g| near(g, e)),
     })
+}
+
+/// In the same place: either one's centre inside the other (a centred label's width may change).
+fn over(x: &El, y: &El) -> bool {
+    let inside = |p: (f64, f64), [fx, fy, fw, fh]: [f64; 4]| {
+        (fx..=fx + fw).contains(&p.0) && (fy..=fy + fh).contains(&p.1)
+    };
+    inside(x.centre(), y.frame) || inside(y.centre(), x.frame)
+}
+
+/// At the same place, to a point.
+fn near(x: &El, y: &El) -> bool {
+    (0..2).all(|i| (x.frame[i] - y.frame[i]).abs() <= 1.0)
 }
 
 /// A key's proof: what changed of the front app, the keyboard and the focused field.
@@ -368,11 +386,11 @@ fn typed(
         (true, None) => Ok(format!(
             "Done: typed {shown}; the field holds it. {changed}"
         )),
-        (true, Some(t)) if now.items.iter().any(|(_, e)| e.says(t)) => Ok(format!(
+        (true, Some(t)) if fresh(Some(before), &now, t) => Ok(format!(
             "Done: typed {shown}; \"{t}\" is on the screen. {changed}"
         )),
         (true, Some(t)) => Ok(format!(
-            "Sent: typed {shown}, and the field holds it, but \"{t}\" isn't on the screen. {changed}"
+            "Sent: typed {shown}, and the field holds it, but \"{t}\" didn't appear (new or changed). {changed}"
         )),
         (false, _) if field.is_none() => Ok(format!(
             "Sent: typed {shown}, but no focused field was read to check it (aim it: type <field> \"text\"). {changed}"
