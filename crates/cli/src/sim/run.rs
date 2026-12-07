@@ -118,10 +118,10 @@ fn ran(
                 let now = screen::wait_for(data, here, me, d, wait_for(&w)?, &want)?;
                 match want(&now) {
                     _ if !here() => return Err("Not sent: stopped.".into()),
-                    true if now.owner => {
-                        format!("Sent: \"{text}\" is on the screen, {}.", screen::OWNER)
+                    // A wait sends nothing: read afresh after the owner's Continue, it holds.
+                    true => {
+                        format!("Done: \"{text}\" is on the screen.") + afresh(now.owner && !owner)
                     }
-                    true => format!("Done: \"{text}\" is on the screen."),
                     false => format!("Sent: waited, but \"{text}\" didn't appear."),
                 }
             }
