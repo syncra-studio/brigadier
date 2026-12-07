@@ -202,7 +202,9 @@ pub(super) fn apk_package(apk: &str) -> Result<String, String> {
 /// Whether `package` is on the device; an error when the device didn't say, never a guess.
 pub(super) fn has(serial: &str, package: &str) -> Result<bool, String> {
     let out = shell(serial, &["pm", "list", "packages", package], 30)?;
-    Ok(out.lines().any(|l| l.trim() == format!("package:{package}")))
+    Ok(out
+        .lines()
+        .any(|l| l.trim() == format!("package:{package}")))
 }
 
 /// Installs `apk`; its package, read from the APK before installing and found on the device after,

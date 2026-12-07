@@ -440,7 +440,13 @@ fn on_device(
             Ok(format!("Saved {file}"))
         }
         "logs" => act::logs(u, w),
-        "location" => simctl::location(u, arg(0, "lat,lon or clear")?),
+        // A bad place is refused before a replaying route stops (simctl::location stops it).
+        "location" => match arg(0, "lat,lon or clear")? {
+            at if at == "clear" || super::control::place(at).is_some() => simctl::location(u, at),
+            at => Err(format!(
+                "Not sent: {at} isn't lat,lon (each a number on Earth) or clear."
+            )),
+        },
         "push" => {
             let (bundle, file) = (
                 arg(0, "the app's bundle id")?,
