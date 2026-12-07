@@ -415,7 +415,7 @@ async fn picture(e: &Emu) -> Result<Value, String> {
 
 /// The size the pictures show in the natural frame, read from one now: a foldable's folded is part of
 /// its panel. The agent's touches stay in the panel's pixels, as the guest's screen reads them.
-async fn resize(e: &Emu) -> Result<Value, String> {
+pub(crate) async fn resize(e: &Emu) -> Result<Value, String> {
     let f = pb::ImageFormat {
         format: ImgFormat::Rgb888 as i32,
         ..Default::default()

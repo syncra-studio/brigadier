@@ -175,6 +175,7 @@ async fn watch(id: String, e: Arc<Emu>, shown: u32) -> Result<(), String> {
         let id = for_task;
         let mut enc: Option<h264::Encoder> = None;
         let mut last: Option<pb::Image> = None;
+        let mut seen = (0, 0, 0);
         let error = loop {
             // A key frame asked for on a still screen is the last frame again.
             let (img, key) = tokio::select! {
@@ -201,6 +202,20 @@ async fn watch(id: String, e: Arc<Emu>, shown: u32) -> Result<(), String> {
             };
             let f = img.format.clone().unwrap_or_default();
             let rot = f.rotation.map_or(0, |r| r.rotation);
+            // Frames of another shape than the view's, as a fold opens or closes from the emulator's own
+            // controls: the view again, so the owner's presses land on the screen shown.
+            if seen != (f.width, f.height, rot) {
+                seen = (f.width, f.height, rot);
+                let (w, h) = if rot % 2 == 1 {
+                    (f.height, f.width)
+                } else {
+                    (f.width, f.height)
+                };
+                let (w, h, view) = (w as f64, h as f64, *lock(&e.view));
+                if (w * view.1 - h * view.0).abs() > 0.02 * w * view.1 {
+                    let _ = device::resize(&e).await;
+                }
+            }
             if raw {
                 if enc.as_ref().is_none_or(|x| x.size != (f.width, f.height)) {
                     enc = h264::Encoder::new(&id, f.width, f.height);
