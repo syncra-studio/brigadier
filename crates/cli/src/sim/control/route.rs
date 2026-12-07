@@ -90,7 +90,11 @@ pub(super) fn points(text: &str) -> Vec<(f64, f64)> {
                     true => (body.split_whitespace())
                         .map(|p| p.split(',').filter_map(|v| v.parse().ok()).collect())
                         .collect(),
-                    false => vec![body.split_whitespace().filter_map(|v| v.parse().ok()).collect()],
+                    false => vec![
+                        body.split_whitespace()
+                            .filter_map(|v| v.parse().ok())
+                            .collect(),
+                    ],
                 };
                 kml.extend(all.iter().filter_map(|n| match n[..] {
                     [lon, lat, ..] => Some((lat, lon)),

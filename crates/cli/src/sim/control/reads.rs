@@ -87,22 +87,34 @@ pub(super) fn telephony(s: &str, key: &str) -> Option<String> {
         .map(|v| v.trim().to_string())
 }
 
-/// The newest message in the inbox, as its sender and text.
-pub(super) fn inbox(s: &str) -> Option<String> {
+/// The newest message in the inbox: its row id, sender and text.
+pub(super) fn inbox(s: &str) -> Option<(u64, String, String)> {
     let q = [
         "content",
         "query",
         "--uri",
         "content://sms/inbox",
         "--projection",
-        "address:body",
+        "_id:address:body",
         "--sort",
-        "date DESC",
+        "_id DESC",
     ];
     let out = android::shell(s, &q, 10).ok()?;
-    out.lines()
-        .find(|l| l.starts_with("Row: 0"))
-        .map(|l| l.trim_start_matches("Row: 0 ").to_string())
+    // "Row: 0 _id=12, address=5551234, body=hello, world": the body last, commas and all.
+    let at = out.find("Row: 0 ")?;
+    let row = out[at..].trim_start_matches("Row: 0 ");
+    let id = row
+        .strip_prefix("_id=")?
+        .split(',')
+        .next()?
+        .trim()
+        .parse()
+        .ok()?;
+    let (head, body) = row.split_once(", body=")?;
+    let from = head.split("address=").nth(1)?.trim();
+    // A body's own newlines go on to the next line, up to the next row.
+    let body = body.split("\nRow: ").next()?.trim_end();
+    Some((id, from.to_string(), body.to_string()))
 }
 
 /// The device's committed state's name (`dumpsys device_state`): CLOSED, HALF_OPENED, OPENED.
@@ -114,12 +126,22 @@ pub(super) fn posture(s: &str) -> Option<String> {
     Some(line.split("name='").nth(1)?.split('\'').next()?.to_string())
 }
 
-/// The trim level Android recorded for the package's process.
-pub(super) fn trimmed(s: &str, package: &str) -> Option<String> {
+/// The trim level Android recorded for the package's own process (the one named as the package),
+/// not another of its processes.
+pub(super) fn trimmed(s: &str, package: &str) -> Option<u32> {
     let out = android::shell(s, &["dumpsys", "activity", "processes", package], 10).ok()?;
-    out.split("trimMemoryLevel=")
-        .nth(1)?
-        .split_whitespace()
-        .next()
-        .map(String::from)
+    // Each record from its "ProcessRecord{hash pid:name/uid}" to the next.
+    out.split("ProcessRecord{").skip(1).find_map(|rec| {
+        let head = rec.split('}').next()?;
+        let name = head.split(':').nth(1)?.split('/').next()?;
+        if name != package {
+            return None;
+        }
+        rec.split("trimMemoryLevel=")
+            .nth(1)?
+            .split_whitespace()
+            .next()?
+            .parse()
+            .ok()
+    })
 }

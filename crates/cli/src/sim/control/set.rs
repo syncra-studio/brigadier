@@ -194,14 +194,15 @@ fn droid(
                 Some(_) => return Err(usage("<0-100> [charging|unplugged]")),
             };
             grpc("battery", json!({"level": level, "charging": charging}))?;
+            // The level, and the power asked for: plugged in reads charging or full.
             let want = format!("{level}%");
-            let now = settle(
-                || battery(s).ok(),
-                |b| b.as_ref().is_some_and(|b| b.starts_with(&want)),
-                3,
-            );
+            let is = |b: &str| {
+                let plugged = b.ends_with(", charging") || b.ends_with(", full");
+                b.starts_with(&want) && charging.is_none_or(|c| c == plugged)
+            };
+            let now = settle(|| battery(s).ok(), |b| b.as_deref().is_some_and(is), 3);
             let now = now.unwrap_or_default();
-            let ok = now.starts_with(&want);
+            let ok = is(&now);
             Ok(read(ok, &format!("the battery reads {now}")))
         }
         "signal" => {
@@ -226,7 +227,8 @@ fn droid(
             let on = on()?;
             let svc = if what == "data" { "data" } else { "wifi" };
             sh(&["svc", svc, if on { "enable" } else { "disable" }])?;
-            // Data as the modem's connection reads (2 connected, 0 not), not the setting.
+            // Data as the modem's connection reads (2 connected, 0 not); with airplane mode or no
+            // service the switch can be on and the data not connected, which the answer says.
             let state = |s: &str| match what {
                 "data" => telephony(s, "mDataConnectionState").map(|v| v == "2"),
                 _ => android::shell(s, &["cmd", "wifi", "status"], 10)
@@ -234,15 +236,20 @@ fn droid(
                     .map(|v| v.contains("Wifi is enabled")),
             };
             let now = settle(|| state(s), |now| *now == Some(on), 10);
-            let words = if what == "data" {
-                "mobile data"
-            } else {
-                "Wi-Fi"
+            let now_words = match (what, now) {
+                ("data", Some(true)) => "mobile data is connected".to_string(),
+                ("data", Some(false)) => {
+                    let plane = sh(&["cmd", "connectivity", "airplane-mode"])
+                        .is_ok_and(|v| v.trim() == "enabled");
+                    match plane {
+                        true => "mobile data isn't connected: airplane mode is on".into(),
+                        false => "mobile data isn't connected".into(),
+                    }
+                }
+                ("data", None) => "mobile data's connection didn't read".into(),
+                _ => format!("Wi-Fi reads {}", onoff(now)),
             };
-            Ok(read(
-                now == Some(on),
-                &format!("{words} reads {}", onoff(now)),
-            ))
+            Ok(read(now == Some(on), &now_words))
         }
         "airplane" => {
             let on = on()?;
@@ -276,12 +283,14 @@ fn droid(
             if hangup && call(s).as_deref() == Some("idle") {
                 return Ok("Sent: hangup, but there was no call to end.".into());
             }
-            // A hangup names the call's number: the one this device was last called from.
+            // A hangup names the call's number: the modem's list's, else the one this device was
+            // last called from here (the modem's list leaves out calls made through gRPC).
             let number = match hangup {
-                true => lock(&CALLED)
-                    .as_ref()
-                    .and_then(|c| c.get(&d.udid).cloned())
-                    .unwrap_or_else(|| "5550000".into()),
+                true => console(s, &["gsm", "list"])
+                    .ok()
+                    .and_then(|l| listed(&l))
+                    .or_else(|| lock(&CALLED).as_ref().and_then(|c| c.get(&d.udid).cloned()))
+                    .ok_or("Not sent: hangup, but the call's number isn't known here: end it in the phone app.")?,
                 false => first.to_string(),
             };
             let got = grpc(
@@ -290,7 +299,13 @@ fn droid(
             )?;
             let r = got["response"].as_str().unwrap_or("");
             if r == "InvalidAction" && hangup {
-                return Ok("Sent: hangup, but there was no call to end.".into());
+                return Ok(match call(s).as_deref() {
+                    Some("idle") => "Sent: hangup, but there was no call to end.".into(),
+                    now => format!(
+                        "Sent: hangup of {number}, but the modem has no call from it and the phone is still {}: end it in the phone app.",
+                        now.unwrap_or("unread")
+                    ),
+                });
             }
             if r != "OK" {
                 return Err(format!("Not sent: the emulator's modem answered {r}."));
@@ -312,18 +327,27 @@ fn droid(
             if first.is_empty() || text.is_empty() {
                 return Err(usage("<from> \"<text>\""));
             }
+            let last = inbox(s).map_or(0, |m| m.0);
             let got = grpc("sms", json!({"from": first, "text": text}))?;
             let r = got["response"].as_str().unwrap_or("");
             if r != "OK" {
                 return Err(format!("Not sent: the emulator's modem answered {r}."));
             }
+            // A new row, from that sender (as digits: the modem may add a +), with that text.
+            let digits = |a: &str| a.chars().filter(char::is_ascii_digit).collect::<String>();
             let row = settle(
-                || inbox(s).filter(|r| r.contains(&text)),
+                || {
+                    inbox(s).filter(|(id, from, body)| {
+                        *id > last && digits(from).ends_with(&digits(first)) && *body == text
+                    })
+                },
                 Option::is_some,
                 5,
             );
             Ok(match row {
-                Some(r) => format!("Done: the message is in the inbox: {r}."),
+                Some((_, from, body)) => {
+                    format!("Done: the message is in the inbox: from {from}, \"{body}\".")
+                }
                 None => "Sent: the message, but the inbox doesn't show it yet.".into(),
             })
         }
@@ -396,10 +420,22 @@ fn droid(
             {
                 return Err(format!("Not sent: {}", e.trim()));
             }
-            let now = trimmed(s, first);
-            Ok(match now {
-                Some(n) => format!(
+            // The level's number, as ComponentCallbacks2 has it.
+            let want = match level.as_str() {
+                "RUNNING_MODERATE" => 5,
+                "RUNNING_LOW" => 10,
+                "RUNNING_CRITICAL" => 15,
+                "HIDDEN" => 20,
+                "BACKGROUND" => 40,
+                "MODERATE" => 60,
+                _ => 80,
+            };
+            Ok(match trimmed(s, first) {
+                Some(n) if n == want => format!(
                     "Done: {first} was told memory is {level}; Android records its trim level as {n}."
+                ),
+                Some(n) => format!(
+                    "Sent: {level} ({want}) to {first}, but Android records its trim level as {n}."
                 ),
                 None => format!("Sent: {level} to {first}; its trim level didn't read back."),
             })
@@ -433,6 +469,16 @@ fn settle<T>(read: impl Fn() -> T, done: impl Fn(&T) -> bool, secs: u64) -> T {
         }
         thread::sleep(Duration::from_millis(250));
     }
+}
+
+/// The number of the modem's first call (`gsm list`: "inbound from 5551234 : ringing").
+fn listed(list: &str) -> Option<String> {
+    list.lines().find_map(|l| {
+        let n = l
+            .split_whitespace()
+            .find(|w| w.chars().all(|c| c.is_ascii_digit() || c == '+'))?;
+        (l.contains("from") || l.contains("to")).then(|| n.to_string())
+    })
 }
 
 fn console(s: &str, args: &[&str]) -> Result<String, String> {
