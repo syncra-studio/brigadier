@@ -8,6 +8,7 @@ import { LineRow } from "./rows";
 import { COLUMN } from "../components/composer/composer";
 import { Find } from "./find";
 import { Follow, OLDER, type Phase, type Space } from "./follow";
+import { heights, keepHeights, type Heights } from "./left";
 import { takePlace } from "./place";
 import { fadeIn } from "./slide";
 import { store, useAgentLabel, useAgents } from "../onboarding/api";
@@ -64,12 +65,7 @@ function Newer({ after, newer }: { after: number; newer?: () => void }) {
   );
 }
 
-/**
- * Each session's row heights as last drawn, by row id, while the app runs: opened again, the list knows them before it
- * draws, so the distance from the end it was left at lands on the same row [D457, D516]. By id, since the rows held
- * then can start elsewhere.
- */
-const heights = new Map<string, { by: Map<string, number>; estimate?: number }>();
+/** The list's known row heights (left.ts's): by id, since the rows held then can start elsewhere. */
 function cacheOf(id: string | undefined, data: readonly { id: string }[]): CacheSnapshot | undefined {
   const known = id === undefined ? undefined : heights.get(id);
   return known && [data.map((line) => known.by.get(line.id) ?? -1), known.estimate];
@@ -165,6 +161,16 @@ export function Thread({ id, source, footer, ref }: { id?: string; source: Sourc
   const hasFooter = footer !== undefined && footer !== null && footer !== false;
   const data = rows;
   const drawnData = useRef(data);
+  // The heights Virtua has measured, by the drawn rows' ids.
+  const measured = (): Heights | undefined => {
+    const [sizes, estimate] = list.current?.cache ?? [[]];
+    const by = new Map<string, number>();
+    drawnData.current.forEach((line, at) => {
+      const size = sizes[at] ?? -1;
+      if (size >= 0) by.set(line.id, size);
+    });
+    return by.size ? { by, estimate } : undefined;
+  };
 
   const agent = useAgentLabel(turnList?.at(-1)?.backend);
   // Said once a turn ran here, not for one that ended before the view opened.
@@ -304,13 +310,8 @@ export function Thread({ id, source, footer, ref }: { id?: string; source: Sourc
     const footed = el.querySelector("[data-footer]");
     if (footed) observer.observe(footed);
     return () => {
-      const [sizes, estimate] = list.current?.cache ?? [[]];
-      const by = new Map<string, number>();
-      drawnData.current.forEach((line, at) => {
-        const size = sizes[at] ?? -1;
-        if (size >= 0) by.set(line.id, size);
-      });
-      if (id !== undefined && by.size) heights.set(id, { by, estimate });
+      const now = measured();
+      if (id !== undefined) keepHeights(id, () => now);
       follow.leave(id);
       for (const [type, listener] of on) el.removeEventListener(type, listener);
       for (const type of stops) el.removeEventListener(type, follow.stopPlacing, { capture: true });
@@ -365,6 +366,7 @@ export function Thread({ id, source, footer, ref }: { id?: string; source: Sourc
           scrolled.current++;
           follow.scroll();
           if (id !== undefined) follow.keep(id);
+          if (id !== undefined) keepHeights(id, measured);
         }}
       >
         {/* Clipped while the rows slide (slide.ts), so a slide never adds to what scrolls [D130]. */}
