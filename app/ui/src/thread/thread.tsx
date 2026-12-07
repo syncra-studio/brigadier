@@ -311,7 +311,7 @@ export function Thread({ id, source, footer, ref }: { id?: string; source: Sourc
     if (footed) observer.observe(footed);
     return () => {
       const now = measured();
-      if (id !== undefined) keepHeights(id, () => now);
+      if (id !== undefined && now) keepHeights(id, now);
       follow.leave(id);
       for (const [type, listener] of on) el.removeEventListener(type, listener);
       for (const type of stops) el.removeEventListener(type, follow.stopPlacing, { capture: true });

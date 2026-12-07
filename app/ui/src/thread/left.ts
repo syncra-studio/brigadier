@@ -6,6 +6,17 @@ type Left = { distance: number; mode: Mode; stick: boolean };
 const KEPT = "thread-left";
 /** At most one write in this long, however fast it scrolls. */
 const WRITE_MS = 300;
+/** The sessions whose heights are kept, the last drawn: rows enough to fill sessionStorage otherwise (daemon.ts's KEPT_THREADS). */
+const MEASURED = 10;
+
+/** Into sessionStorage, if it has room: a write that can't is the guesses again after a reload, not an error. */
+export function store(item: string, value: unknown): void {
+  try {
+    sessionStorage.setItem(item, JSON.stringify(value));
+  } catch {
+    // Full.
+  }
+}
 
 function kept<T>(item: string): [string, T][] {
   try {
@@ -26,7 +37,7 @@ export function keepLeft(key: string, where: Left): void {
   left.set(key, where);
   writing ??= setTimeout(() => {
     writing = undefined;
-    sessionStorage.setItem(KEPT, JSON.stringify(Object.fromEntries(left)));
+    store(KEPT, Object.fromEntries(left));
   }, WRITE_MS);
 }
 
@@ -40,16 +51,30 @@ const SIZES = "thread-heights";
  */
 export const heights = new Map<string, Heights>(kept<{ by: [string, number][]; estimate?: number }>(SIZES).map(([id, { by, estimate }]) => [id, { by: new Map(by), estimate }]));
 let measuring: { key: string; measure: () => Heights | undefined } | undefined;
+let sizing: ReturnType<typeof setTimeout> | undefined;
 
-/** `measure`, the list's now, once the scrolling pauses a moment, and the lot written. */
-export function keepHeights(key: string, measure: () => Heights | undefined): void {
-  if (measuring) return void (measuring = { key, measure });
-  measuring = { key, measure };
-  setTimeout(() => {
-    const now = measuring!.measure();
-    if (now) heights.set(measuring!.key, now);
+function setHeights(key: string, now: Heights): void {
+  heights.delete(key);
+  heights.set(key, now);
+  if (heights.size > MEASURED) heights.delete(heights.keys().next().value!);
+}
+
+/**
+ * The session's heights: `now`, as it's left, at once, so opened again they're there; or as it scrolls, `measure`, the
+ * list's then, once the scrolling pauses a moment. Written together, a moment on.
+ */
+export function keepHeights(key: string, now: Heights | (() => Heights | undefined)): void {
+  if (typeof now === "function") measuring = { key, measure: now };
+  else {
+    setHeights(key, now);
+    // Measured later, that list may be the next session's.
+    if (measuring?.key === key) measuring = undefined;
+  }
+  sizing ??= setTimeout(() => {
+    sizing = undefined;
+    const now = measuring?.measure();
+    if (measuring && now) setHeights(measuring.key, now);
     measuring = undefined;
-    const all = Object.fromEntries([...heights].map(([id, { by, estimate }]) => [id, { by: [...by], estimate }]));
-    sessionStorage.setItem(SIZES, JSON.stringify(all));
+    store(SIZES, Object.fromEntries([...heights].map(([id, { by, estimate }]) => [id, { by: [...by], estimate }])));
   }, WRITE_MS);
 }

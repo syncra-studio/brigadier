@@ -6,6 +6,7 @@ import type { Session } from "./thread/item";
 import { applyThreadFrame, mergePage } from "../../shared/thread";
 import { setMockups, showMockups } from "./mockup/store";
 import { pruneUncertain } from "./session/uncertain";
+import { store } from "./thread/left";
 import { asStopped, markStop } from "./thread/stopping";
 import type { Source } from "./thread/thread";
 
@@ -168,7 +169,7 @@ const reached: Record<string, { from?: number; to?: number }> = (() => {
 function keepReach(id: string, reach: { from?: number; to?: number }): void {
   if (reached[id]?.from === reach.from && reached[id]?.to === reach.to) return;
   reached[id] = reach;
-  sessionStorage.setItem(REACH, JSON.stringify(reached));
+  store(REACH, reached);
 }
 
 function watch(reach: { from?: number; to?: number } = {}): void {
