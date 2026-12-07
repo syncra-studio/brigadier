@@ -55,8 +55,16 @@ func handle(_ req: [String: Any]) throws -> [String: Any] {
     let side = req["side"] as? Int
     if op == "unwatch" { frames?.stop() } else {
       // Another size rebuilds the encoder at the next frame, which is a key frame.
-      frames?.queue.async { if let side { frames?.side = side }; frames?.key = true; frames?.capture() }
+      frames?.queue.async { if let side { frames?.side = side }; frames?.key = true; frames?.told = nil; frames?.capture() }
     }
+    return [:]
+  }
+  // The app's views of a stream, by its screens ports, and whether any view still wants H.264 (share.swift).
+  if op == "share" {
+    Frames.lock.lock()
+    let frames = Frames.all[req["watch"] as? String ?? ""]
+    Frames.lock.unlock()
+    frames?.queue.async { frames?.share(req["services"] as? [String] ?? [], encode: req["encode"] as? Bool ?? true) }
     return [:]
   }
   guard let udid = req["udid"] as? String else { throw Failure(words: "No device given.") }
@@ -64,10 +72,12 @@ func handle(_ req: [String: Any]) throws -> [String: Any] {
   switch op {
   case "watch":
     guard let id = req["watch"] as? String else { throw Failure(words: "No watch id.") }
-    let frames = try Frames(id: id, device: device, side: req["side"] as? Int ?? 0)
+    let encode = req["encode"] as? Bool ?? true
+    let frames = try Frames(id: id, device: device, side: req["side"] as? Int ?? 0, encode: encode)
     Frames.lock.lock()
     Frames.all[id] = frames
     Frames.lock.unlock()
+    if let services = req["services"] as? [String], !services.isEmpty { frames.queue.async { frames.share(services, encode: encode) } }
     // The HID link takes ~0.5 s to open: opened now, the owner's first touch isn't the slow one.
     DispatchQueue.global().async { _ = try? HID.connection(device) }
     // The screen's own size: the page's physical zoom reads it, as the frames may be smaller.

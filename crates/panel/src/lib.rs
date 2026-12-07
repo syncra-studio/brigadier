@@ -6,7 +6,8 @@
 //! for swiping Back and Forward [D3110]: whether a scroll is a trackpad's (a mouse's wheel is never a
 //! swipe) and when the fingers lift, before any momentum; Electron tells neither. And it asks macOS
 //! about location for a web page the person allowed (the old app's `location_status` and
-//! `location_ask`) [D516, C68]: Electron never does, and Chromium waits on macOS's answer.
+//! `location_ask`) [D516, C68]: Electron never does, and Chromium waits on macOS's answer. And it
+//! draws devices' screens natively under the page (src/screens.m): Electron has no layer of its own.
 
 #[cfg(target_os = "macos")]
 mod mac {
@@ -60,6 +61,11 @@ mod mac {
         fn napi_set_named_property(env: Id, object: Id, name: *const c_char, value: Id) -> i32;
     }
 
+    // src/screens.m, built in by build.rs: adds its calls to the addon's exports.
+    unsafe extern "C" {
+        fn brigadier_screens(env: Id, exports: Id);
+    }
+
     unsafe fn send(to: Id, name: &std::ffi::CStr) -> Id {
         unsafe {
             let send: unsafe extern "C" fn(Id, Id) -> Id =
@@ -109,6 +115,7 @@ mod mac {
                     napi_set_named_property(env, exports, name.as_ptr(), function);
                 }
             }
+            brigadier_screens(env, exports);
         }
         exports
     }

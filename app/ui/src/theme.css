@@ -1328,6 +1328,46 @@
 .device-video[data-turn="3"] {
   rotate: 90deg;
 }
+/* A screen the app draws itself under the page (device/native.ts): its <video> holds no picture, and what would paint
+   under the screen is cut away over its rect (data-hole-*, in the element's own pixels): an ancestor in the page's
+   colour is only cleared, as the window shows that colour; another keeps its colour round the hole; anything else is
+   masked out there. */
+.device-screen[data-native] .device-video {
+  visibility: hidden;
+}
+[data-screen-clear] {
+  background: none !important;
+}
+[data-screen-hole],
+[data-screen-under] {
+  --hole-x: attr(data-hole-x px, 0px);
+  --hole-y: attr(data-hole-y px, 0px);
+  --hole-w: attr(data-hole-w px, 0px);
+  --hole-h: attr(data-hole-h px, 0px);
+  --hole-r: attr(data-hole-r px, 0px);
+  --hole-band: linear-gradient(var(--hole-colour), var(--hole-colour));
+  /* Its corners rounded as the screen's: what's under them shows, not the hole. */
+  --hole-left: calc(var(--hole-x) + var(--hole-w) - var(--hole-r));
+  --hole-low: calc(var(--hole-y) + var(--hole-h) - var(--hole-r));
+  --hole-curve: transparent max(0px, calc(var(--hole-r) - 1px)), var(--hole-colour) var(--hole-r);
+  --hole-bands:
+    var(--hole-band) 0 0 / 100% max(0px, var(--hole-y)) no-repeat,
+    var(--hole-band) 0 calc(var(--hole-y) + var(--hole-h)) / 100% 100% no-repeat,
+    var(--hole-band) 0 var(--hole-y) / max(0px, var(--hole-x)) var(--hole-h) no-repeat,
+    var(--hole-band) calc(var(--hole-x) + var(--hole-w)) var(--hole-y) / 100% var(--hole-h) no-repeat,
+    radial-gradient(circle at 100% 100%, var(--hole-curve)) var(--hole-x) var(--hole-y) / var(--hole-r) var(--hole-r) no-repeat,
+    radial-gradient(circle at 0 100%, var(--hole-curve)) var(--hole-left) var(--hole-y) / var(--hole-r) var(--hole-r) no-repeat,
+    radial-gradient(circle at 100% 0, var(--hole-curve)) var(--hole-x) var(--hole-low) / var(--hole-r) var(--hole-r) no-repeat,
+    radial-gradient(circle at 0 0, var(--hole-curve)) var(--hole-left) var(--hole-low) / var(--hole-r) var(--hole-r) no-repeat;
+}
+[data-screen-hole] {
+  --hole-colour: attr(data-hole-colour type(<color>), transparent);
+  background: var(--hole-bands) !important;
+}
+[data-screen-under] {
+  --hole-colour: #000;
+  mask: var(--hole-bands);
+}
 @utility device-point-plane {
   width: min(100cqw, calc(100cqh * attr(data-ratio type(<number>), 1)));
   aspect-ratio: attr(data-ratio type(<number>), 1);

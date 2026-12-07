@@ -1,7 +1,7 @@
 /** A device view's picture: how it's drawn, and the last one handed between its views in a window. */
 import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 
-import type { Edge } from "../../../shared/device";
+import type { Edge, SimPush } from "../../../shared/device";
 
 export type Picture = VideoFrame | ImageBitmap;
 
@@ -37,6 +37,44 @@ export function edgeOf(u: number, v: number, rot: number): Edge | undefined {
   if (!side) return undefined;
   const [x, y] = unturn(side[0]!, side[1]!, rot);
   return y === 0 ? "top" : y === 1 ? "bottom" : x === 0 ? "left" : "right";
+}
+
+/**
+ * A watch's H.264 frames, decoded by WebCodecs, to `show` with how each is turned. `ask` asks the helper for a key frame
+ * (false if it can't yet); one is asked once until it comes, and again after a loss.
+ */
+export function h264Frames(show: (picture: Picture, turns: [number, number]) => void, ask: () => boolean, now: () => [number, number]) {
+  let decoder: VideoDecoder | undefined;
+  let configured = "";
+  let asked = false;
+  let skipping = false;
+  // Each frame's turns, by its timestamp, till it's decoded: the picture and how it's turned show together, so a
+  // press meanwhile never maps through the next frame's turn.
+  const turns = new Map<number, [number, number]>();
+  const keyframe = () => void (asked ||= ask());
+  const frame = (push: Extract<SimPush, { data: string }>) => {
+    const data = Uint8Array.fromBase64(push.data);
+    const codec = push.key ? codecOf(data) : null;
+    if (codec && `${codec} ${push.w}x${push.h}` !== configured) {
+      if (decoder && decoder.state !== "closed") decoder.close();
+      decoder = new VideoDecoder({
+        output: (frame) => (show(frame, turns.get(frame.timestamp) ?? now()), turns.forEach((_, at) => at <= frame.timestamp && turns.delete(at))),
+        // A lost place starts again from the next key frame.
+        error: () => ((configured = ""), (asked = false), keyframe()),
+      });
+      decoder.configure({ codec, optimizeForLatency: true });
+      configured = `${codec} ${push.w}x${push.h}`;
+    }
+    if (push.key) [asked, skipping] = [false, false];
+    if (!decoder || decoder.state !== "configured") return keyframe();
+    // A decoder falling behind skips to the next key frame rather than showing ever later frames (Orca caps at 8).
+    if (!push.key && (skipping || decoder.decodeQueueSize > 3)) return ((skipping = true), keyframe());
+    const timestamp = Math.round(performance.now() * 1000);
+    turns.set(timestamp, [push.rot ?? push.turn ?? 0, push.turn ?? 0]);
+    decoder.decode(new EncodedVideoChunk({ type: push.key ? "key" : "delta", timestamp, data }));
+  };
+  const close = () => void (decoder && decoder.state !== "closed" && decoder.close());
+  return { frame, keyframe, close };
 }
 
 // A view's last frame, handed to its device's next view in this window, so a move to another place shows it at once, not

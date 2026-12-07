@@ -12,8 +12,11 @@ import { app, BrowserWindow, ipcMain, screen, type WebContents } from "electron"
 type DeviceBounds = { device: string; x: number; y: number; w: number; h: number; project?: string };
 /** A device window's page: the device, and the project whose layout it is in (owner, 2026-12-06). */
 const pageOf = (origin: string, { device, project = "" }: { device: string; project?: string }) => `${origin}/?device=${encodeURIComponent(device)}&project=${encodeURIComponent(project)}`;
-/** What a device window takes from the main window's: the app's origin, title and theme, the page's wiring, links' way out. */
-type Kit = { origin: string; title: string; background: string; foreground: string; platform: string; wire: (window: BrowserWindow) => void; openLink: (url: string) => void; openMain: (route: string) => void };
+/**
+ * What a device window takes from the main window's: the app's origin, title and theme, the page's wiring, links' way
+ * out; `behind` for a test copy, whose windows open behind the user's, as its main window does.
+ */
+type Kit = { behind?: boolean; origin: string; title: string; background: string; foreground: string; platform: string; wire: (window: BrowserWindow) => void; openLink: (url: string) => void; openMain: (route: string) => void };
 const deviceWindows = new Map<string, BrowserWindow>();
 // The main page that keeps each in line with the layout: one gone (closed, or its renderer died) leaves none to close it.
 const keepers = new WeakMap<BrowserWindow, WebContents>();
@@ -34,6 +37,7 @@ function openDeviceWindow(kit: Kit, { device, x, y, w, h, project }: DeviceBound
     height,
     minWidth: 260,
     minHeight: 420,
+    show: !kit.behind,
     title: kit.title,
     backgroundColor: kit.background,
     titleBarStyle: "hidden",
@@ -71,6 +75,7 @@ function openDeviceWindow(kit: Kit, { device, x, y, w, h, project }: DeviceBound
   };
   window.on("moved", tell);
   window.on("resized", tell);
+  if (kit.behind) window.once("ready-to-show", () => (window.showInactive(), window.blur()));
   void window.loadURL(pageOf(kit.origin, { device, project }));
 }
 
@@ -121,6 +126,7 @@ export function serveDeviceWindows(kit: Kit): void {
   ipcMain.on("device-window-focus", (_event, device: string) => {
     const window = deviceWindows.get(device);
     if (window?.isMinimized()) window.restore();
+    if (kit.behind) return void window?.showInactive();
     window?.show();
     window?.focus();
   });

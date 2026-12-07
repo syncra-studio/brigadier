@@ -18,6 +18,8 @@ mod h264;
 mod input;
 mod keys;
 mod quiet;
+#[cfg(target_os = "macos")]
+mod surface;
 #[cfg(any(windows, target_os = "linux"))]
 mod yuv;
 #[allow(clippy::all)]
@@ -146,13 +148,16 @@ async fn emu(req: &Value) -> Result<Arc<Emu>, String> {
     Ok(e)
 }
 
-async fn stream(e: &Emu, raw: bool, shown: u32) -> Result<tonic::Streaming<pb::Image>, String> {
+async fn stream(
+    e: &Emu,
+    format: ImgFormat,
+    shown: u32,
+) -> Result<tonic::Streaming<pb::Image>, String> {
     // A square box: the emulator fits the screen in it, so turned it's as sharp as upright. No more
     // than the views show (D127), up to the screen's own size for Pixel accurate; half with none said.
     let size = *lock(&e.view);
     let full = size.0.max(size.1) as u32;
     let side = if shown > 0 { shown.min(full) } else { full / 2 };
-    let format = [ImgFormat::Png, ImgFormat::Rgb888][usize::from(raw)];
     let format = pb::ImageFormat {
         format: format as i32,
         width: side,
@@ -163,12 +168,28 @@ async fn stream(e: &Emu, raw: bool, shown: u32) -> Result<tonic::Streaming<pb::I
     Ok(frames.map_err(words)?.into_inner())
 }
 
+// A fold can change the picture's shape outside Brigadier. Read the fold's visible size again for touches.
+async fn update_view(e: &Emu, (w, h, rot): (u32, u32, i32)) {
+    let (w, h) = if rot % 2 == 1 { (h, w) } else { (w, h) };
+    let (w, h, view) = (w as f64, h as f64, *lock(&e.view));
+    if (w * view.1 - h * view.0).abs() > 0.02 * w * view.1 {
+        let _ = device::resize(e).await;
+    }
+}
+
 /// A view's frames, until unwatched or the stream ends. Raw frames encoded to H.264 as the iOS helper
 /// does; PNG at half size where H.264 is off or the encoder refuses.
 async fn watch(id: String, e: Arc<Emu>, shown: u32) -> Result<(), String> {
     let mut raw = h264::wanted();
     let (sized, mut resized) = tokio::sync::watch::channel(shown);
-    let mut frames = stream(&e, raw, shown).await?;
+    let format = |raw| {
+        if raw {
+            ImgFormat::Rgb888
+        } else {
+            ImgFormat::Png
+        }
+    };
+    let mut frames = stream(&e, format(raw), shown).await?;
     let key = Arc::new(tokio::sync::Notify::new());
     let (for_task, asked) = (id.clone(), key.clone());
     let task = tokio::spawn(async move {
@@ -193,7 +214,7 @@ async fn watch(id: String, e: Arc<Emu>, shown: u32) -> Result<(), String> {
                 Ok(()) = resized.changed() => {
                     (last, enc) = (None, None);
                     let side = *resized.borrow_and_update();
-                    match stream(&e, raw, side).await {
+                    match stream(&e, format(raw), side).await {
                         Ok(s) => frames = s,
                         Err(err) => break err,
                     }
@@ -206,15 +227,7 @@ async fn watch(id: String, e: Arc<Emu>, shown: u32) -> Result<(), String> {
             // controls: the view again, so the owner's presses land on the screen shown.
             if seen != (f.width, f.height, rot) {
                 seen = (f.width, f.height, rot);
-                let (w, h) = if rot % 2 == 1 {
-                    (f.height, f.width)
-                } else {
-                    (f.width, f.height)
-                };
-                let (w, h, view) = (w as f64, h as f64, *lock(&e.view));
-                if (w * view.1 - h * view.0).abs() > 0.02 * w * view.1 {
-                    let _ = device::resize(&e).await;
-                }
+                update_view(&e, seen).await;
             }
             if raw {
                 if enc.as_ref().is_none_or(|x| x.size != (f.width, f.height)) {
@@ -230,7 +243,7 @@ async fn watch(id: String, e: Arc<Emu>, shown: u32) -> Result<(), String> {
                 );
                 (raw, enc) = (false, None);
                 let side = *resized.borrow();
-                match stream(&e, false, side).await {
+                match stream(&e, ImgFormat::Png, side).await {
                     Ok(s) => frames = s,
                     Err(err) => break err,
                 }
@@ -255,6 +268,10 @@ async fn watch(id: String, e: Arc<Emu>, shown: u32) -> Result<(), String> {
 
 async fn handle(req: &Value) -> Result<Value, String> {
     let op = req["op"].as_str().unwrap_or("");
+    #[cfg(target_os = "macos")]
+    if surface::update(op, req) {
+        return Ok(json!({}));
+    }
     if op == "version" {
         return Ok(json!({"helper": "android", "version": env!("CARGO_PKG_VERSION")}));
     }
@@ -297,9 +314,15 @@ async fn handle(req: &Value) -> Result<Value, String> {
     match op {
         // The screen's own size: the page's physical zoom reads it, as the frames are smaller.
         "watch" => {
-            let id = req["watch"].as_str().ok_or("No watch id.")?.into();
+            let id = req["watch"].as_str().ok_or("No watch id.")?;
             let side = req["side"].as_u64().unwrap_or(0) as u32;
-            watch(id, e.clone(), side).await?;
+            #[cfg(target_os = "macos")]
+            let native = surface::start(id, &e, side, req)?;
+            #[cfg(not(target_os = "macos"))]
+            let native = false;
+            if !native {
+                watch(id.into(), e.clone(), side).await?;
+            }
             let size = *lock(&e.view);
             return Ok(json!({"w": size.0, "h": size.1}));
         }

@@ -270,6 +270,10 @@ pub(super) fn serve(
                     let device = req["device"].as_str().unwrap_or("").to_string();
                     let project = req["project"].as_str().unwrap_or("").to_string();
                     let side = req["side"].as_u64().map(|n| n as u32);
+                    let native = match caller {
+                        caller::Caller::App => req["native"].as_str().map(String::from),
+                        _ => None,
+                    };
                     let (out, data) = (out.clone(), PathBuf::from(data));
                     thread::spawn(move || {
                         if let Err(error) = brigadier::sim::owners::check(&data, &project, &device)
@@ -278,7 +282,7 @@ pub(super) fn serve(
                                 .send(json!({"re": re, "ok": false, "error": error}).to_string());
                             return;
                         }
-                        brigadier::sim::live::watch(&data, conn, &device, side, re, out)
+                        brigadier::sim::live::watch(&data, conn, &device, side, native, re, out)
                     });
                 }
             },

@@ -71,6 +71,16 @@ declare global {
       /** From a device window: its main window comes forward on the chat `session`, as a notice's click opens it. */
       openChat(session: string): void;
       deviceWindowLeft(): void;
+      /** Device screens drawn natively under the page, on macOS (device/native.ts): absent elsewhere. */
+      screens?: {
+        /** The port the helpers hand screens to, and the devices whose screen the app already holds; why not, if none. */
+        service(): Promise<{ service: string; ready: string[] } | { error: string }>;
+        show(shown: { id: string; device: string; rect: number[]; clip: number[]; radius: number; turn: number; colour: number[]; base: number[]; order: number }): void;
+        hide(id: string): void;
+        /** A device's screen the app now holds. */
+        onReady(listener: (device: string) => void): () => void;
+        onFailure(listener: (id: string, reason: string) => void): () => void;
+      };
       /** Opens an attachment (`/attachment/<home|session>/<id>`) in its default app. */
       /** False when the file would run a program, so it wasn't opened. */
       /** Asks where, then saves a copy; false when cancelled. */

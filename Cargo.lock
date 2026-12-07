@@ -318,6 +318,9 @@ dependencies = [
 [[package]]
 name = "brigadier-panel"
 version = "0.1.6"
+dependencies = [
+ "cc",
+]
 
 [[package]]
 name = "brigadier-procs"
@@ -349,6 +352,7 @@ name = "brigadier-sim-android"
 version = "0.1.6"
 dependencies = [
  "base64 0.23.1",
+ "cc",
  "objc2-core-foundation",
  "objc2-core-media",
  "objc2-core-video",

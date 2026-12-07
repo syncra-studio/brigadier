@@ -20,6 +20,7 @@ tonic = { version = "=0.14.9", default-features = false, features = ["channel", 
 tonic-prost = "=0.14.9"
 
 [build-dependencies]
+cc = "1"
 protox = "=0.10.0"
 tonic-prost-build = "=0.14.9"
 

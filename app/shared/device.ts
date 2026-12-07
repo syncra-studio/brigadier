@@ -32,6 +32,10 @@ export type LogLine = { at: string; error?: boolean; text: string };
 export type SimPush = { sim: string } & (
   /** `rot`: quarter turns left the picture already has (Android); `turn`: ones the page gives it (iOS's panel frame). */
   | { ev: "frame"; codec: "h264" | "png"; key: boolean; w: number; h: number; rot?: number; turn?: number; data: string }
+  /** A native view's screen (`native` in sim_watch): the app draws it from the device's surface, this its size and turns. */
+  | { ev: "frame"; codec: "native"; w: number; h: number; rot?: number; turn?: number }
+  /** The app's screens port couldn't take the screen: this view takes frames now. */
+  | { ev: "native"; ok: false; error: string }
   | { ev: "state"; state: DeviceState }
   | { ev: "logs"; lines: LogLine[] }
   /** The app picker: the apps sessions installed on the device, and the one launched last, whose logs follow. */
@@ -59,6 +63,8 @@ export type SimInput =
   | { paused: boolean }
   /** The decoder missed a key frame or lost its place: the next frame is one. */
   | { keyframe: true }
+  /** A native view out of sight, or back: the device's screen is handed to the app only while one is seen. */
+  | { wanted: boolean }
   /** The longest side the view shows, in device pixels: its device's stream is sent at the largest any view asks (D127). */
   | { side: number };
 

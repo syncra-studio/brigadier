@@ -42,10 +42,18 @@ final class Frames {
   var current: IOSurface?
   /// serve-sim's idle floor: the surface can appear after registering, and a callback can be missed.
   let idle: DispatchSourceTimer
+  /// Whether a view shows frames, H.264; one only shown by the app itself (share.swift) needs none.
+  var encode: Bool
+  /// The app's screens ports the surface goes to, by name, and the surface each last had.
+  var sinks: [String: mach_port_t] = [:]
+  var handed: [String: IOSurfaceID] = [:]
+  /// The size and turn the app's views last heard, so they hear each change once.
+  var told: [Int]?
 
-  init(id: String, device: NSObject, side: Int) throws {
+  init(id: String, device: NSObject, side: Int, encode: Bool) throws {
     self.id = id
     self.side = side
+    self.encode = encode
     udid = (device.value(forKey: "UDID") as? NSUUID)?.uuidString ?? ""
     queue = DispatchQueue(label: "frames.\(id)", qos: .userInteractive)
     idle = DispatchSource.makeTimerSource(queue: queue)
@@ -93,9 +101,53 @@ final class Frames {
     return descriptors
   }
 
+  /// On the queue: the app's ports `services` get the screen from now on, the rest no more; refused ones are said.
+  func share(_ services: [String], encode: Bool) {
+    for (service, port) in sinks where !services.contains(service) {
+      Share.drop(port)
+      sinks[service] = nil
+    }
+    for service in services where sinks[service] == nil {
+      do {
+        sinks[service] = try Share.port(service)
+        handed[service] = nil
+        told = nil
+      } catch let f as Failure {
+        emit(["ev": "refused", "watch": id, "service": service, "error": f.words])
+      } catch {}
+    }
+    if encode, !self.encode { key = true }
+    self.encode = encode
+    capture()
+  }
+
+  /// On the queue: each port gets the surface when it's new to it, else a word that it drew; the views hear its size.
+  private func hand(_ surface: IOSurface, moved: Bool, turn: Int) {
+    let id = IOSurfaceGetID(surface)
+    for (service, port) in sinks {
+      let whole = handed[service] != id
+      guard whole || moved else { continue }
+      let sent = Share.send(port, device: udid, surface: whole ? surface : nil)
+      if sent != MACH_MSG_SUCCESS, sent != MACH_SEND_TIMED_OUT {
+        Share.drop(port)
+        (sinks[service], handed[service]) = (nil, nil)
+        emit(["ev": "refused", "watch": self.id, "service": service, "error": "macOS couldn't share the simulator screen (\(sent))."])
+      } else if whole, sent == MACH_MSG_SUCCESS {
+        handed[service] = id
+      }
+    }
+    let shape = [IOSurfaceGetWidth(surface), IOSurfaceGetHeight(surface), turn]
+    if !sinks.isEmpty, told != shape {
+      told = shape
+      emit(["ev": "frame", "watch": self.id, "codec": "native", "w": shape[0], "h": shape[1], "turn": turn])
+    }
+  }
+
   func stop() {
     idle.cancel()
     queue.sync {
+      for port in sinks.values { Share.drop(port) }
+      sinks = [:]
       for desc in descriptors {
         _ = desc.perform(NSSelectorFromString("unregisterScreenCallbacksWithUUID:"), with: uuid)
       }
@@ -131,13 +183,26 @@ final class Frames {
   /// On the queue: the surface encoded if it changed since the last frame, or a key frame was asked for. False
   /// when it hadn't changed.
   @discardableResult func capture() -> Bool {
+    guard encode || !sinks.isEmpty else { return true }
     if current == nil { current = surface() }
     guard let surface = current else { return true }
     let stamp = (IOSurfaceGetID(surface), IOSurfaceGetSeed(surface))
-    if let seed, seed == stamp, !key { return false }
+    let fresh = sinks.keys.contains { handed[$0] != stamp.0 } || (!sinks.isEmpty && told == nil)
+    if let seed, seed == stamp, !key, !fresh { return false }
+    let moved = seed.map { $0 != stamp } ?? true
     seed = stamp
     let w = IOSurfaceGetWidth(surface), h = IOSurfaceGetHeight(surface)
     guard w > 0, h > 0 else { return true }
+    // The framebuffer stays in the panel's frame when the device turns: the page turns the picture, as
+    // Simulator.app turns its window.
+    Frames.lock.lock()
+    let turn = Frames.turns[udid] ?? 0
+    Frames.lock.unlock()
+    hand(surface, moved: moved, turn: turn)
+    guard encode else {
+      key = false
+      return true
+    }
     // Never above the screen's own size; even sides, as H.264's colour planes are halves.
     let k = side > 0 ? min(1, Double(side) / Double(max(w, h))) : 1
     let fit = k < 1 ? (Int(Double(w) * k) & ~1, Int(Double(h) * k) & ~1) : (w, h)
@@ -160,11 +225,6 @@ final class Frames {
     key = false
     count += 1
     let (w32, h32) = size
-    // The framebuffer stays in the panel's frame when the device turns: the page turns the picture, as
-    // Simulator.app turns its window.
-    Frames.lock.lock()
-    let turn = Frames.turns[udid] ?? 0
-    Frames.lock.unlock()
     VTCompressionSessionEncodeFrame(
       session, imageBuffer: pixels, presentationTimeStamp: CMTime(value: count, timescale: 60), duration: .invalid,
       frameProperties: props, infoFlagsOut: nil

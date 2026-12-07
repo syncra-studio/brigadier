@@ -56,6 +56,22 @@ contextBridge.exposeInMainWorld("brigadier", {
   focusDeviceWindow: (device: string) => ipcRenderer.send("device-window-focus", device),
   openChat: (session: string) => ipcRenderer.send("device-window-chat", session),
   deviceWindowLeft: () => ipcRenderer.send("device-window-left"),
+  // Device screens drawn natively under the page (main's screens.ts): the port the helpers hand them to, where each shows.
+  screens: {
+    service: (): Promise<{ service: string; ready: string[] } | { error: string }> => ipcRenderer.invoke("screens-service"),
+    show: (shown: { id: string; device: string; rect: number[]; clip: number[]; radius: number; turn: number; colour: number[]; base: number[]; order: number }) => ipcRenderer.send("screen-show", shown),
+    hide: (id: string) => ipcRenderer.send("screen-hide", id),
+    onReady: (listener: (device: string) => void) => {
+      const heard = (_event: unknown, device: string) => listener(device);
+      ipcRenderer.on("screen-ready", heard);
+      return () => void ipcRenderer.off("screen-ready", heard);
+    },
+    onFailure: (listener: (id: string, reason: string) => void) => {
+      const heard = (_event: unknown, id: string, reason: string) => listener(id, reason);
+      ipcRenderer.on("screen-failed", heard);
+      return () => void ipcRenderer.off("screen-failed", heard);
+    },
+  },
   saveAttachment: (at: string, name: string): Promise<boolean> => ipcRenderer.invoke("save-attachment", at, name),
   /** A device's screenshot or recording, by `/capture/<name>` (captures.ts): dragged out, shown in the file manager, opened or trashed. */
   capture: (what: "drag" | "reveal" | "open" | "trash", at: string): Promise<void> => ipcRenderer.invoke("capture", what, at),

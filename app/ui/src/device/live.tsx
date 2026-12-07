@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 
 import { Button } from "../components/button";
 import { EmptyState } from "../components/empty-state";
@@ -8,7 +8,8 @@ import { ask, simHandlers, useDaemon } from "../daemon";
 import { Phone } from "../icons";
 import { run } from "../onboarding/api";
 import { DEVICE_WORDS as W, type Control, type DeviceState, type LogLine, type Platform, type SimInput, type SimPush } from "../../../shared/device";
-import { codecOf, edgeOf, handed, placed, sizeOf, take, unturn, usePainter, type Picture } from "./picture";
+import { edgeOf, h264Frames, handed, placed, sizeOf, take, unturn, usePainter, type Picture } from "./picture";
+import { fallBack, nativeService, sized, streamed, useNativeScreen, whenReady } from "./native";
 import type { Shape } from "./frame";
 import { captured } from "./capture";
 import { useDevicePoint } from "./point";
@@ -73,11 +74,14 @@ export function DeviceView({ owner, id, place = "tab", active = true, onExpand }
   const [told, setTold] = useState(false);
   // Its agent's last press, 0–1 of the screen, where its cursor stays (driver.tsx).
   const [tap, setTap] = useState<{ x: number; y: number }>();
+  // Whether its screen is the app's own, drawn under the page (native.ts), rather than frames.
+  const [native, setNative] = useState(false);
   const watch = useRef<string | null>(null);
   const shown = useRef<{ picture?: Picture; rot: number; turn: number }>(took ? { picture: took.picture, rot: took.rot, turn: took.turn } : { rot: 0, turn: 0 });
   const { canvas, canvasRef, side, videoRef, put, replay } = usePainter(shown);
   const sideNow = useRef(side);
   sideNow.current = side;
+  const wanted = useCallback((yes: boolean) => void (watch.current && ask({ op: "sim_input", watch: watch.current, wanted: yes })), []);
   const adder = useAddDevice();
 
   const all = Array.isArray(devices) ? devices : [];
@@ -118,6 +122,12 @@ export function DeviceView({ owner, id, place = "tab", active = true, onExpand }
   }, [daemon, project, device?.id, device?.booted, booting, proportion]);
   const bootFailed = bootError?.id === device?.id ? bootError : undefined;
   const { zoom, physical, zoomTo, fits } = useZoom(shape, turns, place, device?.id, canvas);
+  const switchToStream = useCallback((reason: string) => {
+    if (!device?.id) return;
+    fallBack(device.id, reason);
+    setAttempt((n) => n + 1);
+  }, [device?.id]);
+  useNativeScreen(native && size ? device?.id : undefined, canvas, shown, wanted, `${size?.w}x${size?.h} ${turns}`, switchToStream);
   const watching = Boolean(daemon && active && shownPage && device?.booted && !booting && !bootFailed && !held && !elsewhere);
   const point = useDevicePoint(owner, project, device?.id, watching && Boolean(shown.current.picture) && (place === "tab" || place === "panel") && (state.kind === "live" || state.kind === "paused"), canvas, shown);
   // Who drives it now (D75): a watch hears it live, under `live:`, "" for nobody, once it has said; any view's last device list says it too.
@@ -190,14 +200,7 @@ export function DeviceView({ owner, id, place = "tab", active = true, onExpand }
     let app: string | null = null;
     let mine: string | null = null;
     let gone = false;
-    let decoder: VideoDecoder | undefined;
-    let configured = "";
-    let askedKey = false;
-    let skipping = false;
     let pngs = 0;
-    // Each frame's turns, by its timestamp, till it's decoded: the picture and how it's turned show together, so a
-    // press meanwhile never maps through the next frame's turn.
-    const turns = new Map<number, [number, number]>();
     const show = (picture: Picture, [rot, turn]: [number, number]) => {
       const { w: pw, h: ph } = sizeOf(picture);
       setSize((was) => (was?.w === pw && was.h === ph ? was : { w: pw, h: ph }));
@@ -205,37 +208,23 @@ export function DeviceView({ owner, id, place = "tab", active = true, onExpand }
       [shown.current.rot, shown.current.turn] = [rot, turn];
       put(picture);
     };
-    const keyframe = () => {
-      if (askedKey || !mine) return;
-      askedKey = true;
-      ask({ op: "sim_input", watch: mine, keyframe: true });
-    };
-    const h264 = (push: Extract<SimPush, { ev: "frame" }>) => {
-      const data = Uint8Array.fromBase64(push.data);
-      const codec = push.key ? codecOf(data) : null;
-      if (codec && `${codec} ${push.w}x${push.h}` !== configured) {
-        if (decoder && decoder.state !== "closed") decoder.close();
-        decoder = new VideoDecoder({
-          output: (frame) => (show(frame, turns.get(frame.timestamp) ?? [shown.current.rot, shown.current.turn]), turns.forEach((_, at) => at <= frame.timestamp && turns.delete(at))),
-          // A lost place starts again from the next key frame.
-          error: () => ((configured = ""), (askedKey = false), keyframe()),
-        });
-        decoder.configure({ codec, optimizeForLatency: true });
-        configured = `${codec} ${push.w}x${push.h}`;
-      }
-      if (push.key) [askedKey, skipping] = [false, false];
-      if (!decoder || decoder.state !== "configured") return keyframe();
-      // A decoder falling behind skips to the next key frame rather than showing ever later frames (Orca caps at 8).
-      if (!push.key && (skipping || decoder.decodeQueueSize > 3)) return ((skipping = true), keyframe());
-      const timestamp = Math.round(performance.now() * 1000);
-      turns.set(timestamp, [push.rot ?? push.turn ?? 0, push.turn ?? 0]);
-      decoder.decode(new EncodedVideoChunk({ type: push.key ? "key" : "delta", timestamp, data }));
-    };
+    const h264 = h264Frames(show, () => Boolean(mine && (ask({ op: "sim_input", watch: mine, keyframe: true }), true)), () => [shown.current.rot, shown.current.turn]);
+    const keyframe = () => h264.keyframe();
+    let nativeWatch = false, surfaceReady = false, shapeReady = false, late = 0;
+    let stopWaiting = () => {};
+    const ready = () => { if (surfaceReady && shapeReady) clearTimeout(late); };
     const handler = (frame: Record<string, any>) => {
       if (frame.sim !== mine) return;
       const push = frame as SimPush;
+      // The app's screen failed: this view takes frames instead, from a new watch.
+      if (push.ev === "native") return switchToStream(push.error);
       if (push.ev === "frame") {
-        if (push.codec === "h264") return h264(push);
+        if (push.codec === "native") {
+          shapeReady = true;
+          ready();
+          return show(sized(push.w, push.h), [push.rot ?? push.turn ?? 0, push.turn ?? 0]);
+        }
+        if (push.codec === "h264") return h264.frame(push);
         // The newest PNG only: one still decoding when a newer lands is dropped.
         const n = ++pngs;
         const at: [number, number] = [push.rot ?? push.turn ?? 0, push.turn ?? 0];
@@ -250,30 +239,40 @@ export function DeviceView({ owner, id, place = "tab", active = true, onExpand }
         app = push.app;
         setApps({ list: push.apps, app: push.app ?? undefined });
       } else if (push.ev === "tap") (ring(push.x, push.y), setTap({ x: push.x, y: push.y }));
-      else if (push.ev === "ended") setState({ kind: "helperFailed", reason: push.error });
+      else if (push.ev === "ended") {
+        if (nativeWatch) switchToStream(push.error);
+        else setState({ kind: "helperFailed", reason: push.error });
+      }
     };
     simHandlers.add(handler);
     const asked = sideNow.current;
-    ask({ op: "sim_watch", project, device: device.id, side: asked }, (reply) => {
+    const start = (native?: string) => ask({ op: "sim_watch", project, device: device.id, side: asked, ...(native && { native }) }, (reply) => {
       // An answer that lands after the view went stops its stream.
       if (gone) return reply.ok && ask({ op: "sim_watch", watch: reply.watch, stop: true });
-      if (!reply.ok) return setState({ kind: "helperFailed", reason: String(reply.error) });
+      if (!reply.ok) return native ? switchToStream(String(reply.error)) : setState({ kind: "helperFailed", reason: String(reply.error) });
       mine = watch.current = reply.watch;
+      setNative((nativeWatch = Boolean(native && reply.native)));
+      if (nativeWatch) {
+        late = window.setTimeout(() => switchToStream("The app got no screen in 5 s."), 5000);
+        stopWaiting = whenReady(device.id, () => { surfaceReady = true; ready(); });
+      }
       // Resized while it started.
       if (sideNow.current !== asked && sideNow.current) ask({ op: "sim_input", watch: mine, side: sideNow.current });
-      // Frames that came before this answer were dropped, the first key frame among them.
       keyframe();
     });
+    void nativeService().then((service) => gone || start(service && !streamed.has(device.id) ? service : undefined));
     return () => {
       gone = true;
+      clearTimeout(late);
+      stopWaiting();
+      setNative(false);
       simHandlers.delete(handler);
       // Body buttons still held are let go by the daemon as the watch ends (live.rs).
       if (mine) ask({ op: "sim_watch", watch: mine, stop: true });
       mine = watch.current = null;
-      if (decoder && decoder.state !== "closed") decoder.close();
+      h264.close();
     };
-    // A new connection (a socket process that died is forked again with no disconnect between) watches again.
-  }, [watching, daemon, project, device?.id, attempt, put, replay]);
+  }, [watching, daemon, project, device?.id, attempt, put, replay, switchToStream]);
 
   useEffect(() => {
     if (!booting) return;
@@ -416,7 +415,7 @@ export function DeviceView({ owner, id, place = "tab", active = true, onExpand }
       flags={{ ...flags, recording: device.recording ?? null }}
       point={point.available ? point : undefined}
       screen={
-        <div className="device-screen relative h-full w-full">
+        <div className="device-screen relative h-full w-full" data-native={native || undefined}>
           <video ref={videoRef} muted playsInline disablePictureInPicture aria-hidden className="device-video" />
           <canvas
             ref={canvasRef}
