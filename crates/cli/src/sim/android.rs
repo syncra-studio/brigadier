@@ -111,13 +111,13 @@ pub(super) fn ini(text: &str, key: &str) -> Option<String> {
         .map(|v| v.trim().to_string())
 }
 
-/// The AVDs, each with its serial while it runs.
 /// An AVD's own folder: where its registration `<name>.ini` in `home` (`avd`, its text) points,
 /// else `<name>.avd` beside it.
 pub(super) fn avd_dir(home: &Path, name: &str, avd: &str) -> PathBuf {
     ini(avd, "path").map_or(home.join(format!("{name}.avd")), PathBuf::from)
 }
 
+/// The AVDs, each with its serial while it runs.
 pub(super) fn devices() -> Vec<Device> {
     let Some(home) = avd_home() else {
         return vec![];

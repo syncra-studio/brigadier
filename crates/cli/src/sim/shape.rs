@@ -327,7 +327,7 @@ fn running_android(serial: &str) -> Result<Value, String> {
 
 fn config(name: &str) -> Option<String> {
     let home = android::avd_home()?;
-    let registered = fs::read_to_string(home.join(format!("{name}.ini"))).ok()?;
+    let registered = fs::read_to_string(home.join(format!("{name}.ini"))).unwrap_or_default();
     let dir = android::avd_dir(&home, name, &registered);
     fs::read_to_string(dir.join("config.ini")).ok()
 }
