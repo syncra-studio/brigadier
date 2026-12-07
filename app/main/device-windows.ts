@@ -88,6 +88,12 @@ export function serveDeviceWindows(kit: Kit): void {
     }
     for (const each of coming) openDeviceWindow(kit, each, event.sender);
   });
-  // A device window's page asks to be shown, from the main page's Show in window.
-  ipcMain.on("device-window-focus", (_event, device: string) => deviceWindows.get(device)?.focus());
+  // A device window's page asks to be shown, from the main page's Show in window or an agent's `sim show --in window`:
+  // a minimized one comes back first, as focus alone leaves it in the Dock.
+  ipcMain.on("device-window-focus", (_event, device: string) => {
+    const window = deviceWindows.get(device);
+    if (window?.isMinimized()) window.restore();
+    window?.show();
+    window?.focus();
+  });
 }

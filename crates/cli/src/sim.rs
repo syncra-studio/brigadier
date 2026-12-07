@@ -7,6 +7,7 @@
 mod act;
 mod alert;
 mod android;
+mod apk;
 mod asks;
 pub mod control;
 mod create;

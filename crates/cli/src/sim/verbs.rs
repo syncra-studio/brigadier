@@ -136,8 +136,8 @@ fn device(me: &str, w: &Words, all: &[Device]) -> Result<Device, String> {
     let mut free: Vec<&Device> = (all.iter())
         .filter(|x| x.booted && holder::holder(&x.udid).is_none_or(|h| h == me))
         .collect();
-    // Seeing a device (show, hide, a screenshot, logs) needs no hold: one another session holds will do.
-    if free.is_empty() && !acts(w.verb) {
+    // Seeing one (show, hide, a screenshot, logs) needs no hold, so another's will do; a shutdown's is refused naming it.
+    if free.is_empty() && (!acts(w.verb) || w.verb == "shutdown") {
         free = all.iter().filter(|x| x.booted).collect();
     }
     // `boot android` or `boot ios`; else an iPhone, else an emulator: one that's down first.
@@ -440,14 +440,7 @@ fn on_device(
             Ok(format!("Saved {file}"))
         }
         "logs" => act::logs(u, w),
-        "location" => {
-            let at = arg(0, "lat,lon or clear")?;
-            match at {
-                "clear" => simctl::run(&["location", u, "clear"], 30)?,
-                _ => simctl::run(&["location", u, "set", at], 30)?,
-            };
-            Ok(format!("Done: the location is {at}."))
-        }
+        "location" => simctl::location(u, arg(0, "lat,lon or clear")?),
         "push" => {
             let (bundle, file) = (
                 arg(0, "the app's bundle id")?,

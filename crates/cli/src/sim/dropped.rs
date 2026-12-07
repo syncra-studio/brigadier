@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 use std::path::Path;
 use std::process::Command;
 use std::time::Duration;
-use std::{fs, thread};
+use std::{fs, io, thread};
 
 const MEDIA: [&str; 13] = [
     "jpg", "jpeg", "png", "gif", "heic", "heif", "webp", "tiff", "mp4", "mov", "m4v", "3gp", "webm",
@@ -43,7 +43,7 @@ pub(super) fn dropped(data: &Path, d: &Device, path: &str) -> Result<Value, Stri
             d.name
         )),
         (false, true, _) => ios_app(data, d, p, name),
-        (true, _, true) => android_app(data, d, path, name),
+        (true, _, true) => android_app(data, d, path),
         _ if p.is_dir() => Err(format!(
             "Not added: {name} is a folder: drop its files, an .app or an .apk."
         )),
@@ -78,31 +78,29 @@ fn ios_app(data: &Path, d: &Device, p: &Path, name: &str) -> Result<String, Stri
     Ok(format!("Installed and started {bundle}."))
 }
 
-fn android_app(data: &Path, d: &Device, apk: &str, name: &str) -> Result<String, String> {
+fn android_app(data: &Path, d: &Device, apk: &str) -> Result<String, String> {
     let s = d.serial.as_deref().ok_or("The emulator isn't running.")?;
-    match android::install(s, apk)? {
-        Some((p, _)) => {
-            android::launch(s, &p)
-                .map_err(|e| format!("Installed {p}, but it didn't start: {e}"))?;
-            tail::launched(data, d, &p);
-            Ok(format!("Installed and started {p}."))
-        }
-        None => Ok(format!(
-            "Installed {name}, not started: reading its package needs the Android SDK's build-tools (aapt2)."
-        )),
-    }
+    let (p, _) = android::install(s, apk)?;
+    android::launch(s, &p).map_err(|e| format!("Installed {p}, but it didn't start: {e}"))?;
+    tail::launched(data, d, &p);
+    Ok(format!("Installed and started {p}."))
 }
 
-/// `name`, or "<name> 2.<ext>", "… 3", whichever `taken` doesn't hold.
-fn free(name: &str, taken: &dyn Fn(&str) -> bool) -> String {
+/// `name`, then "<name> 2.<ext>", "… 3": the names a dropped file may take, tried in turn, each
+/// written only if nothing holds it.
+fn names(name: &str) -> impl Iterator<Item = String> + '_ {
     let (stem, ext) = match name.rfind('.') {
         Some(at) if at > 0 => name.split_at(at),
         _ => (name, ""),
     };
-    std::iter::once(name.to_string())
-        .chain((2..).map(|n| format!("{stem} {n}{ext}")))
-        .find(|n| !taken(n))
-        .unwrap_or_default()
+    std::iter::once(name.to_string()).chain((2..100).map(move |n| format!("{stem} {n}{ext}")))
+}
+
+fn renamed(name: &str, to: &str) -> String {
+    match to == name {
+        true => String::new(),
+        false => format!(" as {to}, as {name} was there"),
+    }
 }
 
 fn ios_file(data: &Path, d: &Device, p: &Path, name: &str, media: bool) -> Result<String, String> {
@@ -116,18 +114,37 @@ fn ios_file(data: &Path, d: &Device, p: &Path, name: &str, media: bool) -> Resul
     let dir = simctl::run(&["get_app_container", u, &bundle, "data"], 30)?;
     let docs = Path::new(dir.trim()).join("Documents");
     fs::create_dir_all(&docs).map_err(|e| format!("Couldn't open {bundle}'s Documents: {e}"))?;
-    let to = free(name, &|n| docs.join(n).exists());
-    fs::copy(p, docs.join(&to)).map_err(|e| format!("Couldn't copy {name}: {e}"))?;
-    let renamed = if to == name {
-        String::new()
-    } else {
-        format!(" as {to}, as {name} was there")
-    };
-    Ok(format!("Added {name} to {bundle}'s Documents{renamed}."))
+    let mut from = fs::File::open(p).map_err(|e| format!("Couldn't read {name}: {e}"))?;
+    // create_new: the first free name is claimed as it's made, so nothing there is ever replaced.
+    let (to, mut file) = names(name)
+        .find_map(|n| {
+            match fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(docs.join(&n))
+            {
+                Ok(f) => Some(Ok((n, f))),
+                Err(e) if e.kind() == io::ErrorKind::AlreadyExists => None,
+                Err(e) => Some(Err(format!(
+                    "Couldn't write {name} in {bundle}'s Documents: {e}"
+                ))),
+            }
+        })
+        .ok_or(format!(
+            "Not added: {bundle}'s Documents has every name {name} could take."
+        ))??;
+    if let Err(e) = io::copy(&mut from, &mut file) {
+        let _ = fs::remove_file(docs.join(&to));
+        return Err(format!("Couldn't copy {name}: {e}"));
+    }
+    Ok(format!(
+        "Added {name} to {bundle}'s Documents{}.",
+        renamed(name, &to)
+    ))
 }
 
 /// The front app's bundle id: its process, as the accessibility translator names it, and the .app it runs from.
-fn front(data: &Path, d: &Device) -> Result<String, String> {
+pub(super) fn front(data: &Path, d: &Device) -> Result<String, String> {
     let none = "No app is in front to take it (the home screen or a system alert is): open the app whose Documents should hold the file, then drop it again.";
     let r = helper::call(
         data,
@@ -160,10 +177,30 @@ fn android_file(d: &Device, path: &str, name: &str, media: bool) -> Result<Strin
     } else {
         "/sdcard/Download"
     };
-    let there = android::shell(s, &["ls", "-1", dir], 30).unwrap_or_default();
-    let to = free(name, &|n| there.lines().any(|l| l.trim() == n));
+    // Pushed under a hidden name first, then moved with mv -n through the names in turn: a name the device
+    // holds, listed or not, is never replaced.
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |t| t.as_nanos());
+    let temp = format!("{dir}/.brigadier-drop-{stamp}");
+    android::adb(&["-s", s, "push", path, &temp], 120)?;
+    let t = android::quote(&temp);
+    let tries: Vec<String> = names(name)
+        .map(|n| {
+            let at = android::quote(&format!("{dir}/{n}"));
+            format!(
+                "[ -e {at} ] || mv -n {t} {at}; [ -e {t} ] || {{ echo {}; exit 0; }}",
+                android::quote(&n)
+            )
+        })
+        .collect();
+    let script = format!("{}; rm -f {t}; exit 1", tries.join("; "));
+    let to = android::adb(&["-s", s, "shell", &script], 60)
+        .map(|o| o.trim().to_string())
+        .map_err(|_| {
+            format!("Not added: {dir} has every name {name} could take, or it couldn't be written.")
+        })?;
     let at = format!("{dir}/{to}");
-    android::adb(&["-s", s, "push", path, &at], 120)?;
     let uri = format!("file://{}", at.replace('%', "%25").replace(' ', "%20"));
     android::shell(
         s,
@@ -177,13 +214,9 @@ fn android_file(d: &Device, path: &str, name: &str, media: bool) -> Result<Strin
         ],
         30,
     )?;
-    let renamed = if to == name {
-        String::new()
-    } else {
-        format!(" as {to}, as {name} was there")
-    };
     Ok(format!(
-        "Added {name} to {}{renamed}.",
-        if media { "DCIM" } else { "Download" }
+        "Added {name} to {}{}.",
+        if media { "DCIM" } else { "Download" },
+        renamed(name, &to)
     ))
 }

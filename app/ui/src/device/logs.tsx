@@ -4,7 +4,8 @@ import { DEVICE_WORDS as W, type LogLine } from "../../../shared/device";
 
 /**
  * The device's log list, the one every view shows from its Logs toggle: beside the screen where the view is wide, under
- * it where it's narrow (a panel card, a window), and under the phone in a picture in picture.
+ * it where it's narrow (a panel card, a window), and over the phone's lower part in a picture in picture, whose size
+ * (theme.css's width cap, the Pips' clip) has no room for a pane more.
  */
 export function DeviceLogs({ logs, pip = false }: { logs: LogLine[]; pip?: boolean }) {
   return (
@@ -13,7 +14,7 @@ export function DeviceLogs({ logs, pip = false }: { logs: LogLine[]; pip?: boole
       data-slot="device-logs"
       className={cx(
         "flex shrink-0 flex-col",
-        pip ? "h-40 rounded-surface bg-menu shadow-overlay" : "h-56 border-t border-divider @2xl:h-auto @2xl:w-80 @2xl:border-t-0 @2xl:border-l",
+        pip ? "absolute inset-x-1 bottom-1 z-10 h-2/5 rounded-surface bg-menu shadow-overlay" : "h-56 border-t border-divider @2xl:h-auto @2xl:w-80 @2xl:border-t-0 @2xl:border-l",
       )}
     >
       {!pip && <div className="flex h-control-lg shrink-0 items-center px-3 text-label font-medium">{W.logs}</div>}
