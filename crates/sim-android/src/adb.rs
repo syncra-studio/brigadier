@@ -30,7 +30,10 @@ fn size(req: &Value) -> Result<(u32, u32), String> {
     let o = (adb(&exe, &serial).args(["shell", "wm", "size"]).output())
         .map_err(|e| format!("Couldn't run adb: {e}"))?;
     let text = String::from_utf8_lossy(&o.stdout);
-    let last = text.lines().filter_map(|l| l.split(": ").nth(1)).last();
+    let last = text
+        .lines()
+        .filter_map(|l| l.split(": ").nth(1))
+        .next_back();
     let (w, h) = last
         .and_then(|s| s.trim().split_once('x'))
         .ok_or("The emulator didn't say its screen size over adb.")?;

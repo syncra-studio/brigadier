@@ -80,31 +80,29 @@ pub(super) fn launch_id<'a>(
     if !Path::new(arg).is_absolute() {
         return Err("Not sent: give the artifact's absolute path in a launch step.".into());
     }
-    let id = Cow::Owned(install(data, me, d, arg)?.ok_or_else(|| {
+    let id = install(data, me, d, arg)?.ok_or_else(|| {
         format!("Installed {arg}. Launch stopped because the bundle ID couldn't be verified.")
-    })?);
+    })?;
     installed_launch_ready(here, d, &id)?;
-    Ok(id)
+    Ok(Cow::Owned(id))
 }
 
 /// The install is already recorded. Recheck the launch after waiting and after arming its read-back.
 pub(super) fn installed_launch_ready(
     here: &dyn Fn() -> bool,
     d: &Device,
-    id: &Cow<'_, str>,
+    id: &str,
 ) -> Result<(), String> {
-    if let Cow::Owned(id) = id {
-        let stopped = |why| format!("Installed {id}. Launch stopped. {why}");
-        if !here() {
-            return Err(stopped("The call was cancelled.".into()));
-        }
-        live::wait_for_owner(&d.udid).map_err(stopped)?;
-        if d.android() {
-            droid::verify(d).map_err(stopped)?;
-        }
-        if !here() {
-            return Err(stopped("The call was cancelled.".into()));
-        }
+    let stopped = |why| format!("Installed {id}. Launch stopped. {why}");
+    if !here() {
+        return Err(stopped("The call was cancelled.".into()));
+    }
+    live::wait_for_owner(&d.udid).map_err(stopped)?;
+    if d.android() {
+        droid::verify(d).map_err(stopped)?;
+    }
+    if !here() {
+        return Err(stopped("The call was cancelled.".into()));
     }
     Ok(())
 }

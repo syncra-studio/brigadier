@@ -372,7 +372,9 @@ fn on_device(
             let name = (simctl::app_key(u, bundle, "CFBundleDisplayName"))
                 .or_else(|| simctl::app_key(u, bundle, "CFBundleName"));
             let armed = screen::arm(data, here, d).slow();
-            records::installed_launch_ready(here, d, &id)?;
+            if let std::borrow::Cow::Owned(id) = &id {
+                records::installed_launch_ready(here, d, id)?;
+            }
             let pid = simctl::launch(u, bundle, &rest)?;
             super::tail::launched(data, d, bundle);
             // Its own screen, not the one it came up over.

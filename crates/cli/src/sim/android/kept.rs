@@ -25,7 +25,9 @@ impl Drop for Shell {
     }
 }
 
-static SHELLS: Mutex<Option<HashMap<String, Arc<Mutex<Option<Shell>>>>>> = Mutex::new(None);
+type ShellHandle = Arc<Mutex<Option<Shell>>>;
+
+static SHELLS: Mutex<Option<HashMap<String, ShellHandle>>> = Mutex::new(None);
 
 fn open(serial: &str) -> Result<Shell, String> {
     let mut c = brigadier_frames::spawn::windowless(adb_exe()?);

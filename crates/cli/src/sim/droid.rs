@@ -42,7 +42,9 @@ pub(super) fn verb(
             let id = records::launch_id(data, here, me, d, arg(0, "the package or .apk path")?)?;
             let p = id.as_ref();
             let armed = screen::arm(data, here, d).slow();
-            records::installed_launch_ready(here, d, &id)?;
+            if let std::borrow::Cow::Owned(id) = &id {
+                records::installed_launch_ready(here, d, id)?;
+            }
             let pid = android::launch(s, p)?;
             super::tail::launched(data, d, p);
             // Not running yet the moment `am start` returns, on a slow boot.
