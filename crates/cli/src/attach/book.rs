@@ -390,7 +390,8 @@ fn attempt(
     mut g: Going,
     run: impl FnOnce(&[String]) -> io::Result<Value>,
 ) -> io::Result<Value> {
-    let (cid, home) = (g.cid.clone(), place.home().is_some());
+    let (cid, data) = (g.cid.clone(), place.home());
+    let home = data.is_some();
     let at = place
         .at(&g.op)
         .ok_or_else(|| io::Error::other(crate::USAGE))?;
@@ -424,8 +425,9 @@ fn attempt(
     } else {
         "send:inflight"
     });
+    let session = arg(&g.op, 1)?;
     let chips: Vec<&str> = opt(opts(&g.op), "--chips").map_or(vec![], |c| c.split(',').collect());
-    let out = match crate::chips::take(&at, &cid, arg(&g.op, 1)?, &chips) {
+    let out = match crate::chips::take(&at, &cid, session, &chips) {
         Ok(()) => run(&bare(&g.op, false)),
         Err(e) => Err(unsent(e)),
     };
@@ -439,7 +441,7 @@ fn attempt(
     };
     // A start refused whose session took work stays, with why, for Try again or Discard [C65, D35].
     let stays = home && how == How::Refused && !place::undoable(&at, place.device());
-    let given = change(place, |book| {
+    let given = match change(place, |book| {
         let list = book.list(queue);
         let Some(i) = list.iter().position(|each| each.cid == cid) else {
             return Ok(None);
@@ -458,10 +460,16 @@ fn attempt(
         let g = list.remove(i);
         let undo = home.then(|| place::intent(&g.op, false));
         Ok(settle(book, g, how, error, undo))
-    })?;
+    }) {
+        // The book can settle this on its next read. Start and Try again both need its verdict now.
+        Err(error) if let Some(data) = data => {
+            let confirmed = (how == How::Went).then(|| answer(out, how));
+            return crate::start::book_error(data, session, Some(&cid), error, confirmed);
+        }
+        result => result?,
+    };
     crash_at(if home { "start:intent" } else { "send:settled" });
     let mut reply = answer(out, how);
-    let session = arg(&g.op, 1)?;
     if stays {
         reply["session"] = session.into();
     }

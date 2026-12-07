@@ -12,6 +12,7 @@ import { BarChart, Lightbulb } from "../../../app/ui/src/icons";
 import { signed } from "../act/act";
 import { cached, keep } from "../cache";
 import { forMac } from "../compose/state";
+import { macNow } from "../link";
 import { settingsAsk } from "../lists/Sessions";
 import { refusal } from "../powers/powers";
 import { color } from "../theme";
@@ -64,8 +65,9 @@ export function Foot({ pk, open, away }: { pk: string; open: boolean; away: (go:
   const on = night || mode === "always" || (mode !== undefined && mode !== "off" && rows.some((row) => row.works));
   const option = KEEP_AWAKE.find((each) => each.value === mode);
   const awake = on ? "Awake" : mode === "off" ? "Sleeps" : "Not working";
+  // Keep awake is set on the computer in front, which must still be this one.
   const set = (value: Settings["awake"]) =>
-    void signed(["awake", value]).then((reply) => {
+    macNow() === pk && void signed(["awake", value]).then((reply) => {
       if (!reply.ok) return Alert.alert("Couldn't change Keep awake", refusal(reply));
       const next = settings && { ...settings, awake: reply.awake ?? value };
       if (next) (keep(pk, "settings", next), saved.set(next));

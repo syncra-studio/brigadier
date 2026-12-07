@@ -223,6 +223,18 @@ export function Thread({ id, source, footer, ref }: { id?: string; source: Sourc
     const made: Follow = new Follow(space, {
       older: () => sourceRef.current.older?.(),
       changed: () => setAway(made.shown()),
+      offset: (id) => {
+        const at = drawnData.current.findIndex((line) => line.id === id);
+        return at < 0 || !list.current ? undefined : { start: list.current.getItemOffset(at), size: list.current.getItemSize(at) };
+      },
+      // From the list's own offsets, never stale as the rows drawn can be mid-scroll.
+      seen: (top) => {
+        const at = list.current?.findItemIndex(top);
+        const line = at === undefined ? undefined : drawnData.current[at];
+        const start = line ? list.current!.getItemOffset(at!) : 0;
+        // Past the last row, in the footer: none, so it's kept by the distance from the end.
+        return line && top < start + list.current!.getItemSize(at!) ? { row: line.id, at: Math.round(start - top) } : null;
+      },
     });
     return made;
   }, [space]);
@@ -382,6 +394,11 @@ export function Thread({ id, source, footer, ref }: { id?: string; source: Sourc
             // Virtua's average: a guess too tall shrinks once measured and pulls the screen with it [D45].
             itemSize={54}
             onScrollEnd={letGo}
+            // After Virtua drew the rows for the scroll: a row being brought back, drawn now, is put in place.
+            onScroll={follow.drawn}
+            // Rows Virtua measured: put right in the same pass as its own correction, before the paint. The observer
+            // below hears the list's height a frame later, as its box is shallower than the rows.
+            onResize={() => follow.resized()}
           >
             {/* The newest row a message: its time and actions in view, as its bubble's on its way, which hide their kept room otherwise. */}
             {(line: Line) => <LineRow key={line.id} {...line} dated={dated.has(line.id)} older={line.id !== latest && !(after === null && line.id === tail?.id && line.type === "item" && line.item.kind === "message" && line.item.role === "user")} onToggle={toggle} />}

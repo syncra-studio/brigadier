@@ -1,82 +1,170 @@
-//! The right panel's memory [D1014, D1033]: open or closed, its width and its view (Files or
-//! Device, D1287) for the whole app, in
-//! `panel.json`. Every change is safe to send twice and answers the state with a `rev` that only
-//! grows, so the app tells Rust's newer word from an older one [D30, D71].
+//! The right panel's memory [D1014, D1033], per chat: open or closed and its view (Files or
+//! Device, D1287), in the session's folder and gone with it [D35]; Home's drafts (`@home`,
+//! `@home:<key>`) beside its width, one for the whole app, in `panel.json`. Every change is safe
+//! to send twice and answers a `rev` that only grows, each chat's its own and the width's `wrev`,
+//! so the app tells Rust's newer word from an older one [D30, D71].
 
-use crate::{USAGE, arg};
-use brigadier_core::{self as core, projects};
+use crate::{HOME_DRAFT, USAGE, arg};
+use brigadier_core::{self as core, projects, worktrees};
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
+use std::collections::BTreeMap;
 use std::fs::{self, File};
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
-#[derive(Default, Serialize, Deserialize)]
+#[derive(Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
-struct Panel {
+struct Chat {
     rev: u64,
     open: bool,
-    width: Option<u32>,
     /// `files` (also when empty) or `device`.
     view: String,
 }
 
-fn lock(data: &Path) -> io::Result<File> {
-    projects::lock(data, "panel.lock")
+/// `panel.json`: an older one's app-wide `open` and `view` are dropped, so every chat starts closed.
+#[derive(Default, Serialize, Deserialize)]
+#[serde(default)]
+struct App {
+    rev: u64,
+    width: Option<u32>,
+    homes: BTreeMap<String, Chat>,
 }
 
-fn read(data: &Path) -> Panel {
-    (fs::read(data.join("panel.json")).ok())
-        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-        .unwrap_or_default()
+const FILE: &str = "panel.json";
+
+fn is_home(owner: &str) -> io::Result<bool> {
+    match owner.strip_prefix("@home:") {
+        Some(key) => core::check_id(key).map(|_| true),
+        None if owner == HOME_DRAFT => Ok(true),
+        None => core::check_id(owner).map(|_| false),
+    }
 }
 
-fn write(data: &Path, panel: &mut Panel) -> io::Result<()> {
-    panel.rev += 1;
-    core::write_atomic(&data.join("panel.json"), &serde_json::to_vec(panel)?)
+fn read<T: Default + for<'a> Deserialize<'a>>(path: &Path) -> T {
+    crate::workers::read_json(path).unwrap_or_default()
 }
 
-fn state(panel: &Panel) -> Value {
-    let view = if panel.view.is_empty() {
+fn write(path: &Path, value: &impl Serialize) -> io::Result<()> {
+    core::write_atomic(path, &serde_json::to_vec(value)?)
+}
+
+fn chat_file(data: &Path, id: &str) -> PathBuf {
+    core::session_dir(data, id).join(FILE)
+}
+
+fn state(chat: &Chat) -> Value {
+    let view = if chat.view.is_empty() {
         "files"
     } else {
-        &panel.view
+        &chat.view
     };
-    json!({"ok": true, "rev": panel.rev, "open": panel.open, "width": panel.width, "view": view})
+    json!({"rev": chat.rev, "open": chat.open, "view": view})
 }
 
-/// `panel | open on|off | width <px> | view files|device` (a view opens the panel too).
+/// Every chat's that has one, and the width: what the app reads on connect, so a chat shows its
+/// own from the first frame.
+fn all(data: &Path) -> Value {
+    let app: App = read(&data.join(FILE));
+    let mut owners: Map<String, Value> = (app.homes.iter())
+        .map(|(key, chat)| (key.clone(), state(chat)))
+        .collect();
+    for entry in fs::read_dir(data.join("sessions")).into_iter().flatten() {
+        let Ok(entry) = entry else { continue };
+        let chat = crate::workers::read_json::<Chat>(&entry.path().join(FILE));
+        if let (Some(id), Some(chat)) = (entry.file_name().to_str(), chat) {
+            owners.insert(id.into(), state(&chat));
+        }
+    }
+    json!({"ok": true, "wrev": app.rev, "width": app.width, "owners": owners})
+}
+
+/// `panel` (every chat's) | `panel width <px>` | `panel <owner> [open on|off | view files|device]`
+/// (a view opens it too), `owner` a session or a Home draft.
 pub(super) fn run(data: &Path, args: &[String]) -> io::Result<Value> {
-    let _lock = lock(data)?;
-    let mut panel = read(data);
-    match args.get(1).map(String::as_str) {
-        None => Ok(state(&panel)),
+    let Some(owner) = args.get(1).map(String::as_str) else {
+        return Ok(all(data));
+    };
+    if owner == "width" {
+        let width: u32 = (arg(args, 2)?.parse().ok())
+            .filter(|w| (1..10_000).contains(w))
+            .ok_or_else(|| io::Error::other(USAGE))?;
+        let _lock = projects::lock(data, "panel.lock")?;
+        let mut app: App = read(&data.join(FILE));
+        app.width = Some(width);
+        app.rev += 1;
+        write(&data.join(FILE), &app)?;
+        return Ok(json!({"ok": true, "wrev": app.rev, "width": app.width}));
+    }
+    let home = is_home(owner)?;
+    // A session's holds its lifecycle lock, as its tabs do, so it never lands on one being deleted [D35].
+    let _lock: File = if home {
+        projects::lock(data, "panel.lock")?
+    } else {
+        // Looked up first, for a plain "no session", and again once held, as a delete may come between.
+        core::load(data, owner)?;
+        let lock = worktrees::lock(&core::session_dir(data, owner))?;
+        core::load(data, owner)?;
+        lock
+    };
+    let mut app: App = read(&data.join(FILE));
+    let mut chat = match home {
+        true => app.homes.get(owner).cloned().unwrap_or_default(),
+        false => read(&chat_file(data, owner)),
+    };
+    match args.get(2).map(String::as_str) {
+        None => {}
         Some("open") => {
-            panel.open = match arg(args, 2)? {
+            chat.open = match arg(args, 3)? {
                 "on" => true,
                 "off" => false,
                 _ => return Err(io::Error::other(USAGE)),
             };
-            write(data, &mut panel)?;
-            Ok(state(&panel))
-        }
-        Some("width") => {
-            let width: u32 = (arg(args, 2)?.parse().ok())
-                .filter(|w| (1..10_000).contains(w))
-                .ok_or_else(|| io::Error::other(USAGE))?;
-            panel.width = Some(width);
-            write(data, &mut panel)?;
-            Ok(state(&panel))
         }
         Some("view") => {
-            panel.view = match arg(args, 2)? {
+            chat.view = match arg(args, 3)? {
                 v @ ("files" | "device") => v.into(),
                 _ => return Err(io::Error::other(USAGE)),
             };
-            panel.open = true;
-            write(data, &mut panel)?;
-            Ok(state(&panel))
+            chat.open = true;
         }
-        Some(_) => Err(io::Error::other(USAGE)),
+        Some(_) => return Err(io::Error::other(USAGE)),
+    }
+    if args.len() > 2 {
+        chat.rev += 1;
+        if home {
+            app.homes.insert(owner.into(), chat.clone());
+            write(&data.join(FILE), &app)?;
+        } else {
+            write(&chat_file(data, owner), &chat)?;
+        }
+    }
+    let mut reply = state(&chat);
+    reply["ok"] = true.into();
+    reply["owner"] = owner.into();
+    Ok(reply)
+}
+
+/// A session made from Home opens as its draft was. Never stops the start.
+pub fn carry(data: &Path, home: &str, to: &str) {
+    if !matches!(is_home(home), Ok(true)) || core::check_id(to).is_err() {
+        return;
+    }
+    let app: App = read(&data.join(FILE));
+    let Some(chat) = app.homes.get(home).filter(|chat| chat.open) else {
+        return;
+    };
+    let Ok(_lock) = worktrees::lock(&core::session_dir(data, to)) else {
+        return;
+    };
+    let path = chat_file(data, to);
+    if !path.exists() {
+        let _ = write(
+            &path,
+            &Chat {
+                rev: 1,
+                ..chat.clone()
+            },
+        );
     }
 }

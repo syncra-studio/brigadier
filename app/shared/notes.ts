@@ -67,4 +67,20 @@ export const NOTE_WORDS = {
   both: "Keep both",
   unsaved: (error: string) => `Your last changes aren't saved yet: ${error}. They're kept here and saved with your next edit.`,
   kinds: "Notes take PNG, JPEG, GIF and WebP images.",
+  // The Notes page's (app/ui/src/notes).
+  all: "All projects",
+  newIn: "New note in",
+  pinned: "Pinned",
+  recents: "Recents",
+  noProjects: "Add a project to keep notes.",
+  first: "Start your first note",
+  firstLine: "Pick a blank page or one that's laid out already. You can change everything after.",
 };
+
+/** The Notes page's starters while there are no notes yet: a blank note or one laid out already. */
+export const NOTE_STARTERS = [
+  { name: "Blank note", line: "An empty page", head: "", body: "" },
+  { name: "Checklist", line: "Steps to tick off", head: "✅ Checklist", body: "- [ ] First thing\n- [ ] Next thing\n" },
+  { name: "Meeting notes", line: "Who, what, what's next", head: "🗓️ Meeting notes", body: "## Who\n\n## What we said\n\n## Next steps\n- " },
+  { name: "Bug report", line: "What broke and how to see it", head: "🐛 Bug report", body: "## What happens\n\n## Steps\n1. \n\n## Expected\n" },
+] as const;

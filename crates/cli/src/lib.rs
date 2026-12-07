@@ -241,7 +241,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
         // A new chat from Home's draft (`--home`) is kept in its book until it settles [C65].
         "start" => match attach::book::opt(args, "--home") {
             Some(key) if key == HOME_DRAFT || key.starts_with("@home:") => {
-                attach::book::going(&attach::place(data, key, None)?, args, |a| start(data, a))
+                start::from_home(data, args, key)
             }
             Some(_) => Err(io::Error::other(USAGE)),
             None => start(data, args),

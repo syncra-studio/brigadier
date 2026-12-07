@@ -5,10 +5,10 @@
 // or while a turn runs Queue or Steer as the Mac is set (held, Send does the other, where the agent can steer); Stop and Resume; messages on their way with Try
 // again and Discard, nothing sent again by itself; this phone's own draft kept on the Mac; `/`, `@` and +; `!` commands,
 // Run in background, the level, Overnight and /new, each signed with no prompt [D57, phone-polish D20].
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import * as DocumentPicker from "expo-document-picker";
 import * as ImagePicker from "expo-image-picker";
-import { Pressable, Text, View } from "react-native";
+import { type HostInstance, Pressable, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { type Draft, EMPTY_DRAFT, isEmpty, plainText } from "../../../app/shared/draft";
 import { inThread, liveOps, pushes, queueShown } from "../../../app/shared/session/queued";
@@ -43,8 +43,8 @@ import { sendActions } from "./send";
 import { type Attachment, chipInto, forMac, pasteClipboard, type Picked, withWords, wordsInto } from "./state";
 import { warmHome } from "../sheets/Files";
 import { AttachmentSheet } from "../thread/Attachment";
-
-export function Composer({ id }: { id: string }) {
+import { withSheetHold } from "../sheets/Sheet";
+export function Composer({ id, onHeight }: { id: string; onHeight?: (height: number) => void }) {
   const mac = forMac();
   const { run, unsaved, drafts, sends: sending, uncertain, chips: waitingChips, edits, files: fileStore } = mac;
   const row = useSyncExternalStore(lists.subscribe, () => lists.get().rows.find((each) => each.id === id)) as ComposerRow | undefined;
@@ -325,10 +325,10 @@ export function Composer({ id }: { id: string }) {
   const waits = waitsFor();
   const add = (picked: Picked[]) => picked.forEach((each) => fileStore.attach(id, each, row?.backend));
   const photos = () => {
-    void ImagePicker.launchImageLibraryAsync({ mediaTypes: ["images"], allowsMultipleSelection: true, preferredAssetRepresentationMode: ImagePicker.UIImagePickerPreferredAssetRepresentationMode.Compatible }).then((got) => !got.canceled && add(got.assets.map((each) => ({ uri: each.uri, name: each.fileName || `Image.${each.mimeType?.split("/")[1] ?? "jpg"}`, mime: each.mimeType, size: each.fileSize }))), () => setError("Couldn't open your photos"));
+    void withSheetHold(() => ImagePicker.launchImageLibraryAsync({ mediaTypes: ["images"], allowsMultipleSelection: true, preferredAssetRepresentationMode: ImagePicker.UIImagePickerPreferredAssetRepresentationMode.Compatible })).then((got) => !got.canceled && add(got.assets.map((each) => ({ uri: each.uri, name: each.fileName || `Image.${each.mimeType?.split("/")[1] ?? "jpg"}`, mime: each.mimeType, size: each.fileSize }))), () => setError("Couldn't open your photos"));
   };
   const documents = () => {
-    void DocumentPicker.getDocumentAsync({ multiple: true, copyToCacheDirectory: true }).then((got) => !got.canceled && add(got.assets.map((each) => ({ uri: each.uri, name: each.name, mime: each.mimeType, size: each.size }))), () => setError("Couldn't open Files"));
+    void withSheetHold(() => DocumentPicker.getDocumentAsync({ multiple: true, copyToCacheDirectory: true })).then((got) => !got.canceled && add(got.assets.map((each) => ({ uri: each.uri, name: each.name, mime: each.mimeType, size: each.size }))), () => setError("Couldn't open Files"));
   };
 
   // Nothing to send: no words, no files, and nothing waiting above the field but page picks, which only the Mac sends (send.ts).
@@ -426,11 +426,12 @@ export function Composer({ id }: { id: string }) {
     </Pressable>
   );
   const placeholder = shell ? W.shellPlaceholder : toWorker ? messageTo(toWorker.name) : (nightPlaceholder(night.now, busy, asked) ?? W.placeholder);
+  const root = useRef<HostInstance>(null);
+  useLayoutEffect(() => { const height = root.current?.offsetHeight; if (height) onHeight?.(height); });
   return (
-    <View>
+    <View ref={root}>
       <SafeAreaView edges={{ bottom: "maximum" }} style={[st.column, cap]}>
         {toLost.map((lost) => <LostTo key={lost.cid} lost={lost} editable={empty} onEdit={toEdit} onAgain={toAgain} onDiscard={toDiscard} />)}
-        {/* A menu takes the rail's place, just over the card. */}
         {menu?.kind === "/" ? (
           <Commands listed={listed} extra={extra} query={menu.query} onPick={(command) => pickCommand(command, (chip) => replace(`${chip.label} `, chip))} />
         ) : menu?.kind === "@" ? (
@@ -459,7 +460,6 @@ export function Composer({ id }: { id: string }) {
               })}
             </View>
           ) : null}
-          {/* The chips' own row after the files', as the desktop's session/composer.tsx tiles. */}
           {panel.length > 0 ? <View style={st.tiles}>{panel.map((chip) => <ChipTile key={chip.id} chip={chip} onRemove={() => waitingChips.drop(id, [chip.id])} />)}</View> : null}
           {/* The field keeps its place in the tree either way, so opening the card never takes its focus. */}
           <View style={compact ? st.line : undefined}>

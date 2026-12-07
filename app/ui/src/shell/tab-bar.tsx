@@ -21,6 +21,7 @@ import { useCommandHeld, useTabKeys } from "./tab-keys";
 import { CHAT, closeTab, foldGroup, HOME, groupOf, isFolded, moveGroup, moveTab, openTab, selectTab, type Tab, type TabGroup, tabOrder, tabsOf, useTabs, useTabsFromRust, useTabsProject, useTabsRead } from "./tab-store";
 import { SLIDE } from "./tab-group";
 import { blocked } from "./titlebar";
+import { usePanelShown } from "./right-panel";
 import { Toolbar } from "./toolbar";
 
 /** The closing slide, --duration-session-tab-close: 0.1s [D49]. */
@@ -158,6 +159,8 @@ export function TabBar({ owner, row, offline, title }: { owner: string; row?: Se
   const archived = Boolean(row?.archived);
   useTabKeys(owner, archived);
   const presence = useTabPresence(tabs);
+  // The open right panel takes the row's end, its own head there (mockup A).
+  const panel = usePanelShown(owner);
   // By the tabs now, not those still sliding shut: the last tab closing takes the Chat tab's chip in the same frame. With
   // no other tab there's no chip: the chat's title plain, none for New chat, and "+" at the
   // row's end with the chat's buttons [D831 D196].
@@ -314,7 +317,7 @@ export function TabBar({ owner, row, offline, title }: { owner: string; row?: Se
   // In the titlebar row across the window's top, over the sidebar too, outside the frame below [D48 D823].
   return (
     <>
-      <header data-slot="session-tabs" data-settled={settled || undefined} data-ruled={!bare || owner !== HOME || undefined} onPointerLeave={thaw} className={cx(BAR, "session-tab-bar")}>
+      <header data-slot="session-tabs" data-settled={settled || undefined} data-ruled={!bare || owner !== HOME || undefined} data-panel={panel.shown} data-width={panel.width ?? undefined} inert={panel.shown === "expanded"} onPointerLeave={thaw} className={cx(BAR, "right-panel-width-source session-tab-bar")}>
         {/* The tabs from the start, "+" right after them [D823]: the tabs' room when crowded (session-tab-list). */}
         <div className="@container flex min-w-0 flex-1 items-center gap-2 self-stretch">
           {/* The whole strip is no-drag: a drag region gets no wheel, so the gaps between tabs wouldn't scroll. */}

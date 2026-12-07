@@ -247,22 +247,23 @@ fn keep(
 pub(super) enum Spot<'a> {
     /// A main-area tab in this chat.
     Tab(&'a str),
-    Panel,
+    /// The Devices panel, opened in this chat.
+    Panel(&'a str),
     /// At this corner; None keeps the one it has, else the app's own default.
     Pip(Option<&'a str>),
     Window,
-    /// Where it is already, else the Devices panel: a `sim show` that names no place.
-    Stay,
+    /// Where it is already, opening the Devices panel in this chat if the view is there or new.
+    Stay(&'a str),
     Hide,
 }
 
 /// What's true once a device is placed: where it was, and whether a main window shows its project
-/// and, for a tab, its chat.
+/// and, for a tab or the Devices panel, its chat.
 pub(super) struct Placed {
     pub was: Option<&'static str>,
     /// Where it is now: `tab`, `panel`, `pip` or `window`; "" once hidden.
     pub now: &'static str,
-    /// A tab's chat.
+    /// The chat whose tab or Devices panel comes forward.
     pub chat: String,
     /// A picture in picture's corner now.
     pub corner: String,
@@ -308,10 +309,11 @@ pub(super) fn place(
     let name = match (spot, was) {
         // Left where the owner has it, a window's bounds and a dropped PiP's spot with it: only brought in sight, the
         // panel's tab in front, a main-area tab opened again in its chat, both in their place and order.
-        (Spot::Stay, Some(was)) => {
+        (Spot::Stay(owner), Some(was)) => {
             at = pip.map(|p| p.0).unwrap_or_default();
             if was == "panel" {
                 views.active = Some(d);
+                chat = owner.into();
             }
             if let Some(main) = views.mains.iter_mut().find(|m| m.device == device) {
                 main.open = true;
@@ -331,7 +333,8 @@ pub(super) fn place(
             views.windows.retain(|w| w.device != device);
             views.mains.retain(|m| m.device != device);
             match spot {
-                Spot::Panel | Spot::Stay => {
+                Spot::Panel(owner) | Spot::Stay(owner) => {
+                    chat = owner.into();
                     views.tabs.push(d.clone());
                     views.active = Some(d);
                     "panel"
@@ -378,7 +381,7 @@ pub(super) fn place(
     if matches!(name, "tab" | "pip") {
         views.expanded = false;
     }
-    let show = (!name.is_empty()).then(|| json!({"device": device, "in": name}));
+    let show = (!name.is_empty()).then(|| json!({"device": device, "in": name, "chat": chat}));
     let kept = keep(data, all, project, views, rev, show);
     if kept["ok"] != true {
         return Err(kept["error"]

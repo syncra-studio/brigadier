@@ -2,13 +2,13 @@ import { useEffect, useSyncExternalStore } from "react";
 
 import { daemonRun, failure } from "../session/composer";
 import { type Draft, EMPTY_DRAFT, isEmpty, plainText } from "../components/composer/draft";
-import { draftOf, HOME_DRAFT, keepDraft, loadDraft, moveDraft, oldProject, resyncDraft, revOf, takeBack } from "../session/draft";
+import { draftOf, flushDraft, HOME_DRAFT, keepDraft, loadDraft, moveDraft, oldProject, resyncDraft, revOf, takeBack } from "../session/draft";
 import { adopt, draftArgs, keep } from "../session/sent";
 import { flagOf, forget, goingOf, type Going, keptOf, loggedWhy, owned, startOutcome, UNCONFIRMED } from "../session/uncertain";
-import { dropTiles } from "../session/files";
+import { dropTiles, flushFiles } from "../session/files";
 import type { ModelChoice } from "../components/composer/model-picker";
 import type { PermissionLevel } from "../components/composer/pickers";
-import { ask, holdRuns, openThread, releaseRuns, type Row, threadSource, useDaemon, useThread } from "../daemon";
+import { allowDraftRuns, ask, holding, holdRuns, openThread, releaseRuns, type Row, threadSource, useDaemon, useThread } from "../daemon";
 import { store } from "../onboarding/api";
 import { type Shown, useAllProjects } from "../projects/projects";
 import { newId } from "../session/store";
@@ -21,6 +21,7 @@ import type { WorkIn } from "./pills";
 import { sendFailed } from "../thread/follow";
 import { placeOnOpen } from "../thread/place";
 import { carryMains } from "../device/views";
+import { carryPanel, dropPanel } from "../panel/memory";
 import { takeWarm } from "./warm";
 
 /*
@@ -217,15 +218,22 @@ function put(id: string, change: Partial<Starting> | null): void {
 
 const reason = (reply: Record<string, any>) => String(reply.message ?? reply.error ?? "Refused");
 const isOpen = (id: string) => window.location.hash === `#thread/${encodeURIComponent(id)}`;
+/** A start that made no session: what waited for it is dropped, never sent, its tabs Home's again. */
+function gone(id: string): void {
+  releaseRuns(id, true);
+  dropTabs(id);
+  dropPanel(id);
+}
 
 /** A start's or recover's reply, read by its outcome (app/shared/session/uncertain.ts), never by the session merely existing. */
 function land(id: string, reply: Record<string, any>): void {
   const outcome = startOutcome(reply);
-  // Given back, its session is gone: what waited for it is dropped, its tabs Home's again. Unknown, it waits on: the
-  // start asked again once reconnected lands here with Rust's word.
-  if (outcome !== "unknown") releaseRuns(id, outcome === "back");
-  if (outcome === "back") dropTabs(id);
   const entry = get(id);
+  // A chat Rust has made can save edits even before the book has its first message.
+  // With no session or verdict, Try again can release the writes and Discard drops them.
+  if (outcome === "back") gone(id);
+  else if (outcome !== "unknown" && (owned(reply) || entry?.fork)) releaseRuns(id);
+  else if (outcome === "refused" && reply.session === id) allowDraftRuns(id);
   if (!entry) return;
   if (outcome === "unknown") return put(id, { asking: false, unknown: true });
   const key = entry.draft ?? HOME_DRAFT;
@@ -338,7 +346,10 @@ export function start(project: string | null, place: Place, model: ModelChoice, 
   holdRuns(id);
   window.location.hash = place.review ? prPageHash(place.review) : `#thread/${encodeURIComponent(id)}`;
   carryHome(id, () => runStart(entry));
-  if (!place.review) carryMains(key, id);
+  if (!place.review) {
+    carryMains(key, id);
+    carryPanel(key, id);
+  }
 }
 
 export const reviewTitle = (ref: string) => `Reviewing ${prName(ref)}`;
@@ -401,14 +412,21 @@ export function discard(id: string): void {
   }
   const dropped = (reply: Record<string, any>) => {
     if (reply.given_back || reply.went) return land(id, reply);
-    if (reply.ok) return put(id, null);
+    // Back already, or never in Rust's book.
+    if (reply.ok) return (gone(id), put(id, null));
     put(id, { asking: false, error: reply.left ? reason(reply) : `Couldn't discard it: ${failure(reply)}`, left: reply.left === true });
   };
-  // Its chips and the diff comment still being written go with its draft: saved first, or the chat stays [C80].
-  void flushChips(id).then((saved) => {
-    if (saved.ok === false) return put(id, { asking: false, error: `Couldn't discard it: ${failure(saved)}` });
+  // Save what Rust copies back before it deletes the session [C80].
+  void (async () => {
+    if (!holding(id)) {
+      const saved = await flushChips(id);
+      if (saved.ok === false) return put(id, { asking: false, error: `Couldn't discard it: ${failure(saved)}` });
+      if (!(await flushFiles(id)) || !(await flushDraft(daemonRun, id))) {
+        return put(id, { asking: false, error: "Couldn't discard it: the draft or its files couldn't be saved." });
+      }
+    }
     return booked(entry).then((reply) => (reply ? dropped(reply) : void ask({ op: "run", args: ["draft", entry.draft ?? HOME_DRAFT, "drop", entry.cid] }, dropped)));
-  });
+  })();
 }
 
 /**

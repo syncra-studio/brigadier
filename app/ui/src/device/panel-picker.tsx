@@ -99,10 +99,10 @@ export function DevicePanelPicker({ active, owner }: { active: boolean; owner: s
     if (place === "window") return window.brigadier?.focusDeviceWindow(device);
     if (place === "panel") {
       showTab(device);
-      setPanelView("device");
+      setPanelView(owner, "device");
       return;
     }
-    if (views.expanded) setPanelOpen(false);
+    if (views.expanded) setPanelOpen(owner, false);
     if (place === "pip") {
       if (views.pips.find((each) => each.device === device)?.bubble) setBubble(device, false);
       return;

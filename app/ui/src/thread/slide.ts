@@ -4,6 +4,8 @@
  */
 
 const SLIDE_MS = 180;
+/** The jump to the end: an ease-out cubic over this long. */
+const JUMP_MS = 260;
 const EASE = "cubic-bezier(0.2, 0, 0, 1)";
 
 export const reduced = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -35,4 +37,18 @@ export function fadeIn(scroller: Element, ids: readonly string[]) {
     const row = scroller.querySelector(`[data-item="${CSS.escape(id)}"]`);
     if (row && row.getBoundingClientRect().top < bottom) row.animate([{ opacity: 0 }, {}], { duration: SLIDE_MS, easing: "ease-out" });
   }
+}
+
+/** `el` eased to its end from `from` px above it, until within `near` of it, then `done`; gives back its cancel. */
+export function toEndEased(el: HTMLElement, from: number, near: number, done: () => void): () => void {
+  const start = performance.now();
+  let frame = 0;
+  const step = (now: number) => {
+    const a = Math.min(1, (now - start) / JUMP_MS);
+    el.scrollTop = Math.max(0, el.scrollHeight - el.clientHeight - from * (1 - a) ** 3);
+    if (a < 1 && el.scrollHeight - el.clientHeight - el.scrollTop > near) return void (frame = requestAnimationFrame(step));
+    done();
+  };
+  frame = requestAnimationFrame(step);
+  return () => cancelAnimationFrame(frame);
 }

@@ -12,6 +12,44 @@ use serde_json::{Value, json};
 use std::path::Path;
 use std::{fs, io};
 
+/// A book error cannot say whether the session exists or the message went. Read each from the
+/// session, even when the book's own path couldn't be resolved.
+pub(crate) fn from_home(data: &Path, args: &[String], key: &str) -> io::Result<Value> {
+    let id = arg(args, 1)?;
+    attach::place(data, key, None)
+        .and_then(|place| attach::book::going(&place, args, |a| start(data, a)))
+        .or_else(|error| book_error(data, id, flag(args, "--cid"), error, None))
+}
+
+/// The reply to a book error, including a verdict the attempt has already confirmed.
+pub(crate) fn book_error(
+    data: &Path,
+    id: &str,
+    cid: Option<&str>,
+    error: io::Error,
+    confirmed: Option<Value>,
+) -> io::Result<Value> {
+    core::check_id(id)?;
+    let session = core::load(data, id)
+        .ok()
+        .filter(|spec| !spec.dir.join(core::SWEPT).exists());
+    let mut reply = match (confirmed, &session) {
+        (Some(reply), _) => reply,
+        (None, Some(spec)) if cid.is_some_and(|cid| attach::book::present(&spec.dir, cid)) => {
+            json!({"ok": true, "result": "went"})
+        }
+        (None, Some(_)) => json!({"ok": false, "error": error.to_string()}),
+        (None, None) => return Err(error),
+    };
+    if session.is_some() {
+        reply["session"] = id.into();
+    }
+    if let Some(cid) = cid {
+        reply["cid"] = cid.into();
+    }
+    Ok(reply)
+}
+
 pub(crate) fn start(data: &Path, args: &[String]) -> io::Result<Value> {
     // A chat opened ahead is this start's once it takes the mark, which the daemon's sweep takes
     // the same way: one of them only [D202]. One the sweep took is being deleted: refused, its
@@ -226,6 +264,9 @@ fn ready(data: &Path, args: &[String], warmed: bool) -> io::Result<Result<(Spec,
     // The tabs are extras: a failure here never stops the session from starting.
     if fresh && has(args, "--carry-tabs") {
         let _ = tabs::carry(data, id);
+        if let Some(home) = flag(args, "--home") {
+            crate::panel::carry(data, home, id);
+        }
     }
     if let Some(dir) = &scratch {
         fs::create_dir_all(dir)?;

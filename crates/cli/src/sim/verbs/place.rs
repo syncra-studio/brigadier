@@ -107,8 +107,8 @@ pub(in crate::sim) fn run(
         (_, "tab") => Spot::Tab(&chat),
         (_, "pip") => Spot::Pip(corner),
         (_, "window") => Spot::Window,
-        (_, "panel") => Spot::Panel,
-        _ => Spot::Stay,
+        (_, "panel") => Spot::Panel(&chat),
+        _ => Spot::Stay(&chat),
     };
     let placed = views::place(data, project, &d.udid, spot)?;
     let into = placed.now;
@@ -134,7 +134,7 @@ pub(in crate::sim) fn run(
     }
     // The Devices panel in front of Files, kept for the next launch too; an open window turns to it as it hears the move.
     if into == "panel" {
-        let args = ["panel", "view", "device"].map(String::from);
+        let args = ["panel", &placed.chat, "view", "device"].map(String::from);
         crate::panel::run(data, &args).map_err(|e| e.to_string())?;
     }
     let at = match into {
@@ -171,6 +171,9 @@ pub(in crate::sim) fn run(
         }
         _ if into == "tab" && !placed.chat_open => {
             " It can't be seen now: that chat isn't the one shown; its tab opens when the owner opens it."
+        }
+        _ if into == "panel" && !placed.chat_open => {
+            " It can't be seen now: that chat isn't the one shown; its Devices panel opens when the owner opens it."
         }
         _ => "",
     };

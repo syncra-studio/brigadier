@@ -1,6 +1,7 @@
 /** The latest turn's: still (it grows into the space), watching the work, following the work, following. */
 export type Mode = "still" | "watch" | "workFollow" | "follow";
-type Left = { distance: number; mode: Mode; stick: boolean };
+/** `row`: the row at the view's top when left up from the end, and `at`, its top's place in the view. */
+export type Left = { distance: number; mode: Mode; stick: boolean; row?: string; at?: number };
 
 /** This window's sessionStorage item: the browser process keeps it, so it outlives the page. */
 const KEPT = "thread-left";
@@ -39,6 +40,26 @@ export function keepLeft(key: string, where: Left): void {
     writing = undefined;
     store(KEPT, Object.fromEntries(left));
   }, WRITE_MS);
+}
+
+/**
+ * Where `want` was left, brought back: its row at the same place in the view, so rows that came or changed under it
+ * don't move it, else the distance from the end (within `near`). Whether it's there, or as far as the list goes.
+ */
+export function toPlace(el: HTMLElement, want: Left, near: number, offset: (id: string) => { start: number; size: number } | undefined): boolean {
+  const place = want.row === undefined ? undefined : offset(want.row);
+  if (place === undefined) {
+    el.scrollTop = Math.max(0, el.scrollHeight - el.clientHeight - want.distance);
+    return Math.abs(el.scrollHeight - el.clientHeight - el.scrollTop - want.distance) <= near || el.scrollTop === 0;
+  }
+  // A height only guessed may not reach the place: to the row's top first, so the list draws and measures it.
+  const drawn = el.querySelector(`[data-item="${CSS.escape(want.row!)}"]`) !== null;
+  const at = want.at ?? 0;
+  const top = Math.max(0, Math.round(drawn || place.size > -at ? place.start - at : place.start));
+  const was = el.scrollTop;
+  if (Math.abs(was - top) >= 1) el.scrollTop = top;
+  // There once a pass moves nothing: the list has drawn its rows for this place by then.
+  return drawn && Math.abs(el.scrollTop - was) < 1;
 }
 
 /** A session's row heights as last drawn, by row id. */
