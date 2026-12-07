@@ -38,8 +38,7 @@ let shows = "";
 const asked = () => ({ op: "sim_views", project, ...(main && { main: shows !== "", shows, home: true, visible: document.visibilityState === "visible" }) });
 const listeners = new Set<() => void>();
 // Projects an agent's `sim show --in panel` named while the main window showed another: Rust kept the placement, and the panel
-// comes forward on it once the main window shows that project (its layout read in `setViewsProject`). By project, the devices
-// it was for: one that has left that project's panel since (hidden, or moved to a PiP) is dropped, and none left reveals nothing.
+// comes forward once the main window shows that project (its layout read in `setViewsProject`), if one is still in its panel.
 const reveals = new Map<string, Set<string>>();
 // Each device's count of agents' `sim show`s heard: a card reads its device afresh on each, as it may have booted or shut
 // down since its last read, and a re-show changes no layout for it to notice.
@@ -47,19 +46,15 @@ const shownTimes = new Map<string, number>();
 
 /** Rust's layout, if newer; `again` takes it at this page's rev too, over a change of this page's Rust didn't keep. */
 function land(reply: Record<string, any>, opensPanel = false, again = false) {
-  const tabs: string[] = reply.tabs ?? [];
   if (typeof reply.project === "string" && reply.project !== project) {
-    const pending = reveals.get(reply.project) ?? new Set<string>();
-    if (opensPanel && reply.show?.in === "panel" && typeof reply.show.device === "string") pending.add(reply.show.device);
-    for (const device of pending) if (!tabs.includes(device)) pending.delete(device);
-    if (pending.size) reveals.set(reply.project, pending);
-    else reveals.delete(reply.project);
+    if (opensPanel && reply.show?.in === "panel") reveals.set(reply.project, (reveals.get(reply.project) ?? new Set()).add(String(reply.show.device)));
     return;
   }
   if (typeof reply.rev !== "number" || reply.rev < rev || (reply.rev === rev && !again)) return;
   rev = reply.rev;
-  const deferred = [...(reveals.get(project) ?? [])].some((device) => tabs.includes(device));
+  const named = reveals.get(project);
   reveals.delete(project);
+  const deferred = [...(named ?? [])].some((device) => (reply.tabs ?? []).includes(device));
   if (typeof reply.show?.device === "string") shownTimes.set(reply.show.device, (shownTimes.get(reply.show.device) ?? 0) + 1);
   // Back to Brigadier from a device's window: the main window shows it in its panel (the window's own call can't).
   const back = opensPanel && reply.active && views.windows.some((each) => each.device === reply.active) && !(reply.windows ?? []).some((each: DeviceWindow) => each.device === reply.active);
