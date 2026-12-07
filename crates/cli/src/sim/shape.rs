@@ -40,9 +40,8 @@ pub fn shape(data: &Path, device: &str) -> Value {
     };
     let made = match (d.android(), &d.serial) {
         // Still booting, it doesn't answer yet: its AVD's own sizes, not no shape at all.
-        (true, Some(serial)) => {
-            (running_android(serial).or_else(|_| avd(device))).map(|s| skinned(data, device, s))
-        }
+        (true, Some(serial)) => (running_android(serial, device).or_else(|_| avd(device)))
+            .map(|s| skinned(data, device, s)),
         (true, None) => avd(device).map(|s| skinned(data, device, s)),
         (false, _) => ios(data, device),
     };
@@ -284,7 +283,7 @@ fn pdf_png(pdf: &Path, kept: &Path) -> Option<(String, f64, f64)> {
 
 /// A running emulator: its size, density, rounded corners and cut-out path as it reports them, read
 /// afresh each time, as `wm density` can change while it runs.
-fn running_android(serial: &str) -> Result<Value, String> {
+fn running_android(serial: &str, name: &str) -> Result<Value, String> {
     let size = android::shell(serial, &["wm", "size"], 15)?;
     let density = android::shell(serial, &["wm", "density"], 15)?;
     let windows = android::shell(serial, &["dumpsys", "window", "displays"], 15)?;
@@ -294,7 +293,9 @@ fn running_android(serial: &str) -> Result<Value, String> {
         let (w, h) = (size.lines()).find_map(|l| l.strip_prefix(which)?.trim().split_once('x'))?;
         Some((w.trim().parse::<f64>().ok()?, h.trim().parse::<f64>().ok()?))
     };
-    let (w, h) = sized("Physical size:").ok_or("`wm size` didn't read.")?;
+    let (w, h) = folded(serial, name)
+        .or_else(|| sized("Physical size:"))
+        .ok_or("`wm size` didn't read.")?;
     let laid = sized("Override size:").map_or(1.0, |(ow, _)| w / ow);
     let dpi = (density
         .lines()
@@ -321,6 +322,29 @@ fn running_android(serial: &str) -> Result<Value, String> {
         "kind": "phone", "w": w, "h": h, "unit": unit, "radii": radii, "home": false,
         "island": false, "cutout": cutout, "pixels": {"w": w, "h": h}, "scale": unit,
     }))
+}
+
+/// A hand-made foldable's screen while folded to the posture its AVD shows a part of the display
+/// at (`hw.sensor.hinge.fold_to_displayRegion.0.1_at_posture`): that part, which the emulator
+/// crops its frames to while Android keeps its whole size.
+fn folded(serial: &str, name: &str) -> Option<(f64, f64)> {
+    let config = config(name)?;
+    let at = android::ini(
+        &config,
+        "hw.sensor.hinge.fold_to_displayRegion.0.1_at_posture",
+    )?;
+    // mCommittedState=Optional[DeviceState{identifier=1, name='CLOSED', …}]: the posture now.
+    let states = android::shell(serial, &["dumpsys", "device_state"], 15).ok()?;
+    let now = states
+        .split("mCommittedState=Optional[DeviceState{identifier=")
+        .nth(1)?;
+    (now.split(',').next()?.trim() == at.trim()).then_some(())?;
+    let side = |k: &str| {
+        android::ini(&config, &format!("hw.displayRegion.0.1.{k}"))?
+            .parse()
+            .ok()
+    };
+    Some((side("width")?, side("height")?))
 }
 
 fn config(name: &str) -> Option<String> {

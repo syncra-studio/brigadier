@@ -103,14 +103,16 @@ export function DeviceView({ owner, id, place = "tab", active = true, onExpand }
   const bootFrom = useBootFrom(device, all, id, bootAt);
   const booting = bootFrom !== undefined;
   // Its screen's shape, for its frame (D70); an emulator's cut-out and corners are known once it runs, so it's read
-  // again when booting ends, the AVD's sizes kept meanwhile.
+  // again when booting ends, the AVD's sizes kept meanwhile, and when the stream's proportions change: a foldable
+  // folded or opened shows another screen (a turn or a smaller stream keeps them).
+  const proportion = size && Math.round((100 * Math.min(size.w, size.h)) / Math.max(size.w, size.h));
   useEffect(() => setShape(undefined), [device?.id]);
   useEffect(() => {
     if (!daemon || !device || standIn(device.id)) return;
     let current = true;
     ask({ op: "sim_shape", project, device: device.id }, (reply) => current && reply.ok && setShape(reply.shape));
     return () => void (current = false);
-  }, [daemon, project, device?.id, device?.booted, booting]);
+  }, [daemon, project, device?.id, device?.booted, booting, proportion]);
   const bootFailed = bootError?.id === device?.id ? bootError : undefined;
   const watching = Boolean(daemon && active && shownPage && device?.booted && !booting && !bootFailed && !held && !elsewhere);
   const point = useDevicePoint(owner, project, device?.id, watching && Boolean(shown.current.picture) && (place === "tab" || place === "panel") && (state.kind === "live" || state.kind === "paused"), canvas, shown);
