@@ -2,10 +2,13 @@
 //! is, and a raw command that a `brigadier` command covers runs with a one-line hint naming it.
 
 /// The refusal of a kill by name: `pkill`, `killall`, or a kill fed by `pgrep`.
-/// shortcut: a pgrep-fed kill is told by its text (`$(pgrep`, a backtick, `xargs kill`); upgrade if one slips past.
+/// shortcut: a pgrep-fed kill is told by its text (`$(pgrep`, a backtick, `xargs kill`) beside a
+/// `kill` program; upgrade if one slips past.
 pub fn kills(command: &str) -> Option<String> {
     let named = |f: &str, _| matches!(f, "pkill" | "killall").then(|| f.to_string());
-    let fed = ["$(pgrep", "`pgrep"].iter().any(|w| command.contains(w))
+    let kill = |f: &str, _| (f == "kill").then(String::new);
+    let fed = (["$(pgrep", "`pgrep"].iter().any(|w| command.contains(w))
+        && super::started(command, &kill, 0, false).is_some())
         || (command.contains("pgrep") && command.contains("xargs kill"));
     let by = super::started(command, &named, 0, false).or(fed.then(|| "pgrep".into()))?;
     Some(format!(
@@ -51,8 +54,29 @@ pub fn hint(command: &str) -> Option<String> {
 fn program(file: &str, words: std::vec::IntoIter<String>) -> Option<String> {
     let words: Vec<String> = words.filter(|w| !w.starts_with('-')).collect();
     let w = |i: usize| words.get(i).map_or("", String::as_str);
-    // `npm run dev`, `pnpm dev`, `pnpm --filter app build`: the script past `run`.
-    let script = if w(0) == "run" { w(1) } else { w(0) };
+    // `npm run dev`, `pnpm dev`, `pnpm --filter app build`: the script past `run`, else the first
+    // word naming one, past an option's value; never an install's or an exec's words.
+    const SCRIPTS: [&str; 9] = [
+        "dev",
+        "start",
+        "preview",
+        "serve",
+        "test",
+        "build",
+        "typecheck",
+        "lint",
+        "tsc",
+    ];
+    let verb = [
+        "add", "install", "i", "remove", "exec", "dlx", "x", "create", "init",
+    ];
+    let script = match words.iter().position(|x| x == "run") {
+        Some(at) => w(at + 1),
+        None if verb.contains(&w(0)) => "",
+        None => (words.iter().map(String::as_str))
+            .find(|x| SCRIPTS.contains(x))
+            .unwrap_or(""),
+    };
     let hint = match file {
         // `npx vite`: the program it runs.
         "npx" | "bunx" => return program(w(0), words[1.min(words.len())..].to_vec().into_iter()),
