@@ -18,7 +18,7 @@ import { Notes } from "../sheets/Notes";
 import { openThread } from "../mac/mac";
 import { Folders } from "./Folders";
 import { Confirm } from "../act/Confirm";
-import { linkOf, macNow } from "../link";
+import { focus, linkOf, macNow } from "../link";
 import { forMac } from "../compose/state";
 import { computers, type Listed, type ListedProject, shown, useSessions } from "../mac/mac";
 import { color, opacity, space, touch } from "../theme";
@@ -45,7 +45,7 @@ export const showing = store("all");
 
 export const notesAsk = store(false);
 
-export const settingsAsk = store<{ at?: SettingsAt } | null>(null);
+export const settingsAsk = store<{ at?: SettingsAt; mac?: string } | null>(null);
 
 /**
  * The Mac's sessions, as the desktop's sidebar by projects. A tap on a section's title or a project folds it; each
@@ -79,7 +79,14 @@ export function Sessions({ onOpen, onFork, onNew, onChat, paired, onConnect }: {
   const failed = useRef(false);
   if (ready) failed.current = false;
   else if (!trying) failed.current = true;
-  const cover = useIsFocused() && !ready && trying && !failed.current;
+  // Another computer's ask shows while this one's list comes or is down [D82].
+  const asks = every.rows.some((row) => row.mac !== pc && shown(row) && needsYou(row));
+  const front = useIsFocused();
+  const cover = front && !ready && trying && !failed.current && !asks;
+  // Back from another computer's session or settings: the computer shown is in front again, for New chat and Add project.
+  useEffect(() => {
+    if (front && pc !== "all") focus(pc);
+  }, [front, pc]);
   useLayoutEffect(() => covering.set(cover), [cover]);
   useEffect(() => () => covering.set(false), []);
   const tall = useWindowDimensions().height;
@@ -114,7 +121,7 @@ export function Sessions({ onOpen, onFork, onNew, onChat, paired, onConnect }: {
   useEffect(() => {
     if (!settings) return;
     settingsAsk.set(null);
-    navigation.dispatch(StackActions.push("settings", { at: settings.at }));
+    navigation.dispatch(StackActions.push("settings", { at: settings.at, mac: settings.mac }));
   }, [settings]);
   const setSettings = settingsAsk.set;
   const [folders, setFolders] = useState(false);
@@ -150,7 +157,7 @@ export function Sessions({ onOpen, onFork, onNew, onChat, paired, onConnect }: {
     deleteNext.current = rows.filter((row) => row.mac !== mac);
     void askDelete(rows.filter((row) => row.mac === mac), mac);
   };
-  const opensOf = (row: Listed): Opens => ({ fork: () => onFork(row), projectSettings: () => setSettings({ at: { page: "project", id: row.project! } }) });
+  const opensOf = (row: Listed): Opens => ({ fork: () => onFork(row), projectSettings: () => setSettings({ at: { page: "project", id: row.project! }, mac: row.mac }) });
   const [query, setQuery] = useState("");
   const [hits, setHits] = useState<{ q: string; hits: (Hit & { mac: string })[] }>({ q: "", hits: [] });
   const needle = query.trim();
@@ -247,7 +254,7 @@ export function Sessions({ onOpen, onFork, onNew, onChat, paired, onConnect }: {
 
   const sections: Section[] = needle
     ? found.length ? [{ key: "found", title: "Sessions", open: true, data: found.map((row): Line => ({ kind: "row", row, indent: false, snippet: snippets.get(`${row.mac}:${row.id}`) })) }] : []
-    : !ready && !rows.length
+    : !ready && !rows.length && !needs.length
       ? []
       : [
           ...(needs.length ? [section("needs", `${SIDEBAR_WORDS.needsYou} · ${needs.length}`, needs.map((row): Line => ({ kind: "row", row, indent: false, badged: true, named: row.mac !== pc })))] : []),
@@ -303,7 +310,7 @@ export function Sessions({ onOpen, onFork, onNew, onChat, paired, onConnect }: {
       ListHeaderComponent={
         <>
           {/* Rows of a lost stream stay but are inert: say why, under the title. */}
-          {!ready && rows.length ? (standing ?? <View style={st.offline}><Connecting words={CONNECTION_WORDS.connecting} /></View>) : null}
+          {!ready && (rows.length || needs.length) ? (standing ?? <View style={st.offline}><Connecting words={CONNECTION_WORDS.connecting} /></View>) : null}
         </>
       }
       renderItem={({ item }) =>
