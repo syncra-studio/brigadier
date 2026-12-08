@@ -4,7 +4,7 @@
 // client sees.
 //
 //   BIN=<dir with brigadier, brigadier-host, brigadier-fake, brigadier-procs, brigadierd> node drills/drill.mjs <drill> [minutes]
-//   drills: killloop, hang, procs, detach, catalogue, scale, sleep, clock, rebirth, standing, handoff, peers, rewindfiles, speed, agentcheck, npmfind, ghlogins, noidentity, consoles, gateway, inherit, asks, askslead, asksupgrade, continuity, device, devicesgo, l2
+//   drills: killloop, hang, procs, detach, catalogue, scale, sleep, clock, rebirth, standing, handoff, peers, rewindfiles, speed, agentcheck, npmfind, ghlogins, noidentity, consoles, gateway, inherit, asks, askslead, asksupgrade, continuity, device, devicesgo, quitall, l2
 //   killloop: BUILDS=<dir>:<dir> (; on Windows) rotates in more builds; OLD_BIN=<dir> adds hosts and the first
 //   daemon from a previous release's code.
 //
@@ -3954,6 +3954,59 @@ async function devicesGo() {
   verdict('devicesgo', checks)
 }
 
+// A real Quit (`brigadier quit`, the app's will-quit) stops everything Brigadier started: a lead's turn, its worker's,
+// a device's session's turn and its device, what a turn left running, and every host; each stopped as the user's Stop
+// (D90, D91). Until then, as with the window closed to the menu bar, all of it runs on. PLATFORM=ios|android.
+async function quitAll() {
+  const p = process.env.PLATFORM ?? (MAC ? 'ios' : 'android')
+  freshData('quitall')
+  // The fake is an agent a lead may start a worker on.
+  process.env.BRIGADIER_FAKE_ACCOUNTS = '1'
+  const checks = {}, own = { udid: null }
+  const ours = () => ps().filter((x) => x.prog.startsWith(BIN) && !/brigadierd|brigadier-procs/.test(x.prog))
+  const devs = (dev) => ps().filter((x) => dev === AVD ? /qemu-system|emulator/.test(x.prog) && x.cmd.includes(`-avd ${AVD}`) : x.cmd.includes(dev))
+  const left = (dev) => [...ours(), ...devs(dev), ...[777, 778, 779, 781].flatMap((n) => ps().filter((x) => new RegExp(`(^|/)sleep ${n}$`).test(x.cmd)))]
+  const show = (dev) => left(dev).map((x) => `${x.pid} ${x.cmd.slice(0, 120)}`)
+  const running = () => [777, 778, 779, 781].map((n) => sleeps(n) > 0)
+  let dev = AVD
+  try {
+    startDaemon()
+    await sleep(2000)
+    if (p === 'ios') own.udid = dev = iosDevice().udid
+    else if (devs(AVD).length || serialOf()) throw new Error(`${AVD} is already running: the drill boots its own`)
+    for (const id of ['q-lead', 'q-dev', 'q-bg']) { startFake(id, ['--level', 'full']); if (id !== 'q-lead') naked(id) }
+    checks.device_boots = /^Done: .*booted/.test((await simStep('q-dev', ['boot', p, '--device', dev])).text)
+    cli(['models', '--session', 'q-lead', '--fresh'], {}, 180000)
+    cli(['send', 'q-lead', `${cid()} brigadier:start+--agent+fake+--model+fake+--title+W+'w+tool_sleep:777' tool_sleep:778`])
+    cli(['send', 'q-dev', `${cid()} brigadier:sim+screenshot+--device+${dev} tool_sleep:779`])
+    cli(['send', 'q-bg', `${cid()} bg:781`])
+    checks.all_running = (await waitFor(() => running().every(Boolean) && devs(dev).length > 0, 90000, 1000)).ok
+    // The window closed to the menu bar runs nothing: all of it goes on.
+    await sleep(10000)
+    checks.runs_on_until_quit = running().every(Boolean) && devs(dev).length > 0
+    log({ before_quit: show(dev) })
+    cli(['quit'], {}, 300000)
+    checks.quit_leaves_nothing = (await waitFor(() => !left(dev).length, 60000, 1000)).ok
+    log({ after_quit: show(dev) })
+    const st = status(['q-lead', 'q-dev'])
+    checks.stopped_as_the_users_stop = st['q-lead']?.state === 'stopped' && st['q-dev']?.state === 'stopped'
+    log({ states: Object.fromEntries(Object.entries(st).map(([k, v]) => [k, v.state])) })
+  } catch (e) {
+    log({ error: String(e?.stack ?? e).slice(0, 500) })
+    checks.ran_to_the_end = false
+  } finally {
+    if (own.udid) { spawnSync('xcrun', ['simctl', 'shutdown', own.udid]); spawnSync('xcrun', ['simctl', 'delete', own.udid]) }
+    const s = p === 'android' && serialOf()
+    if (s) spawnSync(ADB, ['-s', s, 'emu', 'kill'], { timeout: 15000 })
+    stopDaemon()
+  }
+  const rest = cleanup()
+  delete process.env.BRIGADIER_FAKE_ACCOUNTS
+  checks.no_leftovers = rest.length === 0
+  log({ summary: 'quitall', leftovers: rest })
+  verdict('quitall', checks)
+}
+
 // The reliability bench's L2 cases (D33), on fake agents with no model calls. The numbers come from the fake's
 // ledger (what each agent read, when each turn ended, what it ran on) and the daemon's log, not Brigadier's records:
 // - T4: owner messages, steers and worker results each read once, counted by id.
@@ -4306,6 +4359,6 @@ if (['killloop', 'hang'].includes(drill)) {
   for (const f of fs.readdirSync(BIN)) if (/^brigadier[\w-]*(\.exe)?$/.test(f)) fs.copyFileSync(`${BIN}/${f}`, `${own}/${f}`)
   BIN = own
 }
-const run = { killloop: () => killloop(+(arg ?? 30)), hang, procs: procsDrill, detach, catalogue, scale, sleep: sleepDrill, sleepprep: sleepPrep, sleepcheck: sleepCheck, clock: clockDrill, rebirth: rebirthDrill, standing, handoff: handoffDrill, summary: summaryDrill, peers: peersDrill, rewindfiles: rewindDrill, speed, agentcheck: agentCheck, npmfind: npmFind, ghlogins: ghLogins, noidentity: noIdentity, consoles, gateway: gatewayDrill, inherit: inheritDrill, asks: asksDrill, askslead: asksLead, asksupgrade: asksUpgrade, continuity: () => continuity(...process.argv.slice(3)), device: deviceDrill, devicesgo: devicesGo, l2: l2Drill }[drill]
-if (!run) throw new Error('drills: killloop [minutes], hang, procs, detach, catalogue, scale, sleep, sleepprep, sleepcheck, clock, rebirth, standing, handoff, peers, rewindfiles, speed, agentcheck, npmfind, ghlogins, noidentity, consoles, gateway, inherit, asks, askslead, asksupgrade, continuity <arm> [seed] [backend], device, devicesgo, l2')
+const run = { killloop: () => killloop(+(arg ?? 30)), hang, procs: procsDrill, detach, catalogue, scale, sleep: sleepDrill, sleepprep: sleepPrep, sleepcheck: sleepCheck, clock: clockDrill, rebirth: rebirthDrill, standing, handoff: handoffDrill, summary: summaryDrill, peers: peersDrill, rewindfiles: rewindDrill, speed, agentcheck: agentCheck, npmfind: npmFind, ghlogins: ghLogins, noidentity: noIdentity, consoles, gateway: gatewayDrill, inherit: inheritDrill, asks: asksDrill, askslead: asksLead, asksupgrade: asksUpgrade, continuity: () => continuity(...process.argv.slice(3)), device: deviceDrill, devicesgo: devicesGo, quitall: quitAll, l2: l2Drill }[drill]
+if (!run) throw new Error('drills: killloop [minutes], hang, procs, detach, catalogue, scale, sleep, sleepprep, sleepcheck, clock, rebirth, standing, handoff, peers, rewindfiles, speed, agentcheck, npmfind, ghlogins, noidentity, consoles, gateway, inherit, asks, askslead, asksupgrade, continuity <arm> [seed] [backend], device, devicesgo, quitall, l2')
 await run()

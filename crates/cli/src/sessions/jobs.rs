@@ -155,20 +155,37 @@ pub(crate) fn end(
         .collect())
 }
 
-/// The app's quit: what every session's turns left running ends, as a CLI's own exit ends its
-/// commands; a session at work keeps its turn and what it runs, as through an update [D100, D60].
-/// Every device the simulator feature booted shuts down (D88).
+/// The app's real Quit stops everything Brigadier started, as the user's Stop does: every turn and
+/// worker, what turns left running, terminals and `!` commands, hosts and booted devices (D90, D91).
+/// Closing to the menu bar and an update's restart don't run it, so work goes on through them [D60].
 /// Twice: a job too young to count yet (`fold::SETTLE_MS`) is looked for again once it counts.
 pub(crate) fn quit(data: &Path) -> Value {
+    let live = |id: &str| {
+        core::session::lifecycle(&core::session_dir(data, id))
+            .0
+            .is_none()
+    };
+    let all = procs::all();
+    // Leads first: each one's workers end with it, as the user's Stop of them [D58].
+    for id in core::ids(data)
+        .iter()
+        .filter(|id| live(id) && workers::link(data, id).is_none())
+    {
+        if let Err(e) = workers::end_all(data, id) {
+            eprintln!("brigadier quit: session {id}'s workers: {e}");
+        }
+        if super::working(data, id, &all)
+            && let Err(e) = crate::queue::stop(data, id, "user", None)
+        {
+            eprintln!("brigadier quit: session {id}'s turn: {e}");
+        }
+    }
     for pass in 0..2 {
         if pass == 1 {
             std::thread::sleep(Duration::from_millis(fold::SETTLE_MS + 250));
         }
         for id in core::ids(data) {
-            if core::session::lifecycle(&core::session_dir(data, &id))
-                .0
-                .is_some()
-            {
+            if !live(&id) {
                 continue;
             }
             if pass == 0 {
@@ -179,6 +196,14 @@ pub(crate) fn quit(data: &Path) -> Value {
             }
         }
     }
+    // Then each host with its agent, what's left of its jobs and its terminals, as an archive's
+    // stop; `quit`, so an idle one's thread and limit stay as they were.
+    for id in core::ids(data).iter().filter(|id| live(id)) {
+        if let Err(e) = super::stop(data, id, "quit") {
+            eprintln!("brigadier quit: session {id}: {e}");
+        }
+    }
+    crate::tabs::terminal::stop_every(data);
     crate::sim::quit(data);
     json!({"ok": true})
 }
