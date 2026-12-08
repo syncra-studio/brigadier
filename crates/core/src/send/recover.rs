@@ -34,6 +34,14 @@ pub fn reconnect(spec: &Spec, f: &Fold, child: Running, call: Call, now: bool) -
         return json!({"ok": false, "error": "not_due"});
     }
     let backend = due["backend"].as_str().filter(|b| !b.is_empty());
+    // Its cause in the record, as a Recover's is.
+    let reason = f.last.as_ref().map(|l| l["reason"].clone()).unwrap_or_default();
+    let cause = json!({"op": "note", "data": {"event": "interrupted", "reason": reason}});
+    if due["died"] == true
+        && let Err(e) = call(cause)
+    {
+        return json!({"ok": false, "error": e.to_string()});
+    }
     let mut reply = match due["died"] == true {
         true => with_back(spec, f, child, call, cid, "system", &Message::plain(DIED), backend, of),
         false => send(spec, f, child, call, cid, "system", &Message::plain(RECONNECT), backend, of),
