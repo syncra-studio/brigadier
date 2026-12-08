@@ -32,8 +32,10 @@ impl Run {
         // Its exit is the whole command's: `cargo test || true` exits 0 on a failing test. A
         // `brigadier check` alone, past a leading `cd … &&`, exits as its test did.
         let alone = crate::adapters::unwrap_shell(whole);
-        // Before and after the shell's script is taken out, so `sh -c 'cargo test' || true` counts.
-        let longer = commands(whole) > 1 || commands(&alone) > 1;
+        // The programs it ran, scripts of `sh -c` and `brigadier check` opened, so
+        // `brigadier check "cargo test || true"` counts as longer.
+        let ran = parts.iter().skip_while(|p| p.starts_with("cd ")).count();
+        let longer = commands(whole) > 1 || ran > 1;
         // A longer command is shown whole, so whose exit it is shows: `brigadier check t; git status`
         // exits as git status did (O11); one too long to show whole keeps its test in view.
         let what = if longer && whole.chars().count() > 200 {
@@ -78,11 +80,11 @@ fn commands(line: &str) -> usize {
         prev = c;
     }
     parts.push(part);
-    let real = |p: &&String| {
-        let p = p.trim_matches(|c: char| c.is_whitespace() || "&|;".contains(c));
-        !p.is_empty() && !p.starts_with("cd ")
-    };
-    parts.iter().filter(real).count()
+    let parts: Vec<_> = (parts.iter())
+        .map(|p| p.trim_matches(|c: char| c.is_whitespace() || "&|;".contains(c)))
+        .filter(|p| !p.is_empty())
+        .collect();
+    parts.iter().skip_while(|p| p.starts_with("cd ")).count()
 }
 
 /// Commands that test or build, matched at the start of a command in the line [D1188] (proposed).
