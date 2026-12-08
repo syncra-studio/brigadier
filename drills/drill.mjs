@@ -193,14 +193,16 @@ function startDaemon(bin = BIN) {
   const env = { ...process.env, BRIGADIER_DATA: DATA, ...(process.platform === 'darwin' && { MallocLargeCache: '0' }) }
   if (!UNITS) {
     // Its stderr kept in the data folder, as the app's launch keeps it: what `retryLoops` reads.
-    const d = spawn(`${bin}/brigadierd`, [], { env, detached: true, stdio: ['ignore', 'ignore', fs.openSync(`${DATA}/daemon.log`, 'a')] })
+    const log_ = fs.openSync(`${DATA}/daemon.log`, 'a')
+    let d
+    try { d = spawn(`${bin}/brigadierd`, [], { env, detached: true, stdio: ['ignore', 'ignore', log_] }) } finally { fs.closeSync(log_) }
     d.unref()
     d.start_us = record(d.pid)?.start_us
     return daemons.push(d)
   }
   const unit = `brigadier-drill-${cid('d')}.service`
   const set = Object.entries(env).filter(([k, v]) => !/[\x00-\x08\x0b-\x1f\x7f]/.test(k + v)).map(([k, v]) => `--setenv=${k}=${v}`)
-  spawnSync('systemd-run', ['--user', '--quiet', '--collect', '--service-type=exec', `--unit=${unit}`, ...set, '--', `${bin}/brigadierd`])
+  spawnSync('systemd-run', ['--user', '--quiet', '--collect', '--service-type=exec', `--unit=${unit}`, `--property=StandardError=append:${DATA}/daemon.log`, ...set, '--', `${bin}/brigadierd`])
   const pid = +systemctl('show', unit, '-p', 'MainPID', '--value') || 0
   // Its environment as the daemon got it, not as asked for.
   // One that left at once (an equal build already serves) may be gone, or a zombie with none, before
@@ -3773,7 +3775,7 @@ async function deviceDrill() {
 // PARTS=<part,…> runs only those parts: channels, results, faults, deaths, routing, loops, repros.
 function l2Ledger() {
   const lines = fs.existsSync(`${DATA}/ledger`) ? fs.readFileSync(`${DATA}/ledger`, 'utf8').trim().split('\n') : []
-  return lines.filter(Boolean).map((l) => { const p = l.split(' '); return { kind: p[0], a: p[1], b: p[2], c: p[3], d: p[4], ts: +p.at(-1) } })
+  return lines.filter(Boolean).map((l, i) => { const p = l.split(' '); return { i, kind: p[0], a: p[1], b: p[2], c: p[3], d: p[4], ts: +p.at(-1) } })
 }
 // A session's fake conversations (a renewal starts another), the turn ends of the processes that ran them, and what
 // they read.
@@ -3781,11 +3783,12 @@ const l2Sids = (id) => { const d = `${DATA}/sessions/${id}/fake`; return fs.exis
 function l2Of(id) {
   const L = l2Ledger(), sids = new Set(l2Sids(id))
   const pids = new Set(L.filter((x) => x.kind === 'start' && sids.has(x.b)).map((x) => x.a))
-  return { L, ends: L.filter((x) => x.kind === 'done' && pids.has(x.a)).map((x) => x.ts), recv: L.filter((x) => x.kind === 'recv' && sids.has(x.a)),
+  return { L, ends: L.filter((x) => x.kind === 'done' && pids.has(x.a)), recv: L.filter((x) => x.kind === 'recv' && sids.has(x.a)),
     results: L.filter((x) => x.kind === 'result' && sids.has(x.a) && x.c === 'finished.'), setups: L.filter((x) => x.kind === 'setup' && sids.has(x.a)) }
 }
-// Ms from the settled boundary: the later of the send and the end of the turn before the read.
-const l2After = (ends, sent, read) => read - Math.max(sent, ...ends.filter((e) => e <= read))
+// Ms from the settled boundary: the later of the send and the end of the turn before the read, by the ledger's order,
+// as a turn's read and end may share a millisecond.
+const l2After = (ends, sent, read) => read.ts - Math.max(sent, ...ends.filter((e) => e.i < read.i).map((e) => e.ts))
 // The daemon's lines, each with when it was first seen: `brigadierd: <action> <id>: <error>`.
 function l2Watch() {
   const seen = [], file = `${DATA}/daemon.log`
@@ -3859,7 +3862,7 @@ async function l2Drill() {
     for (const [ch, token, at] of sent) {
       const got = recv.filter((x) => x.b === token)
       once('o1', token, got.length)
-      if (got[0]) t5[ch].push(l2After(ends, at, got[0].ts))
+      if (got[0]) t5[ch].push(l2After(ends, at, got[0]))
     }
   })
 
@@ -3886,7 +3889,7 @@ async function l2Drill() {
       const asked = k.recv.find((x) => x.b === `r${i}`), first = w.recv[0]
       if (asked && first) starts.push(first.ts - asked.ts)
       // A result is ready at its worker's turn end.
-      if (got[0] && w.ends.length) t5.result.push(l2After(k.ends, Math.min(...w.ends), got[0].ts))
+      if (got[0] && w.ends.length) t5.result.push(l2After(k.ends, w.ends[0].ts, got[0]))
     }
     r.t19_starts = starts
     // F23: the Checks line a lead gets.
@@ -3902,8 +3905,9 @@ async function l2Drill() {
     }
     const [alone, longer] = [checksOf(workerOf('c1w')), checksOf(workerOf('c2w'))]
     r.f23 = { alone, longer }
-    checks.f23_check_not_repeated = !!alone && !/`brigadier check[^`]*` through `brigadier check`/.test(alone)
-    checks.f23_longer_line_not_credited_whole = !!longer && (!/exited 3/.test(longer) || /longer|compound|part/.test(longer))
+    // Each only once the run was recorded: its command and its exit in the line.
+    checks.f23_check_not_repeated = /`brigadier check "true"`/.test(alone) && /exited 0/.test(alone) && !/`brigadier check[^`]*` through `brigadier check`/.test(alone)
+    checks.f23_longer_line_not_credited_whole = /brigadier check "true"/.test(longer) && /exited [03]/.test(longer) && (!/exited 3/.test(longer) || /longer|compound|part/.test(longer))
     // 23: the owner's words straight to a worker, after another worker's result, are the user's.
     send('k1', work('p1', 'tool_sleep:1'))
     send('k1', work('p2', 'tool_sleep:30'))
@@ -4035,10 +4039,10 @@ async function l2Drill() {
     start('q1', repo)
     await idle('q1', 10000)
     await turn('q1', 'q19x brigadier:check+"sh+fail.sh" brigadier:check+"sh+fail.sh"')
-    // What `brigadier check` said of each failed run, its output's lines aside.
-    const said = items('q1').filter((i) => i.kind === 'text').flatMap((i) => (i.text ?? '').split('\n')).filter((l) => /credited/i.test(l))
-    r.i19 = said
-    checks.i19_failed_check_not_worded_credited = said.length > 0 && said.every((t) => !/^Credited/.test(t) || /fail|exit/i.test(t))
+    // What each `brigadier check` printed, whatever its words: the agent quotes it after the step.
+    const all = items('q1'), said = all.flatMap((i, k) => i.kind === 'tool' && /^brigadier check/.test(i.command ?? '') ? [all.slice(k + 1).find((x) => x.kind === 'text')?.text ?? ''] : [])
+    r.i19 = said.map((t) => t.split('\n').filter((l) => l !== 'no').join(' ').slice(0, 200))
+    checks.i19_failed_check_not_worded_credited = said.length === 2 && said.every((t) => t.split('\n').every((l) => !/^Credited/.test(l) || /fail|exit/i.test(l)))
     fs.writeFileSync(`${DATA}/paste.txt`, 'a pasted block\n')
     r.i22_attach = cli(['attach', 'q1', 'add', 'pa1', 'paste.txt', '--backend', 'fake', '--path', `${DATA}/paste.txt`]).out?.ok ?? null
     cli(['send', 'q1', '', '--parts', JSON.stringify({ parts: [{ kind: 'paste', attachmentId: 'pa1' }] })])
