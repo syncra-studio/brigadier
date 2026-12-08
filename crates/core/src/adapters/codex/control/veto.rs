@@ -35,16 +35,15 @@ pub(super) fn add(spec: &Spec, open: &mut Value, me: &Path) {
         groups.push(json!({"matcher": "*", "hooks": hashed["hooks"]}));
     }
     open["config"]["hooks"] = json!({"PreToolUse": groups});
-    // A lead's reply check at its turn's end (archived-bench D37): a `Stop` group has no matcher.
-    if !spec.naked {
-        let handler = json!({"async": false, "command": format!("'{me}' hook stop"), "timeout": 3, "type": "command"});
-        let hashed = json!({"event_name": "stop", "hooks": [handler]});
-        let hash: String = (Sha256::digest(hashed.to_string()).iter())
-            .map(|b| format!("{b:02x}"))
-            .collect();
-        let key = "/<session-flags>/config.toml:stop:0:0".to_string();
-        state.insert(key, json!({"trusted_hash": format!("sha256:{hash}")}));
-        open["config"]["hooks"]["Stop"] = json!([{"hooks": hashed["hooks"]}]);
-    }
+    // The reply check at its turn's end, a lead's and a worker's (archived-bench D37, D72): a `Stop`
+    // group has no matcher.
+    let handler = json!({"async": false, "command": format!("'{me}' hook stop"), "timeout": 3, "type": "command"});
+    let hashed = json!({"event_name": "stop", "hooks": [handler]});
+    let hash: String = (Sha256::digest(hashed.to_string()).iter())
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    let key = "/<session-flags>/config.toml:stop:0:0".to_string();
+    state.insert(key, json!({"trusted_hash": format!("sha256:{hash}")}));
+    open["config"]["hooks"]["Stop"] = json!([{"hooks": hashed["hooks"]}]);
     open["config"]["hooks"]["state"] = state.into();
 }

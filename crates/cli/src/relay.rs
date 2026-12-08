@@ -21,6 +21,7 @@ pub(crate) type Spec = (
 /// Each relay command's help, its value flags and its plain flags.
 pub fn spec(cmd: &str) -> Option<Spec> {
     Some(match cmd {
+        "brief" => (crate::workers::brief::HELP, &[], &[]),
         "notes" => (
             "brigadier notes [<id>] [--json]\n\nThe user's notes in your project, pinned first, then the newest: id, name and first line. With an id, prints that note whole and its file. Read only: change a note only when the user asks, by editing its file.",
             &[],

@@ -43,13 +43,14 @@ pub fn run(args: &[String]) -> Value {
     json!({"ok": true, "text": text})
 }
 
-/// A lead's check before it reports [archived-bench D55]: here, as lead.txt has no bytes left (O17).
+/// A lead's brief before its workers start [archived-bench D72] and its check before it reports
+/// [D55]: here, as lead.txt has no bytes left (O17).
 fn check(session: &Path) -> Option<String> {
     let id = session.file_name()?.to_str()?;
     // A worker or a reviewer has its link; only a lead reports to the user.
     (!session.join("worker.json").exists()).then(|| {
         format!(
-            "\nBefore you tell the user where anything stands (workers, reviews, cards, the work, a decision), run `brigadier read {id} --note`, `brigadier sessions` and git now, and answer from them, never from memory or an old note.\n"
+            "\nBefore you tell the user where anything stands (workers, reviews, cards, the work, a decision), run `brigadier read {id} --note`, `brigadier sessions` and git now, and answer from them, never from memory or an old note.\nBefore your first `brigadier start` for a task, write its brief with `brigadier brief \"…\"`: the goal, the rules that bind it, the riskiest part and how each ask will be checked, a line each. Then hold your report to it: a thing passes or works only where a Checks line, a review line or a run of your own shows it.\n"
         )
     })
 }

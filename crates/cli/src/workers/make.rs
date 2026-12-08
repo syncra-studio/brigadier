@@ -21,11 +21,11 @@ use std::thread;
 /// Starts in this daemon now, so its pass never makes one twice at once.
 static MAKING: Mutex<Option<HashSet<String>>> = Mutex::new(None);
 
-/// `brigadier start --job J "<brief>" [--agent A] [--model M] [--effort E] [--title T]`, for session `me`'s
-/// agent: reserves the worker under its family's lock and answers at once [D3000]; the worker is
-/// made and launched off this call. Only the lead's: a worker's or a reviewer's is refused.
+/// `brigadier start --job J "<brief>" …`, a lead's only (a worker's is refused): reserves the worker
+/// under its family's lock and answers at once [D3000]; it's made and launched off this call.
 pub fn start(data: &Path, me: &str, brief: &str, flags: &dyn Fn(&str) -> Option<String>) -> Value {
-    super::link(data, me).map_or_else(|| ours(data, me, brief, flags), |_| refuse(LEAD_ONLY))
+    let lead = || super::brief::hint(data, me, flags, ours(data, me, brief, flags));
+    super::link(data, me).map_or_else(lead, |_| refuse(LEAD_ONLY))
 }
 
 /// A start Brigadier makes itself, for session `me`: a worker's review for its lead, a held plan's
@@ -449,7 +449,7 @@ fn make(data: &Path, pid: &str, r: &Record) -> io::Result<()> {
         _ => land_line(merge, !r.review.is_null(), folder),
     };
     let line = fixed_line(&core::share::title(&parent), pid, &r.root, &land);
-    let text = format!("{}\n\n{line}", r.brief.trim_end());
+    let text = super::brief::first(&parent.dir, r, &line);
     if record(data, pid, &r.wid).is_some_and(|now| now.state == "stopped") {
         return Err(io::Error::other("It was stopped before it started."));
     }
