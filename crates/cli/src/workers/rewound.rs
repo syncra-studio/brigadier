@@ -192,8 +192,13 @@ pub(crate) type Sent = BTreeMap<String, Vec<(String, String)>>;
 // the cut's journal if that shows.
 pub(crate) fn tell(data: &Path, id: &str, op: &str, sent: Sent) {
     for (w, msgs) in sent {
-        let x = (msgs.iter()).map(|(_, t)| format!("\"{t}\"")).collect::<Vec<_>>();
-        let text = format!("[The user rewound past the turns that sent you {}; drop that part and carry on with the rest.]", x.join(", "));
+        let x = (msgs.iter())
+            .map(|(_, t)| format!("\"{t}\""))
+            .collect::<Vec<_>>();
+        let text = format!(
+            "[The user rewound past the turns that sent you {}; drop that part and carry on with the rest.]",
+            x.join(", ")
+        );
         let dir = core::session_dir(data, &w);
         let waits = msgs.iter().any(|(mid, _)| crate::queue::pending(&dir, mid));
         if waits || link(data, &w).is_some_and(|l| l.paused) {

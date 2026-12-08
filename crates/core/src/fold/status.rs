@@ -308,7 +308,9 @@ fn state(fold: &Fold, live: &Live) -> (&'static str, Value) {
             ),
             _ if fold.refused.is_some() => ("unresumable", fold.refused.clone().into()),
             // A summary turn cut off isn't continued as work: its renewal goes at the next message.
-            _ if matches!(outcome, "interrupted" | "failed") && reconnect(fold, false).is_some() => {
+            _ if matches!(outcome, "interrupted" | "failed")
+                && reconnect(fold, false).is_some() =>
+            {
                 ("reconnecting", reconnect(fold, false).unwrap_or_default())
             }
             _ if outcome == "interrupted" && !summary => (

@@ -372,13 +372,11 @@ impl Index {
                 || (state == "interrupted" && first.is_some_and(|t| t.origin == "summary"));
             let due = e.spec.as_ref().and_then(|s| core::rebirth::due(s, &f.fold));
             row["rebirth"] = json!(due.or(lost.then_some("cut")));
-            // A turn the network cut, resumed by itself once its agent's API answers [D339]; one a
-            // death nobody chose cut, after the same wait, with no API to wait on [D58].
+            // Carried on by itself once its API answers [D339]; a death nobody chose has none [D58].
             let back = (state == "reconnecting").then(|| reason.clone());
             row["reconnect"] = json!(back.filter(Value::is_object).map(|mut r| {
                 let a = adapters::get(r["backend"].as_str().unwrap_or(backend));
-                let a = a.filter(|_| r["died"] != true);
-                r["host"] = json!(a.and_then(|a| a.api_host()));
+                r["host"] = json!(a.filter(|_| r["died"] != true).and_then(|a| a.api_host()));
                 r
             }));
             // A chat at its usage limit carries on by itself at the reset, or says why not [C34, C54].

@@ -327,7 +327,8 @@ fn make(
         return err("Git did not report the worktree's registration.".into());
     }
     copy::include(repo, path, picks)?;
-    copy::share_built(&spec.dir, repo, &owned.base, path, picks, copy::later(spec, path))
+    let later = copy::later(spec, path);
+    copy::share_built(&spec.dir, repo, &owned.base, path, picks, later)
 }
 
 /// Removes the worktree and its registration, by their recorded paths only.

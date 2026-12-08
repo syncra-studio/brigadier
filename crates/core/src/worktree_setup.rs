@@ -15,7 +15,8 @@ pub const COPY_LOCK: &str = "copy.lock";
 /// In a session's folder: where each build folder is cloned before it moves into place whole.
 pub const COPY_STAGE: &str = "copying";
 /// What a build that waits for the copy says.
-pub const COPYING: &str = "Brigadier: this worktree's build output is still copying in; this waits for it to finish.";
+pub const COPYING: &str =
+    "Brigadier: this worktree's build output is still copying in; this waits for it to finish.";
 
 /// Whether session `dir`'s build output is still copying in.
 pub fn copying(dir: &Path) -> bool {

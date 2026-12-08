@@ -84,8 +84,12 @@ fn names(repo: &Path, picks: &[String]) -> Vec<String> {
 /// its project has a setup or background script, which runs before its agent and reads that output.
 pub(super) fn later(spec: &crate::Spec, path: &Path) -> bool {
     let projects = crate::projects::list(&crate::data_of(spec)).unwrap_or_default();
-    let scripted = (projects.iter().find(|p| Some(&p.id) == spec.project.as_ref()))
-        .is_some_and(|p| p.trusted == Some(true) && !(p.setup.trim().is_empty() && p.background.trim().is_empty()));
+    let scripted = (projects
+        .iter()
+        .find(|p| Some(&p.id) == spec.project.as_ref()))
+    .is_some_and(|p| {
+        p.trusted == Some(true) && !(p.setup.trim().is_empty() && p.background.trim().is_empty())
+    });
     path == spec.dir.join("worktree") && !scripted
 }
 

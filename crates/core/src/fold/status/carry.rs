@@ -21,7 +21,8 @@ pub fn reconnect(fold: &Fold, now: bool) -> Option<Value> {
     let died = last["outcome"] == "interrupted"
         && unchosen(&last["reason"])
         && fold.resume.contains_key(backend);
-    let passing = last["outcome"] == "failed" && last["why"].as_str().is_some_and(adapters::temporary);
+    let passing =
+        last["outcome"] == "failed" && last["why"].as_str().is_some_and(adapters::temporary);
     if !died && !passing {
         return None;
     }
@@ -38,7 +39,13 @@ pub fn host_died(fold: &Fold) -> Option<Value> {
             && fold.signal.is_null()
             && fold.resume.contains_key(&t.backend)
     })?;
-    due(t.cid.as_deref().unwrap_or(&t.id), &t.id.as_str().into(), &t.backend, true, false)
+    due(
+        t.cid.as_deref().unwrap_or(&t.id),
+        &t.id.as_str().into(),
+        &t.backend,
+        true,
+        false,
+    )
 }
 
 fn due(cid: &str, turn: &Value, backend: &str, died: bool, now: bool) -> Option<Value> {

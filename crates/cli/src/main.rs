@@ -103,7 +103,9 @@ fn main() {
         }
         // A build waits while the worktree's build output copies in [D56].
         // Its folder first: one sharing another session's worktree waits on that one's copy.
-        let wait = |d: std::path::PathBuf| brigadier_core::worktree_setup::copied(&d, std::time::Duration::from_secs(540));
+        let wait = |d: std::path::PathBuf| {
+            brigadier_core::worktree_setup::copied(&d, std::time::Duration::from_secs(540))
+        };
         let waited = brigadier_core::adapters::guard::steer::builds(&command)
             && (env::current_dir().is_ok_and(wait)
                 || env::var_os(brigadier_core::agent::SESSION).is_some_and(|d| wait(d.into())));
