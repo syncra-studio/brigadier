@@ -299,7 +299,7 @@ export type Item = Base &
     /** `by` "lead": a session ended it, `from` that session [C76]; else the user's Stop. */
     | { kind: "line"; reason: "stopped"; ms: number | null; by?: "lead"; from?: string | null }
     | { kind: "line"; reason: "paused"; ms: number | null }
-    | { kind: "line"; reason: "interrupted" }
+    | { kind: "line"; reason: "interrupted"; resumed?: boolean }
     | { kind: "line"; reason: "review-ended" }
     | { kind: "line"; reason: "retried" }
     /** The rebirth loop guard stopped the turn: two fresh conversations in a row did nothing new; Continue goes on [D144]. */

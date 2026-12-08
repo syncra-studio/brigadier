@@ -18,8 +18,13 @@ pub(crate) const RESUME: &str = "[The user stopped you, then asked you to resume
 /// What carries on a turn the network cut, once it is back [D339].
 pub(crate) const RECONNECT: &str = "[Your last turn was cut off: the connection to your API dropped. It's back now. Continue from where you left off.]";
 
-/// Carries on a last turn a passing failure ended, in the same conversation, under the command id
-/// `fold::reconnect` gives that try, so it goes once [D339, D54]. `now`: the user's Try again.
+/// What carries on a turn its agent's or host's death cut, when nobody chose it [D58].
+pub(crate) const DIED: &str = "[Your last turn was cut off: its process ended unexpectedly. Continue from where you left off.]";
+
+/// Carries on a last turn a passing failure or a death nobody chose ended, in the same
+/// conversation, under the command id `fold::reconnect` gives that try, so it goes once
+/// [D339, D54, D58]; a death's also settles the steers its gone child never confirmed [D66].
+/// `now`: the user's Try again.
 pub fn reconnect(spec: &Spec, f: &Fold, child: Running, call: Call, now: bool) -> Value {
     let Some(due) = fold::reconnect(f, now) else {
         return json!({"ok": false, "error": "not_due"});
@@ -29,17 +34,10 @@ pub fn reconnect(spec: &Spec, f: &Fold, child: Running, call: Call, now: bool) -
         return json!({"ok": false, "error": "not_due"});
     }
     let backend = due["backend"].as_str().filter(|b| !b.is_empty());
-    let mut reply = send(
-        spec,
-        f,
-        child,
-        call,
-        cid,
-        "system",
-        &Message::plain(RECONNECT),
-        backend,
-        of,
-    );
+    let mut reply = match due["died"] == true {
+        true => with_back(spec, f, child, call, cid, "system", &Message::plain(DIED), backend, of),
+        false => send(spec, f, child, call, cid, "system", &Message::plain(RECONNECT), backend, of),
+    };
     reply["recovered"] = "reconnected".into();
     reply
 }

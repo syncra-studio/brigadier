@@ -6,7 +6,7 @@ mod level;
 pub use level::level;
 mod recover;
 pub(crate) mod setup;
-pub(crate) use recover::{RECONNECT, RESUME};
+pub(crate) use recover::{DIED, RECONNECT, RESUME};
 pub use recover::{reconnect, recover, with_back};
 pub use setup::relevel;
 pub mod warm;

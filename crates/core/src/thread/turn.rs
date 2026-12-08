@@ -212,9 +212,12 @@ impl Thread {
         // for a command it left running that ended after its block folded, carries that block on: no
         // new block without the user's words [D117, D179].
         let resume = t.origin == "system" && t.text == crate::send::RESUME;
-        // Brigadier's resume once the network is back: its own block, the failed row saying it carried on [D339].
-        let reconnect = t.origin == "system" && t.text == crate::send::RECONNECT;
-        let failed = || self.items.iter().rposition(|i| i["reason"] == "failed");
+        // Brigadier's resume once the network is back, or after a death nobody chose: its own
+        // block, the failed or interrupted row saying it carried on [D339, D58].
+        let died = t.origin == "system" && t.text == crate::send::DIED;
+        let reconnect = died || (t.origin == "system" && t.text == crate::send::RECONNECT);
+        let row = if died { "interrupted" } else { "failed" };
+        let failed = || self.items.iter().rposition(|i| i["reason"] == row);
         if let Some(at) = reconnect.then(failed).flatten() {
             self.items[at]["resumed"] = true.into();
             self.changed_items.insert(at);

@@ -184,7 +184,8 @@ impl Fold {
         let switch = &item["switch"];
         // The turn it carries on, by that turn's stable id where it's the one just ended; so does
         // Brigadier's resume once the network is back [D339].
-        let back = item["origin"] == "system" && item["text"] == crate::send::RECONNECT;
+        let back = item["origin"] == "system"
+            && (item["text"] == crate::send::RECONNECT || item["text"] == crate::send::DIED);
         if let Some(of) = item["retry_of"]
             .as_str()
             .filter(|_| back || switch["to"]["backend"].is_string())

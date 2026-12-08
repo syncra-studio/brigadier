@@ -3766,7 +3766,8 @@ async function deviceDrill() {
 // - T5: each read timed from its channel's settled boundary (D35): the later of its send and the end of the turn
 //   before it. On the fake an Enter waits for the turn's end, a steer goes in at once, a result waits for the lead's
 //   turn to end.
-// - T6: faults injected mid-turn, each ending as the clean run did, after at most the user's Recover; and no
+// - T6: faults injected mid-turn, each ending as the clean run did, after at most the user's Recover; a death nobody
+//   chose (a crash, an unsent KILL of the agent or its host) by itself, a TERM only after Recover [D58]; and no
 //   failing action repeated over 10 times in a minute, an archived session's renewals among them.
 // - T19: each death with a recorded cause, and a worker's first turn after its start.
 // - T21: starts on the model, effort and account that the routing job and `starts_on` pick (D42).
@@ -3934,23 +3935,28 @@ async function l2Drill() {
     await idle('f1', 10000)
     const home = `${DATA}/sessions/f1/fake`
     const runs = []
-    const kinds = ['clean', 'agent', 'host', 'daemon', 'freeze', 'offline', 'limit']
+    // agent, host: a KILL nobody recorded sending; crash: the agent exits 3; *term: someone's TERM [D58].
+    const kinds = ['clean', 'agent', 'host', 'crash', 'agentterm', 'hostterm', 'daemon', 'freeze', 'offline', 'limit']
     for (let rep = 0; rep < 2; rep++) for (const kind of kinds) {
       const k = `${kind}${rep}`, file = `${out}/${k}.txt`, t0 = now()
       if (kind === 'offline') fs.writeFileSync(`${home}/offline`, 'claude')
       if (kind === 'limit') fs.writeFileSync(`${home}/limits`, `1@${now() + 5000}`)
       const before = items('f1').length
-      send('f1', `f${k}x tool_sleep:4 write:${file}`)
+      send('f1', `f${k}x ${kind === 'crash' ? 'tool_sleep:3 exit:3' : `tool_sleep:4 write:${file}`}`)
       if (!['offline', 'limit'].includes(kind)) { await busy('f1'); await sleep(1500) }
       if (kind === 'agent') agentsOf('f1').forEach((p) => kill(p))
       if (kind === 'host') kill(owner('f1'))
+      if (kind === 'agentterm') agentsOf('f1').forEach((p) => kill(p, 'SIGTERM'))
+      if (kind === 'hostterm') kill(owner('f1'), 'SIGTERM')
       if (kind === 'daemon') { stopDaemon(); await sleep(500); startDaemon() }
       if (kind === 'freeze') { const ps_ = agentsOf('f1'); ps_.forEach((p) => kill(p, 'SIGSTOP')); await sleep(10000); ps_.forEach((p) => kill(p, 'SIGCONT')) }
       if (kind === 'offline') { await sleep(3000); fs.rmSync(`${home}/offline`, { force: true }) }
       // The fake can't pick a cut turn up again as a CLI does on "Continue": a turn carried on after the fault, or the
       // task sent again, stands for its file.
       const clean = () => { const got = l2Of('f1').recv.filter((x) => x.ts >= t0); return got.some((x) => x.b === `f${k}x`) && (fs.existsSync(file) || got.length > 1) && ['idle', 'idle_jobs'].includes(status(['f1']).f1?.state) }
-      let ok = (await waitFor(clean, 20000, 500)).ok, recovered = false
+      // A death's carry-on comes after the daemon's 15 s wait; a TERM is watched as long, to see it doesn't.
+      const dies = ['agent', 'host', 'crash', 'agentterm', 'hostterm'].includes(kind)
+      let ok = (await waitFor(clean, dies ? 45000 : 20000, 500)).ok, recovered = false
       if (!ok) {
         const st = status(['f1']).f1?.state
         recovered = true
@@ -3961,7 +3967,7 @@ async function l2Drill() {
       const after = items('f1').slice(before)
       runs.push({ kind: k, ok, recovered, s: Math.round((now() - t0) / 1000), state: status(['f1']).f1?.state, read: l2Of('f1').recv.filter((x) => x.b === `f${k}x`).length })
       // A death: the agent or its host gone. Its cause: an exit's code or signal, or the turn's end reason.
-      if (['agent', 'host'].includes(kind)) {
+      if (dies) {
         const why = after.find((i) => i.kind === 'exited' && (i.code !== null || i.signal !== null)) ?? after.find((i) => i.reason && typeof i.reason === 'object')
         deaths.push({ kind: k, cause: why ? (why.kind === 'exited' ? { code: why.code, signal: why.signal } : why.reason) : null })
       }
@@ -4078,6 +4084,9 @@ async function l2Drill() {
   }
   if (parts.includes('results')) checks.t19_worker_start_p95_within_30s = r.t19.worker_start_ms.n > 0 && r.t19.worker_start_ms.p95 <= 30000
   if (parts.includes('faults')) checks.t6_faults_end_clean = r.t6.injected > 0 && r.t6.clean_end / r.t6.injected >= 0.95 && r.t6.clean_runs_ok === 2
+  const of = (re) => faults.filter((f) => re.test(f.kind))
+  if (parts.includes('faults')) checks.t6_unchosen_deaths_carry_on = of(/^(agent|host|crash)\d/).every((f) => f.ok && !f.recovered)
+  if (parts.includes('faults')) checks.t6_term_waits_for_recover = of(/term\d/).every((f) => f.ok && f.recovered)
   checks.t6_no_retry_loops = !loops.length
   if (parts.includes('faults') || parts.includes('deaths')) checks.t19_every_death_has_a_cause = r.t19.deaths > 0 && r.t19.with_cause === r.t19.deaths
   if (parts.includes('routing')) checks.t21_starts_follow_routing = r.t21.starts > 0 && r.t21.followed === r.t21.starts
