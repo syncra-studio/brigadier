@@ -64,3 +64,14 @@ fn waits(data: &Path, id: &str) -> bool {
             || core::fold::host_died(&f.fold).is_some()
     })
 }
+
+/// Holds the queue as a Stop under way does, with no turn to stop: the app's quit, so what its
+/// stopped `!` commands report waits for Resume (D90, D58). `false` ends the hold; what came
+/// meanwhile stays paused.
+pub fn stopping(dir: &Path, on: bool) -> io::Result<()> {
+    change(dir, |q| {
+        q.stopping = on;
+        q.paused |= on;
+        Ok(())
+    })
+}

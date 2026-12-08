@@ -10,12 +10,14 @@ use crate::agent::refuse;
 mod known;
 mod list;
 mod place;
+mod stop;
 use known::known;
 pub(super) use known::{devices, forget};
 use list::list;
 use serde_json::{Value, json};
 use std::path::Path;
 use std::time::Duration;
+pub(super) use stop::stop;
 
 #[path = "run.rs"]
 mod batch;
@@ -480,33 +482,6 @@ fn uninstall(d: &Device, app: &str) -> bool {
         (None, true) => simctl::run(&["uninstall", &d.udid, app], 60).is_ok(),
         _ => false,
     }
-}
-
-/// Each of `names` this feature booted shuts down and leaves its record; one that didn't stays in it.
-/// `unused`: one a session uses meanwhile stays, checked under its lock so no action starts between.
-pub(super) fn stop(data: &Path, names: Vec<String>, unused: bool) -> Result<(), String> {
-    if names.is_empty() {
-        return Ok(());
-    }
-    let all = devices().unwrap_or_default();
-    let mut failed = Ok(());
-    for name in names {
-        let busy = holder::one_at_a_time(&name);
-        let _one = lock(&busy);
-        if unused && records::in_use(data, &name) {
-            continue;
-        }
-        let stopped = match all.iter().find(|d| d.udid == name && d.booted) {
-            Some(d) if d.android() => emulator::shutdown(d.serial.as_deref().unwrap_or("")),
-            Some(d) => simctl::shutdown(&d.udid),
-            None => Ok(()),
-        };
-        match stopped {
-            Ok(()) => records::unbooted(data, &name),
-            Err(e) => failed = failed.and(Err(e)),
-        }
-    }
-    failed
 }
 
 /// The apps deleted sessions left, off every device that's up.
