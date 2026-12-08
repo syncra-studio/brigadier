@@ -32,11 +32,14 @@ impl Run {
         // Its exit is the whole command's: `cargo test || true` exits 0 on a failing test. A
         // `brigadier check` alone, past a leading `cd … &&`, exits as its test did.
         let alone = crate::adapters::unwrap_shell(whole);
-        let longer = alone.contains(['|', ';', '\n', '&']);
+        // Before and after the shell's script is taken out, so `sh -c 'cargo test' || true` counts.
+        let longer = commands(whole) > 1 || commands(&alone) > 1;
         // A longer command is shown whole, so whose exit it is shows: `brigadier check t; git status`
-        // exits as git status did (O11).
-        let what = if longer {
-            format!("in the longer command `{}`, which as a whole", cut(whole))
+        // exits as git status did (O11); one too long to show whole keeps its test in view.
+        let what = if longer && whole.chars().count() > 200 {
+            format!("`{}`, in a longer command that", cut(part))
+        } else if longer {
+            format!("in the longer command `{whole}`, which as a whole")
         } else if crate::adapters::runs_check(&alone) && !crate::adapters::runs_check(part) {
             format!("`{}` through `brigadier check`, which", cut(part))
         } else {
@@ -55,6 +58,31 @@ impl Run {
         };
         format!("Checks: its last test or build, {what}{exit}, {ago} before its end; {after}")
     }
+}
+
+/// How many commands `line` joins with `;`, `&&`, `||`, pipes, `&` or new lines outside quotes, a
+/// leading `cd …` left out; `2>&1` joins none.
+fn commands(line: &str) -> usize {
+    let (mut parts, mut part, mut quote, mut prev) = (vec![], String::new(), None, ' ');
+    let mut chars = line.chars().peekable();
+    while let Some(c) = chars.next() {
+        match (quote, c) {
+            (Some(q), c) if c == q => quote = None,
+            (Some(_), _) => {}
+            (None, '\'' | '"') => quote = Some(c),
+            (None, '&') if matches!(prev, '>' | '<') || chars.peek() == Some(&'>') => {}
+            (None, ';' | '|' | '&' | '\n') => parts.push(std::mem::take(&mut part)),
+            _ => {}
+        }
+        part.push(c);
+        prev = c;
+    }
+    parts.push(part);
+    let real = |p: &&String| {
+        let p = p.trim_matches(|c: char| c.is_whitespace() || "&|;".contains(c));
+        !p.is_empty() && !p.starts_with("cd ")
+    };
+    parts.iter().filter(real).count()
 }
 
 /// Commands that test or build, matched at the start of a command in the line [D1188] (proposed).
