@@ -189,11 +189,10 @@ pub fn run(
         {
             return reply;
         }
-        Some("mcp" | "terminal") => return crate::relay::worded(data, me, args),
+        Some("mcp" | "terminal" | "brief") => return crate::relay::worded(data, me, args),
         Some("overnight") => return crate::overnight::agent::run(data, me, args),
         Some("browser") if help => return json!({"ok": true, "text": crate::browser::HELP}),
         Some("browser" | "sim" | "offer") => return crate::offer::run(data, me, args, rows, here),
-        Some("brief") => return workers::brief::run(data, me, args),
         // Its snapshot and results; the command itself runs in the caller's shell [D45].
         Some("check") if !help => return crate::check::daemon(me, args, rows, here),
         _ => {}

@@ -143,6 +143,7 @@ pub fn worded(data: &Path, me: &str, args: &[String]) -> Value {
         .collect();
     let mut reply = match args[0].as_str() {
         "terminal" => crate::tabs::terminal::agent::run(data, me, &words),
+        "brief" => crate::workers::brief::run(data, me, &words),
         _ => crate::mcp::run(data, me, &words),
     };
     if json {

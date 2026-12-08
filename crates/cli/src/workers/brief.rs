@@ -13,12 +13,10 @@ it, the riskiest part, and how each ask will be checked (a command, a look at th
 a line each. Each worker you start gets it after its own task, and your report is held against it.
 A new brief replaces the old one; with none given, prints it. At most 1,000 characters.";
 
-/// `brigadier brief ["<brief>"]`: a lead writes or reads its brief; a worker reads its lead's.
-pub(crate) fn run(data: &Path, me: &str, args: &[String]) -> Value {
+/// `brigadier brief ["<brief>"]`, its words after the command: a lead writes or reads its brief; a
+/// worker reads its lead's.
+pub(crate) fn run(data: &Path, me: &str, words: &[&str]) -> Value {
     let refuse = |e: &str| json!({"ok": false, "error": e});
-    if args.iter().any(|a| a == "--help") {
-        return json!({"ok": true, "text": HELP});
-    }
     let Ok(spec) = core::load(data, me) else {
         return refuse("`brigadier brief` runs only inside a session.");
     };
@@ -26,9 +24,6 @@ pub(crate) fn run(data: &Path, me: &str, args: &[String]) -> Value {
     let dir = link
         .as_ref()
         .map_or(spec.dir, |l| core::session_dir(data, &l.parent));
-    let words: Vec<&str> = (args.iter().skip(1).map(String::as_str))
-        .filter(|a| *a != "--json")
-        .collect();
     let text = words.join(" ").trim().to_string();
     if text.is_empty() {
         let kept = fs::read_to_string(dir.join(BRIEF)).unwrap_or_default();
