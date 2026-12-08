@@ -34,11 +34,28 @@ fn change(path: &Path, tool: &str, f: impl FnOnce(&Value) -> Value) {
 
 /// A session of the project ran the tool (`args[0]`), not only its help, and it answered: tried,
 /// never offered again.
-pub fn used(data: &Path, me: &str, args: &[String], reply: &Value) {
+pub fn used(data: &Path, me: &str, args: &[String], reply: Value) -> Value {
     let help = args.get(1).is_none_or(|a| a == "help") || args.iter().any(|a| a == "--help");
     if let Some(path) = file(data, me).filter(|_| reply["ok"] == true && !help) {
         change(&path, &args[0], |_| "tried".into());
     }
+    reply
+}
+
+/// An agent's `brigadier browser|sim …`, its use kept by `used`, or `brigadier offer`.
+pub fn run(
+    data: &Path,
+    me: &str,
+    args: &[String],
+    rows: &dyn Fn() -> Vec<Value>,
+    here: &dyn Fn() -> bool,
+) -> Value {
+    let reply = match args[0].as_str() {
+        "browser" => crate::browser::agent(data, me, args, here),
+        "sim" => crate::sim::agent(data, me, args, rows, here),
+        _ => return agent(data, me, args),
+    };
+    used(data, me, args, reply)
 }
 
 /// `brigadier offer <tool> no`: the user said Not now to its card.

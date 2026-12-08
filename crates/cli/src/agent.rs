@@ -191,15 +191,7 @@ pub fn run(
         Some("mcp" | "terminal") => return crate::relay::worded(data, me, args),
         Some("overnight") => return crate::overnight::agent::run(data, me, args),
         Some("browser") if help => return json!({"ok": true, "text": crate::browser::HELP}),
-        Some("browser" | "sim") => {
-            let reply = match args[0].as_str() {
-                "browser" => crate::browser::agent(data, me, args, here),
-                _ => crate::sim::agent(data, me, args, rows, here),
-            };
-            crate::offer::used(data, me, args, &reply);
-            return reply;
-        }
-        Some("offer") => return crate::offer::agent(data, me, args),
+        Some("browser" | "sim" | "offer") => return crate::offer::run(data, me, args, rows, here),
         // Its snapshot and results; the command itself runs in the caller's shell [D45].
         Some("check") if !help => return crate::check::daemon(me, args, rows, here),
         _ => {}
