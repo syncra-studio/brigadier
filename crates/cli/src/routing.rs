@@ -28,7 +28,7 @@ pub(crate) use hold::{ask, due, held, real, refuses, set_ran, stopped, stops, un
 pub(crate) use jobs::{mockup_job, picked, said};
 pub(crate) use pick::{next, resolve};
 pub(crate) use place::{account_for, room, starts_on};
-pub(crate) use receipt::{label as account_label, receipt};
+pub(crate) use receipt::{brief_of, label as account_label, receipt};
 pub(crate) use retry::plan as retry;
 use rules::{FULL, NO_EFFORT, NO_LOGIN, TRIED_REVIEW, allowed, barred, cap, effort_of, unusable};
 pub(crate) use rules::{launch, picks};

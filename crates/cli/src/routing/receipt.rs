@@ -56,3 +56,15 @@ pub(crate) fn label(data: &Path, v: &Value, agent: &str, id: &str) -> String {
         (None, false) => "Another account".into(),
     }
 }
+
+const SAME_BRIEF: &str = "You are of the same company as its author, so you may share its blind spots: trust none of its reasoning, and check each claim against the code yourself.";
+
+/// A review's brief, told when its reviewer is of its author's company [D40].
+pub(crate) fn brief_of(ran: &Value, brief: &str) -> String {
+    // A retry's brief is its first one's: it says so only while this pick is of that company.
+    let brief = brief.strip_suffix(SAME_BRIEF).map_or(brief, str::trim_end);
+    match ran["same_company"] == true {
+        true => format!("{brief}\n\n{SAME_BRIEF}"),
+        false => brief.into(),
+    }
+}

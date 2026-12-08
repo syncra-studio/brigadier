@@ -159,7 +159,7 @@ pub(crate) fn ours(
             .map(String::from);
         // Every review takes Brigadier's brief, whose form its findings are read in.
         let mark = review.as_ref().map_or(Value::Null, |r| r.mark.clone());
-        let brief = brief.to_string();
+        let brief = routing::brief_of(&p.ran, brief);
         let r = Record {
             wid,
             cid: control::new_cid(),

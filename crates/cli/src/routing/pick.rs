@@ -29,8 +29,10 @@ const NO_COMPANY: &str = "is of a company that can't be told from its author's";
 /// default model; `--effort` applies to the entry taken [D392 P4]. Runs under the data dir's lock,
 /// so the reservation it makes is seen by the next. A review's (`review`: its authors, each
 /// `{agent, model}`) is the Review job's first entry on another agent and of another company, at
-/// its effort, high where it names none; it never holds: none placed, it doesn't run [D385, D3026,
-/// bugfix-1112 D399]. A company that can't be told is never taken for another one.
+/// its effort, high where it names none; it never holds. None of another company with room, the
+/// job's entries of its author's company but not its model run next, fresh and told so, labelled
+/// same company [D40]; none placed, it doesn't run [D385, D3026, bugfix-1112 D399]. A company
+/// that can't be told is never taken for another one.
 /// Where the agent finds the models that make images.
 const DRAWING: &str = "`brigadier models` marks the ones that make images.";
 
@@ -123,7 +125,16 @@ pub(crate) fn resolve(
                     m.is_some() && authors.iter().all(apart)
                 };
                 let (others, own): (Vec<_>, Vec<_>) = list.into_iter().partition(other);
-                (list, passed) = (others, !own.is_empty());
+                // Then its company's other models, as the job orders them [D40].
+                let same = |e: &Value| {
+                    maker(e).is_some()
+                        && (authors.iter()).all(|a| maker(a).is_some() && a["model"] != e["model"])
+                };
+                let (mut same, own): (Vec<_>, Vec<_>) = own.into_iter().partition(same);
+                same.iter_mut()
+                    .for_each(|e| e["same_company"] = true.into());
+                (list, passed) = (others, !own.is_empty() || !same.is_empty());
+                list.extend(same);
                 if crate::overnight::of(data, me).is_some() {
                     list.extend(own);
                 } else {
@@ -236,7 +247,9 @@ pub(crate) fn resolve(
         if images {
             pick.ran["images"] = true.into();
         }
-        if passed && !review.is_some_and(|by| by.iter().any(|x| x["agent"] == a)) {
+        if e["same_company"] == true {
+            pick.ran["same_company"] = true.into();
+        } else if passed && !review.is_some_and(|by| by.iter().any(|x| x["agent"] == a)) {
             // Its why line: "the first in Review of another company than Anthropic" [D385, D399].
             pick.ran["other_than"] = jobs::and(&by).into();
         }
@@ -262,6 +275,17 @@ pub(crate) fn resolve(
                 if let Some(job) = name.as_ref().filter(|_| !by_why.is_empty()) {
                     pick.ran["note"] =
                         format!("{}, so the next in {job} ran", jobs::reasons(&by_why)).into();
+                }
+                if pick.ran["same_company"] == true {
+                    let next = pick.ran["note"]
+                        .as_str()
+                        .map_or(String::new(), |n| format!(" {n}."));
+                    pick.ran["note"] = format!(
+                        "Same company as {}: no model of another company in {} had room, so a fresh review aimed to break it ran.{next}",
+                        jobs::and(&by),
+                        jobs::REVIEW
+                    )
+                    .into();
                 }
                 if let (Some(m), Some(job)) = (&unasked, name.as_ref().or(routed.as_ref())) {
                     let next = pick.ran["note"]
@@ -293,9 +317,8 @@ pub(crate) fn resolve(
             "has room"
         };
         return Err(refuse(&format!(
-            "Review didn't run: no model in your {} job on another agent and of another company than {} {room}.",
-            jobs::REVIEW,
-            jobs::and(&by)
+            "Review didn't run: no model in your {} job but its author's own {room}.",
+            jobs::REVIEW
         )));
     }
     let Some(mut pick) = first else {
