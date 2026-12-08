@@ -114,6 +114,7 @@ contextBridge.exposeInMainWorld("brigadier", {
   checkForUpdates: () => ipcRenderer.send("check-for-updates"),
   notificationState: () => ipcRenderer.invoke("notification-state"),
   openNotificationSettings: () => ipcRenderer.send("open-notification-settings"),
+  showWindow: () => ipcRenderer.send("show-window"),
   openPrivacySettings: (pane: "accessibility" | "screenRecording") => ipcRenderer.send("open-privacy-settings", pane),
   ownWindow: () => ipcRenderer.invoke("own-window"),
   introBegin: () => ipcRenderer.invoke("intro-begin"),
