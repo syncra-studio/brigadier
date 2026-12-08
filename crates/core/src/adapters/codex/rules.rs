@@ -43,11 +43,12 @@ pub fn install(config: &Value) -> io::Result<()> {
 /// Uninstall leaves Codex's other rules and logins alone; account removal takes its own home.
 pub fn uninstall(data: &Path) -> io::Result<()> {
     let paths = match fs::read_dir(data.join("codex-rules")) {
-        Ok(paths) => paths,
-        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
+        Ok(paths) => Some(paths),
+        // The link can be there without a rule: made at launch, before Codex's start failed.
+        Err(e) if e.kind() == io::ErrorKind::NotFound => None,
         Err(e) => return Err(e),
     };
-    for entry in paths {
+    for entry in paths.into_iter().flatten() {
         let entry = entry?;
         let path: PathBuf = serde_json::from_slice(&fs::read(entry.path())?)?;
         if !path.is_absolute() || !path.ends_with("rules/brigadier.rules") {
@@ -131,15 +132,16 @@ pub fn drive(input: &Value) -> Option<Value> {
     }
     let line = input["tool_input"]["command"].as_str()?;
     let one = crate::adapters::guard::line::one(line);
-    // One plain call of it, by the bare name or this build's quoted path, runs by the rule's path:
-    // the rule allows the whole executable [D82].
+    // One plain call of it, by the bare name or a quoted path to it (the line quotes the rule's),
+    // runs by the rule's path: the rule allows the whole executable [D82].
     let me = brigadier_frames::canonical(brigadier_frames::beside("brigadier")).ok()?;
-    let me = me.display();
-    let named = [
-        "brigadier".to_string(),
-        format!("'{me}'"),
-        format!("\"{me}\""),
-    ];
+    let exe = exe().ok()?;
+    let exe = exe.to_str()?;
+    let paths = [me.to_str()?, exe];
+    let quoted = paths
+        .iter()
+        .flat_map(|p| [format!("'{p}'"), format!("\"{p}\"")]);
+    let named: Vec<String> = std::iter::once("brigadier".into()).chain(quoted).collect();
     let rest = (one.is_some())
         .then(|| {
             named
@@ -149,8 +151,6 @@ pub fn drive(input: &Value) -> Option<Value> {
         .flatten()
         .filter(|r| r.starts_with(' '));
     if let Some(rest) = rest {
-        let exe = exe().ok()?;
-        let exe = exe.to_str()?;
         let plain = |c: char| c.is_ascii_alphanumeric() || "/._-+".contains(c);
         // A path with any other character can't match the rule (LINK), so it runs as asked.
         if !exe.chars().all(plain) {
