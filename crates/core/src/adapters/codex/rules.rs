@@ -88,12 +88,18 @@ fn link() -> Option<PathBuf> {
     Some(std::env::home_dir()?.join(LINK))
 }
 
-/// The path Codex agents run Brigadier by, and its rule allows: the link when it is to this build,
-/// else this build's own.
+/// The path Codex agents run Brigadier by, and its rule allows: the link when it is to this build
+/// and a rule can match it (a home with a space can't), else this build's own.
 pub fn exe() -> io::Result<PathBuf> {
     let me = brigadier_frames::canonical(brigadier_frames::beside("brigadier"))?;
     let ours = |l: &PathBuf| fs::read_link(l).is_ok_and(|to| to == me);
-    Ok(link().filter(ours).unwrap_or(me))
+    Ok(link().filter(|l| ours(l) && plain(l)).unwrap_or(me))
+}
+
+/// A path Codex's rule can match as the command's name: plain characters only (LINK).
+fn plain(path: &Path) -> bool {
+    let ok = |c: char| c.is_ascii_alphanumeric() || "/._-+".contains(c);
+    path.to_str().is_some_and(|p| p.chars().all(ok))
 }
 
 /// Points the link at this build at every Codex start, recorded first so uninstall removes it.
@@ -151,9 +157,8 @@ pub fn drive(input: &Value) -> Option<Value> {
         .flatten()
         .filter(|r| r.starts_with(' '));
     if let Some(rest) = rest {
-        let plain = |c: char| c.is_ascii_alphanumeric() || "/._-+".contains(c);
-        // A path with any other character can't match the rule (LINK), so it runs as asked.
-        if !exe.chars().all(plain) {
+        // One a rule can't match runs as asked.
+        if !plain(Path::new(exe)) {
             return None;
         }
         let command = json!({"command": format!("{exe}{rest}")});
