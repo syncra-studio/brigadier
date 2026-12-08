@@ -1,11 +1,12 @@
-//! The try-it offer [archived-bench D34]: a tool this project never used (browser, computer use,
-//! sim) is offered by its lead once when a task fits it, until the user tries it or says Not now
-//! twice. `data/projects/<id>/offers.json` keeps each: "tried", or how many Not nows.
+//! The try-it offer [archived-bench D34]: a tool this project never used (computer use, sim) is
+//! offered by its lead once when a task fits it, until the user tries it or says Not now twice.
+//! The browser isn't offered: a lead whose task fits it uses its own tab and says so
+//! [archived-bench D95]. `data/projects/<id>/offers.json` keeps each: "tried", or how many Not nows.
 
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 
-const TOOLS: [&str; 3] = ["browser", "computer", "sim"];
+const TOOLS: [&str; 2] = ["computer", "sim"];
 
 fn file(data: &Path, me: &str) -> Option<PathBuf> {
     let project = brigadier_core::load(data, me).ok()?.project?;
@@ -73,7 +74,7 @@ pub fn agent(data: &Path, me: &str, args: &[String]) -> Value {
         };
     }
     if !TOOLS.contains(&tool) || args.get(2).is_none_or(|a| a != "no") {
-        return json!({"ok": false, "error": "usage: brigadier offer browser|computer|sim no (the user said Not now), or brigadier offer computer try (they said Try it: opens its Settings switch)"});
+        return json!({"ok": false, "error": "usage: brigadier offer computer|sim no (the user said Not now), or brigadier offer computer try (they said Try it: opens its Settings switch)"});
     }
     let Some(path) = file(data, me) else {
         return json!({"ok": false, "error": "this session has no project"});
@@ -95,10 +96,15 @@ pub fn line(session: &Path) -> Option<String> {
         // Linux has no computer use to try.
         .filter(|t| *t != "computer" || !cfg!(target_os = "linux"))
         .collect();
-    (!left.is_empty()).then(|| {
-        format!(
+    let mut out = String::new();
+    if v["browser"] != "tried" {
+        out += "\nThe browser isn't used in this project yet: when a task fits it, check the page in your own tab and say so in one line.\n";
+    }
+    if !left.is_empty() {
+        out += &format!(
             "\nNot yet tried in this project: {}. When a task fits one and you haven't used it here, offer it once in your reply: one line on what you'd check with it yourself, and a card with Try it / Not now. On Not now, run `brigadier offer <tool> no`. Computer use is off until the user turns it on: on its Try it, run `brigadier offer computer try`, which opens Settings at its switch.\n",
             left.join(", ")
-        )
-    })
+        );
+    }
+    (!out.is_empty()).then_some(out)
 }
