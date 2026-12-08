@@ -67,6 +67,10 @@ pub fn uninstall(data: &Path) -> io::Result<()> {
 /// pipe hides that it failed (archived-bench D68). One plain call by the bare name is rewritten to
 /// the rule's path; a line running it beside anything else gets a hint, and still runs.
 pub fn drive(input: &Value) -> Option<Value> {
+    // Codex's shell, never an MCP tool whose arguments merely have a `command`.
+    if input["tool_name"] != "Bash" {
+        return None;
+    }
     let line = input["tool_input"]["command"].as_str()?;
     let one = crate::adapters::guard::line::one(line);
     // The rule allows the whole executable [D82], so any one plain command of it.
