@@ -2,7 +2,7 @@ import { PointerActivationConstraints, PointerSensor } from "@dnd-kit/dom";
 import { RestrictToElement } from "@dnd-kit/dom/modifiers";
 import { DragDropProvider } from "@dnd-kit/react";
 import { isSortable, useSortable } from "@dnd-kit/react/sortable";
-import { type KeyboardEvent as ReactKeyboardEvent, type WheelEvent as ReactWheelEvent, type ReactNode, type RefObject, useEffect, useMemo, useRef, useState } from "react";
+import { type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type WheelEvent as ReactWheelEvent, type ReactNode, type RefObject, useEffect, useMemo, useRef, useState } from "react";
 
 import { bringTab, giveTabToChat, takeBackTab, ungroup } from "../browser/give";
 import { useTabGroup } from "../browser/tab-icon";
@@ -122,17 +122,39 @@ function useMoreTabs(strip: RefObject<HTMLDivElement | null>): { left: boolean; 
   return more;
 }
 
+/** Where each strip's arrow click is taking it, until that scroll ends. */
+const aims = new WeakMap<HTMLElement, number>();
+
 /**
- * The strip scrolled past tabs on its `side`: an arrow there, as a browser's tab strip shows, a tab along at a click;
- * none on a side with nothing past it [D44].
+ * The strip scrolled past tabs on its `side`: an arrow there, as a browser's tab strip shows, a tab or chip along at a
+ * click; none on a side with nothing past it [D44].
  */
 function ScrollArrow({ side, strip }: { side: "left" | "right"; strip: RefObject<HTMLDivElement | null> }) {
-  const go = () => {
+  // Along to the next tab's or chip's start, or back to the one before, set just past the arrows' width, so no title
+  // stops half under one.
+  const go = (event: ReactMouseEvent<HTMLElement>) => {
     const list = strip.current;
     if (!list) return;
-    const step = list.querySelector<HTMLElement>(".session-tab")?.offsetWidth ?? list.clientWidth / 2;
+    const arrow = event.currentTarget.offsetWidth;
+    const box = list.getBoundingClientRect();
+    // From where the last click is still going, so quick clicks each take one more.
+    const from = aims.get(list) ?? list.scrollLeft;
+    // Each shown tab's and chip's start along the strip, as the scroll that sets it past the arrow; right to left too.
+    const starts = [...list.children]
+      .map((each) => each.getBoundingClientRect())
+      .filter((rect) => rect.width > 0)
+      .map((rect) => rect.left - box.left + list.scrollLeft - arrow)
+      .sort((a, b) => a - b);
+    const next = side === "right" ? starts.find((start) => start > from + 1) : starts.findLast((start) => start < from - 1);
+    if (next === undefined) return;
+    const room = list.scrollWidth - list.clientWidth;
+    const [low, high] = getComputedStyle(list).direction === "rtl" ? [-room, 0] : [0, room];
+    const to = Math.min(Math.max(next, low), high);
+    if (Math.abs(to - list.scrollLeft) < 1) return aims.delete(list);
+    aims.set(list, to);
+    list.addEventListener("scrollend", () => aims.delete(list), { once: true });
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    list.scrollBy({ left: side === "left" ? -step : step, behavior: reduced ? "auto" : "smooth" });
+    list.scrollTo({ left: to, behavior: reduced ? "auto" : "smooth" });
   };
   return (
     <span data-side={side} className="tab-strip-arrow">
