@@ -337,10 +337,16 @@ fn end(me: &str, key: &str, pid: i32, exit: i64, output: &str) -> Value {
     let mut cache = lock.lock().unwrap();
     let said = match (ours(cache.get(key)), head) {
         (true, Some(head)) => {
-            let said = format!(
-                "Credited: kept for this snapshot (HEAD {}); the same check here is reused, not run again.",
-                &head[..head.len().min(10)]
-            );
+            let head10 = &head[..head.len().min(10)];
+            // A failure is kept too, so it isn't run again, but it's no credit.
+            let said = match exit {
+                0 => format!(
+                    "Credited: kept for this snapshot (HEAD {head10}); the same check here is reused, not run again."
+                ),
+                _ => format!(
+                    "Failed (exit {exit}), kept for this snapshot (HEAD {head10}): the same check here gives this failure again until the tree changes."
+                ),
+            };
             let (by, at, output) = (me.to_string(), now_ms(), output.to_string());
             cache.insert(
                 key.to_string(),
