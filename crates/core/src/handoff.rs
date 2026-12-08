@@ -10,6 +10,7 @@ use crate::{Spec, fold::Fold};
 use serde_json::Value;
 use std::io;
 
+mod board;
 pub mod check;
 pub mod estimate;
 mod note;
@@ -316,6 +317,7 @@ pub fn build(
     out += &state::section(spec, f, &p);
     let (section, fresh) = note::workers(spec, f, &p);
     out += &section;
+    out += &board::section(spec, f, &p);
 
     // The old conversation's own summary first, checked; the records after it win [rev 3 §2.5].
     // It's put in once the rest is built, fitted to what's left.
