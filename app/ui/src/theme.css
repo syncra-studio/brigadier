@@ -2164,7 +2164,7 @@
     --session-tab-width: var(--spacing-session-tab-max);
   }
   /* Chat's rule sits beside the strip's first tab, which isn't its sibling [D437]. */
-  &:has(> * > .session-tab:first-child:hover) > .session-tab::before {
+  &:has(.tab-scroll > .session-tab:first-child:hover) > .session-tab::before {
     opacity: 0;
   }
 }
@@ -2172,6 +2172,38 @@
 /* The strip scrolled: 40 fades at the edges it hides tabs under [D44]. */
 @utility tab-scroll {
   --edge-size-x: var(--spacing-session-tab-fade);
+}
+/* A session's strip past its tabs on a side: hidden under that side's arrow (tab-bar.tsx's ScrollArrow), then its
+   fade beyond it, so the arrow sits on the bar alone [D44]. */
+[data-slot="session-tabs"] .tab-scroll {
+  --arrow-left: 0px;
+  --arrow-right: 0px;
+  mask-image: linear-gradient(
+    to right,
+    transparent var(--arrow-left),
+    black calc(var(--arrow-left) + min(var(--edge-start), 50%)),
+    black calc(100% - var(--arrow-right) - min(var(--edge-end), 50%)),
+    transparent calc(100% - var(--arrow-right))
+  );
+  &[data-more~="left"] {
+    --arrow-left: calc(var(--spacing) * 7);
+  }
+  &[data-more~="right"] {
+    --arrow-right: calc(var(--spacing) * 7);
+  }
+}
+.tab-strip-arrow {
+  position: absolute;
+  inset-block: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  &[data-side="left"] {
+    left: 0;
+  }
+  &[data-side="right"] {
+    right: 0;
+  }
 }
 
 /* A title too long for its tab fades out at its end, no "…" [D44]. */
