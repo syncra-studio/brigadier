@@ -56,7 +56,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
     let done = core::rewind::apply(data, &spec, op, cid, merged.as_ref(), &call, &live)?;
     // Workers from before the point keep on, told once to drop what the dropped turns sent [D57].
     if done["ok"] == true && done["already"] != true {
-        workers::rewound::tell(data, op, sent);
+        workers::rewound::tell(data, id, op, sent);
     }
     // Taken under the queue's lock, so no other rewind of this session comes between; done
     // outside it, as a worker's stop takes its family's lock, which Archive takes before this.

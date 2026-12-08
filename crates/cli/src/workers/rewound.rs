@@ -149,20 +149,32 @@ fn started(dir: &Path) -> Vec<(Option<String>, String)> {
 }
 
 /// Of session `id`'s workers still at work and not in `cut`, each with what the turns from its
-/// message `cid` on sent it, read before the rewind drops them [D57].
-pub(crate) fn sent(data: &Path, id: &str, cid: &str, cut: &[String]) -> BTreeMap<String, Vec<String>> {
+/// message `cid` on sent it, by message id, read before the rewind drops them [D57].
+pub(crate) fn sent(data: &Path, id: &str, cid: &str, cut: &[String]) -> Sent {
     let dir = core::session_dir(data, id);
     let Ok(f) = core::fold(&dir, true) else {
-        return BTreeMap::new();
+        return Sent::new();
     };
     let turns: BTreeSet<&str> = f.fold.boundaries.iter().map(|b| b.cid.as_str()).collect();
-    let (mut past, mut sent) = (false, BTreeMap::<String, Vec<String>>::new());
+    let (mut past, mut sent) = (false, Sent::new());
+    let mut held: BTreeMap<String, (String, String)> = BTreeMap::new();
     let _ = core::rewind::read_active(&dir, |i| {
         past |= i["kind"] == "input" && i["cid"] == cid && turns.contains(cid);
-        if past && i["event"] == "peer" && i["phase"] == "sent" && i["worker"] == true
-            && let (Some(to), Some(text)) = (i["to"].as_str(), i["text"].as_str())
-        {
-            sent.entry(to.into()).or_default().push(text.into());
+        if i["event"] != "peer" {
+            return;
+        }
+        let mid = i["mid"].as_str().unwrap_or("").to_string();
+        // A Send anyway's note names only the message its stopped one held.
+        let (to, text) = match (i["to"].as_str(), i["text"].as_str()) {
+            (Some(to), Some(text)) if i["worker"] == true => (to.to_string(), text.to_string()),
+            _ => match held.get(&mid) {
+                Some(m) => m.clone(),
+                None => return,
+            },
+        };
+        held.insert(mid.clone(), (to.clone(), text.clone()));
+        if past && i["phase"] == "sent" {
+            sent.entry(to).or_default().push((mid, text));
         }
     });
     let now = working(data, id);
@@ -170,15 +182,28 @@ pub(crate) fn sent(data: &Path, id: &str, cid: &str, cut: &[String]) -> BTreeMap
     sent
 }
 
-/// Tells each worker of `sent` once, by rewind `op`, that the user rewound past what it was sent
-/// there: it drops that part and carries on [D57].
+/// By worker, each message the dropped turns sent it: its id and words.
+pub(crate) type Sent = BTreeMap<String, Vec<(String, String)>>;
+
+/// Tells each worker of `sent` once, by rewind `op` of lead `id`, that the user rewound past what
+/// it was sent there, so it drops that part and carries on [D57]: at once, or with its next input
+/// where it's paused or one of those messages still waits, so it never comes first.
 // shortcut: a daemon that dies between the rewind and these tells doesn't tell them; keep them in
 // the cut's journal if that shows.
-pub(crate) fn tell(data: &Path, op: &str, sent: BTreeMap<String, Vec<String>>) {
-    for (w, texts) in sent {
-        let x = texts.iter().map(|t| format!("\"{t}\"")).collect::<Vec<_>>().join(", ");
-        let text = format!("[The user rewound past the turns that sent you {x}; drop that part and carry on with the rest.]");
-        crate::control::tell(data, &w, &format!("rw-{op}"), &text, true);
+pub(crate) fn tell(data: &Path, id: &str, op: &str, sent: Sent) {
+    for (w, msgs) in sent {
+        let x = (msgs.iter()).map(|(_, t)| format!("\"{t}\"")).collect::<Vec<_>>();
+        let text = format!("[The user rewound past the turns that sent you {}; drop that part and carry on with the rest.]", x.join(", "));
+        let dir = core::session_dir(data, &w);
+        let waits = msgs.iter().any(|(mid, _)| crate::queue::pending(&dir, mid));
+        if waits || link(data, &w).is_some_and(|l| l.paused) {
+            let key = format!("rw-{op}");
+            if let Err(e) = super::result::told::notice(data, &w, id, &key, &text) {
+                eprintln!("brigadierd: rewind {id}: telling {w}: {e}");
+            }
+        } else {
+            crate::control::tell(data, &w, &format!("rw-{op}"), &text, true);
+        }
     }
 }
 
