@@ -67,6 +67,13 @@ pub(crate) fn removal(
         }
     });
     done.extend(after.into_iter().map(|s| (s, one(s))));
+    // A CLI may refuse a conversation while another session's fork of it remains, so what was
+    // left tries once more after the rest have gone.
+    for (s, reply) in &mut done {
+        if reply.as_ref().is_ok_and(|r| r["ok"] == false) {
+            *reply = one(s);
+        }
+    }
     let (mut kept, mut left) = (vec![], vec![]);
     for (s, reply) in done {
         match reply {

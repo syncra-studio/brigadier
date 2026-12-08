@@ -318,7 +318,8 @@ pub fn delete(spec: &Spec, f: &Fold, chosen: &Chosen) -> Value {
         }
     };
     let (mut removed, mut left) = (vec![], vec![]);
-    for (backend, account, id) in &f.convs {
+    // Newest first, as ids mostly sort by time: a CLI may refuse a conversation whose fork remains.
+    for (backend, account, id) in f.convs.iter().rev() {
         let Some(a) = adapters::get(backend) else {
             continue;
         };
@@ -338,7 +339,7 @@ pub fn delete(spec: &Spec, f: &Fold, chosen: &Chosen) -> Value {
         }
         for path in a.external(spec, id) {
             let gone = if path.is_dir() {
-                fs::remove_dir_all(&path)
+                crate::os::remove_tree(&path)
             } else {
                 fs::remove_file(&path)
             };
@@ -383,13 +384,14 @@ pub fn delete(spec: &Spec, f: &Fold, chosen: &Chosen) -> Value {
 /// folder; one kept for a worktree another uses stays [D35, D1080].
 pub fn gone(dir: &Path) -> Value {
     let cut = [INTENT, ARCHIVED].iter().any(|f| dir.join(f).exists());
-    let left: Vec<String> =
-        match (cut && !dir.join(worktrees::RETAINED).exists()).then(|| fs::remove_dir_all(dir)) {
-            Some(Err(e)) if e.kind() != io::ErrorKind::NotFound => {
-                vec![format!("{}: {e}", dir.display())]
-            }
-            _ => vec![],
-        };
+    let left: Vec<String> = match (cut && !dir.join(worktrees::RETAINED).exists())
+        .then(|| crate::os::remove_tree(dir))
+    {
+        Some(Err(e)) if e.kind() != io::ErrorKind::NotFound => {
+            vec![format!("{}: {e}", dir.display())]
+        }
+        _ => vec![],
+    };
     json!({"ok": left.is_empty(), "swept": 0, "removed": [], "left": left, "kept_branches": []})
 }
 
@@ -420,13 +422,13 @@ fn remove(spec: &Spec) -> io::Result<()> {
             continue;
         }
         match entry.file_type()?.is_dir() {
-            true => fs::remove_dir_all(entry.path())?,
+            true => crate::os::remove_tree(&entry.path())?,
             false => fs::remove_file(entry.path())?,
         }
     }
     fs::remove_file(dir.join("session.json"))?;
     match retained {
         true => clear(dir, INTENT),
-        false => fs::remove_dir_all(dir),
+        false => crate::os::remove_tree(dir),
     }
 }
