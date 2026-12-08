@@ -2,7 +2,7 @@ import { PointerActivationConstraints, PointerSensor } from "@dnd-kit/dom";
 import { RestrictToElement } from "@dnd-kit/dom/modifiers";
 import { DragDropProvider } from "@dnd-kit/react";
 import { isSortable, useSortable } from "@dnd-kit/react/sortable";
-import { type KeyboardEvent as ReactKeyboardEvent, type WheelEvent as ReactWheelEvent, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type KeyboardEvent as ReactKeyboardEvent, type WheelEvent as ReactWheelEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 
 import { bringTab, giveTabToChat, takeBackTab, ungroup } from "../browser/give";
 import { useTabGroup } from "../browser/tab-icon";
@@ -10,6 +10,7 @@ import { ConfirmDialog } from "../components/confirm-dialog";
 import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from "../components/context-menu";
 import { cx } from "../components/cx";
 import { TooltipIconButton } from "../components/icon-button";
+import { Tooltip, TooltipContent, TooltipTrigger } from "../components/tooltip";
 import { DropdownMenuItem } from "../components/menu";
 import { Plus, Spinner, X } from "../icons";
 import { keysOf, matches, pressOf } from "../shortcuts";
@@ -38,8 +39,8 @@ type Item = Tab | string;
 const CHIP = "group:";
 
 /**
- * An agent's tab group's chip, a browser's [mockup-rebuild D12]: its agent's name on its colour, left of its tabs, and
- * its agents' state: a spinner while one works, a dot while one waits on the user, a red one after one failed. A
+ * An agent's tab group's chip, a browser's [mockup-rebuild D12]: its agent's name on its colour, cut at 120 and whole
+ * in a tip on hover, left of its tabs, and its agents' state: a spinner while one works, a dot while one waits on the user, a red one after one failed. A
  * click, Space or Enter folds the group to it or unfolds it; dragged, ⌘← or ⌘→, the whole group moves; right-click, the
  * group's menu: Ungroup and Close group, no name or colour, as agents own them [D793 D894 D901; mockup-rebuild D17].
  */
@@ -47,27 +48,40 @@ function GroupChip({ owner, driver, tabs, group, index, onAsk, onMove }: { owner
   const { name, state } = useTabGroup(tabs);
   const folded = Boolean(group.folded);
   const { ref, handleRef } = useSortable({ id: CHIP + driver, index, transition: SLIDE });
+  // Its whole name under it, only while the chip's 120 cuts it.
+  const label = useRef<HTMLSpanElement>(null);
+  const [tip, setTip] = useState(false);
+  const cut = () => (label.current ? label.current.scrollWidth > label.current.clientWidth : false);
   return (
     <ContextMenu>
       <ContextMenuTrigger render={<span ref={ref} data-slot="tab-group-chip" data-group={driver} data-group-color={group.color} data-folded={folded || undefined} className="tab-group-chip" />}>
-        <button
-          ref={handleRef}
-          type="button"
-          aria-expanded={!folded}
-          onMouseDown={noAutoscroll}
-          onClick={() => foldGroup(owner, driver, !folded)}
-          onKeyDown={(event) => {
-            const right = matches(event.nativeEvent, "group-right");
-            if (!right && !matches(event.nativeEvent, "group-left")) return;
-            event.preventDefault();
-            onMove(right !== (getComputedStyle(event.currentTarget).direction === "rtl"));
-          }}
-          className="focus-visible:focus-ring"
-        >
-          {state === "working" && <Spinner aria-label="Working" className="size-icon-sm shrink-0 motion-safe:animate-spin" />}
-          <span className="truncate">{name}</span>
-          {state && state !== "working" && <span aria-label={state === "failed" ? "Failed" : "Your turn"} data-failed={state === "failed" || undefined} className="tab-group-chip-dot" />}
-        </button>
+        <Tooltip open={tip} onOpenChange={(open) => setTip(open && cut())}>
+          <TooltipTrigger
+            render={
+              <button
+                ref={handleRef}
+                type="button"
+                aria-expanded={!folded}
+                onMouseDown={noAutoscroll}
+                onClick={() => foldGroup(owner, driver, !folded)}
+                onKeyDown={(event) => {
+                  const right = matches(event.nativeEvent, "group-right");
+                  if (!right && !matches(event.nativeEvent, "group-left")) return;
+                  event.preventDefault();
+                  onMove(right !== (getComputedStyle(event.currentTarget).direction === "rtl"));
+                }}
+                className="focus-visible:focus-ring"
+              >
+                {state === "working" && <Spinner aria-label="Working" className="size-icon-sm shrink-0 motion-safe:animate-spin" />}
+                <span ref={label} className="truncate">
+                  {name}
+                </span>
+                {state && state !== "working" && <span aria-label={state === "failed" ? "Failed" : "Your turn"} data-failed={state === "failed" || undefined} className="tab-group-chip-dot" />}
+              </button>
+            }
+          />
+          <TooltipContent side="bottom">{name}</TooltipContent>
+        </Tooltip>
       </ContextMenuTrigger>
       <ContextMenuContent>
         <GroupMenuItems owner={owner} tabs={tabs} onClose={() => onAsk({ name, key: driver })} />
@@ -301,13 +315,6 @@ export function TabBar({ owner, row, offline, title }: { owner: string; row?: Se
     }
     return x >= edge + buffer ? open(r) : undefined;
   };
-  // The chips' room, which the tabs' even share leaves out (session-tab-list): measured, since a chip is its name's width.
-  // A carried chip is out of the row, dnd-kit's placeholder holding its place, so only the placeholder counts.
-  const [chips, setChips] = useState(0);
-  useLayoutEffect(() => {
-    const each = [...(list.current?.querySelectorAll<HTMLElement>('[data-slot="tab-group-chip"]:not([data-dnd-dragging])') ?? [])];
-    setChips(Math.round(each.reduce((sum, chip) => sum + chip.offsetWidth + parseFloat(getComputedStyle(chip).marginInlineStart), 0)));
-  });
   // The group whose × asks before its tabs all close.
   const [asking, setAsking] = useState<{ name: string; key: string } | null>(null);
   const countOf = (key: string) => tabs.filter((tab) => groupOf(tab) === key).length;
@@ -326,7 +333,7 @@ export function TabBar({ owner, row, offline, title }: { owner: string; row?: Se
         {/* The tabs from the start, "+" right after them [D823]: the tabs' room when crowded (session-tab-list). */}
         <div className="@container flex min-w-0 flex-1 items-center gap-2 self-stretch">
           {/* The whole strip is no-drag: a drag region gets no wheel, so the gaps between tabs wouldn't scroll. */}
-          <div ref={list} role="tablist" aria-label="Tabs" tabIndex={-1} data-count={shownOrder.length} data-chips={chips || undefined} className="session-tab-list app-no-drag flex h-8 min-w-0 items-center" onKeyDown={keysOver(shownOrder)} onWheel={onWheel}>
+          <div ref={list} role="tablist" aria-label="Tabs" tabIndex={-1} className="session-tab-list app-no-drag flex h-8 min-w-0 items-center" onKeyDown={keysOver(shownOrder)} onWheel={onWheel}>
             {/* A rule after Chat unless the front tab is either side of it, as the floating design's [D437 D840]. */}
             {chat}
             <div ref={strip} className="tab-scroll scroll-edge-fade-x hide-scrollbar flex min-w-0 items-center self-stretch overflow-x-auto empty:hidden">
