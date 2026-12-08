@@ -34,7 +34,10 @@ pub fn open(spec: &Spec, resume: Option<&str>) -> Value {
     // A run with no tools gets none of Brigadier's, and no rule about them [D771].
     let tools = !spec.opts.contains_key("no_tools");
     let me = brigadier_frames::beside("brigadier");
-    let executable = brigadier_frames::canonical(&me).unwrap_or_else(|_| me.clone());
+    // The link with no space the rule names, else this build [archived-bench D73]; one it can't
+    // make leaves the rule and this line on this build's own path, as before.
+    let _ = super::rules::relink();
+    let executable = super::rules::exe().unwrap_or_else(|_| me.clone());
     let asks = if tools {
         // Exec-policy prefixes match literal argv, including its executable's resolved path.
         format!(
