@@ -28,17 +28,19 @@ impl Run {
         let part = (parts.iter().map(String::as_str))
             .find(|p| tests_or_builds(p))
             .unwrap_or(whole);
-        let cmd: String = part.chars().take(200).collect();
+        let cut = |c: &str| c.chars().take(200).collect::<String>();
         // Its exit is the whole command's: `cargo test || true` exits 0 on a failing test. A
         // `brigadier check` alone, past a leading `cd … &&`, exits as its test did.
         let alone = crate::adapters::unwrap_shell(whole);
-        let checked = crate::adapters::runs_check(&alone) && !alone.contains(['|', ';', '\n', '&']);
-        let of = if checked {
-            " through `brigadier check`, which"
-        } else if part.len() < whole.len() {
-            ", in a longer command that"
+        let longer = alone.contains(['|', ';', '\n', '&']);
+        // A longer command is shown whole, so whose exit it is shows: `brigadier check t; git status`
+        // exits as git status did (O11).
+        let what = if longer {
+            format!("in the longer command `{}`, which as a whole", cut(whole))
+        } else if crate::adapters::runs_check(&alone) && !crate::adapters::runs_check(part) {
+            format!("`{}` through `brigadier check`, which", cut(part))
         } else {
-            ""
+            format!("`{}`", cut(part))
         };
         let exit = (self.exit).map_or(" reported no exit code".into(), |n| format!(" exited {n}"));
         let ago = match end.saturating_sub(self.at) / 60_000 {
@@ -51,7 +53,7 @@ impl Run {
             1 => "1 file edited after it".into(),
             n => format!("{n} files edited after it"),
         };
-        format!("Checks: its last test or build, `{cmd}`{of}{exit}, {ago} before its end; {after}")
+        format!("Checks: its last test or build, {what}{exit}, {ago} before its end; {after}")
     }
 }
 
