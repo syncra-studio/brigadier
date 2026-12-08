@@ -144,11 +144,16 @@ impl Agent {
                 let id = format!("tl{}-{}", self.tools, now());
                 emit(json!({"t": "tool", "id": id, "name": "shell", "command": cmd}));
                 let out = sh().arg("-c").arg(&cmd).output();
-                let (ok, text) = match out {
-                    Ok(o) => (o.status.success(), [o.stdout, o.stderr].concat()),
-                    Err(e) => (false, e.to_string().into_bytes()),
+                let (ok, exit, text) = match out {
+                    Ok(o) => (
+                        o.status.success(),
+                        o.status.code(),
+                        [o.stdout, o.stderr].concat(),
+                    ),
+                    Err(e) => (false, None, e.to_string().into_bytes()),
                 };
-                emit(json!({"t": "tool_done", "id": id, "ok": ok}));
+                // Its exit code too, as a real CLI reports a shell step's (the Checks line reads it).
+                emit(json!({"t": "tool_done", "id": id, "ok": ok, "exit": exit}));
                 // A start isn't quoted, so one message's starts stay one "started working" row.
                 if !(ok && word[10..].starts_with("start+")) {
                     self.say(String::from_utf8_lossy(&text).trim_end());
@@ -279,6 +284,12 @@ impl Agent {
                     });
                 }
             }
+            // `wake:N`: a silent wake N s after its turn ends, a turn that says nothing (PR 976).
+            "wake" => drop(thread::spawn(move || {
+                thread::sleep(Duration::from_secs(n));
+                emit(json!({"t": "turn"}));
+                emit(json!({"t": "done"}));
+            })),
             "tool_sleep" => {
                 if !self.tool(word, n, done_before, true, &format!("sleep {left}")) {
                     return false;
