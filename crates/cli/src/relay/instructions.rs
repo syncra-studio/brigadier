@@ -50,7 +50,7 @@ fn check(session: &Path) -> Option<String> {
     // A worker or a reviewer has its link; only a lead reports to the user.
     (!session.join("worker.json").exists()).then(|| {
         format!(
-            "\nBefore you tell the user where anything stands (workers, reviews, cards, the work, a decision), run `brigadier read {id} --note`, `brigadier sessions` and git now, and answer from them, never from memory or an old note.\nBefore your first `brigadier start` for a task, write its brief with `brigadier brief \"…\"`: the goal, the rules that bind it, the riskiest part and how each ask will be checked, a line each. Then hold your report to it: a thing passes or works only where a Checks line, a review line or a run of your own shows it.\n"
+            "\nBefore you tell the user where something stands (a worker, a review, a card, the work, a decision), check what you report on now: `brigadier read {id} --note`, `brigadier sessions` or git, whichever shows it; memory and old notes go stale.\nBefore your first `brigadier start` for a task, write its brief with `brigadier brief \"…\"`: the goal, the rules that bind it, the riskiest part and how each ask will be checked, a line each. Then hold your report to it: a thing passes or works only where a Checks line, a review line or a run of your own shows it.\n"
         )
     })
 }

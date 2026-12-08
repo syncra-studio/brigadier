@@ -297,7 +297,7 @@ pub fn build(
     );
     // Check before you report [archived-bench D55]: everything below goes stale.
     let stale = format!(
-        " Everything below is as of {}: before you tell the user where anything stands (workers, reviews, cards, the work), run `brigadier read {id} --note`, `brigadier sessions` and git again now, and answer from them, never from this note alone.",
+        " Everything below is as of {}; workers, reviews, cards and the work may have moved on since: check what you report on before you report it (`brigadier read {id} --note`, `brigadier sessions`, git).",
         records::when(p.end)
     );
     out.insert_str(out.len() - 2, &stale);
@@ -425,7 +425,7 @@ pub fn build(
         // A native command goes alone, after this, or its CLI never runs it [D210].
         "lost" | "picked" | "forked" if ahead => "The user's command comes next, as its own message: say only that you're ready for it, and start nothing before it.".into(),
         "rebirth" | "lost" | "picked" | "forked" | "limited" if !pending.is_empty() => "The new message follows: take it from here.".into(),
-        _ if last["outcome"] == "done" => "Your last turn was done. Read what's under \"Must read\" below, then say only that you're ready for the next message.".into(),
+        _ if last["outcome"] == "done" => "Your last turn was done. Look at \"Before you go on\" below, then say only that you're ready for the next message.".into(),
         _ if last["began"] == true => "The last turn stopped early. Check the files, carry on from where it stopped, and don't redo anything already done.".into(),
         _ => "The last message wasn't worked on yet. Do it now.".into(),
     };
