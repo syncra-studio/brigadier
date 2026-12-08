@@ -1520,7 +1520,8 @@ async function settledFast(id, ms) {
 }
 
 async function handoffDrill() {
-  process.env.BRIGADIER_REBIRTH_AT = '50000'
+  // Every crossing renews, with no compactions first, so each count below is a hand-off's [D31].
+  Object.assign(process.env, { BRIGADIER_REBIRTH_AT: '50000', BRIGADIER_COMPACTIONS: '0' })
   freshData('handoff')
   startDaemon()
   await sleep(1500)
@@ -2930,7 +2931,8 @@ const asksMark = async (id) => (await daemonCall({ op: 'subscribe' }, 3000))?.ro
 const WAITS = "Waiting for the user's yes: Run this script on example.test?"
 
 async function asksDrill() {
-  process.env.BRIGADIER_REBIRTH_AT = '50000' // for the hand-off below
+  // For the hand-off below: its one crossing renews, with no compaction first [D31].
+  Object.assign(process.env, { BRIGADIER_REBIRTH_AT: '50000', BRIGADIER_COMPACTIONS: '0' })
   freshData('asks')
   log({ isolated: { data: DATA, socket: daemonAddr(), home: process.env.HOME } })
   startDaemon()
