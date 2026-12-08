@@ -43,7 +43,9 @@ pub fn stop(dir: &Path, input: &Value) -> Option<Value> {
     let len = fs::metadata(&log).map_or(0, |m| m.len());
     let (pos, seq) = match last["pos"].as_u64() {
         Some(p) if p <= len => (p, last["seq"].as_u64().unwrap_or(0)),
-        _ => (0, 0),
+        // A first check starts at the end: what came before isn't this turn's, and a whole long log
+        // read here could outlast the hook's timeout. The fold below still sees this turn's start.
+        _ => (len, 0),
     };
     let mut relayed = false;
     if let Ok(mut reader) = brigadier_frames::log::Reader::open(&log, pos, seq) {
