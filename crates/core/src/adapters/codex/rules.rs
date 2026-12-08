@@ -107,16 +107,18 @@ fn plain(path: &Path) -> bool {
 pub(super) fn relink() -> io::Result<()> {
     let me = brigadier_frames::canonical(brigadier_frames::beside("brigadier"))?;
     let link = link().ok_or_else(|| io::Error::other("No home folder."))?;
-    match fs::symlink_metadata(&link) {
-        Ok(_) if fs::read_link(&link).is_ok_and(|to| to == me) => return Ok(()),
-        Ok(m) if !m.is_symlink() => return Err(io::Error::other("Not Brigadier's link.")),
-        _ => {}
+    if fs::symlink_metadata(&link).is_ok_and(|m| !m.is_symlink()) {
+        return Err(io::Error::other("Not Brigadier's link."));
     }
-    fs::create_dir_all(link.parent().unwrap_or(&link))?;
+    // Each data folder records it, even one that finds it made: its uninstall removes it too.
     fs::write(
         crate::data_dir().join("codex-link"),
         serde_json::to_vec(&link)?,
     )?;
+    if fs::read_link(&link).is_ok_and(|to| to == me) {
+        return Ok(());
+    }
+    fs::create_dir_all(link.parent().unwrap_or(&link))?;
     let tmp = link.with_extension(format!("{}-tmp", crate::adapters::uuid()));
     #[cfg(unix)]
     let made = std::os::unix::fs::symlink(&me, &tmp);
