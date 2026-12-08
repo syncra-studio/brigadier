@@ -2,7 +2,7 @@ import { PointerActivationConstraints, PointerSensor } from "@dnd-kit/dom";
 import { RestrictToElement } from "@dnd-kit/dom/modifiers";
 import { DragDropProvider } from "@dnd-kit/react";
 import { isSortable, useSortable } from "@dnd-kit/react/sortable";
-import { type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type WheelEvent as ReactWheelEvent, type ReactNode, type RefObject, useEffect, useMemo, useRef, useState } from "react";
+import { type KeyboardEvent as ReactKeyboardEvent, type WheelEvent as ReactWheelEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 
 import { bringTab, giveTabToChat, takeBackTab, ungroup } from "../browser/give";
 import { useTabGroup } from "../browser/tab-icon";
@@ -12,7 +12,7 @@ import { cx } from "../components/cx";
 import { TooltipIconButton } from "../components/icon-button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../components/tooltip";
 import { DropdownMenuItem } from "../components/menu";
-import { ChevronLeft, ChevronRight, Plus, Spinner, X } from "../icons";
+import { Plus, Spinner, X } from "../icons";
 import { keysOf, matches, pressOf } from "../shortcuts";
 import type { SessionRow } from "../sidebar/words";
 import { useInMockup } from "../mockup/store";
@@ -87,81 +87,6 @@ function GroupChip({ owner, driver, tabs, group, index, onAsk, onMove }: { owner
         <GroupMenuItems owner={owner} tabs={tabs} onClose={() => onAsk({ name, key: driver })} />
       </ContextMenuContent>
     </ContextMenu>
-  );
-}
-
-/** Which of the strip's sides hide tabs past them, by the screen's left and right: a sideways scroll's either way. */
-function useMoreTabs(strip: RefObject<HTMLDivElement | null>): { left: boolean; right: boolean } {
-  const [more, setMore] = useState({ left: false, right: false });
-  useEffect(() => {
-    const list = strip.current;
-    if (!list) return;
-    const measure = () => {
-      // Scrolled from its start: right to left, the start is the right and the scroll goes below 0.
-      const past = Math.abs(list.scrollLeft);
-      const room = list.scrollWidth - list.clientWidth;
-      const [start, end] = [past > 1, past < room - 1];
-      const [left, right] = getComputedStyle(list).direction === "rtl" ? [end, start] : [start, end];
-      setMore((now) => (now.left === left && now.right === right ? now : { left, right }));
-    };
-    measure();
-    list.addEventListener("scroll", measure, { passive: true });
-    // Tabs coming, going, growing and shrinking change what's past the ends without the strip's own size changing.
-    list.addEventListener("transitionend", measure);
-    const resized = new ResizeObserver(measure);
-    resized.observe(list);
-    const changed = new MutationObserver(measure);
-    changed.observe(list, { childList: true });
-    return () => {
-      list.removeEventListener("scroll", measure);
-      list.removeEventListener("transitionend", measure);
-      resized.disconnect();
-      changed.disconnect();
-    };
-  }, [strip]);
-  return more;
-}
-
-/** Where each strip's arrow click is taking it, until that scroll ends. */
-const aims = new WeakMap<HTMLElement, number>();
-
-/**
- * The strip scrolled past tabs on its `side`: an arrow there, as a browser's tab strip shows, a tab or chip along at a
- * click; none on a side with nothing past it [D44].
- */
-function ScrollArrow({ side, strip }: { side: "left" | "right"; strip: RefObject<HTMLDivElement | null> }) {
-  // Along to the next tab's or chip's start, or back to the one before, set just past the arrows' width, so no title
-  // stops half under one.
-  const go = (event: ReactMouseEvent<HTMLElement>) => {
-    const list = strip.current;
-    if (!list) return;
-    const arrow = event.currentTarget.offsetWidth;
-    const box = list.getBoundingClientRect();
-    // From where the last click is still going, so quick clicks each take one more.
-    const from = aims.get(list) ?? list.scrollLeft;
-    // Each shown tab's and chip's start along the strip, as the scroll that sets it past the arrow; right to left too.
-    const starts = [...list.children]
-      .map((each) => each.getBoundingClientRect())
-      .filter((rect) => rect.width > 0)
-      .map((rect) => rect.left - box.left + list.scrollLeft - arrow)
-      .sort((a, b) => a - b);
-    const next = side === "right" ? starts.find((start) => start > from + 1) : starts.findLast((start) => start < from - 1);
-    if (next === undefined) return;
-    const room = list.scrollWidth - list.clientWidth;
-    const [low, high] = getComputedStyle(list).direction === "rtl" ? [-room, 0] : [0, room];
-    const to = Math.min(Math.max(next, low), high);
-    if (Math.abs(to - list.scrollLeft) < 1) return aims.delete(list);
-    aims.set(list, to);
-    list.addEventListener("scrollend", () => aims.delete(list), { once: true });
-    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    list.scrollTo({ left: to, behavior: reduced ? "auto" : "smooth" });
-  };
-  return (
-    <span data-side={side} className="tab-strip-arrow">
-      <TooltipIconButton look="bar" tooltip={side === "left" ? "Scroll left" : "Scroll right"} tabIndex={-1} onMouseDown={(event) => event.preventDefault()} onClick={go}>
-        {side === "left" ? <ChevronLeft /> : <ChevronRight />}
-      </TooltipIconButton>
-    </span>
   );
 }
 
@@ -315,8 +240,6 @@ export function TabBar({ owner, row, offline, title }: { owner: string; row?: Se
     };
   }, [active, count]);
 
-  const more = useMoreTabs(strip);
-
   const keysOver = (ids: string[]) => keysAlong(ids, active, (id) => selectTab(owner, id), (id) => closeTab(owner, id), () => tabsOf(owner).active);
 
   // The wheel scrolls the strip from anywhere on the pill: the chat tab and the pill's edge move it as the tabs do,
@@ -413,64 +336,60 @@ export function TabBar({ owner, row, offline, title }: { owner: string; row?: Se
           <div ref={list} role="tablist" aria-label="Tabs" tabIndex={-1} className="session-tab-list app-no-drag flex h-8 min-w-0 items-center" onKeyDown={keysOver(shownOrder)} onWheel={onWheel}>
             {/* A rule after Chat unless the front tab is either side of it, as the floating design's [D437 D840]. */}
             {chat}
-            <div className="relative flex min-w-0 self-stretch">
-              {more.left && <ScrollArrow side="left" strip={strip} />}
-              <div ref={strip} data-more={[more.left && "left", more.right && "right"].filter(Boolean).join(" ") || undefined} className="tab-scroll scroll-edge-fade-x hide-scrollbar flex min-w-0 items-center self-stretch overflow-x-auto empty:hidden">
-                {/* Held inside the strip, which is a tab high: it moves along the row only. */}
-                <DragDropProvider
-                  sensors={SENSORS}
-                  modifiers={[RestrictToElement.configure({ element: () => strip.current })]}
-                  onDragStart={({ operation }) => {
-                    const id = String(operation.source?.id);
-                    if (id.startsWith(CHIP)) return setCarried(id.slice(CHIP.length));
-                    grab.current = operation.position.current.x - (rectOf(id)?.getBoundingClientRect().left ?? 0);
-                  }}
-                  onDragEnd={({ operation, canceled }) => {
-                    setCarried(null);
-                    const { source } = operation;
-                    const id = String(source?.id);
-                    // A browser tab let go over the composer goes to the session's agent, as its menu's Give does [D775].
-                    const { x, y } = operation.position.current;
-                    const dropped = tabs.find((each) => each.id === id);
-                    if (!canceled && dropped?.kind === "browser" && !dropped.driver && document.elementsFromPoint(x, y).some((each) => each.closest('[data-slot="composer-card"]'))) {
-                      return giveTabToChat(owner, dropped.id);
-                    }
-                    if (canceled || !isSortable(source)) return;
-                    // Its place among the tabs still open; Rust keeps each group in one piece.
-                    const moved = items.toSpliced(source.initialIndex, 1).toSpliced(source.index, 0, items[source.initialIndex]!);
-                    const before = tabsIn(moved.slice(0, source.index));
-                    if (id.startsWith(CHIP)) {
-                      const key = id.slice(CHIP.length);
-                      if (source.index !== source.initialIndex) moveGroup(owner, key, before.filter((tab) => groupOf(tab) !== key).length);
-                      return;
-                    }
-                    if (!dropped) return;
-                    // A browser tab brought into an agent's group is that agent's; one dragged out of it, the user's [mockup-rebuild D17].
-                    const into = dropped.kind === "browser" ? groupFor(moved, source.index, dropped, x - grab.current) : undefined;
-                    const regroup = dropped.kind === "browser" && into !== groupOf(dropped);
-                    if (regroup && into) bringTab(owner, id, into);
-                    if (regroup && !into) takeBackTab(owner, id);
-                    if (regroup || source.index !== source.initialIndex) moveTab(owner, id, before.length);
-                  }}
-                >
-                  {items.map((item, index) => {
-                    if (typeof item === "string") {
-                      const group = now.groups[item]!;
-                      const tabsOfGroup = presence.tabs.filter((each) => groupOf(each) === item);
-                      return <GroupChip key={CHIP + item} owner={owner} driver={item} tabs={tabsOfGroup} group={carried === item ? { ...group, folded: true } : group} index={index} onAsk={setAsking} onMove={(forward) => stepGroup(item, forward)} />;
-                    }
-                    const tab = item;
-                    const at = presence.tabs.indexOf(tab);
-                    const key = groupOf(tab);
-                    const group = key ? now.groups[key] : undefined;
-                    const selected = tab.id === active;
-                    const closing = presence.closing.has(tab.id);
-                    const next = presence.tabs.slice(at + 1).find(shown);
-                    return <OtherTab key={tab.id} owner={owner} tab={tab} index={index} onStep={(forward) => step(tab, forward)} selected={selected} separator={!selected && !closing && next?.id !== active} closing={closing} entering={presence.entering.has(tab.id)} order={order} keycap={closing ? undefined : keycap(tab.id)} onClose={() => closeHere(tab.id)} group={group && carried === key ? { ...group, folded: true } : group} />;
-                  })}
-                </DragDropProvider>
-              </div>
-              {more.right && <ScrollArrow side="right" strip={strip} />}
+            <div ref={strip} className="tab-scroll scroll-edge-fade-x hide-scrollbar flex min-w-0 items-center self-stretch overflow-x-auto empty:hidden">
+              {/* Held inside the strip, which is a tab high: it moves along the row only. */}
+              <DragDropProvider
+                sensors={SENSORS}
+                modifiers={[RestrictToElement.configure({ element: () => strip.current })]}
+                onDragStart={({ operation }) => {
+                  const id = String(operation.source?.id);
+                  if (id.startsWith(CHIP)) return setCarried(id.slice(CHIP.length));
+                  grab.current = operation.position.current.x - (rectOf(id)?.getBoundingClientRect().left ?? 0);
+                }}
+                onDragEnd={({ operation, canceled }) => {
+                  setCarried(null);
+                  const { source } = operation;
+                  const id = String(source?.id);
+                  // A browser tab let go over the composer goes to the session's agent, as its menu's Give does [D775].
+                  const { x, y } = operation.position.current;
+                  const dropped = tabs.find((each) => each.id === id);
+                  if (!canceled && dropped?.kind === "browser" && !dropped.driver && document.elementsFromPoint(x, y).some((each) => each.closest('[data-slot="composer-card"]'))) {
+                    return giveTabToChat(owner, dropped.id);
+                  }
+                  if (canceled || !isSortable(source)) return;
+                  // Its place among the tabs still open; Rust keeps each group in one piece.
+                  const moved = items.toSpliced(source.initialIndex, 1).toSpliced(source.index, 0, items[source.initialIndex]!);
+                  const before = tabsIn(moved.slice(0, source.index));
+                  if (id.startsWith(CHIP)) {
+                    const key = id.slice(CHIP.length);
+                    if (source.index !== source.initialIndex) moveGroup(owner, key, before.filter((tab) => groupOf(tab) !== key).length);
+                    return;
+                  }
+                  if (!dropped) return;
+                  // A browser tab brought into an agent's group is that agent's; one dragged out of it, the user's [mockup-rebuild D17].
+                  const into = dropped.kind === "browser" ? groupFor(moved, source.index, dropped, x - grab.current) : undefined;
+                  const regroup = dropped.kind === "browser" && into !== groupOf(dropped);
+                  if (regroup && into) bringTab(owner, id, into);
+                  if (regroup && !into) takeBackTab(owner, id);
+                  if (regroup || source.index !== source.initialIndex) moveTab(owner, id, before.length);
+                }}
+              >
+                {items.map((item, index) => {
+                  if (typeof item === "string") {
+                    const group = now.groups[item]!;
+                    const tabsOfGroup = presence.tabs.filter((each) => groupOf(each) === item);
+                    return <GroupChip key={CHIP + item} owner={owner} driver={item} tabs={tabsOfGroup} group={carried === item ? { ...group, folded: true } : group} index={index} onAsk={setAsking} onMove={(forward) => stepGroup(item, forward)} />;
+                  }
+                  const tab = item;
+                  const at = presence.tabs.indexOf(tab);
+                  const key = groupOf(tab);
+                  const group = key ? now.groups[key] : undefined;
+                  const selected = tab.id === active;
+                  const closing = presence.closing.has(tab.id);
+                  const next = presence.tabs.slice(at + 1).find(shown);
+                  return <OtherTab key={tab.id} owner={owner} tab={tab} index={index} onStep={(forward) => step(tab, forward)} selected={selected} separator={!selected && !closing && next?.id !== active} closing={closing} entering={presence.entering.has(tab.id)} order={order} keycap={closing ? undefined : keycap(tab.id)} onClose={() => closeHere(tab.id)} group={group && carried === key ? { ...group, folded: true } : group} />;
+                })}
+              </DragDropProvider>
             </div>
           </div>
           {/* With only the chat, "+" slides to the end, with the chat's buttons [D39 D831 D836 D196]. */}
