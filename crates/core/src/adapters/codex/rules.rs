@@ -61,7 +61,8 @@ pub fn uninstall(data: &Path) -> io::Result<()> {
         fs::remove_file(entry.path())?;
     }
     let record = data.join("codex-link");
-    let link: PathBuf = match fs::read(&record) {
+    // The link and the build it was made to, as this data folder's Brigadier last saw them.
+    let (link, ours): (PathBuf, PathBuf) = match fs::read(&record) {
         Ok(bytes) => serde_json::from_slice(&bytes)?,
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
         Err(e) => return Err(e),
@@ -69,11 +70,11 @@ pub fn uninstall(data: &Path) -> io::Result<()> {
     if !link.is_absolute() || !link.ends_with(LINK) {
         return Err(io::Error::other("Invalid Brigadier link path."));
     }
-    // Only a link to this build: never a file someone else put there, nor the link another
-    // Brigadier under this home retargeted to its own build and still uses.
-    let me = brigadier_frames::canonical(brigadier_frames::beside("brigadier"))?;
+    // Only a link still to its build: never a file someone else put there, nor the link another
+    // Brigadier under this home retargeted to its own build and still uses. Not this binary's
+    // path: Linux's uninstall runs another copy of the same build.
     if fs::symlink_metadata(&link).is_ok_and(|m| m.is_symlink())
-        && fs::read_link(&link).is_ok_and(|to| to == me)
+        && fs::read_link(&link).is_ok_and(|to| to == ours)
     {
         fs::remove_file(&link)?;
     }
@@ -117,7 +118,7 @@ pub(super) fn relink() -> io::Result<()> {
     // Each data folder records it, even one that finds it made: its uninstall removes it too.
     fs::write(
         crate::data_dir().join("codex-link"),
-        serde_json::to_vec(&link)?,
+        serde_json::to_vec(&(&link, &me))?,
     )?;
     if fs::read_link(&link).is_ok_and(|to| to == me) {
         return Ok(());
