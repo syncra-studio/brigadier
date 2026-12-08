@@ -165,12 +165,17 @@ pub(crate) fn quit(data: &Path) -> Value {
             .0
             .is_none()
     };
+    let ids: Vec<String> = core::ids(data).into_iter().filter(|id| live(id)).collect();
     let all = procs::all();
+    // What their `!` commands report waits, as after a Stop, so none starts a turn [D58].
+    let shells: Vec<(&String, Vec<String>)> = (ids.iter())
+        .map(|id| (id, crate::tabs::terminal::shell::running(data, id)))
+        .filter(|(id, c)| {
+            !c.is_empty() && crate::queue::stopping(&core::session_dir(data, id), true).is_ok()
+        })
+        .collect();
     // Leads first: each one's workers end with it, as the user's Stop of them [D58].
-    for id in core::ids(data)
-        .iter()
-        .filter(|id| live(id) && workers::link(data, id).is_none())
-    {
+    for id in ids.iter().filter(|id| workers::link(data, id).is_none()) {
         if let Err(e) = workers::end_all(data, id) {
             eprintln!("brigadier quit: session {id}'s workers: {e}");
         }
@@ -184,24 +189,26 @@ pub(crate) fn quit(data: &Path) -> Value {
         if pass == 1 {
             std::thread::sleep(Duration::from_millis(fold::SETTLE_MS + 250));
         }
-        for id in core::ids(data) {
-            if !live(&id) {
-                continue;
-            }
+        for id in &ids {
             if pass == 0 {
-                workers::skill::close_helpers(data, &id);
+                workers::skill::close_helpers(data, id);
             }
-            if let Err(e) = end(data, &id, |_| false) {
+            if let Err(e) = end(data, id, |_| false) {
                 eprintln!("brigadier quit: what session {id} left running: {e}");
             }
         }
     }
     // Then each host with its agent, what's left of its jobs and its terminals, as an archive's
     // stop; `quit`, so an idle one's thread and limit stay as they were.
-    for id in core::ids(data).iter().filter(|id| live(id)) {
+    for id in &ids {
         if let Err(e) = super::stop(data, id, "quit") {
             eprintln!("brigadier quit: session {id}: {e}");
         }
+    }
+    for (id, cmds) in &shells {
+        crate::tabs::terminal::shell::end_now(data, id, cmds);
+        let _ = crate::queue::stopping(&core::session_dir(data, id), false);
+        let _ = owner::release(data, id);
     }
     crate::tabs::terminal::stop_every(data);
     crate::sim::quit(data);

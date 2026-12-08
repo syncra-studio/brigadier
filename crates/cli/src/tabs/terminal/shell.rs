@@ -263,6 +263,23 @@ pub(super) fn over(data: &Path, sid: &str, cmd: &str, failed: Option<&str>) -> i
 
 /// Notes its end in the session's log, then queues it for the agent, each once; its host goes, its
 /// log stays. Safe to ask again.
+/// The app's quit: `sid`'s `!` commands still running (D90).
+pub(crate) fn running(data: &Path, sid: &str) -> Vec<String> {
+    (super::agent::commands(data, sid).into_iter())
+        .filter(|c| fs::read_to_string(mark_of(data, sid, c)).is_ok_and(|m| m.starts_with('!')))
+        .collect()
+}
+
+/// The app's quit, once they're stopped: each is noted ended now, so no waiter starts `sid`'s
+/// host again after to note it (D90).
+pub(crate) fn end_now(data: &Path, sid: &str, cmds: &[String]) {
+    for cmd in cmds {
+        if let Err(e) = end(data, sid, cmd, None) {
+            eprintln!("brigadier quit: command {cmd} of session {sid}: {e}");
+        }
+    }
+}
+
 fn end(data: &Path, sid: &str, cmd: &str, failed: Option<&str>) -> io::Result<()> {
     // One waiter at a time (the CLI's and the daemon's, started meanwhile): the next finds it ended.
     let dir = core::session_dir(data, &format!("{TERM}{cmd}"));

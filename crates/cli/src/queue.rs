@@ -436,6 +436,17 @@ pub fn ended(data: &Path, id: &str, cmd: &str, kept: &Value) -> io::Result<()> {
     })
 }
 
+/// Holds the queue as a Stop under way does, with no turn to stop: the app's quit, so what its
+/// stopped `!` commands report waits for Resume (D90, D58). `false` ends the hold; what came
+/// meanwhile stays paused.
+pub fn stopping(dir: &Path, on: bool) -> io::Result<()> {
+    change(dir, |q| {
+        q.stopping = on;
+        q.paused |= on;
+        Ok(())
+    })
+}
+
 /// Lets a paused queue go without carrying its stopped turn on: a worker's Resume, whose
 /// "Continue where you stopped." is that turn's one carry-on, as the old app's [D3049].
 pub fn release(dir: &Path) -> io::Result<()> {

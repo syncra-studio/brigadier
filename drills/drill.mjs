@@ -3955,31 +3955,34 @@ async function devicesGo() {
 }
 
 // A real Quit (`brigadier quit`, the app's will-quit) stops everything Brigadier started: a lead's turn, its worker's,
-// a device's session's turn and its device, what a turn left running, and every host; each stopped as the user's Stop
+// a device's session's turn and its device, what a turn left running, a `!` command, and every host; each stopped as the user's Stop
 // (D90, D91). Until then, as with the window closed to the menu bar, all of it runs on. PLATFORM=ios|android.
 async function quitAll() {
   const p = process.env.PLATFORM ?? (MAC ? 'ios' : 'android')
   freshData('quitall')
   // The fake is an agent a lead may start a worker on.
   process.env.BRIGADIER_FAKE_ACCOUNTS = '1'
-  const checks = {}, own = { udid: null }
+  const checks = {}, own = { udid: null, emulator: false }
   const ours = () => ps().filter((x) => x.prog.startsWith(BIN) && !/brigadierd|brigadier-procs/.test(x.prog))
   const devs = (dev) => ps().filter((x) => dev === AVD ? /qemu-system|emulator/.test(x.prog) && x.cmd.includes(`-avd ${AVD}`) : x.cmd.includes(dev))
-  const left = (dev) => [...ours(), ...devs(dev), ...[777, 778, 779, 781].flatMap((n) => ps().filter((x) => new RegExp(`(^|/)sleep ${n}$`).test(x.cmd)))]
+  const left = (dev) => [...ours(), ...devs(dev), ...[777, 778, 779, 781, 782].flatMap((n) => ps().filter((x) => new RegExp(`(^|/)sleep ${n}$`).test(x.cmd)))]
   const show = (dev) => left(dev).map((x) => `${x.pid} ${x.cmd.slice(0, 120)}`)
-  const running = () => [777, 778, 779, 781].map((n) => sleeps(n) > 0)
+  const running = () => [777, 778, 779, 781, 782].map((n) => sleeps(n) > 0)
   let dev = AVD
   try {
     startDaemon()
     await sleep(2000)
     if (p === 'ios') own.udid = dev = iosDevice().udid
     else if (devs(AVD).length || serialOf()) throw new Error(`${AVD} is already running: the drill boots its own`)
-    for (const id of ['q-lead', 'q-dev', 'q-bg']) { startFake(id, ['--level', 'full']); if (id !== 'q-lead') naked(id) }
+    else own.emulator = true
+    for (const id of ['q-lead', 'q-dev', 'q-bg', 'q-sh']) { startFake(id, ['--level', 'full']); if (id !== 'q-lead') naked(id) }
     checks.device_boots = /^Done: .*booted/.test((await simStep('q-dev', ['boot', p, '--device', dev])).text)
     cli(['models', '--session', 'q-lead', '--fresh'], {}, 180000)
     cli(['send', 'q-lead', `${cid()} brigadier:start+--agent+fake+--model+fake+--title+W+'w+tool_sleep:777' tool_sleep:778`])
     cli(['send', 'q-dev', `${cid()} brigadier:sim+screenshot+--device+${dev} tool_sleep:779`])
     cli(['send', 'q-bg', `${cid()} bg:781`])
+    // A `!` command, its session idle: its report after the quit mustn't start a turn or a host.
+    cli(['queue', 'q-sh', 'add', 'sleep 782', '--qid', 'qsh1', '--shell'])
     checks.all_running = (await waitFor(() => running().every(Boolean) && devs(dev).length > 0, 90000, 1000)).ok
     // The window closed to the menu bar runs nothing: all of it goes on.
     await sleep(10000)
@@ -3988,6 +3991,11 @@ async function quitAll() {
     cli(['quit'], {}, 300000)
     checks.quit_leaves_nothing = (await waitFor(() => !left(dev).length, 60000, 1000)).ok
     log({ after_quit: show(dev) })
+    // The command's report waits for Resume, as after a Stop [D58].
+    const q = JSON.parse(fs.readFileSync(`${DATA}/sessions/q-sh/queue.json`, 'utf8'))
+    checks.command_report_waits = q.paused && q.items.some((i) => i.id === 'qsh1')
+    await sleep(10000)
+    checks.nothing_starts_again = !left(dev).length
     const st = status(['q-lead', 'q-dev'])
     checks.stopped_as_the_users_stop = st['q-lead']?.state === 'stopped' && st['q-dev']?.state === 'stopped'
     log({ states: Object.fromEntries(Object.entries(st).map(([k, v]) => [k, v.state])) })
@@ -3996,7 +4004,7 @@ async function quitAll() {
     checks.ran_to_the_end = false
   } finally {
     if (own.udid) { spawnSync('xcrun', ['simctl', 'shutdown', own.udid]); spawnSync('xcrun', ['simctl', 'delete', own.udid]) }
-    const s = p === 'android' && serialOf()
+    const s = own.emulator && serialOf()
     if (s) spawnSync(ADB, ['-s', s, 'emu', 'kill'], { timeout: 15000 })
     stopDaemon()
   }
