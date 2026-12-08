@@ -103,7 +103,10 @@ pub fn stop(dir: &Path, input: &Value) -> Option<Value> {
             results.push(t.text.clone());
         }
     }
-    relayed |= turn.is_some_and(|t| t.took);
+    // A result a wait took, or one sent with a message, isn't an input here: with it, no record
+    // that would leave it out, only the question.
+    let took = turn.is_some_and(|t| t.took);
+    relayed |= took;
     // Once per turn: a reply written after the check goes as it is.
     if input["stop_hook_active"] == true {
         return None;
@@ -123,9 +126,16 @@ pub fn stop(dir: &Path, input: &Value) -> Option<Value> {
     }
     // What Brigadier holds for this turn: each relayed result's own header lines, the lead's last
     // check, and its brief's how-checked part.
+    let header = |r: &String| -> Vec<String> {
+        // Its header, before the worker's own words: a line of theirs is no record.
+        (r.lines().take_while(|l| !l.starts_with("Its last message")))
+            .filter(|l| HELD.iter().any(|h| l.starts_with(h)))
+            .map(String::from)
+            .collect()
+    };
     let mut record: String = (results.iter())
-        .flat_map(|r| r.lines().filter(|l| HELD.iter().any(|h| l.starts_with(h))))
-        .map(|l| format!("- {}\n", cut(l, 600)))
+        .flat_map(header)
+        .map(|l| format!("- {}\n", cut(&l, 600)))
         .collect();
     let began = turn.map_or(0, |t| t.ts);
     if let Some(r) = fold
@@ -138,7 +148,7 @@ pub fn stop(dir: &Path, input: &Value) -> Option<Value> {
     if let Ok(b) = fs::read_to_string(dir.join(BRIEF)) {
         record += &format!("- Your brief: {}\n", cut(b.trim(), 1000));
     }
-    let why = match record.is_empty() {
+    let why = match record.is_empty() || took {
         true => format!(
             "[Brigadier, before this reaches the user] Your reply says: {said}. Which Checks line, review line or run of your own shows each? Where none does, say who claims it or that it's unchecked; a review that found something or came back incomplete says so. Reply again in full; this one goes to the user."
         ),
@@ -150,19 +160,20 @@ pub fn stop(dir: &Path, input: &Value) -> Option<Value> {
 }
 
 /// A result's header lines that are Brigadier's record, not the worker's words.
-const HELD: [&str; 5] = [
+const HELD: [&str; 6] = [
     "Worker ",
     "Checks:",
     "Not checked:",
     "Reviewed by",
     "Review didn't",
+    "Review incomplete",
 ];
 
 /// A worker's result, sent back once when it claims a pass or a fix that no passing check of this
 /// turn shows (none ran, the last failed, or files changed after it), or has no `Not checked:`
 /// line. A reviewer's isn't: its verdict is the review [D72].
 fn worker(dir: &Path, input: &Value, link: &Value) -> Option<Value> {
-    if !link["review"].is_null()
+    if link["review"]["of"].is_string()
         || input["stop_hook_active"] == true
         || crate::summary::running(dir)
     {

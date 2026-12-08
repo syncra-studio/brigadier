@@ -24,7 +24,7 @@ static MAKING: Mutex<Option<HashSet<String>>> = Mutex::new(None);
 /// `brigadier start --job J "<brief>" …`, a lead's only (a worker's is refused): reserves the worker
 /// under its family's lock and answers at once [D3000]; it's made and launched off this call.
 pub fn start(data: &Path, me: &str, brief: &str, flags: &dyn Fn(&str) -> Option<String>) -> Value {
-    let lead = || super::brief::hint(data, me, flags, ours(data, me, brief, flags));
+    let lead = || super::brief::lead(data, me, brief, flags, |b| ours(data, me, b, flags));
     super::link(data, me).map_or_else(lead, |_| refuse(LEAD_ONLY))
 }
 
@@ -449,7 +449,7 @@ fn make(data: &Path, pid: &str, r: &Record) -> io::Result<()> {
         _ => land_line(merge, !r.review.is_null(), folder),
     };
     let line = fixed_line(&core::share::title(&parent), pid, &r.root, &land);
-    let text = super::brief::first(&parent.dir, r, &line);
+    let text = format!("{}\n\n{line}", r.brief.trim_end());
     if record(data, pid, &r.wid).is_some_and(|now| now.state == "stopped") {
         return Err(io::Error::other("It was stopped before it started."));
     }

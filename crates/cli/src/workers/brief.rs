@@ -56,32 +56,30 @@ pub(crate) fn run(data: &Path, me: &str, args: &[String]) -> Value {
     }
 }
 
-/// A worker's first message: its task, its lead's brief for the whole (not a reviewer's or a
-/// mockup's, which get their own), then the fixed line.
-pub(super) fn first(parent: &Path, r: &super::Record, line: &str) -> String {
-    let task = r.brief.trim_end();
-    let lead = (fs::read_to_string(parent.join(BRIEF)).ok())
-        .filter(|b| !b.trim().is_empty() && r.review.is_null() && r.asked["mockup"].is_null());
-    match lead {
-        Some(b) => format!(
-            "{task}\n\nYour lead's brief for the whole task, yours a part of it:\n{}\n\n{line}",
-            b.trim()
-        ),
-        None => format!("{task}\n\n{line}"),
-    }
-}
-
-/// A lead's start with no brief yet goes, with one line asking for it: never a gate [D72, NH D42].
-pub(super) fn hint(
+/// A lead's start: the worker's task with the lead's brief for the whole after it, as the start
+/// reserves it, so a later brief never reaches it (a review's gets none). With no brief yet it goes,
+/// with one line asking for it: never a gate [D72, NH D42].
+pub(super) fn lead(
     data: &Path,
     me: &str,
+    task: &str,
     flags: &dyn Fn(&str) -> Option<String>,
-    mut reply: Value,
+    start: impl FnOnce(&str) -> Value,
 ) -> Value {
-    let none = core::load(data, me).is_ok_and(|s| !s.dir.join(BRIEF).exists());
-    if let Some(t) = reply["text"]
-        .as_str()
-        .filter(|_| none && reply["ok"] == true && flags("--reviewing").is_none())
+    let review = flags("--reviewing").is_some();
+    let kept = (core::load(data, me).ok())
+        .and_then(|s| fs::read_to_string(s.dir.join(BRIEF)).ok())
+        .filter(|b| !b.trim().is_empty());
+    let mut reply = match kept.as_deref().filter(|_| !review) {
+        Some(b) => start(&format!(
+            "{}\n\nYour lead's brief for the whole task, yours a part of it:\n{}",
+            task.trim_end(),
+            b.trim()
+        )),
+        None => start(task),
+    };
+    if let Some(t) =
+        (reply["text"].as_str()).filter(|_| kept.is_none() && !review && reply["ok"] == true)
     {
         reply["text"] = format!("{t} No brief yet: before your next start, run `brigadier brief \"<goal; rules; riskiest part; how each ask is checked>\"`.").into();
     }
