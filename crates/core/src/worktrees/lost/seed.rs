@@ -42,14 +42,16 @@ pub(super) fn made_by_tool(dir: &Path) -> bool {
 /// those of `CHECKED` from any commit; a `node_modules` where the lockfiles beside it and at the top
 /// are the same; the rest (`.next`…) only where both are one snapshot (`exact`). Only as a clone the
 /// disk shares (APFS, a reflink), never a copy that takes the space again. One that fails is built.
-/// Each is cloned in `stage` and moved into place whole, so a build never reads half of one [D56].
-/// `first` runs once, right before its first clone. How many folders it shared.
+/// Each is cloned in `stage` and moved into place whole, so a build never reads half of one [D56];
+/// `beside`, for a copy beside its agent, runs that move and splits big folders. `first` runs
+/// once, right before its first clone. How many folders it shared.
 pub fn seed(
     repo: &Path,
     base: &str,
     to: &Path,
     picks: &[String],
     stage: &Path,
+    beside: Option<&Place<'_>>,
     first: &mut dyn FnMut(),
 ) -> usize {
     if cfg!(windows) {
@@ -65,7 +67,7 @@ pub fn seed(
     };
     (from.iter().filter(|s| s.as_path() != to))
         .map(|src| {
-            clone_built(repo, src, to, picks, stage, &mut once).unwrap_or_else(|e| {
+            clone_built(repo, src, to, picks, stage, beside, &mut once).unwrap_or_else(|e| {
                 eprintln!("seed: {} not shared: {e}", src.display());
                 0
             })
@@ -94,6 +96,7 @@ fn clone_built(
     to: &Path,
     picks: &[String],
     stage: &Path,
+    beside: Option<&Place<'_>>,
     first: &mut dyn FnMut(),
 ) -> io::Result<usize> {
     // Built from what both hold, sources and config (`.env.local`) alike, or not taken.
@@ -129,9 +132,6 @@ fn clone_built(
             continue;
         }
         first();
-        if let Some(up) = at.parent() {
-            fs::create_dir_all(up)?;
-        }
         // Never made again in a session folder a delete took meanwhile.
         if let Err(e) = fs::create_dir(stage)
             && e.kind() != io::ErrorKind::AlreadyExists
@@ -140,11 +140,19 @@ fn clone_built(
         }
         let tmp = stage.join(cloned.to_string());
         let done = match name {
-            "target" => clone_target(&dir, &tmp, 0),
-            _ => clone(&dir, &tmp),
+            "target" => clone_target(&dir, &tmp, 0, beside.is_some()),
+            _ => clone_split(&dir, &tmp, beside.is_some()),
         };
         // One the agent made itself meanwhile stays its own.
-        match done.and_then(|()| fs::rename(&tmp, &at)) {
+        let into = &mut || {
+            fs::create_dir_all(at.parent().unwrap_or(to))?;
+            fs::rename(&tmp, &at)
+        };
+        let moved = done.and_then(|()| match beside {
+            Some(place) => place(into),
+            None => into(),
+        });
+        match moved {
             Ok(()) => cloned += 1,
             // A part clone would pass for a whole one.
             Err(_) => fs::remove_dir_all(&tmp).or_else(|e| match e.kind() {
@@ -158,7 +166,7 @@ fn clone_built(
 
 /// `target` without its `incremental` caches, a profile's or a cross target's profile's: rebuilt
 /// anyway, as the project's own crates are, and most of its files, so most of the clone's time.
-fn clone_target(from: &Path, to: &Path, depth: u8) -> io::Result<()> {
+fn clone_target(from: &Path, to: &Path, depth: u8, split: bool) -> io::Result<()> {
     fs::create_dir(to)?;
     let profile = |d: &Path| d.join("incremental").is_dir();
     for entry in fs::read_dir(from)? {
@@ -172,9 +180,48 @@ fn clone_target(from: &Path, to: &Path, depth: u8) -> io::Result<()> {
             && (profile(&src)
                 || (depth == 0 && fs::read_dir(&src)?.flatten().any(|e| profile(&e.path()))));
         match holds {
-            true => clone_target(&src, &dst, depth + 1)?,
-            false => clone(&src, &dst)?,
+            true => clone_target(&src, &dst, depth + 1, split)?,
+            false => clone_split(&src, &dst, split)?,
         }
+    }
+    Ok(())
+}
+
+/// One move of a whole clone into the worktree, for a copy beside its agent: under its lock, while
+/// it's still there [D56].
+pub type Place<'a> = dyn Fn(&mut dyn FnMut() -> io::Result<()>) -> io::Result<()> + 'a;
+
+/// Folders holding more entries are cloned an entry at a time when `split`.
+const SPLIT: usize = 2000;
+
+/// `from` cloned to `to`; with `split`, a folder holding over `SPLIT` entries all told one entry at
+/// a time: on APFS one clone holds every rename on the disk till it ends, its agent's too [D56].
+fn clone_split(from: &Path, to: &Path, split: bool) -> io::Result<()> {
+    // Counts down `left` by the entries under `dir`, stopping at none left.
+    fn count(dir: &Path, left: &mut usize) -> io::Result<()> {
+        for entry in fs::read_dir(dir)? {
+            let entry = entry?;
+            if *left == 0 {
+                break;
+            }
+            *left -= 1;
+            if entry.file_type()?.is_dir() {
+                count(&entry.path(), left)?;
+            }
+        }
+        Ok(())
+    }
+    let mut left = SPLIT + 1;
+    if split && cfg!(target_os = "macos") && from.symlink_metadata()?.is_dir() {
+        count(from, &mut left)?;
+    }
+    if left > 0 {
+        return clone(from, to);
+    }
+    fs::create_dir(to)?;
+    for entry in fs::read_dir(from)? {
+        let entry = entry?;
+        clone_split(&entry.path(), &to.join(entry.file_name()), split)?;
     }
     Ok(())
 }

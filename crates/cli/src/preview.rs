@@ -167,6 +167,9 @@ pub(crate) fn hold_on(dir: &Path, args: &[String], login: Option<&str>) -> io::R
     } else {
         ("/bin/sh", "-c")
     };
+    // It runs on the worktree's build output: once that's copied in [D56].
+    let wait = |at: &Path| core::worktree_setup::copied(at, Duration::from_secs(1800));
+    let _ = std::env::current_dir().is_ok_and(|here| wait(&here)) || wait(dir);
     let mut cmd = Command::new(shell);
     // Its own data folder: an app it runs never shares the session's, nor another preview's. The
     // session's mark even when the daemon starts it, so archive and delete find it [mockup-rebuild D8].

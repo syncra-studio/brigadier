@@ -23,13 +23,14 @@ pub fn copying(dir: &Path) -> bool {
     lock.exists() && matches!(brigadier_frames::take_lock(&lock), Ok(None))
 }
 
-/// Waits while session `dir`'s build output copies in, up to `most`, saying so once on stderr.
+/// Waits while the build output of the session whose folder or worktree holds `at` copies in, up
+/// to `most`, saying so once on stderr: another session working in that worktree waits too.
 /// Whether it waited.
-pub fn copied(dir: &Path, most: std::time::Duration) -> bool {
-    let at = std::time::Instant::now();
-    if !copying(dir) {
+pub fn copied(at: &Path, most: std::time::Duration) -> bool {
+    let Some(dir) = at.ancestors().find(|d| copying(d)) else {
         return false;
-    }
+    };
+    let at = std::time::Instant::now();
     eprintln!("{COPYING}");
     while copying(dir) && at.elapsed() < most {
         std::thread::sleep(std::time::Duration::from_millis(500));

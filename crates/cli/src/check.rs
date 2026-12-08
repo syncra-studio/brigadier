@@ -98,9 +98,7 @@ pub fn run(args: &[String], ask: &mut dyn FnMut(Vec<String>) -> io::Result<Value
         return json!({"ok": exit == 0, "text": text, "exit": exit});
     }
     // It runs on the worktree's build output: once that's copied in [D56].
-    if let Some(dir) = env::var_os(brigadier_core::agent::SESSION) {
-        brigadier_core::worktree_setup::copied(Path::new(&dir), std::time::Duration::from_secs(1800));
-    }
+    brigadier_core::worktree_setup::copied(Path::new(&here), Duration::from_secs(1800));
     let (exit, output) = match shell(&cmd) {
         Ok(ran) => ran,
         Err(e) => return json!({"ok": false, "error": format!("`{cmd}` didn't start: {e}")}),
