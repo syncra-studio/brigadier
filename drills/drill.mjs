@@ -3826,6 +3826,8 @@ async function l2Drill() {
   const work = (n, directives, then = '') => `${n} brigadier:start+--agent+fake+--model+fake+--title+${n}+'${n}w+${directives.replaceAll(' ', '+')}'${then && ` ${then}`}`
   process.env.BRIGADIER_FAKE_ACCOUNTS = '1'
   process.env.BRIGADIER_REBIRTH_AT = '34000'
+  // The limit fault carries on 2 s past its reset, not the product's 60 s, inside the case's 20 s wait.
+  process.env.BRIGADIER_LIMIT_WAITS_MS = '2000'
   freshData('l2')
   startDaemon()
   const daemonLog = l2Watch()
