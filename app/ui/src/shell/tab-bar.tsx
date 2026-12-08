@@ -266,9 +266,14 @@ export function TabBar({ owner, row, offline, title }: { owner: string; row?: Se
   const [carried, setCarried] = useState<string | null>(null);
   // Where in the dragged tab the pointer took it.
   const grab = useRef(0);
-  const items: Item[] = presence.tabs.flatMap((tab, at) => {
+  // One chip a group, before its first tab: a closing tab kept where it was can split a group, and a second chip by the
+  // same key leaves React a node it never removes, in every session after.
+  const chipped = new Set<string>();
+  const items: Item[] = presence.tabs.flatMap((tab) => {
     const key = groupOf(tab);
-    return key && now.groups[key] && groupOf(presence.tabs[at - 1]) !== key ? [key, tab] : [tab];
+    if (!key || !now.groups[key] || chipped.has(key)) return [tab];
+    chipped.add(key);
+    return [key, tab];
   });
   const tabsIn = (list: Item[]) => list.filter((each): each is Tab => typeof each !== "string" && live(each));
   const rectOf = (id: string) => list.current?.querySelector<HTMLElement>(`[data-tab-id="${CSS.escape(id)}"]`);
