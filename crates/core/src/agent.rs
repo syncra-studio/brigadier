@@ -196,7 +196,7 @@ fn help(w: &[String]) -> bool {
 
 /// A filter of what came before that reads no file and runs nothing: `head`/`tail` by count,
 /// `grep` with one pattern and plain flags [C130].
-fn filter(w: &[String]) -> bool {
+pub(crate) fn filter(w: &[String]) -> bool {
     let digits = |s: &str| !s.is_empty() && s.len() <= 9 && s.chars().all(|c| c.is_ascii_digit());
     let mut args = w[1..].iter().map(String::as_str);
     match w[0].as_str() {
@@ -242,7 +242,7 @@ fn filter(w: &[String]) -> bool {
 
 /// A line's parts at its pipes outside quotes; a pipe it misreads leaves a part that isn't plain
 /// words, so the line is refused rather than let through.
-fn piped(line: &str) -> Vec<&str> {
+pub(crate) fn piped(line: &str) -> Vec<&str> {
     let (mut parts, mut from, mut quote, mut escaped) = (vec![], 0, None, false);
     for (at, ch) in line.char_indices() {
         if std::mem::take(&mut escaped) {
