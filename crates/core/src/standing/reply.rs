@@ -34,8 +34,8 @@ const CLAIMS: [&str; 20] = [
 /// The hook's answer for `input` (Claude's and Codex's `Stop` input) in the lead's folder `dir`:
 /// block once with the question, or nothing.
 pub fn stop(dir: &Path, input: &Value) -> Option<Value> {
-    // The lead's log past where the last turn's end read it: a worker's result it took in there
-    // means this turn relayed one, however the delivery was batched.
+    // The lead's log past where the last turn's end read it: a worker's result that came in there,
+    // a steer into this turn too, means this turn relayed one.
     let (log, seen) = (dir.join("log"), dir.join("reply-check.json"));
     let last: Value = (fs::read(&seen).ok())
         .and_then(|b| serde_json::from_slice(&b).ok())
@@ -68,6 +68,12 @@ pub fn stop(dir: &Path, input: &Value) -> Option<Value> {
     if crate::summary::running(dir) {
         return None;
     }
+    // Results a wait took, ones that went with a message, and a result its CLI carried into this
+    // turn: the fold's own test for a turn that dealt with one [D48].
+    let turn = crate::fold(dir, true).ok().and_then(|f| f.fold.turn);
+    relayed |= turn.is_some_and(|t| {
+        t.took || t.origin.starts_with("result:") && !t.origin.starts_with("result:asks:")
+    });
     // Once per turn: a reply written after the check goes as it is.
     if input["stop_hook_active"] == true {
         return None;
