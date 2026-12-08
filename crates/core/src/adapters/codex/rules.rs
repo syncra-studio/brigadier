@@ -88,12 +88,13 @@ fn link() -> Option<PathBuf> {
     Some(std::env::home_dir()?.join(LINK))
 }
 
-/// The path Codex agents run Brigadier by, and its rule allows: the link when it is to this build
-/// and a rule can match it (a home with a space can't), else this build's own.
+/// The path Codex agents run Brigadier by, and its rule allows: the link while it leads to a build
+/// and a rule can match it (a home with a space can't), else this build's own. Any build: after an
+/// update, a busy host's old build still sends its agents' calls to the new one (standing.md).
 pub fn exe() -> io::Result<PathBuf> {
     let me = brigadier_frames::canonical(brigadier_frames::beside("brigadier"))?;
-    let ours = |l: &PathBuf| fs::read_link(l).is_ok_and(|to| to == me);
-    Ok(link().filter(|l| ours(l) && plain(l)).unwrap_or(me))
+    let linked = |l: &PathBuf| fs::symlink_metadata(l).is_ok_and(|m| m.is_symlink()) && l.exists();
+    Ok(link().filter(|l| linked(l) && plain(l)).unwrap_or(me))
 }
 
 /// A path Codex's rule can match as the command's name: plain characters only (LINK).
