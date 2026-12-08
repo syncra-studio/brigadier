@@ -41,13 +41,10 @@ pub(super) fn waits(data: &Path, wid: &str, id: &str) -> bool {
     let f = core::fold(&core::session_dir(data, wid), true)
         .ok()
         .map(|f| f.fold);
-    waiting(data, wid, Some(id), false).is_some()
+    // An ask on its parent, or on the user, which its parent was told (`told_user`); a kept card's too.
+    waiting(data, wid, Some(id), true).is_some()
         || (f.as_ref().and_then(|f| f.hold.as_ref()))
             .is_some_and(|h| h["id"] == id || h["told"] == id)
-        // Or the user's to answer, which its parent was told (`told_user`).
-        || (f.as_ref().and_then(|f| f.turn.as_ref()))
-            .and_then(|t| t.asks.get(id))
-            .is_some_and(|r| r["to"].is_null())
 }
 
 /// The daemon's pass for a session whose turn waits on Brigadier's side: a worker's ask written
@@ -107,14 +104,17 @@ fn user_waits(data: &Path, wid: &str, waits: bool) {
 /// (`told_held` says that).
 fn told_user(data: &Path, l: &super::Link, wid: &str) -> io::Result<()> {
     let f = core::fold(&core::session_dir(data, wid), true)?.fold;
-    let Some(t) = f.turn.as_ref().filter(|t| !t.direct && f.hold.is_none()) else {
+    if f.hold.is_some() || f.turn.as_ref().is_some_and(|t| t.direct) {
+        return Ok(());
+    }
+    // A card its ended turn left up too, so a relayed answer finds its record [D69].
+    let mut asks = f.turn.iter().flat_map(|t| &t.asks).chain(&f.kept);
+    let Some(id) = asks.find_map(|(k, r)| r["to"].is_null().then_some(k)) else {
         return Ok(());
     };
-    let Some(id) = (t.asks.iter()).find_map(|(k, r)| r["to"].is_null().then_some(k)) else {
-        return Ok(());
-    };
+    let turn = f.turn.as_ref().map_or("", |t| t.id.as_str());
     match for_user(data, &l.parent, wid) {
-        Some(text) => write(data, l, wid, (id, id), text, &t.id),
+        Some(text) => write(data, l, wid, (id, id), text, turn),
         None => Ok(()),
     }
 }
