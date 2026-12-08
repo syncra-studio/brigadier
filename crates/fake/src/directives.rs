@@ -51,12 +51,11 @@ fn vetoed() -> Option<String> {
 }
 
 impl Agent {
-    /// A summary turn's words with the directives a `summary` mark in its home holds (`slow:N`, a
-    /// tool's, `exit:1`): Brigadier's own prompt has none of its own [repo-merge D92].
+    /// A summary turn's directives: only those a `summary` mark in its home holds (`slow:N`, a
+    /// tool's, `exit:1`). Brigadier's own prompt is prose, so its words ("answer") never act [repo-merge D92].
     pub(super) fn summary_mark(&self, text: &str) -> Option<String> {
         let summary = text.starts_with("Brigadier renews this conversation next.");
-        let mark = fs::read_to_string(self.home.join("summary")).ok()?;
-        summary.then(|| format!("{text} {mark}"))
+        summary.then(|| fs::read_to_string(self.home.join("summary")).unwrap_or_default())
     }
 
     /// A summary turn's reply: the `summary.md` in its home, as the drills plant it, true lines
