@@ -63,13 +63,18 @@ pub(super) fn section(spec: &Spec, f: &Fold, p: &Past) -> String {
             }
             let by = r["by"].as_str().unwrap_or("");
             let read = if by.is_empty() { String::new() } else { format!("; findings and answers: `brigadier read {by}`") };
+            // Without the reason it was reviewed: a quick look's guess at the change read as its fix.
             let line = r["line"].as_str().unwrap_or("").trim();
+            let line = match r["why"].as_str() {
+                Some(w) => line.replacen(&format!(" because {w}"), "", 1),
+                None => line.to_string(),
+            };
             let how = match r["state"].as_str().unwrap_or("") {
                 "running" => format!("being reviewed by {by}, no verdict yet"),
                 "sending" => "findings, being sent to the worker".into(),
                 "sent" => "findings sent; the worker is fixing them".into(),
                 "glancing" => "deciding whether it needs a review".into(),
-                "done" if !line.is_empty() => one(line, 300),
+                "done" if !line.is_empty() => one(&line, 300),
                 "done" => format!("reviewed: {}", r["verdict"].as_str().unwrap_or("no verdict")),
                 s => format!("not reviewed ({s})"),
             };
