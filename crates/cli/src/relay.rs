@@ -423,7 +423,7 @@ pub(crate) fn read(
     };
     let shown = &all[from..to];
     let mut text: String = (shown.iter())
-        .map(|e| crate::agent::read::shown(id, e))
+        .map(|e| crate::agent::read::shown(data, id, e))
         .collect();
     if from > 0 && at.is_none() {
         let flag = if user { " --user" } else { "" };
@@ -435,7 +435,7 @@ pub(crate) fn read(
         text = format!("[{from} earlier{more}{older}]\n\n{text}");
     }
     let list: Vec<Value> = (shown.iter())
-        .map(|e| json!({"ref": format!("{id}#{}", e.at), "from": sender(e), "ts": e.ts, "asked": e.asked, "text": e.text, "files": e.files}))
+        .map(|e| json!({"ref": format!("{id}#{}", e.at), "from": sender(e), "ts": e.ts, "asked": e.asked, "text": e.text, "files": crate::agent::read::files(data, id, e)}))
         .collect();
     opened(data, id, row, text, list, from)
 }

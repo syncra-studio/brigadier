@@ -91,7 +91,9 @@ pub fn entry(item: &Value, at: String) -> Option<Entry> {
         }
         _ => return None,
     };
-    if text.trim().is_empty() && files.is_empty() {
+    // A message that is only a paste or a file still is one [F16 #22].
+    let sent = crate::message::notes::files(&item["parts"]);
+    if text.trim().is_empty() && files.is_empty() && sent.is_empty() {
         return None;
     }
     Some(Entry {
@@ -101,7 +103,7 @@ pub fn entry(item: &Value, at: String) -> Option<Entry> {
         text,
         files,
         ts: item["ts"].as_u64().unwrap_or(0),
-        sent: crate::message::notes::files(&item["parts"]),
+        sent,
         out: String::new(),
         answer: item["control"].is_object(),
         asked: String::new(),

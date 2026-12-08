@@ -10,10 +10,19 @@ use std::io::Write;
 use std::path::Path;
 
 /// One entry as every read shows it, under its reference.
-pub(crate) fn shown(id: &str, e: &Entry) -> String {
-    let files = match e.files.is_empty() {
+/// An entry's files: a step's changed ones, a message's own by their path, a paste's too, as the
+/// hand-off names them.
+pub(crate) fn files(data: &Path, id: &str, e: &Entry) -> Vec<String> {
+    let folder = core::message::sent(&core::session_dir(data, id));
+    let sent = (e.sent.iter()).map(|f| folder.join(f).display().to_string());
+    e.files.iter().cloned().chain(sent).collect()
+}
+
+pub(crate) fn shown(data: &Path, id: &str, e: &Entry) -> String {
+    let files = files(data, id, e);
+    let files = match files.is_empty() {
         true => String::new(),
-        false => format!("\n(files: {})", e.files.join(", ")),
+        false => format!("\n(files: {})", files.join(", ")),
     };
     let at = match e.ts {
         0 => String::new(),
@@ -131,13 +140,13 @@ fn range(data: &Path, id: &str, row: &Value, at: &str, to: &str, user: bool) -> 
     let picked: Vec<&Entry> = (all.iter().filter(within))
         .filter(|e| !user || e.from == "user")
         .collect();
-    let msg = |e: &Entry, words: &str| json!({"ref": format!("{id}#{}", e.at), "from": sender(e), "ts": e.ts, "asked": e.asked, "text": words, "files": e.files});
+    let msg = |e: &Entry, words: &str| json!({"ref": format!("{id}#{}", e.at), "from": sender(e), "ts": e.ts, "asked": e.asked, "text": words, "files": files(data, id, e)});
     // The JSON's bytes so far: `--json` gives it in place of the text, so it pages the same.
     let mut sent = 0;
     // Whole references only: entries sharing one frame page together, or `next` would point back.
     for group in picked.chunk_by(|x, y| x.at == y.at) {
         let at = &group[0].at;
-        let mut one: String = group.iter().map(|e| shown(id, e)).collect();
+        let mut one: String = group.iter().map(|e| shown(data, id, e)).collect();
         let whole: Vec<Value> = group.iter().map(|e| msg(e, &e.text)).collect();
         let bytes: usize = whole.iter().map(|m| m.to_string().len() + 1).sum();
         if !text.is_empty() && (text.len() + one.len() > page || sent + bytes > page) {
