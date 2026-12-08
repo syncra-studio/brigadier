@@ -34,14 +34,40 @@ const CLAIMS: [&str; 20] = [
 /// The hook's answer for `input` (Claude's and Codex's `Stop` input) in the lead's folder `dir`:
 /// block once with the question, or nothing.
 pub fn stop(dir: &Path, input: &Value) -> Option<Value> {
-    // Results delivered so far, against the count at the last turn's end: more means this turn relayed one.
-    let seen = dir.join("reply-check.json");
-    let now = fs::read_dir(dir.join("results")).map_or(0, |d| d.count());
-    let before = (fs::read(&seen).ok())
-        .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
-        .and_then(|v| v["results"].as_u64())
-        .unwrap_or(0) as usize;
-    let _ = fs::write(&seen, json!({ "results": now }).to_string());
+    // The lead's log past where the last turn's end read it: a worker's result it took in there
+    // means this turn relayed one, however the delivery was batched.
+    let (log, seen) = (dir.join("log"), dir.join("reply-check.json"));
+    let last: Value = (fs::read(&seen).ok())
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .unwrap_or_default();
+    let len = fs::metadata(&log).map_or(0, |m| m.len());
+    let (pos, seq) = match last["pos"].as_u64() {
+        Some(p) if p <= len => (p, last["seq"].as_u64().unwrap_or(0)),
+        _ => (0, 0),
+    };
+    let mut relayed = false;
+    if let Ok(mut reader) = brigadier_frames::log::Reader::open(&log, pos, seq) {
+        let (mut norm, mut items) = (crate::norm::Norm::default(), vec![]);
+        while let Ok(Some(frame)) = reader.frame() {
+            norm.push(&frame, &mut items);
+            // A worker's end, as `fold::turns::result_of` reads it: not its question or a wake.
+            relayed |= items.drain(..).any(|i| {
+                let said = i["origin"].as_str().and_then(|o| o.strip_prefix("result:"));
+                i["kind"] == "input"
+                    && said.is_some_and(|s| {
+                        !s.starts_with("asks:") && !s.ends_with(":open") && !s.ends_with(":wakes")
+                    })
+            });
+        }
+        let _ = fs::write(
+            &seen,
+            json!({ "pos": reader.pos, "seq": reader.seq }).to_string(),
+        );
+    }
+    // A summary turn's `## Done` is for the next conversation, not the user [D92].
+    if crate::summary::running(dir) {
+        return None;
+    }
     // Once per turn: a reply written after the check goes as it is.
     if input["stop_hook_active"] == true {
         return None;
@@ -52,7 +78,7 @@ pub fn stop(dir: &Path, input: &Value) -> Option<Value> {
         || ["pull request", "PR body", "PR description"]
             .iter()
             .any(|w| reply.contains(w));
-    if now <= before && !report {
+    if !relayed && !report {
         return None;
     }
     let sentences = reply.lines().flat_map(|l| l.split_inclusive(". "));
