@@ -33,7 +33,7 @@ import { type Status, useNames, useStanding } from "../macs/Macs";
 import { setView, view } from "./view";
 import { Fold, ProjectRow, SessionRow, st } from "./rows";
 
-type Line = { kind: "project"; project: ListedProject; open: boolean; dot: boolean } | { kind: "row"; row: Listed; indent: boolean; snippet?: string; badged?: boolean; dim?: boolean } | { kind: "empty"; words: string; indent: boolean; of: string };
+type Line = { kind: "project"; project: ListedProject; open: boolean; dot: boolean } | { kind: "row"; row: Listed; indent: boolean; snippet?: string; badged?: boolean; dim?: boolean; named?: boolean } | { kind: "empty"; words: string; indent: boolean; of: string };
 type Section = { key: string; title: string; open: boolean; data: Line[] };
 
 const byLastSend = (a: Row, b: Row) => b.sent - a.sent || b.id.localeCompare(a.id);
@@ -57,7 +57,9 @@ export function Sessions({ onOpen, onFork, onNew, onChat, paired, onConnect }: {
   // All the connected computers' sessions, or one computer's [phone-polish D24, D25].
   const notesOpen = useSyncExternalStore(notesAsk.subscribe, notesAsk.get);
   const pc = useSyncExternalStore(showing.subscribe, showing.get);
-  const { rows: rust, projects, ready, pcs } = useSessions(pc);
+  const { projects, ready, pcs } = useSessions(pc);
+  // Every computer's rows: what needs you shows whichever computer is in view, each row saying which [D81 D82].
+  const every = useSessions("all");
   // Nothing shown is live and no sign-in to it runs (nor its first rows on their way): how its computer stands, as the
   // drawer says, with Try again.
   const line = useStanding();
@@ -95,8 +97,10 @@ export function Sessions({ onOpen, onFork, onNew, onChat, paired, onConnect }: {
     return () => offs.forEach((off) => off());
   }, [connected]);
   useEffect(() => pcs.forEach((each) => actionsOf(each.pk).caught(all[each.pk]?.rows)), [all, connected]);
-  const pending = new Map(pcs.flatMap((each) => [...actionsOf(each.pk).queues.get()]));
-  const rows = laidOver(rust, pending)!.map((row) => forMac(row.mac).moving.of(row));
+  // By computer, then id: two computers can hold the same session id.
+  const pending = new Map(pcs.map((each) => [each.pk, actionsOf(each.pk).queues.get()]));
+  const everyRow = every.rows.map((row) => forMac(row.mac).moving.of(laidOver([row], pending.get(row.mac) ?? new Map())![0]!));
+  const rows = pc === "all" ? everyRow : everyRow.filter((row) => row.mac === pc);
   const asked = useSyncExternalStore(deleting.subscribe, deleting.get);
   const words = asked && deleteAsk(asked.rows, asked.running);
   // What's folded, by the desktop's keys: "pinned", "projects", "none" and `project:<id>`.
@@ -148,15 +152,16 @@ export function Sessions({ onOpen, onFork, onNew, onChat, paired, onConnect }: {
   };
   const opensOf = (row: Listed): Opens => ({ fork: () => onFork(row), projectSettings: () => setSettings({ at: { page: "project", id: row.project! } }) });
   const [query, setQuery] = useState("");
-  const [hits, setHits] = useState<{ q: string; hits: Hit[] }>({ q: "", hits: [] });
+  const [hits, setHits] = useState<{ q: string; hits: (Hit & { mac: string })[] }>({ q: "", hits: [] });
   const needle = query.trim();
   // Each computer shown is searched.
   const searching = pc === "all" ? pcs.map((each) => each.pk).join() : pc;
   useEffect(() => {
     if (!needle) return;
     const asking = setTimeout(async () => {
-      const replies = await Promise.all(searching.split(",").filter(Boolean).map((pk) => linkOf(pk).ask({ op: "search", q: needle }).catch(() => null)));
-      setHits({ q: needle, hits: replies.flatMap((reply) => (reply?.ok ? reply.hits : [])) });
+      const pks = searching.split(",").filter(Boolean);
+      const replies = await Promise.all(pks.map((pk) => linkOf(pk).ask({ op: "search", q: needle }).catch(() => null)));
+      setHits({ q: needle, hits: replies.flatMap((reply, i) => (reply?.ok ? (reply.hits as Hit[]).map((hit) => ({ ...hit, mac: pks[i]! })) : [])) });
     }, 200);
     return () => clearTimeout(asking);
   }, [needle, searching]);
@@ -172,14 +177,15 @@ export function Sessions({ onOpen, onFork, onNew, onChat, paired, onConnect }: {
   // The View menu's: the order, and the projects (and chats without one) not shown [phone-polish D33].
   const v = useSyncExternalStore(view.subscribe, view.get);
   const hidden = new Set(v.hidden);
-  const projectOf = new Map(projects.map((project) => [`${project.mac}:${project.id}`, project]));
+  const projectOf = new Map(every.projects.map((project) => [`${project.mac}:${project.id}`, project]));
   const inProject = (row: Listed) => Boolean(row.project && projectOf.has(`${row.mac}:${row.project}`));
   const seen = (row: Listed) => (inProject(row) ? !hidden.has(`${row.mac}:${row.project}`) : !v.hideChats);
-  const live = rows.filter(shown).filter(seen).sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned) || (v.sort === "updated" ? byActivity(a, b) : byLastSend(a, b)));
+  const sorted = (list: Listed[]) => list.filter(shown).filter(seen).sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned) || (v.sort === "updated" ? byActivity(a, b) : byLastSend(a, b)));
+  const live = sorted(rows);
   const archived = archivedOf(rows.filter((row) => !row.noteChat && !row.worker && !underWay(row)));
   // What needs you sits on top, out of its project or Recents; by sessions, what works sits dimmed at the foot, as the
   // desktop's [D79]. Each goes back to its place once its mark does.
-  const needs = live.filter(needsYou);
+  const needs = sorted(everyRow).filter(needsYou);
   const working = v.grouping === "sessions" ? live.filter((row) => row.mark === "working") : [];
   const rest = live.filter((row) => !needsYou(row) && !working.includes(row));
   const chatsIn = (project: ListedProject, from = live) => from.filter((row) => row.project === project.id && row.mac === project.mac);
@@ -203,8 +209,8 @@ export function Sessions({ onOpen, onFork, onNew, onChat, paired, onConnect }: {
   // A search reaches archived sessions too, as the desktop's ⌘K does.
   const searched = rows.filter((row) => !row.noteChat && !row.worker).sort(byLastSend);
   const titled = searched.filter((row) => (row.title || "").toLowerCase().includes(needle.toLowerCase()));
-  const snippets = new Map((hits.q === needle ? hits.hits : []).map((hit) => [hit.id, hit.snippet]));
-  const found = [...titled, ...searched.filter((row) => snippets.has(row.id) && !titled.includes(row))];
+  const snippets = new Map((hits.q === needle ? hits.hits : []).map((hit) => [`${hit.mac}:${hit.id}`, hit.snippet]));
+  const found = [...titled, ...searched.filter((row) => snippets.has(`${row.mac}:${row.id}`) && !titled.includes(row))];
 
   useLayoutEffect(() => {
     navigation.setOptions({
@@ -240,11 +246,11 @@ export function Sessions({ onOpen, onFork, onNew, onChat, paired, onConnect }: {
   );
 
   const sections: Section[] = needle
-    ? found.length ? [{ key: "found", title: "Sessions", open: true, data: found.map((row): Line => ({ kind: "row", row, indent: false, snippet: snippets.get(row.id) })) }] : []
+    ? found.length ? [{ key: "found", title: "Sessions", open: true, data: found.map((row): Line => ({ kind: "row", row, indent: false, snippet: snippets.get(`${row.mac}:${row.id}`) })) }] : []
     : !ready && !rows.length
       ? []
       : [
-          ...(needs.length ? [section("needs", `${SIDEBAR_WORDS.needsYou} · ${needs.length}`, needs.map((row): Line => ({ kind: "row", row, indent: false, badged: true })))] : []),
+          ...(needs.length ? [section("needs", `${SIDEBAR_WORDS.needsYou} · ${needs.length}`, needs.map((row): Line => ({ kind: "row", row, indent: false, badged: true, named: row.mac !== pc })))] : []),
           ...(v.grouping === "sessions"
             ? [
                 // By sessions, as the desktop's: Pinned sessions, then Recents, each with its project's badge.
@@ -312,6 +318,7 @@ export function Sessions({ onOpen, onFork, onNew, onChat, paired, onConnect }: {
             project={item.row.project ? projectOf.get(`${item.row.mac}:${item.row.project}`) : undefined}
             // By the computers kept, not those connected: a sign-in doesn't grow every row [D124].
             computer={Object.keys(all).length > 1 ? (names[item.row.mac] ?? all[item.row.mac]?.name) : undefined}
+            named={item.named}
             mac={macOf(item.row)}
             snippet={item.snippet}
             onOpen={onOpen}

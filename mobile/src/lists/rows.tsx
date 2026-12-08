@@ -140,9 +140,9 @@ export function ProjectRow({ project, computer, open, dot, onToggle, onNew, menu
 /**
  * A session on one line, the desktop's SessionRowItem: with `badged` (the dock's) its project's badge first; its title and
  * its mark; under its project, at the name's x. A search's hit has its message under the title. `mac`, the Mac its list
- * came from; none, a stale list's, its actions wait.
+ * came from; none, a stale list's, its actions wait. `named`: its computer after the title, out of its project's place.
  */
-export function SessionRow({ row, badged, project, computer, indent, snippet, mac, onOpen, opens, picking, onSelect }: { row: Listed; badged?: boolean; project?: Project; computer?: string; indent: boolean; snippet?: string; mac?: string; onOpen: (row: Listed) => void; opens: Opens; picking?: { on: boolean; toggle: () => void }; onSelect: () => void }) {
+export function SessionRow({ row, badged, project, computer, named, indent, snippet, mac, onOpen, opens, picking, onSelect }: { row: Listed; badged?: boolean; project?: Project; computer?: string; named?: boolean; indent: boolean; snippet?: string; mac?: string; onOpen: (row: Listed) => void; opens: Opens; picking?: { on: boolean; toggle: () => void }; onSelect: () => void }) {
   // Selecting, a tap picks a live row; an archived one isn't picked.
   const pickable = picking && mac !== undefined && !closed(row);
   // A stale list's row still opens on the thread the phone kept, to write into it meanwhile [D98]; its actions wait [D99].
@@ -153,12 +153,12 @@ export function SessionRow({ row, badged, project, computer, indent, snippet, ma
   const title = row.title || SIDEBAR_WORDS.untitled;
   const words = statusWords(row);
   const line = (
-    <Pressable accessibilityRole={picking ? "checkbox" : "button"} accessibilityState={picking ? { checked: picking.on, disabled: !pickable } : undefined} accessibilityLabel={[title, words].filter(Boolean).join(", ")} accessibilityHint={picking ? undefined : onActions && "Hold for its actions"} accessibilityActions={!picking && onActions ? [{ name: "longpress", label: "Actions" }] : undefined} onAccessibilityAction={picking ? undefined : onActions} onPress={onPress} style={({ pressed }) => [st.row, indent && st.indent, pressed && st.pressed, picking && !pickable && { opacity: 0.4 }]}>
+    <Pressable accessibilityRole={picking ? "checkbox" : "button"} accessibilityState={picking ? { checked: picking.on, disabled: !pickable } : undefined} accessibilityLabel={[title, named && computer, words].filter(Boolean).join(", ")} accessibilityHint={picking ? undefined : onActions && "Hold for its actions"} accessibilityActions={!picking && onActions ? [{ name: "longpress", label: "Actions" }] : undefined} onAccessibilityAction={picking ? undefined : onActions} onPress={onPress} style={({ pressed }) => [st.row, indent && st.indent, pressed && st.pressed, picking && !pickable && { opacity: 0.4 }]}>
       {/* Unpicked, CheckCircle's ring alone: the desktop has no icon for it. */}
       {picking ? picking.on ? <CheckCircle width={22} height={22} color={color.link} /> : <View style={{ width: 18, height: 18, margin: 2, borderRadius: 9, borderWidth: 2, borderColor: color.faintForeground }} /> : null}
       {badged && <ProjectBadge project={project} />}
       <View style={{ flex: 1, minWidth: 0 }}>
-        <Text style={[st.chatTitle, row.archived ? { color: color.markerForeground } : null]} numberOfLines={1}>{title}</Text>
+        <Text style={[st.chatTitle, row.archived ? { color: color.markerForeground } : null]} numberOfLines={1}>{title}{named && computer ? <Text style={st.computer}>{` · ${computer}`}</Text> : null}</Text>
         {/* Only a search's hit has a line under it; what it's doing is its mark and its held card's, as the desktop's [D51]. */}
         {snippet ? <Text style={st.snippet} numberOfLines={1}>{snippet}</Text> : null}
       </View>
