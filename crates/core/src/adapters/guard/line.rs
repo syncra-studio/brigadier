@@ -1,0 +1,96 @@
+//! A shell line read as its steps, for the hooks that let a line of `brigadier` commands through
+//! (archived-bench D68).
+
+use crate::agent::{call, filter, piped, plain_words};
+
+/// Whether a shell line runs only agent commands by the bare name, each perhaps with its output
+/// to `/dev/null` or filters piped after it, and `cd`s, joined by `;`, `&&`, `||` or new lines.
+/// Claude Code's Auto sends any compound past the allow rules to its classifier, which refused a
+/// lead's `brigadier send … 2>&1 | tail -3` (archived-bench D68); plain words only, so nothing else
+/// runs.
+pub fn calls(line: &str) -> bool {
+    let mut any = false;
+    let words = |s: &str| plain_words(s).filter(|w| !w.is_empty());
+    fn quiet(mut s: &str) -> &str {
+        while let Some(r) = [" 2>&1", " >/dev/null", " 2>/dev/null"]
+            .iter()
+            .find_map(|r| s.strip_suffix(r))
+        {
+            s = r.trim_end();
+        }
+        s
+    }
+    for step in steps(line).into_iter().filter(|s| !s.trim().is_empty()) {
+        // Its new lines are inside quotes, a brief's: `steps` cut at every other one.
+        let step = step.replace('\n', " ");
+        let stages: Vec<&str> = (piped(&step).into_iter())
+            .map(|s| quiet(s.trim()))
+            .collect();
+        let Some(first) = words(stages[0]) else {
+            return false;
+        };
+        let filters = stages[1..]
+            .iter()
+            .all(|s| words(s).is_some_and(|w| filter(&w)));
+        let cd = first[0] == "cd" && first.len() == 2;
+        // The bare name, as the allow rules have it, never another program called brigadier.
+        let ours = first[0] == "brigadier" && call(stages[0]);
+        if !(filters && (cd || ours)) {
+            return false;
+        }
+        any |= ours;
+    }
+    any
+}
+
+/// A line's steps at `;`, `&&`, `||` and new lines outside quotes; one it misreads isn't plain
+/// words, so the line is refused rather than let through.
+fn steps(line: &str) -> Vec<&str> {
+    let (mut parts, mut from, mut quote, mut escaped) = (vec![], 0, None, false);
+    let mut chars = line.char_indices().peekable();
+    while let Some((at, ch)) = chars.next() {
+        if std::mem::take(&mut escaped) {
+            continue;
+        }
+        let next = chars.peek().map(|&(_, n)| n);
+        match (quote, ch) {
+            (Some('"'), '\\') => escaped = true,
+            (Some(q), ch) if ch == q => quote = None,
+            (None, '\'' | '"') => quote = Some(ch),
+            (None, ';' | '\n') => {
+                parts.push(&line[from..at]);
+                from = at + 1;
+            }
+            (None, '&' | '|') if next == Some(ch) => {
+                parts.push(&line[from..at]);
+                chars.next();
+                from = at + 2;
+            }
+            _ => {}
+        }
+    }
+    parts.push(&line[from..]);
+    parts
+}
+
+/// The line as one command of plain words, its new lines (inside its quotes) made spaces; None when
+/// it is more than one or has any shell syntax but quotes.
+pub fn one(line: &str) -> Option<String> {
+    let [step] = steps(line)
+        .into_iter()
+        .filter(|s| !s.trim().is_empty())
+        .collect::<Vec<_>>()[..]
+    else {
+        return None;
+    };
+    let step = step.replace('\n', " ");
+    plain_words(&step)
+        .filter(|w| !w.is_empty())
+        .map(|_| step.trim().to_string())
+}
+
+/// Whether the line runs `brigadier`, by any path, anywhere in it: in a step, a pipe, a shell's script.
+pub fn runs_brigadier(line: &str) -> bool {
+    let named = |f: &str, _| (f == "brigadier").then(String::new);
+    super::started(line, &named, 0, false).is_some()
+}

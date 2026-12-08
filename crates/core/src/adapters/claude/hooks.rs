@@ -14,73 +14,12 @@ pub const SKILL: &str = "grep -q 'computer-use\"' || exit 0; echo 'Not here: in 
 /// Why a command that drives the user's apps is refused, with the way that stays behind [D929].
 pub const DRIVE: &str = "Refused: osascript to System Events or an app, and cliclick, drive the user's apps in front of them. Use `brigadier computer` (in the background); `brigadier help computer` says how.";
 
-/// Whether a shell line runs only agent commands by the bare name, each perhaps with its output
-/// to `/dev/null` or filters piped after it, and `cd`s, joined by `;`, `&&`, `||` or new lines.
-/// Claude Code's Auto sends any compound past the allow rules to its classifier, which refused a
-/// lead's `brigadier send … 2>&1 | tail -3` (archived-bench D68); plain words only, so nothing else runs.
-pub fn calls(line: &str) -> bool {
-    let mut any = false;
-    let words = |s: &str| crate::agent::plain_words(s).filter(|w| !w.is_empty());
-    fn quiet(mut s: &str) -> &str {
-        while let Some(r) = [" 2>&1", " >/dev/null", " 2>/dev/null"]
-            .iter()
-            .find_map(|r| s.strip_suffix(r))
-        {
-            s = r.trim_end();
-        }
-        s
-    }
-    for step in steps(line).into_iter().filter(|s| !s.trim().is_empty()) {
-        // Its new lines are inside quotes, a brief's: `steps` cut at every other one.
-        let step = step.replace('\n', " ");
-        let stages: Vec<&str> = (crate::agent::piped(&step).into_iter())
-            .map(|s| quiet(s.trim()))
-            .collect();
-        let Some(first) = words(stages[0]) else {
-            return false;
-        };
-        let filters = stages[1..]
-            .iter()
-            .all(|s| words(s).is_some_and(|w| crate::agent::filter(&w)));
-        let cd = first[0] == "cd" && first.len() == 2;
-        // The bare name, as the allow rules have it, never another program called brigadier.
-        let ours = first[0] == "brigadier" && crate::agent::call(stages[0]);
-        if !(filters && (cd || ours)) {
-            return false;
-        }
-        any |= ours;
-    }
-    any
-}
-
-/// A line's steps at `;`, `&&`, `||` and new lines outside quotes; one it misreads isn't plain
-/// words, so the line is refused rather than let through.
-fn steps(line: &str) -> Vec<&str> {
-    let (mut parts, mut from, mut quote, mut escaped) = (vec![], 0, None, false);
-    let mut chars = line.char_indices().peekable();
-    while let Some((at, ch)) = chars.next() {
-        if std::mem::take(&mut escaped) {
-            continue;
-        }
-        let next = chars.peek().map(|&(_, n)| n);
-        match (quote, ch) {
-            (Some('"'), '\\') => escaped = true,
-            (Some(q), ch) if ch == q => quote = None,
-            (None, '\'' | '"') => quote = Some(ch),
-            (None, ';' | '\n') => {
-                parts.push(&line[from..at]);
-                from = at + 1;
-            }
-            (None, '&' | '|') if next == Some(ch) => {
-                parts.push(&line[from..at]);
-                chars.next();
-                from = at + 2;
-            }
-            _ => {}
-        }
-    }
-    parts.push(&line[from..]);
-    parts
+/// Claude Code's Auto asks its classifier about any compound, past the allow rules; a line of only
+/// agent commands is allowed as one alone is (archived-bench D68).
+pub fn drive(input: &Value) -> Option<Value> {
+    let line = input["tool_input"]["command"].as_str()?;
+    crate::adapters::guard::line::calls(line)
+        .then(|| serde_json::json!({"hookEventName": "PreToolUse", "permissionDecision": "allow"}))
 }
 
 /// Whether a command drives the user's apps in front of them: cliclick, or osascript to System

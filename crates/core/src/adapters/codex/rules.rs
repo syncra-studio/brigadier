@@ -1,6 +1,6 @@
 //! The one owner-approved file in Codex's home [native-harness D29, D72].
 
-use serde_json::Value;
+use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 use std::{fs, io};
 
@@ -61,3 +61,35 @@ pub fn uninstall(data: &Path) -> io::Result<()> {
     }
     Ok(())
 }
+
+/// Codex's exec policy matches the rule's path as written, never a bare name found on PATH, and runs
+/// a line of more than one command in its sandbox, where `brigadier` can't reach Brigadier and a
+/// pipe hides that it failed (archived-bench D68). One plain call by the bare name is rewritten to
+/// the rule's path; a line running it beside anything else gets a hint, and still runs.
+pub fn drive(input: &Value) -> Option<Value> {
+    let line = input["tool_input"]["command"].as_str()?;
+    let one = crate::adapters::guard::line::one(line);
+    // The rule allows the whole executable [D82], so any one plain command of it.
+    let bare = (one.as_deref()).is_some_and(|o| o.starts_with("brigadier "));
+    if bare {
+        let exe = brigadier_frames::canonical(brigadier_frames::beside("brigadier")).ok()?;
+        let exe = exe.to_str()?;
+        // Codex matches a rule only on a bare word as the command's name, never a quoted one
+        // (codex-rs shell-command bash.rs `parse_plain_command_from_node`).
+        let plain = |c: char| c.is_ascii_alphanumeric() || "/._-+".contains(c);
+        if !exe.chars().all(plain) {
+            return None;
+        }
+        let rest = line.trim_start().strip_prefix("brigadier")?;
+        let command = json!({"command": format!("{exe}{rest}")});
+        return Some(
+            json!({"hookEventName": "PreToolUse", "permissionDecision": "allow", "updatedInput": command}),
+        );
+    }
+    // Full runs unsandboxed, so it works there.
+    let sandboxed = input["permission_mode"] != "bypassPermissions";
+    (sandboxed && one.is_none() && crate::adapters::guard::line::runs_brigadier(line))
+        .then(|| json!({"hookEventName": "PreToolUse", "additionalContext": CHAINED}))
+}
+
+const CHAINED: &str = "Brigadier: beside anything else (a pipe, `2>&1`, `cd`, `;`, a `$`), `brigadier` runs in Codex's sandbox, where it can't reach Brigadier, and a pipe hides that it failed. Run each `brigadier` command as its own call, alone.";

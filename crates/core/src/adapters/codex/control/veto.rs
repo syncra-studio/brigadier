@@ -18,7 +18,8 @@ pub(super) fn add(spec: &Spec, open: &mut Value, me: &Path) {
     }
     let me = me.display().to_string().replace('\'', r"'\''");
     let (mut groups, mut state) = (vec![], serde_json::Map::new());
-    for (at, verb) in ["tool", "drive"].into_iter().enumerate() {
+    // `codex`: the shell guard's Codex part, `codex::rules::drive`.
+    for (at, verb) in ["tool", "drive codex"].into_iter().enumerate() {
         let handler = json!({"async": false, "command": format!("'{me}' hook {verb}"), "onFailure": "block", "timeout": 3, "type": "command"});
         // Codex trusts a hook by its definition's hash: keys sorted, compact (codex-rs `hook_hash`).
         let hashed = json!({"event_name": "pre_tool_use", "hooks": [handler], "matcher": "*"});

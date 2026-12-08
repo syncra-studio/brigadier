@@ -17,7 +17,7 @@ mod events;
 mod grants;
 mod models;
 mod record;
-mod rules;
+pub(super) mod rules;
 mod server;
 mod trust;
 use record::{diff, forget_thread, held, helpers, rollouts, thread_files};

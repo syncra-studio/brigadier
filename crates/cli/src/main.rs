@@ -101,12 +101,12 @@ fn main() {
             eprintln!("{why}");
             process::exit(2);
         }
-        // A line of agent commands, chained or piped to a filter, is theirs as one alone is: Claude's
-        // Auto would ask its classifier, past the allow rules (archived-bench D68).
-        if args.get(2).is_some_and(|a| a == "claude")
-            && brigadier_core::adapters::claude::hooks::calls(&command)
-        {
-            let hook = json!({"hookEventName": "PreToolUse", "permissionDecision": "allow"});
+        // A line of agent commands, chained or piped to a filter, runs as one alone does: each
+        // agent's own part (archived-bench D68).
+        let own = args
+            .get(2)
+            .and_then(|a| brigadier_core::adapters::drive(a, &input));
+        if let Some(hook) = own {
             println!("{}", json!({ "hookSpecificOutput": hook }));
         } else if let Some(hint) = brigadier_core::adapters::guard::steer::hint(&command) {
             let hook = json!({"hookEventName": "PreToolUse", "additionalContext": hint});

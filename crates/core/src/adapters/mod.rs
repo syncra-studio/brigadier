@@ -425,6 +425,16 @@ pub fn all() -> [&'static dyn Adapter; 4] {
     ]
 }
 
+/// The shell guard's part for one agent, its `brigadier hook drive <agent>`: what its CLI needs to
+/// run a line of `brigadier` commands as one alone (archived-bench D68).
+pub fn drive(agent: &str, input: &Value) -> Option<Value> {
+    match agent {
+        "claude" => claude::hooks::drive(input),
+        "codex" => codex::rules::drive(input),
+        _ => None,
+    }
+}
+
 pub fn get(name: &str) -> Option<&'static dyn Adapter> {
     all().into_iter().find(|a| a.name() == name)
 }
