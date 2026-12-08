@@ -26,18 +26,32 @@ pub fn run(args: &[String]) -> Value {
         }
     }
     let session = std::env::var_os(brigadier_core::agent::SESSION).map(PathBuf::from);
-    let offer = session.and_then(|s| crate::offer::line(&s));
+    let offer = session.as_deref().and_then(crate::offer::line);
+    let check = session.as_deref().and_then(check);
     if args.iter().any(|a| a == "--json") {
         let files: Vec<Value> = (seen.iter())
             .map(|(path, words)| json!({"path": path, "text": words}))
             .collect();
-        return json!({"ok": true, "files": files, "offer": offer.map(|o| o.trim().to_string())});
+        return json!({"ok": true, "files": files, "offer": offer.map(|o| o.trim().to_string()),
+            "check": check.map(|c| c.trim().to_string())});
     }
     if text.is_empty() {
         text = "No rule files: the user has no global rules and this project none.\n".into();
     }
+    text.extend(check);
     text.extend(offer);
     json!({"ok": true, "text": text})
+}
+
+/// A lead's check before it reports [archived-bench D55]: here, as lead.txt has no bytes left (O17).
+fn check(session: &Path) -> Option<String> {
+    let id = session.file_name()?.to_str()?;
+    // A worker or a reviewer has its link; only a lead reports to the user.
+    (!session.join("worker.json").exists()).then(|| {
+        format!(
+            "\nBefore you tell the user where anything stands (workers, reviews, cards, the work, a decision), run `brigadier read {id} --note`, `brigadier sessions` and git now, and answer from them, never from memory or an old note.\n"
+        )
+    })
 }
 
 /// Claude Code's (its account's home first), Codex's and OpenCode's.

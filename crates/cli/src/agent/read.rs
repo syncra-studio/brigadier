@@ -71,6 +71,7 @@ pub(super) fn run(
     }
     let user = call.has("--user");
     let reply = match (at, call.value("--to"), call.has("--raw")) {
+        (None, None, false) if call.has("--note") => note(data, id),
         (Some(at), Some(to), false) => Ok(range(data, id, row, at, to, user)),
         (Some(at), None, true) => Ok(raw(data, me, id, at)),
         (None, Some(_), _) => Err(refuse(
@@ -216,6 +217,23 @@ fn start(s: &str, max: usize) -> &str {
         end -= 1;
     }
     &s[..end]
+}
+
+/// The hand-off a renewal would send now, from the same records: every fact it carries, fresh.
+fn note(data: &Path, id: &str) -> Result<Value, Value> {
+    let built = core::load(data, id).and_then(|spec| {
+        let f = core::fold(&spec.dir, true)?.fold;
+        core::handoff::renewal(
+            &spec,
+            &f,
+            "rebirth",
+            &f.last.clone().unwrap_or_default(),
+            "note",
+        )
+    });
+    built
+        .map(|text| json!({"ok": true, "text": text}))
+        .map_err(|e| refuse(&format!("{id}'s note can't be built: {e}")))
 }
 
 /// The items under a reference, whole and uncapped, written to the reader's own `tmp/`.

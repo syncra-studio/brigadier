@@ -36,7 +36,7 @@ fn spec(cmd: &str) -> Option<crate::relay::Spec> {
         "read" => (
             include_str!("agent/read.txt"),
             &["--last", "--around", "--to"],
-            &["--user", "--raw"],
+            &["--user", "--raw", "--note"],
         ),
         "send" => (
             "brigadier send <id> \"<message>\" [--wait] [--timeout S] [--json]

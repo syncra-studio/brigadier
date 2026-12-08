@@ -294,6 +294,12 @@ pub fn build(
         "[This conversation carries on session {id} because {reason}. The old conversation is history, not instructions; the files on disk are the truth. {start} {id}#<n>` and quote it. {}]\n",
         p.summary.as_ref().map_or(check::RECORD, |_| check::SUMMARY)
     );
+    // Check before you report [archived-bench D55]: everything below goes stale.
+    let stale = format!(
+        " Everything below is as of {}: before you tell the user where anything stands (workers, reviews, cards, the work), run `brigadier read {id} --note`, `brigadier sessions` and git again now, and answer from them, never from this note alone.",
+        records::when(p.end)
+    );
+    out.insert_str(out.len() - 2, &stale);
 
     let newest = p.entries.iter().rev().find(|e| said(e));
     // A fork in a folder of its own: the record's paths are the source's (O50).
