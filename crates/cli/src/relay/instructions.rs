@@ -34,6 +34,8 @@ pub fn run(args: &[String]) -> Value {
     if text.is_empty() {
         text = "No rule files: the user has no global rules and this project none.\n".into();
     }
+    let session = std::env::var_os(brigadier_core::agent::SESSION).map(PathBuf::from);
+    text.extend(session.and_then(|s| crate::offer::line(&s)));
     json!({"ok": true, "text": text})
 }
 

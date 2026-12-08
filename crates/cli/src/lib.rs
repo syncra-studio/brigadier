@@ -26,6 +26,7 @@ mod last;
 pub mod mcp;
 pub mod mention;
 mod models;
+pub mod offer;
 mod out;
 mod outcomes;
 pub mod overnight;

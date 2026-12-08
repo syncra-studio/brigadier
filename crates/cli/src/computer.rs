@@ -424,7 +424,11 @@ pub fn agent(
         Some(job) => crate::agent::refuse(&format!(
             "Computer use runs in a worker: brigadier start --job \"{job}\" --title \"<name>\" \"<brief>\""
         )),
-        _ => verbs::agent(data, me, args, rows, here),
+        _ => {
+            let reply = verbs::agent(data, me, args, rows, here);
+            crate::offer::used(data, me, args, &reply);
+            reply
+        }
     }
 }
 
