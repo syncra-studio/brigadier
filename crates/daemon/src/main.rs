@@ -275,6 +275,9 @@ fn main() -> io::Result<()> {
                     let end = json!([row["finished"], row["summarized"]]);
                     let (running, at) = (row["running"] == true, row["archived"].as_u64());
                     let was = ends.insert(id.to_string(), (end.clone(), running, at));
+                    if at.is_some() && was.as_ref().is_none_or(|w| w.2.is_none()) {
+                        brigadier::sim::archived(&data, id);
+                    }
                     let turn_ended = brigadier::browser::row_seen(row, was.as_ref(), &end, looked);
                     if turn_ended {
                         let _ = ended.send(id.into());

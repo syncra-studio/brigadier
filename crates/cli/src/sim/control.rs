@@ -132,6 +132,9 @@ pub fn control(data: &Path, req: &Value) -> Value {
     if start && done.is_err() {
         lock(&RECORDING).get_or_insert_default().remove(&d.udid);
     }
+    if what == "shutdown" && done.is_ok() {
+        super::records::unbooted(data, &d.udid);
+    }
     match done {
         Ok(mut v) => {
             v["ok"] = true.into();

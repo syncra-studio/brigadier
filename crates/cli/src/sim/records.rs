@@ -1,4 +1,5 @@
-//! What the feature leaves on devices, by exact name: the devices it booted (Remove stops them) and
+//! What the feature leaves on devices, by exact name: the devices it booted and the sessions that
+//! used them (Remove, the app's quit and their last session's archive or delete stop them) and
 //! the apps each session newly installed (uninstalled when the session is deleted, on a device that
 //! is down then at its next boot). In `<data>/sim-records/`.
 
@@ -32,13 +33,54 @@ pub(super) fn booted(data: &Path, device: &str) {
     add(&dir(data).join("booted"), device);
 }
 
-/// Every device this feature booted, which Remove stops; then forgotten.
-pub(super) fn take_booted(data: &Path) -> Vec<String> {
+/// Every device this feature booted, which Remove and the app's quit stop.
+pub(super) fn all_booted(data: &Path) -> Vec<String> {
+    let all = fs::read_to_string(dir(data).join("booted")).unwrap_or_default();
+    all.lines().map(String::from).collect()
+}
+
+/// `device` was shut down through Brigadier: one booted again by someone else isn't ours.
+pub(super) fn unbooted(data: &Path, device: &str) {
     let _one = lock(&WRITE);
     let file = dir(data).join("booted");
     let all = fs::read_to_string(&file).unwrap_or_default();
-    let _ = fs::remove_file(file);
-    all.lines().map(String::from).collect()
+    let left: String = (all.lines())
+        .filter(|l| *l != device)
+        .map(|l| format!("{l}\n"))
+        .collect();
+    let _ = match left.is_empty() {
+        true => fs::remove_file(&file),
+        false => fs::write(&file, left),
+    };
+}
+
+/// Session `me` used `device`, so it stays up while `me` is live (D88).
+pub(super) fn used(data: &Path, me: &str, device: &str) {
+    add(&dir(data).join("used").join(me), device);
+}
+
+/// Whether session `me` used a device.
+pub(super) fn uses(data: &Path, me: &str) -> bool {
+    dir(data).join("used").join(me).is_file()
+}
+
+/// Session `me` was archived or is gone: the devices this feature booted that it used and no
+/// other session uses, to shut down.
+pub(super) fn let_go(data: &Path, me: &str) -> Vec<String> {
+    let used = dir(data).join("used");
+    let _one = lock(&WRITE);
+    let Ok(mine) = fs::read_to_string(used.join(me)) else {
+        return vec![];
+    };
+    let _ = fs::remove_file(used.join(me));
+    let booted = fs::read_to_string(dir(data).join("booted")).unwrap_or_default();
+    let others: String = (fs::read_dir(&used).into_iter().flatten().flatten())
+        .filter_map(|e| fs::read_to_string(e.path()).ok())
+        .collect();
+    (mine.lines())
+        .filter(|d| booted.lines().any(|b| b == *d) && !others.lines().any(|o| o == *d))
+        .map(String::from)
+        .collect()
 }
 
 /// Install an app and keep the verified install with its session for cleanup.

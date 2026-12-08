@@ -147,13 +147,48 @@ fn gone(id: &str) {
     holder::release(id);
 }
 
-/// Session `id` was deleted: its hold and asks go, and so do the apps it installed.
+/// Session `id` was deleted: its hold and asks go, and so do the apps it installed and the devices
+/// the feature booted that no live session uses (D88).
 pub fn removed(data: &Path, id: &str) {
     gone(id);
     records::gone(data, id);
+    let devices = records::let_go(data, id);
     let data = data.to_path_buf();
-    // adb and simctl take seconds: not on the daemon's own pass.
-    std::thread::spawn(move || verbs::owed(&data));
+    // adb and simctl take seconds: not on the daemon's own pass. Uninstalls first, while it's up.
+    std::thread::spawn(move || {
+        verbs::owed(&data);
+        stopped(verbs::stop(&data, devices));
+    });
+}
+
+/// Session `id`'s archive began: once it's done, the devices the feature booted that no live
+/// session uses shut down (D88). An Undo in its grace keeps them.
+pub fn archived(data: &Path, id: &str) {
+    if !records::uses(data, id) {
+        return;
+    }
+    let (data, id) = (data.to_path_buf(), id.to_string());
+    std::thread::spawn(move || {
+        let dir = brigadier_core::session_dir(&data, &id);
+        for _ in 0..300 {
+            match brigadier_core::session::lifecycle(&dir) {
+                (Some(_), _) => return stopped(verbs::stop(&data, records::let_go(&data, &id))),
+                (None, Value::Null) => return,
+                _ => std::thread::sleep(Duration::from_secs(1)),
+            }
+        }
+    });
+}
+
+/// The app's quit: every device the feature booted shuts down (D88). Not on an update's restart.
+pub fn quit(data: &Path) {
+    stopped(verbs::stop(data, records::all_booted(data)));
+}
+
+fn stopped(done: Result<(), String>) {
+    if let Err(e) = done {
+        eprintln!("brigadier: a device didn't shut down: {e}");
+    }
 }
 
 /// Project `id` is being removed: its devices become no project's, and the AVDs Add emulator made

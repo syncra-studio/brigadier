@@ -236,6 +236,7 @@ fn verb(
     let busy = holder::one_at_a_time(&d.udid);
     let _one = acts(w.verb).then(|| lock(&busy));
     owners::check(data, &project, &d.udid)?;
+    records::used(data, me, &d.udid);
     if ["show", "hide"].contains(&w.verb) {
         return place::run(data, me, &project, &d, w, rows);
     }
@@ -312,6 +313,9 @@ fn verb(
     // It went down, or was shut down: the next call lists afresh.
     if w.verb == "shutdown" || done.as_ref().is_err_and(|e| e.contains("booted")) {
         forget();
+    }
+    if w.verb == "shutdown" && done.is_ok() {
+        records::unbooted(data, &d.udid);
     }
     done
 }
@@ -476,6 +480,27 @@ fn uninstall(d: &Device, app: &str) -> bool {
         (None, true) => simctl::run(&["uninstall", &d.udid, app], 60).is_ok(),
         _ => false,
     }
+}
+
+/// Each of `names` this feature booted shuts down and leaves its record; one that didn't stays in it.
+pub(super) fn stop(data: &Path, names: Vec<String>) -> Result<(), String> {
+    if names.is_empty() {
+        return Ok(());
+    }
+    let all = devices().unwrap_or_default();
+    let mut failed = Ok(());
+    for name in names {
+        let stopped = match all.iter().find(|d| d.udid == name && d.booted) {
+            Some(d) if d.android() => emulator::shutdown(d.serial.as_deref().unwrap_or("")),
+            Some(d) => simctl::shutdown(&d.udid),
+            None => Ok(()),
+        };
+        match stopped {
+            Ok(()) => records::unbooted(data, &name),
+            Err(e) => failed = failed.and(Err(e)),
+        }
+    }
+    failed
 }
 
 /// The apps deleted sessions left, off every device that's up.

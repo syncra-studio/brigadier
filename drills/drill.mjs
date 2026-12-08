@@ -4,7 +4,7 @@
 // client sees.
 //
 //   BIN=<dir with brigadier, brigadier-host, brigadier-fake, brigadier-procs, brigadierd> node drills/drill.mjs <drill> [minutes]
-//   drills: killloop, hang, procs, detach, catalogue, scale, sleep, clock, rebirth, standing, handoff, peers, rewindfiles, speed, agentcheck, npmfind, ghlogins, noidentity, consoles, gateway, inherit, asks, askslead, asksupgrade, continuity, device, l2
+//   drills: killloop, hang, procs, detach, catalogue, scale, sleep, clock, rebirth, standing, handoff, peers, rewindfiles, speed, agentcheck, npmfind, ghlogins, noidentity, consoles, gateway, inherit, asks, askslead, asksupgrade, continuity, device, devicesgo, l2
 //   killloop: BUILDS=<dir>:<dir> (; on Windows) rotates in more builds; OLD_BIN=<dir> adds hosts and the first
 //   daemon from a previous release's code.
 //
@@ -3887,6 +3887,73 @@ async function deviceDrill() {
   verdict('device', checks)
 }
 
+// A device Brigadier booted goes with its last session's archive or delete and with the app's quit (`brigadier quit`,
+// what its will-quit runs); a daemon restart and another live session keep it (D88). PLATFORMS as `device`'s.
+async function devicesGo() {
+  const plats = (process.env.PLATFORMS ?? (MAC ? 'ios,android' : 'android')).split(',').filter(Boolean)
+  freshData('devicesgo')
+  const checks = {}, own = { udid: null, emulator: false }
+  const procs = (dev) => ps().filter((p) => dev === AVD ? /qemu-system|emulator/.test(p.prog) && p.cmd.includes(`-avd ${AVD}`) : p.cmd.includes(dev)).map((p) => `${p.pid} ${p.cmd.slice(0, 140)}`)
+  const up = (dev) => procs(dev).length > 0
+  let n = 0
+  const session = () => { const id = `fake-go${n++}`; startFake(id, ['--level', 'full']); naked(id); return id }
+  const boot = async (id, p, dev) => /^Done: .*booted/.test((await simStep(id, ['boot', p, '--device', dev])).text)
+  const goes = async (dev) => (await waitFor(() => !up(dev), 120000, 1000)).ok
+  try {
+    startDaemon()
+    await sleep(2000)
+    for (const p of plats) {
+      let dev = AVD
+      if (p === 'ios') own.udid = dev = iosDevice().udid
+      else {
+        if (up(AVD) || serialOf()) throw new Error(`${AVD} is already running: the drill boots its own`)
+        own.emulator = true
+      }
+      const [a, b] = [session(), session()]
+      checks[`${p}_boots`] = await boot(a, p, dev)
+      checks[`${p}_other_session_uses`] = /^Done/.test((await simStep(b, ['screenshot', '--device', dev])).text)
+      log({ [p]: 'booted', ps: procs(dev) })
+      stopDaemon()
+      startDaemon()
+      await sleep(5000)
+      checks[`${p}_restart_keeps`] = up(dev)
+      cli(['archive', a])
+      await sleep(15000)
+      checks[`${p}_archive_keeps_one_another_uses`] = up(dev)
+      log({ [p]: 'first user archived', ps: procs(dev) })
+      cli(['archive', b])
+      checks[`${p}_last_archive_stops`] = await goes(dev)
+      log({ [p]: 'last user archived', ps: procs(dev) })
+      const c = session()
+      if (await boot(c, p, dev)) {
+        log({ [p]: 'booted', ps: procs(dev) })
+        cli(['delete', c])
+        checks[`${p}_delete_stops`] = await goes(dev)
+        log({ [p]: 'deleted', ps: procs(dev) })
+      } else checks[`${p}_delete_stops`] = false
+      if (await boot(session(), p, dev)) {
+        log({ [p]: 'booted', ps: procs(dev) })
+        cli(['quit'], {}, 180000)
+        checks[`${p}_quit_stops`] = await goes(dev)
+        log({ [p]: 'quit', ps: procs(dev) })
+      } else checks[`${p}_quit_stops`] = false
+      if (p === 'ios') { spawnSync('xcrun', ['simctl', 'shutdown', own.udid]); spawnSync('xcrun', ['simctl', 'delete', own.udid]); own.udid = null }
+    }
+  } catch (e) {
+    log({ error: String(e?.stack ?? e).slice(0, 500) })
+    checks.ran_to_the_end = false
+  } finally {
+    if (own.udid) { spawnSync('xcrun', ['simctl', 'shutdown', own.udid]); spawnSync('xcrun', ['simctl', 'delete', own.udid]) }
+    const s = own.emulator && serialOf()
+    if (s) spawnSync(ADB, ['-s', s, 'emu', 'kill'], { timeout: 15000 })
+    stopDaemon()
+  }
+  const left = cleanup()
+  checks.no_leftovers = left.length === 0
+  log({ summary: 'devicesgo', leftovers: left })
+  verdict('devicesgo', checks)
+}
+
 // The reliability bench's L2 cases (D33), on fake agents with no model calls. The numbers come from the fake's
 // ledger (what each agent read, when each turn ended, what it ran on) and the daemon's log, not Brigadier's records:
 // - T4: owner messages, steers and worker results each read once, counted by id.
@@ -4239,6 +4306,6 @@ if (['killloop', 'hang'].includes(drill)) {
   for (const f of fs.readdirSync(BIN)) if (/^brigadier[\w-]*(\.exe)?$/.test(f)) fs.copyFileSync(`${BIN}/${f}`, `${own}/${f}`)
   BIN = own
 }
-const run = { killloop: () => killloop(+(arg ?? 30)), hang, procs: procsDrill, detach, catalogue, scale, sleep: sleepDrill, sleepprep: sleepPrep, sleepcheck: sleepCheck, clock: clockDrill, rebirth: rebirthDrill, standing, handoff: handoffDrill, summary: summaryDrill, peers: peersDrill, rewindfiles: rewindDrill, speed, agentcheck: agentCheck, npmfind: npmFind, ghlogins: ghLogins, noidentity: noIdentity, consoles, gateway: gatewayDrill, inherit: inheritDrill, asks: asksDrill, askslead: asksLead, asksupgrade: asksUpgrade, continuity: () => continuity(...process.argv.slice(3)), device: deviceDrill, l2: l2Drill }[drill]
-if (!run) throw new Error('drills: killloop [minutes], hang, procs, detach, catalogue, scale, sleep, sleepprep, sleepcheck, clock, rebirth, standing, handoff, peers, rewindfiles, speed, agentcheck, npmfind, ghlogins, noidentity, consoles, gateway, inherit, asks, askslead, asksupgrade, continuity <arm> [seed] [backend], device, l2')
+const run = { killloop: () => killloop(+(arg ?? 30)), hang, procs: procsDrill, detach, catalogue, scale, sleep: sleepDrill, sleepprep: sleepPrep, sleepcheck: sleepCheck, clock: clockDrill, rebirth: rebirthDrill, standing, handoff: handoffDrill, summary: summaryDrill, peers: peersDrill, rewindfiles: rewindDrill, speed, agentcheck: agentCheck, npmfind: npmFind, ghlogins: ghLogins, noidentity: noIdentity, consoles, gateway: gatewayDrill, inherit: inheritDrill, asks: asksDrill, askslead: asksLead, asksupgrade: asksUpgrade, continuity: () => continuity(...process.argv.slice(3)), device: deviceDrill, devicesgo: devicesGo, l2: l2Drill }[drill]
+if (!run) throw new Error('drills: killloop [minutes], hang, procs, detach, catalogue, scale, sleep, sleepprep, sleepcheck, clock, rebirth, standing, handoff, peers, rewindfiles, speed, agentcheck, npmfind, ghlogins, noidentity, consoles, gateway, inherit, asks, askslead, asksupgrade, continuity <arm> [seed] [backend], device, devicesgo, l2')
 await run()

@@ -157,6 +157,7 @@ pub(crate) fn end(
 
 /// The app's quit: what every session's turns left running ends, as a CLI's own exit ends its
 /// commands; a session at work keeps its turn and what it runs, as through an update [D100, D60].
+/// Every device the simulator feature booted shuts down (D88).
 /// Twice: a job too young to count yet (`fold::SETTLE_MS`) is looked for again once it counts.
 pub(crate) fn quit(data: &Path) -> Value {
     for pass in 0..2 {
@@ -178,5 +179,6 @@ pub(crate) fn quit(data: &Path) -> Value {
             }
         }
     }
+    crate::sim::quit(data);
     json!({"ok": true})
 }
