@@ -417,6 +417,10 @@ fn sent(
     };
     (run.effort, run.ruled) = (ruled.effort.clone().or(run.effort), ruled);
     crate::summary::mark(&mut run, origin);
+    // The conversation a rebirth leaves, for an adapter that carries its own summary on [archived-bench D55].
+    if let Some(old) = f.resume.get(&b).filter(|_| reborn) {
+        run.opts.insert("reborn_from".into(), old.clone());
+    }
     let launch = a.launch(&run, resume, Some(&sent));
     let env: serde_json::Map<String, Value> =
         launch.env.into_iter().map(|(k, v)| (k, v.into())).collect();

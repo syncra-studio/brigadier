@@ -266,6 +266,10 @@ impl Adapter for Codex {
             .into_iter()
             .flat_map(|f| f.as_array().cloned().unwrap_or_default()))
         .filter_map(|f| f.as_str().map(String::from));
+        // A rebirth's fresh thread gets the old one's own compaction [archived-bench D55].
+        if let Some(item) = record::compaction(spec, spec.opts.get("reborn_from")) {
+            open["inject"] = json!([item]);
+        }
         let open = json!({"open": open, "grants": spec.grants, "id": spec.cid});
         let lines = [Some(open), text.map(|t| control::turn(spec, t))];
         Launch {

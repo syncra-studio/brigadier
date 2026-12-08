@@ -20,6 +20,7 @@ pub(super) fn open(state: &Shared, c: &Value) -> Result<(), String> {
     {
         eprintln!("Codex took no library skills: {e}");
     }
+    let inject = o.as_object_mut().and_then(|o| o.remove("inject"));
     let method = if o["threadId"].is_string() {
         "thread/resume"
     } else {
@@ -30,6 +31,16 @@ pub(super) fn open(state: &Shared, c: &Value) -> Result<(), String> {
         Ok(r) => {
             let thread = r["thread"]["id"].clone();
             state.lock().unwrap().thread = thread.as_str().unwrap_or("").into();
+            // Best effort: a refusal leaves the thread as it was [archived-bench D55].
+            if let Some(items) = inject
+                && let Err(e) = call(
+                    state,
+                    "thread/inject_items",
+                    json!({"threadId": thread, "items": items}),
+                )
+            {
+                eprintln!("Codex took no summary of its old thread: {e}");
+            }
             // A resume keeps the thread's stored memory mode whatever its config says (codex-rs
             // `ThreadMetadataSync::for_resume`), so the switch is set on it too [D469].
             if method == "thread/resume" {
