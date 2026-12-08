@@ -52,7 +52,7 @@ pub fn hint(command: &str) -> Option<String> {
 }
 
 fn program(file: &str, words: std::vec::IntoIter<String>) -> Option<String> {
-    let words: Vec<String> = words.filter(|w| !w.starts_with('-')).collect();
+    let mut words: Vec<String> = words.filter(|w| !w.starts_with('-')).collect();
     let w = |i: usize| words.get(i).map_or("", String::as_str);
     // `npm run dev`, `pnpm dev`, `pnpm --filter app build`: the script past `run`, else the first
     // word naming one, past an option's value; never an install's or an exec's words.
@@ -79,7 +79,10 @@ fn program(file: &str, words: std::vec::IntoIter<String>) -> Option<String> {
     };
     let hint = match file {
         // `npx vite`: the program it runs.
-        "npx" | "bunx" => return program(w(0), words[1.min(words.len())..].to_vec().into_iter()),
+        "npx" | "bunx" => {
+            let next = w(0).to_string();
+            return program(&next, words.split_off(1.min(words.len())).into_iter());
+        }
         // A repo's own server script: `./serve.sh`, `scripts/dev.sh`.
         "dev.sh" | "serve.sh" | "server.sh" | "start.sh" => PREVIEW,
         "npm" | "pnpm" | "yarn" | "bun" => match script {
