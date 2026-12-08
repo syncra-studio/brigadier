@@ -123,8 +123,8 @@ fn main() {
         let input = serde_json::from_reader(std::io::stdin()).unwrap_or_default();
         let dir = env::var_os(brigadier_core::agent::SESSION).map(std::path::PathBuf::from);
         let out = match hook {
-            // A child launched before D36 still runs its `Stop` hook: it ends with nothing.
-            "stop" => None,
+            // A lead's turn end: the reply check (archived-bench D37).
+            "stop" => dir.and_then(|d| brigadier_core::standing::reply::stop(&d, &input)),
             _ => dir.and_then(|d| brigadier_core::folder::edit_hook(&input, &d)),
         };
         if let Some(out) = out {

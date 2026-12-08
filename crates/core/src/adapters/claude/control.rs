@@ -172,6 +172,11 @@ pub fn standing(spec: &Spec) -> Vec<String> {
             {"matcher": "Skill", "hooks": [{"type": "command", "command": skill}]}]},
         "permissions": {"allow": allow}});
     super::veto::add(spec, &mut settings, &me);
+    // A lead's reply check at its turn's end (archived-bench D37).
+    if !spec.naked {
+        settings["hooks"]["Stop"] =
+            json!([{"hooks": [{"type": "command", "command": hook("stop")}]}]);
+    }
     settings["hooks"]["PostToolUse"] =
         json!([{"hooks": [{"type": "command", "command": hook("step claude")}]}]);
     // A folder chat reads the repos where they are, and its edit hook keeps it out of them [D494].

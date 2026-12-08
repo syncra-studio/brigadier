@@ -1,5 +1,7 @@
 //! The standing text each agent gets at launch [D527, D529], its parts' bytes held by `scripts/limits`.
 
+pub mod reply;
+
 use crate::Spec;
 use crate::agent::LINE;
 
