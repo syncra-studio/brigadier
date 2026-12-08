@@ -274,6 +274,9 @@ export function statusWords(row: Pick<Row, "mark" | "state" | "resets" | "reset"
   return row.mark && MARK_WORDS[row.mark];
 }
 
+/** Its row sits in the sidebar's "Needs you" group: waiting on you, or failed [D79]. */
+export const needsYou = (row: Pick<Row, "mark">) => row.mark === "needs" || row.mark === "amber";
+
 /**
  * Whether a project row or strip square shows its one blue mark: a session under it needs you, failed, warned or
  * finished unseen, every kind the same mark [D844]; the open session left out.

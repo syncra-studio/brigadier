@@ -8,7 +8,7 @@ import { Pressable, SectionList, Text, useWindowDimensions, View } from "react-n
 import { StackActions, useIsFocused, useNavigation } from "@react-navigation/native";
 import { Button as UIButton, Host, Image as UIImage, Menu, Section as UISection, Toggle, accessibilityLabel, aspectRatio, buttonStyle, controlSize, frame, resizable } from "../menu";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { attentionOf, type Hit, type Row } from "../../../app/shared/rows";
+import { attentionOf, type Hit, needsYou, type Row } from "../../../app/shared/rows";
 import { archivedOf, deleteAsk, deleting as underWay, laidOver } from "../../../app/shared/session/actions";
 import { store } from "../../../app/shared/store";
 import { CONNECTION_WORDS, plural, SIDEBAR_WORDS } from "../../../app/shared/words";
@@ -21,7 +21,7 @@ import { Confirm } from "../act/Confirm";
 import { linkOf, macNow } from "../link";
 import { forMac } from "../compose/state";
 import { computers, type Listed, type ListedProject, shown, useSessions } from "../mac/mac";
-import { color, space, touch } from "../theme";
+import { color, opacity, space, touch } from "../theme";
 import { actionsOf, archived as justArchived, archiveRows, askDelete, deleteFailedAlert, deleting, noted, type Opens, projectChoices, undoArchive } from "./actions";
 import { Glass } from "../Glass";
 import { barIcon, DeskLabel } from "../desk";
@@ -33,7 +33,7 @@ import { type Status, useNames, useStanding } from "../macs/Macs";
 import { setView, view } from "./view";
 import { Fold, ProjectRow, SessionRow, st } from "./rows";
 
-type Line = { kind: "project"; project: ListedProject; open: boolean; dot: boolean } | { kind: "row"; row: Listed; indent: boolean; snippet?: string; badged?: boolean } | { kind: "empty"; words: string; indent: boolean; of: string };
+type Line = { kind: "project"; project: ListedProject; open: boolean; dot: boolean } | { kind: "row"; row: Listed; indent: boolean; snippet?: string; badged?: boolean; dim?: boolean } | { kind: "empty"; words: string; indent: boolean; of: string };
 type Section = { key: string; title: string; open: boolean; data: Line[] };
 
 const byLastSend = (a: Row, b: Row) => b.sent - a.sent || b.id.localeCompare(a.id);
@@ -177,8 +177,13 @@ export function Sessions({ onOpen, onFork, onNew, onChat, paired, onConnect }: {
   const seen = (row: Listed) => (inProject(row) ? !hidden.has(`${row.mac}:${row.project}`) : !v.hideChats);
   const live = rows.filter(shown).filter(seen).sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned) || (v.sort === "updated" ? byActivity(a, b) : byLastSend(a, b)));
   const archived = archivedOf(rows.filter((row) => !row.noteChat && !row.worker && !underWay(row)));
-  const chatsIn = (project: ListedProject) => live.filter((row) => row.project === project.id && row.mac === project.mac);
-  const homeless = live.filter((row) => !inProject(row));
+  // What needs you sits on top, out of its project or Recents; by sessions, what works sits dimmed at the foot, as the
+  // desktop's [D79]. Each goes back to its place once its mark does.
+  const needs = live.filter(needsYou);
+  const working = v.grouping === "sessions" ? live.filter((row) => row.mark === "working") : [];
+  const rest = live.filter((row) => !needsYou(row) && !working.includes(row));
+  const chatsIn = (project: ListedProject, from = live) => from.filter((row) => row.project === project.id && row.mac === project.mac);
+  const homeless = rest.filter((row) => !inProject(row));
   const everyProject = [...projects].filter((p) => !p.removing || chatsIn(p).length > 0).sort((a, b) => a.name.localeCompare(b.name));
   const byName = everyProject.filter((p) => !hidden.has(`${p.mac}:${p.id}`));
   // All computers: a project of the same name on another computer says which computer each is on.
@@ -186,10 +191,10 @@ export function Sessions({ onOpen, onFork, onNew, onChat, paired, onConnect }: {
   const projectLines = (list: ListedProject[]) =>
     list.flatMap((project): Line[] => {
       const key = `project:${project.mac}:${project.id}`;
-      const chats = chatsIn(project);
-      const head: Line = { kind: "project", project, open: isOpen(key), dot: !isOpen(key) && attentionOf(chats, null) };
+      const chats = chatsIn(project, rest);
+      const head: Line = { kind: "project", project, open: isOpen(key), dot: !isOpen(key) && attentionOf(chatsIn(project), null) };
       if (!isOpen(key)) return [head];
-      return [head, ...(chats.length ? chats.map((row): Line => ({ kind: "row", row, indent: true })) : [{ kind: "empty", words: SIDEBAR_WORDS.noChats, indent: true, of: key } as const])];
+      return [head, ...(chats.length || chatsIn(project).length ? chats.map((row): Line => ({ kind: "row", row, indent: true })) : [{ kind: "empty", words: SIDEBAR_WORDS.noChats, indent: true, of: key } as const])];
     });
   const section = (key: string, title: string, data: Line[]): Section => ({ key, title, open: isOpen(key), data: isOpen(key) ? data : [] });
   const pinned = byName.filter((p) => p.pinned).sort((a, b) => b.pinned! - a.pinned!);
@@ -239,11 +244,13 @@ export function Sessions({ onOpen, onFork, onNew, onChat, paired, onConnect }: {
     : !ready && !rows.length
       ? []
       : [
+          ...(needs.length ? [section("needs", `${SIDEBAR_WORDS.needsYou} · ${needs.length}`, needs.map((row): Line => ({ kind: "row", row, indent: false, badged: true })))] : []),
           ...(v.grouping === "sessions"
             ? [
                 // By sessions, as the desktop's: Pinned sessions, then Recents, each with its project's badge.
-                ...(live.some((row) => row.pinned) ? [section("pinnedSessions", SIDEBAR_WORDS.pinned, live.filter((row) => row.pinned).sort((a, b) => b.pinned! - a.pinned!).map((row): Line => ({ kind: "row", row, indent: false, badged: true })))] : []),
-                section("recents", "Recents", live.some((row) => !row.pinned) ? live.filter((row) => !row.pinned).map((row): Line => ({ kind: "row", row, indent: false, badged: true })) : [{ kind: "empty", words: SIDEBAR_WORDS.noChatsYet, indent: false, of: "recents" }]),
+                ...(rest.some((row) => row.pinned) ? [section("pinnedSessions", SIDEBAR_WORDS.pinned, rest.filter((row) => row.pinned).sort((a, b) => b.pinned! - a.pinned!).map((row): Line => ({ kind: "row", row, indent: false, badged: true })))] : []),
+                section("recents", "Recents", rest.some((row) => !row.pinned) || live.length > rest.length ? rest.filter((row) => !row.pinned).map((row): Line => ({ kind: "row", row, indent: false, badged: true })) : [{ kind: "empty", words: SIDEBAR_WORDS.noChatsYet, indent: false, of: "recents" }]),
+                ...(working.length ? [section("working", `${SIDEBAR_WORDS.working} · ${working.length}`, working.map((row): Line => ({ kind: "row", row, indent: false, badged: true, dim: true })))] : []),
               ]
             : [
                 ...(pinned.length ? [section("pinned", SIDEBAR_WORDS.pinned, projectLines(pinned))] : []),
@@ -279,7 +286,7 @@ export function Sessions({ onOpen, onFork, onNew, onChat, paired, onConnect }: {
             <Text style={st.sectionTitle} numberOfLines={1}>{title}</Text>
             {key !== "found" && <Fold open={open} />}
           </Pressable>
-          {key === (v.grouping === "projects" ? "projects" : sections[0]?.key) && viewMenu}
+          {key === (v.grouping === "projects" ? "projects" : sections.find((each) => each.key !== "needs")?.key) && viewMenu}
           {(key === "projects" || key === "none") && pcs.length > 0 && (
             <Pressable accessibilityRole="button" accessibilityLabel={key === "projects" ? "Add project" : "New chat"} hitSlop={(touch - space(5)) / 2} onPress={key === "projects" ? () => setFolders(true) : onChat} style={({ pressed }) => [st.action, pressed && st.pressed]}>
               {key === "projects" ? <Plus width={18} height={18} color={color.mutedForeground} /> : <ComposeEditSquare width={17} height={17} color={color.mutedForeground} />}
@@ -297,6 +304,7 @@ export function Sessions({ onOpen, onFork, onNew, onChat, paired, onConnect }: {
         item.kind === "project" ? (
           <ProjectRow project={item.project} computer={onTwo.has(item.project.name) ? (names[item.project.mac] ?? all[item.project.mac]?.name) : undefined} open={item.open} dot={item.dot} onToggle={() => toggle(`project:${item.project.mac}:${item.project.id}`)} onNew={() => onNew(item.project)} menu={connected.includes(item.project.mac) ? projectChoices(item.project, chatsIn(item.project), item.project.mac, { chat: () => onNew(item.project), settings: () => setSettings({ at: { page: "project", id: item.project.id } }) }) : undefined} />
         ) : item.kind === "row" ? (
+          <View style={item.dim && { opacity: opacity.rowDisabled }}>
           <SessionRow
             row={item.row}
             indent={item.indent}
@@ -311,6 +319,7 @@ export function Sessions({ onOpen, onFork, onNew, onChat, paired, onConnect }: {
             picking={picked ? { on: picked.has(`${item.row.mac}:${item.row.id}`), toggle: () => pick(item.row) } : undefined}
             onSelect={() => setPicked(new Map([[`${item.row.mac}:${item.row.id}`, item.row]]))}
           />
+          </View>
         ) : (
           <Text style={[st.empty, item.indent && st.indent, !item.indent && { color: color.quietForeground }]}>{item.words}</Text>
         )
