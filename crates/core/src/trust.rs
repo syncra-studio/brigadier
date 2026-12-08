@@ -139,11 +139,7 @@ fn files(
         };
         let mut paths = vec![];
         let mine = adapters::own_file(home, trust.default, trust.file);
-        // An instance on another data folder (a preview, a test copy) writes only into a CLI home
-        // passed to it, never the computer's login's real one nor an account home it inherited.
-        let default = crate::default_data_dir();
-        let passed = std::env::var_os(var).is_some_and(|h| !Path::new(&h).starts_with(&default));
-        let own = data == default || passed;
+        let own = own_login(data, var);
         match only {
             Some((_, Some(h))) => paths.push(h.join(trust.file)),
             // A run is about to make this home if it's new, and may trust the folder itself [D182].
@@ -171,6 +167,14 @@ fn files(
         }
     }
     out
+}
+
+/// Whether this instance may write the computer's login's CLI file. One on another data folder (a
+/// preview, a test copy) writes only into a CLI home passed to it in `var`, never the real one nor
+/// an account home it inherited.
+fn own_login(data: &Path, var: &str) -> bool {
+    let default = crate::default_data_dir();
+    data == default || std::env::var_os(var).is_some_and(|h| !Path::new(&h).starts_with(&default))
 }
 
 /// How long an edit waits for a CLI's own lock on its file while its holder keeps it fresh: the
@@ -307,7 +311,7 @@ fn keep(records: &mut Records, id: &str, entries: Vec<Entry>) {
 /// Refuse an untrusted turn if the answer cannot be written [D182].
 pub fn ensure(spec: &Spec, a: &dyn Adapter) -> Result<(), String> {
     crate::account::require_available(spec)?;
-    let Some(trust) = a.accounts().and_then(|x| x.trust) else {
+    let Some((var, trust)) = a.accounts().and_then(|x| Some((x.var, x.trust?))) else {
         return Ok(());
     };
     let data = data_of(spec);
@@ -318,7 +322,10 @@ pub fn ensure(spec: &Spec, a: &dyn Adapter) -> Result<(), String> {
         return Ok(());
     };
     let home = spec.account.as_ref().map(|(_, h)| h.as_path());
-    let failed = sync(&data, &id, Some((a, home)));
+    let mut failed = sync(&data, &id, Some((a, home)));
+    if home.is_none() && !own_login(&data, var) {
+        failed.push(json!({"error": format!("this copy runs on its own data folder and writes no trust into the computer's own login; pass {var} or pick an account")}));
+    }
     match failed.first() {
         Some(f)
             if trust.untrusted.is_some()
