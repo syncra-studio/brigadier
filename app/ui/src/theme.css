@@ -2150,16 +2150,19 @@
 }
 
 /* The tabs' widths [D44]: Chat always 240, never shrinking; every other tab an even share of the tab area (its
-   container) less Chat, "+" and the group labels, from 90 up to 240, then the strip scrolls; Chat stays put. The row is
-   as wide as its tabs, so "+" follows the last [D835 D310]. */
+   container) less Chat and "+", from 90 up to 240, then the strip scrolls; Chat stays put. The row is as wide as its
+   tabs, so "+" follows the last [D835 D310]. */
 @utility session-tab-list {
   position: relative;
-  /* Less the groups' chips, as tab-bar.tsx measures them: a tab's width is its share alone, so hovering or a title
-     never moves the strip [mockup-rebuild D12]. */
-  --session-tab-room: calc(100cqw - var(--spacing) * 10 - var(--spacing-session-tab-max) - attr(data-chips px, 0px));
+  --session-tab-room: calc(100cqw - var(--spacing) * 10 - var(--spacing-session-tab-max));
   /* data-count has Chat in it. */
   --session-tab-count: max(attr(data-count type(<number>), 1) - 1, 1);
   --session-tab-width: clamp(var(--spacing-session-tab-min), var(--session-tab-room) / var(--session-tab-count), var(--spacing-session-tab-max));
+  /* A session's tabs, among its agents' groups, 240 each however many are open, so each stays readable and easy to
+     hit: past the tab area the strip scrolls, and a group folds to its chip. */
+  [data-slot="session-tabs"] & {
+    --session-tab-width: var(--spacing-session-tab-max);
+  }
   /* Chat's rule sits beside the strip's first tab, which isn't its sibling [D437]. */
   &:has(> * > .session-tab:first-child:hover) > .session-tab::before {
     opacity: 0;
@@ -2352,7 +2355,8 @@
     align-items: center;
     gap: calc(var(--spacing) * 1);
     height: 20px;
-    max-width: var(--spacing-session-tab-max);
+    /* Its name cut at 120 with "…", whole in its tip, so a crowd of groups leaves the tabs room. */
+    max-width: 120px;
     padding-inline: 6px;
     border-radius: 6px;
     background: var(--group);
