@@ -1,7 +1,8 @@
 //! A rewind cuts off the workers its dropped turns started [D384]: each stops with its own
 //! workers, no result of theirs goes on, and what they merged into the session's branch goes back
 //! with the agent's other changes when the files do. Their sessions stay, marked, to open or
-//! archive. Workers started before the point are left as they are.
+//! archive. Workers started before the point keep running; one the dropped turns sent a message
+//! is told once to drop that part [D57].
 
 use super::{below, end, ended, git, link, read_json, records, working};
 use brigadier_core::{self as core, rewind::Merged};
@@ -145,6 +146,40 @@ fn started(dir: &Path) -> Vec<(Option<String>, String)> {
         }
     });
     all
+}
+
+/// Of session `id`'s workers still at work and not in `cut`, each with what the turns from its
+/// message `cid` on sent it, read before the rewind drops them [D57].
+pub(crate) fn sent(data: &Path, id: &str, cid: &str, cut: &[String]) -> BTreeMap<String, Vec<String>> {
+    let dir = core::session_dir(data, id);
+    let Ok(f) = core::fold(&dir, true) else {
+        return BTreeMap::new();
+    };
+    let turns: BTreeSet<&str> = f.fold.boundaries.iter().map(|b| b.cid.as_str()).collect();
+    let (mut past, mut sent) = (false, BTreeMap::<String, Vec<String>>::new());
+    let _ = core::rewind::read_active(&dir, |i| {
+        past |= i["kind"] == "input" && i["cid"] == cid && turns.contains(cid);
+        if past && i["event"] == "peer" && i["phase"] == "sent" && i["worker"] == true
+            && let (Some(to), Some(text)) = (i["to"].as_str(), i["text"].as_str())
+        {
+            sent.entry(to.into()).or_default().push(text.into());
+        }
+    });
+    let now = working(data, id);
+    sent.retain(|w, _| !cut.contains(w) && busy(data, &now, w));
+    sent
+}
+
+/// Tells each worker of `sent` once, by rewind `op`, that the user rewound past what it was sent
+/// there: it drops that part and carries on [D57].
+// shortcut: a daemon that dies between the rewind and these tells doesn't tell them; keep them in
+// the cut's journal if that shows.
+pub(crate) fn tell(data: &Path, op: &str, sent: BTreeMap<String, Vec<String>>) {
+    for (w, texts) in sent {
+        let x = texts.iter().map(|t| format!("\"{t}\"")).collect::<Vec<_>>().join(", ");
+        let text = format!("[The user rewound past the turns that sent you {x}; drop that part and carry on with the rest.]");
+        crate::control::tell(data, &w, &format!("rw-{op}"), &text, true);
+    }
 }
 
 /// Whether worker `w` has anything to stop: it, or one of its own, works now (`now`), or it's paused.
