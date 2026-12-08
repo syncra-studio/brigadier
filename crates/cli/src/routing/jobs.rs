@@ -189,7 +189,7 @@ pub(super) fn startable(jobs: &[Value]) -> impl Iterator<Item = &Value> {
 pub(super) fn refusal(jobs: &[Value]) -> String {
     let names: Vec<&str> = startable(jobs).map(|j| str_of(j, "name")).collect();
     format!(
-        "Name a job with --job \"<job>\". Your jobs: {}. Or name a model with --model.",
+        "Name a job with --job \"<job>\". Your jobs: {}. Or --model, for a model the user asked for.",
         names.join(", ")
     )
 }

@@ -52,10 +52,20 @@ pub(crate) fn resolve(
     let t = table(data, &groups);
     let rules = t["rules"].as_array().cloned().unwrap_or_default();
     let all = jobs::all(&read(&data.join(FILE)), &groups);
+    // An agent's own start names --title; retries, reviews, skill runs and `new` don't [D50].
+    let own = flags("--title").is_some() && flags("pinned").is_none() && review.is_none();
+    let routed = match &model {
+        Some(m) if own => {
+            super::asked::unasked(parent, &groups, &all, agent.as_deref(), m, images)?
+        }
+        _ => None,
+    };
+    let unasked = model.clone().filter(|_| routed.is_some());
+    let model = model.filter(|_| routed.is_none());
     let asked = if review.is_some() {
         Some(jobs::REVIEW.into())
     } else {
-        flags("--job")
+        flags("--job").or(routed.clone())
     };
     let job = (asked.as_deref().and_then(|j| jobs::named(&all, j)))
         .filter(|j| j["name"] != jobs::IMAGES)
@@ -252,6 +262,13 @@ pub(crate) fn resolve(
                 if let Some(job) = name.as_ref().filter(|_| !by_why.is_empty()) {
                     pick.ran["note"] =
                         format!("{}, so the next in {job} ran", jobs::reasons(&by_why)).into();
+                }
+                if let (Some(m), Some(job)) = (&unasked, name.as_ref().or(routed.as_ref())) {
+                    let next = pick.ran["note"]
+                        .as_str()
+                        .map_or(String::new(), |n| format!(" {n}."));
+                    pick.ran["note"] =
+                        format!("The user didn't ask for {m}, so it ran on {job}.{next}").into();
                 }
                 return Ok(pick);
             }
