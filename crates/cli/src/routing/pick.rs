@@ -125,10 +125,13 @@ pub(crate) fn resolve(
                     m.is_some() && authors.iter().all(apart)
                 };
                 let (others, own): (Vec<_>, Vec<_>) = list.into_iter().partition(other);
-                // Then its company's other models, as the job orders them [D40].
+                // Then its company's other models (a provider's prefix aside), in job order [D40].
+                let bare = |e: &Value| str_of(e, "model").rsplit('/').next().map(String::from);
                 let same = |e: &Value| {
-                    maker(e).is_some()
-                        && (authors.iter()).all(|a| maker(a).is_some() && a["model"] != e["model"])
+                    authors
+                        .iter()
+                        .any(|a| maker(a).is_some() && maker(a) == maker(e))
+                        && (authors.iter()).all(|a| maker(a).is_some() && bare(a) != bare(e))
                 };
                 let (mut same, own): (Vec<_>, Vec<_>) = own.into_iter().partition(same);
                 same.iter_mut()
