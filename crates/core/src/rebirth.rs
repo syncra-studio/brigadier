@@ -57,7 +57,7 @@ const SLOW_MS: u64 = 120_000;
 /// them; else "compact".
 pub fn step(spec: &Spec, f: &Fold) -> Option<&'static str> {
     let (c, most) = (&f.cycle, compactions(backend(spec, f)));
-    if compacting(f) {
+    if compacting(f) || began_past(spec, f) {
         return None;
     }
     let little = c.after.is_some_and(|a| a * 10 > line(spec, f) * 4);
@@ -181,11 +181,15 @@ pub fn full(spec: &Spec, f: &Fold) -> bool {
     let Some(c) = &f.context else {
         return false;
     };
-    let at = line(spec, f);
-    // One that began past it can't get smaller by starting again [D88], but for one redo with
-    // the overhead it measured: a redo isn't renewed again by this rule [§2.6].
-    let began = c["start"].as_u64().unwrap_or(0) < at || c["redo"] != true;
-    c["used"].as_u64().is_some_and(|u| u >= at) && began
+    c["used"].as_u64().is_some_and(|u| u >= line(spec, f)) && !began_past(spec, f)
+}
+
+/// A redo that began past its line again: starting over can't make it smaller [D88], so it's
+/// neither renewed nor compacted by Brigadier, however its cycle went; its CLI's own compaction
+/// at the ceiling is the net. One that began past it gets one redo, with the overhead it measured [§2.6].
+fn began_past(spec: &Spec, f: &Fold) -> bool {
+    let c = f.context.as_ref();
+    c.is_some_and(|c| c["redo"] == true && c["start"].as_u64().is_some_and(|s| s >= line(spec, f)))
 }
 
 /// Why the session needs a rebirth on its own, now: "cut" for a last turn the window refused;
