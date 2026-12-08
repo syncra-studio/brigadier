@@ -7,6 +7,9 @@ use super::text::clock;
 use crate::{Spec, archive, fold::Fold};
 use serde_json::Value;
 
+/// How many reviews the board lists, newest first.
+const REVIEWS: usize = 8;
+
 /// The sections after the workers: the user's answers, reviews, open cards, you.
 pub(super) fn section(spec: &Spec, f: &Fold, p: &Past) -> String {
     let mut out = String::new();
@@ -38,7 +41,7 @@ pub(super) fn section(spec: &Spec, f: &Fold, p: &Past) -> String {
     }
 
     // Each worker's review, from its own link: verdict, findings and how they were answered.
-    let reviews: String = open::workers(&spec.dir, &p.entries)
+    let reviews: Vec<String> = open::workers(&spec.dir, &p.entries)
         .iter()
         .filter_map(|(wid, title, _)| {
             let link = std::fs::read(spec.dir.with_file_name(wid).join("worker.json")).ok()?;
@@ -62,21 +65,36 @@ pub(super) fn section(spec: &Spec, f: &Fold, p: &Past) -> String {
             let read = if by.is_empty() { String::new() } else { format!("; findings and answers: `brigadier read {by}`") };
             let line = r["line"].as_str().unwrap_or("").trim();
             let how = match r["state"].as_str().unwrap_or("") {
-                "running" | "sending" | "sent" => format!("being reviewed by {by}, no verdict yet"),
+                "running" => format!("being reviewed by {by}, no verdict yet"),
+                "sending" => "findings, being sent to the worker".into(),
+                "sent" => "findings sent; the worker is fixing them".into(),
                 "glancing" => "deciding whether it needs a review".into(),
-                "done" if !line.is_empty() => line.to_string(),
+                "done" if !line.is_empty() => one(line, 300),
                 "done" => format!("reviewed: {}", r["verdict"].as_str().unwrap_or("no verdict")),
                 s => format!("not reviewed ({s})"),
             };
             Some(format!("- {wid} ({}): {how}{read}\n", one(title, 30)))
         })
         .collect();
-    if !reviews.is_empty() {
-        out += &format!("\n## Reviews of your workers\n{reviews}");
+    // Newest first and bounded, so a long session's reviews can't crowd out the rest of the note.
+    let older = reviews.len().saturating_sub(REVIEWS);
+    let newest: String = reviews
+        .iter()
+        .rev()
+        .take(REVIEWS)
+        .map(String::as_str)
+        .collect();
+    if !newest.is_empty() {
+        out += &format!("\n## Reviews of your workers, newest first\n{newest}");
+    }
+    if older > 0 {
+        out += &format!("- {older} older: `brigadier sessions`\n");
     }
 
     // What waits on the user now: the turn's cards and approvals, kept cards, mockup picks.
-    let asks = f.turn.as_ref().map_or(0, |t| t.asks.len());
+    // Only the user's: a request routed to a parent, a reviewer or Brigadier isn't theirs to answer.
+    let asks =
+        (f.turn.as_ref()).map_or(0, |t| t.asks.values().filter(|r| r["to"].is_null()).count());
     let q = (f.turn.as_ref().and_then(|t| t.question.as_deref()))
         .map_or(String::new(), |q| format!(" (\"{}\")", one(q, 120)));
     let open = asks + f.kept.len() + f.mockups.cards.len();
@@ -90,9 +108,12 @@ pub(super) fn section(spec: &Spec, f: &Fold, p: &Past) -> String {
     let model = (f.models.get(&f.backend).or(spec.model.as_ref())).map_or("", String::as_str);
     let effort = (f.efforts.get(&f.backend)).map_or(String::new(), |e| format!(", effort {e}"));
     out += &format!("- You run on {} {model}{effort}\n", f.backend);
-    let subs: Vec<String> = (f.calls.iter())
-        .filter(|c| c["id"].as_str().is_some_and(|i| f.agents.contains(i)))
-        .map(|c| one(c["description"].as_str().unwrap_or("a subagent"), 60))
+    // A subagent can outlive its turn, whose calls are gone: then only its id is known.
+    let subs: Vec<String> = (f.agents.iter())
+        .map(|id| match f.calls.iter().find(|c| c["id"] == id.as_str()) {
+            Some(c) => one(c["description"].as_str().unwrap_or("a subagent"), 60),
+            None => format!("a subagent ({id})"),
+        })
         .collect();
     if !subs.is_empty() {
         out += &format!("- Your own subagents still running: {}\n", subs.join("; "));
