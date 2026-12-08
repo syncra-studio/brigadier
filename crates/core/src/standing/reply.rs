@@ -8,7 +8,7 @@ use std::fs;
 use std::path::Path;
 
 /// Words that claim a check or a working state, as measured in the replay and the live runs (D16).
-const CLAIMS: [&str; 20] = [
+const CLAIMS: [&str; 22] = [
     "pass",
     "passes",
     "passed",
@@ -29,6 +29,9 @@ const CLAIMS: [&str; 20] = [
     "green",
     "re-ran",
     "re-run",
+    // A review is claimed as a check is: a Codex lead's relay said "merged and reviewed" of an incomplete one (F21).
+    "reviewed",
+    "clean",
 ];
 
 /// The hook's answer for `input` (Claude's and Codex's `Stop` input) in the lead's folder `dir`:
@@ -103,7 +106,7 @@ pub fn stop(dir: &Path, input: &Value) -> Option<Value> {
     }
     let quoted: Vec<String> = said.iter().map(|s| format!("\"{s}\"")).collect();
     let why = format!(
-        "[Brigadier, before this reaches the user] Your reply says: {}. Which Checks line or run of your own shows each? Where none does, say who claims it or that it's unchecked. Reply again in full; this one goes to the user.",
+        "[Brigadier, before this reaches the user] Your reply says: {}. Which Checks line, review line or run of your own shows each? Where none does, say who claims it or that it's unchecked; a review that found something or came back incomplete says so. Reply again in full; this one goes to the user.",
         quoted.join(" ")
     );
     Some(json!({"decision": "block", "reason": why}))
