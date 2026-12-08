@@ -51,6 +51,11 @@ pub fn hint(command: &str) -> Option<String> {
     super::started(command, &program, 0, false)
 }
 
+/// Whether a command builds, tests or serves the project, so reads its build output [D56].
+pub fn builds(command: &str) -> bool {
+    hint(command).is_some_and(|h| h == CHECK || h == PREVIEW)
+}
+
 fn program(file: &str, words: std::vec::IntoIter<String>) -> Option<String> {
     let mut words: Vec<String> = words.filter(|w| !w.starts_with('-')).collect();
     let w = |i: usize| words.get(i).map_or("", String::as_str);

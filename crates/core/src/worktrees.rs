@@ -327,7 +327,7 @@ fn make(
         return err("Git did not report the worktree's registration.".into());
     }
     copy::include(repo, path, picks)?;
-    copy::share_built(&spec.dir, repo, &owned.base, path, picks)
+    copy::share_built(&spec.dir, repo, &owned.base, path, picks, path == spec.dir.join("worktree"))
 }
 
 /// Removes the worktree and its registration, by their recorded paths only.
@@ -458,7 +458,7 @@ pub fn restore(dir: &Path, picks: &[String]) -> io::Result<Option<String>> {
         step?;
         return Err(e);
     }
-    copy::share_built(dir, &repo, &owned.base, Path::new(&path), picks)?;
+    copy::share_built(dir, &repo, &owned.base, Path::new(&path), picks, false)?;
     checkpoint::restored(dir, &mut owned, Path::new(&path))
 }
 

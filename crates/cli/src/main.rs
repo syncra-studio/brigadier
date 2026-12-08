@@ -101,6 +101,11 @@ fn main() {
             eprintln!("{why}");
             process::exit(2);
         }
+        // A build waits while the worktree's build output copies in [D56].
+        let dir = env::var_os(brigadier_core::agent::SESSION).map(std::path::PathBuf::from);
+        let waited = (dir.filter(|_| brigadier_core::adapters::guard::steer::builds(&command)))
+            .is_some_and(|d| brigadier_core::worktree_setup::copied(&d, std::time::Duration::from_secs(540)));
+        let copied = waited.then_some(brigadier_core::worktree_setup::COPYING.to_string());
         // A line of agent commands, chained or piped to a filter, runs as one alone does: each
         // agent's own part (archived-bench D68).
         let own = args
@@ -108,7 +113,7 @@ fn main() {
             .and_then(|a| brigadier_core::adapters::drive(a, &input));
         if let Some(hook) = own {
             println!("{}", json!({ "hookSpecificOutput": hook }));
-        } else if let Some(hint) = brigadier_core::adapters::guard::steer::hint(&command) {
+        } else if let Some(hint) = brigadier_core::adapters::guard::steer::hint(&command).or(copied) {
             let hook = json!({"hookEventName": "PreToolUse", "additionalContext": hint});
             println!("{}", json!({ "hookSpecificOutput": hook }));
         }

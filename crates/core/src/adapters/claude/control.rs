@@ -169,7 +169,7 @@ pub fn standing(spec: &Spec) -> Vec<String> {
     let allow: Vec<String> = agent_rules().map(|r| format!("Bash({r})")).collect();
     let mut settings = json!({"attribution": if crate::writer::omit_coauthors() { json!({"commit": "", "pr": ""}) } else { json!({}) }, "crossSessionInbound": "refuse", "showThinkingSummaries": true, "idleCompaction": false, "hooks": {
         "PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": "cat"}]},
-            {"matcher": "Bash", "hooks": [{"type": "command", "command": drive}]},
+            {"matcher": "Bash", "hooks": [{"type": "command", "command": drive, "timeout": 600}]},
             {"matcher": "Skill", "hooks": [{"type": "command", "command": skill}]}]},
         "permissions": {"allow": allow}});
     super::veto::add(spec, &mut settings, &me);

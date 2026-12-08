@@ -47,7 +47,7 @@ pub mod thread;
 pub mod title;
 pub mod trust;
 mod version;
-mod worktree_setup;
+pub mod worktree_setup;
 pub mod worktrees;
 pub mod writer;
 

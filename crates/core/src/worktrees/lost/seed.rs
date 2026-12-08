@@ -42,12 +42,14 @@ pub(super) fn made_by_tool(dir: &Path) -> bool {
 /// those of `CHECKED` from any commit; a `node_modules` where the lockfiles beside it and at the top
 /// are the same; the rest (`.next`…) only where both are one snapshot (`exact`). Only as a clone the
 /// disk shares (APFS, a reflink), never a copy that takes the space again. One that fails is built.
+/// Each is cloned in `stage` and moved into place whole, so a build never reads half of one [D56].
 /// `first` runs once, right before its first clone. How many folders it shared.
 pub fn seed(
     repo: &Path,
     base: &str,
     to: &Path,
     picks: &[String],
+    stage: &Path,
     first: &mut dyn FnMut(),
 ) -> usize {
     if cfg!(windows) {
@@ -62,7 +64,12 @@ pub fn seed(
         }
     };
     (from.iter().filter(|s| s.as_path() != to))
-        .map(|src| clone_built(repo, src, to, picks, &mut once).unwrap_or(0))
+        .map(|src| {
+            clone_built(repo, src, to, picks, stage, &mut once).unwrap_or_else(|e| {
+                eprintln!("seed: {} not shared: {e}", src.display());
+                0
+            })
+        })
         .sum()
 }
 
@@ -86,6 +93,7 @@ fn clone_built(
     src: &Path,
     to: &Path,
     picks: &[String],
+    stage: &Path,
     first: &mut dyn FnMut(),
 ) -> io::Result<usize> {
     // Built from what both hold, sources and config (`.env.local`) alike, or not taken.
@@ -124,14 +132,22 @@ fn clone_built(
         if let Some(up) = at.parent() {
             fs::create_dir_all(up)?;
         }
+        // Never made again in a session folder a delete took meanwhile.
+        if let Err(e) = fs::create_dir(stage)
+            && e.kind() != io::ErrorKind::AlreadyExists
+        {
+            return Err(e);
+        }
+        let tmp = stage.join(cloned.to_string());
         let done = match name {
-            "target" => clone_target(&dir, &at, 0),
-            _ => clone(&dir, &at),
+            "target" => clone_target(&dir, &tmp, 0),
+            _ => clone(&dir, &tmp),
         };
-        match done {
+        // One the agent made itself meanwhile stays its own.
+        match done.and_then(|()| fs::rename(&tmp, &at)) {
             Ok(()) => cloned += 1,
             // A part clone would pass for a whole one.
-            Err(_) => fs::remove_dir_all(&at).or_else(|e| match e.kind() {
+            Err(_) => fs::remove_dir_all(&tmp).or_else(|e| match e.kind() {
                 io::ErrorKind::NotFound => Ok(()),
                 _ => Err(e),
             })?,
