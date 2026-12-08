@@ -153,7 +153,7 @@ fn retire(data: &Path, me: &str, wid: &str) {
 /// Its parent's "started working" row, but a connector's helper's: the caller's tool row draws it.
 pub(in crate::workers) fn started(data: &Path, me: &str, r: &Record, receipt: &str) {
     if !r.asked["skill"]["connector"].is_string() {
-        let note = json!({"event": "worker", "phase": "started", "id": r.wid, "title": r.title, "on": receipt});
+        let note = json!({"event": "worker", "phase": "started", "id": r.wid, "title": r.title, "on": receipt, "of": r.review["of"]});
         let _ = crate::owner::call(data, me, json!({"op": "note", "data": note}));
     }
 }

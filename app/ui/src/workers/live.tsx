@@ -201,7 +201,7 @@ export function SessionWorkersStrip({ id }: { id: string }) {
   const rows = useDaemon().rows ?? [];
   const use = (of: string) => rows.find((row) => row.id === of)?.computerUse;
   const workers = useWorkers(id)
-    .filter((worker) => !mockups.has(worker.id))
+    .filter((worker) => !ofMockup(mockups, worker.id))
     .map((worker) => {
       const at = use(worker.id);
       return at ? { ...worker, now: at.state === "queued" ? computerStep(at) : `${at.app}: ${computerStep(at)}` } : worker;
@@ -403,7 +403,11 @@ function TeamLine({ workers, outline }: { workers: readonly Worker[]; outline: b
   );
 }
 
+/** A mockup's worker or its reviewer: the Mockups strip and the thread's mockup rows tell of them (D77, amends mockup-rebuild D46). */
+const ofMockup = (mockups: ReadonlyMap<string, Mockup>, id: string) => mockups.has(id) || [...mockups.values()].some((mockup) => mockup.review?.by === id);
+
 /** The session's workers in the summary card [D142]. */
 export function WorkersCard({ owner }: { owner: string }) {
-  return <TeamCard owner={owner} title={WORKERS_LABEL} workers={useWorkers(owner)} />;
+  const mockups = useMockups();
+  return <TeamCard owner={owner} title={WORKERS_LABEL} workers={useWorkers(owner).filter((worker) => !ofMockup(mockups, worker.id))} />;
 }

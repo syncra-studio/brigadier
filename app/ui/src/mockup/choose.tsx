@@ -49,7 +49,7 @@ export function VariantActions({ letter, direction, sending, redraw, allIn, onUs
       <>
         <Button size="xs" onClick={onUse}>
           <Check />
-          Use {letter}
+          Build {letter}
         </Button>
         {more}
       </>

@@ -134,9 +134,16 @@ impl Thread {
         };
         if let Some(at) = at {
             self.items[at]["answer"] = item["choice"].clone();
+            if item["event"] == "mockup" {
+                self.mockup_answered(at, item);
+            }
             self.changed_items.insert(at);
             self.end_wait(ts);
         }
+    }
+
+    pub(super) fn hide(&mut self, at: usize) {
+        self.items[at]["hidden"] = true.into();
     }
 
     /// The turn's wait on the user ends once nothing waits on them any more [D128]; so does a held

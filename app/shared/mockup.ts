@@ -206,9 +206,10 @@ export function statusOf(mockup: Mockup): string | null {
     case "building":
       return `Building ${status.pick} into the app…`;
     case "reviewing":
-      return [`Reviewing${picked ? ` ${picked}` : ""}`, mockup.review?.reviewer, mockup.review?.waits].filter(Boolean).join(" · ") + (mockup.review?.reviewer ? "" : "…");
+      // Built first, as the record says, then how its review goes: the thread's words (D74).
+      return [mockup.pick?.built ? `${picked} built` : picked ? `${picked} picked` : null, mockup.review ? reviewWords(mockup.review) : "Reviewing…"].filter(Boolean).join(" · ");
     case "ready":
-      return last?.step === "direction" ? "Ready · go with one, or ask for others" : last?.step === "flow" ? "Ready · note what to change, or Use it" : "Ready · pick one with Use, or leave a note";
+      return last?.step === "direction" ? "Ready · go with one, or ask for others" : "Ready · build one, or say what to change";
     case "starting":
     case "drawing":
       // Brigadier's own server, till it answers, or while it's started again [mockup-rebuild D8].
