@@ -184,7 +184,7 @@ fn main() -> io::Result<()> {
     Ok(())
 }
 
-/// A TERM, INT or HUP sent to the host is logged with its sender's pid and command, then the host
+/// A TERM, INT, HUP or QUIT sent to the host is logged with its sender's pid and command, then the host
 /// dies of it as before: a death no Stop of Brigadier's logged names who sent it (proposed).
 #[cfg(unix)]
 fn note_signals(runner: Arc<Runner>) -> io::Result<()> {
@@ -209,7 +209,7 @@ fn note_signals(runner: Arc<Runner>) -> io::Result<()> {
         unsafe { libc::fcntl(fd, libc::F_SETFD, libc::FD_CLOEXEC) };
     }
     PIPE.store(fds[1], SeqCst);
-    for sig in [libc::SIGTERM, libc::SIGINT, libc::SIGHUP] {
+    for sig in [libc::SIGTERM, libc::SIGINT, libc::SIGHUP, libc::SIGQUIT] {
         let mut act: libc::sigaction = unsafe { std::mem::zeroed() };
         act.sa_sigaction = on as *const () as usize;
         act.sa_flags = libc::SA_SIGINFO | libc::SA_RESTART;

@@ -25,7 +25,7 @@ pub use rewind::Boundary;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 pub use status::{
-    Owner, RECONNECTS, held, mark, notice, quiet, reconnect, resumable, status, switchable, woke,
+    Owner, RECONNECTS, held, host_died, mark, notice, quiet, reconnect, resumable, status, switchable, woke,
     works,
 };
 use std::collections::{BTreeMap, BTreeSet};
