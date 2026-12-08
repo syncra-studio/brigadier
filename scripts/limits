@@ -111,7 +111,10 @@ s#said\.contains\("[C]hatGPT"\)##
 s#"[C]hatGPT account"##
 s#`node_repl`, the [C]hatGPT app.s MCP server##
 }' \
-  -e '\#^crates/core/src/adapters/codex/models\.rs:#s#"[c]hatgpt" => "[C]hatGPT account"##' |
+  -e '\#^crates/core/src/adapters/codex/models\.rs:#{
+s#"[c]hatgpt" => "[C]hatGPT account"##
+s#\["[c]hatgptAccountId"\]##
+}' |
   grep -iE '[c]hat[ _-]?gpt')" && {
   fail "a product's name outside the kept mentions: say what the behaviour or look is"
   echo "$found"
