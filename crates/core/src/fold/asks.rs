@@ -44,7 +44,11 @@ impl Fold {
     /// that holds them [D193, D238].
     pub(super) fn owner_started(&mut self, ts: u64) {
         self.unsettled();
-        self.interrupt(serde_json::json!({"owner_restarted": true}), ts);
+        let signal = std::mem::take(&mut self.signal);
+        self.interrupt(
+            serde_json::json!({"owner_restarted": true, "signal": signal}),
+            ts,
+        );
         self.turns_mut()
             .filter(|t| t.delivered.is_none())
             .for_each(|t| t.orphaned = true);

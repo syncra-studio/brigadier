@@ -390,7 +390,7 @@ fn state(fold: &Fold, live: &Live) -> (&'static str, Value) {
     if live.owner == Owner::Dead {
         return (
             "interrupted",
-            json!({"owner_gone": true, "orphans": live.orphans}),
+            json!({"owner_gone": true, "orphans": live.orphans, "signal": fold.signal}),
         );
     }
     if live.owner == Owner::Frozen {

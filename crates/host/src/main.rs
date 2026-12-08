@@ -93,6 +93,8 @@ fn main() -> io::Result<()> {
     };
 
     let runner = Runner::open(&dir, Box::new(watch))?;
+    #[cfg(unix)]
+    note_signals(runner.clone())?;
     let listener = wire::bind(&dir.join("s"))?;
     // The MCP proxy's port survives a move: its listener goes through exec as the lock does.
     let proxy_fd = args
@@ -179,6 +181,68 @@ fn main() -> io::Result<()> {
     };
     wire::serve(listener, Arc::new(handler));
     drop(lock);
+    Ok(())
+}
+
+/// A TERM, INT or HUP sent to the host is logged with its sender's pid and command, then the host
+/// dies of it as before: a death no Stop of Brigadier's logged names who sent it (proposed).
+#[cfg(unix)]
+fn note_signals(runner: Arc<Runner>) -> io::Result<()> {
+    use std::sync::atomic::{AtomicI32, Ordering::SeqCst};
+    static PIPE: AtomicI32 = AtomicI32::new(-1);
+    // Only what's safe in a handler: the signal and its sender, together in one write.
+    extern "C" fn on(sig: libc::c_int, info: *mut libc::siginfo_t, _: *mut libc::c_void) {
+        #[cfg(target_os = "linux")]
+        let from = unsafe { (*info).si_pid() };
+        #[cfg(not(target_os = "linux"))]
+        let from = unsafe { (*info).si_pid };
+        let mut b = [0u8; 5];
+        b[0] = sig as u8;
+        b[1..].copy_from_slice(&from.to_ne_bytes());
+        unsafe { libc::write(PIPE.load(SeqCst), b.as_ptr().cast(), b.len()) };
+    }
+    let mut fds = [0; 2];
+    if unsafe { libc::pipe(fds.as_mut_ptr()) } != 0 {
+        return Err(io::Error::last_os_error());
+    }
+    for fd in fds {
+        unsafe { libc::fcntl(fd, libc::F_SETFD, libc::FD_CLOEXEC) };
+    }
+    PIPE.store(fds[1], SeqCst);
+    for sig in [libc::SIGTERM, libc::SIGINT, libc::SIGHUP] {
+        let mut act: libc::sigaction = unsafe { std::mem::zeroed() };
+        act.sa_sigaction = on as *const () as usize;
+        act.sa_flags = libc::SA_SIGINFO | libc::SA_RESTART;
+        if unsafe { libc::sigaction(sig, &act, std::ptr::null_mut()) } != 0 {
+            return Err(io::Error::last_os_error());
+        }
+    }
+    thread::spawn(move || {
+        let mut b = [0u8; 5];
+        let n = loop {
+            let n = unsafe { libc::read(fds[0], b.as_mut_ptr().cast(), b.len()) };
+            if n >= 0 || io::Error::last_os_error().kind() != io::ErrorKind::Interrupted {
+                break n;
+            }
+        };
+        if n != 5 {
+            return;
+        }
+        let (sig, from) = (b[0], i32::from_ne_bytes([b[1], b[2], b[3], b[4]]));
+        let ps = Command::new("ps")
+            .args(["-o", "command=", "-p", &from.to_string()])
+            .output();
+        let command = ps
+            .ok()
+            .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string());
+        let command = command.filter(|c| !c.is_empty());
+        let _ = runner
+            .note(&json!({"event": "signal", "signal": sig, "from": from, "command": command}));
+        unsafe {
+            libc::signal(sig.into(), libc::SIG_DFL);
+            libc::raise(sig.into());
+        }
+    });
     Ok(())
 }
 

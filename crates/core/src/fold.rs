@@ -212,6 +212,10 @@ pub struct Fold {
     /// The session whose stop came last, for a lead's: a re-stop of its wake names it too [C76].
     #[serde(default)]
     pub stop_from: Option<String>,
+    /// The signal its host logged it got, and who sent it: why a host died with no Stop of ours;
+    /// none reads unknown (proposed).
+    #[serde(default)]
+    pub signal: Value,
     #[serde(default)]
     pub runs: runs::Runs,
     /// How full the conversation's window is, `{used, window}`, as its CLI last said; none since
@@ -490,6 +494,9 @@ impl Fold {
                 Some("hold") => self.hold = (item["phase"] != "answered").then(|| item.clone()),
                 Some("mockup") => self.offered(item),
                 Some("owner_started") => self.owner_started(ts),
+                Some("signal") => {
+                    self.signal = json!({"signal": item["signal"], "from": item["from"], "command": item["command"]})
+                }
                 Some("worker") => self.worker(item),
                 Some("outcome") => self.outcomes.push(item.clone()),
                 _ => {}
