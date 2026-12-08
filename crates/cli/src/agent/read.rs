@@ -71,7 +71,7 @@ pub(super) fn run(
     }
     let user = call.has("--user");
     let reply = match (at, call.value("--to"), call.has("--raw")) {
-        (None, None, false) if call.has("--note") => note(data, id),
+        (None, None, false) if call.has("--note") => note(data, me, id),
         (Some(at), Some(to), false) => Ok(range(data, id, row, at, to, user)),
         (Some(at), None, true) => Ok(raw(data, me, id, at)),
         (None, Some(_), _) => Err(refuse(
@@ -93,7 +93,7 @@ pub(super) fn run(
     let all = brigadier_frames::procs::all();
     let standing = crate::workers::standing::mine(data, me, &all).remove(id);
     // A reviewer's own review record: its verdict, each finding and how its author answered.
-    let record = (at.is_none())
+    let record = (at.is_none() && !call.has("--note"))
         .then(|| crate::workers::review_record(data, id))
         .flatten();
     let reply = reply.map(|mut r| {
@@ -219,8 +219,9 @@ fn start(s: &str, max: usize) -> &str {
     &s[..end]
 }
 
-/// The hand-off a renewal would send now, from the same records: every fact it carries, fresh.
-fn note(data: &Path, id: &str) -> Result<Value, Value> {
+/// The hand-off a renewal would send now, from the same records: every fact it carries, fresh. Over
+/// the cap, its head (where things stand) is printed and the whole goes to the reader's `tmp/`.
+fn note(data: &Path, me: &str, id: &str) -> Result<Value, Value> {
     let built = core::load(data, id).and_then(|spec| {
         let f = core::fold(&spec.dir, true)?.fold;
         core::handoff::renewal(
@@ -231,9 +232,31 @@ fn note(data: &Path, id: &str) -> Result<Value, Value> {
             "note",
         )
     });
-    built
-        .map(|text| json!({"ok": true, "text": text}))
-        .map_err(|e| refuse(&format!("{id}'s note can't be built: {e}")))
+    let note = built.map_err(|e| refuse(&format!("{id}'s note can't be built: {e}")))?;
+    // Room under the cap for the worker line `run` adds.
+    let mut head = super::CAP - 512;
+    if note.len() <= head {
+        return Ok(json!({"ok": true, "text": note, "note": note}));
+    }
+    let (dir, name) = (
+        core::session_dir(data, me).join("tmp"),
+        format!("note-{id}.txt"),
+    );
+    let path = dir.join(&name);
+    let wrote = create(&dir, &name).and_then(|mut file| file.write_all(note.as_bytes()));
+    if let Err(e) = wrote {
+        return Err(refuse(&format!("Couldn't write {}: {e}", path.display())));
+    }
+    while !note.is_char_boundary(head) {
+        head -= 1;
+    }
+    let text = format!(
+        "{}\n[cut: the whole note, {} bytes: {}]\n",
+        &note[..head],
+        note.len(),
+        path.display()
+    );
+    Ok(json!({"ok": true, "text": text, "note": note, "path": path}))
 }
 
 /// The items under a reference, whole and uncapped, written to the reader's own `tmp/`.
