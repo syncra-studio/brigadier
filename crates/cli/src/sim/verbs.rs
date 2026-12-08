@@ -236,7 +236,6 @@ fn verb(
     let busy = holder::one_at_a_time(&d.udid);
     let _one = acts(w.verb).then(|| lock(&busy));
     owners::check(data, &project, &d.udid)?;
-    records::used(data, me, &d.udid);
     if ["show", "hide"].contains(&w.verb) {
         return place::run(data, me, &project, &d, w, rows);
     }
@@ -265,6 +264,7 @@ fn verb(
     if !here() {
         return Err("Stopped.".into());
     }
+    records::used(data, me, &d.udid);
     // A snapshot starts the reader; logs and screenshots don't.
     if w.verb == "snapshot" {
         holder::read(me, &d.udid);
@@ -483,13 +483,19 @@ fn uninstall(d: &Device, app: &str) -> bool {
 }
 
 /// Each of `names` this feature booted shuts down and leaves its record; one that didn't stays in it.
-pub(super) fn stop(data: &Path, names: Vec<String>) -> Result<(), String> {
+/// `unused`: one a session uses meanwhile stays, checked under its lock so no action starts between.
+pub(super) fn stop(data: &Path, names: Vec<String>, unused: bool) -> Result<(), String> {
     if names.is_empty() {
         return Ok(());
     }
     let all = devices().unwrap_or_default();
     let mut failed = Ok(());
     for name in names {
+        let busy = holder::one_at_a_time(&name);
+        let _one = lock(&busy);
+        if unused && records::in_use(data, &name) {
+            continue;
+        }
         let stopped = match all.iter().find(|d| d.udid == name && d.booted) {
             Some(d) if d.android() => emulator::shutdown(d.serial.as_deref().unwrap_or("")),
             Some(d) => simctl::shutdown(&d.udid),

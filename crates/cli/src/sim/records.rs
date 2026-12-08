@@ -64,8 +64,8 @@ pub(super) fn uses(data: &Path, me: &str) -> bool {
     dir(data).join("used").join(me).is_file()
 }
 
-/// Session `me` was archived or is gone: the devices this feature booted that it used and no
-/// other session uses, to shut down.
+/// Session `me` was archived or is gone: the devices this feature booted that it used, to shut
+/// down unless another session uses them (`in_use`).
 pub(super) fn let_go(data: &Path, me: &str) -> Vec<String> {
     let used = dir(data).join("used");
     let _one = lock(&WRITE);
@@ -74,13 +74,21 @@ pub(super) fn let_go(data: &Path, me: &str) -> Vec<String> {
     };
     let _ = fs::remove_file(used.join(me));
     let booted = fs::read_to_string(dir(data).join("booted")).unwrap_or_default();
-    let others: String = (fs::read_dir(&used).into_iter().flatten().flatten())
-        .filter_map(|e| fs::read_to_string(e.path()).ok())
-        .collect();
     (mine.lines())
-        .filter(|d| booted.lines().any(|b| b == *d) && !others.lines().any(|o| o == *d))
+        .filter(|d| booted.lines().any(|b| b == *d))
         .map(String::from)
         .collect()
+}
+
+/// Whether any session's record names `device`.
+pub(super) fn in_use(data: &Path, device: &str) -> bool {
+    let _one = lock(&WRITE);
+    (fs::read_dir(dir(data).join("used"))
+        .into_iter()
+        .flatten()
+        .flatten())
+    .filter_map(|e| fs::read_to_string(e.path()).ok())
+    .any(|t| t.lines().any(|l| l == device))
 }
 
 /// Install an app and keep the verified install with its session for cleanup.

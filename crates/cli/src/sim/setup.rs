@@ -405,7 +405,7 @@ fn remove(data: &Path) -> Result<(), String> {
     if going("android") || going("jdk") || going("ios") || going("openh264") {
         return Err("An install is running: let it finish first.".into());
     }
-    if let Err(e) = verbs::stop(data, records::all_booted(data)) {
+    if let Err(e) = verbs::stop(data, records::all_booted(data), false) {
         return Err(format!("A device didn't stop, so nothing was deleted: {e}"));
     }
     // The phones Add emulator made are Brigadier's (D58); Install's and the user's own stay.

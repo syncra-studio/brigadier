@@ -3911,7 +3911,7 @@ async function devicesGo() {
       }
       const [a, b] = [session(), session()]
       checks[`${p}_boots`] = await boot(a, p, dev)
-      checks[`${p}_other_session_uses`] = /^Done/.test((await simStep(b, ['screenshot', '--device', dev])).text)
+      checks[`${p}_other_session_uses`] = /^Saved /.test((await simStep(b, ['screenshot', '--device', dev])).text)
       log({ [p]: 'booted', ps: procs(dev) })
       stopDaemon()
       startDaemon()

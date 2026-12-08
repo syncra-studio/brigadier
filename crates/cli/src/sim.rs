@@ -157,7 +157,7 @@ pub fn removed(data: &Path, id: &str) {
     // adb and simctl take seconds: not on the daemon's own pass. Uninstalls first, while it's up.
     std::thread::spawn(move || {
         verbs::owed(&data);
-        stopped(verbs::stop(&data, devices));
+        stopped(verbs::stop(&data, devices, true));
     });
 }
 
@@ -168,13 +168,18 @@ pub fn archived(data: &Path, id: &str) {
         return;
     }
     let (data, id) = (data.to_path_buf(), id.to_string());
+    // Done once no archive, restore or delete is under way: archived then, or called off. However
+    // long it takes; a daemon restart meanwhile finds the row archived and looks again.
     std::thread::spawn(move || {
         let dir = brigadier_core::session_dir(&data, &id);
-        for _ in 0..300 {
+        loop {
             match brigadier_core::session::lifecycle(&dir) {
-                (Some(_), _) => return stopped(verbs::stop(&data, records::let_go(&data, &id))),
+                (Some(_), Value::Null) => {
+                    let devices = records::let_go(&data, &id);
+                    return stopped(verbs::stop(&data, devices, true));
+                }
                 (None, Value::Null) => return,
-                _ => std::thread::sleep(Duration::from_secs(1)),
+                _ => std::thread::sleep(Duration::from_secs(2)),
             }
         }
     });
@@ -182,7 +187,7 @@ pub fn archived(data: &Path, id: &str) {
 
 /// The app's quit: every device the feature booted shuts down (D88). Not on an update's restart.
 pub fn quit(data: &Path) {
-    stopped(verbs::stop(data, records::all_booted(data)));
+    stopped(verbs::stop(data, records::all_booted(data), false));
 }
 
 fn stopped(done: Result<(), String>) {
