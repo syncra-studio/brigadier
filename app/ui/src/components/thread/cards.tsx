@@ -57,6 +57,7 @@ export function ApprovalRow({
   toParent,
   byReview,
   cut,
+  relayed,
 }: {
   keep: string;
   title: string;
@@ -74,10 +75,12 @@ export function ApprovalRow({
   byReview?: boolean;
   /** Withdrawn because its agent stopped. */
   cut?: boolean;
+  /** The user's own answer, which the parent passed on [D69]. */
+  relayed?: boolean;
 }) {
   const icon = <StepIcon icon={ACTIONS[action]} />;
   const parent = useContext(ParentName);
-  const verb = approvalWords(decision, action, waiting, toParent ? parent : undefined, byReview, cut);
+  const verb = approvalWords(decision, action, waiting, toParent ? parent : undefined, byReview, cut, relayed);
   if (decision === null || decision === "withdrawn") {
     return (
       <p className={ROW}>

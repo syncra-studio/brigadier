@@ -241,6 +241,7 @@ pub(super) fn replies(spec: &Spec, p: &Past, end: usize) -> String {
 fn by(by: &str) -> &str {
     match by {
         "parent" => "your lead",
+        "relayed" => "the user, through your lead",
         "overnight" | "decided" => "Overnight",
         "review" => "the reviewer",
         "brigadier" => "Brigadier",

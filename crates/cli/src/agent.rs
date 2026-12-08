@@ -40,7 +40,7 @@ fn spec(cmd: &str) -> Option<crate::relay::Spec> {
         ),
         "send" => (
             "brigadier send <id> \"<message>\" [--wait] [--timeout S] [--json]
-brigadier send <worker> --allow | --deny \"<reason>\" | --user \"<the user's answer>\"
+brigadier send <worker> --allow | --deny \"<reason>\" [--user] | --user \"<the user's answer>\"
 
 Sends another session a message. It shows in both threads as from you, never as its user, and can't
 approve anything there. A busy session gets it after its turn, or in it where its user lets messages
@@ -49,7 +49,8 @@ up after S seconds (60 by default, at most 600). Without --wait, its answer come
 A back-and-forth between sessions stops after 8 hops, and a session after 20 messages a minute; only
 the user can let a stopped message through. Batch what you have to say into one message.
 Your worker's prompt or question waits on you alone: --allow or --deny answers the prompt, a message
-the question as yours, --user as the user's, once they gave it to you after your worker asked.",
+the question as yours, --user as the user's, once they gave it to you after your worker asked. With
+--allow or --deny, --user passes the user's own yes or no to its card, also one that waits on them.",
             &["--timeout", "--deny"],
             &["--wait", "--allow", "--user"],
         ),
@@ -302,7 +303,7 @@ pub fn run(
         "send"
             if call.has("--allow")
                 || call.value("--deny").is_some()
-                || workers::asks_parent(data, me, id) =>
+                || workers::asks_parent(data, me, id, call.has("--user")) =>
         {
             let text = call.text.unwrap_or("");
             Ok(workers::answer(

@@ -95,8 +95,9 @@ impl Fold {
         // The user's message, or their own answer to a card, or theirs a lead passed on: another's
         // answer names its `by`.
         let control = &item["control"];
-        let relayed = control["by"] == "parent"
-            && (control["reply"].as_str()).is_some_and(|r| r.starts_with(super::RELAYED));
+        let relayed = control["by"] == "relayed"
+            || control["by"] == "parent"
+                && (control["reply"].as_str()).is_some_and(|r| r.starts_with(super::RELAYED));
         if control.is_null() && item["origin"] == "user"
             || control["kind"] == "answer" && (control["by"].is_null() || relayed)
         {

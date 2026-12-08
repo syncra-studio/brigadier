@@ -4,7 +4,7 @@
 // client sees.
 //
 //   BIN=<dir with brigadier, brigadier-host, brigadier-fake, brigadier-procs, brigadierd> node drills/drill.mjs <drill> [minutes]
-//   drills: killloop, hang, procs, detach, catalogue, scale, sleep, clock, rebirth, standing, handoff, peers, rewindfiles, speed, agentcheck, npmfind, ghlogins, noidentity, consoles, gateway, inherit, asks, asksupgrade, continuity, device, l2
+//   drills: killloop, hang, procs, detach, catalogue, scale, sleep, clock, rebirth, standing, handoff, peers, rewindfiles, speed, agentcheck, npmfind, ghlogins, noidentity, consoles, gateway, inherit, asks, askslead, asksupgrade, continuity, device, l2
 //   killloop: BUILDS=<dir>:<dir> (; on Windows) rotates in more builds; OLD_BIN=<dir> adds hosts and the first
 //   daemon from a previous release's code.
 //
@@ -2888,10 +2888,12 @@ function asksPage(urls) {
       if (m.status === 'running') page.write(frame({ id: 1, op: 'browser' }))
       const call = m.browser
       if (!call?.id) continue
-      // A script asks for the user's yes until the call carries one.
+      // A script asks for the user's yes until the call carries one, where its level asks (Ask) [D70].
       const url = urls[call.op.tab] ?? 'https://example.test/'
-      const answer = call.op.approved ? { result: 'evaluated', tab: call.op.tab, url, text: 'two' }
-        : { result: 'needsApproval', tab: call.op.tab, url, generation: 1, sensitive: 'script', what: '' }
+      // A click asks only as what it declares (pay, send…), as the page's script finds it.
+      const asks = call.op.asks && (call.op.op !== 'click' || !!call.op.declared)
+      const answer = call.op.approved || !asks ? { result: 'evaluated', tab: call.op.tab, url, text: 'two' }
+        : { result: 'needsApproval', tab: call.op.tab, url, generation: 1, sensitive: call.op.declared ?? 'script', what: 'button "Send"' }
       page.write(frame({ id: n++, op: 'run', args: ['browser', 'answer', call.id, JSON.stringify(answer)] }))
     }
   })
@@ -2914,9 +2916,9 @@ function asksAgent(id, args) {
   })
 }
 
-// A fake session with a turn that runs `turn`, its agent's grant written.
-async function asksSession(id, turn = 'tool_sleep:3') {
-  startFake(id)
+// A fake session at `level` with a turn that runs `turn`, its agent's grant written.
+async function asksSession(id, turn = 'tool_sleep:3', level = 'ask') {
+  startFake(id, ['--level', level])
   await waitFor(() => statusAll()[id], 10000)
   cli(['send', id, turn])
   await waitFor(() => BUSY.has(status([id])[id]?.state) && fs.existsSync(`${DATA}/sessions/${id}/grant`), 8000)
@@ -2965,6 +2967,13 @@ async function asksDrill() {
   const after = await eval_('a0', '1+1')
   r.after = { ms: after.ms, out: after.out.slice(0, 60) }
   r.no_at_once = after.ms < 5000 && after.out.startsWith('The user said no: Run this script on example.test?') && asksCards('a0').length === 2
+
+  // On Auto a script runs with no card; a send in the user's name still asks [D70].
+  await asksSession('u0', 'tool_sleep:3', 'auto')
+  const auto = await eval_('u0', '1+1')
+  const sent = await asksAgent('u0', ['browser', 'click', 'e1', '--asks', 'send', '--tab', 't-a'])
+  r.auto = { ms: auto.ms, out: auto.out.slice(0, 60), sent: sent.out.slice(0, 60) }
+  r.auto_no_card = auto.out.endsWith('two') && sent.out.startsWith("Waiting for the user's yes: Send something") && asksCards('u0').length === 1
 
   // A yes for the session after its turn ended: the session wakes, the repeat goes through, another script on that site
   // needs no card; another site does, and so does the session made again.
@@ -3041,8 +3050,88 @@ async function asksDrill() {
     returned_in_25s_one_line: r.returned, turn_ended: r.ended, card_outlived_turn: r.kept, late_yes_woke_idle: r.woke,
     repeat_went_through_once: r.once, no_refused_repeat_at_once: r.no_at_once,
     session_yes_woke: r.session_woke, session_yes_covers_site: r.session_covers, other_site_asks: r.other_site_asks, remade_session_asks: r.remade_asks,
-    two_asks_two_answers: r.two_at_once, offer_waits_one_line: r.offer_waits && r.offer_ended, late_skip_woke: r.skip_woke,
+    auto_script_no_card_send_asks: r.auto_no_card, two_asks_two_answers: r.two_at_once, offer_waits_one_line: r.offer_waits && r.offer_ended, late_skip_woke: r.skip_woke,
     card_survived_handoff: r.handoff_ok, restart_withdrew: r.withdrawn, no_leftovers: r.leftovers.length === 0,
+  })
+}
+
+// A worker's card its lead answers: one raised while the lead is busy outlives the worker's turn and still reaches the
+// lead, which answers it; and the user's own yes, passed on by the lead, goes as theirs, only after they spoke [D69].
+async function asksLead() {
+  process.env.BRIGADIER_FAKE_ACCOUNTS = '1'
+  freshData('askslead')
+  log({ isolated: { data: DATA, socket: daemonAddr(), home: process.env.HOME } })
+  startDaemon()
+  await sleep(1500)
+  const page = asksPage({})
+  await sleep(500)
+  const r = {}
+  startFake('l0', ['--level', 'auto'])
+  await waitFor(() => statusAll().l0, 10000)
+  cli(['models', '--session', 'l0', '--fresh'], {}, 180000)
+  const lead = (args) => asksAgent('l0', args)
+  const mine = () => { try { return fs.readdirSync(`${DATA}/sessions/l0/workers`).map((f) => f.replace(/\.json$/, '')) } catch { return [] } }
+  // A worker whose turn runs `secs`, started by the lead's own `brigadier start`; its output ignored, as its host holds it.
+  const worker = async (n, secs) => {
+    const before = new Set(mine())
+    const grant = fs.readFileSync(`${DATA}/sessions/l0/grant`, 'utf8').trim().split(' ')[1]
+    spawnSync(`${BIN}/brigadier`, ['start', '--agent', 'fake', '--model', 'fake', '--title', n, `${n} tool_sleep:${secs}`],
+      { env: { ...process.env, BRIGADIER_DATA: DATA, BRIGADIER_SESSION: `${DATA}/sessions/l0`, BRIGADIER_GRANT: grant }, stdio: 'ignore', timeout: 30000 })
+    const wid = (await waitFor(() => mine().find((w) => !before.has(w)), 30000)).v
+    await waitFor(() => BUSY.has(status([wid])[wid]?.state) && fs.existsSync(`${DATA}/sessions/${wid}/grant`), 20000)
+    return wid
+  }
+  const told = (id, words) => asksItems(id).some((i) => i.kind === 'input' && String(i.text ?? '').includes(words))
+  const send = (wid) => asksAgent(wid, ['browser', 'click', 'e1', '--asks', 'send', '--tab', 't-a'])
+  const idle = (id, ms = 60000) => waitFor(() => ['idle', 'idle_jobs'].includes(status([id])[id]?.state), ms)
+
+  // The lead's own question card open while its worker asks, as the user's was in the session D69 came from: nothing
+  // goes in while it's open. The worker's turn ends first; then the user answers the lead.
+  cli(['send', 'l0', 'say:1 ask'])
+  await waitFor(() => status(['l0']).l0?.state === 'waiting_answer' && fs.existsSync(`${DATA}/sessions/l0/grant`), 15000)
+  const w1 = await worker('k1', 24)
+  const asked = await send(w1)
+  const [c1] = asksCards(w1).map((c) => c.id)
+  await idle(w1)
+  r.ask = { w1, out: asked.out.slice(0, 70), card: c1, lead: status(['l0']).l0?.state }
+  r.kept = !!c1 && !asksResolved(w1, c1)
+  cli(['send', 'l0', 'yes'])
+  await idle('l0')
+  r.reached_lead = (await waitFor(() => told('l0', `(${w1}) asks for permission (browser)`), 20000)).ok
+  const results = `${DATA}/sessions/l0/results`
+  r.record = fs.readdirSync(results).filter((f) => f.startsWith(`${w1}.${c1}`)).map((f) => JSON.parse(fs.readFileSync(`${results}/${f}`, 'utf8')).state)
+  await idle('l0')
+  const allow = await lead(['send', w1, '--allow'])
+  r.allow = allow.out.slice(0, 80)
+  r.lead_answered = allow.out.includes(`Sent to ${w1}`) && (await waitFor(() => told(w1, '[decision] Your lead said yes: Send something'), 15000)).ok
+
+  // The user's yes, passed on: refused before they said anything after the ask, theirs once they did.
+  await idle(w1)
+  const w2 = await worker('k2', 3)
+  // Its call ends with its turn; the daemon sees its caller gone within half a second.
+  await send(w2)
+  await sleep(1000)
+  const [c2] = asksCards(w2).map((c) => c.id)
+  await idle(w2)
+  await waitFor(() => told('l0', `(${w2}) asks for permission (browser)`), 20000)
+  await idle('l0')
+  const early = await lead(['send', w2, '--allow', '--user'])
+  r.early = early.out.slice(0, 80)
+  cli(['send', 'l0', 'say:1'])
+  await waitFor(() => told('l0', 'say:1'), 10000)
+  await idle('l0')
+  const relayed = await lead(['send', w2, '--allow', '--user'])
+  r.relayed = relayed.out.slice(0, 80)
+  const row = (await waitFor(() => asksItems(w2).find((i) => i.kind === 'resolved' && i.id === c2), 15000)).v
+  r.relayed_by = row?.by ?? null
+  r.relayed_ok = early.out.includes("Only the user's own answer goes as theirs") && relayed.out.includes(`Sent to ${w2}`)
+    && (await waitFor(() => told(w2, '[decision] The user, through your lead, said yes'), 15000)).ok && row?.by === 'relayed'
+  page.destroy()
+  r.leftovers = cleanup()
+  log(r)
+  verdict('askslead', {
+    worker_card_outlived_its_turn: r.kept, ask_reached_busy_lead: r.reached_lead, lead_allow_answered_kept_card: r.lead_answered,
+    user_yes_relayed_as_theirs: r.relayed_ok, no_leftovers: r.leftovers.length === 0,
   })
 }
 
@@ -4112,6 +4201,6 @@ if (['killloop', 'hang'].includes(drill)) {
   for (const f of fs.readdirSync(BIN)) if (/^brigadier[\w-]*(\.exe)?$/.test(f)) fs.copyFileSync(`${BIN}/${f}`, `${own}/${f}`)
   BIN = own
 }
-const run = { killloop: () => killloop(+(arg ?? 30)), hang, procs: procsDrill, detach, catalogue, scale, sleep: sleepDrill, sleepprep: sleepPrep, sleepcheck: sleepCheck, clock: clockDrill, rebirth: rebirthDrill, standing, handoff: handoffDrill, summary: summaryDrill, peers: peersDrill, rewindfiles: rewindDrill, speed, agentcheck: agentCheck, npmfind: npmFind, ghlogins: ghLogins, noidentity: noIdentity, consoles, gateway: gatewayDrill, inherit: inheritDrill, asks: asksDrill, asksupgrade: asksUpgrade, continuity: () => continuity(...process.argv.slice(3)), device: deviceDrill, l2: l2Drill }[drill]
-if (!run) throw new Error('drills: killloop [minutes], hang, procs, detach, catalogue, scale, sleep, sleepprep, sleepcheck, clock, rebirth, standing, handoff, peers, rewindfiles, speed, agentcheck, npmfind, ghlogins, noidentity, consoles, gateway, inherit, asks, asksupgrade, continuity <arm> [seed] [backend], device, l2')
+const run = { killloop: () => killloop(+(arg ?? 30)), hang, procs: procsDrill, detach, catalogue, scale, sleep: sleepDrill, sleepprep: sleepPrep, sleepcheck: sleepCheck, clock: clockDrill, rebirth: rebirthDrill, standing, handoff: handoffDrill, summary: summaryDrill, peers: peersDrill, rewindfiles: rewindDrill, speed, agentcheck: agentCheck, npmfind: npmFind, ghlogins: ghLogins, noidentity: noIdentity, consoles, gateway: gatewayDrill, inherit: inheritDrill, asks: asksDrill, askslead: asksLead, asksupgrade: asksUpgrade, continuity: () => continuity(...process.argv.slice(3)), device: deviceDrill, l2: l2Drill }[drill]
+if (!run) throw new Error('drills: killloop [minutes], hang, procs, detach, catalogue, scale, sleep, sleepprep, sleepcheck, clock, rebirth, standing, handoff, peers, rewindfiles, speed, agentcheck, npmfind, ghlogins, noidentity, consoles, gateway, inherit, asks, askslead, asksupgrade, continuity <arm> [seed] [backend], device, l2')
 await run()

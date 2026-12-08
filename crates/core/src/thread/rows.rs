@@ -208,7 +208,7 @@ impl Thread {
                 self.wait_on(at, ts, item);
             }
             "resolved" => {
-                self.withdraw(&str_of("id"), item["decision"].as_str(), ts);
+                self.withdraw(&str_of("id"), item["decision"].as_str(), &item["by"], ts);
                 self.end_wait(ts);
             }
             "delivered" if !self.acking.contains(&str_of("cid")) => self.delivered(&str_of("cid")),

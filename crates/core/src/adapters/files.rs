@@ -258,6 +258,7 @@ pub fn sha1(data: &[u8]) -> String {
 pub fn denied(msg: &Value) -> String {
     let who = match msg["by"].as_str() {
         Some("parent") => "Your lead",
+        Some("relayed") => "The user, through your lead,",
         Some("overnight") => "Brigadier",
         _ => "The user",
     };

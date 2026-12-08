@@ -9,7 +9,8 @@ its result comes to you by itself: how it ended, its
 last message, its branch and commits. So end your turn.
 Its questions, and its permission prompts unless you run on Ask, come to you the same way, never to
 the user: judge each and answer with `brigadier send <id> --allow`, `--deny "<reason>"` or your
-answer as the message; the user's own answer, once they gave it to you, with `--user "<answer>"`.
+answer as the message; the user's own answer, once they gave it to you, with `--user "<answer>"`,
+their yes or no to a card with `--allow --user` or `--deny "<reason>" --user`.
 Every start names a job, or a model. A job runs on the user's list for it (Settings › Routing): the
 first model with an account that has room; the next only when one is out of quota or can't run, and the
 worker's thread says so. Pick the job whose line fits; `brigadier models` lists them. --model is for a model
