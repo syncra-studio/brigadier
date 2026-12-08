@@ -69,8 +69,12 @@ pub fn uninstall(data: &Path) -> io::Result<()> {
     if !link.is_absolute() || !link.ends_with(LINK) {
         return Err(io::Error::other("Invalid Brigadier link path."));
     }
-    // Only a link: never a file someone else put there.
-    if fs::symlink_metadata(&link).is_ok_and(|m| m.is_symlink()) {
+    // Only a link to this build: never a file someone else put there, nor the link another
+    // Brigadier under this home retargeted to its own build and still uses.
+    let me = brigadier_frames::canonical(brigadier_frames::beside("brigadier"))?;
+    if fs::symlink_metadata(&link).is_ok_and(|m| m.is_symlink())
+        && fs::read_link(&link).is_ok_and(|to| to == me)
+    {
         fs::remove_file(&link)?;
     }
     // Its folders go only once empty.
@@ -150,7 +154,9 @@ pub fn drive(input: &Value) -> Option<Value> {
     let quoted = paths
         .iter()
         .flat_map(|p| [format!("'{p}'"), format!("\"{p}\"")]);
-    let named: Vec<String> = std::iter::once("brigadier".into()).chain(quoted).collect();
+    // Unquoted, this build's path is a plain one the rule no longer names.
+    let bare = ["brigadier".to_string(), me.to_str()?.to_string()];
+    let named: Vec<String> = bare.into_iter().chain(quoted).collect();
     let rest = (one.is_some())
         .then(|| {
             named
@@ -164,7 +170,12 @@ pub fn drive(input: &Value) -> Option<Value> {
         if !plain(Path::new(exe)) {
             return None;
         }
-        let command = json!({"command": format!("{exe}{rest}")});
+        let command = format!("{exe}{rest}");
+        // Already the rule's path: nothing to change.
+        if command == line.trim_start() {
+            return None;
+        }
+        let command = json!({ "command": command });
         return Some(
             json!({"hookEventName": "PreToolUse", "permissionDecision": "allow", "updatedInput": command}),
         );
