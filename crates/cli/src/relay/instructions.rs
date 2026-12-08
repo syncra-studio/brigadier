@@ -25,17 +25,18 @@ pub fn run(args: &[String]) -> Value {
             add(&mut text, &mut seen, head, &f, HOPS);
         }
     }
+    let session = std::env::var_os(brigadier_core::agent::SESSION).map(PathBuf::from);
+    let offer = session.and_then(|s| crate::offer::line(&s));
     if args.iter().any(|a| a == "--json") {
         let files: Vec<Value> = (seen.iter())
             .map(|(path, words)| json!({"path": path, "text": words}))
             .collect();
-        return json!({"ok": true, "files": files});
+        return json!({"ok": true, "files": files, "offer": offer.map(|o| o.trim().to_string())});
     }
     if text.is_empty() {
         text = "No rule files: the user has no global rules and this project none.\n".into();
     }
-    let session = std::env::var_os(brigadier_core::agent::SESSION).map(PathBuf::from);
-    text.extend(session.and_then(|s| crate::offer::line(&s)));
+    text.extend(offer);
     json!({"ok": true, "text": text})
 }
 
