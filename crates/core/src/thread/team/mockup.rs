@@ -133,7 +133,8 @@ impl Thread {
                 "You picked {} · building it",
                 o["letter"].as_str().unwrap_or("")
             ),
-            (true, None) => format!("You said: “{choice}”"),
+            // Brigadier's own settling ("Stopped", "Deleted", "Left notes"): other rows tell it.
+            (true, None) => return self.hide(at),
         };
         let worker = r["mockup"]["worker"].clone();
         let row = &mut self.items[at];

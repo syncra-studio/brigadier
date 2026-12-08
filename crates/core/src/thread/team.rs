@@ -128,10 +128,9 @@ impl Thread {
                 if let Some(id) = item["id"].as_str() {
                     self.over.remove(id);
                 }
-                let of = &item["of"];
-                if of.is_string()
-                    && (self.items.iter()).any(|r| r["kind"] == "mockup" && r["worker"] == *of)
-                {
+                // Its mockup by the fold's own index: no old rows read back [D503].
+                let of = item["of"].as_str();
+                if of.is_some_and(|o| self.fold.mockups.opened.iter().any(|w| w == o)) {
                     self.fold
                         .mockups
                         .reviewers

@@ -213,7 +213,7 @@ pub(crate) fn answered(
         Some(k) => k.to_string(),
         None => choice.to_string(),
     };
-    settle(data, id, request, &took)?;
+    settled(data, id, request, &took, words.is_some())?;
     if let Some(c) = m.cards.iter_mut().find(|c| c.id == request) {
         c.answered = Some(took.clone());
     }
@@ -314,7 +314,12 @@ pub(super) fn begin(data: &Path, me: &str, base: Mockup, count: usize, taken: &[
 
 /// The card shows its answer and stops waiting on the user.
 pub(super) fn settle(data: &Path, id: &str, request: &str, choice: &str) -> io::Result<()> {
-    let note = json!({"event": "mockup", "phase": "answered", "id": request, "choice": choice});
+    settled(data, id, request, choice, false)
+}
+
+/// `typed`: the field's own words, which the chat shows as the user's (D74).
+fn settled(data: &Path, id: &str, request: &str, choice: &str, typed: bool) -> io::Result<()> {
+    let note = json!({"event": "mockup", "phase": "answered", "id": request, "choice": choice, "typed": typed});
     owner::call(data, id, json!({"op": "note", "data": note})).map(|_| ())
 }
 
