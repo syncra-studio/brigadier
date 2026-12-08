@@ -408,7 +408,8 @@ pub(crate) fn answered(data: &Path, id: &str, request: &str, control: &Value) ->
         // Left up by a daemon before this one, its call gone: nothing is allowed.
         (None, _) => Value::Null,
     };
-    let settled = json!({"kind": "resolved", "id": request, "decision": decision});
+    let settled =
+        json!({"kind": "resolved", "id": request, "decision": decision, "by": control["by"]});
     if let Err(e) = note(data, id, settled) {
         if let Some(c) = lock(&ASKS).cards.get_mut(request) {
             c.answering = false;

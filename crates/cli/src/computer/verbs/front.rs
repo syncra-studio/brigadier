@@ -443,7 +443,7 @@ pub(super) fn answered(data: &Path, id: &str, request: &str, control: &Value) ->
     note(
         data,
         id,
-        json!({"kind": "resolved", "id": request, "decision": decision}),
+        json!({"kind": "resolved", "id": request, "decision": decision, "by": control["by"]}),
     )?;
     let mut f = lock(&FRONT);
     let Some(card) = f.cards.remove(request) else {

@@ -379,6 +379,9 @@ pub fn answer(
             control::reply(data, wid, text, &Value::Null, None, Some("parent"))
         }
         (true, true, None) if plan => control::answer_as(data, wid, &id, "allow", None, by),
+        (true, false, Some(why)) if plan && user => {
+            control::answer_as(data, wid, &id, "deny", Some(why), by)
+        }
         (true, ..) if plan => {
             return refuse(&format!(
                 "{wid} asks to build its plan: `brigadier send {wid} --allow`, or reply with what to change, `brigadier send {wid} \"<what to change>\"`."
@@ -389,8 +392,9 @@ pub fn answer(
                 "{wid} asks a question: answer it with `brigadier send {wid} \"<your answer>\"`."
             ));
         }
-        // A browser ask's yes holds for its site for the rest of the job (asks.rs in browser/hub).
-        (false, true, None) if r["grant"]["scope"] == "site" => {
+        // A browser ask's yes holds for its site for the rest of the job (asks.rs in browser/hub);
+        // the user's passed on, for that call only, as they gave no more.
+        (false, true, None) if !user && r["grant"]["scope"] == "site" => {
             control::answer_as(data, wid, &id, "allowSession", None, by)
         }
         (false, true, None) => control::answer_as(data, wid, &id, "allow", None, by),
