@@ -80,7 +80,7 @@ pub(super) fn use_(
     let text = match (said, other) {
         // A direction picked: its worker draws the whole flow in it first, wherever it reports.
         _ if r["flow"] == true => format!(
-            "{name}: the user goes with direction {letter}. Its mockup worker draws the rest of the flow in it as round {}, in its tab; nothing is built until the user picks that with Use.",
+            "{name}: the user goes with direction {letter}. Its mockup worker draws the rest of the flow in it as round {}, in its tab; nothing is built until the user picks that with Build.",
             r["round"]
         ),
         ("", Some(s)) => format!(

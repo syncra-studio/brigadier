@@ -2892,7 +2892,8 @@ function asksPage(urls) {
       const url = urls[call.op.tab] ?? 'https://example.test/'
       // A click asks only as what it declares (pay, send…), as the page's script finds it.
       const asks = call.op.asks && (call.op.op !== 'click' || !!call.op.declared)
-      const answer = call.op.approved || !asks ? { result: 'evaluated', tab: call.op.tab, url, text: 'two' }
+      // A mockup variant's page check: it drew, with no errors.
+      const answer = call.op.op === 'check' ? { result: 'evaluated', ok: true, errors: [] } : call.op.approved || !asks ? { result: 'evaluated', tab: call.op.tab, url, text: 'two' }
         : { result: 'needsApproval', tab: call.op.tab, url, generation: 1, sensitive: call.op.declared ?? 'script', what: 'button "Send"' }
       page.write(frame({ id: n++, op: 'run', args: ['browser', 'answer', call.id, JSON.stringify(answer)] }))
     }
@@ -3016,6 +3017,39 @@ async function asksDrill() {
   await daemonCall({ op: 'run', args: ['answer', 'm0', mid, '--answers', JSON.stringify(['Skip, build it'])] }, 10000)
   r.skip_woke = (await waitFor(() => asksTold('m0', '[decision] The user skipped the mockup'), 15000)).ok
 
+  // A mockup's round card [D77]: words typed on it go to the lead, never as notes to the worker; the lead's --note draws
+  // the next round, whose clicked "Build A" is the pick, and each answer reads as the user's own row.
+  await asksSession('k0')
+  await asksAgent('k0', ['mockup', 'Redesign the header', '--title', 'Header look', '--count', '2'])
+  const kdir = `${DATA}/sessions/k0/mockups`
+  const krec = () => { try { return JSON.parse(fs.readFileSync(`${kdir}/${fs.readdirSync(kdir)[0]}`, 'utf8')) } catch { return null } }
+  await waitFor(() => krec()?.worker && fs.existsSync(`${DATA}/sessions/${krec().worker}/grant`), 20000)
+  const kw = krec()?.worker
+  const page_ = `${DATA}/variant.html`
+  fs.writeFileSync(page_, '<!doctype html><title>Header</title><h1>Header</h1>')
+  const draw = (n) => Promise.all(['A', 'B'].map((l) => asksAgent(kw, ['mockup', '--round', String(n), '--variant', l, '--name', `Look ${l}`, '--why', 'A calmer header.', '--file', page_])))
+  const pickCard = (n) => asksItems('k0').find((i) => String(i.request?.id ?? '').startsWith(`mockup-pick-${kw}-${n}`))
+  r.drawn1 = await draw(1)
+  const k1 = (await waitFor(() => pickCard(1), 20000)).ok && pickCard(1)
+  r.round_card = { id: k1?.request?.id, labels: (k1?.options ?? k1?.request?.items?.[0]?.options ?? []).map((o) => o.label) }
+  const typed = 'Looks good, build it'
+  await daemonCall({ op: 'run', args: ['answer', 'k0', k1?.request?.id ?? '', '--answers', JSON.stringify([{ parts: [typed], attachmentIds: [] }])] }, 10000)
+  r.typed_to_lead = (await waitFor(() => asksTold('k0', "[mockup] The user typed on round 1's card"), 15000)).ok
+  await sleep(1500)
+  r.typed_not_to_worker = !asksItems(kw).some((i) => i.kind === 'input' && String(i.text ?? '').includes(typed)) && krec()?.rounds?.length === 1 && !krec()?.pick
+  await asksIdle('k0')
+  await asksAgent('k0', ['mockup', '--note', 'A bigger title', '--of', kw])
+  await waitFor(() => krec()?.rounds?.length === 2, 15000)
+  await draw(2)
+  const k2 = (await waitFor(() => pickCard(2), 20000)).ok && pickCard(2)
+  await daemonCall({ op: 'run', args: ['answer', 'k0', k2?.request?.id ?? '', '--answers', JSON.stringify(['Build A'])] }, 10000)
+  r.clicked = (await waitFor(() => krec()?.pick?.letter === 'A', 15000)).ok
+  const krows = () => (cli(['thread', 'k0']).out.items ?? []).filter((i) => i.kind === 'mockup' && !i.hidden).map((i) => i.text)
+  await waitFor(() => krows().some((t) => t.startsWith('You picked A')), 10000)
+  r.mockup_rows = krows()
+  r.round_card_ok = !!k1 && r.round_card.labels.join() === 'Build A,Build B'
+  r.rows_ok = r.mockup_rows.includes(`You said: “${typed}”`) && r.mockup_rows.includes('You picked A · building it')
+
   // A card raised before a hand-off: it survives it, and its answer reaches the fresh conversation.
   await asksSession('h0', 'goal ctx:5 tool_sleep:3 ctx:60')
   await eval_('h0', 'h=1')
@@ -3051,6 +3085,8 @@ async function asksDrill() {
     repeat_went_through_once: r.once, no_refused_repeat_at_once: r.no_at_once,
     session_yes_woke: r.session_woke, session_yes_covers_site: r.session_covers, other_site_asks: r.other_site_asks, remade_session_asks: r.remade_asks,
     auto_script_no_card_send_asks: r.auto_no_card, two_asks_two_answers: r.two_at_once, offer_waits_one_line: r.offer_waits && r.offer_ended, late_skip_woke: r.skip_woke,
+    mockup_round_card: r.round_card_ok, mockup_typed_to_lead: r.typed_to_lead, mockup_typed_not_to_worker: r.typed_not_to_worker,
+    mockup_clicked_build_picks: r.clicked, mockup_rows_say_user: r.rows_ok,
     card_survived_handoff: r.handoff_ok, restart_withdrew: r.withdrawn, no_leftovers: r.leftovers.length === 0,
   })
 }

@@ -62,7 +62,7 @@ pub(super) fn brief(m: &Mockup, served: bool) -> String {
         ),
     };
     format!(
-        "{what}{theirs}\n\n[mockup] You draw the user's mockup of this change before it is built: {n}, the number the user picked, whatever number the change above names. Build each as a fixture page from this repo's own components with fake data, served by the project's dev server {server}, one page per variant.{none} Keep the fixture code apart from the app's real screens, in folders named `mockup-fixtures`: git ignores them here, so never commit or force-add them. Change no real screen yet. As each variant's page works, report it with its page: `brigadier mockup --round 1 --variant A --name \"<a name of two words or so>\" --why \"<one line: what it tries>\" --url <its page>`. {check} {tail} {doing} `brigadier mockup --doing \"{doing_first}\"`, `--doing \"Drawing B\"`, `--doing \"Fixing your notes on A\"`. Their notes come as messages, each naming the round to report next; Use tells you which variant to wire in. {status}\n\n{GUIDE}"
+        "{what}{theirs}\n\n[mockup] You draw the user's mockup of this change before it is built: {n}, the number the user picked, whatever number the change above names. Build each as a fixture page from this repo's own components with fake data, served by the project's dev server {server}, one page per variant.{none} Keep the fixture code apart from the app's real screens, in folders named `mockup-fixtures`: git ignores them here, so never commit or force-add them. Change no real screen yet. As each variant's page works, report it with its page: `brigadier mockup --round 1 --variant A --name \"<a name of two words or so>\" --why \"<one line: what it tries>\" --url <its page>`. {check} {tail} {doing} `brigadier mockup --doing \"{doing_first}\"`, `--doing \"Drawing B\"`, `--doing \"Fixing your notes on A\"`. Their notes come as messages, each naming the round to report next; Build tells you which variant to wire in. {status}\n\n{GUIDE}"
     )
 }
 
@@ -260,7 +260,7 @@ pub(crate) fn answered(
                 save(data, &mut other)?;
             }
             format!(
-                "The user reuses the mockup session {} already drew of this ({}): it opened in its own tab. Its variants' code is on that mockup worker's branch ({}); the variant the user picks there with Use is wired into {}'s branch by that worker. Don't build the change yourself.",
+                "The user reuses the mockup session {} already drew of this ({}): it opened in its own tab. Its variants' code is on that mockup worker's branch ({}); the variant the user picks there with Build is wired into {}'s branch by that worker. Don't build the change yourself.",
                 r.session,
                 if other.title.is_empty() {
                     "its mockup"

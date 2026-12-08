@@ -290,12 +290,12 @@ export const reviewRuns = (review: Review | null | undefined) => Boolean(review 
 export const STEPS = {
   direction: [
     { step: "direction", name: "Directions", line: "One key screen per look. Open one to see it large, or go with it." },
-    { step: "flow", name: "Flow", line: "Every screen of the one you went with, in its look. Note what to change, then Use it." },
-    { step: "build", name: "Build", line: "Use builds it into your real screens; Try then shows the real app." },
+    { step: "flow", name: "Flow", line: "Every screen of the one you went with, in its look. Note what to change, then build it." },
+    { step: "build", name: "Build", line: "Build puts it into your real screens; Try then shows the real app." },
   ],
   app: [
-    { step: "variants", name: "Variants", line: "Your app’s own look, drawn a few ways. Open one to see it large, or Use it." },
-    { step: "build", name: "Build", line: "Use builds it into your real screens; Try then shows the real app." },
+    { step: "variants", name: "Variants", line: "Your app’s own look, drawn a few ways. Open one to see it large, or build it." },
+    { step: "build", name: "Build", line: "Build puts it into your real screens; Try then shows the real app." },
   ],
 } as const;
 
