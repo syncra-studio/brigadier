@@ -54,12 +54,16 @@ fn program(file: &str, words: std::vec::IntoIter<String>) -> Option<String> {
     // `npm run dev`, `pnpm dev`, `pnpm --filter app build`: the script past `run`.
     let script = if w(0) == "run" { w(1) } else { w(0) };
     let hint = match file {
+        // `npx vite`: the program it runs.
+        "npx" | "bunx" => return program(w(0), words[1.min(words.len())..].to_vec().into_iter()),
+        // A repo's own server script: `./serve.sh`, `scripts/dev.sh`.
+        "dev.sh" | "serve.sh" | "server.sh" | "start.sh" => PREVIEW,
         "npm" | "pnpm" | "yarn" | "bun" => match script {
             "dev" | "start" | "preview" | "serve" => PREVIEW,
             "test" | "build" | "typecheck" | "lint" | "tsc" => CHECK,
             _ => return None,
         },
-        "vite" if matches!(w(0), "" | "dev" | "serve") => PREVIEW,
+        "vite" if w(0) != "build" => PREVIEW,
         "next" if w(0) == "dev" => PREVIEW,
         "python" | "python3" if words.iter().any(|x| x == "http.server") => PREVIEW,
         "cargo" if matches!(w(0), "test" | "build" | "check" | "clippy" | "nextest") => CHECK,
