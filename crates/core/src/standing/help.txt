@@ -5,6 +5,7 @@ brigadier: your tools for your own session and workers, the other sessions in Br
   brigadier send <id> "…"    message another session; --wait for its answer
   brigadier wait [<id>]       wait until a session, else one of your workers, stops working, up to a timeout
   brigadier start --title "<name>" "<brief>"   start a worker: another agent, a worktree of its own, or a long job
+  brigadier start --reviewing <id>|session "<brief>"   a review by another agent: only this counts as one, never your own reading or checks
   brigadier stop <id>         stop a worker you started
   brigadier new "<message>"   only when the user asks for a new session, or a fork: starts theirs, not a worker
   brigadier models            the agents, models and efforts you may use
@@ -25,7 +26,7 @@ brigadier: your tools for your own session and workers, the other sessions in Br
   brigadier overnight …       the user's Overnight, only once they turned it on: ready, decided, proven, left, report
   brigadier repo <name>       in a chat on a folder of repos: your own copy of a repo, before your first edit there
   brigadier instructions      the user's global rules and this project's rule files: run it first
-  brigadier help [command]    this, or one command's help; `help lead`, `help repos`, `help commits` for those rules
+  brigadier help [command]    this, or one command's help; `help lead`, `help reviews`, `help repos`, `help commits` for those rules
 
 Every command takes --help, and --json for JSON. Output is capped; each says how to read less.
 A change in a file one of your workers made or touched goes to that worker (`send`), however small; any other very small change, do it yourself. A worker (`start`) is for independent parts that aren't very small, long jobs (a build, a live run, research, an audit), work needing its own worktree or another agent, and computer use; web pages go to `brigadier browser` first, to computer use when the task needs another browser; simulators and emulators to `brigadier sim`. Your own subagents are for read-only look-ups. If the user says who does a job, that wins.
