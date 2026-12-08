@@ -49,7 +49,8 @@ impl Thread {
     pub(super) fn quiet_row(&mut self, row: &mut Value) {
         if let Some(o) = self.open.as_mut().filter(|o| o.quiet) {
             match row["kind"].as_str() {
-                Some("approval" | "question" | "compaction") => {}
+                // A mockup's moments are the user's, whoever's turn is open [mockup-rebuild D46].
+                Some("approval" | "question" | "compaction" | "mockup") => {}
                 // How a worker's run ended: its start row no longer says it [D328].
                 Some("team") if row["word"] != "started" => {}
                 Some("message") if row["origin"] == "user" => {
