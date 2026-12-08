@@ -34,9 +34,9 @@ const PAUSE_WAIT: Duration = Duration::from_secs(50);
 type Waiting = (u64, Sender<Value>);
 
 #[derive(Default)]
-struct Hub {
+pub(super) struct Hub {
     /// The app's connections that run calls; the newest runs them.
-    pages: Mutex<Vec<(u64, Sender<String>)>>,
+    pub(super) pages: Mutex<Vec<(u64, Sender<String>)>>,
     calls: Mutex<HashMap<String, Waiting>>,
     /// The tabs the user took over, with the agents whose calls wait on each for Continue.
     paused: Mutex<HashMap<String, Vec<String>>>,
@@ -56,9 +56,9 @@ struct Hub {
     owners: Mutex<HashMap<String, (String, u64)>>,
 }
 
-static HUB: LazyLock<Hub> = LazyLock::new(Hub::default);
+pub(super) static HUB: LazyLock<Hub> = LazyLock::new(Hub::default);
 
-fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+pub(super) fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 

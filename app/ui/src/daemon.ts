@@ -249,6 +249,8 @@ function onFrame(frame: Record<string, any>): void {
   if (frame.sim !== undefined && frame.re === undefined) return simHandlers.forEach((handler) => handler(frame));
   if (frame.git !== undefined && frame.re === undefined) return onGit?.(frame);
   if (frame.browser !== undefined && frame.re === undefined) return onBrowser?.(frame.browser);
+  // An agent's `brigadier offer computer try`: Settings at that page, its switch first on it [archived-bench D61].
+  if (frame.settings !== undefined && frame.re === undefined) return void (window.location.hash = `#settings/${frame.settings}`);
   if (frame.status === "running") {
     clearTimeout(lasting);
     lasting = undefined;

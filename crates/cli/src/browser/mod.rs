@@ -20,6 +20,12 @@ pub use hub::{agent, gone, leave, page, row_seen, screen, turn_ended, unless_act
 
 const USAGE: &str = "usage: brigadier browser <session|-> profiles list|create|rename|recolour|move|make-default|delete-mark|forget|session-pick|tab-pick|resolve ... [--json]\n       brigadier browser <session|-> imports sources|origins|read|place | certs trust|clear | dates record|since|clear [--profile ID] [--json]";
 
+/// Opens Settings at `page` in the app's window [archived-bench D61]; false with none open.
+pub fn settings(page: &str) -> bool {
+    let push = serde_json::json!({"settings": page}).to_string();
+    hub::lock(&hub::HUB.pages).last().is_some_and(|(_, out)| out.send(push).is_ok())
+}
+
 /// Holds a profile through a project pick, in the same lock order as removing the profile.
 pub(crate) fn hold_profile(data: &Path, id: &str) -> io::Result<fs::File> {
     let lock = core::projects::lock(&data.join("browser"), "profiles.lock")?;

@@ -58,11 +58,18 @@ pub fn run(
     used(data, me, args, reply)
 }
 
-/// `brigadier offer <tool> no`: the user said Not now to its card.
+/// `brigadier offer <tool> no`: the user said Not now to its card. `brigadier offer computer try`:
+/// they said Try it, and computer use waits on its switch, so Settings opens there [archived-bench D61].
 pub fn agent(data: &Path, me: &str, args: &[String]) -> Value {
     let tool = args.get(1).map(String::as_str).unwrap_or("");
+    if tool == "computer" && args.get(2).is_some_and(|a| a == "try") {
+        return match crate::browser::settings("computerUse") {
+            true => json!({"ok": true, "text": "Settings › Computer use is open at its switch. Wait until the user says it is on, then go on with the task."}),
+            false => json!({"ok": false, "error": "Brigadier's window isn't open: ask the user to turn on Settings › Computer use."}),
+        };
+    }
     if !TOOLS.contains(&tool) || args.get(2).is_none_or(|a| a != "no") {
-        return json!({"ok": false, "error": "usage: brigadier offer browser|computer|sim no (the user said Not now)"});
+        return json!({"ok": false, "error": "usage: brigadier offer browser|computer|sim no (the user said Not now), or brigadier offer computer try (they said Try it: opens its Settings switch)"});
     }
     let Some(path) = file(data, me) else {
         return json!({"ok": false, "error": "this session has no project"});
@@ -86,7 +93,7 @@ pub fn line(session: &Path) -> Option<String> {
         .collect();
     (!left.is_empty()).then(|| {
         format!(
-            "\nNot yet tried in this project: {}. When a task fits one and you haven't used it here, offer it once in your reply: one line on what you'd check with it yourself, and a card with Try it / Not now. On Not now, run `brigadier offer <tool> no`. Computer use is off until the user turns it on in Settings › Computer use: its Try it says so first.\n",
+            "\nNot yet tried in this project: {}. When a task fits one and you haven't used it here, offer it once in your reply: one line on what you'd check with it yourself, and a card with Try it / Not now. On Not now, run `brigadier offer <tool> no`. Computer use is off until the user turns it on: on its Try it, run `brigadier offer computer try`, which opens Settings at its switch.\n",
             left.join(", ")
         )
     })
