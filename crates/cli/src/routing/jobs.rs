@@ -406,3 +406,27 @@ pub(crate) fn said(t: &Value) -> String {
     }
     text
 }
+
+/// Whether two entries are one model under another agent or an alias: an id past a provider's
+/// prefix, or a name, ends the other's, as an alias's versioned name ends its full id's.
+pub(super) fn one_model(groups: &[Value], a: &Value, e: &Value) -> bool {
+    let keys = |e: &Value| {
+        let name = super::model_of(groups, str_of(e, "agent"), str_of(e, "model"));
+        [
+            str_of(e, "model").rsplit('/').next(),
+            name.and_then(|m| m["name"].as_str()),
+        ]
+        .map(|k| {
+            k.unwrap_or("")
+                .to_lowercase()
+                .replace(|c: char| !c.is_alphanumeric(), "")
+        })
+    };
+    let (a, e) = (keys(a), keys(e));
+    // Only a versioned key ends another: an unversioned alias ("x") names no one model.
+    let ends = |x: &String, y: &String| {
+        !y.is_empty()
+            && (x == y || y.contains(|c: char| c.is_ascii_digit()) && x.ends_with(y.as_str()))
+    };
+    (a.iter()).any(|x| e.iter().any(|y| ends(x, y) || ends(y, x)))
+}
