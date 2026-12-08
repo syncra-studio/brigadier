@@ -392,6 +392,7 @@
   --spacing-caption: calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, calc(100vw - 8.625rem)) - var(--spacing));
   /* The tabs [D44]: an even share of the row from 90 to 240 each, then the strip scrolls under 40 fades at its
      edges. Each tab's box takes the 2 between fills, a 1×12 rule in it. */
+  --spacing-session-tab-min: 5.625rem;
   --spacing-session-tab-max: 15rem;
   --spacing-session-tab-fade: 2.5rem;
   --spacing-session-tab-inset: 1px;
@@ -2148,12 +2149,20 @@
   }
 }
 
-/* The tabs' widths [D44]: every tab 240, never shrinking however many are open, so each stays readable and easy to hit;
-   past the tab area the strip scrolls, Chat staying put, and a group folds to its chip. The row is as wide as its tabs,
-   so "+" follows the last [D835 D310]. */
+/* The tabs' widths [D44]: Chat always 240, never shrinking; every other tab an even share of the tab area (its
+   container) less Chat and "+", from 90 up to 240, then the strip scrolls; Chat stays put. The row is as wide as its
+   tabs, so "+" follows the last [D835 D310]. */
 @utility session-tab-list {
   position: relative;
-  --session-tab-width: var(--spacing-session-tab-max);
+  --session-tab-room: calc(100cqw - var(--spacing) * 10 - var(--spacing-session-tab-max));
+  /* data-count has Chat in it. */
+  --session-tab-count: max(attr(data-count type(<number>), 1) - 1, 1);
+  --session-tab-width: clamp(var(--spacing-session-tab-min), var(--session-tab-room) / var(--session-tab-count), var(--spacing-session-tab-max));
+  /* A session's tabs, among its agents' groups, 240 each however many are open, so each stays readable and easy to
+     hit: past the tab area the strip scrolls, and a group folds to its chip. */
+  [data-slot="session-tabs"] & {
+    --session-tab-width: var(--spacing-session-tab-max);
+  }
   /* Chat's rule sits beside the strip's first tab, which isn't its sibling [D437]. */
   &:has(> * > .session-tab:first-child:hover) > .session-tab::before {
     opacity: 0;
