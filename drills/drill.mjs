@@ -3042,13 +3042,15 @@ async function asksDrill() {
   await waitFor(() => krec()?.rounds?.length === 2, 15000)
   await draw(2)
   const k2 = (await waitFor(() => pickCard(2), 20000)).ok && pickCard(2)
+  const krows = () => (cli(['thread', 'k0']).out.items ?? []).filter((i) => i.kind === 'mockup' && !i.hidden).map((i) => i.text)
+  // As a person would: the card's round shown drawn before its Build is clicked.
+  await waitFor(() => krows().includes('Round 2 drawn'), 10000)
   await daemonCall({ op: 'run', args: ['answer', 'k0', k2?.request?.id ?? '', '--answers', JSON.stringify(['Build A'])] }, 10000)
   r.clicked = (await waitFor(() => krec()?.pick?.letter === 'A', 15000)).ok
-  const krows = () => (cli(['thread', 'k0']).out.items ?? []).filter((i) => i.kind === 'mockup' && !i.hidden).map((i) => i.text)
   await waitFor(() => krows().some((t) => t.startsWith('You picked A')), 10000)
   r.mockup_rows = krows()
   r.round_card_ok = !!k1 && r.round_card.labels.join() === 'Build A,Build B'
-  r.rows_ok = r.mockup_rows.includes(`You said: “${typed}”`) && r.mockup_rows.includes('You picked A · building it')
+  r.rows_ok = r.mockup_rows.includes(`You said: “${typed}”`) && r.mockup_rows.includes('You picked A · building it') && r.mockup_rows.includes('Round 2 drawn')
 
   // A card raised before a hand-off: it survives it, and its answer reaches the fresh conversation.
   await asksSession('h0', 'goal ctx:5 tool_sleep:3 ctx:60')
