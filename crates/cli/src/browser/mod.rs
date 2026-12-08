@@ -23,7 +23,9 @@ const USAGE: &str = "usage: brigadier browser <session|-> profiles list|create|r
 /// Opens Settings at `page` in the app's window [archived-bench D61]; false with none open.
 pub fn settings(page: &str) -> bool {
     let push = serde_json::json!({"settings": page}).to_string();
-    hub::lock(&hub::HUB.pages).last().is_some_and(|(_, out)| out.send(push).is_ok())
+    hub::lock(&hub::HUB.pages)
+        .last()
+        .is_some_and(|(_, out)| out.send(push).is_ok())
 }
 
 /// Holds a profile through a project pick, in the same lock order as removing the profile.

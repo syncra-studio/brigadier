@@ -64,8 +64,12 @@ pub fn agent(data: &Path, me: &str, args: &[String]) -> Value {
     let tool = args.get(1).map(String::as_str).unwrap_or("");
     if tool == "computer" && args.get(2).is_some_and(|a| a == "try") {
         return match crate::browser::settings("computerUse") {
-            true => json!({"ok": true, "text": "Settings › Computer use is open at its switch. Wait until the user says it is on, then go on with the task."}),
-            false => json!({"ok": false, "error": "Brigadier's window isn't open: ask the user to turn on Settings › Computer use."}),
+            true => {
+                json!({"ok": true, "text": "Settings › Computer use is open at its switch. Wait until the user says it is on, then go on with the task."})
+            }
+            false => {
+                json!({"ok": false, "error": "Brigadier's window isn't open: ask the user to turn on Settings › Computer use."})
+            }
         };
     }
     if !TOOLS.contains(&tool) || args.get(2).is_none_or(|a| a != "no") {
