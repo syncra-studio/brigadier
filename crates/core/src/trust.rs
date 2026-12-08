@@ -133,17 +133,23 @@ fn files(
         if only.is_some_and(|(o, _)| o.name() != a.name()) {
             continue;
         }
-        let Some((home, trust)) = a.accounts().and_then(|x| Some((x.home, x.trust?))) else {
+        let Some((home, var, trust)) = a.accounts().and_then(|x| Some((x.home, x.var, x.trust?)))
+        else {
             continue;
         };
         let mut paths = vec![];
         let mine = adapters::own_file(home, trust.default, trust.file);
+        // An instance on another data folder (a preview, a test copy) writes only into a CLI home
+        // passed to it, never the computer's login's real one nor an account home it inherited.
+        let default = crate::default_data_dir();
+        let passed = std::env::var_os(var).is_some_and(|h| !Path::new(&h).starts_with(&default));
+        let own = data == default || passed;
         match only {
             Some((_, Some(h))) => paths.push(h.join(trust.file)),
             // A run is about to make this home if it's new, and may trust the folder itself [D182].
-            Some((_, None)) => paths.push(mine),
-            None if adapters::own_home(home).is_dir() => paths.push(mine),
-            None => {}
+            Some((_, None)) if own => paths.push(mine),
+            None if own && adapters::own_home(home).is_dir() => paths.push(mine),
+            _ => {}
         }
         if only.is_none() {
             let accounts = fs::read_dir(data.join("accounts")).into_iter().flatten();
