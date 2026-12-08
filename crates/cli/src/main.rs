@@ -117,7 +117,8 @@ fn main() {
             .and_then(|a| brigadier_core::adapters::drive(a, &input));
         if let Some(hook) = own {
             println!("{}", json!({ "hookSpecificOutput": hook }));
-        } else if let Some(hint) = brigadier_core::adapters::guard::steer::hint(&command).or(copied) {
+        } else if let Some(hint) = brigadier_core::adapters::guard::steer::hint(&command).or(copied)
+        {
             let hook = json!({"hookEventName": "PreToolUse", "additionalContext": hint});
             println!("{}", json!({ "hookSpecificOutput": hook }));
         }
