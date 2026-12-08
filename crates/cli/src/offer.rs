@@ -18,23 +18,26 @@ fn read(path: &Path) -> Value {
         .unwrap_or_else(|| json!({}))
 }
 
-fn write(path: &Path, v: &Value) {
-    let _ = std::fs::create_dir_all(path.parent().unwrap_or(path));
-    let _ = std::fs::write(path, v.to_string());
+/// `tool`'s entry changed under the project's lock: sessions of one project run at once. Once
+/// tried, it stays so.
+fn change(path: &Path, tool: &str, f: impl FnOnce(&Value) -> Value) {
+    let dir = path.parent().unwrap_or(path);
+    let Ok(_lock) = brigadier_core::projects::lock(dir, "offers.lock") else {
+        return;
+    };
+    let mut v = read(path);
+    if v[tool] != "tried" {
+        v[tool] = f(&v[tool]);
+        let _ = brigadier_core::write_atomic(path, v.to_string().as_bytes());
+    }
 }
 
 /// A session of the project ran the tool (`args[0]`), not only its help, and it answered: tried,
 /// never offered again.
 pub fn used(data: &Path, me: &str, args: &[String], reply: &Value) {
-    let tool = args[0].as_str();
     let help = args.get(1).is_none_or(|a| a == "help") || args.iter().any(|a| a == "--help");
-    let Some(path) = file(data, me).filter(|_| reply["ok"] == true && !help) else {
-        return;
-    };
-    let mut v = read(&path);
-    if v[tool] != "tried" {
-        v[tool] = "tried".into();
-        write(&path, &v);
+    if let Some(path) = file(data, me).filter(|_| reply["ok"] == true && !help) {
+        change(&path, &args[0], |_| "tried".into());
     }
 }
 
@@ -47,11 +50,7 @@ pub fn agent(data: &Path, me: &str, args: &[String]) -> Value {
     let Some(path) = file(data, me) else {
         return json!({"ok": false, "error": "this session has no project"});
     };
-    let mut v = read(&path);
-    if v[tool] != "tried" {
-        v[tool] = (v[tool].as_u64().unwrap_or(0) + 1).into();
-        write(&path, &v);
-    }
+    change(&path, tool, |n| (n.as_u64().unwrap_or(0) + 1).into());
     json!({"ok": true})
 }
 
@@ -65,6 +64,8 @@ pub fn line(session: &Path) -> Option<String> {
     let v = read(&file(data, me)?);
     let left: Vec<&str> = (TOOLS.iter().copied())
         .filter(|t| v[*t] != "tried" && v[*t].as_u64().unwrap_or(0) < 2)
+        // Linux has no computer use to try.
+        .filter(|t| *t != "computer" || !cfg!(target_os = "linux"))
         .collect();
     (!left.is_empty()).then(|| {
         format!(
