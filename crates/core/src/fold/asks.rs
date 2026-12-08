@@ -40,6 +40,19 @@ impl Fold {
         }
     }
 
+    pub(super) fn stopped(&mut self, item: &Value, ts: u64) {
+        // The user's Stop, a Pause or a lead's ends the limit; a handoff's stop keeps it [D51].
+        if matches!(item["by"].as_str(), Some("user" | "pause" | "lead")) {
+            (self.limit, self.resets, self.refused) = (None, None, None);
+            // A Stop during a summary turn stops the renewal too: nothing carries on (D95).
+            self.renewing = None;
+        }
+        self.stop_from = item["from"].as_str().map(Into::into);
+        self.agents.clear();
+        self.halt();
+        self.close_all("stopped", item["by"].clone(), ts)
+    }
+
     /// A new host: what it was delivering is lost, and session grants live as long as the host
     /// that holds them [D193, D238].
     pub(super) fn owner_started(&mut self, ts: u64) {
