@@ -665,29 +665,24 @@ async function hang() {
   // Windows: what Git's shell ran left the group's job; the stop ends it too.
   if (WIN) r.h1_escaped_left = (await waitFor(() => !sleeps(121), 3000)).ok ? 0 : sleeps(121)
   kill(reader.child, 'SIGKILL')
-  // Kill the agent child: one clear state and one recovery.
+  // Kill the agent child: one clear state, and a KILL nobody's stop sent carries on by itself [D58].
+  const CUT = ['interrupted', 'reconnecting']
   const a2 = agentsOf('h2')[0]
   kill(a2)
-  const gone = await waitFor(() => status(['h2']).h2.state === 'interrupted', 5000, 50)
-  r.child_killed = { shown_ms: gone.ms, state: status(['h2']).h2.state }
-  const rec = cli(['recover', 'h2'])
-  await sleep(500)
-  r.child_killed.recover = rec.out.recovered ?? rec.out.error
-  r.child_killed.after = status(['h2']).h2.state
+  const gone = await waitFor(() => CUT.includes(status(['h2']).h2.state), 5000, 50)
+  r.child_killed = { shown_ms: gone.ok ? gone.ms : null, state: status(['h2']).h2.state }
+  r.child_killed.after = (await waitFor(() => ['idle', 'idle_jobs'].includes(status(['h2']).h2.state), 40000)).ok ? 'idle' : status(['h2']).h2.state
   // Kill the owner itself: nothing may run unsupervised.
   const own = owner('h3')
   const g3 = agentsOf('h3')[0]?.pgid
   const tree = ps().filter((p) => p.pgid === g3).map((p) => p.pid)
   kill(own)
   const k0 = now()
-  const shown = await waitFor(() => status(['h3']).h3.state === 'interrupted', 5000, 50)
+  const shown = await waitFor(() => CUT.includes(status(['h3']).h3.state), 5000, 50)
   const freed = await waitFor(() => tree.every((p) => !alive(p)), 5000, 50)
   r.owner_killed = { interrupted_shown_ms: shown.ok ? shown.ms : null, agent_tree_gone_ms: freed.ok ? now() - k0 : null, survivors_after_5s: tree.filter(alive).length }
   if (WIN) r.owner_killed.escaped_left = (await waitFor(() => !sleeps(123), 5000)).ok ? 0 : sleeps(123)
-  const rec3 = cli(['recover', 'h3'])
-  await sleep(500)
-  r.owner_killed.recover = rec3.out.recovered ?? rec3.out.error
-  r.owner_killed.after_recover = status(['h3']).h3.state
+  r.owner_killed.after = (await waitFor(() => status(['h3']).h3.state === 'idle', 40000)).ok ? 'idle' : status(['h3']).h3.state
   // Freeze the owner: status must say so, commands must fail fast, and nothing replaces it.
   const o = owner('h1')
   kill(o, 'SIGSTOP')
@@ -811,8 +806,8 @@ async function hang() {
   log({ drill: 'hang', ...r })
   verdict('hang', {
     stall_shown: r.stalled_shown_ms !== null, others_still_work: r.others_while_stalled.every((x) => x === 'working'), logs_past_a_frozen_reader: r.h3_still_logging_with_frozen_reader,
-    stop_ends_it: r.h1_after_stop === 'stopped' && r.h1_processes_left === 0 && !r.h1_escaped_left, agent_killed: r.child_killed.state === 'interrupted' && r.child_killed.recover === 'continued' && r.child_killed.after === 'idle',
-    host_killed: r.owner_killed.interrupted_shown_ms !== null && r.owner_killed.agent_tree_gone_ms !== null && r.owner_killed.survivors_after_5s === 0 && !r.owner_killed.escaped_left && r.owner_killed.recover === 'continued' && r.owner_killed.after_recover === 'idle',
+    stop_ends_it: r.h1_after_stop === 'stopped' && r.h1_processes_left === 0 && !r.h1_escaped_left, agent_killed: r.child_killed.shown_ms !== null && r.child_killed.after === 'idle',
+    host_killed: r.owner_killed.interrupted_shown_ms !== null && r.owner_killed.agent_tree_gone_ms !== null && r.owner_killed.survivors_after_5s === 0 && !r.owner_killed.escaped_left && r.owner_killed.after === 'idle',
     host_frozen: r.owner_frozen.state === 'unresponsive' && r.owner_frozen.owners_running === 1 && r.owner_frozen.send.ms < 10000,
     host_and_watchdog: r.host_and_watchdog_killed.swept_ms !== null && r.host_and_watchdog_killed.survivors === 0,
     killed_at_spawn: r.killed_at_spawn.gone_ms !== null && r.killed_at_spawn.survivors === 0 && !r.killed_at_spawn.agent_got_it,
