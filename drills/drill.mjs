@@ -1341,6 +1341,11 @@ async function rebirthDrill() {
     steps.push([compacted('c1'), rebirths('c1').length])
   }
   const shown = (cli(['thread', 'c1']).out.items ?? []).filter((i) => i.kind === 'message' && /compact/.test(i.text ?? '') && !i.hidden)
+  // Its `SessionStart:compact` hook's text is in the conversation after a compaction [session-design-research D101].
+  cli(['send', 'c1', 'check recall'])
+  await settled('c1', 30000)
+  const remembered = (cli(['thread', 'c1']).out.items ?? []).findLast((i) => i.kind === 'message' && i.text?.startsWith('I remember:'))?.text ?? ''
+  const recall = ['after this compaction', '## State now', '## Next'].every((w) => remembered.includes(w))
   // One that left over 40% of the line renews at the next turn's end, not compacting again [D31].
   startFake('c2')
   const little = []
@@ -1361,7 +1366,7 @@ async function rebirthDrill() {
     await settled('c3', 30000)
     spent.push([compacted('c3'), rebirths('c3').length])
   }
-  r.cycle = { steps, dividers: dividers('c1'), shown: shown.length, little, spent }
+  r.cycle = { steps, dividers: dividers('c1'), shown: shown.length, little, spent, recall }
   // The default line, no BRIGADIER_REBIRTH_AT: a turn ending at 195k does nothing, one at 205k compacts [D4].
   stopDaemon()
   delete process.env.BRIGADIER_REBIRTH_AT
@@ -1384,6 +1389,7 @@ async function rebirthDrill() {
     mid_turn: r.mid_turn.settled && r.mid_turn.cuts === 0 && r.mid_turn.before === 1 && r.mid_turn.last === 'done' && once(r.mid_turn),
     queued: r.queued.order.join() === 'work,rebirth' && r.queued.cuts === 0 && r.queued.sent_once,
     cycle: JSON.stringify(r.cycle.steps) === '[[1,0],[2,0],[2,1],[3,1]]' && JSON.stringify(r.cycle.line) === '[[0,0],[1,0]]' && r.cycle.dividers.length === 4 && r.cycle.dividers.every((d) => d === 'done') && r.cycle.shown === 0 && JSON.stringify(r.cycle.little) === '[[1,0],[1,1]]' && JSON.stringify(r.cycle.spent) === '[[1,0],[2,0],[3,1],[4,1]]',
+    recall: r.cycle.recall,
     no_leftovers: r.leftovers.length === 0,
   })
   for (const [, backend] of REAL) for (const todo of ['on', 'off']) log({ drill: 'rebirth-real', ...(await rebirthReal(backend, todo)) })
