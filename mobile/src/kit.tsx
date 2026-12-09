@@ -285,7 +285,10 @@ export function Kbd({ label }: { label: string }) {
 export function Progress({ label, value }: { label: string; value: number }) {
   return (
     <View accessible accessibilityRole="progressbar" accessibilityLabel={label} accessibilityValue={{ min: 0, max: 100, now: value }} style={{ gap: space(1.5) }}>
-      {label ? <Text style={[text.sm, dataStyles.ink]}>{label}</Text> : null}
+      <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: space(2) }}>
+        <Text style={[text.sm, dataStyles.ink, { flexShrink: 1 }]}>{label}</Text>
+        <Text style={[text.xs, dataStyles.quiet, { fontFamily: mono, fontVariant: ["tabular-nums"] }]}>{`${value}%`}</Text>
+      </View>
       <View style={{ height: space(1), borderRadius: radius.capsule, backgroundColor: color.fillHover, overflow: "hidden" }}>
         <View style={{ height: "100%", width: `${value}%`, backgroundColor: color.progress }} />
       </View>
