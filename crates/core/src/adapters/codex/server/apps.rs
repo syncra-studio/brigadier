@@ -89,6 +89,25 @@ impl Server {
         }
     }
 
+    /// The connected app a library server is: by its name, else one its url's host names (a
+    /// server added as `slack-work` at mcp.slack.com is Codex's `slack`).
+    fn app(&mut self, name: &str, host: &str, until: Instant) -> Result<Option<String>, String> {
+        let all = self.ask("mcpServerStatus/list", json!({}), until)?;
+        let apps = (all["data"].as_array().into_iter().flatten()).find(|s| s["name"] == APPS);
+        let names: std::collections::BTreeSet<&str> = (apps.and_then(|s| s["tools"].as_object()))
+            .into_iter()
+            .flatten()
+            .filter_map(|(k, _)| Some(k.split_once('.')?.0))
+            .collect();
+        let by_host = || {
+            names
+                .iter()
+                .filter(|a| host.contains(**a))
+                .max_by_key(|a| a.len())
+        };
+        Ok((names.get(name).or_else(by_host)).map(|a| a.to_string()))
+    }
+
     /// The tools of app `name` on this account: (own name, the tool as listed).
     fn tools(&mut self, name: &str, until: Instant) -> Result<Vec<(String, Value)>, String> {
         let all = self.ask("mcpServerStatus/list", json!({}), until)?;
@@ -118,9 +137,10 @@ impl Reach for super::super::Codex {
         if self.exe().is_none() {
             return Hold::Not;
         }
-        match Server::open(spec, until).and_then(|mut s| s.tools(name, until)) {
-            Ok(t) if !t.is_empty() => Hold::Signed(name.into()),
-            Ok(_) => Hold::Not,
+        let host = server["url"].as_str().and_then(|u| u.split('/').nth(2));
+        match Server::open(spec, until).and_then(|mut s| s.app(name, host.unwrap_or(""), until)) {
+            Ok(Some(app)) => Hold::Signed(app),
+            Ok(None) => Hold::Not,
             Err(e) => Hold::Unknown(format!("{}: {e}", self.label())),
         }
     }
