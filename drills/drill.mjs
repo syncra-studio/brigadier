@@ -4599,7 +4599,7 @@ async function l2Drill() {
     const scripts = {
       a: `${cargo} build -q && touch node_modules/.a-mark && ${commit('a')} && ${merge('u1')}`,
       b: `${facts('b')} && echo 2 > v.txt && ${cargo} build -q && test "$(./target/debug/r)" = 2 && git add v.txt && git commit -qm b && ${merge('u1')}`,
-      h: `${cargo} build -q && ${commit('h$1')} && if [ "$1" != unmerged ]; then ${merge('u1')}; fi && case "$1" in dirty) echo x >> a.txt;; untracked) echo u > stray.txt;; ignored) mkdir -p dist && echo old > dist/old.txt;; include) echo mine > .env.local;; sparse) git sparse-checkout set src;; esac`,
+      h: `${cargo} build -q && ${commit('h$1')} && if [ "$1" != unmerged ]; then ${merge('u1')}; fi && case "$1" in dirty) echo x >> a.txt;; untracked) echo u > stray.txt;; ignored) mkdir -p dist && echo old > dist/old.txt;; include) echo mine > .env.local;; sparse) git sparse-checkout set src;; flags) git update-index --assume-unchanged a.txt;; esac`,
       lk: `${cargo} build -q && touch node_modules/.lk-mark && ln -s "$(pwd -P)/v.txt" target/abs && ${commit('lk')} && ${merge('u1')}`,
       n: `mkdir -p node_modules && touch node_modules/.n-mark && printf '{"name":"n2"}' > package.json && git add . && git commit -qm n && ${merge('u2')}`,
       y: `${facts('y$1')} && ${commit('y$1')} && git -C "$2" merge -q --no-edit "$(git branch --show-current)"`,
@@ -4653,7 +4653,7 @@ async function l2Drill() {
 
     // Hazards in a would-be slot: none taken, none waited on.
     const hazards = {}
-    for (const kind of ['process', 'index', 'cargo', 'dirty', 'untracked', 'unmerged', 'ignored', 'include', 'sparse']) {
+    for (const kind of ['process', 'index', 'cargo', 'dirty', 'untracked', 'unmerged', 'ignored', 'include', 'sparse', 'flags']) {
       const X = await one('u1', `rh${kind}`, `h.sh ${kind}`)
       let undo = () => {}
       if (kind === 'process') { const p = spawn('sleep', ['120'], { cwd: wt(X.wid), stdio: 'ignore' }); undo = () => p.kill() }

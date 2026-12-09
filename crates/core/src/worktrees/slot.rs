@@ -4,7 +4,7 @@
 //! The earlier worker's record keeps its path and branch: its next message makes it a fresh one
 //! there (`crate::session::FREED`).
 
-use super::{busy, git, live, lost, read};
+use super::{busy, git, live, lost, modes, read};
 use crate::Spec;
 use std::cell::RefCell;
 use std::fs;
@@ -76,7 +76,12 @@ fn taken(
         std::thread::sleep(std::time::Duration::from_millis(100));
     }
     busy::in_use(old, &[old])?;
-    if !git(&from, &["status", "--porcelain", "--untracked-files=all"])?.is_empty() {
+    // Clean, and no file git is told to skip (`assume-unchanged`, `skip-worktree`): a new worker's
+    // edits there would go unseen.
+    let flagged = |l: &str| l.starts_with(|c: char| c.is_ascii_lowercase() || c == 'S');
+    if !git(&from, &["status", "--porcelain", "--untracked-files=all"])?.is_empty()
+        || git(&from, &["ls-files", "-v"])?.lines().any(flagged)
+    {
         return Ok(false);
     }
     let Some(kept) = lost::kept(&from, repo, picks, branch)? else {
@@ -84,6 +89,8 @@ fn taken(
     };
     // Marked first, then moved whole: cut short anywhere, the earlier worker's next message finds
     // its folder on its branch, or gone and made again; the new one's undo takes what it moved.
+    // Its files' modes, which git doesn't keep, for its next message's checkout, as a free does.
+    modes::keep(old, &from)?;
     let freed = old.join(crate::session::FREED);
     fs::write(&freed, b"")?;
     let (from, to) = (from.to_string_lossy(), path.to_string_lossy());

@@ -81,7 +81,7 @@ pub(super) fn pass(data: &Path, wid: &str, row: &Value) {
     let quiet = log::now_ms().saturating_sub(row["updated"].as_u64().unwrap_or(u64::MAX));
     let running = row["background"].as_array().is_some_and(|l| !l.is_empty());
     if finished && !running && row["archived"].is_null() {
-        unbuild(data, wid, &row["items"]);
+        unbuild(data, wid, &row["items"], quiet < IDLE.as_millis() as u64);
     }
     let idle = finished && row["child"] == true && !running && row["queue"].is_null();
     if idle && quiet >= IDLE.as_millis() as u64 {
@@ -99,7 +99,8 @@ pub(super) fn pass(data: &Path, wid: &str, row: &Value) {
 
 /// Takes a finished worker's build output, one worker at a time: once as its log stands, and again
 /// in a while as long as something still holds it.
-fn unbuild(data: &Path, wid: &str, items: &Value) {
+/// `young`: quiet for less than `IDLE`, while a slot keeps its build output for the next worker.
+fn unbuild(data: &Path, wid: &str, items: &Value, young: bool) {
     static BUSY: AtomicBool = AtomicBool::new(false);
     /// When it was looked at, by its log's length then; None: done.
     type Looked = HashMap<String, (Value, Option<Instant>)>;
@@ -120,9 +121,9 @@ fn unbuild(data: &Path, wid: &str, items: &Value) {
     }
     let (data, wid, items) = (data.to_path_buf(), wid.to_string(), items.clone());
     std::thread::spawn(move || {
-        // Kept for its lead's next worker till its close [D15].
-        let gone = match slot(&data, &wid) {
-            true => Ok(true),
+        // Kept for its lead's next worker till its close [D15], looked at again meanwhile.
+        let gone = match young && slot(&data, &wid) {
+            true => Ok(false),
             false => unbuilt(&data, &wid),
         };
         match gone {
