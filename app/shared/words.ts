@@ -334,7 +334,7 @@ export function lineWords(item: LineItem, lead?: string | null): { words: string
       return { words: `Usage limit reset · ${item.carried ? `carried on at ${hhmm(item.carried)}` : hhmm(item.at)}` };
     case "model":
       return item.why === "changed"
-        ? { words: item.live ? `Switching model to ${item.to}…` : `Switched model to ${item.to}`, tip: `${item.from ? `From ${item.from}. ` : ""}Answers may read differently from here on.` }
+        ? { words: item.live ? `Model for next turn: ${item.to}` : `Switched model to ${item.to}`, tip: `${item.from ? `From ${item.from}. ` : ""}Answers may read differently from here on.` }
         : { words: `This request went to ${item.to}`, tip: item.from ? `The agent sent this request on from ${item.from}.` : "The agent sent this request on to another model." };
     case "stopped": {
       const who = item.by !== "lead" ? "You stopped" : lead != null ? `${lead || "New session"} stopped it` : "Stopped";
@@ -415,11 +415,11 @@ function switchParts(change: Switch, state: Switch["state"], from: string, carri
     case "switching":
       return { words: refused ? `Starting a new conversation on ${to}…` : to ? `Switching to ${to}…` : "Switching…" };
     case "switched":
-      // A switch logged before the shape has only Rust's sentence; one picked, not forced, no limit to explain.
+      // A switch logged before the shape has only Rust's sentence; one picked, not forced, no limit to explain; an automatic one says why on its face, not only in its ⓘ [session-design-research D100].
       if (!change.to) return { words: change.text };
       if (change.reason === "picked") return { words: `Switched to ${to}` };
       if (change.moved) return { words: change.moved, tip: hit };
-      return { words: refused ? `Continued in a new conversation on ${to}` : `Switched ${change.automatic ? "automatically " : ""}to ${to}`, tip: hit };
+      return refused ? { words: `Continued in a new conversation on ${to}`, tip: hit } : change.automatic ? { words: `${hit} · switched automatically to ${to}` } : { words: `Switched to ${to}`, tip: hit };
     case "failed":
       // An automatic one keeps the limit's words: nothing was clicked that the line could name.
       if (change.automatic) return { status: hit + back, words: to ? `· couldn’t switch to ${to}` : "· couldn’t switch automatically", tip: change.error ?? "" };

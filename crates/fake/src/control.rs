@@ -14,6 +14,17 @@ use std::sync::mpsc::{self, Receiver};
 use std::thread;
 use std::time::{Duration, Instant};
 
+/// Its start. A `<sid>.notice` a drill left in its home is a background command's notice: a turn
+/// of its own that takes no input, before it reads the next, as Claude's at resume
+/// [session-design-research D98].
+pub fn hello(home: &Path, sid: &str) {
+    emit(json!({"t": "hello", "session": sid, "version": "fake 1"}));
+    if fs::remove_file(home.join(format!("{sid}.notice"))).is_ok() {
+        emit(json!({"t": "turn"}));
+        emit(json!({"t": "done"}));
+    }
+}
+
 /// The input a conversation's record shows taken but that died before acting on it: a resumed
 /// conversation holds it, as a CLI's transcript does, so it's acted on first [D66]. Its act is
 /// the ledger's line, so one there since it was taken was acted on already.

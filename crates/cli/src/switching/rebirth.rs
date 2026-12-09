@@ -2,8 +2,8 @@
 //! last turn, or whose last turn ended done past its threshold; the fresh conversation starts from
 //! the hand-off alone, in the same session. A running turn is never cut for it: it finishes, then
 //! renews at once (after its summary, where one is written), unless a message waits in the queue,
-//! which `core::send` carries into the fresh one instead [D7, D10, D76]. Another agent picked
-//! while it ran takes over the same way, from the hand-off [D98]. A stricter level stops the
+//! which `core::send` carries into the fresh one instead [D7, D10, D76]. Another agent or login
+//! picked starts nothing here: the next input goes to it [session-design-research D99]. A stricter level stops the
 //! running step, and it carries on under it [D17]. Past two empty fresh
 //! conversations in a row the loop guard holds it, till the user's Continue [D144].
 

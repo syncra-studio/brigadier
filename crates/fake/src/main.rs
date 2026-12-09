@@ -367,7 +367,7 @@ fn agent(args: &[String]) {
         took: None,
     };
     agent.backlog.extend(control::left(&agent.home, &agent.sid));
-    emit(json!({"t": "hello", "session": agent.sid, "version": "fake 1"}));
+    control::hello(&agent.home, &agent.sid);
     let mut before = vec![];
     while let Some(v) = agent.backlog.pop_front().or_else(|| agent.rx.recv().ok()) {
         if v["setup"].is_object() {

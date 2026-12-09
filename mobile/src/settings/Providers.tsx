@@ -4,7 +4,7 @@
 import { askText } from "../ask";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { Pressable, Text, View } from "react-native";
-import { type Agent as AgentRow, AT_LIMIT, inUseOf, OVERVIEW_ROWS, type SwitchAgent, standing, stateOf, SWITCH_ASKS, tightest, versionText } from "../../../app/shared/accounts";
+import { type Agent as AgentRow, AT_LIMIT, type AtLimit, atLimit, atLimitArgs, inUseOf, OVERVIEW_ROWS, type SwitchAgent, standing, stateOf, SWITCH_ASKS, tightest, versionText } from "../../../app/shared/accounts";
 import { store } from "../../../app/shared/store";
 import { Reload } from "../../../app/ui/src/icons/review";
 import { DialogButton } from "../Button";
@@ -23,8 +23,8 @@ import { change, keepSettings, keptOf, onOff, readOrder, RECHECK_MS, settings } 
 import { SetupBlock, setupArgs } from "./Setup";
 import type { Go } from "./Settings";
 
-type Read = { agents: AgentRow[] | null; accounts: SwitchAgent[]; switchAgents: boolean; error: string | null };
-const NONE: Read = { agents: null, accounts: [], switchAgents: false, error: null };
+type Read = { agents: AgentRow[] | null; accounts: SwitchAgent[]; atLimit: AtLimit; error: string | null };
+const NONE: Read = { agents: null, accounts: [], atLimit: "wait", error: null };
 const read = store<Read>(NONE);
 /** Each computer's last read, on the device, so Providers opens on it at once and checks again in place [D87, D98]. */
 const keep = (pk: string, next: Read) => {
@@ -34,10 +34,10 @@ const keep = (pk: string, next: Read) => {
 };
 
 /** Fallback's Switch shown at once, a read of the accounts asked before never putting it back, as `shown` [D98]. */
-const showSwitch = (on: boolean) => () => {
+const showAtLimit = (value: AtLimit) => () => {
   const pk = macNow();
   readOrder(pk, "accounts")();
-  return shown(pk, "switchAgents", () => read.get().switchAgents, (to) => read.set({ ...read.get(), switchAgents: to }), on);
+  return shown(pk, "atLimit", () => read.get().atLimit, (to) => read.set({ ...read.get(), atLimit: to }), value);
 };
 /** Agent `name`'s `field` shown at once, as `shown`. */
 const showAgent = <K extends "enabled" | "models_off">(name: string, field: K, value: AgentRow[K]) => () => {
@@ -51,7 +51,9 @@ export const useProviders = () => useSyncExternalStore(read.subscribe, read.get)
 
 /** As Settings opens, what the computer in front last said: nothing of one Mac is shown, or acted on, as another's. */
 export function forget() {
-  read.set(onDevice<Read>(macNow(), "providers") ?? NONE);
+  // A record from before the fallback's three choices kept `switchAgents` [session-design-research D100].
+  const kept = onDevice<Read & { switchAgents?: boolean }>(macNow(), "providers");
+  read.set(kept ? { ...kept, atLimit: kept.atLimit ?? atLimit(kept.switchAgents) } : NONE);
   settings.set(keptOf(macNow()));
 }
 
@@ -71,7 +73,7 @@ export function reload(run: ReturnType<typeof forMac>["run"], name?: string, cac
   void run(cached ? ["accounts", "--cached"] : ["accounts"]).then((reply) => cached && reply.error === "Not from the phone" ? run(["accounts"]) : reply).then((reply) => {
     if (!accountsCurrent()) return;
     if (!reply.ok || !Array.isArray(reply.agents)) return keep(pk, { ...read.get(), error: reply.message ?? reply.error ?? "Couldn't read your accounts" });
-    keep(pk, { ...read.get(), accounts: reply.agents, switchAgents: reply.switch_agents });
+    keep(pk, { ...read.get(), accounts: reply.agents, atLimit: atLimit(reply.switch_agents, reply.switch_accounts) });
   });
 }
 
@@ -106,7 +108,7 @@ function useAgents(name?: string) {
 }
 
 export function Providers({ go }: { go: Go }) {
-  const { agents, accounts, switchAgents, error, reload: again } = useAgents();
+  const { agents, accounts, atLimit: value, error, reload: again } = useAgents();
   const now = useSyncExternalStore(settings.subscribe, settings.get);
   const changes = useChanges();
   const { ask, failed, sheet } = changes;
@@ -124,11 +126,11 @@ export function Providers({ go }: { go: Go }) {
           <Row label={AT_LIMIT.label} line={AT_LIMIT.description} error={failed.agents}>
             <Choice
               label={AT_LIMIT.label}
-              value={switchAgents ? "switch" : "wait"}
-              options={(["wait", "switch"] as const).map((value) => ({ value, ...AT_LIMIT.options[value] }))}
+              value={value}
+              options={(["wait", "accounts", "switch"] as const).map((value) => ({ value, ...AT_LIMIT.options[value] }))}
               onChange={(next) => {
-                if (next === "switch") return ask("agents", { title: SWITCH_ASKS.agentsTitle, body: SWITCH_ASKS.agents(others()), shown: `${AT_LIMIT.label}: ${AT_LIMIT.options.switch.label}`, args: ["switching", "--agents", "on"], confirm: "Turn on" }, again);
-                if (switchAgents) ask("agents", change(AT_LIMIT.label, AT_LIMIT.options[next].label, ["switching", "--agents", "off"]), again, showSwitch(false));
+                if (next === "switch") return ask("agents", { title: SWITCH_ASKS.agentsTitle, body: SWITCH_ASKS.agents(others()), shown: `${AT_LIMIT.label}: ${AT_LIMIT.options.switch.label}`, args: atLimitArgs("switch"), confirm: "Turn on" }, again);
+                ask("agents", change(AT_LIMIT.label, AT_LIMIT.options[next].label, atLimitArgs(next)), again, showAtLimit(next));
               }}
             />
           </Row>

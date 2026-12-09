@@ -17,10 +17,10 @@ import { stateOf, useAgentSetup } from "../onboarding/agents";
 import { type Agent, checkAll, setEnabled, useAgents } from "../onboarding/api";
 import { SettingsPage, SettingsSection } from "../settings/parts";
 import { AgentPage } from "./agent-page";
-import { type Account, type SwitchAgent, accountChats, loadAccounts, removeAccount, setAgents, useAccounts } from "./api";
+import { type Account, type SwitchAgent, accountChats, loadAccounts, removeAccount, setAtLimit, useAccounts } from "./api";
 import { AgentMark, CheckAgainButton, OVERVIEW_ROWS, PlanChip, ROW_TITLE, SetupLine, standing, useFailed } from "./parts";
 import { UsageMeter, tightest } from "./usage";
-import { AT_LIMIT, SWITCH_ASKS, accountName, inUseOf } from "../../../shared/accounts";
+import { AT_LIMIT, type AtLimit, atLimit, SWITCH_ASKS, accountName, inUseOf } from "../../../shared/accounts";
 
 /** The page's rows, for Settings search: only those drawn on it, not on an agent's own page. */
 export const PROVIDERS_ROWS = {
@@ -58,14 +58,15 @@ export function ProvidersPage({ detail }: { detail?: string }) {
     await act("check", () => Promise.all([checkAll(), loadAccounts()]));
     setRechecking(false);
   };
-  const switchAgentsTo = (on: boolean) => (on ? setAsk({ kind: "agents" }) : void act("agents", () => setAgents(false)));
+  // Moving on to another agent asks first [D182].
+  const atLimitTo = (to: AtLimit) => (to === "switch" ? setAsk({ kind: "agents" }) : void act("agents", () => setAtLimit(to)));
 
   const confirm = async () => {
     if (!ask) return;
     setBusy(true);
     const key = ask.kind === "remove" ? `${ask.agent.name}:remove` : "agents";
     await act(key, async () => {
-      if (ask.kind === "agents") await setAgents(true);
+      if (ask.kind === "agents") await setAtLimit("switch");
       else {
         // A note (a sign-in kind it couldn't sign out) is no failure: the confirm already said so [AC-3].
         await removeAccount(ask.account.id);
@@ -110,7 +111,7 @@ export function ProvidersPage({ detail }: { detail?: string }) {
         >
           {!online && <p className="text-sm text-muted-foreground">Daemon not reachable · reconnecting…</p>}
           <ErrorLine error={failed.check ?? checkError ?? accounts.error} />
-          <Overview list={list} online={online} switchAgents={Boolean(accounts.switchAgents)} failed={failed} act={act} onSwitchAgents={switchAgentsTo} setup={setup} />
+          <Overview list={list} online={online} atLimit={atLimit(accounts.switchAgents, accounts.switchAccounts)} failed={failed} act={act} onAtLimit={atLimitTo} setup={setup} />
         </SettingsPage>
       )}
       <ConfirmDialog
@@ -142,18 +143,18 @@ type Setup = ReturnType<typeof useAgentSetup>;
 function Overview({
   list,
   online,
-  switchAgents,
+  atLimit: value,
   failed,
   act,
-  onSwitchAgents,
+  onAtLimit,
   setup,
 }: {
   list: Agent[] | undefined;
   online: boolean;
-  switchAgents: boolean;
+  atLimit: AtLimit;
   failed: Record<string, string>;
   act: (key: string, work: () => Promise<unknown>) => Promise<void>;
-  onSwitchAgents: (on: boolean) => void;
+  onAtLimit: (to: AtLimit) => void;
   setup: Setup;
 }) {
   const accounts = useAccounts().agents;
@@ -167,11 +168,10 @@ function Overview({
           <SettingsRow label={AT_LIMIT.label} description={AT_LIMIT.description} error={failed.agents}>
             <Select
               label={AT_LIMIT.label}
-              value={switchAgents ? "switch" : "wait"}
+              value={value}
               disabled={!online}
-              options={(["wait", "switch"] as const).map((value) => ({ value, ...AT_LIMIT.options[value] }))}
-              // Moving on asks first [D182].
-              onChange={(next) => onSwitchAgents(next === "switch")}
+              options={(["wait", "accounts", "switch"] as const).map((value) => ({ value, ...AT_LIMIT.options[value] }))}
+              onChange={onAtLimit}
             />
           </SettingsRow>
         </SettingsCard>

@@ -212,7 +212,8 @@ const SWITCH_STATES = ["limit", "switching", "switched", "failed", "over"] as co
 
 /** A switch's words with its agent's logo in place of its name, as the model pill shows it (D231); the name where no logo is listed. */
 function Marked({ words, tip, mark, logo }: { words: string; tip?: string; mark?: { agent: string }; logo?: string | null }) {
-  const at = logo && mark ? words.indexOf(mark.agent) : -1;
+  // The side switched to, last: an automatic one names the side it left first.
+  const at = logo && mark ? words.lastIndexOf(mark.agent) : -1;
   if (!mark || at < 0) return tip === undefined ? <span>{words}</span> : <WithTip words={words} tip={tip} />;
   const rest = words.slice(at + mark.agent.length);
   return (

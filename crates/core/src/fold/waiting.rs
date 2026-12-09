@@ -36,6 +36,12 @@ impl Fold {
 
     /// Its CLI ended the turn: stopped if the user asked, else as the CLI says.
     pub(super) fn turn_ended(&mut self, item: &Value, ts: u64) {
+        // An end before its CLI confirmed the open turn's own input is a turn of the CLI's own that
+        // took none of ours, as Claude's for a notice at resume: ours waits on [D66; session-design-research D98].
+        let acking = |c: &String| self.acking.contains_key(c);
+        if (self.turn.as_ref()).is_some_and(|t| !t.stopping && t.cid.as_ref().is_some_and(acking)) {
+            return;
+        }
         let ok = item["ok"].as_bool().unwrap_or(true);
         let stopped = self.turn.as_ref().filter(|t| t.stopping);
         let outcome = match () {

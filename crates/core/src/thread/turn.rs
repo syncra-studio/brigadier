@@ -327,10 +327,8 @@ impl Thread {
             // Its agent by its logo, then its login where the switch named one, then model and
             // effort (D133, D231); `to` is "login (Agent)" or the agent alone (switching.rs).
             let to_b = sw["to"]["backend"].as_str().unwrap_or("");
-            let agent = crate::adapters::get(to_b).map(|a| a.label());
-            let to_label = sw["to_label"].as_str().unwrap_or("");
             // Another login picked names it too, as a limit's switch does [D226].
-            let login = agent.and_then(|a| to_label.strip_suffix(&format!(" ({a})")));
+            let (agent, login) = super::pick::named(to_b, sw["to_label"].as_str().unwrap_or(""));
             let switched = json!({"state": state, "text": note, "from": sw["from_label"],
                 "to": sw["to_label"], "model": named, "handoff": sw["fresh"],
                 "automatic": sw["auto"], "moved": sw["moved"], "connections": sw["connections"], "error": null,
@@ -345,7 +343,9 @@ impl Thread {
             }
             self.changed_items.insert(at);
             self.switching = live.then_some(at);
-            if t.origin != "user" && t.parts["brief"] != true {
+            // A worker's result a pick waited for still draws its row [session-design-research D99].
+            let result = t.origin.starts_with("result:");
+            if t.origin != "user" && !result && t.parts["brief"] != true {
                 return;
             }
         } else {

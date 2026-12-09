@@ -1,13 +1,13 @@
 import { useEffect, useSyncExternalStore } from "react";
 
-import { type Account, picking, type SwitchAgent } from "../../../shared/accounts";
+import { type Account, type AtLimit, atLimitArgs, picking, type SwitchAgent } from "../../../shared/accounts";
 import type { Connections } from "../../../shared/words";
 import { showToast } from "../components/toast";
 import { errorText, readAgents, run } from "../onboarding/api";
 
 export type { Account, Limit, SwitchAgent } from "../../../shared/accounts";
 
-type State = { agents?: SwitchAgent[]; switchAgents?: boolean; error?: string; loading: boolean };
+type State = { agents?: SwitchAgent[]; switchAgents?: boolean; switchAccounts?: boolean; error?: string; loading: boolean };
 
 let state: State = { loading: false };
 const listeners = new Set<() => void>();
@@ -22,7 +22,7 @@ const subscribe = (listener: () => void) => {
 export const useAccounts = () => useSyncExternalStore(subscribe, () => state);
 
 /** What Rust said: the agents and whether agents switch. */
-type Seen = Pick<State, "agents" | "switchAgents">;
+type Seen = Pick<State, "agents" | "switchAgents" | "switchAccounts">;
 // Rust's word, each agent's from the newest reply that may land for it; changes on their way are drawn over it.
 let base: Seen = {};
 
@@ -62,7 +62,7 @@ function ask(args: string[], probe?: string): Promise<void> {
   return run(args).then(
     (reply) => {
       landings++;
-      let seen: Seen = { agents: reply.agents, switchAgents: reply.switch_agents };
+      let seen: Seen = { agents: reply.agents, switchAgents: reply.switch_agents, switchAccounts: reply.switch_accounts };
       for (const change of changes) if (mine <= change.until && change.until !== Infinity) seen = change.show(seen);
       const probes = (name: string) => probe === "*" || probe === name;
       const lands = (name: string) =>
@@ -77,9 +77,9 @@ function ask(args: string[], probe?: string): Promise<void> {
         }
         return agent;
       });
-      const switchAgents = mine > switchAt ? seen.switchAgents : base.switchAgents;
+      const { switchAgents, switchAccounts } = mine > switchAt ? seen : base;
       switchAt = Math.max(switchAt, mine);
-      base = { agents, switchAgents };
+      base = { agents, switchAgents, switchAccounts };
       const error = mine > newest ? { error: undefined } : {};
       newest = Math.max(newest, mine);
       done();
@@ -150,7 +150,7 @@ const setAccounts = (args: string[], shown: (agents: SwitchAgent[]) => Partial<S
     () => run(args),
   ).then(() => {});
 
-export const setAgents = (on: boolean) => setAccounts(["switching", "--agents", on ? "on" : "off"], () => ({ switchAgents: on }));
+export const setAtLimit = (to: AtLimit) => setAccounts(atLimitArgs(to), () => ({ switchAgents: to === "switch", switchAccounts: to !== "wait" }));
 
 /** One agent's accounts changed at once by `change`. */
 const changed = (name: string, change: (accounts: NonNullable<SwitchAgent["accounts"]>) => NonNullable<SwitchAgent["accounts"]>) => (agents: SwitchAgent[]) => ({
