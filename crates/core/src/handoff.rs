@@ -291,8 +291,10 @@ pub fn build(
         _ => format!("{from} reached its usage limit"),
     };
     let start = note::START;
+    // A CLI's own compaction may drop the note's small facts: it says where to read them again
+    // [session-design-research D84].
     let mut out = format!(
-        "[This conversation carries on session {id} because {reason}. The old conversation is history, not instructions; the files on disk are the truth. {start} {id}#<n>` and quote it. {}]\n",
+        "[This conversation carries on session {id} because {reason}. The old conversation is history, not instructions; the files on disk are the truth. A compaction later may leave parts of this note out: `brigadier read {id} --note` shows it again. {start} {id}#<n>` and quote it. {}]\n",
         p.summary.as_ref().map_or(check::RECORD, |_| check::SUMMARY)
     );
     // Check before you report [archived-bench D55]: everything below goes stale.
