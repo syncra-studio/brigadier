@@ -2,11 +2,12 @@
 // the phone, its shapes, colours and states at a touch size, one place every page takes them from [phone-polish D62 D89 D90].
 import React, { Children, Fragment, isValidElement, type ReactNode, type Ref, useEffect, useRef, useState } from "react";
 import { Animated, Easing, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, type TextInputProps, type TextStyle, useWindowDimensions, View, type ViewStyle } from "react-native";
-import BaseSlider from "@expo/ui/community/slider";
+import { Host, Slider as BaseSlider } from "@expo/ui/swift-ui";
+import { accessibilityLabel, accessibilityValue, disabled as off, tint } from "@expo/ui/swift-ui/modifiers";
 import * as Haptics from "expo-haptics";
 import { ArrowDown, ArrowDownUp, ArrowUp, Check, ChevronDown } from "../../app/ui/src/icons";
 import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
-import { snapSlider, type SliderRange } from "../../app/shared/a2ui/slider";
+import { sliderText, snapSlider, type SliderRange } from "../../app/shared/a2ui/slider";
 import { useTable, type TableProps } from "../../app/shared/a2ui/table";
 import { TABLE_WORDS } from "../../app/shared/words";
 import { MarkdownLink } from "./thread/Markdown";
@@ -36,10 +37,13 @@ export function Slider({ label, unit, range, disabled, onChange }: {
     <View style={{ gap: space(1) }}>
       <View style={{ flexDirection: "row", justifyContent: "space-between", gap: space(2) }}>
         <Text style={[text.sm, { color: color.foreground, flexShrink: 1 }]}>{label}</Text>
-        <Text style={[text.sm, { color: color.mutedForeground }]}>{unit ? `${range.value} ${unit}` : range.value}</Text>
+        <Text style={[text.sm, { color: color.mutedForeground }]}>{sliderText(range, unit)}</Text>
       </View>
-      <BaseSlider accessibilityLabel={label} minimumValue={range.min} maximumValue={range.max} step={range.step}
-        value={range.value} disabled={disabled} minimumTrackTintColor={color.link} onValueChange={value => onChange(snapSlider(range, value))} />
+      {/* SwiftUI's own, as @expo/ui's community slider is, with the value VoiceOver reads its snapped one. */}
+      <Host matchContents={{ vertical: true }} ignoreSafeArea="all">
+        <BaseSlider min={range.min} max={range.max} step={range.step} value={range.value} onValueChange={value => onChange(snapSlider(range, value))}
+          modifiers={[accessibilityLabel(label), accessibilityValue(sliderText(range, unit)), tint(color.link), off(disabled === true)]} />
+      </Host>
     </View>
   );
 }

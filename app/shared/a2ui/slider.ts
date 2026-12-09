@@ -25,3 +25,9 @@ export function snapSlider({ min, max, step, value }: SliderRange, next: number)
   const rounded = places <= 100 ? Number(snapped.toFixed(places)) : snapped;
   return Math.max(min, Math.min(max, rounded));
 }
+
+/** The value both apps show and read out: on its steps, its unit after it ("40%", "5 km"). */
+export function sliderText(range: SliderRange, unit = "") {
+  const value = snapSlider(range, range.value);
+  return !unit ? String(value) : unit === "%" ? `${value}%` : `${value} ${unit}`;
+}
