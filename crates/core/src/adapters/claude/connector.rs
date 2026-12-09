@@ -4,7 +4,7 @@
 //! ToolSearch. `--tools` cuts only Claude's own tools: 2.1.336 still loads every server's. The same
 //! child reaches a library server an account's own plugin holds the sign-in for [D27].
 
-use super::super::reach::{Hold, Reach};
+use super::super::reach::{Hold, Reach, SignIn};
 use super::super::{Adapter, cli_home, home_path, probe_as};
 use crate::Spec;
 use serde_json::{Value, json};
@@ -13,6 +13,8 @@ use std::time::Instant;
 
 /// The model a connector's call runs on: its cheap one [D60].
 const MODEL: &str = "haiku";
+/// Claude Code's own plugin directory, built in: a server's official plugin comes from there [D72].
+const DIRECTORY: &str = "anthropic-plugin-directory";
 
 impl Reach for super::Claude {
     /// Its config for this account has the server (a plugin's, with the plugin's own client), and
@@ -53,6 +55,36 @@ impl Reach for super::Claude {
         Some(format!(
             "In Claude Code: install its plugin with /plugin, then /mcp › {label} › Sign in."
         ))
+    }
+
+    /// The server's official plugin installed for the account if its config hasn't the server yet,
+    /// then `claude mcp login`, which takes only a terminal [D72].
+    fn sign_in(&self, spec: &Spec, server: &Value, until: Instant) -> Result<SignIn, String> {
+        let exe = self.exe().ok_or("Claude Code isn't installed.")?;
+        let named = || {
+            let own = super::mcp::profile(spec, None);
+            let found = own.into_iter().find(|s| crate::library::same(s, server));
+            found.and_then(|s| s["name"].as_str().map(String::from))
+        };
+        let name = match named() {
+            Some(name) => name,
+            None => {
+                let plugin = format!("{}@{DIRECTORY}", server["name"].as_str().unwrap_or(""));
+                let secs = until
+                    .saturating_duration_since(Instant::now())
+                    .as_secs()
+                    .max(1);
+                let args = ["plugin", "install", &plugin, "-s", "user"];
+                let failed = |why: String| format!("Claude Code couldn't install {plugin}: {why}");
+                let o = probe_as(spec, &exe, &home_path(""), &self.keys(), &args, secs)
+                    .map_err(|e| failed(e.to_string()))?;
+                if !o.status.success() {
+                    return Err(failed(String::from_utf8_lossy(&o.stderr).trim().into()));
+                }
+                named().ok_or_else(|| format!("{plugin} brought no server for it."))?
+            }
+        };
+        Ok(SignIn::Run(vec!["mcp".into(), "login".into(), name]))
     }
 
     fn helper(&self) -> Option<&'static str> {

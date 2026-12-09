@@ -17,6 +17,14 @@ pub enum Hold {
     Unknown(String),
 }
 
+/// How its CLI signs in to a server [D72].
+pub enum SignIn {
+    /// Its CLI with these arguments, run in a terminal: it opens the browser and waits there.
+    Run(Vec<String>),
+    /// This page, opened in the browser: the user approves there.
+    Open(String),
+}
+
 /// The agents whose CLI can hold a server's sign-in for Brigadier, by name.
 pub(super) fn of(agent: &str) -> Option<&'static dyn Reach> {
     match agent {
@@ -33,6 +41,11 @@ pub trait Reach: Sync {
     /// Its CLI's own step to sign in to server `label`, in its words; None: its CLI can't [D38].
     fn step(&self, _label: &str) -> Option<String> {
         None
+    }
+    /// Its CLI's own sign-in to library `server` on `spec`'s account, after installing what it
+    /// needs there first, by `until` [D72].
+    fn sign_in(&self, _spec: &Spec, _server: &Value, _until: Instant) -> Result<SignIn, String> {
+        Err("Its CLI can't sign in to it.".into())
     }
     /// The cheap model a helper turn runs on for a call; None: its calls are direct.
     fn helper(&self) -> Option<&'static str> {

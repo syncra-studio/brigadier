@@ -4,7 +4,7 @@
 //! that order [D37]. None: one line naming where to sign in, within the deadline [D25].
 
 use brigadier_core::Spec;
-use brigadier_core::adapters::{self, Adapter, reach::Hold};
+use brigadier_core::adapters::{self, Adapter, reach::Hold, reach::SignIn};
 use serde_json::Value;
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -13,6 +13,8 @@ use std::time::{Duration, Instant};
 /// are done. A status check measured 1.2 to 3.1 s on a clean home, 2.5 to 4.5 s on a real one
 /// with its plugins under load, which a 4 s bound failed.
 const CHECK: Duration = Duration::from_secs(10);
+/// The most a sign-in's preparing takes: installing its plugin, or a CLI listing its own afresh.
+const SIGN_IN: Duration = Duration::from_secs(150);
 
 /// The agent and account that holds it, and the server's name in that CLI.
 pub(crate) struct Way {
@@ -105,17 +107,70 @@ pub(crate) fn through(w: &Way) -> String {
 /// Settings › Plugins' state for one: through whom it's reached, else the line and each installed
 /// agent's own sign-in step [D38, D58].
 pub(crate) fn page(data: &Path, server: &Value) -> Value {
+    // A sign-in's terminal that ended is closed here, as the page checks after it [D35].
+    for a in adapters::all() {
+        let _ = crate::setup::still_running(data, &run_id(a));
+    }
     match pick(data, "", server) {
         Ok(w) => serde_json::json!({"through": through(&w)}),
         Err(line) => serde_json::json!({"line": line, "steps": steps(server)}),
     }
 }
 
-/// Each installed agent's own sign-in step for it, for Settings › Plugins [D38].
-pub(crate) fn steps(server: &Value) -> Vec<String> {
+/// Each agent's own sign-in step for it, and whether its CLI is here to run it from the page
+/// [D38, D72].
+pub(crate) fn steps(server: &Value) -> Vec<Value> {
     let label = crate::plugins::label(server);
     (adapters::all().into_iter())
-        .filter(|a| a.exe().is_some())
-        .filter_map(|a| a.reach()?.step(&label))
+        .filter_map(|a| {
+            let step = a.reach()?.step(&label)?;
+            Some(serde_json::json!({"agent": a.name(), "label": a.label(), "step": step, "here": a.exe().is_some()}))
+        })
         .collect()
+}
+
+/// Starts `agent`'s own sign-in to it on its first account in Settings › Accounts: its CLI in a
+/// setup terminal, or the page to open [D72]. The page checks again till it's reached.
+pub(crate) fn sign_in(data: &Path, server: &Value, agent: &str) -> std::io::Result<Value> {
+    let no = |why: String| std::io::Error::other(why);
+    let a = (crate::accounts::agents())
+        .find(|a| a.name() == agent)
+        .ok_or_else(|| no(format!("No agent named {agent}.")))?;
+    let reach = a
+        .reach()
+        .ok_or_else(|| no(format!("{} can't sign in to it.", a.label())))?;
+    let exe = a
+        .exe()
+        .ok_or_else(|| no(format!("{} isn't installed.", a.label())))?;
+    let v = crate::accounts::load(data);
+    let first = crate::accounts::accounts_of(&v, a.name())
+        .into_iter()
+        .next();
+    let spec =
+        crate::accounts::on_account(a, data, &first.map(|(id, _)| id).unwrap_or_default(), "");
+    match reach
+        .sign_in(&spec, server, Instant::now() + SIGN_IN)
+        .map_err(no)?
+    {
+        SignIn::Open(page) => Ok(serde_json::json!({"ok": true, "open": page})),
+        SignIn::Run(args) => {
+            let id = run_id(a);
+            // A click again starts afresh: one left waiting on a browser closed is stopped.
+            // shortcut: one left waiting runs till the next click or its CLI's own timeout; stop it
+            // when the page leaves if that's ever seen to pile up.
+            let _ = crate::setup::close(data, &id);
+            let mut setup = crate::setup::setup_spec(a, &id, "sign-in");
+            setup.account = spec.account;
+            let env = adapters::base_env(&setup, &exe, &a.keys());
+            let argv = std::iter::once(exe.display().to_string())
+                .chain(args)
+                .collect();
+            crate::setup::in_terminal(data, &setup, argv, env, None, None)
+        }
+    }
+}
+
+/// An agent's server sign-in's setup run, apart from its own sign-in's.
+fn run_id(a: &dyn Adapter) -> String {
+    format!("{}{}-server", brigadier_core::SETUP, a.name())
 }

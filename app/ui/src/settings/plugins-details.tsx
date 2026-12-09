@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 
 import { Badge } from "../components/badge";
 import { Button } from "../components/button";
@@ -55,23 +55,53 @@ export function WorksWith({ agents, marks }: { agents: string[]; marks: Record<s
 function Through({ item, name, actions, onOwnApp }: { item: Item; name: string; actions: PluginActions; onOwnApp?: () => void }) {
   const [found, setFound] = useState<Awaited<ReturnType<PluginActions["through"]>> | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [going, setGoing] = useState<string | null>(null);
+  const live = useRef(true);
   useEffect(() => {
-    let live = true;
+    live.current = true;
     actions.through(item.key).then(
-      (answer) => live && setFound(answer),
-      (cause: unknown) => live && setError(errorText(cause)),
+      (answer) => live.current && setFound(answer),
+      (cause: unknown) => live.current && setError(errorText(cause)),
     );
-    return () => void (live = false);
+    return () => void (live.current = false);
   }, [item.key]);
+  // Its CLI's sign-in ends in the browser: the page checks again till it's reached, for 5 minutes [D72].
+  const signIn = async (agent: string) => {
+    setGoing(agent);
+    setError(null);
+    try {
+      const started = await actions.signInThrough(item.key, agent);
+      if (started.open) window.brigadier?.openLink(started.open);
+      for (const end = Date.now() + 300_000; live.current && Date.now() < end; ) {
+        await new Promise((done) => setTimeout(done, 4000));
+        const again = await actions.through(item.key);
+        if (again.through && live.current) {
+          setFound(again);
+          break;
+        }
+      }
+    } catch (cause) {
+      if (live.current) setError(errorText(cause));
+    }
+    if (live.current) setGoing(null);
+  };
   const line = found ? (found.through ? `Ready · through ${found.through}` : "Not signed in on any of your agents. Sign in from one of them:") : error ? undefined : "Checking your agents…";
   return (
     <SettingsCard>
       <div className="flex flex-col gap-2 px-4 py-3">
         <RowText title={name} line={line} />
-        {found?.steps && found.steps.length > 0 && (
-          <ul className="flex list-disc flex-col gap-1 ps-5 text-label text-muted-foreground">
+        {!found?.through && found?.steps && found.steps.length > 0 && (
+          <ul className="flex flex-col gap-2">
             {found.steps.map((step) => (
-              <li key={step}>{step}</li>
+              <li key={step.agent} className="flex items-center justify-between gap-3 text-label text-muted-foreground">
+                <span>{step.step}</span>
+                {step.here && (
+                  <Button size="sm" disabled={going !== null} onClick={() => void signIn(step.agent)}>
+                    {going === step.agent && <Spinner aria-hidden className="animate-spin motion-reduce:animate-none" />}
+                    Sign in
+                  </Button>
+                )}
+              </li>
             ))}
           </ul>
         )}

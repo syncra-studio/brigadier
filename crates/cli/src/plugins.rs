@@ -46,6 +46,12 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
             let items = library::items(data);
             let item = items.iter().find(|i| i["key"] == arg(2));
             let item = item.ok_or_else(|| refuse("That item is no longer in the library."))?;
+            // `--sign-in <agent>`: that agent's own sign-in to it, from the page [D72].
+            if let Some(agent) =
+                (args.iter().position(|a| a == "--sign-in")).and_then(|i| args.get(i + 1))
+            {
+                return crate::mcp::through::sign_in(data, item, agent);
+            }
             let mut page = crate::mcp::through::page(data, item);
             page["ok"] = true.into();
             return Ok(page);

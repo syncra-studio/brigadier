@@ -43,6 +43,9 @@ export type Entry = {
 export type Plugins = { items: Item[]; projects: { id: string; name: string }[]; catalog?: { categories: string[]; entries: Entry[] } };
 
 /** What the page asks of Rust; each answers with the whole page as it is after. */
+/** An agent's own sign-in step for a server; `here`: its CLI is installed, so the page can run it [D72]. */
+export type Step = { agent: string; label: string; step: string; here: boolean };
+
 export type PluginActions = {
   /** Adds one; with the user's pick, `on` and `scope`, it's on there at once [D571]. `added` is its key. */
   add: (draft: Draft & { on: true; scope: Scope }) => Promise<Plugins & { added?: string }>;
@@ -61,7 +64,9 @@ export type PluginActions = {
   /** What View draws of an item, or of `skillset:<id>` [D582]. */
   show: (key: string) => Promise<Shown[]>;
   /** A server only the agents sign in to: the agent that reaches it, else the line and each agent's step [D38, D58]. Takes up to 10 s. */
-  through: (key: string) => Promise<{ through?: string; line?: string; steps?: string[] }>;
+  through: (key: string) => Promise<{ through?: string; line?: string; steps?: Step[] }>;
+  /** Starts `agent`'s own sign-in to it, its plugin installed there first; `open` a page to open [D72]. */
+  signInThrough: (key: string, agent: string) => Promise<{ open?: string }>;
   /** A skill you added, in Finder [D600]. */
   reveal: (key: string) => Promise<unknown>;
   /** Searches the internet's servers or skills through Rust [D434]. */
@@ -408,6 +413,7 @@ export function PluginsSettings({ detail }: { detail?: string }) {
     show: async (key) => (await run(["plugins", "show", key])).files as Shown[],
     // Outside the chain, as `show`: it checks each agent and changes nothing.
     through: (key) => run(["plugins", "through", key]),
+    signInThrough: (key, agent) => run(["plugins", "through", key, "--sign-in", agent]),
     reveal: (key) => run(["plugins", "reveal", key]),
     pickFolder: async () => (await window.brigadier?.pickFolder()) ?? null,
     // Outside the chain: a search never waits behind a change, nor holds one up.

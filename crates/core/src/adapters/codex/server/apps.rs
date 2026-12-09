@@ -4,8 +4,8 @@
 //! `mcpServer/tool/call`, no model turn (developers.openai.com/codex/app-server). Every request
 //! waits only till its deadline, and the process ends by its pid either way.
 
-use super::super::super::reach::{Hold, Reach};
-use super::super::super::{Adapter, base_env};
+use super::super::super::reach::{Hold, Reach, SignIn};
+use super::super::super::{Adapter, base_env, home_path, probe_as};
 use crate::Spec;
 use serde_json::{Value, json};
 use std::io::{BufRead, BufReader, Write};
@@ -147,6 +147,31 @@ impl Reach for super::super::Codex {
 
     fn step(&self, label: &str) -> Option<String> {
         Some(format!("In Codex: /plugins › {label} › Connect."))
+    }
+
+    /// Its own remote plugin for the app, installed on the login, answers with the app's page to
+    /// connect it there, as its /plugins › Connect does [D72].
+    fn sign_in(&self, spec: &Spec, server: &Value, until: Instant) -> Result<SignIn, String> {
+        let exe = self.exe().ok_or("Codex isn't installed.")?;
+        let name = server["name"].as_str().unwrap_or("");
+        let secs = until
+            .saturating_duration_since(Instant::now())
+            .as_secs()
+            .max(1);
+        let args = ["plugin", "list", "--available", "--json"];
+        let o = probe_as(spec, &exe, &home_path(""), &self.keys(), &args, secs)?;
+        let all: Value =
+            serde_json::from_slice(&o.stdout).map_err(|_| "Codex didn't list its plugins.")?;
+        let plugin = (all["available"].as_array().into_iter().flatten())
+            .find(|p| p["name"] == name && p["source"]["source"] == "remote")
+            .ok_or_else(|| format!("Codex has no {name} plugin."))?;
+        let params = json!({"remoteMarketplaceName": plugin["marketplaceName"], "pluginName": plugin["source"]["id"]});
+        let done = Server::open(spec, until)?.ask("plugin/install", params, until)?;
+        let page = (done["appsNeedingAuth"].as_array().into_iter().flatten())
+            .find_map(|a| a["installUrl"].as_str());
+        Ok(SignIn::Open(
+            page.ok_or("Codex has it connected already.")?.into(),
+        ))
     }
 
     fn call(
