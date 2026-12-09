@@ -39,7 +39,8 @@ function Tabs({ tabs, label, render }: { tabs: Fields[]; label: string; render: 
   const active = tabs[Number(selected)] ?? tabs[0];
   return active ? (
     <View style={styles.stack}>
-      <Segmented label={label} value={tabs[Number(selected)] ? selected : "0"} options={tabs.map((tab, index) => ({ value: String(index), label: string(tab.title) }))} onChange={setSelected} />
+      {label ? <Text style={styles.body}>{label}</Text> : null}
+      <Segmented label={label || "Tabs"} value={tabs[Number(selected)] ? selected : "0"} options={tabs.map((tab, index) => ({ value: String(index), label: string(tab.title) }))} onChange={setSelected} />
       {render(active.child)}
     </View>
   ) : null;
@@ -170,8 +171,13 @@ function Widget({ id, scope, view, session }: { id: string; scope: string; view:
       </View>
     );
     case "Select": return <View style={styles.field}><Text style={styles.body}>{label}</Text><Select label={label} value={words("value")} options={options(value("options"))} disabled={locked} onChange={change} /></View>;
-    case "SegmentedControl": return <Segmented label={label} value={words("value")} options={options(value("options"))} disabled={locked} onChange={change} />;
-    case "Tabs": return <Tabs label={label || "Tabs"} tabs={records(value("tabs"))} render={render} />;
+    case "SegmentedControl": return (
+      <View style={styles.field}>
+        {label ? <Text style={styles.body}>{label}</Text> : null}
+        <Segmented label={label} value={words("value")} options={options(value("options"))} disabled={locked} onChange={change} />
+      </View>
+    );
+    case "Tabs": return <Tabs label={label} tabs={records(value("tabs"))} render={render} />;
     case "Accordion": return (
       <View style={styles.stack}>
         {records(value("items")).map((item, index) => (

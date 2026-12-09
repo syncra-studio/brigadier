@@ -56,7 +56,8 @@ function Tabs({ tabs, label, render }: { tabs: Fields[]; label: string; render: 
   const active = tabs[Number(selected)] ?? tabs[0];
   return active ? (
     <div className="flex min-w-0 flex-col gap-2">
-      <Segmented label={label} value={tabs[Number(selected)] ? selected : "0"} options={choices} onChange={setSelected} fill />
+      {label && <span className="text-sm">{label}</span>}
+      <Segmented label={label || "Tabs"} value={tabs[Number(selected)] ? selected : "0"} options={choices} onChange={setSelected} fill />
       {render(active.child)}
     </div>
   ) : null;
@@ -164,8 +165,13 @@ function Widget({ id, view }: { id: string; view: WidgetView }) {
         <Select id={htmlId} label={label} value={text("value")} options={options(get("options"))} disabled={locked} onChange={change} placeholder="Choose" align="start" />
       </div>
     );
-    case "SegmentedControl": return <Segmented label={label} value={text("value")} options={options(get("options"))} disabled={locked} onChange={change} fill />;
-    case "Tabs": return <Tabs label={label || "Tabs"} tabs={records(get("tabs"))} render={render} />;
+    case "SegmentedControl": return (
+      <div className="flex min-w-0 flex-col gap-1 text-sm">
+        {label && <span>{label}</span>}
+        <Segmented label={label} value={text("value")} options={options(get("options"))} disabled={locked} onChange={change} fill />
+      </div>
+    );
+    case "Tabs": return <Tabs label={label} tabs={records(get("tabs"))} render={render} />;
     case "Accordion": return (
       <div className="flex min-w-0 flex-col gap-2">
         {records(get("items")).map((item, index) => (
