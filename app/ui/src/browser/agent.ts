@@ -7,7 +7,7 @@ import { agentPage, go } from "./layer";
 import { askOf, DOING, errorOf, failed, type Result, urlOf, withDialogs } from "./agent-answer";
 import { addUnseen, closeUnseen, loaded, settled, shownPage, START_MS, unseenBy, unseenOf, wait } from "./agent-load";
 import { agentDoing } from "./overlay";
-import { browserPage, closeBrowserPage, loadStarts, openPage } from "./pages";
+import { browserPage, closeBrowserPage, loadStarts, openPage, pageReady } from "./pages";
 import { askedOf, devToolsOpen, driverOf, handBack, isPaused, onPauseChanged, pausedFor, type SignInStop } from "./pause";
 import { onProfileChanged } from "./profiles";
 import { signInCleared, signInStopOf, stopAgent, stoppedWords } from "./sign-in";
@@ -257,8 +257,8 @@ async function perform({ op, owner, driver, label }: Omit<Call, "id">): Promise<
   // The user took it over: nothing is done until they press Continue.
   if (!users && isPaused(tab.id)) return { result: "paused", tab: opened ?? tab.id };
   // Its page goes with a restart: it loads again where it was. The user may take it over meanwhile.
-  if (!browserPage(tab.id)) {
-    await openPage(owner, tab.id, tab.target || "about:blank", backgroundBounds());
+  if (!pageReady(tab.id)) {
+    await openPage(owner, tab.id, browserPage(tab.id)?.url || tab.target || "about:blank", backgroundBounds());
     await loaded(tab.id);
     if (op.op === "close" && (isPaused(tab.id) || driverOf(tab.id)?.driver !== driver)) return perform({ op, owner, driver, label });
     if (!users && isPaused(tab.id)) return { result: "paused", tab: opened ?? tab.id };

@@ -74,7 +74,7 @@ export function BrowserTab({ owner, tab, active, children, onNavigate }: { owner
   /** The suggestion the arrow keys are on; -1: the field itself. */
   const [highlight, setHighlight] = useState(-1);
   const [suggesting, setSuggesting] = useState(true);
-  const made = page !== undefined;
+  const made = page !== undefined && !page.suspended;
   const initialUrl = tab.target;
   const pause = useAgentPause();
   const paused = id in pause.paused;
@@ -89,9 +89,10 @@ export function BrowserTab({ owner, tab, active, children, onNavigate }: { owner
   }, [id, driverDone]);
 
   useEffect(() => {
-    if (!active || !initialUrl || made || !area.current) return;
-    openPage(owner, id, initialUrl, boundsOf(area.current)).catch(failed);
-  }, [owner, id, initialUrl, made, active]);
+    const targetUrl = page?.url || initialUrl;
+    if (!active || !targetUrl || made || !area.current) return;
+    openPage(owner, id, targetUrl, boundsOf(area.current)).catch(failed);
+  }, [owner, id, initialUrl, page?.url, made, active]);
 
   // The page goes with its tab, not when the session's tabs are no longer on screen; a paused one is handed back as closed.
   const closed = useEffectEvent(() => handBack(id, true, tab.driver ?? ""));

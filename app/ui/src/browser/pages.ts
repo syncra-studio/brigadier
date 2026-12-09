@@ -5,8 +5,11 @@ import { closeTab, driveTab, openTab, setTabProfile, tabsOf } from "../shell/tab
 import { unseenBy } from "./agent-load";
 import { stepZoom } from "./keys";
 import { closeFind, findState, forgetFind } from "./find";
-import { type BrowserBounds, closePage as closeInLayer, focusPage, navigatePage, openPage as openInLayer, zoom } from "./layer";
+import { type BrowserBounds, closePage as closeInLayer, focusPage, navigatePage, openPage as openInLayer, suspendablePages, zoom } from "./layer";
+import { agentShields } from "./overlay";
+import { devToolsOpen, driverOf, isPaused } from "./pause";
 import { pinTab } from "./profiles";
+import { isScreenWatched } from "./screen";
 
 /**
  * The Browser tabs' pages as the app knows them, one per tab: what each shows, heard from its
@@ -18,6 +21,8 @@ export type BrowserPage = {
   title: string;
   loading: boolean;
   ready?: boolean;
+  /** True when the <webview> was unloaded in the background to free RAM while keeping tab state. */
+  suspended?: boolean;
   favicon?: string | null;
   /** The last navigation the tab refused, offered to the system browser. */
   blocked: string | null;
@@ -114,6 +119,8 @@ export async function openPage(owner: string, id: string, url: string, bounds: B
     loading: true,
     blocked: null,
     ready: made.has(id),
+    suspended: false,
+    ...(page?.favicon === undefined ? {} : { favicon: page.favicon }),
     ...(page?.canGoBack === undefined ? {} : { canGoBack: page.canGoBack }),
     ...(page?.canGoForward === undefined ? {} : { canGoForward: page.canGoForward }),
     ...(page?.zoom === undefined ? {} : { zoom: page.zoom }),
@@ -170,8 +177,10 @@ export async function openPage(owner: string, id: string, url: string, bounds: B
       return;
     }
     made.add(id);
-    update(id, { ready: true });
+    if (page?.suspended && page.zoom && page.zoom !== 1) zoom(id, page.zoom);
+    update(id, { ready: true, suspended: false });
     if (focusOnOpen.delete(id)) focusPage(id);
+    sweepIdlePages(true);
   } catch (error) {
     update(id, { loading: false });
     throw error;
@@ -228,3 +237,50 @@ export function closeBrowserPage(id: string): void {
   set(id, undefined);
   closeInLayer(id);
 }
+
+const MAX_LIVE_TABS = 6;
+const HARD_LIVE_CAP = 10;
+const KEEP_WARM_TABS = 3;
+const MIN_HIDDEN_MS = 15_000;
+const IDLE_SUSPEND_MS = 5 * 60_000;
+
+function canSuspend(id: string): boolean {
+  const page = pages.get(id);
+  if (!page || !made.has(id) || page.asking) return false;
+  if (unseenBy(id) || driverOf(id) !== null || isPaused(id) || devToolsOpen(id) || agentShields(id) || isScreenWatched(id)) return false;
+  return true;
+}
+
+/** Unloads an idle background <webview> to reclaim renderer RAM while preserving URL, title, favicon, and zoom. */
+function suspendPage(id: string): void {
+  if (!canSuspend(id)) return;
+  forgetFind(id);
+  made.delete(id);
+  closeInLayer(id);
+  update(id, { ready: false, loading: false, suspended: true, canGoBack: false, canGoForward: false });
+}
+
+function sweepIdlePages(onOpen: boolean): void {
+  const now = Date.now();
+  const candidates = suspendablePages().filter((p) => canSuspend(p.id));
+  if (!candidates.length) return;
+  let live = made.size;
+  // Evict oldest eligible background tabs when live count exceeds the cap.
+  if (onOpen || live > MAX_LIVE_TABS) {
+    for (const { id, hiddenAt } of candidates) {
+      if (live <= MAX_LIVE_TABS) break;
+      if (live <= HARD_LIVE_CAP && now - hiddenAt < MIN_HIDDEN_MS) continue;
+      suspendPage(id);
+      live--;
+    }
+    if (onOpen) return;
+  }
+  // Periodically suspend long-idle background tabs while keeping the most recent tabs warm.
+  const keepFrom = Math.max(0, candidates.length - KEEP_WARM_TABS);
+  for (let i = 0; i < keepFrom; i++) {
+    const { id, hiddenAt } = candidates[i]!;
+    if (now - hiddenAt >= IDLE_SUSPEND_MS) suspendPage(id);
+  }
+}
+
+setInterval(() => sweepIdlePages(false), 60_000);

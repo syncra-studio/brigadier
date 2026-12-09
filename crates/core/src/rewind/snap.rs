@@ -16,6 +16,7 @@ use std::io;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::OnceLock;
 use std::sync::atomic::AtomicBool;
 
 pub(super) const STORE: &str = "rewind.git";
@@ -69,6 +70,7 @@ pub struct Store {
     dir: PathBuf,
     pub(super) git: PathBuf,
     cwd: PathBuf,
+    pub(super) folds_cache: OnceLock<bool>,
 }
 
 pub(super) fn done(command: Command, what: &str) -> io::Result<Vec<u8>> {
@@ -97,31 +99,29 @@ pub(super) fn split(bytes: Vec<u8>) -> io::Result<Vec<String>> {
 }
 
 impl Store {
+    fn new(dir: PathBuf, cwd: PathBuf) -> Store {
+        let git = dir.join(STORE);
+        Store { dir, git, cwd, folds_cache: OnceLock::new() }
+    }
+
     /// None for a session with no project, or a folder that holds the session's own data.
     pub fn of(spec: &Spec) -> Option<Store> {
         spec.project.as_ref()?;
         let cwd = brigadier_frames::canonical(&spec.cwd).ok()?;
         let dir = brigadier_frames::canonical(&spec.dir).ok()?;
-        let git = dir.join(STORE);
-        (!dir.starts_with(&cwd)).then_some(Store { dir, git, cwd })
+        (!dir.starts_with(&cwd)).then(|| Store::new(dir, cwd))
     }
 
     /// A folder chat's claimed repo: its own store in the claim's record folder, over its copy [D3105].
     pub fn claim(rec: &Path) -> Option<Store> {
         let cwd = brigadier_frames::canonical(crate::worktrees::folder(rec)?).ok()?;
         let dir = brigadier_frames::canonical(rec).ok()?;
-        let git = dir.join(STORE);
-        Some(Store { dir, git, cwd })
+        Some(Store::new(dir, cwd))
     }
 
     /// The same store over another folder, a fork's new worktree, to write a snapshot there [D1068].
     pub fn over(&self, cwd: &Path) -> io::Result<Store> {
-        let (dir, git) = (self.dir.clone(), self.git.clone());
-        Ok(Store {
-            dir,
-            git,
-            cwd: brigadier_frames::canonical(cwd)?,
-        })
+        Ok(Store::new(self.dir.clone(), brigadier_frames::canonical(cwd)?))
     }
 
     /// Whether the project's repository still holds `commit`.
@@ -227,11 +227,17 @@ impl Store {
         let _one = self.lock()?;
         self.init()?;
         let index = self.git.join("index");
-        // Only a capture cut short leaves this, and the lock says none is running.
         let _ = fs::remove_file(self.git.join("index.lock"));
+        // Run independent read-only project queries in parallel instead of sequentially.
+        let (untracked, own, tracked, head) = std::thread::scope(|s| {
+            let h1 = s.spawn(|| self.source(&["ls-files", "-o", "--exclude-standard", "-z"]));
+            let h2 = s.spawn(|| self.source(&["rev-parse", "--git-path", "info/exclude"]));
+            let h3 = s.spawn(|| self.source(&["ls-files", "-c", "-i", "--exclude-standard", "-z"]));
+            let h4 = s.spawn(|| self.source(&["rev-parse", "-q", "--verify", "HEAD"]));
+            (h1.join().unwrap(), h2.join().unwrap(), h3.join().unwrap(), h4.join().unwrap())
+        });
         let mut out = BTreeMap::new();
-        for path in split(self.source(&["ls-files", "-o", "--exclude-standard", "-z"])?)? {
-            // Only a repository comes as a folder: git refuses one with no commit.
+        for path in split(untracked?)? {
             if let Some(repo) = path.strip_suffix('/') {
                 if !inner::has_commit(&self.cwd.join(repo)) {
                     out.insert(repo.into(), String::new());
@@ -249,52 +255,39 @@ impl Store {
                 out.insert(path, stamp);
             }
         }
-        // The project's own personal ignores count, then this snapshot's big files.
-        let own = split(self.source(&["rev-parse", "--git-path", "info/exclude"])?)?;
+        let own = split(own?)?;
         let own = own.first().map_or("", |p| p.trim_end());
         let mut exclude = fs::read_to_string(self.cwd.join(own)).unwrap_or_default();
         for path in out.keys() {
             exclude += &format!("\n{}", rule(path));
         }
-        write_atomic(&self.git.join("info/exclude"), exclude.as_bytes())?;
+        let exclude_path = self.git.join("info/exclude");
+        if fs::read(&exclude_path).ok().as_deref() != Some(exclude.as_bytes()) {
+            write_atomic(&exclude_path, exclude.as_bytes())?;
+        }
         let big: Vec<&String> = out.keys().collect();
         self.each(&index, &["update-index", "--force-remove"], &big)?;
-        let changed = split(self.run(&index, &["diff-files", "--name-only", "-z"])?)?.len()
-            + split(self.run(&index, &["ls-files", "-o", "--exclude-standard", "-z"])?)?.len();
-        let pack: &[&str] = match changed >= MANY {
-            true => &["-c", "core.bigFileThreshold=1"],
-            false => &[],
-        };
-        done(self.store(&index, &[pack, &["add", "-A"]].concat()), "add")?;
-        // A tracked file that also matches an ignore rule is still the project's.
-        let tracked = split(self.source(&["ls-files", "-c", "-i", "--exclude-standard", "-z"])?)?;
-        let tracked: Vec<&String> = tracked.iter().collect();
-        self.each(&index, &["add", "-f"], &tracked)?;
-        self.respell(&index)?;
-        let entries = split(self.run(&index, &["ls-files", "-s", "-z"])?)?;
+        let dirty = split(self.run(&index, &["ls-files", "-m", "-d", "-o", "--exclude-standard", "-z"])?)?;
+        if !index.exists() || !dirty.is_empty() {
+            let pack: &[&str] = if dirty.len() >= MANY { &["-c", "core.bigFileThreshold=1"] } else { &[] };
+            done(self.store(&index, &[pack, &["add", "-A"]].concat()), "add")?;
+        }
+        let tracked = split(tracked?)?;
+        let tracked_refs: Vec<&String> = tracked.iter().collect();
+        self.each(&index, &["add", "-f"], &tracked_refs)?;
+        let (entries, tree_bytes, empty_dirs) = self.finalize_capture(&index)?;
         for line in &entries {
-            if let (Some(rest), Some((meta, path))) =
-                (line.strip_prefix("160000 "), line.split_once('\t'))
-            {
-                let commit = rest.split(' ').next().unwrap_or(meta);
-                out.insert(path.into(), commit.into());
+            if let (Some(rest), Some((meta, path))) = (line.strip_prefix("160000 "), line.split_once('\t')) {
+                out.insert(path.into(), rest.split(' ').next().unwrap_or(meta).into());
             }
         }
-        let modes = Some(self.keep_modes(&entries)?);
-        let tree = String::from_utf8_lossy(&self.run(&index, &["write-tree"])?)
-            .trim()
-            .to_string();
-        let head = self
-            .source(&["rev-parse", "-q", "--verify", "HEAD"])
-            .ok()
-            .map(|h| String::from_utf8_lossy(&h).trim().to_string());
-        Ok(Shot {
-            tree,
-            head,
-            out,
-            modes,
-            at,
-        })
+        let modes = Some(match empty_dirs {
+            Some(dirs) => self.keep_modes_with(&entries, dirs)?,
+            None => self.keep_modes(&entries)?,
+        });
+        let tree = String::from_utf8_lossy(&tree_bytes).trim().to_string();
+        let head = head.ok().map(|h| String::from_utf8_lossy(&h).trim().to_string());
+        Ok(Shot { tree, head, out, modes, at })
     }
 
     /// Rolls the packs and loose objects into a few, each at least twice the next, in the
