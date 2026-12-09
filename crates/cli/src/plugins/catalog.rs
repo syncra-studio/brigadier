@@ -36,6 +36,13 @@ fn address(v: &Value) -> Option<String> {
 }
 
 /// Whether a library item is this entry: a server at its address, a skill of its name.
+/// A library item's name as the catalog and Settings › Plugins show it: "Slack" for `slack`.
+pub(crate) fn label(item: &Value) -> String {
+    let e = entries().find(|e| is(item, e));
+    let name = e.map_or(&item["name"], |e| &e["name"]);
+    name.as_str().unwrap_or("").to_string()
+}
+
 fn is(item: &Value, e: &Value) -> bool {
     match e["kind"] == "server" {
         true => {

@@ -8,6 +8,7 @@ pub(crate) mod connectors;
 mod http;
 mod list;
 mod reach;
+pub(crate) mod through;
 use list::list;
 use reach::reach;
 
@@ -147,22 +148,16 @@ fn servers(data: &Path, me: &str, on: connectors::On) -> (Vec<Value>, PathBuf) {
             if s["enabled"] != false
                 && let Some(x) = all.iter_mut().find(|x| found(x))
             {
-                // One Brigadier signed in to keeps its sign-in. One Brigadier can't reach as the
-                // agent would goes through that agent's child, as a claude.ai connector does: a
-                // sign-in only it holds, legacy SSE, a `${VAR}` it expands. No agent loads it
-                // itself any more [D209].
-                let ours = crate::signin::signed_in(data, str(&x["key"]));
-                if x["url"].is_string() && x["sign_in"] == "brigadier" && ours && s["type"] != "sse"
-                {
+                // One that signs in keeps its library name: Brigadier's own sign-in, else
+                // whichever agent holds one (`through.rs`) [D27, D23]. One Brigadier can't reach
+                // as the agent would goes through that agent's helper, as a claude.ai connector
+                // does: legacy SSE, a `${VAR}` it expands. No agent loads it itself [D209].
+                if x["url"].is_string() && !x["sign_in"].is_null() && s["type"] != "sse" {
                     continue;
                 }
-                let theirs = x["url"].is_string() && !x["sign_in"].is_null()
-                    || s["type"] == "sse"
-                    || s.to_string().contains("${");
-                if theirs && a.name() == connectors::AGENT {
-                    s["connector"] = true.into();
-                } else if x["sign_in"] == "cli" && x["agent"] == "library" {
-                    continue; // only Claude's child reaches it, at its url, with Claude's sign-in
+                let theirs = s["type"] == "sse" || s.to_string().contains("${");
+                if theirs && connectors::helpers().any(|h| h.name() == a.name()) {
+                    (s["connector"], s["via"]) = (true.into(), a.name().into());
                 }
                 *x = s;
                 continue;
@@ -174,11 +169,11 @@ fn servers(data: &Path, me: &str, on: connectors::On) -> (Vec<Value>, PathBuf) {
             all.push(s);
         }
     }
-    // One added by hand that only an agent signs in to, with no copy of an agent's own: Claude's
-    // child loads it at its url with Claude's sign-in, as Claude itself did [D209].
+    // One that signs in, which Brigadier holds no sign-in for: through an agent that does [D27].
     for x in all.iter_mut() {
-        if x["agent"] == "library" && x["sign_in"] == "cli" && x["url"].is_string() {
-            x["connector"] = true.into();
+        let ours = crate::signin::signed_in(data, str(&x["key"]));
+        if x["agent"] == "library" && x["url"].is_string() && !x["sign_in"].is_null() && !ours {
+            (x["connector"], x["through"]) = (true.into(), true.into());
         }
     }
     all.extend(connectors::listed(data, me, on));
@@ -187,10 +182,20 @@ fn servers(data: &Path, me: &str, on: connectors::On) -> (Vec<Value>, PathBuf) {
 
 /// Runs `list`, `tools <server>` or `call <server> <tool> [<json>]` for session `me`.
 pub fn run(data: &Path, me: &str, words: &[&str]) -> Value {
-    let (all, cwd) = servers(data, me, None);
-    let find = |name: &str| all.iter().find(|s| s["name"] == name);
+    let (mut all, cwd) = servers(data, me, None);
+    let find = |name: &str| all.iter().find(|s| s["name"] == short(name));
     match words {
-        ["list"] => list(&all),
+        ["list"] => {
+            // Who holds each one's sign-in, all checked at once [D25].
+            let at = cwd.display().to_string();
+            thread::scope(|t| {
+                for s in all.iter_mut().filter(|s| s["through"] == true) {
+                    let at = &at;
+                    t.spawn(move || s["state"] = through::state(data, at, s).into());
+                }
+            });
+            list(&all)
+        }
         ["tools", name, only @ ..] if only.len() <= 1 => match find(name) {
             Some(s) => tools(data, me, s, &cwd, only.first().copied()),
             None => refuse(&format!(
@@ -217,6 +222,15 @@ pub fn run(data: &Path, me: &str, words: &[&str]) -> Value {
         _ => refuse(
             "Use `brigadier mcp list`, `mcp tools <server>` or `mcp call <server> <tool> '<json>'`.",
         ),
+    }
+}
+
+/// A server's name as `mcp list` gives it, also from the name its plugin has in an agent's own
+/// config, `plugin:slack:slack` [D23].
+fn short(name: &str) -> &str {
+    match name.strip_prefix("plugin:") {
+        Some(rest) => rest.rsplit(':').next().unwrap_or(rest),
+        None => name,
     }
 }
 

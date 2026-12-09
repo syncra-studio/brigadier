@@ -105,13 +105,26 @@ pub fn run(data: &Path, me: &str, args: &[String], rows: Rows, here: Here) -> Va
     go(data, me, &flags, &brief, secs, rows, here).0
 }
 
-/// A connector's `tools` or `call`, asked of a Claude child on its cheap model with that connector
-/// alone: its answer, its last message. The chat keeps that child for its later calls, which skip
-/// its start and connect wait, one call at a time; it's drawn as the caller's tool row, never a
-/// worker [D215].
-pub fn connector(data: &Path, me: &str, server: &str, ask: &str, rows: Rows, here: Here) -> Value {
-    use brigadier_core::adapters::claude::connector::{AGENT, MODEL};
-    if let Err(e) = ready(data, me, AGENT, server) {
+/// A connector's `tools` or `call`, asked of `agent`'s child on its cheap helper model with that
+/// connector alone, on `account` (None: the one the caller's work there runs on): its answer, its
+/// last message. The chat keeps that child for its later calls, which skip its start and connect
+/// wait, one call at a time; it's drawn as the caller's tool row, never a worker [D215].
+#[allow(clippy::too_many_arguments)]
+pub fn connector(
+    data: &Path,
+    me: &str,
+    agent: &str,
+    account: Option<String>,
+    server: &str,
+    ask: &str,
+    rows: Rows,
+    here: Here,
+) -> Value {
+    let model = adapters::get(agent).and_then(|a| a.reach()?.helper());
+    let Some(model) = model else {
+        return refuse(&format!("{agent:?} has no helper for a connector's call."));
+    };
+    if let Err(e) = ready(data, me, agent, server) {
         return e;
     }
     // A second call waits for the first, so one helper's answers never cross.
@@ -127,18 +140,19 @@ pub fn connector(data: &Path, me: &str, server: &str, ask: &str, rows: Rows, her
     let conv = brigadier_core::fold(&brigadier_core::session_dir(data, me), true)
         .ok()
         .and_then(|f| f.fold.resume.get(&f.fold.backend).cloned());
-    let kept = helper(data, me, server, conv.as_deref())
+    let kept = helper(data, me, agent, account.as_deref(), server, conv.as_deref())
         .and_then(|w| again(data, me, &w, server, ask, rows, here));
     let (reply, wid) = kept.unwrap_or_else(|| {
         let flags = [
-            ("--agent", AGENT.to_string()),
-            ("--model", MODEL.into()),
+            ("--agent", agent.to_string()),
+            ("--model", model.into()),
             ("--title", server.into()),
             (
                 "--skill",
                 json!({ "connector": server, "conv": conv }).to_string(),
             ),
-            ("pinned", String::new()),
+            // On the account that holds the sign-in, else the caller's own there [D27, D60].
+            ("pinned", account.clone().unwrap_or_default()),
         ];
         go(data, me, &flags, ask, WAIT, rows, here)
     });

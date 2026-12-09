@@ -12,6 +12,7 @@ mod model;
 mod opencode;
 pub mod overhead;
 mod programs;
+pub mod reach;
 pub mod review;
 mod rewind;
 pub mod setup;
@@ -379,6 +380,10 @@ pub trait Adapter: Sync {
     /// Its native fork; None: every fork begins from the hand-off [D90, D1063].
     fn forking(&self) -> Option<&dyn Fork> {
         None
+    }
+    /// Its CLI's reach to MCP servers it holds a sign-in for [D27]; None: none.
+    fn reach(&self) -> Option<&'static dyn reach::Reach> {
+        reach::of(self.name())
     }
     /// The cheapest of `models`, its last check's list, for the message writer, by its own reading of them; `current` is
     /// the session's model. None: it can't tell, so the writer uses the session's model at its lowest effort (proposed, D1163) [D1029].

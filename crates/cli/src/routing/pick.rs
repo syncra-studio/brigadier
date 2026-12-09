@@ -236,7 +236,9 @@ pub(crate) fn resolve(
         let Some(adapter) = adapters::get(a) else {
             continue;
         };
-        let base = account_for(data, parent, f, a);
+        // A connector's helper pinned to the account holding the sign-in [D27].
+        let pinned = flags("pinned").filter(|p| !p.is_empty());
+        let base = pinned.unwrap_or_else(|| account_for(data, parent, f, a));
         let shown = m.get("name").unwrap_or(&m["id"]).clone();
         let mut pick = Pick {
             agent: a.into(),

@@ -5,14 +5,15 @@ use serde_json::{Value, json};
 
 pub(super) fn list(all: &[Value]) -> Value {
     let list: Vec<Value> = (all.iter())
-        .map(|s| json!({"name": s["name"], "agent": s["agent"], "at": at(s)}))
+        .map(|s| json!({"name": s["name"], "agent": s["agent"], "at": at(s), "state": s["state"]}))
         .collect();
     let text: String = match list.is_empty() {
         true => "No MCP servers.\n".into(),
         false => (list.iter())
             .map(|s| {
+                let state = s["state"].as_str().map_or(String::new(), |t| format!(" · {t}"));
                 format!(
-                    "{}  {} · {}\n",
+                    "{}  {} · {}{state}\n",
                     str(&s["name"]),
                     str(&s["agent"]),
                     str(&s["at"])

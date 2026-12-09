@@ -1,0 +1,153 @@
+//! A ChatGPT app the account holds, reached through a one-shot `codex app-server` with apps on for
+//! it alone (sessions keep them off) [D27]: its tools on the `codex_apps` server, named
+//! `<app>.<tool>`, are the apps connected, on and callable on that account; a call is
+//! `mcpServer/tool/call`, no model turn (developers.openai.com/codex/app-server). Every request
+//! waits only till its deadline, and the process ends by its pid either way.
+
+use super::super::super::reach::{Hold, Reach};
+use super::super::super::{Adapter, base_env};
+use crate::Spec;
+use serde_json::{Value, json};
+use std::io::{BufRead, BufReader, Write};
+use std::process::{Child, ChildStdin, Command, Stdio};
+use std::sync::mpsc::{Receiver, channel};
+use std::time::Instant;
+
+/// The server ChatGPT's apps come through.
+const APPS: &str = "codex_apps";
+
+struct Server {
+    child: Child,
+    stdin: ChildStdin,
+    rx: Receiver<Value>,
+    next: u64,
+}
+
+impl Server {
+    fn open(spec: &Spec, until: Instant) -> Result<Self, String> {
+        let codex = super::super::Codex;
+        let exe = codex.exe().ok_or("Codex isn't installed.")?;
+        let mut command = Command::new(&exe);
+        command
+            .args(["app-server", "-c", "features.apps=true"])
+            .env_clear()
+            .envs(base_env(spec, &exe, &codex.keys()))
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null());
+        if !spec.cwd.is_empty() {
+            command.current_dir(&spec.cwd);
+        }
+        let mut child = brigadier_frames::spawn::alone(&mut command).map_err(|e| e.to_string())?;
+        let (stdin, out) = (child.stdin.take(), child.stdout.take());
+        let (tx, rx) = channel();
+        std::thread::spawn(move || {
+            for l in out.map(BufReader::new).into_iter().flat_map(|r| r.lines()) {
+                let Ok(l) = l else { break };
+                if let Ok(v) = serde_json::from_str(&l)
+                    && tx.send(v).is_err()
+                {
+                    break;
+                }
+            }
+        });
+        let stdin = stdin.ok_or("no stdin")?;
+        let mut server = Server { child, stdin, rx, next: 0 };
+        let client = json!({"name": "brigadier", "version": env!("CARGO_PKG_VERSION")});
+        let init = json!({"clientInfo": client, "capabilities": {"experimentalApi": true}});
+        server.ask("initialize", init, until)?;
+        server.send(json!({"method": "initialized"}))?;
+        Ok(server)
+    }
+
+    fn send(&mut self, v: Value) -> Result<(), String> {
+        writeln!(self.stdin, "{v}").map_err(|e| e.to_string())
+    }
+
+    fn ask(&mut self, method: &str, params: Value, until: Instant) -> Result<Value, String> {
+        self.next += 1;
+        let id = self.next;
+        self.send(json!({"id": id, "method": method, "params": params}))?;
+        loop {
+            let left = until.saturating_duration_since(Instant::now());
+            let v = (self.rx.recv_timeout(left)).map_err(|_| format!("Codex didn't answer {method} in time"))?;
+            if v["id"] == id {
+                return match v["error"].is_null() {
+                    true => Ok(v["result"].clone()),
+                    false => Err(v["error"]["message"].as_str().unwrap_or("failed").to_string()),
+                };
+            }
+        }
+    }
+
+    /// The tools of app `name` on this account: (own name, description).
+    fn tools(&mut self, name: &str, until: Instant) -> Result<Vec<(String, String)>, String> {
+        let all = self.ask("mcpServerStatus/list", json!({}), until)?;
+        let apps = (all["data"].as_array().into_iter().flatten()).find(|s| s["name"] == APPS);
+        let prefix = format!("{name}.");
+        Ok((apps.and_then(|s| s["tools"].as_object()).into_iter().flatten())
+            .filter_map(|(k, t)| {
+                let own = k.strip_prefix(&prefix)?;
+                Some((own.to_string(), t["description"].as_str().unwrap_or("").to_string()))
+            })
+            .collect())
+    }
+}
+
+impl Drop for Server {
+    fn drop(&mut self) {
+        brigadier_frames::spawn::kill_tree(self.child.id());
+        let _ = self.child.wait();
+    }
+}
+
+impl Reach for super::super::Codex {
+    fn holds(&self, spec: &Spec, server: &Value, until: Instant) -> Hold {
+        let Some(name) = server["name"].as_str() else {
+            return Hold::Not;
+        };
+        if self.exe().is_none() {
+            return Hold::Not;
+        }
+        match Server::open(spec, until).and_then(|mut s| s.tools(name, until)) {
+            Ok(t) if !t.is_empty() => Hold::Signed(name.into()),
+            Ok(_) => Hold::Not,
+            Err(e) => Hold::Unknown(format!("{}: {e}", self.label())),
+        }
+    }
+
+    fn step(&self, label: &str) -> Option<String> {
+        Some(format!("In Codex, signed in with ChatGPT: /plugins › {label} › Connect."))
+    }
+
+    fn call(
+        &self,
+        spec: &Spec,
+        name: &str,
+        tool: Option<&str>,
+        args: &Value,
+        until: Instant,
+    ) -> Result<String, String> {
+        let mut s = Server::open(spec, until)?;
+        let Some(tool) = tool else {
+            let lines = (s.tools(name, until)?.into_iter())
+                .map(|(t, d)| format!("{t}  {}", d.split(". ").next().unwrap_or("")));
+            return Ok(lines.collect::<Vec<_>>().join("\n"));
+        };
+        let thread = s.ask("thread/start", json!({"ephemeral": true}), until)?;
+        let call = json!({"threadId": thread["thread"]["id"], "server": APPS,
+            "tool": format!("{name}.{tool}"), "arguments": args});
+        let r = s.ask("mcpServer/tool/call", call, until)?;
+        let text: Vec<&str> = (r["content"].as_array().into_iter().flatten())
+            .filter_map(|c| c["text"].as_str())
+            .collect();
+        let out = match r["structuredContent"].is_null() {
+            true => text.join("\n"),
+            false => format!("{}\n{}", text.join("\n"), r["structuredContent"]),
+        };
+        match r["isError"] == true {
+            true => Err(out),
+            false => Ok(out),
+        }
+    }
+}

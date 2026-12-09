@@ -1,22 +1,60 @@
 //! A claude.ai connector's call through a Claude child [D60]: the caller's account and level with
 //! the user's own settings, as `--setting-sources project,local` and `--strict-mcp-config` each
 //! drop the account's connectors; every other server denied by name, and its own tools cut to
-//! ToolSearch. `--tools` cuts only Claude's own tools: 2.1.336 still loads every server's.
+//! ToolSearch. `--tools` cuts only Claude's own tools: 2.1.336 still loads every server's. The same
+//! child reaches a library server an account's own plugin holds the sign-in for [D27].
 
-use super::super::{cli_home, home_path};
+use super::super::reach::{Hold, Reach};
+use super::super::{Adapter, cli_home, home_path, probe_as};
 use crate::Spec;
 use serde_json::{Value, json};
 use std::path::Path;
+use std::time::Instant;
 
-/// The agent and model a connector's call runs on: its cheap one [D60].
-pub const AGENT: &str = "claude";
-pub const MODEL: &str = "haiku";
+/// The model a connector's call runs on: its cheap one [D60].
+const MODEL: &str = "haiku";
+
+impl Reach for super::Claude {
+    /// Its config for this account has the server (a plugin's, with the plugin's own client), and
+    /// `claude mcp get` says it's connected: no model, no secret printed.
+    fn holds(&self, spec: &Spec, server: &Value, until: Instant) -> Hold {
+        let cwd = Path::new(&spec.cwd);
+        let own = super::mcp::profile(spec, Some(cwd));
+        let named = own.iter().find(|s| crate::library::same(s, server));
+        let (Some(name), Some(exe)) = (named.and_then(|s| s["name"].as_str()), self.exe()) else {
+            return Hold::Not;
+        };
+        let secs = until.saturating_duration_since(Instant::now()).as_secs_f64().ceil() as u64;
+        let at = if spec.cwd.is_empty() { home_path("") } else { cwd.into() };
+        match probe_as(spec, &exe, &at, &self.keys(), &["mcp", "get", name], secs.max(1)) {
+            Ok(o) if String::from_utf8_lossy(&o.stdout).contains("✔ Connected") => {
+                Hold::Signed(name.into())
+            }
+            Ok(_) => Hold::Not,
+            Err(e) => Hold::Unknown(format!("{}'s check {e}", self.label())),
+        }
+    }
+
+    fn step(&self, label: &str) -> Option<String> {
+        Some(format!(
+            "In Claude Code: install its plugin with /plugin, then /mcp › {label} › Sign in."
+        ))
+    }
+
+    fn helper(&self) -> Option<&'static str> {
+        Some(MODEL)
+    }
+
+    fn connectors(&self, spec: Option<&Spec>) -> Vec<String> {
+        connectors(spec)
+    }
+}
 
 /// The account's claude.ai connectors by name ("claude.ai Google Drive"), as its config keeps
 /// those it ever connected; the default account's with no session.
 // shortcut: one never connected yet isn't named, so it isn't denied either; read Claude's own
 // list if it ever writes one.
-pub fn connectors(spec: Option<&Spec>) -> Vec<String> {
+fn connectors(spec: Option<&Spec>) -> Vec<String> {
     let config = match spec.filter(|s| s.account.is_some()) {
         Some(s) => cli_home(s, ".claude", ".claude.json"),
         None => home_path(".claude.json"),
@@ -70,18 +108,6 @@ pub(super) fn launch(
             .map(|n| json!({ "serverName": n }))
             .collect();
         argv[at + 1] = settings.to_string();
-    }
-    // A library one only an agent signs in to, not in Claude's own config: given at its url, so
-    // Claude uses its own sign-in for it [D209].
-    let data = crate::data_of(spec);
-    let given = (crate::library::on_for(&data, crate::library::scope(spec)).into_iter())
-        .find(|i| i["kind"] == "server" && i["sign_in"] == "cli" && i["name"] == name);
-    if let Some(i) = given.as_ref()
-        && let Some(url) = i["url"].as_str()
-        && !(super::mcp::profile(spec, Some(cwd)).iter()).any(|s| crate::library::same(s, i))
-    {
-        let config = json!({"mcpServers": {name: {"type": "http", "url": url}}});
-        argv.extend(["--mcp-config".into(), config.to_string()]);
     }
     argv.extend(["--tools".into(), "ToolSearch".into()]);
     for k in ["MCP_CONNECT_TIMEOUT_MS", "CLAUDE_CODE_MCP_STARTUP_WAIT_MS"] {
