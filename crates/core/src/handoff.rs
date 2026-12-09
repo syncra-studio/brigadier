@@ -256,14 +256,17 @@ pub fn renewal(spec: &Spec, f: &Fold, why: &str, last: &Value, from: &str) -> io
     )
 }
 
+/// A renewal's step when a message comes after its note.
+const FOLLOWS: &str = "The new message follows: take it from here.";
+
 /// The note's parts a compaction may drop, rebuilt from the records, for its CLI to give back
 /// after it [session-design-research D101]: state, workers, you now, the summary, your own
 /// replies, the work and next.
 pub fn recall(spec: &Spec, f: &Fold) -> io::Result<String> {
     let last = f.last.clone().unwrap_or_default();
     let to = crate::rebirth::backend(spec, f);
-    // A message follows a compaction as it follows a renewal: its step says so.
-    let note = build(spec, f, "rebirth", &last, "note", to, None, "-", false)?;
+    // No step of a renewal's: a compaction may come mid-turn, the turn going on after it.
+    let note = build(spec, f, "rebirth", &last, "note", to, None, "-", false)?.replace(FOLLOWS, "");
     let kept = [
         "State now",
         "Your workers",
@@ -457,7 +460,7 @@ pub fn build(
         }
         // A native command goes alone, after this, or its CLI never runs it [D210].
         "lost" | "picked" | "forked" if ahead => "The user's command comes next, as its own message: say only that you're ready for it, and start nothing before it.".into(),
-        "rebirth" | "lost" | "picked" | "forked" | "limited" if !pending.is_empty() => "The new message follows: take it from here.".into(),
+        "rebirth" | "lost" | "picked" | "forked" | "limited" if !pending.is_empty() => FOLLOWS.into(),
         _ if last["outcome"] == "done" => "Your last turn was done. Look at \"Before you go on\" below, then say only that you're ready for the next message.".into(),
         _ if last["began"] == true => "The last turn stopped early. Check the files, carry on from where it stopped, and don't redo anything already done.".into(),
         _ => "The last message wasn't worked on yet. Do it now.".into(),
