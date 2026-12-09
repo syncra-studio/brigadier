@@ -2959,6 +2959,8 @@ function asksAgent(id, args) {
 async function asksSession(id, turn = 'tool_sleep:3', level = 'ask') {
   startFake(id, ['--level', level])
   await waitFor(() => statusAll()[id], 10000)
+  // Its page calls are the cards' subject, not routing's: a lead's would go to a worker [D22].
+  naked(id)
   cli(['send', id, turn])
   await waitFor(() => BUSY.has(status([id])[id]?.state) && fs.existsSync(`${DATA}/sessions/${id}/grant`), 8000)
 }
