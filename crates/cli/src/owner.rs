@@ -101,7 +101,7 @@ fn spawn_host(data: &Path, dir: &Path, scoped: bool) -> io::Result<()> {
     Ok(())
 }
 
-pub fn call(data: &Path, id: &str, req: Value) -> io::Result<Value> {
+pub fn call(data: &Path, id: &str, mut req: Value) -> io::Result<Value> {
     // A spawn may first wait out a handoff: a stop, then the last child's final drain.
     let timeout = match req["op"].as_str() {
         Some("stop") => 10,
@@ -127,6 +127,15 @@ pub fn call(data: &Path, id: &str, req: Value) -> io::Result<Value> {
             Err(e) => return Err(e),
         }
     };
+    if matches!(req["op"].as_str(), Some("input" | "spawn")) && !req["parts"]["a2ui"].is_null() {
+        let ping = conn.call(&json!({"op": "ping"}))?;
+        if let Err(why) = crate::a2ui::guard(&dir, &mut req, &ping) {
+            return Ok(
+                json!({"ok": false, "result": "refused", "error": "widget_action",
+                             "message": why.to_string(), "logged": false}),
+            );
+        }
+    }
     conn.call(&req)
 }
 

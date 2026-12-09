@@ -1,3 +1,4 @@
+import type { A2uiActionMessage } from "./a2ui";
 import { type Chip as PanelChip, withChips } from "./chips";
 
 /**
@@ -20,7 +21,14 @@ export type Chip =
   | { kind: "paste"; attachmentId: string; preview?: string };
 
 /** The text with its chips in place, and the files attached beside it (shown as tiles, not in the text). */
-export type Draft = { parts: (string | Chip)[]; attachmentIds: string[]; /** The `!` command whose report this is, as the agent got it. */ shell?: string };
+export type Draft = {
+  parts: (string | Chip)[];
+  attachmentIds: string[];
+  /** The `!` command whose report this is, as the agent got it. */
+  shell?: string;
+  /** The action sent by a submitted widget, as received by the agent. */
+  a2ui?: A2uiActionMessage;
+};
 
 export const EMPTY_DRAFT: Draft = { parts: [], attachmentIds: [] };
 

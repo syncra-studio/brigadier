@@ -1,0 +1,260 @@
+//! The current widget and its reachable controls, as the clients render them.
+
+use super::{operation, path};
+use serde_json::Value;
+use std::collections::HashMap;
+use std::io;
+
+pub(crate) struct Surface<'a> {
+    model: Value,
+    nodes: HashMap<&'a str, &'a Value>,
+}
+
+fn binding(value: &Value) -> Option<&str> {
+    value["@path"].as_str().filter(|p| path(p))
+}
+
+impl<'a> Surface<'a> {
+    pub fn read(messages: &'a [Value]) -> Option<Self> {
+        let mut surface = Self {
+            model: Value::Null,
+            nodes: HashMap::new(),
+        };
+        for (kind, body) in messages.iter().filter_map(operation) {
+            match kind {
+                "createSurface" => {
+                    surface.model = body
+                        .get("dataModel")
+                        .cloned()
+                        .unwrap_or_else(|| Value::Object(Default::default()));
+                }
+                "updateDataModel" => {
+                    let raw = body["path"].as_str().unwrap_or("");
+                    write(&mut surface.model, &parts(raw), &body["value"]);
+                }
+                "deleteSurface" => return None,
+                _ => {}
+            }
+            for node in body["components"].as_array().into_iter().flatten() {
+                surface.nodes.insert(node["id"].as_str()?, node);
+            }
+        }
+        Some(surface)
+    }
+
+    pub fn value<'v>(&'v self, property: &'v Value) -> &'v Value {
+        resolve(&self.model, property)
+    }
+
+    pub fn reachable(&self) -> Option<Vec<&'a Value>> {
+        let mut nodes = Vec::new();
+        self.visit("root", &mut Vec::new(), &mut nodes)
+            .then_some(nodes)
+    }
+
+    fn visit(&self, id: &str, parents: &mut Vec<&'a str>, reached: &mut Vec<&'a Value>) -> bool {
+        let Some((&id, &node)) = self.nodes.get_key_value(id) else {
+            return false;
+        };
+        if parents.len() >= 24 || parents.contains(&id) || reached.len() >= 256 {
+            return false;
+        }
+        if node["component"] == "Form"
+            && parents
+                .iter()
+                .any(|parent| self.nodes[parent]["component"] == "Form")
+        {
+            return false;
+        }
+        reached.push(node);
+        parents.push(id);
+        let valid = match node["component"].as_str() {
+            Some("Column" | "Row" | "Grid" | "Card" | "Section" | "Form") => {
+                entries(self.value(&node["children"]))
+                    .filter_map(Value::as_str)
+                    .all(|child| self.visit(child, parents, reached))
+            }
+            Some(kind @ ("Accordion" | "Tabs")) => {
+                let key = if kind == "Accordion" { "items" } else { "tabs" };
+                entries(self.value(&node[key]))
+                    .take(128)
+                    .filter_map(|entry| entry["child"].as_str())
+                    .filter(|child| !child.is_empty())
+                    .all(|child| self.visit(child, parents, reached))
+            }
+            _ => true,
+        };
+        parents.pop();
+        valid
+    }
+
+    /// Rebuild submitted context from the model and only the typed, reachable control edits.
+    /// A parent binding may carry edited descendants and unchanged read-only siblings.
+    pub fn apply_submission<'v>(
+        &mut self,
+        nodes: &[&'a Value],
+        expected: &Value,
+        submitted: &'v Value,
+    ) -> io::Result<Vec<(&'a str, &'v Value)>> {
+        let mut model = self.model.clone();
+        let mut edits = Vec::new();
+        let mut context = Vec::new();
+        for (key, value) in submitted.as_object().into_iter().flatten() {
+            let property = expected.get(key).ok_or_else(|| {
+                io::Error::other("The widget action has an unexpected context field.")
+            })?;
+            context.push((property, value));
+            let Some(prefix) = binding(property).map(parts) else {
+                continue;
+            };
+            for node in nodes {
+                let Some(at) = binding(&node["value"]).filter(|p| p.len() > 1) else {
+                    continue;
+                };
+                let path = parts(at);
+                let Some(relative) = path.strip_prefix(prefix.as_slice()) else {
+                    continue;
+                };
+                let Some(proposed) = lookup(value, relative) else {
+                    continue;
+                };
+                let changed = !same(self.value(&node["value"]), proposed);
+                if (changed || relative.is_empty())
+                    && self.valid_edit(node, proposed)?
+                    && changed
+                    && !edits.iter().any(|(path, _)| *path == at)
+                {
+                    write(&mut model, &path, proposed);
+                    edits.push((at, proposed));
+                }
+            }
+        }
+        if context
+            .into_iter()
+            .any(|(property, value)| !same(resolve(&model, property), value))
+        {
+            return Err(io::Error::other("A fixed widget action value changed."));
+        }
+        self.model = model;
+        Ok(edits)
+    }
+
+    fn valid_edit(&self, node: &Value, value: &Value) -> io::Result<bool> {
+        let valid = match node["component"].as_str() {
+            Some("TextField" | "TextArea") => value.is_string(),
+            Some("CheckBox" | "Switch") => value.is_boolean(),
+            Some("Slider") => value.as_f64().is_some_and(|value| {
+                let min = self.value(&node["min"]).as_f64().unwrap_or(0.0);
+                let max = self.value(&node["max"]).as_f64().unwrap_or(100.0);
+                (min..=max).contains(&value)
+            }),
+            Some("Select" | "RadioGroup" | "SegmentedControl") => {
+                value.as_str().is_some_and(|choice| {
+                    !choice.is_empty()
+                        && entries(self.value(&node["options"]))
+                            .take(128)
+                            .any(|option| option["value"] == choice)
+                })
+            }
+            _ => return Ok(false),
+        };
+        if valid {
+            Ok(true)
+        } else {
+            Err(io::Error::other(
+                "The widget action has an invalid field value.",
+            ))
+        }
+    }
+}
+
+fn resolve<'a>(model: &'a Value, property: &'a Value) -> &'a Value {
+    match binding(property) {
+        Some("/" | "") => model,
+        Some(path) => model.pointer(path).unwrap_or(&Value::Null),
+        None => property,
+    }
+}
+
+fn lookup<'a>(mut value: &'a Value, parts: &[String]) -> Option<&'a Value> {
+    for key in parts {
+        value = if let Some(items) = value.as_array() {
+            let at = key.parse::<usize>().ok()?;
+            if at.to_string() != *key {
+                return None;
+            }
+            items.get(at)?
+        } else {
+            value.get(key)?
+        };
+    }
+    Some(value)
+}
+
+/// JavaScript sends one number representation, including inside objects and arrays.
+fn same(a: &Value, b: &Value) -> bool {
+    match (a, b) {
+        (Value::Number(a), Value::Number(b)) => a.as_f64() == b.as_f64(),
+        (Value::Array(a), Value::Array(b)) => {
+            a.len() == b.len() && a.iter().zip(b).all(|(a, b)| same(a, b))
+        }
+        (Value::Object(a), Value::Object(b)) => {
+            a.len() == b.len()
+                && a.iter()
+                    .all(|(key, a)| b.get(key).is_some_and(|b| same(a, b)))
+        }
+        _ => a == b,
+    }
+}
+
+fn entries(value: &Value) -> impl Iterator<Item = &Value> {
+    value.as_array().into_iter().flatten()
+}
+
+fn parts(path: &str) -> Vec<String> {
+    if path.is_empty() || path == "/" {
+        return vec![];
+    }
+    path[1..]
+        .split('/')
+        .map(|key| key.replace("~1", "/").replace("~0", "~"))
+        .collect()
+}
+
+fn write(model: &mut Value, keys: &[String], value: &Value) {
+    let Some((key, keys)) = keys.split_first() else {
+        *model = value.clone();
+        return;
+    };
+    if let Some(items) = model.as_array_mut() {
+        let Ok(at) = key.parse::<usize>() else { return };
+        if at > items.len() || at.to_string() != *key {
+            return;
+        }
+        if keys.is_empty() && value.is_null() {
+            if at < items.len() {
+                items.remove(at);
+            }
+        } else if at == items.len() {
+            let mut item = Value::Null;
+            write(&mut item, keys, value);
+            items.push(item);
+        } else {
+            write(&mut items[at], keys, value);
+        }
+    } else {
+        if !model.is_object() {
+            *model = Value::Object(Default::default());
+        }
+        let fields = model.as_object_mut().unwrap();
+        if keys.is_empty() && value.is_null() {
+            fields.remove(key);
+        } else {
+            write(
+                fields.entry(key.clone()).or_insert(Value::Null),
+                keys,
+                value,
+            );
+        }
+    }
+}

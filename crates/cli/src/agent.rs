@@ -170,7 +170,6 @@ fn parse(args: &[String]) -> Result<Call<'_>, Value> {
     Ok(call)
 }
 
-/// Runs one agent call for `me`. `rows`: the session rows now; `here`: false once the caller left.
 pub fn run(
     data: &Path,
     me: &str,
@@ -180,6 +179,7 @@ pub fn run(
 ) -> Value {
     let help = args.iter().any(|a| a == "--help");
     match args.first().map(String::as_str) {
+        Some("a2ui") => return crate::a2ui::agent(data, me, &args[1..]),
         Some("skill") if args.get(1).is_some_and(|a| a == "run") && !help => {
             return workers::skill::run(data, me, &args[2..], rows, here);
         }

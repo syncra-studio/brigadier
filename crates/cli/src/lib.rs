@@ -1,6 +1,7 @@
 //! The commands every client shares: the `brigadier` CLI and drills, and the daemon that is the
 //! app's one way to every host. Each command answers one JSON value.
 
+mod a2ui;
 mod accounts;
 pub mod agent;
 pub mod archived;
@@ -209,6 +210,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
     // Every session id this command names, checked before any path is built from it [D706].
     let ids = match cmd {
         "status" | "up" | "archive" => &args[1..],
+        "a2ui" => args.get(2..3).unwrap_or_default(),
         "index" | "awake" | "settings" | "agents" | "setup" | "profile" | "projects" | "forges"
         | "accounts" | "switching" | "models" | "title" | "feedback" | "git" | "source"
         | "panel" | "routing" | "plugins" | "browser" | "computer" | "terminal" | "storage"
@@ -349,6 +351,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
         "level" => control::level(data, args),
         "overnight" => overnight::run(data, args),
         "answer" => control::answer(data, args),
+        "a2ui" => a2ui::app(data, args),
         "up" => (args[1..].iter())
             .try_for_each(|id| owner::ensure(data, &core::load(data, id)?))
             .map(|()| json!({"ok": true})),

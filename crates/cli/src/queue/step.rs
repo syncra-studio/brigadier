@@ -88,6 +88,10 @@ pub(super) fn hand(dir: &Path, priority: &str) -> io::Result<()> {
                         i.inbox |= priority == "queue";
                     }
                 }
+                Ok(r) if r["error"] == "widget_action" => {
+                    i.handed = None;
+                    i.error = r["message"].as_str().map(String::from);
+                }
                 Ok(_) => back(q, &item.id),
                 // No answer: it may be logged. The log's receipts settle it (`settle`), never a resend.
                 Err(_) => {}

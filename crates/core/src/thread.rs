@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::{BTreeSet, HashMap, HashSet};
 
+mod a2ui;
 mod answers;
 mod asks;
 mod changes;
@@ -193,6 +194,7 @@ impl Thread {
         let answering = kind == "input"
             && !item["control"].is_object()
             && item["steer"] != true
+            && item["parts"]["a2ui"].is_null()
             && (self.fold.turn.as_ref()).is_some_and(|t| t.question.is_some() && !t.held);
         // Another model or agent picked: its line the moment it's picked [D76].
         let pick = (kind == "note" && item["event"] == "setup").then(|| self.before_pick(item));
@@ -222,8 +224,7 @@ impl Thread {
         if let Some(before) = pick {
             self.picked(item, before);
         }
-        // Trust taken back holds the next turn to Ask, said once by a notice (proposed); a
-        // session held from its start says nothing, its picker shows Ask [D166].
+        // Show when revoked trust moves the session to Ask, unless it started there [D166].
         let setup = &item["setup"];
         if kind == "input" && setup.is_object() {
             let was = self.level.replace(setup["level"].clone());
@@ -243,8 +244,8 @@ impl Thread {
         } else if kind == "input" && item["control"].is_object() {
             self.control(item, ts);
         } else if kind == "input" {
-            // A joined input (a steer) keeps the running turn and adds no queued turn: its bubble
-            // shows in that turn, a step of it, never its end: the reply above keeps no actions [D171].
+            self.a2ui_submission(item);
+            // A steer adds a bubble to the running turn, without ending it or creating a queued turn [D171].
             let cid = item["cid"].as_str();
             let joined = (self.fold.turn.as_ref())
                 .filter(|t| open_before.as_ref() == Some(&t.id))
@@ -261,8 +262,7 @@ impl Thread {
         } else {
             self.content(item, kind, ts);
         }
-        // A waiting message its CLI took into the open turn: its bubble there now [D75 T1].
-        // A carried steer was drawn when it was sent: never a second bubble.
+        // A carried steer already has a bubble; a newly taken message gets one now [D75 T1].
         let joined = self.fold.joined_now.take();
         if let Some(w) = joined.filter(|w| !self.cids.contains(&w.id)) {
             self.joined_bubble(

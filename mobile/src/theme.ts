@@ -18,6 +18,7 @@ const px = (value: unknown) => typeof value === "number";
 export const color = strict("color", values.color);
 export const spacing = strict("spacing", values.spacing, px);
 export const radius = strict("radius", values.radius, px);
+export const container = strict("container", values.container, px);
 export const text = strict("text", values.text);
 export const fontWeight = strict("font-weight", values.fontWeight);
 export const shadow = strict("shadow", values.shadow);

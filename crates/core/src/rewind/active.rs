@@ -71,7 +71,7 @@ impl Active {
         }
         let history = matches!(
             item["event"].as_str(),
-            Some("overnight" | "kept" | "summary" | "mockup" | "hold" | "left" | "worker")
+            Some("overnight" | "kept" | "summary" | "mockup" | "hold" | "left" | "worker" | "a2ui")
         );
         // One noted after the rewind, as a night's deferred decision is, still names its turn, or
         // stands where it was made: after a dropped message, before its rewind [§8].

@@ -39,8 +39,7 @@ impl Thread {
     }
 
     pub(super) fn content(&mut self, item: &Value, kind: &str, ts: u64) {
-        // Before any turn: a held worker's card [D2028], a new chat's account note [C38].
-        let early = ["hold", "mockup", "left", "account", "unsummarized"];
+        let early = ["hold", "mockup", "left", "account", "unsummarized"]; // Before any turn [D2028, C38].
         if kind == "note" && (item["event"].as_str()).is_some_and(|e| early.contains(&e)) {
             return self.hold(item, ts);
         }
@@ -61,6 +60,7 @@ impl Thread {
             o.joins = None;
         }
         match kind {
+            "note" if item["event"] == "a2ui" => self.a2ui_note(item),
             "text" | "text_delta" => self.said(item, kind, ts),
             "unanswered" => self.open.iter_mut().for_each(|o| o.answer = None),
             "reasoning" => self.thought_done(str_of("text")),

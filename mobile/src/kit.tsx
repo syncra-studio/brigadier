@@ -1,12 +1,17 @@
 // The desktop's kit (app/ui/src/components: switch.tsx, select.tsx with menu.tsx's surface, segmented.tsx, input.tsx) for
 // the phone, its shapes, colours and states at a touch size, one place every page takes them from [phone-polish D62 D89 D90].
 import React, { Children, Fragment, isValidElement, type ReactNode, type Ref, useEffect, useRef, useState } from "react";
-import { Animated, Easing, Modal, Pressable, StyleSheet, Text, TextInput, type TextInputProps, type TextStyle, useWindowDimensions, View, type ViewStyle } from "react-native";
+import { Animated, Easing, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, type TextInputProps, type TextStyle, useWindowDimensions, View, type ViewStyle } from "react-native";
+import BaseSlider from "@expo/ui/community/slider";
 import * as Haptics from "expo-haptics";
-import { Check, ChevronDown } from "../../app/ui/src/icons";
+import { ArrowDown, ArrowDownUp, ArrowUp, Check, ChevronDown } from "../../app/ui/src/icons";
 import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
+import { snapSlider, type SliderRange } from "../../app/shared/a2ui/slider";
+import { useTable, type TableProps } from "../../app/shared/a2ui/table";
+import { TABLE_WORDS } from "../../app/shared/words";
+import { MarkdownLink } from "./thread/Markdown";
 import { StateDot } from "./StateDot";
-import { color, opacity, radius, shadow, space } from "./theme";
+import { color, container, fontWeight, mono, opacity, radius, shadow, space, text, touch } from "./theme";
 
 const EASE = Easing.bezier(0, 0, 0.2, 1);
 
@@ -20,6 +25,22 @@ export function Switch({ label, on, disabled, onChange }: { label: string; on: b
         <Animated.View style={[k.thumb, { transform: [{ translateX: at.interpolate({ inputRange: [0, 1], outputRange: [THUMB_GAP, TRACK.width - THUMB - THUMB_GAP] }) }] }]} />
       </Animated.View>
     </Pressable>
+  );
+}
+
+/** The phone's native range control, with the same label and current value as the desktop. */
+export function Slider({ label, unit, range, disabled, onChange }: {
+  label: string; unit?: string; range: SliderRange; disabled?: boolean; onChange: (value: number) => void;
+}) {
+  return (
+    <View style={{ gap: space(1) }}>
+      <View style={{ flexDirection: "row", justifyContent: "space-between", gap: space(2) }}>
+        <Text style={[text.sm, { color: color.foreground, flexShrink: 1 }]}>{label}</Text>
+        <Text style={[text.sm, { color: color.mutedForeground }]}>{unit ? `${range.value} ${unit}` : range.value}</Text>
+      </View>
+      <BaseSlider accessibilityLabel={label} minimumValue={range.min} maximumValue={range.max} step={range.step}
+        value={range.value} disabled={disabled} minimumTrackTintColor={color.link} onValueChange={value => onChange(snapSlider(range, value))} />
+    </View>
   );
 }
 
@@ -91,7 +112,7 @@ export function Segmented<V extends string>({ label, value, options, disabled, o
  * Card's row, the row itself is the field, as iOS's grouped lists have it. `label` names it, and is its placeholder
  * when it has none. `secure` hides what's typed. `textStyle`: the words' own look (mono, bold, a taller box).
  */
-export function Input({ label, value, onChange, error, secure, bare, multiline, placeholder, icon, ref, style, textStyle, ...rest }: Omit<TextInputProps, "onChange" | "onChangeText" | "secureTextEntry" | "value" | "style"> & { label: string; value: string; onChange: (text: string) => void; error?: string | null; secure?: boolean; bare?: boolean; icon?: ReactNode; ref?: Ref<React.ComponentRef<typeof TextInput>>; style?: ViewStyle; textStyle?: TextStyle }) {
+export function Input({ label, value, onChange, error, secure, bare, multiline, placeholder, icon, ref, style, textStyle, ...rest }: Omit<TextInputProps, "onChange" | "onChangeText" | "secureTextEntry" | "value" | "style"> & { label: string; /** Left out, the field keeps its own text from `defaultValue`. */ value?: string; onChange: (text: string) => void; error?: string | null; secure?: boolean; bare?: boolean; icon?: ReactNode; ref?: Ref<React.ComponentRef<typeof TextInput>>; style?: ViewStyle; textStyle?: TextStyle }) {
   const [focused, setFocused] = useState(false);
   return (
     <View style={[{ gap: space(1.5) }, style]}>
@@ -137,6 +158,182 @@ export function Card({ children, inset = 16, style }: { children: ReactNode; ins
     </View>
   );
 }
+
+/** A labeled check or radio choice with a full touch target. */
+export function Choice({ label, checked, disabled, radio, onPress }: {
+  label: string; checked: boolean; disabled?: boolean; radio?: boolean; onPress: () => void;
+}) {
+  return (
+    <Pressable accessibilityRole={radio ? "radio" : "checkbox"} accessibilityState={{ checked, disabled }}
+      disabled={disabled} onPress={onPress} style={{ minHeight: touch, flexDirection: "row", alignItems: "center", gap: space(2), opacity: disabled ? opacity.disabled : 1 }}>
+      <View style={{
+        width: space(4.5), height: space(4.5), borderRadius: radio ? radius.capsule : radius.checkbox,
+        borderWidth: 1, borderColor: checked ? color.toggleOn : color.input,
+        backgroundColor: checked ? color.toggleOn : undefined, alignItems: "center", justifyContent: "center",
+      }}>
+        {checked ? radio ? <View style={{ width: space(1.5), height: space(1.5), borderRadius: radius.capsule, backgroundColor: color.foreground }} />
+          : <Check width={12} height={12} color={color.foreground} /> : null}
+      </View>
+      <Text style={[text.sm, { color: color.foreground, flexShrink: 1 }]}>{label}</Text>
+    </Pressable>
+  );
+}
+
+/** One column, two from the desktop's card-narrow width (grid.tsx): a phone's thread is narrower, so its cards stack. */
+export function Grid({ children }: { children: ReactNode }) {
+  const [wide, setWide] = useState(false);
+  return (
+    <View onLayout={event => setWide(event.nativeEvent.layout.width >= container.cardNarrow)} style={{ flexDirection: "row", flexWrap: "wrap", gap: space(3) }}>
+      {Children.map(children, child => <View style={{ flexBasis: wide ? "45%" : "100%", flexGrow: 1, maxWidth: "100%" }}>{child}</View>)}
+    </View>
+  );
+}
+
+export function Table({ title, columns, cells, searchable }: TableProps) {
+  const table = useTable({ columns, cells, searchable });
+  if (!columns.length) return null;
+  const cell = { width: space(28), paddingHorizontal: space(2), paddingVertical: space(2) };
+  return (
+    <Card style={{ overflow: "hidden" }}>
+      <View>
+        {title ? <Text accessibilityRole="header" style={[text.sm, { color: color.foreground, padding: space(3) }]}>{title}</Text> : null}
+        {searchable ? (
+          <Input label={title ? `Search ${title}` : TABLE_WORDS.search} placeholder={TABLE_WORDS.search} value={table.query} onChange={table.search}
+            autoCapitalize="none" style={{ paddingHorizontal: space(3), paddingBottom: space(2) }} />
+        ) : null}
+        <ScrollView horizontal keyboardShouldPersistTaps="handled">
+          <View>
+            <View style={{ flexDirection: "row", backgroundColor: color.fillSubtle }}>
+              {columns.map(({ key, label, sortable }, column) => {
+                const direction = table.sort?.key === key ? table.sort.direction : undefined;
+                const Icon = direction === "ascending" ? ArrowUp : direction === "descending" ? ArrowDown : ArrowDownUp;
+                return sortable ? (
+                  <Pressable key={column} accessibilityRole="button"
+                    accessibilityLabel={direction ? `Sort by ${label}, sorted ${direction}` : `Sort by ${label}`}
+                    onPress={() => table.order(key)} style={[cell, { minHeight: touch, flexDirection: "row", alignItems: "center", gap: space(1) }]}>
+                    <Text style={[text.xs, { flexShrink: 1, color: color.foreground }]}>{label}</Text>
+                    <Icon width={14} height={14} color={color.mutedForeground} />
+                  </Pressable>
+                ) : (
+                  <Text key={column} accessibilityRole="header" style={[text.xs, cell, { color: color.mutedForeground }]}>{label}</Text>
+                );
+              })}
+            </View>
+            {table.rows.map((row, index) => (
+              <View key={index} style={{ flexDirection: "row", borderTopWidth: StyleSheet.hairlineWidth, borderColor: color.divider }}>
+                {row.map((value, column) => (
+                  <View key={column} style={cell}>
+                    {value.href ? <MarkdownLink url={value.href}>{value.text || value.href}</MarkdownLink> : (
+                      <Text accessibilityLabel={`${columns[column]?.label}: ${value.text}`} style={[text.sm, { color: color.foreground }]}>{value.text}</Text>
+                    )}
+                  </View>
+                ))}
+              </View>
+            ))}
+            {searchable && !table.rows.length ? <Text accessibilityLiveRegion="polite" style={[text.sm, { padding: space(3), color: color.mutedForeground }]}>{TABLE_WORDS.empty}</Text> : null}
+          </View>
+        </ScrollView>
+      </View>
+    </Card>
+  );
+}
+
+export function Stat({ label, value, delta }: { label: string; value: string; delta?: string }) {
+  return (
+    <View style={{ flexGrow: 1, minWidth: space(24), maxWidth: "100%" }}>
+      <Card>
+        <View style={{ padding: space(3), gap: space(1) }}>
+          <Text style={[text.xs, dataStyles.quiet]}>{label}</Text>
+          <Text style={[text.lg, dataStyles.ink, { fontVariant: ["tabular-nums"] }]}>{value}</Text>
+          {delta ? <Text style={[text.xs, dataStyles.quiet]}>{delta}</Text> : null}
+        </View>
+      </Card>
+    </View>
+  );
+}
+
+export function KeyValueList({ title, items }: { title?: string; items: readonly { label: string; value: string }[] }) {
+  return (
+    <View style={{ gap: space(2) }}>
+      {title ? <Heading title={title} /> : null}
+      <Card>
+        {items.map((item, index) => (
+          <View key={index} style={{ flexDirection: "row", justifyContent: "space-between", gap: space(2), padding: space(3) }}>
+            <Text style={[text.sm, dataStyles.quiet, { flexShrink: 1 }]}>{item.label}</Text>
+            <Text style={[text.sm, dataStyles.ink, { flexShrink: 1, textAlign: "right" }]}>{item.value}</Text>
+          </View>
+        ))}
+      </Card>
+    </View>
+  );
+}
+
+export function Badge({ label, tone }: { label: string; tone?: "success" | "warning" | "destructive" }) {
+  const fill = tone === "success" ? color.successWash : tone === "warning" ? color.warningWash : tone === "destructive" ? color.destructiveWash : color.muted;
+  const ink = tone === "success" ? color.success : tone === "warning" ? color.warning : tone === "destructive" ? color.destructive : color.foreground;
+  return <Text style={[text.xs, { alignSelf: "flex-start", overflow: "hidden", borderRadius: radius.capsule, backgroundColor: fill, color: ink, paddingHorizontal: space(2), paddingVertical: space(0.5) }]}>{label}</Text>;
+}
+
+export function Kbd({ label }: { label: string }) {
+  return <Text style={[text.xs, dataStyles.quiet, { alignSelf: "flex-start", fontFamily: mono, backgroundColor: color.fill, borderColor: color.border, borderWidth: StyleSheet.hairlineWidth, borderRadius: radius.sm, paddingHorizontal: space(1) }]}>{label}</Text>;
+}
+
+export function Progress({ label, value }: { label: string; value: number }) {
+  return (
+    <View accessible accessibilityRole="progressbar" accessibilityLabel={label} accessibilityValue={{ min: 0, max: 100, now: value }} style={{ gap: space(1.5) }}>
+      {label ? <Text style={[text.sm, dataStyles.ink]}>{label}</Text> : null}
+      <View style={{ height: space(1), borderRadius: radius.capsule, backgroundColor: color.fillHover, overflow: "hidden" }}>
+        <View style={{ height: "100%", width: `${value}%`, backgroundColor: color.progress }} />
+      </View>
+    </View>
+  );
+}
+
+export function EmptyState({ title, detail }: { title: string; detail?: string }) {
+  return (
+    <View style={{ gap: space(1), paddingVertical: space(3) }}>
+      <Text style={[text.sm, dataStyles.ink]}>{title}</Text>
+      {detail ? <Text style={[text.xs, dataStyles.quiet]}>{detail}</Text> : null}
+    </View>
+  );
+}
+
+export function Timeline({ events }: { events: readonly { title: string; time: string; detail?: string; current?: boolean }[] }) {
+  return (
+    <View>
+      {events.map((event, index) => {
+        const last = index === events.length - 1;
+        return (
+          <View key={index} style={dataStyles.event}>
+            <Text style={dataStyles.time}>{event.time}</Text>
+            <View style={dataStyles.rail} accessible={false}>
+              <View style={[dataStyles.dot, event.current && dataStyles.now]} />
+              {!last && <View style={dataStyles.join} />}
+            </View>
+            <View style={[dataStyles.what, !last && { paddingBottom: space(3) }]}>
+              <Text style={[dataStyles.title, event.current && { fontWeight: fontWeight.medium }]}>{event.title}</Text>
+              {event.detail ? <Text style={dataStyles.detail}>{event.detail}</Text> : null}
+            </View>
+          </View>
+        );
+      })}
+    </View>
+  );
+}
+
+const dataStyles = StyleSheet.create({
+  ink: { color: color.foreground },
+  quiet: { color: color.mutedForeground },
+  event: { flexDirection: "row", gap: space(2) },
+  time: { width: space(11), paddingTop: 3, textAlign: "right", fontFamily: mono, fontSize: 13, color: color.mutedForeground, fontVariant: ["tabular-nums"] },
+  rail: { width: space(3), alignItems: "center" },
+  dot: { marginTop: 7, width: space(2), height: space(2), borderRadius: radius.capsule, backgroundColor: color.timelinePast },
+  now: { backgroundColor: color.foreground, boxShadow: `0 0 0 4px ${color.input}` },
+  join: { width: 1, flex: 1, backgroundColor: color.scrim },
+  what: { flex: 1, gap: space(0.5) },
+  title: { fontSize: 17, color: color.timelineTitle },
+  detail: { fontSize: 15, lineHeight: 20, color: color.mutedForeground },
+});
 
 /**
  * The pairing stills' look for a page's top [D105 D122]: a card with the thing's line-art, its name, how it stands now

@@ -2,7 +2,7 @@ import { type ReactNode, useContext, useLayoutEffect, useMemo, useRef, useState 
 
 import type { Item } from "../../thread/item";
 
-import { ArrowDown, ChevronRightAlt, EditPencil, Trash } from "../../icons";
+import { ArrowDown, ChevronRightAlt, Cursor, EditPencil, Trash } from "../../icons";
 import { BrigadierMark } from "../../onboarding/mark";
 import type { RewindOffer } from "./rewind";
 import { useKept } from "../../thread/kept";
@@ -21,6 +21,8 @@ import { openChip } from "../../session/commands";
 import { urlOf } from "../../session/files";
 import { useSettings } from "../../settings/api";
 import { SaveAsNote } from "../../note/save";
+import { OpeningRow, StepIcon, Words } from "./activity-row";
+import { ToolBox } from "./tool";
 import { datedAfter, datedMessages, datedWords, sentAt } from "../../../../shared/words";
 import { failedWords } from "../../../../shared/session/composer";
 import { STILL_STARTING, workingWord } from "../../../../shared/session/turn";
@@ -58,6 +60,7 @@ export function UserBubble({
   files,
   owner,
   parts,
+  action,
 }: {
   /** Keeps its fold while it scrolls out of view. */
   keep: string;
@@ -89,6 +92,7 @@ export function UserBubble({
   owner?: string;
   /** The draft it was sent from: its mentions, images and pastes drawn as the composer's chips, in place [D2107]. */
   parts?: Draft["parts"];
+  action?: Draft["a2ui"];
 }) {
   // An attachment its surroundings already hold keeps that look.
   const known = useContext(AttachmentsContext);
@@ -142,7 +146,14 @@ export function UserBubble({
       <div className={cx("relative flex min-w-0 flex-col gap-y-1", stacked ? "w-full" : "max-w-7/10", side)}>
         {files}
         {/* A message of only files (a paste, an image) has no bubble under them. */}
-        {(text.trim() !== "" || chips || !files) && (
+        {action ? (
+          <div className={cx("max-w-full min-w-0 rounded-thread bg-bubble px-4 py-2.5", stacked && "self-stretch")}>
+            <OpeningRow key={owner} keep={`${owner ?? ""}:${keep}:widget-response`} alwaysChevron detail={<ToolBox title="Submitted JSON">{JSON.stringify(action, null, 2)}</ToolBox>}>
+              <StepIcon icon={Cursor} />
+              <Words verb={text} />
+            </OpeningRow>
+          </div>
+        ) : (text.trim() !== "" || chips || !files) && (
         <div className={cx("relative flex max-w-full min-w-0 flex-col rounded-thread bg-bubble px-4 py-2.5 text-chat text-chat-foreground", collapsed && "pb-0", stacked && "self-stretch", dimmed && "opacity-row-disabled")}>
           <div ref={box} data-bubble className={cx(!more && "user-message-cut")}>
             {chips ? (

@@ -1,6 +1,6 @@
 import { type ComponentType, createContext, type ReactNode, useContext } from "react";
 
-import { ExclamationMarkCircle, Chat, Commit, Cursor, Dock, Globe, Info, Key, PencilSquare, Phone, QuestionMarkCircle, Sparkle, TextShorterConcise, Tools, Warning } from "../../icons";
+import { ExclamationMarkCircle, Chat, Check, Commit, Cursor, Dock, Globe, Info, Key, PencilSquare, Phone, QuestionMarkCircle, Sparkle, TextShorterConcise, Tools, Warning } from "../../icons";
 import type { IconProps } from "../../icons";
 import type { ApprovalAction, Item, Progress, SentFile } from "../../thread/item";
 import { SessionOfThread } from "../../accounts/limit";
@@ -188,13 +188,15 @@ export function CompactionDivider({ progress: reported = "done" }: { progress?: 
 }
 
 /** Something the app or agent wants seen after its icon, a row [D120]; an error in red, announced as it comes. */
-export function NoticeRow({ level, text, link }: { level: "info" | "warning" | "error"; text: string; link?: ReactNode }) {
+export function NoticeRow({ level, text, link, announce }: {
+  level: "info" | "success" | "warning" | "error"; text: string; link?: ReactNode; announce?: boolean;
+}) {
   const error = level === "error";
   return (
     // The icon is inline before the first word, so it stays beside the words, centred on its capitals (D151).
-    <p role={error ? "alert" : undefined} className={cx("text-sm leading-5.25 wrap-anywhere", error ? "whitespace-pre-wrap text-destructive" : "text-row-foreground")}>
+    <p role={error || announce ? "alert" : undefined} className={cx("text-sm leading-5.25 wrap-anywhere", error ? "whitespace-pre-wrap text-destructive" : "text-row-foreground")}>
       <span className="me-2 w-4 cap-box">
-        {error ? <ExclamationMarkCircle className="size-4" /> : level === "warning" ? <Warning className="size-4 text-warning" /> : <Info className="size-4" />}
+        {error ? <ExclamationMarkCircle className="size-4" /> : level === "warning" ? <Warning className="size-4 text-warning" /> : level === "success" ? <Check className="size-4 text-success" /> : <Info className="size-4" />}
       </span>
       {text}
       {link}

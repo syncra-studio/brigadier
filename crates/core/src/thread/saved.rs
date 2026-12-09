@@ -225,7 +225,12 @@ pub struct Saved {
 impl Saved {
     /// The saved thread, or a new one when there's none or it doesn't check out (then removed).
     pub fn load(dir: &Path) -> Saved {
-        Saved::read(dir).unwrap_or_else(|| Saved::fresh(dir))
+        Saved::read(dir, true).unwrap_or_else(|| Saved::fresh(dir))
+    }
+
+    /// Reads the last checkpoint without changing files the daemon may be writing.
+    pub fn view(dir: &Path) -> Saved {
+        Saved::read(dir, false).unwrap_or_default()
     }
 
     /// Removes what was saved, for a thread folded again from the log.
@@ -234,16 +239,11 @@ impl Saved {
         Saved::default()
     }
 
-    fn read(dir: &Path) -> Option<Saved> {
+    fn read(dir: &Path, own: bool) -> Option<Saved> {
         let at = dir.join(DIR);
         let mut s: Saved = serde_json::from_slice(&fs::read(at.join("state.json")).ok()?).ok()?;
         let log = fs::metadata(dir.join("log")).ok()?;
-        let open = |name| {
-            OpenOptions::new()
-                .read(true)
-                .write(true)
-                .open(at.join(name))
-        };
+        let open = |name| OpenOptions::new().read(true).write(own).open(at.join(name));
         let (rows, idx) = (open("rows").ok()?, open("rows.idx").ok()?);
         let holds = |file: &File, len| file.metadata().is_ok_and(|m| m.len() >= len);
         let fits = s.v == version()
@@ -256,8 +256,10 @@ impl Saved {
             return None;
         }
         // What a save left half-written past what the state vouches for goes.
-        rows.set_len(s.rows_len).ok()?;
-        idx.set_len(s.idx_len).ok()?;
+        if own {
+            rows.set_len(s.rows_len).ok()?;
+            idx.set_len(s.idx_len).ok()?;
+        }
         let mut records = vec![0; s.idx_len as usize];
         read_exact_at(&idx, &mut records, 0).ok()?;
         let mut slots: Vec<Option<Slot>> = vec![None; s.count];

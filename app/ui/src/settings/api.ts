@@ -16,16 +16,20 @@ export const getSettings = () => settings.get().value;
 let confirmed: Settings | undefined;
 const pending: Partial<Settings>[] = [];
 let saving: Promise<unknown> = Promise.resolve();
+let reading = 0;
 const show = () => confirmed && settings.set({ value: pending.reduce<Settings>((all, change) => ({ ...all, ...change }), confirmed) });
 
-/** Asked on each connect until known; a failure keeps what was shown. */
-export function loadSettings(): void {
-  run(["settings"]).then(
+/** A later read or local save takes precedence. */
+export async function loadSettings(): Promise<void> {
+  if (pending.length) return;
+  const request = ++reading;
+  await run(["settings"]).then(
     (reply) => {
+      if (request !== reading) return;
       confirmed = reply as Settings;
       show();
     },
-    (cause) => settings.get().value || settings.set({ error: errorText(cause) }),
+    (cause) => { if (request === reading && !settings.get().value) settings.set({ error: errorText(cause) }); },
   );
 }
 
@@ -47,6 +51,7 @@ export function setStar(provider: string, id: string, on: boolean): Promise<void
 }
 
 async function saveShown(change: Partial<Settings>, args: string[]): Promise<void> {
+  reading++;
   pending.push(change);
   show();
   const save = saving.then(() => run(args));

@@ -7,6 +7,7 @@ import { FULL_ACCESS } from "../powers/Level";
 import type { Power } from "../powers/powers";
 import type { Row } from "../../../app/shared/rows";
 import type { ModelGroup } from "../../../app/shared/session/model";
+import a2ui from "../../../app/shared/samples/a2ui.json";
 import approvals from "../../../app/shared/samples/approval-cards.json";
 import questions from "../../../app/shared/samples/question-cards.json";
 import type { PendingApproval, PendingQuestion } from "../../../app/shared/cards";
@@ -235,6 +236,12 @@ export function sampleAt(): At {
   }
   if (sample === "computers") {
     loadComputers();
+    return { at: "mac", mac: SAMPLE_MAC };
+  }
+  if (sample === "thread-a2ui") {
+    loadSample();
+    const open = thread.get();
+    if (open?.session) thread.set({ ...open, session: { ...open.session, items: a2ui.items as Item[], approvals: [], questions: [] } });
     return { at: "mac", mac: SAMPLE_MAC };
   }
   if (sample === "sessions" || sample === "thread" || sample === "markdown" || powers || SHEETS.includes(sample!)) {

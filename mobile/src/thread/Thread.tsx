@@ -379,7 +379,7 @@ function Rows({ flat, mac, session, onOlder = older, pad, head = 0 }: { flat: bo
         keyboardDismissMode="interactive"
         // Allow or Copy works on the first tap while typing; the drag still takes the keyboard away.
         keyboardShouldPersistTaps="handled"
-        renderItem={({ item }) => <Row line={item} onToggle={toggle} dated={dated.has(item.id)} fresh={fresh.has(item.id)} />}
+        renderItem={({ item }) => <Row line={item} onToggle={toggle} dated={dated.has(item.id)} fresh={fresh.has(item.id)} session={session.id} mac={mac} />}
         CellRendererComponent={Cell}
         // Its cells take the slide, or drop it, as the reader comes to the newest row or leaves it.
         extraData={smooth}

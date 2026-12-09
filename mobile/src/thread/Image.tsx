@@ -8,29 +8,36 @@ import { type ComponentType, useEffect, useRef, useState, useSyncExternalStore }
 import { ActivityIndicator, Alert, Animated, FlatList, Image as Native, type ImageStyle, Modal, Platform, Pressable, ScrollView, type ScrollViewInstance, Share, type StyleProp, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import * as Haptics from "expo-haptics";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { A2UI_WORDS } from "../../../app/shared/words";
 import { Download, type IconProps, X } from "../../../app/ui/src/icons";
 import { Glass } from "../Glass";
 import { ask, fromBase64, macNow, toBase64 } from "../link";
 import { lists, thread } from "../mac/mac";
 import { useSheetHold } from "../sheets/Sheet";
-import { color, fontWeight, space, touch } from "../theme";
+import { color, fontWeight, space, text, touch } from "../theme";
 
 // shortcut: every image read this run stays in memory as a data URI; fine for a thread's few, upgrade to a file cache if threads hold many.
 const read = new Map<string, Promise<string | null>>();
 // Ids are each Mac's own: one Mac's image never stands in for another's; `rev`, a redrawn one under the same id.
-const keyOf = (owner: string, attachment: string, rev = "") => `${macNow()}\n${owner}\n${attachment}\n${rev}`;
+const keyOf = (owner: string, attachment: string, rev = "", sentRaster = false) => `${macNow()}\n${owner}\n${attachment}\n${rev}\n${sentRaster}`;
 
 /** The image's bytes as a data URI, or null when the Mac hasn't it (or the stream ended: tried again next time). */
-export function imageUri(owner: string, attachment: string, mime = "image/png", rev = ""): Promise<string | null> {
-  const key = keyOf(owner, attachment, rev);
+export function imageUri(owner: string, attachment: string, mime = "image/png", rev = "", sentRaster = false): Promise<string | null> {
+  const key = keyOf(owner, attachment, rev, sentRaster);
   const had = read.get(key);
   if (had) return had;
   const going = (async () => {
     const pieces: Uint8Array[] = [];
     let offset = 0;
+    let mediaType = mime;
     for (;;) {
-      const reply = await ask({ op: "attachment", owner, attachment, offset });
+      const reply = await ask({ op: "attachment", owner, attachment, offset, ...(sentRaster ? { sentRaster } : {}) });
       if (!reply.ok) return null;
+      if (sentRaster && offset === 0) {
+        const ext = /\.(png|jpe?g|gif|webp)$/i.exec(reply.name)?.[1]?.toLowerCase();
+        if (!ext) return null;
+        mediaType = `image/${ext === "jpg" ? "jpeg" : ext}`;
+      }
       const piece = fromBase64(reply.data);
       pieces.push(piece);
       offset += piece.length;
@@ -39,7 +46,7 @@ export function imageUri(owner: string, attachment: string, mime = "image/png", 
     const all = new Uint8Array(offset);
     let at = 0;
     for (const piece of pieces) all.set(piece, (at += piece.length) - piece.length);
-    return `data:${mime};base64,${toBase64(all)}`;
+    return `data:${mediaType};base64,${toBase64(all)}`;
   })().catch(() => null);
   read.set(key, going);
   // A failed read isn't kept, so the next draw asks again.
@@ -92,26 +99,26 @@ const offer = (uri: string) =>
   }));
 
 /** One image a viewer shows, as the desktop's ViewerImage: whose it is, its id there, and its name. */
-export type Picture = { owner?: string | null; attachment: string; mime?: string; rev?: string; label: string };
+export type Picture = { owner?: string | null; attachment: string; mime?: string; rev?: string; sentRaster?: boolean; label: string };
 
 /** A picture's bytes once read, as a data URI; null till then, or when the Mac hasn't it. */
-function usePicture({ owner, attachment, mime, rev = "" }: Picture) {
+function usePicture({ owner, attachment, mime, rev = "", sentRaster = false }: Picture) {
   const open = useSyncExternalStore(thread.subscribe, () => thread.get()?.id);
   // Signed in again: a read that failed meanwhile is tried again.
   const ready = useSyncExternalStore(lists.subscribe, () => lists.get().ready);
   const from = owner ?? open;
   // The image drawn, by what it is: a lost stream keeps it; another image starts grey.
   const [got, setGot] = useState<{ key: string; uri: string | null }>({ key: "", uri: null });
-  const key = keyOf(from ?? "", attachment, rev);
+  const key = keyOf(from ?? "", attachment, rev, sentRaster);
   const uri = got.key === key ? got.uri : null;
   useEffect(() => {
     let live = true;
-    if (from && ready && !uri) void imageUri(from, attachment, mime, rev).then((read) => live && read && setGot({ key, uri: read }));
+    if (from && ready && !uri) void imageUri(from, attachment, mime, rev, sentRaster).then((read) => live && (read || sentRaster) && setGot({ key, uri: read }));
     return () => {
       live = false;
     };
   }, [key, mime, ready, uri]);
-  return { uri, from };
+  return { uri, from, failed: sentRaster && got.key === key && uri === null };
 }
 
 /**
@@ -119,17 +126,19 @@ function usePicture({ owner, attachment, mime, rev = "" }: Picture) {
  * among `set` (its message's images) when it is one of several; held, Copy, Save to Photos and Share.
  */
 export function ThreadImage({ set, style, whole, fit, ...picture }: Picture & { style: StyleProp<ImageStyle>; /** Fitted whole in its box, not cropped to fill it. */ whole?: boolean; /** Its box takes the image's own shape once read, at most as wide as the desktop's ReplyImage (widthOf, D289). */ fit?: boolean; set?: readonly Picture[] }) {
-  const { uri, from } = usePicture(picture);
+  const { uri, from, failed } = usePicture(picture);
   const [open, setOpen] = useState(false);
+  const [broken, setBroken] = useState(false);
   const [shape, setShape] = useState<number | null>(null);
   const sized = fit && shape ? [style as object, { aspectRatio: shape, maxWidth: shape >= 2 ? "100%" : shape > 1.01 ? space(120) : space(100) }] : style;
+  if (failed || broken) return <Text style={[text.sm, { color: color.mutedForeground }]}>{A2UI_WORDS.unavailableImage(picture.label)}</Text>;
   if (!uri) return <View accessibilityRole="image" accessibilityLabel={picture.label} style={[style as object, { backgroundColor: color.fill }]} />;
   const images = set && set.length > 1 ? set.map((each) => ({ ...each, owner: each.owner ?? from })) : [{ ...picture, owner: from }];
   return (
     <>
       {/* The box is the Pressable's, so a width in percent still has its parent's to go by. */}
       <Pressable accessibilityRole="imagebutton" accessibilityLabel={picture.label} accessibilityHint="Opens it whole; hold for Copy, Save and Share" onPress={() => setOpen(true)} onLongPress={() => offer(uri)} style={[sized as object, { overflow: "hidden" }]}>
-        <Native source={{ uri }} style={{ width: "100%", height: "100%" }} resizeMode={whole ? "contain" : "cover"} onLoad={fit ? (e) => setShape(e.nativeEvent.source.width / e.nativeEvent.source.height || null) : undefined} />
+        <Native source={{ uri }} style={{ width: "100%", height: "100%" }} resizeMode={whole ? "contain" : "cover"} onError={picture.sentRaster ? () => setBroken(true) : undefined} onLoad={fit ? (e) => setShape(e.nativeEvent.source.width / e.nativeEvent.source.height || null) : undefined} />
       </Pressable>
       {/* Beside the thumbnail, not in it, so no touch in the viewer reaches the thumbnail's own. */}
       {open ? <Viewer images={images} index={Math.max(0, images.findIndex((each) => each.attachment === picture.attachment))} onClose={() => setOpen(false)} /> : null}

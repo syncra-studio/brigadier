@@ -7,7 +7,7 @@ import { UNKNOWN_SESSION, sentByCaption } from "../../../../app/shared/peers";
 import { kindOf } from "../../../../app/shared/session/composer";
 import type { Item, SentFile, Session } from "../../../../app/shared/thread";
 import { datedAfter, datedWords, sentAt } from "../../../../app/shared/words";
-import { plainText } from "../../../../app/shared/draft";
+import { type Draft, plainText } from "../../../../app/shared/draft";
 import { type ComposerRow, inThread } from "../../../../app/shared/session/queued";
 import { sends } from "../../../../app/shared/session/sent";
 import { copiedReply, tidy } from "../../../../app/shared/markdown";
@@ -25,8 +25,8 @@ import { AttachmentSheet } from "../Attachment";
 import { ThreadImage } from "../Image";
 import { Markdown } from "../Markdown";
 import { AnswerRefs } from "../Refs";
-import { BranchAlt, Chat, ChevronRightAlt, EditPencil, FileDocument, FileImage, Lightbulb, Paperclip, StickyNote } from "../../../../app/ui/src/icons";
-import { Line, Live, Opening, RowIcon, s, StepIcon, useKept, Words } from "./parts";
+import { BranchAlt, Chat, ChevronRightAlt, Cursor, EditPencil, FileDocument, FileImage, Lightbulb, Paperclip, StickyNote } from "../../../../app/ui/src/icons";
+import { Box, Line, Live, Opening, RowIcon, s, StepIcon, useKept, Words } from "./parts";
 import { workingWord } from "../../../../app/shared/session/turn";
 import { BrigadierMark } from "../../../../app/ui/src/onboarding/mark";
 import { useStill } from "../../Loader";
@@ -85,7 +85,7 @@ export function UserBubble({ item, under = false }: { item: Message; /** Another
       {fix && <Text style={st.time}>PR fix</Text>}
     </>
   );
-  return <Bubble keep={item.id} text={words} chips={chips?.list} time={item.sentAt} files={above || undefined} actions={<UserActions item={item} />} under={under} />;
+  return <Bubble keep={item.id} text={words} chips={chips?.list} time={item.sentAt} files={above || undefined} action={item.draft?.a2ui} actions={<UserActions item={item} />} under={under} />;
 }
 
 /** Under the user's message, as the desktop's: Copy, and Edit, our rewind to it, where Rust says one can go back there [D86]. */
@@ -134,7 +134,7 @@ function Files({ files }: { files: readonly SentFile[] }) {
  * The user's bubble on the right, its Markdown with every line break kept [D85]: `files` over it, its time under it,
  * folding past 20 lines with Show more.
  */
-function Bubble({ keep, text: words, chips, time, files, actions, under = false }: { keep: string; text: string; /** What its `chip:n` links draw. */ chips?: readonly Named[]; time?: number; files?: ReactNode; /** After its time: Copy, Edit. */ actions?: ReactNode; /** Another message right under it: its row shows on a tap, so the two stack [D193]. */ under?: boolean }) {
+function Bubble({ keep, text: words, chips, time, files, action, actions, under = false }: { keep: string; text: string; /** What its `chip:n` links draw. */ chips?: readonly Named[]; time?: number; files?: ReactNode; action?: Draft["a2ui"]; /** After its time: Copy, Edit. */ actions?: ReactNode; /** Another message right under it: its row shows on a tap, so the two stack [D193]. */ under?: boolean }) {
   const stacked = useSyncExternalStore(settings.subscribe, () => settings.get()?.message_layout === "stacked");
   const [shown, setShown] = useState(false);
   const [more, setMore] = useKept(`${keep}:more`);
@@ -143,14 +143,22 @@ function Bubble({ keep, text: words, chips, time, files, actions, under = false 
   const reader = useScreenReader();
   const bubble = words.trim() !== "" || !files;
   // Only a bubble can be tapped to show them: a message of only files, or one VoiceOver reads, keeps its row in view.
-  const tucked = under && bubble && !reader;
+  const tucked = under && bubble && !reader && !action;
+  const bubbleStyle = [st.bubble, stacked && { alignSelf: "stretch" as const }];
   return (
     <View style={[st.user, stacked && st.stacked]}>
       <View style={[st.column, stacked && st.stacked]}>
         {files}
         {/* A message of only files (a paste, an image) has no bubble under them. */}
-        {bubble && (
-          <Pressable accessible={false} disabled={!tucked} onPress={() => setShown(!shown)} style={[st.bubble, stacked && { alignSelf: "stretch" }]}>
+        {action ? (
+          <View style={bubbleStyle}>
+            <Opening keep={`${keep}:widget-response`} label={words} detail={<Box title="Submitted JSON"><Text selectable style={s.code}>{JSON.stringify(action, null, 2)}</Text></Box>}>
+              <StepIcon icon={Cursor} />
+              <Words verb={words} />
+            </Opening>
+          </View>
+        ) : bubble && (
+          <Pressable accessible={false} disabled={!tucked} onPress={() => setShown(!shown)} style={bubbleStyle}>
             {/* A fold cut through a fence leaves it open, so it offers no Copy of half its code (as a reply still streaming). */}
             <Markdown bubble chips={chips} keep={keep} streaming={folds && !more} text={folds && !more ? lines.slice(0, FOLD_LINES).join("\n") : words} />
             {folds && (

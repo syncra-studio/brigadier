@@ -136,7 +136,7 @@ export const FileLinks = createContext<{ open: (href: string) => void; image: (s
 /** A link or image with no scheme, not `//host` nor `#section`: a path, relative to the file (or its root, from `/`). */
 const RELATIVE = /^(?![a-z][a-z\d+.-]*:|\/\/|#)./i;
 
-function Anchor({ href, chip, ...link }: { href?: string; chip?: (n: number) => ReactNode; children?: ReactNode }) {
+export function Anchor({ href, chip, ...link }: { href?: string; chip?: (n: number) => ReactNode; children?: ReactNode; className?: string }) {
   const files = useContext(FileLinks);
   if (chip && href?.startsWith("chip:")) return chip(Number(href.slice(5)));
   if (href?.startsWith("#") && href.length > 1)

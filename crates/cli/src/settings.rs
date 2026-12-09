@@ -13,7 +13,7 @@ use std::path::Path;
 
 /// Changes to settings.json one at a time, across threads and processes (per-agent checks run in
 /// several at once); held until dropped.
-fn one(data: &Path) -> io::Result<fs::File> {
+pub(super) fn one(data: &Path) -> io::Result<fs::File> {
     fs::create_dir_all(data)?;
     let lock = (fs::File::options().create(true).truncate(false).write(true))
         .open(data.join("settings.lock"))?;
@@ -25,7 +25,7 @@ const SWITCH: &[&str] = &["true", "false"];
 const SWITCH_OFF: &[&str] = &["false", "true"];
 
 /// Each setting: its key, its choices and its default, the first.
-const KEYS: [(&str, &[&str]); 21] = [
+const KEYS: [(&str, &[&str]); 22] = [
     // The level a new session starts on where its project is trusted [D187].
     ("default_level", &["auto", "ask", "full"]),
     // When a finished session sends a notice [D200, D2022].
@@ -78,6 +78,7 @@ const KEYS: [(&str, &[&str]); 21] = [
     // bubbles on both sides, or stacked in one column, the user's still in bubbles [D914, D915].
     ("thread_width", &["centered", "full"]),
     ("message_layout", &["bubbles", "stacked"]),
+    (core::a2ui::KEY, SWITCH),
     // Keeping awake holds with the lid closed too, off until turned on [D333].
     ("awake_lid", SWITCH_OFF),
     // Settings › Git, the old app's: how commit messages and PRs are written, Brigadier's and the

@@ -5,6 +5,7 @@ import Reanimated, { FadeIn } from "react-native-reanimated";
 import { datedWords } from "../../../app/shared/words";
 import { space } from "../theme";
 import type { Gap, Line } from "../../../app/shared/lines";
+import { A2uiRow } from "./rows/a2ui";
 import { Body } from "./rows/body";
 import { AnswerMarks } from "./rows/message";
 import { ErrorState, s } from "./rows/parts";
@@ -19,7 +20,7 @@ const GAPS: Record<Gap, number> = { first: space(8), input: space(8), turn: spac
 const ENTER = FadeIn.duration(180);
 
 /** `dated`: a user's message with its date above, as `datedMessages` says; `fresh`: it just came, at the newest row. */
-export const Row = memo(function Row({ line, onToggle, dated, fresh }: { line: Line; onToggle: (id: string) => void; dated?: boolean; fresh?: boolean }) {
+export const Row = memo(function Row({ line, onToggle, dated, fresh, session, mac }: { line: Line; onToggle: (id: string) => void; dated?: boolean; fresh?: boolean; session?: string; mac?: string }) {
   const at = dated && line.type === "item" && line.item.kind === "message" ? line.item.sentAt : undefined;
   return (
     <Reanimated.View entering={fresh ? ENTER : undefined} style={{ paddingTop: GAPS[line.gap] }}>
@@ -33,6 +34,8 @@ export const Row = memo(function Row({ line, onToggle, dated, fresh }: { line: L
           <WorkHeader turn={line.turn} work={line.work} open={line.open} onToggle={onToggle} />
         ) : line.type === "group" ? (
           <GroupLine {...line} onToggle={onToggle} />
+        ) : line.item.kind === "a2ui" ? (
+          <A2uiRow item={line.item} session={session} mac={mac} />
         ) : (
           <Body item={line.item} turn={line.turn} step={line.step} batch={line.batch} under={line.under} actions={line.item.kind !== "message" || !line.item.final || line.actions === true} />
         )}

@@ -82,6 +82,8 @@ function Link({ url, children }: { url: string; children: ReactNode }) {
     </Text>
   );
 }
+export { Link as MarkdownLink };
+
 type Tagged = ReactElement<{ node?: Node; className?: string; children?: ReactNode; style?: TextStyle }>;
 const tagOf = (child: ReactNode) => (isValidElement(child) ? ((child as Tagged).props.node?.tagName ?? (typeof child.type === "string" ? child.type : undefined)) : undefined);
 const elements = (children: ReactNode) => Children.toArray(children).filter(isValidElement) as Tagged[];

@@ -458,11 +458,9 @@ export const IMAGE_WORDS = {
   limit: "Couldn't create the image: its usage limit was reached.",
   missing: "The image isn't available.",
 };
-
 /** The sidebar's words: an untitled row, its sections, an empty project's line, a folded list's dot, a project's pencil. */
 export const SIDEBAR_WORDS = { untitled: "New session", pinned: "Pinned", projects: "Projects", chats: "Chats", archived: "Archived", noChats: "No chats", noChatsYet: "No chats yet", attention: "A session needs your attention" } as const;
 export const newSessionIn = (project: string) => `New session in ${project}`;
-
 /** A chat's own tab, the title over its thread: untitled, and its "…" [D45]. */
 export const CHAT_TAB_WORDS = { untitled: "Chat", actions: "Chat actions" } as const;
 
@@ -496,3 +494,7 @@ export const NO_TURN_WORDS = {
 /** What the Review tab says of a scope with nothing in it, and of one file's diff. */
 export const REVIEW_WORDS = { noChanges: "No changes", binary: "binary", binaryFile: "Binary file not shown", noContentChanges: "No content changes", loading: "Loading the diff…" } as const;
 export const couldntReadDiff = (error: string) => `Couldn't read this diff: ${error}`;
+const imageUnavailable = "Image unavailable";
+export const A2UI_WORDS = { waiting: "Waiting for the interactive reply…", reconnect: "Reconnect to use this widget.", required: "Fill in the required fields before submitting.",
+  unavailableImage: (description?: string) => description ? `${imageUnavailable} · ${description}` : imageUnavailable };
+export const TABLE_WORDS = { search: "Search table", empty: "No matching rows" };
