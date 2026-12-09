@@ -4228,7 +4228,7 @@ async function l2Drill() {
     r.f23 = { alone, longer }
     // Each only once the run was recorded: its command and its exit in the line.
     checks.f23_check_not_repeated = /`brigadier check "true"`/.test(alone) && /exited 0/.test(alone) && !/`brigadier check[^`]*` through `brigadier check`/.test(alone)
-    checks.f23_longer_line_not_credited_whole = /brigadier check "true"/.test(longer) && /exited [03]/.test(longer) && (!/exited 3/.test(longer) || /longer|compound|part/.test(longer))
+    checks.f23_longer_line_not_credited_whole = /brigadier check "true"/.test(longer) && /exited [03]|isn't counted as the test's/.test(longer) &&(!/exited 3/.test(longer) || /longer|compound|part/.test(longer))
     // 23: the owner's words straight to a worker, after another worker's result, are the user's.
     send('k1', work('p1', 'tool_sleep:1'))
     send('k1', work('p2', 'tool_sleep:30'))

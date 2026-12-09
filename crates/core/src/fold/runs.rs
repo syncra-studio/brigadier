@@ -47,7 +47,14 @@ impl Run {
         } else {
             format!("`{}`", cut(part))
         };
-        let exit = (self.exit).map_or(" reported no exit code".into(), |n| format!(" exited {n}"));
+        let exit = match self.exit {
+            Some(n) => format!(" exited {n}"),
+            // The fold keeps no exit when a step comes after the test: that exit may not be the test's.
+            None if !crate::adapters::last_part(whole).is_some_and(|p| tests_or_builds(&p)) => {
+                " has a step after its test, so its exit isn't counted as the test's".into()
+            }
+            None => " reported no exit code".into(),
+        };
         let ago = match end.saturating_sub(self.at) / 60_000 {
             0 => "under a minute".into(),
             m => format!("{m} min"),
