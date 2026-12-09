@@ -195,15 +195,22 @@ export const OVERVIEW_ROWS = {
   notSetUp: "Agents Brigadier can run that aren't installed yet",
 } as const;
 
-/** The one fallback row, both apps' (proposed) [D182]: an agent's other signed-in accounts always go first; this is what happens once all are out. */
+/** The one fallback row, both apps' (proposed) [D182]: moving to the agent's other accounts, or on to the next agent, only once the user turns it on [session-design-research D100]. */
 export const AT_LIMIT = {
   label: "At a usage limit",
-  description: "Work moves to the agent's other signed-in accounts first. Once all are at their limit:",
+  description: "When an account runs out, Brigadier can carry on with another. It never does unless you choose it here.",
   options: {
     wait: { label: "Wait for the reset", hint: "Carries on by itself a minute after the limit resets" },
-    switch: { label: "Move to the next agent", hint: "Carries on with the next agent in Routing, in a new conversation" },
+    accounts: { label: "Move to my other accounts", hint: "Carries on with the agent's other signed-in accounts, in a new conversation" },
+    switch: { label: "Other accounts, then the next agent", hint: "Once all are at their limit, carries on with the next agent in Routing" },
   },
 } as const;
+
+/** The fallback a reply's two switches make. */
+export const atLimit = (agents?: boolean, accounts?: boolean) => (agents ? "switch" : accounts ? "accounts" : "wait");
+export type AtLimit = ReturnType<typeof atLimit>;
+/** The `switching` arguments for a fallback. */
+export const atLimitArgs = (to: AtLimit) => ["switching", "--agents", to === "switch" ? "on" : "off", "--accounts", to === "wait" ? "off" : "on"];
 
 /** "a", "a and b", "a, b and c". */
 export const listNames = (names: string[]) => (names.length <= 1 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`);

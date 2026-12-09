@@ -35,7 +35,7 @@ pub(crate) fn load(data: &Path) -> Value {
         .unwrap_or_default();
     let list = |k: &str| v[k].as_array().cloned().unwrap_or_default();
     let map = |k: &str| v[k].as_object().cloned().unwrap_or_default();
-    json!({"accounts": list("accounts"), "agents": v["agents"] == true,
+    json!({"accounts": list("accounts"), "agents": v["agents"] == true, "move_accounts": v["move_accounts"] == true,
         "limited": map("limited"), "limited_at": map("limited_at"), "use": map("use"), "names": map("names"), "removed": map("removed"), "notes": map("notes")})
 }
 

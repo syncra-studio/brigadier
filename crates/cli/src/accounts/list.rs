@@ -105,5 +105,5 @@ pub(super) fn list(data: &Path, fresh: impl Fn(&dyn Adapter) -> bool + Sync) -> 
             .collect();
         jobs.into_iter().filter_map(|j| j.join().ok()).collect()
     });
-    json!({"ok": true, "agents": out, "switch_agents": v["agents"]})
+    json!({"ok": true, "agents": out, "switch_agents": v["agents"], "switch_accounts": v["move_accounts"]})
 }

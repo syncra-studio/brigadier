@@ -30,18 +30,18 @@ const SKIP_MS: u64 = 5 * 3600 * 1000;
 pub fn set(data: &Path, args: &[String]) -> io::Result<Value> {
     let _one = STORE.lock().unwrap();
     let mut v = load(data);
-    match flag(args, "--agents") {
-        None => {}
-        Some("on") => v["agents"] = true.into(),
-        Some("off") => v["agents"] = false.into(),
-        Some(x) => {
-            return Err(io::Error::other(format!(
-                "--agents takes on or off, not {x}"
-            )));
+    // `--accounts`: a limit moves to the agent's other accounts, off till the user turns it on
+    // [session-design-research D100].
+    for (k, key) in [("--agents", "agents"), ("--accounts", "move_accounts")] {
+        match flag(args, k) {
+            None => {}
+            Some("on") => v[key] = true.into(),
+            Some("off") => v[key] = false.into(),
+            Some(x) => return Err(io::Error::other(format!("{k} takes on or off, not {x}"))),
         }
     }
     save(data, &v)?;
-    Ok(json!({"ok": true, "agents": v["agents"]}))
+    Ok(json!({"ok": true, "agents": v["agents"], "accounts": v["move_accounts"]}))
 }
 
 /// "Work (Claude Code)", "this computer's login (Claude Code)", or just the agent for one that
@@ -206,6 +206,8 @@ fn attempt(
     let from = label(data, &v, a, &cur);
     let mut target: Option<To>;
     let mut kind = "accounts";
+    // Moved to another account by the setting, not past a removed one's limit.
+    let mut own = false;
     // The soonest a target out of room frees, for when no target has room.
     let mut soonest = None;
     // Why no agent is next, where Routing names none: said plainly, not as "no room" (proposed).
@@ -283,9 +285,13 @@ fn attempt(
             }
             r.is_ok()
         };
-        // The agent's other signed-in accounts always go first [D182].
-        target = pick_account(data, &v, a, &skip, &spec.cwd, &now, &mut room)
+        // The agent's other signed-in accounts go first, where the user turned that on; past a
+        // removed account's limit, its login always [D182; session-design-research D100].
+        target = (v["move_accounts"] == true || left)
+            .then(|| pick_account(data, &v, a, &skip, &spec.cwd, &now, &mut room))
+            .flatten()
             .map(|id| (a, id, None, None));
+        own = target.is_some() && !left;
         if target.is_none() && v["agents"] == true {
             kind = "agents";
             match pick_agent(data, &v, b, &now, &spec.cwd, &mut room) {
@@ -323,7 +329,8 @@ fn attempt(
     // Asked again last: a setting turned off meanwhile stops an automatic switch [D51].
     let still = || {
         let v = load(data);
-        !auto || kind != "agents" || v["agents"] == true
+        let on = |k: &str| v[k] == true;
+        !auto || (kind != "agents" || on("agents")) && (!own || on("move_accounts"))
     };
     let call = |req| owner::call(data, id, req);
     // A fix turn its limit ended, reported already, isn't carried on: a message sent since goes
@@ -484,6 +491,6 @@ pub fn wants(data: &Path, backend: &str, why: &str, on: Option<&str>) -> bool {
     let v = load(data);
     why != "limited"
         || v["agents"] == true
-        || accounts_of(&v, backend).len() > 1
+        || v["move_accounts"] == true && accounts_of(&v, backend).len() > 1
         || on.is_some_and(|a| !a.is_empty() && core::gone(data, a))
 }
