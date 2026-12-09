@@ -58,13 +58,22 @@ fn taken(
     let Some(owned) = read(old)?.filter(|o| !o.failed && Path::new(&o.repo) == repo) else {
         return Ok(false);
     };
-    let (Some(from), Some(admin), Some(back)) = (live(&owned), &owned.admin, &owned.branch) else {
+    let (Some(from), Some(admin)) = (live(&owned), &owned.admin) else {
         return Ok(false);
     };
     let from = from.to_path_buf();
-    // A git command at work in it, or anything running there: the user's shell, a server.
-    if Path::new(admin).join("index.lock").exists() {
+    // A git command at work in it, or a sparse checkout a new one wouldn't have; then anything
+    // running there: the user's shell, a server.
+    let admin = Path::new(admin);
+    if admin.join("index.lock").exists() || admin.join("info/sparse-checkout").exists() {
         return Ok(false);
+    }
+    // Brigadier's own git reads in it end in moments: what's still there 300 ms on is someone's.
+    for _ in 0..3 {
+        if busy::in_use(old, &[old]).is_ok() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
     }
     busy::in_use(old, &[old])?;
     if !git(&from, &["status", "--porcelain", "--untracked-files=all"])?.is_empty() {
@@ -73,22 +82,18 @@ fn taken(
     let Some(kept) = lost::kept(&from, repo, picks, branch)? else {
         return Ok(false);
     };
+    // Marked first, then moved whole: cut short anywhere, the earlier worker's next message finds
+    // its folder on its branch, or gone and made again; the new one's undo takes what it moved.
     let freed = old.join(crate::session::FREED);
     fs::write(&freed, b"")?;
-    let moved = git(&from, &["checkout", "-q", branch]).and_then(|_| {
-        let (from, to) = (from.to_string_lossy(), path.to_string_lossy());
-        git(repo, &["worktree", "move", &from, &to]).inspect_err(|_| {
-            let _ = git(Path::new(from.as_ref()), &["checkout", "-q", back]);
-        })
-    });
-    if let Err(e) = moved {
+    let (from, to) = (from.to_string_lossy(), path.to_string_lossy());
+    if let Err(e) = git(repo, &["worktree", "move", &from, &to]) {
         let _ = fs::remove_file(&freed);
         return Err(e);
     }
     // The new worker's now: what it can't use goes, else it goes whole and a fresh one is made.
-    let cleared = clear(spec, path, &kept);
+    let cleared = git(path, &["checkout", "-q", branch]).and_then(|_| clear(spec, path, &kept));
     if let Err(e) = cleared {
-        let to = path.to_string_lossy();
         git(repo, &["worktree", "remove", "--force", &to])?;
         return Err(e);
     }

@@ -4569,6 +4569,8 @@ async function l2Drill() {
   // unmerged change: a fresh one, not later. Two starts never share one; the earlier worker gets its own back;
   // deleting the lead leaves nothing. Start times reused against fresh, and the disk the held slots take.
   await part('reuse', async () => {
+    // Windows can't tell what runs in a folder: no worktree is reused there.
+    if (process.platform === 'win32') return
     const home = process.env.HOME, cargo = `env -u CARGO_TARGET_DIR ${home}/.cargo/bin/cargo`
     const proj = async (dir) => {
       let p = {}
@@ -4595,9 +4597,9 @@ async function l2Drill() {
     const commit = (f) => `echo ${f} > ${f}.txt && git add ${f}.txt && git commit -qm ${f}`
     const facts = (f) => `printf 'target=%s dist=%s env=%s link=%s amark=%s lkmark=%s abs=%s nmark=%s status=[%s]\\n' "$(test -d target/debug && echo y)" "$(test -e dist && echo y)" "$(cat .env.local 2>/dev/null)" "$(test -L link-inc && echo y)" "$(test -e node_modules/.a-mark && echo y)" "$(test -e node_modules/.lk-mark && echo y)" "$(test -L target/abs && echo y)" "$(test -e node_modules/.n-mark && echo y)" "$(git status --porcelain | tr '\\n' ' ')" > ${dir}/${f}.facts`
     const scripts = {
-      a: `${cargo} build -q && mkdir -p dist && echo old > dist/old.txt && echo mine > .env.local && touch node_modules/.a-mark && ${commit('a')} && ${merge('u1')}`,
+      a: `${cargo} build -q && touch node_modules/.a-mark && ${commit('a')} && ${merge('u1')}`,
       b: `${facts('b')} && echo 2 > v.txt && ${cargo} build -q && test "$(./target/debug/r)" = 2 && git add v.txt && git commit -qm b && ${merge('u1')}`,
-      h: `${cargo} build -q && ${commit('h$1')} && if [ "$1" != unmerged ]; then ${merge('u1')}; fi && case "$1" in dirty) echo x >> a.txt;; untracked) echo u > stray.txt;; esac`,
+      h: `${cargo} build -q && ${commit('h$1')} && if [ "$1" != unmerged ]; then ${merge('u1')}; fi && case "$1" in dirty) echo x >> a.txt;; untracked) echo u > stray.txt;; ignored) mkdir -p dist && echo old > dist/old.txt;; include) echo mine > .env.local;; sparse) git sparse-checkout set src;; esac`,
       lk: `${cargo} build -q && touch node_modules/.lk-mark && ln -s "$(pwd -P)/v.txt" target/abs && ${commit('lk')} && ${merge('u1')}`,
       n: `mkdir -p node_modules && touch node_modules/.n-mark && printf '{"name":"n2"}' > package.json && git add . && git commit -qm n && ${merge('u2')}`,
       y: `${facts('y$1')} && ${commit('y$1')} && git -C "$2" merge -q --no-edit "$(git branch --show-current)"`,
@@ -4639,7 +4641,7 @@ async function l2Drill() {
     // b.sh commits and merges only once its build on the old output prints the new value.
     c.b_merged = spawnSync('git', ['-C', leads.u1.wt, 'log', '--format=%s', '-3'], { encoding: 'utf8' }).stdout.split('\n').includes('b')
     checks.d15_stale_build_passes_check = B.done && c.b_merged && /^target=y /.test(c.b)
-    checks.d15_untracked_and_unkept_gone = /dist= /.test(c.b) && /status=\[\]/.test(c.b)
+    checks.d15_nothing_untracked_left = /status=\[\]/.test(c.b)
     checks.d15_includes_fresh_and_links_stay_links = /env=repo /.test(c.b) && /link=y /.test(c.b)
     checks.d15_node_modules_kept_on_same_lockfile = /amark=y /.test(c.b)
     await turn(A.wid, 'ra2x say:1', 60000)
@@ -4651,7 +4653,7 @@ async function l2Drill() {
 
     // Hazards in a would-be slot: none taken, none waited on.
     const hazards = {}
-    for (const kind of ['process', 'index', 'cargo', 'dirty', 'untracked', 'unmerged']) {
+    for (const kind of ['process', 'index', 'cargo', 'dirty', 'untracked', 'unmerged', 'ignored', 'include', 'sparse']) {
       const X = await one('u1', `rh${kind}`, `h.sh ${kind}`)
       let undo = () => {}
       if (kind === 'process') { const p = spawn('sleep', ['120'], { cwd: wt(X.wid), stdio: 'ignore' }); undo = () => p.kill() }
