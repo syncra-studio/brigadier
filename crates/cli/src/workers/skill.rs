@@ -2,8 +2,8 @@
 //! the caller's in the caller's own folder (no worktree, branch or merge line), its first message
 //! the command alone, on the adapter's own launch for the caller's account and level with
 //! Brigadier's guards [D28]. The caller waits as `brigadier wait` does: the child's prompts and
-//! questions come to it [D83], and its stop, or its shell gone, stops the child. A claude.ai
-//! connector's call (`mcp/connectors.rs`) is one of these on Claude's cheap model.
+//! questions come to it [D83], and its stop, or its shell gone, stops the child. A connector's
+//! call through an agent's helper (`mcp/connectors.rs`) is one of these on its cheap model.
 
 mod helper;
 

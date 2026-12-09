@@ -9,7 +9,7 @@ use serde_json::Value;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-/// The most every check together takes: a cold `claude mcp get` measured 1.2 to 3.1 s.
+/// The most every check together takes: the slowest CLI's cold status check measured 1.2 to 3.1 s.
 const CHECK: Duration = Duration::from_secs(4);
 
 /// The agent and account that holds it, and the server's name in that CLI.
@@ -90,7 +90,7 @@ pub(crate) fn state(data: &Path, cwd: &str, server: &Value) -> String {
     }
 }
 
-/// "Claude Code (Work)", or "Claude Code (this computer's login)".
+/// "‹agent› (Work)", or "‹agent› (this computer's login)".
 pub(crate) fn through(w: &Way) -> String {
     let shown = match w.shown.as_str() {
         "" if w.account.is_empty() => "this computer's login",

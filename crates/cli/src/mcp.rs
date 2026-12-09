@@ -150,7 +150,7 @@ fn servers(data: &Path, me: &str, on: connectors::On) -> (Vec<Value>, PathBuf) {
             {
                 // One that signs in keeps its library name: Brigadier's own sign-in, else
                 // whichever agent holds one (`through.rs`) [D27, D23]. One Brigadier can't reach
-                // as the agent would goes through that agent's helper, as a claude.ai connector
+                // as the agent would goes through that agent's helper, as an account's own connector
                 // does: legacy SSE, a `${VAR}` it expands. No agent loads it itself [D209].
                 if x["url"].is_string() && !x["sign_in"].is_null() && s["type"] != "sse" {
                     continue;

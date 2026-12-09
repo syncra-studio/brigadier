@@ -1,5 +1,5 @@
 //! Servers a chat reaches through an agent CLI's own sign-in, in `brigadier mcp` [D60, D27]: an
-//! account's connectors its CLI holds by itself (claude.ai's), a server only an agent can load
+//! account's connectors its CLI holds by itself (its web account's), a server only an agent can load
 //! (legacy SSE, a `${VAR}` it expands), and a library server Brigadier holds no sign-in for, which
 //! goes through whichever agent holds one (`through.rs`) [D37]. Each `tools` or `call` is that
 //! CLI's direct call, else a cheap helper child on that account, which has that server's tools and
