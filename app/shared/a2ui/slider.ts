@@ -27,7 +27,8 @@ export function snapSlider({ min, max, step, value }: SliderRange, next: number)
 }
 
 /** The value both apps show and read out: on its steps, its unit after it ("40%", "5 km"). */
-export function sliderText(range: SliderRange, unit = "") {
+export function sliderText(range: SliderRange, given = "") {
   const value = snapSlider(range, range.value);
+  const unit = given.trim();
   return !unit ? String(value) : unit === "%" ? `${value}%` : `${value} ${unit}`;
 }
