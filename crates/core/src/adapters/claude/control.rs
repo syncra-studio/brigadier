@@ -173,7 +173,7 @@ pub fn standing(spec: &Spec) -> Vec<String> {
             {"matcher": "Skill", "hooks": [{"type": "command", "command": skill}]}]},
         "permissions": {"allow": allow}});
     super::veto::add(spec, &mut settings, &me);
-    // The reply check at its turn's end, a lead's and a worker's (archived-bench D37, D72).
+    // A worker's result check at its turn's end (archived-bench D72, D83); a lead's turn passes.
     settings["hooks"]["Stop"] = json!([{"hooks": [{"type": "command", "command": hook("stop")}]}]);
     settings["hooks"]["PostToolUse"] =
         json!([{"hooks": [{"type": "command", "command": hook("step claude")}]}]);

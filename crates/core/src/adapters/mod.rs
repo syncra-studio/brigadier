@@ -259,11 +259,6 @@ pub trait Adapter: Sync {
         (None, None)
     }
     fn parse(&self, line: &str) -> Vec<Event>;
-    /// Whether its CLI runs Brigadier's `Stop` hook at a turn's end; else the daemon runs the reply
-    /// check after it [D17, D52].
-    fn stop_hook(&self) -> bool {
-        true
-    }
     fn can(&self) -> Can {
         Can {
             steer: false,

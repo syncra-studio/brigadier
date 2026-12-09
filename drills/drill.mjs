@@ -4,7 +4,7 @@
 // client sees.
 //
 //   BIN=<dir with brigadier, brigadier-host, brigadier-fake, brigadier-procs, brigadierd> node drills/drill.mjs <drill> [minutes]
-//   drills: killloop, hang, procs, detach, catalogue, scale, sleep, clock, rebirth, standing, handoff, peers, rewindfiles, speed, agentcheck, npmfind, ghlogins, noidentity, consoles, gateway, inherit, asks, askslead, asksupgrade, continuity, device, devicesgo, quitall, l2, replycheck
+//   drills: killloop, hang, procs, detach, catalogue, scale, sleep, clock, rebirth, standing, handoff, peers, rewindfiles, speed, agentcheck, npmfind, ghlogins, noidentity, consoles, gateway, inherit, asks, askslead, asksupgrade, continuity, device, devicesgo, quitall, l2
 //   killloop: BUILDS=<dir>:<dir> (; on Windows) rotates in more builds; OLD_BIN=<dir> adds hosts and the first
 //   daemon from a previous release's code.
 //
@@ -4864,90 +4864,6 @@ async function l2Drill() {
   verdict('l2', checks)
 }
 
-// The reply check on a CLI with no Stop hook of its own, OpenCode's [D17, D52], against a scripted
-// model on this machine (no usage): its lead starts a worker, whose result says `Not checked:
-// Windows`; the lead's report leaves that out and claims a pass with none recorded. The check sends
-// back only those lines, once: its follow-up, written the same way, isn't checked again. Then the
-// same check as Claude's and Codex's `Stop` hook runs it (`brigadier hook stop`), case by case.
-// OPENCODE=<its binary> (default: `opencode` on PATH).
-async function replyCheck() {
-  const http = await import('node:http')
-  const own = make(`${ROOT}/replycheck`)
-  const said = []
-  const BAD = '# Report\nThe worker finished and the tests pass.'
-  const reply = (b) => {
-    const msgs = b.messages ?? []
-    const all = JSON.stringify(msgs)
-    const last = msgs.at(-1) ?? {}
-    const text = typeof last.content === 'string' ? last.content : JSON.stringify(last.content ?? '')
-    if (all.includes('You are a worker in Brigadier')) return { text: 'Done: said hi.\nNot checked: Windows.' }
-    if (last.role === 'tool') return { text: 'Started a worker; its result comes back by itself.' }
-    if (text.includes('START') && (b.tools ?? []).length) return { tool: `brigadier start --job "Write code" --agent opencode --title "say hi" "Say hi."` }
-    if (text.includes('[Brigadier, before this reaches the user]')) { said.push(text); return { text: BAD } }
-    if (text.includes('Worker ')) return { text: BAD }
-    return { text: 'ok' }
-  }
-  const server = http.createServer((req, res) => {
-    let raw = ''
-    req.on('data', (c) => { raw += c })
-    req.on('end', () => {
-      let b = {}
-      try { b = JSON.parse(raw) } catch {}
-      const r = reply(b)
-      const chunk = (delta, finish = null) => `data: ${JSON.stringify({ id: 'x', object: 'chat.completion.chunk', created: 0, model: 'm', choices: [{ index: 0, delta, finish_reason: finish }] })}\n\n`
-      res.writeHead(200, { 'content-type': 'text/event-stream' })
-      if (r.tool) res.write(chunk({ role: 'assistant', tool_calls: [{ index: 0, id: `call_${now()}`, type: 'function', function: { name: 'bash', arguments: JSON.stringify({ command: r.tool, description: 'Start a worker' }) } }] }) + chunk({}, 'tool_calls'))
-      else res.write(chunk({ role: 'assistant', content: r.text }) + chunk({}, 'stop'))
-      res.end('data: [DONE]\n\n')
-    })
-  })
-  await new Promise((r) => server.listen(0, '127.0.0.1', r))
-  const port = server.address().port
-  fs.mkdirSync(`${process.env.HOME}/.config/opencode`, { recursive: true })
-  fs.writeFileSync(`${process.env.HOME}/.config/opencode/opencode.json`, JSON.stringify({ disabled_providers: ['opencode'], provider: { cap: { npm: '@ai-sdk/openai-compatible', name: 'cap', options: { baseURL: `http://127.0.0.1:${port}/v1`, apiKey: 'sk-drill' }, models: { m: { name: 'm' } } } } }))
-  const sd = side('replycheck', BIN, `${own}/data`)
-  sd.up()
-  await sleep(2000)
-  sd.cli(['settings', 'agent-path', 'opencode', process.env.OPENCODE ?? 'opencode'])
-  const repo = make(`${own}/repo`)
-  must(`${GIT_INIT} && echo hi > a.txt && git add . && git commit -qm start`, repo)
-  const p = sd.cli(['projects', 'add', repo]).out.project
-  sd.cli(['projects', 'set', p.id, '--trusted', 'true'])
-  const checks = {}
-  const start = sd.cli(['start', 'rc-lead', '--backend', 'opencode', '--project', p.id, '--model', 'cap/m', '--level', 'auto', '--text', 'START a worker.'])
-  checks.lead_started = start.out.ok === true
-  // The worker's result, the lead's report on it, the check's follow-up and its answer.
-  for (let i = 0; i < 30 && said.length < 1; i++) await sleep(4000)
-  await settle(sd, 'rc-lead', 3 * 60000)
-  await sleep(10000)
-  const items = sd.cli(['read', 'rc-lead', '--raw', '--last', '200']).all
-  const back = items.filter((i) => i.kind === 'input' && /^\[Brigadier, before this reaches the user\]/.test(i.text ?? ''))
-  checks.fired_once = back.length === 1 && said.length === 1
-  checks.sent_only_missing = back.length === 1 && /Not checked: Windows/.test(back[0].text) && /record shows no pass/.test(back[0].text) && !/Worker "/.test(back[0].text)
-  // The same check as a Stop hook runs it, on this lead's folder: each case alone.
-  const dir = `${sd.data}/sessions/rc-lead`
-  const hook = (message, active = false) => {
-    fs.rmSync(`${dir}/reply-check.json`, { force: true })
-    const r = spawnSync(`${BIN}/brigadier`, ['hook', 'stop'], { input: JSON.stringify({ last_assistant_message: message, stop_hook_active: active }), env: { ...process.env, BRIGADIER_DATA: sd.data, BRIGADIER_SESSION: dir }, encoding: 'utf8' })
-    return (r.stdout ?? '').trim()
-  }
-  // A first check reads from the log's end: the relayed result is past it, so only reports count.
-  checks.hook_pass_claim_fires = /no passing test or build recorded/.test(hook('# Report\nThe tests pass.'))
-  checks.hook_no_claim_quiet = hook('# Report\nThe worker said hi.') === ''
-  checks.hook_failed_said_quiet = hook('# Report\nThe tests did not pass.') === ''
-  // A negation reaches only its own word: these still claim a pass.
-  checks.hook_no_failures_fires = /record shows no pass/.test(hook('# Report\nAll tests passed with no failures.'))
-  checks.hook_but_not_fires = /record shows no pass/.test(hook('# Report\nTests passed, but Windows was not tested.'))
-  checks.hook_once_a_turn = hook('# Report\nThe tests pass.', true) === ''
-  checks.hook_chat_quiet = hook('The tests pass.') === ''
-  log({ back: back.map((b) => b.text), said: said.length, checks })
-  sd.cli(['stop', 'rc-lead'])
-  sd.down()
-  server.close()
-  for (const q of ps()) if (q.cmd.includes(`${own}/`) && q.pid !== process.pid) kill(q)
-  verdict('replycheck', checks)
-}
-
 const [drill, arg] = process.argv.slice(2)
 if (!BIN) throw new Error('set BIN to a folder with the brigadier binaries')
 fs.mkdirSync(ROOT, { recursive: true })
@@ -4958,6 +4874,6 @@ if (['killloop', 'hang'].includes(drill)) {
   for (const f of fs.readdirSync(BIN)) if (/^brigadier[\w-]*(\.exe)?$/.test(f)) fs.copyFileSync(`${BIN}/${f}`, `${own}/${f}`)
   BIN = own
 }
-const run = { killloop: () => killloop(+(arg ?? 30)), hang, procs: procsDrill, detach, catalogue, scale, sleep: sleepDrill, sleepprep: sleepPrep, sleepcheck: sleepCheck, clock: clockDrill, rebirth: rebirthDrill, standing, handoff: handoffDrill, summary: summaryDrill, peers: peersDrill, rewindfiles: rewindDrill, speed, agentcheck: agentCheck, npmfind: npmFind, ghlogins: ghLogins, noidentity: noIdentity, consoles, gateway: gatewayDrill, inherit: inheritDrill, asks: asksDrill, askslead: asksLead, asksupgrade: asksUpgrade, continuity: () => continuity(...process.argv.slice(3)), device: deviceDrill, devicesgo: devicesGo, quitall: quitAll, l2: l2Drill, replycheck: replyCheck }[drill]
-if (!run) throw new Error('drills: killloop [minutes], hang, procs, detach, catalogue, scale, sleep, sleepprep, sleepcheck, clock, rebirth, standing, handoff, peers, rewindfiles, speed, agentcheck, npmfind, ghlogins, noidentity, consoles, gateway, inherit, asks, askslead, asksupgrade, continuity <arm> [seed] [backend], device, devicesgo, quitall, l2, replycheck')
+const run = { killloop: () => killloop(+(arg ?? 30)), hang, procs: procsDrill, detach, catalogue, scale, sleep: sleepDrill, sleepprep: sleepPrep, sleepcheck: sleepCheck, clock: clockDrill, rebirth: rebirthDrill, standing, handoff: handoffDrill, summary: summaryDrill, peers: peersDrill, rewindfiles: rewindDrill, speed, agentcheck: agentCheck, npmfind: npmFind, ghlogins: ghLogins, noidentity: noIdentity, consoles, gateway: gatewayDrill, inherit: inheritDrill, asks: asksDrill, askslead: asksLead, asksupgrade: asksUpgrade, continuity: () => continuity(...process.argv.slice(3)), device: deviceDrill, devicesgo: devicesGo, quitall: quitAll, l2: l2Drill }[drill]
+if (!run) throw new Error('drills: killloop [minutes], hang, procs, detach, catalogue, scale, sleep, sleepprep, sleepcheck, clock, rebirth, standing, handoff, peers, rewindfiles, speed, agentcheck, npmfind, ghlogins, noidentity, consoles, gateway, inherit, asks, askslead, asksupgrade, continuity <arm> [seed] [backend], device, devicesgo, quitall, l2')
 await run()

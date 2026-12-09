@@ -475,11 +475,6 @@ impl Adapter for OpenCode {
         cut.dropped.start.is_some()
     }
 
-    /// No `Stop` hook: its plugin hooks for a turn's end are experimental [D52].
-    fn stop_hook(&self) -> bool {
-        false
-    }
-
     fn rewind(&self, spec: &Spec, resume: &str, cut: &Cut) -> Result<Rewound, Failed> {
         rewind::cut(self.exe(), self.env(spec), spec, resume, cut)
     }

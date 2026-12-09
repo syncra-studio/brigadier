@@ -35,8 +35,8 @@ pub(super) fn add(spec: &Spec, open: &mut Value, me: &Path) {
         groups.push(json!({"matcher": "*", "hooks": hashed["hooks"]}));
     }
     open["config"]["hooks"] = json!({"PreToolUse": groups});
-    // The reply check at its turn's end, a lead's and a worker's (archived-bench D37, D72): a `Stop`
-    // group has no matcher.
+    // A worker's result check at its turn's end (archived-bench D72, D83); a lead's turn passes. A
+    // `Stop` group has no matcher.
     let handler = json!({"async": false, "command": format!("'{me}' hook stop"), "timeout": 3, "type": "command"});
     let hashed = json!({"event_name": "stop", "hooks": [handler]});
     let hash: String = (Sha256::digest(hashed.to_string()).iter())

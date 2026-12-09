@@ -140,7 +140,7 @@ fn main() {
         let input = serde_json::from_reader(std::io::stdin()).unwrap_or_default();
         let dir = env::var_os(brigadier_core::agent::SESSION).map(std::path::PathBuf::from);
         let out = match hook {
-            // A lead's turn end: the reply check (archived-bench D37).
+            // A worker's turn end: a worker's result check (archived-bench D72, D83).
             "stop" => dir.and_then(|d| brigadier_core::standing::reply::stop(&d, &input)),
             _ => dir.and_then(|d| brigadier_core::folder::edit_hook(&input, &d)),
         };
