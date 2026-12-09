@@ -108,10 +108,8 @@ pub(crate) fn resolve(
             if let Some(ran) =
                 flags("job-after").and_then(|x| serde_json::from_str::<Value>(&x).ok())
             {
-                let at = list
-                    .iter()
-                    .position(|e| e["agent"] == ran["agent"] && e["model"] == ran["model"]);
-                list.drain(..at.map_or(0, |i| i + 1));
+                let same = |e: &Value| e["agent"] == ran["agent"] && e["model"] == ran["model"];
+                list.drain(..list.iter().position(same).map_or(0, |i| i + 1));
             }
             if let Some(authors) = review {
                 // Never on its author's agent [D385] nor of its company, nor of one that can't be
@@ -237,8 +235,8 @@ pub(crate) fn resolve(
             continue;
         };
         // A connector's helper pinned to the account holding the sign-in [D27].
-        let pinned = flags("pinned").filter(|p| !p.is_empty());
-        let base = pinned.unwrap_or_else(|| account_for(data, parent, f, a));
+        let base = (flags("pinned").filter(|p| !p.is_empty()))
+            .unwrap_or_else(|| account_for(data, parent, f, a));
         let shown = m.get("name").unwrap_or(&m["id"]).clone();
         let mut pick = Pick {
             agent: a.into(),

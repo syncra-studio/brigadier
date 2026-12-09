@@ -8,7 +8,7 @@
 mod helper;
 
 pub(super) use helper::started;
-use helper::{again, helper, helper_lock, refresh};
+use helper::{again, helper, helper_lock, refresh, retire};
 pub(crate) use helper::{close_helpers, helper_of};
 
 use super::{Record, at_work, end, ended, link, record, records, refuse};
@@ -22,6 +22,10 @@ use std::sync::Mutex;
 
 /// A run's wait, and its longest: a review takes minutes.
 pub(super) const WAIT: u64 = 600;
+
+/// Proposed: the most a connector's helper turn runs. Past it the turn is stopped, so one whose
+/// connector never connected can't spend minutes writing calls it has no tool for.
+pub(super) const CALL: u64 = 90;
 
 /// The skill runs a caller's wait is on now: their results come to it, not into its turn.
 static WAITING: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
@@ -154,8 +158,15 @@ pub fn connector(
             // On the account that holds the sign-in, else the caller's own there [D27, D60].
             ("pinned", account.clone().unwrap_or_default()),
         ];
-        go(data, me, &flags, ask, WAIT, rows, here)
+        go(data, me, &flags, ask, CALL, rows, here)
     });
+    // Out of time with its caller still there: stopped and never reused. `stopped` lets the
+    // caller say where to fix it.
+    if let Some(w) = wid.as_ref().filter(|_| reply["done"] == false && here()) {
+        retire(data, me, w);
+        let _ = end(data, me, w, "user");
+        return json!({"ok": false, "stopped": CALL});
+    }
     let answer = (wid
         .as_ref()
         .filter(|_| reply["done"] == true && reply["state"] != "asking"))

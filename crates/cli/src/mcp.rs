@@ -185,17 +185,7 @@ pub fn run(data: &Path, me: &str, words: &[&str]) -> Value {
     let (mut all, cwd) = servers(data, me, None);
     let find = |name: &str| all.iter().find(|s| s["name"] == short(name));
     match words {
-        ["list"] => {
-            // Who holds each one's sign-in, all checked at once [D25].
-            let at = cwd.display().to_string();
-            thread::scope(|t| {
-                for s in all.iter_mut().filter(|s| s["through"] == true) {
-                    let at = &at;
-                    t.spawn(move || s["state"] = through::state(data, at, s).into());
-                }
-            });
-            list(&all)
-        }
+        ["list"] => list(data, &cwd, &mut all),
         ["tools", name, only @ ..] if only.len() <= 1 => match find(name) {
             Some(s) => tools(data, me, s, &cwd, only.first().copied()),
             None => refuse(&format!(

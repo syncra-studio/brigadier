@@ -3,8 +3,8 @@
 //! Accounts' order, checked at once under one deadline; a direct call before a helper turn, then
 //! that order [D37]. None: one line naming where to sign in, within the deadline [D25].
 
-use brigadier_core::adapters::{self, Adapter, reach::Hold};
 use brigadier_core::Spec;
+use brigadier_core::adapters::{self, Adapter, reach::Hold};
 use serde_json::Value;
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -50,7 +50,16 @@ pub(crate) fn pick(data: &Path, cwd: &str, server: &Value) -> Result<Way, String
         match hold {
             Hold::Signed(name) => {
                 let direct = agent.reach().is_some_and(|r| r.helper().is_none());
-                found.push((Way { agent, account, spec, name, shown }, direct));
+                found.push((
+                    Way {
+                        agent,
+                        account,
+                        spec,
+                        name,
+                        shown,
+                    },
+                    direct,
+                ));
             }
             Hold::Unknown(why) => unknown.push(why),
             Hold::Not => {}

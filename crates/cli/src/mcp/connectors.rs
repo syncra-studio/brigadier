@@ -132,7 +132,9 @@ pub fn run(
                 let until = Instant::now() + CALL;
                 return Some(match r.call(&way.spec, &way.name, tool, &args, until) {
                     Ok(t) => json!({"ok": true, "text": crate::agent::cap(&t)}),
-                    Err(e) => json!({"ok": false, "error": format!("{s} through {}: {e}", through::through(&way))}),
+                    Err(e) => {
+                        json!({"ok": false, "error": format!("{s} through {}: {e}", through::through(&way))})
+                    }
                 });
             }
             (way.agent.name(), Some(way.account), way.name)
@@ -150,7 +152,12 @@ pub fn run(
             "Call the {name} connector's tool {t} once, with exactly these arguments: {args}\nThen reply with what it returned, whole and unchanged, and nothing else; if it failed, with its error."
         ),
     };
-    Some(crate::workers::skill::connector(
-        data, me, agent, account, &name, &ask, rows, here,
-    ))
+    let v = crate::workers::skill::connector(data, me, agent, account, &name, &ask, rows, here);
+    if let Some(secs) = v["stopped"].as_u64() {
+        let label = crate::plugins::label(server);
+        return Some(json!({"ok": false, "error": format!(
+            "{label} didn't answer within {secs} s, so the call was stopped. Check its sign-in in Settings › Plugins › {label}, then try again."
+        )}));
+    }
+    Some(v)
 }

@@ -1,4 +1,4 @@
-//! A ChatGPT app the account holds, reached through a one-shot `codex app-server` with apps on for
+//! An app the account's Codex login holds, reached through a one-shot `codex app-server` with apps on for
 //! it alone (sessions keep them off) [D27]: its tools on the `codex_apps` server, named
 //! `<app>.<tool>`, are the apps connected, on and callable on that account; a call is
 //! `mcpServer/tool/call`, no model turn (developers.openai.com/codex/app-server). Every request
@@ -13,7 +13,7 @@ use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::mpsc::{Receiver, channel};
 use std::time::Instant;
 
-/// The server ChatGPT's apps come through.
+/// The server the login's apps come through.
 const APPS: &str = "codex_apps";
 
 struct Server {
@@ -52,7 +52,12 @@ impl Server {
             }
         });
         let stdin = stdin.ok_or("no stdin")?;
-        let mut server = Server { child, stdin, rx, next: 0 };
+        let mut server = Server {
+            child,
+            stdin,
+            rx,
+            next: 0,
+        };
         let client = json!({"name": "brigadier", "version": env!("CARGO_PKG_VERSION")});
         let init = json!({"clientInfo": client, "capabilities": {"experimentalApi": true}});
         server.ask("initialize", init, until)?;
@@ -70,11 +75,15 @@ impl Server {
         self.send(json!({"id": id, "method": method, "params": params}))?;
         loop {
             let left = until.saturating_duration_since(Instant::now());
-            let v = (self.rx.recv_timeout(left)).map_err(|_| format!("Codex didn't answer {method} in time"))?;
+            let v = (self.rx.recv_timeout(left))
+                .map_err(|_| format!("Codex didn't answer {method} in time"))?;
             if v["id"] == id {
                 return match v["error"].is_null() {
                     true => Ok(v["result"].clone()),
-                    false => Err(v["error"]["message"].as_str().unwrap_or("failed").to_string()),
+                    false => Err(v["error"]["message"]
+                        .as_str()
+                        .unwrap_or("failed")
+                        .to_string()),
                 };
             }
         }
@@ -85,12 +94,18 @@ impl Server {
         let all = self.ask("mcpServerStatus/list", json!({}), until)?;
         let apps = (all["data"].as_array().into_iter().flatten()).find(|s| s["name"] == APPS);
         let prefix = format!("{name}.");
-        Ok((apps.and_then(|s| s["tools"].as_object()).into_iter().flatten())
-            .filter_map(|(k, t)| {
-                let own = k.strip_prefix(&prefix)?;
-                Some((own.to_string(), t["description"].as_str().unwrap_or("").to_string()))
-            })
-            .collect())
+        Ok((apps
+            .and_then(|s| s["tools"].as_object())
+            .into_iter()
+            .flatten())
+        .filter_map(|(k, t)| {
+            let own = k.strip_prefix(&prefix)?;
+            Some((
+                own.to_string(),
+                t["description"].as_str().unwrap_or("").to_string(),
+            ))
+        })
+        .collect())
     }
 }
 
@@ -117,7 +132,7 @@ impl Reach for super::super::Codex {
     }
 
     fn step(&self, label: &str) -> Option<String> {
-        Some(format!("In Codex, signed in with ChatGPT: /plugins › {label} › Connect."))
+        Some(format!("In Codex: /plugins › {label} › Connect."))
     }
 
     fn call(

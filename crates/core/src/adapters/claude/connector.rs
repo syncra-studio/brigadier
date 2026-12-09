@@ -24,9 +24,23 @@ impl Reach for super::Claude {
         let (Some(name), Some(exe)) = (named.and_then(|s| s["name"].as_str()), self.exe()) else {
             return Hold::Not;
         };
-        let secs = until.saturating_duration_since(Instant::now()).as_secs_f64().ceil() as u64;
-        let at = if spec.cwd.is_empty() { home_path("") } else { cwd.into() };
-        match probe_as(spec, &exe, &at, &self.keys(), &["mcp", "get", name], secs.max(1)) {
+        let secs = until
+            .saturating_duration_since(Instant::now())
+            .as_secs_f64()
+            .ceil() as u64;
+        let at = if spec.cwd.is_empty() {
+            home_path("")
+        } else {
+            cwd.into()
+        };
+        match probe_as(
+            spec,
+            &exe,
+            &at,
+            &self.keys(),
+            &["mcp", "get", name],
+            secs.max(1),
+        ) {
             Ok(o) if String::from_utf8_lossy(&o.stdout).contains("✔ Connected") => {
                 Hold::Signed(name.into())
             }

@@ -2,7 +2,7 @@
 //! time, drawn as its caller's tool row, never a worker; closed as the chat's background work is.
 
 use super::super::{Record, at_work, end, link, record, records, refuse, save, write_json};
-use super::{Here, Rows, WAIT, after};
+use super::{CALL, Here, Rows, after};
 use brigadier_frames::procs;
 use serde_json::{Value, json};
 use std::path::Path;
@@ -135,7 +135,7 @@ pub(super) fn again(
         return None;
     }
     Some((
-        after(data, me, wid, server, WAIT, rows, here),
+        after(data, me, wid, server, CALL, rows, here),
         Some(wid.into()),
     ))
 }
@@ -151,7 +151,7 @@ pub(super) fn refresh(data: &Path, me: &str, wid: &str) {
 }
 
 /// Never reused again: the next call starts a fresh helper.
-fn retire(data: &Path, me: &str, wid: &str) {
+pub(super) fn retire(data: &Path, me: &str, wid: &str) {
     if let Some(mut r) = record(data, me, wid) {
         r.asked["skill"]["retired"] = true.into();
         let _ = save(data, me, &r);
