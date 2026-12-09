@@ -169,8 +169,21 @@ fn widen(data: &Path, l: &mut Link, wid: &str) {
     let _ = save(data, wid, l);
 }
 
+/// A late finished end of `turn` its review waits on: the turn's own end decided none, or the
+/// one this end started isn't over.
+pub(super) fn late(data: &Path, l: &Link, turn: &str) -> bool {
+    let r = &l.review;
+    (r.is_null() && routing::review_on(data))
+        || (r["turn"] == turn
+            && matches!(
+                r["state"].as_str(),
+                Some("running" | "glancing" | "sending")
+            ))
+}
+
 /// `write_ended`'s one call, for a reported turn of `wid` that ended `how` with no result yet: the
-/// end its result is written with, or none while a review holds it [D3026].
+/// end its result is written with, or none while a review holds it [D3026]. `key`: its result's
+/// own name, a late end's by when it ended.
 pub(super) fn holds(
     data: &Path,
     l: &mut Link,
@@ -178,6 +191,7 @@ pub(super) fn holds(
     turn: &str,
     how: &'static str,
     f: &Fold,
+    key: &str,
 ) -> Option<&'static str> {
     let on = how == "finished" && routing::review_on(data);
     if l.review.is_null() && !on {
@@ -187,7 +201,7 @@ pub(super) fn holds(
     let _one = lock(data).ok()?;
     *l = link(data, wid)?;
     // Moved on while this waited for the lock: its fix turn reports now, or it's written [D3006].
-    let path = result::path_of(data, &l.parent, wid, turn);
+    let path = result::path_of(data, &l.parent, wid, key);
     if !result::reported(l, f).iter().any(|t| t == turn) || path.exists() {
         return None;
     }
@@ -250,10 +264,13 @@ pub(super) fn holds(
             let _ = save(data, wid, l);
             None
         }
-        // Its fix turn ended: its answer to each finding is kept with the review, its rejected
-        // ones remembered for the next review, and its one status line goes.
+        // Its fix turn ended: its answer to each finding, from all it said since the findings, is
+        // kept with the review, its rejected ones remembered for the next review, and its one
+        // status line goes.
         Some("sent") => {
-            let said = last_of_turn(data, wid, turn).unwrap_or_default();
+            let fix = r["fix"].as_str().unwrap_or(turn);
+            let said = (line::said_since(data, wid, fix).or_else(|| last_of_turn(data, wid, turn)))
+                .unwrap_or_default();
             let mut job =
                 link(data, r["by"].as_str().unwrap_or("")).and_then(|f| job::of(data, &f));
             let list = (job.as_ref())

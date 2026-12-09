@@ -4526,6 +4526,24 @@ async function l2Drill() {
     stopDaemon()
     startDaemon()
     for (const t = now(); now() - t < 4000; await sleep(100)) if ((await daemonHello(1000))?.status === 'running') break
+    // D76: a turn that fails, then finishes in its own wake after its result went: that late finish is reviewed.
+    fs.writeFileSync(`${dir}/wake.sh`, `printf '{"name":"wake"}\\n' > package.json && git add . && git commit -qm wake\n`)
+    fs.writeFileSync(`${dir}/r8.md`, 'Checks: none\nFindings: 0')
+    asLead('q8', `brigadier:help>/dev/null;sh+${dir}/wake.sh reviewed:${dir}/r8.md bgagent:3 fail`)
+    await waitFor(() => workerOf('q8w') && ended(workerOf('q8w')).length && items('v1').some((i) => i.kind === 'input' && i.origin?.startsWith(`result:finished:${workerOf('q8w')}`)), 90000, 500)
+    await sleep(4000)
+    const w8 = workerOf('q8w'), all8 = items('v1').filter((i) => i.kind === 'input' && new RegExp(`^result:[a-z]+:${w8}`).test(i.origin ?? ''))
+    r.reviews.wake = { results: all8.map((i) => i.origin + ' | ' + (i.text ?? '').split('\n').filter((l) => /Worker|Review/.test(l)).join(' | ')), reviewers: reviewersOf(w8 ?? '').length }
+    checks.d76_late_finish_reviewed = r.reviews.wake.reviewers === 1 && all8.filter((i) => /Reviewed by/.test(i.text ?? '')).length === 1
+    // D76: the author answers in its fix turn, then says more in a wake of it: its answer still counts.
+    fs.writeFileSync(`${dir}/t9.md`, 'Fixed d.\nFixed: 1, rejected: 0, accepted: 0')
+    fs.writeFileSync(`${dir}/d9.sh`, `printf '{"name":"d9"}\\n' > package.json && printf 'const d = 9;\\n' > d.js && git add . && git commit -qm d\n`)
+    fs.writeFileSync(`${dir}/r9.md`, finding('d.js:1', 'd is nine', 'const d = 9;', `${dir}/t9.md`, 'bgagent:1 '))
+    asLead('q9', `brigadier:help>/dev/null;sh+${dir}/d9.sh reviewed:${dir}/r9.md`)
+    await waitFor(() => workerOf('q9w') && results(workerOf('q9w')).some((t) => /Reviewed by/.test(t)), 90000, 500)
+    const w9 = workerOf('q9w')
+    r.reviews.spread = { results: results(w9).map((t) => t.split('\n').filter((l) => /Review/.test(l)).join(' | ')), woke: /subagent found it/.test(JSON.stringify(items(w9))) }
+    checks.d76_answers_from_all_fix_messages = r.reviews.spread.woke && r.reviews.spread.results.length === 1 && /1 finding, 1 fixed/.test(r.reviews.spread.results[0])
     drop(other)
     drop(vrepo)
   })
