@@ -273,6 +273,7 @@ export function InstallDialog({
   projects,
   install,
   app,
+  own,
   signKey,
   actions,
   onClose,
@@ -284,13 +285,15 @@ export function InstallDialog({
   /** Installs it where picked, with `app`'s Client ID, or null for its agent's own plugin; answers the key to sign in to, or null when it needs none. */
   install: ((scope: Scope, clientId: string) => Promise<string | null>) | null;
   app?: App;
+  /** Opens on the user's own app, from a page's "Use my own ‹name› app" [D24]. */
+  own?: boolean;
   signKey?: string;
   actions: Pick<PluginActions, "signIn" | "cancel">;
   onClose: () => void;
 }) {
   const [step, setStep] = useState<"choose" | "installing" | "waiting" | "failed">(install ? "choose" : "waiting");
   const [some, setSome] = useState<string[] | null>(null);
-  const [pick, setPick] = useState<AppPick>({ agent: true, clientId: "" });
+  const [pick, setPick] = useState<AppPick>({ agent: !own, clientId: "" });
   const [device, setDevice] = useState<Device | null>(null);
   const [error, setError] = useState<string | null>(null);
   const key = useRef(signKey ?? null);

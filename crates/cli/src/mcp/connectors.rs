@@ -212,3 +212,9 @@ fn picked(data: &Path, me: &str, server: &Value) -> Option<(&'static str, Option
     crate::workers::skill::kept(data, me, agent, account, name)
         .then(|| (agent, Some(account.into()), name.into()))
 }
+
+/// The agent the chat's last check picked for `server`, while its helper lives: the / menu's
+/// "Through ‹agent›", never a check of its own [D58].
+pub(crate) fn picked_by(data: &Path, me: &str, server: &Value) -> Option<&'static str> {
+    picked(data, me, server).and_then(|(agent, ..)| Some(adapters::get(agent)?.label()))
+}

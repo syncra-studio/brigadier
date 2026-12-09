@@ -1,4 +1,4 @@
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 
 import { Badge } from "../components/badge";
 import { Button } from "../components/button";
@@ -50,6 +50,42 @@ export function WorksWith({ agents, marks }: { agents: string[]; marks: Record<s
   );
 }
 
+/** A server only the agents sign in to: the agent that reaches it, else each agent's own sign-in step and the user's
+ * own app [D24, D38, D58]. Checked as it opens; it takes a few seconds. */
+function Through({ item, name, actions, onOwnApp }: { item: Item; name: string; actions: PluginActions; onOwnApp?: () => void }) {
+  const [found, setFound] = useState<Awaited<ReturnType<PluginActions["through"]>> | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    let live = true;
+    actions.through(item.key).then(
+      (answer) => live && setFound(answer),
+      (cause: unknown) => live && setError(errorText(cause)),
+    );
+    return () => void (live = false);
+  }, [item.key]);
+  const line = found ? (found.through ? `Ready · through ${found.through}` : found.line) : error ? undefined : "Checking your agents…";
+  return (
+    <SettingsCard>
+      <div className="flex flex-col gap-2 px-4 py-3">
+        <RowText title={name} line={line} />
+        {found?.steps && found.steps.length > 0 && (
+          <ul className="flex list-disc flex-col gap-1 ps-5 text-label text-muted-foreground">
+            {found.steps.map((step) => (
+              <li key={step}>{step}</li>
+            ))}
+          </ul>
+        )}
+        {found && !found.through && onOwnApp && (
+          <button type="button" className="self-start text-label text-link" onClick={onOwnApp}>
+            Use my own {name} app
+          </button>
+        )}
+        <ErrorLine error={error} />
+      </div>
+    </SettingsCard>
+  );
+}
+
 /**
  * One item's page, the same for every state [D574, D579]: a catalog entry not yet installed has Install; an installed
  * one its … (copy, Remove), its switch, and Sign in (spinning while the browser's open) or Sign out for a server
@@ -73,7 +109,8 @@ export function DetailsPage({
   entry?: Entry;
   marks: Record<string, string | null>;
   actions: PluginActions;
-  onInstall: () => void;
+  /** `own`: on the user's own app's choice [D24]. */
+  onInstall: (own?: boolean) => void;
   onScope: (scope: Scope) => void;
   onSwitch: (on: boolean) => void;
   onRemove: () => void;
@@ -138,7 +175,7 @@ export function DetailsPage({
         mark={<PluginMark item={mark} large />}
         actions={
           !item ? (
-            <Button size="sm" onClick={onInstall}>
+            <Button size="sm" onClick={() => onInstall()}>
               Install
             </Button>
           ) : (
@@ -196,6 +233,7 @@ export function DetailsPage({
             <ErrorLine error={error} />
           </div>
         )}
+        {item?.sign_in === "cli" && <Through item={item} name={name} actions={actions} onOwnApp={entry?.app ? () => onInstall(true) : undefined} />}
         {item && (
         <SettingsSection title="Projects" description="Where it's on. New sessions pick up changes." setting="Projects">
           <RadioGroup

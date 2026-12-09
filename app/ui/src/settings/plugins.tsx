@@ -46,7 +46,7 @@ export type Plugins = { items: Item[]; projects: { id: string; name: string }[];
 export type PluginActions = {
   /** Adds one; with the user's pick, `on` and `scope`, it's on there at once [D571]. `added` is its key. */
   add: (draft: Draft & { on: true; scope: Scope }) => Promise<Plugins & { added?: string }>;
-  /** Installs a catalog entry, with its skills, on where picked [D571, D572], signing in with the user's own app's `clientId` where it needs one [D591]; null turns its agent's own plugin on there instead [D608]. `added` is its key. */
+  /** Installs a catalog entry, with its skills, on where picked [D571, D572], signing in with the user's own app's `clientId` where it needs one [D591]; none reaches it through whichever agent is signed in to it [D57]. `added` is its key. */
   install: (id: string, scope: Scope, clientId?: string) => Promise<Plugins & { added?: string }>;
   set: (key: string, change: { on?: boolean; scope?: Scope }) => Promise<Plugins>;
   remove: (key: string) => Promise<Plugins>;
@@ -60,6 +60,8 @@ export type PluginActions = {
   pickFolder: () => Promise<string | null>;
   /** What View draws of an item, or of `skillset:<id>` [D582]. */
   show: (key: string) => Promise<Shown[]>;
+  /** A server only the agents sign in to: the agent that reaches it, else the line and each agent's step [D38, D58]. Takes up to 10 s. */
+  through: (key: string) => Promise<{ through?: string; line?: string; steps?: string[] }>;
   /** A skill you added, in Finder [D600]. */
   reveal: (key: string) => Promise<unknown>;
   /** Searches the internet's servers or skills through Rust [D434]. */
@@ -76,7 +78,7 @@ export { PLUGINS_ROWS, STATUS, chipOf } from "../../../shared/plugins";
 export const matches = (query: string, ...texts: string[]) => texts.join(" ").toLowerCase().includes(query.trim().toLowerCase());
 
 /** A dialog open over the page. */
-type Open = { type: "add"; remote: boolean; first?: AddFirst; added?: () => void } | { type: "remove"; key: string } | { type: "start"; key: string } | { type: "catalog"; entry: Entry } | { type: "view"; key: string; title: string; kind: Kind; at?: string };
+type Open = { type: "add"; remote: boolean; first?: AddFirst; added?: () => void } | { type: "remove"; key: string } | { type: "start"; key: string } | { type: "catalog"; entry: Entry; own?: boolean } | { type: "view"; key: string; title: string; kind: Kind; at?: string };
 
 /** A catalog entry's mark: its logo. */
 export const markOf = (entry: Entry) => ({ kind: entry.kind, name: entry.name, detail: entry.url ?? "", logo: entry.id });
@@ -229,7 +231,7 @@ function PluginsPage({
         entry={entry}
         marks={marks}
         actions={actions}
-        onInstall={() => entry && onEntry.onInstall(entry)}
+        onInstall={(own) => entry && setOpen({ type: "catalog", entry, own })}
         onScope={(scope) => item && set(item.key, { scope })}
         onSwitch={(on) => item && onSwitch(item.key, on)}
         onRemove={() => item && setOpen({ type: "remove", key: item.key })}
@@ -335,6 +337,7 @@ function PluginsPage({
           line={open.entry.app ? `Choose how your agents reach ${open.entry.name}.` : open.entry.skills?.length ? `Comes with its server and ${open.entry.skills.length} skills, for every agent.` : "Every agent gets it, in the projects you pick."}
           projects={shown.projects}
           app={open.entry.app}
+          own={open.own}
           install={(scope, clientId) => actions.install(open.entry.id, scope, clientId).then(installed)}
           actions={actions}
           onClose={close}
@@ -403,6 +406,8 @@ export function PluginsSettings({ detail }: { detail?: string }) {
     cancel: (key) => send("cancel", key).then(setValue),
     signOut: (key) => send("signout", key).then(setValue),
     show: async (key) => (await run(["plugins", "show", key])).files as Shown[],
+    // Outside the chain, as `show`: it checks each agent and changes nothing.
+    through: (key) => run(["plugins", "through", key]),
     reveal: (key) => run(["plugins", "reveal", key]),
     pickFolder: async () => (await window.brigadier?.pickFolder()) ?? null,
     // Outside the chain: a search never waits behind a change, nor holds one up.

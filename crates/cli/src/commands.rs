@@ -104,14 +104,39 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
             !hidden.has(each) && !OWN.contains(&name) && each["kind"] != "mcp"
         });
     }
-    // The library's skills on for the project, at once, before any CLI ran [D409].
+    // The library's skills on for the project, at once, before any CLI ran, under their own
+    // heading [D409, D6]; then its servers, each with its sign-in as last known, never a slow
+    // check [D58].
+    let me = (owner != HOME_DRAFT).then_some(owner);
     for i in core::library::on_for(data, project.as_deref()) {
-        let path = Path::new(i["path"].as_str().unwrap_or("")).join("SKILL.md");
-        if let Some(l) = (commands.as_array_mut())
-            .filter(|l| i["kind"] == "skill" && !l.iter().any(|l| l["name"] == i["name"]))
-        {
+        let Some(l) = commands.as_array_mut() else {
+            break;
+        };
+        if i["kind"] == "server" {
+            let entry = crate::plugins::catalog::entry(&i);
+            let (state, through) = match i["sign_in"].as_str() {
+                Some("cli") => (
+                    "through",
+                    me.and_then(|me| crate::mcp::connectors::picked_by(data, me, &i)),
+                ),
+                Some(_) => (
+                    crate::signin::status(data, i["key"].as_str().unwrap_or("")),
+                    None,
+                ),
+                None => ("", None),
+            };
+            l.push(
+                json!({"name": i["name"], "kind": "mcp", "instant": false, "path": null,
+                "title": entry.map_or(&i["name"], |e| &e["name"]),
+                "description": entry.map_or(&i["description"], |e| &e["line"]),
+                "state": state, "through": through}),
+            );
+        } else if let Some(own) = l.iter_mut().find(|l| l["name"] == i["name"]) {
+            own["library"] = true.into();
+        } else if i["kind"] == "skill" {
+            let path = Path::new(i["path"].as_str().unwrap_or("")).join("SKILL.md");
             l.push(json!({"name": i["name"], "description": i["description"],
-                "kind": "skill", "path": path, "instant": false}));
+                "kind": "skill", "path": path, "instant": false, "library": true}));
         }
     }
     // Then the other agents' short list that runs there [D54, D60].

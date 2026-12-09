@@ -37,9 +37,13 @@ fn address(v: &Value) -> Option<String> {
 /// Whether a library item is this entry: a server at its address, a skill of its name.
 /// A library item's name as the catalog and Settings › Plugins show it: "Slack" for `slack`.
 pub(crate) fn label(item: &Value) -> String {
-    let e = entries().find(|e| is(item, e));
-    let name = e.map_or(&item["name"], |e| &e["name"]);
+    let name = entry(item).map_or(&item["name"], |e| &e["name"]);
     name.as_str().unwrap_or("").to_string()
+}
+
+/// The catalog's entry a library item is, if any.
+pub(crate) fn entry(item: &Value) -> Option<&'static Value> {
+    entries().find(|e| is(item, e))
 }
 
 fn is(item: &Value, e: &Value) -> bool {
@@ -116,9 +120,20 @@ pub(super) fn install(data: &Path, id: &str, scope: Value, client: &str) -> io::
     };
     // A server held without the user's app's id couldn't sign in: adding it says it's already there.
     let kept = |i: &&Value| is(i, e) && (client.is_empty() || i["client_id"] == client);
-    let key = match held.iter().find(kept) {
-        Some(server) => str(&server["key"]).to_string(),
-        None => add(
+    // One reached through the agents, given the user's own app's id: Brigadier signs in to it now [D24].
+    let through = |i: &&Value| is(i, e) && i["sign_in"] == "cli" && !client.is_empty();
+    let key = match (held.iter().find(kept), held.iter().find(through)) {
+        (Some(server), _) => str(&server["key"]).to_string(),
+        (None, Some(server)) => {
+            let key = str(&server["key"]).to_string();
+            let mut items = held.clone();
+            for i in items.iter_mut().filter(|i| i["key"] == key.as_str()) {
+                (i["client_id"], i["sign_in"]) = (client.trim().into(), "brigadier".into());
+            }
+            library::save(data, &items)?;
+            key
+        }
+        (None, None) => add(
             data,
             pick(json!({"kind": "server", "name": id, "url": e["url"], "client_id": client})),
         )?,

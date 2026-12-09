@@ -3,7 +3,7 @@
 //! items, what the agents have on this machine among them [D721], and the projects; `signin` its URL, `browse` what it found.
 
 mod browse;
-mod catalog;
+pub(crate) mod catalog;
 pub(crate) use catalog::label;
 mod found;
 mod profiles;
