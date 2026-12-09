@@ -7,6 +7,7 @@
 mod keep;
 pub(crate) mod new;
 pub(crate) mod read;
+mod sessions;
 pub(crate) mod wait;
 use crate::{models, peers, workers};
 use brigadier_core::{self as core, agent::COMMANDS};
@@ -29,7 +30,7 @@ use core::agent::HELP;
 fn spec(cmd: &str) -> Option<crate::relay::Spec> {
     Some(match cmd {
         "sessions" => (
-            "brigadier sessions [--limit N] [--json]\n\nThe sessions in Brigadier: yours first, marked (you), then each of your workers with where it stands (one in review is not delivered to you yet), then the rest, each newest first: id, title, agent and model, state, last change. 20 by default, at most 100.",
+            "brigadier sessions [--limit N] [--json]\n\nFirst your own state in one line: agent, model, effort, account, level, context used, compactions, cards waiting on the user, subagents running. Then how many workers you started and how many run, then the sessions: yours, marked (you), then each of your workers with where it stands (one in review is not delivered to you yet), its outcome (Failed, Merged into main, Finished · not merged…), the model it ran on and why, and its review, then the rest, each newest first: id, title, agent and model, state, last change. 20 by default, at most 100.",
             &["--limit"],
             &[],
         ),
@@ -286,7 +287,7 @@ pub fn run(
     let reply = match call.cmd {
         "sessions" => call
             .number("--limit", 20, LIMIT_MOST)
-            .map(|n| sessions(data, me, n, &rows())),
+            .map(|n| sessions::sessions(data, me, n, &rows())),
         "read" => {
             let row = rows().into_iter().find(|r| r["id"] == id);
             read::run(data, me, id, at, &call, &row.unwrap_or_default())
@@ -381,67 +382,6 @@ fn str_of<'a>(v: &'a Value, k: &str) -> &'a str {
     v[k].as_str().unwrap_or("")
 }
 
-fn sessions(data: &Path, me: &str, limit: u64, rows: &[Value]) -> Value {
-    let mut rows: Vec<Value> = (rows.iter())
-        .filter(|r| r["archived"].is_null() || r["archived"] == false)
-        .map(|r| {
-            let mut r = r.clone();
-            let dir = core::session_dir(data, str_of(&r, "id"));
-            r["updated"] = match crate::index::touched(&dir.join("log")) {
-                0 => Value::Null,
-                ms => ms.into(),
-            };
-            r
-        })
-        .collect();
-    let all = brigadier_frames::procs::all();
-    // The caller's own workers, each with where it stands [B-2]; yours, then theirs, come first.
-    let mine = crate::workers::standing::mine(data, me, &all);
-    let rank = |r: &Value| (r["id"] != me, !mine.contains_key(str_of(r, "id")));
-    let newest = |r: &Value| std::cmp::Reverse(r["updated"].as_u64().unwrap_or(0));
-    rows.sort_by_key(|r| (rank(r), newest(r)));
-    let more = rows.len().saturating_sub(limit as usize);
-    rows.truncate(limit as usize);
-    let list: Vec<Value> = (rows.iter())
-        .map(|r| {
-            // A first turn can call us before the daemon's next index pass.
-            let status = crate::status_of(data, str_of(r, "id"), &all).ok();
-            let state = status.as_ref().map_or(&r["state"], |s| &s["state"]);
-            json!({"id": r["id"], "title": r["title"], "agent": r["backend"], "model": r["model"],
-            "state": state, "updated": r["updated"], "you": r["id"] == me, "worker": mine.get(str_of(r, "id"))})
-        })
-        .collect();
-    let mut text: String = (list.iter())
-        .map(|s| {
-            let you = if s["you"] == true { " (you)" } else { "" };
-            let worker =
-                (s["worker"].as_str()).map_or(String::new(), |w| format!(" · your worker: {w}"));
-            let age = s["updated"]
-                .as_u64()
-                .map(|ms| format!(" · {}", ago(ms)))
-                .unwrap_or_default();
-            format!(
-                "{}{you}  {}  · {} · {}{age}{worker}\n",
-                str_of(s, "id"),
-                s["title"]
-                    .as_str()
-                    .filter(|t| !t.is_empty())
-                    .unwrap_or("Untitled"),
-                [str_of(s, "agent"), str_of(s, "model")].join(" ").trim(),
-                str_of(s, "state"),
-            )
-        })
-        .collect();
-    if more > 0 {
-        let n = (limit + more as u64).min(LIMIT_MOST);
-        text += &match n > limit {
-            true => format!("… {more} more; brigadier sessions --limit {n}\n"),
-            false => format!("… {more} more, past the most it lists\n"),
-        };
-    }
-    json!({"ok": true, "sessions": list, "more": more, "text": text})
-}
-
 fn models(data: &Path, me: &str) -> Value {
     let args = ["models", "--session", me].map(String::from);
     let groups = match models::run(data, &args) {
@@ -494,7 +434,7 @@ fn models(data: &Path, me: &str) -> Value {
     if agents.is_empty() {
         text += "No agents are available.\n";
     }
-    let routing = crate::routing::current(data);
+    let routing = crate::routing::current_now(data);
     text += &crate::routing::said(&routing);
     json!({"ok": true, "agents": agents, "routing": routing, "text": text})
 }
