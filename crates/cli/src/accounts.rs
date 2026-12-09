@@ -35,7 +35,9 @@ pub(crate) fn load(data: &Path) -> Value {
         .unwrap_or_default();
     let list = |k: &str| v[k].as_array().cloned().unwrap_or_default();
     let map = |k: &str| v[k].as_object().cloned().unwrap_or_default();
-    json!({"accounts": list("accounts"), "agents": v["agents"] == true, "move_accounts": v["move_accounts"] == true,
+    json!({"accounts": list("accounts"), "agents": v["agents"] == true,
+        // Moving on to another agent took the other accounts first, as it still does [session-design-research D100].
+        "move_accounts": v["move_accounts"] == true || v["agents"] == true,
         "limited": map("limited"), "limited_at": map("limited_at"), "use": map("use"), "names": map("names"), "removed": map("removed"), "notes": map("notes")})
 }
 

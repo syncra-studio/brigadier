@@ -232,6 +232,12 @@ pub(super) fn row(cx: &Ctx, args: &[String]) -> Result<Option<Need>, Fail> {
             on_off(a(2)?)?;
             write()
         }
+        // The fallback's three choices [session-design-research D100].
+        ("switching", 5) if a(1)? == "--agents" && a(3)? == "--accounts" => {
+            on_off(a(2)?)?;
+            on_off(a(4)?)?;
+            write()
+        }
         ("switching", 5) if a(1)? == "--agent" && a(3)? == "--auto" => {
             agent(a(2)?)?;
             on_off(a(4)?)?;

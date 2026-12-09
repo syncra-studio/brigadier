@@ -5102,6 +5102,7 @@ async function switchPick() {
   await sleep(2000)
   r.after = { result: result && { origin: result.origin, fresh: result.switch?.fresh ?? null }, rows: sw().map((i) => ({ state: i.state, agent: i.agent, login: i.login })),
     summaries: read('k1').filter((i) => i.kind === 'input' && i.origin === 'summary').length, setups: setups().slice(-3),
+    finished: rows('k1').some((i) => i.kind === 'team' && i.word === 'finished'),
     live: (cli(['thread', 'k1']).out.turns ?? []).filter((t) => t.status === 'running' || t.held).length }
   // "setup <sid> <model> <effort> <account> <ts>": a fresh conversation is a sid never seen before.
   const [sid, on] = [(l) => l?.split(' ')[1], (l) => l?.split(' ')[4]], all = setups(), last = all.at(-1)
@@ -5114,6 +5115,7 @@ async function switchPick() {
     row_names_agent_and_account: r.waiting.rows.length === 1 && r.waiting.rows[0].login === 'Personal' && r.waiting.rows[0].state === 'switching',
     nothing_starts_by_itself: r.waiting.summaries === 0 && r.waiting.spawns === 0 && r.after.summaries === 0,
     result_goes_to_the_new_account: r.after.result?.fresh === true && on(last) === acct.account && all.filter((l) => sid(l) === sid(last)).length === 1,
+    result_row_shown: r.after.finished,
     one_row_switched: r.after.rows.length === 1 && r.after.rows[0].state === 'switched',
     no_leftovers: r.leftovers.length === 0,
   })
