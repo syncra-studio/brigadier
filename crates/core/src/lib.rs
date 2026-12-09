@@ -28,6 +28,7 @@ pub mod lid;
 pub mod lid;
 pub mod message;
 pub mod mockup;
+pub mod mods;
 pub mod norm;
 pub mod offer;
 pub mod os;
@@ -487,9 +488,7 @@ pub fn tail(dir: &Path, spec: &Spec, n: usize) -> io::Result<Vec<Value>> {
     }
 }
 
-/// Kills what is left of process groups this session recorded, checked by start time; what runs
-/// outside them goes on. Only for when no owner holds them any more. Only groups recorded under
-/// `dir` itself: a copied log names another folder's, maybe live, and an old record names none [D220].
+/// Kills remaining process groups this session recorded under `dir` (checked by start time) [D220].
 pub fn sweep(f: &Fold, dir: &Path) -> usize {
     let here = brigadier_frames::canonical(dir).unwrap_or_else(|_| dir.into());
     fold::live_groups(f, &procs::all())

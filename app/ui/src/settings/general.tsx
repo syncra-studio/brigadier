@@ -8,40 +8,26 @@ import { SettingsCard } from "../components/settings-card";
 import { SettingsRow } from "../components/settings-row";
 import { Switch } from "../components/switch";
 import { useDaemon } from "../daemon";
+import { setDiscoverPref, useDiscoverPref } from "../home/discover";
 import { type UpdateStatus, errorText, setProfile, useProfile } from "../onboarding/api";
 import { startTour } from "../onboarding/tour";
-import { GENERAL_WORDS, KEEP_AWAKE, NOTICE_SOUNDS, NOTIFY_FINISHED } from "../../../shared/settings";
+import { GENERAL_WORDS, KEEP_AWAKE } from "../../../shared/settings";
 import { type Settings, lidHint, lidShown, loadSettings, setChatLayout, setLid, setSetting, useLid, useSettings } from "./api";
 import { ChatLayoutChoice } from "./chat-layout";
-import { sendNotice } from "./notices";
 import { SettingsPage, SettingsSection } from "./parts";
 import { closeSettings } from "./shell";
-import { VoiceModelRow } from "./voice";
 
-// The system's own settings app, which opens at its notifications page; Linux's desktops differ, so there the rows only say so.
-const PLATFORM = window.brigadier?.platform;
 const RECHECK_MS = 2000;
-const SETTINGS_APP = PLATFORM === "darwin" ? "System Settings" : PLATFORM === "win32" ? "Settings" : null;
-const SYSTEM_NOTICES =
-  PLATFORM === "darwin"
-    ? { label: "macOS notifications", description: "Allow, banners and Focus are set in System Settings" }
-    : PLATFORM === "win32"
-      ? { label: "Windows notifications", description: "Allow, banners and Do not disturb are set in Settings" }
-      : { label: "Desktop notifications", description: "Allow and Do Not Disturb are set in your desktop's settings" };
 
 /** The General page's rows, for the page and for Settings search (the old app's words). */
 export const GENERAL_ROWS = {
   name: { label: "Your name", description: "What Brigadier calls you", section: "Thread" },
   chatLayout: GENERAL_WORDS.chatLayout,
   a2ui: GENERAL_WORDS.a2ui,
-  notifyFinished: GENERAL_WORDS.notifyFinished,
-  needsYou: GENERAL_WORDS.needsYou,
-  sound: { label: "Play a sound", description: `${PLATFORM === "darwin" ? "The sound below" : "The system's notification sound"} with each notification`, section: "Notifications" },
-  noticeSound: { label: "Sound", description: "One of macOS's own, or a sound file of yours", section: "Notifications" },
-  systemSettings: { ...SYSTEM_NOTICES, section: "Notifications" },
   keepAwake: GENERAL_WORDS.keepAwake,
   lidClosed: GENERAL_WORDS.lidClosed,
   tour: { label: "Take the tour", description: "A short walk through the sidebar, tabs and the rest of the app", section: "Help" },
+  discover: { label: "Show starter tiles on Home", description: "Interactive shortcuts for mockups, parallel workers and capabilities above the Home composer", section: "Help" },
   version: { label: "Version", description: "The Brigadier you're running", section: "About" },
   build: { label: "Build", description: "The build this Brigadier was made as", section: "About" },
   updates: { label: "Updates", description: "The feed this build checks, and a check for updates right now", section: "About" },
@@ -61,22 +47,12 @@ export function useSave() {
   return { error, run };
 }
 
-/** What macOS lets notices do, asked again each time the window comes back, as from System Settings [D611]; null where it can't be asked. */
-function useNoticeState() {
-  const [state, setState] = useState<Notices | null>(null);
-  const load = () => window.brigadier?.notificationState().then(setState, (cause: unknown) => console.error(cause));
-  useEffect(() => {
-    void load();
-    window.addEventListener("focus", load);
-    return () => window.removeEventListener("focus", load);
-  }, []);
-  return { state, load };
-}
-
 export function GeneralPage() {
   const { value: settings, error } = useSettings();
-  const { daemon } = useDaemon();
-  const live = useNoticeState();
+  const { daemon, rows } = useDaemon();
+  const discover = useDiscoverPref();
+  const freshHome = (rows?.filter((row) => !row.archived).length ?? 0) < 3;
+  const discoverShown = discover === "on" || (discover === "auto" && freshHome);
   // A paired phone can change the same settings while this page is open.
   useEffect(() => {
     if (!daemon) return;
@@ -101,8 +77,6 @@ export function GeneralPage() {
       ) : (
         <div className={cx("flex flex-col gap-10", !daemon && "pointer-events-none opacity-disabled")}>
           <ThreadSection settings={settings} />
-          <ComposerSection />
-          <NotificationsSection settings={settings} notices={live.state ?? settings.notices} reload={live.load} />
           <PowerSection settings={settings} />
         </div>
       )}
@@ -121,6 +95,9 @@ export function GeneralPage() {
             >
               Start
             </Button>
+          </SettingsRow>
+          <SettingsRow label={GENERAL_ROWS.discover.label} description={GENERAL_ROWS.discover.description}>
+            <Switch aria-label={GENERAL_ROWS.discover.label} checked={discoverShown} onCheckedChange={setDiscoverPref} />
           </SettingsRow>
         </SettingsCard>
       </SettingsSection>
@@ -256,100 +233,6 @@ function UpdatesRow() {
         </Button>
       )}
     </SettingsRow>
-  );
-}
-
-function ComposerSection() {
-  return (
-    <SettingsSection title="Composer">
-      <SettingsCard>
-        <VoiceModelRow />
-      </SettingsCard>
-    </SettingsSection>
-  );
-}
-
-/** macOS's word on notices, or, where it can't be asked, what it did with the last one [D2024]. */
-type Notices = Settings["notices"] | "hidden";
-
-/**
- * Notifications, the old app's rows [D2022], plus the sound [D2012]. The status line says what macOS allows [D611].
- * The rows stay usable, and look it, whatever it allows: they apply once notices show.
- */
-function NotificationsSection({ settings, notices, reload }: { settings: Settings; notices: Notices; reload: () => unknown }) {
-  const status = useSave();
-  const finished = useSave();
-  const needs = useSave();
-  const sound = useSave();
-  const which = useSave();
-  // A pick plays once; Choose a file… makes a file of the user's the notices' own (main's notices.ts).
-  const pick = (value: Settings["notice_sound"] | "choose") =>
-    which.run(async () => {
-      const chosen = value === "choose" && (await window.brigadier?.chooseNoticeSound());
-      if (chosen === "long") throw new Error("Pick a sound under 30 seconds: macOS plays its default sound for longer ones");
-      if (value === "choose" && !chosen) return;
-      const name = value === "choose" ? "file" : value;
-      window.brigadier?.playNoticeSound(name);
-      await setSetting("notice_sound", name);
-    });
-  return (
-    <SettingsSection title="Notifications">
-      <SettingsCard>
-        {notices === "blocked" && (
-          <SettingsRow label="Notifications are off" description={`Turn them on in ${SETTINGS_APP ?? "your desktop's settings"} to use the options below`} error={status.error}>
-            {SETTINGS_APP && (
-              <Button variant="soft" size="sm" onClick={() => status.run(() => window.brigadier?.openNotificationSettings())}>
-                Open {SETTINGS_APP}
-              </Button>
-            )}
-          </SettingsRow>
-        )}
-        {notices === "hidden" && (
-          <SettingsRow label="Notifications are allowed but don't show" description="Turn on Desktop or Notification Center for Brigadier in System Settings" error={status.error}>
-            <Button variant="soft" size="sm" onClick={() => status.run(() => window.brigadier?.openNotificationSettings())}>
-              Open System Settings
-            </Button>
-          </SettingsRow>
-        )}
-        {notices === "unasked" && (
-          <SettingsRow label="Notifications aren't on yet" description="Allow them to hear when work is done or needs you" error={status.error}>
-            <Button variant="soft" size="sm" onClick={() => status.run(() => sendNotice({ title: "Notifications are on", body: "Brigadier will tell you when work is done or needs you." }).then(reload))}>
-              Allow
-            </Button>
-          </SettingsRow>
-        )}
-        <SettingsRow label={GENERAL_ROWS.notifyFinished.label} description={GENERAL_ROWS.notifyFinished.description} error={finished.error}>
-          <Select label={GENERAL_ROWS.notifyFinished.label} value={settings.notify_finished} options={NOTIFY_FINISHED} onChange={(value) => finished.run(() => setSetting("notify_finished", value))} />
-        </SettingsRow>
-        <SwitchRow row={GENERAL_ROWS.needsYou} checked={settings.notify_needs_you} save={needs} onChange={(on) => setSetting("notify_needs_you", on)} />
-        <SwitchRow row={GENERAL_ROWS.sound} checked={settings.sound} save={sound} onChange={(on) => setSetting("sound", on)} />
-        {PLATFORM === "darwin" && (
-          <SettingsRow label={GENERAL_ROWS.noticeSound.label} description={GENERAL_ROWS.noticeSound.description} error={which.error}>
-            <Select
-              label={GENERAL_ROWS.noticeSound.label}
-              value={settings.notice_sound as Settings["notice_sound"] | "choose"}
-              options={[
-                ...NOTICE_SOUNDS.map((name) => ({ value: name, label: name })),
-                ...(settings.notice_sound === "file" ? [{ value: "file" as const, label: "Your file" }] : []),
-                { value: "choose" as const, label: "Choose a file…" },
-              ]}
-              disabled={!settings.sound}
-              onChange={pick}
-            />
-          </SettingsRow>
-        )}
-        {/* Always there but when the status line already holds the button [D2086]. */}
-        {notices !== "blocked" && notices !== "hidden" && (
-          <SettingsRow label={GENERAL_ROWS.systemSettings.label} description={GENERAL_ROWS.systemSettings.description} error={status.error}>
-            {SETTINGS_APP && (
-              <Button variant="soft" size="sm" onClick={() => status.run(() => window.brigadier?.openNotificationSettings())}>
-                Notification settings…
-              </Button>
-            )}
-          </SettingsRow>
-        )}
-      </SettingsCard>
-    </SettingsSection>
   );
 }
 

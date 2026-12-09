@@ -88,21 +88,27 @@ pub(super) fn run(data: &Path, kind: &str, query: &str) -> io::Result<Value> {
                     .into_iter()
                     .flatten()
                     .filter_map(Value::as_str);
-                row["icon"] = urls.into_iter().find_map(|url| icon(data, url)).into();
+                let resolved = urls.into_iter().find_map(|url| icon(data, url));
+                if let Some((key, data_url)) = resolved {
+                    row["icon_key"] = key.into();
+                    row["icon"] = data_url.into();
+                } else {
+                    row["icon"] = Value::Null;
+                }
             });
         }
     });
     Ok(json!({"ok": true, "found": found}))
 }
 
-/// An image at `url` as a data URL, the page's only way to show one (its CSP); each kept in the
-/// data folder, a miss too, so it's asked for once.
+/// An image at `url` as `(cache_key, data_url)`, the page's only way to show one (its CSP); each
+/// kept in the data folder, a miss too, so it's asked for once.
 // shortcut: the cache never expires; upgrade to a dated one if makers change their icons often.
-fn icon(data: &Path, url: &str) -> Option<String> {
+fn icon(data: &Path, url: &str) -> Option<(String, String)> {
     let key: String = (Sha256::digest(url.as_bytes()).iter())
         .map(|b| format!("{b:02x}"))
         .collect();
-    let file = data.join("plugins").join("icons").join(key);
+    let file = data.join("plugins").join("icons").join(&key);
     let bytes = fs::read(&file).unwrap_or_else(|_| {
         let got = get(url, ICON_BYTES, ICON_SECS).unwrap_or_default();
         let got = if image(&got).is_some() { got } else { vec![] };
@@ -110,6 +116,17 @@ fn icon(data: &Path, url: &str) -> Option<String> {
         let _ = fs::write(&file, &got);
         got
     });
+    let kind = image(&bytes)?;
+    let url = format!("data:{kind};base64,{}", brigadier_frames::base64(&bytes));
+    Some((key, url))
+}
+
+/// Reads a previously cached icon by its 64-hex key as a `data:` URL; None if invalid or missing.
+pub(super) fn icon_data(data: &Path, key: &str) -> Option<String> {
+    if key.len() != 64 || !key.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    let bytes = fs::read(data.join("plugins").join("icons").join(key)).ok()?;
     let kind = image(&bytes)?;
     Some(format!(
         "data:{kind};base64,{}",

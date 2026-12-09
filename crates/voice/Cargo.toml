@@ -1,0 +1,25 @@
+[package]
+name = "brigadier-voice"
+version = "0.1.7"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[dependencies]
+base64 = "=0.23.1"
+serde_json.workspace = true
+# Reads the phone's m4a and the desktop's wav [D151].
+symphonia = { version = "=0.6.1", optional = true, default-features = false, features = ["aac", "isomp4", "wav", "pcm"] }
+
+# Metal on macOS; the CPU elsewhere.
+[target.'cfg(target_os = "macos")'.dependencies]
+transcribe-cpp = { version = "=0.5.2", optional = true }
+
+[target.'cfg(not(target_os = "macos"))'.dependencies]
+transcribe-cpp = { version = "=0.5.2", optional = true, default-features = false }
+
+[features]
+default = ["voice"]
+# transcribe-cpp's native build can't cross-compile on Linux for the Mac target [D193]: off lets
+# the cross-target clippy check the rest of the workspace without it.
+voice = ["dep:transcribe-cpp", "dep:symphonia"]

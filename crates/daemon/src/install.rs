@@ -71,7 +71,7 @@ pub fn install_and_exec(data: &Path) -> io::Result<()> {
         // The same build from another package (a local test, a re-run release) pins other helper
         // zips: its computer-use.json and simulator.json replace the ones in place, each by one
         // rename (computer/fetch.rs, sim/fetch.rs).
-        for name in ["computer-use.json", "simulator.json"] {
+        for name in ["computer-use.json", "simulator.json", "voice.json"] {
             let pin = here.join(name);
             #[cfg(not(windows))]
             let installed = bin.join("current").join(name);

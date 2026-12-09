@@ -29,6 +29,7 @@ const call = <T,>(args: readonly string[]) => new Promise<T & { ok: boolean; err
  * failed clip stays for Retry. `onSend` is the composer's own send, absent while it can't send.
  */
 export function VoiceInput({ onText, onSend, empty }: { onText: (text: string) => void; onSend?: () => void; empty: boolean }) {
+  const [enabled, setEnabled] = useState(false);
   const [mode, setMode] = useState<Recording>("idle");
   const [pct, setPct] = useState(0);
   const [levels, setLevels] = useState<number[]>(() => Array(BARS).fill(0));
@@ -42,7 +43,21 @@ export function VoiceInput({ onText, onSend, empty }: { onText: (text: string) =
   const live = useRef(true);
   // Set while the mic opens, so an Esc pressed meanwhile still cancels.
   const opening = useRef(false);
-  useEffect(() => () => void ((live.current = false), rec.current?.end()), []);
+  useEffect(() => {
+    const check = () =>
+      void call<VoiceModel>(VOICE.status).then((model) => {
+        if (live.current && model.ok) setEnabled(Boolean(model.installed && model.on));
+      });
+    check();
+    window.addEventListener("brigadier:voice-changed", check);
+    window.addEventListener("focus", check);
+    return () => {
+      live.current = false;
+      rec.current?.end();
+      window.removeEventListener("brigadier:voice-changed", check);
+      window.removeEventListener("focus", check);
+    };
+  }, []);
 
   const cancel = () => {
     opening.current = false;
@@ -148,20 +163,26 @@ export function VoiceInput({ onText, onSend, empty }: { onText: (text: string) =
         event.stopPropagation();
         return mode === "recording" ? void finish() : cancel();
       }
-      // The button, as the span around it has no box of its own to be seen.
-      const own = box.current?.querySelector("button");
-      if (!matches(event, "dictate") || !own?.checkVisibility() || own.closest("[inert]")) return;
-      // The composer being typed in; else the first on screen.
+      // When Voice isn't enabled yet, the dictate shortcut offers 1-click install on the active/first composer.
+      if (!matches(event, "dictate")) return;
+      const composer = box.current?.closest("[data-slot=composer]");
+      if (!composer?.checkVisibility() || composer.closest("[inert]")) return;
       const focused = document.activeElement?.closest("[data-slot=composer]");
-      const first = [...document.querySelectorAll("[data-slot=voice]")].map((el) => el.querySelector("button")).find((el) => el?.checkVisibility() && !el.closest("[inert]"));
-      if (focused ? focused !== own.closest("[data-slot=composer]") : first !== own) return;
+      const first = [...document.querySelectorAll("[data-slot=voice]")].map((el) => el.closest("[data-slot=composer]")).find((el) => el?.checkVisibility() && !el.closest("[inert]"));
+      if (focused ? focused !== composer : first !== composer) return;
       event.preventDefault();
+      if (!enabled) {
+        setMode("asking");
+        return;
+      }
       if (mode === "recording") void finish();
       else if (mode === "idle") void tap();
     };
     window.addEventListener("keydown", press, true);
     return () => window.removeEventListener("keydown", press, true);
   });
+
+  if (!enabled && mode === "idle") return <span ref={box} data-slot="voice" className="hidden" />;
 
   const shortcut = keysOf("dictate")[0];
   return (
@@ -211,7 +232,13 @@ export function VoiceInput({ onText, onSend, empty }: { onText: (text: string) =
         description={W.ask}
         cancel={W.notNow}
         confirm={W.download}
-        onConfirm={() => void call<VoiceModel>(VOICE.get).then(getting)}
+        onConfirm={() =>
+          void call<VoiceModel>(["mods", "install", "voice"]).then(() => {
+            setEnabled(true);
+            window.dispatchEvent(new Event("brigadier:voice-changed"));
+            getting();
+          })
+        }
       />
     </span>
   );

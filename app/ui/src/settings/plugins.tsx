@@ -1,25 +1,24 @@
 import { useEffect, useRef, useState } from "react";
 
-import { Badge } from "../components/badge";
 import { Button } from "../components/button";
 import { cx } from "../components/cx";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "../components/menu";
 import { ErrorLine } from "../components/error-line";
 import { Segmented } from "../components/segmented";
-import { SettingsCard } from "../components/settings-card";
-import { Switch } from "../components/switch";
 import { useDaemon } from "../daemon";
 import { errorText, run, useAgents } from "../onboarding/api";
-import { ChevronDown, Folder, Folders, Mcp, Reload, ToolsSkills } from "../icons";
+import { ChevronDown, Mcp, Plugin, Reload, ToolsSkills } from "../icons";
 import { SearchField } from "./archived-toolbar";
-import { SettingsPage, SettingsSection } from "./parts";
+import { SettingsPage } from "./parts";
 import { type AddFirst, AddDialog, type Draft, InstallDialog, RemoveDialog, StartDialog } from "./plugins-dialogs";
 import { BrowseTab, entryRow, type Found, PickGrid, SearchResults } from "./plugins-browse";
 import { MyTab } from "./plugins-mine";
 import { DetailsPage, type Device } from "./plugins-details";
-import { AgentTile, PluginMark } from "./plugins-marks";
+import { AddIntegrationDialog, IntegrationDetailsPage, IntegrationsTab, type ModActions } from "./plugins-integrations";
+import { PluginMark } from "./plugins-marks";
 import { type Shown, ViewDialog } from "./plugins-view";
 import type { App } from "./plugins-app";
+import type { ModItem, ModsPageData } from "../../../shared/mods";
 import { type Item, type Kind, PLUGINS_LINE, type Scope } from "../../../shared/plugins";
 
 export type { Item, Kind, Scope, Status } from "../../../shared/plugins";
@@ -37,102 +36,88 @@ export type Entry = {
   website?: string;
   privacy?: string;
   skills?: { skill: string; name: string; line: string }[];
-  app?: App; // One that signs in only through the user's own app [D591, D608].
+  app?: App;
   installed: string | null;
 };
 export type Plugins = { items: Item[]; projects: { id: string; name: string }[]; catalog?: { categories: string[]; entries: Entry[] } };
 
-/** What the page asks of Rust; each answers with the whole page as it is after. */
 /** An agent's own sign-in step for a server; `here`: its CLI is installed, so the page can run it [D72]. */
 export type Step = { agent: string; label: string; step: string; here: boolean };
 
 export type PluginActions = {
-  /** Adds one; with the user's pick, `on` and `scope`, it's on there at once [D571]. `added` is its key. */
   add: (draft: Draft & { on: true; scope: Scope }) => Promise<Plugins & { added?: string }>;
-  /** Installs a catalog entry, with its skills, on where picked [D571, D572], signing in with the user's own app's `clientId` where it needs one [D591]; none reaches it through whichever agent is signed in to it [D57]. `added` is its key. */
   install: (id: string, scope: Scope, clientId?: string) => Promise<Plugins & { added?: string }>;
   set: (key: string, change: { on?: boolean; scope?: Scope }) => Promise<Plugins>;
   remove: (key: string) => Promise<Plugins>;
-  /** Reads the page again, what the agents have on this machine brought in first [D721]. */
   refresh: () => Promise<Plugins>;
-  /** Signs in through the browser: settles once it's done, or with its error. */
   signIn: (key: string, onDevice: (device: Device) => void) => Promise<unknown>;
   cancel: (key: string) => Promise<unknown>;
   signOut: (key: string) => Promise<unknown>;
-  /** A skill's folder, from the system's picker; null when none was chosen. */
   pickFolder: () => Promise<string | null>;
-  /** What View draws of an item, or of `skillset:<id>` [D582]. */
   show: (key: string) => Promise<Shown[]>;
-  /** A server only the agents sign in to: the agent that reaches it, else the line and each agent's step [D38, D58]. Takes up to 10 s. */
   through: (key: string) => Promise<{ through?: string; line?: string; steps?: Step[]; failed?: string | null }>;
-  /** Starts `agent`'s own sign-in to it, its plugin installed there first; `open` a page to open [D72]. */
   signInThrough: (key: string, agent: string) => Promise<{ open?: string }>;
-  /** A skill you added, in Finder [D600]. */
   reveal: (key: string) => Promise<unknown>;
-  /** Searches the internet's servers or skills through Rust [D434]. */
   browse: (kind: Kind, query: string) => Promise<Found[]>;
 };
 
-/** The page's tabs: Browse · MCP servers · Skills [D718, D724]. */
-export type Tab = "browse" | Kind;
-export const TAB_LABEL: Record<Tab, string> = { browse: "Browse", server: "MCP servers", skill: "Skills" };
-const TABS: Tab[] = ["browse", "server", "skill"];
-// How library items reach sessions [D429, D432]: only where on; each agent loads skills and MCP tools by name first.
+/** Capabilities tabs: Browse · Integrations · Skills · MCPs. */
+export type Tab = "browse" | "integration" | "skill" | "server";
+export const TAB_LABEL: Record<Tab, string> = { browse: "Browse", integration: "Integrations", skill: "Skills", server: "MCPs" };
+const TABS: Tab[] = ["browse", "integration", "skill", "server"];
 export { PLUGINS_ROWS, STATUS, chipOf } from "../../../shared/plugins";
 
 export const matches = (query: string, ...texts: string[]) => texts.join(" ").toLowerCase().includes(query.trim().toLowerCase());
 
-/** A dialog open over the page. */
-type Open = { type: "add"; remote: boolean; first?: AddFirst; added?: () => void } | { type: "remove"; key: string } | { type: "start"; key: string } | { type: "catalog"; entry: Entry; own?: boolean } | { type: "view"; key: string; title: string; kind: Kind; at?: string };
+type Open =
+  | { type: "add"; remote: boolean; first?: AddFirst; added?: () => void }
+  | { type: "add-mod" }
+  | { type: "remove"; key: string }
+  | { type: "start"; key: string }
+  | { type: "catalog"; entry: Entry; own?: boolean }
+  | { type: "view"; key: string; title: string; kind: Kind; at?: string };
 
-/** A catalog entry's mark: its logo. */
 export const markOf = (entry: Entry) => ({ kind: entry.kind, name: entry.name, detail: entry.url ?? "", logo: entry.id });
-/** The categories Browse shows, Popular first; each entry once in its own and in Popular. */
 export const inCategory = (entry: Entry, category: string) => (category === "Popular" ? Boolean(entry.popular) : entry.category === category);
 
-/**
- * Settings › Plugins, the old app's [D2043, D2046]: the MCP servers and Skills tabs, search, Refresh and Add; each row
- * Browse's, with its mark, scope, standing, line and switch [D734 D735]; an item's page.
- * Pure props: a change shows at once and settles on the page Rust answers with, or goes back with Rust's words [D30].
- * `value` null is loading; `detail` an item's page. `remote` offers remote servers in Add (4.13).
- */
-function PluginsPage({
+function CapabilitiesPage({
   value,
+  mods,
+  onMods,
   error,
   offline = false,
   marks,
   actions,
+  modActions,
   detail,
   onDetail,
   remote,
   tab: firstTab = "browse",
 }: {
   value: Plugins | null;
+  mods: ModsPageData | null;
+  onMods: (next: ModsPageData) => void;
   error?: string | null;
   offline?: boolean;
-  /** Each agent's mark, by its label. */
   marks: Record<string, string | null>;
   actions: PluginActions;
+  modActions: ModActions;
   detail: string | null;
   onDetail: (key: string | null) => void;
   remote: boolean;
-  /** The tab the list opens on, when no item's page is open. */
   tab?: Tab;
 }) {
-  const [tab, setTab] = useState<Tab>(() => value?.items.find((item) => item.key === detail)?.kind ?? firstTab);
+  const [tab, setTab] = useState<Tab>(() => (detail?.startsWith("mod:") ? "integration" : value?.items.find((item) => item.key === detail)?.kind ?? firstTab));
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState<Open | null>(null);
   const [checking, setChecking] = useState(false);
   const [said, setSaid] = useState<string | null>(null);
-  // A change in flight, or settled, on the page it was made from; a newer page from Rust replaces it.
   const [mine, setMine] = useState<{ base: Plugins; shown: Plugins } | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
   const ops = useRef(0);
-  // Rust's last answer on this page: a refused change goes back to it, not to the page as first read.
   const confirmed = useRef<{ base: Plugins; shown: Plugins } | null>(null);
   const shown = mine && mine.base === value ? mine.shown : value;
 
-  /** Shows `next` at once, then Rust's answer to `send`; its refusal puts the page back and says why. */
   const change = (next: Plugins, send: () => Promise<Plugins>): Promise<boolean> => {
     if (!value || !shown) return Promise.resolve(false);
     const op = ++ops.current;
@@ -154,43 +139,54 @@ function PluginsPage({
       },
     );
   };
-  // `skillset:<id>` is every skill that came with that service [D580].
   const withItem = (key: string, patch: Partial<Item>) =>
     shown && { ...shown, items: shown.items.map((item) => (item.key === key || (item.kind === "skill" && key === `skillset:${item.with ?? item.set}`) ? { ...item, ...patch } : item)) };
   const set = (key: string, patch: { on?: boolean; scope?: Scope }) => void change(withItem(key, patch)!, () => actions.set(key, patch));
-  // A project's own server names a program: switching it on asks first, as adding one does [D418].
   const onSwitch = (key: string, on: boolean) => (on && shown?.items.find((each) => each.key === key)?.repo ? setOpen({ type: "start", key }) : set(key, { on }));
   const remove = (key: string) => {
     if (!shown) return Promise.resolve(false);
-    // The list shows at once (the item is gone from it); the route follows once Rust agrees, so a refusal is said here.
     return change({ ...shown, items: shown.items.filter((item) => item.key !== key) }, () => actions.remove(key)).then((done) => {
       if (done) onDetail(null);
       return done;
     });
   };
-  /** Reads again; what the agents have that's new comes in installed [D721], said in a line. */
   const refresh = () => {
     if (!shown || checking) return;
     const before = new Set(shown.items.map((item) => item.key));
-    // The page stays as it is while Rust reads again: its line is replaced only by the answer [D427].
     setChecking(true);
     void change(shown, async () => {
       const back = await actions.refresh();
       const found = back.items.filter((item) => !before.has(item.key));
       const connections = (page: Plugins) => page.items.map((item) => item.connections);
       const changed = JSON.stringify(connections(shown)) !== JSON.stringify(connections(back));
-      setSaid(found.length ? `Found on this machine and installed: ${found.map((item) => item.name).join(", ")}.` : changed ? "Updated plugin connections." : "Nothing changed. There are no new skills or MCP servers on this machine.");
+      setSaid(found.length ? `Found on this machine and installed: ${found.map((item) => item.name).join(", ")}.` : changed ? "Updated connections." : "Nothing changed. There are no new skills or MCP servers on this machine.");
       return back;
     }).finally(() => setChecking(false));
   };
 
+  const onInstallMod = (mod: ModItem) => {
+    setFailed(null);
+    void modActions
+      .install(mod.id)
+      .then((next) => {
+        onMods(next);
+        onDetail(`mod:${mod.id}`);
+      })
+      .catch((cause: unknown) => setFailed(errorText(cause)));
+  };
+  const onSwitchMod = (id: string, on: boolean) => {
+    setFailed(null);
+    if (mods) onMods({ ...mods, installed: mods.installed.map((each) => (each.id === id ? { ...each, on } : each)) });
+    void modActions.set(id, { on }).then(onMods, (cause: unknown) => setFailed(errorText(cause)));
+  };
+
   const entries = shown?.catalog?.entries ?? [];
-  // An item's page, or a catalog entry's (`catalog:<id>`), the library's item where it's installed [D574].
+  const modId = detail?.startsWith("mod:") ? detail.slice(4) : null;
+  const modDetail = modId ? (mods?.installed.find((each) => each.id === modId) ?? mods?.catalog.find((each) => each.id === modId) ?? null) : null;
   const asked = detail?.startsWith("catalog:") ? entries.find((each) => `catalog:${each.id}` === detail) : undefined;
   const item = shown?.items.find((each) => each.key === (asked ? asked.installed : detail));
   const entry = asked ?? entries.find((each) => each.id === item?.catalog && each.kind === item.kind);
   const category = detail?.startsWith("category:") ? detail.slice(9) : null;
-  /** Rust's page after an install: the new item, and its key where it goes on to Brigadier's sign-in. */
   const installed = (back: Plugins & { added?: string }) => {
     setMine((confirmed.current = { base: value!, shown: back }));
     const added = back.items.find((each) => each.key === back.added);
@@ -201,9 +197,8 @@ function PluginsPage({
   let page;
   const controls = (
     <>
-      {/* "Search" alone fits a narrow window; the field's name still says what it searches. */}
       <div className="flex w-64 min-w-28">
-        <SearchField label="Search plugins" value={query} onChange={setQuery} />
+        <SearchField label="Search capabilities" value={query} onChange={setQuery} />
       </div>
       <Button variant="ghost" size="icon" aria-label="Refresh" disabled={!shown || checking} aria-busy={checking} onClick={refresh}>
         <Reload aria-hidden className={cx(checking && "animate-spin motion-reduce:animate-none")} />
@@ -214,13 +209,17 @@ function PluginsPage({
           <ChevronDown aria-hidden />
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
-          <DropdownMenuItem onClick={() => toAdd("server")}>
-            <Mcp aria-hidden />
-            MCP server
+          <DropdownMenuItem onClick={() => setOpen({ type: "add-mod" })}>
+            <Plugin aria-hidden />
+            Integration
           </DropdownMenuItem>
           <DropdownMenuItem onClick={() => toAdd("skill")}>
             <ToolsSkills aria-hidden />
             Skill from a folder
+          </DropdownMenuItem>
+          <DropdownMenuItem onClick={() => toAdd("server")}>
+            <Mcp aria-hidden />
+            MCP server
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
@@ -228,7 +227,9 @@ function PluginsPage({
   );
   const toCategory = (name: string) => () => onDetail(`category:${name}`);
   const onEntry = { onOpen: (entry: Entry) => onDetail(`catalog:${entry.id}`), onInstall: (entry: Entry) => setOpen({ type: "catalog", entry }) };
-  if (shown && (item || asked)) {
+  if (modDetail) {
+    page = <IntegrationDetailsPage mod={modDetail} projects={mods?.projects ?? shown?.projects ?? []} actions={modActions} onBack={() => onDetail(null)} onChange={onMods} />;
+  } else if (shown && (item || asked)) {
     page = (
       <DetailsPage
         value={shown}
@@ -255,14 +256,16 @@ function PluginsPage({
       </SettingsPage>
     );
   } else {
-    // A skillset is one card, so one in the count [D580].
-    const count = (kind: Kind) => new Set(shown?.items.filter((each) => each.kind === kind).map((each) => each.with ?? each.set ?? each.key)).size;
+    const count = (which: Exclude<Tab, "browse">) => {
+      if (which === "integration") return mods?.installed.length ?? 0;
+      return new Set(shown?.items.filter((each) => each.kind === which).map((each) => each.with ?? each.set ?? each.key)).size;
+    };
     page = (
-      <SettingsPage title="Plugins" description={PLUGINS_LINE} actions={controls}>
+      <SettingsPage title="Capabilities" description={PLUGINS_LINE} actions={controls}>
         <div className="-mt-4 flex flex-col gap-9.5">
           {!query.trim() && (
             <Segmented
-              label="Plugins"
+              label="Capabilities"
               value={tab}
               options={TABS.map((each) => ({
                 value: each,
@@ -288,13 +291,15 @@ function PluginsPage({
               <ErrorLine error={error} className="py-6 text-center" />
             ) : (
               <p role="status" className="py-6 text-center text-label text-quiet-foreground">
-                Loading plugins…
+                Loading capabilities…
               </p>
             )
           ) : query.trim() ? (
-            <SearchResults value={shown} asked={query.trim()} browse={actions.browse} onEntry={onEntry} onOpen={onDetail} onAdd={(first, added) => setOpen({ type: "add", remote, first, added })} />
+            <SearchResults value={shown} mods={mods} asked={query.trim()} browse={actions.browse} onEntry={onEntry} onOpen={onDetail} onAdd={(first, added) => setOpen({ type: "add", remote, first, added })} onOpenMod={(id) => onDetail(`mod:${id}`)} onInstallMod={onInstallMod} />
           ) : tab === "browse" ? (
-            <BrowseTab value={shown} onEntry={onEntry} onCategory={(name) => toCategory(name)()} />
+            <BrowseTab value={shown} mods={mods} onEntry={onEntry} onCategory={(name) => toCategory(name)()} onOpenMod={(id) => onDetail(`mod:${id}`)} onInstallMod={onInstallMod} />
+          ) : tab === "integration" ? (
+            <IntegrationsTab mods={mods} onOpen={(id) => onDetail(`mod:${id}`)} onSwitch={onSwitchMod} onBrowse={() => setTab((lastTab = "browse"))} onAdd={() => setOpen({ type: "add-mod" })} />
           ) : (
             <MyTab value={shown} kind={tab} onOpen={onDetail} onSwitch={onSwitch} onBrowse={() => setTab((lastTab = "browse"))} onAdd={() => toAdd(tab)} />
           )}
@@ -306,12 +311,13 @@ function PluginsPage({
   const start = open?.type === "start" ? shown?.items.find((each) => each.key === open.key) : undefined;
   return (
     <div className="@container relative flex h-full min-w-0 flex-1">
-      {/* Brigadier isn't running: the last page, dimmed, nothing on it reachable. */}
       <div inert={offline} className={cx("flex min-w-0 flex-1", offline && "opacity-disabled")}>
         {page}
       </div>
-      {/* What a change failed with, on the list or an item's page alike, the old app's. */}
       <ErrorLine error={failed} className="absolute inset-x-5 bottom-4 bg-background" />
+      {open?.type === "add-mod" && (
+        <AddIntegrationDialog projects={mods?.projects ?? shown?.projects ?? []} actions={modActions} onAdded={(next) => (onMods(next), setTab((lastTab = "integration")))} onClose={close} />
+      )}
       {open?.type === "add" && shown && (
         <AddDialog
           remote={open.remote}
@@ -325,7 +331,6 @@ function PluginsPage({
                 return installed(back);
               },
               (cause: unknown) => {
-                // Said on the page too: the dialog may be closed by then.
                 setFailed(errorText(cause));
                 throw cause;
               },
@@ -364,44 +369,60 @@ function PluginsPage({
   );
 }
 
-// The last page Rust sent: an item's page opens on it at once (Settings draws each route afresh), then reads again.
 let last: Plugins | null = null;
-// The tab last shown, or the kind of the item last opened, so going back to the list lands on it.
+let lastMods: ModsPageData | null = null;
 let lastTab: Tab = "browse";
-// One change at a time, in the order made: the daemon answers each on its own thread.
 let chain: Promise<unknown> = Promise.resolve();
 const send = (...args: string[]) => {
   const sent = chain.then(() => run(["plugins", ...args]) as Promise<Plugins>).then((page) => (last = page));
   chain = sent.catch(() => {});
   return sent;
 };
-/** After a sync, how its new servers sign in, outside the chain so no change waits on a server that doesn't answer. */
 const asked = () => run(["plugins", "ask"]).then((page) => (last = page as Plugins));
+const notifyVoice = () => window.dispatchEvent(new Event("brigadier:voice-changed"));
+const sendMods = (...args: string[]) =>
+  run(["mods", ...args]).then((page) => {
+    lastMods = page as ModsPageData;
+    notifyVoice();
+    return lastMods;
+  });
 
-/** The page in Settings: Rust's library, each change through `plugins`, its reply the page [D30, D2043]. */
+/** Settings › Capabilities: Integrations, Skills and MCPs. */
 export function PluginsSettings({ detail }: { detail?: string }) {
   const online = Boolean(useDaemon().daemon);
   const agents = useAgents().list;
   const [value, setValue] = useState<Plugins | null>(last);
+  const [mods, setMods] = useState<ModsPageData | null>(lastMods);
   const [error, setError] = useState<string | null>(null);
-  lastTab = (detail && value?.items.find((item) => item.key === detail)?.kind) || lastTab;
+  lastTab = detail?.startsWith("mod:") ? "integration" : (detail && value?.items.find((item) => item.key === detail)?.kind) || lastTab;
   useEffect(() => {
     if (!online) return;
     setError(null);
-    // The library at once, then again once what the agents have on this machine is in it [D721].
     send().then(setValue, (cause) => setError(errorText(cause)));
-    // A failed sync leaves the page as it was; the next change says what's wrong.
+    run(["mods"]).then((page) => setMods((lastMods = page as ModsPageData)), () => {});
     send("sync").then(setValue).then(asked).then(setValue, () => {});
   }, [online]);
+  const downloading = mods?.installed.some((each) => each.status === "downloading");
+  useEffect(() => {
+    if (!online || !downloading) return;
+    const timer = window.setInterval(() => {
+      void run(["mods"]).then((page) => {
+        setMods((lastMods = page as ModsPageData));
+        notifyVoice();
+      }, () => {});
+    }, 500);
+    return () => window.clearInterval(timer);
+  }, [online, downloading]);
   const marks = Object.fromEntries((agents ?? []).map((agent) => [agent.label, agent.mark]));
   const actions: PluginActions = {
     add: (draft) => send("add", JSON.stringify(draft)),
     install: (id, scope, clientId = "") => send("install", id, JSON.stringify(scope), clientId),
     set: (key, change) => send("set", key, JSON.stringify(change)),
     remove: (key) => send("remove", key),
-    refresh: () => send("sync").then((page) => (void asked().then(setValue, () => {}), page)),
-    // Rust starts it and answers its page, which opens in the browser; its end answers the page, waited
-    // for outside the chain so Cancel isn't held behind it.
+    refresh: () => {
+      void run(["mods"]).then((page) => setMods((lastMods = page as ModsPageData)), () => {});
+      return send("sync").then((page) => (void asked().then(setValue, () => {}), page));
+    },
     signIn: async (key, onDevice) => {
       const started = await run(["plugins", "signin", key]);
       if (typeof started.code === "string") onDevice({ code: started.code, page: String(started.url) });
@@ -411,21 +432,33 @@ export function PluginsSettings({ detail }: { detail?: string }) {
     cancel: (key) => send("cancel", key).then(setValue),
     signOut: (key) => send("signout", key).then(setValue),
     show: async (key) => (await run(["plugins", "show", key])).files as Shown[],
-    // Outside the chain, as `show`: it checks each agent and changes nothing.
     through: (key) => run(["plugins", "through", key]),
     signInThrough: (key, agent) => run(["plugins", "through", key, "--sign-in", agent]),
     reveal: (key) => run(["plugins", "reveal", key]),
     pickFolder: async () => (await window.brigadier?.pickFolder()) ?? null,
-    // Outside the chain: a search never waits behind a change, nor holds one up.
     browse: async (kind, query) => (await run(["plugins", "browse", kind, query])).found as Found[],
   };
+  const modActions: ModActions = {
+    install: (id, scope) => (scope ? sendMods("install", id, JSON.stringify(scope)) : sendMods("install", id)),
+    add: (draft) => sendMods("add", JSON.stringify(draft)),
+    set: (id, change) => sendMods("set", id, JSON.stringify(change)),
+    remove: (id) => sendMods("remove", id),
+    reveal: (id) => run(["mods", "reveal", id]),
+    pickFolder: async () => (await window.brigadier?.pickFolder()) ?? null,
+  };
   return (
-    <PluginsPage
+    <CapabilitiesPage
       value={value}
+      mods={mods}
+      onMods={(next) => {
+        lastMods = next;
+        setMods(next);
+      }}
       error={error}
       offline={!online}
       marks={marks}
       actions={actions}
+      modActions={modActions}
       detail={detail ?? null}
       onDetail={(key) => (location.hash = key ? `#settings/plugins/${encodeURIComponent(key)}` : "#settings/plugins")}
       remote

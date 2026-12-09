@@ -17,7 +17,8 @@ const os = require("node:os");
 const [triple, credits, outFile, cua] = process.argv.slice(2);
 const helper = credits === "--computer-use";
 const sim = credits === "--simulator";
-if (!outFile || helper !== !!cua) throw new Error("usage: scripts/notices <triple> <LICENSES.chromium.html>|--computer-use|--simulator <out file> [<Cua workspace>]");
+const voice = credits === "--voice";
+if (!outFile || helper !== !!cua) throw new Error("usage: scripts/notices <triple> <LICENSES.chromium.html>|--computer-use|--simulator|--voice <out file> [<Cua workspace>]");
 const root = path.resolve(__dirname, "..");
 const electron = require(path.join(root, "node_modules/electron/package.json")).version;
 
@@ -112,7 +113,7 @@ function section(title, list, overrides = {}) {
 }
 
 const mac = triple.endsWith("apple-darwin");
-const ours = helper ? ["brigadier-computer"] : sim ? ["brigadier-sim-android"] : ["brigadierd", "brigadier", "brigadier-host", "brigadier-fake", "brigadier-procs",
+const ours = helper ? ["brigadier-computer"] : sim ? ["brigadier-sim-android"] : voice ? ["brigadier-voice"] : ["brigadierd", "brigadier", "brigadier-host", "brigadier-fake", "brigadier-procs",
   "brigadier-remote", ...(mac ? ["brigadier-panel"] : [])];
 section(`Rust crates in Brigadier's binaries (${triple})`, crates(root, ours, [triple]));
 
@@ -130,6 +131,8 @@ if (helper) {
   lines.push(`\n${/^## Android Emulator gRPC proto[\s\S]*?(?=\n## |$(?![\s\S]))/m.exec(notices)[0].trim()}`);
   lines.push(`\n${/^## Android screen reader[\s\S]*?(?=\n## |$(?![\s\S]))/m.exec(notices)[0].trim()}`);
   if (triple.includes("linux")) lines.push(`\n${/^## Cisco OpenH264[\s\S]*?(?=\n## |$(?![\s\S]))/m.exec(notices)[0].trim()}`);
+} else if (voice) {
+  // brigadier-voice's Rust crates are recorded above.
 } else {
   const npm = JSON.parse(run("pnpm", ["licenses", "list", "--prod", "--json"], root));
   section("npm packages in the app: its interface, bundled, and its updater", Object.values(npm).flat().flatMap((p) => p.versions.map((version, i) =>
@@ -137,8 +140,8 @@ if (helper) {
     .sort((a, b) => a.name.localeCompare(b.name)));
 }
 
-const html = helper || sim ? "" : fs.readFileSync(credits, "utf8");
-if (!helper && !sim) lines.push(`\n## Electron ${electron} and Chromium\n\nElectron's licence is LICENSE.electron.txt and Chromium's credits are LICENSES.chromium.html, both in this package. Their components that name a copyleft licence:\n`);
+const html = helper || sim || voice ? "" : fs.readFileSync(credits, "utf8");
+if (!helper && !sim && !voice) lines.push(`\n## Electron ${electron} and Chromium\n\nElectron's licence is LICENSE.electron.txt and Chromium's credits are LICENSES.chromium.html, both in this package. Their components that name a copyleft licence:\n`);
 for (const [, title, text] of html.matchAll(/<span class="title">([\s\S]*?)<\/span>[\s\S]*?<pre>([\s\S]*?)<\/pre>/g)) {
   if (!/GNU (LESSER |LIBRARY |AFFERO )?GENERAL PUBLIC|Mozilla Public License|Eclipse Public/i.test(text)) continue;
   const name = title.trim();
@@ -146,8 +149,8 @@ for (const [, title, text] of html.matchAll(/<span class="title">([\s\S]*?)<\/sp
   else { copyleft.push(`Chromium's ${name}: ${CHROMIUM[name]}`); lines.push(`- ${name}: ${CHROMIUM[name]}`); }
 }
 
-const out = [`# Third-party licences in ${helper ? "Brigadier Computer Use" : sim ? "Brigadier Simulator" : "this package"} (${triple})`, "",
-  `Brigadier is MIT, copyright SYNCRA, SRL (LICENSE). ${helper ? "Cua Driver's own licence is below." : sim ? "" : "THIRD_PARTY_NOTICES.md credits copied source and assets."}`,
+const out = [`# Third-party licences in ${helper ? "Brigadier Computer Use" : sim ? "Brigadier Simulator" : voice ? "Brigadier Voice" : "this package"} (${triple})`, "",
+  `Brigadier is MIT, copyright SYNCRA, SRL (LICENSE). ${helper ? "Cua Driver's own licence is below." : sim || voice ? "" : "THIRD_PARTY_NOTICES.md credits copied source and assets."}`,
   "Each one's copyright and licence text are kept below. The copyleft ones, with what each asks:", "",
   ...copyleft.map((c) => `- ${c}`), ...lines, "\n## Licence texts\n",
   ...[...texts].map(([text, n]) => `### [${n}]\n\n${text}\n`)].join("\n");

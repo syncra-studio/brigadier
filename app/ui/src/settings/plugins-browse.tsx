@@ -8,8 +8,10 @@ import { RowText } from "../components/settings-card";
 import { Skeleton } from "../components/skeleton";
 import { ChevronRight, Plus } from "../icons";
 import { errorText } from "../onboarding/api";
+import type { ModItem, ModsPageData } from "../../../shared/mods";
 import { type Entry, inCategory, type Kind, markOf, type Plugins } from "./plugins";
 import type { AddFirst } from "./plugins-dialogs";
+import { IntegrationsBrowseSection, ModMark } from "./plugins-integrations";
 import { PluginMark } from "./plugins-marks";
 
 /** One search result, as Rust's `plugins browse` says it [D434]: `mark` the address or package its maker's mark may come from, `form` what Add is filled in with, null with `why` where Brigadier can't add it. */
@@ -23,6 +25,8 @@ export type Found = {
   mark: string;
   /** Its own icon where its source gives one, as Rust fetched it. */
   icon?: string | null;
+  /** Cache key of `icon`, persisted when installed so the row keeps its icon. */
+  icon_key?: string | null;
   in_library: boolean;
   /** Its catalog entry, matched by Rust using the server's normalized address. */
   catalog?: string | null;
@@ -30,11 +34,16 @@ export type Found = {
   why: string | null;
 };
 
-/** Add filled in from a result, with its mark: straight to the install dialog unless it declares secrets, their values left to the user [D418 D726]. */
-function firstOf({ form, mark, icon }: Found & { form: object }): AddFirst {
-  if ("source" in form) return { form: { kind: "skill", from: form }, step: "install", mark: { detail: mark, icon } };
+/** Add filled in from a result, with its mark and icon key so the icon survives installation [D418 D726]. */
+function firstOf({ form, mark, icon, icon_key }: Found & { form: object }): AddFirst {
+  const saved = icon_key ?? undefined;
+  if ("source" in form) return { form: { kind: "skill", from: form, icon_key: saved }, step: "install", mark: { detail: mark, icon } };
   const values = form.values.map((name, id) => ({ id, name, value: "" }));
-  return { form: { kind: "server", remote: form.remote, name: form.name, url: form.url ?? "", command: form.command ?? "", values }, step: values.length ? "form" : "install", mark: { detail: mark, icon } };
+  return {
+    form: { kind: "server", remote: form.remote, name: form.name, url: form.url ?? "", command: form.command ?? "", values, icon_key: saved },
+    step: values.length ? "form" : "install",
+    mark: { detail: mark, icon },
+  };
 }
 
 /** A row of Browse's 2 columns, 60 tall and 68 apart [D206]: its mark, name and line, opening its page where it has one, then + (or …); `dim` an off item's, its end not. */
@@ -96,13 +105,27 @@ export function Category({ title, onOpen, children }: { title: string; onOpen?: 
 }
 
 /**
- * Plugins › Browse [D566, D569]: what installs, by category, 6 of each, empty ones hidden. What's installed, or the
- * agents have on this machine (installed already [D721]), isn't shown [D323].
+ * Capabilities › Browse [D566, D569]: optional integrations at the top, then catalog servers & skills by category.
  */
-export function BrowseTab({ value, onEntry, onCategory }: { value: Plugins; onEntry: EntryActions; onCategory: (name: string) => void }) {
+export function BrowseTab({
+  value,
+  mods,
+  onEntry,
+  onCategory,
+  onOpenMod,
+  onInstallMod,
+}: {
+  value: Plugins;
+  mods: ModsPageData | null;
+  onEntry: EntryActions;
+  onCategory: (name: string) => void;
+  onOpenMod: (id: string) => void;
+  onInstallMod: (mod: ModItem) => void;
+}) {
   const catalog = value.catalog ?? { categories: [], entries: [] };
   return (
     <>
+      <IntegrationsBrowseSection mods={mods} onOpen={onOpenMod} onInstall={onInstallMod} />
       {catalog.categories.map((name) => {
         const entries = catalog.entries.filter((each) => !each.installed && inCategory(each, name));
         return (
@@ -117,86 +140,166 @@ export function BrowseTab({ value, onEntry, onCategory }: { value: Plugins; onEn
   );
 }
 
-/** A name or maker a word of which starts with what's asked: "rea" finds Readwise and realestate.com.au, not Create. */
-const words = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
-const named = (asked: string, ...texts: string[]) => texts.some((text) => ` ${words(text)}`.includes(` ${words(asked)}`));
-const installed = <Badge variant="secondary">Installed</Badge>;
+/** Substring match across normalized words, matching names, makers and descriptions. */
+const norm = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+const matchesQuery = (asked: string, ...texts: string[]) => {
+  const q = norm(asked);
+  return !q || texts.some((text) => norm(text).includes(q));
+};
+const installedBadge = <Badge variant="secondary">Installed</Badge>;
 const plus = (name: string, onClick: () => void) => (
   <Button variant="ghost" size="icon-md" aria-label={`Install ${name}`} onClick={onClick}>
     <Plus aria-hidden />
   </Button>
 );
 
+type SourceState = {
+  servers: Found[] | null;
+  skills: Found[] | null;
+  serverError: string | null;
+  skillError: string | null;
+};
+
 /**
- * Plugins' search [D660, D661]: typing hides the tabs (clearing it brings back the one you were on) for one
- * grid of everything matching, the catalog, the library,
- * then the MCP Registry and skills.sh (Rust asks them once typing pauses [D434]), a grid of grey rows until they answer.
- * Each row its mark, name and "maker • line"; what's already in Brigadier says Installed where others have +.
+ * Capabilities search [D660, D661]: searches Integrations, Skills (catalog + installed + skills.sh) and
+ * MCPs (catalog + installed + Official MCP Registry), grouped into clear sections.
  */
 export function SearchResults({
   value,
+  mods,
   asked,
   browse,
   onEntry,
   onOpen,
   onAdd,
+  onOpenMod,
+  onInstallMod,
 }: {
   value: Plugins;
+  mods: ModsPageData | null;
   asked: string;
   browse: (kind: Kind, query: string) => Promise<Found[]>;
   onEntry: EntryActions;
   onOpen: (key: string) => void;
   onAdd: (first: AddFirst, added: () => void) => void;
+  onOpenMod: (id: string) => void;
+  onInstallMod: (mod: ModItem) => void;
 }) {
-  const [found, setFound] = useState<Found[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [state, setState] = useState<SourceState>({ servers: null, skills: null, serverError: null, skillError: null });
   useEffect(() => {
-    setFound(null);
-    setError(null);
+    setState({ servers: null, skills: null, serverError: null, skillError: null });
     let live = true;
-    const timer = setTimeout(
-      () =>
-        void Promise.allSettled((["server", "skill"] as const).map((kind) => browse(kind, asked))).then((answers) => {
-          if (!live) return;
-          const failed = answers.find((answer) => answer.status === "rejected");
-          setError(failed ? errorText(failed.reason) : null);
-          setFound(answers.flatMap((answer) => (answer.status === "fulfilled" ? answer.value : [])));
-        }),
-      300,
-    );
+    const timer = setTimeout(() => {
+      browse("server", asked).then(
+        (servers) => live && setState((now) => ({ ...now, servers, serverError: null })),
+        (cause) => live && setState((now) => ({ ...now, servers: [], serverError: errorText(cause) })),
+      );
+      browse("skill", asked).then(
+        (skills) => live && setState((now) => ({ ...now, skills, skillError: null })),
+        (cause) => live && setState((now) => ({ ...now, skills: [], skillError: errorText(cause) })),
+      );
+    }, 300);
     return () => {
       live = false;
       clearTimeout(timer);
     };
   }, [asked]);
-  const held = (key: string) => setFound((now) => now && now.map((each) => (each.key === key ? { ...each, in_library: true } : each)));
-  if (!found && !error) return <Loading />;
-  const entries = (value.catalog?.entries ?? []).filter((each) => named(asked, each.name, each.maker));
-  // The library's own, those not shown as their catalog entry.
-  const items = value.items.filter((each) => !entries.some((entry) => entry.installed === each.key) && named(asked, each.name));
-  // A result the catalog has already, by its address, shows once, as the catalog's.
-  const unreviewed = (found ?? []).filter((each) => named(asked, each.name, each.publisher) && !(value.catalog?.entries ?? []).some((entry) => entry.id === each.catalog));
-  const rows = [
-    ...entries.map((each) => (
-      <Pick key={each.id} mark={<PluginMark item={markOf(each)} />} name={each.name} line={`${each.maker} • ${each.line}`} onOpen={() => onEntry.onOpen(each)} end={each.installed ? installed : plus(each.name, () => onEntry.onInstall(each))} />
-    )),
-    ...items.map((each) => <Pick key={each.key} mark={<PluginMark item={{ ...each, logo: each.catalog }} />} name={each.name} line={each.description || each.detail} onOpen={() => onOpen(each.key)} end={installed} />),
-    ...unreviewed.map((each) => (
-      <Pick
-        key={each.key}
-        // Its maker's mark only from its own address or package: anyone can name a server "Linear" [D437].
-        mark={<PluginMark item={{ kind: each.kind, name: "", detail: each.mark, icon: each.icon }} exact />}
-        name={each.name}
-        line={[each.publisher, each.form ? each.description || each.how : each.why].filter(Boolean).join(" • ")}
-        end={each.in_library ? installed : each.form && plus(each.name, () => onAdd(firstOf({ ...each, form: each.form! }), () => held(each.key)))}
-      />
-    )),
-  ];
+
+  const markHeld = (kind: Kind, key: string) =>
+    setState((now) => {
+      const list = kind === "server" ? now.servers : now.skills;
+      if (!list) return now;
+      const next = list.map((each) => (each.key === key ? { ...each, in_library: true } : each));
+      return kind === "server" ? { ...now, servers: next } : { ...now, skills: next };
+    });
+
+  const loading = state.servers === null && state.skills === null;
+  const catalogEntries = value.catalog?.entries ?? [];
+  const allMods = [...(mods?.installed ?? []), ...(mods?.catalog ?? []).filter((each) => !each.installed)];
+  const modHits = allMods.filter((each) => matchesQuery(asked, each.name, each.line, each.about, each.maker, each.verb ?? ""));
+
+  const renderSection = (kind: Kind, liveHits: Found[] | null, sourceError: string | null) => {
+    const entries = catalogEntries.filter((each) => each.kind === kind && matchesQuery(asked, each.name, each.maker, each.line));
+    const items = value.items.filter((each) => each.kind === kind && !entries.some((entry) => entry.installed === each.key) && matchesQuery(asked, each.name, each.description));
+    const remote = (liveHits ?? []).filter((each) => !catalogEntries.some((entry) => entry.id === each.catalog));
+    const rows = [
+      ...entries.map((each) => (
+        <Pick
+          key={each.id}
+          mark={<PluginMark item={markOf(each)} />}
+          name={each.name}
+          line={`${each.maker} • ${each.line}`}
+          onOpen={() => onEntry.onOpen(each)}
+          end={each.installed ? installedBadge : plus(each.name, () => onEntry.onInstall(each))}
+        />
+      )),
+      ...items.map((each) => (
+        <Pick
+          key={each.key}
+          mark={<PluginMark item={{ ...each, logo: each.catalog, icon: each.icon }} />}
+          name={each.name}
+          line={each.description || each.detail}
+          onOpen={() => onOpen(each.key)}
+          end={installedBadge}
+        />
+      )),
+      ...remote.map((each) => (
+        <Pick
+          key={each.key}
+          mark={<PluginMark item={{ kind: each.kind, name: "", detail: each.mark, icon: each.icon }} exact />}
+          name={each.name}
+          line={[each.publisher, each.form ? each.description || each.how : each.why].filter(Boolean).join(" • ")}
+          end={each.in_library ? installedBadge : each.form && plus(each.name, () => onAdd(firstOf({ ...each, form: each.form! }), () => markHeld(kind, each.key)))}
+        />
+      )),
+    ];
+    return { rows, hasRemote: remote.length > 0, loading: liveHits === null, error: sourceError };
+  };
+
+  if (loading && modHits.length === 0) return <Loading />;
+  const skills = renderSection("skill", state.skills, state.skillError);
+  const servers = renderSection("server", state.servers, state.serverError);
+  const anyRows = modHits.length > 0 || skills.rows.length > 0 || servers.rows.length > 0;
+  const anyLoading = skills.loading || servers.loading;
+
   return (
-    <div className="flex flex-col gap-4">
-      {rows.length > 0 ? <PickGrid>{rows}</PickGrid> : !error && <p className="py-6 text-center text-label text-quiet-foreground">Nothing matches “{asked}”.</p>}
-      <ErrorLine error={error} className="text-center" />
-      {unreviewed.length > 0 && <p className="text-xs text-faint-foreground">Results from the MCP Registry and skills.sh aren't reviewed by Brigadier: install only what you trust.</p>}
+    <div className="flex flex-col gap-9.5">
+      {modHits.length > 0 && (
+        <Category title="Integrations">
+          <PickGrid>
+            {modHits.map((mod) => (
+              <Pick
+                key={mod.id}
+                mark={<ModMark mod={mod} />}
+                name={mod.name}
+                line={`${mod.maker || "Brigadier"} • ${mod.line}`}
+                onOpen={() => onOpenMod(mod.id)}
+                end={mod.installed ? installedBadge : plus(mod.name, () => onInstallMod(mod))}
+              />
+            ))}
+          </PickGrid>
+        </Category>
+      )}
+      {(skills.rows.length > 0 || skills.error || skills.loading) && (
+        <Category title="Skills">
+          {skills.rows.length > 0 && <PickGrid>{skills.rows}</PickGrid>}
+          {skills.loading && <Loading />}
+          <ErrorLine error={skills.error} />
+        </Category>
+      )}
+      {(servers.rows.length > 0 || servers.error || servers.loading) && (
+        <Category title="MCPs">
+          {servers.rows.length > 0 && <PickGrid>{servers.rows}</PickGrid>}
+          {servers.loading && <Loading />}
+          <ErrorLine error={servers.error} />
+        </Category>
+      )}
+      {!anyRows && !anyLoading && !skills.error && !servers.error && (
+        <p className="py-6 text-center text-label text-quiet-foreground">Nothing matches “{asked}”.</p>
+      )}
+      {(skills.hasRemote || servers.hasRemote) && (
+        <p className="text-xs text-faint-foreground">Results from the MCP Registry and skills.sh aren't reviewed by Brigadier: install only what you trust.</p>
+      )}
     </div>
   );
 }
