@@ -51,7 +51,9 @@ export const useProviders = () => useSyncExternalStore(read.subscribe, read.get)
 
 /** As Settings opens, what the computer in front last said: nothing of one Mac is shown, or acted on, as another's. */
 export function forget() {
-  read.set(onDevice<Read>(macNow(), "providers") ?? NONE);
+  // A record from before the fallback's three choices kept `switchAgents` [session-design-research D100].
+  const kept = onDevice<Read & { switchAgents?: boolean }>(macNow(), "providers");
+  read.set(kept ? { ...kept, atLimit: kept.atLimit ?? atLimit(kept.switchAgents) } : NONE);
   settings.set(keptOf(macNow()));
 }
 
