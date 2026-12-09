@@ -1,5 +1,5 @@
 //! The computer-use guards on every Claude launch [D28], and, as every launch is naked [D58], the
-//! user's own hooks, their plugins' and their plugin options, after Brigadier's own [D55, D56, D61].
+//! user's own hooks after Brigadier's, and their plugins with their options [D55, D56, D61, D41].
 
 use crate::Spec;
 use crate::adapters::cli_home;
@@ -49,11 +49,10 @@ pub(super) fn add(spec: &Spec, settings: &mut Value, me: &Path) {
     if user["pluginConfigs"].is_object() {
         settings["pluginConfigs"] = user["pluginConfigs"].clone();
     }
-    // Off, or the user's own `disableAllHooks`, merges nothing [D61].
+    // Off, or the user's own `disableAllHooks`: neither their hooks nor their plugins [D61, D43].
     if !crate::adapters::user_hooks() || user["disableAllHooks"] == true {
         return;
     }
-    let mut all = vec![user["hooks"].clone()];
     // The project's settings as Claude reads them: shared in its folder, local there or at the
     // main checkout's root (code.claude.com/docs/en/settings).
     let cwd = Path::new(&spec.cwd);
@@ -64,111 +63,24 @@ pub(super) fn add(spec: &Spec, settings: &mut Value, me: &Path) {
         main.join(".claude/settings.local.json"),
     ]
     .map(|f| read(&f));
-    let installed = read(&home.join("plugins/installed_plugins.json"));
+    // The user's plugins load whole, as Claude loads them: under their installed name with their
+    // saved options, their commands, agents, skills and hooks; `--strict-mcp-config` keeps their
+    // servers out [D41, D44, D209]. One the project turns on or off is Claude's, as it does.
     let enabled = user["enabledPlugins"].as_object().into_iter().flatten();
-    for (key, _) in enabled.filter(|(_, on)| **on == true) {
-        // One the project turns on or off is Claude's to load, as it does.
-        if theirs.iter().any(|t| !t["enabledPlugins"][key].is_null()) {
-            continue;
-        }
-        let installs = installed["plugins"][key].as_array();
-        let install = installs.and_then(|a| a.iter().find(|i| i["scope"] == "user").or(a.first()));
-        let Some(root) = install.and_then(|i| i["installPath"].as_str()) else {
+    let set = |k: &String| theirs.iter().any(|t| !t["enabledPlugins"][k].is_null());
+    settings["enabledPlugins"] = (enabled.filter(|(k, _)| !set(k)))
+        .map(|(k, v)| (k.clone(), v.clone()))
+        .collect::<Map<_, _>>()
+        .into();
+    for (event, groups) in user["hooks"].as_object().into_iter().flatten() {
+        let Some(groups) = groups.as_array() else {
             continue;
         };
-        // What Claude gives a plugin's hooks: its folders and each saved option, the key upper-cased
-        // (plugins/manifest-reference). Sensitive options live in its credential store: not here.
-        let data = home.join("plugins/data").join(key.replace('@', "-"));
-        let mut vars = vec![
-            ("CLAUDE_PLUGIN_ROOT".to_string(), root.to_string()),
-            ("CLAUDE_PLUGIN_DATA".to_string(), data.display().to_string()),
-        ];
-        let options = user["pluginConfigs"][key]["options"].as_object();
-        for (k, v) in options.into_iter().flatten() {
-            let v = v.as_str().map_or_else(|| v.to_string(), String::from);
-            vars.push((format!("CLAUDE_PLUGIN_OPTION_{}", k.to_uppercase()), v));
-        }
-        for mut hooks in plugin_hooks(Path::new(root)) {
-            let commands = hooks
-                .as_object_mut()
-                .into_iter()
-                .flat_map(|e| e.values_mut());
-            let commands = commands.flat_map(|g| g.as_array_mut().into_iter().flatten());
-            let commands = commands.flat_map(|g| g["hooks"].as_array_mut().into_iter().flatten());
-            for h in commands.filter(|h| h["type"] == "command" && h["shell"] != "powershell") {
-                with(h, &vars, options);
-            }
-            all.push(hooks);
+        match settings["hooks"][event].as_array_mut() {
+            Some(ours) => ours.extend(groups.iter().cloned()),
+            None => settings["hooks"][event] = groups.clone().into(),
         }
     }
-    for hooks in all {
-        for (event, groups) in hooks.as_object().into_iter().flatten() {
-            let Some(groups) = groups.as_array() else {
-                continue;
-            };
-            match settings["hooks"][event].as_array_mut() {
-                Some(ours) => ours.extend(groups.iter().cloned()),
-                None => settings["hooks"][event] = groups.clone().into(),
-            }
-        }
-    }
-}
-
-/// A plugin's command hook run with `vars`: exported before a shell command; an exec-form one
-/// (`args`) spawned through `env`, its `${…}` substituted as Claude does, with no shell to expand
-/// them (code.claude.com/docs/en/hooks).
-fn with(hook: &mut Value, vars: &[(String, String)], options: Option<&Map<String, Value>>) {
-    let Some(command) = hook["command"].as_str().map(String::from) else {
-        return;
-    };
-    let Some(args) = hook["args"].as_array().cloned() else {
-        let set = vars.iter().map(|(k, v)| format!("{k}={}", quote(v)));
-        hook["command"] = format!("export {}; {command}", set.collect::<Vec<_>>().join(" ")).into();
-        return;
-    };
-    let put = |s: &str| {
-        let mut s = s.replace("${CLAUDE_PLUGIN_ROOT}", &vars[0].1);
-        s = s.replace("${CLAUDE_PLUGIN_DATA}", &vars[1].1);
-        for (k, v) in options.into_iter().flatten() {
-            let v = v.as_str().map_or_else(|| v.to_string(), String::from);
-            s = s.replace(&format!("${{user_config.{k}}}"), &v);
-        }
-        Value::from(s)
-    };
-    let rest = args.iter().map(|a| a.as_str().map_or(a.clone(), put));
-    // shortcut: Windows has no `env`, so its exec-form hooks get the paths but not the variables.
-    if cfg!(windows) {
-        hook["command"] = put(&command);
-        hook["args"] = rest.collect();
-        return;
-    }
-    let set = vars.iter().map(|(k, v)| Value::from(format!("{k}={v}")));
-    hook["args"] = set.chain([put(&command)]).chain(rest).collect();
-    hook["command"] = "/usr/bin/env".into();
-}
-
-/// A plugin's hook sets: its `hooks/hooks.json` and those its manifest names, by file or inline
-/// (code.claude.com/docs/en/plugins-reference).
-fn plugin_hooks(root: &Path) -> Vec<Value> {
-    let named = read(&root.join(".claude-plugin/plugin.json"))["hooks"].clone();
-    let named = match named {
-        Value::Array(a) => a,
-        Value::Null => vec![],
-        one => vec![one],
-    };
-    let mut files = vec![root.join("hooks/hooks.json")];
-    let mut sets = vec![];
-    for n in named {
-        match n.as_str() {
-            Some(f) => files.push(root.join(f)),
-            None => sets.push(n.get("hooks").cloned().unwrap_or(n)),
-        }
-    }
-    files.sort();
-    files.dedup();
-    let files = files.iter().map(|f| read(f)["hooks"].clone());
-    sets.extend(files.filter(Value::is_object));
-    sets
 }
 
 /// The prefix Claude runs each command through: a script in the session's directory, as Claude
