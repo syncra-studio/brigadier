@@ -261,12 +261,17 @@ pub(super) fn write_ended(data: &Path, wid: &str, cut: bool) -> io::Result<bool>
                 by,
             };
             let how = match late || *direct {
+                // A late finish whose turn's own end decided no review gets its own [D48].
+                true if late && !*direct && how == "finished" && review::late(data, &l, turn) => {
+                    let key = format!("{turn}.{}", end.at);
+                    review::holds(data, &mut l, wid, turn, how, &f, &key)
+                }
                 true => Some(how),
                 false if l.review["of"].is_string() => {
                     review::after(data, &l, wid, turn, how, None, of);
                     continue;
                 }
-                false => review::holds(data, &mut l, wid, turn, how, &f),
+                false => review::holds(data, &mut l, wid, turn, how, &f, turn),
             };
             let Some(how) = how else { break };
             if late && !direct && how == "finished" {

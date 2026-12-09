@@ -10,10 +10,19 @@ use std::io::Write;
 use std::path::Path;
 
 /// One entry as every read shows it, under its reference.
-pub(crate) fn shown(id: &str, e: &Entry) -> String {
-    let files = match e.files.is_empty() {
+/// An entry's files: a step's changed ones, a message's own by their path, a paste's too, as the
+/// hand-off names them.
+pub(crate) fn files(data: &Path, id: &str, e: &Entry) -> Vec<String> {
+    let folder = core::message::sent(&core::session_dir(data, id));
+    let sent = (e.sent.iter()).map(|f| folder.join(f).display().to_string());
+    e.files.iter().cloned().chain(sent).collect()
+}
+
+pub(crate) fn shown(data: &Path, id: &str, e: &Entry) -> String {
+    let files = files(data, id, e);
+    let files = match files.is_empty() {
         true => String::new(),
-        false => format!("\n(files: {})", e.files.join(", ")),
+        false => format!("\n(files: {})", files.join(", ")),
     };
     let at = match e.ts {
         0 => String::new(),
@@ -62,6 +71,7 @@ pub(super) fn run(
     }
     let user = call.has("--user");
     let reply = match (at, call.value("--to"), call.has("--raw")) {
+        (None, None, false) if call.has("--note") => note(data, me, id),
         (Some(at), Some(to), false) => Ok(range(data, id, row, at, to, user)),
         (Some(at), None, true) => Ok(raw(data, me, id, at)),
         (None, Some(_), _) => Err(refuse(
@@ -83,7 +93,7 @@ pub(super) fn run(
     let all = brigadier_frames::procs::all();
     let standing = crate::workers::standing::mine(data, me, &all).remove(id);
     // A reviewer's own review record: its verdict, each finding and how its author answered.
-    let record = (at.is_none())
+    let record = (at.is_none() && !call.has("--note"))
         .then(|| crate::workers::review_record(data, id))
         .flatten();
     let reply = reply.map(|mut r| {
@@ -131,13 +141,13 @@ fn range(data: &Path, id: &str, row: &Value, at: &str, to: &str, user: bool) -> 
     let picked: Vec<&Entry> = (all.iter().filter(within))
         .filter(|e| !user || e.from == "user")
         .collect();
-    let msg = |e: &Entry, words: &str| json!({"ref": format!("{id}#{}", e.at), "from": sender(e), "ts": e.ts, "asked": e.asked, "text": words, "files": e.files});
+    let msg = |e: &Entry, words: &str| json!({"ref": format!("{id}#{}", e.at), "from": sender(e), "ts": e.ts, "asked": e.asked, "text": words, "files": files(data, id, e)});
     // The JSON's bytes so far: `--json` gives it in place of the text, so it pages the same.
     let mut sent = 0;
     // Whole references only: entries sharing one frame page together, or `next` would point back.
     for group in picked.chunk_by(|x, y| x.at == y.at) {
         let at = &group[0].at;
-        let mut one: String = group.iter().map(|e| shown(id, e)).collect();
+        let mut one: String = group.iter().map(|e| shown(data, id, e)).collect();
         let whole: Vec<Value> = group.iter().map(|e| msg(e, &e.text)).collect();
         let bytes: usize = whole.iter().map(|m| m.to_string().len() + 1).sum();
         if !text.is_empty() && (text.len() + one.len() > page || sent + bytes > page) {
@@ -207,6 +217,46 @@ fn start(s: &str, max: usize) -> &str {
         end -= 1;
     }
     &s[..end]
+}
+
+/// The hand-off a renewal would send now, from the same records: every fact it carries, fresh. Over
+/// the cap, its head (where things stand) is printed and the whole goes to the reader's `tmp/`.
+fn note(data: &Path, me: &str, id: &str) -> Result<Value, Value> {
+    let built = core::load(data, id).and_then(|spec| {
+        let f = core::fold(&spec.dir, true)?.fold;
+        core::handoff::renewal(
+            &spec,
+            &f,
+            "rebirth",
+            &f.last.clone().unwrap_or_default(),
+            "note",
+        )
+    });
+    let note = built.map_err(|e| refuse(&format!("{id}'s note can't be built: {e}")))?;
+    // Room under the cap for the worker line `run` adds.
+    let mut head = super::CAP - 512;
+    if note.len() <= head {
+        return Ok(json!({"ok": true, "text": note, "note": note}));
+    }
+    let (dir, name) = (
+        core::session_dir(data, me).join("tmp"),
+        format!("note-{id}.txt"),
+    );
+    let path = dir.join(&name);
+    let wrote = create(&dir, &name).and_then(|mut file| file.write_all(note.as_bytes()));
+    if let Err(e) = wrote {
+        return Err(refuse(&format!("Couldn't write {}: {e}", path.display())));
+    }
+    while !note.is_char_boundary(head) {
+        head -= 1;
+    }
+    let text = format!(
+        "{}\n[cut: the whole note, {} bytes: {}]\n",
+        &note[..head],
+        note.len(),
+        path.display()
+    );
+    Ok(json!({"ok": true, "text": text, "note": note, "path": path}))
 }
 
 /// The items under a reference, whole and uncapped, written to the reader's own `tmp/`.

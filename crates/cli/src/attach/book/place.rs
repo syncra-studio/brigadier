@@ -443,15 +443,27 @@ pub(crate) fn crash_at(point: &str) {
     }
 }
 
-/// Drill hook: the first input or spawn gets no answer, as from a host that stalled on it.
-pub(crate) fn stalls(
-    call: impl Fn(Value) -> io::Result<Value>,
-) -> impl Fn(Value) -> io::Result<Value> {
-    let stall = std::cell::Cell::new(
-        std::env::var("BRIGADIER_CRASH_AT").is_ok_and(|at| at == "send:stall"),
-    );
+/// Drill hook: the first input or spawn gets no answer, as from a host that stalled on it;
+/// `send:late`, it still reaches the host just after its sender gave up on it.
+pub(crate) fn stalls<'a>(
+    data: &Path,
+    id: &str,
+    call: impl Fn(Value) -> io::Result<Value> + 'a,
+) -> impl Fn(Value) -> io::Result<Value> + 'a {
+    let at = std::env::var("BRIGADIER_CRASH_AT").unwrap_or_default();
+    let late = (at == "send:late").then(|| (data.to_path_buf(), id.to_string()));
+    let stall = std::cell::Cell::new(at == "send:stall" || late.is_some());
     move |req| match matches!(req["op"].as_str(), Some("input" | "spawn")) && stall.take() {
-        true => Err(io::Error::other("no answer (drill)")),
+        true => {
+            if let Some((data, id)) = late.clone() {
+                let req = req.clone();
+                std::thread::spawn(move || {
+                    std::thread::sleep(std::time::Duration::from_millis(20));
+                    let _ = crate::owner::call(&data, &id, req);
+                });
+            }
+            Err(io::Error::other("no answer (drill)"))
+        }
         false => call(req),
     }
 }

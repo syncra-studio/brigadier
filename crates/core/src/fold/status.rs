@@ -6,6 +6,9 @@ use crate::adapters;
 use serde_json::{Value, json};
 use std::borrow::Cow;
 
+mod carry;
+pub use carry::{RECONNECTS, host_died, reconnect};
+
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Owner {
     Alive,
@@ -170,33 +173,6 @@ pub fn mark(
     }
 }
 
-/// How many times Brigadier resumes a turn the network cut, by itself, before Try again [D339].
-pub const RECONNECTS: u64 = 3;
-
-/// The resume due for a last turn a passing failure ended (no connection, busy servers, a timeout)
-/// [D339]: its command id, one per try, so a repeat or a racing pass finds it logged; which try;
-/// the turn it carries on. `now`: the user's Try again, past the tries or a Stop.
-pub fn reconnect(fold: &Fold, now: bool) -> Option<Value> {
-    let last = fold.last.as_ref().filter(|_| fold.turn.is_none())?;
-    // A summary turn's failure isn't carried on: its renewal goes ahead without it [rev 3 §4].
-    if last["outcome"] != "failed"
-        || last["origin"] == "summary"
-        || !adapters::temporary(last["why"].as_str()?)
-        || (last["halted"] == true && !now)
-    {
-        return None;
-    }
-    let cid = last["cid"].as_str().or(last["id"].as_str())?;
-    let (root, n) = match cid.rsplit_once(".n").map(|(r, n)| (r, n.parse::<u64>())) {
-        Some((root, Ok(n))) => (root, n),
-        _ => (cid, 0),
-    };
-    (now || n < RECONNECTS).then(|| {
-        json!({"cid": format!("{root}.n{}", n + 1), "attempt": n + 1, "max": RECONNECTS,
-               "turn": last["id"], "of": cid, "backend": last["backend"]})
-    })
-}
-
 /// Whether a quiet turn runs, its parent handling a worker's ask: it shows as idle [D119].
 pub fn quiet(fold: &Fold, state: &str) -> bool {
     fold.turn.as_ref().is_some_and(|t| t.quiet)
@@ -332,13 +308,15 @@ fn state(fold: &Fold, live: &Live) -> (&'static str, Value) {
             ),
             _ if fold.refused.is_some() => ("unresumable", fold.refused.clone().into()),
             // A summary turn cut off isn't continued as work: its renewal goes at the next message.
+            _ if matches!(outcome, "interrupted" | "failed")
+                && reconnect(fold, false).is_some() =>
+            {
+                ("reconnecting", reconnect(fold, false).unwrap_or_default())
+            }
             _ if outcome == "interrupted" && !summary => (
                 "interrupted",
                 fold.last.clone().unwrap_or_default()["reason"].clone(),
             ),
-            _ if outcome == "failed" && reconnect(fold, false).is_some() => {
-                ("reconnecting", reconnect(fold, false).unwrap_or_default())
-            }
             // A failed turn says so though a job it left runs: its notice, mark and Try again.
             _ if outcome == "failed" && !summary => ("failed", Value::Null),
             _ if live.jobs > 0 => ("idle_jobs", live.jobs.into()),
@@ -388,9 +366,12 @@ fn state(fold: &Fold, live: &Live) -> (&'static str, Value) {
         };
     };
     if live.owner == Owner::Dead {
+        if let Some(due) = host_died(fold) {
+            return ("reconnecting", due);
+        }
         return (
             "interrupted",
-            json!({"owner_gone": true, "orphans": live.orphans}),
+            json!({"owner_gone": true, "orphans": live.orphans, "signal": fold.signal}),
         );
     }
     if live.owner == Owner::Frozen {

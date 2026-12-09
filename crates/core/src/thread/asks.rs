@@ -134,9 +134,16 @@ impl Thread {
         };
         if let Some(at) = at {
             self.items[at]["answer"] = item["choice"].clone();
+            if item["event"] == "mockup" {
+                self.mockup_answered(at, item);
+            }
             self.changed_items.insert(at);
             self.end_wait(ts);
         }
+    }
+
+    pub(super) fn hide(&mut self, at: usize) {
+        self.items[at]["hidden"] = true.into();
     }
 
     /// The turn's wait on the user ends once nothing waits on them any more [D128]; so does a held
@@ -289,7 +296,7 @@ impl Thread {
         }
         let row = &mut self.items[at];
         // Who answered, when not the user: a plan the review sent back says so [D394].
-        if matches!(c["by"].as_str(), Some("parent" | "review")) {
+        if matches!(c["by"].as_str(), Some("parent" | "review" | "relayed")) {
             row["by"] = c["by"].clone();
         }
         self.changed_items.insert(at);
@@ -322,11 +329,15 @@ impl Thread {
     }
 
     /// The CLI cleared a request [D77]; or another client, or the CLI's own rule, decided it.
-    pub(super) fn withdraw(&mut self, id: &str, decision: Option<&str>, ts: u64) {
+    pub(super) fn withdraw(&mut self, id: &str, decision: Option<&str>, by: &Value, ts: u64) {
         if let Some(at) = self.unwait(id) {
             self.withdraw_row(at);
             if let Some(d) = decision.filter(|_| self.items[at]["kind"] == "approval") {
                 self.items[at]["decision"] = d.into();
+                // Who answered Brigadier's own card, when not the user [D69].
+                if matches!(by.as_str(), Some("parent" | "relayed")) {
+                    self.items[at]["by"] = by.clone();
+                }
                 if d == "approved" {
                     self.approval_tool(at, Some(ts));
                 }
@@ -441,7 +452,7 @@ impl Thread {
             .filter_map(|&at| Some((at, self.items[at]["request"]["id"].as_str()?.to_string())))
             .collect();
         for (at, id) in ids {
-            self.withdraw(&id, None, 0);
+            self.withdraw(&id, None, &Value::Null, 0);
             if cut {
                 self.items[at]["cut"] = true.into();
             }

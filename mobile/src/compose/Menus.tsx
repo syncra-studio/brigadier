@@ -18,7 +18,7 @@ export { fuzzyMatch };
 export type { Mention };
 
 /** A `/` list row: the agent's command, or Brigadier's own; `run`, one the composer runs itself (/overnight). */
-export type Command = { id: string; kind: CommandKind; label: string; description?: string; instant: boolean; /** Its own icon from Rust: an SVG mark or an image. */ icon?: string | null; /** Its other names, which find it too. */ aliases?: readonly string[]; /** Another agent's, which runs there [D54]. */ from?: string; hint?: string };
+export type Command = { id: string; kind: CommandKind; label: string; description?: string; instant: boolean; /** Its own icon from Rust: an SVG mark or an image. */ icon?: string | null; /** Its other names, which find it too. */ aliases?: readonly string[]; /** Another agent's, which runs there [D54]. */ from?: string; hint?: string; library?: boolean; chip?: string };
 
 /** Brigadier's own tools, as the desktop's tools.tsx. */
 const TOOLS: Command[] = TOOL_LINES.map(([id, line]): Command => ({ id, kind: "tool", label: `/${id}`, description: line, instant: false }));

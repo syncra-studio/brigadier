@@ -194,7 +194,7 @@ pub fn answered(data: &Path, id: &str, request: &str, control: &Value) -> io::Re
     if let Err(e) = note(
         data,
         id,
-        json!({"kind": "resolved", "id": request, "decision": decision}),
+        json!({"kind": "resolved", "id": request, "decision": decision, "by": control["by"]}),
     ) {
         if let Some(c) = lock(&ASKS).cards.get_mut(request) {
             c.answering = false;

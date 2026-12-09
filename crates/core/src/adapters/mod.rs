@@ -12,6 +12,7 @@ mod model;
 mod opencode;
 pub mod overhead;
 mod programs;
+pub mod reach;
 pub mod review;
 mod rewind;
 pub mod setup;
@@ -25,7 +26,7 @@ pub use files::{
     uuid_of,
 };
 pub use model::{Check, Limit, ModelInfo, Subagents, Who, family, iso_ms, mark_superseded};
-pub use programs::{programs, runs_check};
+pub use programs::{last_part, programs, runs_check};
 pub use rewind::{Cut, Failed, Fork, Forked, Landing, Rewound};
 pub use setup::{base_env, cli_home, memory, probe, probe_as, version};
 pub use shell::{relay_call, shell_step, unwrap_shell};
@@ -232,9 +233,10 @@ pub trait Adapter: Sync {
     fn acks_control(&self, _msg: &Value) -> bool {
         self.acks()
     }
-    /// The compactions of its own a conversation has before its rebirth [D11, D31; D65 Q13].
+    /// The compactions of its own a conversation has before its rebirth: 2, then a rebirth on the
+    /// 3rd crossing [session-design-research D4; D11, D31; D65 Q13].
     fn compactions(&self) -> u64 {
-        3
+        2
     }
     /// How long its reply to an input may take (proposed).
     fn confirm_ms(&self) -> u64 {
@@ -375,6 +377,10 @@ pub trait Adapter: Sync {
     fn forking(&self) -> Option<&dyn Fork> {
         None
     }
+    /// Its CLI's reach to MCP servers it holds a sign-in for [D27]; None: none.
+    fn reach(&self) -> Option<&'static dyn reach::Reach> {
+        reach::of(self.name())
+    }
     /// The cheapest of `models`, its last check's list, for the message writer, by its own reading of them; `current` is
     /// the session's model. None: it can't tell, so the writer uses the session's model at its lowest effort (proposed, D1163) [D1029].
     fn cheap(&self, _current: Option<&str>, _models: &[ModelInfo]) -> Option<String> {
@@ -423,6 +429,16 @@ pub fn all() -> [&'static dyn Adapter; 4] {
         &codex::Codex,
         &opencode::OpenCode,
     ]
+}
+
+/// The shell guard's part for one agent, its `brigadier hook drive <agent>`: what its CLI needs to
+/// run a line of `brigadier` commands as one alone (archived-bench D68).
+pub fn drive(agent: &str, input: &Value) -> Option<Value> {
+    match agent {
+        "claude" => claude::hooks::drive(input),
+        "codex" => codex::rules::drive(input),
+        _ => None,
+    }
 }
 
 pub fn get(name: &str) -> Option<&'static dyn Adapter> {

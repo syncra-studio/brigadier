@@ -1,4 +1,5 @@
 brigadier check "<command>"
+brigadier check --list
 
 Runs a test, build or lint once per tree: the same command, in the same folder of the same
 repository (any of its worktrees) and environment, on the same snapshot (one commit, no
@@ -9,3 +10,5 @@ one runs waits for it. It runs where `brigadier` runs, outside your CLI's sandbo
 didn't change while it ran; a tree with uncommitted edits has no snapshot, so its run is printed
 as not credited and not kept. Another session's result at your snapshot is reused when you run the
 same command in the same folder of your own worktree. Brigadier never resets or cleans a tree.
+You get its outcome, the last 60 lines of its output and the path of its log, which holds the
+whole of it. --list prints the checks kept for this folder's commit, each with its exit.

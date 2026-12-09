@@ -263,7 +263,7 @@ async function perform({ op, owner, driver, label }: Omit<Call, "id">): Promise<
     if (op.op === "close" && (isPaused(tab.id) || driverOf(tab.id)?.driver !== driver)) return perform({ op, owner, driver, label });
     if (!users && isPaused(tab.id)) return { result: "paused", tab: opened ?? tab.id };
   }
-  // A tab the user gave asks before its page is left or it closes, at Ask and Auto, as a script does [C41].
+  // A tab the user gave asks before its page is left or it closes, at Ask only, as a script does [C41, D70].
   const leaves = tab.given && ["navigate", "go", "close"].includes(op.op) ? unapproved(tab.id, op, "leave") : null;
   if (leaves) return leaves;
   if (!users && op.op !== "close") {
@@ -406,7 +406,7 @@ async function act(tab: string, op: Op, owner: string, label: string, driver: st
       return left === tab ? after : { ...after, note: [after.note, `The window ${tab} closed; this is its tab.`].filter(Boolean).join(" ") };
     }
     case "eval": {
-      // At Auto a run asks: a yes goes with one call, on the page it was given on.
+      // At Ask a run asks: a yes goes with one call, on the page it was given on [D70].
       const shown = browserPage(tab), asked = unapproved(tab, op, "script");
       if (asked) return asked;
       const answer = await agentRun(tab, { kind: "eval", script: op.script });

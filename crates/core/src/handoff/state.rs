@@ -269,7 +269,8 @@ pub(super) fn rows(spec: &Spec, f: &Fold, p: &Past) -> (Vec<Row>, usize) {
         // What it found: its last message's first line, past the report's header.
         let said = res.and_then(|x| x["text"].as_str()).unwrap_or("");
         let said = said
-            .split_once("Its last message:\n")
+            .split_once("Its words:\n")
+            .or_else(|| said.split_once("Its last message:\n"))
             .map_or(said, |(_, m)| m);
         let said = said.lines().map(str::trim).find(|l| !l.is_empty());
         rows.push(Row {

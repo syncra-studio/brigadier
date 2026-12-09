@@ -1,8 +1,8 @@
 //! OpenCode's naked launch [D58, D59, D64]: its config folder is the session's own, so the user's
 //! global config, AGENTS.md, commands, agents and skills stay out, with the project's and
-//! `~/.claude`'s; the rule files come from `brigadier instructions` [D58]. The user's plugins come
-//! back with their options behind Settings' hooks switch [D56, D61], and Brigadier's guard goes
-//! after every plugin [D28].
+//! `~/.claude`'s; the rule files come from `brigadier instructions` [D58]. The user's plugins and
+//! commands come back, plugins with their options, behind Settings' hooks switch [D56, D61, D41],
+//! and Brigadier's guard goes after every plugin [D28].
 
 use super::super::super::home_path;
 use crate::Spec;
@@ -52,10 +52,15 @@ pub(super) fn launch(spec: &Spec, config: &mut Value, env: &mut Vec<(String, Str
         }
         if on {
             plugins.extend(entries(&saved, &user));
+            // Their own commands written in the config, as their folder's below [D41].
+            for (k, c) in saved["command"].as_object().into_iter().flatten() {
+                config["command"][k] = c.clone();
+            }
         }
     }
-    // Single-file plugins load only from a `plugins/` folder: theirs, linked [D56, D61].
-    for name in ["plugin", "plugins"] {
+    // Single-file plugins load only from a `plugins/` folder, and their commands from theirs:
+    // linked [D56, D61, D41].
+    for name in ["plugin", "plugins", "command", "commands"] {
         let link = dir.join(name);
         let _ = std::fs::remove_file(&link);
         if on && user.join(name).is_dir() {

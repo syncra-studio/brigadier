@@ -25,7 +25,7 @@ pub(super) struct Card {
     pub(super) approved: Value,
     pub(super) question: String,
     pub(super) tab: String,
-    pub(super) waiter: Option<Sender<(bool, String)>>,
+    pub(super) waiter: Option<Sender<(bool, String, &'static str)>>,
 }
 
 pub(super) static CARDS: LazyLock<Mutex<HashMap<String, Card>>> = LazyLock::new(Mutex::default);
@@ -38,13 +38,13 @@ pub(super) fn page(v: &Value) -> Value {
 }
 
 /// What the agent hears of the user's no.
-pub(super) fn no(question: &str, reason: &str) -> String {
+pub(super) fn no(who: &str, question: &str, reason: &str) -> String {
     let said = match reason.trim() {
         "" => String::new(),
         r => format!(" They said: {r}"),
     };
     format!(
-        "The user said no: {question}{said} Nothing was done. Don't do it, or anything else that does the same."
+        "{who} said no: {question}{said} Nothing was done. Don't do it, or anything else that does the same."
     )
 }
 
@@ -111,6 +111,12 @@ pub(crate) fn answered(
     control: &Value,
 ) -> std::io::Result<Value> {
     let allow = matches!(control["decision"].as_str(), Some("allow" | "allowSession"));
+    // Whose answer it is: the user's, their lead's, or theirs the lead passed on [D69].
+    let who = match control["by"].as_str() {
+        Some("parent") => "Your lead",
+        Some("relayed") => "The user, through your lead,",
+        _ => "The user",
+    };
     let reason = control["reason"].as_str().unwrap_or("");
     // Another session's isn't this one's to answer. One a daemon before this one left has no call:
     // nothing is allowed, and while it's open, the agent hears so.
@@ -125,7 +131,7 @@ pub(crate) fn answered(
     let lost =
         mine.is_none() && allow && core::fold(&core::session_dir(data, id), true).is_ok_and(open);
     let decision = mine.map(|_| if allow { "approved" } else { "denied" });
-    let note = json!({"event": "browser", "item": {"kind": "resolved", "id": request, "decision": decision}});
+    let note = json!({"event": "browser", "item": {"kind": "resolved", "id": request, "decision": decision, "by": control["by"]}});
     owner::call(data, id, json!({"op": "note", "data": note}))?;
     let Some(card) = lock(&CARDS).remove(request) else {
         if lost {
@@ -139,7 +145,7 @@ pub(crate) fn answered(
     }
     // A no holds for this call on this page: asked again, it's told at once [D518].
     if let Some(key) = card.key.clone().filter(|_| !allow) {
-        let said = no(&card.question, reason);
+        let said = no(who, &card.question, reason);
         lock(&NOS).insert(key, (page(&card.approved), said));
     }
     let site = (card.site.as_deref()).filter(|_| control["decision"] == "allowSession");
@@ -147,20 +153,20 @@ pub(crate) fn answered(
         lock(&HUB.grants).insert(site_key(id, s), born(data, id));
     }
     if let Some(waiter) = &card.waiter
-        && waiter.send((allow, reason.to_string())).is_ok()
+        && waiter.send((allow, reason.to_string(), who)).is_ok()
     {
         return Ok(json!({"ok": true}));
     }
     let text = match allow {
         true => format!(
-            "[decision] The user said yes: {} Make the same browser call on {} again now; the yes holds on that page, for {}.",
+            "[decision] {who} said yes: {} Make the same browser call on {} again now; the yes holds on that page, for {}.",
             card.question,
             card.tab,
             site.map_or("that call only".into(), |s| format!(
                 "that call and the rest of this job on {s}, but paying, cards, passwords, codes and sign-in"
             ))
         ),
-        false => format!("[decision] {}", no(&card.question, reason)),
+        false => format!("[decision] {}", no(who, &card.question, reason)),
     };
     // Into the turn that runs, else one of its own [D518].
     crate::control::tell(data, id, &format!("{request}.decision"), &text, true);

@@ -189,7 +189,7 @@ pub(super) fn startable(jobs: &[Value]) -> impl Iterator<Item = &Value> {
 pub(super) fn refusal(jobs: &[Value]) -> String {
     let names: Vec<&str> = startable(jobs).map(|j| str_of(j, "name")).collect();
     format!(
-        "Name a job with --job \"<job>\". Your jobs: {}. Or name a model with --model.",
+        "Name a job with --job \"<job>\". Your jobs: {}. Or --model, for a model the user asked for.",
         names.join(", ")
     )
 }
@@ -371,21 +371,28 @@ pub(crate) fn said(t: &Value) -> String {
             false => list.join(", then "),
         }
     };
+    // What a start of it runs now, as Settings › Routing says it [D23].
+    let now = |j: &Value| {
+        (t["now"][str_of(j, "name")]["runs"].as_str())
+            .map_or(String::new(), |r| format!("    Now: {r}\n"))
+    };
     let jobs = t["jobs"].as_array().cloned().unwrap_or_default();
     let mut text =
         "Your jobs (start --job \"<job>\"); each runs its first model with room:\n".to_string();
     for j in startable(&jobs) {
         text += &format!(
-            "  {}: {}\n    {}\n",
+            "  {}: {}\n    {}\n{}",
             str_of(j, "name"),
             str_of(j, "for"),
-            entries(j)
+            entries(j),
+            now(j)
         );
     }
     if let Some(r) = named(&jobs, REVIEW) {
         text += &format!(
-            "  {REVIEW}, for --reviewing and the Adversarial review switch, on another agent and company than the author's:\n    {}\n",
-            entries(r)
+            "  {REVIEW}, for --reviewing and the Adversarial review switch, on another agent and company than the author's:\n    {}\n{}",
+            entries(r),
+            now(r)
         );
     }
     for rule in t["rules"].as_array().into_iter().flatten() {
@@ -405,4 +412,28 @@ pub(crate) fn said(t: &Value) -> String {
         };
     }
     text
+}
+
+/// Whether two entries are one model under another agent or an alias: an id past a provider's
+/// prefix, or a name, ends the other's, as an alias's versioned name ends its full id's.
+pub(super) fn one_model(groups: &[Value], a: &Value, e: &Value) -> bool {
+    let keys = |e: &Value| {
+        let name = super::model_of(groups, str_of(e, "agent"), str_of(e, "model"));
+        [
+            str_of(e, "model").rsplit('/').next(),
+            name.and_then(|m| m["name"].as_str()),
+        ]
+        .map(|k| {
+            k.unwrap_or("")
+                .to_lowercase()
+                .replace(|c: char| !c.is_alphanumeric(), "")
+        })
+    };
+    let (a, e) = (keys(a), keys(e));
+    // Only a versioned key ends another: an unversioned alias ("x") names no one model.
+    let ends = |x: &String, y: &String| {
+        !y.is_empty()
+            && (x == y || y.contains(|c: char| c.is_ascii_digit()) && x.ends_with(y.as_str()))
+    };
+    (a.iter()).any(|x| e.iter().any(|y| ends(x, y) || ends(y, x)))
 }

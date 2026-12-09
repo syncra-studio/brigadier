@@ -17,12 +17,13 @@ pub fn run(args: &[String]) -> Value {
     let cwd = std::env::current_dir().unwrap_or_default();
     let mut seen: Vec<(PathBuf, String)> = vec![];
     let mut text = String::new();
-    for (head, list) in [
-        ("The user's global rules", global()),
-        ("Project rules", project(&cwd)),
+    // Each as its Configuration switch says, as at launch [D26].
+    for (head, key, list) in [
+        ("The user's global rules", "global_rules", global()),
+        ("Project rules", "project_rules", project(&cwd)),
     ] {
-        for f in list {
-            add(&mut text, &mut seen, head, &f, HOPS);
+        for f in list.iter().filter(|_| brigadier_core::writer::switch(key)) {
+            add(&mut text, &mut seen, head, f, HOPS);
         }
     }
     if args.iter().any(|a| a == "--json") {
@@ -78,14 +79,10 @@ fn add(text: &mut String, seen: &mut Vec<(PathBuf, String)>, head: &str, f: &Pat
     if hops == 0 {
         return;
     }
-    let dir = f.parent().unwrap_or(Path::new("/"));
+    // A link out of a worktree reads beside the main checkout [D11].
     for named in words.split_whitespace().filter_map(|w| w.strip_prefix('@')) {
         let named = named.trim_end_matches([',', '.', ';', ':', ')']);
-        let path = match named.strip_prefix("~/") {
-            Some(rest) => home_path(rest),
-            None => dir.join(named),
-        };
-        if path.is_file() {
+        if let Some((path, _)) = brigadier_core::standing::rules::link(f, named) {
             add(text, seen, head, &path, hops - 1);
         }
     }

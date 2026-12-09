@@ -6,7 +6,7 @@
 
 mod left;
 mod quiet;
-pub(crate) use left::{bring_back, ready as built_goes, unbuilt};
+pub(crate) use left::{bring_back, ready as built_goes, unbuilt, worktree};
 
 use super::result::{Res, open, path_of};
 use super::write_json;
@@ -19,32 +19,39 @@ use serde_json::{Value, json};
 use std::io;
 use std::path::Path;
 
-/// The worker's request with this id, while it waits on its parent.
-pub(super) fn waiting(data: &Path, wid: &str, id: Option<&str>) -> Option<(String, Value)> {
+/// The worker's request with this id, while it waits on its parent; with `user`, one waiting on the
+/// user too, which the parent may pass their own answer to. A card its ended turn left up still
+/// waits (`kept`) [D69].
+pub(super) fn waiting(
+    data: &Path,
+    wid: &str,
+    id: Option<&str>,
+    user: bool,
+) -> Option<(String, Value)> {
     let f = core::fold(&core::session_dir(data, wid), true).ok()?.fold;
-    let t = f.turn.as_ref()?;
-    (t.asks.iter())
-        .find(|(k, r)| r["to"] == "parent" && id.is_none_or(|id| id == k.as_str()))
-        .map(|(k, r)| (k.clone(), r.clone()))
+    let asks = f.turn.iter().flat_map(|t| &t.asks).chain(&f.kept);
+    let to = |r: &Value| r["to"] == "parent" || user && r["to"].is_null();
+    let found = asks
+        .filter(|(k, r)| to(r) && id.is_none_or(|id| id == k.as_str()))
+        .min_by_key(|(_, r)| r["to"] != "parent");
+    found.map(|(k, r)| (k.clone(), r.clone()))
 }
 
 pub(super) fn waits(data: &Path, wid: &str, id: &str) -> bool {
     let f = core::fold(&core::session_dir(data, wid), true)
         .ok()
         .map(|f| f.fold);
-    waiting(data, wid, Some(id)).is_some()
+    // An ask on its parent, or on the user, which its parent was told (`told_user`); a kept card's too.
+    waiting(data, wid, Some(id), true).is_some()
         || (f.as_ref().and_then(|f| f.hold.as_ref()))
             .is_some_and(|h| h["id"] == id || h["told"] == id)
-        // Or the user's to answer, which its parent was told (`told_user`).
-        || (f.as_ref().and_then(|f| f.turn.as_ref()))
-            .and_then(|t| t.asks.get(id))
-            .is_some_and(|r| r["to"].is_null())
 }
 
 /// The daemon's pass for a session whose turn waits on Brigadier's side: a worker's ask written
 /// for its parent, or a held plan's review started [§6].
 pub(super) fn pass(data: &Path, id: &str, row: &Value) {
-    if row["state"] == "asking" {
+    // Or a card its ended turn left up, with its ask not yet written [D69].
+    if row["state"] == "asking" || row["mark"] == "needs" {
         let _ = asked(data, id);
     }
     if let Some(request) = row["reason"]["review"].as_str() {
@@ -97,14 +104,17 @@ fn user_waits(data: &Path, wid: &str, waits: bool) {
 /// (`told_held` says that).
 fn told_user(data: &Path, l: &super::Link, wid: &str) -> io::Result<()> {
     let f = core::fold(&core::session_dir(data, wid), true)?.fold;
-    let Some(t) = f.turn.as_ref().filter(|t| !t.direct && f.hold.is_none()) else {
+    if f.hold.is_some() || f.turn.as_ref().is_some_and(|t| t.direct) {
+        return Ok(());
+    }
+    // A card its ended turn left up too, so a relayed answer finds its record [D69].
+    let mut asks = f.turn.iter().flat_map(|t| &t.asks).chain(&f.kept);
+    let Some(id) = asks.find_map(|(k, r)| r["to"].is_null().then_some(k)) else {
         return Ok(());
     };
-    let Some(id) = (t.asks.iter()).find_map(|(k, r)| r["to"].is_null().then_some(k)) else {
-        return Ok(());
-    };
+    let turn = f.turn.as_ref().map_or("", |t| t.id.as_str());
     match for_user(data, &l.parent, wid) {
-        Some(text) => write(data, l, wid, (id, id), text, &t.id),
+        Some(text) => write(data, l, wid, (id, id), text, turn),
         None => Ok(()),
     }
 }
@@ -115,14 +125,12 @@ pub(crate) fn asked(data: &Path, wid: &str) -> io::Result<()> {
         return Ok(());
     };
     let f = core::fold(&core::session_dir(data, wid), true)?.fold;
-    let Some(t) = f.turn.as_ref() else {
-        return Ok(());
-    };
+    let turn = f.turn.as_ref().map_or("", |t| t.id.as_str());
     // One at a time, the one `answer` settles, so the parent's reply is for the ask it read.
-    for (id, r) in t.asks.iter().filter(|(_, r)| r["to"] == "parent").take(1) {
-        write(data, &l, wid, (id, id), said(&l.title, wid, r), &t.id)?;
+    match waiting(data, wid, None, false) {
+        Some((id, r)) => write(data, &l, wid, (&id, &id), said(&l.title, wid, &r), turn),
+        None => Ok(()),
     }
-    Ok(())
 }
 
 /// Writes worker `wid`'s note `mid` (its `brigadier send` to its lead) for its lead, as its asks
@@ -216,6 +224,9 @@ fn write(
     Ok(())
 }
 
+/// Where a lead's answer is refused, the way on, never the user's settings [D69].
+const ALONE: &str = "Run that command alone, not chained; if it's still refused, tell the user so, never to change their permission settings.";
+
 /// What the parent reads: what its worker asks and how to answer it.
 fn said(title: &str, wid: &str, r: &Value) -> String {
     let field = |k: &str| r[k].as_str().unwrap_or("").trim().to_string();
@@ -271,7 +282,7 @@ fn said(title: &str, wid: &str, r: &Value) -> String {
                 );
             }
             t + &format!(
-                "\nJudge it yourself against its brief and the user's words: `brigadier send {wid} --allow`, or `brigadier send {wid} --deny \"<reason>\"`, which its agent reads."
+                "\nJudge it yourself against its brief and the user's words: `brigadier send {wid} --allow`, or `brigadier send {wid} --deny \"<reason>\"`, which its agent reads. {ALONE}"
             )
         }
     };
@@ -309,7 +320,8 @@ pub fn for_user(data: &Path, me: &str, id: &str) -> Option<String> {
             h["why"].as_str().unwrap_or("")
         ));
     }
-    let (_, r) = (f.turn.as_ref()?.asks.iter()).find(|(_, r)| r["to"].is_null())?;
+    let asks = f.turn.iter().flat_map(|t| &t.asks).chain(&f.kept);
+    let (_, r) = asks.into_iter().find(|(_, r)| r["to"].is_null())?;
     let what = match r["items"].is_array() {
         true => "to answer its question".to_string(),
         false => format!(
@@ -319,18 +331,19 @@ pub fn for_user(data: &Path, me: &str, id: &str) -> Option<String> {
         ),
     };
     Some(format!(
-        "{id} waits for the user {what}\nOnly the user can answer it, in Brigadier: `brigadier send {id} --allow` can't. {next}"
+        "{id} waits for the user {what}\nOnly the user can answer it: on its card, or by telling you, after which you pass their own answer on: `brigadier send {id} --allow --user` or `--deny \"<their reason>\" --user`. {ALONE} {next}"
     ))
 }
 
-/// Whether worker `wid` of `me` waits on `me` for an answer.
-pub fn asks_parent(data: &Path, me: &str, wid: &str) -> bool {
-    link(data, wid).is_some_and(|l| l.parent == me) && waiting(data, wid, None).is_some()
+/// Whether worker `wid` of `me` waits on `me` for an answer; with `user`, or on the user.
+pub fn asks_parent(data: &Path, me: &str, wid: &str, user: bool) -> bool {
+    link(data, wid).is_some_and(|l| l.parent == me) && waiting(data, wid, None, user).is_some()
 }
 
 /// `brigadier send <wid> --allow | --deny "<reason>" | [--user] "<answer>"` from its parent: answers
 /// the request it waits on, through the worker's CLI's own channel, as the parent's [D131]. The
-/// answer says whose it is: its lead's, or the user's relayed (`user`) [N6].
+/// answer says whose it is: its lead's, or the user's relayed (`user`), which may also answer a card
+/// that waits on the user [N6, D69].
 pub fn answer(
     data: &Path,
     me: &str,
@@ -343,10 +356,18 @@ pub fn answer(
     if link(data, wid).is_none_or(|l| l.parent != me) {
         return refuse("You can answer only your own workers.");
     }
-    let Some((id, r)) = waiting(data, wid, None) else {
+    let Some((id, r)) = waiting(data, wid, None, user) else {
         return refuse(&for_user(data, me, wid).unwrap_or(format!("{wid} isn't waiting on you.")));
     };
-    let text = match relay(data, me, wid, text, user) {
+    // A yes or no passed on needs no words of its own; the user's having spoken since is checked.
+    let said = match (allow, deny) {
+        (true, None) if text.trim().is_empty() => "yes",
+        (false, Some(why)) if text.trim().is_empty() => why,
+        _ => text,
+    };
+    let by = if user { "relayed" } else { "parent" };
+    let text = match relay(data, me, wid, said, user) {
+        Ok(_) if user && (allow || deny.is_some()) => String::new(),
         Err(no) => return no,
         Ok(t) if user || t.trim().is_empty() => t,
         Ok(t) => format!("{}{t}", core::thread::FROM_LEAD),
@@ -357,7 +378,10 @@ pub fn answer(
         (true, false, None) if !text.trim().is_empty() => {
             control::reply(data, wid, text, &Value::Null, None, Some("parent"))
         }
-        (true, true, None) if plan => control::answer_as(data, wid, &id, "allow", None, "parent"),
+        (true, true, None) if plan => control::answer_as(data, wid, &id, "allow", None, by),
+        (true, false, Some(why)) if plan && user => {
+            control::answer_as(data, wid, &id, "deny", Some(why), by)
+        }
         (true, ..) if plan => {
             return refuse(&format!(
                 "{wid} asks to build its plan: `brigadier send {wid} --allow`, or reply with what to change, `brigadier send {wid} \"<what to change>\"`."
@@ -368,13 +392,17 @@ pub fn answer(
                 "{wid} asks a question: answer it with `brigadier send {wid} \"<your answer>\"`."
             ));
         }
-        // A browser ask's yes holds for its site for the rest of the job (asks.rs in browser/hub).
-        (false, true, None) if r["grant"]["scope"] == "site" => {
-            control::answer_as(data, wid, &id, "allowSession", None, "parent")
+        // A browser ask's yes holds for its site for the rest of the job (asks.rs in browser/hub);
+        // the user's passed on, for that call only, as they gave no more.
+        (false, true, None) if !user && r["grant"]["scope"] == "site" => {
+            control::answer_as(data, wid, &id, "allowSession", None, by)
         }
-        (false, true, None) => control::answer_as(data, wid, &id, "allow", None, "parent"),
-        (false, false, Some(why)) => {
-            control::answer_as(data, wid, &id, "deny", Some(why), "parent")
+        (false, true, None) => control::answer_as(data, wid, &id, "allow", None, by),
+        (false, false, Some(why)) => control::answer_as(data, wid, &id, "deny", Some(why), by),
+        (false, ..) if user => {
+            return refuse(&format!(
+                "{wid} asks for permission: pass the user's yes with `brigadier send {wid} --allow --user`, or their no with `--deny \"<their reason>\" --user`."
+            ));
         }
         (false, ..) => {
             return refuse(&format!(

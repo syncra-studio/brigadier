@@ -1,6 +1,6 @@
 //! A review's delivery [D18]: under the lock each reviewer's end. A finished one's answer is its
 //! review's one batch, to all who asked: at most five findings to the author for its one fix turn,
-//! or "nothing worth your time", or "incomplete", which is never clean.
+//! or "no findings", a normal end [D13], or "incomplete", which is never clean.
 
 use super::*;
 
@@ -50,13 +50,15 @@ pub(super) fn act(data: &Path, l: &Link, wid: &str, turn: &str, how: &str) -> Ve
 }
 
 /// A reviewer's name as its row shows it: its routing name, else its model.
-fn name(x: &Link) -> String {
+pub(super) fn name(x: &Link) -> String {
     let n = x.ran["name"].as_str().or(x.ran["model"].as_str());
     n.unwrap_or("another model").to_string()
 }
 
-/// What the author is asked to do with a batch: fix, triage each by id, one fix turn.
-const TRIAGE: &str = "Fix the valid ones, commit, and merge as before. For each one, write one line in your last message: `Fixed <id>`, or `Rejected <id>: <reason>`; a rejected one isn't raised again unless its code changes. Don't reply to the reviewer: your last message is kept with the review, and your parent gets a one-line status. End it with one line: `Fixed: N, rejected: M`.";
+/// What the author is asked to do with a batch [D13; w05 §4.3, no second reviewer (D12)]: check
+/// each before changing code, fix what holds, answer each by id: fixed, rejected (false) or
+/// accepted (real, left on purpose); one fix turn.
+const TRIAGE: &str = "Before you change anything, check each one yourself: open its line and follow its evidence. Fix the ones that hold with the smallest change, then commit and merge as before. Don't change code for one that doesn't hold, and don't add guards \"just in case\". For each one, write one line in your last message: `Fixed <id>`, or `Rejected <id>: <the line or fact that shows it's wrong>`, or `Accepted <id>: <why it stays as is>` for a real problem you leave on purpose. A rejected or accepted one isn't raised again unless its code changes. Don't reply to the reviewer: your last message is kept with the review, and your parent gets a one-line status. End it with one line: `Fixed: N, rejected: M, accepted: K`.";
 
 /// The switch's review of worker `of` (its record `a`) by reviewer `by` ended `how`: the next
 /// reviewer after one that failed, its findings as one message that starts its fix turn, or its
@@ -95,7 +97,7 @@ pub(super) fn to_author(
             (a.review["state"], a.review["verdict"]) = ("done".into(), "nothing".into());
             reviewed_at(data, a, of);
             a.review["line"] = status(&a.review, None, None).into();
-            note(data, of, &a.review, [Some(0), None, None], None);
+            note(data, of, &a.review, [Some(0), None, None, None], None);
         }
         (None, _, None) => off(data, a, of, "the reviewer ended without a message"),
         (None, _, Some(said)) => {
@@ -123,6 +125,16 @@ pub(super) fn to_author(
                 }
             }
         }
+    }
+    // Asked after its result went: no result carries its end, so its lead hears it here [D53].
+    if a.review["late"] == true {
+        let line = a.review["line"]
+            .as_str()
+            .unwrap_or("its review ended")
+            .to_string();
+        let body = format!("The review the user asked for of {of}'s work: {line}.");
+        crate::peers::send(data, by, &json!({"id": a.parent}), &body, None, &|| true);
+        a.review["late"] = Value::Null;
     }
     let _ = save(data, of, a);
     Some(of.to_string())
@@ -175,8 +187,21 @@ pub(super) fn gave_up(data: &Path, l: &mut Link, wid: &str) -> bool {
 
 pub(super) fn reviewed_at(data: &Path, a: &mut Link, of: &str) {
     (a.review["head"], a.review["at"]) = task::heads(data, of);
-    (a.review["reviewed"], a.review["reviewed_at"]) =
-        (a.review["head"].clone(), a.review["at"].clone());
+    // What its reviewer was given, never the heads now: a commit made while it worked, or an
+    // edit since it began, is the next review's [D48].
+    let by = link(data, a.review["by"].as_str().unwrap_or(""));
+    let seen = by.filter(|r| r.review["heads"].is_object());
+    let (heads, at) = match seen {
+        Some(r) => (r.review["heads"].clone(), r.at.into()),
+        None => (a.review["head"].clone(), a.review["at"].clone()),
+    };
+    // Merged in: a repository this review had nothing of keeps its earlier mark.
+    let mut was = a.review["reviewed"]
+        .as_object()
+        .cloned()
+        .unwrap_or_default();
+    was.extend(heads.as_object().cloned().unwrap_or_default());
+    (a.review["reviewed"], a.review["reviewed_at"]) = (Value::Object(was), at);
 }
 
 /// The checks a reviewer said it ran, from its `Checks:` line; none where it gave none.
@@ -252,33 +277,39 @@ pub(super) fn checked(data: &Path, find: &str, key: &str, said: Option<String>) 
     let framed = format!(
         "Above are the findings of {by}'s review{of}: at most five, most severe first, each naming the commit its line came from.{again}"
     );
+    let gone = line::dropped(b.as_ref().map_or(0, |b| b.dropped.len() as u64));
     let batch = match (verdict, &why) {
         ("nothing", _) => format!(
-            "The review{of} by {by} found nothing worth your time; the checks it ran: {}.{again}\n",
+            "The review{of} by {by} has no findings; the checks it ran: {}{gone}.{again}\n",
             ran.as_deref().unwrap_or("none")
         ),
         (_, Some(why)) => {
             format!("The review{of} by {by} is incomplete: {why}. It isn't a clean review.\n")
         }
-        _ => format!("{text}\n\n{framed}"),
+        _ => format!("{text}\n\n{framed}{}", gone.replacen("; ", " ", 1)),
     };
     let mut job = job::load(data, key).unwrap_or_else(|| json!({"key": key}));
     (job["kept"], job["found"]) = (json!(kept), json!(b.as_ref().map(|b| b.found)));
     (job["verdict"], job["checks"], job["spent"]) =
         (verdict.into(), json!(ran), f.review["spent"].clone());
     job["findings"] = b.as_ref().map_or(json!([]), |b| json!(b.list));
+    // Dropped unread, never sent: kept for `brigadier read` [D13].
+    let dropped = b.as_ref().map_or(vec![], |b| b.dropped.clone());
+    (job["dropped"], f.review["dropped"]) = (json!(dropped), json!(dropped.len()));
     job["by"] = find.into();
     (job["batch"], job["line"]) = (
         batch.clone().into(),
-        match &why {
+        (match &why {
             Some(why) => format!("Review incomplete: {why}"),
-            None if verdict == "nothing" => "nothing worth your time".into(),
+            None if verdict == "nothing" => "no findings".into(),
             None => match kept.unwrap_or(0) {
                 1 => "1 finding".into(),
                 k => format!("{k} findings"),
             },
         }
-        .into(),
+        .to_string()
+            + &gone)
+            .into(),
     );
     f.review["findings"] = json!(kept);
     // Its own row's line: its verdict and count, with its time and cost where known.
@@ -307,6 +338,7 @@ pub(super) fn checked(data: &Path, find: &str, key: &str, said: Option<String>) 
                 );
                 (a.review["spent"], a.review["checks"]) = (f.review["spent"].clone(), json!(ran));
                 a.review["range"] = range.clone().into();
+                a.review["dropped"] = json!(dropped.len());
                 let tried = json!({"by": find, "agent": f.ran["agent"], "model": f.ran["model"], "name": by, "how": "finished"});
                 let said = (verdict == "findings").then(|| text.clone());
                 goes.extend(to_author(
@@ -334,6 +366,9 @@ pub(super) fn checked(data: &Path, find: &str, key: &str, said: Option<String>) 
                 let also = match switch {
                     true => {
                         "\nThe worker that made them has them too and fixes them in its own fix turn; its result comes to you after it."
+                    }
+                    false if f.review["of"] == "session" => {
+                        "\nThey are about your own work: check each before changing anything, fix the ones that hold, and answer each by id: `Fixed <id>`, `Rejected <id>: <why it's wrong>` or `Accepted <id>: <why it stays>`. One review, one fix pass; never ask for it again."
                     }
                     false => {
                         "\nTriage: send each valid one to the worker that made it (`brigadier send <id> \"…\"`), and note each rejected one by its id with its reason. One review, one fix pass; never ask for it again."

@@ -88,7 +88,7 @@ pub(crate) fn usable(c: &Value) -> bool {
     c["signed_in"] == true && c["kept_apart"] == true
 }
 
-fn on_account(a: &dyn Adapter, data: &Path, id: &str, cwd: &str) -> Spec {
+pub(crate) fn on_account(a: &dyn Adapter, data: &Path, id: &str, cwd: &str) -> Spec {
     Spec {
         cwd: cwd.into(),
         account: (!id.is_empty())

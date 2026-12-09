@@ -20,6 +20,7 @@
 //! `tried`: the reviewers that failed or met their limit, each passed by for the next eligible
 //! one; only when none is left does the review not run.
 
+mod ask;
 mod deliver;
 mod findings;
 mod glance;
@@ -31,8 +32,10 @@ mod task;
 use deliver::{act, already, reviewed_at, spent};
 pub(crate) use deliver::{batch, ours};
 
+pub(crate) use ask::asked;
 pub(crate) use job::prune as prune_reviews;
 pub(crate) use job::{record, reserved};
+pub(crate) use line::live as live_line;
 pub(crate) use plan::{plan_gone, plan_held};
 pub(crate) use task::{at, elsewhere, plan};
 
@@ -53,17 +56,11 @@ use std::fs::{self, OpenOptions};
 use std::io;
 use std::path::Path;
 
-/// Every reviewer's brief, fixed in Rust: plain and factual, read first, only the check that
-/// settles a finding, never every done-when [D43; research/review §5]; each finding anchored on a
-/// line the change made, with a concrete failure, at most five, most severe first.
-const BRIEF: &str = "Check this work against its task and the repository's rules. Read the code and trace the callers it affects first. Report only problems this change introduced, that can happen through real inputs and matter to a user: wrong or lost work, wrong order, broken permissions, data loss, a crash, or missing work the task asked for; not style. Give at most five, most severe first, each under its own heading:
-## <n>. <path>:<line> — <title in a few words>
-with <path>:<line> a line this change made (where the work spans several repositories, <path> starts with its repository's name), then these lines:
-Introduced: what in this change does it; the code at its base doesn't.
-Failure: the inputs or state, then the wrong result, and what should happen instead.
-Evidence: a command you ran with its output; or, where you ran nothing, start it with `Not run:` and give the code path from the caller to the wrong result.
-Fix: what to change.
-Run a check only when it alone settles a finding; `brigadier check \"<command>\"` reuses one already run on this exact content. No findings is a valid answer. Don't edit files or commit.";
+/// Every reviewer's brief, fixed in Rust [D13; w05 §4.1]: the bugs its author would fix before
+/// merging, if any; each claim checked against the code and current docs at review time, never
+/// memory; each finding quoting its exact line (`Code:`), which Rust finds in the reviewed content
+/// or drops; evidence shown or traced; at most five, most severe first; `Findings: 0` is normal.
+const BRIEF: &str = include_str!("review/brief.txt");
 /// In its fixed line, the merge sentence's place, so Rust reads its count and its checks [D74].
 pub(super) const FINDINGS: &str = "End your last message with two lines: `Checks: <each command you ran, or none>`, then `Findings: N`, N the number of findings above.";
 /// The flags only the switch's own start gives; no agent can type them. `review-tried` (read by
@@ -93,21 +90,10 @@ pub(crate) fn moves(l: &Link) -> bool {
     l.review["of"].is_null() && l.review["state"] != "sent"
 }
 
-/// After `--reviewing <id>` is reserved as `rid`: its worker is marked, so the switch never reviews
-/// it again and a mockup's Review follows the newest asked; the switch's own under way stays.
+/// After a review is reserved as `rid`: the edits outside its folder, as its reviewer was given
+/// them [D54]. A worker's own review goes the switch's way, never marked here [D53].
 pub(crate) fn marked(data: &Path, plan: &Plan, rid: &str) {
-    let Some(of) = plan.mark["of"].as_str().filter(|o| *o != "session") else {
-        return;
-    };
-    let busy = ["glancing", "running", "sending", "sent"];
-    let open = |r: &Value| !busy.contains(&r["state"].as_str().unwrap_or(""));
-    if let Some(mut l) = link(data, of).filter(|l| open(&l.review) && plan.mark["switch"] != true) {
-        // What it was told before stays: its rejected findings aren't raised again.
-        let was = &l.review;
-        l.review = json!({"state": "agent", "by": rid, "rejected": was["rejected"],
-            "reviewed": was["reviewed"], "reviewed_at": was["reviewed_at"]});
-        let _ = save(data, of, &l);
-    }
+    findings::keep_outside(data, rid, &plan.mark["outside"]);
 }
 
 /// The lock for an agent's `--reviewing`, which reserves its review; the switch's and a plan's
@@ -146,10 +132,10 @@ pub(super) fn lock_at(path: &Path) -> io::Result<fs::File> {
 }
 
 /// w185's review note [D2038], into `into`'s log.
-fn note(data: &Path, into: &str, r: &Value, counts: [Option<u64>; 3], why: Option<&str>) {
-    let [findings, fixed, rejected] = counts;
+fn note(data: &Path, into: &str, r: &Value, counts: [Option<u64>; 4], why: Option<&str>) {
+    let [findings, fixed, rejected, accepted] = counts;
     let n = json!({"event": "outcome", "phase": "review", "id": r["id"], "reviewer": r["reviewer"], "findings": findings,
-        "fixed": fixed, "rejected": rejected, "ran": why.is_none(), "why": why,
+        "fixed": fixed, "rejected": rejected, "accepted": accepted, "ran": why.is_none(), "why": why,
         "skipped": r["state"] == "skipped"});
     if let Ok(spec) = core::load(data, into) {
         let _ = owner::ensure(data, &spec);
@@ -170,7 +156,7 @@ fn off(data: &Path, a: &mut Link, wid: &str, why: &str) {
     if let Some(key) = by.as_ref().and_then(|r| r.review["key"].as_str()) {
         job::ended(data, key, why, &a.review["spent"]);
     }
-    note(data, wid, &a.review, [None; 3], Some(why));
+    note(data, wid, &a.review, [None; 4], Some(why));
 }
 
 /// A new review covers everything since its worker's last whole review, not only this job's:
@@ -183,8 +169,21 @@ fn widen(data: &Path, l: &mut Link, wid: &str) {
     let _ = save(data, wid, l);
 }
 
+/// A late finished end of `turn` its review waits on: the turn's own end decided none, or the
+/// one this end started isn't over, or was called off, by a Stop too.
+pub(super) fn late(data: &Path, l: &Link, turn: &str) -> bool {
+    let r = &l.review;
+    (r.is_null() && routing::review_on(data))
+        || (r["turn"] == turn
+            && matches!(
+                r["state"].as_str(),
+                Some("running" | "glancing" | "sending" | "off")
+            ))
+}
+
 /// `write_ended`'s one call, for a reported turn of `wid` that ended `how` with no result yet: the
-/// end its result is written with, or none while a review holds it [D3026].
+/// end its result is written with, or none while a review holds it [D3026]. `key`: its result's
+/// own name, a late end's by when it ended.
 pub(super) fn holds(
     data: &Path,
     l: &mut Link,
@@ -192,6 +191,7 @@ pub(super) fn holds(
     turn: &str,
     how: &'static str,
     f: &Fold,
+    key: &str,
 ) -> Option<&'static str> {
     let on = how == "finished" && routing::review_on(data);
     if l.review.is_null() && !on {
@@ -201,58 +201,34 @@ pub(super) fn holds(
     let _one = lock(data).ok()?;
     *l = link(data, wid)?;
     // Moved on while this waited for the lock: its fix turn reports now, or it's written [D3006].
-    let path = result::path_of(data, &l.parent, wid, turn);
+    let path = result::path_of(data, &l.parent, wid, key);
     if !result::reported(l, f).iter().any(|t| t == turn) || path.exists() {
         return None;
     }
     let r = l.review.clone();
     match r["state"].as_str() {
+        // Its early review over: what its job made after the snapshot reviewed [D48].
+        Some("done" | "off")
+            if r["early"] == true
+                && how == "finished"
+                && (r["turn"] == turn || r["fix"] == turn) =>
+        {
+            ask::follow(data, l, wid, turn, how, f)
+        }
         // A job of its own that ended: its first commits, or new ones since its last decision. Its
         // review's own fix turn never starts one.
         None | Some("done" | "off" | "skipped") if on && again(l, &r, turn) => {
-            let past = past(&r);
-            // A record from before kept no `reviewed`: its last decision's head stands for it.
-            let (reviewed, reviewed_at) = match r.get("reviewed") {
-                Some(v) => (v.clone(), r["reviewed_at"].clone()),
-                None => (r["head"].clone(), r["at"].clone()),
-            };
-            l.review = json!({"state": "running", "turn": turn, "past": past,
-                "since": r["head"], "head": r["head"],
-                "asked": r["at"], "at": r["at"], "line": null, "reviewed": reviewed,
-                "reviewed_at": reviewed_at, "rejected": r["rejected"]});
-            let _ = save(data, wid, l);
-            let (spans, out) = task::new_work(data, wid, &l.review, f);
-            if spans.is_empty() && out.is_empty() {
-                // Nothing new of its own: as it was.
-                l.review = r;
-                let _ = save(data, wid, l);
-                return Some(how);
-            }
-            // What this job added decides; the review then covers all since the last one.
-            match task::needs(data, wid, turn, &spans, f, &out) {
-                Need::Review(why) => {
-                    l.review["why"] = why.into();
-                    widen(data, l, wid);
-                }
-                Need::Skip(why) => {
-                    skip(data, l, wid, turn, &why);
-                    return Some(how);
-                }
-                Need::Look(size) => return glance::start(data, l, wid, &size, &spans),
-            }
-            match next(data, l, wid) {
-                Ok(by) => l.review["by"] = by.into(),
-                Err(why) => off(data, l, wid, &why),
-            }
-            already(data, l, wid);
-            let _ = save(data, wid, l);
-            // Sent the batch of a review it joined: held for that fix turn as for its own.
-            (!matches!(l.review["state"].as_str(), Some("running" | "sent"))).then_some(how)
+            ask::begin(data, l, wid, turn, how, f, None)
         }
         // Its reviewer's result is written with its next step, under this lock: none yet, it still
         // works or is being made, its start's failure too. One whose next step a restart cut
         // short, or stopped before it was made, never hangs it, never sends twice.
         Some("running") => {
+            // Its job ended while its early review runs: where, so its fix pass isn't [D48].
+            if r["early"] == true && r["ended"].is_null() {
+                l.review["ended"] = task::heads(data, wid).0;
+                let _ = save(data, wid, l);
+            }
             let by = r["by"].as_str().unwrap_or("");
             let made = records(data, &l.parent).into_iter().find(|x| x.wid == by);
             let ended = result::all(data, &l.parent)
@@ -288,10 +264,19 @@ pub(super) fn holds(
             let _ = save(data, wid, l);
             None
         }
-        // Its fix turn ended: its answer to each finding is kept with the review, its rejected
-        // ones remembered for the next review, and its one status line goes.
+        // Its fix turn ended: its answer to each finding, from all it said since the findings, is
+        // kept with the review, its rejected ones remembered for the next review, and its one
+        // status line goes.
         Some("sent") => {
-            let said = last_of_turn(data, wid, turn).unwrap_or_default();
+            let fix = r["fix"].as_str().unwrap_or(turn);
+            let mut said = line::said_in(data, wid, fix).unwrap_or_default();
+            // A retry that carried it on is a turn of its own: its words last, so they win.
+            if fix != turn || said.is_empty() {
+                said = format!(
+                    "{said}\n{}",
+                    last_of_turn(data, wid, turn).unwrap_or_default()
+                );
+            }
             let mut job =
                 link(data, r["by"].as_str().unwrap_or("")).and_then(|f| job::of(data, &f));
             let list = (job.as_ref())
@@ -307,7 +292,9 @@ pub(super) fn holds(
             };
             let fixed = count(&said, "fixed:").or(n("fixed"));
             let rejected = count(&said, "rejected:").or(n("rejected"));
-            let mut line = status(&r, fixed, rejected);
+            let accepted = count(&said, "accepted:").or(n("accepted"));
+            l.review["accepted"] = accepted.into();
+            let mut line = status(&l.review, fixed, rejected);
             if how != "finished" {
                 line += &format!("; the fix turn {}", word(how));
             }
@@ -319,7 +306,10 @@ pub(super) fn holds(
             );
             reviewed_at(data, l, wid);
             let mut kept = l.review["rejected"].as_array().cloned().unwrap_or_default();
-            for f in answered.iter().filter(|f| f["outcome"] == "rejected") {
+            // A rejected or an accepted one isn't raised again about unchanged code [D13].
+            for f in (answered.iter())
+                .filter(|f| f["outcome"] == "rejected" || f["outcome"] == "accepted")
+            {
                 let mut f = f.clone();
                 if f["head"].is_null() {
                     f["head"] = l.review["head"][f["repo"].as_str().unwrap_or("")].clone();
@@ -330,6 +320,7 @@ pub(super) fn holds(
             if let Some(j) = job.as_mut() {
                 (j["findings"], j["fixed"], j["rejected"]) =
                     (answered.into(), fixed.into(), rejected.into());
+                j["accepted"] = accepted.into();
                 j["answer"] = cut(said, 8 << 10).into();
                 job::store(data, j);
             }
@@ -337,10 +328,15 @@ pub(super) fn holds(
                 data,
                 wid,
                 &r,
-                [r["findings"].as_u64(), fixed, rejected],
+                [r["findings"].as_u64(), fixed, rejected, accepted],
                 None,
             );
             let _ = save(data, wid, l);
+            // Asked before its job ended: what came after the snapshot it reviewed is decided
+            // now, as at any job's end [D48].
+            if r["early"] == true && how == "finished" {
+                return ask::follow(data, l, wid, turn, how, f);
+            }
             Some(how)
         }
         _ if l.last["how"] == "stopped" => Some("stopped"),
@@ -355,7 +351,7 @@ fn skip(data: &Path, l: &mut Link, wid: &str, turn: &str, why: &str) {
     l.review = json!({"state": "skipped", "turn": turn, "past": r["past"],
         "head": head, "at": at, "why": why, "line": format!("Not reviewed: {why}"),
         "reviewed": r["reviewed"], "reviewed_at": r["reviewed_at"], "rejected": r["rejected"]});
-    note(data, wid, &l.review, [None; 3], Some(why));
+    note(data, wid, &l.review, [None; 4], Some(why));
     let _ = save(data, wid, l);
 }
 
@@ -440,7 +436,7 @@ fn own(data: &Path, l: &Link, wid: &str, turn: &str, findings: Option<u64>, why:
         n["id"] == r["id"] && n["ran"] == why.is_none() && n["findings"] == json!(findings)
     };
     if !super::outcomes(data, into).iter().any(same) {
-        note(data, into, &r, [findings, None, None], why);
+        note(data, into, &r, [findings, None, None, None], why);
     }
     crate::relay::mockup::asked(data, of, wid, findings, why);
 }
@@ -488,6 +484,10 @@ pub(super) fn said(
     let r = &l.review;
     // Only the result of the job it decided, or of its fix turn: never a later job's.
     let line = (r["line"].as_str()).filter(|_| r["turn"] == turn || r["fix"] == turn)?;
+    // The early review's before it, when what came after was reviewed too [D48].
+    if let Some(e) = r["earlier"].as_str() {
+        *text += &format!("{e}.\n");
+    }
     *text += &format!("{line}.\n");
     let held = r["turn"]
         .as_str()

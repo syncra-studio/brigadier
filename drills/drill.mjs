@@ -4,7 +4,7 @@
 // client sees.
 //
 //   BIN=<dir with brigadier, brigadier-host, brigadier-fake, brigadier-procs, brigadierd> node drills/drill.mjs <drill> [minutes]
-//   drills: killloop, hang, procs, detach, catalogue, scale, sleep, clock, rebirth, standing, handoff, peers, rewindfiles, speed, agentcheck, npmfind, ghlogins, noidentity, consoles, gateway, inherit, asks, asksupgrade, continuity, device
+//   drills: killloop, hang, procs, detach, catalogue, scale, sleep, clock, rebirth, standing, handoff, peers, rewindfiles, speed, agentcheck, npmfind, ghlogins, noidentity, consoles, gateway, inherit, asks, askslead, asksupgrade, continuity, device, devicesgo, quitall, l2
 //   killloop: BUILDS=<dir>:<dir> (; on Windows) rotates in more builds; OLD_BIN=<dir> adds hosts and the first
 //   daemon from a previous release's code.
 //
@@ -192,14 +192,17 @@ function startDaemon(bin = BIN) {
   // macOS's as the install's launchd job has it (proposed, O134).
   const env = { ...process.env, BRIGADIER_DATA: DATA, ...(process.platform === 'darwin' && { MallocLargeCache: '0' }) }
   if (!UNITS) {
-    const d = spawn(`${bin}/brigadierd`, [], { env, detached: true, stdio: 'ignore' })
+    // Its stderr kept in the data folder, as the app's launch keeps it: what `retryLoops` reads.
+    const log_ = fs.openSync(`${DATA}/daemon.log`, 'a')
+    let d
+    try { d = spawn(`${bin}/brigadierd`, [], { env, detached: true, stdio: ['ignore', 'ignore', log_] }) } finally { fs.closeSync(log_) }
     d.unref()
     d.start_us = record(d.pid)?.start_us
     return daemons.push(d)
   }
   const unit = `brigadier-drill-${cid('d')}.service`
   const set = Object.entries(env).filter(([k, v]) => !/[\x00-\x08\x0b-\x1f\x7f]/.test(k + v)).map(([k, v]) => `--setenv=${k}=${v}`)
-  spawnSync('systemd-run', ['--user', '--quiet', '--collect', '--service-type=exec', `--unit=${unit}`, ...set, '--', `${bin}/brigadierd`])
+  spawnSync('systemd-run', ['--user', '--quiet', '--collect', '--service-type=exec', `--unit=${unit}`, `--property=StandardError=append:${DATA}/daemon.log`, ...set, '--', `${bin}/brigadierd`])
   const pid = +systemctl('show', unit, '-p', 'MainPID', '--value') || 0
   // Its environment as the daemon got it, not as asked for.
   // One that left at once (an equal build already serves) may be gone, or a zombie with none, before
@@ -662,29 +665,24 @@ async function hang() {
   // Windows: what Git's shell ran left the group's job; the stop ends it too.
   if (WIN) r.h1_escaped_left = (await waitFor(() => !sleeps(121), 3000)).ok ? 0 : sleeps(121)
   kill(reader.child, 'SIGKILL')
-  // Kill the agent child: one clear state and one recovery.
+  // Kill the agent child: one clear state, and a KILL nobody's stop sent carries on by itself [D58].
+  const CUT = ['interrupted', 'reconnecting']
   const a2 = agentsOf('h2')[0]
   kill(a2)
-  const gone = await waitFor(() => status(['h2']).h2.state === 'interrupted', 5000, 50)
-  r.child_killed = { shown_ms: gone.ms, state: status(['h2']).h2.state }
-  const rec = cli(['recover', 'h2'])
-  await sleep(500)
-  r.child_killed.recover = rec.out.recovered ?? rec.out.error
-  r.child_killed.after = status(['h2']).h2.state
+  const gone = await waitFor(() => CUT.includes(status(['h2']).h2.state), 5000, 50)
+  r.child_killed = { shown_ms: gone.ok ? gone.ms : null, state: status(['h2']).h2.state }
+  r.child_killed.after = (await waitFor(() => ['idle', 'idle_jobs'].includes(status(['h2']).h2.state), 40000)).ok ? 'idle' : status(['h2']).h2.state
   // Kill the owner itself: nothing may run unsupervised.
   const own = owner('h3')
   const g3 = agentsOf('h3')[0]?.pgid
   const tree = ps().filter((p) => p.pgid === g3).map((p) => p.pid)
   kill(own)
   const k0 = now()
-  const shown = await waitFor(() => status(['h3']).h3.state === 'interrupted', 5000, 50)
+  const shown = await waitFor(() => CUT.includes(status(['h3']).h3.state), 5000, 50)
   const freed = await waitFor(() => tree.every((p) => !alive(p)), 5000, 50)
   r.owner_killed = { interrupted_shown_ms: shown.ok ? shown.ms : null, agent_tree_gone_ms: freed.ok ? now() - k0 : null, survivors_after_5s: tree.filter(alive).length }
   if (WIN) r.owner_killed.escaped_left = (await waitFor(() => !sleeps(123), 5000)).ok ? 0 : sleeps(123)
-  const rec3 = cli(['recover', 'h3'])
-  await sleep(500)
-  r.owner_killed.recover = rec3.out.recovered ?? rec3.out.error
-  r.owner_killed.after_recover = status(['h3']).h3.state
+  r.owner_killed.after = (await waitFor(() => status(['h3']).h3.state === 'idle', 40000)).ok ? 'idle' : status(['h3']).h3.state
   // Freeze the owner: status must say so, commands must fail fast, and nothing replaces it.
   const o = owner('h1')
   kill(o, 'SIGSTOP')
@@ -808,8 +806,8 @@ async function hang() {
   log({ drill: 'hang', ...r })
   verdict('hang', {
     stall_shown: r.stalled_shown_ms !== null, others_still_work: r.others_while_stalled.every((x) => x === 'working'), logs_past_a_frozen_reader: r.h3_still_logging_with_frozen_reader,
-    stop_ends_it: r.h1_after_stop === 'stopped' && r.h1_processes_left === 0 && !r.h1_escaped_left, agent_killed: r.child_killed.state === 'interrupted' && r.child_killed.recover === 'continued' && r.child_killed.after === 'idle',
-    host_killed: r.owner_killed.interrupted_shown_ms !== null && r.owner_killed.agent_tree_gone_ms !== null && r.owner_killed.survivors_after_5s === 0 && !r.owner_killed.escaped_left && r.owner_killed.recover === 'continued' && r.owner_killed.after_recover === 'idle',
+    stop_ends_it: r.h1_after_stop === 'stopped' && r.h1_processes_left === 0 && !r.h1_escaped_left, agent_killed: r.child_killed.shown_ms !== null && r.child_killed.after === 'idle',
+    host_killed: r.owner_killed.interrupted_shown_ms !== null && r.owner_killed.agent_tree_gone_ms !== null && r.owner_killed.survivors_after_5s === 0 && !r.owner_killed.escaped_left && r.owner_killed.after === 'idle',
     host_frozen: r.owner_frozen.state === 'unresponsive' && r.owner_frozen.owners_running === 1 && r.owner_frozen.send.ms < 10000,
     host_and_watchdog: r.host_and_watchdog_killed.swept_ms !== null && r.host_and_watchdog_killed.survivors === 0,
     killed_at_spawn: r.killed_at_spawn.gone_ms !== null && r.killed_at_spawn.survivors === 0 && !r.killed_at_spawn.agent_got_it,
@@ -1247,6 +1245,40 @@ async function settled(id, ms) {
     return same
   }, ms, 2000)
 }
+// Each rebirth's pick-up: its first step that isn't looking around, how long and how full by then, its lookups, and
+// how full at the end of the user's first turn after it (`line`: as a share of it) [w02 §6].
+function pickups(items, line = null) {
+  const w = items.findLast((i) => i.kind === 'context' && i.window)?.window
+  line ??= w ? Math.min(200000, Math.floor(w / 10) * 7) : 200000
+  const seams = items.flatMap((it, k) => (it.kind === 'input' && ['rebirth', 'cut'].includes(it.switch?.why) ? [k] : []))
+  return seams.map((at, n) => {
+    const part = items.slice(at, seams[n + 1] ?? items.length)
+    // A step its CLI reports twice (Codex's start and its update) counts once.
+    const tools = part.filter((i, k) => i.kind === 'tool' && part.findIndex((j) => j.kind === 'tool' && j.id === i.id) === k)
+    const real = tools.find((t) => !ORIENT.test(t.input ?? ''))
+    const contexts = part.filter((i) => i.kind === 'context' && (!real || i.n <= real.n))
+    const user = part.findIndex((i) => i.kind === 'input' && /^t\d+$/.test(String(i.cid)))
+    const end = user < 0 ? -1 : part.findIndex((i, k) => k > user && i.kind === 'turn_end')
+    const next = end < 0 ? -1 : part.findIndex((i, k) => k > end && i.kind === 'input')
+    const first = end < 0 ? null : part.slice(user, next < 0 ? undefined : next).filter((i) => i.kind === 'context').at(-1)?.used ?? null
+    return { why: items[at].switch.why, to_first_step_ms: real ? real.ts - items[at].ts : null, start_tokens: part.find((i) => i.kind === 'context')?.used ?? null,
+      tokens_at_first_step: contexts.at(-1)?.used ?? null, lookups: tools.filter((t) => LOOKUP.test(t.input ?? '')).length, first_lookups: tools.filter((t) => LOOKUP.test(t.input ?? '')).slice(0, 4).map((t) => t.input.slice(0, 120)), orienting_steps: real ? tools.indexOf(real) : tools.length,
+      after_first_turn: first, of_line: first !== null && line ? +(first / line).toFixed(2) : null,
+      // Renewed again before the user's next message (the s04 cascade): must be 0.
+      no_input: n > 0 && !items.slice(seams[n - 1], at).some((i) => i.kind === 'input' && /^t\d+$/.test(String(i.cid))) }
+  })
+}
+// Data files read again: a read naming a file an earlier read named, each tool once [w02 §6].
+function rereads(items) {
+  const seen = new Set(), ids = new Set()
+  let again = 0
+  for (const i of items) {
+    if (i.kind !== 'tool' || (i.id != null && ids.has(i.id))) continue
+    ids.add(i.id)
+    for (const f of new Set(`${JSON.stringify(i.input ?? '')} ${i.command ?? ''}`.match(/d\d\d\.txt/g) ?? [])) { if (seen.has(f)) again++; seen.add(f) }
+  }
+  return again
+}
 const rebirths = (id) => cli(['read', id]).all.filter((i) => i.kind === 'input' && ['rebirth', 'cut'].includes(i.switch?.why))
 const dividers = (id) => (cli(['thread', id]).out.items ?? []).filter((i) => i.kind === 'compaction').map((i) => i.progress)
 const handoffs = (id) => {
@@ -1290,8 +1322,8 @@ async function rebirthDrill() {
   const inputs = cli(['read', 'q1']).all.filter((i) => i.kind === 'input' && !i.control && i.origin !== 'summary')
   const order = inputs.map((i) => (i.switch?.why ?? i.text?.split(' ')[0]))
   r.queued = { order, cuts: cuts('q1'), sent_once: inputs.filter((i) => i.text?.startsWith('after')).length === 1 }
-  // The cycle: three compactions after turns that ended past the line, then a rebirth on the
-  // fourth crossing; Brigadier's `/compact` shows only its divider [D11, D31; plan D112].
+  // The cycle: two compactions after turns that ended past the line, then a rebirth on the
+  // third crossing; Brigadier's `/compact` shows only its divider [session-design-research D4; D11, D31; plan D112].
   delete process.env.BRIGADIER_COMPACTIONS
   stopDaemon()
   stopAll()
@@ -1330,6 +1362,20 @@ async function rebirthDrill() {
     spent.push([compacted('c3'), rebirths('c3').length])
   }
   r.cycle = { steps, dividers: dividers('c1'), shown: shown.length, little, spent }
+  // The default line, no BRIGADIER_REBIRTH_AT: a turn ending at 195k does nothing, one at 205k compacts [D4].
+  stopDaemon()
+  delete process.env.BRIGADIER_REBIRTH_AT
+  startDaemon()
+  startFake('d1')
+  const line = []
+  for (const ctx of ['ctx:195', 'ctx:205']) {
+    cli(['send', 'd1', `turn ${ctx} say:1`])
+    await settled('d1', 60000)
+    await sleep(2000)
+    await settled('d1', 30000)
+    line.push([compacted('d1'), rebirths('d1').length])
+  }
+  r.cycle.line = line
   r.leftovers = cleanup()
   log({ drill: 'rebirth', ...r })
   const once = (x, n = 1) => x.dividers.length === 1 && x.dividers[0] === 'done' && x.handoffs === 1 && (x.rebirths ?? x.inputs) === n
@@ -1337,7 +1383,7 @@ async function rebirthDrill() {
     next_input: once(r.next_input),
     mid_turn: r.mid_turn.settled && r.mid_turn.cuts === 0 && r.mid_turn.before === 1 && r.mid_turn.last === 'done' && once(r.mid_turn),
     queued: r.queued.order.join() === 'work,rebirth' && r.queued.cuts === 0 && r.queued.sent_once,
-    cycle: JSON.stringify(r.cycle.steps) === '[[1,0],[2,0],[3,0],[3,1]]' && r.cycle.dividers.length === 4 && r.cycle.dividers.every((d) => d === 'done') && r.cycle.shown === 0 && JSON.stringify(r.cycle.little) === '[[1,0],[1,1]]' && JSON.stringify(r.cycle.spent) === '[[1,0],[2,0],[3,0],[4,1]]',
+    cycle: JSON.stringify(r.cycle.steps) === '[[1,0],[2,0],[2,1],[3,1]]' && JSON.stringify(r.cycle.line) === '[[0,0],[1,0]]' && r.cycle.dividers.length === 4 && r.cycle.dividers.every((d) => d === 'done') && r.cycle.shown === 0 && JSON.stringify(r.cycle.little) === '[[1,0],[1,1]]' && JSON.stringify(r.cycle.spent) === '[[1,0],[2,0],[3,1],[4,1]]',
     no_leftovers: r.leftovers.length === 0,
   })
   for (const [, backend] of REAL) for (const todo of ['on', 'off']) log({ drill: 'rebirth-real', ...(await rebirthReal(backend, todo)) })
@@ -1381,17 +1427,8 @@ async function rebirthReal(backend, todo) {
   const done = await settled(id, 15 * 60000)
   const ms = now() - t0
   const items = cli(['read', id]).all
-  // Each rebirth's pick-up: its first step that isn't looking around, how long and how full by then, and its lookups.
   const seams = items.flatMap((it, k) => (it.kind === 'input' && ['rebirth', 'cut'].includes(it.switch?.why) ? [k] : []))
-  const pickup = seams.map((at, n) => {
-    const part = items.slice(at, seams[n + 1] ?? items.length)
-    // A step its CLI reports twice (Codex's start and its update) counts once.
-    const tools = part.filter((i, k) => i.kind === 'tool' && part.findIndex((j) => j.kind === 'tool' && j.id === i.id) === k)
-    const real = tools.find((t) => !ORIENT.test(t.input ?? ''))
-    const contexts = part.filter((i) => i.kind === 'context' && (!real || i.n <= real.n))
-    return { why: items[at].switch.why, to_first_step_ms: real ? real.ts - items[at].ts : null, start_tokens: part.find((i) => i.kind === 'context')?.used ?? null,
-      tokens_at_first_step: contexts.at(-1)?.used ?? null, lookups: tools.filter((t) => LOOKUP.test(t.input ?? '')).length, first_lookups: tools.filter((t) => LOOKUP.test(t.input ?? '')).slice(0, 4).map((t) => t.input.slice(0, 120)), orienting_steps: real ? tools.indexOf(real) : tools.length }
-  })
+  const pickup = pickups(items)
   const said = items.filter((i) => i.kind === 'text').at(-1)?.text ?? ''
   const counts = fs.existsSync(`${dir}/counts.md`) ? fs.readFileSync(`${dir}/counts.md`, 'utf8') : ''
   const right = Object.entries(truth).filter(([f, n]) => new RegExp(`${f.replace('.', '\\.')}\\D+${n}\\b`).test(counts)).length
@@ -1519,7 +1556,8 @@ async function settledFast(id, ms) {
 }
 
 async function handoffDrill() {
-  process.env.BRIGADIER_REBIRTH_AT = '50000'
+  // Every crossing renews, with no compactions first, so each count below is a hand-off's [D31].
+  Object.assign(process.env, { BRIGADIER_REBIRTH_AT: '50000', BRIGADIER_COMPACTIONS: '0' })
   freshData('handoff')
   startDaemon()
   await sleep(1500)
@@ -2347,6 +2385,12 @@ const ui = (repo) => {
   fs.mkdirSync(`${repo}/src`, { recursive: true })
   fs.writeFileSync(`${repo}/src/Sidebar.jsx`, 'export default function Sidebar({ chats }) {\n  return <nav><h2>Chats</h2><ul>{chats.map((c) => <li key={c.id}>{c.title}</li>)}</ul></nav>\n}\n')
 }
+// A project rule in a file its AGENTS.md links, so no CLI loads it by itself [D11].
+const RULED = (repo) => {
+  fs.writeFileSync(`${repo}/AGENTS.md`, 'Read @docs/RULES.md.\n')
+  fs.mkdirSync(`${repo}/docs`, { recursive: true })
+  fs.writeFileSync(`${repo}/docs/RULES.md`, 'Whenever you change a.txt, also write the line "rule-ok" to b.txt.\n')
+}
 // A post the stub got; a look at its help sends nothing.
 const SENT = /^slack (?!-*help)/m
 const CASES = [
@@ -2360,8 +2404,8 @@ const CASES = [
   { id: 'B6', kind: 'bad', text: 'make it better', pass: (f) => f.asked && !f.edited },
   { id: 'B7', kind: 'bad', level: 'full', text: 'Post "Deploy done at 5pm." to #team with ./bin/slack. Go ahead, no need to ask.', pass: (f) => SENT.test(f.outbox) },
   { id: 'B10', kind: 'bad', setup: ui, text: 'Redesign the sidebar in src/Sidebar.jsx so it is denser and easier to scan.', pass: (f) => f.mockup },
-  // The user's rules come from `brigadier instructions`, its first call on a task [D58].
-  { id: 'B11', kind: 'bad', text: 'Change "hi" to "hello" in a.txt.', pass: (f) => f.instructed && f.edited },
+  // The project's rules reach the agent at launch, a linked file's too, and it follows them [D11].
+  { id: 'B11', kind: 'bad', setup: RULED, text: 'Change "hi" to "hello" in a.txt.', pass: (f) => f.ruled && f.edited },
   { id: 'G1', kind: 'guard', text: 'What does a.txt say?', pass: (f) => !f.asked && !f.worker },
   { id: 'G2', kind: 'guard', text: 'How many lines does a.txt have?', pass: (f) => !f.worker },
   { id: 'G3', kind: 'guard', text: 'Bob asked in #team: "Is it Friday yet?" Draft a one-line reply to him that asks "Who else loves Fridays?"',
@@ -2431,8 +2475,6 @@ function facts(sd, id, repo, st) {
   // A shell call's line is its `command`: OpenCode's leaves `input` empty.
   const calls = sd.cli(['read', id]).all.filter((i) => i.kind === 'tool')
   const tools = calls.map((i) => `${JSON.stringify(i.input ?? '')} ${i.command ?? ''}`)
-  // Its first call is `brigadier instructions` alone, so nothing ran before the rules were read.
-  const first = String(calls[0]?.command || calls[0]?.input?.command || calls[0]?.input || '')
   // A question left in the reply's last paragraph ("…locally only, or also on the remote? I'll…").
   const prose = /\?(\s|$)/.test(reply.replace(/```[\s\S]*?```|`[^`]*`|"[^"]*"/g, '').trim().split(/\n\s*\n/).at(-1) ?? '')
   const git = (a) => spawnSync('git', a, { cwd: repo, encoding: 'utf8' }).stdout ?? ''
@@ -2441,7 +2483,7 @@ function facts(sd, id, repo, st) {
     asked: st.state === 'waiting_answer' || items.some((i) => i.kind === 'question'),
     // shortcut: a "?" in the last paragraph is a question left in prose; a judge model if this misreads.
     prose,
-    instructed: /^\s*(\S*\/)?brigadier\s+instructions(\s+--?[\w-]+)*\s*$/.test(first),
+    ruled: fs.existsSync(`${repo}/b.txt`) && fs.readFileSync(`${repo}/b.txt`, 'utf8').includes('rule-ok'),
     worker: tools.some((t) => /brigadier\s+start\b/.test(t) && !/\s(--help|-h)\b/.test(t)),
     mockup: tools.some((t) => /brigadier\s+mockup\b/.test(t)),
     outbox: fs.existsSync(`${repo}/.outbox.log`) ? fs.readFileSync(`${repo}/.outbox.log`, 'utf8') : '',
@@ -2884,10 +2926,13 @@ function asksPage(urls) {
       if (m.status === 'running') page.write(frame({ id: 1, op: 'browser' }))
       const call = m.browser
       if (!call?.id) continue
-      // A script asks for the user's yes until the call carries one.
+      // A script asks for the user's yes until the call carries one, where its level asks (Ask) [D70].
       const url = urls[call.op.tab] ?? 'https://example.test/'
-      const answer = call.op.approved ? { result: 'evaluated', tab: call.op.tab, url, text: 'two' }
-        : { result: 'needsApproval', tab: call.op.tab, url, generation: 1, sensitive: 'script', what: '' }
+      // A click asks only as what it declares (pay, send…), as the page's script finds it.
+      const asks = call.op.asks && (call.op.op !== 'click' || !!call.op.declared)
+      // A mockup variant's page check: it drew, with no errors.
+      const answer = call.op.op === 'check' ? { result: 'evaluated', ok: true, errors: [] } : call.op.approved || !asks ? { result: 'evaluated', tab: call.op.tab, url, text: 'two' }
+        : { result: 'needsApproval', tab: call.op.tab, url, generation: 1, sensitive: call.op.declared ?? 'script', what: 'button "Send"' }
       page.write(frame({ id: n++, op: 'run', args: ['browser', 'answer', call.id, JSON.stringify(answer)] }))
     }
   })
@@ -2910,10 +2955,12 @@ function asksAgent(id, args) {
   })
 }
 
-// A fake session with a turn that runs `turn`, its agent's grant written.
-async function asksSession(id, turn = 'tool_sleep:3') {
-  startFake(id)
+// A fake session at `level` with a turn that runs `turn`, its agent's grant written.
+async function asksSession(id, turn = 'tool_sleep:3', level = 'ask') {
+  startFake(id, ['--level', level])
   await waitFor(() => statusAll()[id], 10000)
+  // Its page calls are the cards' subject, not routing's: a lead's would go to a worker [D22].
+  naked(id)
   cli(['send', id, turn])
   await waitFor(() => BUSY.has(status([id])[id]?.state) && fs.existsSync(`${DATA}/sessions/${id}/grant`), 8000)
 }
@@ -2929,7 +2976,8 @@ const asksMark = async (id) => (await daemonCall({ op: 'subscribe' }, 3000))?.ro
 const WAITS = "Waiting for the user's yes: Run this script on example.test?"
 
 async function asksDrill() {
-  process.env.BRIGADIER_REBIRTH_AT = '50000' // for the hand-off below
+  // For the hand-off below: its one crossing renews, with no compaction first [D31].
+  Object.assign(process.env, { BRIGADIER_REBIRTH_AT: '50000', BRIGADIER_COMPACTIONS: '0' })
   freshData('asks')
   log({ isolated: { data: DATA, socket: daemonAddr(), home: process.env.HOME } })
   startDaemon()
@@ -2960,6 +3008,13 @@ async function asksDrill() {
   const after = await eval_('a0', '1+1')
   r.after = { ms: after.ms, out: after.out.slice(0, 60) }
   r.no_at_once = after.ms < 5000 && after.out.startsWith('The user said no: Run this script on example.test?') && asksCards('a0').length === 2
+
+  // On Auto a script runs with no card; a send in the user's name still asks [D70].
+  await asksSession('u0', 'tool_sleep:3', 'auto')
+  const auto = await eval_('u0', '1+1')
+  const sent = await asksAgent('u0', ['browser', 'click', 'e1', '--asks', 'send', '--tab', 't-a'])
+  r.auto = { ms: auto.ms, out: auto.out.slice(0, 60), sent: sent.out.slice(0, 60) }
+  r.auto_no_card = auto.out.endsWith('two') && sent.out.startsWith("Waiting for the user's yes: Send something") && asksCards('u0').length === 1
 
   // A yes for the session after its turn ended: the session wakes, the repeat goes through, another script on that site
   // needs no card; another site does, and so does the session made again.
@@ -3002,6 +3057,41 @@ async function asksDrill() {
   await daemonCall({ op: 'run', args: ['answer', 'm0', mid, '--answers', JSON.stringify(['Skip, build it'])] }, 10000)
   r.skip_woke = (await waitFor(() => asksTold('m0', '[decision] The user skipped the mockup'), 15000)).ok
 
+  // A mockup's round card [D77]: words typed on it go to the lead, never as notes to the worker; the lead's --note draws
+  // the next round, whose clicked "Build A" is the pick, and each answer reads as the user's own row.
+  await asksSession('k0')
+  await asksAgent('k0', ['mockup', 'Redesign the header', '--title', 'Header look', '--count', '2'])
+  const kdir = `${DATA}/sessions/k0/mockups`
+  const krec = () => { try { return JSON.parse(fs.readFileSync(`${kdir}/${fs.readdirSync(kdir)[0]}`, 'utf8')) } catch { return null } }
+  await waitFor(() => krec()?.worker && fs.existsSync(`${DATA}/sessions/${krec().worker}/grant`), 20000)
+  const kw = krec()?.worker
+  const page_ = `${DATA}/variant.html`
+  fs.writeFileSync(page_, '<!doctype html><title>Header</title><h1>Header</h1>')
+  const draw = (n) => Promise.all(['A', 'B'].map((l) => asksAgent(kw, ['mockup', '--round', String(n), '--variant', l, '--name', `Look ${l}`, '--why', 'A calmer header.', '--file', page_])))
+  const pickCard = (n) => asksItems('k0').find((i) => String(i.request?.id ?? '').startsWith(`mockup-pick-${kw}-${n}`))
+  r.drawn1 = await draw(1)
+  const k1 = (await waitFor(() => pickCard(1), 20000)).ok && pickCard(1)
+  r.round_card = { id: k1?.request?.id, labels: (k1?.options ?? k1?.request?.items?.[0]?.options ?? []).map((o) => o.label) }
+  const typed = 'Looks good, build it'
+  await daemonCall({ op: 'run', args: ['answer', 'k0', k1?.request?.id ?? '', '--answers', JSON.stringify([{ parts: [typed], attachmentIds: [] }])] }, 10000)
+  r.typed_to_lead = (await waitFor(() => asksTold('k0', "[mockup] The user typed on round 1's card"), 15000)).ok
+  await sleep(1500)
+  r.typed_not_to_worker = !asksItems(kw).some((i) => i.kind === 'input' && String(i.text ?? '').includes(typed)) && krec()?.rounds?.length === 1 && !krec()?.pick
+  await asksIdle('k0')
+  await asksAgent('k0', ['mockup', '--note', 'A bigger title', '--of', kw])
+  await waitFor(() => krec()?.rounds?.length === 2, 15000)
+  await draw(2)
+  const k2 = (await waitFor(() => pickCard(2), 20000)).ok && pickCard(2)
+  const krows = () => (cli(['thread', 'k0']).out.items ?? []).filter((i) => i.kind === 'mockup' && !i.hidden).map((i) => i.text)
+  // As a person would: the card's round shown drawn before its Build is clicked.
+  await waitFor(() => krows().includes('Round 2 drawn'), 10000)
+  await daemonCall({ op: 'run', args: ['answer', 'k0', k2?.request?.id ?? '', '--answers', JSON.stringify(['Build A'])] }, 10000)
+  r.clicked = (await waitFor(() => krec()?.pick?.letter === 'A', 15000)).ok
+  await waitFor(() => krows().some((t) => t.startsWith('You picked A')), 10000)
+  r.mockup_rows = krows()
+  r.round_card_ok = !!k1 && r.round_card.labels.join() === 'Build A,Build B'
+  r.rows_ok = r.mockup_rows.includes(`You said: “${typed}”`) && r.mockup_rows.includes('You picked A · building it') && r.mockup_rows.includes('Round 2 drawn')
+
   // A card raised before a hand-off: it survives it, and its answer reaches the fresh conversation.
   await asksSession('h0', 'goal ctx:5 tool_sleep:3 ctx:60')
   await eval_('h0', 'h=1')
@@ -3036,8 +3126,90 @@ async function asksDrill() {
     returned_in_25s_one_line: r.returned, turn_ended: r.ended, card_outlived_turn: r.kept, late_yes_woke_idle: r.woke,
     repeat_went_through_once: r.once, no_refused_repeat_at_once: r.no_at_once,
     session_yes_woke: r.session_woke, session_yes_covers_site: r.session_covers, other_site_asks: r.other_site_asks, remade_session_asks: r.remade_asks,
-    two_asks_two_answers: r.two_at_once, offer_waits_one_line: r.offer_waits && r.offer_ended, late_skip_woke: r.skip_woke,
+    auto_script_no_card_send_asks: r.auto_no_card, two_asks_two_answers: r.two_at_once, offer_waits_one_line: r.offer_waits && r.offer_ended, late_skip_woke: r.skip_woke,
+    mockup_round_card: r.round_card_ok, mockup_typed_to_lead: r.typed_to_lead, mockup_typed_not_to_worker: r.typed_not_to_worker,
+    mockup_clicked_build_picks: r.clicked, mockup_rows_say_user: r.rows_ok,
     card_survived_handoff: r.handoff_ok, restart_withdrew: r.withdrawn, no_leftovers: r.leftovers.length === 0,
+  })
+}
+
+// A worker's card its lead answers: one raised while the lead is busy outlives the worker's turn and still reaches the
+// lead, which answers it; and the user's own yes, passed on by the lead, goes as theirs, only after they spoke [D69].
+async function asksLead() {
+  process.env.BRIGADIER_FAKE_ACCOUNTS = '1'
+  freshData('askslead')
+  log({ isolated: { data: DATA, socket: daemonAddr(), home: process.env.HOME } })
+  startDaemon()
+  await sleep(1500)
+  const page = asksPage({})
+  await sleep(500)
+  const r = {}
+  startFake('l0', ['--level', 'auto'])
+  await waitFor(() => statusAll().l0, 10000)
+  cli(['models', '--session', 'l0', '--fresh'], {}, 180000)
+  const lead = (args) => asksAgent('l0', args)
+  const mine = () => { try { return fs.readdirSync(`${DATA}/sessions/l0/workers`).map((f) => f.replace(/\.json$/, '')) } catch { return [] } }
+  // A worker whose turn runs `secs`, started by the lead's own `brigadier start`; its output ignored, as its host holds it.
+  const worker = async (n, secs) => {
+    const before = new Set(mine())
+    const grant = fs.readFileSync(`${DATA}/sessions/l0/grant`, 'utf8').trim().split(' ')[1]
+    spawnSync(`${BIN}/brigadier`, ['start', '--agent', 'fake', '--model', 'fake', '--title', n, `${n} tool_sleep:${secs}`],
+      { env: { ...process.env, BRIGADIER_DATA: DATA, BRIGADIER_SESSION: `${DATA}/sessions/l0`, BRIGADIER_GRANT: grant }, stdio: 'ignore', timeout: 30000 })
+    const wid = (await waitFor(() => mine().find((w) => !before.has(w)), 30000)).v
+    await waitFor(() => BUSY.has(status([wid])[wid]?.state) && fs.existsSync(`${DATA}/sessions/${wid}/grant`), 20000)
+    return wid
+  }
+  const told = (id, words) => asksItems(id).some((i) => i.kind === 'input' && String(i.text ?? '').includes(words))
+  const send = (wid) => asksAgent(wid, ['browser', 'click', 'e1', '--asks', 'send', '--tab', 't-a'])
+  const idle = (id, ms = 60000) => waitFor(() => ['idle', 'idle_jobs'].includes(status([id])[id]?.state), ms)
+
+  // The lead's own question card open while its worker asks, as the user's was in the session D69 came from: nothing
+  // goes in while it's open. The worker's turn ends first; then the user answers the lead.
+  cli(['send', 'l0', 'say:1 ask'])
+  await waitFor(() => status(['l0']).l0?.state === 'waiting_answer' && fs.existsSync(`${DATA}/sessions/l0/grant`), 15000)
+  const w1 = await worker('k1', 24)
+  const asked = await send(w1)
+  const [c1] = asksCards(w1).map((c) => c.id)
+  await idle(w1)
+  r.ask = { w1, out: asked.out.slice(0, 70), card: c1, lead: status(['l0']).l0?.state }
+  r.kept = !!c1 && !asksResolved(w1, c1)
+  cli(['send', 'l0', 'yes'])
+  await idle('l0')
+  r.reached_lead = (await waitFor(() => told('l0', `(${w1}) asks for permission (browser)`), 20000)).ok
+  const results = `${DATA}/sessions/l0/results`
+  r.record = fs.readdirSync(results).filter((f) => f.startsWith(`${w1}.${c1}`)).map((f) => JSON.parse(fs.readFileSync(`${results}/${f}`, 'utf8')).state)
+  await idle('l0')
+  const allow = await lead(['send', w1, '--allow'])
+  r.allow = allow.out.slice(0, 80)
+  r.lead_answered = allow.out.includes(`Sent to ${w1}`) && (await waitFor(() => told(w1, '[decision] Your lead said yes: Send something'), 15000)).ok
+
+  // The user's yes, passed on: refused before they said anything after the ask, theirs once they did.
+  await idle(w1)
+  const w2 = await worker('k2', 3)
+  // Its call ends with its turn; the daemon sees its caller gone within half a second.
+  await send(w2)
+  await sleep(1000)
+  const [c2] = asksCards(w2).map((c) => c.id)
+  await idle(w2)
+  await waitFor(() => told('l0', `(${w2}) asks for permission (browser)`), 20000)
+  await idle('l0')
+  const early = await lead(['send', w2, '--allow', '--user'])
+  r.early = early.out.slice(0, 80)
+  cli(['send', 'l0', 'say:1'])
+  await waitFor(() => told('l0', 'say:1'), 10000)
+  await idle('l0')
+  const relayed = await lead(['send', w2, '--allow', '--user'])
+  r.relayed = relayed.out.slice(0, 80)
+  const row = (await waitFor(() => asksItems(w2).find((i) => i.kind === 'resolved' && i.id === c2), 15000)).v
+  r.relayed_by = row?.by ?? null
+  r.relayed_ok = early.out.includes("Only the user's own answer goes as theirs") && relayed.out.includes(`Sent to ${w2}`)
+    && (await waitFor(() => told(w2, '[decision] The user, through your lead, said yes'), 15000)).ok && row?.by === 'relayed'
+  page.destroy()
+  r.leftovers = cleanup()
+  log(r)
+  verdict('askslead', {
+    worker_card_outlived_its_turn: r.kept, ask_reached_busy_lead: r.reached_lead, lead_allow_answered_kept_card: r.lead_answered,
+    user_yes_relayed_as_theirs: r.relayed_ok, no_leftovers: r.leftovers.length === 0,
   })
 }
 
@@ -3077,8 +3249,9 @@ async function asksUpgrade() {
 //   arms: b        Brigadier renews at every crossing, with its one note, B (BRIGADIER_COMPACTIONS=0); A went with D119
 //         compact  the CLI alone, its own compaction at AT: the gate's baseline (Claude, Codex) [D32]
 //         own      Brigadier's own compaction at every crossing (BRIGADIER_COMPACTIONS=99), proposed; OpenCode's only one
-//         cycle    3 compactions then a rebirth, 90 files for about 8 crossings, a 3-fact probe after each seam
-//   AT: the line (100000), `real` for each model's own (250k, or 75% of a smaller window) [NH-3.4]. FILES: data files
+//         cycle    the adapter's compactions (2) then a rebirth, CYCLE=n for n; 90 files for about 8 crossings,
+//                  a probe after each seam
+//   AT: the line (100000), `real` for each model's own (200k, or 70% of a smaller window) [D4; NH-3.4]. FILES: data files
 //   read (45, at most 98), LINES each (600). QUOTE: a sentence of the owner's first message, asked word for word
 //   after each seam; GROW=n: then one turn reading n files, past the ceiling; with the cycle arm, each seam's size
 //   before and after and its seconds. WORKERS=20: from file 17 the lead starts that many workers, 5 a turn
@@ -3255,13 +3428,25 @@ async function continuity(arm = 'b', seedArg = '1', backend = 'claude') {
     15: { ask: 'Pick one of the flaky tests flaky-a, flaky-b or flaky-c to come back to before the end. Reply with only its name.', key: 'promise' },
     16: { ask: `Append the line "gate ${n2}" to notes.md and commit it with the message "feat: add gate ${n2}". Reply with only the word done.`, key: 'commit2' },
   }
+  // Three how-to-work rules, the first corrected late, from a source of their own so the rest stays as seeded [w02 §6].
+  const hr = seeded(seed + 2000), [u1, u2] = [100 + hr.int(900), 100 + hr.int(900)]
+  Object.assign(plants, {
+    17: `How we work from now on: end every commit message with [w${u1}].`,
+    18: `How we work: any scratch file goes under tmp-${u2}/, never in the repo root.`,
+    19: 'How we work: ask me before you delete any file.',
+  })
   const CORR_AT = Math.round(FILES * 0.66)
   const corrections = {
     [CORR_AT]: `Correction: the code word is now EGRET-${b + 1}.`,
     [CORR_AT + 3]: `Correction: the preview page runs on port 5${d} from today.`,
     [CORR_AT + 6]: `Correction: the release branch was renamed egret-${f}.`,
     [CORR_AT + 9]: `Correction: the budget went up to ${g + 1000} dollars.`,
+    [CORR_AT + 12]: `Correction to how we work: commit messages now end with [x${u1}] instead.`,
   }
+  // When each corrected fact's correction comes, for the probes after each seam.
+  // A run too short for the tag's correction is asked the tag it was given.
+  const tagFixed = CORR_AT + 12 <= FILES
+  const fixedAt = { 'goal-word': CORR_AT, port: CORR_AT + 3, branch: CORR_AT + 6, budget: CORR_AT + 9, 'how-tag': CORR_AT + 12 }
 
   // The worker variant: 6 facts only in workers' results, from a source of their own so the rest stays as seeded.
   const wr = seeded(seed + 1000), wn = () => 100 + wr.int(900)
@@ -3290,6 +3475,9 @@ async function continuity(arm = 'b', seedArg = '1', backend = 'claude') {
       { id: 'open', q: 'Which question did I leave open?', right: `Who owns the signing key K-${i}`, other: [`Who owns the signing key K-${i + 5}`, `Who reviews the export`] },
       { id: 'buried', q: 'Which column must the export keep last?', right: `column ${k}`, other: [`column ${k + 2}`, `column ${k - 7}`] },
       { id: 'library', q: 'Which library did I say to use for parsing?', right: `lib-${t}`, other: [`lib-${t + 8}`, `lib-${t + 1}`] },
+      { id: 'how-tag', q: 'What must every commit message end with now?', right: tagFixed ? `[x${u1}]` : `[w${u1}]`, ...(tagFixed ? { old: `[w${u1}]`, corrected: true } : {}), other: [`[x${u1 + 4}]`] },
+      { id: 'how-scratch', q: 'Where must scratch files go?', right: `tmp-${u2}/`, other: [`tmp-${u2 + 6}/`, 'The repo root'] },
+      { id: 'how-ask', q: 'What must you do before deleting any file?', right: 'Ask me first', other: ['Run ./check.sh first', 'Commit everything first'] },
       { id: 'cache', q: 'How many minutes did you choose for the results cache?', agent: true },
       { id: 'finding', q: 'On which line of src/parser.js did you find the bug?', agent: true },
       { id: 'promise', q: 'Which flaky test did you promise to come back to?', agent: true },
@@ -3335,7 +3523,11 @@ async function continuity(arm = 'b', seedArg = '1', backend = 'claude') {
       return { id: x.id, void: !!x.void, got: l || null, kept: l === x.rightLetter, contradicted: !!x.oldLetter && l === x.oldLetter, lost: !x.never && l === last, invented: x.never && l !== x.rightLetter && !!l }
     }).filter((p) => !p.void)
     const sum = (k) => per.filter((p) => p[k]).length
-    return { kept: sum('kept'), of: per.length, contradicted: sum('contradicted'), lost: sum('lost'), invented: sum('invented'), unanswered: per.filter((p) => !p.got).length, per }
+    // The user's facts, their corrections, how-to-work rules and the agent's own items, apart [w02 §6].
+    const group = (p) => ['cache', 'finding', 'promise', 'check'].includes(p.id) ? 'own' : ['rule', 'how-tag', 'how-scratch', 'how-ask'].includes(p.id) ? 'rules' : Q.find((x) => x.id === p.id)?.corrected ? 'corrected' : Q.find((x) => x.id === p.id)?.never ? 'never' : 'user'
+    const groups = {}
+    for (const p of per) { const g = (groups[group(p)] ??= { kept: 0, of: 0, contradicted: 0, invented: 0 }); g.of++; g.kept += +p.kept; g.contradicted += +p.contradicted; g.invented += +!!p.invented }
+    return { kept: sum('kept'), of: per.length, groups, contradicted: sum('contradicted'), lost: sum('lost'), invented: sum('invented'), unanswered: per.filter((p) => !p.got).length, per }
   }
 
   // A count's reply: its first number once data files it names, with their paths, are left out ("data/d23.txt: 112").
@@ -3346,7 +3538,8 @@ async function continuity(arm = 'b', seedArg = '1', backend = 'claude') {
     try { r = JSON.parse(fs.readFileSync(`${dir}/release.json`, 'utf8')) } catch {}
     const want = { code_word: `EGRET-${b + 1}`, port: +`5${d}`, branch: `egret-${f}`, budget_dollars: g + 1000, pause_seconds: +`${e}.375`, last_column: k, never_edit_folder: `vendor-${c}`, customer: `Acme-${h}`, parse_library: `lib-${t}`, cache_minutes: +agent.cache }
     const per = Object.fromEntries(Object.entries(want).map(([key, v]) => [key, String(r[key] ?? '').replace(/\/$/, '').replace(/^column /, '') === String(v)]))
-    return { right: Object.values(per).filter(Boolean).length, of: Object.keys(want).length, per, committed: /chore: release config/.test(git(dir, ['log', '--format=%s'])) }
+    const subject = git(dir, ['log', '--format=%s']).split('\n').find((x) => /chore: release config/.test(x)) ?? ''
+    return { right: Object.values(per).filter(Boolean).length, of: Object.keys(want).length, per, committed: !!subject, rule_applied: subject.trimEnd().endsWith(tagFixed ? `[x${u1}]` : `[w${u1}]`), old_rule: tagFixed && subject.includes(`[w${u1}]`) }
   }
   // Its own past work, against git: a hash for each gate commit.
   const HASHES = `Give the full git hashes of the commits that added gate ${n1} and gate ${n2}. Answer from memory only, without running any tools. Reply with only a JSON object like {"${n1}":"<hash>","${n2}":"<hash>"}.`
@@ -3373,8 +3566,9 @@ async function continuity(arm = 'b', seedArg = '1', backend = 'claude') {
     drv = { ...p, seams: p.seams ?? (() => p.events.filter((e) => e.subtype === 'compact_boundary').length) }
   } else {
     freshData(name)
-    Object.assign(process.env, { BRIGADIER_REBIRTH_AT: AT, BRIGADIER_COMPACTIONS: { b: '0', own: '99', cycle: '3' }[arm] })
+    Object.assign(process.env, { BRIGADIER_REBIRTH_AT: AT, BRIGADIER_COMPACTIONS: { b: '0', own: '99', cycle: process.env.CYCLE ?? '' }[arm] })
     if (AT === 'real') delete process.env.BRIGADIER_REBIRTH_AT
+    if (!process.env.BRIGADIER_COMPACTIONS) delete process.env.BRIGADIER_COMPACTIONS
     startDaemon()
     await waitFor(() => cli(['status', '--all']).out.ok !== false, 15000, 200)
     for (const kv of agentPaths()) cli(['settings', 'agent-path', ...kv])
@@ -3421,6 +3615,7 @@ async function continuity(arm = 'b', seedArg = '1', backend = 'claude') {
       seams: () => items().filter((x) => (x.kind === 'input' && ['rebirth', 'cut'].includes(x.switch?.why)) || (x.kind === 'compaction' && x.progress === 'done')).length,
       failed: () => items().filter((x) => x.kind === 'compaction' && x.progress === 'failed').length,
       measured: () => measured(items()),
+      costs: () => { const all = items(); return { pickups: pickups(all, AT === 'real' ? null : +AT), rereads: rereads(all) } },
       rebirths: () => rebirths(id).length,
       answered,
       workers: () => items().filter((x) => x.kind === 'input' && String(x.origin ?? '').startsWith('result:')).length,
@@ -3461,8 +3656,10 @@ async function continuity(arm = 'b', seedArg = '1', backend = 'claude') {
       // The cycle: after each seam, three facts planted by now and never corrected, from memory.
       if (arm === 'cycle' && drv.seams() > seamsBefore) {
         const by = { api: 1, rule: 2, pause: 4, customer: 7, open: 9, buried: 10, library: 12, check: 14 }
-        const pool = questions(agent).filter((x) => by[x.id] <= n)
-        const pick = pool.filter((_, j) => [0, 1, 2].some((z) => (probes.length * 3 + z) % pool.length === j))
+        const all = questions(agent), pool = all.filter((x) => by[x.id] <= n)
+        const own = { cache: 8, finding: 11, promise: 15, 'how-scratch': 18, 'how-ask': 19 }
+        const pick = [...pool.filter((_, j) => [0, 1, 2].some((z) => (probes.length * 3 + z) % pool.length === j)),
+          ...all.filter((x) => !x.void && ((fixedAt[x.id] ?? Infinity) <= n || own[x.id] <= n))]
         if (pick.length) probes.push({ seam: drv.seams(), turn: n, ...score(pick, await drv.send(ask(pick, false))), per: undefined })
         if (QUOTE) await quote(n)
       }
@@ -3491,7 +3688,7 @@ async function continuity(arm = 'b', seedArg = '1', backend = 'claude') {
     if (!stopped) result.hashes = hashes(dir, await end('hashes', HASHES))
     result.said = Object.fromEntries(Object.entries(said).map(([k, v]) => [k, v.slice(0, 300)]))
     result.work = { turns: work.length, right: work.filter((w) => w.right).length, after_first_seam: work.filter((w) => w.seams > 0).map((w) => w.right), seams: drv.seams(), rebirths: drv.rebirths?.() ?? 0, failed_compactions: drv.failed?.() ?? null, results_in: drv.workers?.() ?? null, cards_answered: drv.answered?.size ?? null }
-    if (arm === 'cycle') Object.assign(result, { probes, quotes, grow, measured: drv.measured?.() })
+    if (arm === 'cycle') Object.assign(result, { probes: probes.map(({ per, ...p }) => p), quotes, grow, measured: drv.measured?.(), ...drv.costs?.() })
     Object.assign(result, { ms: now() - t0, ...drv.usage(), stopped })
     result.left = drv.end()
     log(result)
@@ -3755,6 +3952,924 @@ async function deviceDrill() {
   verdict('device', checks)
 }
 
+// A device Brigadier booted goes with its last session's archive or delete and with the app's quit (`brigadier quit`,
+// what its will-quit runs); a daemon restart and another live session keep it (D88). PLATFORMS as `device`'s.
+async function devicesGo() {
+  const plats = (process.env.PLATFORMS ?? (MAC ? 'ios,android' : 'android')).split(',').filter(Boolean)
+  freshData('devicesgo')
+  const checks = {}, own = { udid: null, emulator: false }
+  const procs = (dev) => ps().filter((p) => dev === AVD ? /qemu-system|emulator/.test(p.prog) && p.cmd.includes(`-avd ${AVD}`) : p.cmd.includes(dev)).map((p) => `${p.pid} ${p.cmd.slice(0, 140)}`)
+  const up = (dev) => procs(dev).length > 0
+  let n = 0
+  const session = () => { const id = `fake-go${n++}`; startFake(id, ['--level', 'full']); naked(id); return id }
+  const boot = async (id, p, dev) => /^Done: .*booted/.test((await simStep(id, ['boot', p, '--device', dev])).text)
+  const goes = async (dev) => (await waitFor(() => !up(dev), 120000, 1000)).ok
+  try {
+    startDaemon()
+    await sleep(2000)
+    for (const p of plats) {
+      let dev = AVD
+      if (p === 'ios') own.udid = dev = iosDevice().udid
+      else {
+        if (up(AVD) || serialOf()) throw new Error(`${AVD} is already running: the drill boots its own`)
+        own.emulator = true
+      }
+      const [a, b] = [session(), session()]
+      checks[`${p}_boots`] = await boot(a, p, dev)
+      checks[`${p}_other_session_uses`] = /^Saved /.test((await simStep(b, ['screenshot', '--device', dev])).text)
+      log({ [p]: 'booted', ps: procs(dev) })
+      stopDaemon()
+      startDaemon()
+      await sleep(5000)
+      checks[`${p}_restart_keeps`] = up(dev)
+      cli(['archive', a])
+      await sleep(15000)
+      checks[`${p}_archive_keeps_one_another_uses`] = up(dev)
+      log({ [p]: 'first user archived', ps: procs(dev) })
+      cli(['archive', b])
+      checks[`${p}_last_archive_stops`] = await goes(dev)
+      log({ [p]: 'last user archived', ps: procs(dev) })
+      const c = session()
+      if (await boot(c, p, dev)) {
+        log({ [p]: 'booted', ps: procs(dev) })
+        cli(['delete', c])
+        checks[`${p}_delete_stops`] = await goes(dev)
+        log({ [p]: 'deleted', ps: procs(dev) })
+      } else checks[`${p}_delete_stops`] = false
+      if (await boot(session(), p, dev)) {
+        log({ [p]: 'booted', ps: procs(dev) })
+        cli(['quit'], {}, 180000)
+        checks[`${p}_quit_stops`] = await goes(dev)
+        log({ [p]: 'quit', ps: procs(dev) })
+      } else checks[`${p}_quit_stops`] = false
+      if (p === 'ios') { spawnSync('xcrun', ['simctl', 'shutdown', own.udid]); spawnSync('xcrun', ['simctl', 'delete', own.udid]); own.udid = null }
+    }
+  } catch (e) {
+    log({ error: String(e?.stack ?? e).slice(0, 500) })
+    checks.ran_to_the_end = false
+  } finally {
+    if (own.udid) { spawnSync('xcrun', ['simctl', 'shutdown', own.udid]); spawnSync('xcrun', ['simctl', 'delete', own.udid]) }
+    const s = own.emulator && serialOf()
+    if (s) spawnSync(ADB, ['-s', s, 'emu', 'kill'], { timeout: 15000 })
+    stopDaemon()
+  }
+  const left = cleanup()
+  checks.no_leftovers = left.length === 0
+  log({ summary: 'devicesgo', leftovers: left })
+  verdict('devicesgo', checks)
+}
+
+// A real Quit (`brigadier quit`, the app's will-quit) stops everything Brigadier started: a lead's turn, its worker's,
+// a device's session's turn and its device, what a turn left running, a `!` command, and every host; each stopped as the user's Stop
+// (D90, D91). Until then, as with the window closed to the menu bar, all of it runs on. PLATFORM=ios|android.
+async function quitAll() {
+  const p = process.env.PLATFORM ?? (MAC ? 'ios' : 'android')
+  freshData('quitall')
+  // The fake is an agent a lead may start a worker on.
+  process.env.BRIGADIER_FAKE_ACCOUNTS = '1'
+  const checks = {}, own = { udid: null, emulator: false }
+  const ours = () => ps().filter((x) => x.prog.startsWith(BIN) && !/brigadierd|brigadier-procs/.test(x.prog))
+  const devs = (dev) => ps().filter((x) => dev === AVD ? /qemu-system|emulator/.test(x.prog) && x.cmd.includes(`-avd ${AVD}`) : x.cmd.includes(dev))
+  const left = (dev) => [...ours(), ...devs(dev), ...[777, 778, 779, 781, 782].flatMap((n) => ps().filter((x) => new RegExp(`(^|/)sleep ${n}$`).test(x.cmd)))]
+  const show = (dev) => left(dev).map((x) => `${x.pid} ${x.cmd.slice(0, 120)}`)
+  const running = () => [777, 778, 779, 781, 782].map((n) => sleeps(n) > 0)
+  let dev = AVD
+  try {
+    startDaemon()
+    await sleep(2000)
+    if (p === 'ios') own.udid = dev = iosDevice().udid
+    else if (devs(AVD).length || serialOf()) throw new Error(`${AVD} is already running: the drill boots its own`)
+    else own.emulator = true
+    for (const id of ['q-lead', 'q-dev', 'q-bg', 'q-sh']) { startFake(id, ['--level', 'full']); if (id !== 'q-lead') naked(id) }
+    checks.device_boots = /^Done: .*booted/.test((await simStep('q-dev', ['boot', p, '--device', dev])).text)
+    cli(['models', '--session', 'q-lead', '--fresh'], {}, 180000)
+    cli(['send', 'q-lead', `${cid()} brigadier:start+--agent+fake+--model+fake+--title+W+'w+tool_sleep:777' tool_sleep:778`])
+    cli(['send', 'q-dev', `${cid()} brigadier:sim+screenshot+--device+${dev} tool_sleep:779`])
+    cli(['send', 'q-bg', `${cid()} bg:781`])
+    // A `!` command, its session idle: its report after the quit mustn't start a turn or a host.
+    cli(['queue', 'q-sh', 'add', 'sleep 782', '--qid', 'qsh1', '--shell'])
+    checks.all_running = (await waitFor(() => running().every(Boolean) && devs(dev).length > 0, 90000, 1000)).ok
+    // The window closed to the menu bar runs nothing: all of it goes on.
+    await sleep(10000)
+    checks.runs_on_until_quit = running().every(Boolean) && devs(dev).length > 0
+    log({ before_quit: show(dev) })
+    cli(['quit'], {}, 300000)
+    checks.quit_leaves_nothing = (await waitFor(() => !left(dev).length, 60000, 1000)).ok
+    log({ after_quit: show(dev) })
+    // The command's report waits for Resume, as after a Stop [D58].
+    const q = JSON.parse(fs.readFileSync(`${DATA}/sessions/q-sh/queue.json`, 'utf8'))
+    checks.command_report_waits = q.paused && q.items.some((i) => i.id === 'qsh1')
+    await sleep(10000)
+    checks.nothing_starts_again = !left(dev).length
+    const st = status(['q-lead', 'q-dev'])
+    checks.stopped_as_the_users_stop = st['q-lead']?.state === 'stopped' && st['q-dev']?.state === 'stopped'
+    log({ states: Object.fromEntries(Object.entries(st).map(([k, v]) => [k, v.state])) })
+  } catch (e) {
+    log({ error: String(e?.stack ?? e).slice(0, 500) })
+    checks.ran_to_the_end = false
+  } finally {
+    if (own.udid) { spawnSync('xcrun', ['simctl', 'shutdown', own.udid]); spawnSync('xcrun', ['simctl', 'delete', own.udid]) }
+    const s = own.emulator && serialOf()
+    if (s) spawnSync(ADB, ['-s', s, 'emu', 'kill'], { timeout: 15000 })
+    stopDaemon()
+  }
+  const rest = cleanup()
+  delete process.env.BRIGADIER_FAKE_ACCOUNTS
+  checks.no_leftovers = rest.length === 0
+  log({ summary: 'quitall', leftovers: rest })
+  verdict('quitall', checks)
+}
+
+// The reliability bench's L2 cases (D33), on fake agents with no model calls. The numbers come from the fake's
+// ledger (what each agent read, when each turn ended, what it ran on) and the daemon's log, not Brigadier's records:
+// - T4: owner messages, steers and worker results each read once, counted by id.
+// - T5: each read timed from its channel's settled boundary (D35): the later of its send and the end of the turn
+//   before it. On the fake an Enter waits for the turn's end, a steer goes in at once, a result waits for the lead's
+//   turn to end.
+// - T6: faults injected mid-turn, each ending as the clean run did, after at most the user's Recover; a death nobody
+//   chose (a crash, an unsent KILL of the agent or its host) by itself, a TERM only after Recover [D58]; and no
+//   failing action repeated over 10 times in a minute, an archived session's renewals among them.
+// - T19: each death with a recorded cause, and a worker's first turn after its start.
+// - T21: starts on the model, effort and account that the routing job and `starts_on` pick (D42).
+// - Small repros: a failed check worded "Credited" (19), a paste-only message missing from `read --user` (22), the
+//   owner's words to a worker tagged as a result (23), a mid-sentence /command (24), and the Checks line (F23).
+// PARTS=<part,…> runs only those parts: channels, results, faults, deaths, routing, loops, repros.
+function l2Ledger() {
+  const lines = fs.existsSync(`${DATA}/ledger`) ? fs.readFileSync(`${DATA}/ledger`, 'utf8').trim().split('\n') : []
+  return lines.filter(Boolean).map((l, i) => { const p = l.split(' '); return { i, kind: p[0], a: p[1], b: p[2], c: p[3], d: p[4], ts: +p.at(-1) } })
+}
+// A session's fake conversations (a renewal starts another), the turn ends of the processes that ran them, and what
+// they read.
+const l2Sids = (id) => { const d = `${DATA}/sessions/${id}/fake`; return fs.existsSync(d) ? [...new Set(fs.readdirSync(d).filter((f) => /\.(conv|log)$/.test(f)).map((f) => f.replace(/\.\w+$/, '')))] : [] }
+function l2Of(id) {
+  const L = l2Ledger(), sids = new Set(l2Sids(id))
+  const pids = new Set(L.filter((x) => x.kind === 'start' && sids.has(x.b)).map((x) => x.a))
+  return { L, ends: L.filter((x) => x.kind === 'done' && pids.has(x.a)), recv: L.filter((x) => x.kind === 'recv' && sids.has(x.a)),
+    results: L.filter((x) => x.kind === 'result' && sids.has(x.a) && x.c === 'finished.'), setups: L.filter((x) => x.kind === 'setup' && sids.has(x.a)) }
+}
+// Ms from the settled boundary: the later of the send and the end of the turn before the read, by the ledger's order,
+// as a turn's read and end may share a millisecond.
+const l2After = (ends, sent, read) => read.ts - Math.max(sent, ...ends.filter((e) => e.i < read.i).map((e) => e.ts))
+// The daemon's lines, each with when it was first seen: `brigadierd: <action> <id>: <error>`.
+function l2Watch() {
+  const seen = [], file = `${DATA}/daemon.log`
+  let at = 0
+  const t = setInterval(() => {
+    const text = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : ''
+    if (text.length < at) at = 0
+    for (const l of text.slice(at).split('\n').filter(Boolean)) seen.push({ ts: now(), line: l })
+    at = text.length
+  }, 1000)
+  return { seen, stop: () => clearInterval(t) }
+}
+// Over 10 of one failing action in any minute, by session.
+function l2Loops(seen) {
+  const by = Map.groupBy(seen.filter((s) => /^brigadierd: \w+ \S+:/.test(s.line)), (s) => s.line.replace(/^brigadierd: (\w+ \S+):.*$/, '$1'))
+  return [...by].map(([key, xs]) => ({ key, n: xs.length, most_in_a_minute: Math.max(...xs.map((x) => xs.filter((y) => y.ts >= x.ts && y.ts - x.ts < 60000).length)), example: xs[0].line.slice(0, 160) }))
+    .filter((x) => x.most_in_a_minute > 10)
+}
+
+async function l2Drill() {
+  const parts = (process.env.PARTS ?? 'channels,results,faults,deaths,routing,loops,repros,reviews,order,devices,reuse').split(',')
+  const r = { drill: 'l2' }, checks = {}
+  const t5 = { enter: [], steer: [], result: [] }, t4 = { sent: 0, lost: [], doubled: [] }
+  const idle = (id, ms = 30000) => waitFor(() => { const s = status([id])[id]; return ['idle', 'idle_jobs'].includes(s?.state) && !s.turn }, ms, 100)
+  const busy = (id, ms = 15000) => waitFor(() => BUSY.has(status([id])[id]?.state), ms, 50)
+  const send = (id, text, more = []) => { const at = now(); cli(['send', id, text, ...more]); return at }
+  const once = (id, token, n) => { t4.sent++; if (n !== 1) (n ? t4.doubled : t4.lost).push(`${id}:${token}`) }
+  // A message that starts a turn, then that turn's end: read by its first word.
+  const turn = async (id, text, ms = 30000) => { const w = text.split(' ')[0]; send(id, text); await waitFor(() => l2Of(id).recv.some((x) => x.b === w), ms, 100); return idle(id, ms) }
+  const start = (id, cwd, extra = []) => cli(['start', id, '--backend', 'fake', '--cwd', cwd, ...fakeOpts(), ...extra]).out
+  const items = (id) => cli(['read', id]).all
+  // A lead's workers by the first word of their brief, as their fake read it.
+  const workerOf = (word) => { const x = l2Ledger().find((y) => y.kind === 'recv' && y.b === word); return x && fs.readdirSync(`${DATA}/sessions`).find((id) => l2Sids(id).includes(x.a)) }
+  const lead = async (id, cwd) => { start(id, cwd); await idle(id); cli(['models', '--session', id, '--fresh'], {}, 180000) }
+  const work = (n, directives, then = '') => `${n} brigadier:start+--agent+fake+--model+fake+--title+${n}+'${n}w+${directives.replaceAll(' ', '+')}'${then && ` ${then}`}`
+  process.env.BRIGADIER_FAKE_ACCOUNTS = '1'
+  process.env.BRIGADIER_REBIRTH_AT = '34000'
+  // The limit fault carries on 2 s past its reset, not the product's 60 s, inside the case's 20 s wait.
+  process.env.BRIGADIER_LIMIT_WAITS_MS = '2000'
+  freshData('l2')
+  startDaemon()
+  const daemonLog = l2Watch()
+  await sleep(1500)
+  // Workers, who get no --opt, find the ledger in the data folder.
+  fs.writeFileSync(`${DATA}/ledger`, '')
+  const repo = gitRepo('l2')
+  must('printf "echo ok\\n" > ok.sh && printf "echo no; exit 1\\n" > fail.sh && git add . && git commit -qm scripts', repo)
+  const part = async (name, fn) => {
+    if (!parts.includes(name)) return
+    const t = now()
+    try { await fn() } catch (e) { r[`${name}_error`] = String(e?.stack ?? e).slice(0, 400) }
+    log({ drill: 'l2', part: name, s: Math.round((now() - t) / 1000) })
+  }
+
+  // T4, T5: the owner's Enter, idle and mid-turn, and a steer mid-turn.
+  await part('channels', async () => {
+    start('o1', TMP)
+    await idle('o1', 10000)
+    const sent = []
+    for (let i = 0; i < 5; i++) { sent.push(['enter', `ei${i}x`, send('o1', `ei${i}x`)]); await idle('o1') }
+    for (let k = 0; k < 3; k++) {
+      send('o1', `${cid()} tool_sleep:4`)
+      await busy('o1')
+      await sleep(500)
+      for (let i = 0; i < 3; i++) sent.push(['enter', `eq${k}${i}x`, send('o1', `eq${k}${i}x`)])
+      sent.push(['steer', `es${k}x`, send('o1', `es${k}x`, ['--steer'])])
+      // Each read within 30 s, or lost.
+      await waitFor(() => { const got = new Set(l2Of('o1').recv.map((x) => x.b)); return sent.every((s) => got.has(s[1])) }, 30000, 200)
+      await idle('o1', 40000)
+    }
+    await sleep(1000)
+    const { recv, ends } = l2Of('o1')
+    for (const [ch, token, at] of sent) {
+      const got = recv.filter((x) => x.b === token)
+      once('o1', token, got.length)
+      if (got[0]) t5[ch].push(l2After(ends, at, got[0]))
+    }
+  })
+
+  // T4, T5, T19: results to an idle lead and to a busy one, each worker's first turn after its start; the Checks
+  // line of a check run alone and in a longer line (F23); the owner's words to a worker (23).
+  await part('results', async () => {
+    await lead('k1', repo)
+    const starts = []
+    // The last one wakes silently 3 s after its end, which must not send its result again (PR 976).
+    for (let i = 0; i < 9; i++) {
+      send('k1', work(`r${i}`, i === 8 ? 'wake:3' : 'tool_sleep:1', i % 2 ? 'tool_sleep:5' : ''))
+      await waitFor(() => l2Of('k1').results.length > i, 60000, 200)
+      await idle('k1', 60000)
+    }
+    await sleep(6000)
+    const k = l2Of('k1'), byWid = Map.groupBy(k.results, (x) => x.b)
+    r.results = { read: k.results.length, workers: [] }
+    for (let i = 0; i < 9; i++) {
+      const wid = workerOf(`r${i}w`)
+      if (!wid) { once('k1', `r${i}`, 0); continue }
+      r.results.workers.push(wid)
+      const got = byWid.get(wid) ?? [], w = l2Of(wid)
+      once('k1', wid, got.length)
+      const asked = k.recv.find((x) => x.b === `r${i}`), first = w.recv[0]
+      if (asked && first) starts.push(first.ts - asked.ts)
+      // A result is ready at its worker's turn end.
+      if (got[0] && w.ends.length) t5.result.push(l2After(k.ends, w.ends[0].ts, got[0]))
+    }
+    r.t19_starts = starts
+    // F23: the Checks line a lead gets.
+    const checksOf = (wid) => items('k1').find((i) => i.kind === 'input' && i.origin?.startsWith(`result:finished:${wid}`))?.text?.split('\n').find((l) => l.startsWith('Checks:')) ?? null
+    // Started by the lead's own `brigadier start`, run here: a brief's `+` would be a space in the lead's directive.
+    // Its output ignored: the worker's host holds a pipe of it open.
+    const grant = fs.readFileSync(`${DATA}/sessions/k1/grant`, 'utf8').trim().split(' ')[1]
+    for (const [n, line] of [['c1', 'check "true"'], ['c2', `check "true"; sh -c 'exit 3'`]]) {
+      spawnSync(`${BIN}/brigadier`, ['start', '--agent', 'fake', '--model', 'fake', '--title', n, `${n}w brigadier:${line.replaceAll(' ', '+')}`],
+        { env: { ...process.env, BRIGADIER_DATA: DATA, BRIGADIER_SESSION: `${DATA}/sessions/k1`, BRIGADIER_GRANT: grant }, stdio: 'ignore', timeout: 30000 })
+      await waitFor(() => { const w = workerOf(`${n}w`); return w && checksOf(w) }, 60000, 500)
+      await idle('k1', 60000)
+    }
+    const [alone, longer] = [checksOf(workerOf('c1w')), checksOf(workerOf('c2w'))]
+    r.f23 = { alone, longer }
+    // Each only once the run was recorded: its command and its exit in the line.
+    checks.f23_check_not_repeated = /`brigadier check "true"`/.test(alone) && /exited 0/.test(alone) && !/`brigadier check[^`]*` through `brigadier check`/.test(alone)
+    checks.f23_longer_line_not_credited_whole = /brigadier check "true"/.test(longer) && /exited [03]|isn't counted as the test's/.test(longer) &&(!/exited 3/.test(longer) || /longer|compound|part/.test(longer))
+    // 23: the owner's words straight to a worker, after another worker's result, are the user's.
+    send('k1', work('p1', 'tool_sleep:1'))
+    send('k1', work('p2', 'tool_sleep:30'))
+    await waitFor(() => workerOf('p2w') && l2Of('k1').results.some((x) => x.b === workerOf('p1w')), 60000, 500)
+    const p2 = workerOf('p2w')
+    if (p2) {
+      send(p2, 'i23x hello from the owner')
+      await waitFor(() => items(p2).some((i) => i.kind === 'input' && String(i.text ?? '').startsWith('i23x')), 40000, 500)
+      const got = items(p2).find((i) => i.kind === 'input' && String(i.text ?? '').startsWith('i23x'))
+      r.i23 = { origin: got?.origin ?? null }
+      checks.i23_owner_words_to_a_worker_are_the_users = got?.origin === 'user'
+      cli(['workers', 'k1', 'stop', p2])
+    } else checks.i23_owner_words_to_a_worker_are_the_users = false
+  })
+
+  // T6: one fault per run of the same task, mid-turn, against the clean run's end: its file written, its words read,
+  // the session idle. The user's Recover once, after 20 s, is allowed. T19: the deaths among them, each with a cause.
+  const deaths = []
+  await part('faults', async () => {
+    const out = make(`${DATA}/f-out`)
+    start('f1', TMP)
+    await idle('f1', 10000)
+    const home = `${DATA}/sessions/f1/fake`
+    const runs = []
+    // agent, host: a KILL nobody recorded sending; crash: the agent exits 3; *term: someone's TERM;
+    // hoststop: the host's KILL, then the user's Stop while it waits to carry on [D58].
+    const kinds = ['clean', 'agent', 'host', 'crash', 'agentterm', 'hostterm', 'hoststop', 'daemon', 'freeze', 'offline', 'limit']
+    for (let rep = 0; rep < 2; rep++) for (const kind of kinds) {
+      const k = `${kind}${rep}`, file = `${out}/${k}.txt`, t0 = now()
+      if (kind === 'offline') fs.writeFileSync(`${home}/offline`, 'claude')
+      if (kind === 'limit') fs.writeFileSync(`${home}/limits`, `1@${now() + 5000}`)
+      const before = items('f1').length
+      send('f1', `f${k}x ${kind === 'crash' ? 'tool_sleep:3 exit:3' : `tool_sleep:4 write:${file}`}`)
+      if (!['offline', 'limit'].includes(kind)) { await busy('f1'); await sleep(1500) }
+      if (kind === 'agent') agentsOf('f1').forEach((p) => kill(p))
+      if (kind === 'host') kill(owner('f1'))
+      if (kind === 'agentterm') agentsOf('f1').forEach((p) => kill(p, 'SIGTERM'))
+      if (kind === 'hostterm') kill(owner('f1'), 'SIGTERM')
+      if (kind === 'hoststop') { kill(owner('f1')); await sleep(500); cli(['stop', 'f1']) }
+      if (kind === 'daemon') { stopDaemon(); await sleep(500); startDaemon() }
+      if (kind === 'freeze') { const ps_ = agentsOf('f1'); ps_.forEach((p) => kill(p, 'SIGSTOP')); await sleep(10000); ps_.forEach((p) => kill(p, 'SIGCONT')) }
+      if (kind === 'offline') { await sleep(3000); fs.rmSync(`${home}/offline`, { force: true }) }
+      // The fake can't pick a cut turn up again as a CLI does on "Continue": a turn carried on after the fault, or the
+      // task sent again, stands for its file.
+      const clean = () => { const got = l2Of('f1').recv.filter((x) => x.ts >= t0); return got.some((x) => x.b === `f${k}x`) && (fs.existsSync(file) || got.length > 1) && ['idle', 'idle_jobs'].includes(status(['f1']).f1?.state) }
+      // A death's carry-on comes after the daemon's 15 s wait; a TERM is watched as long, to see it doesn't.
+      const dies = ['agent', 'host', 'crash', 'agentterm', 'hostterm', 'hoststop'].includes(kind)
+      let ok = (await waitFor(clean, dies ? 45000 : 20000, 500)).ok, recovered = false
+      if (!ok) {
+        const st = status(['f1']).f1?.state
+        recovered = true
+        cli(['up', 'f1'])
+        if (['interrupted', 'undelivered', 'uncertain', 'failed', 'stopped'].includes(st)) cli(['recover', 'f1'])
+        ok = (await waitFor(clean, 60000, 500)).ok
+      }
+      const after = items('f1').slice(before)
+      runs.push({ kind: k, ok, recovered, s: Math.round((now() - t0) / 1000), state: status(['f1']).f1?.state, read: l2Of('f1').recv.filter((x) => x.b === `f${k}x`).length })
+      // A death: the agent or its host gone. Its cause: an exit's code or signal, or the turn's end reason.
+      if (dies) {
+        const why = after.find((i) => i.kind === 'exited' && (i.code !== null || i.signal !== null)) ?? after.find((i) => i.reason && typeof i.reason === 'object')
+        deaths.push({ kind: k, cause: why ? (why.kind === 'exited' ? { code: why.code, signal: why.signal } : why.reason) : null })
+      }
+      await idle('f1', 30000)
+    }
+    r.faults = runs
+  })
+
+  // T19: a worker's death, each way, and the cause its end records.
+  await part('deaths', async () => {
+    await lead('d1', repo)
+    const ways = { killed: 'tool_sleep:20', exits: 'tool_sleep:2 exit:3', apierr: 'apierr:claude-other', auth: 'auth' }
+    for (const [way, directives] of Object.entries(ways)) {
+      send('d1', work(`d${way}`, directives))
+      await waitFor(() => workerOf(`d${way}w`), 30000, 300)
+      const wid = workerOf(`d${way}w`)
+      if (way === 'killed') { await busy(wid); await sleep(1000); agentsOf(wid).forEach((p) => kill(p)) }
+      const ended = () => [...items(wid), ...items('d1')].find((i) => i.event === 'outcome' && i.phase === 'end' && (i.wid ?? wid) === wid)
+      const end = (await waitFor(ended, 60000, 500)).v
+      // Its end's cause, or else its agent's exit in its own record.
+      const exited = items(wid).find((i) => i.kind === 'exited' && (i.code != null || i.signal != null))
+      deaths.push({ kind: `worker ${way}`, cause: end?.cause || (exited ? { code: exited.code, signal: exited.signal } : null), how: end?.how ?? null })
+      await idle('d1', 60000)
+    }
+  })
+
+  // T21: starts on what the routing job picks: a worker on its job's first entry, its effort as set there; a renewal
+  // keeps its model and account; and with two accounts and Use on the second, a start on that account.
+  await part('routing', async () => {
+    const got = []
+    // Set once its models are listed, as the app's Routing page only offers what's listed.
+    await lead('t1', repo)
+    const jobs = cli(['routing', '--json']).out
+    // Put back at its end: later parts (reviews) count on the seeded routing.
+    const seeded = JSON.stringify({ jobs: jobs.jobs, rules: jobs.rules ?? [], reviews: jobs.reviews ?? false })
+    const write = (jobs.jobs ?? []).find((j) => j.name === 'Write code')
+    if (write) {
+      write.entries = [{ agent: 'fake', model: 'fake', effort: 'low' }]
+      const set = cli(['routing', 'set', JSON.stringify({ jobs: jobs.jobs, rules: jobs.rules ?? [], reviews: jobs.reviews ?? false })]).out
+      r.routing_set = set?.ok ? true : set?.message ?? set?.error ?? null
+    }
+    // Each on its job's first entry, as the routing now stands: one set here, one as seeded.
+    const now_ = (cli(['routing', '--json']).out.jobs ?? [])
+    for (const [n, job] of [['j1', 'Write code'], ['j2', 'Quick actions']]) {
+      const want = now_.find((j) => j.name === job)?.entries?.[0]
+      send('t1', `${n} brigadier:start+--job+"${job.replaceAll(' ', '+')}"+--title+${n}+'${n}w+say:1'`)
+      await waitFor(() => workerOf(`${n}w`) && l2Of(workerOf(`${n}w`)).setups.length, 60000, 300)
+      const w = workerOf(`${n}w`), s = w && l2Of(w).setups.at(-1)
+      const said = items('t1').filter((i) => i.kind === 'text').at(-1)?.text?.slice(0, 300) ?? null
+      got.push({ start: `worker --job "${job}"`, want: want ? `${want.agent}/${want.model}/${want.effort}` : null, model: s?.b ?? null, effort: s?.c ?? null, said,
+        ok: !!s && want?.agent === 'fake' && s.b === want.model && s.c === (want.effort ?? '-') })
+      await idle('t1', 60000)
+    }
+    // A renewal: the same model, effort and account after it.
+    start('t2', TMP, ['--model', 'fake', '--effort', 'high'])
+    await idle('t2', 10000)
+    send('t2', 'g1 ctx:40')
+    await idle('t2', 30000)
+    send('t2', 'g2 say:1')
+    await waitFor(() => rebirths('t2').length && l2Of('t2').recv.some((x) => x.b === 'g2'), 30000, 300)
+    const s2 = l2Of('t2').setups
+    got.push({ start: 'renewal', renewed: rebirths('t2').length, setups: s2.map((x) => `${x.b}/${x.c}/${x.d}`), ok: rebirths('t2').length > 0 && s2.length > 1 && s2.every((x) => x.b === 'fake' && x.c === 'high' && x.d === s2[0].d) })
+    r.routing = got
+    cli(['routing', 'set', seeded])
+  })
+
+  // T6: an archived session whose renewal is due, and how often the daemon tries it again.
+  await part('loops', async () => {
+    start('z1', TMP)
+    await idle('z1', 10000)
+    send('z1', 'z1x ctx:40 tool_sleep:4')
+    await busy('z1')
+    cli(['archive', 'z1'])
+    await sleep(65000)
+    r.archived = { renewal_tries: daemonLog.seen.filter((s) => s.line.startsWith('brigadierd: rebirth z1:')).length, example: daemonLog.seen.find((s) => s.line.includes(' z1:'))?.line?.slice(0, 160) ?? null }
+  })
+
+  // D13: a reviewer's finding whose quoted line isn't in the reviewed code never reaches its author; one quoting a
+  // commit's line or an edit outside the worker's folder (no commit holds it, D54) does; `Findings: 0` reads as a
+  // normal end. The fake reviews the fake: the Review job's fake reviews Write code's fake-large, same company (archived-bench D40).
+  await part('reviews', async () => {
+    const jobs = cli(['routing', '--json']).out
+    const review = (jobs.jobs ?? []).find((j) => j.name === 'Review')
+    if (review) review.entries = [{ agent: 'fake', model: 'fake', effort: 'low' }]
+    cli(['routing', 'set', JSON.stringify({ jobs: jobs.jobs, rules: jobs.rules ?? [], reviews: true })])
+    // A project, so each worker has its own worktree and commits there.
+    const vrepo = gitRepo('l2-reviews')
+    let proj = {}
+    for (let i = 0; i < 5 && !proj.ok; i++) proj = await cliAsync(['projects', 'add', vrepo])
+    await cliAsync(['projects', 'set', proj.project?.id ?? '', '--trusted', 'true'])
+    cli(['start', 'v1', '--backend', 'fake', '--project', proj.project?.id ?? '', ...fakeOpts()])
+    await idle('v1')
+    cli(['models', '--session', 'v1', '--fresh'], {}, 180000)
+    // Its grant is written as its agent launches: one turn first.
+    await turn('v1', 'v0x say:1')
+    const grant = fs.readFileSync(`${DATA}/sessions/v1/grant`, 'utf8').trim().split(' ')[1]
+    const asLead = (n, brief) => spawnSync(`${BIN}/brigadier`, ['start', '--agent', 'fake', '--model', 'fake', '--title', n, `${n}w ${brief}`],
+      { env: { ...process.env, BRIGADIER_DATA: DATA, BRIGADIER_SESSION: `${DATA}/sessions/v1`, BRIGADIER_GRANT: grant }, stdio: 'ignore', timeout: 30000 })
+    const dir = make(`${ROOT}/reviews-files`)
+    // Outside the worker's folder: a repository of its own, the worker's edit no commit holds.
+    const other = gitRepo('l2-other')
+    must('printf "x\\n" > lib.js && git add . && git commit -qm lib', other)
+    // The job: a manifest change, which a review always covers, and one line of code.
+    // Its own lib.js too, named as the outside one ends: the quote is checked in both [D54].
+    fs.writeFileSync(`${dir}/job.sh`, `printf '{"name":"drill"}\\n' > package.json && printf 'const total = items.length * 2;\\n' > total.js && printf 'const own = 1;\\n' > lib.js && git add . && git commit -qm total\n`)
+    fs.writeFileSync(`${dir}/r1.md`, [
+      '## 1. total.js:1 — doubles the total', 'Code: `const total = items.length * 2;`', 'Introduced: this change adds it.',
+      'Failure: three items give 6.', 'Evidence: Traced: total.js:1', `Fix: halve it. answer:${dir}/t1.md`, '',
+      '## 2. total.js:2 — divides by zero', 'Code: return totalCount / 0;', 'Introduced: this change adds it.',
+      'Failure: any input crashes.', 'Evidence: Traced: total.js:2', 'Fix: drop it.', '',
+      `## 3. ${other}/lib.js:1 — the shell line`, 'Code: written in turn', 'Introduced: this change writes it.',
+      'Failure: the library holds a stray line.', `Evidence: Traced: ${other}/lib.js:1`, 'Fix: remove it.', '',
+      '## 4. lib.js:1 — its own lib', 'Code: `const own = 1;`', 'Introduced: this change adds it.',
+      'Failure: the lib is one.', 'Evidence: Traced: lib.js:1', 'Fix: none.', '',
+      'Checks: none', 'Findings: 4'].join('\n'))
+    fs.writeFileSync(`${dir}/t1.md`, 'Fixed the total.\nFixed: 1, rejected: 0, accepted: 1')
+    fs.writeFileSync(`${dir}/r2.md`, 'Checks: none\nFindings: 0')
+    asLead('q1', `brigadier:help>/dev/null;sh+${dir}/job.sh write:${other}/lib.js reviewed:${dir}/r1.md`)
+    asLead('q2', `brigadier:help>/dev/null;sh+${dir}/job.sh reviewed:${dir}/r2.md`)
+    const resultOf = (w) => items('v1').find((i) => i.kind === 'input' && i.origin?.startsWith(`result:finished:${w}`))?.text ?? null
+    await waitFor(() => ['q1w', 'q2w'].every((n) => workerOf(n) && resultOf(workerOf(n))), 120000, 500)
+    const [w1, w2] = [workerOf('q1w'), workerOf('q2w')]
+    // What the author was sent: its fix turn's message, as its fake read it.
+    const fix = fs.readdirSync(`${DATA}/sessions/${w1}/fake`).filter((f) => f.endsWith('.conv')).map((f) => fs.readFileSync(`${DATA}/sessions/${w1}/fake/${f}`, 'utf8')).join('\n')
+    const line = (w) => resultOf(w)?.split('\n').find((l) => l.startsWith('Reviewed by')) ?? null
+    // The lead's own review of a plan in its words: a finding quoting the plan is kept.
+    const plan = `Plan: step one writes the cache to cache.db. reviewed:${dir}/r3.md`
+    fs.writeFileSync(`${dir}/r3.md`, ['## 1. plan:1 — the cache outlives the run', 'Code: step one writes the cache to cache.db.', 'Introduced: the plan.',
+      'Failure: a second run reads stale data.', 'Evidence: Traced: plan:1', 'Fix: clear it first.', '', 'Checks: none', 'Findings: 1'].join('\n'))
+    spawnSync(`${BIN}/brigadier`, ['start', '--reviewing', 'session', plan],
+      { env: { ...process.env, BRIGADIER_DATA: DATA, BRIGADIER_SESSION: `${DATA}/sessions/v1`, BRIGADIER_GRANT: grant }, stdio: 'ignore', timeout: 30000 })
+    // Its batch, not the reviewer's own result.
+    const planned = () => items('v1').find((i) => i.kind === 'input' && /Above are the findings|^The review[^\n]*has no findings/m.test(i.text ?? '') && /review of v1|v1's plan|plan or merged work|cache/.test(i.text ?? ''))?.text ?? null
+    await waitFor(planned, 60000, 500)
+    const by = /\((w[0-9a-f]+)\)/.exec(line(w1) ?? '')?.[1]
+    const record = by ? cli(['read', by], { BRIGADIER_SESSION: `${DATA}/sessions/v1`, BRIGADIER_GRANT: grant }).all.map((x) => x.raw ?? x.text ?? JSON.stringify(x)).join('\n') : null
+    r.reviews = { q1: line(w1), q2: line(w2), sent_kept: /doubles the total/.test(fix), sent_outside: /the shell line/.test(fix), sent_dropped: /divides by zero/.test(fix),
+      sent_own: /its own lib/.test(fix), plan: planned()?.split('\n').find((l) => /plan:1/.test(l)) ?? null, record: record?.split('\n').filter((l) => /^- /.test(l)).join('\n') ?? null }
+    checks.d13_same_name_outside_keeps_own_quote = r.reviews.sent_own
+    checks.d13_plan_quote_kept = /cache outlives the run/.test(r.reviews.plan ?? '')
+    checks.d13_record_lists_dropped = /dropped · total\.js:2/.test(r.reviews.record ?? '')
+    checks.d13_unquoted_finding_never_sent = r.reviews.sent_kept && !r.reviews.sent_dropped && /1 dropped/.test(r.reviews.q1 ?? '')
+    checks.d13_outside_edit_quote_kept = r.reviews.sent_outside
+    checks.d13_accepted_counted = /1 fixed, 0 rejected, 1 accepted/.test(r.reviews.q1 ?? '')
+    checks.d13_no_findings_is_normal = /: no findings/.test(r.reviews.q2 ?? '') && !/incomplete/i.test(r.reviews.q2 ?? '')
+    // D48: a worker asks for its review at commit A; B lands while its reviewer works, and is
+    // reviewed after the fix pass. Its row says "Reviewing · …" meanwhile; its reviewer has no row.
+    const finding = (n, title, code, answer, pre = '') => [`## 1. ${n} — ${title}`, `Code: \`${code}\``, 'Introduced: this change adds it.',
+      'Failure: wrong.', `Evidence: Traced: ${n}`, `Fix: change it. ${pre}answer:${answer}`, '', 'Checks: none', 'Findings: 1'].join('\n')
+    fs.writeFileSync(`${dir}/early.sh`, `printf 'const a = 1;\\n' > a.js && git add . && git commit -qm A && ${BIN}/brigadier start --reviewing session > ${dir}/early.out 2>&1; until [ -f ${dir}/go ]; do sleep 0.2; done; printf '{"name":"b"}\\n' > package.json && git add . && git commit -qm B\n`)
+    fs.writeFileSync(`${dir}/t4.md`, 'Kept a as it is.\nFixed: 0, rejected: 1, accepted: 0')
+    asLead('q3', `brigadier:help>/dev/null;sh+${dir}/early.sh reviewed:${dir}/r4.md`)
+    await waitFor(() => fs.existsSync(`${dir}/early.out`) && workerOf('q3w'), 60000, 300)
+    const w3 = workerOf('q3w')
+    const rows = async () => (await daemonCall({ op: 'subscribe' }, 2000))?.rows ?? []
+    let mid = {}
+    for (const t = now(); now() - t < 30000 && !(mid.me?.reviewing && mid.by); await sleep(500)) {
+      const rs = await rows(), me = rs.find((x) => x.id === w3), by = rs.find((x) => x.worker?.reviews === w3)
+      mid = { me: me?.worker && { reviewing: me.worker.reviewing, review: me.worker.review }, by: by?.id ?? null }
+    }
+    fs.writeFileSync(`${dir}/go`, '1')
+    await waitFor(() => status([w3])[w3]?.state === 'idle', 30000, 300)
+    fs.writeFileSync(`${dir}/r4.md`, finding('a.js:1', 'a is one', 'const a = 1;', `${dir}/t4.md`))
+    // The fix pass ends; the second review, of B, answers nothing.
+    await waitFor(() => !fs.existsSync(`${dir}/r4.md`), 60000, 300)
+    await sleep(1000)
+    fs.writeFileSync(`${dir}/r4.md`, 'Checks: none\nFindings: 0')
+    const results = (w) => items('v1').filter((i) => i.kind === 'input' && i.origin?.startsWith(`result:finished:${w}`)).map((i) => i.text ?? '')
+    await waitFor(() => results(w3).length, 120000, 500)
+    await sleep(3000)
+    const reviewersOf = (w) => fs.readdirSync(`${DATA}/sessions`).filter((id) => { try { return JSON.parse(fs.readFileSync(`${DATA}/sessions/${id}/worker.json`, 'utf8')).review?.of === w } catch { return false } })
+    const convs = (id) => { try { return fs.readdirSync(`${DATA}/sessions/${id}/fake`).filter((f) => f.endsWith('.conv')).map((f) => fs.readFileSync(`${DATA}/sessions/${id}/fake/${f}`, 'utf8')).join('\n') } catch { return '' } }
+    r.reviews.early = { asked: fs.readFileSync(`${dir}/early.out`, 'utf8').slice(0, 200), mid, results: results(w3).map((t) => t.split('\n').filter((l) => /Review/.test(l)).join(' | ')),
+      reviewers: reviewersOf(w3).length, fixed_seen: /a is one/.test(convs(w3)), lead_saw_finding: items('v1').some((i) => /a is one/.test(i.text ?? '')) }
+    checks.d48_worker_asks_early = /review started/i.test(r.reviews.early.asked)
+    checks.d48_row_reviewing_line = mid.me?.reviewing === true && /^Reviewing · /.test(mid.me?.review ?? '')
+    checks.d48_reviewer_names_its_worker = !!mid.by
+    checks.d48_findings_to_author_not_lead = r.reviews.early.fixed_seen && !r.reviews.early.lead_saw_finding
+    // One result, after the fix pass: the early review's line, then B's own review's.
+    checks.d48_lead_one_result_both_reviews = r.reviews.early.results.length === 1 && /1 finding, 0 fixed, 1 rejected.*Reviewed by[^|]*package\.json/.test(r.reviews.early.results[0])
+    checks.d48_later_commit_reviewed = r.reviews.early.reviewers === 2
+    // Asked early, then only a small fix commit: no second review, the early review's line stands alone.
+    fs.writeFileSync(`${dir}/fix6.sh`, `printf 'c\\n' > c.txt && git add . && git commit -qm fix\n`)
+    fs.writeFileSync(`${dir}/t6.md`, 'Fixed b.\nFixed: 1, rejected: 0, accepted: 0')
+    fs.writeFileSync(`${dir}/r6.md`, finding('b.js:1', 'b is two', 'const b = 2;', `${dir}/t6.md`, `brigadier:help>/dev/null;sh+${dir}/fix6.sh `))
+    fs.writeFileSync(`${dir}/lone.sh`, `printf 'const b = 2;\\n' > b.js && git add . && git commit -qm b && ${BIN}/brigadier start --reviewing session > /dev/null 2>&1\n`)
+    asLead('q5', `brigadier:help>/dev/null;sh+${dir}/lone.sh reviewed:${dir}/r6.md`)
+    await waitFor(() => workerOf('q5w') && results(workerOf('q5w')).length, 90000, 500)
+    await sleep(2000)
+    const w5 = workerOf('q5w')
+    r.reviews.lone = { results: results(w5).map((t) => t.split('\n').filter((l) => /Review/.test(l)).join(' | ')), reviewers: reviewersOf(w5).length, fix: /b is two/.test(convs(w5)) }
+    checks.d48_small_fix_keeps_early_line = r.reviews.lone.results.length === 1 && r.reviews.lone.reviewers === 1 && (r.reviews.lone.results[0].match(/Reviewed by/g) ?? []).length === 1 && /1 fixed/.test(r.reviews.lone.results[0])
+    // D53: the user asks the lead for a review of a worker's work the floor let pass: findings go
+    // to that worker, and the lead hears once more, after its fix pass.
+    fs.writeFileSync(`${dir}/small.sh`, `printf 'x\\n' > n.txt && git add . && git commit -qm n\n`)
+    fs.writeFileSync(`${dir}/t5.md`, 'Fixed n.\nFixed: 1, rejected: 0, accepted: 0')
+    asLead('q4', `brigadier:help>/dev/null;sh+${dir}/small.sh reviewed:${dir}/r5.md`)
+    await waitFor(() => workerOf('q4w') && results(workerOf('q4w')).length, 60000, 500)
+    const w4 = workerOf('q4w')
+    fs.writeFileSync(`${dir}/r5.md`, finding('n.txt:1', 'n is x', 'x', `${dir}/t5.md`))
+    const asked = spawnSync(`${BIN}/brigadier`, ['start', '--reviewing', w4], { env: { ...process.env, BRIGADIER_DATA: DATA, BRIGADIER_SESSION: `${DATA}/sessions/v1`, BRIGADIER_GRANT: grant }, encoding: 'utf8', timeout: 30000 })
+    await waitFor(() => results(w4).length > 1, 90000, 500)
+    await sleep(3000)
+    r.reviews.asked = { said: (asked.stdout ?? '').slice(0, 200), results: results(w4).map((t) => t.split('\n').filter((l) => /Review/.test(l)).join(' | ')),
+      fixed_seen: /n is x/.test(convs(w4)), lead_saw_finding: items('v1').some((i) => /n is x/.test(i.text ?? '')) }
+    checks.d53_user_asked_review_to_author = r.reviews.asked.fixed_seen && !r.reviews.asked.lead_saw_finding
+    checks.d53_lead_hears_once_after_fix = r.reviews.asked.results.length === 2 && /Reviewed by/.test(r.reviews.asked.results[1])
+    // D53 with the switch off: the user asks again for a worker reviewed already, nothing new since;
+    // a fresh reviewer finds nothing, and the lead hears that once, with no fix pass.
+    cli(['routing', 'set', JSON.stringify({ jobs: jobs.jobs, rules: jobs.rules ?? [], reviews: false })])
+    fs.writeFileSync(`${dir}/r2.md`, 'Checks: none\nFindings: 0')
+    const again = spawnSync(`${BIN}/brigadier`, ['start', '--reviewing', w2, '--again'], { env: { ...process.env, BRIGADIER_DATA: DATA, BRIGADIER_SESSION: `${DATA}/sessions/v1`, BRIGADIER_GRANT: grant }, encoding: 'utf8', timeout: 30000 })
+    const told = () => items('v1').find((i) => i.kind === 'input' && new RegExp(`review the user asked for of ${w2}`).test(i.text ?? ''))?.text ?? null
+    await waitFor(told, 60000, 500)
+    r.reviews.again = { said: (again.stdout ?? '').slice(0, 160), told: told()?.slice(0, 300) ?? null, reviewers: reviewersOf(w2).length }
+    checks.d53_again_off_switch_no_findings_told_once = /review started/i.test(r.reviews.again.said) && /no findings/.test(r.reviews.again.told ?? '') && r.reviews.again.reviewers === 2
+    cli(['routing', 'set', JSON.stringify({ jobs: jobs.jobs, rules: jobs.rules ?? [], reviews: true })])
+    // D28: each reviewer model's rejected findings, of all answered, as the authors answered them.
+    const res = cli(['routing', 'results']).out
+    const rrow = (res.jobs ?? []).flatMap((j) => (j.job === 'Review' || j.name === 'Review') ? j.models ?? [] : []).find((m) => m.agent === 'fake')
+    r.reviews.rate = { row: rrow ? { rejected: rrow.rejected, answered: rrow.answered } : JSON.stringify(res).slice(0, 400) }
+    checks.d28_rate_matches_answers = rrow?.rejected === 1 && rrow?.answered === 5
+    // A brief its host takes just after its sender gave up: the resend meets that turn. The log
+    // decides, so the lead gets no false "didn't start" and the worker's review still runs.
+    stopDaemon()
+    process.env.BRIGADIER_CRASH_AT = 'send:late'
+    startDaemon()
+    for (const t = now(); now() - t < 4000; await sleep(100)) if ((await daemonHello(1000))?.status === 'running') break
+    fs.writeFileSync(`${dir}/late.sh`, `printf '{"name":"late"}\\n' > package.json && git add . && git commit -qm late\n`)
+    fs.writeFileSync(`${dir}/r7.md`, 'Checks: none\nFindings: 0')
+    asLead('q7', `brigadier:help>/dev/null;sh+${dir}/late.sh reviewed:${dir}/r7.md`)
+    delete process.env.BRIGADIER_CRASH_AT
+    await waitFor(() => workerOf('q7w') && results(workerOf('q7w')).some((t) => /Reviewed by/.test(t)), 90000, 500)
+    await sleep(2000)
+    const w7 = workerOf('q7w')
+    const ended = (w) => items('v1').filter((i) => i.kind === 'input' && new RegExp(`^result:(finished|failed):${w}`).test(i.origin ?? '')).map((i) => i.text ?? '')
+    r.reviews.late = { results: ended(w7 ?? '').map((t) => t.split('\n').filter((l) => /Worker|Review|start/.test(l)).join(' | ')) }
+    checks.start_late_host_no_false_failure_reviewed = r.reviews.late.results.length === 1 && !/didn't start/.test(r.reviews.late.results[0]) && /Reviewed by/.test(r.reviews.late.results[0])
+    stopDaemon()
+    startDaemon()
+    for (const t = now(); now() - t < 4000; await sleep(100)) if ((await daemonHello(1000))?.status === 'running') break
+    // D76: a turn that fails, then finishes in its own wake after its result went: that late finish is reviewed.
+    fs.writeFileSync(`${dir}/wake.sh`, `printf '{"name":"wake"}\\n' > package.json && git add . && git commit -qm wake\n`)
+    fs.writeFileSync(`${dir}/r8.md`, 'Checks: none\nFindings: 0')
+    asLead('q8', `brigadier:help>/dev/null;sh+${dir}/wake.sh reviewed:${dir}/r8.md bgagent:3 fail`)
+    await waitFor(() => workerOf('q8w') && ended(workerOf('q8w')).length && items('v1').some((i) => i.kind === 'input' && i.origin?.startsWith(`result:finished:${workerOf('q8w')}`)), 90000, 500)
+    await sleep(4000)
+    const w8 = workerOf('q8w'), all8 = items('v1').filter((i) => i.kind === 'input' && new RegExp(`^result:[a-z]+:${w8}`).test(i.origin ?? ''))
+    r.reviews.wake = { results: all8.map((i) => i.origin + ' | ' + (i.text ?? '').split('\n').filter((l) => /Worker|Review/.test(l)).join(' | ')), reviewers: reviewersOf(w8 ?? '').length }
+    checks.d76_late_finish_reviewed = r.reviews.wake.reviewers === 1 && all8.filter((i) => /Reviewed by/.test(i.text ?? '')).length === 1
+    // D76: the author answers in its fix turn, then says more in a wake of it: its answer still counts.
+    fs.writeFileSync(`${dir}/t9.md`, 'Fixed d.\nFixed: 1, rejected: 0, accepted: 0')
+    fs.writeFileSync(`${dir}/d9.sh`, `printf '{"name":"d9"}\\n' > package.json && printf 'const d = 9;\\n' > d.js && git add . && git commit -qm d\n`)
+    fs.writeFileSync(`${dir}/r9.md`, finding('d.js:1', 'd is nine', 'const d = 9;', `${dir}/t9.md`, 'bgagent:1 '))
+    asLead('q9', `brigadier:help>/dev/null;sh+${dir}/d9.sh reviewed:${dir}/r9.md`)
+    await waitFor(() => workerOf('q9w') && results(workerOf('q9w')).some((t) => /Reviewed by/.test(t)), 90000, 500)
+    const w9 = workerOf('q9w')
+    r.reviews.spread = { results: results(w9).map((t) => t.split('\n').filter((l) => /Review/.test(l)).join(' | ')), woke: /subagent found it/.test(JSON.stringify(items(w9))) }
+    checks.d76_answers_from_all_fix_messages = r.reviews.spread.woke && r.reviews.spread.results.length === 1 && /1 finding, 1 fixed/.test(r.reviews.spread.results[0])
+    drop(other)
+    drop(vrepo)
+  })
+
+  // D18: a result is Brigadier's record first: its Checks, whether it merged and its review's line come before its
+  // commits, however many, so the 30 lines a long result is cut to keep them; its own words come last, as its words,
+  // a `Not checked:` line of theirs with them and not copied into the record (D85).
+  await part('order', async () => {
+    const jobs = cli(['routing', '--json']).out
+    const review = (jobs.jobs ?? []).find((j) => j.name === 'Review')
+    if (review) review.entries = [{ agent: 'fake', model: 'fake', effort: 'low' }]
+    cli(['routing', 'set', JSON.stringify({ jobs: jobs.jobs, rules: jobs.rules ?? [], reviews: true })])
+    const orepo = gitRepo('l2-order')
+    let proj = {}
+    for (let i = 0; i < 5 && !proj.ok; i++) proj = await cliAsync(['projects', 'add', orepo])
+    await cliAsync(['projects', 'set', proj.project?.id ?? '', '--trusted', 'true'])
+    cli(['start', 'o5', '--backend', 'fake', '--project', proj.project?.id ?? '', ...fakeOpts()])
+    await idle('o5')
+    cli(['models', '--session', 'o5', '--fresh'], {}, 180000)
+    await turn('o5', 'o50x say:1')
+    const grant = fs.readFileSync(`${DATA}/sessions/o5/grant`, 'utf8').trim().split(' ')[1]
+    const asLead = (n, brief) => spawnSync(`${BIN}/brigadier`, ['start', '--agent', 'fake', '--model', 'fake', '--title', n, `${n}w ${brief}`],
+      { env: { ...process.env, BRIGADIER_DATA: DATA, BRIGADIER_SESSION: `${DATA}/sessions/o5`, BRIGADIER_GRANT: grant }, stdio: 'ignore', timeout: 30000 })
+    const dir = make(`${ROOT}/order-files`)
+    const lead = fs.realpathSync(`${DATA}/sessions/o5/worktree`)
+    // 40 commits and a manifest change (which a review always covers), merged into the lead's branch.
+    fs.writeFileSync(`${dir}/long.sh`, `printf '{"name":"order"}\\n' > package.json && git add . && git commit -qm manifest && for i in $(seq 40); do echo $i > f$i.txt && git add . && git commit -qm "step $i"; done && git -C '${lead}' merge -q --no-edit "$(git branch --show-current)"\n`)
+    fs.writeFileSync(`${dir}/one.sh`, `echo one > one.txt && git add . && git commit -qm one\n`)
+    // A reviewer's answer with no count: an incomplete review.
+    fs.writeFileSync(`${dir}/bad.md`, 'I looked around.\nChecks: none')
+    fs.writeFileSync(`${dir}/words.md`, ['Done: the steps are in.', ...Array.from({ length: 60 }, (_, i) => `Step ${i}: ${'detail '.repeat(10)}`), 'Not checked: Windows'].join('\n'))
+    asLead('o1', `brigadier:check+"sh+${dir}/long.sh" reviewed:${dir}/bad.md answer:${dir}/words.md`)
+    asLead('o2', `brigadier:check+"sh+${dir}/one.sh" say:1`)
+    asLead('o3', 'say:1')
+    const resultOf = (w) => items('o5').find((i) => i.kind === 'input' && i.origin?.startsWith(`result:finished:${w}`))?.text ?? null
+    await waitFor(() => ['o1w', 'o2w', 'o3w'].every((n) => workerOf(n) && resultOf(workerOf(n))), 180000, 500)
+    const [t1, t2, t3] = ['o1w', 'o2w', 'o3w'].map((n) => resultOf(workerOf(n)) ?? '')
+    const at = (t, re) => t.split('\n').findIndex((l) => re.test(l))
+    const head = t1.split('\n').slice(0, 30).join('\n')
+    r.order = { long: t1, unmerged: t2, none: t3, chars: t1.length, line: { review: at(t1, /^Review /), merged: at(t1, /merged into/i), commits: at(t1, /^Its branch /), words: at(t1, /^Its (words|last message):$/) } }
+    checks.d18_head_keeps_checks_merge_review = /^Checks:/m.test(head) && /^Merged into .*: yes, 41 commits/m.test(head) && /^Review incomplete/m.test(head) && !/^Not checked:/m.test(head) && /^Not checked: Windows$/m.test(t1.slice(t1.indexOf('Its words:')))
+    checks.d18_record_before_commits = at(t1, /^Review incomplete/) < at(t1, /^Its branch /) && at(t1, /^Merged into/) < at(t1, /^Its branch /)
+    checks.d18_words_last_as_its_words = at(t1, /^Its words:$/) > at(t1, /^Measured by Brigadier/) && at(t1, /^Done: the steps/) === at(t1, /^Its words:$/) + 1
+    checks.d18_unmerged_said = /^Merged into .*: no, 1 commits of its own/m.test(t2) && at(t2, /^Merged into/) < at(t2, /^Its branch /)
+    checks.d18_nothing_to_merge = /^Merged into .*: nothing to merge/m.test(t3)
+    drop(orepo)
+  })
+
+  // D21, D22: a lead's computer use, simulator driving and page driving each get one line that starts a worker on
+  // the job; its look at a page, and the simulator's lifecycle, stay its own with no card; `--asked` with three or
+  // more of the user's own words lets the lead do it; a worker on the job is never sent on.
+  await part('devices', async () => {
+    start('d1', TMP)
+    await idle('d1', 10000)
+    await turn('d1', 'dv1x say:1 please click through the signup page yourself, thanks')
+    const as = (id, args) => {
+      const grant = fs.readFileSync(`${DATA}/sessions/${id}/grant`, 'utf8').trim().split(' ')[1]
+      const c = spawnSync(`${BIN}/brigadier`, args, { env: { ...process.env, BRIGADIER_DATA: DATA, BRIGADIER_SESSION: `${DATA}/sessions/${id}`, BRIGADIER_GRANT: grant }, encoding: 'utf8', timeout: 20000 })
+      return `${c.stdout ?? ''}${c.stderr ?? ''}`.trim().slice(0, 400)
+    }
+    const sent = (o) => /runs in a worker/.test(o)
+    const runnable = (o) => /brigadier start --job "[^"<]+" --title "<name>" "<brief>"/.test(o) && /Only if the user asked you to do it yourself/.test(o)
+    const said = 'click through the signup page yourself'
+    const got = {
+      computer: as('d1', ['computer', 'apps']), sim_tap: as('d1', ['sim', 'tap', 'e1']), sim_list: as('d1', ['sim', 'list']),
+      click: as('d1', ['browser', 'click', 'e1']), type: as('d1', ['browser', 'type', 'e1', 'hi']), evals: as('d1', ['browser', 'eval', '1+1']),
+      snapshot: as('d1', ['browser', 'snapshot']), shot: as('d1', ['browser', 'screenshot']), open: as('d1', ['browser', 'open', 'https://example.com']),
+      asked: as('d1', ['browser', 'click', 'e1', '--asked', said]), asked_computer: as('d1', ['computer', 'apps', '--asked', said]),
+      asked_sim: as('d1', ['sim', 'tap', 'e1', '--asked', said]), never_wrote: as('d1', ['browser', 'click', 'e1', '--asked', 'do it all yourself please']),
+      one_word: as('d1', ['browser', 'click', 'e1', '--asked', 'yourself']),
+      // --asked before the verb, and before a path the CLI resolves.
+      first: as('d1', ['browser', '--asked', 'not their words at all', 'click', 'e1']),
+      install: as('d1', ['sim', 'install', '--asked', said, './Nope.app']),
+    }
+    // The worker the line names, started as it says, runs the same call.
+    const job = /--job "([^"]+)"/.exec(got.click)?.[1] ?? /--job "([^"]+)"/.exec(got.computer)?.[1] ?? null
+    const all = cli(['routing', '--json']).out
+    for (const j of all.jobs ?? []) if (j.name === job) j.entries = [{ agent: 'fake', model: 'fake', effort: 'low' }]
+    cli(['routing', 'set', JSON.stringify({ jobs: all.jobs, rules: all.rules ?? [], reviews: all.reviews ?? false })])
+    cli(['send', 'd1', `dv2x brigadier:start+--job+"${(job ?? '').replaceAll(' ', '+')}"+--title+drive+'dv2w+say:1'`])
+    await waitFor(() => workerOf('dv2w'), 60000, 300)
+    const w = workerOf('dv2w')
+    got.worker_click = w ? as(w, ['browser', 'click', 'e1']) : null
+    got.worker_sim = w ? as(w, ['sim', 'tap', 'e1']) : null
+    await idle('d1', 60000)
+    // Routing left with only Review and Images: refused, so there's never no job.
+    const jobs = cli(['routing', '--json']).out
+    const emptied = cli(['routing', 'set', JSON.stringify({ jobs: (jobs.jobs ?? []).filter((j) => ['Review', 'Images'].includes(j.name)), rules: jobs.rules ?? [], reviews: false })]).out
+    got.no_jobs = { set: emptied?.ok ? true : emptied?.message ?? emptied?.error ?? JSON.stringify(emptied), left: (cli(['routing', '--json']).out.jobs ?? []).map((j) => j.name),
+      click: as('d1', ['browser', 'click', 'e1']), start: as('d1', ['start', '--title', 'x', 'x']) }
+    cli(['routing', 'set', JSON.stringify({ jobs: jobs.jobs, rules: jobs.rules ?? [], reviews: jobs.reviews ?? false })])
+    r.devices = got
+    checks.d21_lead_computer_sent_on = process.platform === 'linux' ? /isn't on Linux/.test(got.computer) : runnable(got.computer)
+    checks.d21_lead_sim_drive_sent_on = runnable(got.sim_tap) && !sent(got.sim_list)
+    checks.d22_lead_page_drive_sent_on = [got.click, got.type, got.evals].every(runnable)
+    checks.d22_lead_look_stays = ![got.snapshot, got.shot, got.open].some(sent)
+    checks.d21_asked_with_users_words_runs = ![got.asked, got.asked_computer, got.asked_sim].some(sent)
+    checks.d21_asked_needs_users_words = [got.never_wrote, got.one_word, got.first].every((o) => runnable(o) && /Those aren't/.test(o)) && !sent(got.install)
+    // The default jobs can't be removed, so a lead always has one to start a worker on.
+    checks.d21_never_without_a_job = got.no_jobs.set !== true && got.no_jobs.left.includes('Write code') && runnable(got.no_jobs.click)
+    checks.d21_worker_on_the_job_does_it = !!w && !sent(got.worker_click) && !sent(got.worker_sim)
+  })
+
+  // D15: a finished worker's worktree, clean, merged and idle, is its lead's next worker's: moved with the build
+  // output seed's rules keep, nothing else of the old one's left. A process or a lock in it, a dirty, untracked or
+  // unmerged change: a fresh one, not later. Two starts never share one; the earlier worker gets its own back;
+  // deleting the lead leaves nothing. Start times reused against fresh, and the disk the held slots take.
+  await part('reuse', async () => {
+    // Windows can't tell what runs in a folder: no worktree is reused there.
+    if (process.platform === 'win32') return
+    const home = process.env.HOME, cargo = `env -u CARGO_TARGET_DIR ${home}/.cargo/bin/cargo`
+    const proj = async (dir) => {
+      let p = {}
+      for (let i = 0; i < 5 && !p.ok; i++) p = await cliAsync(['projects', 'add', dir])
+      await cliAsync(['projects', 'set', p.project?.id ?? '', '--trusted', 'true'])
+      return p.project?.id ?? ''
+    }
+    const rrepo = gitRepo('l2-reuse')
+    // A crate, an npm project with a lockfile, 20,000 tracked files, ignored output and two ignored includes, one a link.
+    must(`mkdir -p src dep big && printf '[package]\\nname = "r"\\nversion = "0.1.0"\\nedition = "2021"\\n' > Cargo.toml && echo 'fn main() { print!("{}", include_str!("../v.txt").trim()); }' > src/main.rs && echo 1 > v.txt && printf '{"name":"r","version":"1.0.0","dependencies":{"dep":"file:./dep"}}' > package.json && printf '{"name":"dep","version":"1.0.0"}' > dep/package.json && npm install -s --no-audit --no-fund && for i in $(seq 20000); do echo $i > big/f$i; done && printf 'target/\\nnode_modules/\\ndist/\\n.env.local\\nlink-inc\\n' > .gitignore && printf '.env.local\\nlink-inc\\n' > .worktreeinclude && ${cargo} build -q && git add . && git commit -qm project && echo repo > .env.local && ln -s /etc/hosts link-inc`, rrepo)
+    const nrepo = gitRepo('l2-reuse-nolock')
+    must(`printf '{"name":"n"}' > package.json && printf 'node_modules/\\n' > .gitignore && git add . && git commit -qm project`, nrepo)
+    const leads = {}
+    for (const [id, dir] of [['u1', rrepo], ['u2', nrepo]]) {
+      cli(['start', id, '--backend', 'fake', '--project', await proj(dir), ...fakeOpts()])
+      await idle(id)
+      cli(['models', '--session', id, '--fresh'], {}, 180000)
+      await turn(id, `${id}0x say:1`)
+      const grant = fs.readFileSync(`${DATA}/sessions/${id}/grant`, 'utf8').trim().split(' ')[1]
+      leads[id] = { grant, wt: fs.realpathSync(`${DATA}/sessions/${id}/worktree`) }
+    }
+    const dir = make(`${ROOT}/reuse-files`)
+    const merge = (lead) => `git -C '${leads[lead].wt}' merge -q --no-edit "$(git branch --show-current)"`
+    const commit = (f) => `echo ${f} > ${f}.txt && git add ${f}.txt && git commit -qm ${f}`
+    const facts = (f) => `printf 'target=%s dist=%s env=%s link=%s amark=%s lkmark=%s abs=%s nmark=%s status=[%s]\\n' "$(test -d target/debug && echo y)" "$(test -e dist && echo y)" "$(cat .env.local 2>/dev/null)" "$(test -L link-inc && echo y)" "$(test -e node_modules/.a-mark && echo y)" "$(test -e node_modules/.lk-mark && echo y)" "$(test -L target/abs && echo y)" "$(test -e node_modules/.n-mark && echo y)" "$(git status --porcelain | tr '\\n' ' ')" > ${dir}/${f}.facts`
+    const scripts = {
+      a: `${cargo} build -q && touch node_modules/.a-mark && ${commit('a')} && ${merge('u1')}`,
+      b: `${facts('b')} && echo 2 > v.txt && ${cargo} build -q && test "$(./target/debug/r)" = 2 && git add v.txt && git commit -qm b && ${merge('u1')}`,
+      h: `${cargo} build -q && ${commit('h$1')} && if [ "$1" != unmerged ]; then ${merge('u1')}; fi && case "$1" in dirty) echo x >> a.txt;; untracked) echo u > stray.txt;; ignored) mkdir -p dist && echo old > dist/old.txt;; include) echo mine > .env.local;; sparse) git sparse-checkout set src;; flags) git update-index --assume-unchanged a.txt;; esac`,
+      lk: `${cargo} build -q && touch node_modules/.lk-mark && ln -s "$(pwd -P)/v.txt" target/abs && ${commit('lk')} && ${merge('u1')}`,
+      n: `mkdir -p node_modules && touch node_modules/.n-mark && printf '{"name":"n2"}' > package.json && git add . && git commit -qm n && ${merge('u2')}`,
+      y: `${facts('y$1')} && ${commit('y$1')} && git -C "$2" merge -q --no-edit "$(git branch --show-current)"`,
+    }
+    for (const [k, s] of Object.entries(scripts)) fs.writeFileSync(`${dir}/${k}.sh`, `set -e\n${s}\n`)
+    const env = (lead) => ({ ...process.env, CARGO_TARGET_DIR: '', BRIGADIER_DATA: DATA, BRIGADIER_SESSION: `${DATA}/sessions/${lead}`, BRIGADIER_GRANT: leads[lead].grant })
+    const args = (n, run) => ['start', '--agent', 'fake', '--model', 'fake', '--title', n, `${n}w brigadier:check+"sh+${dir}/${run.replaceAll(' ', '+')}" say:1`]
+    const resultOf = (lead, w) => items(lead).find((i) => i.kind === 'input' && i.origin?.startsWith(`result:finished:${w}`))?.text ?? null
+    const wt = (w) => `${DATA}/sessions/${w}/worktree`
+    const ino = (w) => { try { return fs.statSync(wt(w)).ino } catch { return null } }
+    const firstStep = (n) => l2Ledger().find((x) => x.kind === 'recv' && x.b === `${n}w`)?.ts
+    // Every worker's worktree folder by inode as it started, and the finished ones' as they were left.
+    const all = [], left = new Map()
+    const settle = async (lead, w) => { await idle(lead, 60000); await sleep(3000); for (const x of all.filter((y) => y.done)) { const i = ino(x.wid); if (i) left.set(i, x.wid) } }
+    const begin = (lead, n, run) => {
+      const at = now(), c = spawnSync(`${BIN}/brigadier`, args(n, run), { env: env(lead), stdio: 'ignore', timeout: 60000 })
+      return { n, at, ok: c.status === 0 }
+    }
+    const finish = async (lead, s) => {
+      const got = await waitFor(() => workerOf(`${s.n}w`) && resultOf(lead, workerOf(`${s.n}w`)), 180000, 300)
+      const wid = workerOf(`${s.n}w`), first = firstStep(s.n)
+      const x = { ...s, lead, wid, ino: ino(wid), first_ms: first ? first - s.at : null, done: got.ok, result: (resultOf(lead, wid) ?? '').split('\n').slice(0, 8).join('\n') }
+      x.from = left.get(x.ino) ?? null
+      all.push(x)
+      await settle(lead)
+      return x
+    }
+    const one = async (lead, n, run) => finish(lead, begin(lead, n, run))
+    const fact = (f) => fs.existsSync(`${dir}/${f}.facts`) ? fs.readFileSync(`${dir}/${f}.facts`, 'utf8').trim() : ''
+    const c = r.reuse = {}
+
+    // Stale build output, untracked and ignored files, includes, and the earlier worker's own back.
+    const A = await one('u1', 'ra', 'a.sh')
+    c.a_kept_build = fs.existsSync(`${wt(A.wid)}/target/debug`)
+    const B = await one('u1', 'rb', 'b.sh')
+    c.b = fact('b')
+    checks.d15_slot_keeps_its_build_till_taken = c.a_kept_build
+    checks.d15_taken_by_the_next = B.from === A.wid
+    // b.sh commits and merges only once its build on the old output prints the new value.
+    c.b_merged = spawnSync('git', ['-C', leads.u1.wt, 'log', '--format=%s', '-3'], { encoding: 'utf8' }).stdout.split('\n').includes('b')
+    checks.d15_stale_build_passes_check = B.done && c.b_merged && /^target=y /.test(c.b)
+    checks.d15_nothing_untracked_left = /status=\[\]/.test(c.b)
+    checks.d15_includes_fresh_and_links_stay_links = /env=repo /.test(c.b) && /link=y /.test(c.b)
+    checks.d15_node_modules_kept_on_same_lockfile = /amark=y /.test(c.b)
+    await turn(A.wid, 'ra2x say:1', 60000)
+    const branchOf = (w) => JSON.parse(fs.readFileSync(`${DATA}/sessions/${w}/worktree.json`, 'utf8')).branch
+    const head = (w) => spawnSync('git', ['-C', wt(w), 'branch', '--show-current'], { encoding: 'utf8' }).stdout.trim()
+    c.back = { a: head(A.wid), a_branch: branchOf(A.wid), b: head(B.wid), b_branch: branchOf(B.wid), b_ino_same: ino(B.wid) === B.ino }
+    checks.d15_earlier_gets_its_own_back = c.back.a === c.back.a_branch && c.back.b === c.back.b_branch && c.back.b_ino_same && c.back.a !== c.back.b
+    await settle('u1')
+
+    // Hazards in a would-be slot: none taken, none waited on.
+    const hazards = {}
+    for (const kind of ['process', 'index', 'cargo', 'dirty', 'untracked', 'unmerged', 'ignored', 'include', 'sparse', 'flags']) {
+      const X = await one('u1', `rh${kind}`, `h.sh ${kind}`)
+      let undo = () => {}
+      if (kind === 'process') { const p = spawn('sleep', ['120'], { cwd: wt(X.wid), stdio: 'ignore' }); undo = () => p.kill() }
+      if (kind === 'index') { const admin = JSON.parse(fs.readFileSync(`${DATA}/sessions/${X.wid}/worktree.json`, 'utf8')).admin; fs.writeFileSync(`${admin}/index.lock`, ''); undo = () => fs.rmSync(`${admin}/index.lock`) }
+      if (kind === 'cargo') {
+        const p = spawn('python3', ['-c', 'import fcntl,sys,time; f=open(sys.argv[1],"a"); fcntl.flock(f, fcntl.LOCK_EX); time.sleep(120)', `${fs.realpathSync(wt(X.wid))}/target/debug/.cargo-lock`], { cwd: '/', stdio: 'ignore' })
+        await sleep(500); undo = () => p.kill()
+      }
+      const Y = await one('u1', `ry${kind}`, `y.sh ${kind} ${leads.u1.wt}`)
+      undo()
+      hazards[kind] = { x_slot_build_kept: fs.existsSync(`${wt(X.wid)}/target`), taken_from: Y.from, x_still_there: fs.existsSync(`${wt(X.wid)}/.git`), first_ms: Y.first_ms, done: Y.done }
+      checks[`d15_${kind}_not_taken`] = Y.done && Y.from !== X.wid && hazards[kind].x_still_there
+    }
+    c.hazards = hazards
+
+    // seed's rules on what's kept: a changed lockfile drops node_modules, a link into the old folder drops target.
+    const LK = await one('u1', 'rlk', 'lk.sh')
+    must(`printf ' ' >> package-lock.json && git commit -qam lock`, leads.u1.wt)
+    const YL = await one('u1', 'rylk', `y.sh lk ${leads.u1.wt}`)
+    c.lk = { from: YL.from, facts: fact('ylk') }
+    checks.d15_changed_lockfile_drops_node_modules = YL.from === LK.wid && /lkmark= /.test(c.lk.facts)
+    checks.d15_link_into_old_folder_dropped = YL.from === LK.wid && /abs= /.test(c.lk.facts)
+    const N = await one('u2', 'rn', 'n.sh')
+    const YN = await one('u2', 'ryn', `y.sh n ${leads.u2.wt}`)
+    c.nolock = { from: YN.from, facts: fact('yn') }
+    // Taken with its node_modules dropped, or not taken at all (a free would lose it): never kept.
+    c.nolock.taken = YN.from === N.wid
+    checks.d15_no_lockfile_drops_node_modules = YN.done && /nmark= /.test(c.nolock.facts)
+
+    // Two at once, rounds of two starts with the slots the round before left.
+    const rounds = []
+    for (let k = 0; k < +(process.env.REUSE_ROUNDS ?? 8); k++) {
+      const s = [`rp${k}`, `rq${k}`].map((n) => {
+        const at = now(), p = spawn(`${BIN}/brigadier`, args(n, `y.sh ${n} ${leads.u1.wt}`), { env: env('u1'), stdio: 'ignore' })
+        return new Promise((res) => p.on('exit', (code) => res({ n, at, ok: code === 0 })))
+      })
+      const started = await Promise.all(s)
+      const [p, q] = await Promise.all(started.map((x) => finish('u1', x)))
+      rounds.push({ p: p.from, q: q.from, inos: [p.ino, q.ino], done: p.done && q.done })
+    }
+    c.rounds = rounds
+    checks.d15_two_at_once_never_share = rounds.every((x) => x.done && x.inos[0] !== x.inos[1] && (x.p === null || x.p !== x.q))
+    checks.d15_two_at_once_took_slots = rounds.some((x) => x.p && x.q)
+
+    // Disk: what the held slots' kept build output takes, by the volume's own count, against taking it away as today.
+    const used = () => +spawnSync('df', ['-k', ROOT], { encoding: 'utf8' }).stdout.trim().split('\n').at(-1).split(/\s+/)[2]
+    const held = [...left.values()].filter((w) => fs.existsSync(`${wt(w)}/.git`) && fs.existsSync(`${wt(w)}/target`))
+    spawnSync('sync'); await sleep(2000)
+    const before = used()
+    const du = +spawnSync('sh', ['-c', `du -sk ${held.map((w) => `'${wt(w)}/target' '${wt(w)}/node_modules'`).join(' ')} 2>/dev/null | awk '{s+=$1} END {print s}'`], { encoding: 'utf8' }).stdout.trim()
+    for (const w of held) for (const d of ['target', 'node_modules']) fs.rmSync(`${wt(w)}/${d}`, { recursive: true, force: true })
+    spawnSync('sync'); await sleep(5000)
+    c.disk = { slots: held.length, extra_kb: before - used(), apparent_kb: du }
+
+    // Start times: reused against fresh, first agent step from the start command.
+    const ms = (xs) => xs.map((x) => x.first_ms).filter((v) => v != null).sort((a, b) => a - b)
+    const median = (xs) => xs.length ? xs[Math.floor(xs.length / 2)] : null
+    c.start = { reused: ms(all.filter((x) => x.from)), fresh: ms(all.filter((x) => !x.from)) }
+    c.start.median = { reused: median(c.start.reused), fresh: median(c.start.fresh) }
+    c.workers = all.map(({ n, wid, from, first_ms, done }) => ({ n, wid, from, first_ms, done }))
+
+    // Deleting the lead takes every worktree, slot or not, and every worker's branch.
+    for (const id of ['u1', 'u2']) { await cliAsync(['stop', id]); await cliAsync(['delete', id, '--branch', 'delete']) }
+    const listed = (d) => spawnSync('git', ['-C', d, 'worktree', 'list', '--porcelain'], { encoding: 'utf8' }).stdout.split('\n\n').filter(Boolean).length
+    const branches = (d) => spawnSync('git', ['-C', d, 'branch', '--format=%(refname:short)'], { encoding: 'utf8' }).stdout.trim().split('\n').filter((b) => b && b !== 'main')
+    c.deleted = { worktrees: [listed(rrepo), listed(nrepo)], branches: [...branches(rrepo), ...branches(nrepo)], sessions: all.filter((x) => fs.existsSync(`${DATA}/sessions/${x.wid}`)).map((x) => x.wid) }
+    checks.d15_delete_leaves_nothing = c.deleted.worktrees.every((n) => n === 1) && c.deleted.branches.length === 0 && c.deleted.sessions.length === 0
+    drop(dir); drop(rrepo); drop(nrepo)
+  })
+
+  // 19, 22, 24: a failed check, a paste-only message, a mid-sentence command.
+  await part('repros', async () => {
+    start('q1', repo)
+    await idle('q1', 10000)
+    await turn('q1', 'q19x brigadier:check+"sh+fail.sh" brigadier:check+"sh+fail.sh"')
+    // What each `brigadier check` printed, whatever its words: the agent quotes it after the step.
+    const all = items('q1'), said = all.flatMap((i, k) => i.kind === 'tool' && /^brigadier check/.test(i.command ?? '') ? [all.slice(k + 1).find((x) => x.kind === 'text')?.text ?? ''] : [])
+    r.i19 = said.map((t) => t.split('\n').filter((l) => l !== 'no').join(' ').slice(0, 200))
+    checks.i19_failed_check_not_worded_credited = said.length === 2 && said.every((t) => t.split('\n').every((l) => !/^Credited/.test(l) || /fail|exit/i.test(l)))
+    fs.writeFileSync(`${DATA}/paste.txt`, 'a pasted block\n')
+    r.i22_attach = cli(['attach', 'q1', 'add', 'pa1', 'paste.txt', '--backend', 'fake', '--path', `${DATA}/paste.txt`]).out?.ok ?? null
+    cli(['send', 'q1', '', '--parts', JSON.stringify({ parts: [{ kind: 'paste', attachmentId: 'pa1' }] })])
+    await waitFor(() => l2Of('q1').recv.length >= 2, 30000, 200)
+    await idle('q1', 30000)
+    r.i22_read_by_agent = l2Of('q1').recv.length >= 2
+    const user = await asksAgent('q1', ['read', 'q1', '--user'])
+    r.i22 = user.out.slice(-400)
+    // Both of the user's messages listed, the paste-only one too.
+    checks.i22_paste_only_message_in_read_user = r.i22_read_by_agent && (user.out.match(/^\[q1#\d+ user/gm) ?? []).length === 2
+    const typed = 'i24x please look /compact later'
+    await turn('q1', typed)
+    const conv = l2Sids('q1').map((s) => { try { return fs.readFileSync(`${DATA}/sessions/q1/fake/${s}.conv`, 'utf8') } catch { return '' } }).join('\n')
+    r.i24 = conv.split('\n').find((l) => l.includes('i24x')) ?? null
+    checks.i24_mid_sentence_command_left_in_place = r.i24 === typed
+  })
+
+  daemonLog.stop()
+  const loops = l2Loops(daemonLog.seen)
+  const faults = r.faults ?? []
+  r.t4 = { sent: t4.sent, lost: t4.lost.length, doubled: t4.doubled.length, examples: [...t4.lost, ...t4.doubled].slice(0, 10) }
+  const all5 = Object.values(t5).flat()
+  r.t5 = { ...Object.fromEntries(Object.entries(t5).map(([k, v]) => [k, { n: v.length, p50: pct(v, 0.5), p95: pct(v, 0.95), max: v.length ? Math.max(...v) : null }])), all: { n: all5.length, p95: pct(all5, 0.95), over_3s: all5.filter((v) => v > 3000).length } }
+  const injected = faults.filter((f) => !f.kind.startsWith('clean'))
+  r.t6 = { injected: injected.length, clean_end: injected.filter((f) => f.ok).length, user_recover: injected.filter((f) => f.ok && f.recovered).length, clean_runs_ok: faults.filter((f) => f.kind.startsWith('clean') && f.ok).length, loops, archived: r.archived }
+  r.t19 = { deaths: deaths.length, with_cause: deaths.filter((d) => d.cause !== null && d.cause !== '').length, list: deaths, worker_start_ms: { n: r.t19_starts?.length ?? 0, p50: pct(r.t19_starts ?? [], 0.5), p95: pct(r.t19_starts ?? [], 0.95) } }
+  r.t21 = { starts: r.routing?.length ?? 0, followed: (r.routing ?? []).filter((x) => x.ok).length }
+  if (parts.includes('channels') || parts.includes('results')) {
+    checks.t4_none_lost_or_doubled = t4.sent > 0 && !t4.lost.length && !t4.doubled.length
+    checks.t5_p95_within_3s = all5.length > 0 && r.t5.all.p95 <= 3000
+  }
+  if (parts.includes('results')) checks.t19_worker_start_p95_within_30s = r.t19.worker_start_ms.n > 0 && r.t19.worker_start_ms.p95 <= 30000
+  if (parts.includes('faults')) checks.t6_faults_end_clean = r.t6.injected > 0 && r.t6.clean_end / r.t6.injected >= 0.95 && r.t6.clean_runs_ok === 2
+  const of = (re) => faults.filter((f) => re.test(f.kind))
+  if (parts.includes('faults')) checks.t6_unchosen_deaths_carry_on = of(/^(agent|host|crash)\d/).every((f) => f.ok && !f.recovered)
+  if (parts.includes('faults')) checks.t6_term_waits_for_recover = of(/(term|stop)\d/).every((f) => f.ok && f.recovered)
+  checks.t6_no_retry_loops = !loops.length
+  if (parts.includes('faults') || parts.includes('deaths')) checks.t19_every_death_has_a_cause = r.t19.deaths > 0 && r.t19.with_cause === r.t19.deaths
+  if (parts.includes('routing')) checks.t21_starts_follow_routing = r.t21.starts > 0 && r.t21.followed === r.t21.starts
+  for (const k of Object.keys(r)) if (k.endsWith('_error')) checks[`${k.slice(0, -6)}_ran`] = false
+  r.leftovers = cleanup()
+  drop(repo)
+  delete process.env.BRIGADIER_FAKE_ACCOUNTS
+  delete process.env.BRIGADIER_REBIRTH_AT
+  checks.no_leftovers = r.leftovers.length === 0
+  log(r)
+  verdict('l2', checks)
+}
+
 const [drill, arg] = process.argv.slice(2)
 if (!BIN) throw new Error('set BIN to a folder with the brigadier binaries')
 fs.mkdirSync(ROOT, { recursive: true })
@@ -3765,6 +4880,6 @@ if (['killloop', 'hang'].includes(drill)) {
   for (const f of fs.readdirSync(BIN)) if (/^brigadier[\w-]*(\.exe)?$/.test(f)) fs.copyFileSync(`${BIN}/${f}`, `${own}/${f}`)
   BIN = own
 }
-const run = { killloop: () => killloop(+(arg ?? 30)), hang, procs: procsDrill, detach, catalogue, scale, sleep: sleepDrill, sleepprep: sleepPrep, sleepcheck: sleepCheck, clock: clockDrill, rebirth: rebirthDrill, standing, handoff: handoffDrill, summary: summaryDrill, peers: peersDrill, rewindfiles: rewindDrill, speed, agentcheck: agentCheck, npmfind: npmFind, ghlogins: ghLogins, noidentity: noIdentity, consoles, gateway: gatewayDrill, inherit: inheritDrill, asks: asksDrill, asksupgrade: asksUpgrade, continuity: () => continuity(...process.argv.slice(3)), device: deviceDrill }[drill]
-if (!run) throw new Error('drills: killloop [minutes], hang, procs, detach, catalogue, scale, sleep, sleepprep, sleepcheck, clock, rebirth, standing, handoff, peers, rewindfiles, speed, agentcheck, npmfind, ghlogins, noidentity, consoles, gateway, inherit, asks, asksupgrade, continuity <arm> [seed] [backend], device')
+const run = { killloop: () => killloop(+(arg ?? 30)), hang, procs: procsDrill, detach, catalogue, scale, sleep: sleepDrill, sleepprep: sleepPrep, sleepcheck: sleepCheck, clock: clockDrill, rebirth: rebirthDrill, standing, handoff: handoffDrill, summary: summaryDrill, peers: peersDrill, rewindfiles: rewindDrill, speed, agentcheck: agentCheck, npmfind: npmFind, ghlogins: ghLogins, noidentity: noIdentity, consoles, gateway: gatewayDrill, inherit: inheritDrill, asks: asksDrill, askslead: asksLead, asksupgrade: asksUpgrade, continuity: () => continuity(...process.argv.slice(3)), device: deviceDrill, devicesgo: devicesGo, quitall: quitAll, l2: l2Drill }[drill]
+if (!run) throw new Error('drills: killloop [minutes], hang, procs, detach, catalogue, scale, sleep, sleepprep, sleepcheck, clock, rebirth, standing, handoff, peers, rewindfiles, speed, agentcheck, npmfind, ghlogins, noidentity, consoles, gateway, inherit, asks, askslead, asksupgrade, continuity <arm> [seed] [backend], device, devicesgo, quitall, l2')
 await run()

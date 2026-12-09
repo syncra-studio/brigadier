@@ -1,9 +1,8 @@
 //! Codex CLI: chat runs its app-server through Brigadier's helper, a thread per session [D159].
 
-use super::Seed;
 use super::{
     Accounts, Adapter, Can, Check, Cut, Delivery, Event, Failed, Fork, Forked, Landing, Launch,
-    Retune, Rewound, Timing, base_env, cli_home, probe_as, s, version,
+    Retune, Rewound, Seed, Timing, base_env, cli_home, probe_as, s, version,
 };
 use crate::Spec;
 use crate::fold::Boundary;
@@ -16,8 +15,9 @@ mod control;
 mod events;
 mod grants;
 mod models;
+mod plugins;
 mod record;
-mod rules;
+pub(super) mod rules;
 mod server;
 mod trust;
 use record::{diff, forget_thread, held, helpers, rollouts, thread_files};
@@ -266,6 +266,10 @@ impl Adapter for Codex {
             .into_iter()
             .flat_map(|f| f.as_array().cloned().unwrap_or_default()))
         .filter_map(|f| f.as_str().map(String::from));
+        // A rebirth's fresh thread gets the old one's own compaction [archived-bench D55].
+        if let Some(item) = record::compaction(spec, spec.opts.get("reborn_from")) {
+            open["inject"] = json!([item]);
+        }
         let open = json!({"open": open, "grants": spec.grants, "id": spec.cid});
         let lines = [Some(open), text.map(|t| control::turn(spec, t))];
         Launch {

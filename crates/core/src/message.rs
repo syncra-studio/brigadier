@@ -269,11 +269,12 @@ fn compose_on(
                 Some(_) if kind == "skill" => agent += label,
                 Some(_) => agent += label.trim_start_matches('/'),
             },
-            // A server's chip from before servers left the `/` list: named, never run.
+            // A server's chip ("Use Slack"): its words, and how the agent reaches it [D6, D58, D209].
             (Some("command"), _) => {
-                let name = label.trim_start_matches('/');
-                agent += name;
-                notes.push(format!("[mentions the MCP server {name}]"));
+                let name = (part["id"].as_str().and_then(|id| id.strip_prefix("mcp:")))
+                    .unwrap_or(label.trim_start_matches('/'));
+                agent += label.trim_start_matches('/');
+                notes.push(format!("[use the MCP server {name}: `brigadier mcp tools {name}` lists its tools, `brigadier mcp call {name} <tool> '<json>'` calls one]"));
             }
             (Some("mention"), Some(kind)) => {
                 agent += label;

@@ -22,6 +22,28 @@ pub(super) fn lost(spec: &Spec, resume: &str) -> bool {
     rollouts(&cli_home(spec, ".codex", ""), &[format!("-{resume}.jsonl")]).is_empty()
 }
 
+/// Thread `old`'s newest compaction item, its summary sealed (`encrypted_content`), for a rebirth's
+/// fresh thread to be given unread [archived-bench D55]; None when there's no old thread or no compaction.
+pub(super) fn compaction(spec: &Spec, old: Option<&String>) -> Option<Value> {
+    let old = old?;
+    let path = rollouts(&cli_home(spec, ".codex", ""), &[format!("-{old}.jsonl")]).pop()?;
+    let text = std::fs::read_to_string(path).ok()?;
+    let lines = text
+        .lines()
+        .filter(|l| l.contains(r#""type":"compaction""#));
+    let mut items = lines
+        .filter_map(|l| serde_json::from_str::<Value>(l).ok())
+        .flat_map(|l| {
+            let mut list = l["payload"]["replacement_history"]
+                .as_array()
+                .cloned()
+                .unwrap_or_default();
+            list.push(l["payload"].clone());
+            list
+        });
+    items.rfind(|i| i["type"] == "compaction")
+}
+
 /// Rollouts whose names end with one of `names`: they live under sessions/YYYY/MM/DD/.
 /// Per thread in Codex's home: its shell snapshots and generated images [D35].
 pub(super) fn thread_files(spec: &crate::Spec, ids: &[String]) -> Vec<PathBuf> {

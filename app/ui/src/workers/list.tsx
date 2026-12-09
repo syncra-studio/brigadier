@@ -19,7 +19,8 @@ export const WORKERS_LABEL = "Workers";
  */
 export const AgentRow: FC<{ worker: Worker }> = ({ worker }) => {
   const { open } = useContext(WorkersPanel);
-  const now = finished(worker) ? (worker.note ?? null) : (worker.now ?? worker.word);
+  // Its review's line while it runs, in place of its own [D60].
+  const now = worker.reviewing ? (worker.now ?? null) : finished(worker) ? (worker.note ?? null) : (worker.now ?? worker.word);
   return (
     <li className="flex min-w-0">
       <button

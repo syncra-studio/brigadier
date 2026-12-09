@@ -19,10 +19,6 @@ pub(in crate::sim) const LEADS: [&str; 7] = [
     "logs",
 ];
 
-pub(in crate::sim) fn lead_refusal(job: &str) -> String {
-    format!("Simulators run in a worker: brigadier start --job \"{job}\" \"<brief>\"")
-}
-
 /// A session's title in the rows, else its id.
 pub(in crate::sim) fn title(rows: &[Value], id: &str) -> String {
     (rows.iter().find(|r| r["id"] == id))

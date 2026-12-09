@@ -35,6 +35,18 @@ pub fn programs(command: &str) -> Vec<String> {
         .collect()
 }
 
+/// A command line's last part that runs anything, a shell `-c` script's own last: what its exit is.
+pub fn last_part(command: &str) -> Option<String> {
+    let text = parts(command)
+        .into_iter()
+        .map(|p| p.text.trim().to_string())
+        .rfind(|t| !t.is_empty())?;
+    match script(&text) {
+        Some(_) => last_part(&unwrap_shell(&text)),
+        None => Some(text),
+    }
+}
+
 /// Whether a command line runs `brigadier check`, by any path to it, in any of its parts or a shell
 /// `-c` script's.
 pub fn runs_check(command: &str) -> bool {

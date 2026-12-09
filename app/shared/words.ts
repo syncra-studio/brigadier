@@ -343,9 +343,10 @@ export function lineWords(item: LineItem, lead?: string | null): { words: string
     // A worker's Pause, in its own thread: Resume carries it on [D90].
     case "paused":
       return { words: item.ms === null ? "You paused" : `You paused after ${duration(item.ms)}` };
-    // The run's host or agent was gone before the turn ended; Resume carries it on (D92).
+    // The run's host or agent was gone before the turn ended; Resume carries it on (D92), or
+    // Brigadier itself when nobody chose that end [D58].
     case "interrupted":
-      return { words: "Interrupted · the run stopped before it finished" };
+      return { words: item.resumed ? "Interrupted · the run ended unexpectedly · carried on by itself" : "Interrupted · the run stopped before it finished" };
     case "review-ended":
       return { words: "The automatic reviewer ended this turn", tip: "It turned down too many actions in a row. Say more about the task, or change the permission level, to go on." };
     case "stalled":
@@ -460,7 +461,7 @@ export const IMAGE_WORDS = {
 };
 
 /** The sidebar's words: an untitled row, its sections, an empty project's line, a folded list's dot, a project's pencil. */
-export const SIDEBAR_WORDS = { untitled: "New session", pinned: "Pinned", projects: "Projects", chats: "Chats", archived: "Archived", noChats: "No chats", noChatsYet: "No chats yet", attention: "A session needs your attention" } as const;
+export const SIDEBAR_WORDS = { untitled: "New session", pinned: "Pinned", projects: "Projects", chats: "Chats", archived: "Archived", needsYou: "Needs you", working: "Working", noChats: "No chats", noChatsYet: "No chats yet", attention: "A session needs your attention" } as const;
 export const newSessionIn = (project: string) => `New session in ${project}`;
 
 /** A chat's own tab, the title over its thread: untitled, and its "…" [D45]. */

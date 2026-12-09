@@ -6,6 +6,8 @@
 use super::Thread;
 use serde_json::{Value, json};
 
+mod mockup;
+
 impl Thread {
     /// A worker's row, its own and never a step under a group's header, folds with its turn's
     /// work as a subagent's does [D115, D118].
@@ -47,7 +49,8 @@ impl Thread {
     pub(super) fn quiet_row(&mut self, row: &mut Value) {
         if let Some(o) = self.open.as_mut().filter(|o| o.quiet) {
             match row["kind"].as_str() {
-                Some("approval" | "question" | "compaction") => {}
+                // A mockup's moments are the user's, whoever's turn is open [mockup-rebuild D46].
+                Some("approval" | "question" | "compaction" | "mockup") => {}
                 // How a worker's run ended: its start row no longer says it [D328].
                 Some("team") if row["word"] != "started" => {}
                 Some("message") if row["origin"] == "user" => {
@@ -67,69 +70,6 @@ impl Thread {
                 .and_then(|t| t["id"].as_str())
                 .map(String::from)
         })
-    }
-
-    /// A mockup's moment in its lead's chat, as a few frozen words, out of the work fold: started,
-    /// a round drawn, notes sent, the pick, built, a variant lost, stopped, ended [mockup-rebuild D46].
-    pub(super) fn mockup_row(&mut self, item: &Value) {
-        let letter = item["letter"].as_str().unwrap_or("");
-        let n = |k: &str, one: &str| match item[k].as_u64().unwrap_or(0) {
-            1 => format!("1 {one}"),
-            n => format!("{n} {one}s"),
-        };
-        let on: Vec<&str> = (item["on"].as_array().into_iter().flatten())
-            .filter_map(Value::as_str)
-            .collect();
-        let on = match on.split_last() {
-            Some((last, rest)) if !rest.is_empty() => format!("{} and {last}", rest.join(", ")),
-            _ => on.join(""),
-        };
-        let text = match item["phase"].as_str().unwrap_or("") {
-            "started" => format!("Started a mockup · {}", n("count", "variant")),
-            "ready" => format!("Round {} drawn", item["ready"].as_u64().unwrap_or(1)),
-            "notes" => format!("You sent {} on {on}", n("count", "note")),
-            "picked" => format!("You picked {letter}"),
-            "built" => format!("{letter} built"),
-            "lost" => format!("{letter} couldn’t be drawn"),
-            "reviewed" => {
-                let by = item["reviewer"]
-                    .as_str()
-                    .map_or(String::new(), |r| format!(" by {r}"));
-                match item["findings"].as_u64().unwrap_or(0) {
-                    0 => format!("Reviewed{by}: no findings"),
-                    _ => format!(
-                        "Reviewed{by}: {}, {} fixed",
-                        n("findings", "finding"),
-                        item["fixed"]
-                    ),
-                }
-            }
-            "stopped" => "Mockup stopped".into(),
-            "failed" => "Mockup couldn’t start".into(),
-            "ended" => "Mockup ended".into(),
-            _ => return,
-        };
-        if item["phase"] == "started" {
-            self.unbatch(&item["id"]);
-        }
-        let row = json!({"kind": "mockup", "worker": item["id"], "text": text});
-        if let Some(picked) = self.picked.take() {
-            self.team_row(picked);
-        }
-        // The pick is in the block of the build and its review, its first row; between turns it
-        // waits for the turn it wakes.
-        match item["phase"] == "picked" {
-            true if self.open.is_none() && self.held.is_empty() => self.picked = Some(row),
-            true => self.team_row(row),
-            false => {
-                // One while its block is held by the build stays out of that block's fold too.
-                let at = self.kept_row(row);
-                let turn = self.items[at]["turnId"].as_str().unwrap_or("").to_string();
-                if let Some((o, _)) = self.held.get_mut(&turn).filter(|_| self.open.is_none()) {
-                    o.kept.push(at as u64 + 1);
-                }
-            }
-        }
     }
 
     /// A mockup's worker leaves its batch's start row: "Started a mockup" says it, and the batch
@@ -188,6 +128,15 @@ impl Thread {
             Some("started") => {
                 if let Some(id) = item["id"].as_str() {
                     self.over.remove(id);
+                }
+                // Any reviewer, a mockup's or a worker's: its line is under what it reviews, no row
+                // of its own [D48, D77]; by the fold's own index, no old rows read back [D503].
+                if item["of"].is_string() {
+                    self.fold
+                        .mockups
+                        .reviewers
+                        .extend(item["id"].as_str().map(String::from));
+                    return;
                 }
                 let at = self.items.len().checked_sub(1);
                 let joins = at.and_then(|at| self.items.get(at)).is_some_and(|r| {
@@ -329,6 +278,10 @@ impl Thread {
             return;
         }
         let (wid, merge) = wid.split_once(':').unwrap_or((wid, ""));
+        if self.fold.mockups.reviewers.iter().any(|r| r == wid) {
+            self.worker_ended(ts);
+            return;
+        }
         // A stop its End's row already said reads once, in that row's place [D328].
         let said = how == "stopped" && self.over.contains(wid);
         if open.is_none() {

@@ -6,7 +6,7 @@ use std::path::Path;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// Moves a session at its limit on by itself, only where the user turned that on [D51]. Off costs
 /// one small read a pass while a session is at its limit, and does nothing else. The switch runs off this loop; the host and
@@ -184,6 +184,8 @@ pub fn hold(data: &Path, rows: &mut [Value]) {
 
 /// Sessions with a rebirth under way in this daemon: one each at a time.
 static REBIRTHS: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
+/// Sessions whose last rebirth tries failed: how many in a row, and when the next may run.
+static FAILS: Mutex<BTreeMap<String, (u32, Instant)>> = Mutex::new(BTreeMap::new());
 
 /// Starts each rebirth Rust found due [D88, D108]: a last turn ended past its threshold, or one its
 /// window refused. Its fixed command id keeps a repeat or a racing pass to one.
@@ -195,18 +197,43 @@ pub fn rebirth(data: &Path, rows: &BTreeMap<String, Value>) {
             .is_some_and(|i| !i.is_empty())
             && r["queue"]["paused"] != true
     };
-    let due = |r: &Value| !r["rebirth"].is_null() && !(r["rebirth"] == "renew" && waits(r));
-    for (id, _) in rows.iter().filter(|(_, r)| due(r)) {
-        if !REBIRTHS.lock().unwrap().insert(id.clone()) {
+    // An archived session renews once restored, as its limit moves on.
+    let archived = |r: &Value| !matches!(r["archived"], Value::Null | Value::Bool(false));
+    let due = |r: &Value| {
+        !r["rebirth"].is_null() && !archived(r) && !(r["rebirth"] == "renew" && waits(r))
+    };
+    FAILS
+        .lock()
+        .unwrap()
+        .retain(|id, _| rows.get(id).is_some_and(due));
+    for (id, row) in rows.iter().filter(|(_, r)| due(r)) {
+        // A stricter level stops the running step at once, so it never waits [D17].
+        let stricter = row["rebirth"] == "switch";
+        let waiting = (FAILS.lock().unwrap().get(id)).is_some_and(|(_, at)| Instant::now() < *at);
+        if waiting && !stricter || !REBIRTHS.lock().unwrap().insert(id.clone()) {
             continue;
         }
         let (data, id) = (data.to_path_buf(), id.clone());
         thread::spawn(move || {
-            match brigadier::run(&data, &["rebirth".into(), id.clone()]) {
-                Ok(r) if r["ok"] == true || r["error"] == "not_due" => {}
-                Ok(r) => eprintln!("brigadierd: rebirth {id}: {}", r["error"]),
-                Err(e) => eprintln!("brigadierd: rebirth {id}: {e}"),
+            let why = match brigadier::run(&data, &["rebirth".into(), id.clone()]) {
+                Ok(r) if r["ok"] == true || r["error"] == "not_due" => None,
+                Ok(r) => Some(r["error"].to_string()),
+                Err(e) => Some(e.to_string()),
+            };
+            // A failed try waits before the next, 15 s doubling to an hour, not a try every pass:
+            // a gone folder can't renew till the user acts (proposed).
+            if let Some(why) = &why {
+                eprintln!("brigadierd: rebirth {id}: {why}");
             }
+            let mut fails = FAILS.lock().unwrap();
+            if why.is_some() && !stricter {
+                let n = fails.get(&id).map_or(0, |(n, _)| n + 1);
+                let wait = Duration::from_secs((15 << n.min(8)).min(3600));
+                fails.insert(id.clone(), (n, Instant::now() + wait));
+            } else {
+                fails.remove(&id);
+            }
+            drop(fails);
             REBIRTHS.lock().unwrap().remove(&id);
         });
     }

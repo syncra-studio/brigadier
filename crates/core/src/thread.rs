@@ -94,7 +94,7 @@ pub struct Thread {
     /// one it carried on), its first row's index, and whether it carries on its block's answer
     /// (a wake, a rebirth's carry-on) rather than being another's words in it (a steer).
     #[serde(default)]
-    starts: Vec<(String, String, usize, bool)>,
+    pub starts: Vec<(String, String, usize, bool)>,
     /// (turn, tool or question id) → its row's index.
     #[serde(with = "pairs")]
     keys: HashMap<(String, String), usize>,

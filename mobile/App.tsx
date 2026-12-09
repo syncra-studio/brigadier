@@ -66,7 +66,7 @@ export type At =
 export default function App() {
   const [ready, setReady] = useState(!!sample);
   const [macs, setMacsState] = useState<Mac[] | null>(sample ? SAMPLE_MACS : null);
-  const [status, setStatus] = useState<Record<string, Status>>(offline ? { "": { seen: Math.floor(Date.now() / 1000) - 300 } } : sample ? { sample: "connected", win: "connected" } : {});
+  const [status, setStatus] = useState<Record<string, Status>>(offline ? { "": { seen: Math.floor(Date.now() / 1000) - 300 } } : sample ? { sample: "connected", win: "connected", mini: { seen: Math.floor(Date.now() / 1000) - 3600 } } : {});
   const [at, setAt] = useState<At>(sample ? sampleAt() : { at: "loading" });
   // The paired computers, every one kept linked, and what shows and how each stands: for the listeners set up once.
   const kept = useRef<Mac[]>([]);

@@ -353,7 +353,7 @@ export function MockupView({
         {flowing && working && (
           <Button size="xs" disabled={!allIn(mockup) || !firstScreen || send === "sending"} onClick={() => firstScreen && setConfirm({ letter: firstScreen.letter, round: newest })}>
             <Check />
-            Use {flowing.letter}
+            Build {flowing.letter}
           </Button>
         )}
       </div>

@@ -18,6 +18,23 @@ pub(super) fn cut(mut s: String, most: usize) -> String {
     s
 }
 
+/// A worker's review while it runs or its fix pass does, its row's one line in place of its own
+/// [D48, D60, D63]: "Reviewing · Opus 5.5 High", its reviewer and effort. None otherwise: the
+/// result is on its page [D64].
+pub(crate) fn live(data: &Path, r: &Value) -> Option<String> {
+    if !matches!(r["state"].as_str()?, "running" | "sending" | "sent") {
+        return None;
+    }
+    let by = (r["by"].as_str()).and_then(|by| super::link(data, by));
+    let effort = (by.as_ref()).and_then(|x| x.ran["effort"].as_str().map(crate::routing::capital));
+    let by = by.map(|x| super::deliver::name(&x));
+    let who: Vec<String> = [by, effort].into_iter().flatten().collect();
+    Some(match who.is_empty() {
+        true => "Reviewing".into(),
+        false => format!("Reviewing · {}", who.join(" ")),
+    })
+}
+
 /// How a turn ended, in the reviewer's or fix turn's words.
 pub(super) fn word(how: &str) -> &'static str {
     match how {
@@ -26,6 +43,15 @@ pub(super) fn word(how: &str) -> &'static str {
         "refused" => "was refused by its provider",
         "context" => "ran out of context",
         _ => "failed",
+    }
+}
+
+/// Findings dropped unread, their quoted line not in the reviewed code [D13]: "; 1 dropped: …".
+pub(super) fn dropped(n: u64) -> String {
+    match n {
+        0 => String::new(),
+        1 => "; 1 dropped: its quoted line isn't in the code".into(),
+        n => format!("; {n} dropped: their quoted lines aren't in the code"),
     }
 }
 
@@ -41,17 +67,18 @@ pub(super) fn status(r: &Value, fixed: Option<u64>, rejected: Option<u64>) -> St
         .as_str()
         .map_or(String::new(), |w| format!(" because {w}"));
     let spent = spent(&r["spent"]);
+    let dropped = dropped(r["dropped"].as_u64().unwrap_or(0));
     if r["verdict"] == "nothing" {
         let range = r["range"].as_str().filter(|x| !x.is_empty());
         let range = range.map_or(String::new(), |x| format!(" in {x}"));
         let checks = r["checks"].as_str().unwrap_or("none");
         return format!(
-            "Reviewed by {model}{why} ({by}): nothing worth your time{range}; checks: {checks}{spent}"
+            "Reviewed by {model}{why} ({by}): no findings{range}; checks: {checks}{dropped}{spent}"
         );
     }
     r["model"] = format!("{model}{why} ({by})").into();
     let line = brigadier_core::fold::plan::reviewed("Reviewed by", &r, fixed, rejected);
-    format!("{line}{spent} · findings: `brigadier read {by}`")
+    format!("{line}{dropped}{spent} · findings: `brigadier read {by}`")
 }
 
 /// " · 3.2 min · 41k in, 6k out tokens · $0.41", each part only where it was measured or reported.
@@ -100,7 +127,7 @@ pub(super) fn rejected(list: &Value) -> String {
     match lines.is_empty() {
         true => String::new(),
         false => format!(
-            "\n\nIts author rejected these findings of earlier reviews, for the reasons given; don't raise them again unless the code they concern changed since:\n{}",
+            "\n\nIts author rejected these findings of earlier reviews, or kept their code on purpose, for the reasons given; don't raise them again unless the code they concern changed since:\n{}",
             cut(lines.join("\n"), 4 << 10)
         ),
     }
@@ -121,4 +148,23 @@ pub(crate) fn last_by(data: &Path, id: &str, turn: &str, until: u64) -> Option<S
         }
     });
     thread.last_said(turn)
+}
+
+/// All `id` said in `turn`, oldest first, its wakes' and carry-ons' too, up to another's start: a
+/// fix pass may answer over several of them [D76].
+pub(crate) fn said_in(data: &Path, id: &str, turn: &str) -> Option<String> {
+    let mut thread = core::thread::Thread::default();
+    let _ = core::rewind::read_active(&core::session_dir(data, id), |i| thread.push(i));
+    let at = thread.starts.iter().position(|s| s.0 == turn)?;
+    let (_, block, from, _) = &thread.starts[at];
+    let next = thread.starts[at + 1..].iter().find(|s| !s.3);
+    let to = next.map_or(thread.items.len(), |s| s.2);
+    let said: Vec<&str> = (*from..to)
+        .map(|at| &thread.items[at])
+        .filter(|i| {
+            i["kind"] == "message" && i["role"] == "assistant" && i["turnId"] == block.as_str()
+        })
+        .filter_map(|i| i["text"].as_str())
+        .collect();
+    (!said.is_empty()).then(|| said.join("\n"))
 }

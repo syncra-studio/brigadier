@@ -148,8 +148,9 @@ export function ApprovalRow({ item, turn }: { item: Extract<Item, { kind: "appro
   const { request, decision } = item;
   const subject = approvalSubject(request);
   const waiting = turn?.status === "running" || turn?.held === true || (request.outlives === true && decision === null);
-  const parent = useParentOf(item.to);
-  const verb = approvalWords(decision, request.action, waiting, parent, item.by === "review", item.cut);
+  const relayed = item.by === "relayed";
+  const parent = useParentOf(relayed ? "parent" : item.to);
+  const verb = approvalWords(decision, request.action, waiting, parent, item.by === "review", item.cut, relayed);
   const icon = <StepIcon icon={ACTIONS[request.action] ?? ACTIONS.other} />;
   if (decision === null || decision === "withdrawn") return <Line>{icon}<Words verb={verb} object={subject} live={waiting && decision === null} /></Line>;
   const shown = describe(request);

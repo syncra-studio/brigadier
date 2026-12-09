@@ -4,6 +4,7 @@
 //! reason, kept with the review's record for the next review of the same worker.
 
 use super::*;
+use std::path::PathBuf;
 
 /// The most findings one review delivers, most severe first, as its brief asks (proposed).
 pub(super) const MOST: usize = 5;
@@ -180,6 +181,91 @@ fn repeated(rejected: &[Value], span: &Value, path: &str, line: u64, head: &str)
     })
 }
 
+/// Where a review keeps a copy of the edits outside its author's folder that it covers, as they
+/// were when it started: no commit holds them, so a finding's quote is checked against these too.
+const SEEN: &str = "reviewed";
+
+/// At reviewer `rid`'s start: a copy of each file outside its author's folder its review covers
+/// (`outside`), by its place in that list, so a quote from it is found though it changed since.
+pub(super) fn keep_outside(data: &Path, rid: &str, outside: &Value) {
+    let dir = core::session_dir(data, rid).join(SEEN);
+    for (i, p) in outside.as_array().into_iter().flatten().enumerate() {
+        let Some(p) = p.as_str() else { continue };
+        if std::fs::create_dir_all(&dir).is_ok() {
+            let _ = std::fs::copy(p, dir.join(i.to_string()));
+        }
+    }
+}
+
+/// Text with every run of whitespace one space, so a quote matches whatever its indent.
+fn flat(s: &str) -> String {
+    s.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// A finding's `Code:` line, its quote of the line it's about: as written, backticks off.
+fn quote(body: &str) -> Option<String> {
+    body.lines().find_map(|l| {
+        let t = l.trim().trim_start_matches(['*', '-', ' ']);
+        let rest = t
+            .get(..5)
+            .filter(|h| h.eq_ignore_ascii_case("code:"))
+            .map(|_| &t[5..])?;
+        let q = flat(rest.trim().trim_matches(['*', ' ']).trim_matches('`'));
+        (!q.is_empty()).then_some(q)
+    })
+}
+
+/// Why a finding is dropped unread [D13], None where its quoted line is in the content its
+/// reviewer was given: the file at the reviewed commit, its checkout's copy for a session's review,
+/// or an edit outside the folder as it was when the review began, or is now.
+fn unquoted(
+    review: &Value,
+    own: &Path,
+    at: Option<&(Value, String, u64)>,
+    path: &str,
+    body: &str,
+) -> Option<&'static str> {
+    let Some(q) = quote(body) else {
+        return Some("it quoted no `Code:` line");
+    };
+    let seen = own.parent().map(|d| d.join(SEEN));
+    let outside = (review["outside"].as_array().into_iter().flatten()).position(|o| {
+        o.as_str()
+            .is_some_and(|o| o == path || o.ends_with(&format!("/{path}")))
+    });
+    // Anywhere it was given [D54]: an outside edit of the same name never hides its checkout's file.
+    let mut texts: Vec<String> = outside
+        .into_iter()
+        .flat_map(|i| {
+            [
+                seen.clone().map(|d| d.join(i.to_string())),
+                Some(PathBuf::from(&review["outside"][i].as_str().unwrap_or(""))),
+            ]
+        })
+        .flatten()
+        .filter_map(|p| std::fs::read_to_string(p).ok())
+        .collect();
+    if let Some((span, p, _)) = at {
+        let at = span["at"].as_str().unwrap_or("");
+        let head = span["head"].as_str().unwrap_or("HEAD");
+        let disk = (head == "HEAD").then(|| std::fs::read_to_string(Path::new(at).join(p)).ok());
+        texts.extend(
+            [git(at, &["show", &format!("{head}:{p}")]), disk.flatten()]
+                .into_iter()
+                .flatten(),
+        );
+    }
+    // A session's review may be of a plan in its words: those are what it was given.
+    if review["of"] == "session" {
+        texts.extend(review["task"].as_str().map(String::from));
+    }
+    match texts.iter().any(|t| flat(t).contains(&q)) {
+        true => None,
+        false if texts.is_empty() => Some("its file isn't in the reviewed code"),
+        false => Some("its quoted line isn't in the file"),
+    }
+}
+
 /// The batch from reviewer answer `said` for the job `key` of reviewer record `review`.
 pub(super) struct Batch {
     /// The author's text.
@@ -192,6 +278,9 @@ pub(super) struct Batch {
     pub list: Vec<Value>,
     /// How many were left out as rejected before, about unchanged code.
     pub repeated: u64,
+    /// Each dropped unread as its quoted line isn't in the reviewed content [D13]: `{path, line,
+    /// title, why}`, kept in its job's record, never sent.
+    pub dropped: Vec<Value>,
 }
 
 pub(super) fn batch(key: &str, review: &Value, own: &Path, said: &str) -> Batch {
@@ -209,11 +298,12 @@ pub(super) fn batch(key: &str, review: &Value, own: &Path, said: &str) -> Batch 
             found: 0,
             list: vec![],
             repeated: 0,
+            dropped: vec![],
         };
     }
     let rejected = review["rejected"].as_array().cloned().unwrap_or_default();
     let short = &key[..key.len().min(6)];
-    let (mut text, mut list, mut again) = (String::new(), vec![], 0);
+    let (mut text, mut list, mut again, mut dropped) = (String::new(), vec![], 0, vec![]);
     for s in &all {
         // Its place in the checkout it names: path there, line, span.
         let at = place(&s.head);
@@ -223,6 +313,23 @@ pub(super) fn batch(key: &str, review: &Value, own: &Path, said: &str) -> Batch 
             && repeated(&rejected, span, p, *l, &s.head)
         {
             again += 1;
+            continue;
+        }
+        // A plan has no code yet: its findings quote none.
+        let why = (review["plan"].is_null())
+            .then(|| {
+                unquoted(
+                    review,
+                    own,
+                    span.as_ref(),
+                    &at.as_ref().map_or(String::new(), |(p, _)| p.clone()),
+                    &s.body,
+                )
+            })
+            .flatten();
+        if let Some(why) = why {
+            let (path, line) = at.clone().unwrap_or_default();
+            dropped.push(json!({"path": path, "line": line, "title": title(&s.head), "why": why}));
             continue;
         }
         if list.len() == MOST {
@@ -261,12 +368,13 @@ pub(super) fn batch(key: &str, review: &Value, own: &Path, said: &str) -> Batch 
         found: all.len() as u64,
         list,
         repeated: again,
+        dropped,
     }
 }
 
-/// Its author's answer to each of `list` from its fix turn's last message `said`: `Fixed <id>` or
-/// `Rejected <id>: <reason>` lines, each finding with its `outcome` and `reason`; one it didn't
-/// answer has none.
+/// Its author's answer to each of `list` from its fix turn's last message `said`: `Fixed <id>`,
+/// `Rejected <id>: <reason>` or `Accepted <id>: <reason>` lines [D13], each finding with its
+/// `outcome` and `reason`; one it didn't answer has none.
 pub(super) fn outcomes(said: &str, list: &[Value]) -> Vec<Value> {
     let mut out = list.to_vec();
     for line in said.lines() {
@@ -275,6 +383,7 @@ pub(super) fn outcomes(said: &str, list: &[Value]) -> Vec<Value> {
         let (how, rest) = match () {
             _ if lower.starts_with("fixed") => ("fixed", &t["fixed".len()..]),
             _ if lower.starts_with("rejected") => ("rejected", &t["rejected".len()..]),
+            _ if lower.starts_with("accepted") => ("accepted", &t["accepted".len()..]),
             _ => continue,
         };
         // The one id right after its word; the rest of the line, a rejection's reason.
@@ -289,7 +398,7 @@ pub(super) fn outcomes(said: &str, list: &[Value]) -> Vec<Value> {
         };
         let id_len = f["id"].as_str().unwrap_or("").len();
         f["outcome"] = how.into();
-        if how == "rejected" {
+        if how != "fixed" {
             // Past the id's own closing quote, never one that opens the reason.
             let why = &rest[id_len..];
             let why = why.strip_prefix('`').unwrap_or(why);

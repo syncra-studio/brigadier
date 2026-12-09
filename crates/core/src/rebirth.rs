@@ -16,8 +16,8 @@ pub fn todo() -> bool {
     std::env::var_os("BRIGADIER_NO_TODO").is_none()
 }
 
-/// The context a conversation is reborn at: 250k tokens, or 75% of a smaller window, whichever comes
-/// first [D113; repo-merge D86, D88].
+/// The line a conversation is compacted or reborn at, after a turn ends: 200k tokens, or 70% of a
+/// smaller window, whichever comes first [session-design-research D4; D113].
 /// `BRIGADIER_REBIRTH_AT` sets it for the drill.
 pub fn threshold(window: Option<u64>) -> u64 {
     if let Some(at) = std::env::var("BRIGADIER_REBIRTH_AT")
@@ -26,12 +26,12 @@ pub fn threshold(window: Option<u64>) -> u64 {
     {
         return at;
     }
-    window.map_or(250_000, |w| (w / 4 * 3).min(250_000))
+    window.map_or(200_000, |w| (w / 10 * 7).min(200_000))
 }
 
 /// The ceiling each CLI's own compaction waits for, the safety net for one turn that keeps growing
 /// past the line: 1.2 × it, never above 90% of the window [D31; D65 Q13]. With no window, the
-/// 250k line's: Claude and Codex each hold it under the window of whatever model runs, so a model
+/// 200k line's: Claude and Codex each hold it under the window of whatever model runs, so a model
 /// picked mid-turn keeps it right [D17].
 pub fn ceiling(window: Option<u64>) -> u64 {
     let c = threshold(window) / 5 * 6;
@@ -57,7 +57,7 @@ const SLOW_MS: u64 = 120_000;
 /// them; else "compact".
 pub fn step(spec: &Spec, f: &Fold) -> Option<&'static str> {
     let (c, most) = (&f.cycle, compactions(backend(spec, f)));
-    if compacting(f) {
+    if compacting(f) || began_past(spec, f) {
         return None;
     }
     let little = c.after.is_some_and(|a| a * 10 > line(spec, f) * 4);
@@ -181,11 +181,15 @@ pub fn full(spec: &Spec, f: &Fold) -> bool {
     let Some(c) = &f.context else {
         return false;
     };
-    let at = line(spec, f);
-    // One that began past it can't get smaller by starting again [D88], but for one redo with
-    // the overhead it measured: a redo isn't renewed again by this rule [§2.6].
-    let began = c["start"].as_u64().unwrap_or(0) < at || c["redo"] != true;
-    c["used"].as_u64().is_some_and(|u| u >= at) && began
+    c["used"].as_u64().is_some_and(|u| u >= line(spec, f)) && !began_past(spec, f)
+}
+
+/// A redo that began past its line again: starting over can't make it smaller [D88], so it's
+/// neither renewed nor compacted by Brigadier, however its cycle went; its CLI's own compaction
+/// at the ceiling is the net. One that began past it gets one redo, with the overhead it measured [§2.6].
+fn began_past(spec: &Spec, f: &Fold) -> bool {
+    let c = f.context.as_ref();
+    c.is_some_and(|c| c["redo"] == true && c["start"].as_u64().is_some_and(|s| s >= line(spec, f)))
 }
 
 /// Why the session needs a rebirth on its own, now: "cut" for a last turn the window refused;

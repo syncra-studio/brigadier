@@ -276,7 +276,7 @@ pub(crate) fn plan(
     }
     let switch = flags(SWITCH).is_some();
     // The user asked for it reviewed again: a fresh job, never joined [D168].
-    let again = flags("--again").is_some() && !switch;
+    let again = flags("--again").is_some();
     let mut mark = json!({"of": of, "switch": switch});
     if let Some(id) = flags(plan::PLAN) {
         let at = flags(plan::OF).unwrap_or_else(|| me.to_string());

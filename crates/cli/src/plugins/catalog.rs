@@ -3,11 +3,10 @@
 //! service installs with its own skills, on in the projects picked [D571].
 
 use super::{add, browse, refuse, str};
-use brigadier_core::adapters::{self, claude::mcp as claude};
-use brigadier_core::{library, projects};
+use brigadier_core::library;
 use serde_json::{Value, json};
 use std::io;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::LazyLock;
 
 static CATALOG: LazyLock<Value> =
@@ -36,6 +35,17 @@ fn address(v: &Value) -> Option<String> {
 }
 
 /// Whether a library item is this entry: a server at its address, a skill of its name.
+/// A library item's name as the catalog and Settings › Plugins show it: "Slack" for `slack`.
+pub(crate) fn label(item: &Value) -> String {
+    let name = entry(item).map_or(&item["name"], |e| &e["name"]);
+    name.as_str().unwrap_or("").to_string()
+}
+
+/// The catalog's entry a library item is, if any.
+pub(crate) fn entry(item: &Value) -> Option<&'static Value> {
+    entries().find(|e| is(item, e))
+}
+
 fn is(item: &Value, e: &Value) -> bool {
     match e["kind"] == "server" {
         true => {
@@ -72,47 +82,21 @@ pub(super) fn page(items: &[Value]) -> Value {
             let link = format!("{}{}", str(&app["create"]), browse::enc(&m.to_string()));
             app.insert("link".into(), link.into());
         }
-        // The agent that has it as its own plugin, offered first where it's installed [D608].
-        if let Some(on) = plugin(e).map(claude::has_plugin) {
-            let agent = adapters::get("claude").map(|a| a.label());
-            e["app"]["agent"] = agent.filter(|_| on).into();
-        }
     }
     c
-}
-
-/// An entry's Claude Code plugin, by its key, the only agent with plugins of its own.
-fn plugin(e: &Value) -> Option<&str> {
-    e["app"]["claude_plugin"].as_str()
-}
-
-/// Turns entry `id`'s agent's own plugin on in `scope`, in place of a copy in the library [D608].
-pub(super) fn use_plugin(data: &Path, id: &str, scope: Value) -> io::Result<()> {
-    let e = entries().find(|e| e["id"] == id);
-    let key = (e.and_then(plugin)).ok_or_else(|| refuse("No agent has that one."))?;
-    let scope = super::scope_of(&scope)?;
-    let folders = scope["projects"].as_array().map(|ids| {
-        (projects::list(data).unwrap_or_default().into_iter())
-            .filter(|p| ids.contains(&p.id.as_str().into()))
-            .map(|p| PathBuf::from(p.folder))
-            .collect::<Vec<_>>()
-    });
-    claude::plugin_on(key, folders.as_deref())
 }
 
 /// Adds entry `id`, on in `scope`: a skill fetched from its repo; a service's server, then its
 /// skills (all fetched first, so one that can't be leaves nothing added), each `with` it; skills
 /// the library already holds by name and an existing matching server are kept as they are, so a
 /// partial install can be retried; one that signs in only through the user's own app takes its
-/// `client` id [D591]. Answers the server's or skill's key.
+/// `client` id [D591], else goes through whichever agent is signed in to it [D27, D57]. Answers
+/// the server's or skill's key.
 pub(super) fn install(data: &Path, id: &str, scope: Value, client: &str) -> io::Result<String> {
     let e = (entries().find(|e| e["id"] == id))
         .ok_or_else(|| refuse("Brigadier doesn't offer that one."))?;
     let scope = super::scope_of(&scope)?;
     let client = client.trim();
-    if e["app"].is_object() && client.is_empty() {
-        return Err(refuse("Paste your app's Client ID first."));
-    }
     let pick = |mut v: Value| {
         (v["on"], v["scope"]) = (true.into(), scope.clone());
         v
@@ -136,9 +120,25 @@ pub(super) fn install(data: &Path, id: &str, scope: Value, client: &str) -> io::
     };
     // A server held without the user's app's id couldn't sign in: adding it says it's already there.
     let kept = |i: &&Value| is(i, e) && (client.is_empty() || i["client_id"] == client);
-    let key = match held.iter().find(kept) {
-        Some(server) => str(&server["key"]).to_string(),
-        None => add(
+    // One reached through the agents, given the user's own app's id: Brigadier signs in to it now [D24].
+    let through = |i: &&Value| is(i, e) && i["sign_in"] == "cli" && !client.is_empty();
+    let key = match (held.iter().find(kept), held.iter().find(through)) {
+        (Some(server), _) => str(&server["key"]).to_string(),
+        (None, Some(server)) => {
+            let key = str(&server["key"]).to_string();
+            let mut items = held.clone();
+            for i in items.iter_mut().filter(|i| i["key"] == key.as_str()) {
+                (i["client_id"], i["sign_in"]) = (client.trim().into(), "brigadier".into());
+                // The user's own now: no agent's listing removes it on a sync.
+                if let Some(o) = i.as_object_mut() {
+                    o.remove("found");
+                    o.remove("from");
+                }
+            }
+            library::save(data, &items)?;
+            key
+        }
+        (None, None) => add(
             data,
             pick(json!({"kind": "server", "name": id, "url": e["url"], "client_id": client})),
         )?,

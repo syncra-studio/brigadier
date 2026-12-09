@@ -156,10 +156,24 @@ fn moments(was: &Mockup, m: &Mockup) -> Vec<Value> {
     let mut notes: Vec<Value> = (notes.into_iter().filter(|n| !n.0.is_empty()))
         .map(|(phase, letter)| json!({"phase": phase, "letter": letter}))
         .collect();
-    // Its review just done: who reviewed it and what it found, as the record says.
-    let done = |x: &Mockup| x.review.as_ref().is_some_and(|r| r.state == "done");
-    if let Some(r) = m.review.as_ref().filter(|_| done(m) && !done(was)) {
-        notes.push(json!({"phase": "reviewed", "reviewer": r.reviewer, "findings": r.findings, "fixed": r.fixed}));
+    // Its review reached an outcome: who reviewed it and what it found, being fixed, or why there
+    // was none, as the record says (D74: the thread tells how the review went).
+    let said = |x: &Mockup| {
+        (x.review.as_ref())
+            .filter(|r| {
+                ["fixing", "done", "skipped", "off", "unfinished"].contains(&r.state.as_str())
+            })
+            .map(|r| r.state.clone())
+    };
+    if let Some(r) = m
+        .review
+        .as_ref()
+        .filter(|_| said(m).is_some() && said(m) != said(was))
+    {
+        notes.push(
+            json!({"phase": "reviewed", "state": r.state, "reviewer": r.reviewer, "why": r.why,
+            "findings": r.findings, "fixed": r.fixed, "rejected": r.rejected}),
+        );
     }
     for note in &mut notes {
         (note["event"], note["id"]) = ("mockup".into(), json!(m.worker));

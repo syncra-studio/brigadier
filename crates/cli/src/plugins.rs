@@ -1,9 +1,10 @@
-//! `plugins [add '<json>' | install <id> '<scope>' [client_id] | use <id> '<scope>' | sync | ask | set <key> '<json>' | remove <key> |
+//! `plugins [add '<json>' | install <id> '<scope>' [client_id] | sync | ask | set <key> '<json>' | remove <key> |
 //! show|reveal <key> | signin|wait|cancel|signout <key> | browse server|skill <query>]`: Settings › Plugins [D2043, D2046]. Each prints the library's
 //! items, what the agents have on this machine among them [D721], and the projects; `signin` its URL, `browse` what it found.
 
 mod browse;
-mod catalog;
+pub(crate) mod catalog;
+pub(crate) use catalog::label;
 mod found;
 mod profiles;
 pub use profiles::servers;
@@ -40,6 +41,21 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
     }
     match arg(1) {
         "show" => return view::show(data, arg(2)),
+        // Who reaches one Brigadier can't sign in to: its agents' checks take seconds [D38].
+        "through" => {
+            let items = library::items(data);
+            let item = items.iter().find(|i| i["key"] == arg(2));
+            let item = item.ok_or_else(|| refuse("That item is no longer in the library."))?;
+            // `--sign-in <agent>`: that agent's own sign-in to it, from the page [D72].
+            if let Some(agent) =
+                (args.iter().position(|a| a == "--sign-in")).and_then(|i| args.get(i + 1))
+            {
+                return crate::mcp::through::sign_in(data, item, agent);
+            }
+            let mut page = crate::mcp::through::page(data, item);
+            page["ok"] = true.into();
+            return Ok(page);
+        }
         "reveal" => return view::reveal(data, arg(2)),
         // After `sync`, outside the lock: the page waits on this, not the changes behind it [D721].
         "ask" => {
@@ -67,17 +83,10 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
             return Ok(page);
         }
         "set" => set(data, arg(2), json(3)?)?,
-        // Its agent's own plugin, on: in the library at once, as found [D608, D721].
-        "use" => {
-            catalog::use_plugin(data, arg(2), json(3)?)?;
-            found::sync(data)?;
-            let data = data.to_path_buf();
-            std::thread::spawn(move || found::ask(&data));
-        }
         "remove" => remove(data, arg(2))?,
         _ => {
             return Err(io::Error::other(
-                "usage: brigadier plugins [add '<json>' | install <id> '<scope>' [client_id] | use <id> '<scope>' | sync | ask | set <key> '<json>' | remove <key> | show|reveal <key> | signin|wait|cancel|signout <key> | browse server|skill <query>]",
+                "usage: brigadier plugins [add '<json>' | install <id> '<scope>' [client_id] | sync | ask | set <key> '<json>' | remove <key> | show|reveal|through <key> | signin|wait|cancel|signout <key> | browse server|skill <query>]",
             ));
         }
     }
@@ -158,12 +167,9 @@ fn list(data: &Path) -> Value {
             own_folders.extend(added.filter(|f| f.join("SKILL.md").is_file()));
             own_folders.sort();
             own_folders.dedup();
-            let note = match i["sign_in"] == "cli" {
-                true => Some("Signed in by each agent.".to_string()),
-                false => (!kept.is_empty()).then(|| {
-                    format!("{} uses your own copy of this skill.", kept.join(" and "))
-                }),
-            };
+            // One reached through an agent says through whom on its own page (`through`).
+            let note = (i["sign_in"] != "cli" && !kept.is_empty())
+                .then(|| format!("{} uses your own copy of this skill.", kept.join(" and ")));
             let key = str(&i["key"]);
             let ours = i["sign_in"] == "brigadier";
             // One the last session it was on in couldn't connect to shows Can't reach, whoever

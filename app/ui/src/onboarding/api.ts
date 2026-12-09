@@ -112,6 +112,8 @@ declare global {
       /** What macOS lets notices do now: not asked yet, off, allowed but on neither the desktop nor in Notification Center, or on; null where it can't be asked. */
       notificationState(): Promise<"unasked" | "blocked" | "hidden" | "sent" | null>;
       openNotificationSettings(): void;
+      /** Brings the window back from the Dock or the menu-bar item, and to the front. */
+      showWindow(): void;
       /** System Settings › Privacy & Security at Accessibility or Screen Recording. */
       openPrivacySettings(pane: "accessibility" | "screenRecording"): void;
       /** The window the page is in, as macOS names it: main's pid and its CGWindowID, for Test screen access. */

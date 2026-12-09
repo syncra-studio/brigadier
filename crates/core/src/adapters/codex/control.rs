@@ -28,13 +28,70 @@ fn level(spec: &Spec) -> (&'static str, &'static str, &'static str, &'static str
 /// flag on [D16, D36].
 const ASK: &str = include_str!("../../standing/codex-ask.txt");
 
+/// The rule files Codex doesn't load itself [D11]: it reads its home's AGENTS.override.md, else
+/// AGENTS.md, and each folder's AGENTS.override.md, else AGENTS.md, else the user's fallback names
+/// and CLAUDE.md, but follows no `@` link in them. Also the fallback names it is given, and the
+/// byte cap it reads project files up to, raised when theirs run past it so none is cut.
+fn rules(spec: &Spec) -> (String, Vec<String>, Option<usize>) {
+    use crate::standing::rules;
+    let home = |f: &str| super::super::cli_home(spec, ".codex", f);
+    let cwd = std::path::Path::new(&spec.cwd);
+    // Its folder's settings first, then its home's.
+    let files = [cwd.join(".codex/config.toml"), home("config.toml")];
+    let docs: Vec<_> = (files.iter())
+        .filter_map(|f| config(&crate::data_of(spec), f))
+        .collect();
+    let key = |k: &str| docs.iter().find_map(|d| d.get(k).cloned());
+    let mut fallbacks: Vec<String> = (key("project_doc_fallback_filenames"))
+        .and_then(|v| v.as_array().cloned())
+        .into_iter()
+        .flatten()
+        .filter_map(|v| v.as_str().map(String::from))
+        .collect();
+    if !fallbacks.iter().any(|f| f == "CLAUDE.md") {
+        fallbacks.push("CLAUDE.md".into());
+    }
+    let cap = key("project_doc_max_bytes").and_then(|v| v.as_integer());
+    let cap = cap.map_or(32 * 1024, |n| n.max(0) as usize);
+    let mut names = vec!["AGENTS.override.md", "AGENTS.md"];
+    names.extend(fallbacks.iter().map(String::as_str));
+    // Off, the project's files are left out and Codex reads none (`project_doc_max_bytes=0`); its
+    // global AGENTS.md it always reads, only the files it links are left out [D26].
+    let on = crate::writer::switch;
+    let own = match on("project_rules") {
+        true => rules::project(cwd, &names),
+        false => vec![],
+    };
+    let size: usize = (own.iter())
+        .filter_map(|p| std::fs::metadata(p).ok())
+        .map(|m| m.len() as usize)
+        .sum();
+    let global = global_rules(&home).filter(|_| on("global_rules"));
+    let picks: Vec<_> = (global.into_iter()).chain(own).map(|p| (p, true)).collect();
+    let text = rules::text(&rules::gather(&picks, &|_| false));
+    let cap = match on("project_rules") {
+        true => (size > cap).then_some(size),
+        false => Some(0),
+    };
+    (text, fallbacks, cap)
+}
+
+fn global_rules(home: &dyn Fn(&str) -> std::path::PathBuf) -> Option<std::path::PathBuf> {
+    [home("AGENTS.override.md"), home("AGENTS.md")]
+        .into_iter()
+        .find(|p| p.is_file())
+}
+
 /// `thread/start` or `thread/resume`'s settings.
 pub fn open(spec: &Spec, resume: Option<&str>) -> Value {
     let (policy, reviewer, sandbox, _) = level(spec);
     // A run with no tools gets none of Brigadier's, and no rule about them [D771].
     let tools = !spec.opts.contains_key("no_tools");
     let me = brigadier_frames::beside("brigadier");
-    let executable = brigadier_frames::canonical(&me).unwrap_or_else(|_| me.clone());
+    // The link with no space the rule names, else this build [archived-bench D73]; one it can't
+    // make leaves the rule and this line on this build's own path, as before.
+    let _ = super::rules::relink();
+    let executable = super::rules::exe().unwrap_or_else(|_| me.clone());
     let asks = if tools {
         // Exec-policy prefixes match literal argv, including its executable's resolved path.
         format!(
@@ -45,8 +102,9 @@ pub fn open(spec: &Spec, resume: Option<&str>) -> Value {
         String::new()
     };
     // The commit style the message writer follows, so the agent's own commits match [D1029], and the `brigadier` line [D2025].
+    let (rules, fallbacks, cap) = rules(spec);
     let mut open = json!({"cwd": spec.cwd, "approvalPolicy": policy, "approvalsReviewer": reviewer, "sandbox": sandbox,
-        "developerInstructions": format!("{}{asks}", crate::agent::standing(spec))});
+        "developerInstructions": crate::agent::standing(spec, &(rules + &asks))});
     if let Some(model) = &spec.model {
         open["model"] = model.as_str().into();
     }
@@ -54,6 +112,11 @@ pub fn open(spec: &Spec, resume: Option<&str>) -> Value {
         open["threadId"] = id.into();
     }
     open["config"] = library(spec, &mut open);
+    // A project with only a CLAUDE.md has its rules read too, and none is cut [D11].
+    open["config"]["project_doc_fallback_filenames"] = json!(fallbacks);
+    if let Some(cap) = cap {
+        open["config"]["project_doc_max_bytes"] = cap.into();
+    }
     // The thread's own effort and sandbox, which a mapped call (`review/start`) runs on; turns name
     // their own.
     if let Some(effort) = &spec.effort {
@@ -63,21 +126,8 @@ pub fn open(spec: &Spec, resume: Option<&str>) -> Value {
         open["config"]["sandbox_workspace_write.writable_roots"] = json!(roots(spec));
         open["config"]["sandbox_workspace_write.exclude_tmpdir_env_var"] = true.into();
     }
-    // The ChatGPT app's computer-use plugins (`<plugin>@<marketplace>` in its plugin cache) go
-    // around `brigadier computer` and its worker hand-off: off for this thread only [D943].
-    let cache = super::super::cli_home(spec, ".codex", "plugins/cache");
-    for market in (std::fs::read_dir(cache).into_iter()).flatten().flatten() {
-        let plugins = (std::fs::read_dir(market.path()).into_iter())
-            .flatten()
-            .flatten();
-        let market = market.file_name();
-        for name in plugins.map(|p| p.file_name()) {
-            let (name, market) = (name.to_string_lossy(), market.to_string_lossy());
-            if name.contains("computer-use") {
-                open["config"][format!("plugins.{name}@{market}.enabled")] = false.into();
-            }
-        }
-    }
+    // The user's own plugins, less their servers and those that compete with Brigadier.
+    super::plugins::add(spec, &mut open["config"]);
     if tools {
         veto::add(spec, &mut open, &me);
     }
@@ -132,11 +182,11 @@ const SEALED: &[&str] = &[
     "plugins",
 ];
 
-/// Every launch's naked overrides, a lead's too [D58]: its plugins (computer use among them) and
-/// apps off [D89, D28], and each of `own` [D209]; its plugins' go with
-/// `features.plugins`. Its skills listed to it, Codex's bundled ones among them [D63].
+/// Every launch's naked overrides, a lead's too [D58]: its apps off [D89, D28], and each of `own`
+/// [D209]; its plugins' (`plugins.rs`) go by plugin. Its skills listed to it, Codex's bundled ones
+/// among them [D63].
 fn naked(config: &mut Value, own: &[Value]) {
-    (config["features.plugins"], config["features.apps"]) = (false.into(), false.into());
+    config["features.apps"] = false.into();
     for server in own
         .iter()
         .filter(|s| !s["name"].as_str().is_some_and(|n| n.starts_with("plugin:")))

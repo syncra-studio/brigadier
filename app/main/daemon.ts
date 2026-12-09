@@ -11,7 +11,7 @@ const exe = process.platform === "win32" ? ".exe" : "";
 const bin = app.isPackaged ? path.join(process.resourcesPath, "bin") : path.join(__dirname, "../../../target/debug");
 const [daemonPath, daemonArgs] = [path.join(bin, `brigadierd${exe}`), app.isPackaged ? ["--install"] : []];
 
-// A quit ends what the sessions' turns left running, as a CLI's exit ends its commands; a restart to update keeps it [D100].
+// A real Quit stops everything Brigadier started (D90); a restart to update keeps it [D60].
 app.on("will-quit", () => {
   if (updating()) return;
   const quit = spawn(path.join(bin, `brigadier${exe}`), ["quit"], { detached: true, stdio: "ignore", windowsHide: true });

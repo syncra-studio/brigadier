@@ -92,6 +92,8 @@ pub fn iso_ms(at: &str) -> Option<u64> {
 pub struct Who {
     pub email: Option<String>,
     pub plan: Option<String>,
+    /// The id of the account or organisation its limits are kept under, never a display name
+    /// that two of them can share or a rename changes: with the email, one login.
     pub org: Option<String>,
 }
 

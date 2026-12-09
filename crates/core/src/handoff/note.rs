@@ -31,7 +31,7 @@ const SAID: usize = 160;
 const CUT: &str = "\n(The rest of this part was cut to fit the note: `brigadier read` has it.)\n";
 
 /// Said in the note's first line [D33].
-pub(super) const START: &str = "Read what's under \"Must read\" at the end first, then do the next step. `brigadier` is yours at any time for anything this note doesn't hold: `brigadier read` gives the user's words and workers' results, `brigadier sessions` where each worker stands, `brigadier notes` and `brigadier search` the decisions, `brigadier help` the rest. Find a specific fact with `brigadier search` or `brigadier read";
+pub(super) const START: &str = "Look at \"Before you go on\" at the end first, then do the next step. `brigadier` is yours at any time for anything this note doesn't hold: `brigadier read` gives the user's words and workers' results, `brigadier sessions` where each worker stands, `brigadier notes` and `brigadier search` the decisions, `brigadier help` the rest. Find a specific fact with `brigadier search` or `brigadier read";
 
 /// `s` cut to `max` bytes on a character boundary, marked where cut.
 fn upto(s: &str, max: usize) -> String {
@@ -139,7 +139,7 @@ pub(super) fn must(spec: &Spec, p: &Past, fresh: &[String], cut: &str) -> String
     let id = spec.id.as_str();
     let user = pointers::user(p);
     let mut out = String::from(
-        "\n## Must read before you go on\nRun each command below now, one at a time, before you reply.\n",
+        "\n## Before you go on\nEach command below opens what this note leaves out: run the ones your next step needs.\n",
     );
     let newest_at = newest(spec, p).map(|n| key(&n.0));
     // The goal first, so a long newest message read with it can't push it out; the newest-first
@@ -241,6 +241,7 @@ pub(super) fn replies(spec: &Spec, p: &Past, end: usize) -> String {
 fn by(by: &str) -> &str {
     match by {
         "parent" => "your lead",
+        "relayed" => "the user, through your lead",
         "overnight" | "decided" => "Overnight",
         "review" => "the reviewer",
         "brigadier" => "Brigadier",
@@ -279,7 +280,7 @@ pub(super) fn fit(
         // Past both budgets (many long paths, a small window): the body is cut before the
         // must-read list, which stays whole.
         if w == 0 && s == 0 {
-            let end = note.rfind("\n## Must read").unwrap_or(note.len());
+            let end = note.rfind("\n## Before you go on").unwrap_or(note.len());
             let keep = end.saturating_sub(over + CUT.len());
             return format!("{}{CUT}{}", upto(&note[..end], keep), &note[end..]);
         }

@@ -117,7 +117,8 @@ pub fn steer_turn(
 pub fn tell(data: &Path, id: &str, cid: &str, text: &str, wake: bool) {
     let (data, id) = (data.to_path_buf(), id.to_string());
     let (cid, text) = (cid.to_string(), text.to_string());
-    std::thread::spawn(move || {
+    // A CLI that runs this itself, with no daemon, waits for it before it exits.
+    core::wait_at_exit(std::thread::spawn(move || {
         let dir = core::session_dir(&data, &id);
         let takes = || crate::queue::takes(&dir, None);
         for _ in 0..600 {
@@ -142,5 +143,5 @@ pub fn tell(data: &Path, id: &str, cid: &str, text: &str, wake: bool) {
             std::thread::sleep(std::time::Duration::from_secs(1));
         }
         eprintln!("brigadierd: {id} wasn't told {cid}");
-    });
+    }));
 }

@@ -67,12 +67,14 @@ so) is called through a short child of its agent: slower, and what it prints is 
             &[],
         ),
         "show" => (
-            "brigadier show <file>[:<line>] | <url> [--json]
+            "brigadier show [<file>[:<line>] | <url>] [--json]
 
 Shows the user a file of your checkout in the file viewer, at its line, or a web page (http or https,
 such as your dev server's) in a browser tab of your session, one already on that page reused. A
 file:// or other address isn't shown: to show an .html file rendered, serve it and show its address.
-A worker's tab opens behind; the user sees it in your session's tabs.",
+A worker's tab opens behind; the user sees it in your session's tabs. Alone, `brigadier show` lists
+your session's tabs (files at their line, pages, terminals, previews, the device view) and says which
+one is in front; it changes nothing.",
             &[],
             &[],
         ),
@@ -423,7 +425,7 @@ pub(crate) fn read(
     };
     let shown = &all[from..to];
     let mut text: String = (shown.iter())
-        .map(|e| crate::agent::read::shown(id, e))
+        .map(|e| crate::agent::read::shown(data, id, e))
         .collect();
     if from > 0 && at.is_none() {
         let flag = if user { " --user" } else { "" };
@@ -435,7 +437,7 @@ pub(crate) fn read(
         text = format!("[{from} earlier{more}{older}]\n\n{text}");
     }
     let list: Vec<Value> = (shown.iter())
-        .map(|e| json!({"ref": format!("{id}#{}", e.at), "from": sender(e), "ts": e.ts, "asked": e.asked, "text": e.text, "files": e.files}))
+        .map(|e| json!({"ref": format!("{id}#{}", e.at), "from": sender(e), "ts": e.ts, "asked": e.asked, "text": e.text, "files": crate::agent::read::files(data, id, e)}))
         .collect();
     opened(data, id, row, text, list, from)
 }

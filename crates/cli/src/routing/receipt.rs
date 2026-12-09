@@ -45,6 +45,21 @@ pub(crate) fn receipt(ran: &Value) -> Option<String> {
     Some(text)
 }
 
+/// A receipt for an agent: without its account's email, its quota and notes kept, as the agent's
+/// context goes to its provider [D46].
+pub(crate) fn no_email(receipt: &str) -> String {
+    let part = |p: &str| {
+        p.split(' ')
+            .filter(|w| !w.contains('@'))
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
+    (receipt.split(" · ").map(part))
+        .filter(|p| !p.trim().is_empty())
+        .collect::<Vec<_>>()
+        .join(" · ")
+}
+
 /// An account as Providers names it, for the receipt [D24]: its name, else which login it is.
 pub(crate) fn label(data: &Path, v: &Value, agent: &str, id: &str) -> String {
     if adapters::get(agent).is_none_or(|a| a.accounts().is_none()) {
@@ -54,5 +69,17 @@ pub(crate) fn label(data: &Path, v: &Value, agent: &str, id: &str) -> String {
         (Some(name), _) => name,
         (None, true) => "This computer's login".into(),
         (None, false) => "Another account".into(),
+    }
+}
+
+const SAME_BRIEF: &str = "You are of the same company as its author, so you may share its blind spots: trust none of its reasoning, and check each claim against the code yourself.";
+
+/// A review's brief, told when its reviewer is of its author's company [D40].
+pub(crate) fn brief_of(ran: &Value, brief: &str) -> String {
+    // A retry's brief is its first one's: it says so only while this pick is of that company.
+    let brief = brief.strip_suffix(SAME_BRIEF).map_or(brief, str::trim_end);
+    match ran["same_company"] == true {
+        true => format!("{brief}\n\n{SAME_BRIEF}"),
+        false => brief.into(),
     }
 }

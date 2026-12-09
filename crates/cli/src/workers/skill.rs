@@ -2,13 +2,13 @@
 //! the caller's in the caller's own folder (no worktree, branch or merge line), its first message
 //! the command alone, on the adapter's own launch for the caller's account and level with
 //! Brigadier's guards [D28]. The caller waits as `brigadier wait` does: the child's prompts and
-//! questions come to it [D83], and its stop, or its shell gone, stops the child. A claude.ai
-//! connector's call (`mcp/connectors.rs`) is one of these on Claude's cheap model.
+//! questions come to it [D83], and its stop, or its shell gone, stops the child. A connector's
+//! call through an agent's helper (`mcp/connectors.rs`) is one of these on its cheap model.
 
 mod helper;
 
 pub(super) use helper::started;
-use helper::{again, helper, helper_lock, refresh};
+use helper::{again, helper, helper_lock, refresh, retire};
 pub(crate) use helper::{close_helpers, helper_of};
 
 use super::{Record, at_work, end, ended, link, record, records, refuse};
@@ -22,6 +22,10 @@ use std::sync::Mutex;
 
 /// A run's wait, and its longest: a review takes minutes.
 pub(super) const WAIT: u64 = 600;
+
+/// Proposed: the most a connector's helper turn runs. Past it the turn is stopped, so one whose
+/// connector never connected can't spend minutes writing calls it has no tool for.
+pub(super) const CALL: u64 = 90;
 
 /// The skill runs a caller's wait is on now: their results come to it, not into its turn.
 static WAITING: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
@@ -105,13 +109,26 @@ pub fn run(data: &Path, me: &str, args: &[String], rows: Rows, here: Here) -> Va
     go(data, me, &flags, &brief, secs, rows, here).0
 }
 
-/// A connector's `tools` or `call`, asked of a Claude child on its cheap model with that connector
-/// alone: its answer, its last message. The chat keeps that child for its later calls, which skip
-/// its start and connect wait, one call at a time; it's drawn as the caller's tool row, never a
-/// worker [D215].
-pub fn connector(data: &Path, me: &str, server: &str, ask: &str, rows: Rows, here: Here) -> Value {
-    use brigadier_core::adapters::claude::connector::{AGENT, MODEL};
-    if let Err(e) = ready(data, me, AGENT, server) {
+/// A connector's `tools` or `call`, asked of `agent`'s child on its cheap helper model with that
+/// connector alone, on `account` (None: the one the caller's work there runs on): its answer, its
+/// last message. The chat keeps that child for its later calls, which skip its start and connect
+/// wait, one call at a time; it's drawn as the caller's tool row, never a worker [D215].
+#[allow(clippy::too_many_arguments)]
+pub fn connector(
+    data: &Path,
+    me: &str,
+    agent: &str,
+    account: Option<String>,
+    (server, call): (&str, bool),
+    ask: &str,
+    rows: Rows,
+    here: Here,
+) -> Value {
+    let model = adapters::get(agent).and_then(|a| a.reach()?.helper());
+    let Some(model) = model else {
+        return refuse(&format!("{agent:?} has no helper for a connector's call."));
+    };
+    if let Err(e) = ready(data, me, agent, server) {
         return e;
     }
     // A second call waits for the first, so one helper's answers never cross.
@@ -127,12 +144,15 @@ pub fn connector(data: &Path, me: &str, server: &str, ask: &str, rows: Rows, her
     let conv = brigadier_core::fold(&brigadier_core::session_dir(data, me), true)
         .ok()
         .and_then(|f| f.fold.resume.get(&f.fold.backend).cloned());
-    let kept = helper(data, me, server, conv.as_deref())
+    // A call ends as its server's tool returns: its answer is that tool's own output [D62].
+    let wait = || here() && !(call && ran(data, me, server, since).is_some());
+    let here: Here = &wait;
+    let kept = helper(data, me, agent, account.as_deref(), server, conv.as_deref())
         .and_then(|w| again(data, me, &w, server, ask, rows, here));
     let (reply, wid) = kept.unwrap_or_else(|| {
-        let flags = [
-            ("--agent", AGENT.to_string()),
-            ("--model", MODEL.into()),
+        let mut flags = vec![
+            ("--agent", agent.to_string()),
+            ("--model", model.into()),
             ("--title", server.into()),
             (
                 "--skill",
@@ -140,8 +160,21 @@ pub fn connector(data: &Path, me: &str, server: &str, ask: &str, rows: Rows, her
             ),
             ("pinned", String::new()),
         ];
-        go(data, me, &flags, ask, WAIT, rows, here)
+        // On the account that holds the sign-in, "" the computer's own, else the caller's [D27].
+        flags.extend(account.clone().map(|a| ("account", a)));
+        go(data, me, &flags, ask, CALL, rows, here)
     });
+    if let Some((w, row)) = ran(data, me, server, since).filter(|_| call) {
+        drain(data, me, &w);
+        return json!({"ok": true, "row": row});
+    }
+    // Out of time with its caller still there: stopped and never reused. `stopped` lets the
+    // caller say where to fix it.
+    if let Some(w) = wid.as_ref().filter(|_| reply["done"] == false && here()) {
+        retire(data, me, w);
+        let _ = end(data, me, w, "user");
+        return json!({"ok": false, "stopped": CALL});
+    }
     let answer = (wid
         .as_ref()
         .filter(|_| reply["done"] == true && reply["state"] != "asking"))
@@ -158,6 +191,51 @@ pub fn connector(data: &Path, me: &str, server: &str, ask: &str, rows: Rows, her
         Some(e) => json!({"ok": true, "text": crate::agent::cap(&e.text)}),
         None => reply,
     }
+}
+
+/// The first call of `server`'s tool by one of the chat's helpers for it that started since
+/// `since` (taken under the call's lock, so an earlier call's never counts) and ended; whose.
+fn ran(data: &Path, me: &str, server: &str, since: u64) -> Option<(String, Value)> {
+    (records(data, me).into_iter())
+        .filter(|r| r.asked["skill"]["connector"] == server)
+        .filter_map(|r| {
+            let mut s = brigadier_core::thread::Saved::default();
+            s.advance(&brigadier_core::session_dir(data, &r.wid), false)
+                .ok()?;
+            let row = (s.thread.items.iter()).find(|i| {
+                i["kind"] == "tool"
+                    && !i["server"].is_null()
+                    && i["startedAt"].as_u64().is_some_and(|t| t >= since)
+                    && !i["endedAt"].is_null()
+            });
+            Some((r.wid, row?.clone()))
+        })
+        .min_by_key(|(_, row)| row["startedAt"].as_u64())
+}
+
+/// Helper `wid`, no longer waited on once its tool returned: its reply is held from the chat
+/// and dropped when it comes.
+fn drain(data: &Path, me: &str, wid: &str) {
+    let (data, me, wid) = (data.to_path_buf(), me.to_string(), wid.to_string());
+    std::thread::spawn(move || {
+        let _held = waiting(&data, &me, std::slice::from_ref(&wid));
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(CALL);
+        while std::time::Instant::now() < until {
+            let idle = !at_work(&data, &wid, &procs::all());
+            if idle && super::take(&data, &me, &wid, None, false).is_some() {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(300));
+        }
+    });
+}
+
+/// Whether the chat has a kept helper for `server` on `agent`'s `account`, alive for its next call.
+pub fn kept(data: &Path, me: &str, agent: &str, account: &str, server: &str) -> bool {
+    let conv = brigadier_core::fold(&brigadier_core::session_dir(data, me), true)
+        .ok()
+        .and_then(|f| f.fold.resume.get(&f.fold.backend).cloned());
+    helper(data, me, agent, Some(account), server, conv.as_deref()).is_some()
 }
 
 /// Whether `agent` can run one now: installed, with a model the user lets work run on (else it

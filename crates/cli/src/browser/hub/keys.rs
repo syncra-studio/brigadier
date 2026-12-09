@@ -127,7 +127,7 @@ pub(super) fn shown_script(script: &str) -> Result<String, Value> {
     }
     if script.len() > SCRIPT_MOST {
         return Err(refuse(&format!(
-            "That script is {} bytes; the user reads it on a card, so {SCRIPT_MOST} is the most. Send a shorter one.",
+            "That script is {} bytes; the user may read it on a card, so {SCRIPT_MOST} is the most. Send a shorter one.",
             script.len()
         )));
     }

@@ -1,7 +1,68 @@
-//! What a worker is told after its brief: how its work lands and the fixed line [D3000, D3023].
+//! What a worker is told after its brief: how its work lands, its lead's brief and the fixed line
+//! [D3000, D3023]; and the lead's own brief, given with `start --brief` [archived-bench D72, D14].
 
-use brigadier_core as core;
+use brigadier_core::{self as core, standing::BRIEF};
+use serde_json::{Value, json};
+use std::fs;
 use std::path::Path;
+
+/// A lead's start: the worker's task with the lead's brief for the whole after it, as the start
+/// reserves it, so a later brief never reaches it (a review's gets none). `--brief` keeps a new one
+/// first, for this start and the later ones; with no task it prints the one kept. With no brief yet
+/// the start goes, with one line asking for it: never a gate [D72, NH D42, D14].
+pub(super) fn lead(
+    data: &Path,
+    me: &str,
+    task: &str,
+    flags: &dyn Fn(&str) -> Option<String>,
+    start: impl FnOnce(&str) -> Value,
+) -> Value {
+    let review = flags("--reviewing").is_some();
+    let Ok(spec) = core::load(data, me) else {
+        return start(task);
+    };
+    let file = spec.dir.join(BRIEF);
+    let given = flags("--brief").map(|b| b.trim().to_string());
+    if let Some(b) = given.as_deref().filter(|_| task.trim().is_empty()) {
+        let kept = fs::read_to_string(&file).unwrap_or_default();
+        let shown = if kept.is_empty() {
+            "No brief yet.\n"
+        } else {
+            kept.as_str()
+        };
+        return match b.is_empty() {
+            true => json!({"ok": true, "brief": kept, "text": shown}),
+            false => json!({"ok": false, "error": "--brief goes with the first worker's task."}),
+        };
+    }
+    if let Some(b) = given.filter(|b| !b.is_empty() && !review) {
+        let n = b.chars().count();
+        if n > 1000 {
+            return json!({"ok": false, "error": format!("The brief is {n} characters, the limit is 1,000: a line each.")});
+        }
+        if let Err(e) = core::write_atomic(&file, format!("{b}\n").as_bytes()) {
+            return json!({"ok": false, "error": format!("The brief wasn't kept: {e}")});
+        }
+    }
+    let kept = fs::read_to_string(&file)
+        .ok()
+        .filter(|b| !b.trim().is_empty());
+    let mut reply = match kept.as_deref().filter(|_| !review) {
+        Some(b) => start(&format!(
+            "{}\n\nYour lead's brief for the whole task, yours a part of it:\n{}",
+            task.trim_end(),
+            b.trim()
+        )),
+        None => start(task),
+    };
+    if let Some(t) =
+        (reply["text"].as_str()).filter(|_| kept.is_none() && !review && reply["ok"] == true)
+    {
+        reply["text"] =
+            format!("{t} No brief yet: give it with --brief on your next start.").into();
+    }
+    reply
+}
 
 /// How a worker lands its work: reviewed first [D385], merged into `base` in `to` with plain git
 /// [D97], changed in `folder` directly with no project (proposed, C70), or kept on its branch; a
@@ -32,7 +93,7 @@ pub(crate) fn land_line(
 }
 
 /// The author's ask: it may add a review, never waive one [beat-competitors D46].
-const ASK: &str = "If your work needs a review its files may not show, end your last message with the line `Review: wanted — <why>`.";
+const ASK: &str = "If your work needs a review its files may not show, run `brigadier start --reviewing session` once it's committed, or end your last message with the line `Review: wanted — <why>`.";
 
 /// `s` as one shell word: as is when plain, else single-quoted ("Application Support") [D309].
 pub(super) fn sh(s: &str) -> String {

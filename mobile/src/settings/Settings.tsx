@@ -66,12 +66,13 @@ const tile = (Icon: (props: { width: number; height: number; color: string }) =>
 const EDGELESS = { top: "hidden", bottom: "hidden" } as const;
 
 /** One page of Settings, pushed on the list's stack with iOS's own back, its title in the bar [phone-polish D44]. */
-export function Settings({ computers, at = { page: "home" }, inner, go }: { computers: Record<string, string>; at?: At; inner?: boolean; go: Go }) {
+export function Settings({ computers, at = { page: "home" }, mac, inner, go }: { computers: Record<string, string>; at?: At; mac?: string; inner?: boolean; go: Go }) {
   const [ready, setReady] = useState(Boolean(inner));
   // Before the first paint, so the page slides in with its rows, not empty and then filled [D91].
   useLayoutEffect(() => {
     if (inner) return;
-    const computer = showing.get();
+    // A row's project settings are its computer's, whichever is shown [D82].
+    const computer = mac ?? showing.get();
     if (computer !== "all") focus(computer);
     forget();
     // Providers' agents asked now, so its page opens on them [D87].

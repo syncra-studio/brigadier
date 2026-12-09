@@ -2,6 +2,7 @@ brigadier read <id> [--last N] [--user] [--json]
 brigadier read <id>#<n> [--around N] [--json]
 brigadier read <id>#<a> --to <b> [--user] [--json]
 brigadier read <id>#<n> --raw
+brigadier read <id> --note
 
 A session's last N messages (10 by default), the user's and its agent's, oldest first, each under its
 reference and local time, after a line naming its agent and project. --user keeps only the user's own words. An answer to a question card shows the card's questions and options above it. A reference (from `search` or an earlier read)
@@ -12,3 +13,6 @@ messages from before it was forked are its own. Long output is cut from the olde
 a page at a time; each page ends with the command for the next. --raw writes everything under one
 reference whole, a tool's input or output uncut, to a file in your session's tmp folder, and prints its path.
 A worker reads only its own session tree: its lead, the lead's workers and itself.
+--note prints the hand-off a fresh conversation of that session would get now: where its user and
+workers stand, its summary, its replies since, the work, other repos with work pending, and pointers.
+A long note prints its head, where things stand, and writes the whole to your tmp folder.

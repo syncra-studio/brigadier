@@ -7,7 +7,7 @@ import { workHeaderWords } from "../../../../shared/words";
 import { cx } from "../cx";
 import { Markdown } from "../../thread/markdown";
 import { Chevron, OpeningRow, ROW, StepIcon, TOGGLE, Words } from "./activity-row";
-import { finished } from "../../workers/chip";
+import { finished, reviewer } from "../../workers/chip";
 import { useWorkers } from "../../workers/live";
 
 const RULE = "flex w-fit max-w-full items-center";
@@ -23,7 +23,7 @@ const LABEL = "text-sm leading-5.25 text-faint-foreground tabular-nums";
 export function WorkHeader({ turn, work, open, onToggle }: { turn: Turn; work: Work | undefined; open: boolean | null; onToggle: (id: string) => void }) {
   const live = turn.status === "running" || Boolean(turn.held);
   const now = useSecond(live);
-  const all = useWorkers(useThread()?.id ?? "");
+  const all = useWorkers(useThread()?.id ?? "").filter((worker) => !reviewer(worker));
   const workers = all.filter((worker) => !finished(worker));
   const paused = all.filter((worker) => worker.kind === "paused").length;
   const heard = Math.max(turn.heardAt ?? turn.endedAt ?? now, ...workers.map((worker) => worker.heardAt ?? 0));

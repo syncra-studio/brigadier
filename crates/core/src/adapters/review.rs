@@ -2,9 +2,10 @@
 //! the user's own `/review` runs it [D47]; None: it has none. Brigadier's reviewers take its own
 //! brief, with this stance.
 
-/// Every review's stance, in plain factual words: reviewers stay adversarial [D167]; "Try to break
-/// it" went, as OpenAI's filter refused Codex reviewers on such words (research/review §2).
-pub const ADVERSE: &str = "Assume this is wrong until the code shows otherwise. Look for the inputs, states and paths that make it fail, and for what it breaks elsewhere.";
+/// Every review's stance, in plain factual words: hunt for what breaks it, without assuming it's
+/// wrong, which rewards invented findings [D13]; "Try to break it" went, as OpenAI's filter refused
+/// Codex reviewers on such words (research/review §2).
+pub const ADVERSE: &str = "Look for the inputs, states and paths that make it fail, and for what it breaks elsewhere. Report only what you confirmed in the code, not from memory.";
 
 /// For the agent named `agent`, at `effort`; `facts` (the task) go where the command takes free text.
 pub fn command(

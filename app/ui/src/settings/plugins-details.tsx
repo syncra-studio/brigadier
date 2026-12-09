@@ -1,4 +1,4 @@
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 
 import { Badge } from "../components/badge";
 import { Button } from "../components/button";
@@ -50,6 +50,73 @@ export function WorksWith({ agents, marks }: { agents: string[]; marks: Record<s
   );
 }
 
+/** A server only the agents sign in to: the agent that reaches it, else each agent's own sign-in step and the user's
+ * own app [D24, D38, D58]. Checked as it opens; it takes a few seconds. */
+function Through({ item, name, actions, onOwnApp }: { item: Item; name: string; actions: PluginActions; onOwnApp?: () => void }) {
+  const [found, setFound] = useState<Awaited<ReturnType<PluginActions["through"]>> | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [going, setGoing] = useState<string | null>(null);
+  const live = useRef(true);
+  useEffect(() => {
+    live.current = true;
+    actions.through(item.key).then(
+      (answer) => live.current && setFound(answer),
+      (cause: unknown) => live.current && setError(errorText(cause)),
+    );
+    return () => void (live.current = false);
+  }, [item.key]);
+  // Its CLI's sign-in ends in the browser: the page checks again till it's reached, for 5 minutes [D72].
+  const signIn = async (agent: string) => {
+    setGoing(agent);
+    setError(null);
+    try {
+      const started = await actions.signInThrough(item.key, agent);
+      if (started.open) window.brigadier?.openLink(started.open);
+      for (const end = Date.now() + 300_000; live.current && Date.now() < end; ) {
+        await new Promise((done) => setTimeout(done, 4000));
+        const again = await actions.through(item.key);
+        if (again.failed) throw new Error(again.failed);
+        if (again.through && live.current) {
+          setFound(again);
+          break;
+        }
+      }
+    } catch (cause) {
+      if (live.current) setError(errorText(cause));
+    }
+    if (live.current) setGoing(null);
+  };
+  const line = found ? (found.through ? `Ready · through ${found.through}` : "Not signed in on any of your agents. Sign in from one of them:") : error ? undefined : "Checking your agents…";
+  return (
+    <SettingsCard>
+      <div className="flex flex-col gap-2 px-4 py-3">
+        <RowText title={name} line={line} />
+        {!found?.through && found?.steps && found.steps.length > 0 && (
+          <ul className="flex flex-col gap-2">
+            {found.steps.map((step) => (
+              <li key={step.agent} className="flex items-center justify-between gap-3 text-label text-muted-foreground">
+                <span>{step.step}</span>
+                {step.here && (
+                  <Button size="sm" disabled={going !== null} onClick={() => void signIn(step.agent)}>
+                    {going === step.agent && <Spinner aria-hidden className="animate-spin motion-reduce:animate-none" />}
+                    Sign in
+                  </Button>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+        {found && !found.through && onOwnApp && (
+          <button type="button" className="self-start text-label text-link" onClick={onOwnApp}>
+            Use my own {name} app
+          </button>
+        )}
+        <ErrorLine error={error} />
+      </div>
+    </SettingsCard>
+  );
+}
+
 /**
  * One item's page, the same for every state [D574, D579]: a catalog entry not yet installed has Install; an installed
  * one its … (copy, Remove), its switch, and Sign in (spinning while the browser's open) or Sign out for a server
@@ -73,7 +140,8 @@ export function DetailsPage({
   entry?: Entry;
   marks: Record<string, string | null>;
   actions: PluginActions;
-  onInstall: () => void;
+  /** `own`: on the user's own app's choice [D24]. */
+  onInstall: (own?: boolean) => void;
   onScope: (scope: Scope) => void;
   onSwitch: (on: boolean) => void;
   onRemove: () => void;
@@ -138,7 +206,7 @@ export function DetailsPage({
         mark={<PluginMark item={mark} large />}
         actions={
           !item ? (
-            <Button size="sm" onClick={onInstall}>
+            <Button size="sm" onClick={() => onInstall()}>
               Install
             </Button>
           ) : (
@@ -196,6 +264,7 @@ export function DetailsPage({
             <ErrorLine error={error} />
           </div>
         )}
+        {item?.sign_in === "cli" && <Through item={item} name={name} actions={actions} onOwnApp={entry?.app ? () => onInstall(true) : undefined} />}
         {item && (
         <SettingsSection title="Projects" description="Where it's on. New sessions pick up changes." setting="Projects">
           <RadioGroup

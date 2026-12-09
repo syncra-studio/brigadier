@@ -30,6 +30,7 @@ import { ProjectAsk, ProjectRow } from "./project-row";
 import { SessionRowItem, SidebarMark } from "./row";
 import { type Grouping, type Sort, useShowFilter, ViewMenu, ViewTrigger } from "./view";
 import type { SessionRow } from "./words";
+import { needsYou } from "../../../shared/rows";
 import { SIDEBAR_WORDS } from "../../../shared/words";
 
 /*
@@ -125,23 +126,33 @@ export function AppSidebar({
   const bySort = sort === "activity" ? (a: SessionRow, b: SessionRow) => (b.updated ?? b.sent) - (a.updated ?? a.sent) || byLastSend(a, b) : byLastSend;
   // By projects pins projects, not sessions [D808].
   const pinsSessions = grouping === "none";
-  const pinned = (pinsSessions && kept?.filter((each) => each.pinned).toSorted((a, b) => b.pinned! - a.pinned! || bySort(a, b))) || [];
-  const rest = kept?.filter((each) => !(pinsSessions && each.pinned)).toSorted(bySort);
+  // What needs you sits on top, out of its project or Recents; by sessions, what works sits dimmed at the foot, with
+  // no snooze or settling [D79]. Each goes back to its place once its mark does.
+  const needs = kept?.filter(needsYou).toSorted(bySort) ?? [];
+  const working = (pinsSessions && kept?.filter((each) => each.mark === "working").toSorted(bySort)) || [];
+  const pulled = new Set([...needs, ...working].map((each) => each.id));
+  const pinned = (pinsSessions && kept?.filter((each) => each.pinned && !pulled.has(each.id)).toSorted((a, b) => b.pinned! - a.pinned! || bySort(a, b))) || [];
+  // The strip and a project's menu still go by every one.
+  const everyChat = kept?.filter((each) => !(pinsSessions && each.pinned)).toSorted(bySort);
+  const rest = everyChat?.filter((each) => !pulled.has(each.id));
   const homeless = rest?.filter(show.homeless) ?? [];
   const byName = projects.filter((project) => !show.hiddenProjects.has(project.id)).toSorted((a, b) => a.name.localeCompare(b.name));
   const pinnedProjects = byName.filter((project) => project.pinned).toSorted((a, b) => b.pinned! - a.pinned!);
   const unpinnedProjects = byName.filter((project) => !project.pinned);
-  const chatsIn = (project: string) => rest?.filter((each) => each.project === project) ?? [];
+  const chatsIn = (project: string, from = rest) => from?.filter((each) => each.project === project) ?? [];
   // From every live session in it.
-  const attentionIn = (project: string) => attentionOf(chatsIn(project), active);
+  const attentionIn = (project: string) => attentionOf(chatsIn(project, everyChat), active);
   // Each section's rows top to bottom, keyed by what folds them: the order a picked range and ⌥⌘A go by.
   const sections: [string[], SessionRow[]][] =
     grouping === "none"
       ? [
+          [["needs"], needs],
           [["pinned"], pinned],
           [["open"], rest ?? []],
+          [["working"], working],
         ]
       : [
+          [["needs"], needs],
           ...pinnedProjects.map((project): [string[], SessionRow[]] => [["pinned", `project:${project.id}`], chatsIn(project.id)]),
           ...unpinnedProjects.map((project): [string[], SessionRow[]] => [["projects", `project:${project.id}`], chatsIn(project.id)]),
           [["none"], homeless],
@@ -212,7 +223,7 @@ export function AppSidebar({
     const key = `project:${project.id}`;
     const chats = chatsIn(project.id);
     return (
-      <ProjectRow key={project.id} project={project} open={isOpen(key)} onToggle={() => setOpen(key, !isOpen(key))} attention={attentionIn(project.id)} chats={chats}>
+      <ProjectRow key={project.id} project={project} open={isOpen(key)} onToggle={() => setOpen(key, !isOpen(key))} attention={attentionIn(project.id)} chats={chatsIn(project.id, everyChat)}>
         {chats.map((each) => row(each, { indent: true }))}
       </ProjectRow>
     );
@@ -246,9 +257,9 @@ export function AppSidebar({
                     />
                   ))
                 : [...pinnedProjects, ...unpinnedProjects].map((project) => (
-                    <ProjectSquare key={project.id} project={project} attention={attentionIn(project.id)} chats={chatsIn(project.id)} {...listed} />
+                    <ProjectSquare key={project.id} project={project} attention={attentionIn(project.id)} chats={chatsIn(project.id, everyChat)} {...listed} />
                   ))}
-              {!pinsSessions && !show.hideChats && <ChatsFlyout chats={homeless} {...listed} />}
+              {!pinsSessions && !show.hideChats && <ChatsFlyout chats={everyChat?.filter(show.homeless) ?? []} {...listed} />}
             </>,
           )}
         </FootArchived.Provider>
@@ -302,6 +313,11 @@ export function AppSidebar({
               <Loading />
             ) : (
               <>
+                {needs.length > 0 && (
+                  <NavSection title={`${SIDEBAR_WORDS.needsYou} · ${needs.length}`} open={isOpen("needs")} onOpenChange={(open) => setOpen("needs", open)}>
+                    <NavList>{needs.map((each) => row(each, { badged: true }))}</NavList>
+                  </NavSection>
+                )}
                 {(pinned.length > 0 || (!pinsSessions && pinnedProjects.length > 0)) && (
                   <NavSection title={SIDEBAR_WORDS.pinned} open={isOpen("pinned")} onOpenChange={(open) => setOpen("pinned", open)}>
                     <NavList>{pinsSessions ? pinned.map((each) => row(each, { badged: true })) : pinnedProjects.map(projectRow)}</NavList>
@@ -328,7 +344,7 @@ export function AppSidebar({
                   >
                     <NavList>
                       {rest.map((each) => row(each, { badged: true }))}
-                      {pinned.length === 0 && rest.length === 0 && (!show.all || archived?.length === 0) && <EmptyState as="li" title={show.all ? "Sessions you start appear here." : "Nothing here with this view."} />}
+                      {needs.length + pinned.length + working.length === 0 && rest.length === 0 && (!show.all || archived?.length === 0) && <EmptyState as="li" title={show.all ? "Sessions you start appear here." : "Nothing here with this view."} />}
                     </NavList>
                   </NavSection>
                 ) : (
@@ -353,6 +369,11 @@ export function AppSidebar({
                       {unpinnedProjects.map(projectRow)}
                       {projects.length === 0 && <EmptyState as="li" title={<NoProjects onAdd={() => openAddProject()} />} />}
                     </NavList>
+                  </NavSection>
+                )}
+                {working.length > 0 && (
+                  <NavSection title={`${SIDEBAR_WORDS.working} · ${working.length}`} open={isOpen("working")} onOpenChange={(open) => setOpen("working", open)}>
+                    <NavList className="opacity-row-disabled">{working.map((each) => row(each, { badged: true }))}</NavList>
                   </NavSection>
                 )}
                 {/* Sessions with no project; shown while ticked in View, empty or not [D224, D655, D812]. */}

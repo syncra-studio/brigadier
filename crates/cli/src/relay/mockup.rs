@@ -46,6 +46,9 @@ use words::*;
 pub(crate) const LETTERS: [&str; 6] = ["A", "B", "C", "D", "E", "F"];
 
 pub(crate) const SKIP: &str = "Skip, build it";
+/// A round card's buttons: a direction's draws its flow, any other's builds.
+const GO: &str = "Go with";
+const BUILD: &str = "Build";
 
 /// The longest --title, so the tab and the rows hold it.
 const TITLE_MAX: usize = 36;
@@ -308,7 +311,7 @@ fn ready(data: &Path, me: &str, m: &mut Mockup, round: usize, again: bool) {
         f => format!("{passed}, checked by Brigadier ({f} failed its check for good)"),
     };
     let text = format!(
-        "Your mockup worker {} ({me}) drew {n} of round {round}: the user picks one with Use, on the card in your chat or in its tab, or sends notes for another round. Yours is only what the user says in your chat: a pick, with `brigadier mockup --use <letter>`, a change to draw first (\"B, but with A's header\"), with `brigadier mockup --note \"<their words>\"`, never built by you. The pick goes to that worker, and its result comes to you once it's built. `brigadier mockup status --json` shows it.",
+        "Your mockup worker {} ({me}) drew {n} of round {round}: the user picks one on the card in your chat or in its tab, or says what to change: words typed on the card come to you. Yours is only what the user says in your chat: a pick, with `brigadier mockup --use <letter>`, a change to draw first (\"B, but with A's header\"), with `brigadier mockup --note \"<their words>\"`, never built by you. The pick goes to that worker, and its result comes to you once it's built. `brigadier mockup status --json` shows it.",
         l.title
     );
     let new = workers::told_notice(data, &l.parent, me, &format!("mockup-ready-{round}"), &text);
@@ -357,11 +360,12 @@ fn ready(data: &Path, me: &str, m: &mut Mockup, round: usize, again: bool) {
         .map(|v| {
             let (letter, name) = (&v.letter, &v.name);
             let gone = if others { ", the others' code deleted" } else { "" };
-            let then = match directions {
-                true => "the whole flow drawn in this direction next".to_string(),
-                false => format!("built for real{gone}"),
+            // Each button says what it does: a direction draws its flow, anything else builds.
+            let (verb, then) = match directions {
+                true => (GO, "its whole flow drawn next".to_string()),
+                false => (BUILD, format!("built into the app{gone}")),
             };
-            json!({"label": format!("Use {letter}"), "description": format!("{letter} · {name}: {then}"),
+            json!({"label": format!("{verb} {letter}"), "description": format!("{letter} · {name}: {then}"),
                 "letter": letter, "name": name, "shot": v.picture()})
         })
         .collect();
@@ -370,23 +374,23 @@ fn ready(data: &Path, me: &str, m: &mut Mockup, round: usize, again: bool) {
     } else {
         &m.title
     };
-    let ask = if directions {
-        "Pick a direction to draw the whole flow in"
-    } else if m.rounds[round - 1].variants.len() == 1 {
-        "Build it for real"
-    } else {
-        "Pick one to build for real"
+    let only = (m.rounds[round - 1].variants.iter())
+        .find(|v| open(v))
+        .filter(|_| !others);
+    let what = match (directions, only) {
+        (true, _) => "Which direction? Its whole flow is drawn next, nothing is built yet.".into(),
+        (false, Some(v)) if m.rounds[round - 1].step == Some(Step::Flow) => {
+            format!("{}'s whole flow is drawn. Build it into the app?", v.letter)
+        }
+        (false, Some(v)) => format!("{} is drawn. Build it into the app?", v.letter),
+        (false, None) => "Which one should be built into the app?".into(),
     };
-    let next = round + 1;
-    let what = format!(
-        "{ask}, or say what to change for round {next}: here, or as notes pinned in {title}."
-    );
-    // `field`: open from the start, its words notes on the whole round, as the tab's Send.
+    // `field`: open from the start; its words go to the lead, who builds or passes them on.
     let item = json!({"text": what, "options": options, "multiSelect": false,
-        "field": format!("Or say what's wrong, and round {next} is drawn from it")});
+        "field": "Or say what to change"});
     // `mockup`: the card opens its tab, and shows each variant's picture as it is now.
     let request = json!({"id": id, "title": format!("{title} · round {round} is ready"), "items": [item], "held": true,
-        "mockup": {"worker": me, "round": round, "title": title}});
+        "mockup": {"worker": me, "round": round, "title": title, "step": m.rounds[round - 1].step}});
     let mut note = json!({"event": "mockup", "phase": "asked", "id": id, "request": request});
     if redraw {
         note["replaces"] = id.clone().into();

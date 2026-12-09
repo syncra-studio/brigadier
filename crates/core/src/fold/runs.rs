@@ -28,19 +28,33 @@ impl Run {
         let part = (parts.iter().map(String::as_str))
             .find(|p| tests_or_builds(p))
             .unwrap_or(whole);
-        let cmd: String = part.chars().take(200).collect();
+        let cut = |c: &str| c.chars().take(200).collect::<String>();
         // Its exit is the whole command's: `cargo test || true` exits 0 on a failing test. A
         // `brigadier check` alone, past a leading `cd … &&`, exits as its test did.
         let alone = crate::adapters::unwrap_shell(whole);
-        let checked = crate::adapters::runs_check(&alone) && !alone.contains(['|', ';', '\n', '&']);
-        let of = if checked {
-            " through `brigadier check`, which"
-        } else if part.len() < whole.len() {
-            ", in a longer command that"
+        // The programs it ran, scripts of `sh -c` and `brigadier check` opened, so
+        // `brigadier check "cargo test || true"` counts as longer.
+        let ran = parts.iter().skip_while(|p| p.starts_with("cd ")).count();
+        let longer = commands(whole) > 1 || ran > 1;
+        // A longer command is shown whole, so whose exit it is shows: `brigadier check t; git status`
+        // exits as git status did (O11); one too long to show whole keeps its test in view.
+        let what = if longer && whole.chars().count() > 200 {
+            format!("`{}`, in a longer command that", cut(part))
+        } else if longer {
+            format!("in the longer command `{whole}`, which as a whole")
+        } else if crate::adapters::runs_check(&alone) && !crate::adapters::runs_check(part) {
+            format!("`{}` through `brigadier check`, which", cut(part))
         } else {
-            ""
+            format!("`{}`", cut(part))
         };
-        let exit = (self.exit).map_or(" reported no exit code".into(), |n| format!(" exited {n}"));
+        let exit = match self.exit {
+            Some(n) => format!(" exited {n}"),
+            // The fold keeps no exit when a step comes after the test: that exit may not be the test's.
+            None if !crate::adapters::last_part(whole).is_some_and(|p| tests_or_builds(&p)) => {
+                " has a step after its test, so its exit isn't counted as the test's".into()
+            }
+            None => " reported no exit code".into(),
+        };
         let ago = match end.saturating_sub(self.at) / 60_000 {
             0 => "under a minute".into(),
             m => format!("{m} min"),
@@ -51,8 +65,33 @@ impl Run {
             1 => "1 file edited after it".into(),
             n => format!("{n} files edited after it"),
         };
-        format!("Checks: its last test or build, `{cmd}`{of}{exit}, {ago} before its end; {after}")
+        format!("Checks: its last test or build, {what}{exit}, {ago} before its end; {after}")
     }
+}
+
+/// How many commands `line` joins with `;`, `&&`, `||`, pipes, `&` or new lines outside quotes, a
+/// leading `cd …` left out; `2>&1` joins none.
+fn commands(line: &str) -> usize {
+    let (mut parts, mut part, mut quote, mut prev) = (vec![], String::new(), None, ' ');
+    let mut chars = line.chars().peekable();
+    while let Some(c) = chars.next() {
+        match (quote, c) {
+            (Some(q), c) if c == q => quote = None,
+            (Some(_), _) => {}
+            (None, '\'' | '"') => quote = Some(c),
+            (None, '&') if matches!(prev, '>' | '<') || chars.peek() == Some(&'>') => {}
+            (None, ';' | '|' | '&' | '\n') => parts.push(std::mem::take(&mut part)),
+            _ => {}
+        }
+        part.push(c);
+        prev = c;
+    }
+    parts.push(part);
+    let parts: Vec<_> = (parts.iter())
+        .map(|p| p.trim_matches(|c: char| c.is_whitespace() || "&|;".contains(c)))
+        .filter(|p| !p.is_empty())
+        .collect();
+    parts.iter().skip_while(|p| p.starts_with("cd ")).count()
 }
 
 /// Commands that test or build, matched at the start of a command in the line [D1188] (proposed).
@@ -206,9 +245,12 @@ impl Fold {
             return;
         }
         if let Some(command) = self.runs.open.remove(id) {
+            // Its exit is the test's or build's only when that runs last: a `; echo $?` or a pipe
+            // after it gives 0 for a failure.
+            let last = crate::adapters::last_part(&command);
             self.runs.last = Some(Run {
+                exit: (item["exit"].as_i64()).filter(|_| last.is_some_and(|p| tests_or_builds(&p))),
                 command,
-                exit: item["exit"].as_i64(),
                 at: item["at"].as_u64().unwrap_or(ts),
                 after: BTreeSet::new(),
             });

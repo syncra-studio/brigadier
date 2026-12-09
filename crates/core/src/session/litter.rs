@@ -78,11 +78,7 @@ pub const FREED: &str = "freed-done";
 /// merged, its folder as git has it, no session but it in there. Branch and record stay. Whether
 /// it went. The caller holds `lock`.
 pub fn free_finished(data: &Path, spec: &Spec) -> io::Result<bool> {
-    let clean = (worktrees::command(Path::new(&spec.cwd)))
-        .args(["status", "--porcelain", "--untracked-files=all"])
-        .output()
-        .is_ok_and(|o| o.status.success() && o.stdout.is_empty());
-    if !clean || own(data, spec) != [spec.dir.clone()] || !may_take(data, spec) {
+    if !freeable(data, spec) {
         return Ok(false);
     }
     fs::write(spec.dir.join(FREED), b"")?;
@@ -93,6 +89,16 @@ pub fn free_finished(data: &Path, spec: &Spec) -> io::Result<bool> {
             Err(e)
         }
     }
+}
+
+/// Whether `free_finished` may free it, or a new worker take it [D15]: its work merged, its folder
+/// as git has it, no session but it in there.
+pub fn freeable(data: &Path, spec: &Spec) -> bool {
+    let clean = (worktrees::command(Path::new(&spec.cwd)))
+        .args(["status", "--porcelain", "--untracked-files=all"])
+        .output()
+        .is_ok_and(|o| o.status.success() && o.stdout.is_empty());
+    clean && own(data, spec) == [spec.dir.clone()] && may_take(data, spec)
 }
 
 /// Takes them. The caller holds `lock`; `freed`: whose record held its folder, if it went.

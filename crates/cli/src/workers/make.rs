@@ -21,11 +21,11 @@ use std::thread;
 /// Starts in this daemon now, so its pass never makes one twice at once.
 static MAKING: Mutex<Option<HashSet<String>>> = Mutex::new(None);
 
-/// `brigadier start --job J "<brief>" [--agent A] [--model M] [--effort E] [--title T]`, for session `me`'s
-/// agent: reserves the worker under its family's lock and answers at once [D3000]; the worker is
-/// made and launched off this call. Only the lead's: a worker's or a reviewer's is refused.
+/// `brigadier start …`: a lead's worker, reserved under its family's lock at once [D3000].
 pub fn start(data: &Path, me: &str, brief: &str, flags: &dyn Fn(&str) -> Option<String>) -> Value {
-    super::link(data, me).map_or_else(|| ours(data, me, brief, flags), |_| refuse(LEAD_ONLY))
+    let lead = || super::brief::lead(data, me, brief, flags, |b| ours(data, me, b, flags));
+    let start = || super::link(data, me).map_or_else(lead, |_| refuse(LEAD_ONLY));
+    super::review::asked(data, me, flags).unwrap_or_else(start)
 }
 
 /// A start Brigadier makes itself, for session `me`: a worker's review for its lead, a held plan's
@@ -159,7 +159,7 @@ pub(crate) fn ours(
             .map(String::from);
         // Every review takes Brigadier's brief, whose form its findings are read in.
         let mark = review.as_ref().map_or(Value::Null, |r| r.mark.clone());
-        let brief = brief.to_string();
+        let brief = routing::brief_of(&p.ran, brief);
         let r = Record {
             wid,
             cid: control::new_cid(),
@@ -402,7 +402,7 @@ fn make(data: &Path, pid: &str, r: &Record) -> io::Result<()> {
                 .ok_or_else(|| io::Error::other("Its project is gone or being removed."))?;
             // Its record counts for Remove from here; its git runs outside the lock, as a start's.
             drop(lock);
-            core::folder::ensure(&spec, &project, r.base.as_deref(), &r.title)?;
+            super::asks::worktree(data, pid, r, &spec, &project)?;
             branch = core::worktrees::branch(&dir)?;
             // A reviewer starts from its author's finished build on the same snapshot, else its own.
             let of = r.review["of"].as_str().filter(|o| *o != "session");

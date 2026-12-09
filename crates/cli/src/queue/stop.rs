@@ -27,7 +27,8 @@ pub fn stop(data: &Path, id: &str, by: &str, from: Option<&str>) -> io::Result<V
         match owner::call(data, id, json!({"op": "stop", "by": by, "from": from})) {
             Ok(v) => Ok(v),
             // A cut-off worker's is logged, so its parent's next message waits for Resume; a
-            // chat's waiting for its limit's reset, so the daemon doesn't carry it on [D182].
+            // chat's waiting for its limit's reset or a dead host's carry-on, so the daemon
+            // doesn't carry it on [D182, D58].
             Err(_)
                 if matches!(by, "user" | "lead")
                     && (cut::stoppable(data, id) || waits(data, id)) =>
@@ -51,12 +52,26 @@ pub fn stop(data: &Path, id: &str, by: &str, from: Option<&str>) -> io::Result<V
     stopped
 }
 
-/// A chat waiting at its usage limit, to carry on by itself: its host is gone by then.
+/// A chat waiting to carry on by itself, its host gone: at its usage limit, or after its host
+/// died of what nobody chose [D58].
 fn waits(data: &Path, id: &str) -> bool {
     let Ok(spec) = core::load(data, id) else {
         return false;
     };
     let worker = crate::workers::link(data, id).is_some();
-    core::fold(&spec.dir, true)
-        .is_ok_and(|f| crate::accounts::reset::row(&spec, &f.fold, worker).is_some())
+    core::fold(&spec.dir, true).is_ok_and(|f| {
+        crate::accounts::reset::row(&spec, &f.fold, worker).is_some()
+            || core::fold::host_died(&f.fold).is_some()
+    })
+}
+
+/// Holds the queue as a Stop under way does, with no turn to stop: the app's quit, so what its
+/// stopped `!` commands report waits for Resume (D90, D58). `false` ends the hold; what came
+/// meanwhile stays paused.
+pub fn stopping(dir: &Path, on: bool) -> io::Result<()> {
+    change(dir, |q| {
+        q.stopping = on;
+        q.paused |= on;
+        Ok(())
+    })
 }

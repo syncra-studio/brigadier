@@ -110,6 +110,8 @@ export function serveTray(): void {
     for (const id of stops.splice(0)) event.sender.send("computer-stop", id);
   });
   ipcMain.on("badge", (_event, count: number) => ((needs = count), setMenu()));
+  // A test copy started behind the user's windows stays there (main.ts).
+  ipcMain.on("show-window", () => process.env.BRIGADIER_BEHIND === "1" || showMain());
   try {
     const icon = (name: string) => {
       const png = readFileSync(path.join(__dirname, `../icons/${name}`));

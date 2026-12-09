@@ -2,8 +2,8 @@
 //! takes it, or a key the window showed nothing of in the background [D241], asks once per chat and app "Bring <app> to the front when a step needs it?" [D909].
 //! A yes sends it with the driver's own foreground delivery while the user's keyboard and mouse are
 //! still, then gives back the app the user had unless they chose another meanwhile; a no holds for
-//! that chat and app. Full access doesn't skip the card; a night does only for Brigadier's test
-//! copies. Never a drag: it would move the user's pointer. Kept in memory only. Keys, clicks or
+//! that chat and app. Only Ask asks [D70]; a night skips it only for Brigadier's test copies.
+//! Never a drag: it would move the user's pointer. Kept in memory only. Keys, clicks or
 //! scrolls of the user's while the app is in front would land in it, so the user's app is given
 //! back at once, and the step isn't sent if it hadn't gone yet [D28].
 
@@ -166,7 +166,8 @@ fn lane(
     let chat = crate::workers::place(data, me).0;
     let yes = match said(data, &chat, &app) {
         Some(yes) => yes,
-        None if night_copy(data, &chat, &app) => true,
+        // Only Ask asks; Auto and Full bring it while the user is still [D70].
+        None if !super::asks::level(data, me).0 || night_copy(data, &chat, &app) => true,
         None => {
             let was = covers(data, me, s, here);
             let yes = ask(data, me, &chat, &app, here)?;
@@ -442,7 +443,7 @@ pub(super) fn answered(data: &Path, id: &str, request: &str, control: &Value) ->
     note(
         data,
         id,
-        json!({"kind": "resolved", "id": request, "decision": decision}),
+        json!({"kind": "resolved", "id": request, "decision": decision, "by": control["by"]}),
     )?;
     let mut f = lock(&FRONT);
     let Some(card) = f.cards.remove(request) else {

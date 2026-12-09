@@ -95,6 +95,33 @@ fn main() {
             eprintln!("{why}");
             process::exit(2);
         }
+        // A kill by name is refused; a raw step a `brigadier` command covers runs with a hint
+        // (archived-bench D39), which Claude and Codex add to the agent's context.
+        if let Some(why) = brigadier_core::adapters::guard::steer::kills(&command) {
+            eprintln!("{why}");
+            process::exit(2);
+        }
+        // A build waits while the worktree's build output copies in [D56].
+        // Its folder first: one sharing another session's worktree waits on that one's copy.
+        let wait = |d: std::path::PathBuf| {
+            brigadier_core::worktree_setup::copied(&d, std::time::Duration::from_secs(540))
+        };
+        let waited = brigadier_core::adapters::guard::steer::builds(&command)
+            && (env::current_dir().is_ok_and(wait)
+                || env::var_os(brigadier_core::agent::SESSION).is_some_and(|d| wait(d.into())));
+        let copied = waited.then_some(brigadier_core::worktree_setup::COPYING.to_string());
+        // A line of agent commands, chained or piped to a filter, runs as one alone does: each
+        // agent's own part (archived-bench D68).
+        let own = args
+            .get(2)
+            .and_then(|a| brigadier_core::adapters::drive(a, &input));
+        if let Some(hook) = own {
+            println!("{}", json!({ "hookSpecificOutput": hook }));
+        } else if let Some(hint) = brigadier_core::adapters::guard::steer::hint(&command).or(copied)
+        {
+            let hook = json!({"hookEventName": "PreToolUse", "additionalContext": hint});
+            println!("{}", json!({ "hookSpecificOutput": hook }));
+        }
         return;
     }
     #[cfg(unix)]
@@ -109,15 +136,10 @@ fn main() {
         }
         return;
     }
-    if let Some(hook @ ("stop" | "edit")) = hook.map(String::as_str) {
+    if hook.is_some_and(|h| h == "edit") {
         let input = serde_json::from_reader(std::io::stdin()).unwrap_or_default();
         let dir = env::var_os(brigadier_core::agent::SESSION).map(std::path::PathBuf::from);
-        let out = match hook {
-            // A child launched before D36 still runs its `Stop` hook: it ends with nothing.
-            "stop" => None,
-            _ => dir.and_then(|d| brigadier_core::folder::edit_hook(&input, &d)),
-        };
-        if let Some(out) = out {
+        if let Some(out) = dir.and_then(|d| brigadier_core::folder::edit_hook(&input, &d)) {
             print(out);
         }
         return;
@@ -172,9 +194,11 @@ fn sim_paths(mut args: Vec<String>) -> Vec<String> {
     if args.first().map(String::as_str) != Some("sim") {
         return args;
     }
-    // --device can appear before the verb or after it.
+    // --device and a lead's --asked can appear before the verb or after it.
     let words: Vec<usize> = (1..args.len())
-        .filter(|&i| !args[i].starts_with("--") && args[i - 1] != "--device")
+        .filter(|&i| {
+            !args[i].starts_with("--") && !["--device", "--asked"].contains(&&*args[i - 1])
+        })
         .collect();
     let nth = match words.first().map(|&i| args[i].as_str()) {
         // `install android|jdk|ios` is Settings › Simulators' setup, not a file.
@@ -414,6 +438,7 @@ fn shell(command: &str) -> ! {
     if let Some(why) = (!hook)
         .then(|| brigadier_core::adapters::guard::device::drives(command))
         .flatten()
+        .or_else(|| (!hook).then(|| brigadier_core::adapters::guard::steer::kills(command))?)
     {
         eprintln!("{why}");
         process::exit(1);

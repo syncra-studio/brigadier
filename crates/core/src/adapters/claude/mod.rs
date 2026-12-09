@@ -121,8 +121,8 @@ impl Adapter for Claude {
             true => models::list(spec, exe, cwd),
             false => Check::default(),
         };
-        // Its plan as the CLI shows it, else by its short name.
-        let who = Who::read(&status, ["email", "subscriptionType", "orgName"]);
+        // Its plan as the CLI shows it, else by its short name; its organisation by id, not name.
+        let who = Who::read(&status, ["email", "subscriptionType", "orgId"]);
         Ok(Check {
             version: version(exe, cwd)?,
             signed_in: Some(signed_in),

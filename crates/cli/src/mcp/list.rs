@@ -1,18 +1,30 @@
 //! `mcp list`: the servers by name, with where each is.
 
-use super::str;
+use super::{str, through};
 use serde_json::{Value, json};
+use std::path::Path;
 
-pub(super) fn list(all: &[Value]) -> Value {
+pub(super) fn list(data: &Path, cwd: &Path, all: &mut [Value]) -> Value {
+    // Who holds each one's sign-in, all checked at once [D25].
+    let cwd = cwd.display().to_string();
+    std::thread::scope(|t| {
+        for s in all.iter_mut().filter(|s| s["through"] == true) {
+            let cwd = &cwd;
+            t.spawn(move || s["state"] = through::state(data, cwd, s).into());
+        }
+    });
     let list: Vec<Value> = (all.iter())
-        .map(|s| json!({"name": s["name"], "agent": s["agent"], "at": at(s)}))
+        .map(|s| json!({"name": s["name"], "agent": s["agent"], "at": at(s), "state": s["state"]}))
         .collect();
     let text: String = match list.is_empty() {
         true => "No MCP servers.\n".into(),
         false => (list.iter())
             .map(|s| {
+                let state = s["state"]
+                    .as_str()
+                    .map_or(String::new(), |t| format!(" · {t}"));
                 format!(
-                    "{}  {} · {}\n",
+                    "{}  {} · {}{state}\n",
                     str(&s["name"]),
                     str(&s["agent"]),
                     str(&s["at"])

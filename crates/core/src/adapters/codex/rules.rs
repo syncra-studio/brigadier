@@ -1,6 +1,6 @@
 //! The one owner-approved file in Codex's home [native-harness D29, D72].
 
-use serde_json::Value;
+use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 use std::{fs, io};
 
@@ -15,7 +15,7 @@ pub fn install(config: &Value) -> io::Result<()> {
         .map(Path::new)
         .and_then(Path::parent)
         .ok_or_else(|| io::Error::other("Codex didn't name its user config folder."))?;
-    let exe = brigadier_frames::canonical(brigadier_frames::beside("brigadier"))?;
+    let exe = exe()?;
     let rule = format!(
         "prefix_rule(pattern = [{}], decision = \"allow\")\n",
         serde_json::json!(exe)
@@ -43,11 +43,12 @@ pub fn install(config: &Value) -> io::Result<()> {
 /// Uninstall leaves Codex's other rules and logins alone; account removal takes its own home.
 pub fn uninstall(data: &Path) -> io::Result<()> {
     let paths = match fs::read_dir(data.join("codex-rules")) {
-        Ok(paths) => paths,
-        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
+        Ok(paths) => Some(paths),
+        // The link can be there without a rule: made at launch, before Codex's start failed.
+        Err(e) if e.kind() == io::ErrorKind::NotFound => None,
         Err(e) => return Err(e),
     };
-    for entry in paths {
+    for entry in paths.into_iter().flatten() {
         let entry = entry?;
         let path: PathBuf = serde_json::from_slice(&fs::read(entry.path())?)?;
         if !path.is_absolute() || !path.ends_with("rules/brigadier.rules") {
@@ -59,5 +60,131 @@ pub fn uninstall(data: &Path) -> io::Result<()> {
         }
         fs::remove_file(entry.path())?;
     }
-    Ok(())
+    let record = data.join("codex-link");
+    // The link and the build it was made to, as this data folder's Brigadier last saw them.
+    let (link, ours): (PathBuf, PathBuf) = match fs::read(&record) {
+        Ok(bytes) => serde_json::from_slice(&bytes)?,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(e),
+    };
+    if !link.is_absolute() || !link.ends_with(LINK) {
+        return Err(io::Error::other("Invalid Brigadier link path."));
+    }
+    // Only a link still to its build: never a file someone else put there, nor the link another
+    // Brigadier under this home retargeted to its own build and still uses. Not this binary's
+    // path: Linux's uninstall runs another copy of the same build.
+    if fs::symlink_metadata(&link).is_ok_and(|m| m.is_symlink())
+        && fs::read_link(&link).is_ok_and(|to| to == ours)
+    {
+        fs::remove_file(&link)?;
+    }
+    // Its folders go only once empty.
+    let _ = fs::remove_dir(link.parent().unwrap_or(&link));
+    let _ = fs::remove_dir(link.parent().and_then(Path::parent).unwrap_or(&link));
+    fs::remove_file(record)
 }
+
+/// Codex matches a rule only on a bare word as the command's name, never a quoted one (codex-rs
+/// shell-command bash.rs `parse_plain_command_from_node`), and the packaged macOS build lives under
+/// `Application Support`: so agents run Brigadier by a link with no space (archived-bench D73).
+const LINK: &str = ".brigadier/bin/brigadier";
+
+fn link() -> Option<PathBuf> {
+    Some(std::env::home_dir()?.join(LINK))
+}
+
+/// The path Codex agents run Brigadier by, and its rule allows: the link while it leads to a build
+/// and a rule can match it (a home with a space can't), else this build's own. Any build: after an
+/// update, a busy host's old build still sends its agents' calls to the new one (standing.md).
+pub fn exe() -> io::Result<PathBuf> {
+    let me = brigadier_frames::canonical(brigadier_frames::beside("brigadier"))?;
+    let linked = |l: &PathBuf| fs::symlink_metadata(l).is_ok_and(|m| m.is_symlink()) && l.exists();
+    Ok(link().filter(|l| linked(l) && plain(l)).unwrap_or(me))
+}
+
+/// A path Codex's rule can match as the command's name: plain characters only (LINK).
+fn plain(path: &Path) -> bool {
+    let ok = |c: char| c.is_ascii_alphanumeric() || "/._-+".contains(c);
+    path.to_str().is_some_and(|p| p.chars().all(ok))
+}
+
+/// Points the link at this build at every Codex start, recorded first so uninstall removes it.
+pub(super) fn relink() -> io::Result<()> {
+    let me = brigadier_frames::canonical(brigadier_frames::beside("brigadier"))?;
+    let link = link().ok_or_else(|| io::Error::other("No home folder."))?;
+    if fs::symlink_metadata(&link).is_ok_and(|m| !m.is_symlink()) {
+        return Err(io::Error::other("Not Brigadier's link."));
+    }
+    // Each data folder records it, even one that finds it made: its uninstall removes it too.
+    fs::write(
+        crate::data_dir().join("codex-link"),
+        serde_json::to_vec(&(&link, &me))?,
+    )?;
+    if fs::read_link(&link).is_ok_and(|to| to == me) {
+        return Ok(());
+    }
+    fs::create_dir_all(link.parent().unwrap_or(&link))?;
+    let tmp = link.with_extension(format!("{}-tmp", crate::adapters::uuid()));
+    #[cfg(unix)]
+    let made = std::os::unix::fs::symlink(&me, &tmp);
+    // shortcut: no link on Windows, whose paths stay as they were; add one if its rule needs it.
+    #[cfg(not(unix))]
+    let made: io::Result<()> = Err(io::Error::other("No link on this system."));
+    let done = made.and_then(|_| fs::rename(&tmp, &link));
+    let _ = fs::remove_file(tmp);
+    done
+}
+
+/// Codex's exec policy matches the rule's path as written, never a bare name found on PATH, and runs
+/// a line of more than one command in its sandbox, where `brigadier` can't reach Brigadier and a
+/// pipe hides that it failed (archived-bench D68). One plain call by the bare name is rewritten to
+/// the rule's path; a line running it beside anything else gets a hint, and still runs.
+pub fn drive(input: &Value) -> Option<Value> {
+    // Codex's shell, never an MCP tool whose arguments merely have a `command`.
+    if input["tool_name"] != "Bash" {
+        return None;
+    }
+    let line = input["tool_input"]["command"].as_str()?;
+    let one = crate::adapters::guard::line::one(line);
+    // One plain call of it, by the bare name or a quoted path to it (the line quotes the rule's),
+    // runs by the rule's path: the rule allows the whole executable [D82].
+    let me = brigadier_frames::canonical(brigadier_frames::beside("brigadier")).ok()?;
+    let exe = exe().ok()?;
+    let exe = exe.to_str()?;
+    let paths = [me.to_str()?, exe];
+    let quoted = paths
+        .iter()
+        .flat_map(|p| [format!("'{p}'"), format!("\"{p}\"")]);
+    // Unquoted, this build's path is a plain one the rule no longer names.
+    let bare = ["brigadier".to_string(), me.to_str()?.to_string()];
+    let named: Vec<String> = bare.into_iter().chain(quoted).collect();
+    let rest = (one.is_some())
+        .then(|| {
+            named
+                .iter()
+                .find_map(|n| line.trim_start().strip_prefix(n.as_str()))
+        })
+        .flatten()
+        .filter(|r| r.starts_with(' '));
+    if let Some(rest) = rest {
+        // One a rule can't match runs as asked.
+        if !plain(Path::new(exe)) {
+            return None;
+        }
+        let command = format!("{exe}{rest}");
+        // Already the rule's path: nothing to change.
+        if command == line.trim_start() {
+            return None;
+        }
+        let command = json!({ "command": command });
+        return Some(
+            json!({"hookEventName": "PreToolUse", "permissionDecision": "allow", "updatedInput": command}),
+        );
+    }
+    // Full runs unsandboxed, so it works there.
+    let sandboxed = input["permission_mode"] != "bypassPermissions";
+    (sandboxed && one.is_none() && crate::adapters::guard::line::runs_brigadier(line))
+        .then(|| json!({"hookEventName": "PreToolUse", "additionalContext": CHAINED}))
+}
+
+const CHAINED: &str = "Brigadier: beside anything else (a pipe, `2>&1`, `cd`, `;`, a `$`), `brigadier` runs in Codex's sandbox, where it can't reach Brigadier, and a pipe hides that it failed. Run each `brigadier` command as its own call, alone.";

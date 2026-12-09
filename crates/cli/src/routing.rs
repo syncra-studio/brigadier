@@ -13,6 +13,7 @@ use std::fs::{self, OpenOptions};
 use std::io;
 use std::path::Path;
 
+pub(crate) mod asked;
 mod hold;
 mod jobs;
 mod now;
@@ -24,10 +25,11 @@ mod retry;
 mod rules;
 
 pub(crate) use hold::{ask, due, held, real, refuses, set_ran, stopped, stops, unbriefed};
-pub(crate) use jobs::{mockup_job, picked, said};
+pub(crate) use jobs::{REVIEW, mockup_job, picked, said};
+pub(crate) use now::current_now;
 pub(crate) use pick::{next, resolve};
 pub(crate) use place::{account_for, room, starts_on};
-pub(crate) use receipt::{label as account_label, receipt};
+pub(crate) use receipt::{brief_of, label as account_label, no_email, receipt};
 pub(crate) use retry::plan as retry;
 use rules::{FULL, NO_EFFORT, NO_LOGIN, TRIED_REVIEW, allowed, barred, cap, effort_of, unusable};
 pub(crate) use rules::{launch, picks};
@@ -42,12 +44,6 @@ fn read(path: &Path) -> Value {
         .ok()
         .and_then(|b| serde_json::from_slice(&b).ok())
         .unwrap_or_default()
-}
-
-/// The job a lead names to start computer use's worker [D941]: the one whose line covers it; None
-/// when the user has no job to start one on.
-pub(crate) fn computer_job(data: &Path) -> Option<String> {
-    job_for(data, &["computer"])
 }
 
 /// The job whose line names the first of `words` that one names, else a list of the real jobs to
@@ -73,7 +69,7 @@ pub(crate) fn job_for(data: &Path, words: &[&str]) -> Option<String> {
 }
 
 /// By agent, the model a lead's own look-up subagents run on: its entry on the job whose line
-/// names look-ups ("Quick actions"), found as `computer_job` finds its, else its cheapest.
+/// names look-ups ("Quick actions"), found as `job_for` finds computer use's, else its cheapest.
 fn lookups(data: &Path, all: &[Value]) -> std::collections::BTreeMap<String, String> {
     let names = |j: &&Value| {
         let line = str_of(j, "for").to_lowercase();
