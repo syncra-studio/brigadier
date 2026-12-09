@@ -39,7 +39,7 @@ import { NightReady, nightLook, OvernightStrip, SessionOvernight, StartNight } f
 import type { Runner } from "../../../shared/session/run";
 export type { Runner } from "../../../shared/session/run";
 import { failure } from "../../../shared/session/run";
-import { COMPOSER_WORDS, messageTo, NIGHT_WORDS, nightPlaceholder, stuckWords } from "../../../shared/session/composer";
+import { COMPOSER_WORDS, forgetQueued, messageTo, NIGHT_WORDS, nightPlaceholder, stuckWords, useStuck } from "../../../shared/session/composer";
 import { VoiceInput } from "./voice";
 export { failure };
 export const daemonRun: Runner = (args) => new Promise((resolve) => ask({ op: "run", args }, resolve));
@@ -360,7 +360,7 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
     act({ kind: "add", qid: pulled.qid, text: pulled.text, slot: pulled.slot, shell: pulled.shell }, ["restore"]);
   };
   useEffect(() => () => putBack.current(), []);
-  const stuck = row?.queue?.items.find((each) => each.error);
+  const stuck = useStuck(id, row?.queue?.items);
   const stop = () => {
     setStopError(null);
     const shown = showStop(id);
@@ -397,7 +397,7 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
             error={(stuck ? stuckWords(String(stuck.error), Boolean(stuck.to), stuck.parts?.a2ui !== undefined) : null) ?? error}
             onResume={resume}
             onSteer={steerQueued}
-            onRemove={(qid) => (lost(qid) ? discard(run, id, lost(qid)!) : act({ kind: "remove", qid }, ["remove", qid]))}
+            onRemove={(qid) => (lost(qid) ? discard(run, id, lost(qid)!) : (forgetQueued(id, row?.queue?.items, qid), act({ kind: "remove", qid }, ["remove", qid])))}
             onEdit={edit}
             onAddAgain={(qid) => void again(run, id, lost(qid)!)}
             onToSession={(qid) => queue(text(qid), qid, undefined, JSON.stringify(row?.queue?.items.find((each) => each.id === qid)?.parts))}

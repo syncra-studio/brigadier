@@ -28,7 +28,7 @@ export function A2uiSurface({ surfaceId, messages, draftKey, session, fallback, 
   pending: boolean;
   onAction?: (action: A2uiAction) => void;
 }) {
-  const view = useSurface({ surfaceId, messages, draftKey, pending, onAction });
+  const view = useSurface({ surfaceId, session, messages, draftKey, pending, onAction });
   return view ? <Widget id="root" scope={draftKey} view={view} session={session} /> : (
     <Text accessibilityLiveRegion="polite" style={styles.quiet}>{fallback || A2UI_WORDS.waiting}</Text>
   );
