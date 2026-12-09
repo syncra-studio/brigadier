@@ -69,7 +69,7 @@
       "id": "slack",
       "name": "Slack",
       "line": "Search, read and send messages",
-      "about": "Search messages and files, read channels and threads, post, react and work with canvases in your Slack workspace. Slack lets other apps use it only through an app of your own, so you create one first, in a few clicks.",
+      "about": "Search messages and files, read channels and threads, post, react and work with canvases in your Slack workspace. Your agents reach it through whichever of them you've signed in to Slack.",
       "maker": "Slack",
       "category": "Productivity",
       "url": "https://mcp.slack.com/mcp",
