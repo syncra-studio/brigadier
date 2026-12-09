@@ -17,12 +17,13 @@ pub fn run(args: &[String]) -> Value {
     let cwd = std::env::current_dir().unwrap_or_default();
     let mut seen: Vec<(PathBuf, String)> = vec![];
     let mut text = String::new();
-    for (head, list) in [
-        ("The user's global rules", global()),
-        ("Project rules", project(&cwd)),
+    // Each as its Configuration switch says, as at launch [D26].
+    for (head, key, list) in [
+        ("The user's global rules", "global_rules", global()),
+        ("Project rules", "project_rules", project(&cwd)),
     ] {
-        for f in list {
-            add(&mut text, &mut seen, head, &f, HOPS);
+        for f in list.iter().filter(|_| brigadier_core::writer::switch(key)) {
+            add(&mut text, &mut seen, head, f, HOPS);
         }
     }
     if args.iter().any(|a| a == "--json") {

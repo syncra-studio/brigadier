@@ -49,17 +49,17 @@ pub fn rules(spec: &crate::Spec) -> String {
 }
 
 /// With "Project rules" off, the project's rule files Claude would load itself: everything under
-/// its repo root, and the main checkout's in a worktree (w10) [D26].
+/// its repo root, and the main checkout's in a worktree (w10), and each folder's above them [D26].
 pub fn excludes(spec: &crate::Spec) -> Option<serde_json::Value> {
     if crate::writer::switch("project_rules") {
         return None;
     }
     let root = crate::standing::rules::root(std::path::Path::new(&spec.cwd));
     let main = crate::projects::root(&root).filter(|m| *m != root);
-    let globs: Vec<String> = [Some(root), main]
-        .into_iter()
-        .flatten()
-        .map(|r| format!("{}/**", r.display()))
-        .collect();
+    let roots: Vec<_> = [Some(root), main].into_iter().flatten().collect();
+    let under = roots.iter().map(|r| format!("{}/**", r.display()));
+    let above = (roots.iter().flat_map(|r| r.ancestors().skip(1)))
+        .map(|d| format!("{}/*.md", d.display().to_string().trim_end_matches('/')));
+    let globs: Vec<String> = under.chain(above).collect();
     Some(globs.into())
 }
