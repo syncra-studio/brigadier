@@ -59,7 +59,7 @@ export function batchWords(workers: readonly Named[], endRows = false): string {
   return endRows ? "started working" : "stopped";
 }
 
-/** One agent's own outcome in the opened batch: a worker's merge said there alone [D175]. */
+/** One agent's own outcome in the opened batch: a worker's merge said there alone [D175]; not merged yet, its page says (D80). */
 export function outcomeWords(worker: Named): string {
   switch (worker.kind) {
     case "working":
@@ -67,7 +67,6 @@ export function outcomeWords(worker: Named): string {
     case "merged":
       return `finished · ${worker.word}`;
     case "doneNotMerged":
-      return "finished · Not merged";
     case "done":
       return "finished";
     default:
