@@ -113,7 +113,7 @@ export type Done = { phone: string; ask: boolean; choose?: boolean };
  * status at once. The
  * daemon's status, read every second while the page shows; it pushes nothing.
  */
-export function ConnectionsPage({ remote = daemon }: { detail?: string; remote?: Remote }) {
+export function ConnectionsPage({ remote = daemon, embedded = false, enabled }: { detail?: string; remote?: Remote; embedded?: boolean; enabled?: boolean }) {
   const [status, setStatus] = useState<Status | null>(null);
   const [failed, setError] = useState<string | null>(null);
   // Refresh's own read: the button spins, and its failure shows at once, as the owner asked.
@@ -154,7 +154,7 @@ export function ConnectionsPage({ remote = daemon }: { detail?: string; remote?:
     void load();
     const timer = window.setInterval(() => void load(), STATUS_MS);
     return () => clearInterval(timer);
-  }, []);
+  }, [enabled]);
   const on = wanted ?? status?.on ?? false;
   const devices = status?.devices ?? [];
   const none = devices.length === 0;
@@ -175,7 +175,7 @@ export function ConnectionsPage({ remote = daemon }: { detail?: string; remote?:
   // switch turned off stays off (even once its last phone is removed).
   const opening = useRef(false);
   useEffect(() => {
-    if (!status || failed || opening.current) return;
+    if (embedded || !status || failed || opening.current) return;
     opening.current = true;
     if (none && !status.on) connect();
   });
@@ -247,22 +247,29 @@ export function ConnectionsPage({ remote = daemon }: { detail?: string; remote?:
       {REACH_WORDS.add}
     </Button>
   );
-  // The reference's own rows, in our cards (D52, D53): Allow and the phones, then Other settings.
-  return (
-    <SettingsPage
-      title="Connections"
-      description={REACH_WORDS.lead}
-      actions={
-        <Button variant="soft" size="sm" disabled={refreshing} aria-busy={refreshing} onClick={refresh}>
-          <Reload aria-hidden className={cx(refreshing && "animate-spin motion-reduce:animate-none")} />
-          {REACH_WORDS.refresh}
-        </Button>
-      }
-    >
-      <SettingsSection title={CONNECTIONS_ROWS.devices.label} setting={CONNECTIONS_ROWS.devices.label} actions={status && addButton}>
+  const refreshButton = (
+    <Button variant="soft" size="sm" disabled={refreshing} aria-busy={refreshing} onClick={refresh}>
+      <Reload aria-hidden className={cx(refreshing && "animate-spin motion-reduce:animate-none")} />
+      {REACH_WORDS.refresh}
+    </Button>
+  );
+  const sections = (
+    <>
+      <SettingsSection
+        title={CONNECTIONS_ROWS.devices.label}
+        setting={CONNECTIONS_ROWS.devices.label}
+        actions={
+          status && (
+            <span className="flex items-center gap-2">
+              {embedded && refreshButton}
+              {addButton}
+            </span>
+          )
+        }
+      >
         <SettingsCard>
           <SettingsRow label={REACH_WORDS.allow} description={standing}>
-            <Switch aria-label={CONNECTIONS_ROWS.allow.label} checked={on} disabled={!status || wanted !== null || offline} onCheckedChange={allow} />
+            {!embedded && <Switch aria-label={CONNECTIONS_ROWS.allow.label} checked={on} disabled={!status || wanted !== null || offline} onCheckedChange={allow} />}
           </SettingsRow>
           {devices.map((each) => (
             <DeviceRow key={each.id} device={each} off={!on} away={works} remote={remote} load={load} />
@@ -298,6 +305,13 @@ export function ConnectionsPage({ remote = daemon }: { detail?: string; remote?:
         </SettingsSection>
       )}
       {pairDialog}
+    </>
+  );
+  if (embedded) return sections;
+  // The reference's own rows, in our cards (D52, D53): Allow and the phones, then Other settings.
+  return (
+    <SettingsPage title="Connections" description={REACH_WORDS.lead} actions={refreshButton}>
+      {sections}
     </SettingsPage>
   );
 }

@@ -9,11 +9,10 @@ import { ScrollFade } from "../components/scroll-fade";
 import { SidebarPanel } from "../components/sidebar";
 import { Skeleton } from "../components/skeleton";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../components/tooltip";
-import { ComposeEditSquare, MagnifyingGlassSearch, Plugin, Plus, PullRequestOpen } from "../icons";
+import { ComposeEditSquare, MagnifyingGlassSearch, Plus, PullRequestOpen } from "../icons";
 import { openSearch } from "../palette/palette";
 import { clickRow, useArchiveKeys, useArchiveSplit, usePicked } from "../sessions/archive";
 import { ArchivedSection, DeleteAsk } from "../sessions/archived";
-import { openSettings } from "../settings/shell";
 import { StickyNote } from "../icons/tab";
 import { openNote } from "../notes/route";
 import { FootArchived, StripFoot } from "./foot";
@@ -293,13 +292,6 @@ export function AppSidebar({
                 <NavRow onClick={() => openNote()}>
                   <StickyNote />
                   Notes
-                </NavRow>
-              </li>
-              {/* The strip's pages, rows here once it folded into the sidebar [D226]. */}
-              <li>
-                <NavRow onClick={() => openSettings("plugins")}>
-                  <Plugin />
-                  Plugins
                 </NavRow>
               </li>
               <li>

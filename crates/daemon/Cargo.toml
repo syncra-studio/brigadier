@@ -7,7 +7,7 @@ publish = false
 default-run = "brigadierd"
 
 [dependencies]
-brigadier = { path = "../cli", default-features = false }
+brigadier = { path = "../cli" }
 brigadier-core = { path = "../core" }
 brigadier-frames = { path = "../frames" }
 libc.workspace = true
@@ -36,8 +36,3 @@ path = "src/main.rs"
 [[bin]]
 name = "brigadier-launcher"
 path = "src/launcher.rs"
-
-[features]
-default = ["voice"]
-# Mirrors brigadier/voice [D193]: lets the cross-target clippy check (CI) turn it off workspace-wide.
-voice = ["brigadier/voice"]

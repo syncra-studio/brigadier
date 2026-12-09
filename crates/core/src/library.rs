@@ -306,9 +306,14 @@ pub fn kit(spec: &Spec, skip: &[String], servers: bool) -> Option<Kit> {
     let dir = spec.dir.join("plugins");
     // Only its own files: the links go, never what they point at [D35].
     let _ = fs::remove_dir_all(dir.join(".claude"));
-    let mut all = on_for(&data, scope(spec));
+    let scope_id = scope(spec);
+    let mut all = on_for(&data, scope_id);
+    if servers {
+        all.extend(crate::mods::mcp_servers(&data, scope_id));
+    }
     all.retain(|i| servers || i["kind"] != "server");
-    if all.is_empty() {
+    let mod_skills = crate::mods::skill_dirs(&data, scope_id);
+    if all.is_empty() && mod_skills.is_empty() {
         return None;
     }
     let skills = dir.join(".claude/skills");
@@ -320,6 +325,14 @@ pub fn kit(spec: &Spec, skip: &[String], servers: bool) -> Option<Kit> {
             && link_dir(Path::new(plain_str(&k["path"])), &skills.join(name)).is_ok()
         {
             names.push(name.to_string());
+        }
+    }
+    for (name, path) in mod_skills {
+        if !skip.iter().any(|s| s == &name)
+            && !names.contains(&name)
+            && link_dir(&path, &skills.join(&name)).is_ok()
+        {
+            names.push(name);
         }
     }
     // A remote server goes through this session's proxy, which holds its sign-in or key; one only

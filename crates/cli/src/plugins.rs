@@ -189,10 +189,11 @@ fn list(data: &Path) -> Value {
                 false => Value::Null,
             };
             let signed_in = ours.then(|| crate::signin::signed_in(data, key));
+            let icon = i["icon"].as_str().and_then(|k| browse::icon_data(data, k));
             json!({"key": i["key"], "kind": i["kind"], "name": i["name"], "description": i["description"],
                 "detail": detail, "on": i["on"] == true, "scope": i["scope"], "status": status,
                 "sign_in": i.get("sign_in"), "signed_in": signed_in, "agents": agents.iter().map(|a| a.label()).collect::<Vec<_>>(),
-                "connections": connections.get(key), "note": note, "catalog": catalog::id(i), "with": i.get("with"), "set": i.get("set"), "from": i.get("from"), "found": i.get("found"), "repo": found::repo(i), "folders": own_folders})
+                "connections": connections.get(key), "note": note, "catalog": catalog::id(i), "icon": icon, "with": i.get("with"), "set": i.get("set"), "from": i.get("from"), "found": i.get("found"), "repo": found::repo(i), "folders": own_folders})
         })
         .collect();
     json!({"ok": true, "items": shown, "projects": projects, "catalog": catalog::page(&items)})
@@ -219,6 +220,10 @@ fn plain(name: &str) -> io::Result<()> {
 /// all projects without one; `on: false` keeps it off. Answers the new item's key.
 fn add(data: &Path, mut v: Value) -> io::Result<String> {
     let (on, scope) = (v["on"] != false, v["scope"].clone());
+    let icon_key = v["icon_key"]
+        .as_str()
+        .filter(|k| browse::icon_data(data, k).is_some())
+        .map(String::from);
     if let Some(source) = v["source"].as_str() {
         let folder = browse::fetch(data, source, &[str(&v["skill"])])?.remove(0);
         v = json!({"kind": "skill", "folder": folder});
@@ -242,6 +247,9 @@ fn add(data: &Path, mut v: Value) -> io::Result<String> {
     // The catalog's service a skill came with [D572].
     if let Some(with) = v["with"].as_str() {
         item["with"] = with.into();
+    }
+    if let Some(icon) = icon_key {
+        item["icon"] = icon.into();
     }
     if !scope.is_null() {
         item["scope"] = scope_of(&scope)?;

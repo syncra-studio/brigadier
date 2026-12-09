@@ -151,7 +151,7 @@ export function DetailsPage({
   const kind = item?.kind ?? entry!.kind;
   const name = entry?.name ?? item!.name;
   const detail = item?.detail ?? entry?.url ?? "";
-  const mark = { kind, name, detail, logo: entry?.id ?? item?.catalog };
+  const mark = { kind, name, detail, logo: entry?.id ?? item?.catalog, icon: item?.icon };
   const some = item && "projects" in item.scope ? item.scope.projects : null;
   const toggle = (id: string, on: boolean) => onScope({ projects: on ? [...some!, id] : some!.filter((each) => each !== id) });
   const first = kind === "skill" ? "Folder" : /^[a-z]+:\/\//.test(detail) ? "Address" : "Command";

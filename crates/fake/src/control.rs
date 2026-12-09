@@ -91,6 +91,26 @@ pub fn reader() -> Receiver<Value> {
 }
 
 impl Agent {
+    /// A compaction, then what a `SessionStart:compact` hook adds to its conversation, as Claude
+    /// Code gives Brigadier's `brigadier hook recall` [session-design-research D101].
+    pub(super) fn compact(&self) {
+        emit(json!({"t": "compact"}));
+        // Its stdin is the fake's own: the hook must not read it.
+        let out = (process::Command::new("brigadier").args(["hook", "recall"]))
+            .stdin(process::Stdio::null())
+            .output();
+        let said: Value = out
+            .ok()
+            .and_then(|o| serde_json::from_slice(&o.stdout).ok())
+            .unwrap_or_default();
+        if let Some(text) = said["hookSpecificOutput"]["additionalContext"].as_str() {
+            append(
+                &self.home.join(format!("{}.conv", self.sid)),
+                &text.replace('\n', " "),
+            );
+        }
+    }
+
     /// Each worker line it read, by the worker's id, so the drills count results lost or doubled.
     pub(super) fn results(&self, text: &str) {
         for wid in (text.lines())

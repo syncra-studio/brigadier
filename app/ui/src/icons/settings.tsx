@@ -87,6 +87,15 @@ export function Phone(props: IconProps) {
   );
 }
 
+/** Settings › Notifications. */
+export function Bell(props: IconProps) {
+  return (
+    <svg width="1em" height="1em" viewBox="0 0 24 24" fill="currentColor" aria-hidden {...props}>
+      <path d="M12 2.25A6.75 6.75 0 0 0 5.25 9v3.686c0 .667-.221 1.315-.63 1.842l-.965 1.242A1.5 1.5 0 0 0 4.84 18.25h14.32a1.5 1.5 0 0 0 1.185-2.48l-.965-1.242a3 3 0 0 1-.63-1.842V9A6.75 6.75 0 0 0 12 2.25Zm-2.75 17.5a2.75 2.75 0 0 0 5.5 0h-5.5Z" />
+    </svg>
+  );
+}
+
 /** Settings › Storage. */
 export function Storage(props: IconProps) {
   return (

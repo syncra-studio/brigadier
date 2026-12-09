@@ -38,6 +38,8 @@ export type Item = {
   note: string | null;
   /** The catalog entry it is or came with [D572]; `with` only on a skill that came with a service. */
   catalog?: string | null;
+  /** Saved icon data URL from search/install, kept when the item has no built-in catalog logo. */
+  icon?: string | null;
   with?: string | null;
   /** From a project's own file (`.mcp.json`): switching it on asks first [D418]. */
   repo?: boolean;
@@ -52,13 +54,14 @@ export type Item = {
 };
 
 /** The page's line. */
-export const PLUGINS_LINE = "Connect your tools to every agent, in all your projects or just some.";
+export const PLUGINS_LINE = "Install optional integrations, skills and MCP servers for every agent.";
 
 /** The page's rows, for Settings search; the page draws these words. */
 export const PLUGINS_ROWS = {
-  browse: { label: "Browse", description: "MCP servers and skills to install, by category" },
-  server: { label: "MCP servers", description: "Servers every agent can use, in every project or only some" },
+  browse: { label: "Browse", description: "Integrations, skills and MCP servers to install" },
+  integration: { label: "Integrations", description: "Optional Brigadier integrations and extensions" },
   skill: { label: "Skills", description: "Skills every agent can use, in every project or only some" },
+  server: { label: "MCPs", description: "MCP servers every agent can use, in every project or only some" },
 } as const;
 
 export const STATUS: Record<Status, { label: string; variant: "success" | "warning" | "destructive" | "secondary" }> = {

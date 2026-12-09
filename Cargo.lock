@@ -222,8 +222,6 @@ dependencies = [
  "serde_json",
  "sha1",
  "sha2 0.11.3",
- "symphonia",
- "transcribe-cpp",
  "unicode-normalization",
  "windows-sys 0.61.2",
 ]
@@ -371,6 +369,16 @@ dependencies = [
  "tonic-prost",
  "tonic-prost-build",
  "windows",
+]
+
+[[package]]
+name = "brigadier-voice"
+version = "0.1.7"
+dependencies = [
+ "base64 0.23.1",
+ "serde_json",
+ "symphonia",
+ "transcribe-cpp",
 ]
 
 [[package]]

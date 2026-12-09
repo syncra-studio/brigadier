@@ -115,6 +115,11 @@ pub fn agent(
     if help {
         return serde_json::json!({"ok": true, "text": HELP});
     }
+    if !crate::mods::simulators_on(data) {
+        return crate::agent::refuse(
+            "Simulators is turned off. Turn it on in Settings › Capabilities › Integrations.",
+        );
+    }
     // A lead places views and runs the lifecycle itself; its other verbs go to a worker (verbs/place.rs).
     use crate::routing::asked;
     let job = asked::device_job(data, me, &["simulator", "computer"], args);

@@ -136,6 +136,24 @@ fn main() {
         }
         return;
     }
+    // A compaction ended: the note's parts it may have dropped go back in [session-design-research D101].
+    if hook.is_some_and(|h| h == "recall") {
+        let _ = std::io::copy(&mut std::io::stdin(), &mut std::io::sink());
+        let dir = env::var_os(brigadier_core::agent::SESSION).map(std::path::PathBuf::from);
+        let at = dir
+            .as_deref()
+            .and_then(|d| Some((d.parent()?.parent()?, d.file_name()?.to_str()?)));
+        let text = at.and_then(|(data, id)| {
+            let spec = brigadier_core::load(data, id).ok()?;
+            let f = brigadier_core::fold(&spec.dir, true).ok()?.fold;
+            brigadier_core::handoff::recall(&spec, &f).ok()
+        });
+        if let Some(text) = text {
+            let hook = json!({"hookEventName": "SessionStart", "additionalContext": text});
+            println!("{}", json!({ "hookSpecificOutput": hook }));
+        }
+        return;
+    }
     if hook.is_some_and(|h| h == "edit") {
         let input = serde_json::from_reader(std::io::stdin()).unwrap_or_default();
         let dir = env::var_os(brigadier_core::agent::SESSION).map(std::path::PathBuf::from);
@@ -342,7 +360,7 @@ fn agent_call(data: &Path, args: &[String]) -> Option<Value> {
     let held = sim_setup
         || args
             .first()
-            .is_some_and(|a| a == "computer" || a == "voice")
+            .is_some_and(|a| a == "computer" || a == "voice" || a == "mods")
         || args.first().is_some_and(|a| a == "settings")
             && args
                 .get(1)

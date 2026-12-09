@@ -76,7 +76,7 @@ function stageOf(status: Status | null, wanted: boolean | null): Stage {
  * 0.5 s while something is pending; the last one kept paints first. The switch moves at once and holds until a status
  * after the change.
  */
-export function ComputerUsePage() {
+export function ComputerUsePage({ embedded = false, on }: { embedded?: boolean; on?: boolean } = {}) {
   const last = useRef(keptStatus());
   const [read, setRead] = useState<{ status?: Status; error?: string }>({ status: last.current });
   const [wanted, setWanted] = useState<boolean | null>(null);
@@ -126,7 +126,7 @@ export function ComputerUsePage() {
       clearTimeout(timer);
       window.removeEventListener("focus", tick);
     };
-  }, []);
+  }, [on]);
   const turns = useRef({ last: 0, done: Promise.resolve() as Promise<unknown> });
   const toggle = (next: boolean) => {
     setWanted(next);
@@ -152,8 +152,8 @@ export function ComputerUsePage() {
   const live = stage === "accessibility" || stage === "screenRecording" || stage === "capture" || stage === "ready";
   // Asked by a helper's launch, as Rust says (the switch turned on [D911], here or not), or by a click here.
   const askedNow = [...new Set([...asked, ...(status?.asked ?? [])])];
-  return (
-    <SettingsPage title="Computer use">
+  const sections = (
+    <>
       <SettingsSection title="Setup">
         <SettingsCard>
           <SettingsRow
@@ -175,9 +175,10 @@ export function ComputerUsePage() {
                 {WORDS.retry}
               </Button>
             )}
-            <Switch aria-label={row.label} checked={stage !== "off"} onCheckedChange={toggle} />
+            {!embedded && <Switch aria-label={row.label} checked={stage !== "off"} onCheckedChange={toggle} />}
           </SettingsRow>
-          {!windows && PERMISSIONS.map((permission) => (
+          {!windows &&
+            PERMISSIONS.map((permission) => (
               <PermissionRow
                 key={permission}
                 permission={permission}
@@ -207,8 +208,9 @@ export function ComputerUsePage() {
           </SettingsCard>
         </SettingsSection>
       )}
-    </SettingsPage>
+    </>
   );
+  return embedded ? sections : <SettingsPage title="Computer use">{sections}</SettingsPage>;
 }
 
 /**

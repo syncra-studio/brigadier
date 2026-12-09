@@ -5,12 +5,12 @@ import { TooltipIconButton } from "../components/icon-button";
 import { ScrollFade } from "../components/scroll-fade";
 import { useSidebar } from "../components/sidebar";
 import { newChat } from "../home/start";
-import { ComposeEditSquare, Plugin, PullRequestOpen } from "../icons";
+import { ComposeEditSquare, PullRequestOpen } from "../icons";
 import { StickyNote } from "../icons/tab";
 import { notesPageOf, openNote } from "../notes/route";
 import { BrigadierMark } from "../onboarding/mark";
 import { prPageOf } from "../pull-requests/route";
-import { openSettings, settingsPageOf } from "../settings/shell";
+import { settingsPageOf } from "../settings/shell";
 import { StripFoot } from "./foot";
 
 /**
@@ -32,9 +32,8 @@ export function HomeMark({ rail = false }: { rail?: boolean }) {
   );
 }
 
-function pageOf(hash: string): "settings" | "plugins" | "pulls" | null {
-  const settings = settingsPageOf(hash);
-  if (settings !== null) return settings.split("/")[0] === "plugins" ? "plugins" : "settings";
+function pageOf(hash: string): "settings" | "pulls" | null {
+  if (settingsPageOf(hash) !== null) return "settings";
   return prPageOf(hash) !== null ? "pulls" : null;
 }
 
@@ -85,18 +84,6 @@ export function Strip({ hash, launched, pulls, settings, children }: {
         <TooltipIconButton
           look="rail"
           side="right"
-          tooltip="Plugins"
-          pressed={settings === "plugins"}
-          onClick={() => {
-            setOpen(true);
-            openSettings("plugins");
-          }}
-        >
-          <Plugin />
-        </TooltipIconButton>
-        <TooltipIconButton
-          look="rail"
-          side="right"
           tooltip="Pull Requests"
           pressed={pulls}
           onClick={() => {
@@ -115,7 +102,7 @@ export function Strip({ hash, launched, pulls, settings, children }: {
         <ScrollFade side="top" whileMore />
         <ScrollFade whileMore />
       </div>
-      <StripFoot settings={settings !== undefined && settings !== "plugins"} />
+      <StripFoot settings={settings !== undefined} />
     </nav>
   );
 }

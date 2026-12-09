@@ -8,6 +8,7 @@ import { draftKey, newSession } from "../home/start";
 import { Plus } from "../icons";
 import { setPanelOpen, setPanelView } from "../panel/memory";
 import { useProjects } from "../projects/projects";
+import { openSettings } from "../settings/shell";
 import { openTab, own } from "../shell/tab-store";
 import { DEVICE_WORDS as W, type Listed, type Platform } from "../../../shared/device";
 import { useAddDevice } from "./add";
@@ -162,6 +163,8 @@ export function DevicePanelPicker({ active, owner }: { active: boolean; owner: s
           {(open.length > 0 || otherWindows.length > 0 || unopened.length > 0) && <DropdownMenuSeparator />}
           {MAC && <DropdownMenuItem onClick={() => add("ios")}>{W.addSimulator}</DropdownMenuItem>}
           <DropdownMenuItem onClick={() => add("android")}>{W.addEmulator}</DropdownMenuItem>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem onClick={() => openSettings("simulators")}>Simulator setup…</DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
       {adder.dialog}

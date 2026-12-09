@@ -278,6 +278,7 @@ export function HomeDraft() {
         }}
         loadDraft={() => loadDraft(daemonRun, key)}
         focus={draft.focus}
+        fresh={(rows?.filter((row) => !row.archived).length ?? 0) < 3}
         onSend={(text, parts) => model && !accountBlocked && start(id ?? null, { workIn, base: base ?? repo.info?.current ?? null, worktree, review: draft.review }, model, text, pick ?? agent?.level ?? undefined, parts, draft.overnight, chosen)}
       />
       <SetUpAgentDialog

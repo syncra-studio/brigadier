@@ -27,6 +27,7 @@ mod last;
 pub mod mcp;
 pub mod mention;
 mod models;
+pub mod mods;
 pub mod offer;
 mod out;
 mod outcomes;
@@ -55,8 +56,7 @@ mod storage;
 mod switching;
 mod tabs;
 pub mod usage;
-#[cfg(feature = "voice")]
-mod voice;
+pub mod voice;
 pub mod workers;
 pub use brigadier_core::title;
 /// This process is the CLI, gone once it answers: what it would wait for on a thread gets a
@@ -214,8 +214,8 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
         "a2ui" => args.get(2..3).unwrap_or_default(),
         "index" | "awake" | "settings" | "agents" | "setup" | "profile" | "projects" | "forges"
         | "accounts" | "switching" | "models" | "title" | "feedback" | "git" | "source"
-        | "panel" | "routing" | "plugins" | "browser" | "computer" | "terminal" | "storage"
-        | "voice" | "sim" => &[][..],
+        | "panel" | "routing" | "plugins" | "mods" | "browser" | "computer" | "terminal"
+        | "storage" | "voice" | "sim" => &[][..],
         _ => &args[1.min(args.len())..2.min(args.len())],
     };
     let home = matches!(cmd, "draft" | "tabs" | "attach" | "note" | "commands");
@@ -329,8 +329,8 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
         "browser" => browser::run(data, args),
         "computer" => computer::run(data, args),
         "sim" => sim::run(data, args),
-        #[cfg(feature = "voice")]
         "voice" => voice::run(data, args),
+        "mods" => mods::run(data, args),
         "chips" => chips::run(data, args),
         "queue" if args.get(2).is_some_and(|a| a == "add") => {
             let dir = core::session_dir(data, arg(args, 1)?);

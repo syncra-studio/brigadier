@@ -12,8 +12,19 @@ import { errorText, run, setProfile, useAgents, useProfile } from "../onboarding
 import { asGroups } from "../session/model";
 import { setSetting, useSettings } from "./api";
 import { SwitchRow, useSave } from "./general";
-import { SettingsSection } from "./parts";
+import { SettingsPage, SettingsSection } from "./parts";
 import { GIT_ROWS, GIT_STYLES, type GitStyle } from "../../../shared/settings";
+
+export { GIT_ROWS };
+
+/** Settings › Git: commit messages, pull requests and branch naming. */
+export function GitPage() {
+  return (
+    <SettingsPage title="Git" description="How Brigadier and its agents write commit messages and pull requests, and name new branches.">
+      <GitSections />
+    </SettingsPage>
+  );
+}
 
 /** Typing in Custom's instructions saves itself once it pauses this long. */
 const AUTOSAVE_MS = 800;
@@ -24,7 +35,7 @@ export function GitSections() {
   const omit = useSave();
   return (
     <>
-      <SettingsSection title="Git" description="How Brigadier and its agents write commit messages and pull requests, and name new branches.">
+      <SettingsSection title="Messages">
         <SettingsCard>
           <WriterRow />
         </SettingsCard>

@@ -5,6 +5,7 @@ import { daemonSource } from "../projects/store";
 import { AgentsStep } from "./agents";
 import { errorText, type Profile, run, setProfile } from "./api";
 import { BrowserStep } from "./browser";
+import { CapabilitiesStep } from "./capabilities";
 import "./onboarding.css";
 import { GitStep } from "./git";
 import { type Step, STEPS, TopBar } from "./parts";
@@ -65,8 +66,10 @@ export function Onboarding({ profile }: { profile: Profile }) {
         <BrowserStep onBack={() => go("agents")} onContinue={() => go("git")} />
       ) : step === "git" ? (
         <GitStep onBack={() => go("browser")} onContinue={() => go("projects")} />
+      ) : step === "projects" ? (
+        <ProjectsStep source={daemonSource} offline={!daemon} onBack={() => go("git")} onContinue={() => go("capabilities")} />
       ) : (
-        <ProjectsStep source={daemonSource} offline={!daemon} onBack={() => go("git")} />
+        <CapabilitiesStep offline={!daemon} onBack={() => go("projects")} />
       )}
     </main>
   );

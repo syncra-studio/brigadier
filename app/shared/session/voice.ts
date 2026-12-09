@@ -2,7 +2,7 @@
 // The computer turns a clip into text (`brigadier voice`); the apps only record it and send it.
 
 /** The speech model on the computer, as `voice status` and `voice get` answer. */
-export type VoiceModel = { ok: true; state: "missing" | "downloading" | "ready" | "failed"; done: number; size: number; error?: string };
+export type VoiceModel = { ok: true; state: "missing" | "downloading" | "ready" | "failed"; done: number; size: number; error?: string; installed?: boolean; on?: boolean };
 /** `voice transcribe`'s answer: "" when it heard nothing; `missing` when the model isn't on the computer yet. */
 export type Heard = { ok: true; text: string } | { ok: false; error: string; missing?: boolean };
 
