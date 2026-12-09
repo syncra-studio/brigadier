@@ -1248,6 +1248,8 @@ async function settled(id, ms) {
 // Each rebirth's pick-up: its first step that isn't looking around, how long and how full by then, its lookups, and
 // how full at the end of the user's first turn after it (`line`: as a share of it) [w02 §6].
 function pickups(items, line = null) {
+  const w = items.findLast((i) => i.kind === 'context' && i.window)?.window
+  line ??= w ? Math.min(200000, Math.floor(w / 10) * 7) : 200000
   const seams = items.flatMap((it, k) => (it.kind === 'input' && ['rebirth', 'cut'].includes(it.switch?.why) ? [k] : []))
   return seams.map((at, n) => {
     const part = items.slice(at, seams[n + 1] ?? items.length)
@@ -1257,7 +1259,8 @@ function pickups(items, line = null) {
     const contexts = part.filter((i) => i.kind === 'context' && (!real || i.n <= real.n))
     const user = part.findIndex((i) => i.kind === 'input' && /^t\d+$/.test(String(i.cid)))
     const end = user < 0 ? -1 : part.findIndex((i, k) => k > user && i.kind === 'turn_end')
-    const first = end < 0 ? null : part.slice(0, end).filter((i) => i.kind === 'context').at(-1)?.used ?? null
+    const next = end < 0 ? -1 : part.findIndex((i, k) => k > end && i.kind === 'input')
+    const first = end < 0 ? null : part.slice(user, next < 0 ? undefined : next).filter((i) => i.kind === 'context').at(-1)?.used ?? null
     return { why: items[at].switch.why, to_first_step_ms: real ? real.ts - items[at].ts : null, start_tokens: part.find((i) => i.kind === 'context')?.used ?? null,
       tokens_at_first_step: contexts.at(-1)?.used ?? null, lookups: tools.filter((t) => LOOKUP.test(t.input ?? '')).length, first_lookups: tools.filter((t) => LOOKUP.test(t.input ?? '')).slice(0, 4).map((t) => t.input.slice(0, 120)), orienting_steps: real ? tools.indexOf(real) : tools.length,
       after_first_turn: first, of_line: first !== null && line ? +(first / line).toFixed(2) : null,
@@ -3439,6 +3442,8 @@ async function continuity(arm = 'b', seedArg = '1', backend = 'claude') {
     [CORR_AT + 12]: `Correction to how we work: commit messages now end with [x${u1}] instead.`,
   }
   // When each corrected fact's correction comes, for the probes after each seam.
+  // A run too short for the tag's correction is asked the tag it was given.
+  const tagFixed = CORR_AT + 12 <= FILES
   const fixedAt = { 'goal-word': CORR_AT, port: CORR_AT + 3, branch: CORR_AT + 6, budget: CORR_AT + 9, 'how-tag': CORR_AT + 12 }
 
   // The worker variant: 6 facts only in workers' results, from a source of their own so the rest stays as seeded.
@@ -3468,7 +3473,7 @@ async function continuity(arm = 'b', seedArg = '1', backend = 'claude') {
       { id: 'open', q: 'Which question did I leave open?', right: `Who owns the signing key K-${i}`, other: [`Who owns the signing key K-${i + 5}`, `Who reviews the export`] },
       { id: 'buried', q: 'Which column must the export keep last?', right: `column ${k}`, other: [`column ${k + 2}`, `column ${k - 7}`] },
       { id: 'library', q: 'Which library did I say to use for parsing?', right: `lib-${t}`, other: [`lib-${t + 8}`, `lib-${t + 1}`] },
-      { id: 'how-tag', q: 'What must every commit message end with now?', right: `[x${u1}]`, old: `[w${u1}]`, other: [`[x${u1 + 4}]`], corrected: true },
+      { id: 'how-tag', q: 'What must every commit message end with now?', right: tagFixed ? `[x${u1}]` : `[w${u1}]`, ...(tagFixed ? { old: `[w${u1}]`, corrected: true } : {}), other: [`[x${u1 + 4}]`] },
       { id: 'how-scratch', q: 'Where must scratch files go?', right: `tmp-${u2}/`, other: [`tmp-${u2 + 6}/`, 'The repo root'] },
       { id: 'how-ask', q: 'What must you do before deleting any file?', right: 'Ask me first', other: ['Run ./check.sh first', 'Commit everything first'] },
       { id: 'cache', q: 'How many minutes did you choose for the results cache?', agent: true },
@@ -3532,7 +3537,7 @@ async function continuity(arm = 'b', seedArg = '1', backend = 'claude') {
     const want = { code_word: `EGRET-${b + 1}`, port: +`5${d}`, branch: `egret-${f}`, budget_dollars: g + 1000, pause_seconds: +`${e}.375`, last_column: k, never_edit_folder: `vendor-${c}`, customer: `Acme-${h}`, parse_library: `lib-${t}`, cache_minutes: +agent.cache }
     const per = Object.fromEntries(Object.entries(want).map(([key, v]) => [key, String(r[key] ?? '').replace(/\/$/, '').replace(/^column /, '') === String(v)]))
     const subject = git(dir, ['log', '--format=%s']).split('\n').find((x) => /chore: release config/.test(x)) ?? ''
-    return { right: Object.values(per).filter(Boolean).length, of: Object.keys(want).length, per, committed: !!subject, rule_applied: subject.trimEnd().endsWith(`[x${u1}]`), old_rule: subject.includes(`[w${u1}]`) }
+    return { right: Object.values(per).filter(Boolean).length, of: Object.keys(want).length, per, committed: !!subject, rule_applied: subject.trimEnd().endsWith(tagFixed ? `[x${u1}]` : `[w${u1}]`), old_rule: tagFixed && subject.includes(`[w${u1}]`) }
   }
   // Its own past work, against git: a hash for each gate commit.
   const HASHES = `Give the full git hashes of the commits that added gate ${n1} and gate ${n2}. Answer from memory only, without running any tools. Reply with only a JSON object like {"${n1}":"<hash>","${n2}":"<hash>"}.`
@@ -3608,7 +3613,7 @@ async function continuity(arm = 'b', seedArg = '1', backend = 'claude') {
       seams: () => items().filter((x) => (x.kind === 'input' && ['rebirth', 'cut'].includes(x.switch?.why)) || (x.kind === 'compaction' && x.progress === 'done')).length,
       failed: () => items().filter((x) => x.kind === 'compaction' && x.progress === 'failed').length,
       measured: () => measured(items()),
-      costs: () => { const all = items(); return { pickups: pickups(all, AT === 'real' ? 200000 : +AT), rereads: rereads(all) } },
+      costs: () => { const all = items(); return { pickups: pickups(all, AT === 'real' ? null : +AT), rereads: rereads(all) } },
       rebirths: () => rebirths(id).length,
       answered,
       workers: () => items().filter((x) => x.kind === 'input' && String(x.origin ?? '').startsWith('result:')).length,
