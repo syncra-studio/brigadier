@@ -85,10 +85,10 @@ base=$(($(size "$S"/commits.txt "$S"/lead.txt) + $(tr -d '\n' <"$AGENT_LINE" | w
 # command list when it needs it, not the prompt (D59; owner, D139).
 worker=$(($(size "$S"/commits.txt "$S"/worker.txt) + $(tr -d '\n' <"$AGENT_LINE" | wc -c) + 4))
 # +99 B for the lead's Devices line, +65 B for the worker's: `brigadier sim` (owner, 7 Dec).
-# +400 B for the lead's Replies line (owner, archived-bench D60).
-for budget in "base $base 3030" "worker $worker 2227" \
-  "Claude $((base + 2 + $(size "$S"/claude-todo.txt))) 3137" \
-  "Codex $((base + 2 + 36 + $(size "$S"/codex-ask.txt))) 3273" "OpenCode $base 3030"; do
+# +32 B for the lead's interactive-widget line: A2UI (owner, 8 Dec).
+for budget in "base $base 2662" "worker $worker 2227" \
+  "Claude $((base + 2 + $(size "$S"/claude-todo.txt))) 2769" \
+  "Codex $((base + 2 + 36 + $(size "$S"/codex-ask.txt))) 2905" "OpenCode $base 2662"; do
   set -- $budget
   [ "$2" -gt "$3" ] && fail "the standing text for $1 is $2 bytes, the limit is $3: shorten what you add; never another rule, ask the owner"
   # A folder chat's adds its repos rule, up to 300 B more; its map isn't counted [D494, D544].
@@ -96,9 +96,9 @@ for budget in "base $base 3030" "worker $worker 2227" \
 done
 
 # The command list each agent gets at launch, generated from help.txt's command lines, held at
-# its measured size (D11).
+# its measured size (D11), with slack on purpose so a new command doesn't trip it (owner, D91).
 list=$(grep '^  brigadier ' "$S"/help.txt | wc -c)
-[ "$list" -gt 2877 ] && fail "help.txt's command lines are $list bytes, the limit is 2877: shorten a line; never another rule, ask the owner"
+[ "$list" -gt 3300 ] && fail "help.txt's command lines are $list bytes, the limit is 3300: shorten a line; never another rule, ask the owner"
 
 # The product's name stays only where a user or a provider's CLI meets the product itself [D269, D276]. Each kept
 # mention goes once, by its file and words; what's left fails. [C] keeps these lines from matching themselves.

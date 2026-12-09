@@ -427,7 +427,7 @@ pub fn drop_temp(dir: &Path) -> io::Result<()> {
         // The last one's folder too.
         let _ = fs::remove_dir(roof());
     }
-    match fs::remove_dir_all(&tmp) {
+    match crate::os::remove_tree(&tmp) {
         Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
         _ => Ok(()),
     }

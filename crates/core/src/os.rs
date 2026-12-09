@@ -233,6 +233,26 @@ pub fn write_all_at(file: &File, mut buf: &[u8], mut at: u64) -> io::Result<()> 
     Ok(())
 }
 
+/// Removes the folder at `path` and all it holds. On Windows a tool an agent ran may leave a folder
+/// whose ACL shuts out even its owner (VS Code's askpass folder, made without USERNAME), which
+/// Access denied would keep for good: its owner may still rewrite its ACL, so the tree takes its
+/// parent's back and goes again.
+pub fn remove_tree(path: &Path) -> io::Result<()> {
+    let gone = std::fs::remove_dir_all(path);
+    #[cfg(windows)]
+    if gone
+        .as_ref()
+        .is_err_and(|e| e.kind() == io::ErrorKind::PermissionDenied)
+    {
+        let _ = std::process::Command::new("icacls")
+            .arg(path)
+            .args(["/reset", "/T", "/C", "/Q"])
+            .output();
+        return std::fs::remove_dir_all(path);
+    }
+    gone
+}
+
 /// Makes `link` a directory junction to `target`, which needs no privilege, as a symlink does
 /// without Developer Mode. `target` is made absolute; `link` must not exist yet.
 #[cfg(windows)]
