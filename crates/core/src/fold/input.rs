@@ -241,7 +241,15 @@ impl Fold {
             return;
         }
         if item["origin"] == "summary" {
-            self.renewing = Some(json!({"why": item["renewing"], "turn": cid, "last": self.last}));
+            // A failed one's retry serves the same turn [session-design-research D113].
+            let held = (self.renewing.take())
+                .filter(|r| self.last.as_ref().is_some_and(|l| l["id"] == r["turn"]));
+            let last = held
+                .as_ref()
+                .map_or(json!(self.last), |r| r["last"].clone());
+            let again = held.is_some();
+            self.renewing =
+                Some(json!({"why": item["renewing"], "turn": cid, "last": last, "again": again}));
         }
         self.backend = str_of("backend");
         if item["origin"] == "user" {
