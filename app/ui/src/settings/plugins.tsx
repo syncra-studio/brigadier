@@ -47,7 +47,7 @@ export type PluginActions = {
   /** Adds one; with the user's pick, `on` and `scope`, it's on there at once [D571]. `added` is its key. */
   add: (draft: Draft & { on: true; scope: Scope }) => Promise<Plugins & { added?: string }>;
   /** Installs a catalog entry, with its skills, on where picked [D571, D572], signing in with the user's own app's `clientId` where it needs one [D591]; null turns its agent's own plugin on there instead [D608]. `added` is its key. */
-  install: (id: string, scope: Scope, clientId?: string | null) => Promise<Plugins & { added?: string }>;
+  install: (id: string, scope: Scope, clientId?: string) => Promise<Plugins & { added?: string }>;
   set: (key: string, change: { on?: boolean; scope?: Scope }) => Promise<Plugins>;
   remove: (key: string) => Promise<Plugins>;
   /** Reads the page again, what the agents have on this machine brought in first [D721]. */
@@ -332,7 +332,7 @@ function PluginsPage({
         <InstallDialog
           name={open.entry.name}
           mark={<PluginMark item={markOf(open.entry)} large />}
-          line={open.entry.app?.agent ? `Choose how your agents reach ${open.entry.name}.` : open.entry.app ? `${open.entry.name} lets Brigadier in only through an app of your own. It takes a few clicks.` : open.entry.skills?.length ? `Comes with its server and ${open.entry.skills.length} skills, for every agent.` : "Every agent gets it, in the projects you pick."}
+          line={open.entry.app ? `Choose how your agents reach ${open.entry.name}.` : open.entry.skills?.length ? `Comes with its server and ${open.entry.skills.length} skills, for every agent.` : "Every agent gets it, in the projects you pick."}
           projects={shown.projects}
           app={open.entry.app}
           install={(scope, clientId) => actions.install(open.entry.id, scope, clientId).then(installed)}
@@ -388,7 +388,7 @@ export function PluginsSettings({ detail }: { detail?: string }) {
   const marks = Object.fromEntries((agents ?? []).map((agent) => [agent.label, agent.mark]));
   const actions: PluginActions = {
     add: (draft) => send("add", JSON.stringify(draft)),
-    install: (id, scope, clientId = "") => (clientId === null ? send("use", id, JSON.stringify(scope)) : send("install", id, JSON.stringify(scope), clientId)),
+    install: (id, scope, clientId = "") => send("install", id, JSON.stringify(scope), clientId),
     set: (key, change) => send("set", key, JSON.stringify(change)),
     remove: (key) => send("remove", key),
     refresh: () => send("sync").then((page) => (void asked().then(setValue, () => {}), page)),

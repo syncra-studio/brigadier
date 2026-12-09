@@ -1,4 +1,4 @@
-//! `plugins [add '<json>' | install <id> '<scope>' [client_id] | use <id> '<scope>' | sync | ask | set <key> '<json>' | remove <key> |
+//! `plugins [add '<json>' | install <id> '<scope>' [client_id] | sync | ask | set <key> '<json>' | remove <key> |
 //! show|reveal <key> | signin|wait|cancel|signout <key> | browse server|skill <query>]`: Settings › Plugins [D2043, D2046]. Each prints the library's
 //! items, what the agents have on this machine among them [D721], and the projects; `signin` its URL, `browse` what it found.
 
@@ -68,17 +68,10 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
             return Ok(page);
         }
         "set" => set(data, arg(2), json(3)?)?,
-        // Its agent's own plugin, on: in the library at once, as found [D608, D721].
-        "use" => {
-            catalog::use_plugin(data, arg(2), json(3)?)?;
-            found::sync(data)?;
-            let data = data.to_path_buf();
-            std::thread::spawn(move || found::ask(&data));
-        }
         "remove" => remove(data, arg(2))?,
         _ => {
             return Err(io::Error::other(
-                "usage: brigadier plugins [add '<json>' | install <id> '<scope>' [client_id] | use <id> '<scope>' | sync | ask | set <key> '<json>' | remove <key> | show|reveal <key> | signin|wait|cancel|signout <key> | browse server|skill <query>]",
+                "usage: brigadier plugins [add '<json>' | install <id> '<scope>' [client_id] | sync | ask | set <key> '<json>' | remove <key> | show|reveal <key> | signin|wait|cancel|signout <key> | browse server|skill <query>]",
             ));
         }
     }

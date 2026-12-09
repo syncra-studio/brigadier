@@ -282,7 +282,7 @@ export function InstallDialog({
   line: string;
   projects: { id: string; name: string }[];
   /** Installs it where picked, with `app`'s Client ID, or null for its agent's own plugin; answers the key to sign in to, or null when it needs none. */
-  install: ((scope: Scope, clientId: string | null) => Promise<string | null>) | null;
+  install: ((scope: Scope, clientId: string) => Promise<string | null>) | null;
   app?: App;
   signKey?: string;
   actions: Pick<PluginActions, "signIn" | "cancel">;
@@ -290,7 +290,7 @@ export function InstallDialog({
 }) {
   const [step, setStep] = useState<"choose" | "installing" | "waiting" | "failed">(install ? "choose" : "waiting");
   const [some, setSome] = useState<string[] | null>(null);
-  const [pick, setPick] = useState<AppPick>({ agent: Boolean(app?.agent), clientId: "" });
+  const [pick, setPick] = useState<AppPick>({ agent: true, clientId: "" });
   const [device, setDevice] = useState<Device | null>(null);
   const [error, setError] = useState<string | null>(null);
   const key = useRef(signKey ?? null);
@@ -328,7 +328,7 @@ export function InstallDialog({
     const current = ++generation.current;
     setStep("installing");
     setError(null);
-    install!(some ? { projects: some } : { all: true }, pick.agent ? null : pick.clientId.trim()).then(
+    install!(some ? { projects: some } : { all: true }, pick.agent ? "" : pick.clientId.trim()).then(
       (next) => {
         if (generation.current !== current) return;
         key.current = next;
