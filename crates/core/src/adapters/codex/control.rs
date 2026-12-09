@@ -118,21 +118,8 @@ pub fn open(spec: &Spec, resume: Option<&str>) -> Value {
         open["config"]["sandbox_workspace_write.writable_roots"] = json!(roots(spec));
         open["config"]["sandbox_workspace_write.exclude_tmpdir_env_var"] = true.into();
     }
-    // The ChatGPT app's computer-use plugins (`<plugin>@<marketplace>` in its plugin cache) go
-    // around `brigadier computer` and its worker hand-off: off for this thread only [D943].
-    let cache = super::super::cli_home(spec, ".codex", "plugins/cache");
-    for market in (std::fs::read_dir(cache).into_iter()).flatten().flatten() {
-        let plugins = (std::fs::read_dir(market.path()).into_iter())
-            .flatten()
-            .flatten();
-        let market = market.file_name();
-        for name in plugins.map(|p| p.file_name()) {
-            let (name, market) = (name.to_string_lossy(), market.to_string_lossy());
-            if name.contains("computer-use") {
-                open["config"][format!("plugins.{name}@{market}.enabled")] = false.into();
-            }
-        }
-    }
+    // The user's own plugins, less their servers and those that compete with Brigadier.
+    super::plugins::add(spec, &mut open["config"]);
     if tools {
         veto::add(spec, &mut open, &me);
     }
@@ -187,11 +174,11 @@ const SEALED: &[&str] = &[
     "plugins",
 ];
 
-/// Every launch's naked overrides, a lead's too [D58]: its plugins (computer use among them) and
-/// apps off [D89, D28], and each of `own` [D209]; its plugins' go with
-/// `features.plugins`. Its skills listed to it, Codex's bundled ones among them [D63].
+/// Every launch's naked overrides, a lead's too [D58]: its apps off [D89, D28], and each of `own`
+/// [D209]; its plugins' (`plugins.rs`) go by plugin. Its skills listed to it, Codex's bundled ones
+/// among them [D63].
 fn naked(config: &mut Value, own: &[Value]) {
-    (config["features.plugins"], config["features.apps"]) = (false.into(), false.into());
+    config["features.apps"] = false.into();
     for server in own
         .iter()
         .filter(|s| !s["name"].as_str().is_some_and(|n| n.starts_with("plugin:")))

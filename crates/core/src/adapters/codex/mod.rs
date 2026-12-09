@@ -16,6 +16,7 @@ mod control;
 mod events;
 mod grants;
 mod models;
+mod plugins;
 mod record;
 pub(super) mod rules;
 mod server;
