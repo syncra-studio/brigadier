@@ -25,7 +25,7 @@ const SWITCH: &[&str] = &["true", "false"];
 const SWITCH_OFF: &[&str] = &["false", "true"];
 
 /// Each setting: its key, its choices and its default, the first.
-const KEYS: [(&str, &[&str]); 21] = [
+const KEYS: [(&str, &[&str]); 24] = [
     // The level a new session starts on where its project is trusted [D187].
     ("default_level", &["auto", "ask", "full"]),
     // When a finished session sends a notice [D200, D2022].
@@ -63,9 +63,13 @@ const KEYS: [(&str, &[&str]); 21] = [
     // What the last notice did: none sent yet, shown, or refused by macOS [D2024].
     ("notices", &["unasked", "sent", "blocked"]),
     // No `depth`: only the lead starts workers, so a saved one is read past and ignored.
-    // Each CLI's own memory in sessions, read at each launch; workers never [D2049, D89].
-    ("memory", SWITCH_OFF),
-    // The user's own Claude Code hooks and their plugins' run in agents, on unless turned off [D61].
+    // What every agent starts with, read at each launch, on unless turned off [D26]: the user's
+    // rules files, the project's, the commit style, its CLI's own memory (workers never) [D33,
+    // D2049], the user's hooks and plugins [D43].
+    ("global_rules", SWITCH),
+    ("project_rules", SWITCH),
+    ("commit_rules", SWITCH),
+    ("memory", SWITCH),
     ("user_hooks", SWITCH),
     // Where a web link and a local dev URL open: Brigadier's browser or the default one [D507].
     ("web_links_in", &["brigadier", "system"]),

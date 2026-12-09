@@ -23,12 +23,15 @@ pub const TRUST: Trust = Trust {
 pub fn rules(spec: &crate::Spec) -> String {
     use crate::standing::rules;
     let cwd = std::path::Path::new(&spec.cwd);
-    let mut picks = vec![(
-        super::super::setup::cli_home(spec, ".claude", "CLAUDE.md"),
-        false,
-    )];
-    let own = rules::project(cwd, &["CLAUDE.md", "AGENTS.md"]);
-    picks.extend(own.into_iter().map(|p| (p, true)));
+    let on = crate::writer::switch;
+    let home = super::super::setup::cli_home(spec, ".claude", "CLAUDE.md");
+    let mut picks: Vec<_> = (on("global_rules").then_some((home, false)))
+        .into_iter()
+        .collect();
+    if on("project_rules") {
+        let own = rules::project(cwd, &["CLAUDE.md", "AGENTS.md"]);
+        picks.extend(own.into_iter().map(|p| (p, true)));
+    }
     let file = match &spec.account {
         Some((_, home)) => home.join(TRUST.file),
         None => super::super::own_file(".claude", TRUST.default, TRUST.file),
@@ -43,4 +46,20 @@ pub fn rules(spec: &crate::Spec) -> String {
     rules::text(&rules::gather(&picks, &|p| {
         approved || p.starts_with(&root)
     }))
+}
+
+/// With "Project rules" off, the project's rule files Claude would load itself: everything under
+/// its repo root, and the main checkout's in a worktree (w10) [D26].
+pub fn excludes(spec: &crate::Spec) -> Option<serde_json::Value> {
+    if crate::writer::switch("project_rules") {
+        return None;
+    }
+    let root = crate::standing::rules::root(std::path::Path::new(&spec.cwd));
+    let main = crate::projects::root(&root).filter(|m| *m != root);
+    let globs: Vec<String> = [Some(root), main]
+        .into_iter()
+        .flatten()
+        .map(|r| format!("{}/**", r.display()))
+        .collect();
+    Some(globs.into())
 }

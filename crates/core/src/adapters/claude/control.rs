@@ -188,6 +188,9 @@ pub fn standing(spec: &Spec) -> Vec<String> {
             hooks.push(guard);
         }
     }
+    if let Some(globs) = super::trust::excludes(spec) {
+        settings["claudeMdExcludes"] = globs;
+    }
     // The user's own hooks come after all of Brigadier's [D61].
     super::hooks::add(spec, &mut settings, &me);
     let mut args = vec![

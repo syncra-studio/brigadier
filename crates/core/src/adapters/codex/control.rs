@@ -55,17 +55,25 @@ fn rules(spec: &Spec) -> (String, Vec<String>, Option<usize>) {
     let cap = cap.map_or(32 * 1024, |n| n.max(0) as usize);
     let mut names = vec!["AGENTS.override.md", "AGENTS.md"];
     names.extend(fallbacks.iter().map(String::as_str));
-    let own = rules::project(cwd, &names);
+    // Off, the project's files are left out and Codex reads none (`project_doc_max_bytes=0`); its
+    // global AGENTS.md it always reads, only the files it links are left out [D26].
+    let on = crate::writer::switch;
+    let own = match on("project_rules") {
+        true => rules::project(cwd, &names),
+        false => vec![],
+    };
     let size: usize = (own.iter())
         .filter_map(|p| std::fs::metadata(p).ok())
         .map(|m| m.len() as usize)
         .sum();
-    let picks: Vec<_> = (global_rules(&home).into_iter())
-        .chain(own)
-        .map(|p| (p, true))
-        .collect();
+    let global = global_rules(&home).filter(|_| on("global_rules"));
+    let picks: Vec<_> = (global.into_iter()).chain(own).map(|p| (p, true)).collect();
     let text = rules::text(&rules::gather(&picks, &|_| false));
-    (text, fallbacks, (size > cap).then_some(size))
+    let cap = match on("project_rules") {
+        true => (size > cap).then_some(size),
+        false => Some(0),
+    };
+    (text, fallbacks, cap)
 }
 
 fn global_rules(home: &dyn Fn(&str) -> std::path::PathBuf) -> Option<std::path::PathBuf> {

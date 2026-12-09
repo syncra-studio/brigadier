@@ -17,11 +17,13 @@ pub fn rule_files(spec: &Spec) -> String {
         home(".config/opencode/AGENTS.md"),
         home(".claude/CLAUDE.md"),
     ];
+    let on = crate::writer::switch;
     let own = rules::project(std::path::Path::new(&spec.cwd), &["AGENTS.md", "CLAUDE.md"]);
-    let picks: Vec<_> = (global.into_iter().filter(|p| p.is_file()).take(1))
-        .chain(own)
-        .map(|p| (p, false))
-        .collect();
+    let own = own.into_iter().filter(|_| on("project_rules"));
+    let global = global
+        .into_iter()
+        .filter(|p| on("global_rules") && p.is_file());
+    let picks: Vec<_> = (global.take(1)).chain(own).map(|p| (p, false)).collect();
     rules::text(&rules::gather(&picks, &|_| false))
 }
 

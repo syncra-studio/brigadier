@@ -5,8 +5,8 @@ brigadier start --reviewing <id>|session ["<brief>"] [--again] [--title T] [--js
 
 Starts a worker in its own worktree off your branch, with just its brief. Call it a worker. If the
 user asks for a new session, use `brigadier new`. Start returns at once. When the worker finishes,
-its result comes to you by itself: how it ended, its
-last message, its branch and commits. So end your turn.
+its result comes to you by itself: how it ended, its checks, whether it merged and its review, then
+its branch and commits, then its own words. So end your turn.
 Its questions, and its permission prompts unless you run on Ask, come to you the same way, never to
 the user: judge each and answer with `brigadier send <id> --allow`, `--deny "<reason>"` or your
 answer as the message; the user's own answer, once they gave it to you, with `--user "<answer>"`,

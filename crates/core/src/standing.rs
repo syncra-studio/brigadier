@@ -30,7 +30,7 @@ pub fn standing(spec: &Spec, rules: &str) -> String {
         return crate::writer::style(COMMITS);
     }
     // A summary turn keeps its session's text, so its conversation's prompt cache holds.
-    let head = format!("{} {}", crate::writer::style(COMMITS), LINE.trim());
+    let head = format!("{} {}", agent_style(), LINE.trim());
     let repos = crate::folder::standing(spec).map_or(String::new(), |r| format!("{r}\n\n"));
     let own = if spec.naked { WORKER } else { LEAD };
     let list = (HELP.lines())
@@ -50,4 +50,19 @@ pub fn lead_only(line: &str) -> bool {
     ["  brigadier start ", "  brigadier stop "]
         .iter()
         .any(|s| line.starts_with(s))
+}
+
+/// The style an agent starts with: `writer::style`'s while "Commit and pull request rules" is on;
+/// off, only the no-attribution sentence while co-author lines are left out [D26].
+fn agent_style() -> String {
+    use crate::writer::{NO_ATTRIBUTION, omit_coauthors, style, switch};
+    match switch("commit_rules") {
+        true => style(COMMITS),
+        false => (if omit_coauthors() {
+            NO_ATTRIBUTION.trim()
+        } else {
+            ""
+        })
+        .into(),
+    }
 }
