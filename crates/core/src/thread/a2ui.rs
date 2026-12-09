@@ -130,11 +130,24 @@ impl Thread {
         }
     }
 
+    /// A widget action edits its widget once delivered, so one cancelled from its agent's queue
+    /// changes nothing.
     pub(super) fn a2ui_submission(&mut self, item: &Value) {
-        if item["origin"] != "user" {
-            return;
-        }
         let submitted = &item["parts"]["a2ui"];
+        if item["origin"] == "user"
+            && let Some(surface) = submitted["action"]["surfaceId"].as_str()
+            && let Some(&at) = self.named.get(&format!("a2ui:{surface}"))
+        {
+            let cid = item["cid"].as_str().unwrap_or("").to_string();
+            if item["ack"] == true {
+                self.acking.insert(cid.clone());
+            }
+            self.claims.insert(cid, (at, submitted.clone()));
+        }
+    }
+
+    /// Its edits are the widget's now, if they still fit it.
+    pub(super) fn a2ui_delivered(&mut self, submitted: &Value) {
         if let Some(surface) = submitted["action"]["surfaceId"].as_str()
             && let Some(&at) = self.named.get(&format!("a2ui:{surface}"))
             && let Ok(updates) = self.a2ui_action(surface, submitted)

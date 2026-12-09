@@ -255,6 +255,9 @@ impl Thread {
         let Some((at, c)) = self.claims.remove(cid) else {
             return;
         };
+        if self.items[at]["kind"] == "a2ui" {
+            return self.a2ui_delivered(&c);
+        }
         let row = &mut self.items[at];
         if row["kind"] == "approval" {
             // A reply to a plan is its deny with words: the agent plans on [D177].

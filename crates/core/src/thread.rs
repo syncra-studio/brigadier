@@ -151,11 +151,11 @@ pub struct Thread {
     pending_changed: bool,
     /// A plan sent back, its card kept while its agent revises; its next plan takes its row [D401].
     revising: Option<usize>,
-    /// Answers logged, not yet delivered: command id → (row, the answer).
+    /// Answers logged, not yet delivered: command id → (row, the answer), a widget's action too.
     claims: HashMap<String, (usize, Value)>,
     /// The level the last input set up, to tell when trust taken back holds the next to Ask.
     level: Option<Value>,
-    /// Control inputs written to an agent that acks, not yet applied by its reply [D222].
+    /// Inputs written to an agent that acks, not yet applied by its reply [D222].
     acking: HashSet<String>,
     startup: crate::worktrees::Startup,
     /// Where the latest setup ran when its input row was still held back.
