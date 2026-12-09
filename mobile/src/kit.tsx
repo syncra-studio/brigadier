@@ -250,7 +250,9 @@ export function Table({ title, columns, cells, searchable }: TableProps) {
                       <Icon width={14} height={14} color={color.mutedForeground} />
                     </Pressable>
                   ) : (
-                    <Text key={column} accessibilityRole="header" style={[text.xs, cell, { color: color.mutedForeground }]}>{label}</Text>
+                    <View key={column} style={[cell, { minHeight: touch, justifyContent: "center" }]}>
+                      <Text accessibilityRole="header" style={[text.xs, { color: color.mutedForeground }]}>{label}</Text>
+                    </View>
                   );
                 })}
               </View>
