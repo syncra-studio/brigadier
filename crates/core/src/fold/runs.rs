@@ -238,9 +238,12 @@ impl Fold {
             return;
         }
         if let Some(command) = self.runs.open.remove(id) {
+            // Its exit is the test's or build's only when that runs last: a `; echo $?` or a pipe
+            // after it gives 0 for a failure.
+            let last = crate::adapters::last_part(&command);
             self.runs.last = Some(Run {
+                exit: (item["exit"].as_i64()).filter(|_| last.is_some_and(|p| tests_or_builds(&p))),
                 command,
-                exit: item["exit"].as_i64(),
                 at: item["at"].as_u64().unwrap_or(ts),
                 after: BTreeSet::new(),
             });
