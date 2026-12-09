@@ -41,6 +41,12 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
     }
     match arg(1) {
         "show" => return view::show(data, arg(2)),
+        // Who reaches one Brigadier can't sign in to: its agents' checks take seconds [D38].
+        "through" => {
+            let items = library::items(data);
+            let item = items.iter().find(|i| i["key"] == arg(2));
+            return Ok(item.map_or(json!({}), |i| crate::mcp::through::page(data, i)));
+        }
         "reveal" => return view::reveal(data, arg(2)),
         // After `sync`, outside the lock: the page waits on this, not the changes behind it [D721].
         "ask" => {
@@ -71,7 +77,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
         "remove" => remove(data, arg(2))?,
         _ => {
             return Err(io::Error::other(
-                "usage: brigadier plugins [add '<json>' | install <id> '<scope>' [client_id] | sync | ask | set <key> '<json>' | remove <key> | show|reveal <key> | signin|wait|cancel|signout <key> | browse server|skill <query>]",
+                "usage: brigadier plugins [add '<json>' | install <id> '<scope>' [client_id] | sync | ask | set <key> '<json>' | remove <key> | show|reveal|through <key> | signin|wait|cancel|signout <key> | browse server|skill <query>]",
             ));
         }
     }
@@ -152,12 +158,9 @@ fn list(data: &Path) -> Value {
             own_folders.extend(added.filter(|f| f.join("SKILL.md").is_file()));
             own_folders.sort();
             own_folders.dedup();
-            let note = match i["sign_in"] == "cli" {
-                true => Some("Signed in by each agent.".to_string()),
-                false => (!kept.is_empty()).then(|| {
-                    format!("{} uses your own copy of this skill.", kept.join(" and "))
-                }),
-            };
+            // One reached through an agent says through whom on its own page (`through`).
+            let note = (i["sign_in"] != "cli" && !kept.is_empty())
+                .then(|| format!("{} uses your own copy of this skill.", kept.join(" and ")));
             let key = str(&i["key"]);
             let ours = i["sign_in"] == "brigadier";
             // One the last session it was on in couldn't connect to shows Can't reach, whoever

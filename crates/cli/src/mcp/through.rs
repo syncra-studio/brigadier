@@ -102,6 +102,15 @@ pub(crate) fn through(w: &Way) -> String {
     format!("{} ({shown})", w.agent.label())
 }
 
+/// Settings › Plugins' state for one: through whom it's reached, else the line and each installed
+/// agent's own sign-in step [D38, D58].
+pub(crate) fn page(data: &Path, server: &Value) -> Value {
+    match pick(data, "", server) {
+        Ok(w) => serde_json::json!({"through": through(&w)}),
+        Err(line) => serde_json::json!({"line": line, "steps": steps(server)}),
+    }
+}
+
 /// Each installed agent's own sign-in step for it, for Settings › Plugins [D38].
 pub(crate) fn steps(server: &Value) -> Vec<String> {
     let label = crate::plugins::label(server);
