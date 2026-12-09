@@ -67,12 +67,14 @@ so) is called through a short child of its agent: slower, and what it prints is 
             &[],
         ),
         "show" => (
-            "brigadier show <file>[:<line>] | <url> [--json]
+            "brigadier show [<file>[:<line>] | <url>] [--json]
 
 Shows the user a file of your checkout in the file viewer, at its line, or a web page (http or https,
 such as your dev server's) in a browser tab of your session, one already on that page reused. A
 file:// or other address isn't shown: to show an .html file rendered, serve it and show its address.
-A worker's tab opens behind; the user sees it in your session's tabs.",
+A worker's tab opens behind; the user sees it in your session's tabs. Alone, `brigadier show` lists
+your session's tabs (files at their line, pages, terminals, previews, the device view) and says which
+one is in front; it changes nothing.",
             &[],
             &[],
         ),
