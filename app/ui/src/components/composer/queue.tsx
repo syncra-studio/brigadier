@@ -266,23 +266,26 @@ function QueueRow({
       <TooltipIconButton tooltip={item.shell ? QUEUE_WORDS.deleteCommand : QUEUE_WORDS.deleteMessage} side="top" className="text-muted-foreground" disabled={local || (item.state === "delivered" && !item.refused)} onClick={() => onRemove(item.id)}>
         <Trash />
       </TooltipIconButton>
-      <DropdownMenu modal={false}>
-        <DropdownMenuTrigger render={<Button variant="ghost" size="icon-sm" aria-label={QUEUE_WORDS.actions} className="text-muted-foreground aria-expanded:bg-fill" />}>
-          <DotsHorizontal />
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end">
-          <DropdownMenuItem disabled={!lost && (!canEdit || local || item.state === "delivered" || !!item.peer || !!item.note || !!item.widget)} onClick={() => onEdit(item.id)}>
-            <EditPencil />
-            Edit
-          </DropdownMenuItem>
-          {item.to?.ended && (
-            <DropdownMenuItem onClick={() => onToSession(item.id)}>
-              <ArrowUp />
-              Send to the session instead
+      {/* A widget's response is only deleted: its choices change in its widget. */}
+      {!item.widget && (
+        <DropdownMenu modal={false}>
+          <DropdownMenuTrigger render={<Button variant="ghost" size="icon-sm" aria-label={QUEUE_WORDS.actions} className="text-muted-foreground aria-expanded:bg-fill" />}>
+            <DotsHorizontal />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            <DropdownMenuItem disabled={!lost && (!canEdit || local || item.state === "delivered" || !!item.peer || !!item.note)} onClick={() => onEdit(item.id)}>
+              <EditPencil />
+              Edit
             </DropdownMenuItem>
-          )}
-        </DropdownMenuContent>
-      </DropdownMenu>
+            {item.to?.ended && (
+              <DropdownMenuItem onClick={() => onToSession(item.id)}>
+                <ArrowUp />
+                Send to the session instead
+              </DropdownMenuItem>
+            )}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      )}
     </li>
   );
 }

@@ -32,7 +32,7 @@ export type QueuedMessage = {
   note?: "handed" | "command";
   /** Waiting in its agent's own queue, which keeps its own order: editable there, never moved [D65 Q19]. */
   fixed?: boolean;
-  /** A widget's response: changed in its widget, never edited here. */
+  /** A widget's response: changed in its widget, never edited or pushed here, only deleted. */
   widget?: boolean;
 };
 
@@ -151,7 +151,7 @@ export function steerOp(items: readonly QueuedMessage[], qid: string, slot?: num
  * runs, whose report goes to the agent first, or a turn runs that the agent can't steer: the button is never one that
  * can only fail. */
 export const pushOf = (item: QueuedMessage, steer: boolean, now: boolean, lost: boolean): "steer" | "now" | null =>
-  item.shell || item.note || lost || item.to?.ended || item.to?.paused || item.state === "delivered" ? null : steer || item.to ? "steer" : now && !item.peer ? "now" : null;
+  item.shell || item.note || item.widget || lost || item.to?.ended || item.to?.paused || item.state === "delivered" ? null : steer || item.to ? "steer" : now && !item.peer ? "now" : null;
 
 /** The push buttons' state from the turn's: `steer`, the agent takes it into a turn Rust runs; `now`, pushing starts a
  * turn, there being none in Rust's log or only a block workers hold open [D521]. Neither beside a running `!` command

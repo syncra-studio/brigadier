@@ -91,7 +91,7 @@ export function QueueCard({ items, running, paused, resuming, steer, now, canEdi
           const lost = unadded || item.state === "uncertain";
           const push = pushOf(item, steer, now, lost);
           const movable = items.length > 1 && !local && !lost && !item.fixed && item.state !== "delivered";
-          const editable = lost || (canEdit && !local && item.state !== "delivered" && !item.peer && !item.note && !item.widget && !item.shell && !item.to && !hasFiles(item.draft));
+          const editable = lost || (canEdit && !local && item.state !== "delivered" && !item.peer && !item.note && !item.shell && !item.to && !hasFiles(item.draft));
           // The row is its words and ⋯ [mobile-fixes D31]: what it waits on and every action are in the menu.
           const note = lost ? (unadded ? QUEUE_WORDS.notAdded : QUEUE_WORDS.maybeNotAdded) : [item.peer && `From ${item.peer.title ?? "another session"}`, item.note && QUEUE_WORDS[item.note], item.to && `To ${item.to.name ?? "a worker"}`].filter(Boolean).join(" · ") || undefined;
           const more = () => {
@@ -100,7 +100,7 @@ export function QueueCard({ items, running, paused, resuming, steer, now, canEdi
               // One for a worker steers into that worker's turn, while it has one.
               ...(push ? [{ title: push === "steer" ? QUEUE_WORDS.steer : QUEUE_WORDS.sendNow, go: () => onSteer(item.id), off: local }] : []),
               ...(paused && onResume ? [{ title: "Resume", go: onResume, off: resuming }] : []),
-              { title: "Edit", go: () => onEdit(item.id), off: !editable },
+              ...(item.widget ? [] : [{ title: "Edit", go: () => onEdit(item.id), off: !editable }]),
               ...(item.to?.ended ? [{ title: "Send to the session instead", go: () => onToSession(item.id), off: false }] : []),
               ...(movable && index > 0 ? [{ title: "Move up", go: () => move(item.id, index - 1), off: false }] : []),
               ...(movable && index < shown.length - 1 ? [{ title: "Move down", go: () => move(item.id, index + 1), off: false }] : []),
