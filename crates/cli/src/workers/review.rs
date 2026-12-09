@@ -170,14 +170,14 @@ fn widen(data: &Path, l: &mut Link, wid: &str) {
 }
 
 /// A late finished end of `turn` its review waits on: the turn's own end decided none, or the
-/// one this end started isn't over.
+/// one this end started isn't over, or was called off, by a Stop too.
 pub(super) fn late(data: &Path, l: &Link, turn: &str) -> bool {
     let r = &l.review;
     (r.is_null() && routing::review_on(data))
         || (r["turn"] == turn
             && matches!(
                 r["state"].as_str(),
-                Some("running" | "glancing" | "sending")
+                Some("running" | "glancing" | "sending" | "off")
             ))
 }
 
