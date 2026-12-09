@@ -45,6 +45,21 @@ pub(crate) fn receipt(ran: &Value) -> Option<String> {
     Some(text)
 }
 
+/// A receipt for an agent: without its account's email, its quota and notes kept, as the agent's
+/// context goes to its provider [D46].
+pub(crate) fn no_email(receipt: &str) -> String {
+    let part = |p: &str| {
+        p.split(' ')
+            .filter(|w| !w.contains('@'))
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
+    (receipt.split(" · ").map(part))
+        .filter(|p| !p.trim().is_empty())
+        .collect::<Vec<_>>()
+        .join(" · ")
+}
+
 /// An account as Providers names it, for the receipt [D24]: its name, else which login it is.
 pub(crate) fn label(data: &Path, v: &Value, agent: &str, id: &str) -> String {
     if adapters::get(agent).is_none_or(|a| a.accounts().is_none()) {

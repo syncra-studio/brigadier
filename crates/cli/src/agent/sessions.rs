@@ -51,7 +51,7 @@ pub(super) fn sessions(data: &Path, me: &str, limit: u64, rows: &[Value]) -> Val
             // Your own worker's outcome, the model it ran on and why, and its review [D23].
             if s["worker"].is_string() {
                 let w = &r["worker"];
-                let receipt = w["receipt"].as_str().map(no_email);
+                let receipt = w["receipt"].as_str().map(crate::routing::no_email);
                 (s["outcome"], s["receipt"]) = (w["word"].clone(), receipt.into());
                 (s["why"], s["review"]) = (w["why"].clone(), w["review"].clone());
                 let link = crate::workers::link(data, str_of(r, "id"));
@@ -221,13 +221,6 @@ fn account(data: &Path, r: &Value) -> Option<String> {
     let id = str_of(r, "account");
     let (_, name) = names.into_iter().find(|(k, _)| k == id)?;
     (!name.is_empty() && !name.contains('@')).then_some(name)
-}
-
-/// A receipt without an email in it: its account part goes when unnamed [D46].
-fn no_email(receipt: &str) -> String {
-    (receipt.split(" · ").filter(|p| !p.contains('@')))
-        .collect::<Vec<_>>()
-        .join(" · ")
 }
 
 /// "1 card", "2 cards".

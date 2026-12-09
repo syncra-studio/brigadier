@@ -243,7 +243,19 @@ pub fn run(
         (!all.is_empty()).then(|| all.join("\n"))
     };
     if call.cmd == "start" {
-        let reply = workers::start(data, me, call.id.unwrap_or(""), &value);
+        let mut reply = workers::start(data, me, call.id.unwrap_or(""), &value);
+        // No email in what the agent reads, as its context goes to its provider [D46].
+        if let Some(r) = reply["receipt"].as_str().map(String::from) {
+            let bare = crate::routing::no_email(&r);
+            reply["text"] = reply["text"].as_str().map(|t| t.replace(&r, &bare)).into();
+            reply["receipt"] = bare.into();
+        }
+        if reply["ran"]["label"]
+            .as_str()
+            .is_some_and(|l| l.contains('@'))
+        {
+            reply["ran"]["label"] = Value::Null;
+        }
         return finish(&call, reply);
     }
     if call.cmd == "new" {
