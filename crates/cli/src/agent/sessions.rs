@@ -79,6 +79,25 @@ pub(super) fn sessions(data: &Path, me: &str, limit: u64, rows: &[Value]) -> Val
     if !mine.is_empty() {
         head += &format!("Your workers: {} started, {running} running\n", mine.len());
     }
+    // A review of your own work or plan, which has no worker row to go under [D48].
+    let mut own: Vec<String> = (reviewers.iter())
+        .filter_map(|(rid, at)| {
+            let l = crate::workers::link(data, rid)?;
+            let of = l.review["of"]
+                .as_str()
+                .filter(|of| !mine.contains_key(*of))?;
+            let what = match (l.review["plan"].is_string(), of) {
+                (true, _) => "your plan",
+                (_, "session") => "your work",
+                (_, of) => of,
+            };
+            Some(format!(
+                "Review of {what}: by {rid}, {at}; `brigadier read {rid}` has its findings\n"
+            ))
+        })
+        .collect();
+    own.sort();
+    head += &own.concat();
     // The cap cuts from the start: rows that don't fit go, never your line and the counts.
     let (mut room, mut text) = (CAP.saturating_sub(head.len() + 300), head);
     let mut cut = 0;
@@ -104,7 +123,7 @@ pub(super) fn sessions(data: &Path, me: &str, limit: u64, rows: &[Value]) -> Val
             _ => format!("… {more} more not listed\n"),
         };
     }
-    json!({"ok": true, "you": you, "workers": counts, "sessions": list, "more": more, "text": text})
+    json!({"ok": true, "you": you, "workers": counts, "reviews": own, "sessions": list, "more": more, "text": text})
 }
 
 /// One session's line, and under your worker's the model it ran on, why, and its review.

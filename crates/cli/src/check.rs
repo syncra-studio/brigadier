@@ -163,6 +163,8 @@ fn shell(cmd: &str, log: &Path) -> io::Result<(i64, String)> {
     } else {
         ("/bin/sh", "-c")
     };
+    // Made before it starts: a log that can't be written never leaves a check running untold.
+    let mut out = std::fs::File::create(log)?;
     let (mut read, write) = io::pipe()?;
     let mut child = Command::new(shell)
         .args([flag, cmd])
@@ -170,13 +172,10 @@ fn shell(cmd: &str, log: &Path) -> io::Result<(i64, String)> {
         .stdout(write.try_clone()?)
         .stderr(write)
         .spawn()?;
-    let (mut kept, mut buf, mut out) = (Vec::new(), [0u8; 8192], std::fs::File::create(log)?);
-    loop {
-        let n = read.read(&mut buf)?;
-        if n == 0 {
-            break;
-        }
-        out.write_all(&buf[..n])?;
+    let (mut kept, mut buf) = (Vec::new(), [0u8; 8192]);
+    // Read to its end whatever the log does, so the check is always waited for.
+    while let Ok(n @ 1..) = read.read(&mut buf) {
+        let _ = out.write_all(&buf[..n]);
         kept.extend_from_slice(&buf[..n]);
         if kept.len() > 2 * KEPT {
             kept.drain(..kept.len() - KEPT);
