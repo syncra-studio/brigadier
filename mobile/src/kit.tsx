@@ -1,7 +1,7 @@
 // The desktop's kit (app/ui/src/components: switch.tsx, select.tsx with menu.tsx's surface, segmented.tsx, input.tsx) for
 // the phone, its shapes, colours and states at a touch size, one place every page takes them from [phone-polish D62 D89 D90].
-import React, { Children, Fragment, isValidElement, type ReactNode, type Ref, useEffect, useRef, useState } from "react";
-import { Animated, Easing, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, type TextInputProps, type TextStyle, useWindowDimensions, View, type ViewStyle } from "react-native";
+import React, { Children, createContext, Fragment, isValidElement, type ReactNode, type Ref, type RefObject, useCallback, useContext, useEffect, useRef, useState } from "react";
+import { Animated, Dimensions, Easing, type FlatList, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, type TextInputProps, type TextStyle, useWindowDimensions, View, type ViewStyle } from "react-native";
 import { Host, Slider as BaseSlider } from "@expo/ui/swift-ui";
 import { accessibilityLabel, accessibilityValue, disabled as off, tint } from "@expo/ui/swift-ui/modifiers";
 import * as Haptics from "expo-haptics";
@@ -110,6 +110,24 @@ export function Segmented<V extends string>({ label, value, options, disabled, o
   );
 }
 
+type Field = React.ComponentRef<typeof View>;
+/** Where a focused field is brought up over the keyboard and the composer: the thread's list, for its rows' fields. */
+export const Reveal = createContext<((field: Field) => void) | undefined>(undefined);
+
+/**
+ * The thread's `Reveal`: once the keyboard is in, the list scrolls a field it covers, or the composer does, up over
+ * them. `inset` is the list's at its newest end; `from`, its offset as the thread keeps it (inverted, past the inset).
+ */
+export function useReveal<T>(list: RefObject<FlatList<T> | null>, flat: boolean, inset: RefObject<number>, from: RefObject<number>, follow: RefObject<boolean>) {
+  return useCallback((field: Field) => void setTimeout(() => field.measureInWindow((_x, y, _w, h) => {
+    const under = y + h + space(4) - (Dimensions.get("window").height - inset.current);
+    if (under <= 0) return;
+    follow.current = false;
+    const offset = flat ? from.current + under : Math.max(-inset.current, from.current - inset.current - under);
+    list.current?.scrollToOffset({ offset, animated: true });
+  }), 350), [flat]);
+}
+
 /**
  * The one text field [D89]: input.tsx's filled capsule (a rounded box when `multiline`), the ring colour round it while
  * focused, the invalid one and its words under it on `error`; iOS's own clear button while editing. `bare`: inside a
@@ -118,8 +136,10 @@ export function Segmented<V extends string>({ label, value, options, disabled, o
  */
 export function Input({ label, value, onChange, error, secure, bare, multiline, placeholder, icon, ref, style, textStyle, ...rest }: Omit<TextInputProps, "onChange" | "onChangeText" | "secureTextEntry" | "value" | "style"> & { label: string; /** Left out, the field keeps its own text from `defaultValue`. */ value?: string; onChange: (text: string) => void; error?: string | null; secure?: boolean; bare?: boolean; icon?: ReactNode; ref?: Ref<React.ComponentRef<typeof TextInput>>; style?: ViewStyle; textStyle?: TextStyle }) {
   const [focused, setFocused] = useState(false);
+  const reveal = useContext(Reveal);
+  const box = useRef<Field>(null);
   return (
-    <View style={[{ gap: space(1.5) }, style]}>
+    <View ref={box} style={[{ gap: space(1.5) }, style]}>
       <View style={[k.field, multiline && (bare ? { alignItems: "flex-start" } : k.fieldTall), bare ? null : [k.box, multiline && { borderRadius: 16 }, focused && { borderColor: color.ring }, error ? { borderColor: color.invalid } : null], rest.editable === false && { opacity: opacity.disabled }]}>
         {icon}
         <TextInput
@@ -135,7 +155,7 @@ export function Input({ label, value, onChange, error, secure, bare, multiline, 
           selectionColor={color.link}
           keyboardAppearance="dark"
           {...rest}
-          onFocus={(e) => (setFocused(true), rest.onFocus?.(e))}
+          onFocus={(e) => (setFocused(true), box.current && reveal?.(box.current), rest.onFocus?.(e))}
           onBlur={(e) => (setFocused(false), rest.onBlur?.(e))}
           style={[k.text, multiline && k.textTall, textStyle]}
         />

@@ -6,7 +6,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ArrowDown } from "../../../app/ui/src/icons";
 import { Skeleton, Spinning } from "../Loader";
 import { DialogButton } from "../Button";
-import { TopFade } from "../kit";
+import { Reveal, TopFade, useReveal } from "../kit";
 import { Glass } from "../Glass";
 import type { Session } from "../../../app/shared/thread";
 import { datedMessages } from "../../../app/shared/words";
@@ -237,6 +237,7 @@ function Rows({ flat, mac, session, onOlder = older, pad, head = 0 }: { flat: bo
   // The newest row's offset: flat, the end plus the inset; inverted, the inset before offset 0.
   const end = () => (flat ? Math.max(0, height.current - view.current + inset.current) : -inset.current);
   const toEnd = () => list.current?.scrollToOffset({ offset: end(), animated: false });
+  const reveal = useReveal(list, flat, inset, from, follow);
   // Inverted, so it opens at the newest row and stays there as rows come.
   const data = useMemo(() => (flat ? lines : lines.slice().reverse()), [lines, flat]);
   // At the newest row, what comes makes room smoothly: the rows above slide up on the UI thread and the new ones fade
@@ -367,7 +368,7 @@ function Rows({ flat, mac, session, onOlder = older, pad, head = 0 }: { flat: bo
   const jumpAt = useAnimatedStyle(() => ({ transform: [{ translateY: -pad.value - gap }] }));
   return (
     <View style={styles.fill}>
-      <FlatList
+      <Reveal value={reveal}><FlatList
         ref={list}
         style={[styles.page, !placed && data.length > 0 && { opacity: 0 }]}
         data={data}
@@ -394,7 +395,7 @@ function Rows({ flat, mac, session, onOlder = older, pad, head = 0 }: { flat: bo
         // Lift with the composer while following, and hold still through a sheet's keyboard handoff.
         renderScrollComponent={(props) => <KeyboardChatScrollView {...props} contentOffset={opening} inverted={!flat} offset={lift} extraContentPadding={flat ? pad : undefined} keyboardLiftBehavior="whenAtEnd" freeze={frozen} onContentInsetChange={onInset} />}
         {...shape}
-      />
+      /></Reveal>
       {away && (
         <Sticky style={styles.jump}>
           {/* Just over the composer, as it grows. */}
