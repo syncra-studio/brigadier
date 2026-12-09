@@ -133,12 +133,11 @@ pub fn relevel(spec: &Spec, f: &Fold, child: Running, call: Call, cid: &str) -> 
     let given = |k: &str| g[k].as_str().map(String::from);
     // Under Settings › Routing's rules; a model they bar waits for the turn start that refuses it.
     // A model or effort picked while it runs waits for the next turn [session-design-research D103].
-    let run = as_run(spec, f, backend, None);
     let next = Spec {
         level: want.map(String::from),
-        model: given("model").or(run.model.clone()),
-        effort: given("effort").or(run.effort.clone()),
-        ..run
+        model: given("model"),
+        effort: given("effort"),
+        ..as_run(spec, f, backend, None)
     };
     let Ok(next) = next.ruled(backend) else {
         return Ok(());
