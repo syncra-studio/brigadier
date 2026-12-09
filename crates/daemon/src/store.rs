@@ -115,7 +115,11 @@ impl Store {
 /// Loads the saved thread if it isn't in memory, folds on and saves; a rewind, a replaced log or a
 /// row that can't be read folds it again from the log.
 /// An archived session is folded to view but never saved [D513].
-fn advance<'a>(held: &'a mut Option<Saved>, dir: &Path, persist: bool) -> io::Result<&'a mut Saved> {
+fn advance<'a>(
+    held: &'a mut Option<Saved>,
+    dir: &Path,
+    persist: bool,
+) -> io::Result<&'a mut Saved> {
     let save = persist && !archived(dir);
     let saved = held.get_or_insert_with(|| Saved::load(dir));
     saved.advance(dir, save)?;

@@ -101,7 +101,12 @@ pub(super) fn split(bytes: Vec<u8>) -> io::Result<Vec<String>> {
 impl Store {
     fn new(dir: PathBuf, cwd: PathBuf) -> Store {
         let git = dir.join(STORE);
-        Store { dir, git, cwd, folds_cache: OnceLock::new() }
+        Store {
+            dir,
+            git,
+            cwd,
+            folds_cache: OnceLock::new(),
+        }
     }
 
     /// None for a session with no project, or a folder that holds the session's own data.
@@ -121,7 +126,10 @@ impl Store {
 
     /// The same store over another folder, a fork's new worktree, to write a snapshot there [D1068].
     pub fn over(&self, cwd: &Path) -> io::Result<Store> {
-        Ok(Store::new(self.dir.clone(), brigadier_frames::canonical(cwd)?))
+        Ok(Store::new(
+            self.dir.clone(),
+            brigadier_frames::canonical(cwd)?,
+        ))
     }
 
     /// Whether the project's repository still holds `commit`.
@@ -159,14 +167,16 @@ impl Store {
     /// Git on the store, over the working folder. Literal paths, and bytes as they are on disk.
     pub(super) fn store(&self, index: &Path, args: &[&str]) -> Command {
         let mut command = Command::new("git");
+        let cfg = [
+            "-c",
+            "core.autocrlf=false",
+            "-c",
+            "core.hooksPath=/dev/null",
+            "-c",
+            "core.fsmonitor=false",
+        ];
         command
-            .args([
-                "-c",
-                "core.autocrlf=false",
-                "-c",
-                "core.hooksPath=/dev/null",
-            ])
-            .args(["-c", "core.fsmonitor=false"])
+            .args(cfg)
             // The working folder's disk may handle case differently from the store's.
             .args(["-c", &format!("core.ignorecase={}", self.folds())])
             .args(args)
@@ -228,14 +238,7 @@ impl Store {
         self.init()?;
         let index = self.git.join("index");
         let _ = fs::remove_file(self.git.join("index.lock"));
-        // Run independent read-only project queries in parallel instead of sequentially.
-        let (untracked, own, tracked, head) = std::thread::scope(|s| {
-            let h1 = s.spawn(|| self.source(&["ls-files", "-o", "--exclude-standard", "-z"]));
-            let h2 = s.spawn(|| self.source(&["rev-parse", "--git-path", "info/exclude"]));
-            let h3 = s.spawn(|| self.source(&["ls-files", "-c", "-i", "--exclude-standard", "-z"]));
-            let h4 = s.spawn(|| self.source(&["rev-parse", "-q", "--verify", "HEAD"]));
-            (h1.join().unwrap(), h2.join().unwrap(), h3.join().unwrap(), h4.join().unwrap())
-        });
+        let [untracked, own, tracked, head] = self.probe_source();
         let mut out = BTreeMap::new();
         for path in split(untracked?)? {
             if let Some(repo) = path.strip_suffix('/') {
@@ -265,19 +268,27 @@ impl Store {
         if fs::read(&exclude_path).ok().as_deref() != Some(exclude.as_bytes()) {
             write_atomic(&exclude_path, exclude.as_bytes())?;
         }
-        let big: Vec<&String> = out.keys().collect();
-        self.each(&index, &["update-index", "--force-remove"], &big)?;
-        let dirty = split(self.run(&index, &["ls-files", "-m", "-d", "-o", "--exclude-standard", "-z"])?)?;
+        self.each(
+            &index,
+            &["update-index", "--force-remove"],
+            &out.keys().collect::<Vec<_>>(),
+        )?;
+        let query = ["ls-files", "-m", "-d", "-o", "--exclude-standard", "-z"];
+        let dirty = split(self.run(&index, &query)?)?;
         if !index.exists() || !dirty.is_empty() {
-            let pack: &[&str] = if dirty.len() >= MANY { &["-c", "core.bigFileThreshold=1"] } else { &[] };
-            done(self.store(&index, &[pack, &["add", "-A"]].concat()), "add")?;
+            let add: &[&str] = match dirty.len() >= MANY {
+                true => &["-c", "core.bigFileThreshold=1", "add", "-A"],
+                false => &["add", "-A"],
+            };
+            done(self.store(&index, add), "add")?;
         }
         let tracked = split(tracked?)?;
-        let tracked_refs: Vec<&String> = tracked.iter().collect();
-        self.each(&index, &["add", "-f"], &tracked_refs)?;
+        self.each(&index, &["add", "-f"], &tracked.iter().collect::<Vec<_>>())?;
         let (entries, tree_bytes, empty_dirs) = self.finalize_capture(&index)?;
         for line in &entries {
-            if let (Some(rest), Some((meta, path))) = (line.strip_prefix("160000 "), line.split_once('\t')) {
+            if let (Some(rest), Some((meta, path))) =
+                (line.strip_prefix("160000 "), line.split_once('\t'))
+            {
                 out.insert(path.into(), rest.split(' ').next().unwrap_or(meta).into());
             }
         }
@@ -286,8 +297,16 @@ impl Store {
             None => self.keep_modes(&entries)?,
         });
         let tree = String::from_utf8_lossy(&tree_bytes).trim().to_string();
-        let head = head.ok().map(|h| String::from_utf8_lossy(&h).trim().to_string());
-        Ok(Shot { tree, head, out, modes, at })
+        let head = head
+            .ok()
+            .map(|h| String::from_utf8_lossy(&h).trim().to_string());
+        Ok(Shot {
+            tree,
+            head,
+            out,
+            modes,
+            at,
+        })
     }
 
     /// Rolls the packs and loose objects into a few, each at least twice the next, in the
@@ -307,16 +326,17 @@ impl Store {
         let Some(one) = one.ok().filter(|f| f.try_lock().is_ok()) else {
             return;
         };
+        let args = [
+            "-c",
+            "core.bigFileThreshold=1",
+            "repack",
+            "--geometric=2",
+            "-d",
+            "-q",
+        ];
         let mut command = brigadier_frames::spawn::windowless("git");
         command
-            .args([
-                "-c",
-                "core.bigFileThreshold=1",
-                "repack",
-                "--geometric=2",
-                "-d",
-                "-q",
-            ])
+            .args(args)
             .env("GIT_DIR", &self.git)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
@@ -335,41 +355,6 @@ impl Store {
         let args = ["diff-tree", "-r", "-z", "--name-only", "--no-renames"];
         let args = [&args[..], &[&a.tree, &b.tree]].concat();
         Ok(split(self.run(&index, &args)?)?.into_iter().collect())
-    }
-
-    /// Whether writing `path` would go through a link, or take something `changed` doesn't name.
-    pub fn blocked(&self, path: &str, changed: &BTreeSet<String>) -> bool {
-        // What's there under another letter case is some other path's.
-        let named = |path: &str| self.spelled(path).unwrap_or(path.into());
-        let parts: Vec<&str> = path.split('/').collect();
-        let mut at = self.cwd.clone();
-        for (i, part) in parts[..parts.len() - 1].iter().enumerate() {
-            at.push(part);
-            let Ok(m) = fs::symlink_metadata(&at) else {
-                return false;
-            };
-            // One that's named is gone by the time `path` is written.
-            if !m.is_dir() {
-                return !changed.contains(&named(&parts[..=i].join("/")));
-            }
-        }
-        at.push(parts[parts.len() - 1]);
-        let there = named(path);
-        match fs::symlink_metadata(&at) {
-            Ok(m) if m.is_dir() => self.foreign(&at, &there, changed),
-            _ => there != path && !changed.contains(&there),
-        }
-    }
-
-    /// Whether a folder holds anything `changed` doesn't name.
-    fn foreign(&self, dir: &Path, rel: &str, changed: &BTreeSet<String>) -> bool {
-        fs::read_dir(dir).into_iter().flatten().flatten().any(|e| {
-            let rel = format!("{rel}/{}", e.file_name().to_string_lossy());
-            match e.file_type() {
-                Ok(t) if t.is_dir() => self.foreign(&e.path(), &rel, changed),
-                _ => !changed.contains(&rel),
-            }
-        })
     }
 
     /// Whether the folder is a git repository: snapshots are taken only of one.

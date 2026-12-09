@@ -349,7 +349,12 @@ impl Index {
             row["child"] = live.child.is_some().into(); // its agent's process is up: a finished worker's idle one is closed
             fold::background_row(&mut row, &dir, &live);
             if let Some(jobs) = row["background"].as_array_mut() {
-                jobs.extend(crate::tabs::terminal::shell::backgrounded(&self.data, id, &e.marks.queue["running"], all));
+                jobs.extend(crate::tabs::terminal::shell::backgrounded(
+                    &self.data,
+                    id,
+                    &e.marks.queue["running"],
+                    all,
+                ));
             }
             crate::overnight::row(&self.data, &mut row, &e.marks.overnight, f.fold.finished);
             // It holds its project's own folder: Local checkout can't start there again [D306].
@@ -457,32 +462,28 @@ impl Index {
 /// Each session's stored fold and title: where the next pass carries on from.
 fn load(db: &Connection) -> rusqlite::Result<BTreeMap<String, Entry>> {
     let mut q = db.prepare("SELECT id, title, folded FROM sessions")?;
-    let rows = q.query_map([], |r| {
-        Ok((
-            r.get::<_, String>(0)?,
-            r.get::<_, String>(1)?,
-            r.get::<_, Option<Vec<u8>>>(2)?,
-        ))
-    })?;
+    let rows = q.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
     let mut entries = BTreeMap::new();
     for row in rows {
-        let (id, title, folded) = row?;
+        let (id, title, folded): (String, String, Option<Vec<u8>>) = row?;
         let done = folded
             .and_then(|b| serde_json::from_slice(&b).ok())
             .unwrap_or_default();
-        let entry = Entry {
-            done: Arc::new(done),
-            title,
-            ..Default::default()
-        };
-        entries.insert(id, entry);
+        entries.insert(
+            id,
+            Entry {
+                done: Arc::new(done),
+                title,
+                ..Default::default()
+            },
+        );
     }
     Ok(entries)
 }
 
 /// `index [--cold]`: the index brought up to date, or built afresh.
 pub fn rebuild(data: &Path, cold: bool) -> io::Result<Value> {
-    let started = std::time::Instant::now();
+    let started = Instant::now();
     // The daemon keeps the index while it runs; a second writer would only fight it.
     let Some(_lock) = take_lock(&data.join("daemon.lock"))? else {
         return Err(io::Error::other(

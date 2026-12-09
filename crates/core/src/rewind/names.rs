@@ -7,6 +7,9 @@ use std::fs;
 use std::io;
 use std::path::Path;
 
+pub(super) type SourceProbe = [io::Result<Vec<u8>>; 4];
+pub(super) type Finalized = (Vec<String>, Vec<u8>, Option<Vec<String>>);
+
 impl Store {
     /// Which file is at `path`, whatever its name's spelling.
     pub(super) fn file(&self, path: &str) -> Option<(u64, u64)> {
@@ -16,9 +19,10 @@ impl Store {
     /// Whether the disk takes two letter cases for one, cached per Store to avoid repeated `read_dir`.
     pub(super) fn folds(&self) -> bool {
         *self.folds_cache.get_or_init(|| {
-            let names: BTreeSet<String> = (fs::read_dir(self.cwd()).into_iter().flatten().flatten())
-                .filter_map(|e| e.file_name().into_string().ok())
-                .collect();
+            let names: BTreeSet<String> =
+                (fs::read_dir(self.cwd()).into_iter().flatten().flatten())
+                    .filter_map(|e| e.file_name().into_string().ok())
+                    .collect();
             let flip = |c: char| match c.is_ascii_lowercase() {
                 true => c.to_ascii_uppercase(),
                 false => c.to_ascii_lowercase(),
@@ -109,7 +113,10 @@ impl Store {
         let own: BTreeSet<&String> = twice_refs.iter().copied().collect();
         let (old, new_paths): (Vec<&String>, Vec<&String>) = (new.iter())
             .filter_map(|p| {
-                let old = own.get(p).copied().or_else(|| kept.get(&p.to_lowercase()))?;
+                let old = own
+                    .get(p)
+                    .copied()
+                    .or_else(|| kept.get(&p.to_lowercase()))?;
                 Some((old, p))
             })
             .filter(|(old, p)| self.file(old).is_some() && self.file(old) == self.file(p))
@@ -122,12 +129,25 @@ impl Store {
         Ok(true)
     }
 
+    /// Runs the independent read-only project queries in parallel for `capture`.
+    pub(super) fn probe_source(&self) -> SourceProbe {
+        std::thread::scope(|s| {
+            let h1 = s.spawn(|| self.source(&["ls-files", "-o", "--exclude-standard", "-z"]));
+            let h2 = s.spawn(|| self.source(&["rev-parse", "--git-path", "info/exclude"]));
+            let h3 = s.spawn(|| self.source(&["ls-files", "-c", "-i", "--exclude-standard", "-z"]));
+            let h4 = s.spawn(|| self.source(&["rev-parse", "-q", "--verify", "HEAD"]));
+            [
+                h1.join().unwrap(),
+                h2.join().unwrap(),
+                h3.join().unwrap(),
+                h4.join().unwrap(),
+            ]
+        })
+    }
+
     /// Reads index entries, case-rename candidates, empty dirs, and tree hash in parallel,
     /// falling back to a refresh only when a case-only rename updated the index.
-    pub(super) fn finalize_capture(
-        &self,
-        index: &Path,
-    ) -> io::Result<(Vec<String>, Vec<u8>, Option<Vec<String>>)> {
+    pub(super) fn finalize_capture(&self, index: &Path) -> io::Result<Finalized> {
         let folds = self.folds();
         let (entries, exact_new, empty_dirs, tree) = std::thread::scope(|s| {
             let h1 = s.spawn(|| self.run(index, &["ls-files", "-s", "-z"]));
@@ -135,24 +155,84 @@ impl Store {
                 if folds {
                     self.run(
                         index,
-                        &["-c", "core.ignorecase=false", "ls-files", "-o", "--exclude-standard", "-z"],
+                        &[
+                            "-c",
+                            "core.ignorecase=false",
+                            "ls-files",
+                            "-o",
+                            "--exclude-standard",
+                            "-z",
+                        ],
                     )
                 } else {
                     Ok(vec![])
                 }
             });
-            let h3 = s.spawn(|| self.run(index, &["ls-files", "-z", "-o", "--directory", "--exclude-standard"]));
+            let h3 = s.spawn(|| {
+                if cfg!(windows) {
+                    Ok(vec![])
+                } else {
+                    self.run(
+                        index,
+                        &["ls-files", "-z", "-o", "--directory", "--exclude-standard"],
+                    )
+                }
+            });
             let h4 = s.spawn(|| self.run(index, &["write-tree"]));
-            (h1.join().unwrap(), h2.join().unwrap(), h3.join().unwrap(), h4.join().unwrap())
+            (
+                h1.join().unwrap(),
+                h2.join().unwrap(),
+                h3.join().unwrap(),
+                h4.join().unwrap(),
+            )
         });
-        let (mut entries, exact_new, empty_dirs, mut tree_bytes) =
-            (split(entries?)?, split(exact_new?)?, split(empty_dirs?)?, tree?);
+        let (mut entries, exact_new, empty_dirs, mut tree_bytes) = (
+            split(entries?)?,
+            split(exact_new?)?,
+            split(empty_dirs?)?,
+            tree?,
+        );
         if self.respell_with(index, &entries, exact_new)? {
             entries = split(self.run(index, &["ls-files", "-s", "-z"])?)?;
             tree_bytes = self.run(index, &["write-tree"])?;
             return Ok((entries, tree_bytes, None));
         }
         Ok((entries, tree_bytes, Some(empty_dirs)))
+    }
+
+    /// Whether writing `path` would go through a link, or take something `changed` doesn't name.
+    pub fn blocked(&self, path: &str, changed: &BTreeSet<String>) -> bool {
+        // What's there under another letter case is some other path's.
+        let named = |path: &str| self.spelled(path).unwrap_or(path.into());
+        let parts: Vec<&str> = path.split('/').collect();
+        let mut at = self.cwd().to_path_buf();
+        for (i, part) in parts[..parts.len() - 1].iter().enumerate() {
+            at.push(part);
+            let Ok(m) = fs::symlink_metadata(&at) else {
+                return false;
+            };
+            // One that's named is gone by the time `path` is written.
+            if !m.is_dir() {
+                return !changed.contains(&named(&parts[..=i].join("/")));
+            }
+        }
+        at.push(parts[parts.len() - 1]);
+        let there = named(path);
+        match fs::symlink_metadata(&at) {
+            Ok(m) if m.is_dir() => self.foreign(&at, &there, changed),
+            _ => there != path && !changed.contains(&there),
+        }
+    }
+
+    /// Whether a folder holds anything `changed` doesn't name.
+    fn foreign(&self, dir: &Path, rel: &str, changed: &BTreeSet<String>) -> bool {
+        fs::read_dir(dir).into_iter().flatten().flatten().any(|e| {
+            let rel = format!("{rel}/{}", e.file_name().to_string_lossy());
+            match e.file_type() {
+                Ok(t) if t.is_dir() => self.foreign(&e.path(), &rel, changed),
+                _ => !changed.contains(&rel),
+            }
+        })
     }
 
     /// Spells `path`, just written, as it's named, where the disk still has the letter case that one

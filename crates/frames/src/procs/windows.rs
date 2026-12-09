@@ -4,7 +4,7 @@
 
 use super::Proc;
 use crate::win::{self, GROUP, HOST, Handle};
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap};
 use std::io;
 use std::mem::size_of;
 use std::path::{Path, PathBuf};
@@ -44,9 +44,28 @@ fn pgids() -> HashMap<u32, (i32, u64)> {
     of
 }
 
-/// The processes whose threads all wait suspended, or in the kernel: Windows' stopped, as a freeze
-/// leaves one.
-fn suspended() -> HashSet<u32> {
+/// The innermost (latest-started) live group job holding `p`, or 0.
+fn pgid_of(p: &Handle) -> i32 {
+    use windows_sys::Win32::System::JobObjects::IsProcessInJob;
+    let mut best: Option<(i32, u64)> = None;
+    for (leader, start) in win::jobs(GROUP) {
+        let Some(job) = win::open_job(GROUP, leader, start) else {
+            continue;
+        };
+        let mut inside = 0;
+        if unsafe { IsProcessInJob(p.0, job.0, &mut inside) } != 0
+            && inside != 0
+            && best.is_none_or(|b| start > b.1)
+        {
+            best = Some((leader as i32, start));
+        }
+    }
+    best.map_or(0, |b| b.0)
+}
+
+/// Walks every live process in a single `NtQuerySystemInformation(SystemProcessInformation)` call,
+/// passing `(pid, ppid, start_us, stopped)`. Stops early when `visit` returns `false`.
+fn walk_system_procs(mut visit: impl FnMut(u32, u32, u64, bool) -> bool) {
     use windows_sys::Wdk::System::SystemInformation::{
         NtQuerySystemInformation, SystemProcessInformation,
     };
@@ -71,54 +90,65 @@ fn suspended() -> HashSet<u32> {
             break;
         }
         if status != LENGTH_MISMATCH || buf.len() >= 1 << 24 {
-            return HashSet::new();
+            return;
         }
         let more = (len as usize / 8 + 1).max(buf.len() * 2);
         buf.resize(more, 0);
     }
-    let (base, mut at, mut out) = (buf.as_ptr().cast::<u8>(), 0, HashSet::new());
+    let (base, mut at) = (buf.as_ptr().cast::<u8>(), 0);
     loop {
         let p = unsafe { &*base.add(at).cast::<P>() };
-        let first = unsafe { base.add(at + size_of::<P>()).cast::<T>() };
-        let threads = unsafe { std::slice::from_raw_parts(first, p.NumberOfThreads as usize) };
-        // A thread in a kernel wait, as a pipe's read, takes its suspension only once it returns.
-        let held = |t: &T| t.ThreadState == WAITING && t.WaitReason == SUSPENDED;
-        let kernel = |t: &T| t.ThreadState == WAITING && t.WaitReason == EXECUTIVE;
-        if threads.iter().any(held) && threads.iter().all(|t| held(t) || kernel(t)) {
-            out.insert(p.UniqueProcessId as usize as u32);
+        let pid = p.UniqueProcessId as usize as u32;
+        if pid != 0 && p.NumberOfThreads > 0 {
+            // CreateTime sits at Reserved1[24..32] (100 ns ticks since 1601); Reserved2 is InheritedFromUniqueProcessId.
+            let ticks = u64::from_le_bytes(p.Reserved1[24..32].try_into().unwrap());
+            if let Some(start_us) = ticks.checked_sub(116_444_736_000_000_000).map(|t| t / 10) {
+                let first = unsafe { base.add(at + size_of::<P>()).cast::<T>() };
+                let threads =
+                    unsafe { std::slice::from_raw_parts(first, p.NumberOfThreads as usize) };
+                // A thread in a kernel wait, as a pipe's read, takes its suspension only once it returns.
+                let held = |t: &T| t.ThreadState == WAITING && t.WaitReason == SUSPENDED;
+                let kernel = |t: &T| t.ThreadState == WAITING && t.WaitReason == EXECUTIVE;
+                let stopped =
+                    threads.iter().any(held) && threads.iter().all(|t| held(t) || kernel(t));
+                let ppid = p.Reserved2 as usize as u32;
+                if !visit(pid, ppid, start_us, stopped) {
+                    return;
+                }
+            }
         }
         if p.NextEntryOffset == 0 {
-            return out;
+            return;
         }
         at += p.NextEntryOffset as usize;
     }
 }
 
-fn proc_of(
-    pid: u32,
-    ppid: u32,
-    groups: &HashMap<u32, (i32, u64)>,
-    stopped: &HashSet<u32>,
-) -> Option<Proc> {
+pub fn info(pid: i32) -> Option<Proc> {
+    let pid = u32::try_from(pid).ok().filter(|p| *p != 0)?;
     let p = query(pid)?;
     if !win::live(&p) {
         return None;
     }
+    let start_us = win::start_us(&p)?;
+    let ppid = win::parent(&p)?;
+    let mut stopped = false;
+    walk_system_procs(|p_pid, _, _, p_stopped| {
+        if p_pid == pid {
+            stopped = p_stopped;
+            return false;
+        }
+        true
+    });
     Some(Proc {
         pid: pid as i32,
         ppid: ppid as i32,
-        pgid: groups.get(&pid).map_or(0, |g| g.0),
+        pgid: pgid_of(&p),
         sid: 0,
-        start_us: win::start_us(&p)?,
-        stopped: stopped.contains(&pid),
+        start_us,
+        stopped,
         zombie: false,
     })
-}
-
-pub fn info(pid: i32) -> Option<Proc> {
-    let pid = u32::try_from(pid).ok().filter(|p| *p != 0)?;
-    let ppid = win::parent(&query(pid)?)?;
-    proc_of(pid, ppid, &pgids(), &suspended())
 }
 
 /// A process's arguments, split as its C runtime would, and its environment.
@@ -148,7 +178,7 @@ pub fn hosts_above(pid: i32) -> Option<Vec<(i32, u64, String)>> {
         if !win::members(&job).contains(&me) {
             continue;
         }
-        if super::same(host as i32, start).is_none() {
+        if !query(host).is_some_and(|p| win::live(&p) && win::start_us(&p) == Some(start)) {
             continue;
         }
         let (argv, _) = args(host as i32)?;
@@ -210,26 +240,43 @@ pub fn stdio(_pid: i32) -> Option<[u64; 2]> {
 }
 
 pub fn all() -> Vec<Proc> {
-    let (groups, stopped) = (pgids(), suspended());
-    win::processes()
-        .iter()
-        .filter(|e| e.th32ProcessID != 0)
-        .filter_map(|e| proc_of(e.th32ProcessID, e.th32ParentProcessID, &groups, &stopped))
-        .collect()
+    let groups = pgids();
+    let mut out = Vec::new();
+    walk_system_procs(|pid, ppid, start_us, stopped| {
+        out.push(Proc {
+            pid: pid as i32,
+            ppid: ppid as i32,
+            pgid: groups.get(&pid).map_or(0, |g| g.0),
+            sid: 0,
+            start_us,
+            stopped,
+            zombie: false,
+        });
+        true
+    });
+    out
 }
 
 /// A process's children now: those naming it as parent that started after it did, since a dead
 /// parent's pid can be reused and Windows never reparents.
 pub fn children(pid: i32) -> Vec<i32> {
-    let Some(start) = info(pid).map(|p| p.start_us) else {
+    let Some(p) = u32::try_from(pid).ok().filter(|&p| p != 0).and_then(query) else {
         return vec![];
     };
-    (win::processes().iter())
-        .filter(|e| e.th32ParentProcessID as i32 == pid && e.th32ProcessID as i32 != pid)
-        .filter_map(|e| query(e.th32ProcessID).map(|h| (e.th32ProcessID, h)))
-        .filter(|(_, h)| win::start_us(h).is_some_and(|s| s >= start))
-        .map(|(p, _)| p as i32)
-        .collect()
+    if !win::live(&p) {
+        return vec![];
+    }
+    let Some(start) = win::start_us(&p) else {
+        return vec![];
+    };
+    let mut out = Vec::new();
+    walk_system_procs(|child, ppid, child_start, _| {
+        if ppid as i32 == pid && child as i32 != pid && child_start >= start {
+            out.push(child as i32);
+        }
+        true
+    });
+    out
 }
 
 /// Ends every process of the group's job; how many there were. The job's own name carries the

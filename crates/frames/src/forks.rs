@@ -134,7 +134,8 @@ impl Forks {
         let (mut due, mut was, mut placed) = (Some(Instant::now()), 0, Instant::now());
         let dir = self.0.lock().unwrap().dir.clone();
         loop {
-            thread::sleep(LOOK);
+            let idle = due.is_none() && self.0.lock().unwrap().known.is_empty();
+            thread::sleep(if idle { Duration::from_secs(1) } else { LOOK });
             if placed.elapsed() >= Duration::from_secs(1) {
                 self.sighted(crate::place::place(&dir, 1_000_000, None).0);
                 placed = Instant::now();
@@ -182,7 +183,7 @@ impl Forks {
             }
             let before = state.known.len();
             new.into_iter()
-                .filter(|&p| p != me)
+                .filter(|&p| p != me && !procs::is_own(p) && had.binary_search(&p).is_err())
                 .for_each(|p| state.see(p));
             if gone || state.known.len() != before {
                 let soon = Instant::now() + LOOK;

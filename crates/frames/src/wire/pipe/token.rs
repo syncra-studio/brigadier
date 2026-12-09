@@ -3,6 +3,7 @@
 use super::{Stream, last, peer_pid};
 use crate::win::Handle;
 use std::io;
+use std::sync::OnceLock;
 use windows_sys::Win32::Foundation::{ERROR_ACCESS_DENIED, HANDLE};
 use windows_sys::Win32::Security::{
     EqualSid, GetSidSubAuthority, GetSidSubAuthorityCount, GetTokenInformation, RevertToSelf,
@@ -30,8 +31,13 @@ pub(super) fn sid(buf: &[u8]) -> *mut core::ffi::c_void {
     unsafe { (*buf.as_ptr().cast::<TOKEN_USER>()).User.Sid }
 }
 
-pub(super) fn my_user() -> io::Result<Vec<u8>> {
-    process_user(unsafe { GetCurrentProcess() })
+pub(super) fn my_user() -> io::Result<&'static [u8]> {
+    static CACHE: OnceLock<Vec<u8>> = OnceLock::new();
+    if let Some(u) = CACHE.get() {
+        return Ok(u);
+    }
+    let u = process_user(unsafe { GetCurrentProcess() })?;
+    Ok(CACHE.get_or_init(|| u))
 }
 
 /// The user a process runs as, by its token.
@@ -49,7 +55,7 @@ pub fn same_user(stream: &Stream) -> io::Result<bool> {
     let pid = peer_pid(stream)? as u32;
     let process = crate::win::open(pid, PROCESS_QUERY_LIMITED_INFORMATION).ok_or_else(last)?;
     let (theirs, mine) = (process_user(process.0)?, my_user()?);
-    Ok(unsafe { EqualSid(sid(&theirs), sid(&mine)) } != 0)
+    Ok(unsafe { EqualSid(sid(&theirs), sid(mine)) } != 0)
 }
 
 /// At the server end, once the client's version bytes are read: the client runs as this user. An
@@ -61,7 +67,7 @@ pub fn client_is_me(stream: &Stream) -> io::Result<bool> {
         }
         same => return same,
     };
-    Ok(unsafe { EqualSid(sid(&theirs), sid(&my_user()?)) } != 0)
+    Ok(unsafe { EqualSid(sid(&theirs), sid(my_user()?)) } != 0)
 }
 
 /// The client's token at identification level (the level its flags allow), as its pipe end hands

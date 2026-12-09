@@ -39,7 +39,7 @@ pub fn pair_for(package: PSID, name: &str, written: bool) -> io::Result<Waiting>
         unsafe { LocalFree(text.cast()) };
         Ok(out)
     };
-    let (user, package) = (text_of(sid(&my_user()?))?, text_of(package)?);
+    let (user, package) = (text_of(sid(my_user()?))?, text_of(package)?);
     let label = if written { "S:(ML;;NW;;;LW)" } else { "" };
     let sddl = wide(format!("D:P(A;;GA;;;{user})(A;;GRGW;;;{package}){label}"));
     let mut sd = std::ptr::null_mut();
