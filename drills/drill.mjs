@@ -5082,8 +5082,9 @@ async function switchPick() {
   r.model = { during, ended: after, next: line(), on: setups().at(-1) }
   // The pick while its worker runs.
   const acct = cli(['accounts', 'add', 'fake', '--name', 'Personal'], {}, 60000).out
-  // Its sign-in's own host goes with it.
-  cli(['stop', acct.id])
+  // Its sign-in done, closed as its screen closes it, so its host goes.
+  await waitFor(() => fs.existsSync(`${DATA}/accounts/${acct.account}/login`), 30000)
+  cli(['setup', 'fake', 'close', '--account', acct.account])
   startFake('k1')
   cli(['send', 'k1', 'm0 ctx:10'])
   await settled('k1', 30000)
