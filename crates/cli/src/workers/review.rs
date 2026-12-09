@@ -193,6 +193,8 @@ pub(super) fn holds(
     }
     let r = l.review.clone();
     match r["state"].as_str() {
+        // Its early review over: what its job made after the snapshot reviewed [D48].
+        Some("done" | "off") if r["early"] == true => ask::follow(data, l, wid, turn, how, f),
         // A job of its own that ended: its first commits, or new ones since its last decision. Its
         // review's own fix turn never starts one.
         None | Some("done" | "off" | "skipped") if on && again(l, &r, turn) => {
@@ -202,6 +204,11 @@ pub(super) fn holds(
         // works or is being made, its start's failure too. One whose next step a restart cut
         // short, or stopped before it was made, never hangs it, never sends twice.
         Some("running") => {
+            // Its job ended while its early review runs: where, so its fix pass isn't [D48].
+            if r["early"] == true && r["ended"].is_null() {
+                l.review["ended"] = task::heads(data, wid).0;
+                let _ = save(data, wid, l);
+            }
             let by = r["by"].as_str().unwrap_or("");
             let made = records(data, &l.parent).into_iter().find(|x| x.wid == by);
             let ended = result::all(data, &l.parent)
@@ -299,7 +306,7 @@ pub(super) fn holds(
             // Asked before its job ended: what came after the snapshot it reviewed is decided
             // now, as at any job's end [D48].
             if r["early"] == true && how == "finished" {
-                return ask::begin(data, l, wid, turn, how, f, None);
+                return ask::follow(data, l, wid, turn, how, f);
             }
             Some(how)
         }

@@ -31,7 +31,7 @@ pub(super) fn begin(
     l.review = json!({"state": "running", "turn": turn, "past": past,
         "since": since, "head": r["head"],
         "asked": from, "at": r["at"], "line": null, "reviewed": reviewed,
-        "reviewed_at": reviewed_at, "rejected": r["rejected"], "early": asked.is_some(),
+        "reviewed_at": reviewed_at, "rejected": r["rejected"], "early": asked.is_some(), "again": r["again"],
         "earlier": if r["early"] == true { r["line"].clone() } else { Value::Null }});
     let _ = save(data, wid, l);
     let (spans, out) = task::new_work(data, wid, &l.review, f);
@@ -76,10 +76,10 @@ pub(super) fn begin(
 
 /// `brigadier start --reviewing session` from a worker, or `--reviewing <id>` from its lead when
 /// the user asks: its review now, of its work so far, by the switch's own path [D48, D53].
+/// `anew`: the user's ask to review it again, all its work, by a fresh reviewer.
 pub(crate) fn early(data: &Path, wid: &str, anew: bool, who: &str) -> Value {
-    if !routing::review_on(data) {
-        return refuse("Reviews are off in Settings › Routing: none runs.");
-    }
+    // A finished worker's checkout may have been freed: back first, so its commits are read.
+    let _ = crate::workers::bring_back(data, wid);
     let Ok(_one) = lock(data) else {
         return refuse("Its review couldn't be reserved: try again.");
     };
@@ -91,25 +91,73 @@ pub(crate) fn early(data: &Path, wid: &str, anew: bool, who: &str) -> Value {
     };
     let f = f.fold;
     // The turn it works in, else its last one: what its result is of.
-    let last =
-        (f.direct.iter().rev().filter(|d| d["steer"] != true)).find_map(|d| d["cid"].as_str());
-    let turn = (f.turn.as_ref())
-        .map_or(last.unwrap_or(""), |t| &t.id)
-        .to_string();
+    let last = result::reported(&l, &f).last().cloned().unwrap_or_default();
+    let turn = f.turn.as_ref().map_or(last, |t| t.id.clone());
     let r = l.review.clone();
-    let open = matches!(r["state"].as_str(), None | Some("done" | "off" | "skipped"));
-    if !open || !(anew || again(&l, &r, &turn)) {
-        return refuse(
-            "Its work is being reviewed, or was in this turn: one review, one fix pass.",
-        );
+    // Asked again while one runs, or after one this turn: that review [native-harness §reviews].
+    let by = r["by"].as_str().unwrap_or("its reviewer");
+    match r["state"].as_str() {
+        // Let pass or not run is no review: asked for, it runs.
+        None | Some("off" | "skipped") => {}
+        Some("done") if anew || again(&l, &r, &turn) => {}
+        Some("done") => {
+            let line = r["line"].as_str().unwrap_or("reviewed");
+            return json!({"ok": true, "text": format!("Already reviewed in this turn: {line}. One review, one fix pass.")});
+        }
+        _ => {
+            return json!({"ok": true, "by": by, "text": format!("Its review is under way ({by}): its findings go to the worker that made the work, then its one fix pass.")});
+        }
     }
+    // Again: all its work, by a reviewer of its own, never joined to the last one's [D168].
+    if anew {
+        (l.review["reviewed"], l.review["reviewed_at"]) = (Value::Null, Value::Null);
+        l.review["again"] = true.into();
+    }
+    // Its job's result went already: the review's end is told its lead on its own [D53].
+    let late = result::path_of(data, &l.parent, wid, &turn).exists();
     begin(data, &mut l, wid, &turn, "finished", &f, Some(who));
+    l.review["again"] = Value::Null;
+    let _ = save(data, wid, &l);
     let text = match l.review["state"].as_str() {
-        Some("running") => "Its review started. Its findings come to the worker that made the work as one message, then its one fix pass; its lead hears once, after that.".to_string(),
-        Some("off") => l.review["line"].as_str().unwrap_or("Its review didn't run.").to_string(),
+        Some("running") => {
+            if late {
+                (l.review["late"], l.review["ended"]) = (true.into(), task::heads(data, wid).0);
+                let _ = save(data, wid, &l);
+            }
+            "Its review started. Its findings come to the worker that made the work as one message, then its one fix pass; its lead hears once, after that.".to_string()
+        }
+        Some("off") => l.review["line"]
+            .as_str()
+            .unwrap_or("Its review didn't run.")
+            .to_string(),
         _ => "Nothing new since its last review: nothing to review.".to_string(),
     };
     json!({"ok": true, "text": text})
+}
+
+/// An early review over, of a job that has ended: what it committed after the snapshot reviewed,
+/// before its fix pass, is decided as at any job's end; the fix pass's own commits never start
+/// one. Ended while its review ran is `ended`; none, its later work is all since [D48].
+pub(super) fn follow(
+    data: &Path,
+    l: &mut Link,
+    wid: &str,
+    turn: &str,
+    how: &'static str,
+    f: &Fold,
+) -> Option<&'static str> {
+    let r = l.review.clone();
+    let after = |s: &task::Span| {
+        let to = r["ended"][s.repo.as_str()].as_str().unwrap_or(&s.base);
+        git(&s.at, &["rev-list", &format!("{}..{to}", s.base)]).is_some_and(|c| !c.is_empty())
+    };
+    let more = !r["ended"].is_object() || task::spans(data, wid, &r["reviewed"]).iter().any(after);
+    if !more {
+        (l.review["early"], l.review["ended"]) = (false.into(), Value::Null);
+        let _ = save(data, wid, l);
+        return Some(how);
+    }
+    begin(data, l, wid, turn, how, f, None)
 }
 
 /// A `start --reviewing` that goes the switch's way: a worker's own `session` [D48], or one of
@@ -122,7 +170,11 @@ pub(crate) fn asked(
 ) -> Option<Value> {
     let of = flags("--reviewing")?;
     if link(data, me).is_some() {
-        return (of == "session").then(|| early(data, me, false, "its author asked for one"));
+        // Its own ask goes with the switch; the user's, below, runs either way [D48, D53].
+        return (of == "session").then(|| match routing::review_on(data) {
+            true => early(data, me, false, "its author asked for one"),
+            false => refuse("Reviews are off in Settings › Routing: none runs."),
+        });
     }
     (of != "session").then(|| match link(data, &of).filter(|w| w.parent == me) {
         Some(_) => early(

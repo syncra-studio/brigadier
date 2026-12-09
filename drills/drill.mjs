@@ -4428,6 +4428,16 @@ async function l2Drill() {
       fixed_seen: /n is x/.test(convs(w4)), lead_saw_finding: items('v1').some((i) => /n is x/.test(i.text ?? '')) }
     checks.d53_user_asked_review_to_author = r.reviews.asked.fixed_seen && !r.reviews.asked.lead_saw_finding
     checks.d53_lead_hears_once_after_fix = r.reviews.asked.results.length === 2 && /Reviewed by/.test(r.reviews.asked.results[1])
+    // D53 with the switch off: the user asks again for a worker reviewed already, nothing new since;
+    // a fresh reviewer finds nothing, and the lead hears that once, with no fix pass.
+    cli(['routing', 'set', JSON.stringify({ jobs: jobs.jobs, rules: jobs.rules ?? [], reviews: false })])
+    fs.writeFileSync(`${dir}/r2.md`, 'Checks: none\nFindings: 0')
+    const again = spawnSync(`${BIN}/brigadier`, ['start', '--reviewing', w2, '--again'], { env: { ...process.env, BRIGADIER_DATA: DATA, BRIGADIER_SESSION: `${DATA}/sessions/v1`, BRIGADIER_GRANT: grant }, encoding: 'utf8', timeout: 30000 })
+    const told = () => items('v1').find((i) => i.kind === 'input' && new RegExp(`review the user asked for of ${w2}`).test(i.text ?? ''))?.text ?? null
+    await waitFor(told, 60000, 500)
+    r.reviews.again = { said: (again.stdout ?? '').slice(0, 160), told: told()?.slice(0, 300) ?? null, reviewers: reviewersOf(w2).length }
+    checks.d53_again_off_switch_no_findings_told_once = /review started/i.test(r.reviews.again.said) && /no findings/.test(r.reviews.again.told ?? '') && r.reviews.again.reviewers === 2
+    cli(['routing', 'set', JSON.stringify({ jobs: jobs.jobs, rules: jobs.rules ?? [], reviews: true })])
     // D28: each reviewer model's rejected findings, of all answered, as the authors answered them.
     const res = cli(['routing', 'results']).out
     const rrow = (res.jobs ?? []).flatMap((j) => (j.job === 'Review' || j.name === 'Review') ? j.models ?? [] : []).find((m) => m.agent === 'fake')

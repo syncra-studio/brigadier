@@ -60,7 +60,7 @@ impl Agent {
             return false;
         };
         let wait = || std::thread::sleep(std::time::Duration::from_millis(100));
-        let answer = (0..600).find_map(|_| fs::read_to_string(file).inspect_err(|_| wait()).ok());
+        let answer = (0..36000).find_map(|_| fs::read_to_string(file).inspect_err(|_| wait()).ok());
         let _ = fs::remove_file(file);
         self.say_done(&answer.unwrap_or_default());
         true
