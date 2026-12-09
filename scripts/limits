@@ -95,6 +95,11 @@ for budget in "base $base 2662" "worker $worker 2227" \
   [ $(($2 + 2 + $(size "$S"/repos.txt))) -gt $(($3 + 300)) ] && fail "a folder chat's standing text for $1 is over its limit of $(($3 + 300)) bytes"
 done
 
+# The command list each agent gets at launch, generated from help.txt's command lines, held at
+# its measured size (D11), with slack on purpose so a new command doesn't trip it (owner, D91).
+list=$(grep '^  brigadier ' "$S"/help.txt | wc -c)
+[ "$list" -gt 3300 ] && fail "help.txt's command lines are $list bytes, the limit is 3300: shorten a line; never another rule, ask the owner"
+
 # The product's name stays only where a user or a provider's CLI meets the product itself [D269, D276]. Each kept
 # mention goes once, by its file and words; what's left fails. [C] keeps these lines from matching themselves.
 found="$({ git grep --untracked -IniE '[c]hat[ _-]?gpt'; files; } | sed -E \
@@ -112,7 +117,10 @@ s#said\.contains\("[C]hatGPT"\)##
 s#"[C]hatGPT account"##
 s#`node_repl`, the [C]hatGPT app.s MCP server##
 }' \
-  -e '\#^crates/core/src/adapters/codex/models\.rs:#s#"[c]hatgpt" => "[C]hatGPT account"##' |
+  -e '\#^crates/core/src/adapters/codex/models\.rs:#{
+s#"[c]hatgpt" => "[C]hatGPT account"##
+s#\["[c]hatgptAccountId"\]##
+}' |
   grep -iE '[c]hat[ _-]?gpt')" && {
   fail "a product's name outside the kept mentions: say what the behaviour or look is"
   echo "$found"

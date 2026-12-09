@@ -290,7 +290,7 @@ export function Composer({ id, onHeight }: { id: string; onHeight?: (height: num
       return night.ask(night.now ? "off" : "on");
     }
     if (command.instant) return own.pick(command) ? replace("") : runCommand(command);
-    put({ kind: "command", id: command.id, type: command.kind, label: command.label });
+    put({ kind: "command", id: command.id, type: command.kind, label: command.chip ?? command.label });
   };
   /** A chip from the + menu where the caret last was, spaced off what's around it. */
   const insert = (chip: Named) => putAt(`${chip.label} `, chip);

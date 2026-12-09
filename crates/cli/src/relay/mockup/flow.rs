@@ -138,7 +138,7 @@ pub(super) fn flow(
         false => String::new(),
     };
     let text = format!(
-        "The user goes with direction {letter} ({name}) from round {round}.{stop} Draw round {next}: the rest of the flow in that direction, every step of it with the app's real words, steps and rules and fake data, as one page showing the steps in order (each at the device's size for a native app), and report it with `brigadier mockup --round {next} --variant A --name \"<its name>\" --why \"<one line>\" --file <its path>`. Nothing is wired in yet: the user picks it with Use once it's in.{with}"
+        "The user goes with direction {letter} ({name}) from round {round}.{stop} Draw round {next}: the rest of the flow in that direction, every step of it with the app's real words, steps and rules and fake data, as one page showing the steps in order (each at the device's size for a native app), and report it with `brigadier mockup --round {next} --variant A --name \"<its name>\" --why \"<one line>\" --file <its path>`. Nothing is wired in yet: the user picks it with Build once it's in.{with}"
     );
     let rounds = m.rounds.len();
     let mut new = m.slots(

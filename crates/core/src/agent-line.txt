@@ -1,1 +1,1 @@
-`brigadier help` in your shell: your state and workers, other sessions, the user's apps and models. Servers, test apps: `brigadier preview`. Temp files: `$TMPDIR`, no bare mktemp. Search the project or a named folder, never from / or ~: macOS asks the user for private folders.
+Temp files: `$TMPDIR`, no bare mktemp. Search the project or a named folder, never from / or ~: the system may ask the user about private folders.

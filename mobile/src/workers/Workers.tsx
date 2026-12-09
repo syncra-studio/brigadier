@@ -8,7 +8,7 @@ import type { Row as ListRow, WorkerRow } from "../../../app/shared/rows";
 import { failure } from "../../../app/shared/session/run";
 import type { Item } from "../../../app/shared/thread";
 import { duration } from "../../../app/shared/words";
-import { finished, onHand, subagentOf } from "../../../app/shared/workers";
+import { finished, onHand, reviewer, subagentOf } from "../../../app/shared/workers";
 import { ChevronLeft, PauseCircle, PlayCircle, X } from "../../../app/ui/src/icons";
 import { WorkerGlyph } from "../../../app/ui/src/icons/worker-glyphs";
 import { lineMaker } from "../../../app/shared/lines";
@@ -23,7 +23,7 @@ import { ErrorLine } from "../thread/rows/parts";
 import { useSecond } from "../thread/rows/work";
 
 type Agent = Extract<Item, { kind: "childAgent" }>;
-export type Worker = { id: string; name: string; kind: WorkerRow["kind"]; word: string; startedAt: number; lastAt?: number; review?: string | null };
+export type Worker = { id: string; name: string; kind: WorkerRow["kind"]; word: string; startedAt: number; lastAt?: number; review?: string | null; reviewing?: boolean };
 
 const asWorker = (row: ListRow & { worker: WorkerRow }): Worker => ({
   id: row.id,
@@ -33,12 +33,13 @@ const asWorker = (row: ListRow & { worker: WorkerRow }): Worker => ({
   startedAt: row.worker.started,
   lastAt: row.worker.ended ?? row.updated,
   review: row.worker.review,
+  reviewing: row.worker.reviewing,
 });
 
 /** Session `parent`'s own workers, newest first, as the desktop's tab lists them. */
 export function useWorkers(parent: string): Worker[] {
   const rows = useSyncExternalStore(lists.subscribe, () => lists.get().rows);
-  return useMemo(() => rows.filter((row): row is ListRow & { worker: WorkerRow } => row.worker?.parent === parent).map(asWorker).sort((a, b) => b.startedAt - a.startedAt), [rows, parent]);
+  return useMemo(() => rows.filter((row): row is ListRow & { worker: WorkerRow } => row.worker?.parent === parent && !reviewer(row.worker)).map(asWorker).sort((a, b) => b.startedAt - a.startedAt), [rows, parent]);
 }
 
 /** The open thread's subagents, newest first (only the rows it holds, as the desktop's). */
@@ -132,8 +133,8 @@ export function WorkerLine({ worker, busy = false, onOpen, onAct }: { worker: Wo
         <Text style={[st.lineText, styles.shrink]} numberOfLines={1}>{worker.name}</Text>
         {time ? <Text style={styles.time}>{time}</Text> : null}
       </View>
-      {/* Its review's one line in the list; its page shows it whole. */}
-      {onOpen && worker.review ? <Text style={st.muted} numberOfLines={1}>{worker.review}</Text> : null}
+      {/* While its review or fix pass runs, that in the list; the result is on its page [D63, D64]. */}
+      {onOpen && worker.reviewing && worker.review ? <Text style={st.muted} numberOfLines={1}>{worker.review}</Text> : null}
     </Line>
   );
 }

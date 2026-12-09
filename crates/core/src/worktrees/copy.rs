@@ -80,21 +80,71 @@ fn names(repo: &Path, picks: &[String]) -> Vec<String> {
         .collect()
 }
 
+/// Whether `path`'s build output copies in beside its agent [D56]: a session's own worktree, unless
+/// its project has a setup or background script, which runs before its agent and reads that output.
+pub(super) fn later(spec: &crate::Spec, path: &Path) -> bool {
+    let projects = crate::projects::list(&crate::data_of(spec)).unwrap_or_default();
+    let scripted = (projects
+        .iter()
+        .find(|p| Some(&p.id) == spec.project.as_ref()))
+    .is_some_and(|p| {
+        p.trusted == Some(true) && !(p.setup.trim().is_empty() && p.background.trim().is_empty())
+    });
+    path == spec.dir.join("worktree") && !scripted
+}
+
 /// The worktree's step done, the base's build output cloned in as its own step, so a big one reads as itself;
-/// a project with none to share shows no step, as it begins only at the first clone. Run while the record still reads failed, so one cut
-/// short mid-clone is undone whole at the next start.
+/// a project with none to share shows no step, as it begins only at the first clone. `later`: in the
+/// background under `COPY_LOCK`, its agent starting at once while builds wait for it [D56]; one cut
+/// short leaves only its stage, which the next start removes.
 pub(super) fn share_built(
     dir: &Path,
     repo: &Path,
     base: &str,
     to: &Path,
     picks: &[String],
+    later: bool,
 ) -> io::Result<()> {
     crate::worktree_setup::finish(dir, None)?;
+    if !later {
+        return shared(dir, repo, base, to, picks, None);
+    }
+    let lock = brigadier_frames::take_lock(&dir.join(crate::worktree_setup::COPY_LOCK))?;
+    let lock = lock.ok_or_else(|| io::Error::other("Its build output is already copying."))?;
+    let (dir, repo, base) = (dir.to_path_buf(), repo.to_path_buf(), base.to_string());
+    let (to, picks) = (to.to_path_buf(), picks.to_vec());
+    // shortcut: a start run in a CLI with no daemon ends its copy as it exits, as a cut-short one.
+    std::thread::spawn(move || {
+        let _lock = lock;
+        // An archive or delete meanwhile, under the same lock, leaves nothing made again.
+        let place = |into: &mut dyn FnMut() -> io::Result<()>| {
+            let _held = super::lock(&dir)?;
+            match to.join(".git").exists() {
+                true => into(),
+                false => Err(io::Error::other("Its worktree is gone.")),
+            }
+        };
+        if let Err(e) = shared(&dir, &repo, &base, &to, &picks, Some(&place)) {
+            eprintln!("brigadierd: copy {}: {e}", dir.display());
+        }
+    });
+    Ok(())
+}
+
+fn shared(
+    dir: &Path,
+    repo: &Path,
+    base: &str,
+    to: &Path,
+    picks: &[String],
+    beside: Option<&super::lost::Place<'_>>,
+) -> io::Result<()> {
+    let stage = dir.join(crate::worktree_setup::COPY_STAGE);
     let mut began = Ok(());
-    let shared = super::lost::seed(repo, base, to, picks, &mut || {
+    let shared = super::lost::seed(repo, base, to, picks, &stage, beside, &mut || {
         began = crate::worktree_setup::begin_build(dir)
     });
+    let _ = fs::remove_dir(&stage);
     began?;
     crate::worktree_setup::finish_build(dir, shared)
 }

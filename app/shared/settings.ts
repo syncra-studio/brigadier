@@ -20,9 +20,12 @@ export type Settings = {
   awake: "off" | "work" | "always";
   /** Keeping awake holds with the lid closed too [D333]. */
   awake_lid: boolean;
-  /** Each agent's own memory in sessions, off unless turned on; workers never [D2049]. */
+  /** What every agent starts with, each on unless turned off [D26]: the user's own rules files, the project's, the
+   * commit and pull request style, its own memory (workers never) [D33], the user's hooks and plugins [D43]. */
+  global_rules: boolean;
+  project_rules: boolean;
+  commit_rules: boolean;
   memory: boolean;
-  /** The user's own hooks and their plugins' run in agents; on unless turned off [D61]. */
   user_hooks: boolean;
   /** Where web links and local dev URLs open: Brigadier's browser or the default one (Settings › Browser) [D507]. */
   web_links_in: "brigadier" | "system";
@@ -82,19 +85,36 @@ export const NOTIFY_FINISHED: readonly { value: Settings["notify_finished"]; lab
 /** Configuration's rows both apps show; its levels' are `LEVEL_WORDS`'. The workers' description is proposed [D3029]. */
 export const CONFIGURATION_WORDS = {
   permission: { label: "Default permission level", description: "Choose how much new sessions may do without asking" },
-  // Proposed words [D2049, D466].
+  // The labels are w10's and the owner's [D26, D43]; the descriptions say where a CLI can't turn it off [D47].
+  global_rules: {
+    label: "Your rules",
+    description: "Your own rules files from your home folder, and the files they link. Codex always reads its own global AGENTS.md.",
+    section: "What agents start with",
+  },
+  project_rules: {
+    label: "Project rules",
+    description: "This project’s CLAUDE.md and AGENTS.md files, and the files they link.",
+    section: "What agents start with",
+  },
+  commit_rules: {
+    label: "Commit and pull request rules",
+    description: "The style set under Git below. Off, agents follow your rules files and the repository’s history.",
+    section: "What agents start with",
+  },
   memory: {
     label: "Agents’ own memory",
-    description: "Let each agent keep its own notes between sessions. Workers never do. A running session picks it up the next time its agent starts.",
-    section: "Agents",
+    description: "Each agent keeps its own notes between sessions. Workers never do. OpenCode has none.",
+    section: "What agents start with",
   },
-  // The label is the owner's [D61]; the description is proposed.
   user_hooks: {
-    label: "Run my Claude Code hooks in agents",
-    description: "Your own hooks and your plugins’ hooks run in every agent, after Brigadier’s. A running session picks it up the next time its agent starts.",
-    section: "Agents",
+    label: "Your hooks and plugins",
+    description: "Your own hooks and plugins run in every agent, after Brigadier’s. On Codex, your own hooks always run; this switch turns off your Codex plugins only.",
+    section: "What agents start with",
   },
 } as const;
+
+/** Configuration's section on what agents start with: its line. */
+export const AGENTS_START_LINE = "What Brigadier gives every agent when it starts. A change reaches a running session the next time its agent starts.";
 
 /** Configuration's page line. */
 export const CONFIGURATION_LINE = "Choose how Brigadier works on your tasks. A project marked untrusted still starts on Ask.";

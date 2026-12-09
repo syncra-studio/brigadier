@@ -15,14 +15,16 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
-pub const HELP: &str = "brigadier preview <name> -- <command> [--json]
+pub const HELP: &str = "brigadier preview [--json]
+brigadier preview <name> -- <command> [--json]
 brigadier preview <name> --restart [-- <command>]
 brigadier preview <name> [--stop]
 
 Runs a dev server or test app as your worktree's one <name> (web, app, api…), in the background.
 If it already runs, you get that one back: its URL, log and owner, never a second copy. --restart
 stops it, waits till it's gone, then starts <command>, else its last; --stop stops it; with
-neither and no command, it says how it is. It gets a free port of its own in $PORT, and its own
+neither and no command, it says how it is. Alone, it lists your previews and the ones other sessions
+run in your worktree: name, running or not, URL, owner and log. It gets a free port of its own in $PORT, and its own
 BRIGADIER_DATA; quote the command so its $PORT is the preview's:
 brigadier preview web -- 'pnpm dev --port $PORT'. Its output goes to its log. It stops when your
 task ends.
@@ -55,7 +57,12 @@ pub fn run(args: &[String]) -> Value {
 fn go(args: &[String]) -> io::Result<Value> {
     let dir = std::env::var_os(SESSION).map(PathBuf::from);
     match dir.filter(|d| d.join("session.json").exists()) {
-        Some(dir) => hold(&dir, args),
+        Some(dir) => {
+            // It runs on the worktree's build output: once that's copied in [D56].
+            let wait = |at: &Path| core::worktree_setup::copied(at, Duration::from_secs(1800));
+            let _ = std::env::current_dir().is_ok_and(|here| wait(&here)) || wait(&dir);
+            hold(&dir, args)
+        }
         None if args.iter().any(|a| a == "--help") => Ok(json!({"ok": true, "text": HELP})),
         None => Err(io::Error::other(
             "`brigadier preview` runs only in a session's shell.",
@@ -78,6 +85,10 @@ pub(crate) fn hold_on(dir: &Path, args: &[String], login: Option<&str>) -> io::R
     let has = |f: &str| flags.iter().any(|a| a == f);
     if has("--help") {
         return Ok(json!({"ok": true, "text": HELP}));
+    }
+    // Alone: this worktree's previews, yours and other sessions', each how it is [D23].
+    if command.is_empty() && flags.iter().all(|f| f == "--json") {
+        return Ok(list(dir));
     }
     let name = flags.first().filter(|n| !n.starts_with('-'));
     let valid = |n: &&String| {
@@ -229,16 +240,66 @@ fn id(dir: &Path) -> String {
 // shortcut: two sessions of one worktree starting one name at the same moment may both start it; a
 // lock in the worktree's own folder would close that, if it's ever seen.
 fn sibling(dir: &Path, name: &str) -> Option<(String, Preview)> {
-    let sessions = dir.parent()?;
+    (mates(dir).into_iter()).find_map(|d| {
+        let p = read(&core::background::tmp(&d).join(format!("previews/{name}.json")))?;
+        (!group(&p).is_empty()).then(|| (id(&d), p))
+    })
+}
+
+/// The other sessions working in this session's worktree.
+fn mates(dir: &Path) -> Vec<PathBuf> {
+    let Some(sessions) = dir.parent() else {
+        return vec![];
+    };
     let cwd = |d: &Path| core::load(sessions.parent()?, &id(d)).ok().map(|s| s.cwd);
-    let mine = cwd(dir)?;
-    (fs::read_dir(sessions).ok()?.flatten())
+    let Some(mine) = cwd(dir) else {
+        return vec![];
+    };
+    (fs::read_dir(sessions).into_iter().flatten().flatten())
         .map(|e| e.path())
         .filter(|d| d != dir && cwd(d).is_some_and(|c| c == mine))
-        .find_map(|d| {
-            let p = read(&core::background::tmp(&d).join(format!("previews/{name}.json")))?;
-            (!group(&p).is_empty()).then(|| (id(&d), p))
+        .collect()
+}
+
+/// `preview` alone: yours, live or not, and the ones other sessions run in this worktree.
+fn list(dir: &Path) -> Value {
+    let data = dir.parent().and_then(Path::parent).unwrap_or(dir);
+    let mut previews = vec![];
+    for (d, own) in
+        std::iter::once((dir.to_path_buf(), true)).chain(mates(dir).into_iter().map(|d| (d, false)))
+    {
+        for (name, p) in all(data, &id(&d)) {
+            let live = !group(&p).is_empty();
+            if own || live {
+                let owner = if own { "yours".into() } else { id(&d) };
+                previews.push(json!({"name": name, "state": if live { "running" } else { "not running" },
+                    "url": live.then(|| url(&p)).flatten(), "port": p.port, "owner": owner, "log": p.log, "command": p.command}));
+            }
+        }
+    }
+    let lines: Vec<String> = (previews.iter())
+        .map(|p| {
+            let s = |k: &str| p[k].as_str().unwrap_or("").to_string();
+            let at = match (s("state").as_str(), p["url"].as_str()) {
+                ("running", Some(u)) => u.to_string(),
+                ("running", None) => format!("nothing answers on port {} yet", p["port"]),
+                _ => format!("last `{}`", s("command")),
+            };
+            format!(
+                "{}: {} · {at} · {} · log: {}",
+                s("name"),
+                s("state"),
+                s("owner"),
+                s("log")
+            )
         })
+        .collect();
+    let text = match lines.is_empty() {
+        true => "No previews in this worktree. Start one: `brigadier preview <name> -- <command>`."
+            .into(),
+        false => lines.join("\n"),
+    };
+    json!({"ok": true, "previews": previews, "text": text})
 }
 
 /// Its group's members still alive, the leader the one it was if it's there, and what they started

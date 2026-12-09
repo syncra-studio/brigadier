@@ -80,7 +80,7 @@ pub(super) fn use_(
     let text = match (said, other) {
         // A direction picked: its worker draws the whole flow in it first, wherever it reports.
         _ if r["flow"] == true => format!(
-            "{name}: the user goes with direction {letter}. Its mockup worker draws the rest of the flow in it as round {}, in its tab; nothing is built until the user picks that with Use.",
+            "{name}: the user goes with direction {letter}. Its mockup worker draws the rest of the flow in it as round {}, in its tab; nothing is built until the user picks that with Build.",
             r["round"]
         ),
         ("", Some(s)) => format!(
@@ -160,8 +160,10 @@ pub(super) fn from_card(
         return Ok(json!({"ok": false, "error": "answered",
             "message": format!("This card was already answered: {how}.")}));
     }
-    let letter = choice
-        .strip_prefix("Use ")
+    // A button: today's "Go with A" or "Build A", or an older card's "Use A"; typed words never are.
+    let letter = ["Use ", "Go with ", "Build "]
+        .iter()
+        .find_map(|p| choice.strip_prefix(p))
         .filter(|l| super::LETTERS.contains(l));
     let Some(letter) = letter.filter(|_| typed.is_none()) else {
         let told = typed.unwrap_or(choice).trim();
@@ -180,10 +182,9 @@ pub(super) fn from_card(
     Ok(r)
 }
 
-/// The words typed on round `round`'s card in the lead's chat: notes on every variant, sent as the
-/// tab's Send does, so the next round is drawn from them; the card shows them (`words`), the worker
-/// reads them as its agent does (`told`, with any image's path), and the lead hears them as it hears
-/// a pick. WRITING held.
+/// The words typed on round `round`'s card in the lead's chat go to the lead, never straight to the
+/// worker: "build it" builds and a change draws again, as the lead reads them (D77). The
+/// card shows them as typed (`typed`); `told` has any image's path. WRITING held.
 pub(super) fn said(
     data: &Path,
     lead: &str,
@@ -197,18 +198,47 @@ pub(super) fn said(
             json!({"ok": false, "error": "invalid", "message": "Pick one of the card's answers."}),
         );
     }
-    let round = round.parse::<u64>().unwrap_or(0);
-    let notes = json!({"all": told, "keep": true, "said": words, "round": round});
-    let r = tab::send_held(data, wid, &notes)?;
-    if r["ok"] == true {
-        let title = state(data, wid).map(|m| m.title).unwrap_or_default();
-        let next = &r["round"];
-        let text = format!(
-            "[mockup] The user answered round {round} of the mockup {title} in their own words: \"{words}\". They went to its mockup worker as notes on every variant, and it draws round {next} from them. Don't build it or message the worker: answer anything they ask, else end your turn with one line saying round {next} is being drawn from their words."
-        );
-        crate::control::tell(data, lead, &crate::control::new_cid(), &text, true);
+    let Some(mut m) = state(data, wid) else {
+        return Ok(json!({"ok": false, "error": "gone", "message": "This mockup was deleted."}));
+    };
+    let n = round.parse::<usize>().unwrap_or(0);
+    let card = format!("{}{wid}-{round}", super::PICK);
+    let ids: Vec<String> = (m.cards.iter_mut())
+        .filter(|c| c.round == Some(n) && c.answered.is_none())
+        .map(|c| {
+            c.answered = Some(words.into());
+            c.id.clone()
+        })
+        .collect();
+    for id in if ids.is_empty() { vec![card] } else { ids } {
+        (m.unsent).push(json!({"event": "mockup", "phase": "answered", "id": id, "choice": words, "typed": true}));
     }
-    Ok(r)
+    super::save(data, &mut m)?;
+    let r = m.rounds.get(n.wrapping_sub(1));
+    let letters: Vec<&str> = (r.iter().flat_map(|r| r.variants.iter()))
+        .filter(|v| v.drawn() && !v.dismissed)
+        .map(|v| v.letter.as_str())
+        .collect();
+    let direction = r.is_some_and(|r| r.step == Some(brigadier_core::mockup::Step::Direction));
+    let what = match direction {
+        true => {
+            "--use on this round goes with that direction: its whole flow is drawn next, nothing built yet"
+        }
+        false => "--use on this round builds it into the app",
+    };
+    let which = match letters.as_slice() {
+        [one] => format!("{one} is the only one on it"),
+        all => format!(
+            "which one isn't clear unless they name one of {}: ask them in one line, never pick one yourself",
+            all.join(", ")
+        ),
+    };
+    let text = format!(
+        "[mockup] The user typed on round {round}'s card of the mockup {} ({wid}), in their own words: \"{told}\". If they mean to go ahead with one, `brigadier mockup --use <letter> --of {wid}` ({what}); {which}. If they mean a change, pass their words on with `brigadier mockup --note \"<their words>\" --of {wid}`, and the next round is drawn from them. Never build it yourself. Answer anything they ask, then end your turn with one line saying what happens next.",
+        m.title
+    );
+    crate::control::tell(data, lead, &crate::control::new_cid(), &text, true);
+    Ok(json!({"ok": true, "message": "Your words went to the lead."}))
 }
 
 /// A report's reply names what's left of the round, so the worker draws the card's count, not one

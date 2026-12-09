@@ -1,5 +1,5 @@
 //! What a result says Brigadier measured: the turn's time, computer calls and its last test or
-//! build, and the worker's own `Not checked:` line.
+//! build.
 
 use brigadier_core::{self as core};
 use serde_json::Value;
@@ -89,20 +89,4 @@ pub(super) fn measured(
         None => "Checks: no test or build command recorded in this turn.\n".into(),
     };
     (said + ".\n", checks)
-}
-
-/// The worker's own last `Not checked:` line, as it wrote it, to go up with the Checks line.
-pub(super) fn unchecked(last: Option<&str>) -> Option<String> {
-    let line = last?
-        .lines()
-        .rev()
-        .map(|l| l.trim().trim_start_matches(['-', '*', ' ']))
-        .find(|l| l.starts_with("Not checked:"))?;
-    Some(format!(
-        "{}\n",
-        line.trim_end_matches('*')
-            .chars()
-            .take(600)
-            .collect::<String>()
-    ))
 }

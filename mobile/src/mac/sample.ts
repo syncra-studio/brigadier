@@ -51,6 +51,7 @@ export function loadSample(powers = false, reply = false) {
           { ...row("s1", "Fix the failing login test", "p1", "needs", 2), prs: reply ? { okAt: 0, error: null, prs: [{ number: 12, title: "Wait for the redirect in the login test", state: "open", health: "ready", failed: 0 }] } : null },
       row("s2", "Speed up the session list", "p1", "working", 5),
       row("s3", "Write the release notes", "p1", "unread", 50),
+      row("s7", "Fix the flaky upload test", "p2", "amber", 40),
       { ...row("s4", "New pricing page", "p2", null, 60 * 26), pinned: Date.now() - 60_000 },
       row("s5", "What is IKpsk2?", null, null, 60 * 24 * 3),
       { ...row("s6", "Old onboarding copy", "p2", null, 60 * 24 * 9), archived: Date.now() - 3_600_000 },
@@ -66,13 +67,17 @@ export function loadSample(powers = false, reply = false) {
   thread.set({ id: "s1", status: "ready", session: { id: "s1", title: "Fix the failing login test", before: null, turns: [], items, work: [], approvals: (reply ? [] : [approvals[0]]) as PendingApproval[], questions: (reply ? [] : [questions[2]]) as PendingQuestion[] } });
 }
 
-/** `-screen computers`: two computers, brigadier on both, for the drawer's switch and All's computer names. */
+/**
+ * `-screen computers`: brigadier on three computers, for the drawer's switch and All's computer names. The Windows PC
+ * has a session that needs you; the Mac mini is offline, its last rows kept, one needing you under the MacBook's id s1.
+ */
 export function loadComputers() {
   loadSample();
   const mac = lists.get();
   computers.set({
     sample: { ...mac, name: "MacBook Pro" },
-    win: { ...mac, name: "Windows PC", projects: mac.projects.slice(0, 1), rows: [row("w1", "Port the launcher to Windows", "p1", "working", 3), row("w2", "Fix the path separators", "p1", null, 90)] },
+    win: { ...mac, name: "Windows PC", projects: mac.projects.slice(0, 1), rows: [row("w1", "Port the launcher to Windows", "p1", "working", 3), row("w2", "Fix the path separators", "p1", "needs", 90)] },
+    mini: { ...mac, ready: false, name: "Mac mini", projects: mac.projects.slice(1), rows: [row("s1", "Move the site to the new host", "p2", "needs", 70), row("m2", "Compress the hero images", "p2", null, 200)] },
   });
 }
 
@@ -221,7 +226,7 @@ export const sample = Link.screen;
 // `-screen thread-offline`, `sessions-offline`: its computer offline; keyed as the sample's rows are ("").
 export const offline = !!sample?.endsWith("-offline");
 export const SAMPLE_MAC: Mac = { pk: offline ? "" : "sample", name: "MacBook Pro", device: "", addresses: [] };
-export const SAMPLE_MACS = sample === "computers" ? [SAMPLE_MAC, { ...SAMPLE_MAC, pk: "win", name: "Windows PC" }] : [SAMPLE_MAC];
+export const SAMPLE_MACS = sample === "computers" ? [SAMPLE_MAC, { ...SAMPLE_MAC, pk: "win", name: "Windows PC" }, { ...SAMPLE_MAC, pk: "mini", name: "Mac mini" }] : [SAMPLE_MAC];
 /** `-screen power-full`: Full access's confirm over the sample thread (`-screen powers`), with sample args. */
 export const POWER_SHEETS: Record<string, Power> = {
   "power-full": { ...FULL_ACCESS, args: ["level", "s1", "full", "--op", "o1"] },

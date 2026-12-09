@@ -1,4 +1,4 @@
-pub(crate) const HELP: &str = "brigadier computer <command> [--json]: the apps on the user's Mac, used in the background beside them, by a
+pub(crate) const HELP: &str = "brigadier computer <command> [--json]: the user's desktop apps, used in the background beside them, by a
 worker: a chat's lead starts one on the job whose line covers computer use (`brigadier start --job`).
 
 Use it when files, the shell or an app's own CLI can't do the job. For web pages prefer `brigadier browser` (the user's

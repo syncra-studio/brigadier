@@ -153,6 +153,8 @@ fn up(data: &Path, wid: &str, (pm, script, setup): How) -> io::Result<(String, S
     let mut args = vec![NAME, "--json", "--", &command];
     // The login shell's PATH, not the daemon's: its package manager may be only there.
     let login = core::adapters::setup::login().path;
+    // Its install and build read the worktree's copied build output; still wanted after [D56].
+    core::worktree_setup::copied(&cwd, Duration::from_secs(1800));
     wanted()?;
     loop {
         let reply = crate::preview::hold_on(

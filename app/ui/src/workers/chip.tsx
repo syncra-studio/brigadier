@@ -35,8 +35,12 @@ export type Worker = {
   brief?: string;
   /** What routing picked for it [D3018]. */
   receipt?: string;
-  /** What its review did, or why it didn't run. */
+  /** What its review does now, or did, or why it didn't run. */
   review?: string;
+  /** Its review runs: its line is the row's one line [D60]. */
+  reviewing?: boolean;
+  /** A reviewer: the worker it reviews [D48]. */
+  reviews?: string;
   /** What its parent asked for, where that isn't what ran [D2037]. */
   asked?: string;
   /** Why it runs on that, in a line [D2037]. */
@@ -47,7 +51,7 @@ export type Worker = {
   note?: string;
 };
 
-export { finished, lowerFirst, onHand } from "../../../shared/workers";
+export { finished, lowerFirst, onHand, reviewer } from "../../../shared/workers";
 
 /** Whether it waits rather than works: for the user, a limit to reset, or the message that continues it. */
 export const waiting = (worker: Worker) => worker.kind === "needsYou" || worker.kind === "limit" || worker.kind === "cliEnded";

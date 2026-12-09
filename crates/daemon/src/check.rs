@@ -1,5 +1,5 @@
 //! A session's turn end, off the daemon's loop: a summary turn's end, however it ended, frees
-//! the tools [rev 3 §2.2]. Nothing is sent back: questions go through the question tool [D36].
+//! the tools [rev 3 §2.2].
 
 use brigadier_core as core;
 use std::path::{Path, PathBuf};

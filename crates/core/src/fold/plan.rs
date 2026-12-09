@@ -52,6 +52,11 @@ pub fn reviewed(head: &str, r: &Value, fixed: Option<u64>, rejected: Option<u64>
         found,
         fixed.map(|n| format!("{n} fixed")),
         rejected.map(|n| format!("{n} rejected")),
+        // Real, left on purpose by its author [D13]: said only where some were.
+        r["accepted"]
+            .as_u64()
+            .filter(|n| *n > 0)
+            .map(|n| format!("{n} accepted")),
     ]
     .into_iter()
     .flatten()

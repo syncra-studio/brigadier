@@ -192,8 +192,9 @@ export function Body({ item, turn, step, dated = false, actions = true, older, u
           action={item.request.action}
           waiting={turn?.status === "running" || turn?.held === true || (item.request.outlives === true && item.decision === null)}
           subject={approvalSubject(item.request)}
-          toParent={item.to === "parent"}
+          toParent={item.to === "parent" || item.by === "relayed"}
           byReview={item.by === "review"}
+          relayed={item.by === "relayed"}
           cut={item.cut}
         />
       );

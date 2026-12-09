@@ -8,7 +8,8 @@ import { REVIEW_JOB } from "./routing-jobs";
 /** Runs from which a share is drawn: fewer are too few to compare (spec §8). */
 const COMPARED = 20;
 
-type Model = { agent: string; model: string; name: string; kept: number | null; of: number; finished: number; retried: number; cut?: number };
+/** `rejected` of `answered`: a Review job's model's findings its authors rejected, of those they answered [D28, D59]. */
+type Model = { agent: string; model: string; name: string; kept: number | null; of: number; finished: number; retried: number; cut?: number; rejected?: number; answered?: number };
 /**
  * Your own outcomes per job, then per model, credited to the model that really ran (C5): `job` null is work started on a named model;
  * `kept` null, a job whose workers make no commits. The adversarial reviews' counts [D2038, D3026].
@@ -50,7 +51,7 @@ export function YourResults({ results, groups }: { results: Results | null; grou
 }
 
 /** "✻ Claude · Opus 5.5  21 of 24 kept ▬▬▬ 88%"; below 20 runs, "5 of 7 kept · too few to compare"; no commits, "9 finished · 1 retried · 1 failed"; then "2 cut off". */
-function ResultRow({ agent, name, kept, of, finished, retried, cut = 0, group }: Model & { group: ModelGroup | undefined }) {
+function ResultRow({ agent, name, kept, of, finished, retried, cut = 0, rejected = 0, answered = 0, group }: Model & { group: ModelGroup | undefined }) {
   const share = kept !== null && of >= COMPARED ? Math.round((kept / of) * 100) : null;
   const counts =
     kept === null
@@ -58,6 +59,8 @@ function ResultRow({ agent, name, kept, of, finished, retried, cut = 0, group }:
         [finished > 0 && `${finished} finished`, retried > 0 && `${retried} retried`, of > retried && `${of - retried} failed`].filter(Boolean).join(" · ")
       : `${kept} of ${of} kept${share === null ? " · too few to compare" : ""}`;
   const aside = cut > 0 ? ` · ${cut} cut off, not counted` : "";
+  // A reviewer's noise: from 20 answered findings a percentage, below it the counts [D28].
+  const noise = answered >= COMPARED ? Math.round((rejected / answered) * 100) : null;
   return (
     <div data-slot="result-row" className="flex items-center gap-3.5 py-2">
       <span className="flex min-w-0 flex-1 items-center gap-2.5">
@@ -72,6 +75,12 @@ function ResultRow({ agent, name, kept, of, finished, retried, cut = 0, group }:
           </span>
         </span>
       </span>
+      {answered > 0 && (
+        <>
+          <span className="shrink-0 text-xs text-muted-foreground">{`${rejected} of ${answered} rejected${noise === null ? " · too few to compare" : ""}`}</span>
+          {noise !== null && <span className="w-10 shrink-0 text-end font-mono text-xs font-medium text-foreground">{noise}%</span>}
+        </>
+      )}
       {share !== null && (
         <>
           <UsageBar value={share} fill="bg-placeholder" label={`${name}: ${share}% kept`} className="w-60 shrink" />

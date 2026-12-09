@@ -7,6 +7,26 @@ use serde_json::{Value, json};
 
 mod naked;
 
+/// The rule files [D11]: its config folder is the session's own and the project's and
+/// `~/.claude`'s are off (`naked`), so OpenCode loads none itself. Its own order: the user's
+/// AGENTS.md, else `~/.claude/CLAUDE.md`; each folder's AGENTS.md, else CLAUDE.md.
+pub fn rule_files(spec: &Spec) -> String {
+    use crate::standing::rules;
+    let home = crate::adapters::home_path;
+    let global = [
+        home(".config/opencode/AGENTS.md"),
+        home(".claude/CLAUDE.md"),
+    ];
+    let on = crate::writer::switch;
+    let own = rules::project(std::path::Path::new(&spec.cwd), &["AGENTS.md", "CLAUDE.md"]);
+    let own = own.into_iter().filter(|_| on("project_rules"));
+    let global = global
+        .into_iter()
+        .filter(|p| on("global_rules") && p.is_file());
+    let picks: Vec<_> = (global.take(1)).chain(own).map(|p| (p, false)).collect();
+    rules::text(&rules::gather(&picks, &|_| false))
+}
+
 /// Its inline config: the instructions file, and its compaction past the ceiling only, so
 /// Brigadier's cycle comes first and its own catches one turn that keeps growing: the room its
 /// model's window leaves above 1.2 × its line, never under 10% [D31; D65 Q13], else 10%; in the

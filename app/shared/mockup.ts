@@ -206,9 +206,10 @@ export function statusOf(mockup: Mockup): string | null {
     case "building":
       return `Building ${status.pick} into the app…`;
     case "reviewing":
-      return [`Reviewing${picked ? ` ${picked}` : ""}`, mockup.review?.reviewer, mockup.review?.waits].filter(Boolean).join(" · ") + (mockup.review?.reviewer ? "" : "…");
+      // Built first, as the record says, then how its review goes: the thread's words (D74).
+      return [mockup.pick?.built ? `${picked} built` : picked ? `${picked} picked` : null, mockup.review ? reviewWords(mockup.review) : "Reviewing…"].filter(Boolean).join(" · ");
     case "ready":
-      return last?.step === "direction" ? "Ready · go with one, or ask for others" : last?.step === "flow" ? "Ready · note what to change, or Use it" : "Ready · pick one with Use, or leave a note";
+      return last?.step === "direction" ? "Ready · go with one, or ask for others" : "Ready · build one, or say what to change";
     case "starting":
     case "drawing":
       // Brigadier's own server, till it answers, or while it's started again [mockup-rebuild D8].
@@ -289,12 +290,12 @@ export const reviewRuns = (review: Review | null | undefined) => Boolean(review 
 export const STEPS = {
   direction: [
     { step: "direction", name: "Directions", line: "One key screen per look. Open one to see it large, or go with it." },
-    { step: "flow", name: "Flow", line: "Every screen of the one you went with, in its look. Note what to change, then Use it." },
-    { step: "build", name: "Build", line: "Use builds it into your real screens; Try then shows the real app." },
+    { step: "flow", name: "Flow", line: "Every screen of the one you went with, in its look. Note what to change, then build it." },
+    { step: "build", name: "Build", line: "Build puts it into your real screens; Try then shows the real app." },
   ],
   app: [
-    { step: "variants", name: "Variants", line: "Your app’s own look, drawn a few ways. Open one to see it large, or Use it." },
-    { step: "build", name: "Build", line: "Use builds it into your real screens; Try then shows the real app." },
+    { step: "variants", name: "Variants", line: "Your app’s own look, drawn a few ways. Open one to see it large, or build it." },
+    { step: "build", name: "Build", line: "Build puts it into your real screens; Try then shows the real app." },
   ],
 } as const;
 

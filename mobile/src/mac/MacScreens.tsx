@@ -31,7 +31,7 @@ import { PrInbox } from "../prs/Inbox";
 import { PrNavigation } from "../prs/Navigation";
 import { goPrChat } from "../prs/open";
 
-export type Screens = { main: undefined; page: undefined; sessions: undefined; thread: { id: string; title: string; mac?: string }; start: { project?: string; folder?: string; name: string }; settings: { at?: SettingsAt; inner?: boolean }; prs: undefined };
+export type Screens = { main: undefined; page: undefined; sessions: undefined; thread: { id: string; title: string; mac?: string }; start: { project?: string; folder?: string; name: string }; settings: { at?: SettingsAt; inner?: boolean; mac?: string }; prs: undefined };
 // The pages above the drawer [D136 D146]: `main` is React Navigation's drawer, its page the list (`Home`, a native stack
 // of one, so the list keeps iOS's own bar and it moves with the page). Every other page pushes over both, so one opened
 // from the open drawer slides in over it and back (button or edge swipe) shows it again, open, in one step.
@@ -134,7 +134,7 @@ export function MacScreens({ name, paired, onConnect, onForget, onAdd, open }: {
         {/* Edgeless: no band in the bar, the page's name its title beside the floating back [D52 D62]; its edge effects go
             with the title (settings/Settings.tsx), once the page's rows are there to take them [D87]. */}
         <Stack.Screen name="settings" options={{ title: "Settings", headerTransparent: true }}>
-          {({ navigation, route }) => <Settings computers={names} at={route.params?.at} inner={route.params?.inner} go={(at) => navigation.push("settings", { at, inner: true })} />}
+          {({ navigation, route }) => <Settings computers={names} at={route.params?.at} mac={route.params?.mac} inner={route.params?.inner} go={(at) => navigation.push("settings", { at, inner: true })} />}
         </Stack.Screen>
         <Stack.Screen name="prs" options={{ title: "Pull requests", headerTransparent: true, scrollEdgeEffects: { top: "hidden", bottom: "hidden" } }}>
           {() => <PrInbox onChat={goPrChat} />}

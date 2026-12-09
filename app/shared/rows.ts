@@ -173,7 +173,12 @@ export type WorkerRow = {
   ended?: number | null;
   model: string;
   receipt: string;
+  /** What its review does now, while `reviewing`; once over, what it did or why it didn't run. */
   review?: string | null;
+  /** Its review runs: its line takes the row's one line [D60]. */
+  reviewing?: boolean;
+  /** A reviewer: the worker it reviews. No row or count of its own [D48]. */
+  reviews?: string | null;
   asked?: string | null;
   why?: string | null;
   added?: number | null;
@@ -273,6 +278,9 @@ export function statusWords(row: Pick<Row, "mark" | "state" | "resets" | "reset"
   if (Object.hasOwn(STATE_WORDS, row.state)) return STATE_WORDS[row.state];
   return row.mark && MARK_WORDS[row.mark];
 }
+
+/** Its row sits in the sidebar's "Needs you" group: waiting on you, or failed [D79]. */
+export const needsYou = (row: Pick<Row, "mark">) => row.mark === "needs" || row.mark === "amber";
 
 /**
  * Whether a project row or strip square shows its one blue mark: a session under it needs you, failed, warned or

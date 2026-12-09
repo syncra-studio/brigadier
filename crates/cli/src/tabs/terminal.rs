@@ -285,6 +285,25 @@ pub(crate) fn stop_all(data: &Path, owner: &str) {
     }
 }
 
+/// The app's quit: every terminal's shell stops, its tab and history kept for `restart` (D90).
+pub(crate) fn stop_every(data: &Path) {
+    let Ok(_sweep) = lock_sweep(data) else {
+        return;
+    };
+    for entry in fs::read_dir(data.join("terminals"))
+        .into_iter()
+        .flatten()
+        .flatten()
+    {
+        let name = entry.file_name().to_string_lossy().to_string();
+        if core::check_id(&name).is_ok() {
+            let id = format!("{TERM}{name}");
+            let _ = owner::call(data, &id, json!({"op": "stop", "by": "user"}));
+            let _ = owner::release(data, &id);
+        }
+    }
+}
+
 /// Held by every start and every sweep, so a sweep never takes a terminal or command being started.
 fn lock_sweep(data: &Path) -> io::Result<fs::File> {
     projects::lock(data, "terminals.lock")

@@ -1,7 +1,8 @@
 //! What an agent's browser call asks of the page, and the user's yes first where it needs one, on
-//! one "Go ahead in the browser?" card [D503, D518, D533]: Ask asks before every click and typing;
-//! Ask and Auto before an action that pays, sends, deletes, signs in or fills a card, a code or
-//! beside a password, and before a script; Full runs them all. On a page of the agent's own
+//! one "Go ahead in the browser?" card [D503, D518, D533]: Ask asks before every click and typing,
+//! a script and leaving a tab the user gave; Ask and Auto before an action that pays, sends,
+//! deletes, signs in or fills a card, a code or beside a password; Full runs them all [D70, D71].
+//! On a page of the agent's own
 //! preview nothing asks. Password fields stay closed at every level (the page's script).
 
 use super::cards::{self, CARDS, Card, Key};
@@ -42,8 +43,8 @@ pub(super) fn op(w: &Words, me: &str, owner: &str, level: &str) -> Result<Value,
         Some("sign-in") => "signIn".into(),
         Some(_) => return Err(refuse("--asks takes pay, send or sign-in.")),
     };
-    // Full runs every action; Ask and Auto ask before a sensitive one and a script, Ask before
-    // any.
+    // Full runs every action; Ask and Auto ask before a sensitive one, Ask before any, a script
+    // and leaving [D70, D71].
     let (asks, always) = (level != "full", level == "ask");
     Ok(match w.action {
         // In the agent's own tab, which the app takes to the page; a second only with --new, or for
@@ -57,10 +58,10 @@ pub(super) fn op(w: &Words, me: &str, owner: &str, level: &str) -> Result<Value,
         }
         "navigate" => match (w.rest.as_slice(), w.values.get("--go").copied()) {
             ([url], None) => {
-                json!({"op": "navigate", "tab": tab()?, "url": web_address(url)?, "asks": asks})
+                json!({"op": "navigate", "tab": tab()?, "url": web_address(url)?, "asks": always})
             }
             ([], Some(go @ ("back" | "forward" | "reload"))) => {
-                json!({"op": "go", "tab": tab()?, "action": go, "asks": asks})
+                json!({"op": "go", "tab": tab()?, "action": go, "asks": always})
             }
             _ => {
                 return Err(refuse(
@@ -142,7 +143,7 @@ pub(super) fn op(w: &Words, me: &str, owner: &str, level: &str) -> Result<Value,
             json!({"op": "screenshot", "tab": tab()?, "full": full, "ref": target})
         }
         "eval" => {
-            json!({"op": "eval", "tab": tab()?, "script": shown_script(&one("a script, in quotes")?)?, "asks": asks})
+            json!({"op": "eval", "tab": tab()?, "script": shown_script(&one("a script, in quotes")?)?, "asks": always})
         }
         "events" => {
             none()?;
@@ -173,7 +174,9 @@ pub(super) fn op(w: &Words, me: &str, owner: &str, level: &str) -> Result<Value,
             ));
         }
         "show" => none().and_then(|()| Ok(json!({"op": "show", "tab": tab()?})))?,
-        "close" => none().and_then(|()| Ok(json!({"op": "close", "tab": tab()?, "asks": asks})))?,
+        "close" => {
+            none().and_then(|()| Ok(json!({"op": "close", "tab": tab()?, "asks": always})))?
+        }
         other => {
             return Err(refuse(&format!(
                 "`brigadier browser {other}` isn't a browser command. `brigadier browser --help` lists them."
@@ -390,9 +393,9 @@ pub(super) fn ask(
     let until = Instant::now() + crate::cards::WAIT;
     while here() && Instant::now() < until {
         match answer.recv_timeout(Duration::from_millis(500)) {
-            Ok((true, _)) => return Ok(None),
-            Ok((false, why)) => {
-                return Err(json!({"ok": true, "text": cards::no(&question, &why)}));
+            Ok((true, ..)) => return Ok(None),
+            Ok((false, why, who)) => {
+                return Err(json!({"ok": true, "text": cards::no(who, &question, &why)}));
             }
             // Its page moved on or closed meanwhile: the card went with it.
             Err(RecvTimeoutError::Disconnected) => {

@@ -37,7 +37,7 @@ fn of_plan(data: &Path, id: &str, request: Option<&str>) -> (String, Vec<crate::
 
 /// A plan's, the same asking for what to change, which its author needs to revise [§6] (F's
 /// caveat: a reply without one gets a question back). Proposed.
-const PLAN_BRIEF: &str = "Check this plan against its task and the code it changes. Read the code it names first. Report only what in the plan would give wrong or lost work, broken permissions, data loss, a crash, or miss work the task asked for; not style. Give at most five, most severe first, each under its own heading, as `## 1. Step 3 deletes the only copy`, then what is wrong, the evidence (file:line, a command with its output, or the code path), and exactly what to change in the plan. No findings is a valid answer. Don't edit files or commit.";
+const PLAN_BRIEF: &str = "Check this plan against its task and the code it changes. Read the code it names first. Don't report from memory or training knowledge: check each claim against the code, and anything about a library, API or version against its current docs or the installed source, now. Report only what in the plan would give wrong or lost work, broken permissions, data loss, a crash, or miss work the task asked for; not style. Give at most five, most severe first, each under its own heading, as `## 1. Step 3 deletes the only copy`, then what is wrong, the evidence (file:line, a command with its output, or the code path), and exactly what to change in the plan. No findings is a valid answer. Don't edit files or commit.";
 
 /// A held plan's review: the plan, and the session's last user message, or a worker's own brief.
 pub(super) fn plan_of(data: &Path, me: &str, mark: Value) -> Result<Plan, Value> {

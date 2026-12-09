@@ -41,6 +41,10 @@ export type SlashCommand = {
   /** Its own icon from Rust: an SVG mark or a same-origin image; without one, its kind's. */
   icon?: string | null;
   hint?: string;
+  /** The library's skill, grouped under Skills; an agent's own groups with its commands [D6]. */
+  library?: boolean;
+  /** What its chip says when it isn't its label: "Use Slack" [D58]. */
+  chip?: string;
   /** Its other names, which find it too (Claude's `/review` for `/code-review`, `/clear` for `/new`). */
   aliases?: readonly string[];
   /** Another agent's, which runs there: its rows go last, under "From <agent> · runs there" [D54]. */
@@ -326,7 +330,7 @@ export function SlashPlugin({ commands, onRun, onMenu }: Commands) {
       onSelectOption={(option, replacing, close) => {
         const command = option.value;
         if (command.disabled) return;
-        if (!command.instant) $putWithSpace(new ChipNode({ kind: "command", id: command.id, type: command.kind, label: command.label }), replacing);
+        if (!command.instant) $putWithSpace(new ChipNode({ kind: "command", id: command.id, type: command.kind, label: command.chip ?? command.label }), replacing);
         else {
           replacing?.remove();
           // After the pick's update, so the command sees the text without its `/`.
@@ -393,7 +397,7 @@ export function PlusMenu({
             <DropdownMenuItem
               key={command.id}
               disabled={command.disabled}
-              onClick={() => (command.instant ? commands.onRun(command) : add({ kind: "command", id: command.id, type: command.kind, label: command.label }))}
+              onClick={() => (command.instant ? commands.onRun(command) : add({ kind: "command", id: command.id, type: command.kind, label: command.chip ?? command.label }))}
             >
               <CommandRow command={command} query="" />
             </DropdownMenuItem>

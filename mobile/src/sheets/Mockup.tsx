@@ -233,7 +233,7 @@ export function Mockup({ worker, onClose }: { worker: string; onClose: () => voi
             {mockup?.status.kind === "built" ? <Text style={[st.muted, { color: color.success }]}>Built into the app</Text> : null}
             {isStopped ? <DialogButton title="Ask again" variant="secondary" size="sm" onPress={onClose} /> : null}
             {open && more ? <DialogButton title={`More like ${open.letter}`} variant="soft" size="sm" onPress={() => (void tab.send(one.round + 1, { from: open.letter }), show({ kind: "gallery" }))} /> : null}
-            {open && canPick ? <DialogButton title={`Use ${open.letter}`} size="sm" Icon={Check} onPress={() => use(open.letter, one.round)} /> : null}
+            {open && canPick ? <DialogButton title={`${isDirection(mockup, one.round) ? "Go with" : "Build"} ${open.letter}`} size="sm" Icon={Check} onPress={() => use(open.letter, one.round)} /> : null}
             {building ? <DialogButton title={statusOf(mockup!) ?? "Building…"} size="sm" busy /> : null}
           </View>
         </View>

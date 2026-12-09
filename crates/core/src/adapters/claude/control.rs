@@ -163,12 +163,13 @@ pub fn standing(spec: &Spec) -> Vec<String> {
     };
     // Its thinking as summaries, so thoughts are lines of the work [D752]; no idle compaction (proposed).
     // The computer-use guards, one place for them and the shell's check [D922, D929].
-    let (skill, drive) = (super::hooks::SKILL, hook("drive"));
+    // `claude`: the hook may allow a line of `brigadier` commands, which Codex's can't (archived-bench D68).
+    let (skill, drive) = (super::hooks::SKILL, hook("drive claude"));
     // Its own commands are safe [D2026], so Auto's classifier never judges one: it refused a send.
     let allow: Vec<String> = agent_rules().map(|r| format!("Bash({r})")).collect();
     let mut settings = json!({"attribution": if crate::writer::omit_coauthors() { json!({"commit": "", "pr": ""}) } else { json!({}) }, "crossSessionInbound": "refuse", "showThinkingSummaries": true, "idleCompaction": false, "hooks": {
         "PreToolUse": [{"matcher": "Bash", "hooks": [{"type": "command", "command": "cat"}]},
-            {"matcher": "Bash", "hooks": [{"type": "command", "command": drive}]},
+            {"matcher": "Bash", "hooks": [{"type": "command", "command": drive, "timeout": 600}]},
             {"matcher": "Skill", "hooks": [{"type": "command", "command": skill}]}]},
         "permissions": {"allow": allow}});
     super::veto::add(spec, &mut settings, &me);
@@ -185,11 +186,18 @@ pub fn standing(spec: &Spec) -> Vec<String> {
             hooks.push(guard);
         }
     }
+    if let Some(globs) = super::trust::excludes(spec) {
+        settings["claudeMdExcludes"] = globs;
+    }
     // The user's own hooks come after all of Brigadier's [D61].
     super::hooks::add(spec, &mut settings, &me);
     let mut args = vec![
         "--append-system-prompt".into(),
-        crate::agent::standing(spec) + if crate::rebirth::todo() { load } else { "" },
+        // Its own lines go before the lead's or worker's text, whose reply line stays last [D17].
+        crate::agent::standing(
+            spec,
+            &(super::trust::rules(spec) + if crate::rebirth::todo() { load } else { "" }),
+        ),
         "--settings".into(),
         settings.to_string(),
         "--disallowedTools".into(),

@@ -1,7 +1,7 @@
 import { LEVELS, PermissionPicker } from "../components/composer/pickers";
 import { SettingsCard } from "../components/settings-card";
 import { SettingsRow } from "../components/settings-row";
-import { CONFIGURATION_LINE, CONFIGURATION_WORDS, GIT_ROWS } from "../../../shared/settings";
+import { AGENTS_START_LINE, CONFIGURATION_LINE, CONFIGURATION_WORDS, GIT_ROWS } from "../../../shared/settings";
 import { type Settings, setSetting, useSettings } from "./api";
 import { SwitchRow, useSave } from "./general";
 import { GitSections } from "./git";
@@ -11,6 +11,9 @@ import { SettingsPage, SettingsSection } from "./parts";
 export const CONFIGURATION_ROWS = {
   permission: CONFIGURATION_WORDS.permission,
   ...Object.fromEntries(LEVELS.map(({ level, label, detail }) => [level, { label, description: detail, section: "Default permission level" }])),
+  global_rules: CONFIGURATION_WORDS.global_rules,
+  project_rules: CONFIGURATION_WORDS.project_rules,
+  commit_rules: CONFIGURATION_WORDS.commit_rules,
   memory: CONFIGURATION_WORDS.memory,
   user_hooks: CONFIGURATION_WORDS.user_hooks,
   ...GIT_ROWS,
@@ -24,8 +27,7 @@ export const CONFIGURATION_ROWS = {
 export function ConfigurationPage() {
   const { value: settings, error } = useSettings();
   const save = useSave();
-  const memory = useSave();
-  const hooks = useSave();
+  const saves = { global_rules: useSave(), project_rules: useSave(), commit_rules: useSave(), memory: useSave(), user_hooks: useSave() };
   const pick = (level: Settings["default_level"]) => save.run(() => setSetting("default_level", level));
   return (
     <SettingsPage title="Configuration" description={CONFIGURATION_LINE}>
@@ -35,10 +37,11 @@ export function ConfigurationPage() {
         </SettingsRow>
       </SettingsCard>
       {settings && (
-        <SettingsSection title="Agents">
+        <SettingsSection title="What agents start with" description={AGENTS_START_LINE}>
           <SettingsCard>
-            <SwitchRow row={CONFIGURATION_ROWS.memory} checked={settings.memory} save={memory} onChange={(on) => setSetting("memory", on)} />
-            <SwitchRow row={CONFIGURATION_ROWS.user_hooks} checked={settings.user_hooks} save={hooks} onChange={(on) => setSetting("user_hooks", on)} />
+            {(Object.keys(saves) as (keyof typeof saves)[]).map((key) => (
+              <SwitchRow key={key} row={CONFIGURATION_ROWS[key]} checked={settings[key]} save={saves[key]} onChange={(on) => setSetting(key, on)} />
+            ))}
           </SettingsCard>
         </SettingsSection>
       )}

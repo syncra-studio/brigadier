@@ -1,5 +1,7 @@
 //! The standing text each agent gets at launch [D527, D529], its parts' bytes held by `scripts/limits`.
 
+pub mod rules;
+
 use crate::Spec;
 use crate::agent::LINE;
 
@@ -14,20 +16,59 @@ pub const LEAD: &str = include_str!("standing/lead.txt");
 const WORKER: &str = include_str!("standing/worker.txt");
 pub const HELP: &str = include_str!("standing/help.txt");
 const A2UI: &str = include_str!("standing/a2ui.txt");
+/// The lead's brief in its folder, given with its first `brigadier start --brief` [D72, D14].
+pub const BRIEF: &str = "brief.md";
 
 /// The standing text an adapter passes at launch: the commit style (as Settings › Git has it), the
-/// line, a folder chat's repos [D494], then the lead's prompt or a worker's. Every launch is naked;
-/// the text is chosen by role [D58].
-pub fn standing(spec: &Spec) -> String {
+/// line, a folder chat's repos [D494], the command list and the rule files its CLI doesn't load
+/// (`rules`, the adapter's) [D11], then the lead's prompt or a worker's, last. Every launch is
+/// naked; the text is chosen by role [D58].
+pub fn standing(spec: &Spec, rules: &str) -> String {
     // A run with no tools (the message writer, the queue's judge) gets the commit style alone: the
     // rest is about tools it hasn't, and would only end it (proposed) [D771].
-    if spec.opts.contains_key("no_tools") {
+    // A connector's helper too: its call's answer is its tool's own output, and the lead's or a
+    // worker's text only sends it to tools it hasn't (proposed).
+    if spec.opts.contains_key("no_tools") || spec.opts.contains_key("connector") {
         return crate::writer::style(COMMITS);
     }
     // A summary turn keeps its session's text, so its conversation's prompt cache holds.
-    let head = format!("{} {}", crate::writer::style(COMMITS), LINE.trim());
+    let head = format!("{} {}", agent_style(), LINE.trim());
     let repos = crate::folder::standing(spec).map_or(String::new(), |r| format!("{r}\n\n"));
     let own = if spec.naked { WORKER } else { LEAD };
+    let list = (HELP.lines())
+        .filter(|l| l.starts_with("  brigadier ") && (!spec.naked || !lead_only(l)))
+        .collect::<Vec<_>>()
+        .join("\n");
+    // A lead's try-it offer, while its project has a tool left to try [D9].
+    let offer = (!spec.naked)
+        .then(|| crate::offer::line(&spec.dir))
+        .flatten();
+    let offer = offer.unwrap_or_default();
     // Existing widgets can still be used when creation is disabled. The command checks the live setting.
-    format!("{head} {}\n\n{repos}{own}", A2UI.trim_end())
+    format!(
+        "{head} {}\n\n{repos}The `brigadier` commands:\n{list}{rules}{offer}\n\n{own}",
+        A2UI.trim_end()
+    )
+}
+
+/// A line of `brigadier help` only a lead may use: a worker's list leaves it out.
+pub fn lead_only(line: &str) -> bool {
+    ["  brigadier start ", "  brigadier stop "]
+        .iter()
+        .any(|s| line.starts_with(s))
+}
+
+/// The style an agent starts with: `writer::style`'s while "Commit and pull request rules" is on;
+/// off, only the no-attribution sentence while co-author lines are left out [D26].
+fn agent_style() -> String {
+    use crate::writer::{NO_ATTRIBUTION, omit_coauthors, style, switch};
+    match switch("commit_rules") {
+        true => style(COMMITS),
+        false => (if omit_coauthors() {
+            NO_ATTRIBUTION.trim()
+        } else {
+            ""
+        })
+        .into(),
+    }
 }

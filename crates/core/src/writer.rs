@@ -114,13 +114,18 @@ pub fn git_setting(key: &str) -> Option<String> {
     saved[key].as_str().map(String::from)
 }
 
+/// A Configuration switch: on unless turned off [D26].
+pub fn switch(key: &str) -> bool {
+    git_setting(key).as_deref() != Some("false")
+}
+
 /// Leave out AI co-author lines: on unless turned off. Off, a CLI's own lines are its defaults again.
 pub fn omit_coauthors() -> bool {
     git_setting("omit_ai_coauthors").as_deref() != Some("false")
 }
 
 /// The standing text's sentence while co-author lines are left out (`standing/commits.txt` ends on it).
-const NO_ATTRIBUTION: &str = " No trailers or attribution in commits or PRs.";
+pub(crate) const NO_ATTRIBUTION: &str = " No trailers or attribution in commits or PRs.";
 const CONVENTIONAL_COMMITS: &str = "Follow Conventional Commits 1.0.0: a subject `type(scope): description`, where type is one of feat, fix, docs, style, refactor, perf, test, build, ci, chore or revert, the scope is optional, and the description is imperative and lowercase with no period; a `!` after the type or scope and a `BREAKING CHANGE:` footer for a breaking change; then, only when the change needs it, a blank line and a short body.";
 const CONVENTIONAL_PRS: &str = "Give the title the Conventional Commits form `type(scope): description` (feat, fix, docs, refactor, perf, test, build, ci, chore…), and the body a short summary of what changed and why, then how it was tested.";
 

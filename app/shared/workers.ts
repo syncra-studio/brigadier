@@ -14,6 +14,9 @@ export const finished = (worker: { kind: WorkerStateKind }) => FINISHED.has(work
 /** Whether the strip and End hold it: at work, waiting, or paused, its toggle resuming it. */
 export const onHand = (worker: { kind: WorkerStateKind }) => worker.kind === "paused" || !finished(worker);
 
+/** A reviewer: no row and no count in a worker list; its line is under the worker it reviews [D48]. */
+export const reviewer = (worker: { reviews?: string | null }) => Boolean(worker.reviews);
+
 /** A state word inside a line: "Needs you" reads "needs you". */
 export const lowerFirst = (word: string) => word.charAt(0).toLowerCase() + word.slice(1);
 
@@ -56,7 +59,7 @@ export function batchWords(workers: readonly Named[], endRows = false): string {
   return endRows ? "started working" : "stopped";
 }
 
-/** One agent's own outcome in the opened batch: a worker's merge said there alone [D175]. */
+/** One agent's own outcome in the opened batch: a worker's merge said there alone [D175]; not merged yet, its page says (D80). */
 export function outcomeWords(worker: Named): string {
   switch (worker.kind) {
     case "working":
@@ -64,7 +67,6 @@ export function outcomeWords(worker: Named): string {
     case "merged":
       return `finished · ${worker.word}`;
     case "doneNotMerged":
-      return "finished · Not merged";
     case "done":
       return "finished";
     default:

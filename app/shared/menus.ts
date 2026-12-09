@@ -45,12 +45,16 @@ export function fuzzyMatch(text: string, query: string): { rank: 0 | 1 | 2; at: 
 }
 
 /** What the `/` menu ranks a command by: its kind, its other names (Claude's `/review` for `/code-review`), and `from`, another agent's that runs there. */
-type Ranked = { id: string; label: string; kind: CommandKind; aliases?: readonly string[] | null; from?: string };
+type Ranked = { id: string; label: string; kind: CommandKind; library?: boolean; aliases?: readonly string[] | null; from?: string };
+
+/** A row's group: the agent's own skills, its plugins' too, are among its commands; the library's skills and servers
+ * group apart [D6, D58]. */
+export const commandGroup = (command: { kind: CommandKind; library?: boolean }) => (command.kind === "skill" && !command.library ? "command" : command.kind);
 
 /** Commands matching `query`: a name typed whole first, then best first within each kind, the kinds in order so no heading repeats; another agent's last, by agent [D54]. */
 export function commandMatches<T extends Ranked>(commands: readonly T[], query: string): T[] {
   const order = { command: 0, tool: 1, skill: 2, mcp: 3, prompt: 4 };
-  const group = (command: T) => (command.from ? `5 ${command.from}` : `${order[command.kind]}`);
+  const group = (command: T) => (command.from ? `5 ${command.from}` : `${order[commandGroup(command)]}`);
   const names = (command: T) => [command.label, command.id, ...(command.aliases ?? []).map((alias) => `/${alias}`)];
   const rank = (command: T) => Math.min(...names(command).map((name) => fuzzyMatch(name, query)?.rank ?? 3));
   // A name typed whole comes first, its group with it so no heading repeats: `/review` never picks `/ultrareview`.
@@ -74,12 +78,20 @@ export function typedChip<T extends { id: string; label: string; kind: CommandKi
 }
 
 /** A row of Rust's `commands` reply: `on`/`from`, another agent's (its name, its label) that runs there [D54, D60]. */
-export type ListedCommand = { name: string; description?: string; hint?: string | null; aliases?: string[] | null; kind: CommandKind; instant: boolean; on?: string; from?: string };
+export type ListedCommand = { name: string; description?: string; hint?: string | null; aliases?: string[] | null; kind: CommandKind; instant: boolean; on?: string; from?: string; library?: boolean; title?: string; state?: string; through?: string | null };
+
+/** A library server's hint: its sign-in as last known, or the agent that reaches it [D58]. */
+const SERVER_HINTS: Record<string, string> = { signed_in: "Signed in", needs_sign_in: "Not signed in", cant_reach: "Can't reach" };
+const serverHint = (each: ListedCommand) => (each.state === "through" ? `Through ${each.through ?? "your agents"}` : SERVER_HINTS[each.state ?? ""]);
 
 /** A command as the `/` menu lists it, from Rust's `commands` reply; another agent's is a `run:<agent>:<name>` chip. */
 export function listedCommand(each: ListedCommand) {
   // A prompt kept as Claude listed it before prompts had a kind of their own ("mcp", a server's); library names have no `_`.
   const kind = each.kind === "mcp" && each.name.startsWith("mcp__") ? "prompt" : each.kind;
   const id = each.on ? `run:${each.on}:${each.name}` : `${kind}:${each.name}`;
-  return { id, kind, label: `/${each.name}`, description: each.description || undefined, hint: each.hint || undefined, aliases: each.aliases ?? undefined, from: each.from, instant: each.instant };
+  // A library server's chip asks for it by its name: "Use Slack" [D58].
+  const server = kind === "mcp" && !each.on;
+  const hint = (server ? serverHint(each) : each.hint) || undefined;
+  const chip = server ? `Use ${each.title || each.name}` : undefined;
+  return { id, kind, label: `/${each.name}`, description: each.description || undefined, hint, aliases: each.aliases ?? undefined, from: each.from, instant: each.instant, library: each.library, chip };
 }

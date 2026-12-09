@@ -10,12 +10,14 @@ use crate::agent::refuse;
 mod known;
 mod list;
 mod place;
+mod stop;
 use known::known;
 pub(super) use known::{devices, forget};
 use list::list;
 use serde_json::{Value, json};
 use std::path::Path;
 use std::time::Duration;
+pub(super) use stop::stop;
 
 #[path = "run.rs"]
 mod batch;
@@ -99,8 +101,8 @@ pub(super) fn run(
         Ok(w) => w,
         Err(e) => return refuse(&e),
     };
-    if let Some(job) = lead.filter(|_| !place::LEADS.contains(&w.verb)) {
-        return refuse(&place::lead_refusal(job));
+    if let Some(line) = lead.filter(|_| !place::LEADS.contains(&w.verb)) {
+        return refuse(line);
     }
     let done =
         verb(data, me, &w, rows, here, lead.is_some()).map(|text| match helper::unchecked() {
@@ -264,6 +266,7 @@ fn verb(
     if !here() {
         return Err("Stopped.".into());
     }
+    records::used(data, me, &d.udid);
     // A snapshot starts the reader; logs and screenshots don't.
     if w.verb == "snapshot" {
         holder::read(me, &d.udid);
@@ -312,6 +315,9 @@ fn verb(
     // It went down, or was shut down: the next call lists afresh.
     if w.verb == "shutdown" || done.as_ref().is_err_and(|e| e.contains("booted")) {
         forget();
+    }
+    if w.verb == "shutdown" && done.is_ok() {
+        records::unbooted(data, &d.udid);
     }
     done
 }

@@ -90,7 +90,7 @@ export function CommandChips({ commands }: { commands: SlashCommand[] | null }) 
           const command = byLabel.get(word);
           if (command) {
             const parts = node.splitText(at, at + word.length);
-            parts[at === 0 ? 0 : 1]!.replace(new ChipNode({ kind: "command", id: command.id, type: command.kind, label: command.label }));
+            parts[at === 0 ? 0 : 1]!.replace(new ChipNode({ kind: "command", id: command.id, type: command.kind, label: command.chip ?? command.label }));
             // The text after it changed too, so this runs again on it.
             return;
           }

@@ -5,6 +5,7 @@ import type { Overnight } from "../rows";
 import { store } from "../store";
 import type { ModelRow } from "./model";
 import { type Connections, gainsLoses } from "../words";
+import { commandGroup } from "../menus";
 
 // The composer's words, and the small formatting that picks them, for both apps [D58, D103]; each app draws them.
 
@@ -52,7 +53,7 @@ export const KIND_HEADINGS = { command: "Commands", tool: "Tools", skill: "Skill
 export const MENU_NOTES = { searching: "Searching…", noResults: "No results", loading: "Loading…", noCommands: "No commands" } as const;
 
 /** A `/` row's heading: its kind's, or another agent's that runs there [D54]. */
-export const commandHeading = (command: { kind: keyof typeof KIND_HEADINGS; from?: string }) => (command.from ? `From ${command.from} · runs there` : KIND_HEADINGS[command.kind]);
+export const commandHeading = (command: { kind: keyof typeof KIND_HEADINGS; library?: boolean; from?: string }) => (command.from ? `From ${command.from} · runs there` : KIND_HEADINGS[commandGroup(command)]);
 
 /** The /new and /overnight commands' words; /new is also typed /clear [D54]. */
 export const NEW_SESSION_WORDS = { label: "/new", description: "Send the message as a new session, and stay here", aliases: ["clear", "reset"] };

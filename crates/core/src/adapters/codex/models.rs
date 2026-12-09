@@ -92,10 +92,15 @@ pub fn list(spec: &Spec, exe: &Path, cwd: &Path, secs: u64) -> Option<Check> {
                 break;
             }
         }
-        let account = call("account/read", json!({})).unwrap_or_default();
+        let read = call("account/read", json!({})).unwrap_or_default();
+        // Who by the account its limits are kept under, not a workspace's display name.
+        let mut account = read["account"].clone();
+        if let Some(id) = read["workspaceRouting"]["chatgptAccountId"].as_str() {
+            account["accountId"] = id.into();
+        }
         let limits = call("account/rateLimits/read", Value::Null).ok();
         let draws = call("modelProvider/capabilities/read", json!({})).ok();
-        Some((models, account["account"].clone(), limits, draws))
+        Some((models, account, limits, draws))
     });
     let (mut models, account, limits, draws) = found??;
     keep_tier(&models);
@@ -105,7 +110,7 @@ pub fn list(spec: &Spec, exe: &Path, cwd: &Path, secs: u64) -> Option<Check> {
     let draws = draws.and_then(|c| c["imageGeneration"].as_bool());
     models.iter_mut().for_each(|m| m.draws = draws);
     mark_superseded(&mut models);
-    let mut who = Who::read(&account, ["email", "planType", "workspaceName"]);
+    let mut who = Who::read(&account, ["email", "planType", "accountId"]);
     who.plan = who.plan.as_deref().and_then(plan_name);
     let usage = limits.as_ref().map(usage);
     let how = match account["type"].as_str().unwrap_or("") {

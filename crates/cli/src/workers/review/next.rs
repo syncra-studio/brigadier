@@ -53,6 +53,7 @@ pub(super) fn next(data: &Path, a: &Link, wid: &str) -> Result<String, String> {
         "--reviewing" => Some(wid.to_string()),
         SWITCH => Some("1".into()),
         TRIED => Some(past.clone()),
+        "--again" if a.review["again"] == true => Some("1".into()),
         _ => None,
     };
     let reply = crate::workers::make::ours(data, &a.parent, "", &flags);

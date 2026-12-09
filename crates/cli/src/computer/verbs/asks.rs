@@ -1,6 +1,7 @@
 //! Ask's yes for an app [D31]: at Ask, the first use of an app in a chat waits on one card in the
 //! thread of the session that asks, and a yes holds for that app in that chat, its workers included.
-//! Auto and Full never ask [D903]. An app is the bundle its process runs from, as the kernel says,
+//! Auto and Full never ask, whatever Auto's check said of a turn [D903, D70]. An app is the bundle
+//! its process runs from, as the kernel says,
 //! so a name, an id or a pid used again never stands for another one. Kept in memory only.
 
 #[cfg(not(windows))]
@@ -62,15 +63,9 @@ pub(super) fn name(app: &Path) -> String {
     shown(&app.file_stem().unwrap_or_default().to_string_lossy())
 }
 
-/// Whether session `me` is at Ask now, and its running turn. Its saved level, held to Ask in a
-/// folder that isn't trusted, and Auto asking for a turn its own check gave no verdict in [D455].
-/// What can't be read is Ask.
+/// Whether session `me` is at Ask now, and its running turn: its saved level, held to Ask in a
+/// folder that isn't trusted. What can't be read is Ask.
 pub(super) fn level(data: &Path, me: &str) -> (bool, Option<String>) {
-    at(data, me, true)
-}
-
-/// The same; without `checks`, the level as saved, whatever Auto's check said of a turn.
-fn at(data: &Path, me: &str, checks: bool) -> (bool, Option<String>) {
     let Ok(spec) = core::load(data, me) else {
         return (true, None);
     };
@@ -86,11 +81,7 @@ fn at(data: &Path, me: &str, checks: bool) -> (bool, Option<String>) {
     };
     let held = core::projects::held(data, &spec);
     let level = adapters::get(backend).map(|a| core::level(&spec, a, held));
-    let asks = match level {
-        Some(Ok(Some("full"))) => false,
-        Some(Ok(Some("auto"))) => checks && turn.is_some_and(|t| t.unchecked),
-        _ => true,
-    };
+    let asks = !matches!(level, Some(Ok(Some("auto" | "full"))));
     (asks, turn.map(|t| t.id.clone()))
 }
 
@@ -198,14 +189,14 @@ pub(super) fn asked(
         )));
     }
     // A worker's chat saved at Ask: raised while it waits, the worker's own level stays [D46].
-    let chat_asked = chat != me && at(data, &chat, false).0;
+    let chat_asked = chat != me && level(data, &chat).0;
     // The line moves on while the card is up [D907].
     holder::put_down(me);
     let call = Call::new(me, app);
     let start = Instant::now();
     let past = loop {
         denied()?;
-        if chat_asked && !at(data, &chat, false).0 {
+        if chat_asked && !level(data, &chat).0 {
             raised(data, &chat, app);
         }
         if allowed(data, &chat, app) {
@@ -417,7 +408,8 @@ pub(crate) fn answered(data: &Path, id: &str, request: &str, control: &Value) ->
         // Left up by a daemon before this one, its call gone: nothing is allowed.
         (None, _) => Value::Null,
     };
-    let settled = json!({"kind": "resolved", "id": request, "decision": decision});
+    let settled =
+        json!({"kind": "resolved", "id": request, "decision": decision, "by": control["by"]});
     if let Err(e) = note(data, id, settled) {
         if let Some(c) = lock(&ASKS).cards.get_mut(request) {
             c.answering = false;

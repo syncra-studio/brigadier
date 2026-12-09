@@ -18,8 +18,11 @@ pub(super) fn add(spec: &Spec, open: &mut Value, me: &Path) {
     }
     let me = me.display().to_string().replace('\'', r"'\''");
     let (mut groups, mut state) = (vec![], serde_json::Map::new());
-    for (at, verb) in ["tool", "drive"].into_iter().enumerate() {
-        let handler = json!({"async": false, "command": format!("'{me}' hook {verb}"), "onFailure": "block", "timeout": 3, "type": "command"});
+    // `codex`: the shell guard's Codex part, `codex::rules::drive`.
+    for (at, verb) in ["tool", "drive codex"].into_iter().enumerate() {
+        // The shell guard waits while the build output copies in (D56), under 10 minutes.
+        let timeout = if verb == "tool" { 3 } else { 600 };
+        let handler = json!({"async": false, "command": format!("'{me}' hook {verb}"), "onFailure": "block", "timeout": timeout, "type": "command"});
         // Codex trusts a hook by its definition's hash: keys sorted, compact (codex-rs `hook_hash`).
         let hashed = json!({"event_name": "pre_tool_use", "hooks": [handler], "matcher": "*"});
         let hash: String = (Sha256::digest(hashed.to_string()).iter())
@@ -31,5 +34,6 @@ pub(super) fn add(spec: &Spec, open: &mut Value, me: &Path) {
         state.insert(key, json!({"trusted_hash": format!("sha256:{hash}")}));
         groups.push(json!({"matcher": "*", "hooks": hashed["hooks"]}));
     }
-    open["config"]["hooks"] = json!({"PreToolUse": groups, "state": state});
+    open["config"]["hooks"] = json!({"PreToolUse": groups});
+    open["config"]["hooks"]["state"] = state.into();
 }

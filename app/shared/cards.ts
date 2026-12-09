@@ -158,13 +158,15 @@ export const PARENT = "Its parent";
  * sent back, by the review or with a reply [D394]; undecided once the turn moved on, withdrawn. `parent`: a worker's,
  * which only its parent answers: "Asking ‹parent›", "‹parent› allowed:" [D121, D131].
  */
-export function approvalWords(decision: "approved" | "denied" | "withdrawn" | null, action: ApprovalAction, waiting: boolean, parent?: string, byReview?: boolean, cut?: boolean): string {
+export function approvalWords(decision: "approved" | "denied" | "withdrawn" | null, action: ApprovalAction, waiting: boolean, parent?: string, byReview?: boolean, cut?: boolean, relayed?: boolean): string {
   if (decision === null || decision === "withdrawn") {
     const live = waiting && decision === null;
     const asking = parent !== undefined ? `Asking ${parent}` : "Asking for approval";
     const asked = parent !== undefined ? `Asked ${parent}` : "Asked for approval";
     return live ? `${asking} · waiting` : `${asked} · ${cut ? CUT : WITHDRAWN}`;
   }
+  // The user's own answer, which their lead passed on [D69].
+  if (relayed && parent !== undefined) return `${parent} passed on your ${decision === "approved" ? "yes" : "no"}:`;
   const said = decision === "approved" ? "allowed" : action !== "plan" ? "denied" : byReview ? "sent back by review" : "sent back";
   return parent !== undefined ? `${parent} ${said}:` : `Asked for approval · ${said}`;
 }

@@ -29,8 +29,10 @@ const NO_COMPANY: &str = "is of a company that can't be told from its author's";
 /// default model; `--effort` applies to the entry taken [D392 P4]. Runs under the data dir's lock,
 /// so the reservation it makes is seen by the next. A review's (`review`: its authors, each
 /// `{agent, model}`) is the Review job's first entry on another agent and of another company, at
-/// its effort, high where it names none; it never holds: none placed, it doesn't run [D385, D3026,
-/// bugfix-1112 D399]. A company that can't be told is never taken for another one.
+/// its effort, high where it names none; it never holds. None of another company with room, the
+/// job's entries of its author's company but not its model run next, fresh and told so, labelled
+/// same company [D40]; none placed, it doesn't run [D385, D3026, bugfix-1112 D399]. A company
+/// that can't be told is never taken for another one.
 /// Where the agent finds the models that make images.
 const DRAWING: &str = "`brigadier models` marks the ones that make images.";
 
@@ -52,10 +54,20 @@ pub(crate) fn resolve(
     let t = table(data, &groups);
     let rules = t["rules"].as_array().cloned().unwrap_or_default();
     let all = jobs::all(&read(&data.join(FILE)), &groups);
+    // An agent's own start names --title; retries, reviews, skill runs and `new` don't [D50].
+    let own = flags("--title").is_some() && flags("pinned").is_none() && review.is_none();
+    let routed = match &model {
+        Some(m) if own => {
+            super::asked::unasked(parent, &groups, &all, agent.as_deref(), m, images)?
+        }
+        _ => None,
+    };
+    let unasked = model.clone().filter(|_| routed.is_some());
+    let model = model.filter(|_| routed.is_none());
     let asked = if review.is_some() {
         Some(jobs::REVIEW.into())
     } else {
-        flags("--job")
+        flags("--job").or(routed.clone())
     };
     let job = (asked.as_deref().and_then(|j| jobs::named(&all, j)))
         .filter(|j| j["name"] != jobs::IMAGES)
@@ -96,10 +108,8 @@ pub(crate) fn resolve(
             if let Some(ran) =
                 flags("job-after").and_then(|x| serde_json::from_str::<Value>(&x).ok())
             {
-                let at = list
-                    .iter()
-                    .position(|e| e["agent"] == ran["agent"] && e["model"] == ran["model"]);
-                list.drain(..at.map_or(0, |i| i + 1));
+                let same = |e: &Value| e["agent"] == ran["agent"] && e["model"] == ran["model"];
+                list.drain(..list.iter().position(same).map_or(0, |i| i + 1));
             }
             if let Some(authors) = review {
                 // Never on its author's agent [D385] nor of its company, nor of one that can't be
@@ -113,7 +123,19 @@ pub(crate) fn resolve(
                     m.is_some() && authors.iter().all(apart)
                 };
                 let (others, own): (Vec<_>, Vec<_>) = list.into_iter().partition(other);
-                (list, passed) = (others, !own.is_empty());
+                // Then its company's other models, in job order [D40].
+                let same = |e: &Value| {
+                    authors
+                        .iter()
+                        .any(|a| maker(a).is_some() && maker(a) == maker(e))
+                        && (authors.iter())
+                            .all(|a| maker(a).is_some() && !jobs::one_model(&groups, a, e))
+                };
+                let (mut same, own): (Vec<_>, Vec<_>) = own.into_iter().partition(same);
+                same.iter_mut()
+                    .for_each(|e| e["same_company"] = true.into());
+                (list, passed) = (others, !own.is_empty() || !same.is_empty());
+                list.extend(same);
                 if crate::overnight::of(data, me).is_some() {
                     list.extend(own);
                 } else {
@@ -212,7 +234,8 @@ pub(crate) fn resolve(
         let Some(adapter) = adapters::get(a) else {
             continue;
         };
-        let base = account_for(data, parent, f, a);
+        // A connector's helper on the account holding the sign-in [D27].
+        let base = flags("account").unwrap_or_else(|| account_for(data, parent, f, a));
         let shown = m.get("name").unwrap_or(&m["id"]).clone();
         let mut pick = Pick {
             agent: a.into(),
@@ -226,7 +249,9 @@ pub(crate) fn resolve(
         if images {
             pick.ran["images"] = true.into();
         }
-        if passed && !review.is_some_and(|by| by.iter().any(|x| x["agent"] == a)) {
+        if e["same_company"] == true {
+            pick.ran["same_company"] = true.into();
+        } else if passed && !review.is_some_and(|by| by.iter().any(|x| x["agent"] == a)) {
             // Its why line: "the first in Review of another company than Anthropic" [D385, D399].
             pick.ran["other_than"] = jobs::and(&by).into();
         }
@@ -253,6 +278,24 @@ pub(crate) fn resolve(
                     pick.ran["note"] =
                         format!("{}, so the next in {job} ran", jobs::reasons(&by_why)).into();
                 }
+                if pick.ran["same_company"] == true {
+                    let next = pick.ran["note"]
+                        .as_str()
+                        .map_or(String::new(), |n| format!(" {n}."));
+                    pick.ran["note"] = format!(
+                        "Same company as {}: no model of another company in {} had room, so a fresh review aimed to break it ran.{next}",
+                        jobs::and(&by),
+                        jobs::REVIEW
+                    )
+                    .into();
+                }
+                if let (Some(m), Some(job)) = (&unasked, name.as_ref().or(routed.as_ref())) {
+                    let next = pick.ran["note"]
+                        .as_str()
+                        .map_or(String::new(), |n| format!(" {n}."));
+                    pick.ran["note"] =
+                        format!("The user didn't ask for {m}, so it ran on {job}.{next}").into();
+                }
                 return Ok(pick);
             }
             Err(at) => {
@@ -276,9 +319,8 @@ pub(crate) fn resolve(
             "has room"
         };
         return Err(refuse(&format!(
-            "Review didn't run: no model in your {} job on another agent and of another company than {} {room}.",
-            jobs::REVIEW,
-            jobs::and(&by)
+            "Review didn't run: no model in your {} job but its author's own {room}.",
+            jobs::REVIEW
         )));
     }
     let Some(mut pick) = first else {

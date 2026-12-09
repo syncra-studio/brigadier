@@ -157,11 +157,9 @@ pub fn chosen(name: &str) -> Option<PathBuf> {
 }
 
 /// Whether its CLI's own memory is on: the Configuration switch (`memory` in the settings), read
-/// at each launch; never a worker's [D2049, D89].
+/// at each launch, on unless turned off; never a worker's [D2049, D89, D33].
 pub fn memory(spec: &crate::Spec) -> bool {
-    let saved = std::fs::read(crate::data_dir().join("settings.json")).unwrap_or_default();
-    let saved: serde_json::Value = serde_json::from_slice(&saved).unwrap_or_default();
-    !spec.naked && saved["memory"] == "true"
+    !spec.naked && crate::writer::switch("memory")
 }
 
 /// `rest` in the CLI's home for this spec: the account's home when it runs on one, else its own.

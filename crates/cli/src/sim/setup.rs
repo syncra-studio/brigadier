@@ -405,20 +405,7 @@ fn remove(data: &Path) -> Result<(), String> {
     if going("android") || going("jdk") || going("ios") || going("openh264") {
         return Err("An install is running: let it finish first.".into());
     }
-    let all = verbs::devices().unwrap_or_default();
-    let mut failed = None;
-    for name in records::take_booted(data) {
-        let stopped = match all.iter().find(|d| d.udid == name && d.booted) {
-            Some(d) if d.android() => emulator::shutdown(d.serial.as_deref().unwrap_or("")),
-            Some(d) => simctl::shutdown(&d.udid),
-            None => Ok(()),
-        };
-        if let Err(e) = stopped {
-            records::booted(data, &name);
-            failed.get_or_insert(e);
-        }
-    }
-    if let Some(e) = failed {
+    if let Err(e) = verbs::stop(data, records::all_booted(data), false) {
         return Err(format!("A device didn't stop, so nothing was deleted: {e}"));
     }
     // The phones Add emulator made are Brigadier's (D58); Install's and the user's own stay.

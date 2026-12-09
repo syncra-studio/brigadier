@@ -84,7 +84,7 @@ pub fn run(spec: &Spec, args: &[String]) -> io::Result<Value> {
 
 fn audit(spec: &Spec) -> io::Result<Sections> {
     // This build's standing text, by its last paragraph's opening.
-    let standing = core::agent::standing(spec);
+    let standing = core::agent::standing(spec, "");
     let marker = standing
         .rsplit("\n\n")
         .next()

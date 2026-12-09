@@ -151,12 +151,11 @@ export function Configuration() {
         </Row>
       </Section>
       <Section title={W.memory.section}>
-        <Row label={W.memory.label} line={W.memory.description} error={failed.memory}>
-          <Toggle label={W.memory.label} on={now.memory} onChange={(on) => set("memory", W.memory.label, String(on), onOff(on))} />
-        </Row>
-        <Row label={W.user_hooks.label} line={W.user_hooks.description} error={failed.user_hooks}>
-          <Toggle label={W.user_hooks.label} on={now.user_hooks} onChange={(on) => set("user_hooks", W.user_hooks.label, String(on), onOff(on))} />
-        </Row>
+        {(["global_rules", "project_rules", "commit_rules", "memory", "user_hooks"] as const).map((key) => (
+          <Row key={key} label={W[key].label} line={W[key].description} error={failed[key]}>
+            <Toggle label={W[key].label} on={now[key]} onChange={(on) => set(key, W[key].label, String(on), onOff(on))} />
+          </Row>
+        ))}
       </Section>
       {sheet}
     </Page>

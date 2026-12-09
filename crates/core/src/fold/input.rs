@@ -95,8 +95,9 @@ impl Fold {
         // The user's message, or their own answer to a card, or theirs a lead passed on: another's
         // answer names its `by`.
         let control = &item["control"];
-        let relayed = control["by"] == "parent"
-            && (control["reply"].as_str()).is_some_and(|r| r.starts_with(super::RELAYED));
+        let relayed = control["by"] == "relayed"
+            || control["by"] == "parent"
+                && (control["reply"].as_str()).is_some_and(|r| r.starts_with(super::RELAYED));
         if control.is_null() && item["origin"] == "user"
             || control["kind"] == "answer" && (control["by"].is_null() || relayed)
         {
@@ -184,7 +185,8 @@ impl Fold {
         let switch = &item["switch"];
         // The turn it carries on, by that turn's stable id where it's the one just ended; so does
         // Brigadier's resume once the network is back [D339].
-        let back = item["origin"] == "system" && item["text"] == crate::send::RECONNECT;
+        let back = item["origin"] == "system"
+            && (item["text"] == crate::send::RECONNECT || item["text"] == crate::send::DIED);
         if let Some(of) = item["retry_of"]
             .as_str()
             .filter(|_| back || switch["to"]["backend"].is_string())

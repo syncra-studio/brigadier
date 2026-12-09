@@ -1,13 +1,13 @@
 //! What reaches the fake agent besides a message, mid-turn as between turns: its setup, answers to
 //! its requests, a steer and a stop, read from stdin by a thread of their own [D159].
 
-use super::{Agent, emit, ledger, now};
+use super::{Agent, append, emit, now};
 use brigadier_frames::procs;
 use serde_json::{Value, json};
 use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::io::{self, BufRead};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process;
 use std::process::Child;
 use std::sync::mpsc::{self, Receiver};
@@ -33,10 +33,32 @@ pub fn left(home: &Path, sid: &str) -> Option<Value> {
     (log.lines().any(|l| l == took) && !acted).then_some(v)
 }
 
-fn ledger_at() -> Option<std::ffi::OsString> {
-    std::env::var_os("FAKE_LEDGER")
+pub fn ledger(line: &str) {
+    if let Some(path) = ledger_at() {
+        append(&path, &format!("{line} {}", now()));
+    }
 }
 
+/// Each turn's end, by process, as the drills time a delivery from its settled boundary.
+pub fn ended(v: &Value) {
+    if v["t"] == "done" {
+        ledger(&format!("done {}", process::id()));
+    }
+}
+
+pub fn ledger_at() -> Option<PathBuf> {
+    std::env::var_os("FAKE_LEDGER").map(PathBuf::from)
+}
+
+/// A worker gets no options of its own: a `ledger` the drill left in the data folder
+/// (`<data>/sessions/<id>/fake` is its home) is its ledger then.
+pub fn find_ledger(home: &Path) {
+    let left = (home.ancestors().nth(3)).map(|d| d.join("ledger"));
+    if let Some(at) = left.filter(|p| ledger_at().is_none() && p.exists()) {
+        // Safe: no other thread runs yet.
+        unsafe { std::env::set_var("FAKE_LEDGER", at) };
+    }
+}
 /// Each stdin line as JSON.
 pub fn reader() -> Receiver<Value> {
     let (tx, rx) = mpsc::channel();
@@ -58,6 +80,18 @@ pub fn reader() -> Receiver<Value> {
 }
 
 impl Agent {
+    /// Each worker line it read, by the worker's id, so the drills count results lost or doubled.
+    pub(super) fn results(&self, text: &str) {
+        for wid in (text.lines())
+            .filter(|l| l.starts_with("Worker "))
+            .filter_map(|l| l.split_once(" (w")?.1.split_once(')'))
+        {
+            // Its word after the id ("finished.", "asks", ":"), as asks and notes come this way too.
+            let word = wid.1.split_whitespace().next().unwrap_or("-");
+            ledger(&format!("result {} w{} {word}", self.sid, wid.0));
+        }
+    }
+
     /// Notes that it took input `id`, in its record, before acting on it (`act`, its ledger line):
     /// a note it can't write stops it, so a record without it proves it never took that input.
     /// Then says so on its output, as a CLI's ack, last: that write is what kills it once its host
@@ -111,6 +145,7 @@ impl Agent {
                 let text = v["text"].as_str().unwrap_or("");
                 let act = format!("recv {} {text}", self.sid);
                 self.take(v["id"].as_str().map(String::from), text, &act);
+                self.results(text);
                 self.say(&format!("Steered: {text}"));
             } else {
                 self.backlog.push_back(v);
@@ -123,6 +158,17 @@ impl Agent {
         // Only a change shows: the setup it started with is no news.
         self.told = self.told && (self.setup.is_null() || self.setup == *setup);
         self.setup = setup.clone();
+        // What it runs on, model, effort and account (its home's folder name, or the login), for the routing drill.
+        let account = std::env::var_os("FAKE_ACCOUNT")
+            .and_then(|h| Some(Path::new(&h).file_name()?.to_string_lossy().into_owned()));
+        let word = |k: &str| setup[k].as_str().unwrap_or("-").to_string();
+        ledger(&format!(
+            "setup {} {} {} {}",
+            self.sid,
+            word("model"),
+            word("effort"),
+            account.as_deref().unwrap_or("login")
+        ));
     }
 
     /// The turn ends at the user's stop, the agent staying alive, as a CLI's own interrupt does.

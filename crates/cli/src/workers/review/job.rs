@@ -306,6 +306,16 @@ pub(crate) fn record(data: &Path, rid: &str) -> Option<String> {
             f["title"].as_str().unwrap_or("")
         );
     }
+    // Dropped unread, never sent [D13].
+    for d in job["dropped"].as_array().into_iter().flatten() {
+        out += &format!(
+            "- dropped · {}:{} — {} · {}\n",
+            d["path"].as_str().unwrap_or(""),
+            d["line"],
+            d["title"].as_str().unwrap_or(""),
+            d["why"].as_str().unwrap_or("")
+        );
+    }
     if let Some(batch) = job["batch"].as_str() {
         out += &format!("\nAs delivered:\n{}\n", batch.trim_end());
     }

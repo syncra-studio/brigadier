@@ -10,6 +10,35 @@ use std::io::{self, Read, Seek, SeekFrom};
 use std::path::Path;
 pub use steps::{Startup, begin, begin_build, cut_build, finish, finish_build};
 
+/// In a session's folder: held while its build output copies in beside its agent [D56].
+pub const COPY_LOCK: &str = "copy.lock";
+/// In a session's folder: where each build folder is cloned before it moves into place whole.
+pub const COPY_STAGE: &str = "copying";
+/// What a build that waits for the copy says.
+pub const COPYING: &str =
+    "Brigadier: this worktree's build output is still copying in; this waits for it to finish.";
+
+/// Whether session `dir`'s build output is still copying in.
+pub fn copying(dir: &Path) -> bool {
+    let lock = dir.join(COPY_LOCK);
+    lock.exists() && matches!(brigadier_frames::take_lock(&lock), Ok(None))
+}
+
+/// Waits while the build output of the session whose folder or worktree holds `at` copies in, up
+/// to `most`, saying so once on stderr: another session working in that worktree waits too.
+/// Whether it waited.
+pub fn copied(at: &Path, most: std::time::Duration) -> bool {
+    let Some(dir) = at.ancestors().find(|d| copying(d)) else {
+        return false;
+    };
+    let at = std::time::Instant::now();
+    eprintln!("{COPYING}");
+    while copying(dir) && at.elapsed() < most {
+        std::thread::sleep(std::time::Duration::from_millis(500));
+    }
+    true
+}
+
 /// Each script's record in its holder's folder: handed over with the worktree, cleared to run again.
 pub const SCRIPT_FILES: [&str; 6] = [
     "setup.started",

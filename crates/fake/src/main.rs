@@ -11,6 +11,7 @@ mod generate;
 mod tool;
 
 use brigadier_frames::log;
+use control::ledger;
 use generate::generate;
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -86,12 +87,6 @@ fn append(path: &Path, line: &str) {
     }
 }
 
-fn ledger(line: &str) {
-    if let Some(path) = env::var_os("FAKE_LEDGER") {
-        append(Path::new(&path), &format!("{line} {}", now()));
-    }
-}
-
 /// Writes one frame line. A closed stdout means our owner is gone: exit, as a real CLI would.
 fn out(bytes: &[u8]) {
     let mut stdout = io::stdout().lock();
@@ -107,6 +102,7 @@ fn out(bytes: &[u8]) {
 
 fn emit(v: Value) {
     out(v.to_string().as_bytes());
+    control::ended(&v);
 }
 
 impl Agent {
@@ -234,6 +230,7 @@ impl Agent {
         let act: Vec<String> = firsts.map(|w| format!("recv {} {w}", self.sid)).collect();
         self.take(None, text, &act.join("\n"));
         self.note(&format!("recv {text}"));
+        self.results(text);
         let words: Vec<&str> = body.split_whitespace().collect();
         // An answer goes on with the waiting turn, acting out its own directives.
         // `slow:N` holds it N ms, a message's start or, typed in an answer, the turn going on [D327].
@@ -309,8 +306,10 @@ impl Agent {
                 return failures::limit_at(at);
             }
         }
-        // Directives are lowercase words, so a prompt's own "Retry …" is prose, not a scripted retry.
-        // Brigadier's carry-on at a limit's reset is prose too: its "limit" is no directive [C54].
+        // Lowercase words only, so "Retry …" or a limit's carry-on ("limit") is prose, not a directive [C54].
+        if self.reviewed(text, &words) {
+            return;
+        }
         let carry_on = text.starts_with("[Your usage limit has reset.");
         for word in words.into_iter().filter(|_| !carry_on) {
             let (name, n) = word
@@ -351,6 +350,7 @@ fn agent(args: &[String]) {
     };
     let home = PathBuf::from(flag("--home").unwrap_or_else(|| ".".into()));
     let _ = fs::create_dir_all(&home);
+    control::find_ledger(&home);
     let sid = flag("--resume").unwrap_or_else(|| format!("fk{:x}{}", now(), process::id()));
     ledger(&format!("start {} {sid}", process::id()));
     let mut agent = Agent {

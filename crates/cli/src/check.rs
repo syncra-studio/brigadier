@@ -23,9 +23,9 @@ use seen::seen;
 
 pub const HELP: &str = include_str!("check.txt");
 
-/// How much of a check's output is kept and shown again in full [D152].
-// shortcut: the tail of a larger one, held in the daemon's memory; a file per result if one grows.
-const KEPT: usize = 16 << 20;
+/// The end of a check's output the agent gets, in lines and bytes; the whole is in its log [D23].
+const TAIL_LINES: usize = 60;
+const KEPT: usize = crate::agent::CAP - 2048;
 /// A result is dropped a day after its run (proposed).
 const DAY_MS: u64 = 24 * 3600 * 1000;
 /// Under the caller's 660 s connection timeout: it asks again.
@@ -43,6 +43,8 @@ enum Slot {
     Done {
         exit: i64,
         output: String,
+        /// Its whole output, in the runner's session folder: gone with that session.
+        log: String,
         by: String,
         at: u64,
         head: String,
@@ -68,6 +70,11 @@ pub fn run(args: &[String], ask: &mut dyn FnMut(Vec<String>) -> io::Result<Value
         Ok(d) => d.to_string_lossy().into_owned(),
         Err(e) => return json!({"ok": false, "error": format!("No folder to run in: {e}")}),
     };
+    if words == ["--list"] {
+        return ask(vec!["check".into(), "--list".into(), here]).unwrap_or_else(
+            |e| json!({"ok": false, "error": format!("Brigadier stopped answering: {e}")}),
+        );
+    }
     let me = std::process::id();
     let begin = |s: &str| {
         vec![
@@ -90,17 +97,29 @@ pub fn run(args: &[String], ask: &mut dyn FnMut(Vec<String>) -> io::Result<Value
     };
     if let Some(exit) = reply["exit"].as_i64() {
         // Said first, so the caller knows it reads another run's output [D152].
+        let log = reply["log"].as_str().filter(|l| Path::new(l).is_file());
+        let whole = match log {
+            Some(l) => format!("Its whole output: {l}"),
+            None => {
+                "Its whole output is no longer kept: its log went with the session that ran it."
+                    .into()
+            }
+        };
         let text = format!(
-            "{}\n{}",
+            "{}\n{}\n{whole}",
             reply["said"].as_str().unwrap_or(""),
             reply["output"].as_str().unwrap_or("")
         );
         return json!({"ok": exit == 0, "text": text, "exit": exit});
     }
-    let (exit, output) = match shell(&cmd) {
+    // It runs on the worktree's build output: once that's copied in [D56].
+    brigadier_core::worktree_setup::copied(Path::new(&here), Duration::from_secs(1800));
+    let log = log_path();
+    let (exit, output) = match shell(&cmd, &log) {
         Ok(ran) => ran,
         Err(e) => return json!({"ok": false, "error": format!("`{cmd}` didn't start: {e}")}),
     };
+    let log = log.to_string_lossy().into_owned();
     let said = match reply["key"].as_str() {
         Some(key) => {
             let end = vec![
@@ -109,7 +128,8 @@ pub fn run(args: &[String], ask: &mut dyn FnMut(Vec<String>) -> io::Result<Value
                 key.into(),
                 me.to_string(),
                 exit.to_string(),
-                output,
+                output.clone(),
+                log.clone(),
             ];
             match ask(end) {
                 Ok(r) => r["said"]
@@ -124,16 +144,27 @@ pub fn run(args: &[String], ask: &mut dyn FnMut(Vec<String>) -> io::Result<Value
             .unwrap_or("Not credited.")
             .to_string(),
     };
-    json!({"ok": exit == 0, "text": said, "exit": exit})
+    let text = format!("{said}\n{output}\nIts whole output: {log}");
+    json!({"ok": exit == 0, "text": text, "exit": exit})
 }
 
-/// Runs `cmd` in the caller's shell, its output shown as it comes; its exit and output's tail.
-fn shell(cmd: &str) -> io::Result<(i64, String)> {
+/// A new log for a check's whole output, in the caller's session folder, else the system's temp.
+fn log_path() -> PathBuf {
+    let dir = env::var_os(brigadier_core::agent::SESSION).map(PathBuf::from);
+    let dir = dir.map_or_else(env::temp_dir, |d| brigadier_core::background::tmp(&d));
+    let _ = std::fs::create_dir_all(&dir);
+    dir.join(format!("check-{}-{}.log", now_ms(), std::process::id()))
+}
+
+/// Runs `cmd` in the caller's shell, its whole output to `log`: its exit and its output's end.
+fn shell(cmd: &str, log: &Path) -> io::Result<(i64, String)> {
     let (shell, flag) = if cfg!(windows) {
         ("cmd", "/C")
     } else {
         ("/bin/sh", "-c")
     };
+    // Made before it starts: a log that can't be written never leaves a check running untold.
+    let mut out = std::fs::File::create(log)?;
     let (mut read, write) = io::pipe()?;
     let mut child = Command::new(shell)
         .args([flag, cmd])
@@ -141,13 +172,10 @@ fn shell(cmd: &str) -> io::Result<(i64, String)> {
         .stdout(write.try_clone()?)
         .stderr(write)
         .spawn()?;
-    let (mut kept, mut buf, mut out) = (Vec::new(), [0u8; 8192], io::stdout());
-    loop {
-        let n = read.read(&mut buf)?;
-        if n == 0 {
-            break;
-        }
-        let _ = out.write_all(&buf[..n]).and_then(|_| out.flush());
+    let (mut kept, mut buf) = (Vec::new(), [0u8; 8192]);
+    // Read to its end whatever the log does, so the check is always waited for.
+    while let Ok(n @ 1..) = read.read(&mut buf) {
+        let _ = out.write_all(&buf[..n]);
         kept.extend_from_slice(&buf[..n]);
         if kept.len() > 2 * KEPT {
             kept.drain(..kept.len() - KEPT);
@@ -162,14 +190,17 @@ fn shell(cmd: &str) -> io::Result<(i64, String)> {
     Ok((status.code().or(code).unwrap_or(1) as i64, tail(&kept)))
 }
 
+/// Its last `TAIL_LINES` lines, at most `KEPT` bytes, saying when earlier ones were cut.
 fn tail(bytes: &[u8]) -> String {
     let text = String::from_utf8_lossy(&bytes[bytes.len().saturating_sub(KEPT)..]);
-    match bytes.len() > KEPT {
-        true => format!(
-            "…(earlier output cut)\n{}",
-            text.trim_start_matches(|c: char| c != '\n')
-        ),
-        false => text.into_owned(),
+    let text = text.trim_end_matches('\n');
+    let mut from = (text.rmatch_indices('\n').nth(TAIL_LINES - 1)).map_or(0, |(i, _)| i + 1);
+    if from == 0 && bytes.len() > KEPT {
+        from = text.find('\n').map_or(0, |i| i + 1);
+    }
+    match from > 0 {
+        true => format!("…(earlier output cut)\n{}", &text[from..]),
+        false => text.to_string(),
     }
 }
 
@@ -205,7 +236,9 @@ pub fn daemon(
             a(3).parse().unwrap_or(0),
             a(4).parse().unwrap_or(1),
             a(5),
+            a(6),
         ),
+        "--list" => list(Path::new(a(2))),
         _ => {
             json!({"ok": false, "error": "`brigadier check \"<command>\"` runs a check; `brigadier help checks` says how."})
         }
@@ -264,6 +297,7 @@ fn begin(
             Some(Slot::Done {
                 exit,
                 output,
+                log,
                 by,
                 at,
                 head,
@@ -284,10 +318,10 @@ fn begin(
                     false => format!("session {by}{title}"),
                 };
                 let said = format!(
-                    "Reused, not run again: {who} ran it {mins} min ago at this snapshot (HEAD {}), in this folder of this repository, and it exited {exit}. Its whole output:",
+                    "Reused, not run again: {who} ran it {mins} min ago at this snapshot (HEAD {}), in this folder of this repository, and it exited {exit}. The end of its output:",
                     &head[..head.len().min(10)]
                 );
-                return json!({"ok": true, "exit": exit, "output": output, "said": said});
+                return json!({"ok": true, "exit": exit, "output": output, "log": log, "said": said});
             }
             other => alive(other),
         };
@@ -319,7 +353,7 @@ fn begin(
     }
 }
 
-fn end(me: &str, key: &str, pid: i32, exit: i64, output: &str) -> Value {
+fn end(me: &str, key: &str, pid: i32, exit: i64, output: &str, log: &str) -> Value {
     let (lock, ready) = &*CACHE;
     let ours = |s: Option<&Slot>| matches!(s, Some(Slot::Running { pid: p, by, .. }) if *p == pid && by == me);
     // Held as running till its last snapshot is taken, so no identical one starts meanwhile.
@@ -337,16 +371,23 @@ fn end(me: &str, key: &str, pid: i32, exit: i64, output: &str) -> Value {
     let mut cache = lock.lock().unwrap();
     let said = match (ours(cache.get(key)), head) {
         (true, Some(head)) => {
-            let said = format!(
-                "Credited: kept for this snapshot (HEAD {}); the same check here is reused, not run again.",
-                &head[..head.len().min(10)]
-            );
+            let head10 = &head[..head.len().min(10)];
+            // A failure is kept too, so it isn't run again, but it's no credit.
+            let said = match exit {
+                0 => format!(
+                    "Credited: kept for this snapshot (HEAD {head10}); the same check here is reused, not run again."
+                ),
+                _ => format!(
+                    "Failed (exit {exit}), kept for this snapshot (HEAD {head10}): the same check here gives this failure again until the tree changes."
+                ),
+            };
             let (by, at, output) = (me.to_string(), now_ms(), output.to_string());
             cache.insert(
                 key.to_string(),
                 Slot::Done {
                     exit,
                     output,
+                    log: log.into(),
                     by,
                     at,
                     head,
@@ -365,6 +406,25 @@ fn end(me: &str, key: &str, pid: i32, exit: i64, output: &str) -> Value {
     };
     ready.notify_all();
     json!({"ok": true, "said": said})
+}
+
+/// `check --list`: the checks kept for `dir`'s commit, for a lead or reviewer before it reports [D23].
+fn list(dir: &Path) -> Value {
+    let Some((_, head, _)) = top_and_head(dir) else {
+        return json!({"ok": false, "error": "This folder isn't in a git checkout, so no check is kept for it."});
+    };
+    let head10 = &head[..head.len().min(10)];
+    let kept = kept_at(dir, &head);
+    let text = match kept.is_empty() {
+        true => format!(
+            "No check is kept for HEAD {head10} in this repository. Results are kept a day, for a clean tree only."
+        ),
+        false => format!(
+            "Kept for HEAD {head10} in this repository:\n- {}",
+            kept.join("\n- ")
+        ),
+    };
+    json!({"ok": true, "head": head, "kept": kept, "text": text})
 }
 
 /// The checks kept for `dir`'s repository at commit `head`, each by its command, its folder in the

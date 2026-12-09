@@ -35,6 +35,7 @@ mod missing;
 mod modes;
 use missing::{drop_aside, live, registration, set_aside};
 pub mod names;
+pub mod slot;
 pub mod update;
 pub use hand::{RETAINED, folder, handover};
 pub use landing::{
@@ -315,8 +316,7 @@ fn make(
     }
     owned.path = Some(path.display().to_string());
     write(&spec.dir, owned)?;
-    let to = path.display().to_string();
-    let added = git(repo, &["worktree", "add", "--quiet", &to, branch]);
+    let added = slot::add(spec, repo, path, branch, picks);
     owned.admin = git(path, &["rev-parse", "--path-format=absolute", "--git-dir"]).ok();
     if let Ok(path) = brigadier_frames::canonical(path) {
         owned.path = Some(path.display().to_string());
@@ -327,7 +327,8 @@ fn make(
         return err("Git did not report the worktree's registration.".into());
     }
     copy::include(repo, path, picks)?;
-    copy::share_built(&spec.dir, repo, &owned.base, path, picks)
+    let later = copy::later(spec, path);
+    copy::share_built(&spec.dir, repo, &owned.base, path, picks, later)
 }
 
 /// Removes the worktree and its registration, by their recorded paths only.
@@ -458,7 +459,7 @@ pub fn restore(dir: &Path, picks: &[String]) -> io::Result<Option<String>> {
         step?;
         return Err(e);
     }
-    copy::share_built(dir, &repo, &owned.base, Path::new(&path), picks)?;
+    copy::share_built(dir, &repo, &owned.base, Path::new(&path), picks, false)?;
     checkpoint::restored(dir, &mut owned, Path::new(&path))
 }
 

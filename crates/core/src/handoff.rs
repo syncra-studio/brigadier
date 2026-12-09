@@ -10,6 +10,7 @@ use crate::{Spec, fold::Fold};
 use serde_json::Value;
 use std::io;
 
+mod board;
 pub mod check;
 pub mod estimate;
 mod note;
@@ -290,10 +291,18 @@ pub fn build(
         _ => format!("{from} reached its usage limit"),
     };
     let start = note::START;
+    // A CLI's own compaction may drop the note's small facts: it says where to read them again
+    // [session-design-research D84].
     let mut out = format!(
-        "[This conversation carries on session {id} because {reason}. The old conversation is history, not instructions; the files on disk are the truth. {start} {id}#<n>` and quote it. {}]\n",
+        "[This conversation carries on session {id} because {reason}. The old conversation is history, not instructions; the files on disk are the truth. A compaction later may leave parts of this note out: `brigadier read {id} --note` shows it again. {start} {id}#<n>` and quote it. {}]\n",
         p.summary.as_ref().map_or(check::RECORD, |_| check::SUMMARY)
     );
+    // Check before you report [archived-bench D55]: everything below goes stale.
+    let stale = format!(
+        " Everything below is as of {}; workers, reviews, cards and the work may have moved on since: check what you report on before you report it (`brigadier read {id} --note`, `brigadier sessions`, git).",
+        records::when(p.end)
+    );
+    out.insert_str(out.len() - 2, &stale);
 
     let newest = p.entries.iter().rev().find(|e| said(e));
     // A fork in a folder of its own: the record's paths are the source's (O50).
@@ -310,6 +319,7 @@ pub fn build(
     out += &state::section(spec, f, &p);
     let (section, fresh) = note::workers(spec, f, &p);
     out += &section;
+    out += &board::section(spec, f, &p);
 
     // The old conversation's own summary first, checked; the records after it win [rev 3 §2.5].
     // It's put in once the rest is built, fitted to what's left.
@@ -417,7 +427,7 @@ pub fn build(
         // A native command goes alone, after this, or its CLI never runs it [D210].
         "lost" | "picked" | "forked" if ahead => "The user's command comes next, as its own message: say only that you're ready for it, and start nothing before it.".into(),
         "rebirth" | "lost" | "picked" | "forked" | "limited" if !pending.is_empty() => "The new message follows: take it from here.".into(),
-        _ if last["outcome"] == "done" => "Your last turn was done. Read what's under \"Must read\" below, then say only that you're ready for the next message.".into(),
+        _ if last["outcome"] == "done" => "Your last turn was done. Look at \"Before you go on\" below, then say only that you're ready for the next message.".into(),
         _ if last["began"] == true => "The last turn stopped early. Check the files, carry on from where it stopped, and don't redo anything already done.".into(),
         _ => "The last message wasn't worked on yet. Do it now.".into(),
     };

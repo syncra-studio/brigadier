@@ -34,7 +34,7 @@ pub(crate) use peer::own;
 pub use peer::{UNSURE, add_peer, pending, waits_for};
 use push::{gone, passing};
 pub use step::{later, settle, step};
-pub use stop::stop;
+pub use stop::{stop, stopping};
 pub use to::held as give_held;
 
 #[derive(Serialize, Deserialize, Default, PartialEq)]

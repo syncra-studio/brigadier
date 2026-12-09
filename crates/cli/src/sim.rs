@@ -116,11 +116,11 @@ pub fn agent(
         return serde_json::json!({"ok": true, "text": HELP});
     }
     // A lead places views and runs the lifecycle itself; its other verbs go to a worker (verbs/place.rs).
-    let lead = brigadier_core::load(data, me).is_ok_and(|s| !s.naked);
-    let job = lead
-        .then(|| crate::routing::job_for(data, &["simulator", "computer"]))
-        .flatten();
-    verbs::run(data, me, &args[1..], rows, here, job.as_deref())
+    use crate::routing::asked;
+    let job = asked::device_job(data, me, &["simulator", "computer"], args);
+    let line = job.map(|j| asked::device_refusal("Driving a simulator", &j, args));
+    let args = asked::without_asked(args);
+    verbs::run(data, me, &args[1..], rows, here, line.as_deref())
 }
 
 /// A launchable build's extension, shared with the CLI's path resolution.
@@ -147,13 +147,53 @@ fn gone(id: &str) {
     holder::release(id);
 }
 
-/// Session `id` was deleted: its hold and asks go, and so do the apps it installed.
+/// Session `id` was deleted: its hold and asks go, and so do the apps it installed and the devices
+/// the feature booted that no live session uses (D88).
 pub fn removed(data: &Path, id: &str) {
     gone(id);
     records::gone(data, id);
+    let devices = records::let_go(data, id);
     let data = data.to_path_buf();
-    // adb and simctl take seconds: not on the daemon's own pass.
-    std::thread::spawn(move || verbs::owed(&data));
+    // adb and simctl take seconds: not on the daemon's own pass. Uninstalls first, while it's up.
+    std::thread::spawn(move || {
+        verbs::owed(&data);
+        stopped(verbs::stop(&data, devices, true));
+    });
+}
+
+/// Session `id`'s archive began: once it's done, the devices the feature booted that no live
+/// session uses shut down (D88). An Undo in its grace keeps them.
+pub fn archived(data: &Path, id: &str) {
+    if !records::uses(data, id) {
+        return;
+    }
+    let (data, id) = (data.to_path_buf(), id.to_string());
+    // Done once no archive, restore or delete is under way: archived then, or called off. However
+    // long it takes; a daemon restart meanwhile finds the row archived and looks again.
+    std::thread::spawn(move || {
+        let dir = brigadier_core::session_dir(&data, &id);
+        loop {
+            match brigadier_core::session::lifecycle(&dir) {
+                (Some(_), Value::Null) => {
+                    let devices = records::let_go(&data, &id);
+                    return stopped(verbs::stop(&data, devices, true));
+                }
+                (None, Value::Null) => return,
+                _ => std::thread::sleep(Duration::from_secs(2)),
+            }
+        }
+    });
+}
+
+/// The app's quit: every device the feature booted shuts down (D88). Not on an update's restart.
+pub fn quit(data: &Path) {
+    stopped(verbs::stop(data, records::all_booted(data), false));
+}
+
+fn stopped(done: Result<(), String>) {
+    if let Err(e) = done {
+        eprintln!("brigadier: a device didn't shut down: {e}");
+    }
 }
 
 /// Project `id` is being removed: its devices become no project's, and the AVDs Add emulator made
