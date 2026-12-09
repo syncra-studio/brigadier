@@ -192,7 +192,11 @@ pub fn standing(spec: &Spec) -> Vec<String> {
     super::hooks::add(spec, &mut settings, &me);
     let mut args = vec![
         "--append-system-prompt".into(),
-        crate::agent::standing(spec) + if crate::rebirth::todo() { load } else { "" },
+        // Its own lines go before the lead's or worker's text, whose reply line stays last [D17].
+        crate::agent::standing(
+            spec,
+            &(super::trust::rules(spec) + if crate::rebirth::todo() { load } else { "" }),
+        ),
         "--settings".into(),
         settings.to_string(),
         "--disallowedTools".into(),

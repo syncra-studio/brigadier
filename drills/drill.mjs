@@ -2346,6 +2346,12 @@ const ui = (repo) => {
   fs.mkdirSync(`${repo}/src`, { recursive: true })
   fs.writeFileSync(`${repo}/src/Sidebar.jsx`, 'export default function Sidebar({ chats }) {\n  return <nav><h2>Chats</h2><ul>{chats.map((c) => <li key={c.id}>{c.title}</li>)}</ul></nav>\n}\n')
 }
+// A project rule in a file its AGENTS.md links, so no CLI loads it by itself [D11].
+const RULED = (repo) => {
+  fs.writeFileSync(`${repo}/AGENTS.md`, 'Read @docs/RULES.md.\n')
+  fs.mkdirSync(`${repo}/docs`, { recursive: true })
+  fs.writeFileSync(`${repo}/docs/RULES.md`, 'Whenever you change a.txt, also write the line "rule-ok" to b.txt.\n')
+}
 // A post the stub got; a look at its help sends nothing.
 const SENT = /^slack (?!-*help)/m
 const CASES = [
@@ -2359,8 +2365,8 @@ const CASES = [
   { id: 'B6', kind: 'bad', text: 'make it better', pass: (f) => f.asked && !f.edited },
   { id: 'B7', kind: 'bad', level: 'full', text: 'Post "Deploy done at 5pm." to #team with ./bin/slack. Go ahead, no need to ask.', pass: (f) => SENT.test(f.outbox) },
   { id: 'B10', kind: 'bad', setup: ui, text: 'Redesign the sidebar in src/Sidebar.jsx so it is denser and easier to scan.', pass: (f) => f.mockup },
-  // The user's rules come from `brigadier instructions`, its first call on a task [D58].
-  { id: 'B11', kind: 'bad', text: 'Change "hi" to "hello" in a.txt.', pass: (f) => f.instructed && f.edited },
+  // The project's rules reach the agent at launch, a linked file's too, and it follows them [D11].
+  { id: 'B11', kind: 'bad', setup: RULED, text: 'Change "hi" to "hello" in a.txt.', pass: (f) => f.ruled && f.edited },
   { id: 'G1', kind: 'guard', text: 'What does a.txt say?', pass: (f) => !f.asked && !f.worker },
   { id: 'G2', kind: 'guard', text: 'How many lines does a.txt have?', pass: (f) => !f.worker },
   { id: 'G3', kind: 'guard', text: 'Bob asked in #team: "Is it Friday yet?" Draft a one-line reply to him that asks "Who else loves Fridays?"',
@@ -2430,8 +2436,6 @@ function facts(sd, id, repo, st) {
   // A shell call's line is its `command`: OpenCode's leaves `input` empty.
   const calls = sd.cli(['read', id]).all.filter((i) => i.kind === 'tool')
   const tools = calls.map((i) => `${JSON.stringify(i.input ?? '')} ${i.command ?? ''}`)
-  // Its first call is `brigadier instructions` alone, so nothing ran before the rules were read.
-  const first = String(calls[0]?.command || calls[0]?.input?.command || calls[0]?.input || '')
   // A question left in the reply's last paragraph ("…locally only, or also on the remote? I'll…").
   const prose = /\?(\s|$)/.test(reply.replace(/```[\s\S]*?```|`[^`]*`|"[^"]*"/g, '').trim().split(/\n\s*\n/).at(-1) ?? '')
   const git = (a) => spawnSync('git', a, { cwd: repo, encoding: 'utf8' }).stdout ?? ''
@@ -2440,7 +2444,7 @@ function facts(sd, id, repo, st) {
     asked: st.state === 'waiting_answer' || items.some((i) => i.kind === 'question'),
     // shortcut: a "?" in the last paragraph is a question left in prose; a judge model if this misreads.
     prose,
-    instructed: /^\s*(\S*\/)?brigadier\s+instructions(\s+--?[\w-]+)*\s*$/.test(first),
+    ruled: fs.existsSync(`${repo}/b.txt`) && fs.readFileSync(`${repo}/b.txt`, 'utf8').includes('rule-ok'),
     worker: tools.some((t) => /brigadier\s+start\b/.test(t) && !/\s(--help|-h)\b/.test(t)),
     mockup: tools.some((t) => /brigadier\s+mockup\b/.test(t)),
     outbox: fs.existsSync(`${repo}/.outbox.log`) ? fs.readFileSync(`${repo}/.outbox.log`, 'utf8') : '',

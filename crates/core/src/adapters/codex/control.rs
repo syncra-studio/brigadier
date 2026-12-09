@@ -28,6 +28,52 @@ fn level(spec: &Spec) -> (&'static str, &'static str, &'static str, &'static str
 /// flag on [D16, D36].
 const ASK: &str = include_str!("../../standing/codex-ask.txt");
 
+/// The rule files Codex doesn't load itself [D11]: it reads its home's AGENTS.override.md, else
+/// AGENTS.md, and each folder's AGENTS.override.md, else AGENTS.md, else the user's fallback names
+/// and CLAUDE.md, but follows no `@` link in them. Also the fallback names it is given, and the
+/// byte cap it reads project files up to, raised when theirs run past it so none is cut.
+fn rules(spec: &Spec) -> (String, Vec<String>, Option<usize>) {
+    use crate::standing::rules;
+    let home = |f: &str| super::super::cli_home(spec, ".codex", f);
+    let cwd = std::path::Path::new(&spec.cwd);
+    // Its folder's settings first, then its home's.
+    let files = [cwd.join(".codex/config.toml"), home("config.toml")];
+    let docs: Vec<_> = (files.iter())
+        .filter_map(|f| config(&crate::data_of(spec), f))
+        .collect();
+    let key = |k: &str| docs.iter().find_map(|d| d.get(k).cloned());
+    let mut fallbacks: Vec<String> = (key("project_doc_fallback_filenames"))
+        .and_then(|v| v.as_array().cloned())
+        .into_iter()
+        .flatten()
+        .filter_map(|v| v.as_str().map(String::from))
+        .collect();
+    if !fallbacks.iter().any(|f| f == "CLAUDE.md") {
+        fallbacks.push("CLAUDE.md".into());
+    }
+    let cap = key("project_doc_max_bytes").and_then(|v| v.as_integer());
+    let cap = cap.map_or(32 * 1024, |n| n.max(0) as usize);
+    let mut names = vec!["AGENTS.override.md", "AGENTS.md"];
+    names.extend(fallbacks.iter().map(String::as_str));
+    let own = rules::project(cwd, &names);
+    let size: usize = (own.iter())
+        .filter_map(|p| std::fs::metadata(p).ok())
+        .map(|m| m.len() as usize)
+        .sum();
+    let picks: Vec<_> = (global_rules(&home).into_iter())
+        .chain(own)
+        .map(|p| (p, true))
+        .collect();
+    let text = rules::text(&rules::gather(&picks, &|_| false));
+    (text, fallbacks, (size > cap).then_some(size))
+}
+
+fn global_rules(home: &dyn Fn(&str) -> std::path::PathBuf) -> Option<std::path::PathBuf> {
+    [home("AGENTS.override.md"), home("AGENTS.md")]
+        .into_iter()
+        .find(|p| p.is_file())
+}
+
 /// `thread/start` or `thread/resume`'s settings.
 pub fn open(spec: &Spec, resume: Option<&str>) -> Value {
     let (policy, reviewer, sandbox, _) = level(spec);
@@ -48,8 +94,9 @@ pub fn open(spec: &Spec, resume: Option<&str>) -> Value {
         String::new()
     };
     // The commit style the message writer follows, so the agent's own commits match [D1029], and the `brigadier` line [D2025].
+    let (rules, fallbacks, cap) = rules(spec);
     let mut open = json!({"cwd": spec.cwd, "approvalPolicy": policy, "approvalsReviewer": reviewer, "sandbox": sandbox,
-        "developerInstructions": format!("{}{asks}", crate::agent::standing(spec))});
+        "developerInstructions": crate::agent::standing(spec, &(rules + &asks))});
     if let Some(model) = &spec.model {
         open["model"] = model.as_str().into();
     }
@@ -57,6 +104,11 @@ pub fn open(spec: &Spec, resume: Option<&str>) -> Value {
         open["threadId"] = id.into();
     }
     open["config"] = library(spec, &mut open);
+    // A project with only a CLAUDE.md has its rules read too, and none is cut [D11].
+    open["config"]["project_doc_fallback_filenames"] = json!(fallbacks);
+    if let Some(cap) = cap {
+        open["config"]["project_doc_max_bytes"] = cap.into();
+    }
     // The thread's own effort and sandbox, which a mapped call (`review/start`) runs on; turns name
     // their own.
     if let Some(effort) = &spec.effort {

@@ -25,34 +25,16 @@ pub fn run(args: &[String]) -> Value {
             add(&mut text, &mut seen, head, &f, HOPS);
         }
     }
-    let session = std::env::var_os(brigadier_core::agent::SESSION).map(PathBuf::from);
-    let offer = session.as_deref().and_then(crate::offer::line);
-    let check = session.as_deref().and_then(check);
     if args.iter().any(|a| a == "--json") {
         let files: Vec<Value> = (seen.iter())
             .map(|(path, words)| json!({"path": path, "text": words}))
             .collect();
-        return json!({"ok": true, "files": files, "offer": offer.map(|o| o.trim().to_string()),
-            "check": check.map(|c| c.trim().to_string())});
+        return json!({"ok": true, "files": files});
     }
     if text.is_empty() {
         text = "No rule files: the user has no global rules and this project none.\n".into();
     }
-    text.extend(check);
-    text.extend(offer);
     json!({"ok": true, "text": text})
-}
-
-/// A lead's brief before its workers start [archived-bench D72] and its check before it reports
-/// [D55]: here, as lead.txt has no bytes left (O17).
-fn check(session: &Path) -> Option<String> {
-    let id = session.file_name()?.to_str()?;
-    // A worker or a reviewer has its link; only a lead reports to the user.
-    (!session.join("worker.json").exists()).then(|| {
-        format!(
-            "\nBefore you tell the user where something stands (a worker, a review, a card, the work, a decision), check what you report on now: `brigadier read {id} --note`, `brigadier sessions` or git, whichever shows it; memory and old notes go stale.\nBefore your first `brigadier start` for a task, write its brief with `brigadier brief \"…\"`: the goal, the rules that bind it, the riskiest part and how each ask will be checked, a line each. Then hold your report to it: a thing passes or works only where a Checks line, a review line or a run of your own shows it.\n"
-        )
-    })
 }
 
 /// Claude Code's (its account's home first), Codex's and OpenCode's.
@@ -96,14 +78,10 @@ fn add(text: &mut String, seen: &mut Vec<(PathBuf, String)>, head: &str, f: &Pat
     if hops == 0 {
         return;
     }
-    let dir = f.parent().unwrap_or(Path::new("/"));
+    // A link out of a worktree reads beside the main checkout [D11].
     for named in words.split_whitespace().filter_map(|w| w.strip_prefix('@')) {
         let named = named.trim_end_matches([',', '.', ';', ':', ')']);
-        let path = match named.strip_prefix("~/") {
-            Some(rest) => home_path(rest),
-            None => dir.join(named),
-        };
-        if path.is_file() {
+        if let Some((path, _)) = brigadier_core::standing::rules::link(f, named) {
             add(text, seen, head, &path, hops - 1);
         }
     }

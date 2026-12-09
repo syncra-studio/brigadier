@@ -29,7 +29,7 @@ pub(crate) fn help(
 /// lead's on whom to start.
 fn whole(help: &str) -> String {
     let lines = (help.lines())
-        .filter(|l| !l.starts_with("  brigadier start ") && !l.starts_with("  brigadier stop "))
+        .filter(|l| !brigadier_core::agent::lead_only(l))
         .take_while(|l| !l.starts_with("A change in a file"));
     let out = lines.collect::<Vec<_>>().join("\n");
     out.replace("your own session and workers,", "your own session,")

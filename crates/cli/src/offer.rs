@@ -3,21 +3,9 @@
 //! The browser isn't offered: a lead whose task fits it uses its own tab and says so
 //! [archived-bench D95]. `data/projects/<id>/offers.json` keeps each: "tried", or how many Not nows.
 
+use brigadier_core::offer::{TOOLS, file, read};
 use serde_json::{Value, json};
-use std::path::{Path, PathBuf};
-
-const TOOLS: [&str; 2] = ["computer", "sim"];
-
-fn file(data: &Path, me: &str) -> Option<PathBuf> {
-    let project = brigadier_core::load(data, me).ok()?.project?;
-    Some(brigadier_core::projects::dir(data, &project).join("offers.json"))
-}
-
-fn read(path: &Path) -> Value {
-    (std::fs::read(path).ok())
-        .and_then(|b| serde_json::from_slice(&b).ok())
-        .unwrap_or_else(|| json!({}))
-}
+use std::path::Path;
 
 /// `tool`'s entry changed under the project's lock: sessions of one project run at once. Once
 /// tried, it stays so.
@@ -81,30 +69,4 @@ pub fn agent(data: &Path, me: &str, args: &[String]) -> Value {
     };
     change(&path, tool, |n| (n.as_u64().unwrap_or(0) + 1).into());
     json!({"ok": true})
-}
-
-/// A lead's line in `brigadier instructions`, while a tool is still untried and not declined twice.
-pub fn line(session: &Path) -> Option<String> {
-    let (me, data) = (session.file_name()?.to_str()?, session.parent()?.parent()?);
-    // A worker or a reviewer has its link; only a lead offers.
-    if session.join("worker.json").exists() {
-        return None;
-    }
-    let v = read(&file(data, me)?);
-    let left: Vec<&str> = (TOOLS.iter().copied())
-        .filter(|t| v[*t] != "tried" && v[*t].as_u64().unwrap_or(0) < 2)
-        // Linux has no computer use to try.
-        .filter(|t| *t != "computer" || !cfg!(target_os = "linux"))
-        .collect();
-    let mut out = String::new();
-    if v["browser"] != "tried" {
-        out += "\nThe browser isn't used in this project yet: when a task fits it, check the page in your own tab and say so in one line.\n";
-    }
-    if !left.is_empty() {
-        out += &format!(
-            "\nNot yet tried in this project: {}. When a task fits one and you haven't used it here, offer it once in your reply: one line on what you'd check with it yourself, and a card with Try it / Not now. On Not now, run `brigadier offer <tool> no`. Computer use is off until the user turns it on: on its Try it, run `brigadier offer computer try`, which opens Settings at its switch.\n",
-            left.join(", ")
-        );
-    }
-    (!out.is_empty()).then_some(out)
 }
