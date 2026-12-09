@@ -402,7 +402,7 @@ fn make(data: &Path, pid: &str, r: &Record) -> io::Result<()> {
                 .ok_or_else(|| io::Error::other("Its project is gone or being removed."))?;
             // Its record counts for Remove from here; its git runs outside the lock, as a start's.
             drop(lock);
-            core::folder::ensure(&spec, &project, r.base.as_deref(), &r.title)?;
+            super::asks::worktree(data, pid, r, &spec, &project)?;
             branch = core::worktrees::branch(&dir)?;
             // A reviewer starts from its author's finished build on the same snapshot, else its own.
             let of = r.review["of"].as_str().filter(|o| *o != "session");

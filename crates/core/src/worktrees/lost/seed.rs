@@ -270,6 +270,48 @@ fn same_locks(src: &Path, to: &Path, rel: &Path) -> bool {
     any
 }
 
+/// What of a finished worktree's build output `seed` wouldn't give a checkout of `to` there: a
+/// `node_modules` whose lockfiles change or that has none, the rest but `CHECKED` built from another
+/// tree, and any linking into `from`, which moves [D15]. The rest, by path. None while a cargo
+/// build holds a `target`.
+pub(in crate::worktrees) fn kept(
+    from: &Path,
+    repo: &Path,
+    picks: &[String],
+    to: &str,
+) -> io::Result<Option<Vec<PathBuf>>> {
+    let tree = |c: &str| git(from, &["rev-parse", &format!("{c}^{{tree}}")]);
+    let exact = tree("HEAD")? == tree(to)?;
+    let top = brigadier_frames::canonical(from)?;
+    let mut kept = vec![];
+    for dir in found(from, repo, picks, REBUILT)? {
+        let Ok(rel) = dir.strip_prefix(from) else {
+            continue;
+        };
+        let name = rel.file_name().and_then(|n| n.to_str()).unwrap_or("");
+        let fits = match name {
+            "target" if building(&dir) => return Ok(None),
+            "node_modules" => locks_stay(from, to, rel.parent().unwrap_or(Path::new(""))),
+            _ => exact || name == "target" || CHECKED.contains(&name),
+        };
+        if fits && !links_into(&dir, &[&top, from]) {
+            kept.push(rel.to_path_buf());
+        }
+    }
+    Ok(Some(kept))
+}
+
+/// Whether a lockfile is in `rel` or at the top, and none of them differs between HEAD and `to`.
+fn locks_stay(from: &Path, to: &str, rel: &Path) -> bool {
+    let all: Vec<String> = [rel, Path::new("")]
+        .iter()
+        .flat_map(|d| LOCKS.iter().map(|l| d.join(l).display().to_string()))
+        .collect();
+    let mut args = vec!["diff", "--quiet", "HEAD", to, "--"];
+    args.extend(all.iter().map(String::as_str));
+    all.iter().any(|l| from.join(l).is_file()) && git(from, &args).is_ok()
+}
+
 /// One call clones the whole tree, times and all; it fails, not copies, off APFS or across disks.
 #[cfg(target_os = "macos")]
 pub(super) fn clone(from: &Path, to: &Path) -> io::Result<()> {

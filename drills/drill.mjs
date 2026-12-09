@@ -4064,7 +4064,7 @@ function l2Loops(seen) {
 }
 
 async function l2Drill() {
-  const parts = (process.env.PARTS ?? 'channels,results,faults,deaths,routing,loops,repros,reviews,order,devices').split(',')
+  const parts = (process.env.PARTS ?? 'channels,results,faults,deaths,routing,loops,repros,reviews,order,devices,reuse').split(',')
   const r = { drill: 'l2' }, checks = {}
   const t5 = { enter: [], steer: [], result: [] }, t4 = { sent: 0, lost: [], doubled: [] }
   const idle = (id, ms = 30000) => waitFor(() => { const s = status([id])[id]; return ['idle', 'idle_jobs'].includes(s?.state) && !s.turn }, ms, 100)
@@ -4562,6 +4562,164 @@ async function l2Drill() {
     // The default jobs can't be removed, so a lead always has one to start a worker on.
     checks.d21_never_without_a_job = got.no_jobs.set !== true && got.no_jobs.left.includes('Write code') && runnable(got.no_jobs.click)
     checks.d21_worker_on_the_job_does_it = !!w && !sent(got.worker_click) && !sent(got.worker_sim)
+  })
+
+  // D15: a finished worker's worktree, clean, merged and idle, is its lead's next worker's: moved with the build
+  // output seed's rules keep, nothing else of the old one's left. A process or a lock in it, a dirty, untracked or
+  // unmerged change: a fresh one, not later. Two starts never share one; the earlier worker gets its own back;
+  // deleting the lead leaves nothing. Start times reused against fresh, and the disk the held slots take.
+  await part('reuse', async () => {
+    const home = process.env.HOME, cargo = `env -u CARGO_TARGET_DIR ${home}/.cargo/bin/cargo`
+    const proj = async (dir) => {
+      let p = {}
+      for (let i = 0; i < 5 && !p.ok; i++) p = await cliAsync(['projects', 'add', dir])
+      await cliAsync(['projects', 'set', p.project?.id ?? '', '--trusted', 'true'])
+      return p.project?.id ?? ''
+    }
+    const rrepo = gitRepo('l2-reuse')
+    // A crate, an npm project with a lockfile, 20,000 tracked files, ignored output and two ignored includes, one a link.
+    must(`mkdir -p src dep big && printf '[package]\\nname = "r"\\nversion = "0.1.0"\\nedition = "2021"\\n' > Cargo.toml && echo 'fn main() { print!("{}", include_str!("../v.txt").trim()); }' > src/main.rs && echo 1 > v.txt && printf '{"name":"r","version":"1.0.0","dependencies":{"dep":"file:./dep"}}' > package.json && printf '{"name":"dep","version":"1.0.0"}' > dep/package.json && npm install -s --no-audit --no-fund && for i in $(seq 20000); do echo $i > big/f$i; done && printf 'target/\\nnode_modules/\\ndist/\\n.env.local\\nlink-inc\\n' > .gitignore && printf '.env.local\\nlink-inc\\n' > .worktreeinclude && ${cargo} build -q && git add . && git commit -qm project && echo repo > .env.local && ln -s /etc/hosts link-inc`, rrepo)
+    const nrepo = gitRepo('l2-reuse-nolock')
+    must(`printf '{"name":"n"}' > package.json && printf 'node_modules/\\n' > .gitignore && git add . && git commit -qm project`, nrepo)
+    const leads = {}
+    for (const [id, dir] of [['u1', rrepo], ['u2', nrepo]]) {
+      cli(['start', id, '--backend', 'fake', '--project', await proj(dir), ...fakeOpts()])
+      await idle(id)
+      cli(['models', '--session', id, '--fresh'], {}, 180000)
+      await turn(id, `${id}0x say:1`)
+      const grant = fs.readFileSync(`${DATA}/sessions/${id}/grant`, 'utf8').trim().split(' ')[1]
+      leads[id] = { grant, wt: fs.realpathSync(`${DATA}/sessions/${id}/worktree`) }
+    }
+    const dir = make(`${ROOT}/reuse-files`)
+    const merge = (lead) => `git -C '${leads[lead].wt}' merge -q --no-edit "$(git branch --show-current)"`
+    const commit = (f) => `echo ${f} > ${f}.txt && git add ${f}.txt && git commit -qm ${f}`
+    const facts = (f) => `printf 'target=%s dist=%s env=%s link=%s amark=%s lkmark=%s abs=%s nmark=%s status=[%s]\\n' "$(test -d target/debug && echo y)" "$(test -e dist && echo y)" "$(cat .env.local 2>/dev/null)" "$(test -L link-inc && echo y)" "$(test -e node_modules/.a-mark && echo y)" "$(test -e node_modules/.lk-mark && echo y)" "$(test -L target/abs && echo y)" "$(test -e node_modules/.n-mark && echo y)" "$(git status --porcelain | tr '\\n' ' ')" > ${dir}/${f}.facts`
+    const scripts = {
+      a: `${cargo} build -q && mkdir -p dist && echo old > dist/old.txt && echo mine > .env.local && touch node_modules/.a-mark && ${commit('a')} && ${merge('u1')}`,
+      b: `${facts('b')} && echo 2 > v.txt && ${cargo} build -q && test "$(./target/debug/r)" = 2 && git add v.txt && git commit -qm b && ${merge('u1')}`,
+      h: `${cargo} build -q && ${commit('h$1')} && if [ "$1" != unmerged ]; then ${merge('u1')}; fi && case "$1" in dirty) echo x >> a.txt;; untracked) echo u > stray.txt;; esac`,
+      lk: `${cargo} build -q && touch node_modules/.lk-mark && ln -s "$(pwd -P)/v.txt" target/abs && ${commit('lk')} && ${merge('u1')}`,
+      n: `mkdir -p node_modules && touch node_modules/.n-mark && printf '{"name":"n2"}' > package.json && git add . && git commit -qm n && ${merge('u2')}`,
+      y: `${facts('y$1')} && ${commit('y$1')} && git -C "$2" merge -q --no-edit "$(git branch --show-current)"`,
+    }
+    for (const [k, s] of Object.entries(scripts)) fs.writeFileSync(`${dir}/${k}.sh`, `set -e\n${s}\n`)
+    const env = (lead) => ({ ...process.env, CARGO_TARGET_DIR: '', BRIGADIER_DATA: DATA, BRIGADIER_SESSION: `${DATA}/sessions/${lead}`, BRIGADIER_GRANT: leads[lead].grant })
+    const args = (n, run) => ['start', '--agent', 'fake', '--model', 'fake', '--title', n, `${n}w brigadier:check+"sh+${dir}/${run.replaceAll(' ', '+')}" say:1`]
+    const resultOf = (lead, w) => items(lead).find((i) => i.kind === 'input' && i.origin?.startsWith(`result:finished:${w}`))?.text ?? null
+    const wt = (w) => `${DATA}/sessions/${w}/worktree`
+    const ino = (w) => { try { return fs.statSync(wt(w)).ino } catch { return null } }
+    const firstStep = (n) => l2Ledger().find((x) => x.kind === 'recv' && x.b === `${n}w`)?.ts
+    // Every worker's worktree folder by inode as it started, and the finished ones' as they were left.
+    const all = [], left = new Map()
+    const settle = async (lead, w) => { await idle(lead, 60000); await sleep(3000); for (const x of all.filter((y) => y.done)) { const i = ino(x.wid); if (i) left.set(i, x.wid) } }
+    const begin = (lead, n, run) => {
+      const at = now(), c = spawnSync(`${BIN}/brigadier`, args(n, run), { env: env(lead), stdio: 'ignore', timeout: 60000 })
+      return { n, at, ok: c.status === 0 }
+    }
+    const finish = async (lead, s) => {
+      const got = await waitFor(() => workerOf(`${s.n}w`) && resultOf(lead, workerOf(`${s.n}w`)), 180000, 300)
+      const wid = workerOf(`${s.n}w`), first = firstStep(s.n)
+      const x = { ...s, lead, wid, ino: ino(wid), first_ms: first ? first - s.at : null, done: got.ok, result: (resultOf(lead, wid) ?? '').split('\n').slice(0, 8).join('\n') }
+      x.from = left.get(x.ino) ?? null
+      all.push(x)
+      await settle(lead)
+      return x
+    }
+    const one = async (lead, n, run) => finish(lead, begin(lead, n, run))
+    const fact = (f) => fs.existsSync(`${dir}/${f}.facts`) ? fs.readFileSync(`${dir}/${f}.facts`, 'utf8').trim() : ''
+    const c = r.reuse = {}
+
+    // Stale build output, untracked and ignored files, includes, and the earlier worker's own back.
+    const A = await one('u1', 'ra', 'a.sh')
+    c.a_kept_build = fs.existsSync(`${wt(A.wid)}/target/debug`)
+    const B = await one('u1', 'rb', 'b.sh')
+    c.b = fact('b')
+    checks.d15_slot_keeps_its_build_till_taken = c.a_kept_build
+    checks.d15_taken_by_the_next = B.from === A.wid
+    // b.sh commits and merges only once its build on the old output prints the new value.
+    c.b_merged = spawnSync('git', ['-C', leads.u1.wt, 'log', '--format=%s', '-3'], { encoding: 'utf8' }).stdout.split('\n').includes('b')
+    checks.d15_stale_build_passes_check = B.done && c.b_merged && /^target=y /.test(c.b)
+    checks.d15_untracked_and_unkept_gone = /dist= /.test(c.b) && /status=\[\]/.test(c.b)
+    checks.d15_includes_fresh_and_links_stay_links = /env=repo /.test(c.b) && /link=y /.test(c.b)
+    checks.d15_node_modules_kept_on_same_lockfile = /amark=y /.test(c.b)
+    await turn(A.wid, 'ra2x say:1', 60000)
+    const branchOf = (w) => JSON.parse(fs.readFileSync(`${DATA}/sessions/${w}/worktree.json`, 'utf8')).branch
+    const head = (w) => spawnSync('git', ['-C', wt(w), 'branch', '--show-current'], { encoding: 'utf8' }).stdout.trim()
+    c.back = { a: head(A.wid), a_branch: branchOf(A.wid), b: head(B.wid), b_branch: branchOf(B.wid), b_ino_same: ino(B.wid) === B.ino }
+    checks.d15_earlier_gets_its_own_back = c.back.a === c.back.a_branch && c.back.b === c.back.b_branch && c.back.b_ino_same && c.back.a !== c.back.b
+    await settle('u1')
+
+    // Hazards in a would-be slot: none taken, none waited on.
+    const hazards = {}
+    for (const kind of ['process', 'index', 'cargo', 'dirty', 'untracked', 'unmerged']) {
+      const X = await one('u1', `rh${kind}`, `h.sh ${kind}`)
+      let undo = () => {}
+      if (kind === 'process') { const p = spawn('sleep', ['120'], { cwd: wt(X.wid), stdio: 'ignore' }); undo = () => p.kill() }
+      if (kind === 'index') { const admin = JSON.parse(fs.readFileSync(`${DATA}/sessions/${X.wid}/worktree.json`, 'utf8')).admin; fs.writeFileSync(`${admin}/index.lock`, ''); undo = () => fs.rmSync(`${admin}/index.lock`) }
+      if (kind === 'cargo') {
+        const p = spawn('python3', ['-c', 'import fcntl,sys,time; f=open(sys.argv[1],"a"); fcntl.flock(f, fcntl.LOCK_EX); time.sleep(120)', `${fs.realpathSync(wt(X.wid))}/target/debug/.cargo-lock`], { cwd: '/', stdio: 'ignore' })
+        await sleep(500); undo = () => p.kill()
+      }
+      const Y = await one('u1', `ry${kind}`, `y.sh ${kind} ${leads.u1.wt}`)
+      undo()
+      hazards[kind] = { x_slot_build_kept: fs.existsSync(`${wt(X.wid)}/target`), taken_from: Y.from, x_still_there: fs.existsSync(`${wt(X.wid)}/.git`), first_ms: Y.first_ms, done: Y.done }
+      checks[`d15_${kind}_not_taken`] = Y.done && Y.from !== X.wid && hazards[kind].x_still_there
+    }
+    c.hazards = hazards
+
+    // seed's rules on what's kept: a changed lockfile drops node_modules, a link into the old folder drops target.
+    const LK = await one('u1', 'rlk', 'lk.sh')
+    must(`printf ' ' >> package-lock.json && git commit -qam lock`, leads.u1.wt)
+    const YL = await one('u1', 'rylk', `y.sh lk ${leads.u1.wt}`)
+    c.lk = { from: YL.from, facts: fact('ylk') }
+    checks.d15_changed_lockfile_drops_node_modules = YL.from === LK.wid && /lkmark= /.test(c.lk.facts)
+    checks.d15_link_into_old_folder_dropped = YL.from === LK.wid && /abs= /.test(c.lk.facts)
+    const N = await one('u2', 'rn', 'n.sh')
+    const YN = await one('u2', 'ryn', `y.sh n ${leads.u2.wt}`)
+    c.nolock = { from: YN.from, facts: fact('yn') }
+    // Taken with its node_modules dropped, or not taken at all (a free would lose it): never kept.
+    c.nolock.taken = YN.from === N.wid
+    checks.d15_no_lockfile_drops_node_modules = YN.done && /nmark= /.test(c.nolock.facts)
+
+    // Two at once, rounds of two starts with the slots the round before left.
+    const rounds = []
+    for (let k = 0; k < +(process.env.REUSE_ROUNDS ?? 8); k++) {
+      const s = [`rp${k}`, `rq${k}`].map((n) => {
+        const at = now(), p = spawn(`${BIN}/brigadier`, args(n, `y.sh ${n} ${leads.u1.wt}`), { env: env('u1'), stdio: 'ignore' })
+        return new Promise((res) => p.on('exit', (code) => res({ n, at, ok: code === 0 })))
+      })
+      const started = await Promise.all(s)
+      const [p, q] = await Promise.all(started.map((x) => finish('u1', x)))
+      rounds.push({ p: p.from, q: q.from, inos: [p.ino, q.ino], done: p.done && q.done })
+    }
+    c.rounds = rounds
+    checks.d15_two_at_once_never_share = rounds.every((x) => x.done && x.inos[0] !== x.inos[1] && (x.p === null || x.p !== x.q))
+    checks.d15_two_at_once_took_slots = rounds.some((x) => x.p && x.q)
+
+    // Disk: what the held slots' kept build output takes, by the volume's own count, against taking it away as today.
+    const used = () => +spawnSync('df', ['-k', ROOT], { encoding: 'utf8' }).stdout.trim().split('\n').at(-1).split(/\s+/)[2]
+    const held = [...left.values()].filter((w) => fs.existsSync(`${wt(w)}/.git`) && fs.existsSync(`${wt(w)}/target`))
+    spawnSync('sync'); await sleep(2000)
+    const before = used()
+    const du = +spawnSync('sh', ['-c', `du -sk ${held.map((w) => `'${wt(w)}/target' '${wt(w)}/node_modules'`).join(' ')} 2>/dev/null | awk '{s+=$1} END {print s}'`], { encoding: 'utf8' }).stdout.trim()
+    for (const w of held) for (const d of ['target', 'node_modules']) fs.rmSync(`${wt(w)}/${d}`, { recursive: true, force: true })
+    spawnSync('sync'); await sleep(5000)
+    c.disk = { slots: held.length, extra_kb: before - used(), apparent_kb: du }
+
+    // Start times: reused against fresh, first agent step from the start command.
+    const ms = (xs) => xs.map((x) => x.first_ms).filter((v) => v != null).sort((a, b) => a - b)
+    const median = (xs) => xs.length ? xs[Math.floor(xs.length / 2)] : null
+    c.start = { reused: ms(all.filter((x) => x.from)), fresh: ms(all.filter((x) => !x.from)) }
+    c.start.median = { reused: median(c.start.reused), fresh: median(c.start.fresh) }
+    c.workers = all.map(({ n, wid, from, first_ms, done }) => ({ n, wid, from, first_ms, done }))
+
+    // Deleting the lead takes every worktree, slot or not, and every worker's branch.
+    for (const id of ['u1', 'u2']) { await cliAsync(['stop', id]); await cliAsync(['delete', id, '--branch', 'delete']) }
+    const listed = (d) => spawnSync('git', ['-C', d, 'worktree', 'list', '--porcelain'], { encoding: 'utf8' }).stdout.split('\n\n').filter(Boolean).length
+    const branches = (d) => spawnSync('git', ['-C', d, 'branch', '--format=%(refname:short)'], { encoding: 'utf8' }).stdout.trim().split('\n').filter((b) => b && b !== 'main')
+    c.deleted = { worktrees: [listed(rrepo), listed(nrepo)], branches: [...branches(rrepo), ...branches(nrepo)], sessions: all.filter((x) => fs.existsSync(`${DATA}/sessions/${x.wid}`)).map((x) => x.wid) }
+    checks.d15_delete_leaves_nothing = c.deleted.worktrees.every((n) => n === 1) && c.deleted.branches.length === 0 && c.deleted.sessions.length === 0
+    drop(dir); drop(rrepo); drop(nrepo)
   })
 
   // 19, 22, 24: a failed check, a paste-only message, a mid-sentence command.

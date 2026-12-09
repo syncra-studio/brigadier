@@ -35,6 +35,7 @@ mod missing;
 mod modes;
 use missing::{drop_aside, live, registration, set_aside};
 pub mod names;
+pub mod slot;
 pub mod update;
 pub use hand::{RETAINED, folder, handover};
 pub use landing::{
@@ -315,8 +316,7 @@ fn make(
     }
     owned.path = Some(path.display().to_string());
     write(&spec.dir, owned)?;
-    let to = path.display().to_string();
-    let added = git(repo, &["worktree", "add", "--quiet", &to, branch]);
+    let added = slot::add(spec, repo, path, branch, picks);
     owned.admin = git(path, &["rev-parse", "--path-format=absolute", "--git-dir"]).ok();
     if let Ok(path) = brigadier_frames::canonical(path) {
         owned.path = Some(path.display().to_string());

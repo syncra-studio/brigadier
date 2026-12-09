@@ -6,6 +6,7 @@ mod seed;
 mod snapshot;
 use super::{copy, git, inner, live, read};
 use crate::{Spec, load, session, share};
+pub(super) use seed::kept;
 pub(crate) use seed::{Place, seed};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};

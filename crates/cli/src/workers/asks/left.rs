@@ -9,7 +9,7 @@ use crate::owner;
 use crate::relay::mockup;
 use crate::sessions;
 use crate::tabs::terminal;
-use crate::workers::{Link, busy, link, read_json, result, write_json};
+use crate::workers::{Link, Record, busy, link, read_json, result, write_json};
 use brigadier_core as core;
 use brigadier_frames::{log, procs, take_lock};
 use serde::{Deserialize, Serialize};
@@ -120,7 +120,12 @@ fn unbuild(data: &Path, wid: &str, items: &Value) {
     }
     let (data, wid, items) = (data.to_path_buf(), wid.to_string(), items.clone());
     std::thread::spawn(move || {
-        match unbuilt(&data, &wid) {
+        // Kept for its lead's next worker till its close [D15].
+        let gone = match slot(&data, &wid) {
+            true => Ok(true),
+            false => unbuilt(&data, &wid),
+        };
+        match gone {
             Ok(false) => {}
             // A build can still append to the set-aside folder: the existing retry must finish it.
             Err(e) if e.kind() == io::ErrorKind::DirectoryNotEmpty => {}
@@ -197,6 +202,74 @@ pub fn bring_back(data: &Path, id: &str) -> io::Result<()> {
         core::worktrees::restore_missing(data, id, &|s| sessions::working(data, &s.id, &all))?;
     }
     fs::remove_file(dir.join(core::session::FREED))
+}
+
+/// A new worker of `parent`'s starts in the worktree a finished sibling left, when nothing there
+/// can touch its task [D15], else in a fresh one. A reviewer starts from its author's build.
+pub(crate) fn worktree(
+    data: &Path,
+    parent: &str,
+    r: &Record,
+    spec: &core::Spec,
+    project: &core::projects::Project,
+) -> io::Result<()> {
+    let fresh = || core::folder::ensure(spec, project, r.base.as_deref(), &r.title);
+    if !r.review["of"].is_null() || project.kind == core::folder::KIND {
+        return fresh();
+    }
+    for sib in crate::workers::records(data, parent).iter().rev() {
+        if sib.wid == r.wid || !slot(data, &sib.wid) {
+            continue;
+        }
+        // Held, no send, close or other start touches it; one held elsewhere isn't waited for.
+        let Ok(Some(_held)) = over(data, &sib.wid) else {
+            continue;
+        };
+        if slot(data, &sib.wid) && still(data, &sib.wid).unwrap_or(false) {
+            let dir = core::session_dir(data, &sib.wid);
+            return core::worktrees::slot::offered(&dir, fresh);
+        }
+    }
+    fresh()
+}
+
+/// Whether a finished worker's worktree waits for its lead's next worker: its result taken, its
+/// work merged and its folder as git has it; nothing of its own (a worker, a terminal, a review of
+/// it whose findings it may be sent) needs it.
+fn slot(data: &Path, wid: &str) -> bool {
+    let Ok(spec) = core::load(data, wid) else {
+        return false;
+    };
+    let siblings = link(data, wid).map(|l| crate::workers::records(data, &l.parent));
+    let reviewed = (siblings.iter().flatten()).any(|r| r.review["of"] == wid);
+    ready(data, wid)
+        && !reviewed
+        && !spec.dir.join(core::session::FREED).exists()
+        && core::worktrees::present(&spec.dir)
+        && crate::workers::records(data, wid).is_empty()
+        && terminal::terminals(data, wid).is_empty()
+        && core::folder::of(&spec).is_none()
+        && core::session::freeable(data, &spec)
+}
+
+/// Whether nothing runs in it or will wake it, under `over`'s locks; then its idle agent stops.
+fn still(data: &Path, wid: &str) -> io::Result<bool> {
+    let dir = core::session_dir(data, wid);
+    let f = core::fold(&dir, true)?.fold;
+    let live = core::fold::live(&f, owner::state(data, wid), &dir, &procs::all());
+    if live.owner == core::fold::Owner::Frozen
+        || (live.jobs, live.left.len()) != (0, 0)
+        || !f.turn.is_none()
+        || f.pending.wakes()
+        || !f.agents.is_empty()
+        || busy(data, wid)
+    {
+        return Ok(false);
+    }
+    if live.child.is_some() {
+        owner::call(data, wid, json!({"op": "stop", "by": "idle"}))?;
+    }
+    Ok(true)
 }
 
 /// Closes a finished worker's idle agent, its host kept: nothing runs in it or will wake it. Its
