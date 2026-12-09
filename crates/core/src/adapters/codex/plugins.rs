@@ -43,8 +43,14 @@ pub(super) fn add(spec: &Spec, config: &mut Value) {
                 off(config, &id);
                 continue;
             }
-            for server in dirs(&plugin).iter().flat_map(|v| servers(v)) {
-                config[format!("plugins.{id}.mcp_servers.{server}.enabled")] = false.into();
+            // One table under the plugin, so a server's name with a dot stays one key: Codex splits
+            // an override's path on every dot (config overrides.rs, 0.175).
+            let off: serde_json::Map<String, Value> =
+                (dirs(&plugin).iter().flat_map(|v| servers(v)))
+                    .map(|server| (server, serde_json::json!({"enabled": false})))
+                    .collect();
+            if !off.is_empty() {
+                config[format!("plugins.{id}.mcp_servers")] = off.into();
             }
         }
     }
@@ -58,17 +64,25 @@ fn dirs(dir: &Path) -> Vec<std::path::PathBuf> {
         .collect()
 }
 
-/// The MCP servers a plugin's version folder declares: its manifest's `mcpServers` (inline, or a
-/// file), and its `.mcp.json` (core-plugins manifest.rs:440, loader.rs:1118).
+/// The MCP servers a plugin's version folder may declare, any manifest Codex reads: each one's
+/// `mcpServers` (inline, or a file), `.mcp.json`, and an Agent Plugin's `mcp.json` (core-plugins
+/// manifest.rs:440, loader.rs:1118; utils/plugins plugin_namespace.rs). One named that Codex
+/// doesn't load is turned off for nothing.
 fn servers(root: &Path) -> Vec<String> {
     let read = |p: &Path| -> Value {
         serde_json::from_slice(&fs::read(p).unwrap_or_default()).unwrap_or_default()
     };
-    let manifest = read(&root.join(".codex-plugin/plugin.json"));
-    let mut files = vec![read(&root.join(".mcp.json"))];
-    match &manifest["mcpServers"] {
-        Value::String(p) => files.push(read(&root.join(p))),
-        inline => files.push(serde_json::json!({ "mcpServers": inline })),
+    let mut files = vec![read(&root.join(".mcp.json")), read(&root.join("mcp.json"))];
+    for manifest in [
+        "plugin.json",
+        ".codex-plugin/plugin.json",
+        ".claude-plugin/plugin.json",
+        ".cursor-plugin/plugin.json",
+    ] {
+        match &read(&root.join(manifest))["mcpServers"] {
+            Value::String(p) => files.push(read(&root.join(p))),
+            inline => files.push(serde_json::json!({ "mcpServers": inline })),
+        }
     }
     let names = |v: &Value| -> Vec<String> {
         let map = v.get("mcpServers").unwrap_or(v);
