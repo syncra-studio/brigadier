@@ -1,9 +1,8 @@
 //! Codex CLI: chat runs its app-server through Brigadier's helper, a thread per session [D159].
 
-use super::Seed;
 use super::{
     Accounts, Adapter, Can, Check, Cut, Delivery, Event, Failed, Fork, Forked, Landing, Launch,
-    Retune, Rewound, Timing, base_env, cli_home, probe_as, s, version,
+    Retune, Rewound, Seed, Timing, base_env, cli_home, probe_as, s, version,
 };
 use crate::Spec;
 use crate::fold::Boundary;
