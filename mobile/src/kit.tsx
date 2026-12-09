@@ -3,7 +3,7 @@
 import React, { Children, createContext, Fragment, isValidElement, type ReactNode, type Ref, type RefObject, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { Animated, Dimensions, Easing, type FlatList, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, type TextInputProps, type TextStyle, useWindowDimensions, View, type ViewStyle } from "react-native";
 import { Host, Slider as BaseSlider } from "@expo/ui/swift-ui";
-import { accessibilityLabel, accessibilityValue, disabled as off, tint } from "@expo/ui/swift-ui/modifiers";
+import { disabled as off, tint } from "@expo/ui/swift-ui/modifiers";
 import * as Haptics from "expo-haptics";
 import { ArrowDown, ArrowDownUp, ArrowUp, Check, ChevronDown } from "../../app/ui/src/icons";
 import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
@@ -39,11 +39,16 @@ export function Slider({ label, unit, range, disabled, onChange }: {
         <Text style={[text.sm, { color: color.foreground, flexShrink: 1 }]}>{label}</Text>
         <Text style={[text.sm, { color: color.mutedForeground }]}>{sliderText(range, unit)}</Text>
       </View>
-      {/* SwiftUI's own, as @expo/ui's community slider is, with the value VoiceOver reads its snapped one. */}
-      <Host matchContents={{ vertical: true }} ignoreSafeArea="all">
-        <BaseSlider min={range.min} max={range.max} step={range.step} value={range.value} onValueChange={value => onChange(snapSlider(range, value))}
-          modifiers={[accessibilityLabel(label), accessibilityValue(sliderText(range, unit)), tint(color.link), off(disabled === true)]} />
-      </Host>
+      {/* SwiftUI's own, as @expo/ui's community slider is. SwiftUI reads its value out as a 0–1 fraction whatever
+          accessibilityValue says, so VoiceOver gets this wrapper instead: the snapped value with its unit, a step a swipe. */}
+      <View accessible accessibilityRole="adjustable" accessibilityLabel={label} accessibilityValue={{ text: sliderText(range, unit) }} accessibilityState={{ disabled }}
+        accessibilityActions={[{ name: "increment" }, { name: "decrement" }]}
+        onAccessibilityAction={({ nativeEvent }) => !disabled && onChange(snapSlider(range, range.value + (nativeEvent.actionName === "increment" ? range.step : -range.step)))}>
+        <Host matchContents={{ vertical: true }} ignoreSafeArea="all">
+          <BaseSlider min={range.min} max={range.max} step={range.step} value={range.value} onValueChange={value => onChange(snapSlider(range, value))}
+            modifiers={[tint(color.link), off(disabled === true)]} />
+        </Host>
+      </View>
     </View>
   );
 }
