@@ -35,20 +35,12 @@ pub fn standing(spec: &Spec, rules: &str) -> String {
         .filter(|l| l.starts_with("  brigadier ") && (!spec.naked || !lead_only(l)))
         .collect::<Vec<_>>()
         .join("\n");
-    let lead = match spec.naked {
-        true => String::new(),
-        false => check(spec) + &crate::offer::line(&spec.dir).unwrap_or_default(),
-    };
-    format!("{head}\n\n{repos}The `brigadier` commands:\n{list}{rules}{lead}\n\n{own}")
-}
-
-/// A lead's brief before its workers start [archived-bench D72] and its check before it reports
-/// [D55], as lead.txt has no bytes left (O17).
-fn check(spec: &Spec) -> String {
-    let id = spec.dir.file_name().and_then(|n| n.to_str()).unwrap_or("");
-    format!(
-        "\n\nBefore you tell the user where something stands (a worker, a review, a card, the work, a decision), check what you report on now: `brigadier read {id} --note`, `brigadier sessions` or git, whichever shows it; memory and old notes go stale.\nBefore your first `brigadier start` for a task, write its brief with `brigadier brief \"…\"`: the goal, the rules that bind it, the riskiest part and how each ask will be checked, a line each. Then hold your report to it: a thing passes or works only where a Checks line, a review line or a run of your own shows it."
-    )
+    // A lead's try-it offer, while its project has a tool left to try [D9].
+    let offer = (!spec.naked)
+        .then(|| crate::offer::line(&spec.dir))
+        .flatten();
+    let offer = offer.unwrap_or_default();
+    format!("{head}\n\n{repos}The `brigadier` commands:\n{list}{rules}{offer}\n\n{own}")
 }
 
 /// A line of `brigadier help` only a lead may use: a worker's list leaves it out.

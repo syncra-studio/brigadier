@@ -4,9 +4,8 @@ brigadier: your tools for your own session and workers, the other sessions in Br
   brigadier read <id>[#n]     a session's last messages, or around one reference; --user for only the user's own words
   brigadier send <id> "…"    message another session; --wait for its answer
   brigadier wait [<id>]       wait until a session, else one of your workers, stops working, up to a timeout
-  brigadier brief "…"         before your first start for a task: the goal, rules, riskiest part, how each ask is checked
-  brigadier start --title "<name>" "<brief>"   start a worker: another agent, a worktree of its own, or a long job
-  brigadier start --reviewing <id>|session "<brief>"   a review by another agent: only this counts as one, never your own reading or checks
+  brigadier start --title "<name>" "<task>" [--brief "…"]   start a worker in its own worktree; --brief once, for all
+  brigadier start --reviewing <id>|session "<brief>"   a review by another agent, only when the user asks for one
   brigadier stop <id>         stop a worker you started
   brigadier new "<message>"   only when the user asks for a new session, or a fork: starts theirs, not a worker
   brigadier models            the agents, models and efforts you may use
@@ -20,15 +19,15 @@ brigadier: your tools for your own session and workers, the other sessions in Br
   brigadier preview <name> -- <cmd>  your dev server or test app: one per worktree and name, reused while it runs
   brigadier terminal …        the user's terminal tabs and ! commands: list, read their output; open one for the user
   brigadier mcp list|tools|call  the user's MCP servers and account connectors: list them, their tools, call one
-  brigadier browser …         Brigadier's browser, one tab of yours: open pages in it, snapshot, click and type, close it when done
-  brigadier computer …        the user's Mac apps, in the background, when files, shell and CLIs can't
+  brigadier browser …         your own tab in Brigadier's browser: open a page, read it, take a screenshot
+  brigadier computer …        the user's desktop apps, in the background, when files, shell and CLIs can't
   brigadier sim …             iOS Simulators and Android emulators: boot, install, launch, tap, type, set conditions, read logs, show its view
-  brigadier mockup "<what>" --title "<name>"   before a big UI change, never a small fix: offer the user a mockup first; --direction for a new look
+  brigadier mockup "<what>" --title "<name>"   before a big UI change, never a small fix: offer the user a mockup first
   brigadier overnight …       the user's Overnight, only once they turned it on: ready, decided, proven, left, report
   brigadier repo <name>       in a chat on a folder of repos: your own copy of a repo, before your first edit there
   brigadier instructions      the user's global rules and this project's rule files
   brigadier help [command]    this, or one command's help; `help lead`, `help reviews`, `help repos`, `help commits` for those rules
 
 Every command takes --help, and --json for JSON. Output is capped; each says how to read less.
-A change in a file one of your workers made or touched goes to that worker (`send`), however small; any other very small change, do it yourself. A worker (`start`) is for independent parts that aren't very small, long jobs (a build, a live run, research, an audit), work needing its own worktree or another agent, and computer use; web pages go to `brigadier browser` first, to computer use when the task needs another browser; simulators and emulators to `brigadier sim`. Your own subagents are for read-only look-ups. If the user says who does a job, that wins.
+A change in a file one of your workers made or touched goes to that worker (`send`), however small; any other very small change, do it yourself. A worker (`start`) is for independent parts that aren't very small, long jobs (a build, a live run, research, an audit), work needing its own worktree or another agent, computer use, simulators and driving a page (a flow, forms, a UI test), each on the job that covers it; a quick look at a page stays in your own `brigadier browser` tab. Your own subagents are for read-only look-ups. If the user says who does a job, that wins.
 Every step a command here covers goes through it, never a stand-in: `sessions`, not ps or pgrep, for where a session stands; `read`, not its files, for its words and results; `wait`, not a sleep loop; `preview`, not a bare dev server; `sim`, not xcrun simctl or adb; `stop` for a worker, and kill only a pid you started, never pkill or killall by name; tests and builds through `check`. Tell the user a thing passes only from a Checks line or a run of your own.

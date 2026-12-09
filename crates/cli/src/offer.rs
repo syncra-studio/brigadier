@@ -1,10 +1,9 @@
-//! The try-it offer [archived-bench D34]: a tool this project never used (computer use, sim) is
-//! offered by its lead once when a task fits it, until the user tries it or says Not now twice.
-//! The browser isn't offered: a lead whose task fits it uses its own tab and says so
-//! [archived-bench D95]. `data/projects/<id>/offers.json` keeps each: "tried", or how many Not nows.
+//! The try-it offer's record [archived-bench D34; D9]: a tool a session ran is tried for its
+//! project, and the user's Try it / Not now on its card is kept here, no agent step needed. The
+//! line itself is in the lead's launch text (`brigadier_core::offer`).
 
-use brigadier_core::offer::{TOOLS, file, read};
-use serde_json::{Value, json};
+use brigadier_core::offer::{file, read};
+use serde_json::Value;
 use std::path::Path;
 
 /// `tool`'s entry changed under the project's lock: sessions of one project run at once. Once
@@ -31,7 +30,7 @@ pub fn used(data: &Path, me: &str, args: &[String], reply: Value) -> Value {
     reply
 }
 
-/// An agent's `brigadier browser|sim …`, its use kept by `used`, or `brigadier offer`.
+/// An agent's `brigadier browser|sim …`, its use kept by `used`.
 pub fn run(
     data: &Path,
     me: &str,
@@ -41,32 +40,44 @@ pub fn run(
 ) -> Value {
     let reply = match args[0].as_str() {
         "browser" => crate::browser::agent(data, me, args, here),
-        "sim" => crate::sim::agent(data, me, args, rows, here),
-        _ => return agent(data, me, args),
+        _ => crate::sim::agent(data, me, args, rows, here),
     };
     used(data, me, args, reply)
 }
 
-/// `brigadier offer <tool> no`: the user said Not now to its card. `brigadier offer computer try`:
-/// they said Try it, and computer use waits on its switch, so Settings opens there [archived-bench D61].
-pub fn agent(data: &Path, me: &str, args: &[String]) -> Value {
-    let tool = args.get(1).map(String::as_str).unwrap_or("");
-    if tool == "computer" && args.get(2).is_some_and(|a| a == "try") {
-        return match crate::browser::settings("computerUse") {
-            true => {
-                json!({"ok": true, "text": "Settings › Computer use is open at its switch. Wait until the user says it is on, then go on with the task."})
-            }
-            false => {
-                json!({"ok": false, "error": "Brigadier's window isn't open: ask the user to turn on Settings › Computer use."})
-            }
+/// The user's answer to a lead's Try it / Not now card (`asked`, its question), once the agent took
+/// it (`out`, its delivery), kept for the tool it names: Not now counts toward its two, and Try it
+/// on computer use opens Settings at its switch, as computer use waits on it [archived-bench D61].
+pub fn heard(data: &Path, me: &str, asked: &Value, answers: Option<&[Value]>, out: Value) -> Value {
+    if out["result"] == "refused" {
+        return out;
+    }
+    let answers = answers.unwrap_or_default();
+    let items = asked["items"].as_array().into_iter().flatten();
+    for (item, said) in items.zip(answers) {
+        let labels = item["options"].as_array().into_iter().flatten();
+        let labels: Vec<&str> = labels.filter_map(|o| o["label"].as_str()).collect();
+        if !labels.contains(&"Try it") || !labels.contains(&"Not now") {
+            continue;
+        }
+        let text = item["text"].as_str().unwrap_or("").to_lowercase();
+        let sim = ["simulator", "emulator", "sim "]
+            .iter()
+            .any(|w| text.contains(w));
+        let tool = match text.contains("computer") {
+            true => "computer",
+            false if sim => "sim",
+            false => continue,
         };
+        match (said.as_str(), file(data, me)) {
+            (Some("Not now"), Some(path)) => {
+                change(&path, tool, |n| (n.as_u64().unwrap_or(0) + 1).into())
+            }
+            (Some("Try it"), _) if tool == "computer" => {
+                crate::browser::settings("computerUse");
+            }
+            _ => {}
+        }
     }
-    if !TOOLS.contains(&tool) || args.get(2).is_none_or(|a| a != "no") {
-        return json!({"ok": false, "error": "usage: brigadier offer computer|sim no (the user said Not now), or brigadier offer computer try (they said Try it: opens its Settings switch)"});
-    }
-    let Some(path) = file(data, me) else {
-        return json!({"ok": false, "error": "this session has no project"});
-    };
-    change(&path, tool, |n| (n.as_u64().unwrap_or(0) + 1).into());
-    json!({"ok": true})
+    out
 }

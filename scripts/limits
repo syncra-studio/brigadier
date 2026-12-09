@@ -98,7 +98,7 @@ done
 # The command list each agent gets at launch, generated from help.txt's command lines, held at
 # its measured size (D11).
 list=$(grep '^  brigadier ' "$S"/help.txt | wc -c)
-[ "$list" -gt 3071 ] && fail "help.txt's command lines are $list bytes, the limit is 3071: shorten a line; never another rule, ask the owner"
+[ "$list" -gt 2877 ] && fail "help.txt's command lines are $list bytes, the limit is 2877: shorten a line; never another rule, ask the owner"
 
 # The product's name stays only where a user or a provider's CLI meets the product itself [D269, D276]. Each kept
 # mention goes once, by its file and words; what's left fails. [C] keeps these lines from matching themselves.

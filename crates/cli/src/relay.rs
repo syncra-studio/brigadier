@@ -21,7 +21,6 @@ pub(crate) type Spec = (
 /// Each relay command's help, its value flags and its plain flags.
 pub fn spec(cmd: &str) -> Option<Spec> {
     Some(match cmd {
-        "brief" => (crate::workers::brief::HELP, &[], &[]),
         "notes" => (
             "brigadier notes [<id>] [--json]\n\nThe user's notes in your project, pinned first, then the newest: id, name and first line. With an id, prints that note whole and its file. Read only: change a note only when the user asks, by editing its file.",
             &[],
@@ -143,7 +142,6 @@ pub fn worded(data: &Path, me: &str, args: &[String]) -> Value {
         .collect();
     let mut reply = match args[0].as_str() {
         "terminal" => crate::tabs::terminal::agent::run(data, me, &words),
-        "brief" => crate::workers::brief::run(data, me, &words),
         _ => crate::mcp::run(data, me, &words),
     };
     if json {

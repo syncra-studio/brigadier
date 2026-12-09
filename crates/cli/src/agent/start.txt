@@ -1,4 +1,4 @@
-brigadier start --job "<job>" --title "<two to four words>" "<brief>" [--agent A] [--effort E] [--json]
+brigadier start --job "<job>" --title "<two to four words>" "<brief>" [--brief "…"] [--agent A] [--effort E] [--json]
 brigadier start --model M --title "<two to four words>" "<brief>" [--agent A] [--effort E] [--json]
 brigadier start --retry <id> "<what failed>" [--title T] [--json]
 brigadier start --reviewing <id>|session ["<brief>"] [--again] [--title T] [--json]
@@ -28,10 +28,17 @@ brief. A change under review or reviewed already isn't reviewed twice: you get t
 asks for it to be reviewed again, add --again: a fresh reviewer. `brigadier help reviews` says when.
 
 --title, required, names the worker in the user's team list and in its result: what this one does that its siblings don't ("Send invoice to Telegram"), never the tool it uses.
-Write the brief as a task for someone new: Target, Change, Do not touch, Files it owns, Acceptance.
+Write each worker's brief for someone new, a line each:
+Goal: the outcome for the user, one sentence. Not the steps.
+Acceptance: how you and it will know it's done: a command that passes, a screen that shows it, a review.
+Own: the files or folders only this worker changes.
+Shared: what other parts rely on (an interface, a file format, a name): use it as written; change it only by asking you.
+Don't touch: files, behaviour and the user's rules that bind this part.
+Context: what you know that it would otherwise rediscover: paths, what was tried and failed, where the user's words are.
+--brief, on your first start for a task: the brief for the whole task, at most 1,000 characters, a line each: the goal; the user's rules; the riskiest part; the interfaces the parts share and who owns each; how each ask is checked. Every later worker gets it under its own brief; `start --brief ""` alone prints it.
 Only you start workers and reviews: your workers start none of their own, so give each a part it does itself.
 Your uncommitted edits aren't in its worktree. It commits on its branch and merges it into yours itself; its result says if it did, or why not.
 It reaches MCP servers through `brigadier mcp`, on Brigadier's one sign-in, so such a job can go to it too.
-Do small work yourself, code changes of a few files with their checks too; start no worker for it. A worker is for independent parallel parts, a long job (a build, a live run, long research or an audit), work needing its own worktree or another agent, and computer use; web pages go to `brigadier browser` first, to computer use when the task needs another browser; simulators and emulators to `brigadier sim`. Your own subagents suit read-only look-ups. If the user says who does a job, that wins.
+Do small work yourself, code changes of a few files with their checks too; start no worker for it. A worker is for independent parallel parts, a long job (a build, a live run, long research or an audit), work needing its own worktree or another agent, computer use, simulators and driving a page (a flow, forms, a UI test), each on the job that covers it; a quick look at a page stays in your own `brigadier browser` tab. Your own subagents suit read-only look-ups. If the user says who does a job, that wins.
 --images: on a model that makes images (`brigadier models` marks them), no job; the brief gives full paths
 of images to edit. The image shows in the user's chat; copy it elsewhere only when asked.

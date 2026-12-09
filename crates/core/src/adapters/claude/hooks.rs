@@ -9,7 +9,7 @@ use std::path::Path;
 
 /// The desktop app's synced computer-use skill says computer use is missing; here it's
 /// `brigadier computer`, so that skill is refused with the way to it [D922].
-pub const SKILL: &str = "grep -q 'computer-use\"' || exit 0; echo 'Not here: in Brigadier the user'\\''s Mac apps are `brigadier computer`; `brigadier help computer` says how.' >&2; exit 2";
+pub const SKILL: &str = "grep -q 'computer-use\"' || exit 0; echo 'Not here: in Brigadier the user'\\''s desktop apps are `brigadier computer`; `brigadier help computer` says how.' >&2; exit 2";
 
 /// Why a command that drives the user's apps is refused, with the way that stays behind [D929].
 pub const DRIVE: &str = "Refused: osascript to System Events or an app, and cliclick, drive the user's apps in front of them. Use `brigadier computer` (in the background); `brigadier help computer` says how.";

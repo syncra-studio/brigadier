@@ -3,7 +3,7 @@ import { spawnSync } from "node:child_process"
 // Brigadier's guard [D28, D922, D929]: the last plugin, so it sees what any plugin before it
 // rewrote, on the tool's input and on the shell command itself.
 const SKILL =
-  "Not here: in Brigadier the user's Mac apps are `brigadier computer`; `brigadier help computer` says how."
+  "Not here: in Brigadier the user's desktop apps are `brigadier computer`; `brigadier help computer` says how."
 
 // Brigadier's own check of a shell command, the one every agent runs [D175, D929]: its refusal, if
 // any, else its hint naming the `brigadier` command that covers it (archived-bench D39). It alone

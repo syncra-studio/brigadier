@@ -1,59 +1,15 @@
 //! What a worker is told after its brief: how its work lands, its lead's brief and the fixed line
-//! [D3000, D3023]; and `brigadier brief`, the lead's own [archived-bench D72].
+//! [D3000, D3023]; and the lead's own brief, given with `start --brief` [archived-bench D72, D14].
 
 use brigadier_core::{self as core, standing::reply::BRIEF};
 use serde_json::{Value, json};
 use std::fs;
 use std::path::Path;
 
-pub(crate) const HELP: &str = "brigadier brief [\"<brief>\"] [--json]
-
-Before your first `brigadier start` for a task, write its brief: the goal, the user's rules that bind
-it, the riskiest part, and how each ask will be checked (a command, a look at the screen, a review),
-a line each. Each worker you start gets it after its own task, and your report is held against it.
-A new brief replaces the old one; with none given, prints it. At most 1,000 characters.";
-
-/// `brigadier brief ["<brief>"]`, its words after the command: a lead writes or reads its brief; a
-/// worker reads its lead's.
-pub(crate) fn run(data: &Path, me: &str, words: &[&str]) -> Value {
-    let refuse = |e: &str| json!({"ok": false, "error": e});
-    let Ok(spec) = core::load(data, me) else {
-        return refuse("`brigadier brief` runs only inside a session.");
-    };
-    let link = super::link(data, me);
-    let dir = link
-        .as_ref()
-        .map_or(spec.dir, |l| core::session_dir(data, &l.parent));
-    let text = words.join(" ").trim().to_string();
-    if text.is_empty() {
-        let kept = fs::read_to_string(dir.join(BRIEF)).unwrap_or_default();
-        let shown = if kept.is_empty() {
-            "No brief yet.\n".into()
-        } else {
-            kept.clone()
-        };
-        return json!({"ok": true, "brief": kept, "text": shown});
-    }
-    if link.is_some() {
-        return refuse("Only a lead writes a brief; yours came with your task.");
-    }
-    let n = text.chars().count();
-    if n > 1000 {
-        return refuse(&format!(
-            "The brief is {n} characters, the limit is 1,000: the goal, rules, riskiest part and how each ask is checked, a line each."
-        ));
-    }
-    match core::write_atomic(&dir.join(BRIEF), format!("{text}\n").as_bytes()) {
-        Ok(()) => {
-            json!({"ok": true, "text": "Brief kept. Each worker you start from now gets it."})
-        }
-        Err(e) => refuse(&format!("The brief wasn't kept: {e}")),
-    }
-}
-
 /// A lead's start: the worker's task with the lead's brief for the whole after it, as the start
-/// reserves it, so a later brief never reaches it (a review's gets none). With no brief yet it goes,
-/// with one line asking for it: never a gate [D72, NH D42].
+/// reserves it, so a later brief never reaches it (a review's gets none). `--brief` keeps a new one
+/// first, for this start and the later ones; with no task it prints the one kept. With no brief yet
+/// the start goes, with one line asking for it: never a gate [D72, NH D42, D14].
 pub(super) fn lead(
     data: &Path,
     me: &str,
@@ -62,8 +18,34 @@ pub(super) fn lead(
     start: impl FnOnce(&str) -> Value,
 ) -> Value {
     let review = flags("--reviewing").is_some();
-    let kept = (core::load(data, me).ok())
-        .and_then(|s| fs::read_to_string(s.dir.join(BRIEF)).ok())
+    let Ok(spec) = core::load(data, me) else {
+        return start(task);
+    };
+    let file = spec.dir.join(BRIEF);
+    let given = flags("--brief").map(|b| b.trim().to_string());
+    if let Some(b) = given.as_deref().filter(|_| task.trim().is_empty()) {
+        let kept = fs::read_to_string(&file).unwrap_or_default();
+        let shown = if kept.is_empty() {
+            "No brief yet.\n"
+        } else {
+            kept.as_str()
+        };
+        return match b.is_empty() {
+            true => json!({"ok": true, "brief": kept, "text": shown}),
+            false => json!({"ok": false, "error": "--brief goes with the first worker's task."}),
+        };
+    }
+    if let Some(b) = given.filter(|b| !b.is_empty() && !review) {
+        let n = b.chars().count();
+        if n > 1000 {
+            return json!({"ok": false, "error": format!("The brief is {n} characters, the limit is 1,000: a line each.")});
+        }
+        if let Err(e) = core::write_atomic(&file, format!("{b}\n").as_bytes()) {
+            return json!({"ok": false, "error": format!("The brief wasn't kept: {e}")});
+        }
+    }
+    let kept = fs::read_to_string(&file)
+        .ok()
         .filter(|b| !b.trim().is_empty());
     let mut reply = match kept.as_deref().filter(|_| !review) {
         Some(b) => start(&format!(
@@ -76,7 +58,8 @@ pub(super) fn lead(
     if let Some(t) =
         (reply["text"].as_str()).filter(|_| kept.is_none() && !review && reply["ok"] == true)
     {
-        reply["text"] = format!("{t} No brief yet: before your next start, run `brigadier brief \"<goal; rules; riskiest part; how each ask is checked>\"`.").into();
+        reply["text"] =
+            format!("{t} No brief yet: give it with --brief on your next start.").into();
     }
     reply
 }

@@ -61,7 +61,7 @@ the question as yours, --user as the user's, once they gave it to you after your
         ),
         "start" => (
             include_str!("agent/start.txt"),
-            &["--job", "--agent", "--model", "--effort", "--title", "--retry", "--reviewing"],
+            &["--job", "--agent", "--model", "--effort", "--title", "--retry", "--reviewing", "--brief"],
             &["--images", "--again"],
         ),
         "new" => (
@@ -189,10 +189,10 @@ pub fn run(
         {
             return reply;
         }
-        Some("mcp" | "terminal" | "brief") => return crate::relay::worded(data, me, args),
+        Some("mcp" | "terminal") => return crate::relay::worded(data, me, args),
         Some("overnight") => return crate::overnight::agent::run(data, me, args),
         Some("browser") if help => return json!({"ok": true, "text": crate::browser::HELP}),
-        Some("browser" | "sim" | "offer") => return crate::offer::run(data, me, args, rows, here),
+        Some("browser" | "sim") => return crate::offer::run(data, me, args, rows, here),
         // Its snapshot and results; the command itself runs in the caller's shell [D45].
         Some("check") if !help => return crate::check::daemon(me, args, rows, here),
         _ => {}

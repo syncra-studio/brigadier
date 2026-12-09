@@ -1,7 +1,6 @@
 //! What reaches a running turn besides a message [D159]: an answer to one of its requests, a steer,
-//! a stop. Each goes through the adapter's own channel as an input with a command id, so the host
-//! logs it, writes it and marks it delivered as it does a message; one never proven delivered
-//! stays uncertain and is never sent again by itself [D60, D82].
+//! a stop, each an input with a command id through the adapter's channel, logged and marked
+//! delivered as a message is; one never proven delivered stays uncertain, never resent [D60, D82].
 
 use crate::{attach::book::unsent, call_fn, child, flag, owner, rewind, workers};
 use brigadier_core::adapters::{self, Delivery};
@@ -168,9 +167,8 @@ pub fn repeats(data: &Path, rows: &BTreeMap<String, Value>) {
 }
 
 /// A turn whose agent's own safety check gave no verdict asks the user instead: its child runs at
-/// Ask for the rest of that turn, its agent told to retry what was denied [D460], and at the
-/// session's own level again once it ends, however it ends [D453, D455]. Each once a turn; a new
-/// child starts at the session's level anyway.
+/// Ask for the rest of that turn, told to retry what was denied [D460], then at the session's level
+/// again however it ends [D453, D455]. Each once a turn; a new child starts at the session's level.
 pub fn unchecked(data: &Path, rows: &BTreeMap<String, Value>) {
     static DONE: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
     for (id, row) in rows {
@@ -267,8 +265,10 @@ fn answered(
         return Ok(images);
     }
     let req = with(json!({"cid": new_cid()}), &mut control, given);
+    let took = std::cell::RefCell::new(Value::Null);
     deliver(data, id, req, true, |f| {
         let asked = pending(f, request)?;
+        *took.borrow_mut() = asked.clone();
         let wrong = |what: &str| Err(refused("invalid", what.into()));
         match asked["items"].as_array() {
             Some(items) => {
@@ -294,13 +294,12 @@ fn answered(
         }
         Ok(msg)
     })
+    .map(|out| crate::offer::heard(data, id, &took.take(), answers.as_deref(), out))
 }
 
-/// A plain message while the agent waits on a question: that question's answer, through its
-/// control channel, so the agent and the log agree on what's pending. None when no question waits
-/// or the agent can't take it there: the message goes as any other [D159, D222]. Also a plan's
-/// reply, which keeps its agent planning: its answerer's words, or its reviewer's findings (`by`
-/// review) while the review holds it [D177, §6].
+/// A plain message while the agent waits on a question: its answer, through its control channel,
+/// so agent and log agree; None when none waits or it can't take it there [D159, D222]. Also a
+/// plan's reply: its answerer's words, or its reviewer's findings while the review holds it [D177].
 pub fn reply(
     data: &Path,
     id: &str,

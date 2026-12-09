@@ -1,8 +1,8 @@
-//! The try-it offer [archived-bench D34]: a tool this project never used (computer use, sim) is
+//! The try-it offer [archived-bench D34; D9]: a tool this project never used (computer use, sim) is
 //! offered by its lead once when a task fits it, until the user tries it or says Not now twice.
 //! The browser isn't offered: a lead whose task fits it takes a quick look in its own tab and says
 //! so [archived-bench D95]. `data/projects/<id>/offers.json` keeps each: "tried", or how many Not
-//! nows. The line is in the lead's launch text.
+//! nows. The line is in the lead's launch text; Brigadier keeps the card's answer itself.
 
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
@@ -32,11 +32,11 @@ pub fn line(session: &Path) -> Option<String> {
         .collect();
     let mut out = String::new();
     if v["browser"] != "tried" {
-        out += "\n\nThe browser isn't used in this project yet: when a task fits it, check the page in your own tab and say so in one line.";
+        out += "\n\nThe browser isn't used in this project yet: when a task fits a quick look, check the page in your own tab and say so in one line.";
     }
     if !left.is_empty() {
         out += &format!(
-            "\n\nNot yet tried in this project: {}. When a task fits one and you haven't used it here, offer it once in your reply: one line on what you'd check with it yourself, and a card with Try it / Not now. On Not now, run `brigadier offer <tool> no`. Computer use is off until the user turns it on: on its Try it, run `brigadier offer computer try`, which opens Settings at its switch.",
+            "\n\nNot yet tried in this project: {}. When a task fits one, offer it once in your reply: one line on what you'd check with it, and a card with Try it / Not now. Brigadier keeps the answer; Try it on computer use opens its Settings switch.",
             left.join(", ")
         );
     }
