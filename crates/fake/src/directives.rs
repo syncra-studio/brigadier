@@ -7,6 +7,8 @@ use std::process::{Command, Stdio};
 use std::time::Duration;
 use std::{env, fs, process, thread};
 
+mod summary;
+
 /// The directives that call a tool, each first put to Brigadier's tool hook as a real CLI's
 /// PreToolUse is [repo-merge D92].
 const TOOLS: &[&str] = &[
@@ -70,30 +72,6 @@ impl Agent {
         self.say(text.trim_end());
         emit(json!({"t": "mark", "end": self.conv().len().to_string()}));
         emit(json!({"t": "done"}));
-    }
-
-    /// A summary turn's directives: only those a `summary` mark in its home holds (`slow:N`, a
-    /// tool's, `exit:1`). Brigadier's own prompt is prose, so its words ("answer") never act [repo-merge D92].
-    pub(super) fn summary_mark(&self, text: &str) -> Option<String> {
-        let summary = text.starts_with("Brigadier renews this conversation next.");
-        summary.then(|| fs::read_to_string(self.home.join("summary")).unwrap_or_default())
-    }
-
-    /// A summary turn's reply: the `summary.md` in its home, as the drills plant it, true lines
-    /// and false ones [repo-merge D85].
-    pub(super) fn summary_text(&self, text: &str) -> Option<String> {
-        let summary = text.starts_with("Brigadier renews this conversation next.");
-        summary.then(|| fs::read_to_string(self.home.join("summary.md")).ok())?
-    }
-
-    /// A summary turn's reply as Claude may give it: a text per block a `<block>` line ends.
-    pub(super) fn say_summary(&self, text: &str) {
-        match text.contains("\n<block>\n") {
-            true => {
-                emit(json!({"t": "says", "texts": text.split("\n<block>\n").collect::<Vec<_>>()}))
-            }
-            false => self.say(text),
-        }
     }
 
     /// Acts out one directive. False when the turn ended inside it.

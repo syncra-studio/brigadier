@@ -1322,6 +1322,23 @@ async function rebirthDrill() {
   const inputs = cli(['read', 'q1']).all.filter((i) => i.kind === 'input' && !i.control && i.origin !== 'summary')
   const order = inputs.map((i) => (i.switch?.why ?? i.text?.split(' ')[0]))
   r.queued = { order, cuts: cuts('q1'), sent_once: inputs.filter((i) => i.text?.startsWith('after')).length === 1 }
+  // A summary turn that failed is asked once more, and the renewal carries the retry's summary; a
+  // second failure renews without one [session-design-research D113].
+  const heads = ['What the user wants now', 'Rules and preferences', 'Decisions', 'Done', 'Open', 'Tried and dropped', 'Files and state', 'Now and next']
+  const retried = async (id, mark) => {
+    await fake(id, 'm0 ctx:5 say:1')
+    const home = `${DATA}/sessions/${id}/fake`
+    fs.writeFileSync(`${home}/summary.md`, heads.map((h) => `## ${h}\n- kept-${id}`).join('\n') + '\n')
+    fs.writeFileSync(`${home}/${mark}`, 'say:1 blocked')
+    cli(['send', id, 'work ctx:60 say:1'])
+    await waitFor(() => rebirths(id).length, 60000)
+    await settled(id, 30000)
+    const all = cli(['read', id]).all
+    const fresh = fs.readdirSync(home).filter((f) => f.endsWith('.conv')).map((f) => fs.readFileSync(`${home}/${f}`, 'utf8')).filter((t) => t.includes('\n## Next\n'))
+    return { summaries: all.filter((i) => i.kind === 'input' && i.origin === 'summary').length, notes: all.filter((i) => i.kind === 'note' && i.event === 'summary').map((n) => n.failed ?? 'ok'),
+      rebirths: rebirths(id).length, carried: fresh.some((t) => t.includes(`kept-${id}`)) }
+  }
+  r.retry = { once: await retried('s1', 'summary.once'), twice: await retried('s2', 'summary') }
   // The cycle: two compactions after turns that ended past the line, then a rebirth on the
   // third crossing; Brigadier's `/compact` shows only its divider [session-design-research D4; D11, D31; plan D112].
   delete process.env.BRIGADIER_COMPACTIONS
@@ -1388,6 +1405,8 @@ async function rebirthDrill() {
     next_input: once(r.next_input),
     mid_turn: r.mid_turn.settled && r.mid_turn.cuts === 0 && r.mid_turn.before === 1 && r.mid_turn.last === 'done' && once(r.mid_turn),
     queued: r.queued.order.join() === 'work,rebirth' && r.queued.cuts === 0 && r.queued.sent_once,
+    summary_retried: JSON.stringify(r.retry.once) === '{"summaries":2,"notes":["blocked","ok"],"rebirths":1,"carried":true}'
+      && JSON.stringify(r.retry.twice) === '{"summaries":2,"notes":["blocked","blocked"],"rebirths":1,"carried":false}',
     cycle: JSON.stringify(r.cycle.steps) === '[[1,0],[2,0],[2,1],[3,1]]' && JSON.stringify(r.cycle.line) === '[[0,0],[1,0]]' && r.cycle.dividers.length === 4 && r.cycle.dividers.every((d) => d === 'done') && r.cycle.shown === 0 && JSON.stringify(r.cycle.little) === '[[1,0],[1,1]]' && JSON.stringify(r.cycle.spent) === '[[1,0],[2,0],[3,1],[4,1]]',
     recall: r.cycle.recall,
     no_leftovers: r.leftovers.length === 0,
@@ -1682,9 +1701,11 @@ async function summaryDrill() {
   const t0 = now()
   await waitFor(() => !status(['t1']).t1?.turn && status(['t1']).t1?.last?.origin === 'summary', 60000)
   r.tool = { ms: now() - t0, state: status(['t1']).t1?.state }
+  // Asked once more, its tool refused this time: a reply without the headings [session-design-research D113].
+  await waitFor(() => notes('t1').length === 2, 60000)
   send('t1', 'm2 hi')
   await settled('t1', 60000)
-  r.tool.failed = notes('t1').at(-1)?.failed
+  r.tool.failed = notes('t1').map((n) => n.failed).join()
   r.tool.renewed = rebirths('t1').length
   // The user's Stop during it: no renewal, it stays stopped; the next message renews.
   start('s1')
@@ -1722,7 +1743,7 @@ async function summaryDrill() {
     blob_is_no_commit: p.blob, bad_hash_is_no_commit: p.bad, missing_path_marked: p.path, real_commit_unmarked: p.commit, true_line_unmarked: p.true_line,
     hook_refuses_in_the_summary_turn: r.prose.during.tool === 2, hook_lets_go_after: r.prose.after.tool === 0,
     never_sent_back: r.prose.sent_back === 0 && r.prose.renewed === 1,
-    tool_stopped_at_once: r.tool.ms < 15000 && r.tool.failed === 'tool' && r.tool.state === 'idle' && r.tool.renewed === 1,
+    tool_stopped_at_once: r.tool.ms < 15000 && r.tool.failed === 'tool,headings' && r.tool.state === 'idle' && r.tool.renewed === 1,
     stop_ends_its_renewal: r.stop.renewed === 0 && r.stop.state === 'stopped' && r.stop.next === 1,
     worker_rejoins_its_block: r.worker.result && r.worker.held === 0 && r.worker.summary === 'done',
     no_leftovers: r.leftovers.length === 0,

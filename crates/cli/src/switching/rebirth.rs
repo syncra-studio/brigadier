@@ -92,10 +92,16 @@ pub fn run(data: &Path, id: &str) -> io::Result<Value> {
     // old conversation, once per renewal [D92; rev 3 §2.2].
     let cut = f.cut.as_deref() == last["id"].as_str() && last["outcome"] != "done";
     let fresh = cut && f.renewing.is_none() && core::summary::applies(&spec, &f);
+    // A summary turn that failed, not by the user's hand nor a limit, is asked once more
+    // [session-design-research D113].
+    let again = (f.renewing.as_ref())
+        .filter(|r| r["turn"] == last["id"] && r["again"] != true)
+        .filter(|_| last["outcome"] != "done" && core::summary::runs(&f, last))
+        .and_then(|r| r["why"].as_str());
     let summary = match why {
         "summary" => Some("rebirth"),
         "cut" if fresh => Some("cut"),
-        _ => None,
+        _ => again,
     };
     // The turn the renewal serves, past its summary turn.
     let served = core::summary::served(&f).unwrap_or_else(|| last.clone());
@@ -129,10 +135,11 @@ pub fn run(data: &Path, id: &str) -> io::Result<Value> {
     let child = (ping["child"].as_i64()).map(|_| ping["spawn"].as_u64().unwrap_or(0));
     // The first write only: a new setup the same agent confirms first moves the log itself.
     let first = std::cell::Cell::new(true);
+    let len = std::cell::Cell::new(len);
     let call = |mut req: Value| {
         let writes = matches!(req["op"].as_str(), Some("input" | "spawn"));
         if req["if_len"].is_null() && writes && first.replace(false) {
-            req["if_len"] = len.into();
+            req["if_len"] = len.get().into();
         }
         if writes && let Some(why) = summary {
             req["renewing"] = why.into();
@@ -140,6 +147,12 @@ pub fn run(data: &Path, id: &str) -> io::Result<Value> {
         owner::call(data, id, req)
     };
     if summary.is_some() {
+        // The failed one's why is noted first, as its renewal would have.
+        if again.is_some()
+            && let Ok(Some(l)) = core::summary::settle(&spec, &f, &call, Some(len.get()))
+        {
+            len.set(l);
+        }
         // Every tool call is refused while it's there; the daemon takes it away at the turn's end.
         let flag = core::summary::flag(&spec.dir);
         std::fs::write(&flag, b"")?;
