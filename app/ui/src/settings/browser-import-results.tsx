@@ -6,7 +6,7 @@ import { cx } from "../components/cx";
 import { DialogFooter } from "../components/dialog";
 import { useDaemon } from "../daemon";
 import { Check, X } from "../icons";
-import { FlowHeader } from "./browser-import";
+import { FlowHeader } from "./browser-import-cards";
 
 type Mark = "yes" | "no" | "part";
 
@@ -24,11 +24,17 @@ export function resultSummary(results: readonly ProfileImportResult[]): string {
   return lines.join(" ");
 }
 
-/** What happened to one profile, in one line [D747]. */
+/** What happened to one profile, including per-kind counts [D747]. */
 function statusOf({ outcome }: ProfileImportResult): { mark: Mark; line: string } {
   if (outcome.type === "failed") return { mark: "no", line: `Couldn't import: ${outcome.message}` };
-  if (outcome.siteStorage === "nextStart") return { mark: "part", line: "Finishes when Brigadier restarts" };
-  return { mark: "yes", line: "Imported" };
+  const parts: string[] = [];
+  if (outcome.cookieCount) parts.push(counted(outcome.cookieCount, "cookie", "cookies"));
+  if (outcome.passwordsCount) parts.push(counted(outcome.passwordsCount, "password", "passwords"));
+  if (outcome.bookmarksCount) parts.push(counted(outcome.bookmarksCount, "bookmark", "bookmarks"));
+  if (outcome.historyCount) parts.push(counted(outcome.historyCount, "history item", "history items"));
+  const summary = parts.length > 0 ? parts.join(" · ") : "Imported";
+  if (outcome.siteStorage === "nextStart") return { mark: "part", line: `${summary} · site storage finishes on restart` };
+  return { mark: "yes", line: summary };
 }
 
 function ProfileResult({ result }: { result: ProfileImportResult }) {

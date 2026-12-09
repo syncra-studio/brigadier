@@ -24,7 +24,7 @@ import { type ScrollAddon, useScrollAddon, watchScrolls } from "./scrolls";
 import { keepOnClose, serveTray } from "./tray";
 import { serveUpdates } from "./update";
 
-import { app, BrowserWindow, dialog, ipcMain, Menu, net, protocol, shell } from "electron";
+import { app, BrowserWindow, dialog, ipcMain, Menu, net, protocol, shell, systemPreferences } from "electron";
 
 const APP_NAME = "Brigadier";
 const APP_ID = "sh.brigadier.app";
@@ -263,6 +263,12 @@ async function pickFolders(window: BrowserWindow | null, { at, multi }: { at?: s
   return picked.canceled ? [] : picked.filePaths;
 }
 ipcMain.handle("pick-folders", (event, options) => pickFolders(BrowserWindow.fromWebContents(event.sender), options));
+// Brigadier Vault asks for Touch ID before showing or exporting a secret; without Touch ID (another system, or none
+// enrolled) the flow goes on, as the vault's key is already the login keychain's.
+ipcMain.handle("verify-identity", async (_event, reason: string) => {
+  if (process.platform !== "darwin" || !systemPreferences.canPromptTouchID()) return { ok: true, unavailable: true };
+  return systemPreferences.promptTouchID(String(reason).slice(0, 200)).then(() => ({ ok: true }), () => ({ ok: false, cancelled: true }));
+});
 ipcMain.on("text-undo", (event) => event.sender.undo());
 // While Settings › Keyboard shortcuts records a press, the menu's own keys (⌘N, ⌘W…) don't fire either.
 ipcMain.on("ignore-menu-keys", (event, on: boolean) => event.sender.setIgnoreMenuShortcuts(on));

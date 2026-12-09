@@ -5,6 +5,7 @@ import { closeTab, driveTab, selectTab, setTabUrl, type Tab, tabsOf, tabsRead, u
 import { agentCapture, agentDrive, agentEvents, agentLoad, agentRun, agentShown, waitFrom } from "./hands";
 import { agentPage, go } from "./layer";
 import { askOf, DOING, errorOf, failed, type Result, urlOf, withDialogs } from "./agent-answer";
+import { backgroundBounds, cancelTabCleanup, messageOf, runFillSecret, sameAddress, scheduleAgentTabCleanup } from "./agent-extras";
 import { addUnseen, closeUnseen, loaded, settled, shownPage, START_MS, unseenBy, unseenOf, wait } from "./agent-load";
 import { agentDoing } from "./overlay";
 import { browserPage, closeBrowserPage, loadStarts, openPage, pageReady } from "./pages";
@@ -68,18 +69,20 @@ async function endTurn({ owner, driver }: Call, begun: Map<string, number>): Pro
   const calls = begun.get(driver), stale = () => begun.get(driver) !== calls;
   await tabsRead(owner);
   if (stale()) return;
-  // A tab with no driver now was ungrouped as it ended, as an archive does: its hold goes too.
   const mine = browserTabs(owner).filter((tab) => tab.driver === driver || !tab.driver);
   await Promise.all(mine.map((tab) => {
     const stop = askedOf(tab.id);
     if (owner !== driver && stop?.driver === driver) {
-      // Ending a turn can't ask permission to close a tab the user gave.
       closeAskedTab(owner, tab.id, stop.used === true || tab.given === true);
       return;
     }
     return agentDrive(tab.id, false, false, stale).catch(holdChangeFailed);
   }));
-  if (!stale()) unseenOf(driver).forEach(closeUnseen);
+  const cleanable = mine.filter((tab) => tab.driver === driver && !tab.given).map((tab) => tab.id);
+  if (!stale()) {
+    unseenOf(driver).forEach(closeUnseen);
+    scheduleAgentTabCleanup(owner, driver, cleanable);
+  }
 }
 
 /** Its page goes with it: a tab of a session not on screen has no view whose unmount would close it. */
@@ -141,16 +144,7 @@ function pausedAnswer(answer: unknown, tab: string): Result | null {
 const PAUSED_DEVTOOLS = "Paused: DevTools open. The user has this tab; nothing was done. Calls on it answer devtools_open until they close DevTools and press Continue; `events` still works. Your refs on it are void then: read it again.";
 const DEVTOOLS_OPEN = "devtools_open: DevTools is open on this tab, so nothing was done, and it stays open. `events` still works. It goes on when the user closes DevTools and presses Continue.";
 
-/** The most of a page's text one read gives: under the CLI's answer cap. */
 const READ_MOST = 15_000;
-
-function messageOf(error: unknown): string {
-  // A refusal thrown in main comes wrapped by IPC: the agent hears only its words.
-  if (error instanceof Error) return error.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, "");
-  if (typeof error === "object" && error && "message" in error) return String(error.message);
-  return String(error);
-}
-
 const notCancelled = () => {};
 
 /** What `call` comes to on its tab. */
@@ -172,23 +166,7 @@ async function runCall(call: Call): Promise<Result> {
   }
 }
 
-/** What a driven tab's notice bar says its agent does during each call. */
 const browserTabs = (owner: string) => tabsOf(owner).tabs.filter((tab) => tab.kind === "browser");
-
-function sameAddress(a: string | undefined, b: string): boolean {
-  try {
-    return new URL(a ?? "").href === new URL(b).href;
-  } catch {
-    return false;
-  }
-}
-
-/** Where a background tab's page lies: over the session's main area, which it would show in. */
-function backgroundBounds() {
-  const area = document.querySelector('[data-slot="pane-workspace"]')?.getBoundingClientRect();
-  if (area && area.width > 200 && area.height > 200) return { x: area.left, y: area.top, width: area.width, height: area.height };
-  return { x: 0, y: 0, width: window.innerWidth, height: window.innerHeight };
-}
 
 async function perform({ op, owner, driver, label }: Omit<Call, "id">): Promise<Result> {
   await tabsRead(owner);
@@ -201,10 +179,12 @@ async function perform({ op, owner, driver, label }: Omit<Call, "id">): Promise<
     const current = there || op.new ? undefined : mine.find((tab) => tab.id === tabOf(String(op.tab))) ?? (op.named ? { id: op.tab } : mine.at(-1));
     if (current) return perform({ op: { ...op, op: "navigate", tab: current.id }, owner, driver, label });
     const tab = there?.id ?? `t-${newId()}`, fresh = !there || !browserPage(tab);
+    cancelTabCleanup(tab);
     driveTab(owner, tab, op.url, driver);
     agentDoing(tab, DOING.open);
     try {
-      if (fresh) await openPage(owner, tab, op.url, backgroundBounds());
+      const partition = typeof op.subprofile === "string" ? op.subprofile : undefined;
+      if (fresh) await openPage(owner, tab, op.url, backgroundBounds(), false, partition);
       await agentDrive(tab, true);
       if (fresh) await loaded(tab);
       return await page(tab, owner, driver);
@@ -267,7 +247,7 @@ async function perform({ op, owner, driver, label }: Omit<Call, "id">): Promise<
   const leaves = tab.given && ["navigate", "go", "close"].includes(op.op) ? unapproved(tab.id, op, "leave") : null;
   if (leaves) return leaves;
   if (!users && op.op !== "close") {
-    agentDoing(tab.id, DOING[op.op] ?? null);
+    agentDoing(tab.id, DOING[op.op] ?? (op.op === "fillSecret" ? "Filling a saved login" : null));
     await agentDrive(tab.id, true);
   }
   // A tab another works is only read: not scrolled for a picture of a part out of view.
@@ -426,7 +406,11 @@ async function act(tab: string, op: Op, owner: string, label: string, driver: st
       selectTab(owner, tab);
       return { result: "asked", tab };
     }
+    case "fillSecret":
+      cancelTabCleanup(tab);
+      return runFillSecret(tab, op, (id) => page(id, owner, driver));
     case "close":
+      cancelTabCleanup(tab);
       closeAgentTab(owner, tab);
       return { result: "closed", tab };
     default:

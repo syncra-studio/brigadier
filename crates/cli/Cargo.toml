@@ -9,7 +9,9 @@ publish = false
 brigadier-core = { path = "../core" }
 brigadier-browser-data = { path = "../browser-data" }
 brigadier-frames = { path = "../frames" }
+aes-gcm = "=0.11.1"
 base64 = "=0.23.1"
+getrandom = "=0.4.3"
 libc.workspace = true
 # `sim set route`: GPX and KML files.
 quick-xml = "=0.42.0"

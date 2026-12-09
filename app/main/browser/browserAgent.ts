@@ -9,6 +9,7 @@ import { handleFromApp } from "./appPage";
 import { activityOf, forgetActivity, waitForRequests, watchActivity, watchNetwork } from "./browserAgentActivity";
 import { AGENT_WORLD, captureClipped, EDIT_LISTENERS, forgetSecrets, keepAwake, pictureForAgent, pictureOf, runScript, runSeeingHandlers, sweptAndScrubbed } from "./browserAgentSecrets";
 import { evalOnPage } from "./browserDevtoolsEval";
+import { fillSecretInPage, type FillSecretCall } from "./browserFillSecret";
 import { answerDialogs, dialogsCount, dialogsSaid, setConfirm, showDialogs, watchDialogs } from "./browserAgentDialogs";
 import { shownTitle, shownUrl } from "./browserShownUrl";
 import { stopOf } from "./browserSignIn";
@@ -229,10 +230,7 @@ async function mayDebounce(guest: WebContents): Promise<boolean> {
 }
 
 const mouse = (type: string, x: number, y: number, buttons: number) => ({
-  type,
-  x,
-  y,
-  buttons,
+  type, x, y, buttons,
   button: type === "mouseMoved" ? "none" : "left",
   clickCount: type === "mouseMoved" ? 0 : 1,
 });
@@ -366,7 +364,8 @@ type Call =
   | { call: "quiet"; guest: number; most: number; startUntil: number }
   | { call: "requests"; guest: number; since: number; until: number; startUntil: number }
   | { call: "capture"; guest: number; full?: boolean; ref?: string; mayScroll?: boolean }
-  | { call: "signInStop"; guest: number };
+  | { call: "signInStop"; guest: number }
+  | FillSecretCall;
 
 /** The script's kinds that tell what can be clicked. */
 const SEES_HANDLERS = new Set<unknown>(["read", "click", "place", "hover"]);
@@ -412,9 +411,7 @@ export function installBrowserAgent(): void {
           } else throw new Error("Unknown phone input");
         }, call.op.kind === "dialog").finally(() => sending.delete(guest.id));
       case "script":
-        // A sweep's answer holds field values, and stays in this process.
-        if (call.op.kind === "sweep") throw new Error("Unknown agent call");
-        // The one way code from outside reaches a page: the user read it on a card and said yes (agentBrowser.ts).
+        if (call.op.kind === "sweep" || call.op.kind === "secretFill") throw new Error("Unknown agent call");
         if (call.op.kind === "eval") return evalOnPage(guest, String(call.op.script));
         keepAwake(guest);
         if (call.op.kind === "insert") {
@@ -492,6 +489,8 @@ export function installBrowserAgent(): void {
         return pagePicture(guest, { full: call.full, ref: call.ref, mayScroll: call.mayScroll });
       case "signInStop":
         return stopOf(guest);
+      case "fillSecret":
+        return fillSecretInPage(guest, call);
       default:
         throw new Error("Unknown agent call");
     }

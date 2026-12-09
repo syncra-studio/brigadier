@@ -2,10 +2,12 @@
 
 mod certs;
 mod dates;
+mod history;
 mod hub;
 mod imports;
 pub(crate) mod profiles;
 mod store;
+pub(crate) mod vault;
 
 use brigadier_core as core;
 use serde_json::Value;
@@ -18,7 +20,7 @@ use store::Store;
 pub(crate) use hub::{HELP, answered, check, ours};
 pub use hub::{agent, gone, leave, page, row_seen, screen, turn_ended, unless_acting};
 
-const USAGE: &str = "usage: brigadier browser <session|-> profiles list|create|rename|recolour|move|make-default|delete-mark|forget|session-pick|tab-pick|resolve ... [--json]\n       brigadier browser <session|-> imports sources|origins|read|place | certs trust|clear | dates record|since|clear [--profile ID] [--json]";
+const USAGE: &str = "usage: brigadier browser <session|-> profiles list|create|rename|recolour|move|make-default|delete-mark|forget|session-pick|tab-pick|resolve ... [--json]\n       brigadier browser <session|-> imports sources|origins|read|place|safari-zip|passwords-file | history suggest|record|stats|clear | credentials list|view|save|delete|revoke|revoke-all | certs trust|clear | dates record|since|clear [--profile ID] [--json]";
 
 /// Opens Settings at `page` in the app's window [archived-bench D61]; false with none open.
 pub fn settings(page: &str) -> bool {
@@ -57,13 +59,25 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
         core::check_id(session)?;
     }
     let area = crate::arg(args, 2)?;
-    if !["profiles", "imports", "certs", "dates"].contains(&area) {
+    if ![
+        "profiles",
+        "imports",
+        "history",
+        "credentials",
+        "certs",
+        "dates",
+    ]
+    .contains(&area)
+    {
         return Err(io::Error::other(USAGE));
     }
     let root = data.join("browser");
     let _one = core::projects::lock(&root, "profiles.lock")?;
     #[cfg(unix)]
     fs::set_permissions(&root, fs::Permissions::from_mode(0o700))?;
+    if area == "credentials" {
+        return vault::run(data, session, &args[3..]);
+    }
     let mut places = profiles::Places::read(data)?;
     if area == "profiles" {
         return places.run(data, session, &args[3..]);
@@ -84,6 +98,9 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
     }
     if area == "imports" {
         return imports::run(data, &profile, args);
+    }
+    if area == "history" {
+        return history::run(&Store::open(&folder.join("browser.sqlite"))?, args);
     }
     dates::run(&Store::open(&folder.join("browser.sqlite"))?, args)
 }

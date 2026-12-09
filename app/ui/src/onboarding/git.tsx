@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { Button } from "../components/button";
 import { cx } from "../components/cx";
 import { useDaemon } from "../daemon";
-import { ArrowUpRight, Plug, Plus, Spinner, Warning } from "../icons";
+import { ArrowUpRight, Check, CheckCircle, Plus, Spinner, Warning } from "../icons";
 import { BrandMark } from "../settings/plugins-marks";
 import { CARD_BUTTON, DeviceCode, type Run, runFailure } from "./agents";
 import { errorText, run } from "./api";
@@ -24,6 +24,22 @@ type Forge = {
   docs: string;
   setup: Run | null;
 };
+
+/** A login's picture as Rust keeps it (`/avatar/<login>`, GitHub only), over its initial while it loads or when there is none. */
+function LoginMark({ login, pictured }: { login: string; pictured: boolean }) {
+  const [missing, setMissing] = useState(false);
+  return (
+    <span aria-hidden className="relative flex size-6 shrink-0 items-center justify-center rounded-capsule bg-fill-hover text-2xs font-medium text-foreground">
+      {login.charAt(0).toUpperCase()}
+      {pictured && !missing && (
+        <img alt="" src={`/avatar/${encodeURIComponent(login)}`} onError={() => setMissing(true)} className="absolute inset-0 size-full rounded-capsule object-cover" />
+      )}
+      <span className="absolute -end-0.5 -bottom-0.5 flex size-2.5 items-center justify-center rounded-capsule bg-success text-primary-fg ring-1 ring-card">
+        <Check className="size-2" />
+      </span>
+    </span>
+  );
+}
 
 /** One forge's card: the agents' card, plain: its mark, its name, how it stands and Connect. */
 function ForgeCard({ forge, starting, failed, online, onConnect, onCancel }: {
@@ -49,8 +65,8 @@ function ForgeCard({ forge, starting, failed, online, onConnect, onCancel }: {
           </p>
           {forge.logins.length > 0 && (
             <p className="flex min-w-0 items-center gap-1.5 text-xs">
-              <Plug className="size-icon-md shrink-0" />
-              <span className="shrink-0 font-medium">Already connected</span>
+              <CheckCircle aria-hidden className="size-icon-md shrink-0 text-success" />
+              <span className="shrink-0 font-medium text-success">Connected</span>
               {!waiting && <span className="truncate opacity-70">· you can continue</span>}
             </p>
           )}
@@ -88,15 +104,14 @@ function ForgeCard({ forge, starting, failed, online, onConnect, onCancel }: {
           )
         )}
       </div>
-      {/* Its accounts, each as Accounts shows one (its initial, who it is); they stay while another signs in. */}
+      {/* Its accounts, each with its picture and a connected tick; they stay while another signs in. */}
       {forge.logins.length > 0 && (
-        <ul className="flex flex-col gap-2">
+        <ul className="flex flex-col gap-1.5">
           {forge.logins.map((login) => (
-            <li key={login} className="flex min-w-0 items-center gap-2.5">
-              <span aria-hidden className="flex size-8 shrink-0 items-center justify-center rounded-capsule bg-fill-hover text-label font-medium text-foreground">
-                {login.charAt(0).toUpperCase()}
-              </span>
-              <span className="truncate text-sm font-medium">@{login}</span>
+            <li key={login} className="flex min-w-0 items-center gap-2">
+              <LoginMark login={login} pictured={forge.name === "github"} />
+              <span className="truncate text-xs font-medium">@{login}</span>
+              <span className="sr-only">connected</span>
             </li>
           ))}
         </ul>

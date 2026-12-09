@@ -35,6 +35,13 @@ pub(crate) const HELP: &str = "brigadier browser <command> [--tab T] [--json]: B
   eval \"<script>\"              runs an expression, or statements that `return`, as the page's own script
   ask \"<what>\"                 hands your tab to the user for what only they can do (sign in, a captcha, a
                                choice): it comes to the front with your words and Done, hand it back
+  credentials [origin]         lists saved login/secret references (id, label, username; never secrets)
+  ask-secret \"<prompt>\" [--kind login|secret|card] [--origin URL] [--label NAME]
+                               opens a secure form for the user; saved privately to Keychain and returns an id
+  fill [ref] --credential ID [--field password|username|both] [--submit]
+                               fills a saved credential privately by reference; the secret never enters chat
+  subprofile create [name] | list | remove ID
+                               creates an isolated temporary cookie jar (use with `open --new --subprofile ID`)
   show                         brings the tab to the front, when the user asks to see it (not from a worker)
   close                        closes your tab, or your worker's tab waiting for user help.
                                If the user already used a tab waiting for help, it stays open as theirs.
@@ -44,7 +51,12 @@ Use one tab: go from page to page in it. Every command works on the tab you used
 changed on the page since your last read; after a new page, the whole page. Refs hold within one page load: read
 again after the page changes.
 --asks pay|send|sign-in says the action pays, sends something in the user's name or signs in: the user is asked first.
-Password fields are never typed into: at a sign-in, `ask` the user to sign in in the tab. When the user takes your
+At a sign-in, run `credentials <origin>` first. A saved login that matches goes in with `fill --credential ID
+[--submit]`: Brigadier fills it privately once the user approves, or at once under the site's 30-day grant. With
+none, `ask-secret` opens a private form in chat and answers an id to fill, or `ask` hands the tab to the user (best
+for SSO, passkeys, 2FA, a password manager or a captcha). Never ask for a password, key or card in chat, and never
+`type` one: password fields refuse it. To test logged out or as another account, `subprofile create` then `open
+<url> --new --subprofile ID`, so the user's own cookies stay untouched. When the user takes your
 tab over, you pause until they hand it back; your calls wait, then say it's still paused.
 A worker's turn ending clears its tabs' requests for user help the same way as close.
 A page's alert, confirm and prompt boxes answer at once while you act: OK, Cancel and nothing; the answer says what
@@ -209,6 +221,19 @@ pub(super) fn reply(data: &Path, me: &str, w: &Words, op: &Value, result: Value)
             }
             if result["user"] == true {
                 text.push_str(USERS_TAB);
+            }
+            if w.action == "wait"
+                && w.values.contains_key("--ms")
+                && !w.values.contains_key("--text")
+                && !w.values.contains_key("--gone")
+                && lock(&HUB.last_action).get(me).is_some_and(|prev| {
+                    matches!(prev.as_str(), "click" | "type" | "press" | "open")
+                })
+            {
+                text.push_str("\n\n[tip] click, type, press and open already wait for the page to settle — an extra `wait --ms` is usually unnecessary.");
+            }
+            if text.contains("(The page goes on: ") {
+                text.push_str("\n[tip] The snapshot was truncated at 15 000 chars — use `scroll down` or `eval` to inspect further rather than slicing the output.");
             }
             text
         }

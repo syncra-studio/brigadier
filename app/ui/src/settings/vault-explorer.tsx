@@ -1,0 +1,302 @@
+// Open Brigadier Vault: search and sort what's saved, and an item's page: copy its username, reveal or copy its
+// secret and notes after Touch ID (crates/cli/src/browser/vault/cli.rs `reveal`), its live one-time code, edit and
+// delete. Secrets are fetched only on a reveal or a copy and dropped when the item changes.
+import { type ReactNode, useEffect, useState } from "react";
+
+import { Button } from "../components/button";
+import { CopyButton } from "../components/copy-button";
+import { DialogFooter, DialogTitle } from "../components/dialog";
+import { Input } from "../components/input";
+import { Segmented } from "../components/segmented";
+import { Select } from "../components/select";
+import { RowText } from "../components/settings-card";
+import { Textarea } from "../components/textarea";
+import { showToast } from "../components/toast";
+import { cx } from "../components/cx";
+import { Eye, EyeOff, Pencil, Plus, Search, Trash } from "../icons";
+import { Lock } from "../icons/browser";
+import { errorText, run } from "../onboarding/api";
+import { loadVault, unlockVault, useLoadedVault, VaultDialog, type VaultItem } from "./vault-modals";
+
+type Tab = "all" | "login" | "secret" | "card";
+const TABS = [
+  { value: "all", label: "All" },
+  { value: "login", label: "Logins" },
+  { value: "secret", label: "Secrets" },
+  { value: "card", label: "Cards" },
+] as const;
+const KINDS = [
+  { value: "login", label: "Website login" },
+  { value: "secret", label: "API key or secret" },
+  { value: "card", label: "Payment card (always asks)" },
+] as const;
+
+type Revealed = { secret: string; notes: string; otpauth: string };
+type Code = { code: string; remaining: number; period: number };
+
+/** The item's one-time code, fetched again as each period ends. */
+function useTotp(id: string, on: boolean): Code | null {
+  const [code, setCode] = useState<Code | null>(null);
+  useEffect(() => {
+    if (!on) return setCode(null);
+    let timer: ReturnType<typeof setTimeout>;
+    let live = true;
+    const tick = () =>
+      void run(["browser", "-", "credentials", "totp", id]).then(
+        (reply) => {
+          if (!live) return;
+          setCode(reply as Code);
+          timer = setTimeout(tick, Math.max(1, reply.remaining ?? 30) * 1000);
+        },
+        () => live && setCode(null),
+      );
+    tick();
+    return () => {
+      live = false;
+      clearTimeout(timer);
+    };
+  }, [id, on]);
+  return code;
+}
+
+function Field({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="flex min-h-11 items-center gap-3 px-4 py-2">
+      <span className="w-24 shrink-0 text-xs text-quiet-foreground">{label}</span>
+      <div className="flex min-w-0 flex-1 items-center gap-1.5 text-sm">{children}</div>
+    </div>
+  );
+}
+
+function Detail({ item, onEdit }: { item: VaultItem; onEdit: () => void }) {
+  const [shown, setShown] = useState<Revealed | null>(null);
+  const [unlocked, setUnlocked] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const code = useTotp(item.id, item.hasTotp && unlocked);
+  useEffect(() => {
+    setShown(null);
+    setUnlocked(false);
+    setDeleting(false);
+  }, [item.id]);
+  const reveal = async (): Promise<Revealed | null> => {
+    if (!(await unlockVault(`show ${item.label}`))) return null;
+    setUnlocked(true);
+    const reply = (await run(["browser", "-", "credentials", "reveal", item.id]).catch((cause: unknown) => {
+      showToast(errorText(cause), { tone: "error" });
+      return null;
+    })) as Revealed | null;
+    return reply;
+  };
+  const copySecret = async () => {
+    const got = shown ?? (await reveal());
+    if (got) void navigator.clipboard.writeText(got.secret).then(() => showToast(`Copied ${item.kind === "login" ? "password" : "secret"}`, { id: "copied" }));
+  };
+  const remove = () =>
+    void run(["browser", "-", "credentials", "delete", item.id]).then(
+      () => void loadVault().then(() => showToast(`Deleted ${item.label}`)),
+      (cause: unknown) => showToast(errorText(cause), { tone: "error" }),
+    );
+  return (
+    <div className="flex min-w-0 flex-1 flex-col gap-4">
+      <div className="flex items-start gap-3">
+        <RowText title={<span className="text-base">{item.label}</span>} line={[item.site, item.source].filter(Boolean).join(" · ")} />
+        <Button variant="ghost" size="sm" onClick={() => void unlockVault(`edit ${item.label}`).then((ok) => ok && onEdit())}>
+          <Pencil className="size-icon-sm" />
+          Edit
+        </Button>
+      </div>
+      <div className="settings-rows flex flex-col overflow-hidden rounded-settings border border-divider bg-card">
+        {item.origin && (
+          <Field label="Website">
+            <span className="truncate">{item.origin}</span>
+          </Field>
+        )}
+        {item.username && (
+          <Field label="Username">
+            <span className="min-w-0 flex-1 truncate">{item.username}</span>
+            <CopyButton text={item.username} tooltip="Copy username" />
+          </Field>
+        )}
+        <Field label={item.kind === "login" ? "Password" : "Secret"}>
+          <span className="min-w-0 flex-1 truncate font-mono">{shown ? shown.secret : "••••••••••••"}</span>
+          <Button variant="ghost" size="icon-sm" aria-label={shown ? "Hide" : "Reveal"} onClick={() => void (shown ? setShown(null) : reveal().then(setShown))}>
+            {shown ? <EyeOff aria-hidden /> : <Eye aria-hidden />}
+          </Button>
+          <Button variant="ghost" size="sm" onClick={() => void copySecret()}>
+            Copy
+          </Button>
+        </Field>
+        {item.hasTotp && (
+          <Field label="One-time code">
+            {code ? (
+              <>
+                <span className="min-w-0 flex-1 font-mono text-base tracking-widest">{code.code}</span>
+                <span className="text-xs text-quiet-foreground tabular-nums">{code.remaining}s</span>
+                <CopyButton text={code.code} tooltip="Copy code" />
+              </>
+            ) : (
+              <Button variant="ghost" size="sm" onClick={() => void reveal().then((got) => got && setShown(got))}>
+                Show code
+              </Button>
+            )}
+          </Field>
+        )}
+        {shown?.notes && (
+          <Field label="Notes">
+            <span className="whitespace-pre-wrap">{shown.notes}</span>
+          </Field>
+        )}
+      </div>
+      <div className="mt-auto flex justify-end gap-2">
+        {deleting ? (
+          <>
+            <Button variant="ghost" size="sm" onClick={() => setDeleting(false)}>
+              Keep it
+            </Button>
+            <Button variant="destructive" size="sm" onClick={remove}>
+              Delete {item.label}
+            </Button>
+          </>
+        ) : (
+          <Button variant="ghost" size="sm" className="text-destructive" onClick={() => setDeleting(true)}>
+            <Trash className="size-icon-sm" />
+            Delete
+          </Button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+type Draft = { kind: VaultItem["kind"]; label: string; origin: string; username: string; secret: string; notes: string; otpauth: string };
+
+function Form({ item, onDone }: { item: VaultItem | null; onDone: (id: string | null) => void }) {
+  const [draft, setDraft] = useState<Draft>({ kind: item?.kind ?? "login", label: item?.label ?? "", origin: item?.origin ?? "", username: item?.username ?? "", secret: "", notes: "", otpauth: "" });
+  const [shown, setShown] = useState(false);
+  const [saving, setSaving] = useState(false);
+  // Editing starts from the saved notes and code key, which only a reveal reads.
+  useEffect(() => {
+    if (item) void run(["browser", "-", "credentials", "reveal", item.id]).then((r) => setDraft((d) => ({ ...d, notes: r.notes ?? "", otpauth: r.otpauth ?? "" })), () => {});
+  }, [item]);
+  const set = (key: keyof Draft) => (event: { target: { value: string } }) => setDraft((d) => ({ ...d, [key]: event.target.value }));
+  const save = async () => {
+    setSaving(true);
+    try {
+      const reply = item
+        ? await run(["browser", "-", "credentials", "edit", item.id, JSON.stringify(draft)])
+        : await run(["browser", "-", "credentials", "save", JSON.stringify({ ...draft, source: "Brigadier" })]);
+      await loadVault();
+      showToast(item ? "Saved changes" : "Saved to Brigadier Vault");
+      onDone(reply.item?.id ?? null);
+    } catch (cause: unknown) {
+      showToast(errorText(cause) || "Couldn't save.", { tone: "error" });
+    } finally {
+      setSaving(false);
+    }
+  };
+  const login = draft.kind === "login";
+  return (
+    <div className="flex min-w-0 flex-1 flex-col gap-2.5">
+      <Select label="Kind" value={draft.kind} options={KINDS} onChange={(kind) => setDraft((d) => ({ ...d, kind }))} />
+      <Input value={draft.label} onChange={set("label")} placeholder={login ? "Name (optional)" : "Name, like Staging API key"} aria-label="Name" />
+      {login && (
+        <>
+          <Input value={draft.origin} onChange={set("origin")} placeholder="Website, like https://github.com" aria-label="Website" />
+          <Input value={draft.username} onChange={set("username")} placeholder="Username or email" aria-label="Username or email" autoComplete="off" />
+        </>
+      )}
+      <div className="flex items-center gap-1.5">
+        <Input
+          type={shown ? "text" : "password"}
+          value={draft.secret}
+          onChange={set("secret")}
+          placeholder={item ? "Leave empty to keep the saved one" : login ? "Password" : "Secret value"}
+          aria-label="Secret value"
+          autoComplete="new-password"
+          className="flex-1"
+        />
+        <Button type="button" variant="ghost" size="icon-sm" aria-label={shown ? "Hide" : "Show"} onClick={() => setShown((v) => !v)}>
+          {shown ? <EyeOff aria-hidden /> : <Eye aria-hidden />}
+        </Button>
+      </div>
+      {login && <Input value={draft.otpauth} onChange={set("otpauth")} placeholder="Two-factor key: otpauth:// link or setup key (optional)" aria-label="Two-factor key" autoComplete="off" />}
+      <Textarea value={draft.notes} onChange={set("notes")} placeholder="Notes (optional)" aria-label="Notes" rows={3} />
+      <DialogFooter className="mt-auto">
+        <Button variant="ghost" onClick={() => onDone(item?.id ?? null)}>
+          Cancel
+        </Button>
+        <Button disabled={saving || (!item && !draft.secret)} onClick={() => void save()}>
+          {saving ? "Saving…" : "Save"}
+        </Button>
+      </DialogFooter>
+    </div>
+  );
+}
+
+/** The whole vault: search, kinds, the list, and the picked item's page or its form. */
+export function VaultExplorerDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const { items, loaded } = useLoadedVault();
+  const [query, setQuery] = useState("");
+  const [tab, setTab] = useState<Tab>("all");
+  const [picked, setPicked] = useState<string | null>(null);
+  const [editing, setEditing] = useState<"new" | "edit" | null>(null);
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  const shown = items.filter((i) => (tab === "all" || i.kind === tab) && words.every((w) => `${i.label} ${i.site} ${i.username}`.toLowerCase().includes(w)));
+  const item = items.find((i) => i.id === picked) ?? (editing ? null : shown[0]) ?? null;
+  return (
+    <VaultDialog open={open} onClose={onClose} frame="max-w-wide-dialog gap-4 p-6">
+      <div className="flex items-center gap-3">
+        <DialogTitle className="me-auto text-lg">Brigadier Vault</DialogTitle>
+        <Button variant="soft" size="sm" onClick={() => setEditing("new")}>
+          <Plus className="size-icon-sm" />
+          Add
+        </Button>
+        <Button variant="ghost" size="sm" onClick={onClose}>
+          Done
+        </Button>
+      </div>
+      <div className="flex items-center gap-3">
+        <div className="relative flex-1">
+          <Search aria-hidden className="pointer-events-none absolute start-2.5 top-1/2 size-icon-sm -translate-y-1/2 text-quiet-foreground" />
+          <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search" aria-label="Search the vault" className="ps-8" />
+        </div>
+        <Segmented<Tab> label="Kind" value={tab} options={TABS} onChange={setTab} fill className="w-auto" />
+      </div>
+      <div className="flex h-96 gap-4">
+        <div className="flex w-64 shrink-0 flex-col overflow-y-auto rounded-settings border border-divider bg-card">
+          {loaded && shown.length === 0 && <p className="p-4 text-xs text-quiet-foreground">{items.length === 0 ? "Nothing saved yet. Add a login, or import one." : "Nothing matches."}</p>}
+          {shown.map((each) => (
+            <button
+              key={each.id}
+              type="button"
+              onClick={() => {
+                setPicked(each.id);
+                setEditing(null);
+              }}
+              className={cx("flex cursor-pointer items-center gap-3 px-3 py-2.5 text-start not-last:border-b not-last:border-divider", each.id === item?.id && !editing ? "bg-fill-active" : "hover:bg-fill-hover")}
+            >
+              <span aria-hidden className="flex size-8 shrink-0 items-center justify-center rounded-control bg-fill-subtle text-quiet-foreground">
+                <Lock className="size-icon-sm" />
+              </span>
+              <RowText title={each.label} line={each.username || each.site || each.kind} truncate />
+            </button>
+          ))}
+        </div>
+        {editing ? (
+          <Form
+            key={editing === "edit" ? item?.id : "new"}
+            item={editing === "edit" ? item : null}
+            onDone={(id) => {
+              setEditing(null);
+              if (id) setPicked(id);
+            }}
+          />
+        ) : item ? (
+          <Detail item={item} onEdit={() => setEditing("edit")} />
+        ) : (
+          <div className="flex flex-1 items-center justify-center text-xs text-quiet-foreground">Choose an item, or add one.</div>
+        )}
+      </div>
+    </VaultDialog>
+  );
+}

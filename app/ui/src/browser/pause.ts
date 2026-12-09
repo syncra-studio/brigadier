@@ -131,13 +131,17 @@ export function pageUsed(id: string): void {
  * Continue, or Done after the agent stopped for the user: the agent goes on in tab `id`; also when the tab closes.
  * `done`: a call of the agent's waiting on the tab goes on, else it hears Done as the user's message, which goes as
  * any follow-up does (sent, or queued and steered in while it works) [D781]. `closedFrom`: the tab closed, and was
- * this agent's; a waiting call hears there's no such tab now, and a message says the user closed it.
+ * this agent's; a waiting call hears there's no such tab now, and a message says the user closed it. `note`: the
+ * user's words for the agent as they hand it back, which it hears as their message even while a call waits.
  */
-export function handBack(id: string, done = false, closedFrom?: string): void {
+export function handBack(id: string, done = false, closedFrom?: string, note?: string): void {
   const session = state.paused[id];
   if (session === undefined) return;
   const driver = closedFrom ?? driverOf(id)?.driver;
-  const told = done && driver && state.asked[id] ? (closedFrom === undefined ? doneWords(id) : `I closed browser tab ${id} without handing it back, so it's gone. Open another if you still need one.`) : null;
+  const said = closedFrom === undefined ? note?.trim() : undefined;
+  const told = !driver ? null
+    : closedFrom !== undefined ? (done && state.asked[id] ? `I closed browser tab ${id} without handing it back, so it's gone. Open another if you still need one.` : null)
+    : said || (done && state.asked[id]) ? doneWords(id, said) : null;
   set(({ paused, devtools, asked }) => {
     const { [id]: _gone, ...rest } = paused;
     const { [id]: _open, ...shut } = devtools;
@@ -145,14 +149,16 @@ export function handBack(id: string, done = false, closedFrom?: string): void {
     return { paused: rest, devtools: shut, asked: others };
   });
   tell(session, id, false, driver).then((reply) => {
-    if (!told || !driver || Number(reply.waiting) > 0) return;
+    if (!told || !driver || (!said && Number(reply.waiting) > 0)) return;
     const qid = newId();
     return run(driver === session ? ["queue", session, "add", told, "--qid", qid] : toArgs(session, driver, told, { qid }, false));
   }).catch(tellFailed);
 }
 
-/** What the agent hears when the user hands tab `id` back with Done and no call of its waited. */
-function doneWords(id: string): string {
+/** What the agent hears when the user hands tab `id` back with Done and no call of its waited, or with a note. */
+function doneWords(id: string, note?: string): string {
   const did = { ask: "did what you asked", signIn: "went through the sign-in", captcha: "went through the captcha", rejected: "saw Google refuse the sign-in" };
-  return `Done: I ${did[state.asked[id]?.kind ?? "ask"]} in browser tab ${id}, and it's yours again. Go on there.`;
+  const kind = state.asked[id]?.kind;
+  const back = kind ? `Done: I ${did[kind]} in browser tab ${id}, and it's yours again. Go on there.` : `I used browser tab ${id} and handed it back to you. Go on there.`;
+  return note ? `${back} My note: ${note}` : back;
 }

@@ -151,6 +151,10 @@ pub(crate) fn answered(
     let site = (card.site.as_deref()).filter(|_| control["decision"] == "allowSession");
     if let Some(s) = site {
         lock(&HUB.grants).insert(site_key(id, s), born(data, id));
+        if let Some(cred_id) = card.approved["credId"].as_str() {
+            let label = card.approved["label"].as_str().unwrap_or(cred_id);
+            let _ = crate::browser::vault::add_site_grant(data, cred_id, label, s);
+        }
     }
     if let Some(waiter) = &card.waiter
         && waiter.send((allow, reason.to_string(), who)).is_ok()

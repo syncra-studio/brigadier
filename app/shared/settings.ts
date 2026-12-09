@@ -30,6 +30,8 @@ export type Settings = {
   /** Where web links and local dev URLs open: Brigadier's browser or the default one (Settings › Browser) [D507]. */
   web_links_in: "brigadier" | "system";
   local_links_in: "brigadier" | "system";
+  /** Minutes before idle agent-opened tabs auto-close ("0" = never). */
+  agent_tab_cleanup_mins: "0" | "5" | "15" | "30" | "60";
   /** An agent cursor shows where computer use acts; on unless turned off [D956]. */
   computer_cursor: boolean;
   /** The thread's column centred or the pane's full width, and its messages in bubbles or stacked [D914, D915]. */
@@ -48,6 +50,17 @@ export type Settings = {
   omit_ai_coauthors: boolean;
   /** Starts new branch names, a project's own prefix winning; "" for none. */
   branch_prefix: string;
+  /** Settings › Brigadier Vault: on, set up once, how long a reveal stays unlocked, what agents may fill. */
+  vault_enabled: boolean;
+  vault_setup_done: boolean;
+  vault_auto_lock: "15m" | "1h" | "1d" | "1w" | "never";
+  vault_agent_access: "grants" | "always-ask" | "off";
+  /** The user's own autofill in Brigadier's browser: offered, submitted after filling, and on http pages too. */
+  vault_autofill: boolean;
+  vault_auto_submit: boolean;
+  vault_allow_insecure: boolean;
+  /** Apple Passwords connected: tasks pause until the user unlocks it. */
+  apple_passwords_mode: "off" | "pause-to-unlock";
 };
 
 export type GitStyle = "repository" | "conventional" | "custom";
@@ -155,8 +168,18 @@ export const BROWSER_ROWS = {
   webLinks: { label: "Open web links in", description: "Where links in answers, search results and pull requests open", section: "General" },
   localLinks: { label: "Open local dev URLs in", description: "Where localhost and other local development sites open, such as a running preview", section: "General" },
   data: { label: "Browsing data", description: "Clear the built-in browser's cookies, site data and cache", section: "General" },
+  agentTabCleanup: { label: "Clean up agent-opened tabs", description: "Close idle tabs opened by agents after a delay; dragging a tab out keeps it", section: "General" },
+  credentials: { label: "Brigadier Vault", description: "Your saved logins and secrets, filled by reference without showing them to agents", section: "Passwords" },
   profiles: { label: "Profiles", description: "Separate sign-ins for each part of your life, and which profile new sessions start on" },
 } as const;
+
+export const AGENT_TAB_CLEANUP = [
+  { value: "0", label: "Never" },
+  { value: "5", label: "After 5 min" },
+  { value: "15", label: "After 15 min" },
+  { value: "30", label: "After 30 min" },
+  { value: "60", label: "After 1 hour" },
+] as const;
 
 /** Where a kind of link opens. */
 export const LINK_TARGETS = [
@@ -213,3 +236,34 @@ export const COMPUTER_USE_WORDS = {
     failed: (when: string) => `Last test failed ${when}. Test again, and choose Allow if macOS asks.`,
   },
 } as const;
+
+/** The Brigadier Vault page's rows, for the page and for Settings search. */
+export const VAULT_ROWS = {
+  use: { label: "Use Brigadier Vault", description: "Let your agent sign in and get work done, without ever seeing your passwords", section: "Vault" },
+  open: { label: "Open Brigadier Vault", description: "Search, add, edit and copy your saved logins, secrets and one-time codes", section: "Vault" },
+  apple: { label: "Apple Passwords", description: "Tasks pause at a login until you unlock Apple Passwords", section: "Password managers" },
+  autoLock: { label: "Auto lock", description: "Ask for Touch ID again after this long", section: "General" },
+  agentAccess: { label: "Agent access", description: "What agents may fill for you", section: "General" },
+  import: { label: "Import", description: "Bring passwords in from another service", section: "Data management" },
+  export: { label: "Export", description: "Download your credentials as CSV or JSON", section: "Data management" },
+  autofill: { label: "Autofill passwords", description: "Offer your saved logins on websites in Brigadier's browser", section: "Autofill" },
+  autoSubmit: { label: "Auto-submit after Autofill", description: "Submit login forms after filling saved credentials", section: "Autofill" },
+  insecure: { label: "Allow on insecure sites", description: "Offer Autofill on pages without HTTPS", section: "Autofill" },
+} as const;
+
+export const VAULT_AUTO_LOCK: readonly { value: Settings["vault_auto_lock"]; label: string }[] = [
+  { value: "15m", label: "15 minutes" },
+  { value: "1h", label: "1 hour" },
+  { value: "1d", label: "1 day" },
+  { value: "1w", label: "1 week" },
+  { value: "never", label: "Never" },
+];
+
+/** How long each Auto lock choice keeps a Touch ID check good for, in ms. */
+export const VAULT_LOCK_MS: Record<Settings["vault_auto_lock"], number> = { "15m": 900_000, "1h": 3_600_000, "1d": 86_400_000, "1w": 604_800_000, never: Infinity };
+
+export const VAULT_AGENT_ACCESS: readonly { value: Settings["vault_agent_access"]; label: string; hint: string }[] = [
+  { value: "grants", label: "Allow 30-day site grants", hint: "Approve a login once for a site; agents fill it there for 30 days unused" },
+  { value: "always-ask", label: "Always ask before filling", hint: "Every fill waits for your approval" },
+  { value: "off", label: "Off", hint: "Agents can't list or fill anything in your vault" },
+];

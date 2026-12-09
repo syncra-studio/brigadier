@@ -4,7 +4,10 @@
 
 use super::{close, in_terminal, run_state, still_running};
 use brigadier_core::adapters::{self, setup as tools};
-use brigadier_core::host::accounts::{self, Cli};
+use brigadier_core::host::{
+    self,
+    accounts::{self, Cli},
+};
 use brigadier_core::{SETUP, Spec, session_dir};
 use brigadier_frames::log::{self, Reader};
 use serde_json::{Value, json};
@@ -86,6 +89,9 @@ fn card(data: &Path, f: &Forge) -> Value {
         Some(_) => accounts::logins(f.config, f.host),
         None => vec![],
     };
+    if f.name == "github" && !logins.is_empty() {
+        host::keep_github_logins(&data.join("avatars"), &logins);
+    }
     json!({"name": f.name, "label": f.label, "cli": exe.is_some(), "logins": logins, "docs": f.docs,
         "setup": state(data, &format!("{SETUP}forge-{}", f.name))})
 }

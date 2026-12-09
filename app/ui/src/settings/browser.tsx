@@ -1,6 +1,7 @@
 import { Button } from "../components/button";
 import { Select } from "../components/select";
 import { ClearBrowsingDataDialog } from "./browser-clear";
+import { BrowserCredentialsSection } from "./browser-credentials";
 import { setClearingBrowsingData as setClearing, useClearingBrowsingData } from "./browser-parts";
 import { ProfileDetailPage } from "./browser-profile";
 import { ProfilesSection } from "./browser-profiles";
@@ -9,7 +10,7 @@ import { SettingsRow } from "../components/settings-row";
 import { type Settings, setSetting, useSettings } from "./api";
 import { useSave } from "./general";
 import { SettingsPage, SettingsSection } from "./parts";
-import { BROWSER_ROWS, LINK_TARGETS as TARGETS } from "../../../shared/settings";
+import { AGENT_TAB_CLEANUP, BROWSER_ROWS, LINK_TARGETS as TARGETS } from "../../../shared/settings";
 
 export { BROWSER_ROWS };
 
@@ -26,6 +27,21 @@ function LinkRow({ setting, row }: { setting: "web_links_in" | "local_links_in";
   );
 }
 
+function CleanupRow() {
+  const value = useSettings().value?.agent_tab_cleanup_mins ?? "0";
+  const save = useSave();
+  return (
+    <SettingsRow label={BROWSER_ROWS.agentTabCleanup.label} description={BROWSER_ROWS.agentTabCleanup.description} error={save.error}>
+      <Select<Settings["agent_tab_cleanup_mins"]>
+        label={BROWSER_ROWS.agentTabCleanup.label}
+        value={value}
+        options={AGENT_TAB_CLEANUP}
+        onChange={(next) => save.run(() => setSetting("agent_tab_cleanup_mins", next))}
+      />
+    </SettingsRow>
+  );
+}
+
 /** Settings › Browser, the old app's page [D507, D516], and a profile's page at `profile/<id>`. */
 export function BrowserPage({ detail = "" }: { detail?: string }) {
   const view = detail.split("/")[0];
@@ -35,10 +51,12 @@ export function BrowserPage({ detail = "" }: { detail?: string }) {
   return (
     <SettingsPage title="Browser" description={PAGE_DESCRIPTION}>
       <ProfilesSection />
+      <BrowserCredentialsSection />
       <SettingsSection title="General">
         <SettingsCard>
           <LinkRow setting="web_links_in" row={BROWSER_ROWS.webLinks} />
           <LinkRow setting="local_links_in" row={BROWSER_ROWS.localLinks} />
+          <CleanupRow />
           <SettingsRow label={BROWSER_ROWS.data.label} description={BROWSER_ROWS.data.description}>
             <Button variant="soft" size="sm" onClick={() => setClearing(true)}>
               Clear browsing data

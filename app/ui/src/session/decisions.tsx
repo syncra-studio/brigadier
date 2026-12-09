@@ -15,6 +15,7 @@ import type { Source } from "../thread/thread";
 import { useWorkers } from "../workers/live";
 import { refusalWords, WAITING_FOR_YOU } from "../../../shared/cards";
 import type { Runner } from "./composer";
+import { BrowserActivityRail } from "./browser-rail";
 import { saidDraft } from "./files";
 
 /*
@@ -246,8 +247,20 @@ export const useApprovalWaiting = (id: string, source: Source) => useWaiting(id,
 /**
  * The questions waiting, on the rail above the composer, one at a time, ‹ 1 of 2 › between them; Esc puts them aside
  * [D199, D207]. A mockup's card shows its variants' pictures as they are now, and Open brings its own tab to the front.
+ * Above them, the session's browser tabs its agents wait on or drive (browser-rail.tsx).
  */
-export function SessionQuestions({ id, run, source, night, ...takes }: { id: string; run: Runner; source: Source; /** Under the card: Overnight's Start night, which first sends what is answered (`finish`). */ night?: (round?: Parameters<Extract<Footer, Function>>[0]) => ReactNode; /** The agent that takes an answer's images, and whether its model can. */ backend?: string; images: boolean }) {
+export function SessionQuestions(props: QuestionsProps) {
+  return (
+    <>
+      <BrowserActivityRail session={props.id} />
+      <Questions {...props} />
+    </>
+  );
+}
+
+type QuestionsProps = { id: string; run: Runner; source: Source; /** Under the card: Overnight's Start night, which first sends what is answered (`finish`). */ night?: (round?: Parameters<Extract<Footer, Function>>[0]) => ReactNode; /** The agent that takes an answer's images, and whether its model can. */ backend?: string; images: boolean };
+
+function Questions({ id, run, source, night, ...takes }: QuestionsProps) {
   const { questions, error, dismiss } = useWaiting(id, source);
   const [aside, setAside] = useState(false);
   // The card shown, by id, so another coming or going doesn't change it; where it was, for the one after it when it goes.

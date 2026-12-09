@@ -52,6 +52,8 @@ export const agentShields = (id: string): boolean => overlays.get(id)?.shielded 
 export const useAgentLit = (id: string): number => useSyncExternalStore(subscribe, () => lit.get(id) ?? 0);
 /** Where tab `id`'s pill goes while an agent holds it: a slot at its page's top, in the app; null when no one holds it. */
 export const useAgentPillSlot = (id: string): HTMLDivElement | null => useSyncExternalStore(subscribe, () => overlays.get(id)?.pill ?? null);
+/** What the agent does in tab `id` now ("Clicking"), while it holds it; null between its steps. */
+export const useAgentDoing = (id: string): string | null => useSyncExternalStore(subscribe, () => (held.has(id) ? (doings.get(id) ?? null) : null));
 
 /** The agent does `action` in tab `id` now, or nothing (null). */
 export function agentDoing(id: string, action: string | null): void {

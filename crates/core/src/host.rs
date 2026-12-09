@@ -23,6 +23,7 @@ mod view;
 mod write;
 use accounts::no_gh;
 pub use actions::{kept_run, kept_runs};
+pub use avatars::keep_github_logins;
 pub use chat::{chat, listed};
 pub use chip::{chip, moved_on, opened};
 pub use create::Create;

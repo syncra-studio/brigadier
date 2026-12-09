@@ -1,7 +1,7 @@
 import type { ComponentType } from "react";
 
 import { PROVIDERS_ROWS, ProvidersPage } from "../accounts/providers";
-import { Archive, Cursor, Download, Globe, type IconProps, KeyboardShortcut, Phone, Plug, Plugin, RobotHead, SettingsCog, SettingsSlider, Shuffle, Storage } from "../icons";
+import { Archive, Cursor, Download, Globe, type IconProps, Key, KeyboardShortcut, Phone, Plug, Plugin, RobotHead, SettingsCog, SettingsSlider, Shuffle, Storage } from "../icons";
 import { BROWSER_ROWS, BrowserPage } from "./browser";
 import { BROWSER_IMPORT_ROWS, BrowserImportPage } from "./browser-import";
 import { ARCHIVED_ROWS, ArchivedPage } from "./archived";
@@ -15,6 +15,7 @@ import { SHORTCUTS_ROWS, ShortcutsPage } from "./shortcuts";
 import { SimulatorsPage } from "./simulators";
 import { SIMULATOR_WORDS } from "../../../shared/device";
 import { STORAGE_ROWS, StoragePage } from "./storage";
+import { VAULT_ROWS, VaultPage } from "./vault";
 
 /**
  * The pages of Settings, the old app's cut down [D2004, D2022], in the order the nav lists them. A page's rows
@@ -27,7 +28,7 @@ export type SettingsRowCopy = { readonly label: string; readonly description?: s
 /** A group of the nav; "end" is the last, untitled. */
 type SettingsGroup = "Personal" | "Agents" | "Browser" | "end";
 
-export type SettingsPageId = "general" | "configuration" | "shortcuts" | "providers" | "plugins" | "routing" | "computerUse" | "simulators" | "connections" | "browser" | "browserImport" | "storage" | "archived";
+export type SettingsPageId = "general" | "configuration" | "shortcuts" | "providers" | "plugins" | "routing" | "computerUse" | "simulators" | "connections" | "browser" | "browserImport" | "vault" | "storage" | "archived";
 
 type SettingsPageEntry = {
   id: SettingsPageId;
@@ -62,6 +63,8 @@ export const SETTINGS_PAGES: readonly SettingsPageEntry[] = [
   { id: "browser", label: "Browser", icon: Globe, group: "Browser", component: BrowserPage, rows: Object.values(BROWSER_ROWS) },
   // Importing reads other browsers' profiles, each system's own way (crates/browser-data).
   { id: "browserImport", label: "Import Browser Data", icon: Download, group: "Browser", component: BrowserImportPage, rows: Object.values(BROWSER_IMPORT_ROWS) },
+  // Logins and secrets agents fill by reference, never seeing them (crates/cli/src/browser/vault).
+  { id: "vault", label: "Brigadier Vault", formerly: ["Passwords", "Credentials", "Apple Passwords"], icon: Key, group: "Browser", component: VaultPage, rows: Object.values(VAULT_ROWS) },
   { id: "storage", label: "Storage", icon: Storage, group: "end", component: StoragePage, rows: Object.values(STORAGE_ROWS) },
   { id: "archived", label: "Archived", icon: Archive, group: "end", component: ArchivedPage, rows: Object.values(ARCHIVED_ROWS) },
 ];

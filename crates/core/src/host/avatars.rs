@@ -12,6 +12,27 @@ use std::process::Command;
 pub(super) fn keep(dir: &Path, data: &Value) {
     let mut found = BTreeMap::new();
     walk(data, &mut found);
+    for url in found.values_mut() {
+        url.push_str(if url.contains('?') { "&s=64" } else { "?s=64" });
+    }
+    fetch(dir, found);
+}
+
+/// GitHub logins signed in here (gh's accounts), so onboarding shows their pictures at once.
+pub fn keep_github_logins(dir: &Path, logins: &[String]) {
+    let found = (logins.iter().filter(|login| plain(login)))
+        .map(|login| {
+            (
+                login.clone(),
+                format!("https://github.com/{login}.png?size=64"),
+            )
+        })
+        .collect();
+    fetch(dir, found);
+}
+
+/// Each login's picture from its (sized) URL not kept yet, side by side, each renamed in place whole.
+fn fetch(dir: &Path, mut found: BTreeMap<String, String>) {
     found.retain(|login, _| !dir.join(format!("{login}.png")).exists());
     let Some(curl) = setup::find("curl", &[]).filter(|_| !found.is_empty()) else {
         return;
@@ -24,10 +45,9 @@ pub(super) fn keep(dir: &Path, data: &Value) {
             let curl = &curl;
             s.spawn(move || {
                 let part = dir.join(format!(".{login}.part"));
-                let sized = format!("{url}{}s=64", if url.contains('?') { '&' } else { '?' });
                 let mut command = Command::new(curl);
                 command
-                    .args(["-sSfL", "--max-time", "5", &sized, "-o"])
+                    .args(["-sSfL", "--max-time", "5", url, "-o"])
                     .arg(&part);
                 let got = setup::run(&mut command, 8).is_ok_and(|o| o.status.success());
                 if !got || std::fs::rename(&part, dir.join(format!("{login}.png"))).is_err() {

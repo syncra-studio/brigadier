@@ -47,6 +47,15 @@ const SCHEMA: &[&str] = &[
         PRIMARY KEY (domain, path, name)
     );
 ",
+    r"
+    CREATE TABLE bookmarks (
+        url TEXT PRIMARY KEY,
+        title TEXT NOT NULL DEFAULT '',
+        folder TEXT NOT NULL DEFAULT '',
+        added_ms INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE INDEX IF NOT EXISTS visits_url ON visits (url);
+",
 ];
 
 pub struct Store {

@@ -5,6 +5,7 @@ import { cx } from "../components/cx";
 import { TooltipIconButton } from "../components/icon-button";
 import { showToast } from "../components/toast";
 import { ArrowUpRight, Globe } from "../icons";
+import { run } from "../onboarding/api";
 import { selectTab, setTabUrl, type Tab, tabOpenAnywhere } from "../shell/tab-store";
 import { browserAddress, shownAddress, webAddress } from "./address";
 import { closeFind, findInPage, findState, openFind, useBrowserFind } from "./find";
@@ -15,14 +16,14 @@ import { type BrowserBounds, focusPage, go, placePage, printPage } from "./layer
 import { closeBrowserPage, dismissBlocked, openPage, originOf, syncZoom, useBrowserPage, zoomPage } from "./pages";
 import { agentDrive } from "./hands";
 import { agentShields } from "./overlay";
-import { handBack, pageShows, type SignInStop, useAgentPause, userUsed } from "./pause";
+import { handBack, pageShows, useAgentPause, userUsed } from "./pause";
 import { dismissSignInRejected, useSignInRejected } from "./sign-in";
 import { OsRefusedNotice, PermissionPrompt } from "./permission";
 import { SiteInfo } from "./site-info";
 import { useDriverDone, useDriverName } from "./tab-icon";
 import { BrowserOptions } from "./options";
 import { ProfileButton } from "./profile-button";
-import { AgentPill, AgentSessionBar, Banner, FindBar, type NavAction, NavigationCapsule } from "./toolbar-parts";
+import { AgentPill, AgentSessionBar, Banner, ChatHandoffButton, FindBar, type NavAction, NavigationCapsule, PausedBanner } from "./toolbar-parts";
 import { BrowserDevButton, BrowserDevFrame } from "./devtools";
 import { BrowserPickBar, BrowserPickButton, BrowserShotButton } from "./pick-bar";
 import { PickLayer } from "./pick-layer";
@@ -50,16 +51,6 @@ function failed(cause: unknown) {
 
 const openOutside = (url: string) => window.brigadier?.openLink(url);
 
-/** Why a tab's agent stopped for the user at a page only they can go through. */
-function SignInStopWords({ stop, driver }: { stop: SignInStop; driver: string }) {
-  const who = <span className="font-medium">{driver}</span>;
-  if (stop.kind === "ask") return <>{who} asks you: {stop.what}</>;
-  if (stop.kind === "rejected") return <>Google refused this sign-in, so {who} stopped. Hand the page back when you're done here.</>;
-  if (stop.kind === "captcha") return <>This page shows a captcha, so {who} stopped. Solve it, then hand it back.</>;
-  if (stop.window) return <>A sign-in window opened, so {who} stopped. Finish in that window, then hand it back.</>;
-  return <>This page asks you to sign in, so {who} stopped. Agents don't sign in: do it here, then hand it back.</>;
-}
-
 /** `children` show until a page is made; `onNavigate` takes the first address instead (the New tab, which becomes a page). */
 export function BrowserTab({ owner, tab, active, children, onNavigate }: { owner: string; tab: Tab; active: boolean; children?: ReactNode; onNavigate?: (url: string) => void }) {
   const id = tab.id;
@@ -78,7 +69,6 @@ export function BrowserTab({ owner, tab, active, children, onNavigate }: { owner
   const initialUrl = tab.target;
   const pause = useAgentPause();
   const paused = id in pause.paused;
-  const devtoolsOpen = id in pause.devtools;
   const signInStop = pause.asked[id];
   const signInRejected = useSignInRejected(id);
   const driver = useDriverName(tab.driver);
@@ -127,13 +117,22 @@ export function BrowserTab({ owner, tab, active, children, onNavigate }: { owner
   const zoom = page?.zoom ?? 1;
   const ready = page?.ready === true;
 
-  // The tab follows its page, so it opens there again after a restart.
+  // The tab follows its page, so it opens there again after a restart, and records visits for address suggestions.
   const followed = useRef(tab.target);
+  const recorded = useRef("");
   useEffect(() => {
     if (!/^https?:/i.test(url) || url.length > URL_MAX || url === followed.current) return;
     followed.current = url;
     setTabUrl(owner, id, url);
   }, [owner, id, url]);
+
+  useEffect(() => {
+    if (loading || !/^https?:/i.test(url) || url.length > URL_MAX) return;
+    const key = `${url}\0${page?.title ?? ""}`;
+    if (key === recorded.current) return;
+    recorded.current = key;
+    run(["browser", owner, "history", "record", url, page?.title ?? "", "--tab", id]).catch(() => {});
+  }, [owner, id, url, page?.title, loading]);
 
   useEffect(() => {
     if (active && ready) syncZoom(id);
@@ -267,7 +266,7 @@ export function BrowserTab({ owner, tab, active, children, onNavigate }: { owner
       selectTab(owner, row.id);
       return;
     }
-    goTo(row.text);
+    goTo(row.kind === "go" ? row.text : row.url);
   };
   // What Open in external browser opens: what is being typed, else the page.
   const outside = (typed !== null ? browserAddress(typed) : null) ?? (url || null);
@@ -391,6 +390,7 @@ export function BrowserTab({ owner, tab, active, children, onNavigate }: { owner
           <PermissionPrompt id={id} asking={active ? page?.asking : null} anchor={address} />
           <OsRefusedNotice id={id} refused={active && page?.osRefused?.origin === originOf(url) ? page?.osRefused : null} anchor={address} />
         </form>
+        <ChatHandoffButton owner={owner} tab={tab} url={made ? url : ""} />
         <ProfileButton owner={owner} tab={tab} />
         <BrowserShotButton id={id} ready={ready} />
         <BrowserPickButton id={id} ready={ready} />
@@ -399,21 +399,8 @@ export function BrowserTab({ owner, tab, active, children, onNavigate }: { owner
       </div>
       {finding && ready && <FindBar id={id} input={findInput} onClose={hideFind} />}
       <AgentSessionBar owner={owner} driver={tab.driver} />
-      {!paused && driver !== null && <AgentPill id={id} driver={driver} />}
-      {paused && driver !== null && (
-        <Banner
-          slot="browser-paused"
-          text={devtoolsOpen
-            ? <>DevTools is open on this page, so <span className="font-medium">{driver}</span> is waiting. Close it to hand the page back.</>
-            : signInStop
-              ? <SignInStopWords stop={signInStop} driver={driver} />
-              : <>You're using this page, so <span className="font-medium">{driver}</span> is waiting.</>}
-        >
-          <Button size="sm" disabled={devtoolsOpen} onClick={() => handBack(id, true)}>
-            {signInStop && !devtoolsOpen ? "Done, hand it back" : "Continue"}
-          </Button>
-        </Banner>
-      )}
+      {!paused && driver !== null && <AgentPill owner={owner} id={id} driver={driver} />}
+      {paused && driver !== null && <PausedBanner owner={owner} id={id} driver={driver} />}
       {signInRejected && (
         <Banner
           slot="browser-signin-rejected"
