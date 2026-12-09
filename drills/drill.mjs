@@ -4549,7 +4549,8 @@ async function l2Drill() {
   })
 
   // D18: a result is Brigadier's record first: its Checks, whether it merged and its review's line come before its
-  // commits, however many, so the 30 lines a long result is cut to keep them; its own words come last, as its words.
+  // commits, however many, so the 30 lines a long result is cut to keep them; its own words come last, as its words,
+  // a `Not checked:` line of theirs with them and not copied into the record (D85).
   await part('order', async () => {
     const jobs = cli(['routing', '--json']).out
     const review = (jobs.jobs ?? []).find((j) => j.name === 'Review')
@@ -4583,7 +4584,7 @@ async function l2Drill() {
     const at = (t, re) => t.split('\n').findIndex((l) => re.test(l))
     const head = t1.split('\n').slice(0, 30).join('\n')
     r.order = { long: t1, unmerged: t2, none: t3, chars: t1.length, line: { review: at(t1, /^Review /), merged: at(t1, /merged into/i), commits: at(t1, /^Its branch /), words: at(t1, /^Its (words|last message):$/) } }
-    checks.d18_head_keeps_checks_merge_review = /^Checks:/m.test(head) && /^Merged into .*: yes, 41 commits/m.test(head) && /^Review incomplete/m.test(head) && /^Not checked: Windows/m.test(head)
+    checks.d18_head_keeps_checks_merge_review = /^Checks:/m.test(head) && /^Merged into .*: yes, 41 commits/m.test(head) && /^Review incomplete/m.test(head) && !/^Not checked:/m.test(head) && /^Not checked: Windows$/m.test(t1.slice(t1.indexOf('Its words:')))
     checks.d18_record_before_commits = at(t1, /^Review incomplete/) < at(t1, /^Its branch /) && at(t1, /^Merged into/) < at(t1, /^Its branch /)
     checks.d18_words_last_as_its_words = at(t1, /^Its words:$/) > at(t1, /^Measured by Brigadier/) && at(t1, /^Done: the steps/) === at(t1, /^Its words:$/) + 1
     checks.d18_unmerged_said = /^Merged into .*: no, 1 commits of its own/m.test(t2) && at(t2, /^Merged into/) < at(t2, /^Its branch /)

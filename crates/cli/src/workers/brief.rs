@@ -1,7 +1,7 @@
 //! What a worker is told after its brief: how its work lands, its lead's brief and the fixed line
 //! [D3000, D3023]; and the lead's own brief, given with `start --brief` [archived-bench D72, D14].
 
-use brigadier_core::{self as core, standing::reply::BRIEF};
+use brigadier_core::{self as core, standing::BRIEF};
 use serde_json::{Value, json};
 use std::fs;
 use std::path::Path;

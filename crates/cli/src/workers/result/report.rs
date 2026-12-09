@@ -1,7 +1,7 @@
 //! The text one result writes [D3006]: how it ended, its branch and commits, the diff stat,
 //! uncommitted files, the receipt and the `read` pointer [D3029].
 
-use super::measured::{measured, unchecked};
+use super::measured::measured;
 use super::review::{self, last_by};
 use super::{Res, open, path_of, take};
 use crate::owner;
@@ -321,9 +321,6 @@ pub(in crate::workers) fn write_as(
     let ended = &(core::summary::served(&f).filter(|_| summary)).or(f.last.clone());
     let (said, checks) = measured(&dir, &f, turn, (ended.as_ref()).filter(|e| e["id"] == turn));
     text += &said;
-    // Its fix turn's own caveat first, as Checks above is that turn's: the held report's is older.
-    let unsure = unchecked(own.as_deref()).or_else(|| unchecked(last.as_deref()));
-    let checks = checks + &unsure.unwrap_or_default();
     text.insert_str(head, &checks);
     // A failure that passes by itself: the parent may try it again [D340].
     let why = (ended.as_ref()).filter(|e| how == "failed" && e["id"] == turn);

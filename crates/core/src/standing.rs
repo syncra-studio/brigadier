@@ -1,6 +1,5 @@
 //! The standing text each agent gets at launch [D527, D529], its parts' bytes held by `scripts/limits`.
 
-pub mod reply;
 pub mod rules;
 
 use crate::Spec;
@@ -16,6 +15,8 @@ pub const LEAD: &str = include_str!("standing/lead.txt");
 /// always there [D33], the rule files through `brigadier instructions` [D58], diagrams [D53].
 const WORKER: &str = include_str!("standing/worker.txt");
 pub const HELP: &str = include_str!("standing/help.txt");
+/// The lead's brief in its folder, given with its first `brigadier start --brief` [D72, D14].
+pub const BRIEF: &str = "brief.md";
 
 /// The standing text an adapter passes at launch: the commit style (as Settings › Git has it), the
 /// line, a folder chat's repos [D494], the command list and the rule files its CLI doesn't load
