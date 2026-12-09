@@ -71,7 +71,10 @@ impl Thread {
             ));
         }
         let edits = current.apply_submission(&reachable, &event["context"], &action["context"])?;
-        if current.value(&source["disabled"]) == true
+        // The edits can change the tree: the source must still show, and be enabled, after them.
+        let shown = current.reachable().ok_or_else(unavailable)?;
+        if !shown.iter().any(|node| node["id"] == source["id"])
+            || current.value(&source["disabled"]) == true
             || (component == Some("Callout")
                 && current
                     .value(&source["actionLabel"])
