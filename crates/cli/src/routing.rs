@@ -26,6 +26,7 @@ mod rules;
 
 pub(crate) use hold::{ask, due, held, real, refuses, set_ran, stopped, stops, unbriefed};
 pub(crate) use jobs::{mockup_job, picked, said};
+pub(crate) use now::current_now;
 pub(crate) use pick::{next, resolve};
 pub(crate) use place::{account_for, room, starts_on};
 pub(crate) use receipt::{brief_of, label as account_label, receipt};

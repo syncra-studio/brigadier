@@ -371,21 +371,28 @@ pub(crate) fn said(t: &Value) -> String {
             false => list.join(", then "),
         }
     };
+    // What a start of it runs now, as Settings › Routing says it [D23].
+    let now = |j: &Value| {
+        (t["now"][str_of(j, "name")]["runs"].as_str())
+            .map_or(String::new(), |r| format!("    Now: {r}\n"))
+    };
     let jobs = t["jobs"].as_array().cloned().unwrap_or_default();
     let mut text =
         "Your jobs (start --job \"<job>\"); each runs its first model with room:\n".to_string();
     for j in startable(&jobs) {
         text += &format!(
-            "  {}: {}\n    {}\n",
+            "  {}: {}\n    {}\n{}",
             str_of(j, "name"),
             str_of(j, "for"),
-            entries(j)
+            entries(j),
+            now(j)
         );
     }
     if let Some(r) = named(&jobs, REVIEW) {
         text += &format!(
-            "  {REVIEW}, for --reviewing and the Adversarial review switch, on another agent and company than the author's:\n    {}\n",
-            entries(r)
+            "  {REVIEW}, for --reviewing and the Adversarial review switch, on another agent and company than the author's:\n    {}\n{}",
+            entries(r),
+            now(r)
         );
     }
     for rule in t["rules"].as_array().into_iter().flatten() {

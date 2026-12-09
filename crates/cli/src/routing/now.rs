@@ -89,3 +89,11 @@ pub(super) fn now(data: &Path, groups: &[Value], t: &Value) -> Value {
     }
     out.into()
 }
+
+/// The table with what each job runs now, as Settings › Routing shows it, for `brigadier models` [D23].
+pub(crate) fn current_now(data: &Path) -> Value {
+    let groups = super::groups(data, None);
+    let mut t = super::table(data, &groups);
+    t["now"] = now(data, &groups, &t);
+    t
+}
