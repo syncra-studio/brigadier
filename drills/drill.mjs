@@ -4064,7 +4064,7 @@ function l2Loops(seen) {
 }
 
 async function l2Drill() {
-  const parts = (process.env.PARTS ?? 'channels,results,faults,deaths,routing,loops,repros,reviews,order').split(',')
+  const parts = (process.env.PARTS ?? 'channels,results,faults,deaths,routing,loops,repros,reviews,order,devices').split(',')
   const r = { drill: 'l2' }, checks = {}
   const t5 = { enter: [], steer: [], result: [] }, t4 = { sent: 0, lost: [], doubled: [] }
   const idle = (id, ms = 30000) => waitFor(() => { const s = status([id])[id]; return ['idle', 'idle_jobs'].includes(s?.state) && !s.turn }, ms, 100)
@@ -4411,6 +4411,58 @@ async function l2Drill() {
     checks.d18_unmerged_said = /^Merged into .*: no, 1 commits of its own/m.test(t2) && at(t2, /^Merged into/) < at(t2, /^Its branch /)
     checks.d18_nothing_to_merge = /^Merged into .*: nothing to merge/m.test(t3)
     drop(orepo)
+  })
+
+  // D21, D22: a lead's computer use, simulator driving and page driving each get one line that starts a worker on
+  // the job; its look at a page, and the simulator's lifecycle, stay its own with no card; `--asked` with three or
+  // more of the user's own words lets the lead do it; a worker on the job is never sent on.
+  await part('devices', async () => {
+    start('d1', TMP)
+    await idle('d1', 10000)
+    await turn('d1', 'dv1x say:1 please click through the signup page yourself, thanks')
+    const as = (id, args) => {
+      const grant = fs.readFileSync(`${DATA}/sessions/${id}/grant`, 'utf8').trim().split(' ')[1]
+      const c = spawnSync(`${BIN}/brigadier`, args, { env: { ...process.env, BRIGADIER_DATA: DATA, BRIGADIER_SESSION: `${DATA}/sessions/${id}`, BRIGADIER_GRANT: grant }, encoding: 'utf8', timeout: 20000 })
+      return `${c.stdout ?? ''}${c.stderr ?? ''}`.trim().slice(0, 400)
+    }
+    const sent = (o) => /runs in a worker/.test(o)
+    const runnable = (o) => /brigadier start --job "[^"<]+" --title "<name>" "<brief>"/.test(o) && /Only if the user asked you to do it yourself/.test(o)
+    const said = 'click through the signup page yourself'
+    const got = {
+      computer: as('d1', ['computer', 'apps']), sim_tap: as('d1', ['sim', 'tap', 'e1']), sim_list: as('d1', ['sim', 'list']),
+      click: as('d1', ['browser', 'click', 'e1']), type: as('d1', ['browser', 'type', 'e1', 'hi']), evals: as('d1', ['browser', 'eval', '1+1']),
+      snapshot: as('d1', ['browser', 'snapshot']), shot: as('d1', ['browser', 'screenshot']), open: as('d1', ['browser', 'open', 'https://example.com']),
+      asked: as('d1', ['browser', 'click', 'e1', '--asked', said]), asked_computer: as('d1', ['computer', 'apps', '--asked', said]),
+      asked_sim: as('d1', ['sim', 'tap', 'e1', '--asked', said]), never_wrote: as('d1', ['browser', 'click', 'e1', '--asked', 'do it all yourself please']),
+      one_word: as('d1', ['browser', 'click', 'e1', '--asked', 'yourself']),
+    }
+    // The worker the line names, started as it says, runs the same call.
+    const job = /--job "([^"]+)"/.exec(got.click)?.[1] ?? /--job "([^"]+)"/.exec(got.computer)?.[1] ?? null
+    const all = cli(['routing', '--json']).out
+    for (const j of all.jobs ?? []) if (j.name === job) j.entries = [{ agent: 'fake', model: 'fake', effort: 'low' }]
+    cli(['routing', 'set', JSON.stringify({ jobs: all.jobs, rules: all.rules ?? [], reviews: all.reviews ?? false })])
+    cli(['send', 'd1', `dv2x brigadier:start+--job+"${(job ?? '').replaceAll(' ', '+')}"+--title+drive+'dv2w+say:1'`])
+    await waitFor(() => workerOf('dv2w'), 60000, 300)
+    const w = workerOf('dv2w')
+    got.worker_click = w ? as(w, ['browser', 'click', 'e1']) : null
+    got.worker_sim = w ? as(w, ['sim', 'tap', 'e1']) : null
+    await idle('d1', 60000)
+    // Routing left with only Review and Images: refused, so there's never no job.
+    const jobs = cli(['routing', '--json']).out
+    const emptied = cli(['routing', 'set', JSON.stringify({ jobs: (jobs.jobs ?? []).filter((j) => ['Review', 'Images'].includes(j.name)), rules: jobs.rules ?? [], reviews: false })]).out
+    got.no_jobs = { set: emptied?.ok ? true : emptied?.message ?? emptied?.error ?? JSON.stringify(emptied), left: (cli(['routing', '--json']).out.jobs ?? []).map((j) => j.name),
+      click: as('d1', ['browser', 'click', 'e1']), start: as('d1', ['start', '--title', 'x', 'x']) }
+    cli(['routing', 'set', JSON.stringify({ jobs: jobs.jobs, rules: jobs.rules ?? [], reviews: jobs.reviews ?? false })])
+    r.devices = got
+    checks.d21_lead_computer_sent_on = runnable(got.computer)
+    checks.d21_lead_sim_drive_sent_on = runnable(got.sim_tap) && !sent(got.sim_list)
+    checks.d22_lead_page_drive_sent_on = [got.click, got.type, got.evals].every(runnable)
+    checks.d22_lead_look_stays = ![got.snapshot, got.shot, got.open].some(sent)
+    checks.d21_asked_with_users_words_runs = ![got.asked, got.asked_computer, got.asked_sim].some(sent)
+    checks.d21_asked_needs_users_words = runnable(got.never_wrote) && /Those aren't/.test(got.never_wrote) && runnable(got.one_word)
+    // The default jobs can't be removed, so a lead always has one to start a worker on.
+    checks.d21_never_without_a_job = got.no_jobs.set !== true && got.no_jobs.left.includes('Write code') && runnable(got.no_jobs.click)
+    checks.d21_worker_on_the_job_does_it = !!w && !sent(got.worker_click) && !sent(got.worker_sim)
   })
 
   // 19, 22, 24: a failed check, a paste-only message, a mid-sentence command.

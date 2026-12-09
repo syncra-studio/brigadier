@@ -101,8 +101,8 @@ pub(super) fn run(
         Ok(w) => w,
         Err(e) => return refuse(&e),
     };
-    if let Some(job) = lead.filter(|_| !place::LEADS.contains(&w.verb)) {
-        return refuse(&place::lead_refusal(job));
+    if let Some(line) = lead.filter(|_| !place::LEADS.contains(&w.verb)) {
+        return refuse(line);
     }
     let done =
         verb(data, me, &w, rows, here, lead.is_some()).map(|text| match helper::unchecked() {

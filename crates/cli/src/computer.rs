@@ -416,16 +416,17 @@ pub fn agent(
     here: &dyn Fn() -> bool,
 ) -> Value {
     let help = args.get(1).is_none_or(|v| v == "help") || args.iter().any(|a| a == "--help");
-    let lead = !help && brigadier_core::load(data, me).is_ok_and(|s| !s.naked);
-    match lead.then(|| crate::routing::computer_job(data)).flatten() {
-        _ if cfg!(target_os = "linux") && !verbs::asks_help(args) => crate::agent::refuse(
+    if cfg!(target_os = "linux") && !verbs::asks_help(args) {
+        return crate::agent::refuse(
             "Computer use isn't on Linux, only on macOS and Windows: use files, the shell or `brigadier browser`.",
-        ),
-        Some(job) => crate::agent::refuse(&format!(
-            "Computer use runs in a worker: brigadier start --job \"{job}\" --title \"<name>\" \"<brief>\""
-        )),
-        _ => crate::offer::used(data, me, args, verbs::agent(data, me, args, rows, here)),
+        );
     }
+    let args =
+        &match crate::routing::asked::lead(data, me, "Computer use", &["computer"], args, !help) {
+            Ok(args) => args,
+            Err(no) => return no,
+        };
+    crate::offer::used(data, me, args, verbs::agent(data, me, args, rows, here))
 }
 
 /// Off by any path ends the helper, also one just opened that hasn't connected, the holder and

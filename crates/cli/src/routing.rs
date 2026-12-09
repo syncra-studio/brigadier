@@ -13,7 +13,7 @@ use std::fs::{self, OpenOptions};
 use std::io;
 use std::path::Path;
 
-mod asked;
+pub(crate) mod asked;
 mod hold;
 mod jobs;
 mod now;
@@ -46,12 +46,6 @@ fn read(path: &Path) -> Value {
         .unwrap_or_default()
 }
 
-/// The job a lead names to start computer use's worker [D941]: the one whose line covers it; None
-/// when the user has no job to start one on.
-pub(crate) fn computer_job(data: &Path) -> Option<String> {
-    job_for(data, &["computer"])
-}
-
 /// The job whose line names the first of `words` that one names, else a list of the real jobs to
 /// pick from; None when the user has none.
 pub(crate) fn job_for(data: &Path, words: &[&str]) -> Option<String> {
@@ -75,7 +69,7 @@ pub(crate) fn job_for(data: &Path, words: &[&str]) -> Option<String> {
 }
 
 /// By agent, the model a lead's own look-up subagents run on: its entry on the job whose line
-/// names look-ups ("Quick actions"), found as `computer_job` finds its, else its cheapest.
+/// names look-ups ("Quick actions"), found as `job_for` finds computer use's, else its cheapest.
 fn lookups(data: &Path, all: &[Value]) -> std::collections::BTreeMap<String, String> {
     let names = |j: &&Value| {
         let line = str_of(j, "for").to_lowercase();

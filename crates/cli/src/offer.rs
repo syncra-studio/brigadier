@@ -2,6 +2,7 @@
 //! project, and the user's Try it / Not now on its card is kept here, no agent step needed. The
 //! line itself is in the lead's launch text (`brigadier_core::offer`).
 
+use crate::routing::asked;
 use brigadier_core::offer::{file, read};
 use serde_json::Value;
 use std::path::Path;
@@ -30,6 +31,9 @@ pub fn used(data: &Path, me: &str, args: &[String], reply: Value) -> Value {
     reply
 }
 
+/// A lead's `brigadier browser` verbs that drive a page rather than look at it [D22].
+const DRIVES: [&str; 5] = ["click", "type", "press", "hover", "eval"];
+
 /// An agent's `brigadier browser|sim …`, its use kept by `used`.
 pub fn run(
     data: &Path,
@@ -39,7 +43,22 @@ pub fn run(
     here: &dyn Fn() -> bool,
 ) -> Value {
     let reply = match args[0].as_str() {
-        "browser" => crate::browser::agent(data, me, args, here),
+        // Driving a page goes to a worker; a look stays the lead's, no card [D22, archived-bench D95].
+        "browser" => {
+            let drives = DRIVES.contains(&args.get(1).map_or("", String::as_str))
+                && !args.iter().any(|a| a == "--help");
+            match asked::lead(
+                data,
+                me,
+                "Driving a page",
+                &["browser", "computer"],
+                args,
+                drives,
+            ) {
+                Ok(args) => crate::browser::agent(data, me, &args, here),
+                Err(no) => no,
+            }
+        }
         _ => crate::sim::agent(data, me, args, rows, here),
     };
     used(data, me, args, reply)

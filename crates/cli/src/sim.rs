@@ -116,11 +116,11 @@ pub fn agent(
         return serde_json::json!({"ok": true, "text": HELP});
     }
     // A lead places views and runs the lifecycle itself; its other verbs go to a worker (verbs/place.rs).
-    let lead = brigadier_core::load(data, me).is_ok_and(|s| !s.naked);
-    let job = lead
-        .then(|| crate::routing::job_for(data, &["simulator", "computer"]))
-        .flatten();
-    verbs::run(data, me, &args[1..], rows, here, job.as_deref())
+    use crate::routing::asked;
+    let job = asked::device_job(data, me, &["simulator", "computer"], args);
+    let line = job.map(|j| asked::device_refusal("Driving a simulator", &j, args));
+    let args = asked::without_asked(args);
+    verbs::run(data, me, &args[1..], rows, here, line.as_deref())
 }
 
 /// A launchable build's extension, shared with the CLI's path resolution.

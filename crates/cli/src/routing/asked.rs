@@ -1,5 +1,5 @@
 //! An agent's own `--model` goes through routing; only a model the user asked for runs as named
-//! [D50].
+//! [D50]. A lead's device driving goes to a worker, unless the user asked the lead [D21, D22].
 
 use super::*;
 
@@ -26,15 +26,7 @@ pub(super) fn unasked(
             names.push(name);
         }
     }
-    let mut said = false;
-    // What the user still says in it: their messages and card answers, none a rewind dropped.
-    let _ = core::rewind::read_active(&parent.dir, |i| {
-        if i["kind"] == "input" && i["origin"] == "user" {
-            let text = core::archive::answer(i).unwrap_or_else(|| str_of(i, "text").into());
-            let text = text.to_lowercase();
-            said |= names.iter().any(|n| words(&text, n));
-        }
-    });
+    let said = (user_said(&parent.dir).iter()).any(|t| names.iter().any(|n| words(t, n)));
     if said {
         return Ok(None);
     }
@@ -65,4 +57,76 @@ fn words(text: &str, name: &str) -> bool {
     (text.match_indices(name)).any(|(at, _)| {
         edge(text[..at].chars().next_back()) && edge(text[at + name.len()..].chars().next())
     })
+}
+
+/// What the user still says in session `dir`, lowercased: their messages and card answers, none a
+/// rewind dropped.
+fn user_said(dir: &Path) -> Vec<String> {
+    let mut all = vec![];
+    let _ = core::rewind::read_active(dir, |i| {
+        if i["kind"] == "input" && i["origin"] == "user" {
+            let text = core::archive::answer(i).unwrap_or_else(|| str_of(i, "text").into());
+            all.push(text.to_lowercase());
+        }
+    });
+    all
+}
+
+/// A lead's computer use, simulator driving or page driving goes to a worker on the job whose line
+/// names the first of `words` that one names [D21, D22]: that job, or None when the lead runs it.
+/// The lead runs it when the user asked it to: `--asked "<their words>"`, three or more of them as
+/// they wrote them in this session (Brigadier can't judge intent; the line says when to use it). The
+/// default jobs can't be removed, so `job_for` always has one.
+pub(crate) fn device_job(data: &Path, me: &str, words: &[&str], args: &[String]) -> Option<String> {
+    let spec = core::load(data, me).ok().filter(|s| !s.naked)?;
+    let quote = (args.iter().position(|a| a == "--asked")).and_then(|i| args.get(i + 1));
+    let plain = |t: &str| {
+        t.split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+            .to_lowercase()
+    };
+    let quote = quote.map(|q| plain(q.trim_matches(|c: char| c == '"' || c.is_whitespace())));
+    let ok = quote.filter(|q| q.split(' ').count() >= 3);
+    if ok.is_some_and(|q| user_said(&spec.dir).iter().any(|t| plain(t).contains(&q))) {
+        return None;
+    }
+    super::job_for(data, words)
+}
+
+/// The one line a lead's refused device call gets: the start that hands it to a worker, and the
+/// override for when the user asked the lead itself [D21].
+pub(crate) fn device_refusal(what: &str, job: &str, args: &[String]) -> String {
+    let tried = match args.iter().any(|a| a == "--asked") {
+        true => "Those aren't three or more words the user wrote in this session. ",
+        false => "",
+    };
+    format!(
+        "{tried}{what} runs in a worker: brigadier start --job \"{job}\" --title \"<name>\" \"<brief>\". Only if the user asked you to do it yourself, add --asked \"<their words, as they wrote them>\"."
+    )
+}
+
+/// A lead's device call that `drives` [D21, D22]: refused with its one line where a worker's job,
+/// else `args` without `--asked`, for the command's own parser.
+pub(crate) fn lead(
+    data: &Path,
+    me: &str,
+    what: &str,
+    words: &[&str],
+    args: &[String],
+    drives: bool,
+) -> Result<Vec<String>, Value> {
+    match drives.then(|| device_job(data, me, words, args)).flatten() {
+        Some(job) => Err(crate::agent::refuse(&device_refusal(what, &job, args))),
+        None => Ok(without_asked(args)),
+    }
+}
+
+/// `args` without `--asked` and its words, for the command's own parser.
+pub(crate) fn without_asked(args: &[String]) -> Vec<String> {
+    let at = args.iter().position(|a| a == "--asked");
+    (args.iter().enumerate())
+        .filter(|(i, _)| at.is_none_or(|a| *i != a && *i != a + 1))
+        .map(|(_, a)| a.clone())
+        .collect()
 }
