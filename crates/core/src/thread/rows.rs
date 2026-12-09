@@ -60,7 +60,7 @@ impl Thread {
             o.joins = None;
         }
         match kind {
-            "note" if item["event"] == "a2ui" => self.a2ui_note(item),
+            "note" if super::a2ui::noted(item) => self.a2ui_note(item),
             "text" | "text_delta" => self.said(item, kind, ts),
             "unanswered" => self.open.iter_mut().for_each(|o| o.answer = None),
             "reasoning" => self.thought_done(str_of("text")),

@@ -5,6 +5,11 @@ use crate::a2ui::{self, surface::Surface};
 use serde_json::{Value, json};
 use std::io;
 
+/// The notes a widget row folds: its agent's widget messages, and a Recover's word on an action.
+pub(super) fn noted(item: &Value) -> bool {
+    matches!(item["event"].as_str(), Some("a2ui" | "confirmed"))
+}
+
 impl Thread {
     fn a2ui_row(&self, surface: &str) -> Option<&Value> {
         let at = self.named.get(&format!("a2ui:{surface}"))?;
@@ -93,6 +98,22 @@ impl Thread {
     }
 
     pub(super) fn a2ui_note(&mut self, item: &Value) {
+        // A Recover's word on a widget action: taken, its edits are the widget's; sent again inside
+        // another input, they wait on that one's delivery.
+        if item["event"] == "confirmed" {
+            let cid = item["cid"].as_str().unwrap_or("");
+            if (self.claims.get(cid)).is_some_and(|(at, _)| self.items[*at]["kind"] == "a2ui") {
+                match item["as"].as_str() {
+                    Some(to) => {
+                        let claim = self.claims.remove(cid).unwrap();
+                        self.claims.insert(to.into(), claim);
+                    }
+                    None if item["error"].is_null() => self.delivered(cid),
+                    None => {}
+                }
+            }
+            return;
+        }
         if !self
             .fold
             .turn
