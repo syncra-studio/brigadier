@@ -100,6 +100,7 @@ impl<'a> Surface<'a> {
         let mut edits = Vec::new();
         let mut context = Vec::new();
         let mut locked = Vec::new();
+        let mut checks = Vec::new();
         for (key, value) in submitted.as_object().into_iter().flatten() {
             let property = expected.get(key).ok_or_else(|| {
                 io::Error::other("The widget action has an unexpected context field.")
@@ -120,18 +121,27 @@ impl<'a> Surface<'a> {
                     continue;
                 };
                 let changed = !same(self.value(&node["value"]), proposed);
+                if !(changed || relative.is_empty()) || valid(&model, node, proposed).is_none() {
+                    continue;
+                }
+                checks.push((node, proposed));
                 if changed && self.value(&node["disabled"]) == true {
                     locked.push(node);
                 }
-                if (changed || relative.is_empty())
-                    && self.valid_edit(node, proposed)?
-                    && changed
-                    && !edits.iter().any(|(path, _)| *path == at)
-                {
+                if changed && !edits.iter().any(|(path, _)| *path == at) {
                     write(&mut model, &path, proposed);
                     edits.push((at, proposed));
                 }
             }
+        }
+        // As in the apps, a bound limit or option list reads the model with every edit made.
+        if checks
+            .into_iter()
+            .any(|(node, value)| valid(&model, node, value) != Some(true))
+        {
+            return Err(io::Error::other(
+                "The widget action has an invalid field value.",
+            ));
         }
         // The apps resolve `disabled` live, so a control disabled before and after the edits
         // could never have been changed.
@@ -152,34 +162,27 @@ impl<'a> Surface<'a> {
         self.model = model;
         Ok(edits)
     }
+}
 
-    fn valid_edit(&self, node: &Value, value: &Value) -> io::Result<bool> {
-        let valid = match node["component"].as_str() {
-            Some("TextField" | "TextArea") => value.is_string(),
-            Some("CheckBox" | "Switch") => value.is_boolean(),
-            Some("Slider") => value.as_f64().is_some_and(|value| {
-                let min = self.value(&node["min"]).as_f64().unwrap_or(0.0);
-                let max = self.value(&node["max"]).as_f64().unwrap_or(100.0);
-                (min..=max).contains(&value)
-            }),
-            Some("Select" | "RadioGroup" | "SegmentedControl") => {
-                value.as_str().is_some_and(|choice| {
-                    !choice.is_empty()
-                        && entries(self.value(&node["options"]))
-                            .take(128)
-                            .any(|option| option["value"] == choice)
-                })
-            }
-            _ => return Ok(false),
-        };
-        if valid {
-            Ok(true)
-        } else {
-            Err(io::Error::other(
-                "The widget action has an invalid field value.",
-            ))
-        }
-    }
+/// Whether `value` suits control `node` on `model`; None for a node that isn't a control.
+fn valid(model: &Value, node: &Value, value: &Value) -> Option<bool> {
+    let bound = |key: &str| resolve(model, &node[key]);
+    Some(match node["component"].as_str()? {
+        "TextField" | "TextArea" => value.is_string(),
+        "CheckBox" | "Switch" => value.is_boolean(),
+        "Slider" => value.as_f64().is_some_and(|value| {
+            let min = bound("min").as_f64().unwrap_or(0.0);
+            let max = bound("max").as_f64().unwrap_or(100.0);
+            (min..=max).contains(&value)
+        }),
+        "Select" | "RadioGroup" | "SegmentedControl" => value.as_str().is_some_and(|choice| {
+            !choice.is_empty()
+                && entries(bound("options"))
+                    .take(128)
+                    .any(|option| option["value"] == choice)
+        }),
+        _ => return None,
+    })
 }
 
 fn resolve<'a>(model: &'a Value, property: &'a Value) -> &'a Value {
