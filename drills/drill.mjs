@@ -4,7 +4,7 @@
 // client sees.
 //
 //   BIN=<dir with brigadier, brigadier-host, brigadier-fake, brigadier-procs, brigadierd> node drills/drill.mjs <drill> [minutes]
-//   drills: killloop, hang, procs, detach, catalogue, scale, sleep, clock, rebirth, standing, handoff, peers, rewindfiles, speed, agentcheck, npmfind, ghlogins, noidentity, consoles, gateway, inherit, asks, askslead, asksupgrade, continuity, device, devicesgo, quitall, l2
+//   drills: killloop, hang, procs, detach, catalogue, scale, sleep, clock, rebirth, standing, handoff, peers, rewindfiles, speed, agentcheck, npmfind, ghlogins, noidentity, consoles, gateway, inherit, asks, askslead, asksupgrade, continuity, a2ui, device, devicesgo, quitall, l2
 //   killloop: BUILDS=<dir>:<dir> (; on Windows) rotates in more builds; OLD_BIN=<dir> adds hosts and the first
 //   daemon from a previous release's code.
 //
@@ -2975,6 +2975,171 @@ const asksShown = async (id) => ((await daemonCall({ op: 'peek', session: id }, 
 const asksMark = async (id) => (await daemonCall({ op: 'subscribe' }, 3000))?.rows?.find((row) => row.id === id)?.mark
 const WAITS = "Waiting for the user's yes: Run this script on example.test?"
 
+// A user submits one widget's fields, including after new widgets have been disabled.
+async function a2uiDrill() {
+  freshData('a2ui')
+  startDaemon()
+  const report = {}
+  const run = (...args) => daemonCall({ op: 'run', args }, 10000)
+  const peek = (session) => daemonCall({ op: 'peek', session }, 5000)
+  const rows = async (session) => (await peek(session))?.session?.items ?? []
+  const id = 'widget-chat'
+  const version = '1.0'
+  const surfaceId = 'rollout'
+  const catalogId = 'https://brigadier.sh/a2ui/catalogs/basic/v1'
+  const showRaw = async (raw) => {
+    const reply = await asksAgent(id, ['a2ui', 'show', raw])
+    try { return JSON.parse(reply.out) } catch { return { error: reply.out } }
+  }
+  const show = (messages) => showRaw(JSON.stringify(messages))
+  const creation = (id, dataModel) => ({ version, createSurface: { surfaceId: id, catalogId, dataModel } })
+  const update = (path, value) => ({ version, updateDataModel: { surfaceId, path, value } })
+  const children = ['answer', 'day', 'submit']
+  const submit = { id: 'submit', component: 'Button', label: 'Submit', disabled: { '@path': '/disabled' },
+    onClick: { event: { name: 'submit', context: { answer: { '@path': '/answer' }, day: { '@path': '/day' } } } } }
+  try {
+    await daemonList(10000)
+    report.default_on = (await run('settings'))?.a2ui === true
+    await asksSession(id, 'widget tool_sleep:7')
+    const created = await show([creation(surfaceId, { children, options: [{ label: 'Wednesday', value: 'wed' }] }),
+    { version, updateComponents: { surfaceId, components: [
+      { id: 'root', component: 'Column', children: { '@path': '/children' } },
+      { id: 'answer', component: 'TextField', label: 'Answer', value: { '@path': '/answer' } },
+      { id: 'day', component: 'Select', label: 'Day', value: { '@path': '/day' }, options: { '@path': '/options' } },
+      submit,
+    ] } }])
+    const original = (await rows(id)).find((row) => row.kind === 'a2ui')
+    report.streamed = created.ok === true && original?.surfaceId === surfaceId
+      && (await peek(id)).session.turns.some((turn) => turn.id === original.turnId && turn.status === 'running')
+
+    const reviewId = 'reviewed-widget'
+    const reviewModel = { hold: true, settings: { name: 'Avery', plan: 'sample', rate: 42.0 }, amount: 42.0 }
+    const reviewButton = (id, context) => ({ id, component: 'Button', label: id, onClick: { event: { name: id, context } } })
+    const reviewMessages = [creation(reviewId, reviewModel), { version, updateComponents: {
+      surfaceId: reviewId, components: [
+        { id: 'root', component: 'Column', children: ['hold', 'name', 'switch', 'parent', 'number'] },
+        { id: 'hold', component: 'CheckBox', label: 'Hold', value: { '@path': '/hold' } },
+        { id: 'name', component: 'TextField', label: 'Name', value: { '@path': '/settings/name' } },
+        { ...reviewButton('switch', { hold: { '@path': '/hold' } }), disabled: { '@path': '/hold' } },
+        reviewButton('parent', { settings: { '@path': '/settings' } }),
+        reviewButton('number', { amount: { '@path': '/amount' }, literal: { values: [42.0] } }),
+      ],
+    } }]
+    // The agent's JSON can use decimal spelling that JavaScript removes when sending it back.
+    const decimal = JSON.stringify(reviewMessages).replace('"amount":42', '"amount":42.0')
+      .replace('"rate":42', '"rate":42.0').replace('[42]', '[42.0]')
+    report.review_widget = (await showRaw(decimal)).ok === true
+    const formId = 'schedule-form'
+    const form = await show({ version, createSurface: { ...creation(formId).createSurface,
+      dataModel: { title: '', duration: 30 }, components: [
+        { id: 'root', component: 'Form', children: ['title', 'duration'], required: { title: 'Enter a title.' },
+          onSubmit: { event: { name: 'schedule', context: { title: { '@path': '/title' }, duration: { '@path': '/duration' } } } } },
+        { id: 'title', component: 'TextField', label: 'Title', value: { '@path': '/title' } },
+        { id: 'duration', component: 'Slider', label: 'Duration', value: { '@path': '/duration' }, min: 15, max: 60, step: 15 },
+      ] } })
+    report.form_created = form.ok === true
+    report.streamed = created.ok === true && original?.surfaceId === surfaceId
+      && (await peek(id)).session.turns.some((turn) => turn.id === original.turnId && turn.status === 'running')
+
+    report.off = (await run('settings', 'a2ui', 'false'))?.a2ui === false
+    report.new_blocked = (await show(creation('blocked'))).error?.includes('A2UI is off') === true
+    report.updated_while_off = (await show(update('/status', 'ready'))).ok === true
+    report.malformed_refused = (await show({ version, updateComponents: { surfaceId, components: [
+      { id: 'root', component: 'Script' },
+    ] } })).error?.includes('Invalid A2UI') === true
+    await asksIdle(id)
+
+    const submitted = { version, action: { surfaceId, sourceComponentId: 'submit', name: 'submit',
+      timestamp: new Date().toISOString(), context: { answer: 'Wednesday', day: 'wed' } } }
+    const action = (event, op) => run('a2ui', 'action', id, surfaceId, JSON.stringify(event), '--cid', op)
+    report.foreign_surface_refused = (await action({ ...submitted, action: {
+      ...submitted.action, surfaceId: 'another-surface',
+    } }, 'foreign'))?.ok === false
+    report.extra_context_refused = (await action({ ...submitted, action: {
+      ...submitted.action, context: { answer: 'Wednesday', privateDraft: 'unfinished' },
+    } }, 'extra'))?.ok === false
+    const withContext = context => ({ ...submitted, action: { ...submitted.action, context } })
+    report.null_text_refused = (await action(withContext({ answer: null, day: 'wed' }), 'null-text'))?.ok === false
+    report.invalid_choice_refused = (await action(withContext({ answer: 'Wednesday', day: 'fri' }), 'wrong-day'))?.ok === false
+    const sent = await action(submitted, 'a2ui-submit')
+    const replay = await action(submitted, 'a2ui-submit')
+    await asksIdle(id)
+    const history = (await rows(id))
+    const updated = history.find((row) => row.kind === 'a2ui')
+    report.submitted_once = sent?.ok === true && replay?.dup === true
+      && history.filter((row) => row.role === 'user' && row.cid === 'a2ui-submit').length === 1
+      && history.some((row) => row.role === 'assistant' && row.text?.includes('"answer":"Wednesday"'))
+    report.restored = updated?.id === original?.id
+      && updated?.messages.some((message) => message.updateDataModel?.path === '/answer'
+        && message.updateDataModel.value === 'Wednesday')
+      && history.some((row) => row.role === 'assistant' && row.text?.includes('ok widget'))
+
+    // A fresh thread fold must recover the same row and submitted field from the session log.
+    const folded = cli(['thread', id]).out.items?.find((row) => row.kind === 'a2ui')
+    report.replayed = JSON.stringify(folded) === JSON.stringify(updated)
+    const reviewSend = (name, context, cid) => run('a2ui', 'action', id, reviewId, JSON.stringify({
+      version, action: { surfaceId: reviewId, sourceComponentId: name, name, timestamp: new Date().toISOString(), context },
+    }), '--cid', cid)
+    report.review_disabled_refused = (await reviewSend('switch', { hold: true }, 'hold-stays'))?.ok === false
+    report.review_bound_disabled = (await reviewSend('switch', { hold: false }, 'hold-cleared'))?.ok === true
+    await asksIdle(id)
+    report.review_parent_tamper_refused = (await reviewSend('parent', { settings: { name: 'Kai', plan: 'changed', rate: 42 } }, 'changed-plan'))?.ok === false
+    report.review_parent_type_refused = (await reviewSend('parent', { settings: { name: 7, plan: 'sample', rate: 42 } }, 'invalid-name'))?.ok === false
+    report.review_parent = (await reviewSend('parent', { settings: { name: 'Kai', plan: 'sample', rate: 42 } }, 'changed-name'))?.ok === true
+    await asksIdle(id)
+    report.review_numbers = (await reviewSend('number', { amount: 42, literal: { values: [42] } }, 'numbers-match'))?.ok === true
+    await asksIdle(id)
+    const reviewed = (await rows(id)).find(row => row.surfaceId === reviewId)
+    report.review_only_changed_fields = reviewed.messages.some(message => message.updateDataModel?.path === '/settings/name' && message.updateDataModel.value === 'Kai')
+      && !reviewed.messages.some(message => ['/settings', '/settings/plan', '/amount'].includes(message.updateDataModel?.path))
+    const submitForm = (title, cid) => run('a2ui', 'action', id, formId, JSON.stringify({
+      version, action: { surfaceId: formId, sourceComponentId: 'root', name: 'schedule',
+        timestamp: new Date().toISOString(), context: { title, duration: 45 } },
+    }), '--cid', cid)
+    const blank = await submitForm('  ', 'form-blank')
+    report.form_required = blank?.ok === false
+      && (blank.message ?? blank.error)?.includes('Fill in the required fields')
+    const valid = await submitForm('Coastal workshop', 'form-valid')
+    await asksIdle(id)
+    const formHistory = await rows(id)
+    report.form_submitted = valid?.ok === true
+      && !formHistory.some((row) => row.cid === 'form-blank')
+      && formHistory.some((row) => row.surfaceId === formId && row.messages.some((message) =>
+        message.updateDataModel?.path === '/duration' && message.updateDataModel.value === 45))
+    report.reenabled = (await run('settings', 'a2ui', 'true'))?.a2ui === true
+    cli(['send', id, 'next widget tool_sleep:4'])
+    await waitFor(() => BUSY.has(status([id])[id]?.state), 10000)
+    report.new_allowed = (await show(creation('next-widget'))).ok === true
+    report.queued = (await action(submitted, 'a2ui-stale'))?.result === 'queued'
+      && (await action(submitted, 'a2ui-stale-steer'))?.result === 'queued'
+    const queued = (await daemonCall({ op: 'subscribe' }))?.rows?.find(row => row.id === id)?.queue?.items
+    report.queued_parts = Array.isArray(queued?.find(item => item.id === 'a2ui-stale')?.parts?.attachmentIds)
+    report.unreachable_refused = (await show(update('/children', ['answer', 'day']))).ok === true
+      && (await action(submitted, 'unreachable-submit'))?.ok === false
+    report.disabled_refused = (await show([update('/children', children), update('/disabled', true)])).ok === true
+      && (await action(submitted, 'disabled-submit'))?.ok === false
+    report.deleted = (await show({ version, deleteSurface: { surfaceId } })).ok === true
+    const steered = await run('queue', id, 'steer', 'a2ui-stale-steer')
+    report.stale_steer_refused = steered?.ok === false && steered?.message === 'This widget is unavailable.'
+    const dispatched = () => asksItems(id).some((item) => item.kind === 'input' && item.cid?.startsWith('a2ui-stale'))
+    let stale
+    for (const deadline = now() + 10000; now() < deadline; await sleep(100)) {
+      const sessions = (await daemonCall({ op: 'subscribe' }))?.rows
+      const queue = sessions?.find((row) => row.id === id)?.queue?.items
+      stale = queue?.find((item) => item.id === 'a2ui-stale')
+      if (stale?.error || dispatched()) break
+    }
+    report.stale_refused = stale?.error === 'This widget is unavailable.' && !dispatched()
+    const pass = Object.values(report).every(Boolean)
+    log({ summary: 'a2ui', pass, ...report })
+    if (!pass) process.exitCode = 1
+  } finally {
+    stopAll()
+    stopDaemon()
+    if (process.env.KEEP !== '1') drop(DATA)
+  }
+}
+
 async function asksDrill() {
   // For the hand-off below: its one crossing renews, with no compaction first [D31].
   Object.assign(process.env, { BRIGADIER_REBIRTH_AT: '50000', BRIGADIER_COMPACTIONS: '0' })
@@ -4880,6 +5045,6 @@ if (['killloop', 'hang'].includes(drill)) {
   for (const f of fs.readdirSync(BIN)) if (/^brigadier[\w-]*(\.exe)?$/.test(f)) fs.copyFileSync(`${BIN}/${f}`, `${own}/${f}`)
   BIN = own
 }
-const run = { killloop: () => killloop(+(arg ?? 30)), hang, procs: procsDrill, detach, catalogue, scale, sleep: sleepDrill, sleepprep: sleepPrep, sleepcheck: sleepCheck, clock: clockDrill, rebirth: rebirthDrill, standing, handoff: handoffDrill, summary: summaryDrill, peers: peersDrill, rewindfiles: rewindDrill, speed, agentcheck: agentCheck, npmfind: npmFind, ghlogins: ghLogins, noidentity: noIdentity, consoles, gateway: gatewayDrill, inherit: inheritDrill, asks: asksDrill, askslead: asksLead, asksupgrade: asksUpgrade, continuity: () => continuity(...process.argv.slice(3)), device: deviceDrill, devicesgo: devicesGo, quitall: quitAll, l2: l2Drill }[drill]
-if (!run) throw new Error('drills: killloop [minutes], hang, procs, detach, catalogue, scale, sleep, sleepprep, sleepcheck, clock, rebirth, standing, handoff, peers, rewindfiles, speed, agentcheck, npmfind, ghlogins, noidentity, consoles, gateway, inherit, asks, askslead, asksupgrade, continuity <arm> [seed] [backend], device, devicesgo, quitall, l2')
+const run = { killloop: () => killloop(+(arg ?? 30)), hang, procs: procsDrill, detach, catalogue, scale, sleep: sleepDrill, sleepprep: sleepPrep, sleepcheck: sleepCheck, clock: clockDrill, rebirth: rebirthDrill, standing, handoff: handoffDrill, summary: summaryDrill, peers: peersDrill, rewindfiles: rewindDrill, speed, agentcheck: agentCheck, npmfind: npmFind, ghlogins: ghLogins, noidentity: noIdentity, consoles, gateway: gatewayDrill, inherit: inheritDrill, asks: asksDrill, askslead: asksLead, asksupgrade: asksUpgrade, a2ui: a2uiDrill, continuity: () => continuity(...process.argv.slice(3)), device: deviceDrill, devicesgo: devicesGo, quitall: quitAll, l2: l2Drill }[drill]
+if (!run) throw new Error('drills: killloop [minutes], hang, procs, detach, catalogue, scale, sleep, sleepprep, sleepcheck, clock, rebirth, standing, handoff, peers, rewindfiles, speed, agentcheck, npmfind, ghlogins, noidentity, consoles, gateway, inherit, asks, askslead, asksupgrade, continuity <arm> [seed] [backend], a2ui, device, devicesgo, quitall, l2')
 await run()

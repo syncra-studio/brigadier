@@ -15,6 +15,7 @@ pub const LEAD: &str = include_str!("standing/lead.txt");
 /// always there [D33], the rule files through `brigadier instructions` [D58], diagrams [D53].
 const WORKER: &str = include_str!("standing/worker.txt");
 pub const HELP: &str = include_str!("standing/help.txt");
+const A2UI: &str = include_str!("standing/a2ui.txt");
 /// The lead's brief in its folder, given with its first `brigadier start --brief` [D72, D14].
 pub const BRIEF: &str = "brief.md";
 
@@ -43,7 +44,11 @@ pub fn standing(spec: &Spec, rules: &str) -> String {
         .then(|| crate::offer::line(&spec.dir))
         .flatten();
     let offer = offer.unwrap_or_default();
-    format!("{head}\n\n{repos}The `brigadier` commands:\n{list}{rules}{offer}\n\n{own}")
+    // Existing widgets can still be used when creation is disabled. The command checks the live setting.
+    format!(
+        "{head} {}\n\n{repos}The `brigadier` commands:\n{list}{rules}{offer}\n\n{own}",
+        A2UI.trim_end()
+    )
 }
 
 /// A line of `brigadier help` only a lead may use: a worker's list leaves it out.

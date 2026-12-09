@@ -35,6 +35,8 @@ export type Settings = {
   /** The thread's column centred or the pane's full width, and its messages in bubbles or stacked [D914, D915]. */
   thread_width: "centered" | "full";
   message_layout: "bubbles" | "stacked";
+  /** Whether the agent can add interactive widgets to the thread. */
+  a2ui: boolean;
   /** The models starred in the model picker, as `<agent>/<id>`. */
   models_starred: string[];
   /** Settings › Git, the old app's: how commit messages and pull requests are written, by Brigadier and its agents; Custom's instructions. */
@@ -53,6 +55,7 @@ export type GitStyle = "repository" | "conventional" | "custom";
 /** General's rows both apps show (the old app's words). */
 export const GENERAL_WORDS = {
   chatLayout: { label: "Chat layout", description: "Centered with your messages in bubbles, or stacked across the panel", section: "Thread" },
+  a2ui: { label: "Interactive replies (A2UI)", description: "Let agents add interactive forms, charts, and other widgets to new replies. Existing widgets stay usable.", section: "Thread" },
   notifyFinished: { label: "Notify when a session finishes", description: "A notification when a chat or session is done", section: "Notifications" },
   needsYou: { label: "When something needs you", description: "Approvals and questions waiting for your answer", section: "Notifications" },
   keepAwake: { label: "Keep the computer awake", description: "Whether this computer may sleep while Brigadier is open", section: "Power" },

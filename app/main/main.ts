@@ -114,6 +114,21 @@ function attachmentFile(pathname: string): string | null {
   return null;
 }
 
+/** A generated widget may display only a raster file already sent in its session. */
+function sentRaster(pathname: string): string | null {
+  const [, kind, owner = "", id = "", extra] = pathname.split("/");
+  if (kind !== "a2ui-image" || extra !== undefined || !PLAIN.test(owner) || !PLAIN.test(id)) return null;
+  try {
+    const folder = path.join(realpathSync(dataDir), "sessions", owner, "attachments", id);
+    const [entry] = readdirSync(folder, { withFileTypes: true });
+    if (!entry?.isFile() || !/\.(png|jpe?g|gif|webp)$/i.test(entry.name)) return null;
+    const file = path.join(folder, entry.name);
+    return realpathSync(file) === file ? file : null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * A note's image, by `/note-image/<note>/<name>`: only from that note's own `<note>.images/`, in whichever notes folder
  * holds it, as Rust finds a note; never through a link.
@@ -179,6 +194,11 @@ function serveUi(): void {
       if (!file) return new Response(null, { status: 404 });
       const fetched = await net.fetch(pathToFileURL(file).toString());
       return /\.svg$/i.test(file) ? locked(fetched) : fetched;
+    }
+    if (url.host === APP_ID && url.pathname.startsWith("/a2ui-image/")) {
+      const file = sentRaster(url.pathname);
+      const missing = () => new Response(null, { status: 404 });
+      return locked(file ? await net.fetch(pathToFileURL(file).toString()).catch(missing) : missing());
     }
     if (url.host === APP_ID && url.pathname.startsWith("/capture/")) {
       // A device's screenshot or recording on the Desktop; a video's player asks for parts of it.
@@ -332,7 +352,7 @@ function openLink(url: string): void {
 ipcMain.on("open-link", (_event, url: string) => openLink(url));
 // Saves a copy of a sent file where the user picks, starting in Downloads, as the old image viewer's Download [D2098].
 ipcMain.handle("save-attachment", async (event, at: string, name: string) => {
-  const file = attachmentFile(at) ?? noteImage(at) ?? captureFile(at);
+  const file = attachmentFile(at) ?? sentRaster(at) ?? noteImage(at) ?? captureFile(at);
   if (!file) throw new Error("This file is no longer here");
   const window = BrowserWindow.fromWebContents(event.sender);
   // A shown name ("Image #1", "photo.png (2)") keeps the file's own extension.

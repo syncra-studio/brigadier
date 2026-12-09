@@ -10,7 +10,7 @@ import { cx } from "../cx";
 import { ErrorLine } from "../error-line";
 import { ImageContextMenu, ImagePreview } from "../image-viewer";
 import { showToast } from "../toast";
-import { IMAGE_WORDS } from "../../../../shared/words";
+import { A2UI_WORDS, IMAGE_WORDS } from "../../../../shared/words";
 import { pathOf } from "../../../../shared/markdown";
 import { fileManager } from "../../../../shared/files";
 
@@ -59,6 +59,27 @@ export function ImageRow({ item }: { item: Made }) {
           <img src={url} alt={item.prompt ?? "Image"} onLoad={(event) => setSize({ width: event.currentTarget.naturalWidth, height: event.currentTarget.naturalHeight })} className="block h-auto w-full animate-fade-in" />
         </button>
       </ImageContextMenu>
+    </ImagePreview>
+  );
+}
+
+/** A generated widget can preview a sent image from its own session. */
+export function SentWidgetImage({ owner, attachment, description }: {
+  owner?: string; attachment?: string; description: string;
+}) {
+  const [size, setSize] = useState<Size | null>(null);
+  const [broken, setBroken] = useState(false);
+  if (!owner || !attachment || broken) {
+    return <p className="text-sm text-muted-foreground">{A2UI_WORDS.unavailableImage(description)}</p>;
+  }
+  const url = `/a2ui-image/${encodeURIComponent(owner)}/${attachment}`;
+  const name = description || "Attachment";
+  return (
+    <ImagePreview url={url} name={name}>
+      <button type="button" aria-label={`Open image: ${name}`} className={cx("block w-full cursor-zoom-in overflow-hidden rounded-image focus-visible:focus-ring", widthOf(size))}>
+        <img src={url} alt={name} onError={() => setBroken(true)}
+          onLoad={event => setSize({ width: event.currentTarget.naturalWidth, height: event.currentTarget.naturalHeight })} className="block h-auto w-full" />
+      </button>
     </ImagePreview>
   );
 }

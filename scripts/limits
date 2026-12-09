@@ -79,11 +79,11 @@ line_bytes="$(wc -c <"$AGENT_LINE")"
 # the commit style, the line and the lead prompt, held at its measured size (D58, D36, D143, D33).
 S="crates/core/src/standing"
 size() { cat "$@" | wc -c; }
-base=$(($(size "$S"/commits.txt "$S"/lead.txt) + $(tr -d '\n' <"$AGENT_LINE" | wc -c) + 3))
+base=$(($(size "$S"/commits.txt "$S"/lead.txt "$S"/a2ui.txt) + $(tr -d '\n' <"$AGENT_LINE" | wc -c) + 3))
 # Codex's command-path sentence is 36 B; its runtime path is data, like the folder map.
 # A worker's is its own text instead of the lead's; `brigadier help` gives the
 # command list when it needs it, not the prompt (D59; owner, D139).
-worker=$(($(size "$S"/commits.txt "$S"/worker.txt) + $(tr -d '\n' <"$AGENT_LINE" | wc -c) + 4))
+worker=$(($(size "$S"/commits.txt "$S"/worker.txt "$S"/a2ui.txt) + $(tr -d '\n' <"$AGENT_LINE" | wc -c) + 4))
 # +99 B for the lead's Devices line, +65 B for the worker's: `brigadier sim` (owner, 7 Dec).
 # +32 B for the lead's interactive-widget line: A2UI (owner, 8 Dec).
 for budget in "base $base 2662" "worker $worker 2227" \

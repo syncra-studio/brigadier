@@ -2,6 +2,7 @@
 // background-history.tsx) [D105, D200]: what its turns left running, each with its ports, how long it has run and Stop;
 // its `!` commands still running, with their output; then everything that ran, on the history's timeline.
 import { Skeleton } from "../Loader";
+import { Timeline } from "../kit";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { type Job, jobName, jobPorts, startedAt } from "../../../app/shared/rows";
@@ -10,7 +11,7 @@ import { StopCircle, Terminal } from "../../../app/ui/src/icons";
 import { duration, hhmm, ranWords, RUN_OUTCOME } from "../../../app/shared/words";
 import { forMac } from "../compose/state";
 import { lists, thread } from "../mac/mac";
-import { color, fontWeight, mono, radius, space, touch } from "../theme";
+import { color, mono, radius, space, touch } from "../theme";
 import { ErrorLine } from "../thread/rows/parts";
 import { useSecond } from "../thread/rows/work";
 import { ShellOutput } from "./Shell";
@@ -82,23 +83,10 @@ export function Background({ id, onClose }: { id: string; onClose: () => void })
       {history?.length === 0 && <Text style={st.muted}>Background commands will appear here once one runs.</Text>}
       {history && history.length > 0 && (
         <Card><View style={styles.timeline}>
-          {history.map((each, at) => {
-            const live = each.status === "running";
-            const last = at === history.length - 1;
-            return (
-              <View key={`${each.startedAt}.${at}`} style={styles.event}>
-                <Text style={styles.time}>{hhmm(each.startedAt)}</Text>
-                <View style={styles.rail}>
-                  <View style={[styles.dot, live ? styles.now : { backgroundColor: color.timelinePast }]} />
-                  {!last && <View style={styles.join} />}
-                </View>
-                <View style={[styles.what, !last && { paddingBottom: space(3) }]}>
-                  <Text style={[styles.title, live && { fontWeight: fontWeight.medium }]}>{each.label}</Text>
-                  <Text style={styles.detail}>{[each.owner, RUN_OUTCOME[each.status], ranWords(each, tick), new Date(each.startedAt).toLocaleDateString()].filter(Boolean).join(" · ")}</Text>
-                </View>
-              </View>
-            );
-          })}
+          <Timeline events={history.map(each => ({
+            title: each.label, time: hhmm(each.startedAt), current: each.status === "running",
+            detail: [each.owner, RUN_OUTCOME[each.status], ranWords(each, tick), new Date(each.startedAt).toLocaleDateString()].filter(Boolean).join(" · "),
+          }))} />
         </View></Card>
       )}
       {output && <ShellOutput id={id} cmd={output.cmd} command={output.command} onClose={() => setOutput(null)} />}
@@ -106,19 +94,10 @@ export function Background({ id, onClose }: { id: string; onClose: () => void })
   );
 }
 
-// The desktop's card row end and Timeline (components/timeline.tsx), at iOS's sizes on a group of its own.
+// The card rows and timeline inset at iOS sizes.
 const styles = StyleSheet.create({
   end: { flexDirection: "row", alignItems: "center", gap: space(1.5) },
   ran: { fontSize: 15, color: color.mutedForeground, fontVariant: ["tabular-nums"] },
   timeline: { padding: 16 },
   stop: { width: touch, height: touch, marginEnd: -space(2), alignItems: "center", justifyContent: "center", borderRadius: radius.sm },
-  event: { flexDirection: "row", gap: space(2) },
-  time: { width: space(11), paddingTop: 3, textAlign: "right", fontFamily: mono, fontSize: 13, color: color.mutedForeground, fontVariant: ["tabular-nums"] },
-  rail: { width: space(3), alignItems: "center" },
-  dot: { marginTop: 7, width: space(2), height: space(2), borderRadius: radius.capsule },
-  now: { backgroundColor: color.foreground, boxShadow: `0 0 0 4px ${color.input}` },
-  join: { width: 1, flex: 1, backgroundColor: color.scrim },
-  what: { flex: 1, gap: space(0.5) },
-  title: { fontSize: 17, color: color.timelineTitle },
-  detail: { fontSize: 15, lineHeight: 20, color: color.mutedForeground },
 });

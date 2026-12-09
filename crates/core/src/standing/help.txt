@@ -15,6 +15,7 @@ brigadier: your tools for your own session and workers, the other sessions in Br
   brigadier keep "<line>"     keep a goal change or a decision for good; it starts every fresh conversation
   brigadier search "…"        every session's past: messages, tool calls, errors holding these words
   brigadier show <file|url>   show the user a file at its line, or a web page, in your session's tabs
+  brigadier a2ui help         inline widgets, their catalog, and existing surfaces
   brigadier check "<cmd>"     a test or build once per tree: the same one at the same snapshot is reused, not run again
   brigadier preview <name> -- <cmd>  your dev server or test app: one per worktree and name, reused while it runs
   brigadier terminal …        the user's terminal tabs and ! commands: list, read their output; open one for the user

@@ -96,6 +96,9 @@ pub(super) fn outside(cx: &Ctx, path: &str, own: Option<PathBuf>) -> Result<(), 
 /// True when a file or folder is named outside the checkout: power (e), by its resolved path.
 pub(super) fn parts(cx: &Ctx, session: Option<&str>, raw: &str) -> Result<bool, Fail> {
     let parts = json_of(raw)?;
+    if parts.get(brigadier_core::a2ui::KEY).is_some() {
+        return Err(REFUSED);
+    }
     let mut wide = false;
     if parts.is_null() {
         return Ok(wide);

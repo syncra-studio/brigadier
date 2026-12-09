@@ -142,6 +142,8 @@ export function useChanges() {
 
 // Changes on their way by what they change: the value last taken there, and how many are still going.
 const going = new Map<string, { base: unknown; n: number }>();
+/** A settings read returns all keys, so wait for any optimistic setting on this computer to settle. */
+export const settingsPending = (pk: string) => [...going.keys()].some((id) => id.startsWith(`${pk}\nsettings:`));
 /**
  * Computer `pk`'s `what` shows `value` at once through `write` (a read asked before never putting the old one back);
  * refused, it shows the value last taken, not one shown since; on another computer by then, nothing [D98].

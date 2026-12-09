@@ -8,7 +8,7 @@
 use super::allow::{Ctx, REFUSED, plain};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as B64;
-use brigadier_core::message::notes;
+use brigadier_core::message::{is_image, notes};
 use serde_json::{Value, json};
 use std::fs::{self, File};
 use std::io::{Read, Seek, SeekFrom};
@@ -19,7 +19,7 @@ const PIECE: u64 = 256 << 10;
 const MOST: u64 = 10 << 20;
 
 pub(super) fn attachment(cx: &Ctx, req: &Value) -> Value {
-    let allowed = ["id", "op", "owner", "attachment", "offset"];
+    let allowed = ["id", "op", "owner", "attachment", "offset", "sentRaster"];
     let fields = req.as_object().into_iter().flat_map(|m| m.keys());
     if fields.into_iter().any(|k| !allowed.contains(&k.as_str())) {
         return json!({"ok": false, "error": REFUSED});
@@ -28,32 +28,38 @@ pub(super) fn attachment(cx: &Ctx, req: &Value) -> Value {
         req["owner"].as_str().unwrap_or(""),
         req["attachment"].as_str().unwrap_or(""),
     );
+    let sent_raster = match req.get("sentRaster") {
+        None => false,
+        Some(Value::Bool(sent)) => *sent,
+        Some(_) => return json!({"ok": false, "error": REFUSED}),
+    };
     let offset = req["offset"].as_u64().unwrap_or(0);
     let mine = format!("{}-attachments", cx.device);
     let Ok(data) = brigadier_frames::canonical(cx.data) else {
         return json!({"ok": false, "error": "not_found"});
     };
     let folders: Vec<PathBuf> = match owner {
-        "@home" => vec![data.join("drafts").join(&mine)],
-        id if id
-            .strip_prefix("@home:")
-            .is_some_and(|p| cx.project(p).is_ok()) =>
+        "@home" if !sent_raster => vec![data.join("drafts").join(&mine)],
+        id if !sent_raster
+            && id
+                .strip_prefix("@home:")
+                .is_some_and(|p| cx.project(p).is_ok()) =>
         {
             vec![]
         }
         id if cx.visible(id).is_ok() => {
             let dir = data.join("sessions").join(id);
-            vec![
-                dir.join("attachments"),
-                dir.join("viewed"),
-                dir.join("drafts").join(&mine),
-            ]
+            let mut folders = vec![dir.join("attachments")];
+            if !sent_raster {
+                folders.extend([dir.join("viewed"), dir.join("drafts").join(&mine)]);
+            }
+            folders
         }
         _ => return json!({"ok": false, "error": REFUSED}),
     };
     // A note's image, `<note>.images/<name>` as its Markdown names it: the session's project's own.
     let found = match id.split_once(".images/") {
-        Some((note, name)) if plain(note).is_ok() && notes::plain_name(name) => {
+        Some((note, name)) if !sent_raster && plain(note).is_ok() && notes::plain_name(name) => {
             let (owner, args) = match owner.strip_prefix("@home:") {
                 Some(p) => ("@home", vec!["--project".into(), p.into()]),
                 None => (owner, vec![]),
@@ -65,7 +71,7 @@ pub(super) fn attachment(cx: &Ctx, req: &Value) -> Value {
         Some(_) => None,
         None => (folders.iter())
             .filter_map(|f| brigadier_core::message::file_in(f, id))
-            .find(|p| unlinked(&data, p)),
+            .find(|p| (!sent_raster || is_image(p)) && unlinked(&data, p)),
     };
     let Some(path) = found else {
         return json!({"ok": false, "error": "not_found"});

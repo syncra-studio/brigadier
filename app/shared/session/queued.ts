@@ -32,6 +32,8 @@ export type QueuedMessage = {
   note?: "handed" | "command";
   /** Waiting in its agent's own queue, which keeps its own order: editable there, never moved [D65 Q19]. */
   fixed?: boolean;
+  /** A widget's response: changed in its widget, never edited or pushed here, only deleted. */
+  widget?: boolean;
 };
 
 /** A message in Rust's queue: `origin` names another session's; `to` the user's for one of this session's workers. */
@@ -60,7 +62,12 @@ export function queuedOf(items: readonly RustQueued[], rows: readonly Row[]): Qu
     if (each.handed && !each.inbox) return { id: each.id, draft: each.parts ?? { parts: [each.text], attachmentIds: [] }, state: "delivered", note: "handed" };
     if (each.command) return { id: each.id, draft: { parts: [each.text], attachmentIds: [] }, state: "queued", note: "command" };
     const peer = each.origin?.startsWith("peer:") && each.origin.slice(5);
-    if (!peer) return { id: each.id, draft: each.parts ?? { parts: [each.text], attachmentIds: [] }, state: "queued", ...to, ...(each.inbox && { fixed: true }) };
+    if (!peer) {
+      // A widget's response shows as its one line, not the words the agent reads with it.
+      const widget = each.parts?.a2ui !== undefined;
+      const draft = !widget && each.parts ? each.parts : { parts: [each.text], attachmentIds: [] };
+      return { id: each.id, draft, state: "queued", ...to, ...(each.inbox && { fixed: true }), ...(widget && { widget }) };
+    }
     const at = each.text.indexOf("]\n\n");
     const words = at < 0 ? each.text : each.text.slice(at + 3);
     return { id: each.id, draft: { parts: [words], attachmentIds: [] }, state: "queued", peer: { title: title(peer) } };
@@ -144,7 +151,7 @@ export function steerOp(items: readonly QueuedMessage[], qid: string, slot?: num
  * runs, whose report goes to the agent first, or a turn runs that the agent can't steer: the button is never one that
  * can only fail. */
 export const pushOf = (item: QueuedMessage, steer: boolean, now: boolean, lost: boolean): "steer" | "now" | null =>
-  item.shell || item.note || lost || item.to?.ended || item.to?.paused || item.state === "delivered" ? null : steer || item.to ? "steer" : now && !item.peer ? "now" : null;
+  item.shell || item.note || item.widget || lost || item.to?.ended || item.to?.paused || item.state === "delivered" ? null : steer || item.to ? "steer" : now && !item.peer ? "now" : null;
 
 /** The push buttons' state from the turn's: `steer`, the agent takes it into a turn Rust runs; `now`, pushing starts a
  * turn, there being none in Rust's log or only a block workers hold open [D521]. Neither beside a running `!` command

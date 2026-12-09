@@ -64,13 +64,13 @@ export function Words({ verb, object, live = false }: { verb: string; object?: R
  * A row that opens to its detail when clicked (Enter or Space too), kept open or shut by `keep` while it
  * scrolls out of view. `trail` sits after the chevron and hides while the row is open.
  */
-export function OpeningRow({ keep, children, detail, trail }: { keep: string; children: ReactNode; detail: ReactNode; trail?: ReactNode }) {
+export function OpeningRow({ keep, children, detail, trail, alwaysChevron }: { keep: string; children: ReactNode; detail: ReactNode; trail?: ReactNode; alwaysChevron?: boolean }) {
   const [open, setOpen] = useKept(keep);
   return (
     <Collapsible open={open} onOpenChange={setOpen} className="flex min-w-0 flex-col">
       <CollapsibleTrigger className={cx(ROW, TOGGLE)}>
         {children}
-        <Chevron />
+        <Chevron always={alwaysChevron} />
         {trail && <span className="ms-1 flex shrink-0 items-center gap-1.5 group-aria-expanded:hidden">{trail}</span>}
       </CollapsibleTrigger>
       {/* Base UI leaves a shut panel out of the page: a closed row costs one line. */}

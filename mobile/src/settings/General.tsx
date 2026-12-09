@@ -3,6 +3,7 @@
 // lid; chat layout, the default level, how deep workers start workers and the agents' own memory. Not here: macOS's
 // own notification settings, the tour, and the version.
 import { useEffect, useState, useSyncExternalStore } from "react";
+import { useIsFocused } from "@react-navigation/native";
 import { FULL_ACCESS_WORDS, LEVEL_WORDS } from "../../../app/shared/session/composer";
 import { asGroups, type ModelGroup } from "../../../app/shared/session/model";
 import { refusal } from "../powers/powers";
@@ -15,24 +16,43 @@ import { FULL_ACCESS } from "../powers/Level";
 import { Live } from "../kit";
 import { color } from "../theme";
 import { macNow } from "../link";
+import { computers } from "../mac/mac";
 import { forMac } from "../compose/state";
-import { Choice, Page, Row, Section, showSetting, shown, Toggle, TextSetting, useChanges } from "./parts";
-import { change, keepSettings, onOff, readOrder, settings } from "./state";
+import { Choice, Page, Row, Section, settingsPending, showSetting, shown, Toggle, TextSetting, useChanges } from "./parts";
+import { change, keepSettings, onOff, readOrder, RECHECK_MS, settings } from "./state";
 
 const SOUND = { label: "Play a sound", description: "macOS's notification sound with each notification" };
 const labelOf = (options: readonly { value: string; label: string }[], value: string) => options.find((each) => each.value === value)?.label ?? value;
 
-/** The Mac's settings, read when a page opens; null till then. */
-function useSettings() {
-  const { run } = forMac();
+/** Read on open and, while General is visible and connected, watch for changes from another device. */
+function useSettings(live = false) {
   const pk = macNow();
+  const { run } = forMac(pk);
   const [error, setError] = useState<string | null>(null);
   const reload = () => {
+    if (settingsPending(pk)) return;
     const keep = keepSettings(pk);
     setError(null);
     void run(["settings"]).then((reply) => keep(reply) && setError(reply.ok ? null : refusal(reply)));
   };
   useEffect(reload, [pk]);
+  useEffect(() => {
+    if (!live) return;
+    let closed = false;
+    let reading = false;
+    const timer = setInterval(async () => {
+      if (reading || settingsPending(pk)) return;
+      const keep = keepSettings(pk);
+      reading = true;
+      const reply = await run(["settings"]);
+      reading = false;
+      if (!closed && reply.ok && keep(reply)) setError(null);
+    }, RECHECK_MS);
+    return () => {
+      closed = true;
+      clearInterval(timer);
+    };
+  }, [live, pk, run]);
   const now = useSyncExternalStore(settings.subscribe, settings.get);
   const retry = error ? <Section><Row label={error}><DialogButton title="Try again" variant="soft" size="sm" onPress={reload} /></Row></Section> : null;
   return { now, error, reload, retry };
@@ -49,7 +69,9 @@ function useSet() {
 }
 
 export function General() {
-  const { now, retry } = useSettings();
+  const focused = useIsFocused();
+  const connected = useSyncExternalStore(computers.subscribe, () => Boolean(computers.get()[macNow()]?.ready));
+  const { now, retry } = useSettings(focused && connected);
   const { run } = forMac();
   const { ask, set, failed, sheet } = useSet();
   const [profile, setProfile] = useState<{ name: string } | null>(null);
@@ -77,6 +99,11 @@ export function General() {
               const column = showSetting("thread_width", width)();
               return (ok) => { layout(ok); column(ok); };
             });
+          }} />
+        </Row>
+        <Row label={W.a2ui.label} line={W.a2ui.description} error={failed.a2ui}>
+          <Toggle label={W.a2ui.label} on={now.a2ui !== false} onChange={(on) => {
+            ask("a2ui", change(W.a2ui.label, onOff(on), ["settings", "a2ui", String(on)]), keepSettings(macNow(), true), showSetting("a2ui", on));
           }} />
         </Row>
       </Section>

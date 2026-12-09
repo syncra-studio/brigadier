@@ -1,0 +1,63 @@
+{
+  "items": [
+    {
+      "id": "checks-request",
+      "kind": "message",
+      "role": "user",
+      "text": "Which checks should run?",
+      "streaming": false
+    },
+    {
+      "id": "a2ui:checks",
+      "kind": "a2ui",
+      "surfaceId": "checks",
+      "fallback": "Select the checks to run: Lint, Types, or Build.",
+      "messages": [
+        {
+          "version": "1.0",
+          "createSurface": {
+            "surfaceId": "checks",
+            "catalogId": "https://brigadier.sh/a2ui/catalogs/basic/v1"
+          }
+        },
+        {
+          "version": "1.0",
+          "updateComponents": {
+            "surfaceId": "checks",
+            "components": [
+              { "id": "root", "component": "Card", "gap": 3, "children": ["title", "choices", "submit"] },
+              { "id": "title", "component": "Title", "text": "Which checks should run?" },
+              { "id": "choices", "component": "Column", "children": ["lint", "types", "build"] },
+              { "id": "lint", "component": "CheckBox", "label": "Lint", "value": { "@path": "/lint" } },
+              { "id": "types", "component": "CheckBox", "label": "Types", "value": { "@path": "/types" } },
+              { "id": "build", "component": "CheckBox", "label": "Build", "value": { "@path": "/build" } },
+              {
+                "id": "submit",
+                "component": "Button",
+                "label": "Save checks",
+                "onClick": {
+                  "event": {
+                    "name": "save-checks",
+                    "context": {
+                      "lint": { "@path": "/lint" },
+                      "types": { "@path": "/types" },
+                      "build": { "@path": "/build" }
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        },
+        {
+          "version": "1.0",
+          "updateDataModel": {
+            "surfaceId": "checks",
+            "path": "/",
+            "value": { "lint": true, "types": false, "build": false }
+          }
+        }
+      ]
+    }
+  ]
+}

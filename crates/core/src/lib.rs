@@ -1,6 +1,7 @@
 //! Provider-neutral session model: Session (a folder), Backend (an adapter), Turn and Item.
 //! Everything here is shared by both owner designs; only how the owner is reached differs.
 
+pub mod a2ui;
 pub mod account;
 pub mod adapters;
 pub mod agent;
@@ -59,9 +60,8 @@ use norm::Norm;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::BTreeMap;
-use std::fs;
-use std::io;
 use std::path::{Path, PathBuf};
+use std::{fs, io};
 
 pub(crate) use account::starts_on;
 pub use account::{account_home, as_run, data_of, gone, leaving, marked, taken};
