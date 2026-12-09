@@ -6,13 +6,14 @@ const RETRY_MS = 250;
 // A daemon that stops answering (paused, hung) keeps its socket open, so nothing closes. Every PROBE_MS a second
 // connection waits for the daemon's hello, which its accept thread sends whatever requests are running; none within
 // ANSWER_MS drops the link and the usual reconnect takes over. VS Code counts its extension host unresponsive after 3s [D557].
-const PROBE_MS = 2000;
+const PROBE_MS = 6000;
 const ANSWER_MS = 3000;
 const socketPath = process.argv[2];
 
 let port: Electron.MessagePortMain;
 let socket: net.Socket | undefined;
 let retry: NodeJS.Timeout;
+let lastData = 0;
 // A daemon that doesn't answer still holds its lock, and its socket queues the next link; the kernel resets that link only
 // when the daemon ends, so it waits there, and no probe adds to a queue nobody takes from. Only a link that ends on its
 // own, or never connects, starts a daemon: none beside a paused or hung one, which the page shows offline, as the
@@ -32,6 +33,7 @@ function connect(): void {
   current.on("connect", () => current.write(hello()));
   current.on("data", (chunk) => {
     silent = false;
+    lastData = Date.now();
     port.postMessage(chunk);
   });
   current.on("error", () => {}); // "close" always follows
@@ -63,6 +65,10 @@ function probe(): void {
   // it offline (app/ui's daemon.ts), as it did when each probe dropped the link.
   if (silent) {
     port?.postMessage(null);
+    return void setTimeout(probe, PROBE_MS);
+  }
+  // Skip opening a probe socket while the primary socket is already actively receiving frames (or before any port exists).
+  if (!port || (socket && !socket.destroyed && Date.now() - lastData < PROBE_MS)) {
     return void setTimeout(probe, PROBE_MS);
   }
   const check = net.connect(socketPath);

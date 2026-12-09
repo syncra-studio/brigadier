@@ -2,9 +2,10 @@
 import { tabsOf, tabsRead } from "../shell/tab-store";
 import { agentPage, focusPage } from "./layer";
 import { guardFocus, userComposing } from "./focus-guard";
-import { browserPage, openPage } from "./pages";
+import { browserPage, openPage, pageReady } from "./pages";
 
 const watches = new Map<string, unknown>();
+export const isScreenWatched = (id: string): boolean => watches.has(id);
 
 export async function screenCall(owner: string, op: Record<string, any>, take: (tab: string) => void): Promise<object> {
   if (op.op === "screen_watch") watches.set(op.tab, op.token);
@@ -19,9 +20,9 @@ export async function screenCall(owner: string, op: Record<string, any>, take: (
   if (!current()) throw new Error("This live view ended.");
   const tab = tabsOf(owner).tabs.find((tab) => tab.id === op.tab && tab.kind === "browser");
   if (!tab) throw new Error("This tab closed.");
-  if (!browserPage(tab.id)) {
+  if (!pageReady(tab.id)) {
     if (op.op !== "screen_watch") throw new Error("This live view ended.");
-    await openPage(owner, tab.id, tab.target || "about:blank", { x: 0, y: 0, width: window.innerWidth, height: window.innerHeight });
+    await openPage(owner, tab.id, browserPage(tab.id)?.url || tab.target || "about:blank", { x: 0, y: 0, width: window.innerWidth, height: window.innerHeight });
   }
   if (!current()) throw new Error("This live view ended.");
   if (op.op === "screen_take" || op.op === "screen_give") {

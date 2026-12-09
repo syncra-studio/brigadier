@@ -33,7 +33,7 @@ const TALLY = `(() => {
 })()`;
 const read = (end: boolean) => `(() => {
   const swipe = window.__swipe;
-  const now = swipe && swipe.ours ? { dx: swipe.dx, events: swipe.events } : null;
+  const now = swipe ? (swipe.ours === false ? false : swipe.ours ? { dx: swipe.dx, events: swipe.events } : null) : null;
   if (swipe && ${end}) swipe.ours = null;
   return now;
 })()`;
@@ -48,7 +48,9 @@ export function installGuestSwipe(guest: WebContents): void {
   const from = guest.id;
   const send = (end: boolean) => {
     const to = host;
-    void guest.executeJavaScriptInIsolatedWorld(SWIPE_WORLD, [{ code: read(end) }]).then((now: { dx: number; events: number } | null) => {
+    void guest.executeJavaScriptInIsolatedWorld(SWIPE_WORLD, [{ code: read(end) }]).then((now: { dx: number; events: number } | false | null) => {
+      // Once the first wheel event shows this is a vertical/page scroll, stop polling at 60 Hz for its remainder.
+      if (now === false) return void clearInterval(reading);
       if (now && to && !to.isDestroyed() && !guest.isDestroyed()) to.send("brigadier:page-swipe", { from, ...now, end });
     }, () => {});
   };

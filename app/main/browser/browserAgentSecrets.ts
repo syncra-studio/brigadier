@@ -19,6 +19,8 @@ const scriptBody = agentScript.trim().replace(/;$/, "");
 /** The agent's script, for what runs it elsewhere: the eval verb's answer and the picker's description. */
 export const agentScriptBody = scriptBody;
 const call = (op: object) => `(${scriptBody})(${JSON.stringify(op)}, ${shownUrl.toString()})`;
+const callCached = (op: object) => `globalThis.__ba ? { ok: true, v: globalThis.__ba(${JSON.stringify(op)}, ${shownUrl.toString()}) } : { ok: false }`;
+const installAndCall = (op: object) => `(globalThis.__ba = (${scriptBody}))(${JSON.stringify(op)}, ${shownUrl.toString()})`;
 
 /** The debugger's own getEventListeners sees delegated listeners too, without changing the page's input handlers. */
 export const EDIT_LISTENERS = `(() => {
@@ -59,9 +61,12 @@ async function handledIn(guest: WebContents): Promise<number[]> {
 /** Runs the agent's script where it tells controls with no role: a read, and a click's looks. */
 export const runSeeingHandlers = async (guest: WebContents, op: object): Promise<unknown> => runScript(guest, { ...op, handled: await handledIn(guest) });
 
-/** Runs the agent's script on the tab's page, in its own world. The op is data, and the script is the bundle's own. */
-export function runScript(guest: WebContents, op: object): Promise<unknown> {
-  return guest.executeJavaScriptInIsolatedWorld(AGENT_WORLD, [{ code: call({ ...op, isolated: true }) }]);
+/** Runs the agent's script on the tab's page, in its own world. Installed once per document to avoid reparsing 49 KB each call. */
+export async function runScript(guest: WebContents, op: object): Promise<unknown> {
+  const payload = { ...op, isolated: true };
+  const hit = await guest.executeJavaScriptInIsolatedWorld(AGENT_WORLD, [{ code: callCached(payload) }]) as { ok: boolean; v?: unknown };
+  if (hit?.ok) return hit.v;
+  return guest.executeJavaScriptInIsolatedWorld(AGENT_WORLD, [{ code: installAndCall(payload) }]);
 }
 
 type Rect = { x: number; y: number; width: number; height: number };
@@ -73,10 +78,12 @@ const SHORTEST = 3;
 const KEPT = 50;
 const HIDDEN = "(hidden)";
 const FRAME_WAIT_MS = 1500;
-const SWEEP_AFTER_MS = 400;
+const SWEEP_AFTER_MS = 1200;
+const SWEEP_COOLDOWN_MS = 4000;
 
 const known = new Map<number, Set<string>>();
 const sweepsDue = new Map<number, ReturnType<typeof setTimeout>>();
+const lastSwept = new Map<number, number>();
 
 function keep(guest: number, values: readonly string[]): void {
   let kept = known.get(guest);
@@ -130,22 +137,28 @@ async function sweep(guest: WebContents): Promise<Viewport & { rects: Rect[]; x:
   return { rects, width, height, scale, resize, x, y };
 }
 
-/** Looks for values soon: a page that logs often is looked at once for a burst. */
+/** Looks for values soon: a page that logs often is looked at once per cooldown instead of every 400 ms. */
 export function sweepSoon(guest: WebContents): void {
   if (sweepsDue.has(guest.id)) return;
+  const wait = Math.max(SWEEP_AFTER_MS, SWEEP_COOLDOWN_MS - (Date.now() - (lastSwept.get(guest.id) ?? 0)));
   sweepsDue.set(guest.id, setTimeout(() => {
     sweepsDue.delete(guest.id);
-    if (!guest.isDestroyed()) sweep(guest).catch(() => {});
-  }, SWEEP_AFTER_MS));
+    if (!guest.isDestroyed()) {
+      lastSwept.set(guest.id, Date.now());
+      sweep(guest).catch(() => {});
+    }
+  }, wait));
 }
 
 /** Looks now: the document that holds them may be about to go. */
 export function sweepNow(guest: WebContents): void {
+  lastSwept.set(guest.id, Date.now());
   sweep(guest).catch(() => {});
 }
 
 export function forgetSecrets(guest: number): void {
   known.delete(guest);
+  lastSwept.delete(guest);
   const due = sweepsDue.get(guest);
   if (due) clearTimeout(due);
   sweepsDue.delete(guest);

@@ -28,17 +28,22 @@ const plugins = [remarkGfm, remarkBreaks, remarkRefs];
 export function Markdown({ text: written, keep, chip, streaming }: { text: string; keep: string; chip?: (n: number) => ReactNode; streaming?: boolean }) {
   // A text nested in a reply (a draft) is written as it is.
   const within = useContext(Streaming);
-  const text = nestUnderItems(written);
+  const text = useMemo(() => nestUnderItems(written), [written]);
   const chunks = useChunks(text);
   const tokens = useTokens(text);
   const tail = streaming ? tokens.findLastIndex((token) => token.type !== "space") : -1;
   let start = 0;
   // A block alone can't see link definitions in the others (nested ones too), so a block gets the ones it names,
   // and a definition still streaming redraws only the blocks that use it.
-  const definitions = Object.entries(tokens.links).map(
-    ([label, link]) => [`[${label}]`, `[${label}]: <${link.href}>${link.title ? ` "${link.title.replace(/"/g, '\\"')}"` : ""}`] as const,
+  const definitions = useMemo(
+    () =>
+      Object.entries(tokens.links).map(
+        ([label, link]) => [`[${label}]`, `[${label}]: <${link.href}>${link.title ? ` "${link.title.replace(/"/g, '\\"')}"` : ""}`] as const,
+      ),
+    [tokens],
   );
   const withDefinitions = (raw: string) => {
+    if (!definitions.length) return raw;
     // marked keys them lower-cased with runs of whitespace as one space.
     const named = raw.toLowerCase().replace(/\s+/g, " ");
     const used = definitions.filter(([label]) => named.includes(label)).map(([, line]) => line);
@@ -56,7 +61,8 @@ export function Markdown({ text: written, keep, chip, streaming }: { text: strin
       for (const image of words.querySelectorAll('[data-slot="image-words"]')) image.remove();
       heading.id = heading.dataset.slug = slug(words.textContent ?? "", seen);
     }
-  });
+  }, [text]);
+  const blockChunks = useRef(new Map<number, { key: string; value: Chunk[] }>());
   return (
     <Streaming value={streaming ?? within}>
       <div ref={box} className="markdown">
@@ -64,11 +70,23 @@ export function Markdown({ text: written, keep, chip, streaming }: { text: strin
           const from = start;
           start += token.raw.length;
           if (token.type === "space" || token.type === "def") return null;
-          const mine = chunks.filter((c) => c.to > from && c.from < start).map((c) => ({ ...c, from: c.from - from, to: c.to - from }));
+          let mine = NONE;
+          if (chunks.length) {
+            const matched = chunks.filter((c) => c.to > from && c.from < start);
+            if (matched.length) {
+              const sig = matched.map((c) => `${c.from - from}:${c.to - from}:${c.at}`).join(",");
+              const prev = blockChunks.current.get(n);
+              if (prev?.key === sig) mine = prev.value;
+              else {
+                mine = matched.map((c) => ({ ...c, from: c.from - from, to: c.to - from }));
+                blockChunks.current.set(n, { key: sig, value: mine });
+              }
+            }
+          }
           // A fence still being written is left as it is: closing marks inside it would show as its text.
           const open = n === tail && openFence(token.raw);
           const raw = n === tail && !open ? settle(token.raw) : token.raw;
-          return <Block key={n} text={token.type === "code" ? token.raw : withDefinitions(raw)} keep={`${keep}:${n}`} chip={chip} open={open} chunks={mine.length ? mine : NONE} />;
+          return <Block key={n} text={token.type === "code" ? token.raw : withDefinitions(raw)} keep={`${keep}:${n}`} chip={chip} open={open} chunks={mine} />;
         })}
       </div>
     </Streaming>
@@ -280,9 +298,10 @@ function Fade({ at, children }: { at: number; children: ReactNode }) {
 }
 
 const Block = memo(function Block({ text, keep, chip, open, chunks }: { text: string; keep: string; chip?: (n: number) => ReactNode; open: boolean; chunks: Chunk[] }) {
-  // Where a fence still being written ends: the block's end, as it never closed, less a quote's next `>`.
-  const end = open ? text.replace(/[\s>]+$/, "").length : -1;
-  const components = useMemo(() => fences(keep, chip, end), [keep, chip, end]);
+  // Where a fence still being written ends: stored in a ref so `components` keeps stable function identities while streaming.
+  const endRef = useRef(-1);
+  endRef.current = open ? text.replace(/[\s>]+$/, "").length : -1;
+  const components = useMemo(() => fences(keep, chip, endRef), [keep, chip]);
   return (
     <ReactMarkdown
       remarkPlugins={plugins}
@@ -304,7 +323,7 @@ function CodeRef({ word, plain }: { word: string; plain: ReactNode }) {
  * Fenced code becomes a code block; inline code stays react-markdown's. A chip's link becomes its chip. A word or
  * inline code an answer's refs know becomes the composer's chip (refs.tsx); a web link opens in the browser [D251, D252].
  */
-const fences = (keep: string, chip?: (n: number) => ReactNode, openEnd = -1): Components => ({
+const fences = (keep: string, chip: ((n: number) => ReactNode) | undefined, openEnd: { current: number }): Components => ({
   span: ({ node, ...span }) => {
     const { dataAt: at, dataRef: word } = (node as Node | undefined)?.properties ?? {};
     if (word !== undefined) return <RefWord word={word} plain={span.children} />;
@@ -339,7 +358,7 @@ const fences = (keep: string, chip?: (n: number) => ReactNode, openEnd = -1): Co
     // Keyed by where the code starts, so two code blocks in one list keep their own fold.
     const at = `${keep}:${code.position?.start.offset ?? 0}`;
     // Still being written: no copy of half its text, and a card's JSON isn't shown raw while it arrives [D520].
-    const live = openEnd >= 0 && (node?.position?.end.offset ?? 0) >= openEnd;
+    const live = openEnd.current >= 0 && (node?.position?.end.offset ?? 0) >= openEnd.current;
     const fence = fenceOf(language, code.data?.meta, text, live);
     const said = text.replace(/\n$/, "");
     // Something to post, as it will look: its markdown drawn in the draft, copied as written [D446].

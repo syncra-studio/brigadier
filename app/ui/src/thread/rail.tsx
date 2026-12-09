@@ -51,11 +51,15 @@ const typing = (target: EventTarget | null) => target instanceof Element && !!ta
 type Entry = { id: string; text: string; index: number };
 
 export function MessageRail({ rows, items, list, scroller, box, away }: { rows: readonly Line[]; items: readonly Item[]; list: RefObject<VirtualizerHandle | null>; scroller: () => HTMLElement | null; box: RefObject<HTMLDivElement | null>; away: () => void }) {
-  // Its own messages and those steered into a running turn; another session's aren't the user's.
-  const entries = useMemo(
-    () => rows.flatMap((line, index): Entry[] => (line.type === "item" && line.item.kind === "message" && line.item.role === "user" && line.item.origin !== "system" && line.item.origin !== "peer" ? [{ id: line.item.id, text: plain(line.item.text).slice(0, 200), index }] : [])),
-    [rows],
-  );
+  // Its own messages and those steered into a running turn; keep reference stable across assistant streaming tokens.
+  const prevEntries = useRef<Entry[]>([]);
+  const entries = useMemo(() => {
+    const next = rows.flatMap((line, index): Entry[] => (line.type === "item" && line.item.kind === "message" && line.item.role === "user" && line.item.origin !== "system" && line.item.origin !== "peer" ? [{ id: line.item.id, text: plain(line.item.text).slice(0, 200), index }] : []));
+    const prev = prevEntries.current;
+    if (prev.length === next.length && prev.every((e, i) => e.id === next[i]!.id && e.index === next[i]!.index && e.text === next[i]!.text)) return prev;
+    prevEntries.current = next;
+    return next;
+  }, [rows]);
   const [inView, setInView] = useState<ReadonlySet<string>>(() => new Set());
   const [gutter, setGutter] = useState(0);
   const now = useRef(entries);
@@ -119,6 +123,8 @@ export function MessageRail({ rows, items, list, scroller, box, away }: { rows: 
     }
   };
 
+  const jumpRef = useRef(jumpTo);
+  jumpRef.current = jumpTo;
   // ⌥↑ and ⌥↓ go to the message before or after the one at the view's top, rail shown or not.
   useEffect(() => {
     const key = (event: KeyboardEvent) => {
@@ -136,11 +142,11 @@ export function MessageRail({ rows, items, list, scroller, box, away }: { rows: 
       const to = way < 0 ? offsets.findLast((each) => each.at < line - TOLERANCE_PX) : offsets.find((each) => each.at > line + TOLERANCE_PX);
       if (!to) return;
       event.preventDefault();
-      void jumpTo(to.id, { smooth: true, flash: true });
+      void jumpRef.current(to.id, { smooth: true, flash: true });
     };
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
-  });
+  }, [scroller, list, box]);
 
   if (entries.length < MIN_MESSAGES || gutter < MIN_GUTTER_PX) return null;
   return <Rail entries={entries} items={items} inView={inView} jumpTo={jumpTo} />;

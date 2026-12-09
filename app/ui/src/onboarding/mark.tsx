@@ -1,4 +1,4 @@
-import { type SVGProps, useEffect, useRef, useState } from "react";
+import { type RefObject, type SVGProps, useEffect, useRef, useState } from "react";
 
 import { cx } from "../components/cx";
 
@@ -25,49 +25,111 @@ const SPIN_RAMP_S = 0.3;
 const SPIN_BRAKE = 120;
 const SPIN_CRAWL = 6;
 
-/** How far the columns have drifted past their rest; stays 0 under Reduce Motion. */
-function useSpinOffset(spinning: boolean): number {
-  const [offset, setOffset] = useState(0);
+function setRect(el: SVGRectElement | null, cx: number, width: number, height: number): void {
+  if (!el) return;
+  const w = Math.min(width, height);
+  if (w <= 0) {
+    el.setAttribute("width", "0");
+    el.setAttribute("height", "0");
+    return;
+  }
+  el.setAttribute("x", String(cx - w / 2));
+  el.setAttribute("y", String(128 - height / 2));
+  el.setAttribute("width", String(w));
+  el.setAttribute("height", String(height));
+  el.setAttribute("rx", String(w / 2));
+}
+
+/** Animates the SVG bars directly in the DOM on rAF (zero React re-renders), pausing when offscreen or hidden. */
+function useDirectSpin(
+  svgRef: RefObject<SVGSVGElement | null>,
+  stripeRefs: RefObject<(SVGRectElement | null)[]>,
+  coreRefs: RefObject<(SVGRectElement | null)[]>,
+  spinning: boolean,
+  enabled: boolean,
+): void {
   const spinningRef = useRef(spinning);
+  const visibleRef = useRef(true);
   const frame = useRef<number | null>(null);
+  const state = useRef({ at: 0, speed: 0, last: 0 });
+
   useEffect(() => {
     spinningRef.current = spinning;
-    if (!spinning || frame.current !== null) return;
-    // The phone has no matchMedia: its caller leaves `spinning` off under Reduce Motion.
+    if (!enabled) return;
     if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
-    let at = 0;
-    let speed = 0;
-    let last = performance.now();
+
+    const apply = (offset: number) => {
+      const t = offset / COLUMN_GAP;
+      for (let i = 0; i < COLUMNS.length; i++) {
+        const column = COLUMNS[i]!;
+        const x = FIRST_COLUMN_X + column * COLUMN_GAP + offset;
+        const sh = (STRIPES[column] ?? 0) * (1 - t) + (STRIPES[column + 1] ?? 0) * t;
+        const ch = (CORE_BARS[column] ?? 0) * (1 - t) + (CORE_BARS[column + 1] ?? 0) * t;
+        setRect(stripeRefs.current[i] ?? null, x, 4.4, sh);
+        setRect(coreRefs.current[i] ?? null, x, 9.6, ch);
+      }
+    };
+
     const step = (now: number) => {
-      const dt = Math.min(now - last, 50) / 1000;
-      last = now;
-      if (spinningRef.current) speed = Math.min(SPIN_SPEED, speed + (SPIN_SPEED / SPIN_RAMP_S) * dt);
-      else speed = Math.max(SPIN_CRAWL, Math.min(speed, Math.sqrt(2 * SPIN_BRAKE * (COLUMN_GAP - at))));
-      at += speed * dt;
-      if (!spinningRef.current && at >= COLUMN_GAP) {
-        frame.current = null;
-        setOffset(0);
+      frame.current = null;
+      if (!visibleRef.current || document.hidden) return;
+      const s = state.current;
+      const dt = Math.min(now - s.last, 50) / 1000;
+      s.last = now;
+      if (spinningRef.current) s.speed = Math.min(SPIN_SPEED, s.speed + (SPIN_SPEED / SPIN_RAMP_S) * dt);
+      else s.speed = Math.max(SPIN_CRAWL, Math.min(s.speed, Math.sqrt(2 * SPIN_BRAKE * (COLUMN_GAP - s.at))));
+      s.at += s.speed * dt;
+      if (!spinningRef.current && s.at >= COLUMN_GAP) {
+        s.at = 0;
+        s.speed = 0;
+        apply(0);
         return;
       }
-      at %= COLUMN_GAP;
-      setOffset(at);
+      s.at %= COLUMN_GAP;
+      apply(s.at);
       frame.current = requestAnimationFrame(step);
     };
-    frame.current = requestAnimationFrame(step);
-  }, [spinning]);
-  useEffect(
-    () => () => {
-      if (frame.current !== null) cancelAnimationFrame(frame.current);
-    },
-    [],
-  );
-  return offset;
+
+    const start = () => {
+      if (frame.current !== null || !visibleRef.current || document.hidden) return;
+      if (!spinningRef.current && state.current.at === 0) return;
+      state.current.last = performance.now();
+      frame.current = requestAnimationFrame(step);
+    };
+
+    const stop = () => {
+      if (frame.current !== null) {
+        cancelAnimationFrame(frame.current);
+        frame.current = null;
+      }
+    };
+
+    const onVis = () => (document.hidden ? stop() : start());
+    document.addEventListener("visibilitychange", onVis);
+    const el = svgRef.current;
+    const io =
+      el && typeof IntersectionObserver !== "undefined"
+        ? new IntersectionObserver(([entry]) => {
+            visibleRef.current = !!entry?.isIntersecting;
+            if (visibleRef.current) start();
+            else stop();
+          })
+        : null;
+    if (el && io) io.observe(el);
+    start();
+
+    return () => {
+      document.removeEventListener("visibilitychange", onVis);
+      io?.disconnect();
+      stop();
+    };
+  }, [spinning, enabled, svgRef, stripeRefs, coreRefs]);
 }
 
 /** A vertical bar with round ends centred on (`cx`, 128); one shorter than it is wide narrows to a dot. */
-const bar = (key: string, cx: number, width: number, height: number) => {
+const bar = (key: string, cx: number, width: number, height: number, ref: (el: SVGRectElement | null) => void) => {
   const w = Math.min(width, height);
-  return w > 0 && <rect key={key} x={cx - w / 2} y={128 - height / 2} width={w} height={height} rx={w / 2} />;
+  return <rect key={key} ref={ref} x={w > 0 ? cx - w / 2 : 0} y={w > 0 ? 128 - height / 2 : 0} width={w > 0 ? w : 0} height={w > 0 ? height : 0} rx={w > 0 ? w / 2 : 0} />;
 };
 
 /**
@@ -114,12 +176,13 @@ export function BrigadierMark({
   const grid = small && (ratio < 2 ? Math.max(2, Math.round((small * ratio) / 2) * 2) : small);
   const extent = grid && ratio < 2 ? grid / ratio : undefined;
   const [hovered, setHovered] = useState(false);
-  const offset = useSpinOffset(spinning || (spinOnHover && hovered));
-  const t = offset / COLUMN_GAP;
-  const x = (column: number) => FIRST_COLUMN_X + column * COLUMN_GAP + offset;
-  const height = (heights: number[], column: number) => (heights[column] ?? 0) * (1 - t) + (heights[column + 1] ?? 0) * t;
+  const svgRef = useRef<SVGSVGElement | null>(null);
+  const stripeRefs = useRef<(SVGRectElement | null)[]>([]);
+  const coreRefs = useRef<(SVGRectElement | null)[]>([]);
+  useDirectSpin(svgRef, stripeRefs, coreRefs, spinning || (spinOnHover && hovered), !grid);
   const mark = (
     <svg
+      ref={svgRef}
       viewBox="0 0 256 256"
       fill="currentColor"
       aria-hidden
@@ -132,9 +195,9 @@ export function BrigadierMark({
         <SmallCut size={grid} />
       ) : (
         <>
-          {COLUMNS.map((column) => bar(`s${column}`, x(column), 4.4, height(STRIPES, column)))}
+          {COLUMNS.map((column, i) => bar(`s${column}`, FIRST_COLUMN_X + column * COLUMN_GAP, 4.4, STRIPES[column] ?? 0, (el) => { stripeRefs.current[i] = el; }))}
           <circle cx={128} cy={128} r={59} />
-          {COLUMNS.map((column) => bar(`c${column}`, x(column), 9.6, height(CORE_BARS, column)))}
+          {COLUMNS.map((column, i) => bar(`c${column}`, FIRST_COLUMN_X + column * COLUMN_GAP, 9.6, CORE_BARS[column] ?? 0, (el) => { coreRefs.current[i] = el; }))}
         </>
       )}
     </svg>

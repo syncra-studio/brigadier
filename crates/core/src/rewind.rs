@@ -88,9 +88,9 @@ pub fn before(spec: &Spec, f: &Fold, cid: &str) {
     }
     let at = now_ms();
     for store in Store::of(spec).into_iter().chain(repos::stores(spec)) {
-        store.ended(f, at);
+        let end = store.ended(f, at);
         if store.load(cid).is_none()
-            && let Ok(before) = store.capture()
+            && let Ok(before) = end.map_or_else(|| store.capture(), Ok)
         {
             let _ = store.save(cid, &Record { before, end: None });
         }

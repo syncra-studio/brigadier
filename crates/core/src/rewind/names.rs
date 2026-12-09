@@ -7,31 +7,35 @@ use std::fs;
 use std::io;
 use std::path::Path;
 
+pub(super) type SourceProbe = [io::Result<Vec<u8>>; 4];
+pub(super) type Finalized = (Vec<String>, Vec<u8>, Option<Vec<String>>);
+
 impl Store {
     /// Which file is at `path`, whatever its name's spelling.
     pub(super) fn file(&self, path: &str) -> Option<(u64, u64)> {
         crate::os::file_id(&self.cwd().join(path))
     }
 
-    /// Whether the disk takes two letter cases for one, as a name in the folder tells, read only:
-    /// the folder's own path may run through a disk that does where the folder's doesn't.
+    /// Whether the disk takes two letter cases for one, cached per Store to avoid repeated `read_dir`.
     pub(super) fn folds(&self) -> bool {
-        let names: BTreeSet<String> = (fs::read_dir(self.cwd()).into_iter().flatten().flatten())
-            .filter_map(|e| e.file_name().into_string().ok())
-            .collect();
-        let flip = |c: char| match c.is_ascii_lowercase() {
-            true => c.to_ascii_uppercase(),
-            false => c.to_ascii_lowercase(),
-        };
-        let other = (names.iter())
-            .find_map(|n| Some(n.chars().map(flip).collect::<String>()).filter(|o| o != n));
-        let Some(other) = other else {
-            // No name with a letter to ask by: the folder's path is all there is.
-            let there = self.file("");
-            return there.is_some()
-                && there == self.file(&self.cwd().to_string_lossy().to_uppercase());
-        };
-        !names.contains(&other) && self.file(&other).is_some()
+        *self.folds_cache.get_or_init(|| {
+            let names: BTreeSet<String> =
+                (fs::read_dir(self.cwd()).into_iter().flatten().flatten())
+                    .filter_map(|e| e.file_name().into_string().ok())
+                    .collect();
+            let flip = |c: char| match c.is_ascii_lowercase() {
+                true => c.to_ascii_uppercase(),
+                false => c.to_ascii_lowercase(),
+            };
+            let other = (names.iter())
+                .find_map(|n| Some(n.chars().map(flip).collect::<String>()).filter(|o| o != n));
+            let Some(other) = other else {
+                let there = self.file("");
+                return there.is_some()
+                    && there == self.file(&self.cwd().to_string_lossy().to_uppercase());
+            };
+            !names.contains(&other) && self.file(&other).is_some()
+        })
     }
 
     /// `path` as the disk spells it, only its letter case ever apart; None where nothing is there.
@@ -56,50 +60,179 @@ impl Store {
         Some(out.join("/"))
     }
 
-    /// Gives the index the disk's spelling where git kept another letter case.
-    pub(super) fn respell(&self, index: &Path) -> io::Result<()> {
+    /// Gives the index the disk's spelling where git kept another letter case; returns true when it modified the index.
+    pub(super) fn respell_with(
+        &self,
+        index: &Path,
+        entries: &[String],
+        mut new: Vec<String>,
+    ) -> io::Result<bool> {
+        if !self.folds() {
+            return Ok(false);
+        }
         let exact = ["-c", "core.ignorecase=false"];
-        let list = ["ls-files", "-o", "--exclude-standard", "-z"];
-        let kept = split(self.run(index, &["ls-files", "-z"])?)?;
+        let kept: Vec<&str> = entries
+            .iter()
+            .filter_map(|e| e.split_once('\t').map(|(_, p)| p))
+            .collect();
         // Git folds only ASCII letters, so it may have one file under two names: the disk's goes back in.
         let ascii = kept.iter().all(|p| p.is_ascii());
         let mut named = BTreeMap::new();
-        for path in kept.iter().filter(|_| !ascii) {
-            let names: &mut Vec<&String> = named.entry(self.file(path)).or_default();
+        for &path in kept.iter().filter(|_| !ascii) {
+            let names: &mut Vec<&str> = named.entry(self.file(path)).or_default();
             names.push(path);
         }
-        let one = |(at, names): &(Option<_>, Vec<&String>)| {
+        let one = |(at, names): &(Option<_>, Vec<&str>)| {
             at.is_some() && names.len() > 1 && !names.iter().all(|p| p.is_ascii())
         };
-        let twice: Vec<&String> = (named.into_iter().filter(one)).flat_map(|n| n.1).collect();
-        self.each(index, &["update-index", "--force-remove"], &twice)?;
-        // Everything else is in the index by now, but for what it has under another spelling.
-        let mut new = split(self.run(index, &[&exact[..], &list].concat())?)?;
-        // One that's ignored too, though the project has it.
-        for chunk in twice.chunks(CHUNK) {
-            let mut disk = self.store(
-                index,
-                &[&exact[..], &["ls-files", "-o", "-z", "--"]].concat(),
-            );
-            disk.args(chunk);
-            new.extend(split(done(disk, "ls-files")?)?);
+        let twice: Vec<String> = (named.into_iter().filter(one))
+            .flat_map(|n| n.1)
+            .map(String::from)
+            .collect();
+        let twice_refs: Vec<&String> = twice.iter().collect();
+        if !twice_refs.is_empty() {
+            self.each(index, &["update-index", "--force-remove"], &twice_refs)?;
+            let list = ["ls-files", "-o", "--exclude-standard", "-z"];
+            new = split(self.run(index, &[&exact[..], &list].concat())?)?;
+            for chunk in twice_refs.chunks(CHUNK) {
+                let mut disk = self.store(
+                    index,
+                    &[&exact[..], &["ls-files", "-o", "-z", "--"]].concat(),
+                );
+                disk.args(chunk);
+                new.extend(split(done(disk, "ls-files")?)?);
+            }
         }
         if new.is_empty() {
-            return Ok(());
+            return Ok(!twice.is_empty());
         }
-        let kept: BTreeMap<String, &String> = kept.iter().map(|p| (p.to_lowercase(), p)).collect();
-        // One taken out above that the disk has under that very spelling is its own file, as a hard
-        // link's is, or on a disk that tells letter cases apart.
-        let own: BTreeSet<&String> = twice.iter().copied().collect();
-        let (old, new): (Vec<&String>, Vec<&String>) = (new.iter())
+        let kept: BTreeMap<String, String> = kept
+            .iter()
+            .map(|p| (p.to_lowercase(), (*p).to_string()))
+            .collect();
+        let own: BTreeSet<&String> = twice_refs.iter().copied().collect();
+        let (old, new_paths): (Vec<&String>, Vec<&String>) = (new.iter())
             .filter_map(|p| {
-                let old = own.get(p).or(kept.get(&p.to_lowercase()))?;
-                Some((*old, p))
+                let old = own
+                    .get(p)
+                    .copied()
+                    .or_else(|| kept.get(&p.to_lowercase()))?;
+                Some((old, p))
             })
             .filter(|(old, p)| self.file(old).is_some() && self.file(old) == self.file(p))
             .unzip();
+        if old.is_empty() && new_paths.is_empty() {
+            return Ok(!twice.is_empty());
+        }
         self.each(index, &["update-index", "--force-remove"], &old)?;
-        self.each(index, &[&exact[..], &["add", "-f"]].concat(), &new)
+        self.each(index, &[&exact[..], &["add", "-f"]].concat(), &new_paths)?;
+        Ok(true)
+    }
+
+    /// Runs the independent read-only project queries in parallel for `capture`.
+    pub(super) fn probe_source(&self) -> SourceProbe {
+        std::thread::scope(|s| {
+            let h1 = s.spawn(|| self.source(&["ls-files", "-o", "--exclude-standard", "-z"]));
+            let h2 = s.spawn(|| self.source(&["rev-parse", "--git-path", "info/exclude"]));
+            let h3 = s.spawn(|| self.source(&["ls-files", "-c", "-i", "--exclude-standard", "-z"]));
+            let h4 = s.spawn(|| self.source(&["rev-parse", "-q", "--verify", "HEAD"]));
+            [
+                h1.join().unwrap(),
+                h2.join().unwrap(),
+                h3.join().unwrap(),
+                h4.join().unwrap(),
+            ]
+        })
+    }
+
+    /// Reads index entries, case-rename candidates, empty dirs, and tree hash in parallel,
+    /// falling back to a refresh only when a case-only rename updated the index.
+    pub(super) fn finalize_capture(&self, index: &Path) -> io::Result<Finalized> {
+        let folds = self.folds();
+        let (entries, exact_new, empty_dirs, tree) = std::thread::scope(|s| {
+            let h1 = s.spawn(|| self.run(index, &["ls-files", "-s", "-z"]));
+            let h2 = s.spawn(|| {
+                if folds {
+                    self.run(
+                        index,
+                        &[
+                            "-c",
+                            "core.ignorecase=false",
+                            "ls-files",
+                            "-o",
+                            "--exclude-standard",
+                            "-z",
+                        ],
+                    )
+                } else {
+                    Ok(vec![])
+                }
+            });
+            let h3 = s.spawn(|| {
+                if cfg!(windows) {
+                    Ok(vec![])
+                } else {
+                    self.run(
+                        index,
+                        &["ls-files", "-z", "-o", "--directory", "--exclude-standard"],
+                    )
+                }
+            });
+            let h4 = s.spawn(|| self.run(index, &["write-tree"]));
+            (
+                h1.join().unwrap(),
+                h2.join().unwrap(),
+                h3.join().unwrap(),
+                h4.join().unwrap(),
+            )
+        });
+        let (mut entries, exact_new, empty_dirs, mut tree_bytes) = (
+            split(entries?)?,
+            split(exact_new?)?,
+            split(empty_dirs?)?,
+            tree?,
+        );
+        if self.respell_with(index, &entries, exact_new)? {
+            entries = split(self.run(index, &["ls-files", "-s", "-z"])?)?;
+            tree_bytes = self.run(index, &["write-tree"])?;
+            return Ok((entries, tree_bytes, None));
+        }
+        Ok((entries, tree_bytes, Some(empty_dirs)))
+    }
+
+    /// Whether writing `path` would go through a link, or take something `changed` doesn't name.
+    pub fn blocked(&self, path: &str, changed: &BTreeSet<String>) -> bool {
+        // What's there under another letter case is some other path's.
+        let named = |path: &str| self.spelled(path).unwrap_or(path.into());
+        let parts: Vec<&str> = path.split('/').collect();
+        let mut at = self.cwd().to_path_buf();
+        for (i, part) in parts[..parts.len() - 1].iter().enumerate() {
+            at.push(part);
+            let Ok(m) = fs::symlink_metadata(&at) else {
+                return false;
+            };
+            // One that's named is gone by the time `path` is written.
+            if !m.is_dir() {
+                return !changed.contains(&named(&parts[..=i].join("/")));
+            }
+        }
+        at.push(parts[parts.len() - 1]);
+        let there = named(path);
+        match fs::symlink_metadata(&at) {
+            Ok(m) if m.is_dir() => self.foreign(&at, &there, changed),
+            _ => there != path && !changed.contains(&there),
+        }
+    }
+
+    /// Whether a folder holds anything `changed` doesn't name.
+    fn foreign(&self, dir: &Path, rel: &str, changed: &BTreeSet<String>) -> bool {
+        fs::read_dir(dir).into_iter().flatten().flatten().any(|e| {
+            let rel = format!("{rel}/{}", e.file_name().to_string_lossy());
+            match e.file_type() {
+                Ok(t) if t.is_dir() => self.foreign(&e.path(), &rel, changed),
+                _ => !changed.contains(&rel),
+            }
+        })
     }
 
     /// Spells `path`, just written, as it's named, where the disk still has the letter case that one

@@ -62,23 +62,22 @@ pub fn wall_us(start_us: u64) -> u64 {
 
 /// `/proc/<pid>/stat`'s fields after the name, which may hold spaces and parentheses: state is
 /// the first, then ppid, pgrp, session, and the start in ticks is the 20th.
-fn stat(pid: i32) -> Option<Vec<String>> {
+pub fn info(pid: i32) -> Option<Proc> {
     let text = fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
     let rest = text.get(text.rfind(')')? + 1..)?;
-    Some(rest.split_whitespace().map(str::to_owned).collect())
-}
-
-pub fn info(pid: i32) -> Option<Proc> {
-    let f = stat(pid)?;
+    let mut fields = rest.split_ascii_whitespace();
+    let state = fields.next()?;
+    let ppid = fields.next()?.parse::<i32>().ok()?;
+    let pgid = fields.next()?.parse::<i32>().ok()?;
+    let sid = fields.next()?.parse::<i32>().ok()?;
+    let start_ticks = fields.nth(15)?.parse::<u64>().ok()?;
     let (tick, tag) = clock()?;
-    let num = |i: usize| f.get(i)?.parse::<i64>().ok();
-    let state = f.first()?.as_str();
     Some(Proc {
         pid,
-        ppid: num(1)? as i32,
-        pgid: num(2)? as i32,
-        sid: num(3)? as i32,
-        start_us: num(19)? as u64 * 1_000_000 / tick + tag,
+        ppid,
+        pgid,
+        sid,
+        start_us: start_ticks * 1_000_000 / tick + tag,
         stopped: matches!(state, "T" | "t"),
         zombie: matches!(state, "Z" | "X"),
     })
@@ -151,8 +150,8 @@ pub fn listening(pid: i32) -> BTreeSet<u16> {
         let text = fs::read_to_string(format!("/proc/{pid}/net/{table}")).unwrap_or_default();
         for line in text.lines().skip(1) {
             // sl local rem st tx:rx tr:when retrnsmt uid timeout inode
-            let f: Vec<&str> = line.split_whitespace().collect();
-            let (Some(local), Some(&"0A"), Some(ino)) = (f.get(1), f.get(3), f.get(9)) else {
+            let mut f = line.split_ascii_whitespace();
+            let (Some(local), Some("0A"), Some(ino)) = (f.nth(1), f.nth(1), f.nth(5)) else {
                 continue;
             };
             let port = local
@@ -195,11 +194,13 @@ pub fn children(pid: i32) -> Vec<i32> {
     };
     let mut found: Vec<i32> = vec![];
     for task in tasks.flatten() {
-        match fs::read_to_string(task.path().join("children")) {
+        let dir = task.path();
+        match fs::read_to_string(dir.join("children")) {
             Ok(text) => found.extend(
-                text.split_whitespace()
+                text.split_ascii_whitespace()
                     .filter_map(|p| p.parse::<i32>().ok()),
             ),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound && !dir.exists() => continue,
             Err(_) => {
                 let all = all();
                 return all

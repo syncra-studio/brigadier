@@ -111,13 +111,24 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
   }, []);
   const { running, busy, waits, resumable, stopping } = useTurn(id, row, source, useOnItsWay(id));
   const canSteer = row?.steer === true;
-  const thread = useSyncExternalStore(source.subscribe, source.get);
-  const live = liveOps(ops, row, thread);
+  const onItsWay = useGoingOf(id).filter((each) => each.kind === "queue" && !each.removing); // Queue adds Rust may not hold, or holds unsettled (uncertain.ts).
+  // Subscribe only to whether any queued/pending id has landed in the thread, so streaming tokens never re-render the composer.
+  const wantIds = useMemo(() => {
+    const all = [...ops.map((op) => op.qid), ...(row?.queue?.items.map((each) => each.id) ?? []), ...onItsWay.map((each) => each.cid)];
+    return all.length ? all : null;
+  }, [ops, row?.queue?.items, onItsWay]);
+  const deliveredKey = useSyncExternalStore(source.subscribe, () => {
+    if (!wantIds) return "";
+    const ids = inThread(source.get());
+    return wantIds.filter((qid) => ids.has(qid)).join("\n");
+  });
+  const delivered = useMemo(() => (deliveredKey ? new Set<string | undefined>(deliveredKey.split("\n")) : new Set<string | undefined>()), [deliveredKey]);
+  const live = liveOps(ops, row, ops.length ? source.get() : null);
   useEffect(() => {
     if (live.length === ops.length) return;
     ops.filter((op) => !live.includes(op)).forEach((op) => op.done?.());
     setOps(live);
-  });
+  }, [live, ops]);
   const night = useOvernight(id, worker ? undefined : row);
   // Its turn's last questions are in the thread already, waiting or answered.
   const asked = useSyncExternalStore(source.subscribe, () => {
@@ -125,9 +136,7 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
     const turn = thread?.id === id ? thread.turns.at(-1)?.id : undefined;
     return turn !== undefined && thread!.items.some((item) => item.kind === "question" && item.turnId === turn);
   });
-  const delivered = inThread(thread); // It leaves the queue as the thread shows it.
   useHanding(id, daemon, run);
-  const onItsWay = useGoingOf(id).filter((each) => each.kind === "queue" && !each.removing); // Queue adds Rust may not hold, or holds unsettled (uncertain.ts).
   const lost = (qid: string) => onItsWay.find((each) => each.cid === qid);
   const { items, paused } = queueShown(row, rows, delivered, live, onItsWay);
   const text = (qid: string) => row?.queue?.items.find((each) => each.id === qid)?.text ?? live.find((op) => op.qid === qid)?.text ?? "";
@@ -253,17 +262,17 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
     going(chips, made.cid, (pulled) => sendAsNew(id, text, pulled?.qid, made, parts), made.id);
   };
   // A message Rust gave back goes above what's typed since, never over it, with its files [D363].
-  useEffect(() =>
-    onGiven(id, (back) => {
-      const typed = field.current?.parts() ?? [];
-      const parts = isEmpty({ parts: typed, attachmentIds: [] }) ? back.parts : [...back.parts, "\n\n", ...typed];
-      field.current?.set(parts);
-      files.restore(back.attachmentIds);
-      setEmpty(isEmpty({ parts, attachmentIds: back.attachmentIds }));
-      if (back.error) setError(back.error);
-      return { parts, attachmentIds: [...new Set([...back.attachmentIds, ...files.tileIds])] };
-    }),
-  );
+  const givenRef = useRef<(back: { parts: Draft["parts"]; attachmentIds: string[]; error?: string }) => Draft>(() => ({ parts: [], attachmentIds: [] }));
+  givenRef.current = (back) => {
+    const typed = field.current?.parts() ?? [];
+    const parts = isEmpty({ parts: typed, attachmentIds: [] }) ? back.parts : [...back.parts, "\n\n", ...typed];
+    field.current?.set(parts);
+    files.restore(back.attachmentIds);
+    setEmpty(isEmpty({ parts, attachmentIds: back.attachmentIds }));
+    if (back.error) setError(back.error);
+    return { parts, attachmentIds: [...new Set([...back.attachmentIds, ...files.tileIds])] };
+  };
+  useEffect(() => onGiven(id, (back) => givenRef.current(back)), [id]);
   usePutBack(id, (message, above, draft, swap) => {
     const swapped = swap && swapWords(field.current?.parts() ?? [], swap.was, swap.now);
     if (swapped) {

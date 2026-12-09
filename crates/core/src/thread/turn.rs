@@ -136,8 +136,12 @@ impl Thread {
                     row["text"] = super::subagents::joined(cut, so_far).into();
                 }
                 ("text_delta", None) => {
-                    let text = row["text"].as_str().unwrap_or("").to_string();
-                    row["text"] = (text + s(item, &["text"])).into();
+                    let piece = s(item, &["text"]);
+                    if let Some(Value::String(text)) = row.get_mut("text") {
+                        text.push_str(piece);
+                    } else {
+                        row["text"] = piece.into();
+                    }
                 }
                 (_, joins) => {
                     // A reply cut off before its whole text came keeps what was written.

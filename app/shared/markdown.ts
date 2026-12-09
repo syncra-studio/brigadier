@@ -53,8 +53,9 @@ export function nestUnderItems(text: string): string {
   // The end (exclusive) of the fence opening at `from`, or of the text if it never closes.
   const fenceEnd = (from: number) => {
     const mark = FENCE.exec(lines[from]!)![1]!;
+    const close = new RegExp(`^ {0,3}${mark[0]}{${mark.length},}\\s*$`);
     let at = from + 1;
-    while (at < lines.length && !new RegExp(`^ {0,3}${mark[0]}{${mark.length},}\\s*$`).test(lines[at]!)) at++;
+    while (at < lines.length && !close.test(lines[at]!)) at++;
     return Math.min(at + 1, lines.length);
   };
   for (let at = 0; at < lines.length; at++) {
@@ -80,7 +81,13 @@ export function nestUnderItems(text: string): string {
       } else break;
     }
     if (end === at + 1) continue;
-    const following = lines.slice(end).find((line) => line !== "");
+    let following: string | undefined;
+    for (let k = end; k < lines.length; k++) {
+      if (lines[k] !== "") {
+        following = lines[k];
+        break;
+      }
+    }
     if (bullets && !(following !== undefined && ITEM.test(following)) && bullets < 2 && !lines[at]!.trimEnd().endsWith(":")) continue;
     const pad = " ".repeat(item[1]!.length + 2);
     for (let line = at + 1; line < end; line++) if (lines[line]) lines[line] = pad + lines[line];

@@ -69,21 +69,37 @@ function schedule(): void {
 }
 
 function listen(): () => void {
-  const mutations = new MutationObserver(schedule);
+  const mutations = new MutationObserver((records) => {
+    // Ignore DOM churn inside hidden/inert tabs (such as streaming chat behind an active Browser tab).
+    for (const r of records) {
+      if (!(r.target instanceof Element) || !r.target.closest("[inert]")) {
+        schedule();
+        return;
+      }
+    }
+  });
   mutations.observe(document.documentElement, {
     subtree: true,
     childList: true,
     attributes: true,
     attributeFilter: WATCHED_ATTRIBUTES,
   });
+  const onScroll = (event: Event) => {
+    const target = event.target;
+    if (target === document || target === window) return schedule();
+    if (!(target instanceof Element)) return;
+    for (const follower of followers) {
+      if (follower.observed.includes(target)) return schedule();
+    }
+  };
   const options = { capture: true, passive: true };
   for (const name of MOTION_EVENTS) document.addEventListener(name, schedule, options);
-  document.addEventListener("scroll", schedule, options);
+  document.addEventListener("scroll", onScroll, options);
   window.addEventListener("resize", schedule);
   return () => {
     mutations.disconnect();
     for (const name of MOTION_EVENTS) document.removeEventListener(name, schedule, options);
-    document.removeEventListener("scroll", schedule, options);
+    document.removeEventListener("scroll", onScroll, options);
     window.removeEventListener("resize", schedule);
     cancelAnimationFrame(frame);
     frame = 0;

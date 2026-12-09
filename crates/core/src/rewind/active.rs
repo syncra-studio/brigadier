@@ -38,7 +38,10 @@ impl Active {
     /// Reads the rewinds logged since the last scan; true when there was one.
     pub fn more(&mut self, dir: &Path) -> io::Result<bool> {
         let path = dir.join("log");
-        if !path.exists() {
+        let Ok(meta) = std::fs::metadata(&path) else {
+            return Ok(false);
+        };
+        if self.scanned.0 > 0 && meta.len() == self.scanned.0 {
             return Ok(false);
         }
         let mut reader = Reader::open(&path, self.scanned.0, self.scanned.1)?;

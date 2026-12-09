@@ -4,13 +4,17 @@
 export type Frame = Record<string, any>;
 type Reply = (frame: Frame) => void;
 
+const encoder = new TextEncoder();
+const decoder = new TextDecoder();
+const EMPTY = new Uint8Array(0);
+
 /**
  * `post` sends one whole frame; `onFrame` gets every frame that isn't a reply someone waits for. `onFault` gets a frame
  * that didn't parse (undefined) or whose handler threw, with that handler if it was a reply's; without it the throw goes on.
  */
 export function client(post: (frame: Uint8Array) => void, onFrame: (frame: Frame) => void, onFault?: (frame: Frame | undefined, error: unknown, reply?: Reply) => void) {
   let nextId = 0;
-  let bytes = new Uint8Array();
+  let bytes: Uint8Array = EMPTY;
   // Chunks come after `bytes`; `held` counts both.
   let chunks: Uint8Array[] = [];
   let held = 0;
@@ -19,7 +23,7 @@ export function client(post: (frame: Uint8Array) => void, onFrame: (frame: Frame
 
   function send(request: object): number {
     const id = ++nextId;
-    const json = new TextEncoder().encode(JSON.stringify({ id, ...request }));
+    const json = encoder.encode(JSON.stringify({ id, ...request }));
     const frame = new Uint8Array(4 + json.length);
     new DataView(frame.buffer).setUint32(0, json.length);
     frame.set(json, 4);
@@ -57,9 +61,10 @@ export function client(post: (frame: Uint8Array) => void, onFrame: (frame: Frame
         const end = 4 + new DataView(bytes.buffer, bytes.byteOffset).getUint32(0);
         if (held < end) return;
         if (bytes.length < end) join();
-        const text = new TextDecoder().decode(bytes.subarray(4, end));
+        const text = decoder.decode(bytes.subarray(4, end));
         // Past the frame first: one whose handler throws is never handled again with the next chunk.
-        bytes = bytes.subarray(end);
+        // Release the backing ArrayBuffer as soon as all bytes are consumed.
+        bytes = end === bytes.length ? EMPTY : bytes.subarray(end);
         held -= end;
         let frame: Frame | undefined;
         let reply: Reply | undefined;
@@ -79,7 +84,7 @@ export function client(post: (frame: Uint8Array) => void, onFrame: (frame: Frame
     },
     /** A new or lost connection: no half frame is kept. */
     reset(): void {
-      [bytes, chunks, held] = [new Uint8Array(), [], 0];
+      [bytes, chunks, held] = [EMPTY, [], 0];
     },
     /** The connection is lost: the replies still waiting, taken out for the caller to fail. */
     drop(): Reply[] {

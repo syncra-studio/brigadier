@@ -92,6 +92,9 @@ pub(super) fn same(
 
 /// The permissions that stand out in folder `root`, for an index's `entries` of it.
 pub(crate) fn stand_out(root: &Path, entries: &[String]) -> Modes {
+    if cfg!(windows) {
+        return Modes::new();
+    }
     let (mut all, mut dirs) = (Modes::new(), BTreeSet::new());
     for (meta, path) in entries.iter().filter_map(|e| e.split_once('\t')) {
         let mode = of(&root.join(path), false);
@@ -119,6 +122,9 @@ pub(super) fn above(path: &str) -> impl Iterator<Item = &str> {
 /// Sets `all` on folder `root`, where its `entries` still have each; a file that has become an
 /// executable since, or is none any more, stays that.
 pub(crate) fn again(root: &Path, entries: &[String], all: &Modes) -> io::Result<()> {
+    if cfg!(windows) || all.is_empty() {
+        return Ok(());
+    }
     for (meta, path) in entries.iter().filter_map(|e| e.split_once('\t')) {
         let there = of(&root.join(path), false).and(plain(meta.split(' ').next().unwrap_or("")));
         if let Some((plain, mode)) = there.zip(all.get(path)) {
@@ -174,9 +180,24 @@ impl Store {
     /// The folders that hold nothing tracked go in too, as git keeps none, so a restore leaves
     /// them [C37]: on the store's index, all else being in it.
     pub(super) fn keep_modes(&self, entries: &[String]) -> io::Result<String> {
-        let mut all = stand_out(self.cwd(), entries);
+        if cfg!(windows) {
+            return Ok(String::new());
+        }
         let args = ["ls-files", "-z", "-o", "--directory", "--exclude-standard"];
-        for dir in split(self.run(&self.git.join("index"), &args)?)? {
+        let dirs = split(self.run(&self.git.join("index"), &args)?)?;
+        self.keep_modes_with(entries, dirs)
+    }
+
+    pub(super) fn keep_modes_with(
+        &self,
+        entries: &[String],
+        dirs: Vec<String>,
+    ) -> io::Result<String> {
+        if cfg!(windows) {
+            return Ok(String::new());
+        }
+        let mut all = stand_out(self.cwd(), entries);
+        for dir in dirs {
             let mode = dir.ends_with('/').then(|| of(&self.cwd().join(&dir), true));
             if let Some(mode) = mode.flatten() {
                 all.entry(dir).or_insert(mode);

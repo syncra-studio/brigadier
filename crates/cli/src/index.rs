@@ -122,7 +122,7 @@ impl Index {
         let db = Connection::open(&path).map_err(db_err)?;
         // Rebuildable, so losing the last commits on power loss costs nothing [D67].
         db.execute_batch(&format!(
-            "PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL;
+            "PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA busy_timeout=5000;
              CREATE TABLE IF NOT EXISTS sessions(id TEXT PRIMARY KEY, title TEXT, state TEXT,
                backend TEXT, updated INTEGER, items INTEGER, folded BLOB, archived INTEGER NOT NULL DEFAULT 0);
              CREATE VIRTUAL TABLE IF NOT EXISTS text USING fts5(id UNINDEXED, at UNINDEXED, src UNINDEXED,
@@ -151,7 +151,7 @@ impl Index {
     /// folder or inbox changes: nothing runs in it, waits on a clock or on another session. What
     /// shows in none of those (its host's end, a setting) waits for the next full pass.
     pub fn sync(&mut self, full: bool) -> io::Result<(Vec<Value>, Vec<String>)> {
-        let all = procs::all();
+        let mut all = None;
         let mut ids = core::sessions(&self.data);
         let projects = projects::list(&self.data).unwrap_or_default();
         let full = full || projects != self.projects;
@@ -216,7 +216,8 @@ impl Index {
                 return Err(self.recover(err));
             }
             let f = e.ahead.as_ref().unwrap_or(&e.done);
-            let live = fold::live(&f.fold, owner::state_in(&self.data, id, &all), &dir, &all);
+            let all = all.get_or_insert_with(procs::all);
+            let live = fold::live(&f.fold, owner::state_in(&self.data, id, all), &dir, all);
             let status = fold::status(&f.fold, &live);
             let (state, reason) = match &e.error {
                 Some(_) => ("error".into(), Value::Null),
@@ -352,7 +353,7 @@ impl Index {
                     &self.data,
                     id,
                     &e.marks.queue["running"],
-                    &all,
+                    all,
                 ));
             }
             crate::overnight::row(&self.data, &mut row, &e.marks.overnight, f.fold.finished);
@@ -461,32 +462,28 @@ impl Index {
 /// Each session's stored fold and title: where the next pass carries on from.
 fn load(db: &Connection) -> rusqlite::Result<BTreeMap<String, Entry>> {
     let mut q = db.prepare("SELECT id, title, folded FROM sessions")?;
-    let rows = q.query_map([], |r| {
-        Ok((
-            r.get::<_, String>(0)?,
-            r.get::<_, String>(1)?,
-            r.get::<_, Option<Vec<u8>>>(2)?,
-        ))
-    })?;
+    let rows = q.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
     let mut entries = BTreeMap::new();
     for row in rows {
-        let (id, title, folded) = row?;
+        let (id, title, folded): (String, String, Option<Vec<u8>>) = row?;
         let done = folded
             .and_then(|b| serde_json::from_slice(&b).ok())
             .unwrap_or_default();
-        let entry = Entry {
-            done: Arc::new(done),
-            title,
-            ..Default::default()
-        };
-        entries.insert(id, entry);
+        entries.insert(
+            id,
+            Entry {
+                done: Arc::new(done),
+                title,
+                ..Default::default()
+            },
+        );
     }
     Ok(entries)
 }
 
 /// `index [--cold]`: the index brought up to date, or built afresh.
 pub fn rebuild(data: &Path, cold: bool) -> io::Result<Value> {
-    let started = std::time::Instant::now();
+    let started = Instant::now();
     // The daemon keeps the index while it runs; a second writer would only fight it.
     let Some(_lock) = take_lock(&data.join("daemon.lock"))? else {
         return Err(io::Error::other(

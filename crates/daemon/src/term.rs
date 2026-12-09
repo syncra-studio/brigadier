@@ -27,7 +27,8 @@ pub type Streams = std::sync::Arc<
 >;
 /// The most bytes one push carries.
 const CHUNK: usize = 64 * 1024;
-const FOLLOW: Duration = Duration::from_millis(30);
+const FOLLOW_ACTIVE: Duration = Duration::from_millis(16);
+const FOLLOW_MAX: Duration = Duration::from_millis(180);
 
 /// Where the last terminal's spawn frame is (offset, seq), or the log's end when it never had one.
 fn last_start(log: &Path) -> io::Result<(u64, u64, bool)> {
@@ -86,6 +87,7 @@ pub fn watch(
     let (mut pid, mut spawn) = (None, None);
     let mut sent = acked.load(Ordering::SeqCst);
     let mut bytes = vec![];
+    let mut idle_wait = FOLLOW_ACTIVE;
     loop {
         if watching.load(Ordering::SeqCst) != mine {
             return;
@@ -109,7 +111,7 @@ pub fn watch(
         }
         // The app hasn't drawn what it has yet: leave the rest in the log for now.
         if sent.saturating_sub(acked.load(Ordering::SeqCst)) > WINDOW {
-            thread::sleep(FOLLOW);
+            thread::sleep(FOLLOW_ACTIVE);
             continue;
         }
         let mut idle = true;
@@ -158,7 +160,10 @@ pub fn watch(
             return;
         }
         if idle {
-            thread::sleep(FOLLOW);
+            thread::sleep(idle_wait);
+            idle_wait = (idle_wait * 2).min(FOLLOW_MAX);
+        } else {
+            idle_wait = FOLLOW_ACTIVE;
         }
     }
 }

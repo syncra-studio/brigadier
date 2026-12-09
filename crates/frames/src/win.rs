@@ -119,9 +119,20 @@ fn threads(pid: u32) -> Vec<u32> {
     out
 }
 
-/// Lets a child started suspended run: its threads, each proven its own before it's resumed
-/// [D97 D100]. The caller holds the process's handle, so the pid can't be reused meanwhile.
+/// Lets a child started suspended run: resumes the process directly through the kernel, falling
+/// back to per-thread resume if needed [D97 D100]. The caller holds the process's handle, so the
+/// pid can't be reused meanwhile.
 pub fn resume(pid: u32) -> io::Result<()> {
+    use windows_sys::Win32::System::Threading::PROCESS_SUSPEND_RESUME;
+    #[link(name = "ntdll")]
+    unsafe extern "system" {
+        fn NtResumeProcess(process_handle: HANDLE) -> i32;
+    }
+    if let Some(p) = open(pid, PROCESS_SUSPEND_RESUME)
+        && unsafe { NtResumeProcess(p.0) } >= 0
+    {
+        return Ok(());
+    }
     let mut any = false;
     for tid in threads(pid) {
         let access = THREAD_SUSPEND_RESUME | THREAD_QUERY_LIMITED_INFORMATION;

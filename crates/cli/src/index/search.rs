@@ -23,6 +23,7 @@ pub fn search(data: &Path, q: &str) -> io::Result<Vec<Value>> {
     }
     let db = Connection::open_with_flags(data.join("index.db"), OpenFlags::SQLITE_OPEN_READ_ONLY)
         .map_err(db_err)?;
+    let _ = db.busy_timeout(std::time::Duration::from_secs(5));
     // Each word may sit in a different message of the same session; the snippet comes from the message
     // holding the most of them.
     let one = "SELECT id FROM text WHERE text MATCH ? AND src IN ('user', 'agent')";

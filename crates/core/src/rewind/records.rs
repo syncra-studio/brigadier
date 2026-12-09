@@ -2,7 +2,7 @@
 //! (`rewind.git/turns`, `rewind.git/nights`) [D35].
 
 use super::GRACE_MS;
-use super::snap::{Record, Store};
+use super::snap::{Record, Shot, Store};
 use crate::fold::Fold;
 use crate::{Spec, check_id, write_atomic};
 use std::fs;
@@ -53,25 +53,22 @@ impl Store {
         write_atomic(&path, &serde_json::to_vec(record)?)
     }
 
-    /// Takes the folder as the last turn ended, if `at` is in time. Too late, the edits may be the
-    /// user's, not the agent's, and it stays missing: that range offers keep only. `at`: when this
-    /// pass began, so a folder chat's earlier repos can't use up a later one's time [D3105].
-    pub(super) fn ended(&self, f: &Fold, at: u64) {
-        let Some(last) = f.last.as_ref().filter(|_| f.turn.is_none()) else {
-            return;
-        };
+    /// Takes the folder as the last turn ended, if `at` is in time, returning the captured shot so
+    /// an immediately following turn start can reuse it without capturing twice.
+    pub(super) fn ended(&self, f: &Fold, at: u64) -> Option<Shot> {
+        let last = f.last.as_ref().filter(|_| f.turn.is_none())?;
         let (Some(id), Some(ts)) = (last["id"].as_str(), last["ts"].as_u64()) else {
-            return;
+            return None;
         };
-        let Some(mut record) = self.load(id).filter(|r| r.end.is_none()) else {
-            return;
-        };
+        let mut record = self.load(id).filter(|r| r.end.is_none())?;
         if at.saturating_sub(ts) <= GRACE_MS
             && let Ok(end) = self.capture()
         {
-            record.end = Some(end);
+            record.end = Some(end.clone());
             let _ = self.save(id, &record);
+            return Some(end);
         }
+        None
     }
 
     /// Every turn's record, oldest first by its first capture; those with no time first.

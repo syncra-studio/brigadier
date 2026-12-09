@@ -4,7 +4,7 @@ import { Dialog, DialogContent } from "../components/dialog";
 import { RewindContext, RewindForm } from "../components/thread/rewind";
 import { previewOf, redoneWords, REWIND_WORDS, type RewindPreview, rewoundWords, why } from "../../../shared/session/rewind";
 import { showToast, toastManager } from "../components/toast";
-import { threadSource, useDaemon } from "../daemon";
+import { threadSource, useRow } from "../daemon";
 import type { Source } from "../thread/thread";
 import { type ComposerRow, daemonRun, type Runner } from "./composer";
 import { putBack } from "./side";
@@ -31,24 +31,34 @@ function undoRestore(run: Runner, id: string, cid: string, op: string) {
   });
 }
 
+function RewindDialog({ asking, onKeep, onRestore, onCancel }: { asking: Asking | null; onKeep: () => void; onRestore: () => void; onCancel: () => void }) {
+  const sharer = useRow(asking?.preview?.sharer?.id);
+  return (
+    <Dialog open={!!asking?.preview} onOpenChange={(next) => !next && onCancel()}>
+      <DialogContent frame={FRAME}>{asking?.preview && <RewindForm preview={asking.preview} error={asking.error} sharerName={sharer?.title} onKeep={onKeep} onRestore={onRestore} onCancel={onCancel} />}</DialogContent>
+    </Dialog>
+  );
+}
+
 /** The session's rewind [D384]: what its messages offer, the confirmation, and the rows dimmed until Rust's thread comes back. */
 export function RewindProvider({ id, row, offline, children, run = daemonRun, source = threadSource }: { id: string; row: ComposerRow | undefined; offline: boolean; children: ReactNode; run?: Runner; source?: Source }) {
-  const session = useSyncExternalStore(source.subscribe, source.get);
-  const { rows } = useDaemon();
+  // Subscribe only to rewind points (and the rewound item while a rewind is running) so streaming tokens never bust LineRow memoization.
+  const points = useSyncExternalStore(source.subscribe, () => source.get()?.rewind?.join(" ") ?? "");
   const [asking, setAsking] = useState<Asking | null>(null);
   const [running, setRunning] = useState<Running | null>(null);
+  const runningPresent = useSyncExternalStore(source.subscribe, () => (running ? !!source.get()?.items.some((item) => "cid" in item && item.cid === running.cid) : false));
   // Edit clicked while the agent works: its turn stops first, then the dialog opens.
   const [stopping, setStopping] = useState<{ cid: string; text: string } | null>(null);
   // Answers stand until a turn starts or ends, or the messages that can be rewound to change.
-  const points = session?.rewind?.join(" ");
   const looked = useMemo(() => new Map<string, Looked>(), [id, row?.running, points]);
+  const pointSet = useMemo(() => new Set(points ? points.split(" ") : []), [points]);
   // Settled by id: the reply is in and Rust's thread no longer has the message.
   useEffect(() => {
-    if (running?.replied && !session?.items.some((item) => "cid" in item && item.cid === running.cid)) setRunning(null);
-  }, [running, session]);
+    if (running?.replied && !runningPresent) setRunning(null);
+  }, [running, runningPresent]);
+  // A paused queue's messages stay queued through a rewind; one being edited, or a queue about to send, still waits.
+  const queued = !!row?.queue?.editing || (!row?.running && !row?.queue?.paused && (row?.queue?.items.length ?? 0) > 0);
   const value = useMemo(() => {
-    // A paused queue's messages stay queued through a rewind; one being edited, or a queue about to send, still waits.
-    const queued = !!row?.queue?.editing || (!row?.running && !row?.queue?.paused && (row?.queue?.items.length ?? 0) > 0);
     const blocked = offline ? "Reconnecting…" : running || stopping ? "Rewinding…" : queued ? "Send or remove the queued messages first" : undefined;
     // Rust looks at the folder as the pointer or focus reaches the message, so by the click the dialog
     // opens whole, in one frame [D446, D480].
@@ -75,13 +85,14 @@ export function RewindProvider({ id, row, offline, children, run = daemonRun, so
       if (!looked.has(cid)) look(cid);
       setAsking({ cid, op: newId(), text, preview: looked.get(cid)?.preview });
     };
+    const session = running ? source.get() : null;
     const first = running && session?.items.find((item) => "cid" in item && item.cid === running.cid);
     const turnsGone = new Set(running ? session?.turns.slice(session.turns.findIndex((turn) => turn.id === running.cid)).map((turn) => turn.id) : []);
     return {
-      offer: (cid: string, text: string) => (session?.rewind?.includes(cid) ? { blocked, open: () => open(cid, text), look: () => look(cid) } : undefined),
+      offer: (cid: string, text: string) => (pointSet.has(cid) ? { blocked, open: () => open(cid, text), look: () => look(cid) } : undefined),
       gone: (n: number | undefined, turn: string | undefined) => !!running && ((first && n !== undefined && first.n !== undefined && n >= first.n) || (turn !== undefined && turnsGone.has(turn))),
     };
-  }, [session, running, stopping, offline, row?.running, row?.queue, id, run, looked]);
+  }, [pointSet, running, stopping, offline, row?.running, queued, id, run, looked, source]);
   // The turn has stopped: the edit goes on as if clicked now.
   useEffect(() => {
     if (!stopping || row?.running) return;
@@ -91,7 +102,7 @@ export function RewindProvider({ id, row, offline, children, run = daemonRun, so
   const go = (restore: boolean) => {
     if (!asking?.preview) return;
     const { cid, op, text, preview } = asking;
-    const item = session?.items.find((each) => "cid" in each && each.cid === cid);
+    const item = source.get()?.items.find((each) => "cid" in each && each.cid === cid);
     const n = item?.n;
     setAsking(null);
     setRunning({ cid, n, replied: false });
@@ -113,9 +124,7 @@ export function RewindProvider({ id, row, offline, children, run = daemonRun, so
   return (
     <RewindContext.Provider value={value}>
       {children}
-      <Dialog open={!!asking?.preview} onOpenChange={(next) => !next && setAsking(null)}>
-        <DialogContent frame={FRAME}>{asking?.preview && <RewindForm preview={asking.preview} error={asking.error} sharerName={rows?.find((each) => each.id === asking.preview?.sharer?.id)?.title} onKeep={() => go(false)} onRestore={() => go(true)} onCancel={() => setAsking(null)} />}</DialogContent>
-      </Dialog>
+      <RewindDialog asking={asking} onKeep={() => go(false)} onRestore={() => go(true)} onCancel={() => setAsking(null)} />
     </RewindContext.Provider>
   );
 }

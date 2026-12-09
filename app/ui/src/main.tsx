@@ -1,5 +1,5 @@
 import { PrDialogHost } from "./panel/create-pr";
-import { lazy, type ReactNode, Suspense, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { lazy, type ReactNode, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { createRoot } from "react-dom/client";
 
@@ -16,17 +16,13 @@ import { TooltipProvider } from "./components/tooltip";
 import { openThread, peekThread, type Row, useDaemon, useThread } from "./daemon";
 import { HomeDraft, StartingBubble, StartingLine, StartingSetup } from "./home/home";
 import { newChat, newSession, setHomeDraft, splitNewChat, useHomeDraft, useStart, useStartingRows } from "./home/start";
-import { PrInbox } from "./pull-requests/inbox";
-import { PrPage, ReviewDraft } from "./pull-requests/page";
 import { prPageOf, reviewChats } from "./pull-requests/route";
 import { PrTabs } from "./pull-requests/tabs";
 import { NotesNav } from "./notes/nav";
-import { NotesPage } from "./notes/page";
 import { notesPageOf, type OpenNote } from "./notes/route";
 import { Chat, Key } from "./icons";
 import { EmptyState } from "./components/empty-state";
 import { intro, loadProfile, useProfile } from "./onboarding/api";
-import { Onboarding } from "./onboarding/onboarding";
 import { TourHost } from "./onboarding/tour";
 import { GlobalSearch } from "./palette/palette";
 import { AddProjectHost } from "./projects/add-project";
@@ -37,7 +33,6 @@ import { useAllProjects, useProjects } from "./projects/projects";
 import { RemoveProjectHost } from "./projects/remove";
 import { ProjectSettingsHost } from "./projects/settings";
 import { ArchivedPage } from "./sessions/archived";
-import { Demo } from "./session/Demo";
 import { ArrivingBubbles, useArriving } from "./peers/live";
 import { SessionComposer } from "./session/composer";
 import { SentBubbles, useSending } from "./session/sent";
@@ -66,6 +61,13 @@ import { DeviceWindowPage, useDeviceWindows } from "./device/places";
 import { CloseDeviceDialog } from "./device/close";
 import { installLinks } from "./browser/links";
 import "./theme.css";
+
+const Onboarding = lazy(() => import("./onboarding/onboarding").then((m) => ({ default: m.Onboarding })));
+const PrInbox = lazy(() => import("./pull-requests/inbox").then((m) => ({ default: m.PrInbox })));
+const PrPage = lazy(() => import("./pull-requests/page").then((m) => ({ default: m.PrPage })));
+const ReviewDraft = lazy(() => import("./pull-requests/page").then((m) => ({ default: m.ReviewDraft })));
+const NotesPage = lazy(() => import("./notes/page").then((m) => ({ default: m.NotesPage })));
+const Demo = lazy(() => import("./session/Demo").then((m) => ({ default: m.Demo })));
 
 // A hash change is in-page, so Electron's will-navigate guard lets it through.
 const onHash = (listener: () => void) => {
@@ -137,9 +139,9 @@ function App() {
   useEffect(() => {
     if (loaded) void window.brigadier?.recovered?.().then((yes) => yes && showToast("The window stopped unexpectedly and reloaded. Your chats kept running."));
   }, [loaded]);
-  if (hash === "#states") return <Demo />;
+  if (hash === "#states") return <Suspense fallback={null}><Demo /></Suspense>;
   if (!profile.value) return null;
-  if (!profile.value.onboarded) return <Onboarding profile={profile.value} />;
+  if (!profile.value.onboarded) return <Suspense fallback={null}><Onboarding profile={profile.value} /></Suspense>;
   const settings = settingsPageOf(hash);
   if (settings !== null) {
     return (
@@ -156,6 +158,7 @@ function App() {
     const live = chat && (rows ? rows.some((row) => row.id === chat && !row.archived) : true) ? chat : undefined;
     return (
       <Shell hash={hash} launched={launched} active={live ?? null} rows={rows} prs={prs}>
+        <Suspense fallback={null}>
         {prs ? (
           <PrPage key={prs} target={prs} chat={live}>
             {live ? <SessionThread id={live} rows={rows} offline={daemon === null} docked /> : <ReviewDraft review={prs} />}
@@ -163,6 +166,7 @@ function App() {
         ) : (
           <PrInbox />
         )}
+        </Suspense>
       </Shell>
     );
   }
@@ -170,7 +174,9 @@ function App() {
   if (notes !== null) {
     return (
       <Shell hash={hash} launched={launched} active={null} rows={rows} notes={notes || null}>
-        <NotesPage open={notes || null} />
+        <Suspense fallback={null}>
+          <NotesPage open={notes || null} />
+        </Suspense>
       </Shell>
     );
   }
@@ -331,6 +337,7 @@ function SessionThread({ id, rows, offline, docked }: { id: string; rows: Row[] 
   // Started from Home and not made yet: "not found" means "not yet" [D30].
   const starting = useStart(id);
   const missing = state?.status === "missing" && !starting;
+  const sessionCtx = useMemo(() => ({ id, offline, reset: row?.reset }), [id, offline, row?.reset]);
   const body = (
         <div className="flex min-h-0 flex-1">
           {missing ? (
@@ -345,7 +352,7 @@ function SessionThread({ id, rows, offline, docked }: { id: string; rows: Row[] 
                 {row?.archived ? (
                   <ArchivedPage row={row} />
                 ) : state?.status === "error" ? null : (starting || state?.id === id) && (
-                <SessionOfThread value={{ id, offline, reset: row?.reset }}>
+                <SessionOfThread value={sessionCtx}>
                   {/* A worker's asks name the session that answers them [D131]. */}
                   <ParentName value={rows?.find((each) => each.id === row?.worker?.parent)?.title || PARENT}>
                   <RewindProvider key={id} id={id} row={row} offline={offline}>

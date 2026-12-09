@@ -4,10 +4,10 @@
 // A kill -9 can still lose what was written in the last FLUSH_EVERY_MS without a navigation.
 import type { Session, WebContents } from "electron";
 
-const FLUSH_EVERY_MS = 3000;
+const FLUSH_EVERY_MS = 10_000;
 const FLUSH_SOON_MS = 150;
 
-const sessions = new Set<Session>();
+const sessions = new Map<Session, number>();
 const soon = new WeakSet<Session>();
 
 function flushSoon(session: Session): void {
@@ -21,15 +21,21 @@ function flushSoon(session: Session): void {
 
 export function installDurableStorage(): void {
   setInterval(() => {
-    for (const session of sessions) session.flushStorageData();
+    for (const session of sessions.keys()) session.flushStorageData();
   }, FLUSH_EVERY_MS);
 }
 
 /** Each page's storage goes on the beat, and at once when a guest leaves its page: sign-ins write and then go. */
 export function keepStorageOf(contents: WebContents): void {
-  sessions.add(contents.session);
+  const session = contents.session;
+  sessions.set(session, (sessions.get(session) ?? 0) + 1);
+  contents.once("destroyed", () => {
+    const left = (sessions.get(session) ?? 1) - 1;
+    if (left <= 0) sessions.delete(session);
+    else sessions.set(session, left);
+  });
   if (contents.getType() !== "webview") return;
   contents.on("did-start-navigation", (details) => {
-    if (details.isMainFrame && !details.isSameDocument) flushSoon(contents.session);
+    if (details.isMainFrame && !details.isSameDocument) flushSoon(session);
   });
 }

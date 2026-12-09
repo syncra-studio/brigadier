@@ -105,6 +105,7 @@ static void show(NSString *device, BOOL whole) {
 }
 
 static void receive(void) {
+  NSMutableDictionary<NSString *, NSNumber *> *pending = nil;
   for (;;) {
     Received in;
     mach_msg_return_t got =
@@ -112,7 +113,7 @@ static void receive(void) {
                                       MACH_RCV_TRAILER_ELEMENTS(MACH_RCV_TRAILER_AUDIT),
                  0, sizeof in, port, 0, MACH_PORT_NULL);
     if (got == MACH_RCV_TOO_LARGE) continue;
-    if (got != MACH_MSG_SUCCESS) return;
+    if (got != MACH_MSG_SUCCESS) break;
     BOOL complex = (in.sent.header.msgh_bits & MACH_MSGH_BITS_COMPLEX) != 0;
     // Only this user's processes: a surface from anyone else is dropped.
     BOOL ours = in.sent.header.msgh_size == sizeof(Sent) && audit_token_to_euid(in.trailer.msgh_audit) == geteuid();
@@ -124,16 +125,21 @@ static void receive(void) {
       IOSurfaceRef surface = IOSurfaceLookupFromMachPort(carried);
       if (surface) {
         surfaces[device] = (__bridge_transfer id)surface;
-        show(device, YES);
+        if (!pending) pending = [NSMutableDictionary dictionary];
+        pending[device] = @YES;
         if (told) {
           NSArray *said = @[ device, @(IOSurfaceGetWidth(surface)), @(IOSurfaceGetHeight(surface)) ];
           napi_call_threadsafe_function(told, (__bridge_retained void *)said, 0);
         }
       }
     } else if (device && in.sent.header.msgh_id == FRAME && surfaces[device]) {
-      show(device, NO);
+      if (!pending) pending = [NSMutableDictionary dictionary];
+      if (!pending[device]) pending[device] = @NO;
     }
     mach_msg_destroy(&in.sent.header);
+  }
+  for (NSString *device in pending) {
+    show(device, [pending[device] boolValue]);
   }
 }
 

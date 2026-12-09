@@ -4,7 +4,7 @@ import { type ComponentProps, createContext, type ReactElement, type ReactNode, 
 import { SessionOfThread } from "../accounts/limit";
 import { ChipContext, ComposerChip, type OpenKind } from "../components/composer/chip";
 import type { Chip } from "../components/composer/draft";
-import { ask, useDaemon, useFolderChat } from "../daemon";
+import { ask, rowById, useFolderChat, useRow } from "../daemon";
 import { STATE_WORDS } from "../landing/pr-words";
 import { openPr } from "../panel/open";
 import { PrHoverCard } from "../pull-requests/hover-card";
@@ -56,7 +56,7 @@ function openHit(owner: string, hit: Hit, line?: string) {
  */
 export function AnswerRefs({ text, done, children }: { text: string; done: boolean; children: ReactNode }) {
   const owner = useContext(SessionOfThread)?.id;
-  const rows = useDaemon().rows;
+  const ownerRow = useRow(owner);
   const listed = useListedCommands(owner);
   const [found, setFound] = useState<Found>(() => pathsSeen<Hit>(owner));
   useEffect(() => {
@@ -74,10 +74,15 @@ export function AnswerRefs({ text, done, children }: { text: string; done: boole
     };
   }, [owner, text, done]);
   // A folder chat's bare number names no repository.
-  const prs = useFolderChat(owner) ? undefined : rows?.find((row) => row.id === owner)?.prs?.prs;
+  const prs = useFolderChat(owner) ? undefined : ownerRow?.prs?.prs;
   const value = useMemo(() => {
     if (!owner) return null;
     const commands = new Map((listed ?? []).map((command) => [command.id, command]));
+    const byLabel = new Map<string, NonNullable<typeof listed>[number]>();
+    for (const each of listed ?? []) {
+      byLabel.set(each.label, each);
+      if (each.label.startsWith("/")) byLabel.set(each.label.slice(1), each);
+    }
     const open = (kind: OpenKind, id: string, name?: string) => openChip(owner, kind, id, commands.get(id), daemonRun, name);
     const chip = (each: Chip) => (
       <ChipContext value={{ onOpen: open, commands }}>
@@ -89,9 +94,9 @@ export function AnswerRefs({ text, done, children }: { text: string; done: boole
         const hits = prs?.filter((pr) => pr.number === Number(word.slice(1))) ?? [];
         return hits.length === 1 ? <PrRef owner={owner} pr={hits[0]!} /> : null;
       }
-      const command = listed?.find((each) => each.label === word || each.label === `/${word}`);
+      const command = byLabel.get(word);
       if (command) return chip({ kind: "command", id: command.id, type: command.kind, label: command.chip ?? command.label });
-      const row = word !== owner && rows?.find((each) => each.id === word);
+      const row = word !== owner ? rowById(word) : undefined;
       if (row) return chip({ kind: "mention", id: row.id, type: row.worker ? "worker" : "chat", label: row.title || "New session" });
       const line = LINE.exec(word)?.[1]?.split(":")[1];
       // Its own entries only: `constructor` isn't a file.
@@ -103,7 +108,7 @@ export function AnswerRefs({ text, done, children }: { text: string; done: boole
       if (file) return file;
       return null;
     };
-  }, [owner, rows, prs, listed, found]);
+  }, [owner, prs, listed, found]);
   return <RefsContext value={value}>{children}</RefsContext>;
 }
 

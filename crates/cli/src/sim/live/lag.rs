@@ -39,6 +39,9 @@ pub(super) fn push(w: &mut Watch, id: &str, mut frame: Value) -> bool {
 
 /// Write a connection's next message. Video retains its slot until the socket write finishes.
 pub fn write_queued(line: &str, write: impl FnOnce(&str) -> io::Result<()>) -> io::Result<()> {
+    if line.starts_with('{') {
+        return write(line);
+    }
     let Some((id, frame)) = line.split_once('\n') else {
         return write(line);
     };

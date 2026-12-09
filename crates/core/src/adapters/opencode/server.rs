@@ -467,7 +467,12 @@ fn event(server: &Server, state: &Shared, mut v: Value) {
                 return;
             }
             if k.starts_with("session.tool.") {
-                let t = st.tools.get(&key).cloned().unwrap_or_default();
+                let done = matches!(k, "session.tool.success" | "session.tool.failed");
+                let t = if done {
+                    st.tools.remove(&key).unwrap_or_default()
+                } else {
+                    st.tools.get(&key).cloned().unwrap_or_default()
+                };
                 v["data"]["id"] = key.into();
                 v["data"]["name"] = t["name"].clone();
                 v["data"]["input"] = t["input"].clone();

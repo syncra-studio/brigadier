@@ -332,7 +332,7 @@ export const readFrom = (watched: Target | null, owner?: string): Target | null 
   watched && "session" in watched ? { session: watched.session.split("@")[0]! } : (watched ?? (owner && owner !== HOME ? { session: owner } : null));
 
 /** A checkout file as the viewer shows it, read again on each watch read that changed something [D1002]. */
-export function useFileRead(owner: string, path: string): FileRead {
+export function useFileRead(owner: string, path: string, active = true): FileRead {
   const { target: watched, version, error } = useSyncExternalStore(subscribe, () => git);
   const target = readFrom(watched, owner);
   const key = target && `${JSON.stringify(target)}\0${path}`;
@@ -353,10 +353,10 @@ export function useFileRead(owner: string, path: string): FileRead {
   // few seconds too; watch the folder itself if many such tabs stay open.
   const unwatched = ignored || watched === null || ("session" in watched && (watched.session.includes("@") || error !== null));
   useEffect(() => {
-    if (!unwatched) return;
+    if (!unwatched || !active) return;
     const timer = setInterval(() => document.visibilityState === "visible" && setTick((n) => n + 1), 3000);
     return () => clearInterval(timer);
-  }, [unwatched]);
+  }, [unwatched, active]);
   useEffect(() => {
     if (!target) return;
     let live = true;
@@ -366,8 +366,20 @@ export function useFileRead(owner: string, path: string): FileRead {
       if (reply.file.ignored) setIgnored(true);
       const next: FileRead = reply.file.gone ? { state: "gone", carried: false } : { state: "read", file: reply.file };
       if (key) keep(files, key, next);
-      // The same read keeps its object, so the viewer doesn't draw it again.
-      setRead((last) => (JSON.stringify(last) === JSON.stringify(next) ? last : next));
+      // The same read keeps its object, so the viewer doesn't draw it again without stringifying full file contents.
+      setRead((last) => {
+        if (last.state !== next.state) return next;
+        if (last.state === "gone" && next.state === "gone" && last.carried === next.carried) return last;
+        if (
+          last.state === "read" &&
+          next.state === "read" &&
+          last.file.text === next.file.text &&
+          last.file.size === next.file.size &&
+          last.file.truncated === next.file.truncated &&
+          last.file.ignored === next.file.ignored
+        ) return last;
+        return next;
+      });
     });
     return () => void (live = false);
   }, [key, version, tick]);

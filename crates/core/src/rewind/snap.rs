@@ -16,6 +16,7 @@ use std::io;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::OnceLock;
 use std::sync::atomic::AtomicBool;
 
 pub(super) const STORE: &str = "rewind.git";
@@ -69,6 +70,7 @@ pub struct Store {
     dir: PathBuf,
     pub(super) git: PathBuf,
     cwd: PathBuf,
+    pub(super) folds_cache: OnceLock<bool>,
 }
 
 pub(super) fn done(command: Command, what: &str) -> io::Result<Vec<u8>> {
@@ -97,31 +99,37 @@ pub(super) fn split(bytes: Vec<u8>) -> io::Result<Vec<String>> {
 }
 
 impl Store {
+    fn new(dir: PathBuf, cwd: PathBuf) -> Store {
+        let git = dir.join(STORE);
+        Store {
+            dir,
+            git,
+            cwd,
+            folds_cache: OnceLock::new(),
+        }
+    }
+
     /// None for a session with no project, or a folder that holds the session's own data.
     pub fn of(spec: &Spec) -> Option<Store> {
         spec.project.as_ref()?;
         let cwd = brigadier_frames::canonical(&spec.cwd).ok()?;
         let dir = brigadier_frames::canonical(&spec.dir).ok()?;
-        let git = dir.join(STORE);
-        (!dir.starts_with(&cwd)).then_some(Store { dir, git, cwd })
+        (!dir.starts_with(&cwd)).then(|| Store::new(dir, cwd))
     }
 
     /// A folder chat's claimed repo: its own store in the claim's record folder, over its copy [D3105].
     pub fn claim(rec: &Path) -> Option<Store> {
         let cwd = brigadier_frames::canonical(crate::worktrees::folder(rec)?).ok()?;
         let dir = brigadier_frames::canonical(rec).ok()?;
-        let git = dir.join(STORE);
-        Some(Store { dir, git, cwd })
+        Some(Store::new(dir, cwd))
     }
 
     /// The same store over another folder, a fork's new worktree, to write a snapshot there [D1068].
     pub fn over(&self, cwd: &Path) -> io::Result<Store> {
-        let (dir, git) = (self.dir.clone(), self.git.clone());
-        Ok(Store {
-            dir,
-            git,
-            cwd: brigadier_frames::canonical(cwd)?,
-        })
+        Ok(Store::new(
+            self.dir.clone(),
+            brigadier_frames::canonical(cwd)?,
+        ))
     }
 
     /// Whether the project's repository still holds `commit`.
@@ -159,14 +167,16 @@ impl Store {
     /// Git on the store, over the working folder. Literal paths, and bytes as they are on disk.
     pub(super) fn store(&self, index: &Path, args: &[&str]) -> Command {
         let mut command = Command::new("git");
+        let cfg = [
+            "-c",
+            "core.autocrlf=false",
+            "-c",
+            "core.hooksPath=/dev/null",
+            "-c",
+            "core.fsmonitor=false",
+        ];
         command
-            .args([
-                "-c",
-                "core.autocrlf=false",
-                "-c",
-                "core.hooksPath=/dev/null",
-            ])
-            .args(["-c", "core.fsmonitor=false"])
+            .args(cfg)
             // The working folder's disk may handle case differently from the store's.
             .args(["-c", &format!("core.ignorecase={}", self.folds())])
             .args(args)
@@ -227,11 +237,10 @@ impl Store {
         let _one = self.lock()?;
         self.init()?;
         let index = self.git.join("index");
-        // Only a capture cut short leaves this, and the lock says none is running.
         let _ = fs::remove_file(self.git.join("index.lock"));
+        let [untracked, own, tracked, head] = self.probe_source();
         let mut out = BTreeMap::new();
-        for path in split(self.source(&["ls-files", "-o", "--exclude-standard", "-z"])?)? {
-            // Only a repository comes as a folder: git refuses one with no commit.
+        for path in split(untracked?)? {
             if let Some(repo) = path.strip_suffix('/') {
                 if !inner::has_commit(&self.cwd.join(repo)) {
                     out.insert(repo.into(), String::new());
@@ -249,43 +258,46 @@ impl Store {
                 out.insert(path, stamp);
             }
         }
-        // The project's own personal ignores count, then this snapshot's big files.
-        let own = split(self.source(&["rev-parse", "--git-path", "info/exclude"])?)?;
+        let own = split(own?)?;
         let own = own.first().map_or("", |p| p.trim_end());
         let mut exclude = fs::read_to_string(self.cwd.join(own)).unwrap_or_default();
         for path in out.keys() {
             exclude += &format!("\n{}", rule(path));
         }
-        write_atomic(&self.git.join("info/exclude"), exclude.as_bytes())?;
-        let big: Vec<&String> = out.keys().collect();
-        self.each(&index, &["update-index", "--force-remove"], &big)?;
-        let changed = split(self.run(&index, &["diff-files", "--name-only", "-z"])?)?.len()
-            + split(self.run(&index, &["ls-files", "-o", "--exclude-standard", "-z"])?)?.len();
-        let pack: &[&str] = match changed >= MANY {
-            true => &["-c", "core.bigFileThreshold=1"],
-            false => &[],
-        };
-        done(self.store(&index, &[pack, &["add", "-A"]].concat()), "add")?;
-        // A tracked file that also matches an ignore rule is still the project's.
-        let tracked = split(self.source(&["ls-files", "-c", "-i", "--exclude-standard", "-z"])?)?;
-        let tracked: Vec<&String> = tracked.iter().collect();
-        self.each(&index, &["add", "-f"], &tracked)?;
-        self.respell(&index)?;
-        let entries = split(self.run(&index, &["ls-files", "-s", "-z"])?)?;
+        let exclude_path = self.git.join("info/exclude");
+        if fs::read(&exclude_path).ok().as_deref() != Some(exclude.as_bytes()) {
+            write_atomic(&exclude_path, exclude.as_bytes())?;
+        }
+        self.each(
+            &index,
+            &["update-index", "--force-remove"],
+            &out.keys().collect::<Vec<_>>(),
+        )?;
+        let query = ["ls-files", "-m", "-d", "-o", "--exclude-standard", "-z"];
+        let dirty = split(self.run(&index, &query)?)?;
+        if !index.exists() || !dirty.is_empty() {
+            let add: &[&str] = match dirty.len() >= MANY {
+                true => &["-c", "core.bigFileThreshold=1", "add", "-A"],
+                false => &["add", "-A"],
+            };
+            done(self.store(&index, add), "add")?;
+        }
+        let tracked = split(tracked?)?;
+        self.each(&index, &["add", "-f"], &tracked.iter().collect::<Vec<_>>())?;
+        let (entries, tree_bytes, empty_dirs) = self.finalize_capture(&index)?;
         for line in &entries {
             if let (Some(rest), Some((meta, path))) =
                 (line.strip_prefix("160000 "), line.split_once('\t'))
             {
-                let commit = rest.split(' ').next().unwrap_or(meta);
-                out.insert(path.into(), commit.into());
+                out.insert(path.into(), rest.split(' ').next().unwrap_or(meta).into());
             }
         }
-        let modes = Some(self.keep_modes(&entries)?);
-        let tree = String::from_utf8_lossy(&self.run(&index, &["write-tree"])?)
-            .trim()
-            .to_string();
-        let head = self
-            .source(&["rev-parse", "-q", "--verify", "HEAD"])
+        let modes = Some(match empty_dirs {
+            Some(dirs) => self.keep_modes_with(&entries, dirs)?,
+            None => self.keep_modes(&entries)?,
+        });
+        let tree = String::from_utf8_lossy(&tree_bytes).trim().to_string();
+        let head = head
             .ok()
             .map(|h| String::from_utf8_lossy(&h).trim().to_string());
         Ok(Shot {
@@ -314,16 +326,17 @@ impl Store {
         let Some(one) = one.ok().filter(|f| f.try_lock().is_ok()) else {
             return;
         };
+        let args = [
+            "-c",
+            "core.bigFileThreshold=1",
+            "repack",
+            "--geometric=2",
+            "-d",
+            "-q",
+        ];
         let mut command = brigadier_frames::spawn::windowless("git");
         command
-            .args([
-                "-c",
-                "core.bigFileThreshold=1",
-                "repack",
-                "--geometric=2",
-                "-d",
-                "-q",
-            ])
+            .args(args)
             .env("GIT_DIR", &self.git)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
@@ -342,41 +355,6 @@ impl Store {
         let args = ["diff-tree", "-r", "-z", "--name-only", "--no-renames"];
         let args = [&args[..], &[&a.tree, &b.tree]].concat();
         Ok(split(self.run(&index, &args)?)?.into_iter().collect())
-    }
-
-    /// Whether writing `path` would go through a link, or take something `changed` doesn't name.
-    pub fn blocked(&self, path: &str, changed: &BTreeSet<String>) -> bool {
-        // What's there under another letter case is some other path's.
-        let named = |path: &str| self.spelled(path).unwrap_or(path.into());
-        let parts: Vec<&str> = path.split('/').collect();
-        let mut at = self.cwd.clone();
-        for (i, part) in parts[..parts.len() - 1].iter().enumerate() {
-            at.push(part);
-            let Ok(m) = fs::symlink_metadata(&at) else {
-                return false;
-            };
-            // One that's named is gone by the time `path` is written.
-            if !m.is_dir() {
-                return !changed.contains(&named(&parts[..=i].join("/")));
-            }
-        }
-        at.push(parts[parts.len() - 1]);
-        let there = named(path);
-        match fs::symlink_metadata(&at) {
-            Ok(m) if m.is_dir() => self.foreign(&at, &there, changed),
-            _ => there != path && !changed.contains(&there),
-        }
-    }
-
-    /// Whether a folder holds anything `changed` doesn't name.
-    fn foreign(&self, dir: &Path, rel: &str, changed: &BTreeSet<String>) -> bool {
-        fs::read_dir(dir).into_iter().flatten().flatten().any(|e| {
-            let rel = format!("{rel}/{}", e.file_name().to_string_lossy());
-            match e.file_type() {
-                Ok(t) if t.is_dir() => self.foreign(&e.path(), &rel, changed),
-                _ => !changed.contains(&rel),
-            }
-        })
     }
 
     /// Whether the folder is a git repository: snapshots are taken only of one.

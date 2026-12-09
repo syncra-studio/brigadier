@@ -49,7 +49,7 @@ struct Slot {
     at: u64,
     len: u32,
     crc: u32,
-    row: OnceCell<Value>,
+    row: OnceCell<Arc<Value>>,
 }
 
 /// A saved row's line, if it's whole.
@@ -85,7 +85,7 @@ impl Rows {
             at: MEMORY,
             len: 0,
             crc: 0,
-            row: OnceCell::from(row),
+            row: OnceCell::from(Arc::new(row)),
         });
     }
 
@@ -126,13 +126,52 @@ impl Rows {
         }
         for s in (self.slots.iter()).filter(|s| s.at != MEMORY && s.row.get().is_none()) {
             let bytes = &all[s.at as usize..(s.at + u64::from(s.len)) as usize];
-            s.row.get_or_init(|| self.decode(decode(bytes, s.crc)));
+            s.row
+                .get_or_init(|| Arc::new(self.decode(decode(bytes, s.crc))));
+        }
+    }
+
+    /// Reads unloaded saved rows in `range` with one contiguous disk read when they span <= 16 MB.
+    pub fn warm(&self, range: Range<usize>) {
+        let Some(file) = &self.file else {
+            return;
+        };
+        let end_idx = range.end.min(self.slots.len());
+        let start_idx = range.start.min(end_idx);
+        let (mut min_at, mut max_end, mut count) = (u64::MAX, 0u64, 0usize);
+        for s in &self.slots[start_idx..end_idx] {
+            if s.at != MEMORY && s.row.get().is_none() {
+                min_at = min_at.min(s.at);
+                max_end = max_end.max(s.at + u64::from(s.len));
+                count += 1;
+            }
+        }
+        if count <= 1 || max_end.saturating_sub(min_at) > 16 * 1024 * 1024 {
+            return;
+        }
+        let mut buf = vec![0; (max_end - min_at) as usize];
+        if read_exact_at(file, &mut buf, min_at).is_err() {
+            return self.broken.set(true);
+        }
+        for s in &self.slots[start_idx..end_idx] {
+            if s.at != MEMORY && s.row.get().is_none() {
+                let off = (s.at - min_at) as usize;
+                let bytes = &buf[off..off + s.len as usize];
+                s.row
+                    .get_or_init(|| Arc::new(self.decode(decode(bytes, s.crc))));
+            }
         }
     }
 
     /// Lets go of saved rows read so far: they're read again when used.
     pub fn unload(&mut self) {
-        for (at, s) in self.slots.iter_mut().enumerate() {
+        self.unload_before(self.slots.len());
+    }
+
+    /// Lets go of saved rows older than `keep_from`, keeping the recent tail warm.
+    pub fn unload_before(&mut self, keep_from: usize) {
+        let end = keep_from.min(self.slots.len());
+        for (at, s) in self.slots[..end].iter_mut().enumerate() {
             if s.at != MEMORY && !self.dirty.contains(&at) {
                 s.row = OnceCell::new();
             }
@@ -189,7 +228,7 @@ impl Index<usize> for Rows {
 
     fn index(&self, at: usize) -> &Value {
         let s = &self.slots[at];
-        s.row.get_or_init(|| self.read(s))
+        s.row.get_or_init(|| Arc::new(self.read(s))).as_ref()
     }
 }
 
@@ -197,7 +236,7 @@ impl IndexMut<usize> for Rows {
     fn index_mut(&mut self, at: usize) -> &mut Value {
         let _ = &self[at];
         self.dirty.insert(at);
-        self.slots[at].row.get_mut().unwrap()
+        Arc::make_mut(self.slots[at].row.get_mut().unwrap())
     }
 }
 
@@ -289,12 +328,22 @@ impl Saved {
         let Ok(meta) = fs::metadata(&log) else {
             return Ok(());
         };
-        let cut = self.active.more(dir)?;
         let inode = crate::os::file_id(&log).map_or(0, |i| i.1);
-        if self.pos > 0 && (cut || inode != self.inode || meta.len() < self.pos) {
+        if self.pos > 0 && (inode != self.inode || meta.len() < self.pos) {
             self.rewound = true;
         }
         if self.rewound {
+            return Ok(());
+        }
+        // Fast path: nothing appended since last fold; avoid opening the log or parsing accounts.json.
+        if self.pos > 0 && meta.len() == self.pos && inode == self.inode {
+            if save && self.saves() {
+                self.save(dir)?;
+            }
+            return Ok(());
+        }
+        if self.active.more(dir)? && self.pos > 0 {
+            self.rewound = true;
             return Ok(());
         }
         self.inode = inode;

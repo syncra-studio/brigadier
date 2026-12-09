@@ -237,7 +237,7 @@ impl Drop for Owner {
 fn owner_only() -> io::Result<Owner> {
     let mine = my_user()?;
     let mut text = std::ptr::null_mut();
-    if unsafe { ConvertSidToStringSidW(sid(&mine), &mut text) } == 0 {
+    if unsafe { ConvertSidToStringSidW(sid(mine), &mut text) } == 0 {
         return Err(last());
     }
     let len = (0..).take_while(|&i| unsafe { *text.add(i) } != 0).count();

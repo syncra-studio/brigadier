@@ -344,7 +344,7 @@ export function Thread({ id, source, footer, ref }: { id?: string; source: Sourc
     if (after !== null || !toLatest.current) return;
     toLatest.current = false;
     follow.jump(running);
-  });
+  }, [after, follow, running]);
   // New rows: placed, followed or taken from the space before the paint.
   useLayoutEffect(() => {
     if (phase === "idle" && after === null && drawnData.current !== data) {
@@ -389,7 +389,7 @@ export function Thread({ id, source, footer, ref }: { id?: string; source: Sourc
             data={data}
             cache={cache}
             shift={shift}
-            bufferSize={3200}
+            bufferSize={1200}
             // A row not yet measured is guessed at the shortest a row is drawn (a one-line row with its gap), never at
             // Virtua's average: a guess too tall shrinks once measured and pulls the screen with it [D45].
             itemSize={54}

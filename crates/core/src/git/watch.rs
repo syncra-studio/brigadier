@@ -235,6 +235,8 @@ struct Filter {
     watched: Vec<PathBuf>,
     /// Ignored folders, from the checkout's top. An ignored file still counts.
     ignored: Vec<PathBuf>,
+    /// When `ignored` was last refreshed: avoids spawning `git ls-files --ignored` every 250 ms.
+    ignored_at: Option<Instant>,
 }
 
 impl Filter {
@@ -272,22 +274,29 @@ impl Filter {
         stop: &AtomicBool,
         watcher: Option<&mut RecommendedWatcher>,
     ) -> io::Result<bool> {
-        let args = [
-            "ls-files",
-            "--others",
-            "--ignored",
-            "--exclude-standard",
-            "--directory",
-            "-z",
-        ];
-        let listed = read(&checkout.root, &args, stop)?;
-        self.ignored = (listed.split(|b| *b == 0))
-            .filter_map(|entry| entry.strip_suffix(b"/"))
-            .map(|folder| PathBuf::from(String::from_utf8_lossy(folder).into_owned()))
-            .collect();
         let text = |key: &str| status.head[key].as_str().unwrap_or("").to_string();
         let now = Some((text("branch"), text("upstream")));
-        if now == self.found_for {
+        let branch_moved = now != self.found_for;
+        let stale = self
+            .ignored_at
+            .is_none_or(|t| t.elapsed() >= Duration::from_secs(15));
+        if branch_moved || stale {
+            let args = [
+                "ls-files",
+                "--others",
+                "--ignored",
+                "--exclude-standard",
+                "--directory",
+                "-z",
+            ];
+            let listed = read(&checkout.root, &args, stop)?;
+            self.ignored = (listed.split(|b| *b == 0))
+                .filter_map(|entry| entry.strip_suffix(b"/"))
+                .map(|folder| PathBuf::from(String::from_utf8_lossy(folder).into_owned()))
+                .collect();
+            self.ignored_at = Some(Instant::now());
+        }
+        if !branch_moved {
             return Ok(false);
         }
         // `config` too: a first push (`-u`) sets the branch's upstream there, and its PRs are read then [D200].

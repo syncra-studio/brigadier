@@ -96,6 +96,7 @@ export type Webview = HTMLElement & {
   stopFindInPage(action: "clearSelection" | "keepSelection" | "activateSelection"): void;
   print(): Promise<void>;
   executeJavaScript(code: string): Promise<unknown>;
+  isCurrentlyAudible?(): boolean;
 };
 
 type Page = {
@@ -107,6 +108,7 @@ type Page = {
   /** Set while a find is on its way; `found-in-page` answers it. */
   finding: ((found: BrowserFound) => void) | null;
   shown: boolean;
+  hiddenAt: number;
   /** The element's own methods throw until its first dom-ready, so this follows the events. */
   url: string;
   loading: boolean;
@@ -246,6 +248,7 @@ function place(page: Page, bounds: BrowserBounds | null): void {
     if (wantsKeyboard === page.id) wantsKeyboard = null;
     // A hidden page must not hold the keyboard: typing would go to it unseen.
     if (page.shown && keyboardInPage()) takeKeyboard();
+    if (page.shown || page.hiddenAt === 0) page.hiddenAt = Date.now();
     page.shown = false;
     return;
   }
@@ -253,9 +256,9 @@ function place(page: Page, bounds: BrowserBounds | null): void {
   element.toggleAttribute("data-shown", true);
   element.inert = false;
   page.shown = true;
+  page.hiddenAt = 0;
   if (wantsKeyboard === page.id && element.isConnected) {
     wantsKeyboard = null;
-    // Unless the person went on to a field of the app while the page was coming.
     if (document.activeElement === null || document.activeElement === document.body) element.focus();
   }
 }
@@ -339,7 +342,7 @@ async function makePage(id: string, url: string, profileId: string, bounds: Brow
   element.setAttribute("partition", await window.brigadierShell.profilePartition(profileId));
   element.setAttribute("allowpopups", "");
   element.dataset.tab = id;
-  const page: Page = { id, element, profileId, emit, ready: false, finding: null, shown: false, url, loading: true, generation: 0 };
+  const page: Page = { id, element, profileId, emit, ready: false, finding: null, shown: false, hiddenAt: Date.now(), url, loading: true, generation: 0 };
   pages.set(id, page);
   listen(page);
   place(page, bounds);
@@ -483,6 +486,8 @@ export function printPage(id: string): Promise<void> {
   return need(id).element.print();
 }
 
+export const suspendablePages = (): { id: string; hiddenAt: number }[] =>
+  [...pages.values()].filter((p) => !p.shown && p.ready && !p.loading && p.hiddenAt > 0 && !p.element.hasAttribute("data-canvas") && !p.element.isCurrentlyAudible?.()).sort((a, b) => a.hiddenAt - b.hiddenAt).map((p) => ({ id: p.id, hiddenAt: p.hiddenAt }));
 export function closePage(id: string): void {
   const page = pages.get(id);
   if (!page) return;

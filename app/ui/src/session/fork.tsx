@@ -6,7 +6,7 @@ import { ErrorLine } from "../components/error-line";
 import { DropdownMenuItem, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, MenuRow } from "../components/menu";
 import { ForkMenu, type ForkOffer, ForkPlaces } from "../components/thread/fork-menu";
 import { ForkedFrom } from "../components/thread/forked-from";
-import { ask, useDaemon } from "../daemon";
+import { ask, useRow } from "../daemon";
 import { BranchAlt, Spinner } from "../icons";
 import { startFork } from "../home/start";
 import { errorText, run } from "../onboarding/api";
@@ -70,8 +70,7 @@ export function ForkMenuItem({ row, onFork }: { row: SessionRow; onFork?: () => 
 
 function Fork({ at }: { at: string }) {
   const session = useContext(SessionOfThread);
-  const { rows } = useDaemon();
-  const row = rows?.find((each) => each.id === session?.id);
+  const row = useRow(session?.id);
   const [offer, setOffer] = useState<ForkOffer>();
   const [error, setError] = useState<string>();
   const [agents, setAgents] = useState<ModelGroup[]>();
@@ -137,8 +136,7 @@ function Fork({ at }: { at: string }) {
 
 /** "Forked from ‹source›" where a fork starts: the source's title from its row, which opens it; gone, it reads "another session". */
 export function ForkedLine({ item }: { item: Extract<Item, { kind: "forked" }> }) {
-  const { rows } = useDaemon();
-  const source = rows?.find((each) => each.id === item.source);
+  const source = useRow(item.source ?? undefined);
   return (
     <ForkedFrom
       origin={{ source: source ? { id: source.id, title: source.title } : null, where: item.where, summary: item.summary, leftOut: item.leftOut ?? [] }}

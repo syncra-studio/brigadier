@@ -103,8 +103,16 @@ export default function PierreDiff<T>({
     ...(annotations && { lineAnnotations: annotations as unknown as DiffLineAnnotation<T>[] }),
     ...(renderAnnotation && { renderAnnotation: renderAnnotation as unknown as (annotation: DiffLineAnnotation<T>) => ReactNode }),
   };
+  const oldFile = useMemo(
+    () => (source.kind === "sides" ? { name: source.path, contents: source.before } : null),
+    [source.kind, source.kind === "sides" ? source.path : "", source.kind === "sides" ? source.before : ""],
+  );
+  const newFile = useMemo(
+    () => (source.kind === "sides" ? { name: source.path, contents: source.after } : null),
+    [source.kind, source.kind === "sides" ? source.path : "", source.kind === "sides" ? source.after : ""],
+  );
   return source.kind === "sides" ? (
-    <MultiFileDiff<T> {...shared} oldFile={{ name: source.path, contents: source.before }} newFile={{ name: source.path, contents: source.after }} />
+    <MultiFileDiff<T> {...shared} oldFile={oldFile!} newFile={newFile!} />
   ) : (
     <PatchDiff<T> {...shared} patch={source.patch} />
   );

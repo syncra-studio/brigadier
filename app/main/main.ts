@@ -2,10 +2,12 @@
 // exceptions are what only a main process can do: the native folder picker, staging the window for the
 // first launch's intro (intro.ts), macOS notices and the Dock badge (notices.ts) and the menu bar's item (tray.ts) (D19, D40, D71, D200).
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { copyFile } from "node:fs/promises";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
+
+import { attachmentFile, noteImage, PLAIN, projectLogo, sentRaster } from "./assets";
 
 import { installBrowserHost } from "./browser/browserHost";
 import { guardMockupFrames, serveMockupPages } from "./browser/mockupCheck";
@@ -92,92 +94,6 @@ function panel(): typeof addon {
 }
 const warmFolderPanel = () => void setTimeout(panel, 1500);
 
-// A plain name: a session's or an attachment's id, so a path can't climb out of its folder.
-const PLAIN = /^[A-Za-z0-9_][A-Za-z0-9_-]{0,127}$/;
-
-/**
- * An attachment's file, by `/attachment/<home|session id>/<attachment id>`: only from Home's draft folder or that
- * session's own `attachments/`, `draft-attachments/`, `viewed/` (a thread's linked images) and `peeked/` (their hover cards'), so the page shows them under its own origin [D127, D290].
- */
-function attachmentFile(pathname: string): string | null {
-  const [, kind, owner, id] = pathname.split("/");
-  if (kind !== "attachment" || !PLAIN.test(owner ?? "") || !PLAIN.test(id ?? "")) return null;
-  const folders = owner === "home" ? [path.join(dataDir, "home-draft-attachments")] : ["attachments", "draft-attachments", "viewed", "peeked"].map((name) => path.join(dataDir, "sessions", owner, name));
-  for (const folder of folders) {
-    try {
-      const [name] = readdirSync(path.join(folder, id));
-      if (name) return path.join(folder, id, name);
-    } catch {
-      // Not in this one.
-    }
-  }
-  return null;
-}
-
-/** A generated widget may display only a raster file already sent in its session. */
-function sentRaster(pathname: string): string | null {
-  const [, kind, owner = "", id = "", extra] = pathname.split("/");
-  if (kind !== "a2ui-image" || extra !== undefined || !PLAIN.test(owner) || !PLAIN.test(id)) return null;
-  try {
-    const folder = path.join(realpathSync(dataDir), "sessions", owner, "attachments", id);
-    const [entry] = readdirSync(folder, { withFileTypes: true });
-    if (!entry?.isFile() || !/\.(png|jpe?g|gif|webp)$/i.test(entry.name)) return null;
-    const file = path.join(folder, entry.name);
-    return realpathSync(file) === file ? file : null;
-  } catch {
-    return null;
-  }
-}
-
-/**
- * A note's image, by `/note-image/<note>/<name>`: only from that note's own `<note>.images/`, in whichever notes folder
- * holds it, as Rust finds a note; never through a link.
- */
-function noteImage(pathname: string): string | null {
-  const [, kind, note = "", escaped = ""] = pathname.split("/");
-  if (kind !== "note-image" || !PLAIN.test(note)) return null;
-  let name: string;
-  try {
-    name = decodeURIComponent(escaped);
-  } catch {
-    return null;
-  }
-  if (name.startsWith(".") || /[/\\\0]/.test(name) || !/\.(png|jpe?g|gif|webp)$/i.test(name)) return null;
-  const under = (parent: string) => {
-    try {
-      return readdirSync(path.join(dataDir, parent)).map((id) => path.join(dataDir, parent, id, "notes"));
-    } catch {
-      return [];
-    }
-  };
-  for (const notes of [...under("projects"), path.join(dataDir, "notes"), path.join(dataDir, "home-notes"), ...under("sessions")]) {
-    const folder = path.join(notes, `${note}.images`);
-    const file = path.join(folder, name);
-    if (existsSync(file)) return realpathSync(file) === path.join(realpathSync(notes), `${note}.images`, name) ? file : null;
-  }
-  return null;
-}
-
-/**
- * A project's logo as Rust found it (projects/icon.rs), by `/project-icon/<project id>?at=<its path from the folder>`:
- * the folder from projects.json, never from the page, and only an image inside it.
- */
-function projectLogo(url: URL): string | null {
-  const id = url.pathname.split("/")[2] ?? "";
-  const at = url.searchParams.get("at") ?? "";
-  if (!PLAIN.test(id) || !/\.(png|webp|ico|svg)$/i.test(at)) return null;
-  try {
-    const projects: { id: string; folder: string }[] = JSON.parse(readFileSync(path.join(dataDir, "projects.json"), "utf8")).projects;
-    const folder = realpathSync(projects.find((project) => project.id === id)!.folder);
-    const file = realpathSync(path.resolve(folder, at));
-    // The file itself an image too: an image-named link may point at another kind.
-    return file.startsWith(folder + path.sep) && /\.(png|webp|ico|svg)$/i.test(file) ? file : null;
-  } catch {
-    // No such project, or the file is gone.
-    return null;
-  }
-}
-
 /** An SVG can carry script: none runs, nothing loads, and no file is read as another kind. A fetch's headers are fixed, so they're copied. */
 function locked(fetched: Response): Response {
   const headers = new Headers(fetched.headers);
@@ -190,13 +106,13 @@ function serveUi(): void {
   protocol.handle("app", async (request) => {
     const url = new URL(request.url);
     if (url.host === APP_ID && url.pathname.startsWith("/attachment/")) {
-      const file = attachmentFile(url.pathname);
+      const file = await attachmentFile(dataDir, url.pathname);
       if (!file) return new Response(null, { status: 404 });
       const fetched = await net.fetch(pathToFileURL(file).toString());
       return /\.svg$/i.test(file) ? locked(fetched) : fetched;
     }
     if (url.host === APP_ID && url.pathname.startsWith("/a2ui-image/")) {
-      const file = sentRaster(url.pathname);
+      const file = await sentRaster(dataDir, url.pathname);
       const missing = () => new Response(null, { status: 404 });
       return locked(file ? await net.fetch(pathToFileURL(file).toString()).catch(missing) : missing());
     }
@@ -206,7 +122,7 @@ function serveUi(): void {
       return file ? net.fetch(pathToFileURL(file).toString(), { headers: request.headers }) : new Response(null, { status: 404 });
     }
     if (url.host === APP_ID && url.pathname.startsWith("/note-image/")) {
-      const file = noteImage(url.pathname);
+      const file = await noteImage(dataDir, url.pathname);
       return file ? net.fetch(pathToFileURL(file).toString()) : new Response(null, { status: 404 });
     }
     // A person's picture as Rust keeps it from a PR read, `/avatar/<login>` [D615].
@@ -219,7 +135,7 @@ function serveUi(): void {
       // `/project-icon/<id>/<file>`: the image picked in its settings, as Rust copied it into the project's folder.
       const [, , id = "", picked] = url.pathname.split("/");
       const own = picked !== undefined && PLAIN.test(id) && /^icon-\d+(-\d+)?\.(png|jpe?g|gif|webp|svg)$/.test(picked) ? path.join(dataDir, "projects", id, picked) : null;
-      const file = own ? (existsSync(own) ? own : null) : projectLogo(url);
+      const file = own ? (existsSync(own) ? own : null) : projectLogo(dataDir, url);
       // A logo found once may since have gone: a 404 too, with the same headers.
       const missing = () => new Response(null, { status: 404 });
       const fetched = file ? await net.fetch(pathToFileURL(file).toString()).catch(missing) : missing();
@@ -227,7 +143,13 @@ function serveUi(): void {
     }
     const file = path.join(uiDist, url.pathname === "/" ? "index.html" : decodeURIComponent(url.pathname));
     if (url.host !== APP_ID || !file.startsWith(uiDist + path.sep)) return new Response(null, { status: 403 });
-    return net.fetch(pathToFileURL(file).toString());
+    const res = await net.fetch(pathToFileURL(file).toString());
+    if (url.pathname.startsWith("/assets/")) {
+      const headers = new Headers(res.headers);
+      headers.set("Cache-Control", "public, max-age=31536000, immutable");
+      return new Response(res.body, { status: res.status, headers });
+    }
+    return res;
   });
 }
 
@@ -352,7 +274,7 @@ function openLink(url: string): void {
 ipcMain.on("open-link", (_event, url: string) => openLink(url));
 // Saves a copy of a sent file where the user picks, starting in Downloads, as the old image viewer's Download [D2098].
 ipcMain.handle("save-attachment", async (event, at: string, name: string) => {
-  const file = attachmentFile(at) ?? sentRaster(at) ?? noteImage(at) ?? captureFile(at);
+  const file = (await attachmentFile(dataDir, at)) ?? (await sentRaster(dataDir, at)) ?? (await noteImage(dataDir, at)) ?? captureFile(at);
   if (!file) throw new Error("This file is no longer here");
   const window = BrowserWindow.fromWebContents(event.sender);
   // A shown name ("Image #1", "photo.png (2)") keeps the file's own extension.
@@ -469,6 +391,7 @@ app.on("open-file", (event, file) => {
 });
 
 void app.whenReady().then(() => {
+  startDaemon();
   setMenu();
   serveNotices(panel);
   useLocationAddon(panel);
@@ -477,7 +400,6 @@ void app.whenReady().then(() => {
   serveDeviceWindows({ behind, origin: ORIGIN, title: APP_NAME, background: themeBackground, foreground: themeForeground, platform, wire: (window) => connect(window, socketPath), openLink, openMain: (route) => openWindow(route) });
   serveCaptures();
   serveUpdates();
-  startDaemon();
   serveUi();
   serveMockupPages(dataDir);
   installBrowserHost(ORIGIN);
