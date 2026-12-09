@@ -195,6 +195,10 @@ export function Grid({ children }: { children: ReactNode }) {
 
 export function Table({ title, columns, cells, searchable }: TableProps) {
   const table = useTable({ columns, cells, searchable });
+  // Columns past the right edge: the edge fades, so the table reads as one that scrolls sideways.
+  const [more, setMore] = useState(false);
+  const size = useRef({ view: 0, content: 0, x: 0 }).current;
+  const edge = (change: Partial<typeof size>) => (Object.assign(size, change), setMore(size.content - size.view - size.x > 1));
   if (!columns.length) return null;
   const cell = { width: space(28), paddingHorizontal: space(2), paddingVertical: space(2) };
   return (
@@ -205,38 +209,52 @@ export function Table({ title, columns, cells, searchable }: TableProps) {
           <Input label={title ? `Search ${title}` : TABLE_WORDS.search} placeholder={TABLE_WORDS.search} value={table.query} onChange={table.search}
             autoCapitalize="none" style={{ paddingHorizontal: space(3), paddingBottom: space(2) }} />
         ) : null}
-        <ScrollView horizontal keyboardShouldPersistTaps="handled">
-          <View>
-            <View style={{ flexDirection: "row", backgroundColor: color.fillSubtle }}>
-              {columns.map(({ key, label, sortable }, column) => {
-                const direction = table.sort?.key === key ? table.sort.direction : undefined;
-                const Icon = direction === "ascending" ? ArrowUp : direction === "descending" ? ArrowDown : ArrowDownUp;
-                return sortable ? (
-                  <Pressable key={column} accessibilityRole="button"
-                    accessibilityLabel={direction ? `Sort by ${label}, sorted ${direction}` : `Sort by ${label}`}
-                    onPress={() => table.order(key)} style={[cell, { minHeight: touch, flexDirection: "row", alignItems: "center", gap: space(1) }]}>
-                    <Text style={[text.xs, { flexShrink: 1, color: color.foreground }]}>{label}</Text>
-                    <Icon width={14} height={14} color={color.mutedForeground} />
-                  </Pressable>
-                ) : (
-                  <Text key={column} accessibilityRole="header" style={[text.xs, cell, { color: color.mutedForeground }]}>{label}</Text>
-                );
-              })}
-            </View>
-            {table.rows.map((row, index) => (
-              <View key={index} style={{ flexDirection: "row", borderTopWidth: StyleSheet.hairlineWidth, borderColor: color.divider }}>
-                {row.map((value, column) => (
-                  <View key={column} style={cell}>
-                    {value.href ? <MarkdownLink url={value.href}>{value.text || value.href}</MarkdownLink> : (
-                      <Text accessibilityLabel={`${columns[column]?.label}: ${value.text}`} style={[text.sm, { color: color.foreground }]}>{value.text}</Text>
-                    )}
-                  </View>
-                ))}
+        <View>
+          <ScrollView horizontal keyboardShouldPersistTaps="handled" scrollEventThrottle={32} onLayout={(e) => edge({ view: e.nativeEvent.layout.width })}
+            onContentSizeChange={(content) => edge({ content })} onScroll={(e) => edge({ x: e.nativeEvent.contentOffset.x })}>
+            <View>
+              <View style={{ flexDirection: "row", backgroundColor: color.fillSubtle }}>
+                {columns.map(({ key, label, sortable }, column) => {
+                  const direction = table.sort?.key === key ? table.sort.direction : undefined;
+                  const Icon = direction === "ascending" ? ArrowUp : direction === "descending" ? ArrowDown : ArrowDownUp;
+                  return sortable ? (
+                    <Pressable key={column} accessibilityRole="button"
+                      accessibilityLabel={direction ? `Sort by ${label}, sorted ${direction}` : `Sort by ${label}`}
+                      onPress={() => table.order(key)} style={[cell, { minHeight: touch, flexDirection: "row", alignItems: "center", gap: space(1) }]}>
+                      <Text style={[text.xs, { flexShrink: 1, color: color.foreground }]}>{label}</Text>
+                      <Icon width={14} height={14} color={color.mutedForeground} />
+                    </Pressable>
+                  ) : (
+                    <Text key={column} accessibilityRole="header" style={[text.xs, cell, { color: color.mutedForeground }]}>{label}</Text>
+                  );
+                })}
               </View>
-            ))}
-            {searchable && !table.rows.length ? <Text accessibilityLiveRegion="polite" style={[text.sm, { padding: space(3), color: color.mutedForeground }]}>{TABLE_WORDS.empty}</Text> : null}
-          </View>
-        </ScrollView>
+              {table.rows.map((row, index) => (
+                <View key={index} style={{ flexDirection: "row", borderTopWidth: StyleSheet.hairlineWidth, borderColor: color.divider }}>
+                  {row.map((value, column) => (
+                    <View key={column} style={cell}>
+                      {value.href ? <MarkdownLink url={value.href}>{value.text || value.href}</MarkdownLink> : (
+                        <Text accessibilityLabel={`${columns[column]?.label}: ${value.text}`} style={[text.sm, { color: color.foreground }]}>{value.text}</Text>
+                      )}
+                    </View>
+                  ))}
+                </View>
+              ))}
+              {searchable && !table.rows.length ? <Text accessibilityLiveRegion="polite" style={[text.sm, { padding: space(3), color: color.mutedForeground }]}>{TABLE_WORDS.empty}</Text> : null}
+            </View>
+          </ScrollView>
+          {more ? (
+            <Svg pointerEvents="none" width={space(8)} height="100%" style={k.edge}>
+              <Defs>
+                <LinearGradient id="edge" x1="0" y1="0" x2="1" y2="0">
+                  <Stop offset={0} stopColor={color.card} stopOpacity={0} />
+                  <Stop offset={1} stopColor={color.card} stopOpacity={1} />
+                </LinearGradient>
+              </Defs>
+              <Rect width="100%" height="100%" fill="url(#edge)" />
+            </Svg>
+          ) : null}
+        </View>
       </View>
     </Card>
   );
@@ -376,6 +394,7 @@ const THUMB_GAP = 3;
 
 const k = StyleSheet.create({
   fade: { position: "absolute", top: 0, left: 0, right: 0 },
+  edge: { position: "absolute", top: 0, right: 0, bottom: 0 },
   track: { ...TRACK, borderRadius: radius.capsule, justifyContent: "center" },
   thumb: { width: THUMB, height: THUMB, borderRadius: radius.capsule, backgroundColor: color.foreground, boxShadow: shadow.thumb },
   trigger: { flexDirection: "row", alignItems: "center", gap: space(1.5), height: 34, maxWidth: 200, paddingHorizontal: space(3.5), borderRadius: radius.capsule, borderWidth: 1, borderColor: color.divider, backgroundColor: color.fillFaint },
