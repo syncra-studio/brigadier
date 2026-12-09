@@ -208,10 +208,14 @@ fn lookup<'a>(mut value: &'a Value, parts: &[String]) -> Option<&'a Value> {
     Some(value)
 }
 
-/// JavaScript sends one number representation, including inside objects and arrays.
+/// JavaScript sends one number representation, including inside objects and arrays: 42 and 42.0
+/// are the same, but integers compare exactly, past where a float can tell them apart.
 fn same(a: &Value, b: &Value) -> bool {
     match (a, b) {
-        (Value::Number(a), Value::Number(b)) => a.as_f64() == b.as_f64(),
+        (Value::Number(a), Value::Number(b)) => match (whole(a), whole(b)) {
+            (None, None) => a.as_f64() == b.as_f64(),
+            (a, b) => a == b,
+        },
         (Value::Array(a), Value::Array(b)) => {
             a.len() == b.len() && a.iter().zip(b).all(|(a, b)| same(a, b))
         }
@@ -222,6 +226,17 @@ fn same(a: &Value, b: &Value) -> bool {
         }
         _ => a == b,
     }
+}
+
+fn whole(n: &serde_json::Number) -> Option<i128> {
+    n.as_i64()
+        .map(i128::from)
+        .or(n.as_u64().map(i128::from))
+        .or_else(|| {
+            n.as_f64()
+                .filter(|f| f.fract() == 0.0 && f.abs() < 2f64.powi(64))
+                .map(|f| f as i128)
+        })
 }
 
 fn entries(value: &Value) -> impl Iterator<Item = &Value> {
