@@ -4321,6 +4321,8 @@ async function l2Drill() {
     // Set once its models are listed, as the app's Routing page only offers what's listed.
     await lead('t1', repo)
     const jobs = cli(['routing', '--json']).out
+    // Put back at its end: later parts (reviews) count on the seeded routing.
+    const seeded = JSON.stringify({ jobs: jobs.jobs, rules: jobs.rules ?? [], reviews: jobs.reviews ?? false })
     const write = (jobs.jobs ?? []).find((j) => j.name === 'Write code')
     if (write) {
       write.entries = [{ agent: 'fake', model: 'fake', effort: 'low' }]
@@ -4349,6 +4351,7 @@ async function l2Drill() {
     const s2 = l2Of('t2').setups
     got.push({ start: 'renewal', renewed: rebirths('t2').length, setups: s2.map((x) => `${x.b}/${x.c}/${x.d}`), ok: rebirths('t2').length > 0 && s2.length > 1 && s2.every((x) => x.b === 'fake' && x.c === 'high' && x.d === s2[0].d) })
     r.routing = got
+    cli(['routing', 'set', seeded])
   })
 
   // T6: an archived session whose renewal is due, and how often the daemon tries it again.
