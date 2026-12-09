@@ -133,6 +133,9 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
             );
         } else if let Some(own) = l.iter_mut().find(|l| l["name"] == i["name"]) {
             own["library"] = true.into();
+            if own["description"].as_str().is_none_or(str::is_empty) {
+                own["description"] = i["description"].clone();
+            }
         } else if i["kind"] == "skill" {
             let path = Path::new(i["path"].as_str().unwrap_or("")).join("SKILL.md");
             l.push(json!({"name": i["name"], "description": i["description"],
