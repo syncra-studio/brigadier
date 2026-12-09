@@ -183,7 +183,7 @@ fn servers(data: &Path, me: &str, on: connectors::On) -> (Vec<Value>, PathBuf) {
 /// Runs `list`, `tools <server>` or `call <server> <tool> [<json>]` for session `me`.
 pub fn run(data: &Path, me: &str, words: &[&str]) -> Value {
     let (mut all, cwd) = servers(data, me, None);
-    let find = |name: &str| all.iter().find(|s| s["name"] == short(name));
+    let find = |name: &str| named(&all, name);
     match words {
         ["list"] => list(data, &cwd, &mut all),
         ["tools", name, only @ ..] if only.len() <= 1 => match find(name) {
@@ -215,13 +215,14 @@ pub fn run(data: &Path, me: &str, words: &[&str]) -> Value {
     }
 }
 
-/// A server's name as `mcp list` gives it, also from the name its plugin has in an agent's own
-/// config, `plugin:slack:slack` [D23].
-fn short(name: &str) -> &str {
-    match name.strip_prefix("plugin:") {
+/// The server `name` names: by its own name, else by the one `mcp list` gives for the name its
+/// plugin has in an agent's own config, `plugin:slack:slack` [D23].
+fn named<'a>(all: &'a [Value], name: &str) -> Option<&'a Value> {
+    let short = match name.strip_prefix("plugin:") {
         Some(rest) => rest.rsplit(':').next().unwrap_or(rest),
         None => name,
-    }
+    };
+    (all.iter().find(|s| s["name"] == name)).or_else(|| all.iter().find(|s| s["name"] == short))
 }
 
 fn str(v: &Value) -> &str {

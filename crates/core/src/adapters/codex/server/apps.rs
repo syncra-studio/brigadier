@@ -89,8 +89,8 @@ impl Server {
         }
     }
 
-    /// The tools of app `name` on this account: (own name, description).
-    fn tools(&mut self, name: &str, until: Instant) -> Result<Vec<(String, String)>, String> {
+    /// The tools of app `name` on this account: (own name, the tool as listed).
+    fn tools(&mut self, name: &str, until: Instant) -> Result<Vec<(String, Value)>, String> {
         let all = self.ask("mcpServerStatus/list", json!({}), until)?;
         let apps = (all["data"].as_array().into_iter().flatten()).find(|s| s["name"] == APPS);
         let prefix = format!("{name}.");
@@ -98,13 +98,7 @@ impl Server {
             .and_then(|s| s["tools"].as_object())
             .into_iter()
             .flatten())
-        .filter_map(|(k, t)| {
-            let own = k.strip_prefix(&prefix)?;
-            Some((
-                own.to_string(),
-                t["description"].as_str().unwrap_or("").to_string(),
-            ))
-        })
+        .filter_map(|(k, t)| Some((k.strip_prefix(&prefix)?.to_string(), t.clone())))
         .collect())
     }
 }
@@ -140,13 +134,22 @@ impl Reach for super::super::Codex {
         spec: &Spec,
         name: &str,
         tool: Option<&str>,
-        args: &Value,
+        args: Option<&Value>,
         until: Instant,
     ) -> Result<String, String> {
         let mut s = Server::open(spec, until)?;
-        let Some(tool) = tool else {
-            let lines = (s.tools(name, until)?.into_iter())
-                .map(|(t, d)| format!("{t}  {}", d.split(". ").next().unwrap_or("")));
+        let (Some(tool), Some(args)) = (tool, args) else {
+            let all = s.tools(name, until)?.into_iter();
+            // One tool asked of, with no arguments: what it takes, never a run of it.
+            if let Some(tool) = tool {
+                let found = all.into_iter().find(|(t, _)| t == tool);
+                let (_, t) = found.ok_or(format!("{name} has no tool {tool}."))?;
+                return Ok(serde_json::to_string_pretty(&t).unwrap_or_default());
+            }
+            let lines = all.map(|(t, v)| {
+                let d = v["description"].as_str().unwrap_or("");
+                format!("{t}  {}", d.split(". ").next().unwrap_or(""))
+            });
             return Ok(lines.collect::<Vec<_>>().join("\n"));
         };
         let thread = s.ask("thread/start", json!({"ephemeral": true}), until)?;

@@ -38,13 +38,14 @@ pub trait Reach: Sync {
     fn helper(&self) -> Option<&'static str> {
         None
     }
-    /// A direct call, no model turn, by `until`: `tool` None lists its tools as lines.
+    /// A direct call, no model turn, by `until`: `tool` None lists its tools as lines; a tool with
+    /// `args` None gives what it takes, without running it.
     fn call(
         &self,
         _spec: &Spec,
         _name: &str,
         _tool: Option<&str>,
-        _args: &Value,
+        _args: Option<&Value>,
         _until: Instant,
     ) -> Result<String, String> {
         Err("It has no direct call.".into())

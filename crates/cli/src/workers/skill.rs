@@ -147,7 +147,7 @@ pub fn connector(
     let kept = helper(data, me, agent, account.as_deref(), server, conv.as_deref())
         .and_then(|w| again(data, me, &w, server, ask, rows, here));
     let (reply, wid) = kept.unwrap_or_else(|| {
-        let flags = [
+        let mut flags = vec![
             ("--agent", agent.to_string()),
             ("--model", model.into()),
             ("--title", server.into()),
@@ -155,9 +155,10 @@ pub fn connector(
                 "--skill",
                 json!({ "connector": server, "conv": conv }).to_string(),
             ),
-            // On the account that holds the sign-in, else the caller's own there [D27, D60].
-            ("pinned", account.clone().unwrap_or_default()),
+            ("pinned", String::new()),
         ];
+        // On the account that holds the sign-in, "" the computer's own, else the caller's [D27].
+        flags.extend(account.clone().map(|a| ("account", a)));
         go(data, me, &flags, ask, CALL, rows, here)
     });
     // Out of time with its caller still there: stopped and never reused. `stopped` lets the

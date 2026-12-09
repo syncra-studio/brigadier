@@ -107,8 +107,7 @@ pub fn run(
         _ => return None,
     };
     let (all, cwd) = super::servers(data, me, None);
-    let s = super::short(s);
-    let server = (all.iter()).find(|c| c["name"] == s && c["connector"] == true)?;
+    let server = super::named(&all, s).filter(|c| c["connector"] == true)?;
     let args = match rest {
         None => json!({}),
         Some(given) => {
@@ -129,8 +128,8 @@ pub fn run(
             };
             if way.agent.reach().is_some_and(|r| r.helper().is_none()) {
                 let r = way.agent.reach()?;
-                let until = Instant::now() + CALL;
-                return Some(match r.call(&way.spec, &way.name, tool, &args, until) {
+                let (until, given) = (Instant::now() + CALL, rest.map(|_| &args));
+                return Some(match r.call(&way.spec, &way.name, tool, given, until) {
                     Ok(t) => json!({"ok": true, "text": crate::agent::cap(&t)}),
                     Err(e) => {
                         json!({"ok": false, "error": format!("{s} through {}: {e}", through::through(&way))})
@@ -139,7 +138,11 @@ pub fn run(
             }
             (way.agent.name(), Some(way.account), way.name)
         }
-        false => (server["via"].as_str()?, None, s.to_string()),
+        false => (
+            server["via"].as_str()?,
+            None,
+            server["name"].as_str()?.into(),
+        ),
     };
     let ask = match (tool, rest) {
         (Some(t), None) => format!(
