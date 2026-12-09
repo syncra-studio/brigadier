@@ -452,7 +452,7 @@ pub(crate) fn send(
     })()
     .map_err(unsent)?;
     let cid = cid.map_or_else(new_cid, String::from);
-    let call = crate::attach::book::stalls(call_fn(data, &spec.id));
+    let call = crate::attach::book::stalls(data, &spec.id, call_fn(data, &spec.id));
     let origin = origin::of(data, spec, &cid, retry_of, &mut msg).map_err(unsent)?;
     let held = crate::workers::with_next(data, &spec.id, Some(&cid), &mut msg);
     let go = || -> io::Result<Value> {
@@ -472,11 +472,12 @@ pub(crate) fn send(
     if reply["result"].is_null() && !logged() {
         let unanswered = reply["answered"] == false;
         thread::sleep(Duration::from_millis(200));
-        // If no host answers, the resend fails too and the log decides the result below.
         let _ = owner::ensure(data, spec);
         reply = go()?;
-        // The first may still reach its host and be logged: a refusal now proves nothing [D54].
-        if unanswered && reply["ok"] != true && !logged() {
+        // The resend fails with no host, or meets the turn the first opened: the log decides [D54].
+        if reply["ok"] != true && logged() {
+            reply = json!({"ok": false, "cid": cid, "result": "logged"});
+        } else if unanswered && reply["ok"] != true {
             reply["answered"] = false.into();
         }
     }

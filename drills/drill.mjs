@@ -4443,6 +4443,25 @@ async function l2Drill() {
     const rrow = (res.jobs ?? []).flatMap((j) => (j.job === 'Review' || j.name === 'Review') ? j.models ?? [] : []).find((m) => m.agent === 'fake')
     r.reviews.rate = { row: rrow ? { rejected: rrow.rejected, answered: rrow.answered } : JSON.stringify(res).slice(0, 400) }
     checks.d28_rate_matches_answers = rrow?.rejected === 1 && rrow?.answered === 5
+    // A brief its host takes just after its sender gave up: the resend meets that turn. The log
+    // decides, so the lead gets no false "didn't start" and the worker's review still runs.
+    stopDaemon()
+    process.env.BRIGADIER_CRASH_AT = 'send:late'
+    startDaemon()
+    for (const t = now(); now() - t < 4000; await sleep(100)) if ((await daemonHello(1000))?.status === 'running') break
+    fs.writeFileSync(`${dir}/late.sh`, `printf '{"name":"late"}\\n' > package.json && git add . && git commit -qm late\n`)
+    fs.writeFileSync(`${dir}/r7.md`, 'Checks: none\nFindings: 0')
+    asLead('q7', `brigadier:help>/dev/null;sh+${dir}/late.sh reviewed:${dir}/r7.md`)
+    delete process.env.BRIGADIER_CRASH_AT
+    await waitFor(() => workerOf('q7w') && results(workerOf('q7w')).some((t) => /Reviewed by/.test(t)), 90000, 500)
+    await sleep(2000)
+    const w7 = workerOf('q7w')
+    const ended = (w) => items('v1').filter((i) => i.kind === 'input' && new RegExp(`^result:(finished|failed):${w}`).test(i.origin ?? '')).map((i) => i.text ?? '')
+    r.reviews.late = { results: ended(w7 ?? '').map((t) => t.split('\n').filter((l) => /Worker|Review|start/.test(l)).join(' | ')) }
+    checks.start_late_host_no_false_failure_reviewed = r.reviews.late.results.length === 1 && !/didn't start/.test(r.reviews.late.results[0]) && /Reviewed by/.test(r.reviews.late.results[0])
+    stopDaemon()
+    startDaemon()
+    for (const t = now(); now() - t < 4000; await sleep(100)) if ((await daemonHello(1000))?.status === 'running') break
     drop(other)
     drop(vrepo)
   })
