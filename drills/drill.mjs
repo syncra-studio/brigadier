@@ -4064,7 +4064,7 @@ function l2Loops(seen) {
 }
 
 async function l2Drill() {
-  const parts = (process.env.PARTS ?? 'channels,results,faults,deaths,routing,loops,repros').split(',')
+  const parts = (process.env.PARTS ?? 'channels,results,faults,deaths,routing,loops,repros,reviews').split(',')
   const r = { drill: 'l2' }, checks = {}
   const t5 = { enter: [], steer: [], result: [] }, t4 = { sent: 0, lost: [], doubled: [] }
   const idle = (id, ms = 30000) => waitFor(() => { const s = status([id])[id]; return ['idle', 'idle_jobs'].includes(s?.state) && !s.turn }, ms, 100)
@@ -4296,6 +4296,60 @@ async function l2Drill() {
     cli(['archive', 'z1'])
     await sleep(65000)
     r.archived = { renewal_tries: daemonLog.seen.filter((s) => s.line.startsWith('brigadierd: rebirth z1:')).length, example: daemonLog.seen.find((s) => s.line.includes(' z1:'))?.line?.slice(0, 160) ?? null }
+  })
+
+  // D13: a reviewer's finding whose quoted line isn't in the reviewed code never reaches its author; one quoting a
+  // commit's line or an edit outside the worker's folder (no commit holds it, D54) does; `Findings: 0` reads as a
+  // normal end. The fake reviews the fake: the Review job's fake reviews Write code's fake-large, same company (archived-bench D40).
+  await part('reviews', async () => {
+    const jobs = cli(['routing', '--json']).out
+    const review = (jobs.jobs ?? []).find((j) => j.name === 'Review')
+    if (review) review.entries = [{ agent: 'fake', model: 'fake', effort: 'low' }]
+    cli(['routing', 'set', JSON.stringify({ jobs: jobs.jobs, rules: jobs.rules ?? [], reviews: true })])
+    // A project, so each worker has its own worktree and commits there.
+    const vrepo = gitRepo('l2-reviews')
+    let proj = {}
+    for (let i = 0; i < 5 && !proj.ok; i++) proj = await cliAsync(['projects', 'add', vrepo])
+    await cliAsync(['projects', 'set', proj.project?.id ?? '', '--trusted', 'true'])
+    cli(['start', 'v1', '--backend', 'fake', '--project', proj.project?.id ?? '', ...fakeOpts()])
+    await idle('v1')
+    cli(['models', '--session', 'v1', '--fresh'], {}, 180000)
+    // Its grant is written as its agent launches: one turn first.
+    await turn('v1', 'v0x say:1')
+    const grant = fs.readFileSync(`${DATA}/sessions/v1/grant`, 'utf8').trim().split(' ')[1]
+    const asLead = (n, brief) => spawnSync(`${BIN}/brigadier`, ['start', '--agent', 'fake', '--model', 'fake', '--title', n, `${n}w ${brief}`],
+      { env: { ...process.env, BRIGADIER_DATA: DATA, BRIGADIER_SESSION: `${DATA}/sessions/v1`, BRIGADIER_GRANT: grant }, stdio: 'ignore', timeout: 30000 })
+    const dir = make(`${ROOT}/reviews-files`)
+    // Outside the worker's folder: a repository of its own, the worker's edit no commit holds.
+    const other = gitRepo('l2-other')
+    must('printf "x\\n" > lib.js && git add . && git commit -qm lib', other)
+    // The job: a manifest change, which a review always covers, and one line of code.
+    fs.writeFileSync(`${dir}/job.sh`, `printf '{"name":"drill"}\\n' > package.json && printf 'const total = items.length * 2;\\n' > total.js && git add . && git commit -qm total\n`)
+    fs.writeFileSync(`${dir}/r1.md`, [
+      '## 1. total.js:1 — doubles the total', 'Code: `const total = items.length * 2;`', 'Introduced: this change adds it.',
+      'Failure: three items give 6.', 'Evidence: Traced: total.js:1', `Fix: halve it. answer:${dir}/t1.md`, '',
+      '## 2. total.js:2 — divides by zero', 'Code: return totalCount / 0;', 'Introduced: this change adds it.',
+      'Failure: any input crashes.', 'Evidence: Traced: total.js:2', 'Fix: drop it.', '',
+      `## 3. ${other}/lib.js:1 — the shell line`, 'Code: written in turn', 'Introduced: this change writes it.',
+      'Failure: the library holds a stray line.', `Evidence: Traced: ${other}/lib.js:1`, 'Fix: remove it.', '',
+      'Checks: none', 'Findings: 3'].join('\n'))
+    fs.writeFileSync(`${dir}/t1.md`, 'Fixed the total.\nFixed: 1, rejected: 0, accepted: 1')
+    fs.writeFileSync(`${dir}/r2.md`, 'Checks: none\nFindings: 0')
+    asLead('q1', `brigadier:help>/dev/null;sh+${dir}/job.sh write:${other}/lib.js reviewed:${dir}/r1.md`)
+    asLead('q2', `brigadier:help>/dev/null;sh+${dir}/job.sh reviewed:${dir}/r2.md`)
+    const resultOf = (w) => items('v1').find((i) => i.kind === 'input' && i.origin?.startsWith(`result:finished:${w}`))?.text ?? null
+    await waitFor(() => ['q1w', 'q2w'].every((n) => workerOf(n) && resultOf(workerOf(n))), 120000, 500)
+    const [w1, w2] = [workerOf('q1w'), workerOf('q2w')]
+    // What the author was sent: its fix turn's message, as its fake read it.
+    const fix = fs.readdirSync(`${DATA}/sessions/${w1}/fake`).filter((f) => f.endsWith('.conv')).map((f) => fs.readFileSync(`${DATA}/sessions/${w1}/fake/${f}`, 'utf8')).join('\n')
+    const line = (w) => resultOf(w)?.split('\n').find((l) => l.startsWith('Reviewed by')) ?? null
+    r.reviews = { q1: line(w1), q2: line(w2), sent_kept: /doubles the total/.test(fix), sent_outside: /the shell line/.test(fix), sent_dropped: /divides by zero/.test(fix) }
+    checks.d13_unquoted_finding_never_sent = r.reviews.sent_kept && !r.reviews.sent_dropped && /1 dropped/.test(r.reviews.q1 ?? '')
+    checks.d13_outside_edit_quote_kept = r.reviews.sent_outside
+    checks.d13_accepted_counted = /1 fixed, 0 rejected, 1 accepted/.test(r.reviews.q1 ?? '')
+    checks.d13_no_findings_is_normal = /: no findings/.test(r.reviews.q2 ?? '') && !/incomplete/i.test(r.reviews.q2 ?? '')
+    drop(other)
+    drop(vrepo)
   })
 
   // 19, 22, 24: a failed check, a paste-only message, a mid-sentence command.

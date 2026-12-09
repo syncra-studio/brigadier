@@ -51,6 +51,24 @@ fn vetoed() -> Option<String> {
 }
 
 impl Agent {
+    /// Says `text` as its turn's last message and ends the turn.
+    /// A reviewer's prompt (it asks for `Findings: N`) with a planted `reviewed:<file>` in the task it
+    /// reviews: that file is its whole answer, before any word of the task acts. True where so.
+    pub(super) fn reviewed(&mut self, text: &str, words: &[&str]) -> bool {
+        let file = words.iter().find_map(|w| w.strip_prefix("reviewed:"));
+        let Some(file) = file.filter(|_| text.contains("`Findings: N`")) else {
+            return false;
+        };
+        self.say_done(&fs::read_to_string(file).unwrap_or_default());
+        true
+    }
+
+    pub(super) fn say_done(&mut self, text: &str) {
+        self.say(text.trim_end());
+        emit(json!({"t": "mark", "end": self.conv().len().to_string()}));
+        emit(json!({"t": "done"}));
+    }
+
     /// A summary turn's directives: only those a `summary` mark in its home holds (`slow:N`, a
     /// tool's, `exit:1`). Brigadier's own prompt is prose, so its words ("answer") never act [repo-merge D92].
     pub(super) fn summary_mark(&self, text: &str) -> Option<String> {

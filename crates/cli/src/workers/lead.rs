@@ -6,7 +6,7 @@ pub(crate) const LEAD_ONLY: &str =
     "Only the lead starts workers and reviews. Do the work yourself, or use your own subagents.";
 
 /// Its `help reviews`: its way to ask for one.
-const REVIEWS: &str = "Only your lead starts reviews. To ask for one, end your result with the line `Review: wanted — <why>`. With Settings › Routing's Adversarial review on, your job may be reviewed when it ends; you then get its findings for one fix turn: fix the valid ones and answer each by id, `Fixed <id>` or `Rejected <id>: <reason>`.";
+const REVIEWS: &str = "Only your lead starts reviews. To ask for one, end your result with the line `Review: wanted — <why>`. With Settings › Routing's Adversarial review on, your job may be reviewed when it ends; you then get its findings for one fix turn: check each before changing code, fix the ones that hold and answer each by id: `Fixed <id>`, `Rejected <id>: <why it's wrong>` or `Accepted <id>: <why it stays>`.";
 
 /// Session `me`'s help on `id` (`help <id>`) or on `cmd` (`<cmd> --help`), the whole list for
 /// none: None for a lead's, or a topic it reads as a lead does.

@@ -22,7 +22,7 @@ effort up, or once more where it has no more, then the job's next model, at most
 decides. One blocked or cut off isn't wrong: once it can go on, `brigadier send <id>` carries it on. After
 a passing failure or a cut, --retry runs on the same pick again.
 --reviewing starts a review on the user's Review job, on another agent and company than the author's: one
-reviewer; you get its findings, at most five, or "nothing worth your time", or "incomplete" and why. It commits
+reviewer; you get its findings, at most five, or "no findings", or "incomplete" and why. It commits
 nothing. <id> reviews your worker's commits against its brief; session your own plan or merged work, given in the
 brief. A change under review or reviewed already isn't reviewed twice: you get that review. Only when the user
 asks for it to be reviewed again, add --again: a fresh reviewer. `brigadier help reviews` says when.

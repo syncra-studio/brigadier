@@ -41,17 +41,23 @@ pub(super) fn status(r: &Value, fixed: Option<u64>, rejected: Option<u64>) -> St
         .as_str()
         .map_or(String::new(), |w| format!(" because {w}"));
     let spent = spent(&r["spent"]);
+    // Findings dropped unread, their quoted line not in the reviewed code [D13].
+    let dropped = match r["dropped"].as_u64().unwrap_or(0) {
+        0 => String::new(),
+        1 => "; 1 dropped: its quoted line isn't in the code".into(),
+        n => format!("; {n} dropped: their quoted lines aren't in the code"),
+    };
     if r["verdict"] == "nothing" {
         let range = r["range"].as_str().filter(|x| !x.is_empty());
         let range = range.map_or(String::new(), |x| format!(" in {x}"));
         let checks = r["checks"].as_str().unwrap_or("none");
         return format!(
-            "Reviewed by {model}{why} ({by}): nothing worth your time{range}; checks: {checks}{spent}"
+            "Reviewed by {model}{why} ({by}): no findings{range}; checks: {checks}{dropped}{spent}"
         );
     }
     r["model"] = format!("{model}{why} ({by})").into();
     let line = brigadier_core::fold::plan::reviewed("Reviewed by", &r, fixed, rejected);
-    format!("{line}{spent} · findings: `brigadier read {by}`")
+    format!("{line}{dropped}{spent} · findings: `brigadier read {by}`")
 }
 
 /// " · 3.2 min · 41k in, 6k out tokens · $0.41", each part only where it was measured or reported.
@@ -100,7 +106,7 @@ pub(super) fn rejected(list: &Value) -> String {
     match lines.is_empty() {
         true => String::new(),
         false => format!(
-            "\n\nIts author rejected these findings of earlier reviews, for the reasons given; don't raise them again unless the code they concern changed since:\n{}",
+            "\n\nIts author rejected these findings of earlier reviews, or kept their code on purpose, for the reasons given; don't raise them again unless the code they concern changed since:\n{}",
             cut(lines.join("\n"), 4 << 10)
         ),
     }

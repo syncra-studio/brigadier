@@ -306,8 +306,10 @@ impl Agent {
                 return failures::limit_at(at);
             }
         }
-        // Directives are lowercase words, so a prompt's own "Retry …" is prose, not a scripted retry.
-        // Brigadier's carry-on at a limit's reset is prose too: its "limit" is no directive [C54].
+        // Lowercase words only, so "Retry …" or a limit's carry-on ("limit") is prose, not a directive [C54].
+        if self.reviewed(text, &words) {
+            return;
+        }
         let carry_on = text.starts_with("[Your usage limit has reset.");
         for word in words.into_iter().filter(|_| !carry_on) {
             let (name, n) = word

@@ -53,17 +53,11 @@ use std::fs::{self, OpenOptions};
 use std::io;
 use std::path::Path;
 
-/// Every reviewer's brief, fixed in Rust: plain and factual, read first, only the check that
-/// settles a finding, never every done-when [D43; research/review §5]; each finding anchored on a
-/// line the change made, with a concrete failure, at most five, most severe first.
-const BRIEF: &str = "Check this work against its task and the repository's rules. Read the code and trace the callers it affects first. Report only problems this change introduced, that can happen through real inputs and matter to a user: wrong or lost work, wrong order, broken permissions, data loss, a crash, or missing work the task asked for; not style. Give at most five, most severe first, each under its own heading:
-## <n>. <path>:<line> — <title in a few words>
-with <path>:<line> a line this change made (where the work spans several repositories, <path> starts with its repository's name), then these lines:
-Introduced: what in this change does it; the code at its base doesn't.
-Failure: the inputs or state, then the wrong result, and what should happen instead.
-Evidence: a command you ran with its output; or, where you ran nothing, start it with `Not run:` and give the code path from the caller to the wrong result.
-Fix: what to change.
-Run a check only when it alone settles a finding; `brigadier check \"<command>\"` reuses one already run on this exact content. No findings is a valid answer. Don't edit files or commit.";
+/// Every reviewer's brief, fixed in Rust [D13; w05 §4.1]: the bugs its author would fix before
+/// merging, if any; each claim checked against the code and current docs at review time, never
+/// memory; each finding quoting its exact line (`Code:`), which Rust finds in the reviewed content
+/// or drops; evidence shown or traced; at most five, most severe first; `Findings: 0` is normal.
+const BRIEF: &str = include_str!("review/brief.txt");
 /// In its fixed line, the merge sentence's place, so Rust reads its count and its checks [D74].
 pub(super) const FINDINGS: &str = "End your last message with two lines: `Checks: <each command you ran, or none>`, then `Findings: N`, N the number of findings above.";
 /// The flags only the switch's own start gives; no agent can type them. `review-tried` (read by
@@ -96,6 +90,7 @@ pub(crate) fn moves(l: &Link) -> bool {
 /// After `--reviewing <id>` is reserved as `rid`: its worker is marked, so the switch never reviews
 /// it again and a mockup's Review follows the newest asked; the switch's own under way stays.
 pub(crate) fn marked(data: &Path, plan: &Plan, rid: &str) {
+    findings::keep_outside(data, rid, &plan.mark["outside"]);
     let Some(of) = plan.mark["of"].as_str().filter(|o| *o != "session") else {
         return;
     };
@@ -146,10 +141,10 @@ pub(super) fn lock_at(path: &Path) -> io::Result<fs::File> {
 }
 
 /// w185's review note [D2038], into `into`'s log.
-fn note(data: &Path, into: &str, r: &Value, counts: [Option<u64>; 3], why: Option<&str>) {
-    let [findings, fixed, rejected] = counts;
+fn note(data: &Path, into: &str, r: &Value, counts: [Option<u64>; 4], why: Option<&str>) {
+    let [findings, fixed, rejected, accepted] = counts;
     let n = json!({"event": "outcome", "phase": "review", "id": r["id"], "reviewer": r["reviewer"], "findings": findings,
-        "fixed": fixed, "rejected": rejected, "ran": why.is_none(), "why": why,
+        "fixed": fixed, "rejected": rejected, "accepted": accepted, "ran": why.is_none(), "why": why,
         "skipped": r["state"] == "skipped"});
     if let Ok(spec) = core::load(data, into) {
         let _ = owner::ensure(data, &spec);
@@ -170,7 +165,7 @@ fn off(data: &Path, a: &mut Link, wid: &str, why: &str) {
     if let Some(key) = by.as_ref().and_then(|r| r.review["key"].as_str()) {
         job::ended(data, key, why, &a.review["spent"]);
     }
-    note(data, wid, &a.review, [None; 3], Some(why));
+    note(data, wid, &a.review, [None; 4], Some(why));
 }
 
 /// A new review covers everything since its worker's last whole review, not only this job's:
@@ -307,7 +302,9 @@ pub(super) fn holds(
             };
             let fixed = count(&said, "fixed:").or(n("fixed"));
             let rejected = count(&said, "rejected:").or(n("rejected"));
-            let mut line = status(&r, fixed, rejected);
+            let accepted = count(&said, "accepted:").or(n("accepted"));
+            l.review["accepted"] = accepted.into();
+            let mut line = status(&l.review, fixed, rejected);
             if how != "finished" {
                 line += &format!("; the fix turn {}", word(how));
             }
@@ -319,7 +316,10 @@ pub(super) fn holds(
             );
             reviewed_at(data, l, wid);
             let mut kept = l.review["rejected"].as_array().cloned().unwrap_or_default();
-            for f in answered.iter().filter(|f| f["outcome"] == "rejected") {
+            // A rejected or an accepted one isn't raised again about unchanged code [D13].
+            for f in (answered.iter())
+                .filter(|f| f["outcome"] == "rejected" || f["outcome"] == "accepted")
+            {
                 let mut f = f.clone();
                 if f["head"].is_null() {
                     f["head"] = l.review["head"][f["repo"].as_str().unwrap_or("")].clone();
@@ -330,6 +330,7 @@ pub(super) fn holds(
             if let Some(j) = job.as_mut() {
                 (j["findings"], j["fixed"], j["rejected"]) =
                     (answered.into(), fixed.into(), rejected.into());
+                j["accepted"] = accepted.into();
                 j["answer"] = cut(said, 8 << 10).into();
                 job::store(data, j);
             }
@@ -337,7 +338,7 @@ pub(super) fn holds(
                 data,
                 wid,
                 &r,
-                [r["findings"].as_u64(), fixed, rejected],
+                [r["findings"].as_u64(), fixed, rejected, accepted],
                 None,
             );
             let _ = save(data, wid, l);
@@ -355,7 +356,7 @@ fn skip(data: &Path, l: &mut Link, wid: &str, turn: &str, why: &str) {
     l.review = json!({"state": "skipped", "turn": turn, "past": r["past"],
         "head": head, "at": at, "why": why, "line": format!("Not reviewed: {why}"),
         "reviewed": r["reviewed"], "reviewed_at": r["reviewed_at"], "rejected": r["rejected"]});
-    note(data, wid, &l.review, [None; 3], Some(why));
+    note(data, wid, &l.review, [None; 4], Some(why));
     let _ = save(data, wid, l);
 }
 
@@ -440,7 +441,7 @@ fn own(data: &Path, l: &Link, wid: &str, turn: &str, findings: Option<u64>, why:
         n["id"] == r["id"] && n["ran"] == why.is_none() && n["findings"] == json!(findings)
     };
     if !super::outcomes(data, into).iter().any(same) {
-        note(data, into, &r, [findings, None, None], why);
+        note(data, into, &r, [findings, None, None, None], why);
     }
     crate::relay::mockup::asked(data, of, wid, findings, why);
 }

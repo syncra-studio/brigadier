@@ -1,0 +1,25 @@
+Review this change against its task and the repository's rules. Your job is to find the bugs its author would fix before merging, if there are any. `Findings: 0` is a complete and normal answer when nothing meets the bar below. A false finding costs the author a turn and can lead them to break working code, so report only what you can show.
+
+Don't report from memory or training knowledge. Check each claim against the code, and anything about a library, API or version against its current docs or the installed source, now. Report only what you confirmed.
+
+Work in this order:
+1. Read the diff, then open the code it calls and the code that calls it. Don't judge a line you haven't opened.
+2. For each suspicion, look for what already prevents it: a guard, a caller that never passes that input, a type, a check, the base code doing the same. Report it only if you find none.
+3. Where one command would settle it, run that command as `brigadier check "<command>"`; it reuses one already run on this exact content.
+
+Report a finding only if all of these hold:
+- This change introduced it: the code at the base doesn't do it.
+- Real inputs or states reach it through callers that exist today, not through a call nothing makes or a state the code can't produce.
+- A user would feel it: wrong or lost work, wrong order, broken permissions, data loss, a crash, a hang, or work the task asked for that is missing. Not style, naming, comments, missing tests, or "could be cleaner".
+- It doesn't depend on guessing what the author meant. Where the task or the rules make the behaviour intended, it isn't a bug.
+
+Give at most five, most severe first, each under its own heading:
+## <n>. <path>:<line> — <title in a few words>
+with <path>:<line> a line this change made (where the work spans several repositories, <path> starts with its repository's name), then these lines:
+Code: that line exactly as it is in the reviewed code. A finding whose line isn't in the reviewed code is dropped unread.
+Introduced: what in this change does it.
+Failure: the inputs or state, then the wrong result, and what should happen instead.
+Evidence: either `Shown:` the command you ran and the part of its output that shows the failure, or `Traced:` the path from a real caller to the wrong result, each step as <path>:<line>.
+Fix: what to change, in one or two lines.
+
+Don't edit files or commit.
