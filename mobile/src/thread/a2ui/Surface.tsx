@@ -65,13 +65,14 @@ function WidgetForm({ node, view, children }: { node: WidgetNode; view: WidgetVi
  * A widget's text field keeps its own text while it is typed in: handed the widget's value on every key, the native field
  * could get back an older one as the widget redraws (a dropped key, a jumping caret). The widget's data follows as a
  * transition; a blur or Return hands it over at once, before a submit reads it. Not typed in, a new value (a reset, the
- * agent's update) starts the field over.
+ * agent's update) starts the field over. Typed in is known at once, from its focus or a key, not from a redraw: one
+ * coming between the first key and the focus's own would start the field over under the next key.
  */
 function WidgetText({ value, onChange, onSubmitEditing, ...props }: ComponentProps<typeof Input> & { value: string }) {
   const typed = useRef(value);
-  const [typing, setTyping] = useState(false);
+  const typing = useRef(false);
   const [field, setField] = useState({ value, key: 0 });
-  if (!typing && value !== typed.current) {
+  if (!typing.current && value !== typed.current) {
     typed.current = value;
     setField({ value, key: field.key + 1 });
   }
@@ -79,9 +80,9 @@ function WidgetText({ value, onChange, onSubmitEditing, ...props }: ComponentPro
   useLayoutEffect(() => { submit.current = onSubmitEditing; });
   return (
     <Input key={field.key} {...props} defaultValue={field.value}
-      onChange={next => { typed.current = next; startTransition(() => onChange(next)); }}
-      onFocus={event => { setTyping(true); props.onFocus?.(event); }}
-      onBlur={event => { setTyping(false); onChange(typed.current); props.onBlur?.(event); }}
+      onChange={next => { typing.current = true; typed.current = next; startTransition(() => onChange(next)); }}
+      onFocus={event => { typing.current = true; props.onFocus?.(event); }}
+      onBlur={event => { typing.current = false; onChange(typed.current); props.onBlur?.(event); }}
       onSubmitEditing={onSubmitEditing && (event => { onChange(typed.current); requestAnimationFrame(() => submit.current?.(event)); })} />
   );
 }
