@@ -32,6 +32,11 @@ export function imageUri(owner: string, attachment: string, mime = "image/png", 
     let mediaType = mime;
     for (;;) {
       const reply = await ask({ op: "attachment", owner, attachment, offset, ...(sentRaster ? { sentRaster } : {}) });
+      // The stream's pieces for this minute are spent (remote/bridge.rs): asked again once some free.
+      if (reply.error === "busy") {
+        await new Promise((wake) => setTimeout(wake, 2000));
+        continue;
+      }
       if (!reply.ok) return null;
       if (sentRaster && offset === 0) {
         const ext = /\.(png|jpe?g|gif|webp)$/i.exec(reply.name)?.[1]?.toLowerCase();
