@@ -199,9 +199,11 @@ fn sim_paths(mut args: Vec<String>) -> Vec<String> {
     if args.first().map(String::as_str) != Some("sim") {
         return args;
     }
-    // --device can appear before the verb or after it.
+    // --device and a lead's --asked can appear before the verb or after it.
     let words: Vec<usize> = (1..args.len())
-        .filter(|&i| !args[i].starts_with("--") && args[i - 1] != "--device")
+        .filter(|&i| {
+            !args[i].starts_with("--") && !["--device", "--asked"].contains(&&*args[i - 1])
+        })
         .collect();
     let nth = match words.first().map(|&i| args[i].as_str()) {
         // `install android|jdk|ios` is Settings › Simulators' setup, not a file.

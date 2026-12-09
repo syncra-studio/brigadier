@@ -4435,6 +4435,9 @@ async function l2Drill() {
       asked: as('d1', ['browser', 'click', 'e1', '--asked', said]), asked_computer: as('d1', ['computer', 'apps', '--asked', said]),
       asked_sim: as('d1', ['sim', 'tap', 'e1', '--asked', said]), never_wrote: as('d1', ['browser', 'click', 'e1', '--asked', 'do it all yourself please']),
       one_word: as('d1', ['browser', 'click', 'e1', '--asked', 'yourself']),
+      // --asked before the verb, and before a path the CLI resolves.
+      first: as('d1', ['browser', '--asked', 'not their words at all', 'click', 'e1']),
+      install: as('d1', ['sim', 'install', '--asked', said, './Nope.app']),
     }
     // The worker the line names, started as it says, runs the same call.
     const job = /--job "([^"]+)"/.exec(got.click)?.[1] ?? /--job "([^"]+)"/.exec(got.computer)?.[1] ?? null
@@ -4454,12 +4457,12 @@ async function l2Drill() {
       click: as('d1', ['browser', 'click', 'e1']), start: as('d1', ['start', '--title', 'x', 'x']) }
     cli(['routing', 'set', JSON.stringify({ jobs: jobs.jobs, rules: jobs.rules ?? [], reviews: jobs.reviews ?? false })])
     r.devices = got
-    checks.d21_lead_computer_sent_on = runnable(got.computer)
+    checks.d21_lead_computer_sent_on = process.platform === 'linux' ? /isn't on Linux/.test(got.computer) : runnable(got.computer)
     checks.d21_lead_sim_drive_sent_on = runnable(got.sim_tap) && !sent(got.sim_list)
     checks.d22_lead_page_drive_sent_on = [got.click, got.type, got.evals].every(runnable)
     checks.d22_lead_look_stays = ![got.snapshot, got.shot, got.open].some(sent)
     checks.d21_asked_with_users_words_runs = ![got.asked, got.asked_computer, got.asked_sim].some(sent)
-    checks.d21_asked_needs_users_words = runnable(got.never_wrote) && /Those aren't/.test(got.never_wrote) && runnable(got.one_word)
+    checks.d21_asked_needs_users_words = [got.never_wrote, got.one_word, got.first].every((o) => runnable(o) && /Those aren't/.test(o)) && !sent(got.install)
     // The default jobs can't be removed, so a lead always has one to start a worker on.
     checks.d21_never_without_a_job = got.no_jobs.set !== true && got.no_jobs.left.includes('Write code') && runnable(got.no_jobs.click)
     checks.d21_worker_on_the_job_does_it = !!w && !sent(got.worker_click) && !sent(got.worker_sim)

@@ -421,11 +421,11 @@ pub fn agent(
             "Computer use isn't on Linux, only on macOS and Windows: use files, the shell or `brigadier browser`.",
         );
     }
-    let args =
-        &match crate::routing::asked::lead(data, me, "Computer use", &["computer"], args, !help) {
-            Ok(args) => args,
-            Err(no) => return no,
-        };
+    let use_ = ("Computer use", &["computer"][..]);
+    let args = &match crate::routing::asked::lead(data, me, use_, args, &|v| !help && v != "help") {
+        Ok(args) => args,
+        Err(no) => return no,
+    };
     crate::offer::used(data, me, args, verbs::agent(data, me, args, rows, here))
 }
 

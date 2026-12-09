@@ -79,7 +79,7 @@ fn user_said(dir: &Path) -> Vec<String> {
 /// default jobs can't be removed, so `job_for` always has one.
 pub(crate) fn device_job(data: &Path, me: &str, words: &[&str], args: &[String]) -> Option<String> {
     let spec = core::load(data, me).ok().filter(|s| !s.naked)?;
-    let quote = (args.iter().position(|a| a == "--asked")).and_then(|i| args.get(i + 1));
+    let quote = asked_at(args).and_then(|i| args.get(i + 1));
     let plain = |t: &str| {
         t.split_whitespace()
             .collect::<Vec<_>>()
@@ -97,7 +97,7 @@ pub(crate) fn device_job(data: &Path, me: &str, words: &[&str], args: &[String])
 /// The one line a lead's refused device call gets: the start that hands it to a worker, and the
 /// override for when the user asked the lead itself [D21].
 pub(crate) fn device_refusal(what: &str, job: &str, args: &[String]) -> String {
-    let tried = match args.iter().any(|a| a == "--asked") {
+    let tried = match asked_at(args).is_some() {
         true => "Those aren't three or more words the user wrote in this session. ",
         false => "",
     };
@@ -106,25 +106,35 @@ pub(crate) fn device_refusal(what: &str, job: &str, args: &[String]) -> String {
     )
 }
 
-/// A lead's device call that `drives` [D21, D22]: refused with its one line where a worker's job,
-/// else `args` without `--asked`, for the command's own parser.
+/// A lead's device call whose verb (`args[1]`, past `--asked`) is one of `drives` [D21, D22]:
+/// refused with its one line where a worker's job, else `args` without `--asked`, for the
+/// command's own parser.
 pub(crate) fn lead(
     data: &Path,
     me: &str,
-    what: &str,
-    words: &[&str],
+    (what, words): (&str, &[&str]),
     args: &[String],
-    drives: bool,
+    drives: &dyn Fn(&str) -> bool,
 ) -> Result<Vec<String>, Value> {
-    match drives.then(|| device_job(data, me, words, args)).flatten() {
+    let verb = without_asked(args).get(1).cloned().unwrap_or_default();
+    let help = args.iter().any(|a| a == "--help");
+    match (drives(&verb) && !help)
+        .then(|| device_job(data, me, words, args))
+        .flatten()
+    {
         Some(job) => Err(crate::agent::refuse(&device_refusal(what, &job, args))),
         None => Ok(without_asked(args)),
     }
 }
 
+/// Where `--asked` is, before any `--` (past it, the words are an app's own arguments).
+fn asked_at(args: &[String]) -> Option<usize> {
+    (args.iter().take_while(|a| *a != "--")).position(|a| a == "--asked")
+}
+
 /// `args` without `--asked` and its words, for the command's own parser.
 pub(crate) fn without_asked(args: &[String]) -> Vec<String> {
-    let at = args.iter().position(|a| a == "--asked");
+    let at = asked_at(args);
     (args.iter().enumerate())
         .filter(|(i, _)| at.is_none_or(|a| *i != a && *i != a + 1))
         .map(|(_, a)| a.clone())

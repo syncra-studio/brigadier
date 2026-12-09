@@ -45,16 +45,8 @@ pub fn run(
     let reply = match args[0].as_str() {
         // Driving a page goes to a worker; a look stays the lead's, no card [D22, archived-bench D95].
         "browser" => {
-            let drives = DRIVES.contains(&args.get(1).map_or("", String::as_str))
-                && !args.iter().any(|a| a == "--help");
-            match asked::lead(
-                data,
-                me,
-                "Driving a page",
-                &["browser", "computer"],
-                args,
-                drives,
-            ) {
+            let page = ("Driving a page", &["browser", "computer"][..]);
+            match asked::lead(data, me, page, args, &|v| DRIVES.contains(&v)) {
                 Ok(args) => crate::browser::agent(data, me, &args, here),
                 Err(no) => no,
             }
