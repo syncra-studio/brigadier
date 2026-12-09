@@ -256,6 +256,37 @@ pub fn renewal(spec: &Spec, f: &Fold, why: &str, last: &Value, from: &str) -> io
     )
 }
 
+/// The note's parts a compaction may drop, rebuilt from the records, for its CLI to give back
+/// after it [session-design-research D101]: state, workers, you now, the summary, your own
+/// replies, the work and next.
+pub fn recall(spec: &Spec, f: &Fold) -> io::Result<String> {
+    let last = f.last.clone().unwrap_or_default();
+    let to = crate::rebirth::backend(spec, f);
+    // A message follows a compaction as it follows a renewal: its step says so.
+    let note = build(spec, f, "rebirth", &last, "note", to, None, "-", false)?;
+    let kept = [
+        "State now",
+        "Your workers",
+        "You now",
+        "Summary,",
+        "Your own replies",
+        "The work",
+        "Next",
+    ];
+    let parts = (note
+        .split(
+            "
+## ",
+        )
+        .skip(1))
+    .filter(|s| kept.iter().any(|k| s.starts_with(k)));
+    let id = &spec.id;
+    let head = format!(
+        "[Brigadier, after this compaction: the parts of session {id}'s note it may have left out, from the records; `brigadier read {id} --note` shows all of it.]\n"
+    );
+    Ok(parts.fold(head, |out, s| out + "\n## " + s))
+}
+
 /// The hand-off for session `spec` with fold `f`. `why`: rebirth (the next message follows), cut
 /// (its last turn was stopped mid-way for a fresh context, or its window filled), limited,
 /// unresumable, picked, switched (picked mid-turn, which it carries on) or forked; `from` names where it came from; `last` is its last turn.

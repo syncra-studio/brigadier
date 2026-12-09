@@ -175,6 +175,9 @@ pub fn standing(spec: &Spec) -> Vec<String> {
     super::veto::add(spec, &mut settings, &me);
     settings["hooks"]["PostToolUse"] =
         json!([{"hooks": [{"type": "command", "command": hook("step claude")}]}]);
+    // After each compaction, its own safety net's too, the note's facts it may drop go back in [session-design-research D101].
+    settings["hooks"]["SessionStart"] =
+        json!([{"matcher": "compact", "hooks": [{"type": "command", "command": hook("recall")}]}]);
     // A folder chat reads the repos where they are, and its edit hook keeps it out of them [D494].
     let home = crate::folder::of(spec).map(|p| p.folder);
     if home.is_some() {
