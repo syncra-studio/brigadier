@@ -21,10 +21,10 @@ import { PluginMark } from "./plugins-marks";
 
 /** What Add sends Rust: a skill's folder, a server at an address, or a command this computer runs [D2046]; on where picked [D727]. */
 export type Draft =
-  | { kind: "skill"; folder: string }
-  | { kind: "skill"; source: string; skill: string }
-  | { kind: "server"; name: string; url: string; headers?: Record<string, string> }
-  | { kind: "server"; name: string; command: string; args: string[]; env: Record<string, string> };
+  | { kind: "skill"; folder: string; icon_key?: string }
+  | { kind: "skill"; source: string; skill: string; icon_key?: string }
+  | { kind: "server"; name: string; url: string; headers?: Record<string, string>; icon_key?: string }
+  | { kind: "server"; name: string; command: string; args: string[]; env: Record<string, string>; icon_key?: string };
 
 const KIND_LABEL = { server: "MCP server", skill: "Skill" } as const;
 
@@ -54,7 +54,7 @@ const VAULT = window.brigadier?.platform === "darwin" ? "Brigadier's Keychain it
 /** One env value or header: its name, and its value hidden as it's typed. Values go to the system's secure storage, names to the library. */
 type ValueRow = { id: number; name: string; value: string };
 /** The Add form as filled so far. */
-export type AddForm = { kind: "skill" | "server"; remote: boolean; name: string; url: string; command: string; values: ValueRow[]; folder: string | null; from?: { source: string; skill: string } };
+export type AddForm = { kind: "skill" | "server"; remote: boolean; name: string; url: string; command: string; values: ValueRow[]; folder: string | null; from?: { source: string; skill: string }; icon_key?: string };
 type Step = "form" | "install";
 /** Where search opens Add: filled in, on the install step where nothing is left to fill [D726]; `mark` a result's own address and icon. */
 export type AddFirst = { form: Partial<AddForm>; step?: Step; mark?: { detail: string; icon?: string | null } };
@@ -63,13 +63,14 @@ const EMPTY: AddForm = { kind: "server", remote: false, name: "", url: "", comma
 
 /** The Add form's draft: a local command's words split on spaces. */
 function draftOf(form: AddForm): Draft {
-  if (form.kind === "skill") return form.from ? { kind: "skill", ...form.from } : { kind: "skill", folder: form.folder ?? "" };
+  const icon = form.icon_key ? { icon_key: form.icon_key } : {};
+  if (form.kind === "skill") return form.from ? { kind: "skill", ...form.from, ...icon } : { kind: "skill", folder: form.folder ?? "", ...icon };
   const values = Object.fromEntries(form.values.filter((row) => row.name.trim()).map((row) => [row.name.trim(), row.value]));
-  if (form.remote) return { kind: "server", name: form.name.trim(), url: form.url.trim(), ...(Object.keys(values).length ? { headers: values } : {}) };
+  if (form.remote) return { kind: "server", name: form.name.trim(), url: form.url.trim(), ...(Object.keys(values).length ? { headers: values } : {}), ...icon };
   // shortcut: no quoting, so an argument can't hold a space; upgrade when someone needs one.
   const [command = "", ...args] = form.command.trim().split(/\s+/);
   const env = values;
-  return { kind: "server", name: form.name.trim(), command, args, env };
+  return { kind: "server", name: form.name.trim(), command, args, env, ...icon };
 }
 
 /**

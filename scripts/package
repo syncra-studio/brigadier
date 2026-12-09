@@ -104,6 +104,10 @@ for ARCH in $ARCHS; do
     mkdir -p "$SIM"
     cp "$RELEASE/brigadier-android$EXE" target/brigadier-reader.dex LICENSE "$SIM/"
     node scripts/notices $TRIPLE --simulator "$SIM/THIRD_PARTY_LICENSES.txt"
+    VOICE="$PKG/Brigadier Voice"
+    mkdir -p "$VOICE"
+    cp "$RELEASE/brigadier-voice$EXE" LICENSE "$VOICE/"
+    node scripts/notices $TRIPLE --voice "$VOICE/THIRD_PARTY_LICENSES.txt"
   fi
   # The panel addon, the launcher and the macOS computer-use app.
   [ $OS = mac ] || continue
@@ -175,6 +179,27 @@ EOF
 </dict>
 </plist>
 EOF
+  # Voice's helper, downloaded on its own as an optional integration, run over stdio pipes.
+  VOICE="$PKG/Brigadier Voice.app/Contents"
+  mkdir -p "$VOICE/MacOS" "$VOICE/Resources"
+  cp "$RELEASE/brigadier-voice" "$VOICE/MacOS/"
+  cp LICENSE "$VOICE/Resources/"
+  node scripts/notices $TRIPLE --voice "$VOICE/Resources/THIRD_PARTY_LICENSES.txt"
+  cat >"$VOICE/Info.plist" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleIdentifier</key><string>sh.brigadier.voice</string>
+  <key>CFBundleName</key><string>Brigadier Voice</string>
+  <key>CFBundleExecutable</key><string>brigadier-voice</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleVersion</key><string>$BUILD</string>
+  <key>CFBundleShortVersionString</key><string>$BUILD</string>
+  <key>LSBackgroundOnly</key><true/>
+</dict>
+</plist>
+EOF
 done
 node --input-type=module <<'EOF'
 import { build, Arch, Platform } from "electron-builder";
@@ -222,7 +247,7 @@ const daemon = ["automation.apple-events", "device.audio-input", "device.camera"
 const optionsForFile = (file) =>
   file.includes("/Brigadier Computer Use.app")
     ? { timestamp, hardenedRuntime: true, entitlements: ["com.apple.security.automation.apple-events", "com.apple.security.device.screen-capture"] }
-    : file.includes("/Brigadier Simulator.app") ? { timestamp, hardenedRuntime: true, entitlements: [] }
+    : file.includes("/Brigadier Simulator.app") || file.includes("/Brigadier Voice.app") ? { timestamp, hardenedRuntime: true, entitlements: [] }
     : { timestamp, hardenedRuntime, entitlements: defaults,
         // Hardened, the app gets only the resources it declares: every one the daemon does too [D951].
         ...(file.endsWith("/Brigadier.app") && { entitlements: hardenedRuntime ? [...new Set([...entitlements, ...daemon])] : entitlements }),
@@ -290,11 +315,18 @@ await build({
         writeFileSync(path.join(resources, "bin/simulator.json"), JSON.stringify({ url: `${base.replace(/\/$/, "")}/${file}`, sha256: sha(bytes),
           exe: sha(readFileSync(path.join(helper, `brigadier-android${OS === "win" ? ".exe" : ""}`))), size: bytes.length,
           reader: sha(readFileSync(path.join(helper, "brigadier-reader.dex"))) }) + "\n");
+        const voice = path.resolve(`target/pkg/${Arch[arch]}/Brigadier Voice`);
+        const vfile = `Brigadier-Voice-${packager.appInfo.version}-${Arch[arch]}-${OS}.${OS === "win" ? "zip" : "tar.gz"}`;
+        execFileSync(tar, [OS === "win" ? "-acf" : "-czf", path.join("out", vfile), "-C", path.dirname(voice), path.basename(voice)]);
+        const vbytes = readFileSync(path.join("out", vfile));
+        const vbase = process.env.VOICE_URL || `https://github.com/syncra-studio/brigadier/releases/download/v${packager.appInfo.version}`;
+        writeFileSync(path.join(resources, "bin/voice.json"), JSON.stringify({ url: `${vbase.replace(/\/$/, "")}/${vfile}`, sha256: sha(vbytes),
+          exe: sha(readFileSync(path.join(voice, `brigadier-voice${OS === "win" ? ".exe" : ""}`))), size: vbytes.length }) + "\n");
         return;
       }
       const keychain = process.env.BRIGADIER_SIGN_KEYCHAIN || (await packager.codeSigningInfo.value)?.keychainFile || undefined;
       const { version } = packager.appInfo;
-      for (const [name, pin, url] of [["Computer Use", "computer-use", "COMPUTER_USE_URL"], ["Simulator", "simulator", "SIMULATOR_URL"]]) {
+      for (const [name, pin, url] of [["Computer Use", "computer-use", "COMPUTER_USE_URL"], ["Simulator", "simulator", "SIMULATOR_URL"], ["Voice", "voice", "VOICE_URL"]]) {
         const helper = path.resolve(`target/pkg/${Arch[arch]}/Brigadier ${name}.app`);
         await signAsync({ app: helper, platform: "darwin", identity, identityValidation: false, keychain, optionsForFile, preAutoEntitlements: false });
         if (hardenedRuntime) await packager.helper.notarizeIfProvided(helper);

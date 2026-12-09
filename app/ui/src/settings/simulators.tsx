@@ -3,6 +3,7 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Button } from "../components/button";
 import { ConfirmDialog } from "../components/confirm-dialog";
 import { CopyButton } from "../components/copy-button";
+import { ErrorLine } from "../components/error-line";
 import { Switch } from "../components/switch";
 import { Skeleton } from "../components/skeleton";
 import { ProgressLine } from "../components/progress-line";
@@ -38,7 +39,7 @@ const keptStatus = (): Status => {
 const known = (next: Status, last: Status): Status => ({ ...next, ...Object.fromEntries(ROWS.map((each) => [each, next[each].kind === "checking" ? last[each] : next[each]])) });
 
 /** Settings › Simulators, read from Rust every 2 s (0.5 s while something runs); a click shows as going at once. */
-export function SimulatorsPage() {
+export function SimulatorsPage({ embedded = false }: { embedded?: boolean } = {}) {
   const [status, setStatus] = useState<Status>(keptStatus);
   const [error, setError] = useState<string | null>(null);
   const going = useRef(false);
@@ -85,7 +86,7 @@ export function SimulatorsPage() {
   };
   // With no download in this build, the row is there only for Remove of Brigadier's Android tool.
   const helper: Setup | null = status.helper?.kind === "ready" ? { kind: "ready", line: W.helperReady(status.size) } : (status.helper ?? (status.removable ? { kind: "ready", line: W.androidTools } : null));
-  return <SimulatorsView helper={helper} size={status.size} kept={W.kept(status.kept, gb)} xcode={status.xcode} runtime={status.runtime} android={status.android} jdk={status.jdk} jdkHome={status.jdk_home} removable={status.removable} ios={status.ios} codec={window.brigadier?.platform === "linux" ? { setup: status.openh264 ?? { kind: "checking" }, on: status.codec_on, owned: status.openh264_owned } : window.brigadier?.platform === "win32" ? { on: status.codec_on, owned: false } : undefined} error={error} acts={acts} />;
+  return <SimulatorsView embedded={embedded} helper={helper} size={status.size} kept={W.kept(status.kept, gb)} xcode={status.xcode} runtime={status.runtime} android={status.android} jdk={status.jdk} jdkHome={status.jdk_home} removable={status.removable} ios={status.ios} codec={window.brigadier?.platform === "linux" ? { setup: status.openh264 ?? { kind: "checking" }, on: status.codec_on, owned: status.openh264_owned } : window.brigadier?.platform === "win32" ? { on: status.codec_on, owned: false } : undefined} error={error} acts={acts} />;
 }
 
 /**
@@ -93,6 +94,7 @@ export function SimulatorsPage() {
  * and its progress. Nothing installs without that click; Android's shows Google's licence first.
  */
 export function SimulatorsView({
+  embedded = false,
   helper,
   size,
   kept,
@@ -108,6 +110,7 @@ export function SimulatorsView({
   error,
   acts,
 }: {
+  embedded?: boolean;
   helper: Setup | null;
   size: number;
   /** What Remove leaves, with its size and where it is. */
@@ -146,8 +149,9 @@ export function SimulatorsView({
     setBusy(true);
     void (acts?.remove() ?? Promise.resolve()).finally(() => (setBusy(false), setAsking(false)));
   };
-  return (
-    <SettingsPage title={W.title} description={error ?? W.description}>
+  const sections = (
+    <>
+      {embedded && <ErrorLine error={error} />}
       {helper && (
         <SettingsSection title={W.download}>
           <SettingsCard>
@@ -229,8 +233,9 @@ export function SimulatorsView({
           </ConfirmDialog>
         </SettingsCard>
       </SettingsSection>
-    </SettingsPage>
+    </>
   );
+  return embedded ? sections : <SettingsPage title={W.title} description={error ?? W.description}>{sections}</SettingsPage>;
 }
 
 /** One download or install: its words and one button (or link), its bar while it runs, its error and Try again, or what's there. */

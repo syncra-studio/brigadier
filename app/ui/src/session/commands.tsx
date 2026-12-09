@@ -141,7 +141,7 @@ export function openChip(owner: string, kind: OpenKind, id: string, command?: Sl
   if (kind === "mcp" || kind === "prompt") return pluginPage(`server:${plainName(listed.startsWith("mcp__") ? (listed.split("__")[1] ?? "").replace(/^b-/, "") : listed)}`);
   if (kind === "tool") {
     const [page, row] = toolPage(id) ?? [];
-    return void (page && SETTINGS_PAGES.some((each) => each.id === page) && openSettings(page, row));
+    return void (page && (page === "computerUse" || page === "simulators" || SETTINGS_PAGES.some((each) => each.id === page)) && openSettings(page, row));
   }
   if (home) return;
   if (kind === "file") return openFile(owner, id, { preview: false });

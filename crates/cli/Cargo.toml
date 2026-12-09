@@ -18,22 +18,7 @@ serde = { version = "=1.0.229", features = ["derive"] }
 sha1 = "=0.11.0"
 sha2 = "=0.11.3"
 serde_json.workspace = true
-# Voice input [D151]: reads the phone's m4a and the desktop's wav.
-symphonia = { version = "=0.6.1", optional = true, default-features = false, features = ["aac", "isomp4", "wav", "pcm"] }
 unicode-normalization = "=0.1.26"
-
-# Metal on macOS; the CPU elsewhere.
-[target.'cfg(target_os = "macos")'.dependencies]
-transcribe-cpp = { version = "=0.5.2", optional = true }
-
-[target.'cfg(not(target_os = "macos"))'.dependencies]
-transcribe-cpp = { version = "=0.5.2", optional = true, default-features = false }
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { workspace = true, features = ["Win32_Graphics_Dwm", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_Threading", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
-
-[features]
-default = ["voice"]
-# transcribe-cpp's native build can't cross-compile on Linux for the Mac target [D193]: off lets
-# the cross-target clippy check the rest of this crate without it.
-voice = ["dep:transcribe-cpp", "dep:symphonia"]

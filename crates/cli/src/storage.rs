@@ -21,8 +21,8 @@ const AT_ONCE: usize = 8;
 const BUILD: &str = "build";
 const LEFT: &str = "left";
 const BROWSER: &[&str] = &["browser", "chromium"];
-/// Brigadier's own programs, with nothing to free.
-const PROGRAMS: [&str; 1] = ["bin"];
+/// Brigadier's own programs and installed integrations, with nothing to free automatically.
+const PROGRAMS: [&str; 2] = ["bin", "mods"];
 /// In a kind's total but no session's, which can't be ids: the rest of the data folder, and files
 /// with a name elsewhere too, which freeing one session wouldn't give back.
 const REST: &str = "@rest";

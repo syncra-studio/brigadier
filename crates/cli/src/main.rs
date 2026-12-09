@@ -342,7 +342,7 @@ fn agent_call(data: &Path, args: &[String]) -> Option<Value> {
     let held = sim_setup
         || args
             .first()
-            .is_some_and(|a| a == "computer" || a == "voice")
+            .is_some_and(|a| a == "computer" || a == "voice" || a == "mods")
         || args.first().is_some_and(|a| a == "settings")
             && args
                 .get(1)

@@ -15,7 +15,7 @@ type Step = { target: string; side: Side; title: string; line: string };
 
 /** The app as it is today, in the order a first-time user meets it; a step whose part isn't on screen shows centred. */
 const STEPS: readonly Step[] = [
-  { target: 'nav[aria-label="Strip"]', side: "right", title: "The strip", line: "Always at the window's edge: the logo goes Home, then New chat, Plugins and Pull Requests. While the sidebar is hidden, your projects and Chats sit under them." },
+  { target: 'nav[aria-label="Strip"]', side: "right", title: "The strip", line: "Always at the window's edge: the logo goes Home, then New chat, Notes and Pull Requests. While the sidebar is hidden, your projects and Chats sit under them." },
   { target: '[data-slot="sidebar-panel"]', side: "right", title: "Projects and sessions", line: "New chat starts one; a project opens and closes its sessions under it, and its … opens the project's settings. View at the top lists them by project or by session, and Search beside it finds any." },
   { target: '[data-slot="composer"]', side: "top", title: "Start a session", line: "Type a task and send it; the pickers set the project, its worktree and branch, what the agent may do unasked and the model, and ⌘N starts one from anywhere." },
   { target: ".strip-squares > *, [data-project-id], [data-row-id]", side: "right", title: "Working or needs you", line: "By a session, a spinner means an agent is working, and a dot that there's news or it needs your answer; a closed project shows the dot for its sessions." },

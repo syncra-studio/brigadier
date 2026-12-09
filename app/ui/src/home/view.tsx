@@ -19,6 +19,7 @@ import { useComposerCommands } from "../session/commands";
 import { payload, useComposerFiles } from "../session/files";
 import { VoiceInput } from "../session/voice";
 import { BranchPicker, type RepoState } from "./branch";
+import { HomeDiscover } from "./discover";
 import { type DraftProject, ProjectPicker, RepoCount, UtilityBar, type WorkIn, WorkInPicker } from "./pills";
 import { OVERNIGHT } from "../sessions/overnight";
 import { nightLook } from "../sessions/overnight-parts";
@@ -98,6 +99,8 @@ export type HomeProps = {
   onSend: (text: string, parts?: string) => void;
   /** Changed to put the cursor back in the field (⌘N on Home). */
   focus?: number;
+  /** True when the user has few sessions yet, so Home shows its dismissible starter cards. */
+  fresh?: boolean;
 };
 
 /**
@@ -295,28 +298,36 @@ export function HomeView(props: HomeProps) {
   if (props.review) return composer;
   return (
     <div className="scroll-gutter-both flex min-h-0 flex-1 flex-col overflow-y-auto">
-      {/* The hero ends a little above the middle and the composer sits at the bottom; each takes half the height. */}
-      <div className="flex min-h-fit grow basis-0 flex-col items-center justify-end gap-6 px-4 pb-11 select-none">
-        <BrigadierMark spinOnHover className="hero-mark size-16 text-foreground opacity-60 hover:opacity-100" />
-        {name && (
-          <p className="-mb-3 text-center text-base text-muted-foreground">
-            {salutation}, {name}
-          </p>
-        )}
-        <h1 className="text-center font-display text-hero font-normal tracking-hero">
-          {project && projects ? (
-            <>
-              {HOME_WORDS.buildIn}{" "}
-              <ProjectPicker heading projects={projects} value={project} onChange={props.onProject} onAdd={props.onAddProject} onNone={props.onNoProject} />?
-            </>
-          ) : (
-            HOME_WORDS.build
+      {/* Hero and compact starter tiles centred in the space above the composer; composer stays pinned at the bottom. */}
+      <div className="flex min-h-fit flex-1 flex-col items-center justify-center gap-6 px-4 py-8">
+        <div className="flex flex-col items-center gap-5 select-none">
+          <BrigadierMark spinOnHover className="hero-mark size-14 text-foreground opacity-60 hover:opacity-100" />
+          {name && (
+            <p className="-mb-3 text-center text-base text-muted-foreground">
+              {salutation}, {name}
+            </p>
           )}
-        </h1>
+          <h1 className="text-center font-display text-hero font-normal tracking-hero">
+            {project && projects ? (
+              <>
+                {HOME_WORDS.buildIn}{" "}
+                <ProjectPicker heading projects={projects} value={project} onChange={props.onProject} onAdd={props.onAddProject} onNone={props.onNoProject} />?
+              </>
+            ) : (
+              HOME_WORDS.build
+            )}
+          </h1>
+        </div>
+        <HomeDiscover
+          fresh={Boolean(props.fresh)}
+          onTry={(prompt) => {
+            field.current?.set([prompt]);
+            setEmpty(false);
+            field.current?.focus();
+          }}
+        />
       </div>
-      <div className="flex grow basis-0 flex-col justify-end">
-        {composer}
-      </div>
+      <div className="shrink-0">{composer}</div>
     </div>
   );
 }
