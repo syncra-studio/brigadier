@@ -122,8 +122,16 @@ pub(crate) fn results(data: &Path) -> Value {
     let mut retried: HashMap<String, u64> = HashMap::new();
     // Each sum is of the reviews that said it: none is guessed [D74].
     let (mut reviews, mut off, mut skipped) = ((0u64, [None::<u64>; 3]), 0u64, 0u64);
+    // Per reviewer (agent, model): its findings the authors rejected, of those they answered [D28, D59].
+    let mut judged: HashMap<(String, String), (u64, u64)> = HashMap::new();
     let mut add = |n: &Value| {
         reviews.0 += 1;
+        let by = &n["reviewer"];
+        if let (Some(a), Some(m)) = (by["agent"].as_str(), by["model"].as_str()) {
+            let said = ["fixed", "rejected", "accepted"].map(|k| n[k].as_u64().unwrap_or(0));
+            let j = judged.entry((a.into(), m.into())).or_default();
+            (j.0, j.1) = (j.0 + said[1], j.1 + said.iter().sum::<u64>());
+        }
         // "Findings: 0" fixed and rejected none, said or not [D74, D357].
         let none = (n["findings"] == 0).then_some(0);
         for (sum, k) in reviews.1.iter_mut().zip(["findings", "fixed", "rejected"]) {
@@ -244,8 +252,17 @@ pub(crate) fn results(data: &Path) -> Value {
         if t.of == 0 && (commits || t.finished == 0) {
             continue;
         }
-        let m = json!({"agent": agent, "model": model, "name": t.name, "kept": commits.then_some(t.kept),
+        let mut m = json!({"agent": agent, "model": model, "name": t.name, "kept": commits.then_some(t.kept),
             "of": t.of, "finished": t.finished, "retried": t.retried, "cut": t.cut});
+        // A reviewer model's: its findings rejected, of those answered, under its alias or real name.
+        if job.as_deref() == Some(crate::routing::REVIEW) {
+            let real = |a: &String, alias: &String| known.get(&(a.clone(), alias.clone()));
+            let mine = (judged.iter()).filter(|((a, alias), _)| {
+                *a == agent && (*alias == model || real(a, alias) == Some(&model))
+            });
+            let (rejected, answered) = mine.fold((0, 0), |s, (_, j)| (s.0 + j.0, s.1 + j.1));
+            (m["rejected"], m["answered"]) = (rejected.into(), answered.into());
+        }
         match jobs.iter_mut().find(|(j, _)| *j == job) {
             Some((_, l)) => l.push(m),
             None => jobs.push((job, vec![m])),

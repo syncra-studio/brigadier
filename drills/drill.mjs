@@ -4428,6 +4428,11 @@ async function l2Drill() {
       fixed_seen: /n is x/.test(convs(w4)), lead_saw_finding: items('v1').some((i) => /n is x/.test(i.text ?? '')) }
     checks.d53_user_asked_review_to_author = r.reviews.asked.fixed_seen && !r.reviews.asked.lead_saw_finding
     checks.d53_lead_hears_once_after_fix = r.reviews.asked.results.length === 2 && /Reviewed by/.test(r.reviews.asked.results[1])
+    // D28: each reviewer model's rejected findings, of all answered, as the authors answered them.
+    const res = cli(['routing', 'results']).out
+    const rrow = (res.jobs ?? []).flatMap((j) => (j.job === 'Review' || j.name === 'Review') ? j.models ?? [] : []).find((m) => m.agent === 'fake')
+    r.reviews.rate = { row: rrow ? { rejected: rrow.rejected, answered: rrow.answered } : JSON.stringify(res).slice(0, 400) }
+    checks.d28_rate_matches_answers = rrow?.rejected === 1 && rrow?.answered === 5
     drop(other)
     drop(vrepo)
   })
