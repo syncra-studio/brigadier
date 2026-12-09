@@ -269,7 +269,7 @@ pub(super) fn holds(
         // status line goes.
         Some("sent") => {
             let fix = r["fix"].as_str().unwrap_or(turn);
-            let said = (line::said_since(data, wid, fix).or_else(|| last_of_turn(data, wid, turn)))
+            let said = (line::said_in(data, wid, fix).or_else(|| last_of_turn(data, wid, turn)))
                 .unwrap_or_default();
             let mut job =
                 link(data, r["by"].as_str().unwrap_or("")).and_then(|f| job::of(data, &f));

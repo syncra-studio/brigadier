@@ -150,13 +150,20 @@ pub(crate) fn last_by(data: &Path, id: &str, turn: &str, until: u64) -> Option<S
     thread.last_said(turn)
 }
 
-/// All `id` said in `turn`, oldest first, its wakes' and carry-ons' too: a fix pass may answer
-/// over several of them [D76].
-pub(crate) fn said_since(data: &Path, id: &str, turn: &str) -> Option<String> {
+/// All `id` said in `turn`, oldest first, its wakes' and carry-ons' too, up to another's start: a
+/// fix pass may answer over several of them [D76].
+pub(crate) fn said_in(data: &Path, id: &str, turn: &str) -> Option<String> {
     let mut thread = core::thread::Thread::default();
     let _ = core::rewind::read_active(&core::session_dir(data, id), |i| thread.push(i));
-    let said: Vec<&str> = (thread.items.iter())
-        .filter(|i| i["kind"] == "message" && i["role"] == "assistant" && i["turnId"] == turn)
+    let at = thread.starts.iter().position(|s| s.0 == turn)?;
+    let (_, block, from, _) = &thread.starts[at];
+    let next = thread.starts[at + 1..].iter().find(|s| !s.3);
+    let to = next.map_or(thread.items.len(), |s| s.2);
+    let said: Vec<&str> = (*from..to)
+        .map(|at| &thread.items[at])
+        .filter(|i| {
+            i["kind"] == "message" && i["role"] == "assistant" && i["turnId"] == block.as_str()
+        })
         .filter_map(|i| i["text"].as_str())
         .collect();
     (!said.is_empty()).then(|| said.join("\n"))
