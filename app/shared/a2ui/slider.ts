@@ -32,3 +32,11 @@ export function sliderText(range: SliderRange, given = "") {
   const unit = given.trim();
   return !unit ? String(value) : unit === "%" ? `${value}%` : `${value} ${unit}`;
 }
+
+/** One stop up or down, as a slider's own arrows go: the ends are stops too, though the range isn't a whole number of steps. */
+export function stepSlider(range: SliderRange, by: 1 | -1) {
+  const { min, max, step, value } = range;
+  const at = (snapSlider(range, value) - min) / step;
+  const stop = by > 0 ? Math.floor(at + 1e-9) + 1 : Math.ceil(at - 1e-9) - 1;
+  return snapSlider(range, Math.max(min, Math.min(max, min + stop * step)));
+}

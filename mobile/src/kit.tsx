@@ -7,7 +7,7 @@ import { disabled as off, tint } from "@expo/ui/swift-ui/modifiers";
 import * as Haptics from "expo-haptics";
 import { ArrowDown, ArrowDownUp, ArrowUp, Check, ChevronDown } from "../../app/ui/src/icons";
 import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
-import { sliderText, snapSlider, type SliderRange } from "../../app/shared/a2ui/slider";
+import { sliderText, snapSlider, stepSlider, type SliderRange } from "../../app/shared/a2ui/slider";
 import { useTable, type TableProps } from "../../app/shared/a2ui/table";
 import { TABLE_WORDS } from "../../app/shared/words";
 import { MarkdownLink } from "./thread/Markdown";
@@ -43,7 +43,7 @@ export function Slider({ label, unit, range, disabled, onChange }: {
           accessibilityValue says, so VoiceOver gets this wrapper instead: the snapped value with its unit, a step a swipe. */}
       <View accessible accessibilityRole="adjustable" accessibilityLabel={label} accessibilityValue={{ text: sliderText(range, unit) }} accessibilityState={{ disabled }}
         accessibilityActions={[{ name: "increment" }, { name: "decrement" }]}
-        onAccessibilityAction={({ nativeEvent }) => !disabled && onChange(snapSlider(range, range.value + (nativeEvent.actionName === "increment" ? range.step : -range.step)))}>
+        onAccessibilityAction={({ nativeEvent }) => !disabled && onChange(stepSlider(range, nativeEvent.actionName === "increment" ? 1 : -1))}>
         <Host matchContents={{ vertical: true }} ignoreSafeArea="all">
           <BaseSlider min={range.min} max={range.max} step={range.step} value={range.value} onValueChange={value => onChange(snapSlider(range, value))}
             modifiers={[tint(color.link), off(disabled === true)]} />
