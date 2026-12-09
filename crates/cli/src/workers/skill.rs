@@ -181,7 +181,7 @@ pub fn connector(
         refresh(data, me, w);
     }
     match answer {
-        Some(e) => json!({"ok": true, "text": crate::agent::cap(&e.text)}),
+        Some(e) => json!({"ok": true, "text": crate::agent::cap(&e.text), "by": wid}),
         None => reply,
     }
 }

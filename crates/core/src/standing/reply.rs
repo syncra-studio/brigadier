@@ -31,6 +31,10 @@ pub const BRIEF: &str = "brief.md";
 pub fn stop(dir: &Path, input: &Value) -> Option<Value> {
     let read =
         |f: &str| -> Option<Value> { serde_json::from_slice(&fs::read(dir.join(f)).ok()?).ok() };
+    // A connector's helper: its call's answer is its tool's own output, nobody's report.
+    if read("session.json").is_some_and(|s| s["opts"]["connector"].is_string()) {
+        return None;
+    }
     if let Some(link) = read("worker.json") {
         return worker(dir, input, &link);
     }

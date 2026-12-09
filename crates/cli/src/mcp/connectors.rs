@@ -149,18 +149,49 @@ pub fn run(
             "Reply with the name, description and input schema of the {name} connector's tool {t}, nothing else. Search for it first if your tools defer it."
         ),
         (None, _) => format!(
-            "List every tool of the {name} connector, one per line: its own name (after the last __), two spaces, and its description's first sentence. Nothing else."
+            "List every tool of the {name} connector, one per line: its name exactly as your tool list has it, less only the server's own prefix (`mcp__<server>__` or `<server>.`), two spaces, and its description's first sentence. Nothing else."
         ),
         (Some(t), Some(_)) => format!(
             "Call the {name} connector's tool {t} once, with exactly these arguments: {args}\nThen reply with what it returned, whole and unchanged, and nothing else; if it failed, with its error."
         ),
     };
-    let v = crate::workers::skill::connector(data, me, agent, account, &name, &ask, rows, here);
+    let since = brigadier_frames::log::now_ms();
+    let mut v = crate::workers::skill::connector(data, me, agent, account, &name, &ask, rows, here);
+    let label = crate::plugins::label(server);
     if let Some(secs) = v["stopped"].as_u64() {
-        let label = crate::plugins::label(server);
         return Some(json!({"ok": false, "error": format!(
             "{label} didn't answer within {secs} s, so the call was stopped. Check its sign-in in Settings › Plugins › {label}, then try again."
         )}));
     }
-    Some(v)
+    let by = v.as_object_mut().and_then(|o| o.remove("by"));
+    if rest.is_none() || v["ok"] != true {
+        return Some(v);
+    }
+    // The call's answer is its tool's own output, never the helper's words about it. One with no
+    // such call had no tool to call (its server didn't connect) and may have made an answer up.
+    let tool = tool.unwrap_or("");
+    Some(match ran(data, by.as_ref().and_then(Value::as_str), since) {
+        Some(r) if r["progress"] == "done" => {
+            json!({"ok": true, "text": crate::agent::cap(r["output"].as_str().unwrap_or(""))})
+        }
+        Some(r) => json!({"ok": false, "error": format!(
+            "{label}'s {tool} failed: {}", r["output"].as_str().unwrap_or("")
+        )}),
+        None => json!({"ok": false, "error": format!(
+            "{label} didn't run {tool}: its connector didn't connect for the agent. Check its sign-in in Settings › Plugins › {label}, then try again."
+        )}),
+    })
+}
+
+/// Helper `by`'s last call of a server's tool started since `since`.
+fn ran(data: &Path, by: Option<&str>, since: u64) -> Option<Value> {
+    let mut s = core::thread::Saved::default();
+    s.advance(&core::session_dir(data, by?), false).ok()?;
+    (s.thread.items.iter().rev())
+        .find(|i| {
+            i["kind"] == "tool"
+                && !i["server"].is_null()
+                && i["startedAt"].as_u64().is_some_and(|t| t >= since)
+        })
+        .cloned()
 }

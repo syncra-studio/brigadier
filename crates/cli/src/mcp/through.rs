@@ -9,8 +9,10 @@ use serde_json::Value;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-/// The most every check together takes: the slowest CLI's cold status check measured 1.2 to 3.1 s.
-const CHECK: Duration = Duration::from_secs(4);
+/// The most every check together takes, only a hung CLI's bound: each answers when its checks
+/// are done. A status check measured 1.2 to 3.1 s on a clean home, 2.5 to 4.5 s on a real one
+/// with its plugins under load, which a 4 s bound failed.
+const CHECK: Duration = Duration::from_secs(10);
 
 /// The agent and account that holds it, and the server's name in that CLI.
 pub(crate) struct Way {

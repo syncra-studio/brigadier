@@ -24,7 +24,9 @@ pub const HELP: &str = include_str!("standing/help.txt");
 pub fn standing(spec: &Spec, rules: &str) -> String {
     // A run with no tools (the message writer, the queue's judge) gets the commit style alone: the
     // rest is about tools it hasn't, and would only end it (proposed) [D771].
-    if spec.opts.contains_key("no_tools") {
+    // A connector's helper too: its call's answer is its tool's own output, and the lead's or a
+    // worker's text only sends it to tools it hasn't (proposed).
+    if spec.opts.contains_key("no_tools") || spec.opts.contains_key("connector") {
         return crate::writer::style(COMMITS);
     }
     // A summary turn keeps its session's text, so its conversation's prompt cache holds.
