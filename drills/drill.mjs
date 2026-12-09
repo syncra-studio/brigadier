@@ -4064,7 +4064,7 @@ function l2Loops(seen) {
 }
 
 async function l2Drill() {
-  const parts = (process.env.PARTS ?? 'channels,results,faults,deaths,routing,loops,repros,reviews').split(',')
+  const parts = (process.env.PARTS ?? 'channels,results,faults,deaths,routing,loops,repros,reviews,order').split(',')
   const r = { drill: 'l2' }, checks = {}
   const t5 = { enter: [], steer: [], result: [] }, t4 = { sent: 0, lost: [], doubled: [] }
   const idle = (id, ms = 30000) => waitFor(() => { const s = status([id])[id]; return ['idle', 'idle_jobs'].includes(s?.state) && !s.turn }, ms, 100)
@@ -4368,6 +4368,49 @@ async function l2Drill() {
     checks.d13_no_findings_is_normal = /: no findings/.test(r.reviews.q2 ?? '') && !/incomplete/i.test(r.reviews.q2 ?? '')
     drop(other)
     drop(vrepo)
+  })
+
+  // D18: a result is Brigadier's record first: its Checks, whether it merged and its review's line come before its
+  // commits, however many, so the 30 lines a long result is cut to keep them; its own words come last, as its words.
+  await part('order', async () => {
+    const jobs = cli(['routing', '--json']).out
+    const review = (jobs.jobs ?? []).find((j) => j.name === 'Review')
+    if (review) review.entries = [{ agent: 'fake', model: 'fake', effort: 'low' }]
+    cli(['routing', 'set', JSON.stringify({ jobs: jobs.jobs, rules: jobs.rules ?? [], reviews: true })])
+    const orepo = gitRepo('l2-order')
+    let proj = {}
+    for (let i = 0; i < 5 && !proj.ok; i++) proj = await cliAsync(['projects', 'add', orepo])
+    await cliAsync(['projects', 'set', proj.project?.id ?? '', '--trusted', 'true'])
+    cli(['start', 'o5', '--backend', 'fake', '--project', proj.project?.id ?? '', ...fakeOpts()])
+    await idle('o5')
+    cli(['models', '--session', 'o5', '--fresh'], {}, 180000)
+    await turn('o5', 'o50x say:1')
+    const grant = fs.readFileSync(`${DATA}/sessions/o5/grant`, 'utf8').trim().split(' ')[1]
+    const asLead = (n, brief) => spawnSync(`${BIN}/brigadier`, ['start', '--agent', 'fake', '--model', 'fake', '--title', n, `${n}w ${brief}`],
+      { env: { ...process.env, BRIGADIER_DATA: DATA, BRIGADIER_SESSION: `${DATA}/sessions/o5`, BRIGADIER_GRANT: grant }, stdio: 'ignore', timeout: 30000 })
+    const dir = make(`${ROOT}/order-files`)
+    const lead = fs.realpathSync(`${DATA}/sessions/o5/worktree`)
+    // 40 commits and a manifest change (which a review always covers), merged into the lead's branch.
+    fs.writeFileSync(`${dir}/long.sh`, `printf '{"name":"order"}\\n' > package.json && git add . && git commit -qm manifest && for i in $(seq 40); do echo $i > f$i.txt && git add . && git commit -qm "step $i"; done && git -C '${lead}' merge -q --no-edit "$(git branch --show-current)"\n`)
+    fs.writeFileSync(`${dir}/one.sh`, `echo one > one.txt && git add . && git commit -qm one\n`)
+    // A reviewer's answer with no count: an incomplete review.
+    fs.writeFileSync(`${dir}/bad.md`, 'I looked around.\nChecks: none')
+    fs.writeFileSync(`${dir}/words.md`, ['Done: the steps are in.', ...Array.from({ length: 60 }, (_, i) => `Step ${i}: ${'detail '.repeat(10)}`), 'Not checked: Windows'].join('\n'))
+    asLead('o1', `brigadier:check+"sh+${dir}/long.sh" reviewed:${dir}/bad.md answer:${dir}/words.md`)
+    asLead('o2', `brigadier:check+"sh+${dir}/one.sh" say:1`)
+    asLead('o3', 'say:1')
+    const resultOf = (w) => items('o5').find((i) => i.kind === 'input' && i.origin?.startsWith(`result:finished:${w}`))?.text ?? null
+    await waitFor(() => ['o1w', 'o2w', 'o3w'].every((n) => workerOf(n) && resultOf(workerOf(n))), 180000, 500)
+    const [t1, t2, t3] = ['o1w', 'o2w', 'o3w'].map((n) => resultOf(workerOf(n)) ?? '')
+    const at = (t, re) => t.split('\n').findIndex((l) => re.test(l))
+    const head = t1.split('\n').slice(0, 30).join('\n')
+    r.order = { long: t1, unmerged: t2, none: t3, chars: t1.length, line: { review: at(t1, /^Review /), merged: at(t1, /merged into/i), commits: at(t1, /^Its branch /), words: at(t1, /^Its (words|last message):$/) } }
+    checks.d18_head_keeps_checks_merge_review = /^Checks:/m.test(head) && /^Merged into .*: yes, 41 commits/m.test(head) && /^Review incomplete/m.test(head) && /^Not checked: Windows/m.test(head)
+    checks.d18_record_before_commits = at(t1, /^Review incomplete/) < at(t1, /^Its branch /) && at(t1, /^Merged into/) < at(t1, /^Its branch /)
+    checks.d18_words_last_as_its_words = at(t1, /^Its words:$/) > at(t1, /^Measured by Brigadier/) && at(t1, /^Done: the steps/) === at(t1, /^Its words:$/) + 1
+    checks.d18_unmerged_said = /^Merged into .*: no, 1 commits of its own/m.test(t2) && at(t2, /^Merged into/) < at(t2, /^Its branch /)
+    checks.d18_nothing_to_merge = /^Merged into .*: nothing to merge/m.test(t3)
+    drop(orepo)
   })
 
   // 19, 22, 24: a failed check, a paste-only message, a mid-sentence command.

@@ -171,6 +171,9 @@ pub(in crate::workers) fn write_as(
     let made = (start.as_deref()).map_or(0, |c| mine(&cwd, Some(c), &format!("{c}..HEAD")).0);
     let merged = landed && made > 0;
     let mut merge = String::new();
+    // Whether it merged, and its review's line, go up under its Checks lines: no commit list of
+    // any length pushes them past the lead's first lines [D18].
+    let mut top = String::new();
     if let (Some(branch), Some(base)) = (&branch, &base) {
         // Merged, its own commits are what it did; `base..HEAD` would be none.
         let from = start.as_deref().filter(|_| merged).unwrap_or(base);
@@ -212,9 +215,11 @@ pub(in crate::workers) fn write_as(
             }
         }
         if merged {
-            text += &format!("It merged into {base}.\n");
+            top += &format!("Merged into {base}: yes, {made} commits.\n");
             merge = format!("merged={base}");
-        } else if ahead > 0 {
+        } else if ahead == 0 {
+            top += &format!("Merged into {base}: nothing to merge.\n");
+        } else {
             let to = core::load(data, &l.parent)
                 .map(|p| p.cwd)
                 .unwrap_or_default();
@@ -223,7 +228,7 @@ pub(in crate::workers) fn write_as(
             } else {
                 format!("{ahead} commits of its own {base} doesn't have")
             };
-            text += &format!("Not merged into {base}: {why}.\n");
+            top += &format!("Merged into {base}: no, {why}.\n");
             merge = format!("unmerged={base}");
         }
     }
@@ -249,7 +254,7 @@ pub(in crate::workers) fn write_as(
             text += &format!("Uncommitted in {name}:\n  {}\n", dirty.join("\n  "));
         }
         if made > 0 && !core::worktrees::merged(&rec).unwrap_or(false) {
-            text += &format!("Not merged into {base} in {name}.\n");
+            top += &format!("Merged into {base} in {name}: no.\n");
             merge = format!("unmerged={base}");
         }
         let from = if made == 0 { "HEAD".into() } else { from };
@@ -274,7 +279,8 @@ pub(in crate::workers) fn write_as(
     if error.is_none() {
         text += &format!("Ran on {}.\n", ran.join(" · "));
     }
-    let held = review::said(data, l, wid, turn, &mut text);
+    let held = review::said(data, l, wid, turn, &mut top);
+    text.insert_str(head, &top);
     // That turn's own last message, not a later turn's the user started in the worker [D3006].
     let (said, until) =
         (of.said).unwrap_or_else(|| (f.end(turn).map_or(turn, |e| &e.id).into(), u64::MAX));
@@ -366,7 +372,7 @@ pub(in crate::workers) fn write_as(
             last.truncate(at);
             last += "\n[cut at 16 KB]";
         }
-        text += &format!("Its last message:\n{}\n", last.trim_end());
+        text += &format!("Its words:\n{}\n", last.trim_end());
     }
     if !direct && error.is_none() {
         text += &format!("\n`brigadier read {wid}` for more.");
@@ -451,8 +457,8 @@ pub(in crate::workers) fn write_as(
 /// to what's left, and the `read` pointer [D303].
 fn compact(wid: &str, head: &str, merge: &str, commits: usize, last: Option<String>) -> String {
     let merge = match merge.split_once('=') {
-        Some(("merged", base)) => format!("It merged into {base}: {commits} commits.\n"),
-        Some((_, base)) => format!("Not merged into {base}: {commits} commits of its own.\n"),
+        Some(("merged", base)) => format!("Merged into {base}: yes, {commits} commits.\n"),
+        Some((_, base)) => format!("Merged into {base}: no, {commits} commits of its own.\n"),
         None => String::new(),
     };
     let tail = format!("`brigadier read {wid}` for more.");
@@ -464,7 +470,7 @@ fn compact(wid: &str, head: &str, merge: &str, commits: usize, last: Option<Stri
     let cut = if end < head.len() { "…\n" } else { "" };
     let mut text = format!("{}{cut}{merge}", &head[..end]);
     if let Some(last) = last.map(|l| l.trim().to_string()).filter(|l| !l.is_empty()) {
-        let lead = "Its last message:\n";
+        let lead = "Its words:\n";
         let room = DIRECT.saturating_sub(text.len() + lead.len() + tail.len() + 6);
         let mut at = room.min(last.len());
         while !last.is_char_boundary(at) {
