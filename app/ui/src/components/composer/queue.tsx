@@ -110,7 +110,7 @@ export function QueueCard({
               key={item.id}
               item={item}
               index={index}
-              draggable={items.length > 1 && !item.fixed && !["local", "uncertain", "unadded", "delivered"].includes(item.state)}
+              draggable={items.length > 1 && !item.fixed && !item.widget && !["local", "uncertain", "unadded", "delivered"].includes(item.state)}
               last={shown.length - 1}
               steer={steer}
               now={now}
