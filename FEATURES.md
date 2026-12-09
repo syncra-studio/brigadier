@@ -84,7 +84,7 @@ request, end-to-end encrypted. [Mobile](https://brigadier.sh/docs/mobile) ·
 
 A chat never hits a context wall, and does it better than any of them. When it fills up, Brigadier
 compacts the context between turns, never in the middle of one, and every few rounds carries the work
-on in a fresh conversation built from a hand-off note: on Claude Code and Codex every fourth round, on
+on in a fresh conversation built from a hand-off note: on Claude Code and Codex every third round, on
 OpenCode, whose own compaction keeps too little, every time, and sooner wherever compacting frees too
 little room. The note keeps pointers to everything, not summaries of summaries: your first message,
 your newest ones, the branch and its commits, and every worker's result. **The fresh conversation

@@ -233,9 +233,10 @@ pub trait Adapter: Sync {
     fn acks_control(&self, _msg: &Value) -> bool {
         self.acks()
     }
-    /// The compactions of its own a conversation has before its rebirth [D11, D31; D65 Q13].
+    /// The compactions of its own a conversation has before its rebirth: 2, then a rebirth on the
+    /// 3rd crossing [session-design-research D4; D11, D31; D65 Q13].
     fn compactions(&self) -> u64 {
-        3
+        2
     }
     /// How long its reply to an input may take (proposed).
     fn confirm_ms(&self) -> u64 {

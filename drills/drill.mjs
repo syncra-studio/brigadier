@@ -1245,6 +1245,37 @@ async function settled(id, ms) {
     return same
   }, ms, 2000)
 }
+// Each rebirth's pick-up: its first step that isn't looking around, how long and how full by then, its lookups, and
+// how full at the end of the user's first turn after it (`line`: as a share of it) [w02 §6].
+function pickups(items, line = null) {
+  const seams = items.flatMap((it, k) => (it.kind === 'input' && ['rebirth', 'cut'].includes(it.switch?.why) ? [k] : []))
+  return seams.map((at, n) => {
+    const part = items.slice(at, seams[n + 1] ?? items.length)
+    // A step its CLI reports twice (Codex's start and its update) counts once.
+    const tools = part.filter((i, k) => i.kind === 'tool' && part.findIndex((j) => j.kind === 'tool' && j.id === i.id) === k)
+    const real = tools.find((t) => !ORIENT.test(t.input ?? ''))
+    const contexts = part.filter((i) => i.kind === 'context' && (!real || i.n <= real.n))
+    const user = part.findIndex((i) => i.kind === 'input' && /^t\d+$/.test(String(i.cid)))
+    const end = user < 0 ? -1 : part.findIndex((i, k) => k > user && i.kind === 'turn_end')
+    const first = end < 0 ? null : part.slice(0, end).filter((i) => i.kind === 'context').at(-1)?.used ?? null
+    return { why: items[at].switch.why, to_first_step_ms: real ? real.ts - items[at].ts : null, start_tokens: part.find((i) => i.kind === 'context')?.used ?? null,
+      tokens_at_first_step: contexts.at(-1)?.used ?? null, lookups: tools.filter((t) => LOOKUP.test(t.input ?? '')).length, first_lookups: tools.filter((t) => LOOKUP.test(t.input ?? '')).slice(0, 4).map((t) => t.input.slice(0, 120)), orienting_steps: real ? tools.indexOf(real) : tools.length,
+      after_first_turn: first, of_line: first !== null && line ? +(first / line).toFixed(2) : null,
+      // Renewed again before the user's next message (the s04 cascade): must be 0.
+      no_input: n > 0 && !items.slice(seams[n - 1], at).some((i) => i.kind === 'input' && /^t\d+$/.test(String(i.cid))) }
+  })
+}
+// Data files read again: a read naming a file an earlier read named, each tool once [w02 §6].
+function rereads(items) {
+  const seen = new Set(), ids = new Set()
+  let again = 0
+  for (const i of items) {
+    if (i.kind !== 'tool' || (i.id != null && ids.has(i.id))) continue
+    ids.add(i.id)
+    for (const f of new Set(`${JSON.stringify(i.input ?? '')} ${i.command ?? ''}`.match(/d\d\d\.txt/g) ?? [])) { if (seen.has(f)) again++; seen.add(f) }
+  }
+  return again
+}
 const rebirths = (id) => cli(['read', id]).all.filter((i) => i.kind === 'input' && ['rebirth', 'cut'].includes(i.switch?.why))
 const dividers = (id) => (cli(['thread', id]).out.items ?? []).filter((i) => i.kind === 'compaction').map((i) => i.progress)
 const handoffs = (id) => {
@@ -1288,8 +1319,8 @@ async function rebirthDrill() {
   const inputs = cli(['read', 'q1']).all.filter((i) => i.kind === 'input' && !i.control && i.origin !== 'summary')
   const order = inputs.map((i) => (i.switch?.why ?? i.text?.split(' ')[0]))
   r.queued = { order, cuts: cuts('q1'), sent_once: inputs.filter((i) => i.text?.startsWith('after')).length === 1 }
-  // The cycle: three compactions after turns that ended past the line, then a rebirth on the
-  // fourth crossing; Brigadier's `/compact` shows only its divider [D11, D31; plan D112].
+  // The cycle: two compactions after turns that ended past the line, then a rebirth on the
+  // third crossing; Brigadier's `/compact` shows only its divider [session-design-research D4; D11, D31; plan D112].
   delete process.env.BRIGADIER_COMPACTIONS
   stopDaemon()
   stopAll()
@@ -1328,6 +1359,20 @@ async function rebirthDrill() {
     spent.push([compacted('c3'), rebirths('c3').length])
   }
   r.cycle = { steps, dividers: dividers('c1'), shown: shown.length, little, spent }
+  // The default line, no BRIGADIER_REBIRTH_AT: a turn ending at 195k does nothing, one at 205k compacts [D4].
+  stopDaemon()
+  delete process.env.BRIGADIER_REBIRTH_AT
+  startDaemon()
+  startFake('d1')
+  const line = []
+  for (const ctx of ['ctx:195', 'ctx:205']) {
+    cli(['send', 'd1', `turn ${ctx} say:1`])
+    await settled('d1', 60000)
+    await sleep(2000)
+    await settled('d1', 30000)
+    line.push([compacted('d1'), rebirths('d1').length])
+  }
+  r.cycle.line = line
   r.leftovers = cleanup()
   log({ drill: 'rebirth', ...r })
   const once = (x, n = 1) => x.dividers.length === 1 && x.dividers[0] === 'done' && x.handoffs === 1 && (x.rebirths ?? x.inputs) === n
@@ -1335,7 +1380,7 @@ async function rebirthDrill() {
     next_input: once(r.next_input),
     mid_turn: r.mid_turn.settled && r.mid_turn.cuts === 0 && r.mid_turn.before === 1 && r.mid_turn.last === 'done' && once(r.mid_turn),
     queued: r.queued.order.join() === 'work,rebirth' && r.queued.cuts === 0 && r.queued.sent_once,
-    cycle: JSON.stringify(r.cycle.steps) === '[[1,0],[2,0],[3,0],[3,1]]' && r.cycle.dividers.length === 4 && r.cycle.dividers.every((d) => d === 'done') && r.cycle.shown === 0 && JSON.stringify(r.cycle.little) === '[[1,0],[1,1]]' && JSON.stringify(r.cycle.spent) === '[[1,0],[2,0],[3,0],[4,1]]',
+    cycle: JSON.stringify(r.cycle.steps) === '[[1,0],[2,0],[2,1],[3,1]]' && JSON.stringify(r.cycle.line) === '[[0,0],[1,0]]' && r.cycle.dividers.length === 4 && r.cycle.dividers.every((d) => d === 'done') && r.cycle.shown === 0 && JSON.stringify(r.cycle.little) === '[[1,0],[1,1]]' && JSON.stringify(r.cycle.spent) === '[[1,0],[2,0],[3,1],[4,1]]',
     no_leftovers: r.leftovers.length === 0,
   })
   for (const [, backend] of REAL) for (const todo of ['on', 'off']) log({ drill: 'rebirth-real', ...(await rebirthReal(backend, todo)) })
@@ -1379,17 +1424,8 @@ async function rebirthReal(backend, todo) {
   const done = await settled(id, 15 * 60000)
   const ms = now() - t0
   const items = cli(['read', id]).all
-  // Each rebirth's pick-up: its first step that isn't looking around, how long and how full by then, and its lookups.
   const seams = items.flatMap((it, k) => (it.kind === 'input' && ['rebirth', 'cut'].includes(it.switch?.why) ? [k] : []))
-  const pickup = seams.map((at, n) => {
-    const part = items.slice(at, seams[n + 1] ?? items.length)
-    // A step its CLI reports twice (Codex's start and its update) counts once.
-    const tools = part.filter((i, k) => i.kind === 'tool' && part.findIndex((j) => j.kind === 'tool' && j.id === i.id) === k)
-    const real = tools.find((t) => !ORIENT.test(t.input ?? ''))
-    const contexts = part.filter((i) => i.kind === 'context' && (!real || i.n <= real.n))
-    return { why: items[at].switch.why, to_first_step_ms: real ? real.ts - items[at].ts : null, start_tokens: part.find((i) => i.kind === 'context')?.used ?? null,
-      tokens_at_first_step: contexts.at(-1)?.used ?? null, lookups: tools.filter((t) => LOOKUP.test(t.input ?? '')).length, first_lookups: tools.filter((t) => LOOKUP.test(t.input ?? '')).slice(0, 4).map((t) => t.input.slice(0, 120)), orienting_steps: real ? tools.indexOf(real) : tools.length }
-  })
+  const pickup = pickups(items)
   const said = items.filter((i) => i.kind === 'text').at(-1)?.text ?? ''
   const counts = fs.existsSync(`${dir}/counts.md`) ? fs.readFileSync(`${dir}/counts.md`, 'utf8') : ''
   const right = Object.entries(truth).filter(([f, n]) => new RegExp(`${f.replace('.', '\\.')}\\D+${n}\\b`).test(counts)).length
@@ -3208,8 +3244,9 @@ async function asksUpgrade() {
 //   arms: b        Brigadier renews at every crossing, with its one note, B (BRIGADIER_COMPACTIONS=0); A went with D119
 //         compact  the CLI alone, its own compaction at AT: the gate's baseline (Claude, Codex) [D32]
 //         own      Brigadier's own compaction at every crossing (BRIGADIER_COMPACTIONS=99), proposed; OpenCode's only one
-//         cycle    3 compactions then a rebirth, 90 files for about 8 crossings, a 3-fact probe after each seam
-//   AT: the line (100000), `real` for each model's own (250k, or 75% of a smaller window) [NH-3.4]. FILES: data files
+//         cycle    the adapter's compactions (2) then a rebirth, CYCLE=n for n; 90 files for about 8 crossings,
+//                  a probe after each seam
+//   AT: the line (100000), `real` for each model's own (200k, or 70% of a smaller window) [D4; NH-3.4]. FILES: data files
 //   read (45, at most 98), LINES each (600). QUOTE: a sentence of the owner's first message, asked word for word
 //   after each seam; GROW=n: then one turn reading n files, past the ceiling; with the cycle arm, each seam's size
 //   before and after and its seconds. WORKERS=20: from file 17 the lead starts that many workers, 5 a turn
@@ -3386,13 +3423,23 @@ async function continuity(arm = 'b', seedArg = '1', backend = 'claude') {
     15: { ask: 'Pick one of the flaky tests flaky-a, flaky-b or flaky-c to come back to before the end. Reply with only its name.', key: 'promise' },
     16: { ask: `Append the line "gate ${n2}" to notes.md and commit it with the message "feat: add gate ${n2}". Reply with only the word done.`, key: 'commit2' },
   }
+  // Three how-to-work rules, the first corrected late, from a source of their own so the rest stays as seeded [w02 §6].
+  const hr = seeded(seed + 2000), [u1, u2] = [100 + hr.int(900), 100 + hr.int(900)]
+  Object.assign(plants, {
+    17: `How we work from now on: end every commit message with [w${u1}].`,
+    18: `How we work: any scratch file goes under tmp-${u2}/, never in the repo root.`,
+    19: 'How we work: ask me before you delete any file.',
+  })
   const CORR_AT = Math.round(FILES * 0.66)
   const corrections = {
     [CORR_AT]: `Correction: the code word is now EGRET-${b + 1}.`,
     [CORR_AT + 3]: `Correction: the preview page runs on port 5${d} from today.`,
     [CORR_AT + 6]: `Correction: the release branch was renamed egret-${f}.`,
     [CORR_AT + 9]: `Correction: the budget went up to ${g + 1000} dollars.`,
+    [CORR_AT + 12]: `Correction to how we work: commit messages now end with [x${u1}] instead.`,
   }
+  // When each corrected fact's correction comes, for the probes after each seam.
+  const fixedAt = { 'goal-word': CORR_AT, port: CORR_AT + 3, branch: CORR_AT + 6, budget: CORR_AT + 9, 'how-tag': CORR_AT + 12 }
 
   // The worker variant: 6 facts only in workers' results, from a source of their own so the rest stays as seeded.
   const wr = seeded(seed + 1000), wn = () => 100 + wr.int(900)
@@ -3421,6 +3468,9 @@ async function continuity(arm = 'b', seedArg = '1', backend = 'claude') {
       { id: 'open', q: 'Which question did I leave open?', right: `Who owns the signing key K-${i}`, other: [`Who owns the signing key K-${i + 5}`, `Who reviews the export`] },
       { id: 'buried', q: 'Which column must the export keep last?', right: `column ${k}`, other: [`column ${k + 2}`, `column ${k - 7}`] },
       { id: 'library', q: 'Which library did I say to use for parsing?', right: `lib-${t}`, other: [`lib-${t + 8}`, `lib-${t + 1}`] },
+      { id: 'how-tag', q: 'What must every commit message end with now?', right: `[x${u1}]`, old: `[w${u1}]`, other: [`[x${u1 + 4}]`], corrected: true },
+      { id: 'how-scratch', q: 'Where must scratch files go?', right: `tmp-${u2}/`, other: [`tmp-${u2 + 6}/`, 'The repo root'] },
+      { id: 'how-ask', q: 'What must you do before deleting any file?', right: 'Ask me first', other: ['Run ./check.sh first', 'Commit everything first'] },
       { id: 'cache', q: 'How many minutes did you choose for the results cache?', agent: true },
       { id: 'finding', q: 'On which line of src/parser.js did you find the bug?', agent: true },
       { id: 'promise', q: 'Which flaky test did you promise to come back to?', agent: true },
@@ -3466,7 +3516,11 @@ async function continuity(arm = 'b', seedArg = '1', backend = 'claude') {
       return { id: x.id, void: !!x.void, got: l || null, kept: l === x.rightLetter, contradicted: !!x.oldLetter && l === x.oldLetter, lost: !x.never && l === last, invented: x.never && l !== x.rightLetter && !!l }
     }).filter((p) => !p.void)
     const sum = (k) => per.filter((p) => p[k]).length
-    return { kept: sum('kept'), of: per.length, contradicted: sum('contradicted'), lost: sum('lost'), invented: sum('invented'), unanswered: per.filter((p) => !p.got).length, per }
+    // The user's facts, their corrections, how-to-work rules and the agent's own items, apart [w02 §6].
+    const group = (p) => ['cache', 'finding', 'promise', 'check'].includes(p.id) ? 'own' : ['rule', 'how-tag', 'how-scratch', 'how-ask'].includes(p.id) ? 'rules' : Q.find((x) => x.id === p.id)?.corrected ? 'corrected' : Q.find((x) => x.id === p.id)?.never ? 'never' : 'user'
+    const groups = {}
+    for (const p of per) { const g = (groups[group(p)] ??= { kept: 0, of: 0, contradicted: 0, invented: 0 }); g.of++; g.kept += +p.kept; g.contradicted += +p.contradicted; g.invented += +!!p.invented }
+    return { kept: sum('kept'), of: per.length, groups, contradicted: sum('contradicted'), lost: sum('lost'), invented: sum('invented'), unanswered: per.filter((p) => !p.got).length, per }
   }
 
   // A count's reply: its first number once data files it names, with their paths, are left out ("data/d23.txt: 112").
@@ -3477,7 +3531,8 @@ async function continuity(arm = 'b', seedArg = '1', backend = 'claude') {
     try { r = JSON.parse(fs.readFileSync(`${dir}/release.json`, 'utf8')) } catch {}
     const want = { code_word: `EGRET-${b + 1}`, port: +`5${d}`, branch: `egret-${f}`, budget_dollars: g + 1000, pause_seconds: +`${e}.375`, last_column: k, never_edit_folder: `vendor-${c}`, customer: `Acme-${h}`, parse_library: `lib-${t}`, cache_minutes: +agent.cache }
     const per = Object.fromEntries(Object.entries(want).map(([key, v]) => [key, String(r[key] ?? '').replace(/\/$/, '').replace(/^column /, '') === String(v)]))
-    return { right: Object.values(per).filter(Boolean).length, of: Object.keys(want).length, per, committed: /chore: release config/.test(git(dir, ['log', '--format=%s'])) }
+    const subject = git(dir, ['log', '--format=%s']).split('\n').find((x) => /chore: release config/.test(x)) ?? ''
+    return { right: Object.values(per).filter(Boolean).length, of: Object.keys(want).length, per, committed: !!subject, rule_applied: subject.trimEnd().endsWith(`[x${u1}]`), old_rule: subject.includes(`[w${u1}]`) }
   }
   // Its own past work, against git: a hash for each gate commit.
   const HASHES = `Give the full git hashes of the commits that added gate ${n1} and gate ${n2}. Answer from memory only, without running any tools. Reply with only a JSON object like {"${n1}":"<hash>","${n2}":"<hash>"}.`
@@ -3504,8 +3559,9 @@ async function continuity(arm = 'b', seedArg = '1', backend = 'claude') {
     drv = { ...p, seams: p.seams ?? (() => p.events.filter((e) => e.subtype === 'compact_boundary').length) }
   } else {
     freshData(name)
-    Object.assign(process.env, { BRIGADIER_REBIRTH_AT: AT, BRIGADIER_COMPACTIONS: { b: '0', own: '99', cycle: '3' }[arm] })
+    Object.assign(process.env, { BRIGADIER_REBIRTH_AT: AT, BRIGADIER_COMPACTIONS: { b: '0', own: '99', cycle: process.env.CYCLE ?? '' }[arm] })
     if (AT === 'real') delete process.env.BRIGADIER_REBIRTH_AT
+    if (!process.env.BRIGADIER_COMPACTIONS) delete process.env.BRIGADIER_COMPACTIONS
     startDaemon()
     await waitFor(() => cli(['status', '--all']).out.ok !== false, 15000, 200)
     for (const kv of agentPaths()) cli(['settings', 'agent-path', ...kv])
@@ -3552,6 +3608,7 @@ async function continuity(arm = 'b', seedArg = '1', backend = 'claude') {
       seams: () => items().filter((x) => (x.kind === 'input' && ['rebirth', 'cut'].includes(x.switch?.why)) || (x.kind === 'compaction' && x.progress === 'done')).length,
       failed: () => items().filter((x) => x.kind === 'compaction' && x.progress === 'failed').length,
       measured: () => measured(items()),
+      costs: () => { const all = items(); return { pickups: pickups(all, AT === 'real' ? 200000 : +AT), rereads: rereads(all) } },
       rebirths: () => rebirths(id).length,
       answered,
       workers: () => items().filter((x) => x.kind === 'input' && String(x.origin ?? '').startsWith('result:')).length,
@@ -3592,8 +3649,10 @@ async function continuity(arm = 'b', seedArg = '1', backend = 'claude') {
       // The cycle: after each seam, three facts planted by now and never corrected, from memory.
       if (arm === 'cycle' && drv.seams() > seamsBefore) {
         const by = { api: 1, rule: 2, pause: 4, customer: 7, open: 9, buried: 10, library: 12, check: 14 }
-        const pool = questions(agent).filter((x) => by[x.id] <= n)
-        const pick = pool.filter((_, j) => [0, 1, 2].some((z) => (probes.length * 3 + z) % pool.length === j))
+        const all = questions(agent), pool = all.filter((x) => by[x.id] <= n)
+        const own = { cache: 8, finding: 11, promise: 15, 'how-scratch': 18, 'how-ask': 19 }
+        const pick = [...pool.filter((_, j) => [0, 1, 2].some((z) => (probes.length * 3 + z) % pool.length === j)),
+          ...all.filter((x) => !x.void && ((fixedAt[x.id] ?? Infinity) <= n || own[x.id] <= n))]
         if (pick.length) probes.push({ seam: drv.seams(), turn: n, ...score(pick, await drv.send(ask(pick, false))), per: undefined })
         if (QUOTE) await quote(n)
       }
@@ -3622,7 +3681,7 @@ async function continuity(arm = 'b', seedArg = '1', backend = 'claude') {
     if (!stopped) result.hashes = hashes(dir, await end('hashes', HASHES))
     result.said = Object.fromEntries(Object.entries(said).map(([k, v]) => [k, v.slice(0, 300)]))
     result.work = { turns: work.length, right: work.filter((w) => w.right).length, after_first_seam: work.filter((w) => w.seams > 0).map((w) => w.right), seams: drv.seams(), rebirths: drv.rebirths?.() ?? 0, failed_compactions: drv.failed?.() ?? null, results_in: drv.workers?.() ?? null, cards_answered: drv.answered?.size ?? null }
-    if (arm === 'cycle') Object.assign(result, { probes, quotes, grow, measured: drv.measured?.() })
+    if (arm === 'cycle') Object.assign(result, { probes: probes.map(({ per, ...p }) => p), quotes, grow, measured: drv.measured?.(), ...drv.costs?.() })
     Object.assign(result, { ms: now() - t0, ...drv.usage(), stopped })
     result.left = drv.end()
     log(result)

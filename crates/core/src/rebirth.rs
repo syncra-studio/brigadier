@@ -16,8 +16,8 @@ pub fn todo() -> bool {
     std::env::var_os("BRIGADIER_NO_TODO").is_none()
 }
 
-/// The context a conversation is reborn at: 250k tokens, or 75% of a smaller window, whichever comes
-/// first [D113; repo-merge D86, D88].
+/// The line a conversation is compacted or reborn at, after a turn ends: 200k tokens, or 70% of a
+/// smaller window, whichever comes first [session-design-research D4; D113].
 /// `BRIGADIER_REBIRTH_AT` sets it for the drill.
 pub fn threshold(window: Option<u64>) -> u64 {
     if let Some(at) = std::env::var("BRIGADIER_REBIRTH_AT")
@@ -26,12 +26,12 @@ pub fn threshold(window: Option<u64>) -> u64 {
     {
         return at;
     }
-    window.map_or(250_000, |w| (w / 4 * 3).min(250_000))
+    window.map_or(200_000, |w| (w / 10 * 7).min(200_000))
 }
 
 /// The ceiling each CLI's own compaction waits for, the safety net for one turn that keeps growing
 /// past the line: 1.2 × it, never above 90% of the window [D31; D65 Q13]. With no window, the
-/// 250k line's: Claude and Codex each hold it under the window of whatever model runs, so a model
+/// 200k line's: Claude and Codex each hold it under the window of whatever model runs, so a model
 /// picked mid-turn keeps it right [D17].
 pub fn ceiling(window: Option<u64>) -> u64 {
     let c = threshold(window) / 5 * 6;
