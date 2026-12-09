@@ -125,7 +125,7 @@ export function QueueCard({
           ))}
         </ol>
       </DragDropProvider>
-      <ErrorLine error={error} className="px-3 pb-1" />
+      <ErrorLine error={error ?? items.find((each) => each.error)?.error ?? null} className="px-3 pb-1" />
     </RailItem>
   );
 }

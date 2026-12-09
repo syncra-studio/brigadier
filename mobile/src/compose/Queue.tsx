@@ -57,6 +57,8 @@ export function QueueCard({ items, running, paused, resuming, steer, now, canEdi
       .catch(() => {}) // the failure comes back as `error`
       .finally(() => setHeld((now) => (now && now.moving > 1 ? { ...now, moving: now.moving - 1 } : null)));
   };
+  // The row the queue waits on, refused: why, till it's deleted.
+  const refused = items.find((each) => each.error)?.error;
   const { height } = useWindowDimensions();
   if (items.length === 0 && running.length === 0 && !pulled) return null;
   return (
@@ -132,7 +134,7 @@ export function QueueCard({ items, running, paused, resuming, steer, now, canEdi
           );
         })}
       </ScrollView>
-      {error ? <Text style={st.error}>{error}</Text> : null}
+      {(error ?? refused) ? <Text style={st.error}>{error ?? refused}</Text> : null}
     </View>
   );
 }
