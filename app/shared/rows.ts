@@ -173,7 +173,12 @@ export type WorkerRow = {
   ended?: number | null;
   model: string;
   receipt: string;
+  /** What its review does now, while `reviewing`; once over, what it did or why it didn't run. */
   review?: string | null;
+  /** Its review runs: its line takes the row's one line [D60]. */
+  reviewing?: boolean;
+  /** A reviewer: the worker it reviews. No row or count of its own [D48]. */
+  reviews?: string | null;
   asked?: string | null;
   why?: string | null;
   added?: number | null;

@@ -18,6 +18,23 @@ pub(super) fn cut(mut s: String, most: usize) -> String {
     s
 }
 
+/// A worker's review while it runs or its fix pass does, its row's one line in place of its own
+/// [D48, D60, D63]: "Reviewing · Opus 5.5 High", its reviewer and effort. None otherwise: the
+/// result is on its page [D64].
+pub(crate) fn live(data: &Path, r: &Value) -> Option<String> {
+    if !matches!(r["state"].as_str()?, "running" | "sending" | "sent") {
+        return None;
+    }
+    let by = (r["by"].as_str()).and_then(|by| super::link(data, by));
+    let effort = (by.as_ref()).and_then(|x| x.ran["effort"].as_str().map(crate::routing::capital));
+    let by = by.map(|x| super::deliver::name(&x));
+    let who: Vec<String> = [by, effort].into_iter().flatten().collect();
+    Some(match who.is_empty() {
+        true => "Reviewing".into(),
+        false => format!("Reviewing · {}", who.join(" ")),
+    })
+}
+
 /// How a turn ended, in the reviewer's or fix turn's words.
 pub(super) fn word(how: &str) -> &'static str {
     match how {

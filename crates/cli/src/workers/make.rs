@@ -21,11 +21,11 @@ use std::thread;
 /// Starts in this daemon now, so its pass never makes one twice at once.
 static MAKING: Mutex<Option<HashSet<String>>> = Mutex::new(None);
 
-/// `brigadier start --job J "<brief>" …`, a lead's only (a worker's is refused): reserves the worker
-/// under its family's lock and answers at once [D3000]; it's made and launched off this call.
+/// `brigadier start …`: a lead's worker, reserved under its family's lock at once [D3000].
 pub fn start(data: &Path, me: &str, brief: &str, flags: &dyn Fn(&str) -> Option<String>) -> Value {
     let lead = || super::brief::lead(data, me, brief, flags, |b| ours(data, me, b, flags));
-    super::link(data, me).map_or_else(lead, |_| refuse(LEAD_ONLY))
+    let start = || super::link(data, me).map_or_else(lead, |_| refuse(LEAD_ONLY));
+    super::review::asked(data, me, flags).unwrap_or_else(start)
 }
 
 /// A start Brigadier makes itself, for session `me`: a worker's review for its lead, a held plan's

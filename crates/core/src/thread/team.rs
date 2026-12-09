@@ -129,9 +129,9 @@ impl Thread {
                 if let Some(id) = item["id"].as_str() {
                     self.over.remove(id);
                 }
-                // Its mockup by the fold's own index: no old rows read back [D503].
-                let of = item["of"].as_str();
-                if of.is_some_and(|o| self.fold.mockups.opened.iter().any(|w| w == o)) {
+                // Any reviewer, a mockup's or a worker's: its line is under what it reviews, no row
+                // of its own [D48, D77]; by the fold's own index, no old rows read back [D503].
+                if item["of"].is_string() {
                     self.fold
                         .mockups
                         .reviewers

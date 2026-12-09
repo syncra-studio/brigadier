@@ -50,7 +50,7 @@ pub(super) fn act(data: &Path, l: &Link, wid: &str, turn: &str, how: &str) -> Ve
 }
 
 /// A reviewer's name as its row shows it: its routing name, else its model.
-fn name(x: &Link) -> String {
+pub(super) fn name(x: &Link) -> String {
     let n = x.ran["name"].as_str().or(x.ran["model"].as_str());
     n.unwrap_or("another model").to_string()
 }
@@ -356,6 +356,9 @@ pub(super) fn checked(data: &Path, find: &str, key: &str, said: Option<String>) 
                 let also = match switch {
                     true => {
                         "\nThe worker that made them has them too and fixes them in its own fix turn; its result comes to you after it."
+                    }
+                    false if f.review["of"] == "session" => {
+                        "\nThey are about your own work: check each before changing anything, fix the ones that hold, and answer each by id: `Fixed <id>`, `Rejected <id>: <why it's wrong>` or `Accepted <id>: <why it stays>`. One review, one fix pass; never ask for it again."
                     }
                     false => {
                         "\nTriage: send each valid one to the worker that made it (`brigadier send <id> \"…\"`), and note each rejected one by its id with its reason. One review, one fix pass; never ask for it again."

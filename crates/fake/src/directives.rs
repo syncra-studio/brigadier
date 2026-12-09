@@ -52,14 +52,17 @@ fn vetoed() -> Option<String> {
 
 impl Agent {
     /// Says `text` as its turn's last message and ends the turn.
-    /// A reviewer's prompt (it asks for `Findings: N`) with a planted `reviewed:<file>` in the task it
-    /// reviews: that file is its whole answer, before any word of the task acts. True where so.
+    /// A reviewer's prompt (it asks for `Findings: N`) with a planted `reviewed:<file>`: that file,
+    /// waited for and taken, is its whole answer before any word acts. True where so.
     pub(super) fn reviewed(&mut self, text: &str, words: &[&str]) -> bool {
         let file = words.iter().find_map(|w| w.strip_prefix("reviewed:"));
         let Some(file) = file.filter(|_| text.contains("`Findings: N`")) else {
             return false;
         };
-        self.say_done(&fs::read_to_string(file).unwrap_or_default());
+        let wait = || std::thread::sleep(std::time::Duration::from_millis(100));
+        let answer = (0..600).find_map(|_| fs::read_to_string(file).inspect_err(|_| wait()).ok());
+        let _ = fs::remove_file(file);
+        self.say_done(&answer.unwrap_or_default());
         true
     }
 

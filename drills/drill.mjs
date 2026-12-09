@@ -4366,6 +4366,68 @@ async function l2Drill() {
     checks.d13_outside_edit_quote_kept = r.reviews.sent_outside
     checks.d13_accepted_counted = /1 fixed, 0 rejected, 1 accepted/.test(r.reviews.q1 ?? '')
     checks.d13_no_findings_is_normal = /: no findings/.test(r.reviews.q2 ?? '') && !/incomplete/i.test(r.reviews.q2 ?? '')
+    // D48: a worker asks for its review at commit A; B lands while its reviewer works, and is
+    // reviewed after the fix pass. Its row says "Reviewing · …" meanwhile; its reviewer has no row.
+    const finding = (n, title, code, answer, pre = '') => [`## 1. ${n} — ${title}`, `Code: \`${code}\``, 'Introduced: this change adds it.',
+      'Failure: wrong.', `Evidence: Traced: ${n}`, `Fix: change it. ${pre}answer:${answer}`, '', 'Checks: none', 'Findings: 1'].join('\n')
+    fs.writeFileSync(`${dir}/early.sh`, `printf 'const a = 1;\\n' > a.js && git add . && git commit -qm A && ${BIN}/brigadier start --reviewing session > ${dir}/early.out 2>&1; until [ -f ${dir}/go ]; do sleep 0.2; done; printf '{"name":"b"}\\n' > package.json && git add . && git commit -qm B\n`)
+    fs.writeFileSync(`${dir}/t4.md`, 'Kept a as it is.\nFixed: 0, rejected: 1, accepted: 0')
+    asLead('q3', `brigadier:help>/dev/null;sh+${dir}/early.sh reviewed:${dir}/r4.md`)
+    await waitFor(() => fs.existsSync(`${dir}/early.out`) && workerOf('q3w'), 60000, 300)
+    const w3 = workerOf('q3w')
+    const rows = async () => (await daemonCall({ op: 'subscribe' }, 2000))?.rows ?? []
+    let mid = {}
+    for (const t = now(); now() - t < 30000 && !(mid.me?.reviewing && mid.by); await sleep(500)) {
+      const rs = await rows(), me = rs.find((x) => x.id === w3), by = rs.find((x) => x.worker?.reviews === w3)
+      mid = { me: me?.worker && { reviewing: me.worker.reviewing, review: me.worker.review }, by: by?.id ?? null }
+    }
+    fs.writeFileSync(`${dir}/go`, '1')
+    await waitFor(() => status([w3])[w3]?.state === 'idle', 30000, 300)
+    fs.writeFileSync(`${dir}/r4.md`, finding('a.js:1', 'a is one', 'const a = 1;', `${dir}/t4.md`))
+    // The fix pass ends; the second review, of B, answers nothing.
+    await waitFor(() => !fs.existsSync(`${dir}/r4.md`), 60000, 300)
+    await sleep(1000)
+    fs.writeFileSync(`${dir}/r4.md`, 'Checks: none\nFindings: 0')
+    const results = (w) => items('v1').filter((i) => i.kind === 'input' && i.origin?.startsWith(`result:finished:${w}`)).map((i) => i.text ?? '')
+    await waitFor(() => results(w3).length, 120000, 500)
+    await sleep(3000)
+    const reviewersOf = (w) => fs.readdirSync(`${DATA}/sessions`).filter((id) => { try { return JSON.parse(fs.readFileSync(`${DATA}/sessions/${id}/worker.json`, 'utf8')).review?.of === w } catch { return false } })
+    const convs = (id) => { try { return fs.readdirSync(`${DATA}/sessions/${id}/fake`).filter((f) => f.endsWith('.conv')).map((f) => fs.readFileSync(`${DATA}/sessions/${id}/fake/${f}`, 'utf8')).join('\n') } catch { return '' } }
+    r.reviews.early = { asked: fs.readFileSync(`${dir}/early.out`, 'utf8').slice(0, 200), mid, results: results(w3).map((t) => t.split('\n').filter((l) => /Review/.test(l)).join(' | ')),
+      reviewers: reviewersOf(w3).length, fixed_seen: /a is one/.test(convs(w3)), lead_saw_finding: items('v1').some((i) => /a is one/.test(i.text ?? '')) }
+    checks.d48_worker_asks_early = /review started/i.test(r.reviews.early.asked)
+    checks.d48_row_reviewing_line = mid.me?.reviewing === true && /^Reviewing · /.test(mid.me?.review ?? '')
+    checks.d48_reviewer_names_its_worker = !!mid.by
+    checks.d48_findings_to_author_not_lead = r.reviews.early.fixed_seen && !r.reviews.early.lead_saw_finding
+    // One result, after the fix pass: the early review's line, then B's own review's.
+    checks.d48_lead_one_result_both_reviews = r.reviews.early.results.length === 1 && /1 finding, 0 fixed, 1 rejected.*Reviewed by[^|]*package\.json/.test(r.reviews.early.results[0])
+    checks.d48_later_commit_reviewed = r.reviews.early.reviewers === 2
+    // Asked early, then only a small fix commit: no second review, the early review's line stands alone.
+    fs.writeFileSync(`${dir}/fix6.sh`, `printf 'c\\n' > c.txt && git add . && git commit -qm fix\n`)
+    fs.writeFileSync(`${dir}/t6.md`, 'Fixed b.\nFixed: 1, rejected: 0, accepted: 0')
+    fs.writeFileSync(`${dir}/r6.md`, finding('b.js:1', 'b is two', 'const b = 2;', `${dir}/t6.md`, `brigadier:help>/dev/null;sh+${dir}/fix6.sh `))
+    fs.writeFileSync(`${dir}/lone.sh`, `printf 'const b = 2;\\n' > b.js && git add . && git commit -qm b && ${BIN}/brigadier start --reviewing session > /dev/null 2>&1\n`)
+    asLead('q5', `brigadier:help>/dev/null;sh+${dir}/lone.sh reviewed:${dir}/r6.md`)
+    await waitFor(() => workerOf('q5w') && results(workerOf('q5w')).length, 90000, 500)
+    await sleep(2000)
+    const w5 = workerOf('q5w')
+    r.reviews.lone = { results: results(w5).map((t) => t.split('\n').filter((l) => /Review/.test(l)).join(' | ')), reviewers: reviewersOf(w5).length, fix: /b is two/.test(convs(w5)) }
+    checks.d48_small_fix_keeps_early_line = r.reviews.lone.results.length === 1 && r.reviews.lone.reviewers === 1 && (r.reviews.lone.results[0].match(/Reviewed by/g) ?? []).length === 1 && /1 fixed/.test(r.reviews.lone.results[0])
+    // D53: the user asks the lead for a review of a worker's work the floor let pass: findings go
+    // to that worker, and the lead hears once more, after its fix pass.
+    fs.writeFileSync(`${dir}/small.sh`, `printf 'x\\n' > n.txt && git add . && git commit -qm n\n`)
+    fs.writeFileSync(`${dir}/t5.md`, 'Fixed n.\nFixed: 1, rejected: 0, accepted: 0')
+    asLead('q4', `brigadier:help>/dev/null;sh+${dir}/small.sh reviewed:${dir}/r5.md`)
+    await waitFor(() => workerOf('q4w') && results(workerOf('q4w')).length, 60000, 500)
+    const w4 = workerOf('q4w')
+    fs.writeFileSync(`${dir}/r5.md`, finding('n.txt:1', 'n is x', 'x', `${dir}/t5.md`))
+    const asked = spawnSync(`${BIN}/brigadier`, ['start', '--reviewing', w4], { env: { ...process.env, BRIGADIER_DATA: DATA, BRIGADIER_SESSION: `${DATA}/sessions/v1`, BRIGADIER_GRANT: grant }, encoding: 'utf8', timeout: 30000 })
+    await waitFor(() => results(w4).length > 1, 90000, 500)
+    await sleep(3000)
+    r.reviews.asked = { said: (asked.stdout ?? '').slice(0, 200), results: results(w4).map((t) => t.split('\n').filter((l) => /Review/.test(l)).join(' | ')),
+      fixed_seen: /n is x/.test(convs(w4)), lead_saw_finding: items('v1').some((i) => /n is x/.test(i.text ?? '')) }
+    checks.d53_user_asked_review_to_author = r.reviews.asked.fixed_seen && !r.reviews.asked.lead_saw_finding
+    checks.d53_lead_hears_once_after_fix = r.reviews.asked.results.length === 2 && /Reviewed by/.test(r.reviews.asked.results[1])
     drop(other)
     drop(vrepo)
   })

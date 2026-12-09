@@ -93,7 +93,7 @@ pub(crate) fn land_line(
 }
 
 /// The author's ask: it may add a review, never waive one [beat-competitors D46].
-const ASK: &str = "If your work needs a review its files may not show, end your last message with the line `Review: wanted — <why>`.";
+const ASK: &str = "If your work needs a review its files may not show, run `brigadier start --reviewing session` once it's committed, or end your last message with the line `Review: wanted — <why>`.";
 
 /// `s` as one shell word: as is when plain, else single-quoted ("Application Support") [D309].
 pub(super) fn sh(s: &str) -> String {

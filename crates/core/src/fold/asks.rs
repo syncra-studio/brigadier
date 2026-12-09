@@ -14,8 +14,8 @@ pub struct Mockups {
     pub cards: Vec<(String, String)>,
     /// The workers whose mockup it opened: its own, and the ones it reuses.
     pub opened: Vec<String>,
-    /// Its mockups' reviewers: the mockup's own rows tell their review, in the chat they get none
-    /// of a worker's rows (D77, amends mockup-rebuild D46).
+    /// Every reviewer it started, a mockup's or a worker's: the reviewed one's line tells the review,
+    /// in the chat they get none of a worker's rows (D48, D77, amends mockup-rebuild D46).
     #[serde(default)]
     pub reviewers: Vec<String>,
     /// When the user last answered a pick card, after which the turn's end before it isn't told [C78].

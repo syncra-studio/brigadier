@@ -21,11 +21,11 @@ A job whose models are all out of quota holds the worker for the user.
 effort up, or once more where it has no more, then the job's next model, at most two steps, then the user
 decides. One blocked or cut off isn't wrong: once it can go on, `brigadier send <id>` carries it on. After
 a passing failure or a cut, --retry runs on the same pick again.
---reviewing starts a review on the user's Review job, on another agent and company than the author's: one
-reviewer; you get its findings, at most five, or "no findings", or "incomplete" and why. It commits
-nothing. <id> reviews your worker's commits against its brief; session your own plan or merged work, given in the
-brief. A change under review or reviewed already isn't reviewed twice: you get that review. Only when the user
-asks for it to be reviewed again, add --again: a fresh reviewer. `brigadier help reviews` says when.
+--reviewing starts a review, only when the user asks for one, on the user's Review job, on another agent and
+company than the author's. <id> reviews your worker's work: its findings go to that worker for one fix pass and
+you hear once, after it. session reviews your own plan or merged work, given in the brief: you get its findings,
+at most five, or "no findings", or "incomplete" and why. It commits nothing. A change under review or reviewed
+already isn't reviewed twice. Only when the user asks for it again, add --again. `brigadier help reviews` says more.
 
 --title, required, names the worker in the user's team list and in its result: what this one does that its siblings don't ("Send invoice to Telegram"), never the tool it uses.
 Write each worker's brief for someone new, a line each:

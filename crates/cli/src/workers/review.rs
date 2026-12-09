@@ -20,6 +20,7 @@
 //! `tried`: the reviewers that failed or met their limit, each passed by for the next eligible
 //! one; only when none is left does the review not run.
 
+mod ask;
 mod deliver;
 mod findings;
 mod glance;
@@ -31,8 +32,10 @@ mod task;
 use deliver::{act, already, reviewed_at, spent};
 pub(crate) use deliver::{batch, ours};
 
+pub(crate) use ask::asked;
 pub(crate) use job::prune as prune_reviews;
 pub(crate) use job::{record, reserved};
+pub(crate) use line::live as live_line;
 pub(crate) use plan::{plan_gone, plan_held};
 pub(crate) use task::{at, elsewhere, plan};
 
@@ -87,22 +90,10 @@ pub(crate) fn moves(l: &Link) -> bool {
     l.review["of"].is_null() && l.review["state"] != "sent"
 }
 
-/// After `--reviewing <id>` is reserved as `rid`: its worker is marked, so the switch never reviews
-/// it again and a mockup's Review follows the newest asked; the switch's own under way stays.
+/// After a review is reserved as `rid`: the edits outside its folder, as its reviewer was given
+/// them [D54]. A worker's own review goes the switch's way, never marked here [D53].
 pub(crate) fn marked(data: &Path, plan: &Plan, rid: &str) {
     findings::keep_outside(data, rid, &plan.mark["outside"]);
-    let Some(of) = plan.mark["of"].as_str().filter(|o| *o != "session") else {
-        return;
-    };
-    let busy = ["glancing", "running", "sending", "sent"];
-    let open = |r: &Value| !busy.contains(&r["state"].as_str().unwrap_or(""));
-    if let Some(mut l) = link(data, of).filter(|l| open(&l.review) && plan.mark["switch"] != true) {
-        // What it was told before stays: its rejected findings aren't raised again.
-        let was = &l.review;
-        l.review = json!({"state": "agent", "by": rid, "rejected": was["rejected"],
-            "reviewed": was["reviewed"], "reviewed_at": was["reviewed_at"]});
-        let _ = save(data, of, &l);
-    }
 }
 
 /// The lock for an agent's `--reviewing`, which reserves its review; the switch's and a plan's
@@ -205,44 +196,7 @@ pub(super) fn holds(
         // A job of its own that ended: its first commits, or new ones since its last decision. Its
         // review's own fix turn never starts one.
         None | Some("done" | "off" | "skipped") if on && again(l, &r, turn) => {
-            let past = past(&r);
-            // A record from before kept no `reviewed`: its last decision's head stands for it.
-            let (reviewed, reviewed_at) = match r.get("reviewed") {
-                Some(v) => (v.clone(), r["reviewed_at"].clone()),
-                None => (r["head"].clone(), r["at"].clone()),
-            };
-            l.review = json!({"state": "running", "turn": turn, "past": past,
-                "since": r["head"], "head": r["head"],
-                "asked": r["at"], "at": r["at"], "line": null, "reviewed": reviewed,
-                "reviewed_at": reviewed_at, "rejected": r["rejected"]});
-            let _ = save(data, wid, l);
-            let (spans, out) = task::new_work(data, wid, &l.review, f);
-            if spans.is_empty() && out.is_empty() {
-                // Nothing new of its own: as it was.
-                l.review = r;
-                let _ = save(data, wid, l);
-                return Some(how);
-            }
-            // What this job added decides; the review then covers all since the last one.
-            match task::needs(data, wid, turn, &spans, f, &out) {
-                Need::Review(why) => {
-                    l.review["why"] = why.into();
-                    widen(data, l, wid);
-                }
-                Need::Skip(why) => {
-                    skip(data, l, wid, turn, &why);
-                    return Some(how);
-                }
-                Need::Look(size) => return glance::start(data, l, wid, &size, &spans),
-            }
-            match next(data, l, wid) {
-                Ok(by) => l.review["by"] = by.into(),
-                Err(why) => off(data, l, wid, &why),
-            }
-            already(data, l, wid);
-            let _ = save(data, wid, l);
-            // Sent the batch of a review it joined: held for that fix turn as for its own.
-            (!matches!(l.review["state"].as_str(), Some("running" | "sent"))).then_some(how)
+            ask::begin(data, l, wid, turn, how, f, None)
         }
         // Its reviewer's result is written with its next step, under this lock: none yet, it still
         // works or is being made, its start's failure too. One whose next step a restart cut
@@ -342,6 +296,11 @@ pub(super) fn holds(
                 None,
             );
             let _ = save(data, wid, l);
+            // Asked before its job ended: what came after the snapshot it reviewed is decided
+            // now, as at any job's end [D48].
+            if r["early"] == true && how == "finished" {
+                return ask::begin(data, l, wid, turn, how, f, None);
+            }
             Some(how)
         }
         _ if l.last["how"] == "stopped" => Some("stopped"),
@@ -489,6 +448,10 @@ pub(super) fn said(
     let r = &l.review;
     // Only the result of the job it decided, or of its fix turn: never a later job's.
     let line = (r["line"].as_str()).filter(|_| r["turn"] == turn || r["fix"] == turn)?;
+    // The early review's before it, when what came after was reviewed too [D48].
+    if let Some(e) = r["earlier"].as_str() {
+        *text += &format!("{e}.\n");
+    }
     *text += &format!("{line}.\n");
     let held = r["turn"]
         .as_str()

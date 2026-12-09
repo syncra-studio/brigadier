@@ -17,7 +17,7 @@ import { ArrivingBubbles, useArriving } from "../peers/live";
 import { type ComposerRow, SessionComposer } from "../session/composer";
 import { SentBubbles, useSending } from "../session/sent";
 import { withAnswers } from "../session/decisions";
-import { finished, onHand, type Worker, WorkerChip, type WorkerStateKind, WorkersPanel } from "./chip";
+import { finished, onHand, reviewer, type Worker, WorkerChip, type WorkerStateKind, WorkersPanel } from "./chip";
 import { WORKERS_LABEL, WorkerList } from "./list";
 import { BatchRow, StillRunningRow, TeamStepRow } from "./sentence";
 import { type Act, ComputerRow, computerStep, StripRow, WorkersStrip } from "./strip";
@@ -66,13 +66,16 @@ const asWorker = (row: Row & { worker: WorkerRow }, mockup?: Mockup): Worker => 
   brief: row.worker.brief,
   receipt: row.worker.receipt ? maskEmails(row.worker.receipt) : row.worker.receipt,
   review: row.worker.review ?? undefined,
+  reviewing: row.worker.reviewing ?? undefined,
+  reviews: row.worker.reviews ?? undefined,
   asked: row.worker.asked ?? undefined,
   why: row.worker.why ?? undefined,
   added: row.worker.added ?? undefined,
   removed: row.worker.removed ?? undefined,
   repos: row.worker.repos,
   note: row.worker.note ?? undefined,
-  now: row.worker.now ? nowOf(row.worker.now) : undefined,
+  // While its review runs, that is what it does [D60].
+  now: row.worker.reviewing ? (row.worker.review ?? undefined) : row.worker.now ? nowOf(row.worker.now) : undefined,
 });
 
 /** A session's own workers, oldest first; a worker of theirs is in its own parent's [G]. */
@@ -201,7 +204,7 @@ export function SessionWorkersStrip({ id }: { id: string }) {
   const rows = useDaemon().rows ?? [];
   const use = (of: string) => rows.find((row) => row.id === of)?.computerUse;
   const workers = useWorkers(id)
-    .filter((worker) => !ofMockup(mockups, worker.id))
+    .filter((worker) => !ofMockup(mockups, worker.id) && !reviewer(worker))
     .map((worker) => {
       const at = use(worker.id);
       return at ? { ...worker, now: at.state === "queued" ? computerStep(at) : `${at.app}: ${computerStep(at)}` } : worker;
@@ -278,7 +281,7 @@ export function SessionMockupStrip({ id }: { id: string }) {
  * names, view only; ← goes back to the list in the same tab. Closing it stops nothing.
  */
 export function TeamTab({ owner, kind, target }: { owner: string; kind: TeamKind; target?: string }) {
-  const workers = useWorkers(owner);
+  const workers = useWorkers(owner).filter((worker) => !reviewer(worker));
   const family = useFamily(owner);
   const agents = useAgents(owner);
   // Its list is its own workers; a chip opens any worker under it, theirs too [D81].
@@ -409,5 +412,5 @@ const ofMockup = (mockups: ReadonlyMap<string, Mockup>, id: string) => mockups.h
 /** The session's workers in the summary card [D142]. */
 export function WorkersCard({ owner }: { owner: string }) {
   const mockups = useMockups();
-  return <TeamCard owner={owner} title={WORKERS_LABEL} workers={useWorkers(owner).filter((worker) => !ofMockup(mockups, worker.id))} />;
+  return <TeamCard owner={owner} title={WORKERS_LABEL} workers={useWorkers(owner).filter((worker) => !ofMockup(mockups, worker.id) && !reviewer(worker))} />;
 }

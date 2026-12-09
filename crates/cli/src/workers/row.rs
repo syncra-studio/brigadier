@@ -86,6 +86,8 @@ pub fn row(dir: &Path, state: &str, f: &Fold) -> Value {
         .and_then(|data| super::record(data, &l.parent, wid))
         .map(|r| r.retry)
         .unwrap_or_default();
+    let live = (dir.parent().and_then(Path::parent))
+        .and_then(|data| super::review::live_line(data, &l.review));
     // As the receipt draws it: "GPT-6.1-Sol · High" [D3018].
     let shown = ran["name"].as_str().or(ran["model"].as_str());
     let effort = ran["effort"].as_str().map(crate::routing::capital);
@@ -99,11 +101,14 @@ pub fn row(dir: &Path, state: &str, f: &Fold) -> Value {
         // A folder chat's worker: the repos it claimed, for its row [D494].
         "repos": core::folder::claims(dir).into_iter().map(|(name, _)| name).collect::<Vec<_>>(),
         "now": if kind == "working" { f.calls.last() } else { None },
-        // What its review did, or why it didn't run.
-        "review": match l.review["state"].as_str() {
-            Some("running" | "sending" | "sent") => json!("Being reviewed"),
-            Some("glancing") => json!("Deciding whether it needs a review"),
-            _ => l.review["line"].clone(),
+        // What its review does now, its row's one line while it runs [D60]; once over, what it did
+        // or why it didn't run.
+        "review": live.clone().map_or_else(|| l.review["line"].clone(), Value::from),
+        "reviewing": live.is_some(),
+        // A reviewer: no row of its own, its line is under the worker it reviews [D48].
+        "reviews": match l.review["of"].as_str() {
+            Some("session") => l.review["plan_of"].as_str().unwrap_or(&l.parent).into(),
+            of => json!(of),
         },
         // When its wait is over, for the daemon's pass.
         "due": waits.map(|h| h["resets"].as_u64().unwrap_or(0))})
