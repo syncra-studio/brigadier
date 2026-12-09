@@ -99,7 +99,7 @@ impl<'a> Surface<'a> {
         let mut model = self.model.clone();
         let mut edits = Vec::new();
         let mut context = Vec::new();
-        let mut locked = Vec::new();
+        let mut changes = Vec::new();
         let mut checks = Vec::new();
         for (key, value) in submitted.as_object().into_iter().flatten() {
             let property = expected.get(key).ok_or_else(|| {
@@ -125,8 +125,8 @@ impl<'a> Surface<'a> {
                     continue;
                 }
                 checks.push((node, proposed));
-                if changed && self.value(&node["disabled"]) == true {
-                    locked.push(node);
+                if changed {
+                    changes.push((at, node));
                 }
                 if changed && !edits.iter().any(|(path, _)| *path == at) {
                     write(&mut model, &path, proposed);
@@ -143,12 +143,25 @@ impl<'a> Surface<'a> {
                 "The widget action has an invalid field value.",
             ));
         }
-        // The apps resolve `disabled` live, so a control disabled before and after the edits
-        // could never have been changed.
-        if locked
-            .into_iter()
-            .any(|node| resolve(&model, &node["disabled"]) == true)
-        {
+        // The apps resolve `disabled` live: an edit goes through a control enabled before any
+        // edit, or one that edits already let in enable. One that only enables itself never does.
+        let mut allowed: Vec<&str> = vec![];
+        loop {
+            let mut before = self.model.clone();
+            for (at, value) in edits.iter().filter(|(at, _)| allowed.contains(at)) {
+                write(&mut before, &parts(at), value);
+            }
+            let known = allowed.len();
+            for (at, node) in &changes {
+                if !allowed.contains(at) && resolve(&before, &node["disabled"]) != true {
+                    allowed.push(at);
+                }
+            }
+            if allowed.len() == known {
+                break;
+            }
+        }
+        if changes.iter().any(|(at, _)| !allowed.contains(at)) {
             return Err(io::Error::other(
                 "The widget action has an invalid field value.",
             ));
