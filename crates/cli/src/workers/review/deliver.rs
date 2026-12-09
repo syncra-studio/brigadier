@@ -126,6 +126,16 @@ pub(super) fn to_author(
             }
         }
     }
+    // Asked after its result went: no result carries its end, so its lead hears it here [D53].
+    if a.review["late"] == true {
+        let line = a.review["line"]
+            .as_str()
+            .unwrap_or("its review ended")
+            .to_string();
+        let body = format!("The review the user asked for of {of}'s work: {line}.");
+        crate::peers::send(data, by, &json!({"id": a.parent}), &body, None, &|| true);
+        a.review["late"] = Value::Null;
+    }
     let _ = save(data, of, a);
     Some(of.to_string())
 }
@@ -331,7 +341,7 @@ pub(super) fn checked(data: &Path, find: &str, key: &str, said: Option<String>) 
                 a.review["dropped"] = json!(dropped.len());
                 let tried = json!({"by": find, "agent": f.ran["agent"], "model": f.ran["model"], "name": by, "how": "finished"});
                 let said = (verdict == "findings").then(|| text.clone());
-                let back = to_author(
+                goes.extend(to_author(
                     data,
                     &mut a,
                     to,
@@ -342,14 +352,7 @@ pub(super) fn checked(data: &Path, find: &str, key: &str, said: Option<String>) 
                     said,
                     &framed,
                     tried,
-                );
-                // Asked after its result went: the lead hears its end here, findings or not [D53].
-                if let Some(w) = back.as_deref().filter(|_| a.review["late"] == true) {
-                    let line = a.review["line"].as_str().unwrap_or("its review ended");
-                    let body = format!("The review the user asked for of {w}'s work: {line}.");
-                    crate::peers::send(data, find, &json!({"id": a.parent}), &body, None, &|| true);
-                }
-                goes.extend(back);
+                ));
             }
             "plan" => {
                 let said = Some(match kept.is_some_and(|k| k > 0) {

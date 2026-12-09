@@ -31,7 +31,8 @@ pub(super) fn begin(
     l.review = json!({"state": "running", "turn": turn, "past": past,
         "since": since, "head": r["head"],
         "asked": from, "at": r["at"], "line": null, "reviewed": reviewed,
-        "reviewed_at": reviewed_at, "rejected": r["rejected"], "early": asked.is_some(), "again": r["again"],
+        "reviewed_at": reviewed_at, "rejected": r["rejected"], "early": asked.is_some(),
+        "again": if asked.is_some() { r["again"].clone() } else { Value::Null },
         "earlier": if r["early"] == true { r["line"].clone() } else { Value::Null }});
     let _ = save(data, wid, l);
     let (spans, out) = task::new_work(data, wid, &l.review, f);
@@ -116,8 +117,6 @@ pub(crate) fn early(data: &Path, wid: &str, anew: bool, who: &str) -> Value {
     // Its job's result went already: the review's end is told its lead on its own [D53].
     let late = result::path_of(data, &l.parent, wid, &turn).exists();
     begin(data, &mut l, wid, &turn, "finished", &f, Some(who));
-    l.review["again"] = Value::Null;
-    let _ = save(data, wid, &l);
     let text = match l.review["state"].as_str() {
         Some("running") => {
             if late {
@@ -151,7 +150,11 @@ pub(super) fn follow(
         let to = r["ended"][s.repo.as_str()].as_str().unwrap_or(&s.base);
         git(&s.at, &["rev-list", &format!("{}..{to}", s.base)]).is_some_and(|c| !c.is_empty())
     };
-    let more = !r["ended"].is_object() || task::spans(data, wid, &r["reviewed"]).iter().any(after);
+    // Edits no commit holds can't be told from the fix pass's: any since counts [D54].
+    let since = r["reviewed_at"].as_u64().unwrap_or(0);
+    let more = !r["ended"].is_object()
+        || task::spans(data, wid, &r["reviewed"]).iter().any(after)
+        || !task::outside(data, wid, f, since).is_empty();
     if !more {
         (l.review["early"], l.review["ended"]) = (false.into(), Value::Null);
         let _ = save(data, wid, l);

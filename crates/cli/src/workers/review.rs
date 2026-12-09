@@ -194,7 +194,13 @@ pub(super) fn holds(
     let r = l.review.clone();
     match r["state"].as_str() {
         // Its early review over: what its job made after the snapshot reviewed [D48].
-        Some("done" | "off") if r["early"] == true => ask::follow(data, l, wid, turn, how, f),
+        Some("done" | "off")
+            if r["early"] == true
+                && how == "finished"
+                && (r["turn"] == turn || r["fix"] == turn) =>
+        {
+            ask::follow(data, l, wid, turn, how, f)
+        }
         // A job of its own that ended: its first commits, or new ones since its last decision. Its
         // review's own fix turn never starts one.
         None | Some("done" | "off" | "skipped") if on && again(l, &r, turn) => {
