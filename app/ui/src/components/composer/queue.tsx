@@ -271,7 +271,7 @@ function QueueRow({
           <DotsHorizontal />
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
-          <DropdownMenuItem disabled={!lost && (!canEdit || local || item.state === "delivered" || !!item.peer || !!item.note)} onClick={() => onEdit(item.id)}>
+          <DropdownMenuItem disabled={!lost && (!canEdit || local || item.state === "delivered" || !!item.peer || !!item.note || !!item.widget)} onClick={() => onEdit(item.id)}>
             <EditPencil />
             Edit
           </DropdownMenuItem>

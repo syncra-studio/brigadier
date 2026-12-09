@@ -91,7 +91,7 @@ export function QueueCard({ items, running, paused, resuming, steer, now, canEdi
           const lost = unadded || item.state === "uncertain";
           const push = pushOf(item, steer, now, lost);
           const movable = items.length > 1 && !local && !lost && !item.fixed && item.state !== "delivered";
-          const editable = lost || (canEdit && !local && item.state !== "delivered" && !item.peer && !item.note && !item.shell && !item.to && !hasFiles(item.draft));
+          const editable = lost || (canEdit && !local && item.state !== "delivered" && !item.peer && !item.note && !item.widget && !item.shell && !item.to && !hasFiles(item.draft));
           // The row is its words and ⋯ [mobile-fixes D31]: what it waits on and every action are in the menu.
           const note = lost ? (unadded ? QUEUE_WORDS.notAdded : QUEUE_WORDS.maybeNotAdded) : [item.peer && `From ${item.peer.title ?? "another session"}`, item.note && QUEUE_WORDS[item.note], item.to && `To ${item.to.name ?? "a worker"}`].filter(Boolean).join(" · ") || undefined;
           const more = () => {
