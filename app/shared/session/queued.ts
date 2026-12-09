@@ -34,8 +34,6 @@ export type QueuedMessage = {
   fixed?: boolean;
   /** A widget's response: changed in its widget, never edited here. */
   widget?: boolean;
-  /** Why Rust couldn't send it: the queue waits on it till it's deleted. */
-  error?: string;
 };
 
 /** A message in Rust's queue: `origin` names another session's; `to` the user's for one of this session's workers. */
@@ -68,7 +66,7 @@ export function queuedOf(items: readonly RustQueued[], rows: readonly Row[]): Qu
       // A widget's response shows as its one line, not the words the agent reads with it.
       const widget = each.parts?.a2ui !== undefined;
       const draft = !widget && each.parts ? each.parts : { parts: [each.text], attachmentIds: [] };
-      return { id: each.id, draft, state: "queued", ...to, ...(each.inbox && { fixed: true }), ...(widget && { widget }), ...(each.error && !each.to && { error: each.error }) };
+      return { id: each.id, draft, state: "queued", ...to, ...(each.inbox && { fixed: true }), ...(widget && { widget }) };
     }
     const at = each.text.indexOf("]\n\n");
     const words = at < 0 ? each.text : each.text.slice(at + 3);

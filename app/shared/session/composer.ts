@@ -174,8 +174,9 @@ export const switchAsk = (name: string, fork = false, connections?: Connections 
 
 /** A message on its way that failed: `maybe`, a host was asked, so it may have gone. */
 export const failedWords = (maybe: boolean, why: string) => `${maybe ? "May have been sent" : "Not sent"} · ${why}`;
-/** A queued message Rust couldn't send; one to a worker can go to the session instead. */
-export const stuckWords = (error: string, toWorker: boolean) => `Not sent: ${error}. ${toWorker ? "Edit it, delete it or send it to the session instead." : "Edit or delete it to go on."}`;
+/** A queued message Rust couldn't send; one to a worker can go to the session instead; a widget's response can only be deleted. */
+export const stuckWords = (error: string, toWorker: boolean, widget = false) =>
+  `Not sent: ${error.replace(/\.+$/, "")}. ${widget ? "Delete it to go on." : toWorker ? "Edit it, delete it or send it to the session instead." : "Edit or delete it to go on."}`;
 
 /** Send while the queue is paused. */
 export const pausedWords = (count: number) => ({

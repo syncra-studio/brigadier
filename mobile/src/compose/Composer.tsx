@@ -361,7 +361,7 @@ export function Composer({ id, onHeight }: { id: string; onHeight?: (height: num
         resuming={resuming || stopping || !connected}
         {...pushes(row, running, canSteer, commands)}
         canEdit={empty}
-        error={(stuck ? stuckWords(String(stuck.error), Boolean(stuck.to)) : null) ?? (items.length > 0 ? error : null)}
+        error={(stuck ? stuckWords(String(stuck.error), Boolean(stuck.to), stuck.parts?.a2ui !== undefined) : null) ?? (items.length > 0 ? error : null)}
         onResume={worker ? undefined : resume}
         onBackground={(command) => sign({ args: backgroundArgs(id, command.id), then: (reply) => setPowerError(reply.ok ? null : refusal(reply)) })}
         onSteer={(qid) => (tap(), steerQueued(qid))}

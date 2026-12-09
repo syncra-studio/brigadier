@@ -394,7 +394,7 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
             resuming={resuming || stopping || offline}
             {...pushes(row, running, canSteer, commands)}
             canEdit={empty}
-            error={(stuck ? stuckWords(String(stuck.error), Boolean(stuck.to)) : null) ?? error}
+            error={(stuck ? stuckWords(String(stuck.error), Boolean(stuck.to), stuck.parts?.a2ui !== undefined) : null) ?? error}
             onResume={resume}
             onSteer={steerQueued}
             onRemove={(qid) => (lost(qid) ? discard(run, id, lost(qid)!) : act({ kind: "remove", qid }, ["remove", qid]))}
