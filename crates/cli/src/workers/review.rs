@@ -269,8 +269,14 @@ pub(super) fn holds(
         // status line goes.
         Some("sent") => {
             let fix = r["fix"].as_str().unwrap_or(turn);
-            let said = (line::said_in(data, wid, fix).or_else(|| last_of_turn(data, wid, turn)))
-                .unwrap_or_default();
+            let mut said = line::said_in(data, wid, fix).unwrap_or_default();
+            // A retry that carried it on is a turn of its own: its words last, so they win.
+            if fix != turn || said.is_empty() {
+                said = format!(
+                    "{said}\n{}",
+                    last_of_turn(data, wid, turn).unwrap_or_default()
+                );
+            }
             let mut job =
                 link(data, r["by"].as_str().unwrap_or("")).and_then(|f| job::of(data, &f));
             let list = (job.as_ref())
