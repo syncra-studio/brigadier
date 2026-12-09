@@ -70,7 +70,7 @@ function WidgetText({ value, onChange, onSubmitEditing, ...props }: ComponentPro
   const typed = useRef(value);
   const [typing, setTyping] = useState(false);
   const [field, setField] = useState({ value, key: 0 });
-  if (!typing && value !== field.value && value !== typed.current) {
+  if (!typing && value !== typed.current) {
     typed.current = value;
     setField({ value, key: field.key + 1 });
   }
