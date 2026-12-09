@@ -233,27 +233,32 @@ fn unquoted(
         o.as_str()
             .is_some_and(|o| o == path || o.ends_with(&format!("/{path}")))
     });
-    let texts: Vec<String> = match (outside, at) {
-        (Some(i), _) => [
-            seen.map(|d| d.join(i.to_string())),
-            Some(PathBuf::from(&review["outside"][i].as_str().unwrap_or(""))),
-        ]
+    // Anywhere it was given [D54]: an outside edit of the same name never hides its checkout's file.
+    let mut texts: Vec<String> = outside
         .into_iter()
+        .flat_map(|i| {
+            [
+                seen.clone().map(|d| d.join(i.to_string())),
+                Some(PathBuf::from(&review["outside"][i].as_str().unwrap_or(""))),
+            ]
+        })
         .flatten()
         .filter_map(|p| std::fs::read_to_string(p).ok())
-        .collect(),
-        (None, Some((span, p, _))) => {
-            let at = span["at"].as_str().unwrap_or("");
-            let head = span["head"].as_str().unwrap_or("HEAD");
-            let disk =
-                (head == "HEAD").then(|| std::fs::read_to_string(Path::new(at).join(p)).ok());
+        .collect();
+    if let Some((span, p, _)) = at {
+        let at = span["at"].as_str().unwrap_or("");
+        let head = span["head"].as_str().unwrap_or("HEAD");
+        let disk = (head == "HEAD").then(|| std::fs::read_to_string(Path::new(at).join(p)).ok());
+        texts.extend(
             [git(at, &["show", &format!("{head}:{p}")]), disk.flatten()]
                 .into_iter()
-                .flatten()
-                .collect()
-        }
-        (None, None) => vec![],
-    };
+                .flatten(),
+        );
+    }
+    // A session's review may be of a plan in its words: those are what it was given.
+    if review["of"] == "session" {
+        texts.extend(review["task"].as_str().map(String::from));
+    }
     match texts.iter().any(|t| flat(t).contains(&q)) {
         true => None,
         false if texts.is_empty() => Some("its file isn't in the reviewed code"),

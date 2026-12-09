@@ -181,10 +181,17 @@ pub(super) fn reviewed_at(data: &Path, a: &mut Link, of: &str) {
     // edit since it began, is the next review's [D48].
     let by = link(data, a.review["by"].as_str().unwrap_or(""));
     let seen = by.filter(|r| r.review["heads"].is_object());
-    (a.review["reviewed"], a.review["reviewed_at"]) = match seen {
+    let (heads, at) = match seen {
         Some(r) => (r.review["heads"].clone(), r.at.into()),
         None => (a.review["head"].clone(), a.review["at"].clone()),
     };
+    // Merged in: a repository this review had nothing of keeps its earlier mark.
+    let mut was = a.review["reviewed"]
+        .as_object()
+        .cloned()
+        .unwrap_or_default();
+    was.extend(heads.as_object().cloned().unwrap_or_default());
+    (a.review["reviewed"], a.review["reviewed_at"]) = (Value::Object(was), at);
 }
 
 /// The checks a reviewer said it ran, from its `Checks:` line; none where it gave none.
@@ -260,15 +267,16 @@ pub(super) fn checked(data: &Path, find: &str, key: &str, said: Option<String>) 
     let framed = format!(
         "Above are the findings of {by}'s review{of}: at most five, most severe first, each naming the commit its line came from.{again}"
     );
+    let gone = line::dropped(b.as_ref().map_or(0, |b| b.dropped.len() as u64));
     let batch = match (verdict, &why) {
         ("nothing", _) => format!(
-            "The review{of} by {by} has no findings; the checks it ran: {}.{again}\n",
+            "The review{of} by {by} has no findings; the checks it ran: {}{gone}.{again}\n",
             ran.as_deref().unwrap_or("none")
         ),
         (_, Some(why)) => {
             format!("The review{of} by {by} is incomplete: {why}. It isn't a clean review.\n")
         }
-        _ => format!("{text}\n\n{framed}"),
+        _ => format!("{text}\n\n{framed}{}", gone.replacen("; ", " ", 1)),
     };
     let mut job = job::load(data, key).unwrap_or_else(|| json!({"key": key}));
     (job["kept"], job["found"]) = (json!(kept), json!(b.as_ref().map(|b| b.found)));
@@ -281,7 +289,7 @@ pub(super) fn checked(data: &Path, find: &str, key: &str, said: Option<String>) 
     job["by"] = find.into();
     (job["batch"], job["line"]) = (
         batch.clone().into(),
-        match &why {
+        (match &why {
             Some(why) => format!("Review incomplete: {why}"),
             None if verdict == "nothing" => "no findings".into(),
             None => match kept.unwrap_or(0) {
@@ -289,7 +297,9 @@ pub(super) fn checked(data: &Path, find: &str, key: &str, said: Option<String>) 
                 k => format!("{k} findings"),
             },
         }
-        .into(),
+        .to_string()
+            + &gone)
+            .into(),
     );
     f.review["findings"] = json!(kept);
     // Its own row's line: its verdict and count, with its time and cost where known.

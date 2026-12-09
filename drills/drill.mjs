@@ -4324,7 +4324,8 @@ async function l2Drill() {
     const other = gitRepo('l2-other')
     must('printf "x\\n" > lib.js && git add . && git commit -qm lib', other)
     // The job: a manifest change, which a review always covers, and one line of code.
-    fs.writeFileSync(`${dir}/job.sh`, `printf '{"name":"drill"}\\n' > package.json && printf 'const total = items.length * 2;\\n' > total.js && git add . && git commit -qm total\n`)
+    // Its own lib.js too, named as the outside one ends: the quote is checked in both [D54].
+    fs.writeFileSync(`${dir}/job.sh`, `printf '{"name":"drill"}\\n' > package.json && printf 'const total = items.length * 2;\\n' > total.js && printf 'const own = 1;\\n' > lib.js && git add . && git commit -qm total\n`)
     fs.writeFileSync(`${dir}/r1.md`, [
       '## 1. total.js:1 — doubles the total', 'Code: `const total = items.length * 2;`', 'Introduced: this change adds it.',
       'Failure: three items give 6.', 'Evidence: Traced: total.js:1', `Fix: halve it. answer:${dir}/t1.md`, '',
@@ -4332,7 +4333,9 @@ async function l2Drill() {
       'Failure: any input crashes.', 'Evidence: Traced: total.js:2', 'Fix: drop it.', '',
       `## 3. ${other}/lib.js:1 — the shell line`, 'Code: written in turn', 'Introduced: this change writes it.',
       'Failure: the library holds a stray line.', `Evidence: Traced: ${other}/lib.js:1`, 'Fix: remove it.', '',
-      'Checks: none', 'Findings: 3'].join('\n'))
+      '## 4. lib.js:1 — its own lib', 'Code: `const own = 1;`', 'Introduced: this change adds it.',
+      'Failure: the lib is one.', 'Evidence: Traced: lib.js:1', 'Fix: none.', '',
+      'Checks: none', 'Findings: 4'].join('\n'))
     fs.writeFileSync(`${dir}/t1.md`, 'Fixed the total.\nFixed: 1, rejected: 0, accepted: 1')
     fs.writeFileSync(`${dir}/r2.md`, 'Checks: none\nFindings: 0')
     asLead('q1', `brigadier:help>/dev/null;sh+${dir}/job.sh write:${other}/lib.js reviewed:${dir}/r1.md`)
@@ -4343,7 +4346,22 @@ async function l2Drill() {
     // What the author was sent: its fix turn's message, as its fake read it.
     const fix = fs.readdirSync(`${DATA}/sessions/${w1}/fake`).filter((f) => f.endsWith('.conv')).map((f) => fs.readFileSync(`${DATA}/sessions/${w1}/fake/${f}`, 'utf8')).join('\n')
     const line = (w) => resultOf(w)?.split('\n').find((l) => l.startsWith('Reviewed by')) ?? null
-    r.reviews = { q1: line(w1), q2: line(w2), sent_kept: /doubles the total/.test(fix), sent_outside: /the shell line/.test(fix), sent_dropped: /divides by zero/.test(fix) }
+    // The lead's own review of a plan in its words: a finding quoting the plan is kept.
+    const plan = `Plan: step one writes the cache to cache.db. reviewed:${dir}/r3.md`
+    fs.writeFileSync(`${dir}/r3.md`, ['## 1. plan:1 — the cache outlives the run', 'Code: step one writes the cache to cache.db.', 'Introduced: the plan.',
+      'Failure: a second run reads stale data.', 'Evidence: Traced: plan:1', 'Fix: clear it first.', '', 'Checks: none', 'Findings: 1'].join('\n'))
+    spawnSync(`${BIN}/brigadier`, ['start', '--reviewing', 'session', plan],
+      { env: { ...process.env, BRIGADIER_DATA: DATA, BRIGADIER_SESSION: `${DATA}/sessions/v1`, BRIGADIER_GRANT: grant }, stdio: 'ignore', timeout: 30000 })
+    // Its batch, not the reviewer's own result.
+    const planned = () => items('v1').find((i) => i.kind === 'input' && /Above are the findings|^The review[^\n]*has no findings/m.test(i.text ?? '') && /review of v1|v1's plan|plan or merged work|cache/.test(i.text ?? ''))?.text ?? null
+    await waitFor(planned, 60000, 500)
+    const by = /\((w[0-9a-f]+)\)/.exec(line(w1) ?? '')?.[1]
+    const record = by ? cli(['read', by], { BRIGADIER_SESSION: `${DATA}/sessions/v1`, BRIGADIER_GRANT: grant }).all.map((x) => x.raw ?? x.text ?? JSON.stringify(x)).join('\n') : null
+    r.reviews = { q1: line(w1), q2: line(w2), sent_kept: /doubles the total/.test(fix), sent_outside: /the shell line/.test(fix), sent_dropped: /divides by zero/.test(fix),
+      sent_own: /its own lib/.test(fix), plan: planned()?.split('\n').find((l) => /plan:1/.test(l)) ?? null, record: record?.split('\n').filter((l) => /^- /.test(l)).join('\n') ?? null }
+    checks.d13_same_name_outside_keeps_own_quote = r.reviews.sent_own
+    checks.d13_plan_quote_kept = /cache outlives the run/.test(r.reviews.plan ?? '')
+    checks.d13_record_lists_dropped = /dropped · total\.js:2/.test(r.reviews.record ?? '')
     checks.d13_unquoted_finding_never_sent = r.reviews.sent_kept && !r.reviews.sent_dropped && /1 dropped/.test(r.reviews.q1 ?? '')
     checks.d13_outside_edit_quote_kept = r.reviews.sent_outside
     checks.d13_accepted_counted = /1 fixed, 0 rejected, 1 accepted/.test(r.reviews.q1 ?? '')

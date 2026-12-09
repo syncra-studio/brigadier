@@ -29,6 +29,15 @@ pub(super) fn word(how: &str) -> &'static str {
     }
 }
 
+/// Findings dropped unread, their quoted line not in the reviewed code [D13]: "; 1 dropped: …".
+pub(super) fn dropped(n: u64) -> String {
+    match n {
+        0 => String::new(),
+        1 => "; 1 dropped: its quoted line isn't in the code".into(),
+        n => format!("; {n} dropped: their quoted lines aren't in the code"),
+    }
+}
+
 /// A review's one status line, on its worker's row and in its result to the lead: its verdict, the
 /// count and how the author answered, its time and cost where known, and where its findings are.
 /// "Reviewed by ‹model› because it changes `package.json` (‹id›): 4 findings, 3 fixed, 1 rejected
@@ -41,12 +50,7 @@ pub(super) fn status(r: &Value, fixed: Option<u64>, rejected: Option<u64>) -> St
         .as_str()
         .map_or(String::new(), |w| format!(" because {w}"));
     let spent = spent(&r["spent"]);
-    // Findings dropped unread, their quoted line not in the reviewed code [D13].
-    let dropped = match r["dropped"].as_u64().unwrap_or(0) {
-        0 => String::new(),
-        1 => "; 1 dropped: its quoted line isn't in the code".into(),
-        n => format!("; {n} dropped: their quoted lines aren't in the code"),
-    };
+    let dropped = dropped(r["dropped"].as_u64().unwrap_or(0));
     if r["verdict"] == "nothing" {
         let range = r["range"].as_str().filter(|x| !x.is_empty());
         let range = range.map_or(String::new(), |x| format!(" in {x}"));
