@@ -37,11 +37,16 @@ pub(super) fn hand(dir: &Path, priority: &str) -> io::Result<()> {
         if q.paused || q.stopping {
             return Ok(vec![]);
         }
-        // A `!` command, running or waiting, holds what's after it, as does a `/` command.
+        // A `!` command, running or waiting, holds what's after it, as does a `/` command. So does
+        // a widget action for an agent's own inbox, which would take it in unchecked: it goes once
+        // the turn ends, checked against the widget then.
         if !q.running.is_empty() {
             return Ok(vec![]);
         }
-        let holds = |i: &Item| i.shell.is_some() || i.command.is_some() || i.text.starts_with('/');
+        let widget = |i: &Item| priority == "queue" && i.parts["a2ui"].is_object();
+        let holds = |i: &Item| {
+            i.shell.is_some() || i.command.is_some() || i.text.starts_with('/') || widget(i)
+        };
         let waits = |i: &Item| i.own() && i.error.is_none() && i.handed.is_none();
         Ok((q.items.iter_mut())
             .take_while(|i| !holds(i))
