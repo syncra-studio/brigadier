@@ -311,9 +311,13 @@ function watchUserInput(window: WebContents): void {
     if (type && sending.get(window.id) === type) sending.delete(window.id);
     else tellHost(window, event);
   };
+  let lastWheel = 0;
   window.on("before-mouse-event", (_event, mouse) => {
     if (mouse.type === "mouseDown") used(mouse.type);
-    if (mouse.type === "mouseWheel" && !held.has(window.id)) used();
+    if (mouse.type === "mouseWheel" && !held.has(window.id) && Date.now() - lastWheel >= 500) {
+      lastWheel = Date.now();
+      used();
+    }
   });
   window.on("before-input-event", (_event, input) => {
     // A modifier alone may be ⌘Tab on its way to another app.

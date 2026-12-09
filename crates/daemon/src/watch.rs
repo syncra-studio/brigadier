@@ -46,14 +46,16 @@ pub(super) fn watch(
         return;
     }
     let (mut setup_at, mut setup) = (None, Value::Null);
-    let mut drain = |saved: &mut Saved| -> io::Result<()> {
+    let mut drain = |saved: &mut Saved, advance: bool| -> io::Result<()> {
         // Setup writes rename files in the session directory, so unchanged ticks need only a stat.
         let at = fs::metadata(&dir).and_then(|m| m.modified()).ok();
         if at != setup_at {
             setup = brigadier_core::worktrees::setup_state(&dir, true);
             setup_at = at;
         }
-        saved.advance(&dir, false)?;
+        if advance {
+            saved.advance(&dir, false)?;
+        }
         let thread = &mut saved.thread;
         let alive = !thread.setup_running(&setup)
             || (thread
@@ -82,7 +84,7 @@ pub(super) fn watch(
     let (saved, session) = loop {
         let mut saved = match store
             .copy(data, id)
-            .and_then(|mut s| drain(&mut s).map(|()| s))
+            .and_then(|mut s| drain(&mut s, false).map(|()| s))
         {
             Ok(saved) => saved,
             Err(e) => {
@@ -146,7 +148,7 @@ pub(super) fn watch(
             return;
         }
         // A damaged frame stays damaged: say so once and stop following.
-        if let Err(e) = drain(&mut saved) {
+        if let Err(e) = drain(&mut saved, true) {
             let _ = out.send(tag(json!({"error": e.to_string()})));
             return;
         }

@@ -132,6 +132,7 @@ fn query(
     }
     let db = Connection::open_with_flags(data.join("index.db"), OpenFlags::SQLITE_OPEN_READ_ONLY)
         .map_err(db_err)?;
+    let _ = db.busy_timeout(std::time::Duration::from_secs(5));
     let sql = format!(
         "SELECT id, at, src, ts, snippet(text, 4, char(2), char(3), '…', 16), files, body FROM text
                WHERE text MATCH ?1 AND (?2 IS NULL OR id = ?2) AND (?3 IS NULL OR src = ?3)
@@ -160,6 +161,7 @@ fn query(
 pub fn newer(data: &Path, hits: &mut [Value]) -> io::Result<()> {
     let db = Connection::open_with_flags(data.join("index.db"), OpenFlags::SQLITE_OPEN_READ_ONLY)
         .map_err(db_err)?;
+    let _ = db.busy_timeout(std::time::Duration::from_secs(5));
     let mut q = db
         .prepare(
             "SELECT at, ts FROM text WHERE text MATCH ?1 AND id = ?2

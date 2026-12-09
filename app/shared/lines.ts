@@ -52,17 +52,27 @@ type Walk = { items: readonly Item[]; out: Line[]; starts: number[]; counts: num
  * update costs the last turn plus one pass of reference checks; a change to turns, work or `open` walks it all.
  */
 export function lineMaker() {
-  let last: (Walk & { turns: unknown; work: unknown; open: unknown }) | null = null;
+  let last: (Walk & { turns: ReadonlyMap<string, Turn>; work: ReadonlyMap<string, Work>; open: ReadonlySet<string> }) | null = null;
   return (items: readonly Item[], turns: ReadonlyMap<string, Turn>, work: ReadonlyMap<string, Work>, open: ReadonlySet<string>): Line[] => {
     let from = 0;
-    if (last && last.turns === turns && last.work === work && last.open === open) {
+    if (last && last.open === open) {
+      const sameMaps = last.turns === turns && last.work === work;
       const shared = Math.min(items.length, last.items.length);
       let same = 0;
       while (same < shared && items[same] === last.items[same]) same++;
-      if (same === items.length && same === last.items.length) return last.out;
+      if (sameMaps && same === items.length && same === last.items.length) return last.out;
       // Back to the start of the turn holding the first change, where the walk holds no state.
       let at = last.starts.length;
       while (at > 0 && last.starts[at - 1]! > same) at--;
+      if (!sameMaps) {
+        let cap = 0;
+        while (cap < at) {
+          const tid = last.items[last.starts[cap]!]?.turnId;
+          if (tid === undefined || last.turns.get(tid) !== turns.get(tid) || last.work.get(tid) !== work.get(tid)) break;
+          cap++;
+        }
+        at = cap;
+      }
       if (at > 0) from = at - 1;
     }
     const walk: Walk = last && from > 0
@@ -84,6 +94,8 @@ function lines({ items, out, starts, counts }: Walk, from: number, turns: Readon
   // A turn its agent woke for on its own, with no input: its header goes over its first step, reply or steer [D106, D118, D189].
   let woke: string | null = null;
   let marks: Extract<Line, { type: "marks" }> | null = null;
+  const seenWork = new Set<string>();
+  for (const line of out) if (line.type === "work") seenWork.add(line.id);
   const end = () => {
     const last = out.at(-1);
     // Straight under its reply it's part of that row, so hovering the reply shows the time [D297].
@@ -140,8 +152,10 @@ function lines({ items, out, starts, counts }: Walk, from: number, turns: Readon
       const opened = foldable ? open.has(key) : live ? !open.has(shutKey(turn.id)) : null;
       // A turn its agent woke to carry on runs again, the view still holding its earlier work [D106]. A turn with a
       // header already (a carry-on message in it) has its next one a row of its own, opened and shut as the turn.
-      const again = out.some((line) => line.id === key);
-      push({ type: "work", id: again ? `${key}:${item.id}` : key, gap: "turn", turn, work: foldable ? done : undefined, open: opened });
+      const again = seenWork.has(key);
+      const id = again ? `${key}:${item.id}` : key;
+      seenWork.add(id);
+      push({ type: "work", id, gap: "turn", turn, work: foldable ? done : undefined, open: opened });
       // Shut while it runs: all it has done so far and does next, till the turn ends [D93].
       fold = foldable && !opened ? done.folded : live && !opened ? [item.n ?? 0, Number.MAX_SAFE_INTEGER] : null;
       kept = (live ? turn.kept : done?.kept) ?? [];

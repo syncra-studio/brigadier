@@ -42,6 +42,10 @@ let icons: { idle: Electron.NativeImage; using: Electron.NativeImage } | null = 
 let running: { id: string; title: string }[] = [];
 let using: { id: string; chat: string; title: string; queued: boolean }[] = [];
 let needs = 0;
+let menuScheduled = false;
+let lastMenuSig = "";
+let lastIconActive: boolean | null = null;
+let lastTitle: string | null = null;
 
 const cut = (text: string) => {
   const characters = [...text];
@@ -69,10 +73,25 @@ function stopComputer(id: string): void {
   else main?.webContents.send("computer-stop", id);
 }
 
-function setMenu(): void {
-  if (icons) tray?.setImage(using.length > 0 || (needs > 0 && process.platform !== "win32") ? icons.using : icons.idle);
-  if (process.platform === "darwin") tray?.setTitle(needs > 0 ? String(needs) : "", { fontType: "monospacedDigit" });
-  tray?.setContextMenu(
+function flushMenu(): void {
+  menuScheduled = false;
+  if (!tray) return;
+  const active = using.length > 0 || (needs > 0 && process.platform !== "win32");
+  if (icons && active !== lastIconActive) {
+    lastIconActive = active;
+    tray.setImage(active ? icons.using : icons.idle);
+  }
+  if (process.platform === "darwin") {
+    const title = needs > 0 ? String(needs) : "";
+    if (title !== lastTitle) {
+      lastTitle = title;
+      tray.setTitle(title, { fontType: "monospacedDigit" });
+    }
+  }
+  const sig = JSON.stringify([using, running]);
+  if (sig === lastMenuSig) return;
+  lastMenuSig = sig;
+  tray.setContextMenu(
     Menu.buildFromTemplate([
       ...using.flatMap((user) => [
         { label: cut(`${user.queued ? "Waiting for your computer" : "Using your computer"} · ${user.title}`), enabled: false },
@@ -98,6 +117,12 @@ function setMenu(): void {
   );
 }
 
+function setMenu(): void {
+  if (menuScheduled) return;
+  menuScheduled = true;
+  queueMicrotask(flushMenu);
+}
+
 /** The item, once the app is ready. A desktop with no menu bar host just has no item, and closing the window quits. */
 export function serveTray(): void {
   app.on("before-quit", () => (quitting = true));
@@ -115,7 +140,8 @@ export function serveTray(): void {
   try {
     const icon = (name: string) => {
       const png = readFileSync(path.join(__dirname, `../icons/${name}`));
-      const image = nativeImage.createFromBuffer(png, { scaleFactor: nativeImage.createFromBuffer(png).getSize().height / ICON_POINTS });
+      const raw = nativeImage.createFromBuffer(png);
+      const image = raw.getSize().height === ICON_POINTS ? raw : nativeImage.createFromBuffer(png, { scaleFactor: raw.getSize().height / ICON_POINTS });
       image.setTemplateImage(true);
       return image;
     };

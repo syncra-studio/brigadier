@@ -1,11 +1,10 @@
-import { type ReactNode, useEffect, useState } from "react";
+import { lazy, type ReactNode, Suspense, useEffect, useState } from "react";
 
 import { cx } from "../components/cx";
 import { EmptyState } from "../components/empty-state";
 import { NavRow } from "../components/nav";
 import { Kbd } from "../components/kbd";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../components/tooltip";
-import { DeviceView } from "../device/live";
 import { useMainDevices } from "../device/views";
 import { Dock, PullRequestOpen, StickyNote } from "../icons";
 import { FileViewer } from "../files/viewer";
@@ -16,23 +15,25 @@ import { LivePrTab } from "../landing/live";
 import { BackgroundHistory } from "../panel/background-history";
 import { useFileRead } from "../panel/git";
 import { ago } from "../panel/words";
-import { PrInbox } from "../pull-requests/inbox";
-import { useDaemon } from "../daemon";
-import { ReviewView } from "../review/view";
+import { useDaemon, useRow } from "../daemon";
 import { useNoteRun } from "../note/run";
 import { newId } from "../session/store";
 import { keysOf } from "../shortcuts";
 import { LocalServers } from "../browser/new-tab";
 import { BrowserTab } from "../browser/tab";
-import { TerminalTab } from "../terminal/terminal";
 import { TeamTab } from "../workers/live";
 import { AttachmentTab } from "./attachment-tab";
-import { MockupTab } from "../mockup/live";
 import { showReview, useInMockup } from "../mockup/store";
-import { NoteTab } from "./note-tab";
 import { UNTITLED_NOTE } from "../../../shared/notes";
 import { RightPanelSlot, useDevicesExpanded } from "./right-panel";
 import { Pips } from "../device/places";
+
+const LazyTerminalTab = lazy(() => import("../terminal/terminal").then((m) => ({ default: m.TerminalTab })));
+const LazyReviewView = lazy(() => import("../review/view").then((m) => ({ default: m.ReviewView })));
+const LazyPrInbox = lazy(() => import("../pull-requests/inbox").then((m) => ({ default: m.PrInbox })));
+const LazyDeviceView = lazy(() => import("../device/live").then((m) => ({ default: m.DeviceView })));
+const LazyMockupTab = lazy(() => import("../mockup/live").then((m) => ({ default: m.MockupTab })));
+const LazyNoteTab = lazy(() => import("./note-tab").then((m) => ({ default: m.NoteTab })));
 import { SummarySlot } from "./summary-card";
 import { CHAT, HOME, isRef, openTab, replaceTab, revealOf, type Tab, TAB_KINDS, useTabs } from "./tab-store";
 
@@ -134,20 +135,21 @@ function NoteList({ owner, active, onOpen }: { owner: string; active: boolean; o
 /** The Pull Requests page's inbox as a tab, preset to the session's project and its GitHub account; a PR
  *  opens in its own tab [D314]. */
 function PrListTab({ owner, tab }: { owner: string; tab: Tab }) {
-  const { rows, projects } = useDaemon();
+  const { projects } = useDaemon();
+  const row = useRow(owner);
   const home = useHomeProject();
-  const id = owner === HOME ? home?.id : rows?.find((row) => row.id === owner)?.project;
+  const id = owner === HOME ? home?.id : row?.project;
   const account = projects?.find((each) => each.id === id)?.github_account ?? null;
   // Preset once the project's known; the menus then keep what's picked here.
   // shortcut: a closed tab's filters stay in localStorage (a few bytes each); keep them in Rust's tab record if that grows.
-  if (!rows || !projects) return null;
-  return <PrInbox tab={{ key: `pullRequests.tab.${tab.id}`, preset: id ? { project: id } : {}, account, open: (ref) => openTab(owner, "pr", ref) }} />;
+  if ((owner !== HOME && !row) || !projects) return null;
+  return <LazyPrInbox tab={{ key: `pullRequests.tab.${tab.id}`, preset: id ? { project: id } : {}, account, open: (ref) => openTab(owner, "pr", ref) }} />;
 }
 
 /** A checkout file, read by Rust [D1002]. */
 function FileTab({ owner, tab, active }: { owner: string; tab: Tab; active: boolean }) {
   const path = tab.target ?? "";
-  return <FileViewer owner={owner} path={path} read={useFileRead(owner, path)} line={tab.line ?? null} reveal={revealOf(tab.id)} active={active} />;
+  return <FileViewer owner={owner} path={path} read={useFileRead(owner, path, active)} line={tab.line ?? null} reveal={revealOf(tab.id)} active={active} />;
 }
 
 /**
@@ -174,8 +176,7 @@ export function TabbedMain({ owner, archived, children }: { owner: string; archi
   const host = owner === HOME ? (home?.id ?? null) : null;
   const expanded = useDevicesExpanded(owner);
   // Its project's devices show (owner, 2026-12-06): Home's picked one, a chat's own, "" for Chats'.
-  const { rows } = useDaemon();
-  const row = rows?.find((each) => each.id === owner);
+  const row = useRow(owner);
   useMainDevices(owner, owner === HOME ? (home?.id ?? "") : row ? (row.project ?? "") : undefined);
   return (
     // Clipped sideways only: the right panel reaches up beside the tab bar, to the window's top.
@@ -195,6 +196,7 @@ export function TabbedMain({ owner, archived, children }: { owner: string; archi
           >
             {/* On Home a PR named in full (`host/owner/name#n`) is read by the Pull Requests page's own owner, needing no checkout [D159]. */}
             <HostOf.Provider key={host} value={owner === HOME && tab.kind === "pr" && isRef(tab.target) ? REVIEW : host}>
+              <Suspense fallback={null}>
               {tab.kind === "pr" && tab.target === "list" ? (
                 <PrListTab owner={owner} tab={tab} />
               ) : owner === HOME && !host && (tab.kind === "actions" || (tab.kind === "pr" && !isRef(tab.target))) ? (
@@ -204,31 +206,32 @@ export function TabbedMain({ owner, archived, children }: { owner: string; archi
               ) : tab.kind === "pr" ? (
                 <LivePrTab key={tab.target} owner={owner} target={tab.target ?? ""} />
               ) : tab.kind === "review" ? (
-                <ReviewView owner={owner} target={tab.target} tab={tab.id} kept={tab.scope} />
+                <LazyReviewView owner={owner} target={tab.target} tab={tab.id} kept={tab.scope} active={tab.id === active} />
               ) : tab.kind === "attachment" ? (
                 <AttachmentTab key={tab.target?.split("/")[0]} owner={owner} id={tab.target?.split("/")[0] ?? ""} label={tab.target?.split("/")[1] ?? ""} active={tab.id === active} />
               ) : tab.kind === "terminal" ? (
-                <TerminalTab owner={owner} tab={tab.id} active={tab.id === active} />
+                <LazyTerminalTab owner={owner} tab={tab.id} active={tab.id === active} />
               ) : tab.kind === "background" ? (
                 <BackgroundHistory owner={owner} />
               ) : tab.kind === "actions" ? (
                 <Actions owner={owner} />
               ) : tab.kind === "note" ? (
-                <NoteTab key={tab.target} owner={owner} note={tab.target ?? ""} tabId={tab.id} active={tab.id === active} />
+                <LazyNoteTab key={tab.target} owner={owner} note={tab.target ?? ""} tabId={tab.id} active={tab.id === active} />
               ) : tab.kind === "browser" ? (
                 <BrowserTab owner={owner} tab={tab} active={tab.id === active} />
               ) : tab.kind === "workers" || tab.kind === "subagents" ? (
                 <TeamTab owner={owner} kind={tab.kind} target={tab.target} />
               ) : tab.kind === "device" ? (
-                <DeviceView owner={owner} id={tab.target} active={tab.id === active && !expanded} />
+                <LazyDeviceView owner={owner} id={tab.target} active={tab.id === active && !expanded} />
               ) : tab.kind === "mockup" ? (
-                <MockupTab key={tab.target} owner={owner} tab={tab} active={tab.id === active} />
+                <LazyMockupTab key={tab.target} owner={owner} tab={tab} active={tab.id === active} />
               ) : (
                 // The New tab is the browser: Enter or a site turns it into the page, drawn anew [D508].
                 <BrowserTab key="new" owner={owner} tab={tab} active={tab.id === active} onNavigate={(url) => replaceTab(owner, tab.id, "browser", url)}>
                   <NewTab owner={owner} tab={tab} archived={archived} active={tab.id === active} />
                 </BrowserTab>
               )}
+              </Suspense>
             </HostOf.Provider>
           </div>
         ))}

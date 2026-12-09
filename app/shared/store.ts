@@ -5,6 +5,7 @@ export function store<T>(initial: T) {
   return {
     get: () => value,
     set(next: T) {
+      if (Object.is(value, next)) return;
       value = next;
       for (const listener of listeners) listener();
     },

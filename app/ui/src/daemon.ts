@@ -72,9 +72,18 @@ const threadListeners = new Set<() => void>();
 const KEPT_THREADS = 10;
 const left = new Map<string, Session>();
 
+let listFlush = false;
+function flushList(): void {
+  listFlush = false;
+  for (const listener of listeners) listener();
+}
+
 function set(next: Partial<View>): void {
   view = { ...view, ...next };
-  for (const listener of listeners) listener();
+  if (!listFlush) {
+    listFlush = true;
+    queueMicrotask(flushList);
+  }
 }
 
 // Sessions shown before Rust has made them (a start from Home, a fork, a send as new): their own commands (tabs, draft,
@@ -132,10 +141,24 @@ export function setBrowserHandler(handler: typeof onBrowser): void {
   if (view.daemon) send({ op: "browser" });
 }
 
-function setThread(next: ThreadState | undefined, nextSession = session): void {
+let threadFrame = 0;
+function flushThread(): void {
+  threadFrame = 0;
+  for (const listener of threadListeners) listener();
+}
+
+function setThread(next: ThreadState | undefined, nextSession = session, coalesce = false): void {
   thread = next;
   session = nextSession;
   if (next?.status === "ready" && nextSession) keepReach(next.id, reachOf(nextSession));
+  if (coalesce) {
+    if (!threadFrame) threadFrame = requestAnimationFrame(flushThread);
+    return;
+  }
+  if (threadFrame) {
+    cancelAnimationFrame(threadFrame);
+    threadFrame = 0;
+  }
   for (const listener of threadListeners) listener();
 }
 
@@ -236,7 +259,7 @@ function applyThread(frame: Record<string, any>): void {
   if (frame.n !== threadN + 1) return watch(reachOf(session));
   threadN = frame.n;
   if (frame.mockups) setMockups(thread.id, frame.mockups);
-  setThread(thread, applyThreadFrame(session, frame, before, after, itemAt));
+  setThread(thread, applyThreadFrame(session, frame, before, after, itemAt), true);
 }
 
 function subscribe(): void {
@@ -343,7 +366,20 @@ export const useRowState = (id: string | undefined): string | undefined =>
       listeners.add(listener);
       return () => listeners.delete(listener);
     },
-    () => (id === undefined ? undefined : view.rows?.find((row) => row.id === id)?.state),
+    () => (id === undefined || !view.rows ? undefined : rows.get(id)?.state),
+  );
+
+/** O(1) lookup for a session's row without subscribing to all rows. */
+export const rowById = (id: string): Row | undefined => rows.get(id);
+
+/** One session's row by id, so consumers only redraw when that session changes. */
+export const useRow = (id: string | undefined): Row | undefined =>
+  useSyncExternalStore(
+    (listener) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    () => (id === undefined || !view.rows ? undefined : rows.get(id)),
   );
 
 /** Resolves once the daemon has said hello: a folder Finder opens the app with reaches the page before it does. */

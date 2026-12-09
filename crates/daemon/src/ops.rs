@@ -225,19 +225,25 @@ pub(super) fn serve(
                     .as_ref()
                     .filter(|(s, _)| s == id)
                     .map(|(_, t)| t.clone());
-                let locked = thread.as_ref().map(|t| t.lock().unwrap());
+                let mut locked = thread.as_ref().map(|t| t.lock().unwrap());
                 let n = |key: &str| req[key].as_u64();
-                let mut reply = match &locked {
+                let mut reply = match &mut locked {
                     Some(saved) => {
-                        let thread = &saved.thread;
+                        let thread = &mut saved.thread;
                         let found = match op {
                             "thread_older" => thread.older(n("before").unwrap_or(0), n("after")),
                             "thread_around" => thread.around(n("n").unwrap_or(0)),
-                            _ => thread.find(
-                                n("before").unwrap_or(0),
-                                req["query"].as_str().unwrap_or(""),
-                                n("limit").unwrap_or(250) as usize,
-                            ),
+                            _ => {
+                                let res = thread.find(
+                                    n("before").unwrap_or(0),
+                                    req["query"].as_str().unwrap_or(""),
+                                    n("limit").unwrap_or(250) as usize,
+                                );
+                                // Release historical rows loaded by read_all so daemon RAM stays bounded.
+                                let keep_from = thread.items.len().saturating_sub(2000);
+                                thread.items.unload_before(keep_from);
+                                res
+                            }
                         };
                         match thread.items.broken() {
                             true => json!({"ok": false, "error": "read"}),

@@ -122,7 +122,7 @@ impl Index {
         let db = Connection::open(&path).map_err(db_err)?;
         // Rebuildable, so losing the last commits on power loss costs nothing [D67].
         db.execute_batch(&format!(
-            "PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL;
+            "PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA busy_timeout=5000;
              CREATE TABLE IF NOT EXISTS sessions(id TEXT PRIMARY KEY, title TEXT, state TEXT,
                backend TEXT, updated INTEGER, items INTEGER, folded BLOB, archived INTEGER NOT NULL DEFAULT 0);
              CREATE VIRTUAL TABLE IF NOT EXISTS text USING fts5(id UNINDEXED, at UNINDEXED, src UNINDEXED,
@@ -151,7 +151,7 @@ impl Index {
     /// folder or inbox changes: nothing runs in it, waits on a clock or on another session. What
     /// shows in none of those (its host's end, a setting) waits for the next full pass.
     pub fn sync(&mut self, full: bool) -> io::Result<(Vec<Value>, Vec<String>)> {
-        let all = procs::all();
+        let mut all = None;
         let mut ids = core::sessions(&self.data);
         let projects = projects::list(&self.data).unwrap_or_default();
         let full = full || projects != self.projects;
@@ -216,7 +216,8 @@ impl Index {
                 return Err(self.recover(err));
             }
             let f = e.ahead.as_ref().unwrap_or(&e.done);
-            let live = fold::live(&f.fold, owner::state_in(&self.data, id, &all), &dir, &all);
+            let all = all.get_or_insert_with(procs::all);
+            let live = fold::live(&f.fold, owner::state_in(&self.data, id, all), &dir, all);
             let status = fold::status(&f.fold, &live);
             let (state, reason) = match &e.error {
                 Some(_) => ("error".into(), Value::Null),
@@ -348,12 +349,7 @@ impl Index {
             row["child"] = live.child.is_some().into(); // its agent's process is up: a finished worker's idle one is closed
             fold::background_row(&mut row, &dir, &live);
             if let Some(jobs) = row["background"].as_array_mut() {
-                jobs.extend(crate::tabs::terminal::shell::backgrounded(
-                    &self.data,
-                    id,
-                    &e.marks.queue["running"],
-                    &all,
-                ));
+                jobs.extend(crate::tabs::terminal::shell::backgrounded(&self.data, id, &e.marks.queue["running"], all));
             }
             crate::overnight::row(&self.data, &mut row, &e.marks.overnight, f.fold.finished);
             // It holds its project's own folder: Local checkout can't start there again [D306].

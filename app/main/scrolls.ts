@@ -34,7 +34,7 @@ export function watchScrolls(contents: WebContents, on: { begin(trackpad: boolea
       clearInterval(polling);
       before = undefined;
       on.end(lifted);
-    } else liftedYet();
+    } else if (before !== undefined && !lifted && input.type !== "mouseMove") liftedYet();
   });
   contents.once("destroyed", () => clearInterval(polling));
 }

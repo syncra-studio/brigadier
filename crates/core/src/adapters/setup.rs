@@ -240,11 +240,13 @@ pub fn run_fed(
     let out = pipe(child.stdout.take().map(|s| Box::new(s) as _));
     let err = pipe(child.stderr.take().map(|s| Box::new(s) as _));
     let deadline = Instant::now() + Duration::from_secs(secs);
+    let mut wait = Duration::from_millis(1);
     let status = loop {
         match child.try_wait() {
             Ok(Some(status)) => break status,
             Ok(None) if Instant::now() < deadline && !stop.load(Ordering::SeqCst) => {
-                std::thread::sleep(Duration::from_millis(20))
+                std::thread::sleep(wait);
+                wait = (wait * 2).min(Duration::from_millis(15));
             }
             _ => {
                 brigadier_frames::spawn::kill_tree(child.id());
@@ -256,16 +258,21 @@ pub fn run_fed(
             }
         }
     };
-    // A child it left in its group may hold the pipes open: end it, and never wait past the deadline.
-    brigadier_frames::spawn::kill_tree(child.id());
-    let drain = |rx: std::sync::mpsc::Receiver<Vec<u8>>| {
-        rx.recv_timeout(deadline.saturating_duration_since(Instant::now()))
-            .unwrap_or_default()
-    };
+    // Drain pipes first; only scan and kill the process tree if a stray child holds a pipe open.
+    let cap = |max: Duration| max.min(deadline.saturating_duration_since(Instant::now()));
+    let (mut stdout, mut stderr) = (
+        out.recv_timeout(cap(Duration::from_millis(50))).ok(),
+        err.recv_timeout(cap(Duration::from_millis(50))).ok(),
+    );
+    if stdout.is_none() || stderr.is_none() {
+        brigadier_frames::spawn::kill_tree(child.id());
+        stdout = stdout.or_else(|| out.recv_timeout(cap(Duration::from_secs(secs))).ok());
+        stderr = stderr.or_else(|| err.recv_timeout(cap(Duration::from_secs(secs))).ok());
+    }
     Ok(Output {
         status,
-        stdout: drain(out),
-        stderr: drain(err),
+        stdout: stdout.unwrap_or_default(),
+        stderr: stderr.unwrap_or_default(),
     })
 }
 

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 
 import { showToast } from "../components/toast";
-import { ask, useDaemon } from "../daemon";
+import { ask, useDaemon, useRow } from "../daemon";
 import { addChip, dropChips, useChips, useCommentDraft } from "../panel/chips";
 import { readFrom, sourceArgs, useGit } from "../panel/git";
 import { leaveNight, useNight } from "../panel/open";
@@ -16,7 +16,7 @@ import { captured, type FileContents, type PatchContents, type Review, type Revi
  * when the base moves, which the watch doesn't see [D1035]. A comment waits as a chip above the composer and leaves the diff once
  * it's sent [D1040]. `target`: the file it opened on, scrolled to once it's there.
  */
-export function ReviewView({ owner, target, tab, kept: keptScope }: { owner: string; target?: string; tab?: string; kept?: string }) {
+export function ReviewView({ owner, target, tab, kept: keptScope, active = true }: { owner: string; target?: string; tab?: string; kept?: string; active?: boolean }) {
   const git = useGit();
   const { daemon } = useDaemon();
   // Last turn first: what the agent just did (D1188). Home's Review is a project's, with no turns.
@@ -45,8 +45,11 @@ export function ReviewView({ owner, target, tab, kept: keptScope }: { owner: str
   const key = checkout && JSON.stringify(checkout);
   const chips = useChips(owner);
   // A turn's start and end change Last turn and the last run with no git change to say so.
-  const row = useDaemon().rows?.find((each) => each.id === owner);
+  const row = useRow(owner);
   const kept = useCommentDraft(owner, "review");
+  const pendingFiles = useRef<Map<string, FileContents | PatchContents | { error: string }>>(new Map());
+  const flushFilesFrame = useRef(0);
+  useEffect(() => () => cancelAnimationFrame(flushFilesFrame.current), []);
 
   const load = (file: ReviewFile, at: number, turn = review?.turn) => {
     if (!checkout) return;
@@ -56,7 +59,20 @@ export function ReviewView({ owner, target, tab, kept: keptScope }: { owner: str
     ask({ op: "run", args: sourceArgs(checkout, "review-file", scope, ...where, file.path, ...(file.from ? [file.from] : [])) }, (reply) => {
       if (read.current !== at) return;
       const got = reply.ok ? (reply.contents.error ? { error: String(reply.contents.error) } : reply.contents) : { error: String(reply.error) };
-      setContents((now) => new Map(now).set(file.path, got));
+      pendingFiles.current.set(file.path, got);
+      if (!flushFilesFrame.current) {
+        flushFilesFrame.current = requestAnimationFrame(() => {
+          flushFilesFrame.current = 0;
+          const batch = pendingFiles.current;
+          if (!batch.size) return;
+          pendingFiles.current = new Map();
+          setContents((now) => {
+            const next = new Map(now);
+            for (const [p, v] of batch) next.set(p, v);
+            return next;
+          });
+        });
+      }
     });
   };
 
@@ -99,13 +115,13 @@ export function ReviewView({ owner, target, tab, kept: keptScope }: { owner: str
   // the base's ref would be instant.
   const since = scope === "branch" ? review?.since : undefined;
   useEffect(() => {
-    if (!checkout || !daemon || !since) return;
+    if (!checkout || !daemon || !since || !active) return;
     const timer = setInterval(() => {
       if (document.visibilityState !== "visible") return;
       ask({ op: "run", args: sourceArgs(checkout, "since") }, (reply) => reply.ok && reply.since !== since && setTick((n) => n + 1));
     }, 5000);
     return () => clearInterval(timer);
-  }, [key, daemon, since]);
+  }, [key, daemon, since, active]);
 
   // Once the opened-on file is drawn (a large one folded, with no contents), it comes into view.
   useEffect(() => {

@@ -29,8 +29,18 @@ impl Thread {
                 .step(json!({"kind": "reasoning", "heading": null, "text": "", "streaming": true})),
         };
         self.thinking = Some(at);
-        let text = self.items[at]["text"].as_str().unwrap_or("").to_string() + piece;
-        self.thought(at, text, true);
+        let check_heading = piece.contains('\n') || piece.contains('*');
+        if let Some(serde_json::Value::String(text)) = self.items[at].get_mut("text") {
+            text.push_str(piece);
+        } else {
+            self.items[at]["text"] = piece.into();
+        }
+        if check_heading {
+            let next = self.items[at]["text"].as_str().and_then(heading);
+            self.items[at]["heading"] = next.into();
+        }
+        self.items[at]["streaming"] = true.into();
+        self.changed_items.insert(at);
     }
 
     fn thought(&mut self, at: usize, text: String, streaming: bool) {
@@ -48,12 +58,22 @@ impl Thread {
         else {
             return;
         };
-        let out = self.items[at]["output"].as_str().unwrap_or("").to_string() + piece;
-        let cut = out.len().saturating_sub(LIVE_OUTPUT);
-        let cut = (cut..=out.len())
-            .find(|&i| out.is_char_boundary(i))
-            .unwrap_or(0);
-        self.items[at]["output"] = out[cut..].into();
+        if let Some(serde_json::Value::String(out)) = self.items[at].get_mut("output") {
+            out.push_str(piece);
+            if out.len() > LIVE_OUTPUT {
+                let cut = out.len() - LIVE_OUTPUT;
+                let cut = (cut..=out.len())
+                    .find(|&i| out.is_char_boundary(i))
+                    .unwrap_or(0);
+                out.drain(..cut);
+            }
+        } else {
+            let cut = piece.len().saturating_sub(LIVE_OUTPUT);
+            let cut = (cut..=piece.len())
+                .find(|&i| piece.is_char_boundary(i))
+                .unwrap_or(0);
+            self.items[at]["output"] = piece[cut..].into();
+        }
         self.changed_items.insert(at);
     }
 }

@@ -54,6 +54,8 @@ impl Thread {
     /// Where whole turns ending at row index `end` start, reaching down to `floor` and then up to
     /// about `size` rows and at least one turn.
     fn start(&self, end: usize, floor: usize, size: usize) -> usize {
+        self.items
+            .warm(floor.min(end.saturating_sub(size + 64))..end);
         let mut start = end;
         while start > 0 {
             let mut from = start - 1;
@@ -80,6 +82,7 @@ impl Thread {
     /// Rows `start..end` with their turns and work, `before`: the `n` of the first, or null when
     /// nothing is older, and `after`: the `n` of the row past the last, or null at the newest.
     fn slice(&self, start: usize, end: usize) -> Value {
+        self.items.warm(start..end);
         let turn = |at: usize| &self.items[at]["turnId"];
         // Its turns run from its first row's to the next page's, so a turn with no rows yet comes too.
         // A row from before any turn (a held worker's card, a new chat's account note) is before

@@ -12,7 +12,9 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 /// How many threads stay in memory, by when they were last viewed.
-const RECENT: usize = 8;
+const RECENT: usize = 24;
+/// Recent rows kept warm in memory per cached thread for instant session switches.
+const WARM_TAIL: usize = 2000;
 
 type Entry = Arc<Mutex<Option<Saved>>>;
 
@@ -28,11 +30,11 @@ impl Store {
         entries.entry(id.into()).or_default().clone()
     }
 
-    /// The session's thread, folded to the log's end and saved, as a copy to follow.
+    /// The session's thread, folded to the log's end as a copy to follow without blocking on fsync.
     pub(super) fn copy(&self, data: &Path, id: &str) -> io::Result<Saved> {
         let entry = self.entry(id);
         let mut held = entry.lock().unwrap();
-        let copy = advance(&mut held, &session_dir(data, id))?.clone();
+        let copy = advance(&mut held, &session_dir(data, id), false)?.clone();
         drop(held);
         self.viewed(id);
         Ok(copy)
@@ -50,7 +52,7 @@ impl Store {
             Saved::fresh(&dir);
             return;
         }
-        if let Err(e) = advance(&mut held, &dir) {
+        if let Err(e) = advance(&mut held, &dir, true) {
             eprintln!("brigadierd: thread {id}: {e}");
         }
         if !self.recent.lock().unwrap().iter().any(|r| r == id) {
@@ -113,8 +115,8 @@ impl Store {
 /// Loads the saved thread if it isn't in memory, folds on and saves; a rewind, a replaced log or a
 /// row that can't be read folds it again from the log.
 /// An archived session is folded to view but never saved [D513].
-fn advance<'a>(held: &'a mut Option<Saved>, dir: &Path) -> io::Result<&'a mut Saved> {
-    let save = !archived(dir);
+fn advance<'a>(held: &'a mut Option<Saved>, dir: &Path, persist: bool) -> io::Result<&'a mut Saved> {
+    let save = persist && !archived(dir);
     let saved = held.get_or_insert_with(|| Saved::load(dir));
     saved.advance(dir, save)?;
     if saved.rewound || saved.thread.items.broken() {
@@ -122,7 +124,8 @@ fn advance<'a>(held: &'a mut Option<Saved>, dir: &Path) -> io::Result<&'a mut Sa
         saved.advance(dir, save)?;
     }
     saved.thread.settle();
-    saved.thread.items.unload();
+    let keep_from = saved.thread.items.len().saturating_sub(WARM_TAIL);
+    saved.thread.items.unload_before(keep_from);
     Ok(saved)
 }
 

@@ -318,12 +318,8 @@ pub(super) fn counts<'a>(rows: impl Iterator<Item = &'a Value>) -> Vec<Value> {
             None => steps.push((kind.into(), server.clone(), 1)),
         }
         if kind == "edit" {
-            let changes = row["changes"].as_array().cloned().unwrap_or_default();
-            files.extend(
-                changes
-                    .iter()
-                    .filter_map(|c| c["path"].as_str().map(String::from)),
-            );
+            let changes = row["changes"].as_array().map(Vec::as_slice).unwrap_or(&[]);
+            files.extend(changes.iter().filter_map(|c| c["path"].as_str()));
             unnamed += changes.is_empty() as u64;
         }
     }

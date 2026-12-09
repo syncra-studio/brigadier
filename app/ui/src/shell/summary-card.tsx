@@ -5,7 +5,7 @@ import { Popover } from "@base-ui/react/popover";
 
 import { cx } from "../components/cx";
 import { tokenMs } from "../components/tooltip";
-import { threadSource, useDaemon } from "../daemon";
+import { threadSource, useDaemon, useRow } from "../daemon";
 import { useStart } from "../home/start";
 import { BackgroundCard } from "../panel/background";
 import { AttachmentsCard, type CardFile, ChangesCard, FolderChanges, summaryReady, type TouchedRepo } from "../panel/card";
@@ -326,15 +326,16 @@ const sentFiles = new Map<string, CardFile[]>();
 
 /** The mount near the thread: sessions and project chats, where Source reads the same checkout [D1014, D1039]. */
 export function SummarySlot({ owner, children }: { owner: string; children: ReactNode }) {
-  const { rows, projects, daemon } = useDaemon();
+  const { projects, daemon } = useDaemon();
+  const row = useRow(owner);
   // An archived session's worktree went with it by design: its page has Restore, its card would only say "gone" [D180].
-  const has = useHasPanel(owner) && owner !== HOME && !rows?.find((row) => row.id === owner)?.archived;
+  const has = useHasPanel(owner) && owner !== HOME && !row?.archived;
   const { data, ops } = useSource(owner);
   // A start's own project until Rust's row, so the card's title is there from its first frame.
   const start = useStart(owner);
-  const projectId = rows?.find((row) => row.id === owner)?.project ?? start?.project;
+  const projectId = row?.project ?? start?.project;
   const project = projects?.find((each) => each.id === projectId)?.name ?? null;
-  const updated = rows?.find((row) => row.id === owner)?.updated;
+  const updated = row?.updated;
   // Each session's last read, so a switch shows its own files at once rather than the last session's.
   const [, setRead] = useState(0);
   const files = sentFiles.get(owner) ?? [];
@@ -352,10 +353,12 @@ export function SummarySlot({ owner, children }: { owner: string; children: Reac
     };
   }, [owner, has, updated]);
   // Until its new worktree's first read, the branch Rust named for it, so the card is whole as the session starts [D85].
-  // shortcut: a branch renamed since shows its old name until that read lands; have Rust's row carry the branch if that shows.
-  const session = useSyncExternalStore(threadSource.subscribe, threadSource.get);
-  const making = session?.id === owner ? session.setup?.steps.find((step) => step.kind === "worktree" && step.state !== "failed") : undefined;
-  const named = making?.kind === "worktree" ? making.branch : null;
+  // Subscribe only to the branch string so streaming tokens never re-render the summary cards.
+  const named = useSyncExternalStore(threadSource.subscribe, () => {
+    const s = threadSource.get();
+    const making = s?.id === owner ? s.setup?.steps.find((step) => step.kind === "worktree" && step.state !== "failed") : undefined;
+    return making?.kind === "worktree" ? making.branch : null;
+  });
   const shown = summaryReady(data) || !named ? data : { ...data, source: { checkout: "worktree" as const, branch: named, remote: null, upstream: null, ahead: 0, behind: 0, staged: [], changes: [], merging: null, rebasing: null, sinceBase: [] } };
   // A folder chat's card lists its folder's repos, read again as the session changes [D494, D544, D341].
   const folderChat = projects?.find((each) => each.id === projectId)?.kind === "folder";
@@ -384,7 +387,7 @@ export function SummarySlot({ owner, children }: { owner: string; children: Reac
     };
   }, [owner, has, folderChat, updated, picked, moves, daemon]);
   // The session row's kept PRs [D1009]; a folder chat's are its own and each claimed repo's, as they change.
-  const kept = rows?.find((row) => row.id === owner)?.prs ?? undefined;
+  const kept = row?.prs ?? undefined;
   const prs = (folderChat ? null : shown.prs) ?? kept?.prs ?? [];
   // ⌘K's PR commands act on this card's branch [D170].
   const source = shown.source;
@@ -392,15 +395,15 @@ export function SummarySlot({ owner, children }: { owner: string; children: Reac
     if (folderChat || !source) return;
     const open = prs.find((pr) => pr.state === "open" && (!pr.branch || pr.branch === source.branch)) ?? null;
     frontBranch.current = { owner, repo: project, branch: source.branch, changed: source.staged.length + source.changes.length > 0, remote: Boolean(source.remote), open };
-  });
+  }, [folderChat, source, prs, owner, project]);
   // Not drawn until its data is in: no skeleton first. In this order [D128].
   const card = has && (folderChat ? touched !== null : summaryReady(shown)) ? (
-    <Cards owner={owner} plan={rows?.find((row) => row.id === owner)?.plan}>
+    <Cards owner={owner} plan={row?.plan}>
       {folderChat ? (
         <FolderChanges
           repos={touched ?? []}
           project={projectId ?? ""}
-          agentWorking={isWorking(rows?.find((row) => row.id === owner))}
+          agentWorking={isWorking(row)}
           offline={!daemon}
           onReview={(repo) => (pickRepo(owner, repo), openReview(owner))}
           onMoved={() => setMoves((n) => n + 1)}
