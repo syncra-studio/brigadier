@@ -194,10 +194,11 @@ fn began_past(spec: &Spec, f: &Fold) -> bool {
 
 /// Why the session needs a rebirth on its own, now: "cut" for a last turn the window refused;
 /// "compact" for one ended done past its threshold with compactions left in its cycle [D11, D31];
-/// "renew" for one ended done past its threshold, its cycle's compactions spent or one failed, or
-/// with another agent picked while it ran, right after it [D10, D31, D98]; "switch" for a running turn a stricter level stops, or the turn cut for that
-/// [D17]; none otherwise, a running turn past its threshold or with another agent picked included:
-/// it finishes, and rebirths after [D7, D10, D98]. A stopped or paused session is left as the user left it.
+/// "renew" for one ended done past its threshold, its cycle's compactions spent or one failed
+/// [D10, D31]; "switch" for a running turn a stricter level stops, or the turn cut for that
+/// [D17]; none otherwise: a running turn past its threshold finishes, and rebirths after [D7, D10];
+/// another agent or login picked waits for the next input [session-design-research D99]. A
+/// stopped or paused session is left as the user left it.
 pub fn due(spec: &Spec, f: &Fold) -> Option<&'static str> {
     if let Some(t) = f.turn.as_ref() {
         // A summary turn is never cut: its own minutes bound it, then it's "late" [rev 3 §2.2]. A
@@ -217,15 +218,13 @@ pub fn due(spec: &Spec, f: &Fold) -> Option<&'static str> {
         let calm = calm && t.asks.is_empty() && f.waiting.iter().all(|w| w.inbox);
         // Only a stricter level, picked, held or a night ended, stops it, not waiting for the
         // running tool [D17, D166, C39]. A model, an effort or a wider level goes on live [D17];
-        // another agent picked waits for the turn's end [D98].
+        // another agent or login picked waits for the next input [session-design-research D99].
         return (calm && stricter(spec, f, t)).then_some("switch");
     }
     // The last turn: the window refused it, Brigadier stopped it for this, or this rebirth's own
     // input provably never reached a CLI; one that may have, isn't sent twice [D54]. The user's
     // Continue carries a stalled one on.
     let last = f.last.as_ref()?;
-    // Another agent picked while the turn ran takes over as it ends [D98, D10].
-    let after = f.picked.as_ref().is_some_and(|p| p.now) && last["outcome"] == "done";
     // Its summary turn ended, however: a cut renews at once, said before it or while it ran, and
     // so does a turn ended done past its line or with an agent picked while it ran [D10, D98]; an
     // agent picked between turns at the next message.
@@ -233,12 +232,9 @@ pub fn due(spec: &Spec, f: &Fold) -> Option<&'static str> {
         let why = ["cut", "switch"].into_iter().find(|w| r["why"] == *w);
         // Judged by the turn it served, so a failed summary doesn't strand the pick; not one the
         // user stopped or paused.
-        let served = crate::summary::served(f).unwrap_or_default();
-        let left = matches!(last["reason"].as_str(), Some("user" | "pause" | "lead"));
-        let after =
-            f.picked.as_ref().is_some_and(|p| p.now) && served["outcome"] == "done" && !left;
-        // Not a summary written for an agent picked for the next message: that one waits [D90].
-        let due = after || f.picked.is_none() && renews(spec, f);
+        // Not one with an agent or login picked: that one waits for the next input
+        // [D90; session-design-research D99].
+        let due = f.picked.is_none() && renews(spec, f);
         let renew = (r["why"] == "rebirth" && due && !busy(f)).then_some("renew");
         return why.or(renew);
     }
@@ -257,17 +253,17 @@ pub fn due(spec: &Spec, f: &Fold) -> Option<&'static str> {
     {
         return Some("compact");
     }
-    // A turn ended done past its line, or another agent picked, writes its summary at once while
-    // the user reads; not one a summary turn was, nor one whose renewal the user stopped [D92].
+    // A turn ended done past its line writes its summary at once while the user reads; not one
+    // a summary turn was, nor one whose renewal the user stopped [D92]. Another agent or login
+    // picked starts no turn: the next input goes to it, with its hand-off [session-design-research D99].
     // A turn its compaction failed in renews all the same, Brigadier's `/compact` or the CLI's
     // own (Codex's is an agent turn) [D31].
     let compact = last["origin"] == "compact" || f.cycle.early.is_some();
     let done = last["outcome"] == "done" || compact && last["outcome"] == "failed";
-    let other = f
-        .picked
-        .as_ref()
-        .is_some_and(|p| p.backend != backend(spec, f) || p.account.is_some());
-    if (other || done && renews(spec, f) && !busy(f))
+    if done
+        && f.picked.is_none()
+        && renews(spec, f)
+        && !busy(f)
         && last["origin"] != "summary"
         && crate::summary::runs(f, last)
         && crate::summary::applies(spec, f)
@@ -276,7 +272,8 @@ pub fn due(spec: &Spec, f: &Fold) -> Option<&'static str> {
     }
     // With no summary, it renews from the hand-off at once all the same, while the user reads [D10, D76].
     if done
-        && (after || f.picked.is_none() && renews(spec, f))
+        && f.picked.is_none()
+        && renews(spec, f)
         && !busy(f)
         && last["origin"] != "summary"
         && crate::summary::runs(f, last)

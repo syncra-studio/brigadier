@@ -4,7 +4,7 @@
 // client sees.
 //
 //   BIN=<dir with brigadier, brigadier-host, brigadier-fake, brigadier-procs, brigadierd> node drills/drill.mjs <drill> [minutes]
-//   drills: killloop, hang, procs, detach, catalogue, scale, sleep, clock, rebirth, standing, handoff, peers, rewindfiles, speed, agentcheck, npmfind, ghlogins, noidentity, consoles, gateway, inherit, asks, askslead, asksupgrade, continuity, a2ui, device, devicesgo, quitall, l2
+//   drills: killloop, hang, procs, detach, catalogue, scale, sleep, clock, rebirth, standing, handoff, peers, rewindfiles, speed, agentcheck, npmfind, ghlogins, noidentity, consoles, gateway, inherit, asks, askslead, asksupgrade, continuity, a2ui, device, devicesgo, quitall, l2, switchpick
 //   killloop: BUILDS=<dir>:<dir> (; on Windows) rotates in more builds; OLD_BIN=<dir> adds hosts and the first
 //   daemon from a previous release's code.
 //
@@ -5035,6 +5035,90 @@ async function l2Drill() {
   verdict('l2', checks)
 }
 
+// A model picked on the same account mid-turn waits for the next turn [session-design-research D103]. An account
+// picked while the lead waits on its worker [session-design-research D92, D98, D99]: one row names the
+// agent and the account and says "switching" till the new account writes; nothing starts by itself; the worker's
+// result goes to the new account, in a fresh conversation. Before it, a CLI's own turn at its resume, taking none
+// of our input (Claude's for a background command's notice), doesn't end the turn of the message it resumed for.
+async function switchPick() {
+  process.env.BRIGADIER_FAKE_ACCOUNTS = '1'
+  freshData('switchpick')
+  startDaemon()
+  await sleep(1500)
+  const r = {}
+  const read = (id) => cli(['read', id]).all
+  const rows = (id) => (cli(['thread', id]).out.items ?? []).filter((i) => !i.hidden)
+  const setups = () => fs.readFileSync(`${DATA}/ledger`, 'utf8').split('\n').filter((l) => l.startsWith('setup '))
+  // The notice: its CLI ends, so the next message resumes it.
+  startFake('n1')
+  cli(['send', 'n1', 'm0 say:1'])
+  await settled('n1', 30000)
+  const fake = `${DATA}/sessions/n1/fake`
+  for (const f of fs.readdirSync(fake)) if (f.endsWith('.log')) fs.writeFileSync(`${fake}/${f.slice(0, -4)}.notice`, '')
+  cli(['send', 'n1', 'm1 exit:0'])
+  await settled('n1', 30000)
+  cli(['send', 'n1', 'm2 say:2'])
+  await settled('n1', 30000)
+  const turns = cli(['thread', 'n1']).out.turns ?? [], ended = status(['n1']).n1?.last
+  r.notice = { m2: ended?.text?.startsWith('m2') ? ended.id : null, told: !fs.readdirSync(fake).some((f) => f.endsWith('.notice')),
+    turns: turns.map((t) => [t.id, t.origin, t.status]),
+    said: rows('n1').filter((i) => i.kind === 'message' && i.role !== 'user').map((i) => [i.turnId, String(i.text).slice(0, 20)]) }
+  // A model picked on the same account while a turn runs: that turn goes on, the next takes it [session-design-research D103].
+  startFake('p1')
+  cli(['models', '--session', 'p1', '--fresh'], {}, 180000)
+  cli(['set', 'p1', '--agent', 'fake', '--model', 'fake', '--op', 'opa'])
+  cli(['send', 'p1', 'm0 say:1'])
+  await settled('p1', 30000)
+  cli(['send', 'p1', 'm1 tool_sleep:6'])
+  await waitFor(() => BUSY.has(status(['p1']).p1?.state), 15000)
+  cli(['set', 'p1', '--agent', 'fake', '--model', 'fake-large', '--op', 'op0'])
+  const line = () => rows('p1').filter((i) => i.kind === 'line' && i.reason === 'model').map((i) => ({ live: !!i.live, to: i.to }))
+  await sleep(1000)
+  const during = line()
+  await settled('p1', 30000)
+  const after = line()
+  cli(['send', 'p1', 'm2 say:1'])
+  await settled('p1', 30000)
+  r.model = { during, ended: after, next: line(), on: setups().at(-1) }
+  // The pick while its worker runs.
+  const acct = cli(['accounts', 'add', 'fake', '--name', 'Personal'], {}, 60000).out
+  // Its sign-in's own host goes with it.
+  cli(['stop', acct.id])
+  startFake('k1')
+  cli(['send', 'k1', 'm0 ctx:10'])
+  await settled('k1', 30000)
+  cli(['models', '--session', 'k1', '--fresh'], {}, 180000)
+  cli(['send', 'k1', "m1 brigadier:start+--agent+fake+--model+fake+--title+Hang+'w+hang:20'"])
+  await waitFor(() => fs.existsSync(`${DATA}/sessions/k1/workers`) && fs.readdirSync(`${DATA}/sessions/k1/workers`).length, 30000)
+  await settled('k1', 30000)
+  const spawnsBefore = setups().filter((l) => l.split(' ')[1]).length
+  r.set = cli(['set', 'k1', '--agent', 'fake', '--model', 'fake', '--account', acct.account, '--op', 'op1']).out
+  await sleep(3000)
+  const sw = () => rows('k1').filter((i) => i.kind === 'switch')
+  r.waiting = { rows: sw().map((i) => ({ state: i.state, agent: i.agent, login: i.login })), state: status(['k1']).k1?.state,
+    summaries: read('k1').filter((i) => i.kind === 'input' && i.origin === 'summary').length, spawns: setups().length - spawnsBefore }
+  const result = (await waitFor(() => read('k1').find((i) => i.kind === 'input' && i.origin?.startsWith('result:')), 90000)).v
+  await settled('k1', 60000)
+  await sleep(2000)
+  r.after = { result: result && { origin: result.origin, fresh: result.switch?.fresh ?? null }, rows: sw().map((i) => ({ state: i.state, agent: i.agent, login: i.login })),
+    summaries: read('k1').filter((i) => i.kind === 'input' && i.origin === 'summary').length, setups: setups().slice(-3),
+    live: (cli(['thread', 'k1']).out.turns ?? []).filter((t) => t.status === 'running' || t.held).length }
+  // "setup <sid> <model> <effort> <account> <ts>": a fresh conversation is a sid never seen before.
+  const [sid, on] = [(l) => l?.split(' ')[1], (l) => l?.split(' ')[4]], all = setups(), last = all.at(-1)
+  r.leftovers = cleanup()
+  delete process.env.BRIGADIER_FAKE_ACCOUNTS
+  log({ drill: 'switchpick', ...r })
+  verdict('switchpick', {
+    notice_keeps_the_turn: r.notice.told && !!r.notice.m2 && r.notice.said.some(([t, x]) => t === r.notice.m2 && x.startsWith('line')) && !r.notice.turns.some(([, o]) => o === 'agent'),
+    model_waits_for_the_next_turn: [r.model.during, r.model.ended].every((l) => l.length === 1 && l[0].live && l[0].to === 'fake-large') && r.model.next.length === 1 && !r.model.next[0].live && r.model.on?.split(' ')[2] === 'fake-large',
+    row_names_agent_and_account: r.waiting.rows.length === 1 && r.waiting.rows[0].login === 'Personal' && r.waiting.rows[0].state === 'switching',
+    nothing_starts_by_itself: r.waiting.summaries === 0 && r.waiting.spawns === 0 && r.after.summaries === 0,
+    result_goes_to_the_new_account: r.after.result?.fresh === true && on(last) === acct.account && all.filter((l) => sid(l) === sid(last)).length === 1,
+    one_row_switched: r.after.rows.length === 1 && r.after.rows[0].state === 'switched',
+    no_leftovers: r.leftovers.length === 0,
+  })
+}
+
 const [drill, arg] = process.argv.slice(2)
 if (!BIN) throw new Error('set BIN to a folder with the brigadier binaries')
 fs.mkdirSync(ROOT, { recursive: true })
@@ -5045,6 +5129,6 @@ if (['killloop', 'hang'].includes(drill)) {
   for (const f of fs.readdirSync(BIN)) if (/^brigadier[\w-]*(\.exe)?$/.test(f)) fs.copyFileSync(`${BIN}/${f}`, `${own}/${f}`)
   BIN = own
 }
-const run = { killloop: () => killloop(+(arg ?? 30)), hang, procs: procsDrill, detach, catalogue, scale, sleep: sleepDrill, sleepprep: sleepPrep, sleepcheck: sleepCheck, clock: clockDrill, rebirth: rebirthDrill, standing, handoff: handoffDrill, summary: summaryDrill, peers: peersDrill, rewindfiles: rewindDrill, speed, agentcheck: agentCheck, npmfind: npmFind, ghlogins: ghLogins, noidentity: noIdentity, consoles, gateway: gatewayDrill, inherit: inheritDrill, asks: asksDrill, askslead: asksLead, asksupgrade: asksUpgrade, a2ui: a2uiDrill, continuity: () => continuity(...process.argv.slice(3)), device: deviceDrill, devicesgo: devicesGo, quitall: quitAll, l2: l2Drill }[drill]
-if (!run) throw new Error('drills: killloop [minutes], hang, procs, detach, catalogue, scale, sleep, sleepprep, sleepcheck, clock, rebirth, standing, handoff, peers, rewindfiles, speed, agentcheck, npmfind, ghlogins, noidentity, consoles, gateway, inherit, asks, askslead, asksupgrade, continuity <arm> [seed] [backend], a2ui, device, devicesgo, quitall, l2')
+const run = { killloop: () => killloop(+(arg ?? 30)), hang, procs: procsDrill, detach, catalogue, scale, sleep: sleepDrill, sleepprep: sleepPrep, sleepcheck: sleepCheck, clock: clockDrill, rebirth: rebirthDrill, standing, handoff: handoffDrill, summary: summaryDrill, peers: peersDrill, rewindfiles: rewindDrill, speed, agentcheck: agentCheck, npmfind: npmFind, ghlogins: ghLogins, noidentity: noIdentity, consoles, gateway: gatewayDrill, inherit: inheritDrill, asks: asksDrill, askslead: asksLead, asksupgrade: asksUpgrade, a2ui: a2uiDrill, continuity: () => continuity(...process.argv.slice(3)), device: deviceDrill, devicesgo: devicesGo, quitall: quitAll, l2: l2Drill, switchpick: switchPick }[drill]
+if (!run) throw new Error('drills: killloop [minutes], hang, procs, detach, catalogue, scale, sleep, sleepprep, sleepcheck, clock, rebirth, standing, handoff, peers, rewindfiles, speed, agentcheck, npmfind, ghlogins, noidentity, consoles, gateway, inherit, asks, askslead, asksupgrade, continuity <arm> [seed] [backend], a2ui, device, devicesgo, quitall, l2, switchpick')
 await run()

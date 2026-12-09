@@ -394,16 +394,9 @@ fn set(data: &Path, args: &[String]) -> io::Result<Value> {
         .get(b)
         .cloned()
         .or_else(|| spec.model.clone().filter(|_| *b == spec.backend));
-    // Another agent or login picked between turns writes its hand-off's summary at once, as
-    // rebirth's `due` reads it: its row runs till then [D98, D226, D229].
-    let summary = (b != current || login.is_some())
-        && latest.turn.is_none()
-        && (latest.last.as_ref())
-            .is_some_and(|l| l["origin"] != "summary" && core::summary::runs(&latest, l))
-        && core::summary::applies(&spec, &latest);
     let mut note = json!({"event": "setup", "op": op, "backend": b, "model": m, "effort": effort,
         "fast": fast, "pick": b != current || login.is_some(), "name": model["name"], "was": now.and_then(|n| name(&n)),
-        "from_label": label(current), "to_label": label(b), "summary": summary});
+        "from_label": label(current), "to_label": label(b)});
     // Its row names both logins, as a limit's switch does, picked back too [D226].
     let back = (latest.picked.as_ref())
         .and_then(|p| p.account.as_deref())
@@ -417,10 +410,7 @@ fn set(data: &Path, args: &[String]) -> io::Result<Value> {
         note["to_label"] = crate::switching::label(data, &v, a, to).into();
     }
     owner::ensure(data, &spec)?;
+    // A running turn goes on as it is: the next turn takes it [session-design-research D103].
     owner::call(data, id, json!({"op": "note", "data": note}))?;
-    // Its own agent's running turn takes it live [D17]; one that can't, from its next turn start.
-    if b == current && login.is_none() {
-        let _ = crate::control::live(data, &spec, &core::fold(&spec.dir, true)?.fold);
-    }
     Ok(json!({"ok": true, "op": op}))
 }

@@ -15,10 +15,6 @@ pub struct Picked {
     /// Its name as the picker shows it; the id where none was given.
     #[serde(default)]
     pub name: String,
-    /// Picked mid-turn: never cut, it takes over from the hand-off right after that turn ends;
-    /// picked between turns, with the next message [D98, D10].
-    #[serde(default)]
-    pub now: bool,
     /// Another login of the same agent ("" the computer's login): it goes on there in a new
     /// conversation from the hand-off, as another agent does [D98, D226].
     #[serde(default)]
@@ -71,7 +67,6 @@ impl Fold {
                 model,
                 effort,
                 fast,
-                now: self.turn.is_some(),
                 account: item["account"].as_str().map(String::from),
                 from_label: item["from_label"].as_str().unwrap_or("").into(),
                 to_label: item["to_label"].as_str().unwrap_or("").into(),

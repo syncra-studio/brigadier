@@ -334,7 +334,7 @@ export function lineWords(item: LineItem, lead?: string | null): { words: string
       return { words: `Usage limit reset · ${item.carried ? `carried on at ${hhmm(item.carried)}` : hhmm(item.at)}` };
     case "model":
       return item.why === "changed"
-        ? { words: item.live ? `Switching model to ${item.to}…` : `Switched model to ${item.to}`, tip: `${item.from ? `From ${item.from}. ` : ""}Answers may read differently from here on.` }
+        ? { words: item.live ? `Model for next turn: ${item.to}` : `Switched model to ${item.to}`, tip: `${item.from ? `From ${item.from}. ` : ""}Answers may read differently from here on.` }
         : { words: `This request went to ${item.to}`, tip: item.from ? `The agent sent this request on from ${item.from}.` : "The agent sent this request on to another model." };
     case "stopped": {
       const who = item.by !== "lead" ? "You stopped" : lead != null ? `${lead || "New session"} stopped it` : "Stopped";

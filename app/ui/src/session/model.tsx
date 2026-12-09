@@ -95,7 +95,7 @@ export function PendingModelLine({ id }: { id: string }) {
           logo={modelLists.last()?.find((group) => group.provider === line.backend)?.mark}
         />
       ) : (
-        <ChangeLine item={{ id: line.op, turnId: "", kind: "line", reason: "model", why: "changed", from: line.from, to: line.to, live: true }} />
+        <ChangeLine item={{ id: line.op, turnId: "", kind: "line", reason: "model", why: "changed", from: line.from, to: line.to, live: session.turns.some((turn) => turn.status === "running") }} />
       )}
     </div>
   );

@@ -32,8 +32,11 @@ impl Thread {
             return;
         };
         if back && note["to_label"].is_string() {
+            // Back to the conversation that runs: nothing to hand off, so it's done at once.
             self.agent_picked(note);
-            self.pick_row = None;
+            if let Some(at) = self.pick_row.take() {
+                self.switched(at);
+            }
             self.ran = Some((backend, model));
             return;
         }
@@ -41,7 +44,8 @@ impl Thread {
             return;
         };
         let named = |k: &str, id: String| note[k].as_str().map_or(id, String::from);
-        // Live while a turn runs, as another agent's pick is [D241].
+        // Waiting for the next turn while one runs, which it doesn't reach [D241;
+        // session-design-research D103].
         let live = self.open.is_some();
         let at = self.pick_line(
             json!({"kind": "line", "reason": "model", "why": "changed", "live": live,
@@ -55,17 +59,13 @@ impl Thread {
     /// place; every pick its own row [D76, D90].
     fn agent_picked(&mut self, note: &Value) {
         let (to, model) = (s(note, &["to_label"]), s(note, &["name"]));
-        // Live while a turn runs, or the hand-off's summary turn that follows: the new agent takes
-        // over at its end [D241, D98, D229].
-        let state = if self.open.is_some() || note["summary"] == true {
-            "switching"
-        } else {
-            "switched"
-        };
-        let at = self.pick_line(json!({"kind": "switch", "reason": "picked", "state": state,
+        let (agent, login) = named(s(note, &["backend"]), to);
+        // Live till the new agent or login writes its first row [D241, D98, D229;
+        // session-design-research D98].
+        let at = self.pick_line(json!({"kind": "switch", "reason": "picked", "state": "switching",
             "from": note["from_label"], "to": to, "model": model, "handoff": true,
             "automatic": false, "text": format!("Switched to {to} · {model}"), "op": note["op"],
-            "agent": to, "toBackend": note["backend"], "effort": note["effort"]}));
+            "agent": agent, "login": login, "toBackend": note["backend"], "effort": note["effort"]}));
         self.pick_row = Some(at);
     }
 
@@ -73,9 +73,14 @@ impl Thread {
     /// new model carries on under it [D124]; between turns in none, so the last one's answer keeps
     /// its actions above it.
     fn pick_line(&mut self, row: Value) -> usize {
-        // A pick still live that another replaces is done: its turn carries on on the new one.
+        // A pick still live that another replaces: an agent's is done, its turn carries on on the new
+        // one; a model's never ran [session-design-research D103].
         if let Some(at) = self.pick_row.take() {
-            self.switched(at);
+            match self.items[at]["kind"] == "line" {
+                true => self.items[at]["hidden"] = true.into(),
+                false => self.switched(at),
+            }
+            self.changed_items.insert(at);
         }
         self.break_group();
         let at = self.add(row);
@@ -121,23 +126,13 @@ impl Thread {
             self.pick_row = None;
             self.pick_row = Some(self.pick_line(row));
         }
-        // Its hand-off follows at once: the switch runs on till the new agent's first output [D229].
-        let picked = self.pick_row.filter(|_| !cut && !self.hands_off_now());
+        // An agent's or login's switch waits for the next input and runs on till the new one's
+        // first output, a model's for the next turn [D229; session-design-research D98, D99, D103].
+        let waits = |at: &usize| self.items[*at]["kind"] == "line" || self.fold.picked.is_some();
+        let picked = self.pick_row.filter(|at| !cut && !waits(at));
         for at in self.switching.take().into_iter().chain(picked) {
             self.switched(at);
         }
-    }
-
-    /// Another agent picked mid-turn takes over from the hand-off right after the turn it waited
-    /// for, or that turn's summary turn, ended: rebirth's `due` by the same reading [D98, D229].
-    fn hands_off_now(&self) -> bool {
-        let f = &self.fold;
-        let Some(last) = f.last.as_ref() else {
-            return false;
-        };
-        let served = crate::summary::served(f).unwrap_or_else(|| last.clone());
-        let left = matches!(last["reason"].as_str(), Some("user" | "pause" | "lead"));
-        f.picked.as_ref().is_some_and(|p| p.now) && served["outcome"] == "done" && !left
     }
 
     fn switched(&mut self, at: usize) {
@@ -147,4 +142,14 @@ impl Thread {
         }
         self.changed_items.insert(at);
     }
+}
+
+/// The agent by its logo and the login a switch names, from its side's label, "login (Agent)" or
+/// the agent alone (switching.rs) [D133, D226, D231].
+pub(super) fn named<'a>(backend: &str, label: &'a str) -> (Option<&'static str>, Option<&'a str>) {
+    let agent = crate::adapters::get(backend).map(|a| a.label());
+    (
+        agent,
+        agent.and_then(|a| label.strip_suffix(&format!(" ({a})"))),
+    )
 }
