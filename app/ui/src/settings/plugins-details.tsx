@@ -75,6 +75,7 @@ function Through({ item, name, actions, onOwnApp }: { item: Item; name: string; 
       for (const end = Date.now() + 300_000; live.current && Date.now() < end; ) {
         await new Promise((done) => setTimeout(done, 4000));
         const again = await actions.through(item.key);
+        if (again.failed) throw new Error(again.failed);
         if (again.through && live.current) {
           setFound(again);
           break;

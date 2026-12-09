@@ -64,7 +64,7 @@ export type PluginActions = {
   /** What View draws of an item, or of `skillset:<id>` [D582]. */
   show: (key: string) => Promise<Shown[]>;
   /** A server only the agents sign in to: the agent that reaches it, else the line and each agent's step [D38, D58]. Takes up to 10 s. */
-  through: (key: string) => Promise<{ through?: string; line?: string; steps?: Step[] }>;
+  through: (key: string) => Promise<{ through?: string; line?: string; steps?: Step[]; failed?: string | null }>;
   /** Starts `agent`'s own sign-in to it, its plugin installed there first; `open` a page to open [D72]. */
   signInThrough: (key: string, agent: string) => Promise<{ open?: string }>;
   /** A skill you added, in Finder [D600]. */

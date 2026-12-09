@@ -162,7 +162,10 @@ impl Reach for super::super::Codex {
         let o = probe_as(spec, &exe, &home_path(""), &self.keys(), &args, secs)?;
         let all: Value =
             serde_json::from_slice(&o.stdout).map_err(|_| "Codex didn't list its plugins.")?;
-        let plugin = (all["available"].as_array().into_iter().flatten())
+        // Installed before (a sign-in left unfinished, or from Codex itself), else offered.
+        let lists =
+            ["installed", "available"].map(|k| all[k].as_array().cloned().unwrap_or_default());
+        let plugin = (lists.iter().flatten())
             .find(|p| p["name"] == name && p["source"]["source"] == "remote")
             .ok_or_else(|| format!("Codex has no {name} plugin."))?;
         let params = json!({"remoteMarketplaceName": plugin["marketplaceName"], "pluginName": plugin["source"]["id"]});

@@ -107,13 +107,23 @@ pub(crate) fn through(w: &Way) -> String {
 /// Settings › Plugins' state for one: through whom it's reached, else the line and each installed
 /// agent's own sign-in step [D38, D58].
 pub(crate) fn page(data: &Path, server: &Value) -> Value {
-    // A sign-in's terminal that ended is closed here, as the page checks after it [D35].
+    // A sign-in's terminal that ended is closed here, as the page checks after it, its failure
+    // kept to say [D35, D72].
+    let mut failed = None;
     for a in adapters::all() {
+        let run = crate::setup::run_state(data, &run_id(a), None);
+        let bad = run["code"].as_i64().is_some_and(|c| c != 0) || !run["signal"].is_null();
+        if run["running"] == false && bad {
+            let why = run["reason"]
+                .as_str()
+                .unwrap_or("it ended before it finished");
+            failed = Some(format!("{}'s sign-in didn't finish: {why}", a.label()));
+        }
         let _ = crate::setup::still_running(data, &run_id(a));
     }
     match pick(data, "", server) {
         Ok(w) => serde_json::json!({"through": through(&w)}),
-        Err(line) => serde_json::json!({"line": line, "steps": steps(server)}),
+        Err(line) => serde_json::json!({"line": line, "steps": steps(server), "failed": failed}),
     }
 }
 
@@ -148,8 +158,13 @@ pub(crate) fn sign_in(data: &Path, server: &Value, agent: &str) -> std::io::Resu
         .next();
     let spec =
         crate::accounts::on_account(a, data, &first.map(|(id, _)| id).unwrap_or_default(), "");
+    // Its plugin is named as the catalog names the service, whatever the user called the server.
+    let mut server = server.clone();
+    if let Some(e) = crate::plugins::catalog::entry(&server) {
+        server["name"] = e["id"].clone();
+    }
     match reach
-        .sign_in(&spec, server, Instant::now() + SIGN_IN)
+        .sign_in(&spec, &server, Instant::now() + SIGN_IN)
         .map_err(no)?
     {
         SignIn::Open(page) => Ok(serde_json::json!({"ok": true, "open": page})),
