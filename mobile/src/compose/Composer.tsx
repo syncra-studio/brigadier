@@ -232,7 +232,7 @@ export function Composer({ id, onHeight }: { id: string; onHeight?: (height: num
   const submit = (other: boolean) => void (shell || to || toWorker || !own.typed(partsNow(), setField) ? (own.chip(words$.current, [...tools(), ...(listed ?? []), ...extra], named$), submitAs(other)) : undefined);
   useKeptGone(id, row, letGo, show);
   const resuming = live.some((op) => op.kind === "resume");
-  const stuck = useStuck(id, row?.queue?.items);
+  const stuck = useStuck(row?.queue?.items);
   /** Typed: kept as the draft. */
   const typed = (next: string) => {
     if (!next) escaped$.current = false;
@@ -365,7 +365,7 @@ export function Composer({ id, onHeight }: { id: string; onHeight?: (height: num
         onResume={worker ? undefined : resume}
         onBackground={(command) => sign({ args: backgroundArgs(id, command.id), then: (reply) => setPowerError(reply.ok ? null : refusal(reply)) })}
         onSteer={(qid) => (tap(), steerQueued(qid))}
-        onRemove={(qid) => (lost(qid) ? sending.discard(run, id, lost(qid)!) : (forgetQueued(id, row?.queue?.items, qid), act({ kind: "remove", qid }, ["remove", qid])))}
+        onRemove={(qid) => (lost(qid) ? sending.discard(run, id, lost(qid)!) : act({ kind: "remove", qid }, ["remove", qid], undefined, forgetQueued(qid)))}
         onEdit={edit}
         onAddAgain={(qid) => void sending.again(run, id, lost(qid)!)}
         onToSession={(qid) => {

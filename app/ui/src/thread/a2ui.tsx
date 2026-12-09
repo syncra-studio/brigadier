@@ -41,7 +41,6 @@ export function A2uiRow({ item }: { item: Extract<Item, { kind: "a2ui" }> }) {
         <Surface
           key={draftKey}
           draftKey={draftKey}
-          session={sessionId}
           surfaceId={surfaceId}
           messages={item.messages}
           fallback={item.fallback}

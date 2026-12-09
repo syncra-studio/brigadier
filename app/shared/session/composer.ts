@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { dropDrafts } from "../a2ui/use-surface";
+import { dropSent } from "../a2ui/use-surface";
 import type { Draft } from "../draft";
 import type { Overnight } from "../rows";
 import { store } from "../store";
@@ -180,21 +180,15 @@ export const failedWords = (maybe: boolean, why: string) => `${maybe ? "May have
 export const stuckWords = (error: string, toWorker: boolean, widget = false) =>
   `Not sent: ${error.replace(/\.+$/, "")}. ${widget ? "Delete it to go on." : toWorker ? "Edit it, delete it or send it to the session instead." : "Edit or delete it to go on."}`;
 
-type Queued = { id: string; error?: string; parts?: { a2ui?: { action: { surfaceId: string } } } };
-
-/** The queued row Rust couldn't send; a widget's response refused drops its draft. */
-export function useStuck<Q extends Queued>(session: string, items: readonly Q[] | undefined) {
+/** The queued row Rust couldn't send; a widget's response refused drops the edits it sent. */
+export function useStuck<Q extends { id: string; error?: string }>(items: readonly Q[] | undefined) {
   const stuck = items?.find((each) => each.error);
-  const surfaceId = stuck?.parts?.a2ui?.action.surfaceId;
-  useEffect(() => void (surfaceId && dropDrafts(session, surfaceId)), [session, surfaceId, stuck?.id]);
+  useEffect(() => void (stuck && dropSent(stuck.id)), [stuck?.id]);
   return stuck;
 }
 
-/** A queued row deleted: a widget's response drops its draft. */
-export function forgetQueued(session: string, items: readonly Queued[] | undefined, qid: string) {
-  const surfaceId = items?.find((each) => each.id === qid)?.parts?.a2ui?.action.surfaceId;
-  if (surfaceId) dropDrafts(session, surfaceId);
-}
+/** Delete's reply: a widget's response taken out of the queue drops the edits it sent. */
+export const forgetQueued = (qid: string) => (reply: Record<string, unknown>) => void (reply.ok && !reply.gone && dropSent(qid));
 
 /** Send while the queue is paused. */
 export const pausedWords = (count: number) => ({

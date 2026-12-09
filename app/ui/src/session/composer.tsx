@@ -360,7 +360,7 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
     act({ kind: "add", qid: pulled.qid, text: pulled.text, slot: pulled.slot, shell: pulled.shell }, ["restore"]);
   };
   useEffect(() => () => putBack.current(), []);
-  const stuck = useStuck(id, row?.queue?.items);
+  const stuck = useStuck(row?.queue?.items);
   const stop = () => {
     setStopError(null);
     const shown = showStop(id);
@@ -397,7 +397,7 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
             error={(stuck ? stuckWords(String(stuck.error), Boolean(stuck.to), stuck.parts?.a2ui !== undefined) : null) ?? error}
             onResume={resume}
             onSteer={steerQueued}
-            onRemove={(qid) => (lost(qid) ? discard(run, id, lost(qid)!) : (forgetQueued(id, row?.queue?.items, qid), act({ kind: "remove", qid }, ["remove", qid])))}
+            onRemove={(qid) => (lost(qid) ? discard(run, id, lost(qid)!) : act({ kind: "remove", qid }, ["remove", qid], undefined, forgetQueued(qid)))}
             onEdit={edit}
             onAddAgain={(qid) => void again(run, id, lost(qid)!)}
             onToSession={(qid) => queue(text(qid), qid, undefined, JSON.stringify(row?.queue?.items.find((each) => each.id === qid)?.parts))}

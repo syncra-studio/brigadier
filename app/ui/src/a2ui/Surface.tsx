@@ -37,16 +37,15 @@ import { Table } from "../components/table";
 import { Textarea } from "../components/textarea";
 import { Anchor } from "../thread/markdown";
 
-export function A2uiSurface({ surfaceId, session, messages, draftKey, fallback, pending, onAction }: {
+export function A2uiSurface({ surfaceId, messages, draftKey, fallback, pending, onAction }: {
   surfaceId: string;
-  session?: string;
   messages: readonly unknown[];
   draftKey: string;
   fallback?: string;
   pending: boolean;
   onAction?: (action: A2uiAction) => void;
 }) {
-  const view = useSurface({ surfaceId, session, messages, draftKey, pending, onAction });
+  const view = useSurface({ surfaceId, messages, draftKey, pending, onAction });
   return view ? <div role="group" aria-label="Interactive reply" className="min-w-0"><Widget id="root" view={view} /></div>
     : <p role="status" className="text-sm text-muted-foreground">{fallback || A2UI_WORDS.waiting}</p>;
 }
