@@ -99,6 +99,7 @@ impl<'a> Surface<'a> {
         let mut model = self.model.clone();
         let mut edits = Vec::new();
         let mut context = Vec::new();
+        let mut locked = Vec::new();
         for (key, value) in submitted.as_object().into_iter().flatten() {
             let property = expected.get(key).ok_or_else(|| {
                 io::Error::other("The widget action has an unexpected context field.")
@@ -119,6 +120,9 @@ impl<'a> Surface<'a> {
                     continue;
                 };
                 let changed = !same(self.value(&node["value"]), proposed);
+                if changed && self.value(&node["disabled"]) == true {
+                    locked.push(node);
+                }
                 if (changed || relative.is_empty())
                     && self.valid_edit(node, proposed)?
                     && changed
@@ -128,6 +132,16 @@ impl<'a> Surface<'a> {
                     edits.push((at, proposed));
                 }
             }
+        }
+        // The apps resolve `disabled` live, so a control disabled before and after the edits
+        // could never have been changed.
+        if locked
+            .into_iter()
+            .any(|node| resolve(&model, &node["disabled"]) == true)
+        {
+            return Err(io::Error::other(
+                "The widget action has an invalid field value.",
+            ));
         }
         if context
             .into_iter()
