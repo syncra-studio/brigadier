@@ -63,7 +63,7 @@ function Through({ item, name, actions, onOwnApp }: { item: Item; name: string; 
     );
     return () => void (live = false);
   }, [item.key]);
-  const line = found ? (found.through ? `Ready · through ${found.through}` : found.line) : error ? undefined : "Checking your agents…";
+  const line = found ? (found.through ? `Ready · through ${found.through}` : "Not signed in on any of your agents. Sign in from one of them:") : error ? undefined : "Checking your agents…";
   return (
     <SettingsCard>
       <div className="flex flex-col gap-2 px-4 py-3">

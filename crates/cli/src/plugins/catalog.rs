@@ -129,6 +129,11 @@ pub(super) fn install(data: &Path, id: &str, scope: Value, client: &str) -> io::
             let mut items = held.clone();
             for i in items.iter_mut().filter(|i| i["key"] == key.as_str()) {
                 (i["client_id"], i["sign_in"]) = (client.trim().into(), "brigadier".into());
+                // The user's own now: no agent's listing removes it on a sync.
+                if let Some(o) = i.as_object_mut() {
+                    o.remove("found");
+                    o.remove("from");
+                }
             }
             library::save(data, &items)?;
             key

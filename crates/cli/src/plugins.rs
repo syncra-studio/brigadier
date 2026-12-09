@@ -45,7 +45,10 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
         "through" => {
             let items = library::items(data);
             let item = items.iter().find(|i| i["key"] == arg(2));
-            return Ok(item.map_or(json!({}), |i| crate::mcp::through::page(data, i)));
+            let item = item.ok_or_else(|| refuse("That item is no longer in the library."))?;
+            let mut page = crate::mcp::through::page(data, item);
+            page["ok"] = true.into();
+            return Ok(page);
         }
         "reveal" => return view::reveal(data, arg(2)),
         // After `sync`, outside the lock: the page waits on this, not the changes behind it [D721].
