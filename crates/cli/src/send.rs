@@ -1,6 +1,6 @@
 //! `send`: the composer's message, and the queue it waits in when it can't go now.
 
-use crate::{arg, control, flag, has, owner, parts, queue, unsent};
+use crate::{arg, control, flag, has, owner, parts, queue, unsent, workers};
 use brigadier_core as core;
 use serde_json::{Value, json};
 use std::io;
@@ -51,18 +51,26 @@ pub(super) fn message(data: &Path, args: &[String], answer: bool) -> io::Result<
     owner::ensure(data, &spec).map_err(unsent)?;
     let cid = flag(args, "--cid").map_or_else(control::new_cid, String::from);
     // A block only held open takes it at once, as the next turn in it, as the queue's drain would
-    // a beat later: queued, it would show there first for nothing [D521].
-    let reply = control::send(
-        data,
-        &spec,
-        text,
-        parts,
-        Some(&cid),
-        flag(args, "--backend"),
-        // A failed turn's message again, after its rewind: it replaces that attempt [D492].
-        flag(args, "--retry-of"),
-        false,
-    )?;
+    // a beat later: queued, it would show there first for nothing [D521]. Under the queue's lock,
+    // an older message the drain sends next goes first, and this one waits behind it.
+    let lock = crate::rewind::hold(&spec).map_err(unsent)?;
+    let dealt = core::fold(&spec.dir, true).map_err(unsent)?.fold.dealt;
+    let held = workers::holding(data, id).then_some(dealt);
+    let reply = match !has(args, "--retry-of") && queue::takes(&spec.dir, held) {
+        true => json!({"ok": false, "error": "busy: a turn is running"}),
+        false => control::send(
+            data,
+            &spec,
+            text,
+            parts,
+            Some(&cid),
+            flag(args, "--backend"),
+            // A failed turn's message again, after its rewind: it replaces that attempt [D492].
+            flag(args, "--retry-of"),
+            true,
+        )?,
+    };
+    drop(lock);
     // A command after a pick's hand-off waits for that turn's end too, a retry's as well [D210, D219].
     let handed = reply["handed_off"] == true;
     let busy = reply["error"] == "busy: a turn is running" || handed;
