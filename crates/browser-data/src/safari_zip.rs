@@ -38,10 +38,11 @@ pub fn parse_safari_zip_bytes(data: &[u8]) -> Result<SafariArchive, Error> {
             if let Ok(text) = std::str::from_utf8(&content) {
                 archive.logins.extend(parse_passwords_csv(text));
             }
-        } else if lower.ends_with(".json") && lower.contains("password") {
-            if let Ok(text) = std::str::from_utf8(&content) {
-                archive.logins.extend(parse_credential_exchange_json(text));
-            }
+        } else if lower.ends_with(".json")
+            && lower.contains("password")
+            && let Ok(text) = std::str::from_utf8(&content)
+        {
+            archive.logins.extend(parse_credential_exchange_json(text));
         }
     }
     Ok(archive)

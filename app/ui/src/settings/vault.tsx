@@ -23,7 +23,7 @@ export { VAULT_ROWS };
 
 const PLATFORM = window.brigadier?.platform;
 const MAC = PLATFORM === "darwin";
-const STORE_NAME = MAC ? "your Mac's Keychain" : PLATFORM === "win32" ? "Windows Credential Manager" : "your system keyring";
+const STORE_NAME = MAC ? "your Mac's Keychain" : PLATFORM === "win32" ? "Windows data protection" : "your system keyring";
 const DESCRIPTION = `Saved logins, browser passwords and secrets, encrypted with ${STORE_NAME}. Agents fill them by reference and never see the values.`;
 
 function SwitchRow({ setting, row, disabled }: { setting: "vault_autofill" | "vault_auto_submit" | "vault_allow_insecure"; row: { label: string; description: string }; disabled?: boolean }) {
