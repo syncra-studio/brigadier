@@ -211,6 +211,11 @@ fn probe_acp(
     res
 }
 
+/// agy's sentinel for a model it lost, never a real choice.
+pub fn placeholder(id: &str) -> bool {
+    id.trim().starts_with("MODEL_PLACEHOLDER_")
+}
+
 pub fn auth_needed(code: i64, msg: &str) -> bool {
     let lower = msg.to_ascii_lowercase();
     code == -32000
@@ -232,6 +237,7 @@ fn parse_models(opened: &Value, images: Option<bool>) -> Vec<ModelInfo> {
     let current_model = model_opt
         .and_then(|o| o["currentValue"].as_str())
         .or_else(|| opened["models"]["currentModelId"].as_str())
+        .filter(|m| !placeholder(m))
         .unwrap_or("");
     let current_thought = thought_opt
         .and_then(|o| o["currentValue"].as_str())
@@ -267,6 +273,7 @@ fn parse_models(opened: &Value, images: Option<bool>) -> Vec<ModelInfo> {
             }
         }
     }
+    entries.retain(|(id, _)| !placeholder(id));
     let mut models: Vec<ModelInfo> = entries
         .into_iter()
         .map(|(id, name)| {

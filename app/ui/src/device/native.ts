@@ -62,7 +62,7 @@ const channels = (colour: string) => (colour.match(/[\d.]+/g) ?? ["0", "0", "0"]
 
 type Cut = Record<string, string>;
 const marks = new Map<Element, Map<string, Cut>>();
-const ATTRIBUTES = ["data-screen-clear", "data-screen-hole", "data-screen-under", "data-hole-x", "data-hole-y", "data-hole-w", "data-hole-h", "data-hole-r", "data-hole-colour"];
+const ATTRIBUTES = ["data-screen-hole", "data-screen-under", "data-hole-x", "data-hole-y", "data-hole-w", "data-hole-h", "data-hole-r", "data-hole-colour"];
 const sharedMasks = new Map<Element, string>();
 let maskRules: CSSStyleSheet | undefined;
 let nextMask = 0;
@@ -78,13 +78,12 @@ function cutImage(element: Element, cuts: Cut[], colour?: string) {
 }
 
 function paintSharedMask(element: Element, cuts: Cut[], colour: string | null) {
-  if (cuts.length > 1 && !cuts.every((cut) => "data-screen-clear" in cut)) {
+  if (cuts.length > 1) {
     const id = element.getAttribute("data-screen-multiple") ?? String(++nextMask);
     element.setAttribute("data-screen-multiple", id);
-    const clear = cuts.some((cut) => "data-screen-clear" in cut);
     const backgrounds = cuts.filter((cut) => "data-screen-hole" in cut);
     const beneath = cuts.filter((cut) => "data-screen-under" in cut);
-    const background = clear ? "background: none !important" : backgrounds.length ? `background: ${cutImage(element, backgrounds, colour ?? undefined)} !important` : "";
+    const background = backgrounds.length ? `background: ${cutImage(element, backgrounds, colour ?? undefined)} !important` : "";
     const mask = beneath.length ? `mask: ${cutImage(element, beneath)} padding-box` : "";
     sharedMasks.set(element, `[data-screen-multiple="${id}"] { ${background}; ${mask}; }`);
   } else if (sharedMasks.delete(element)) {
@@ -159,10 +158,10 @@ function frameOf(element: Element) {
 
 /**
  * What paints under `screen` at `at`: its ancestors, and what comes before each in the page, where it meets the rect;
- * with how each is cut. An ancestor in the page's own colour is only cleared, which any number of screens share;
- * another ancestor keeps its background round a `hole`; what comes before is masked `under` it, whatever it paints.
+ * with how each is cut. An ancestor keeps its background round a `hole`, so the page stays opaque everywhere else and
+ * a menu's blur never reads a clear window; what comes before is masked `under` it, whatever it paints.
  */
-function under(screen: Element, at: Rect, radius: number, base: string, skip: Element | null): Map<Element, Record<string, string>> {
+function under(screen: Element, at: Rect, radius: number, skip: Element | null): Map<Element, Record<string, string>> {
   const found = new Map<Element, Record<string, string>>();
   const hole = (element: Element, kind: string) => {
     // In its own pixels, from inside its border, as its background and mask are placed.
@@ -182,7 +181,7 @@ function under(screen: Element, at: Rect, radius: number, base: string, skip: El
   };
   const paints = (element: Element) => {
     const style = getComputedStyle(element);
-    return !clear(colourOf(element)) || (style.backgroundImage !== "none" && !element.matches("[data-screen-clear], [data-screen-multiple]"));
+    return !clear(colourOf(element)) || (style.backgroundImage !== "none" && !element.matches("[data-screen-multiple]"));
   };
   const shown = (element: Element) => {
     const style = getComputedStyle(element);
@@ -199,20 +198,9 @@ function under(screen: Element, at: Rect, radius: number, base: string, skip: El
     const met = meet(rectOf(element.getBoundingClientRect()), rect);
     return met.w > 0 && met.h > 0;
   };
-  // From the top: an ancestor in the page's colour is only cleared while what it covers is that colour too, so every
-  // painting one above it was cleared and nothing painted under it lies there. Text, borders and shadows paint too:
-  // what's under is cut whole, not only what has a background.
-  const chain: [Element, Element][] = [];
-  for (let child: Element = screen, parent = screen.parentElement; parent; child = parent, parent = parent.parentElement) chain.unshift([parent, child]);
-  let clearable = true;
-  for (const [parent, child] of chain) {
-    if (paints(parent)) {
-      // A gradient of one colour throughout is that colour.
-      const flat = /^(none(,\s*)?)+$/.test(getComputedStyle(parent).backgroundImage.replaceAll(/linear-gradient\(([^()]*\([^()]*\))(,\s*\1)*\)/g, "none"));
-      if (clearable && flat && channels(colourOf(parent)).join() === channels(base).join()) found.set(parent, { "data-screen-clear": "", "data-hole-colour": colourOf(parent) });
-      else (hole(parent, "hole"), (clearable = false));
-    }
-    const box = rectOf(child.getBoundingClientRect());
+  // Text, borders and shadows paint too: what's under is cut whole, not only what has a background.
+  for (let child: Element = screen, parent = screen.parentElement; parent; child = parent, parent = parent.parentElement) {
+    if (paints(parent)) hole(parent, "hole");
     const [own, after] = [level(child), new Set<Element>()];
     for (let sibling = child.nextElementSibling; sibling; sibling = sibling.nextElementSibling) after.add(sibling);
     for (const sibling of parent.children) {
@@ -220,7 +208,6 @@ function under(screen: Element, at: Rect, radius: number, base: string, skip: El
       const low = level(sibling);
       if (sibling === child || !shown(sibling) || low > own || (low === own && after.has(sibling))) continue;
       if (meets(sibling, at)) hole(sibling, "under");
-      if (meets(sibling, box)) clearable = false;
     }
   }
   return found;
@@ -273,7 +260,7 @@ export function useNativeScreen(device: string | undefined, canvas: RefObject<HT
       // Cut only where it shows: a part scrolled away leaves what's over it (a header, a toolbar) be. Its corners are
       // round only while none is cut away.
       const whole = Math.abs(clip.w - rect.w) < 0.5 && Math.abs(clip.h - rect.h) < 0.5;
-      const found = under(view, clip, whole ? radius : 0, base, view.previousElementSibling);
+      const found = under(view, clip, whole ? radius : 0, view.previousElementSibling);
       for (const element of cut.keys()) if (!found.has(element)) mark(element, id, null);
       found.forEach((attributes, element) => mark(element, id, attributes));
       cut = found;

@@ -47,7 +47,7 @@ pub fn parse(line: &str) -> Vec<Event> {
                 vec![Event::Reasoning(t.into())]
             }
         }
-        "brigadier.tool_start" => vec![Event::ToolStart(tool(d))],
+        "brigadier.tool_start" => tool_start(d),
         "brigadier.tool_delta" => vec![Event::OutputDelta(
             s(d, &["id"]).into(),
             s(d, &["delta"]).into(),
@@ -63,6 +63,7 @@ pub fn parse(line: &str) -> Vec<Event> {
         "brigadier.compaction" => match d["state"].as_str() {
             Some("running") => vec![Event::Compaction("running")],
             Some("done") => vec![Event::Compaction("done")],
+            Some("failed") => vec![Event::Compaction("failed")],
             _ => vec![],
         },
         "brigadier.approval" => vec![approval(d)],
@@ -73,6 +74,14 @@ pub fn parse(line: &str) -> Vec<Event> {
             vec![Event::Awaiting(ids.map(String::from).collect(), vec![])]
         }
         "brigadier.denied" => vec![Event::Denied],
+        "brigadier.unresumable" => vec![Event::Unresumable(s(d, &["message"]).into())],
+        "brigadier.sign_in" => vec![Event::SignIn(s(d, &["message"]).into())],
+        "brigadier.retrying" => vec![Event::Retrying {
+            attempt: None,
+            max: None,
+            at: None,
+            limited: false,
+        }],
         _ => vec![Event::Unknown(line.into())],
     }
 }
@@ -85,7 +94,11 @@ fn turn_end(d: &Value) -> Vec<Event> {
     let ok = d["ok"] == true;
     let error = s(d, &["error"]);
     if !ok && !error.is_empty() {
-        out.push(classify_error(error, d["code"].as_i64()));
+        out.push(match s(d, &["kind"]) {
+            "limited" => Event::Limited(error.into(), d["resets"].as_u64()),
+            "unresumable" => Event::Unresumable(error.into()),
+            _ => classify_error(error, d["code"].as_i64()),
+        });
     }
     out.push(Event::TurnEnd(ok));
     out
@@ -122,16 +135,48 @@ fn classify_error(msg: &str, code: Option<i64>) -> Event {
     classify(msg).unwrap_or_else(|| Event::Failed("", msg.into()))
 }
 
+fn tool_start(d: &Value) -> Vec<Event> {
+    let t = tool(d);
+    let mut out = vec![];
+    if is_schedule(d) && !t.id.is_empty() {
+        let label = schedule_label(&d["rawInput"], s(d, &["title"]));
+        out.push(Event::Background(t.id.clone(), label));
+    }
+    out.push(Event::ToolStart(t));
+    out
+}
+
+fn is_schedule(d: &Value) -> bool {
+    s(d, &["name"]) == "schedule" || matches!(s(d, &["title"]), "Run schedule" | "Running schedule")
+}
+
+fn schedule_label(raw: &Value, title: &str) -> String {
+    if let Some(p) =
+        first_str(raw, &["Prompt", "prompt"]).and_then(|s| s.lines().find(|l| !l.trim().is_empty()))
+    {
+        return p.trim().into();
+    }
+    if let Some(c) = first_str(raw, &["CronExpression", "cron"]) {
+        return format!("Schedule {c}");
+    }
+    if let Some(secs) = raw["DurationSeconds"].as_u64() {
+        return format!("Timer ({secs}s)");
+    }
+    if !title.is_empty() {
+        title.into()
+    } else {
+        "Scheduled watch".into()
+    }
+}
+
 fn tool(d: &Value) -> Tool {
     let name = s(d, &["name"]);
     let kind = s(d, &["kind"]);
     let raw = &d["rawInput"];
     let title = s(d, &["title"]);
-    let cmd_str = raw["CommandLine"]
-        .as_str()
-        .or_else(|| raw["command"].as_str())
-        .or_else(|| raw["command_line"].as_str())
-        .unwrap_or("");
+    let cmd_str = first_str(raw, CMD).unwrap_or("");
+    // A path agy gives only in its locations.
+    let located = d["locations"][0]["path"].as_str();
     let command = if !cmd_str.is_empty() {
         unwrap_shell(cmd_str)
     } else {
@@ -150,6 +195,7 @@ fn tool(d: &Value) -> Tool {
         ("read_file" | "view_file" | "view_file_outline" | "view_code_item", _) | (_, "read") => (
             "read",
             first_str(raw, &["Path", "AbsolutePath", "path", "file_path"])
+                .or(located)
                 .unwrap_or(title)
                 .into(),
         ),
@@ -164,6 +210,7 @@ fn tool(d: &Value) -> Tool {
         | (_, "edit") => (
             "edit",
             first_str(raw, &["Path", "TargetFile", "path", "file_path"])
+                .or(located)
                 .unwrap_or(title)
                 .into(),
         ),
@@ -185,6 +232,7 @@ fn tool(d: &Value) -> Tool {
                 .unwrap_or(title)
                 .into(),
         ),
+        ("schedule", _) => ("other", schedule_label(raw, title)),
         ("update_steps", _) => ("", String::new()),
         _ => (
             "other",
@@ -220,14 +268,14 @@ fn done(d: &Value) -> Done {
     let exit = raw["exit_code"]
         .as_i64()
         .or_else(|| raw["exitCode"].as_i64());
-    let output = raw["output"]
-        .as_str()
-        .or_else(|| raw["combinedOutput"].as_str())
-        .or_else(|| raw["combined_output"].as_str())
-        .or_else(|| raw.as_str())
-        .map(String::from)
-        .or_else(|| extract_content_text(&d["content"]))
-        .unwrap_or_default();
+    let output = first_str(
+        raw,
+        &["output", "stdout", "combinedOutput", "combined_output"],
+    )
+    .or_else(|| raw.as_str())
+    .map(String::from)
+    .or_else(|| extract_content_text(&d["content"]))
+    .unwrap_or_default();
     let changes = extract_changes(&d["content"]);
     Done {
         id: s(d, &["id"]).into(),
@@ -262,9 +310,21 @@ fn extract_changes(content: &Value) -> Vec<Value> {
         {
             let old = item["oldText"].as_str().unwrap_or("");
             let new = item["newText"].as_str().unwrap_or("");
-            let kind = if old.is_empty() { "add" } else { "edit" };
-            let diff = format!("--- a/{path}\n+++ b/{path}\n-{old}\n+{new}");
-            out.push(change(path, kind, Some(diff), None, None));
+            let kind = match (old.is_empty(), new.is_empty()) {
+                (true, _) => "added",
+                (false, true) => "deleted",
+                _ => "modified",
+            };
+            let (old, new): (Vec<&str>, Vec<&str>) = (old.lines().collect(), new.lines().collect());
+            let mut diff = format!("@@ -1,{} +1,{} @@\n", old.len(), new.len());
+            for l in &old {
+                diff.push_str(&format!("-{l}\n"));
+            }
+            for l in &new {
+                diff.push_str(&format!("+{l}\n"));
+            }
+            let (added, removed) = (Some(new.len() as u64), Some(old.len() as u64));
+            out.push(change(path, kind, Some(diff), added, removed));
         }
     }
     out
@@ -318,7 +378,8 @@ fn approval(d: &Value) -> Event {
     let raw = &tc["rawInput"];
     let kind = s(tc, &["kind"]);
     let name = s(tc, &["name"]);
-    let cmd = first_str(raw, &["CommandLine", "command", "command_line"]);
+    let cmd = first_str(raw, CMD);
+    let cwd = first_str(raw, CWD);
     let path = first_str(
         raw,
         &["Path", "TargetFile", "AbsolutePath", "path", "file_path"],
@@ -343,6 +404,9 @@ fn approval(d: &Value) -> Event {
         a["whole"] = c.into();
         a["grant"] = json!({"scope": "command", "pattern": unwrapped});
     }
+    if let Some(c) = cwd {
+        a["cwd"] = c.into();
+    }
     if let Some(p) = path {
         a["paths"] = json!([p]);
         if action == "edit" {
@@ -356,6 +420,15 @@ fn approval(d: &Value) -> Event {
 }
 
 fn question(d: &Value) -> Event {
+    if let Some(asked) = d["questions"].as_array() {
+        return ask_question(&d["id"], asked);
+    }
+    // A form's card, its items read by the helper already.
+    if d["items"].is_array() {
+        return Event::Question(
+            json!({"id": d["id"], "title": null, "items": d["items"], "cli": d["cli"]}),
+        );
+    }
     let tc = &d["toolCall"];
     let options: Vec<Value> = d["options"]
         .as_array()
@@ -374,6 +447,40 @@ fn question(d: &Value) -> Event {
         "cli": d["cli"],
     }))
 }
+
+/// Its own `ask_question` round: plain-string options, a "(Recommended)" one marked by its index.
+fn ask_question(id: &Value, asked: &[Value]) -> Event {
+    let items: Vec<Value> = (asked.iter())
+        .map(|q| {
+            let mut recommended = Value::Null;
+            let options: Vec<Value> = (q["options"].as_array().into_iter().flatten().enumerate())
+                .map(|(i, o)| {
+                    let label = o.as_str().or_else(|| o["label"].as_str()).unwrap_or("");
+                    let bare = (label.get(..13))
+                        .filter(|p| p.eq_ignore_ascii_case("(recommended)"))
+                        .map(|_| label[13..].trim_start());
+                    if bare.is_some() {
+                        recommended = i.into();
+                    }
+                    json!({"label": bare.unwrap_or(label), "description": s(o, &["description"])})
+                })
+                .collect();
+            let multi = q["is_multi_select"] == true || q["multiSelect"] == true;
+            json!({"text": q["question"], "options": options, "recommended": recommended, "multiSelect": multi})
+        })
+        .collect();
+    Event::Question(json!({"id": id, "title": null, "items": items, "cli": {"ask": true}}))
+}
+
+/// The keys agy's tools name a command line and its folder by.
+const CMD: &[&str] = &["CommandLine", "commandLine", "command", "command_line"];
+const CWD: &[&str] = &[
+    "Cwd",
+    "cwd",
+    "WorkingDirectory",
+    "working_dir",
+    "workingDir",
+];
 
 fn first_str<'a>(v: &'a Value, keys: &[&str]) -> Option<&'a str> {
     keys.iter()

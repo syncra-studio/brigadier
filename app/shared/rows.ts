@@ -44,6 +44,8 @@ export type Row = {
   /** What its ended turns left running (a dev server, a watcher), each with the TCP ports it listens on and the open app in it, by which the card's Background lists it [D105, D145]. */
   background?: Job[];
   /** Something has run in its background: the card keeps its Background history button [D200]. */ background_ran?: boolean;
+  /** What its live CLI runs in the background with no process of its own (a timer, a watch), by its id, with what the agent said it does and when (ms). */
+  watches?: { task: string; label: string; started: number | null }[];
   /** Its agent's to-do list as its CLI's todo or plan tool last wrote it, after the finished steps it left out [D144]. */ plan?: { text: string; status: string }[] | null;
   /** Other sessions' messages its agent hasn't got yet, oldest first; one in its queue isn't here. */ arriving?: { id: string; from: string; text: string; at: number }[];
   /** Overnight, on or in its night; `overnight_op`: the last act on it Rust took, by the app's op id [D30]. */ overnight?: Overnight | null; overnight_op?: string | null;
@@ -117,7 +119,7 @@ export type KeptPrs = { okAt: number | null; error: string | null; branch?: stri
 export const PLAN_ENDED: ReadonlySet<string> = new Set(["completed", "cancelled"]);
 /** The finished steps the line counts and the opened list shows at a time; past it, "N left" and Show more. */
 export const PLAN_FINISHED = 10;
-const SAID: Record<string, string> = { completed: "Done: ", in_progress: "Under way: ", cancelled: "Cancelled: " };
+const SAID: Record<string, string> = { completed: "Done: ", in_progress: "Under way: ", cancelled: "Cancelled: ", failed: "Failed: " };
 /** A step's status, before its words, for a screen reader. */
 export const planSaid = (status: string) => SAID[status] ?? "To do: ";
 export const PLAN_DONE = "Plan done";
@@ -135,9 +137,10 @@ type Tree = { pid: number; start_us: number; started?: number; label: string; po
 export const startedAt = (tree: Tree) => tree.started ?? tree.start_us / 1000;
 /**
  * One process tree a turn left running, and the open apps in it; `command`, a `!` command the user sent to the background, by its id;
- * `copy`, a Brigadier test copy's data folder: its app, daemon and hosts are this one job.
+ * `copy`, a Brigadier test copy's data folder: its app, daemon and hosts are this one job; `task`, the id the agent's CLI gave a
+ * command or watch it sent to the background.
  */
-export type Job = Tree & { apps: Tree[]; command?: string; copy?: string };
+export type Job = Tree & { apps: Tree[]; command?: string; copy?: string; task?: string };
 /** A job's name: a test copy's, its one app's, else its command's. */
 export const jobName = (job: Job) => (job.copy ? "Brigadier test copy" : job.apps.length === 1 ? job.apps[0]!.label : job.label);
 export const jobPorts = (job: Job) => job.ports.map((port) => `:${port}`);

@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 
 import { TooltipIconButton } from "../components/icon-button";
 import { showToast } from "../components/toast";
-import { useDaemon } from "../daemon";
+import { type Row, useDaemon } from "../daemon";
 import { StopCircle, Terminal, Warning } from "../icons";
 import { WorkerGlyph } from "../icons/worker-glyphs";
 import { Clock } from "../landing/icons";
@@ -19,7 +19,9 @@ import { jobName as nameOf, jobPorts as portsOf, startedAt } from "../../../shar
 /** A process on the card: the session it's left by, and its worker, null for the card's own session. */
 type Process = Job & { session: string; owner: Worker | null };
 
-const keyOf = (job: Job) => `${job.pid}.${job.start_us}`;
+const keyOf = (job: Job) => `${job.pid}.${job.start_us}.${job.task ?? ""}`;
+/** What a CLI runs in the background with no process of its own, as a row: no pid, so no Stop. */
+const watchesOf = (row: Row | undefined): Job[] => (row?.watches ?? []).map(({ started, ...watch }) => ({ ...watch, ...(started === null ? {} : { started }), pid: 0, start_us: 0, ports: [], apps: [] }));
 /** Outlived the worker that started it. */
 const left = (job: Process) => job.owner !== null && !onHand(job.owner);
 /**
@@ -30,11 +32,12 @@ const rowsOf = (job: Process): Process[] =>
   left(job) || job.apps.length < 2
     ? [job]
     : [...job.apps.map((app) => ({ ...job, ...app, apps: [app] })), { ...job, apps: [], ports: job.ports.filter((port) => !job.apps.some((app) => app.ports.includes(port))) }];
-const ranFor = (job: Job, now: number) => duration(now - startedAt(job));
+/** How long it has run; a watch whose start isn't known, nothing. */
+const ranFor = (job: Job, now: number) => (job.pid || job.started ? duration(now - startedAt(job)) : "");
 
 /**
  * The card's Background processes [D145, D73, D105]: the servers, each with the ports
- * it listens on, and the open apps that the ended turns of the session and its workers left running, and the `!` commands sent to the background, with their owner,
+ * it listens on, and the open apps that the ended turns of the session and its workers left running, and the `!` commands and the agents' own commands and watches sent to the background, with their owner,
  * and on hover how long each has run and Stop; all that outlived its worker comes apart, with Stop always there and Stop
  * all. Stopped, a row goes at once; Rust's row confirms it, and a failed stop brings it back with a toast. No section
  * until something has run; once one has, the session's or a worker's, its title keeps the clock that opens their
@@ -45,11 +48,11 @@ export function BackgroundCard({ owner }: { owner: string }) {
   const family = useFamily(owner);
   const [stopping, setStopping] = useState<ReadonlySet<string>>(new Set());
   const all: Process[] = [
-    ...(row?.background ?? []).map((job) => ({ ...job, session: owner, owner: null })),
-    ...family.flatMap(({ worker, row }) => (row.background ?? []).map((job) => ({ ...job, session: row.id, owner: worker }))),
+    ...[...(row?.background ?? []), ...watchesOf(row)].map((job) => ({ ...job, session: owner, owner: null })),
+    ...family.flatMap(({ worker, row }) => [...(row.background ?? []), ...watchesOf(row)].map((job) => ({ ...job, session: row.id, owner: worker }))),
   ]
     .flatMap(rowsOf)
-    .filter((job) => left(job) || job.apps.length || job.ports.length || job.command || job.copy);
+    .filter((job) => left(job) || job.apps.length || job.ports.length || job.command || job.copy || job.task);
   // A stopped row Rust no longer has is forgotten: started again under the same process, it shows again.
   const there = all.map(keyOf).join(" ");
   useEffect(() => {
@@ -97,7 +100,7 @@ export function BackgroundCard({ owner }: { owner: string }) {
             action={
               <span className="flex items-center gap-1.5 text-label text-muted-foreground tabular-nums">
                 {ranFor(job, now)}
-                {stopButton(job)}
+                {job.pid > 0 && stopButton(job)}
               </span>
             }
           >

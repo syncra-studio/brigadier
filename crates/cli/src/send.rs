@@ -50,8 +50,13 @@ pub(super) fn message(data: &Path, args: &[String], answer: bool) -> io::Result<
     }
     owner::ensure(data, &spec).map_err(unsent)?;
     let cid = flag(args, "--cid").map_or_else(control::new_cid, String::from);
-    // A held block queues ordinary messages; retries must keep their sender and id [D521].
-    let reply = match workers::holding(data, id) {
+    // A block only held open takes it at once, as the next turn in it, as the queue's drain would
+    // a beat later: queued, it would show there first for nothing [D521]. Under the queue's lock,
+    // an older message the drain sends next goes first, and this one waits behind it.
+    let lock = crate::rewind::hold(&spec).map_err(unsent)?;
+    let dealt = core::fold(&spec.dir, true).map_err(unsent)?.fold.dealt;
+    let held = workers::holding(data, id).then_some(dealt);
+    let reply = match !has(args, "--retry-of") && queue::takes(&spec.dir, held) {
         true => json!({"ok": false, "error": "busy: a turn is running"}),
         false => control::send(
             data,
@@ -62,9 +67,10 @@ pub(super) fn message(data: &Path, args: &[String], answer: bool) -> io::Result<
             flag(args, "--backend"),
             // A failed turn's message again, after its rewind: it replaces that attempt [D492].
             flag(args, "--retry-of"),
-            false,
+            true,
         )?,
     };
+    drop(lock);
     // A command after a pick's hand-off waits for that turn's end too, a retry's as well [D210, D219].
     let handed = reply["handed_off"] == true;
     let busy = reply["error"] == "busy: a turn is running" || handed;

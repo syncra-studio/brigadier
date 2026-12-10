@@ -6,7 +6,9 @@
 use brigadier_core::Spec;
 use brigadier_core::adapters::{self, Adapter, reach::Hold, reach::SignIn};
 use serde_json::Value;
+use std::collections::HashMap;
 use std::path::Path;
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 /// The most every check together takes, only a hung CLI's bound: each answers when its checks
@@ -15,6 +17,9 @@ use std::time::{Duration, Instant};
 const CHECK: Duration = Duration::from_secs(10);
 /// The most a sign-in's preparing takes: installing its plugin, or a CLI listing its own afresh.
 const SIGN_IN: Duration = Duration::from_secs(150);
+/// Each agent's last Cancel from the page, held while a sign-in starts its CLI or a Cancel stops
+/// it: a sign-in cancelled while it prepared never starts its CLI.
+static CANCELLED: Mutex<Option<HashMap<String, Instant>>> = Mutex::new(None);
 
 /// The agent and account that holds it, and the server's name in that CLI.
 pub(crate) struct Way {
@@ -143,6 +148,7 @@ pub(crate) fn steps(server: &Value) -> Vec<Value> {
 /// setup terminal, or the page to open [D72]. The page checks again till it's reached.
 pub(crate) fn sign_in(data: &Path, server: &Value, agent: &str) -> std::io::Result<Value> {
     let no = |why: String| std::io::Error::other(why);
+    let started = Instant::now();
     let a = (crate::accounts::agents())
         .find(|a| a.name() == agent)
         .ok_or_else(|| no(format!("No agent named {agent}.")))?;
@@ -169,10 +175,13 @@ pub(crate) fn sign_in(data: &Path, server: &Value, agent: &str) -> std::io::Resu
     {
         SignIn::Open(page) => Ok(serde_json::json!({"ok": true, "open": page})),
         SignIn::Run(args) => {
+            let mut cancelled = CANCELLED.lock().unwrap_or_else(|e| e.into_inner());
+            if (cancelled.get_or_insert_default().get(agent)).is_some_and(|&at| at > started) {
+                return Ok(serde_json::json!({"ok": true}));
+            }
             let id = run_id(a);
-            // A click again starts afresh: one left waiting on a browser closed is stopped.
-            // shortcut: one left waiting runs till the next click or its CLI's own timeout; stop it
-            // when the page leaves if that's ever seen to pile up.
+            // A click again starts afresh: one left waiting on a browser closed is stopped, as
+            // the page's Cancel stops it.
             let _ = crate::setup::close(data, &id);
             let mut setup = crate::setup::setup_spec(a, &id, "sign-in");
             setup.account = spec.account;
@@ -183,6 +192,20 @@ pub(crate) fn sign_in(data: &Path, server: &Value, agent: &str) -> std::io::Resu
             crate::setup::in_terminal(data, &setup, argv, env, None, None)
         }
     }
+}
+
+/// Stops `agent`'s sign-in started from the page: its CLI's terminal is closed, so a retry starts
+/// afresh and the page's next check reports no failure.
+pub(crate) fn cancel(data: &Path, agent: &str) -> std::io::Result<Value> {
+    let a = (adapters::all().into_iter())
+        .find(|a| a.name() == agent)
+        .ok_or_else(|| std::io::Error::other(format!("No agent named {agent}.")))?;
+    let mut cancelled = CANCELLED.lock().unwrap_or_else(|e| e.into_inner());
+    cancelled
+        .get_or_insert_default()
+        .insert(agent.into(), Instant::now());
+    crate::setup::close(data, &run_id(a))?;
+    Ok(serde_json::json!({"ok": true}))
 }
 
 /// An agent's server sign-in's setup run, apart from its own sign-in's.

@@ -125,7 +125,7 @@ export function AppSidebar({
   const bySort = sort === "activity" ? (a: SessionRow, b: SessionRow) => (b.updated ?? b.sent) - (a.updated ?? a.sent) || byLastSend(a, b) : byLastSend;
   // By projects pins projects, not sessions [D808].
   const pinsSessions = grouping === "none";
-  // What needs you sits on top, out of its project or Recents; by sessions, what works sits dimmed at the foot, with
+  // What needs you sits on top, out of its project or Recents; by sessions, what works sits at the foot, with
   // no snooze or settling [D79]. Each goes back to its place once its mark does.
   const needs = kept?.filter(needsYou).toSorted(bySort) ?? [];
   const working = (pinsSessions && kept?.filter((each) => each.mark === "working").toSorted(bySort)) || [];
@@ -365,7 +365,7 @@ export function AppSidebar({
                 )}
                 {working.length > 0 && (
                   <NavSection title={`${SIDEBAR_WORDS.working} · ${working.length}`} open={isOpen("working")} onOpenChange={(open) => setOpen("working", open)}>
-                    <NavList className="opacity-row-disabled">{working.map((each) => row(each, { badged: true }))}</NavList>
+                    <NavList>{working.map((each) => row(each, { badged: true }))}</NavList>
                   </NavSection>
                 )}
                 {/* Sessions with no project; shown while ticked in View, empty or not [D224, D655, D812]. */}

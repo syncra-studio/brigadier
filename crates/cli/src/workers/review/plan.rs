@@ -66,7 +66,7 @@ pub(super) fn plan_of(data: &Path, me: &str, mark: Value) -> Result<Plan, Value>
     );
     Ok(Plan {
         brief,
-        title: "Adversarial review of the plan".into(),
+        title: "Plan review".into(),
         base,
         authors: super::task::authors(&spec),
         mark,
