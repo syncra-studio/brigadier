@@ -178,12 +178,21 @@ pub fn turn(spec: &Spec, text: &str) -> Value {
     json!({"id": spec.cid, "turn": t})
 }
 
-/// Builds ACP `ContentBlock[]` from text and attached images.
+/// Builds ACP `ContentBlock[]` from text and attached images; one that can't be read is named to
+/// the agent, which tells the user, rather than dropped unseen.
 pub fn prompt_blocks(spec: &Spec, text: &str) -> Vec<Value> {
     let mut blocks = vec![json!({"type": "text", "text": text})];
     for path in &spec.images {
-        let Ok(bytes) = std::fs::read(path) else {
-            continue;
+        let bytes = match std::fs::read(path) {
+            Ok(bytes) => bytes,
+            Err(e) => {
+                let name = Path::new(path).display();
+                let note = format!(
+                    "The user attached the image {name}, but Brigadier couldn't read it ({e}). Tell the user it didn't arrive."
+                );
+                blocks.push(json!({"type": "text", "text": note}));
+                continue;
+            }
         };
         blocks.push(json!({
             "type": "image",
@@ -242,6 +251,13 @@ fn answer(spec: &Spec, msg: &Value) -> Result<Value, String> {
     }
     let decision = msg["decision"].as_str().unwrap_or("");
     let allowed = decision != "deny";
+    if cli["elicitation"] == true {
+        let result = match allowed {
+            true => super::server::elicitation::content(cli, msg),
+            false => json!({"action": "decline"}),
+        };
+        return Ok(json!({"id": spec.cid, "answer": {"rid": cli["rid"], "result": result}}));
+    }
     let result = if r["items"].is_array() {
         question_result(cli, msg)
     } else {
@@ -280,7 +296,8 @@ fn asked(r: &Value, msg: &Value) -> String {
         .join("\n\n")
 }
 
-/// Maps Brigadier question answers to ACP `session/request_permission` option selection.
+/// Maps Brigadier question answers to ACP `session/request_permission` option selection: only an
+/// offered option, by its id or its one name; anything else cancels the question.
 fn question_result(cli: &Value, msg: &Value) -> Value {
     let options = cli["options"].as_array().cloned().unwrap_or_default();
     let chosen = msg["reply"]
@@ -294,16 +311,17 @@ fn question_result(cli: &Value, msg: &Value) -> Value {
                 .map(String::from)
         })
         .unwrap_or_default();
-    if let Some(opt) = options
+    let chosen = chosen.trim();
+    let by_id = options
         .iter()
-        .find(|o| o["name"].as_str() == Some(chosen.as_str()))
-    {
-        return json!({"outcome": {"outcome": "selected", "optionId": opt["optionId"]}});
+        .find(|o| o["optionId"].as_str() == Some(chosen));
+    let named: Vec<&Value> = (options.iter())
+        .filter(|o| o["name"].as_str() == Some(chosen))
+        .collect();
+    match by_id.or((named.len() == 1).then(|| named[0])) {
+        Some(opt) => json!({"outcome": {"outcome": "selected", "optionId": opt["optionId"]}}),
+        None => json!({"outcome": {"outcome": "cancelled"}}),
     }
-    if let Some(opt) = options.first() {
-        return json!({"outcome": {"outcome": "selected", "optionId": opt["optionId"]}});
-    }
-    json!({"outcome": {"outcome": "cancelled"}})
 }
 
 /// Reads user & workspace MCP server configs from `~/.gemini/config/mcp_config.json` and

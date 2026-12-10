@@ -1,0 +1,121 @@
+//! A request's answer from agy: a waiter woken, a reply sent, or a prompt settled. Overlapping
+//! steer prompts settle as one turn when the last one answers, keeping the first error.
+
+use super::notices::{self, ending};
+use super::{Pending, State, emit, reply, updates::flush_buffers};
+use crate::adapters::s;
+use serde_json::{Value, json};
+
+type Answer = Result<Value, (i64, String)>;
+
+pub(super) fn resolve(st: &mut State, then: Pending, result: Answer) {
+    match then {
+        Pending::Wait(tx) => drop(tx.send(result)),
+        Pending::Reply(cid) => reply(&cid, result.err().map(|(_, m)| m), None),
+        Pending::Prompt { cid, compact, turn } => prompt(st, &cid, compact, turn, result),
+    }
+}
+
+fn prompt(st: &mut State, cid: &str, compact: bool, turn: u64, result: Answer) {
+    flush_buffers(st);
+    if compact {
+        return compacted(st, cid, result);
+    }
+    let err = result.as_ref().err().map(|(_, m)| m.clone());
+    reply(cid, err, None);
+    // Stop's grace ran out and ended its turn already.
+    if turn != st.turn {
+        return;
+    }
+    st.prompts = st.prompts.saturating_sub(1);
+    if st.turn_err.is_none() {
+        st.turn_err = failure(&result);
+    }
+    // A later prompt carries the turn on; a question holds it for its answer.
+    let asking = st.asked
+        && !st.stopped
+        && result
+            .as_ref()
+            .is_ok_and(|r| r["stopReason"] != "cancelled");
+    if st.prompts > 0 || asking {
+        return;
+    }
+    let notice = st.notice.take();
+    let mut end = match (st.turn_err.take(), notice) {
+        (Some(e), _) => e,
+        (None, Some(n)) => ending(&n),
+        // Cancelled by Stop: an end, not an error.
+        (None, None) => {
+            json!({"ok": result.as_ref().is_ok_and(|r| ok_stop(s(r, &["stopReason"])))})
+        }
+    };
+    if let Ok(r) = &result {
+        end["usage"] = r["usage"].clone();
+    }
+    end_turn(st, end);
+}
+
+/// A prompt's own failure: an RPC error, or a stop agy names that isn't a clean one.
+fn failure(result: &Answer) -> Option<Value> {
+    match result {
+        Err((code, msg)) => Some(failed(*code, msg)),
+        Ok(r) => {
+            let stop = s(r, &["stopReason"]);
+            (!ok_stop(stop) && stop != "cancelled")
+                .then(|| json!({"ok": false, "error": format!("Stopped: {stop}")}))
+        }
+    }
+}
+
+fn ok_stop(stop: &str) -> bool {
+    matches!(stop, "" | "end_turn" | "max_tokens")
+}
+
+/// A failed request's end, read for a lost conversation or a quota.
+pub(super) fn failed(code: i64, msg: &str) -> Value {
+    let mut end = json!({"ok": false, "code": code, "error": msg});
+    if code == -32002 || notices::lost(msg) {
+        end["kind"] = "unresumable".into();
+    } else if notices::quota(msg) {
+        end["kind"] = "limited".into();
+        end["resets"] = notices::resets_at(msg).into();
+    }
+    end
+}
+
+/// `/compact` done only when agy compacted: a failed one ends as a failed turn.
+fn compacted(st: &mut State, cid: &str, result: Answer) {
+    st.compacting = false;
+    let notice = st.notice.take();
+    let err = match (&result, &notice) {
+        (Err((_, m)), _) => Some(m.clone()),
+        (Ok(_), Some(n)) => Some(n.clone()),
+        (Ok(_), None) => None,
+    };
+    reply(cid, err.clone(), None);
+    match (result, notice) {
+        (Err((code, msg)), _) => end_turn(st, failed(code, &msg)),
+        (Ok(_), Some(n)) => end_turn(st, ending(&n)),
+        (Ok(_), None) => {
+            st.in_turn = false;
+            st.turn += 1;
+            emit("brigadier.compaction", json!({"state": "done"}));
+        }
+    }
+}
+
+/// The turn's end, and what agy still runs in the background past it.
+pub(super) fn end_turn(st: &mut State, end: Value) {
+    st.in_turn = false;
+    st.wake = false;
+    st.prompts = 0;
+    st.turn += 1;
+    st.turn_err = None;
+    st.notice = None;
+    st.running.retain(|id| st.open_bg.contains(id));
+    emit("brigadier.turn_end", end);
+    if !st.open_bg.is_empty() {
+        let ids: Vec<&str> = st.open_bg.iter().map(String::as_str).collect();
+        emit("brigadier.pending", json!(ids));
+    }
+}

@@ -25,7 +25,7 @@ export function FileChangeRow({ keep, change, progress, approval }: { keep: stri
   const session = useReviewSession();
   const running = progress === "running" || progress === "pending";
   const name = fileName(change.path);
-  const [doing, done, waiting] = FILE_VERBS[change.change];
+  const [doing, done, waiting] = FILE_VERBS[change.change] ?? FILE_VERBS.modified;
   const object = change.change === "renamed" && change.from ? `${fileName(change.from)} to ${name}` : name;
   const head = (
     <>

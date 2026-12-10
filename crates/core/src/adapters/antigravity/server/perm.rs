@@ -1,4 +1,5 @@
-//! Handles incoming ACP `session/request_permission` requests: summary/sealed veto, D28
+//! Handles incoming ACP requests: `elicitation/create` forms go to their own module, and
+//! `session/request_permission`: summary/sealed veto, D28
 //! computer-use & agent-spawn guards, native `interaction_*` questions, live Full/Auto grants,
 //! and interactive approval forwarding.
 
@@ -9,9 +10,12 @@ use serde_json::{Value, json};
 pub(super) fn handle_request(st: &mut State, v: Value) {
     let method = s(&v, &["method"]);
     let rid = v["id"].clone();
+    if method == "elicitation/create" {
+        return super::elicitation::create(st, rid, &v["params"]);
+    }
     if method != "session/request_permission" {
         let err = json!({"code": -32601, "message": "Brigadier doesn't handle this request."});
-        write_rpc(st, json!({"jsonrpc": "2.0", "id": rid, "error": err}));
+        let _ = write_rpc(st, json!({"jsonrpc": "2.0", "id": rid, "error": err}));
         return;
     }
     let p = &v["params"];
@@ -80,7 +84,7 @@ fn pick_option<'a>(opts: &'a [Value], kinds: &[&str]) -> Option<&'a str> {
 
 fn respond_perm(st: &mut State, rid: Value, option_id: &str) {
     let result = json!({"outcome": {"outcome": "selected", "optionId": option_id}});
-    write_rpc(st, json!({"jsonrpc": "2.0", "id": rid, "result": result}));
+    let _ = write_rpc(st, json!({"jsonrpc": "2.0", "id": rid, "result": result}));
 }
 
 fn rid_str(rid: &Value) -> String {
