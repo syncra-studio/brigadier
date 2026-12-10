@@ -6,11 +6,13 @@ import { useEffect, useState } from "react";
 import { Button } from "../components/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "../components/collapsible";
 import { cx } from "../components/cx";
-import { DialogFooter } from "../components/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "../components/dialog";
+import { Radio, RadioGroup } from "../components/radio";
+import { RowText, SettingsCard } from "../components/settings-card";
 import { showToast } from "../components/toast";
 import { ChevronDown, Download, FileSpreadsheet } from "../icons";
 import { errorText, run } from "../onboarding/api";
-import { ApplePasswordsIcon, loadVault, Primary, VaultDialog, VaultHeader, VaultMark } from "./vault-modals";
+import { ApplePasswordsIcon, enterPressesPrimary, loadVault, Primary } from "./vault-modals";
 
 const MAC = window.brigadier?.platform === "darwin";
 
@@ -43,22 +45,14 @@ function ManagerIcon({ manager, className = "size-8" }: { manager: Manager; clas
   );
 }
 
-function ManagerRow({ manager, picked, onPick, onConfirm }: { manager: Manager; picked: boolean; onPick: () => void; onConfirm: () => void }) {
+/** One manager to pick; a double-click goes straight on to its steps. */
+function ManagerRow({ manager, onConfirm }: { manager: Manager; onConfirm: () => void }) {
   return (
-    <button
-      type="button"
-      role="radio"
-      aria-checked={picked}
-      onClick={onPick}
-      onDoubleClick={onConfirm}
-      className={cx(
-        "flex w-full cursor-pointer items-center gap-3 px-3 py-2.5 text-start text-sm not-last:border-b not-last:border-divider focus-visible:focus-ring",
-        picked ? "bg-fill-active" : "hover:bg-fill-hover",
-      )}
-    >
+    <label onDoubleClick={onConfirm} className="flex cursor-pointer items-center gap-3 px-4 py-2.5">
       <ManagerIcon manager={manager} />
-      <span className="min-w-0 flex-1 truncate">{manager.name}</span>
-    </button>
+      <RowText title={manager.name} truncate />
+      <Radio value={manager.id} />
+    </label>
   );
 }
 
@@ -87,16 +81,16 @@ function PasswordsExportGuide() {
 
 type Step = { step: "choose" } | { step: "guide"; manager: Manager } | { step: "done"; manager: Manager; imported: number; skipped: number };
 
-/** Import credentials to Brigadier Vault, from `start` ("apple" opens straight on Apple Passwords' guide). */
-export function ImportCredentialsDialog({ open, start, onClose }: { open: boolean; start?: "apple"; onClose: () => void }) {
+/** Import credentials to Brigadier Vault; `onImported` hears how many new logins came in. */
+export function ImportCredentialsDialog({ open, onClose, onImported }: { open: boolean; onClose: () => void; onImported?: (count: number) => void }) {
   const [flow, setFlow] = useState<Step>({ step: "choose" });
   const [picked, setPicked] = useState<string>(MAC ? "apple" : "csv");
   const [busy, setBusy] = useState(false);
   const detected = MANAGERS.filter((m) => m.id === "apple" && MAC);
   const others = MANAGERS.filter((m) => !detected.includes(m));
   useEffect(() => {
-    if (open) setFlow(start === "apple" ? { step: "guide", manager: MANAGERS[0]! } : { step: "choose" });
-  }, [open, start]);
+    if (open) setFlow({ step: "choose" });
+  }, [open]);
 
   const next = () => setFlow({ step: "guide", manager: MANAGERS.find((m) => m.id === picked) ?? MANAGERS[0]! });
   const upload = async (manager: Manager) => {
@@ -106,6 +100,7 @@ export function ImportCredentialsDialog({ open, start, onClose }: { open: boolea
     try {
       const reply = await run(["browser", "-", "imports", "passwords-file", file, manager.name]);
       setFlow({ step: "done", manager, imported: reply.imported ?? 0, skipped: reply.skipped ?? 0 });
+      if (reply.imported) onImported?.(reply.imported);
       void loadVault();
     } catch (cause: unknown) {
       showToast(errorText(cause) || "Couldn't read that file.", { tone: "error" });
@@ -113,79 +108,91 @@ export function ImportCredentialsDialog({ open, start, onClose }: { open: boolea
       setBusy(false);
     }
   };
-  const row = (m: Manager) => <ManagerRow key={m.id} manager={m} picked={picked === m.id} onPick={() => setPicked(m.id)} onConfirm={() => { setPicked(m.id); setFlow({ step: "guide", manager: m }); }} />;
+  const row = (m: Manager) => <ManagerRow key={m.id} manager={m} onConfirm={() => setFlow({ step: "guide", manager: m })} />;
 
   return (
-    <VaultDialog open={open} onClose={onClose}>
-      {flow.step === "choose" && (
-        <>
-          <VaultHeader title="Import credentials to Brigadier Vault" description="Choose the password manager you're exporting from" />
-          <div role="radiogroup" aria-label="Password manager" className="mx-auto flex w-full max-w-card-narrow flex-col gap-4">
-            {detected.length > 0 && (
-              <div className="flex flex-col gap-2">
-                <span className="ps-1 text-xs font-medium text-muted-foreground">Detected on this device</span>
-                <div className="overflow-hidden rounded-settings border border-divider bg-card">{detected.map(row)}</div>
+    <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
+      <DialogContent frame="max-w-import-dialog gap-5 p-6" showCloseButton={false} {...enterPressesPrimary("vault-import")}>
+        {flow.step === "choose" && (
+          <>
+            <DialogHeader>
+              <DialogTitle>Import passwords to Brigadier Vault</DialogTitle>
+              <DialogDescription>Choose the password manager you're exporting from.</DialogDescription>
+            </DialogHeader>
+            <RadioGroup value={picked} onValueChange={(next) => setPicked(next as string)} aria-label="Password manager" className="flex flex-col gap-4">
+              {detected.length > 0 && (
+                <div className="flex flex-col gap-2">
+                  <span className="ps-1 text-xs font-medium text-muted-foreground">Detected on this Mac</span>
+                  <SettingsCard>{detected.map(row)}</SettingsCard>
+                </div>
+              )}
+              <Collapsible defaultOpen={!MAC}>
+                <CollapsibleTrigger className="group flex w-full cursor-pointer items-center justify-between ps-1 pb-2 text-xs font-medium text-muted-foreground">
+                  Other password managers
+                  <ChevronDown className="size-icon-sm transition-transform group-data-panel-open:rotate-180" />
+                </CollapsibleTrigger>
+                <CollapsibleContent>
+                  <SettingsCard className="max-h-72 overflow-y-auto">{others.map(row)}</SettingsCard>
+                </CollapsibleContent>
+              </Collapsible>
+            </RadioGroup>
+            <DialogFooter>
+              <Button variant="ghost" onClick={onClose}>
+                Cancel
+              </Button>
+              <Primary onClick={next}>Next</Primary>
+            </DialogFooter>
+          </>
+        )}
+
+        {flow.step === "guide" && (
+          <>
+            <DialogHeader className="flex-row items-center gap-3">
+              <ManagerIcon manager={flow.manager} className="size-10" />
+              <div className="flex min-w-0 flex-1 flex-col gap-2">
+                <DialogTitle>Export from {flow.manager.name}</DialogTitle>
+                <DialogDescription>Brigadier reads the file once and keeps each login encrypted. Delete the export afterwards.</DialogDescription>
               </div>
-            )}
-            <Collapsible defaultOpen={!MAC}>
-              <CollapsibleTrigger className="group flex w-full cursor-pointer items-center justify-between ps-1 pb-2 text-xs font-medium text-muted-foreground">
-                Other password managers
-                <ChevronDown className="size-icon-sm transition-transform group-data-panel-open:rotate-180" />
-              </CollapsibleTrigger>
-              <CollapsibleContent>
-                <div className="max-h-72 overflow-y-auto rounded-settings border border-divider bg-card">{others.map(row)}</div>
-              </CollapsibleContent>
-            </Collapsible>
-          </div>
-          <DialogFooter>
-            <Button variant="ghost" onClick={onClose}>
-              Cancel
-            </Button>
-            <Primary onClick={next}>Next</Primary>
-          </DialogFooter>
-        </>
-      )}
+            </DialogHeader>
+            {flow.manager.id === "apple" && <PasswordsExportGuide />}
+            <SettingsCard padded>
+              <ol className="flex flex-col gap-2 text-sm text-muted-foreground">
+                {flow.manager.steps.map((line, index) => (
+                  <li key={line} className="flex gap-3">
+                    <span className="flex size-5 shrink-0 items-center justify-center rounded-capsule bg-fill text-2xs font-medium text-foreground">{index + 1}</span>
+                    <span>{line}</span>
+                  </li>
+                ))}
+              </ol>
+            </SettingsCard>
+            <DialogFooter>
+              <Button variant="ghost" onClick={() => setFlow({ step: "choose" })}>
+                Back
+              </Button>
+              <Primary disabled={busy} onClick={() => void upload(flow.manager)}>
+                <Download className="size-icon-sm" />
+                {busy ? "Importing…" : "Upload file"}
+              </Primary>
+            </DialogFooter>
+          </>
+        )}
 
-      {flow.step === "guide" && (
-        <>
-          <VaultHeader mark={<ManagerIcon manager={flow.manager} className="size-14" />} title={`Export from ${flow.manager.name}`} description="Brigadier reads the file once and keeps each login encrypted. Delete the export afterwards." />
-          {flow.manager.id === "apple" && <PasswordsExportGuide />}
-          <ol className="mx-auto flex w-full max-w-card-narrow flex-col gap-2 text-sm text-muted-foreground">
-            {flow.manager.steps.map((line, index) => (
-              <li key={line} className="flex gap-3">
-                <span className="flex size-5 shrink-0 items-center justify-center rounded-capsule bg-fill text-2xs font-medium text-foreground">{index + 1}</span>
-                <span>{line}</span>
-              </li>
-            ))}
-          </ol>
-          <DialogFooter>
-            <Button variant="ghost" onClick={() => (start === "apple" ? onClose() : setFlow({ step: "choose" }))}>
-              Back
-            </Button>
-            <Primary disabled={busy} onClick={() => void upload(flow.manager)}>
-              <Download className="size-icon-sm" />
-              {busy ? "Importing…" : "Upload file"}
-            </Primary>
-          </DialogFooter>
-        </>
-      )}
-
-      {flow.step === "done" && (
-        <>
-          <VaultHeader
-            mark={<VaultMark />}
-            title={flow.imported > 0 ? `${flow.imported} ${flow.imported === 1 ? "login" : "logins"} imported` : "No new logins"}
-            description={
-              flow.imported > 0
-                ? `From ${flow.manager.name}${flow.skipped > 0 ? `; ${flow.skipped} already saved or without a website were left out` : ""}. Delete the export file now.`
-                : `Every login in that file was already saved, or had no website or password.`
-            }
-          />
-          <DialogFooter>
-            <Primary onClick={onClose}>Done</Primary>
-          </DialogFooter>
-        </>
-      )}
-    </VaultDialog>
+        {flow.step === "done" && (
+          <>
+            <DialogHeader>
+              <DialogTitle>{flow.imported > 0 ? `${flow.imported} ${flow.imported === 1 ? "login" : "logins"} imported` : "No new logins"}</DialogTitle>
+              <DialogDescription>
+                {flow.imported > 0
+                  ? `From ${flow.manager.name}${flow.skipped > 0 ? `; ${flow.skipped} already saved or without a website were left out` : ""}. They're in Brigadier Vault now. Delete the export file.`
+                  : "Every login in that file was already saved, or had no website or password."}
+              </DialogDescription>
+            </DialogHeader>
+            <DialogFooter>
+              <Primary onClick={onClose}>Done</Primary>
+            </DialogFooter>
+          </>
+        )}
+      </DialogContent>
+    </Dialog>
   );
 }

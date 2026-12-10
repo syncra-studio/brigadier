@@ -1,4 +1,4 @@
-// Settings › Import Browser Data, main's half: Rust (crates/cli/src/browser/imports.rs) reads the other browser's
+// Settings › Browser, main's half: Rust (crates/cli/src/browser/imports.rs) reads the other browser's
 // sign-ins and copies its site storage; main sets the cookies in the profile's session, which only it can reach, and
 // puts staged site storage in place before any session opens [D725].
 import path from "node:path";

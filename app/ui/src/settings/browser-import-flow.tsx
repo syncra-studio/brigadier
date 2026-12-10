@@ -1,7 +1,7 @@
-// Shared stacked import dialog used by both Onboarding and Settings › Import Browser Data:
+// Shared stacked import dialog used by both Onboarding and Settings › Browser:
 // Confirm data kinds (+ optional profile customization) → Grant permission (macOS Keychain guide)
 // or Safari Export ZIP guide → Live cancelable progress → Per-profile & per-kind results.
-import { type ComponentProps, type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 
 import {
   type ImportChoice,
@@ -20,9 +20,9 @@ import {
 } from "../browser/imports";
 import { useProfiles } from "../browser/profiles";
 import { Button } from "../components/button";
-import { Checkbox } from "../components/checkbox";
+import { CheckboxRow } from "../components/checkbox-row";
 import { Dialog, DialogContent, DialogFooter } from "../components/dialog";
-import { Kbd } from "../components/kbd";
+import { SettingsCard } from "../components/settings-card";
 import { showToast } from "../components/toast";
 import { UsageBar } from "../components/usage-bar";
 import { Download, Globe, Key, Link } from "../icons";
@@ -32,6 +32,7 @@ import { FlowHeader } from "./browser-import-cards";
 import { KeychainPermissionGuide, SafariExportGuide } from "./browser-import-guide";
 import { ProfileImportPick } from "./browser-import-pick";
 import { ProfileImportResults } from "./browser-import-results";
+import { enterPressesPrimary, loadVault, Primary } from "./vault-modals";
 
 const MAC = window.brigadier?.platform === "darwin";
 
@@ -45,37 +46,17 @@ export type ImportFlowStep =
   | { step: "fullDiskAccess"; source: ListedSource; checked: boolean; checking: boolean }
   | { step: "blocked"; source: ListedSource; reason: ImportFailure; message: string | null; checking: boolean };
 
-/** One kind of data in the confirm list: a checkbox, or a ticked one that can't be cleared when it always comes. */
+/** One kind of data in the confirm list: its icon and checkbox, ticked and fixed when it always comes. */
 function DataRow({ icon, label, checked = true, onCheckedChange }: { icon: ReactNode; label: string; checked?: boolean; onCheckedChange?: (next: boolean) => void }) {
   return (
-    <div className="flex items-center gap-3.5 px-4 py-3.5 not-last:border-b not-last:border-divider">
+    <div className="flex items-center gap-3.5 px-4 py-3">
       <span aria-hidden className="flex size-8 shrink-0 items-center justify-center rounded-control bg-fill-subtle text-muted-foreground">
         {icon}
       </span>
-      <span className="min-w-0 flex-1 truncate text-sm">{label}</span>
-      <Checkbox
-        aria-label={onCheckedChange ? label : `${label}: always included`}
-        title={onCheckedChange ? undefined : "Always included"}
-        checked={checked}
-        disabled={!onCheckedChange}
-        onCheckedChange={(v) => onCheckedChange?.(Boolean(v))}
-      />
+      <CheckboxRow label={label} note={onCheckedChange ? undefined : "Always included"} checked={checked} disabled={!onCheckedChange} onCheckedChange={(next) => onCheckedChange?.(next)} />
     </div>
   );
 }
-
-/** The step's main button, which Enter presses (see the dialog's onKeyDown). */
-function Primary({ children, ...props }: ComponentProps<typeof Button>) {
-  return (
-    <Button data-import-primary {...props}>
-      {children}
-      <Kbd>↵</Kbd>
-    </Button>
-  );
-}
-
-/** Enter belongs to the focused control here, not to the step. */
-const OWN_ENTER = "button, a, input, textarea, select, [role=checkbox], [role=combobox], [role=listbox], [role=option]";
 
 /**
  * The complete browser import dialog, starting from `source` (`open` when non-null).
@@ -178,6 +159,8 @@ export function BrowserImportFlowDialog({
     } finally {
       abortRef.current = null;
       void onRefresh();
+      // Passwords that came over show in the vault and Autofill at once.
+      void loadVault();
     }
   };
 
@@ -203,6 +186,7 @@ export function BrowserImportFlowDialog({
       setFlow({ step: "safariZip", source: src });
     } finally {
       void onRefresh();
+      void loadVault();
     }
   };
 
@@ -240,18 +224,10 @@ export function BrowserImportFlowDialog({
   return (
     <Dialog open={flow !== null} onOpenChange={(open) => !open && !importing && onClose()}>
       <DialogContent
-        data-slot="import-dialog"
         data-step={flow?.step}
-        // Onboarding's footer leaves Enter to what's open.
-        data-own-enter=""
         frame="max-w-import-dialog gap-6 p-8"
         showCloseButton={flow?.step === "choose" || flow?.step === "fullDiskAccess"}
-        initialFocus={() => document.querySelector<HTMLElement>("[data-slot=import-dialog]")}
-        onKeyDown={(event) => {
-          if (event.key !== "Enter" || event.nativeEvent.isComposing || (event.target as Element).closest(OWN_ENTER)) return;
-          event.preventDefault();
-          event.currentTarget.querySelector<HTMLButtonElement>("[data-import-primary]:enabled")?.click();
-        }}
+        {...enterPressesPrimary("import-dialog")}
       >
         {flow?.step === "confirm" && (
           <>
@@ -266,14 +242,14 @@ export function BrowserImportFlowDialog({
             />
 
             <div className="flex flex-col gap-3">
-              <div className="overflow-hidden rounded-settings border border-border bg-card">
+              <SettingsCard>
                 {(!flow.source.supportsZip || safariMode === "cookies") && <DataRow icon={<Globe className="size-4" />} label="Sign-ins & cookies" />}
                 <DataRow icon={<History className="size-4" />} label="Browsing history" checked={includeHistory} onCheckedChange={setIncludeHistory} />
                 <DataRow icon={<Link className="size-4" />} label="Bookmarks" checked={includeBookmarks} onCheckedChange={setIncludeBookmarks} />
                 {(flow.source.supportsZip || (flow.source.family === "chromium" && flow.source.signIns)) && (
                   <DataRow icon={<Key className="size-4" />} label="Saved passwords" checked={includePasswords} onCheckedChange={setIncludePasswords} />
                 )}
-              </div>
+              </SettingsCard>
               {flow.source.supportsZip ? (
                 <div className="flex items-center justify-between gap-4 ps-1 text-xs text-quiet-foreground">
                   <span className="min-w-0">

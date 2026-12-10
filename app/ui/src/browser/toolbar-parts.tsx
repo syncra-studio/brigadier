@@ -250,6 +250,7 @@ export function PausedBanner({ owner, id, driver }: { owner: string; id: string;
             value={note}
             placeholder={`Add a note for ${driver}…`}
             aria-label={`Note for ${driver}`}
+            className="h-control-sm text-xs"
             onChange={(event) => setNote(event.target.value)}
             onKeyDown={(event) => {
               if (event.key !== "Enter" || event.nativeEvent.isComposing) return;

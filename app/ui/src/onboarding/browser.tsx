@@ -1,14 +1,17 @@
 // Onboarding browser-import step: detects installed browsers sorted by default + last use,
 // pre-selects the default browser, auto-skips if no browsers are found, and reuses the shared
-// stacked import flow (confirm → Grant permission / Safari ZIP → live cancelable progress).
+// stacked import flow (confirm → Grant permission / Safari ZIP → live cancelable progress), with a password
+// manager's export as the way in for those whose logins live there.
 import { useCallback, useEffect, useState } from "react";
 
 import { importSources, lastImportSources, type ListedSource } from "../browser/imports";
 import { Button } from "../components/button";
+import { Skeleton } from "../components/skeleton";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../components/tooltip";
 import { CheckCircle } from "../icons";
 import { BrowserCardGrid } from "../settings/browser-import-cards";
 import { BrowserImportFlowDialog } from "../settings/browser-import-flow";
+import { ImportCredentialsDialog } from "../settings/vault-guide";
 import { PILL, StepFooter, StepHeader } from "./parts";
 
 type State =
@@ -29,6 +32,7 @@ export function BrowserStep({
   const [selectedKey, setSelectedKey] = useState<string | null>(() => lastImportSources()?.sources[0]?.key ?? null);
   const [active, setActive] = useState<ListedSource | null>(null);
   const [importedAny, setImportedAny] = useState(false);
+  const [fromManager, setFromManager] = useState(false);
 
   const load = useCallback(
     () =>
@@ -78,12 +82,9 @@ export function BrowserStep({
       />
       <div className="mx-auto flex w-full max-w-onboarding flex-1 flex-col justify-center gap-4 overflow-y-auto px-6 py-8">
         {state.status === "loading" ? (
-          <div className="grid grid-cols-3 gap-3">
+          <div role="status" aria-label="Looking for browsers" className="grid grid-cols-3 gap-3">
             {[0, 1, 2].map((i) => (
-              <div key={i} aria-hidden className="flex min-h-40 flex-col items-center justify-center gap-3 rounded-settings border border-border bg-card px-4 py-6">
-                <span className="size-12 rounded-surface bg-fill-subtle" />
-                <span className="w-fit rounded-sm bg-fill-subtle text-label text-transparent select-none">Browser</span>
-              </div>
+              <Skeleton key={i} className="min-h-40 rounded-settings" />
             ))}
           </div>
         ) : (
@@ -98,11 +99,14 @@ export function BrowserStep({
             {importedAny && (
               <p className="flex items-center justify-center gap-1.5 text-xs text-success">
                 <CheckCircle aria-hidden className="size-icon-sm" />
-                <span>Browser data imported — you can import another or continue.</span>
+                <span>Imported — you can import more or continue.</span>
               </p>
             )}
           </>
         )}
+        <Button variant="ghost" size="sm" className="self-center text-muted-foreground" onClick={() => setFromManager(true)}>
+          Or import from a password manager…
+        </Button>
       </div>
 
       <StepFooter
@@ -116,13 +120,13 @@ export function BrowserStep({
                 </Button>
               }
             />
-            <TooltipContent side="top">You can import browser data anytime in Settings › Import Browser Data</TooltipContent>
+            <TooltipContent side="top">You can import browser data anytime in Settings › Browser</TooltipContent>
           </Tooltip>
         }
         primary={{
           label: importedAny ? "Continue" : selected ? "Next" : "Continue",
           onClick: primaryAction,
-          disabled: active !== null || state.status !== "ready",
+          disabled: active !== null || fromManager || state.status !== "ready",
         }}
       />
 
@@ -132,6 +136,7 @@ export function BrowserStep({
         onRefresh={load}
         onComplete={() => setImportedAny(true)}
       />
+      <ImportCredentialsDialog open={fromManager} onClose={() => setFromManager(false)} onImported={() => setImportedAny(true)} />
     </div>
   );
 }

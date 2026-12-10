@@ -4,6 +4,7 @@ import { run } from "../onboarding/api";
 import { toArgs } from "../session/queued";
 import { newId } from "../session/store";
 import { tabAnywhere } from "../shell/tab-store";
+import { agentPage } from "./layer";
 
 /**
  * The user's takeover of an agent's browser tab, ported from the old app's agentPause: the user's own input in the
@@ -54,9 +55,24 @@ const tellFailed = (error: unknown) => console.error("telling the daemon about a
 
 const telling = new Map<string, ReturnType<typeof run>>();
 
+/**
+ * What the thread's handoff row says (handoff.rs): `{site, reason}` as the tab is handed to the user, `{status, note}`
+ * as it comes back. None for DevTools opening and shutting, which only holds the agent's calls.
+ */
+type Handoff = { site: string; reason: string } | { status: "handed_back" | "closed"; note?: string };
+const REASONS = { signIn: "Sign in to continue", captcha: "Solve captcha", rejected: "Sign-in refused" };
+const reasonOf = (stop: SignInStop) => (stop.kind === "ask" ? stop.what?.trim() || "Your turn" : stop.kind === "signIn" && stop.window ? "Finish sign-in" : REASONS[stop.kind]);
+const siteOf = (id: string) => {
+  try {
+    return new URL(agentPage(id).element?.getURL() ?? "").hostname.replace(/^www\./, "");
+  } catch {
+    return "";
+  }
+};
+
 /** Tells the daemon in tab order, even if a close follows a pause before the daemon has answered it. */
-function tell(session: string, tab: string, paused: boolean, driver = "") {
-  const send = () => run(["browser", session, "paused", tab, String(paused), driver]);
+function tell(session: string, tab: string, paused: boolean, driver = "", handoff?: Handoff) {
+  const send = () => run(["browser", session, "paused", tab, String(paused), driver, ...(handoff ? [JSON.stringify(handoff)] : [])]);
   const before = telling.get(tab);
   const sent = before ? before.then(send, send) : send();
   telling.set(tab, sent);
@@ -73,7 +89,7 @@ export function userUsed(id: string): void {
   const owner = driverOf(id);
   if (!owner) return;
   set(({ paused }) => ({ paused: { ...paused, [id]: owner.session } }));
-  tell(owner.session, id, true).catch(tellFailed);
+  tell(owner.session, id, true, "", { site: siteOf(id), reason: "You took over" }).catch(tellFailed);
 }
 
 /** The page only the user goes through that tab `id`'s agent stopped at, until Continue. */
@@ -85,7 +101,7 @@ export function pausedFor(id: string, stop: SignInStop): void {
   const owner = driverOf(id);
   if (!owner) return;
   set(({ paused, asked }) => ({ paused: { ...paused, [id]: owner.session }, asked: { ...asked, [id]: { ...stop, driver: owner.driver } } }));
-  tell(owner.session, id, true).catch(tellFailed);
+  tell(owner.session, id, true, "", { site: stop.site || siteOf(id), reason: reasonOf(stop) }).catch(tellFailed);
 }
 
 /**
@@ -132,7 +148,8 @@ export function pageUsed(id: string): void {
  * `done`: a call of the agent's waiting on the tab goes on, else it hears Done as the user's message, which goes as
  * any follow-up does (sent, or queued and steered in while it works) [D781]. `closedFrom`: the tab closed, and was
  * this agent's; a waiting call hears there's no such tab now, and a message says the user closed it. `note`: the
- * user's words for the agent as they hand it back, which it hears as their message even while a call waits.
+ * user's words for the agent as they hand it back, which it hears as their message even while a call waits. The
+ * thread's handoff row shows the hand-back and the note, so the agent's wake draws no bubble of the user's.
  */
 export function handBack(id: string, done = false, closedFrom?: string, note?: string): void {
   const session = state.paused[id];
@@ -148,10 +165,12 @@ export function handBack(id: string, done = false, closedFrom?: string, note?: s
     const { [id]: _stop, ...others } = asked;
     return { paused: rest, devtools: shut, asked: others };
   });
-  tell(session, id, false, driver).then((reply) => {
+  const back: Handoff = { status: closedFrom === undefined ? "handed_back" : "closed", note: said || undefined };
+  tell(session, id, false, driver, back).then((reply) => {
     if (!told || !driver || (!said && Number(reply.waiting) > 0)) return;
     const qid = newId();
-    return run(driver === session ? ["queue", session, "add", told, "--qid", qid] : toArgs(session, driver, told, { qid }, false));
+    const parts = JSON.stringify({ parts: [told], attachmentIds: [], handoff: true });
+    return run(driver === session ? ["queue", session, "add", told, "--qid", qid, "--parts", parts] : toArgs(session, driver, told, { qid }, false, parts));
   }).catch(tellFailed);
 }
 

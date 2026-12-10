@@ -1,8 +1,10 @@
+import { useEffect } from "react";
+
 import { Button } from "../components/button";
 import { Select } from "../components/select";
 import { ClearBrowsingDataDialog } from "./browser-clear";
-import { BrowserCredentialsSection } from "./browser-credentials";
-import { setClearingBrowsingData as setClearing, useClearingBrowsingData } from "./browser-parts";
+import { BrowserImportPickerDialog } from "./browser-import";
+import { openBrowserSettings, setClearingBrowsingData as setClearing, setImportingBrowserData as setImporting, useClearingBrowsingData, useImportingBrowserData } from "./browser-parts";
 import { ProfileDetailPage } from "./browser-profile";
 import { ProfilesSection } from "./browser-profiles";
 import { SettingsCard } from "../components/settings-card";
@@ -42,16 +44,17 @@ function CleanupRow() {
   );
 }
 
-/** Settings › Browser, the old app's page [D507, D516], and a profile's page at `profile/<id>`. */
+/** Settings › Browser, the old app's page [D507, D516], a profile's page at `profile/<id>`, and Import from another browser at `import`. */
 export function BrowserPage({ detail = "" }: { detail?: string }) {
   const view = detail.split("/")[0];
   const profileId = detail.slice(view.length + 1) || undefined;
   const clearing = useClearingBrowsingData();
+  const importing = useImportingBrowserData();
+  useEffect(() => void (view === "import" && openBrowserSettings("import")), [view]);
   if (view === "profile" && profileId) return <ProfileDetailPage id={profileId} />;
   return (
     <SettingsPage title="Browser" description={PAGE_DESCRIPTION}>
       <ProfilesSection />
-      <BrowserCredentialsSection />
       <SettingsSection title="General">
         <SettingsCard>
           <LinkRow setting="web_links_in" row={BROWSER_ROWS.webLinks} />
@@ -65,6 +68,7 @@ export function BrowserPage({ detail = "" }: { detail?: string }) {
         </SettingsCard>
       </SettingsSection>
       <ClearBrowsingDataDialog open={clearing} onOpenChange={setClearing} />
+      <BrowserImportPickerDialog open={importing} onOpenChange={setImporting} />
     </SettingsPage>
   );
 }

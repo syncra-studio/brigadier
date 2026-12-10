@@ -1,117 +1,70 @@
-import { type ReactNode, useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
-import {
-  type ListedSource,
-  type RowTone,
-  importedBadge,
-  importSources,
-  lastImportSources,
-  rowView,
-} from "../browser/imports";
+import { type ListedSource, type RowTone, importSources, lastImportSources, rowView } from "../browser/imports";
 import { useProfiles } from "../browser/profiles";
-import { Badge } from "../components/badge";
-import { Button } from "../components/button";
 import { cx } from "../components/cx";
-import { SettingsCard } from "../components/settings-card";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "../components/dialog";
+import { Button } from "../components/button";
+import { EmptyState } from "../components/empty-state";
+import { ErrorLine } from "../components/error-line";
+import { TooltipIconButton } from "../components/icon-button";
+import { Skeleton } from "../components/skeleton";
+import { StateDot } from "../components/state-dot";
 import { showToast } from "../components/toast";
-import { Check, Reload } from "../icons";
+import { Globe, Reload } from "../icons";
 import { errorText } from "../onboarding/api";
-import { BrowserAppIcon, BrowserCardGrid } from "./browser-import-cards";
+import { BrowserCardGrid } from "./browser-import-cards";
 import { BrowserImportFlowDialog } from "./browser-import-flow";
-import { SettingsPage, SettingsSection } from "./parts";
+import { enterPressesPrimary, Primary } from "./vault-modals";
 
-/** The Import Browser Data page's rows, for the page and for Settings search. */
+/** Import from another browser's row, for Settings search: it opens the dialog over Settings › Browser. */
 export const BROWSER_IMPORT_ROWS = {
   import: {
-    label: "Import from your browser",
+    label: "Import from another browser",
     // Off the Mac only the Chromium & Firefox catalogs are searched (browser-data's discover_layout).
     description:
       window.brigadier?.platform === "darwin"
-        ? "Bring sign-ins, passwords, history and bookmarks from Safari, Chrome, Arc, Dia, Brave, Edge, Firefox and other browsers"
+        ? "Bring sign-ins, passwords, history and bookmarks from Safari, Chrome, Arc, Brave, Edge, Firefox and other browsers"
         : "Bring sign-ins, passwords, history and bookmarks from Chrome, Brave, Edge, Firefox and other browsers",
+    section: "Profiles",
+    detail: "import",
   },
 } as const;
 
-const SECTION_DESCRIPTION =
-  "Bring your profiles from another browser on this computer. Each one becomes its own profile here, so previews and agent tabs open already signed in — no need to quit your browser on macOS.";
-
-const DOT: Record<RowTone, string> = { ready: "bg-success", attention: "bg-warning", idle: "border border-quiet-foreground" };
+const DESCRIPTION = "Each browser profile becomes its own profile here, with its sign-ins, passwords, history and bookmarks, so previews and agent tabs open already signed in.";
 
 function BrowserStatus({ tone, status }: { tone: RowTone; status: string }) {
   return (
     <span data-slot="import-status" className={cx("inline-flex shrink-0 items-center gap-1.5", tone === "attention" && "text-warning")}>
-      <span aria-hidden className={cx("size-1.5 shrink-0 rounded-capsule", DOT[tone])} />
+      <StateDot tone={tone === "ready" ? "ready" : tone === "attention" ? "needs" : "off"} />
       {status}
     </span>
   );
 }
 
-/** The picked card's details and its one action, under the cards. */
-function SelectedBrowser({
-  source,
-  nowMs,
-  checking,
-  alreadyIn,
-  skipped,
-  onAction,
-}: {
-  source: ListedSource;
-  nowMs: number;
-  checking: boolean;
-  alreadyIn?: string;
-  skipped?: string;
-  onAction: () => void;
-}) {
+/** The picked card's details, under the cards. */
+function SelectedLine({ source, alreadyIn, skipped }: { source: ListedSource; alreadyIn?: string; skipped?: string }) {
   const view = rowView(source);
   return (
-    <div data-slot="import-row" data-browser={source.key} className="flex items-center gap-3.5 px-4 py-3.5">
-      <BrowserAppIcon source={source} className="size-9" />
-      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <div className="flex min-w-0 items-center gap-2">
-          <span className="truncate text-label font-medium">{source.name}</span>
-          {source.isDefault && (
-            <Badge variant="secondary" className="font-normal">
-              Default
-            </Badge>
-          )}
-          {source.record && (
-            <Badge data-slot="import-badge" variant="success" className="font-normal">
-              <Check aria-hidden />
-              {importedBadge(source.record, nowMs)}
-            </Badge>
-          )}
-        </div>
-        <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-quiet-foreground">
-          <BrowserStatus tone={view.tone} status={view.status} />
-          {view.details.map((detail) => (
-            <span key={detail} data-slot="import-detail" className="min-w-0">
-              {detail}
-            </span>
-          ))}
-          {alreadyIn && <span data-slot="import-detail" className="min-w-0">{alreadyIn}</span>}
-          {skipped && <span data-slot="import-skipped" className="min-w-0">{skipped}</span>}
-        </div>
-      </div>
-      <Button className="shrink-0" disabled={checking || view.action === "none"} onClick={onAction}>
-        {checking && <Reload aria-hidden className="animate-spin motion-reduce:animate-none" />}
-        {view.action === "import" || view.action === "none" ? `Import from ${source.name}` : view.label}
-      </Button>
+    <div data-slot="import-row" data-browser={source.key} className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-0.5 px-1 text-xs text-quiet-foreground">
+      <BrowserStatus tone={view.tone} status={view.status} />
+      {view.details.map((detail) => (
+        <span key={detail} data-slot="import-detail" className="min-w-0">
+          {detail}
+        </span>
+      ))}
+      {alreadyIn && <span data-slot="import-detail" className="min-w-0">{alreadyIn}</span>}
+      {skipped && <span data-slot="import-skipped" className="min-w-0">{skipped}</span>}
     </div>
   );
 }
 
-function ImportStatusLine({ error = false, children }: { error?: boolean; children: ReactNode }) {
-  return <p className={cx(error ? "text-destructive" : "text-quiet-foreground", "px-1 text-sm")}>{children}</p>;
-}
-
+/** Three cards' outlines while the browsers are looked for. */
 function ListingCards() {
   return (
     <div role="status" aria-label="Looking for browsers" data-slot="import-listing" className="grid grid-cols-3 gap-3">
       {[0, 1, 2].map((card) => (
-        <div key={card} aria-hidden className="flex min-h-40 flex-col items-center justify-center gap-3 rounded-settings border border-border bg-card px-4 py-6">
-          <span className="size-12 rounded-surface bg-fill-subtle" />
-          <span className="w-fit rounded-sm bg-fill-subtle text-label text-transparent select-none">Browser name</span>
-        </div>
+        <Skeleton key={card} className="min-h-40 rounded-settings" />
       ))}
     </div>
   );
@@ -121,10 +74,10 @@ type List = { status: "loading" } | { status: "ready"; sources: ListedSource[]; 
 type ActiveFlow = { source: ListedSource; initialStep: "confirm" | "fullDiskAccess" | "blocked" } | null;
 
 /**
- * Settings › Import Browser Data: browser cards sorted by default browser and last use,
- * with a stacked confirm → Grant permission / Safari ZIP → live cancelable progress flow.
+ * Import from another browser, over Settings › Browser: browser cards sorted by default browser and last use; picking
+ * one goes on to the stacked confirm → Grant permission / Safari ZIP → live cancelable progress flow.
  */
-export function BrowserImportPage() {
+export function BrowserImportPickerDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
   const [list, setList] = useState<List>(() => {
     const last = lastImportSources();
     return last ? { status: "ready", ...last } : { status: "loading" };
@@ -132,6 +85,7 @@ export function BrowserImportPage() {
   const [selectedKey, setSelectedKey] = useState<string | null>(() => lastImportSources()?.sources[0]?.key ?? null);
   const [active, setActive] = useState<ActiveFlow>(null);
   const [checking, setChecking] = useState<string | null>(null);
+  const [imported, setImported] = useState(false);
 
   const fetchList = useCallback(
     () =>
@@ -148,7 +102,7 @@ export function BrowserImportPage() {
       ),
     [],
   );
-  useEffect(() => void fetchList(), [fetchList]);
+  useEffect(() => void (open && fetchList()), [open, fetchList]);
   const load = () => {
     setList((current) => (current.status === "ready" ? current : { status: "loading" }));
     return fetchList();
@@ -192,60 +146,62 @@ export function BrowserImportPage() {
     return `${new Intl.ListFormat("en", { type: "conjunction" }).format(names)} already in Brigadier`;
   };
 
-  const selectedSource = list.status === "ready" ? list.sources.find((s) => s.key === selectedKey) ?? list.sources[0] ?? null : null;
+  const selected = list.status === "ready" ? (list.sources.find((s) => s.key === selectedKey) ?? list.sources[0] ?? null) : null;
+  const view = selected ? rowView(selected) : null;
+  const busy = checking === "all" || checking === selected?.key;
 
   return (
-    <SettingsPage title="Import Browser Data">
-      <SettingsSection
-        title="Choose a browser"
-        description={SECTION_DESCRIPTION}
-        actions={
-          <Button variant="soft" size="sm" disabled={list.status === "loading" || checking !== null} onClick={lookAgain}>
-            <Reload aria-hidden className={checking === "all" ? "animate-spin motion-reduce:animate-none" : undefined} />
-            Refresh
-          </Button>
-        }
-      >
-        <div data-setting={BROWSER_IMPORT_ROWS.import.label} className="flex flex-col gap-4">
+    <>
+      <Dialog open={open && active === null} onOpenChange={(next) => !next && onOpenChange(false)}>
+        <DialogContent frame="max-w-onboarding gap-6 p-6" showCloseButton={false} {...enterPressesPrimary("import-picker")}>
+          <DialogHeader className="flex-row items-start gap-4">
+            <div className="flex min-w-0 flex-1 flex-col gap-2">
+              <DialogTitle className="text-xl">Import from another browser</DialogTitle>
+              <DialogDescription className="text-balance">{DESCRIPTION}</DialogDescription>
+            </div>
+            <TooltipIconButton tooltip="Look again" disabled={list.status === "loading" || checking !== null} onClick={lookAgain}>
+              <Reload aria-hidden className={checking === "all" ? "animate-spin motion-reduce:animate-none" : undefined} />
+            </TooltipIconButton>
+          </DialogHeader>
           {list.status === "loading" ? (
             <ListingCards />
           ) : list.status === "error" ? (
-            <ImportStatusLine error>{list.message}</ImportStatusLine>
+            <ErrorLine error={list.message} size="sm" className="px-1" />
           ) : list.sources.length === 0 ? (
-            <ImportStatusLine>No supported browsers were found on this machine.</ImportStatusLine>
+            <EmptyState variant="centered" icon={Globe} title="No browsers found" detail="No supported browser is installed on this computer." />
           ) : (
-            <>
-              <BrowserCardGrid
-                sources={list.sources}
-                selectedKey={selectedSource?.key ?? null}
-                nowMs={list.atMs}
-                onSelect={setSelectedKey}
-                onConfirm={openFor}
-              />
-              {selectedSource && (
-                <SettingsCard>
-                  <SelectedBrowser
-                    source={selectedSource}
-                    nowMs={list.atMs}
-                    checking={checking === selectedSource.key || checking === "all"}
-                    alreadyIn={already(selectedSource)}
-                    skipped={emptyLine(selectedSource)}
-                    onAction={() => openFor(selectedSource)}
-                  />
-                </SettingsCard>
-              )}
-            </>
+            <div className="flex flex-col gap-3">
+              <BrowserCardGrid sources={list.sources} selectedKey={selected?.key ?? null} nowMs={list.atMs} onSelect={setSelectedKey} onConfirm={openFor} />
+              {selected && <SelectedLine source={selected} alreadyIn={already(selected)} skipped={emptyLine(selected)} />}
+            </div>
           )}
-        </div>
-      </SettingsSection>
+          <DialogFooter>
+            <Button variant="ghost" onClick={() => onOpenChange(false)}>
+              Cancel
+            </Button>
+            {selected && view && (
+              <Primary disabled={busy || view.action === "none"} onClick={() => openFor(selected)}>
+                {busy && <Reload aria-hidden className="animate-spin motion-reduce:animate-none" />}
+                {view.action === "import" || view.action === "none" ? `Import from ${selected.name}` : view.label}
+              </Primary>
+            )}
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <BrowserImportFlowDialog
         source={active?.source ?? null}
         initialStep={active?.initialStep ?? "confirm"}
-        onClose={() => setActive(null)}
+        onClose={() => {
+          setActive(null);
+          // Done once something came over; back to the browsers when the flow was cancelled.
+          if (imported) onOpenChange(false);
+          setImported(false);
+        }}
+        onComplete={() => setImported(true)}
         onRefresh={load}
       />
-    </SettingsPage>
+    </>
   );
 }
 

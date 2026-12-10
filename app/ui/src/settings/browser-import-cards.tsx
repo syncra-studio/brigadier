@@ -1,4 +1,4 @@
-// Card-based browser picker shared by Onboarding and Settings › Import Browser Data:
+// Card-based browser picker shared by Onboarding and Settings › Browser:
 // large icon cards sorted by default browser and last use, pre-selecting the default browser,
 // with an "Others +N" card when more than four browsers are installed.
 import { useEffect, useState } from "react";

@@ -2,7 +2,7 @@
 // (settings/pages.ts) that mean something away from the Mac, each a native page over the last, Back to it, Done to
 // leave; and each project's settings. The sheet's bar is iOS 26's: round glass Back and Close, the page's title between. Not
 // here: Connections itself (pairing stays the Mac's), Keyboard shortcuts (no
-// keyboard), Import Browser Data (other browsers on the Mac), Archived (the sessions list's own dock), and
+// keyboard), Import from another browser (other browsers on the Mac), Archived (the sessions list's own dock), and
 // Routing, Plugins and Storage (set up on the computer).
 import { pick } from "../ask";
 import { type ReactNode, useCallback, useEffect, useLayoutEffect, useState, useSyncExternalStore } from "react";

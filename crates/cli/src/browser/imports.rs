@@ -1,4 +1,4 @@
-//! Settings › Import Browser Data & Onboarding: which browsers are on this computer, sorted by
+//! Settings › Browser & Onboarding: which browsers are on this computer, sorted by
 //! default browser and last use, and bringing sign-ins, history, bookmarks and saved passwords
 //! into a Brigadier profile [D725, D729]. `brigadier-browser-data` reads and never writes a
 //! source's files.

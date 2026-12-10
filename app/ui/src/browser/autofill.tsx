@@ -6,10 +6,11 @@ import { TooltipIconButton } from "../components/icon-button";
 import { Popover, PopoverContent, PopoverTrigger } from "../components/popover";
 import { RowText } from "../components/settings-card";
 import { showToast } from "../components/toast";
-import { Key } from "../icons";
+import { ArrowUpRight, Key } from "../icons";
 import { errorText, run } from "../onboarding/api";
 import { useSettings } from "../settings/api";
-import { unlockVault, type VaultItem } from "../settings/vault-modals";
+import { openVaultSettings } from "../settings/browser-parts";
+import { unlockVault, useVault, type VaultItem } from "../settings/vault-modals";
 import { guestOf } from "./layer";
 
 /** Pages autofill is offered on without HTTPS: this computer's own. */
@@ -28,8 +29,10 @@ export function BrowserAutofillButton({ id, url }: { id: string; url: string }) 
       return null;
     }
   }, [url]);
+  const vaultCount = useVault().items.length;
   const secure = page?.protocol === "https:" || LOCAL.test(page?.hostname ?? "") || settings?.vault_allow_insecure === true;
-  const origin = page && settings?.vault_enabled && settings.vault_autofill && secure ? page.origin : "";
+  const enabled = settings?.vault_enabled !== false && settings?.vault_autofill !== false;
+  const origin = page && enabled && secure ? page.origin : "";
   const [logins, setLogins] = useState<VaultItem[]>([]);
   useEffect(() => {
     setLogins(seen.get(origin) ?? []);
@@ -48,7 +51,7 @@ export function BrowserAutofillButton({ id, url }: { id: string; url: string }) 
       live = false;
       clearTimeout(timer);
     };
-  }, [origin]);
+  }, [origin, vaultCount]);
   if (!origin || logins.length === 0) return null;
 
   const fill = async (item: VaultItem) => {
@@ -99,6 +102,18 @@ export function BrowserAutofillButton({ id, url }: { id: string; url: string }) 
             )}
           </div>
         ))}
+        <span aria-hidden className="mx-2.5 my-1 border-t border-divider" />
+        <button
+          type="button"
+          onClick={() => {
+            setOpen(false);
+            openVaultSettings("explorer");
+          }}
+          className="flex cursor-pointer items-center justify-between gap-2 rounded-menu-item px-2.5 py-1.5 text-start text-sm hover:bg-fill-hover"
+        >
+          Open Brigadier Vault
+          <ArrowUpRight aria-hidden className="size-icon-sm text-quiet-foreground" />
+        </button>
       </PopoverContent>
     </Popover>
   );

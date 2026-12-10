@@ -7,6 +7,7 @@ mod screen;
 pub use screen::screen;
 mod asks;
 mod cards;
+mod handoff;
 mod keys;
 mod parse;
 mod secrets;
@@ -83,12 +84,13 @@ pub fn leave(conn: u64) {
     if pages.is_empty() {
         lock(&HUB.paused).clear();
         HUB.pause_changed.notify_all();
+        handoff::ended();
     }
 }
 
 /// The app's side: `browser answer <call> <json>`, the page's answer to a call, and
-/// `browser <session> paused <tab> true|false`, the user's takeover and Continue (pause.ts).
-pub(super) fn run(args: &[String]) -> std::io::Result<Value> {
+/// `browser <session> paused <tab> true|false [driver] [meta]`, the user's takeover and Continue (pause.ts).
+pub(super) fn run(data: &Path, args: &[String]) -> std::io::Result<Value> {
     let arg = |i: usize| args.get(i).map_or("", String::as_str);
     match (arg(1), arg(2)) {
         ("answer", id) => {
@@ -102,6 +104,7 @@ pub(super) fn run(args: &[String]) -> std::io::Result<Value> {
             // How many of the tab's agent's (arg 5) calls the hand-back lets go on: with none, the
             // app tells it (pause.ts).
             let waiting = set_paused(arg(3), arg(4) == "true");
+            handoff::noted(data, session, arg(3), arg(4) == "true", arg(6));
             let mine = waiting.iter().filter(|w| arg(5).is_empty() || *w == arg(5));
             return Ok(json!({"ok": true, "waiting": mine.count()}));
         }
@@ -215,16 +218,16 @@ pub fn agent(data: &Path, me: &str, args: &[String], here: &dyn Fn() -> bool) ->
     if w.action == "help" || w.flags.contains("--help") {
         return json!({"ok": true, "text": HELP});
     }
-    if let Some(reply) = secrets::handle(data, me, &w, here) {
-        lock(&HUB.last_action).insert(me.to_string(), w.action.to_string());
-        return reply;
-    }
     let spec = match core::load(data, me) {
         Ok(s) => s,
         Err(e) => return refuse(&e.to_string()),
     };
     let owner = owner(data, me);
     let level = spec.level.as_deref().unwrap_or("ask");
+    if let Some(reply) = secrets::handle(data, me, level, &w, here) {
+        lock(&HUB.last_action).insert(me.to_string(), w.action.to_string());
+        return reply;
+    }
     let mut op = match asks::op(&w, me, &owner, level) {
         Ok(op) => op,
         Err(e) => return e,

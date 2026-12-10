@@ -32,12 +32,14 @@ const AUTOSAVE_MS = 800;
 /** Git, the old app's page [D1224, D2004], now Configuration's last sections: Write with, the commit and pull request styles, co-author lines, the branch prefix. */
 export function GitSections() {
   const settings = useSettings().value;
+  const commitRules = useSave();
   const omit = useSave();
   return (
     <>
       <SettingsSection title="Messages">
         <SettingsCard>
           <WriterRow />
+          {settings && <SwitchRow row={GIT_ROWS.commitRules} checked={settings.commit_rules} save={commitRules} onChange={(on) => setSetting("commit_rules", on)} />}
         </SettingsCard>
         {settings && (
           <>

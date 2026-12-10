@@ -59,7 +59,7 @@ export type Settings = {
   vault_autofill: boolean;
   vault_auto_submit: boolean;
   vault_allow_insecure: boolean;
-  /** Apple Passwords connected: tasks pause until the user unlocks it. */
+  /** No longer shown: kept so saved settings still load (agents pause at a login under Agent sign-in's "Pause for me"). */
   apple_passwords_mode: "off" | "pause-to-unlock";
 };
 
@@ -111,8 +111,8 @@ export const CONFIGURATION_WORDS = {
   },
   commit_rules: {
     label: "Commit and pull request rules",
-    description: "The style set under Git below. Off, agents follow your rules files and the repository’s history.",
-    section: "What agents start with",
+    description: "Give agents the commit and pull request styles set under Git. Off, agents follow your rules files and the repository’s history.",
+    section: "Messages",
   },
   memory: {
     label: "Agents’ own memory",
@@ -130,7 +130,7 @@ export const CONFIGURATION_WORDS = {
 export const AGENTS_START_LINE = "What Brigadier gives every agent when it starts. A change reaches a running session the next time its agent starts.";
 
 /** Configuration's page line. */
-export const CONFIGURATION_LINE = "Choose how Brigadier works on your tasks. A project marked untrusted still starts on Ask.";
+export const CONFIGURATION_LINE = "Default permission level for new sessions, and what rules, memory and hooks agents start with. Untrusted projects still start on Ask.";
 
 /** How the lid stands, as Rust reads it: no rule yet, battery too low, sleep off now (Brigadier's or another app's), ready [D333], or no hold on this system. */
 export type LidState = "setup" | "low" | "on" | "ready" | "unsupported";
@@ -148,6 +148,12 @@ export function lidHint(settings: Settings, state: { state?: LidState; settingUp
 /** Git's rows, for the page and for Settings search. */
 export const GIT_ROWS = {
   writer: { label: "Write with", description: "The model that writes a pull request’s title and message, and its commit’s, when you leave them empty", section: "Git" },
+  commitRules: {
+    label: "Apply commit and pull request styles to agents",
+    description: "Give agents the commit and pull request styles set here. Off, agents follow your rules files and the repository’s history.",
+    section: "Messages",
+    formerly: ["Commit and pull request rules"],
+  },
   commitStyle: { label: "Commit messages", description: "How commit messages are written: the ones Brigadier writes for you and the agents’ own commits", section: "Git" },
   commitInstructions: { label: "Commit instructions", description: "Your own guidance for commit messages, with Custom instructions", section: "Git" },
   omitAiCoauthors: { label: "Leave out AI co-author lines", description: "Brigadier’s messages and the agents’ commits leave out Co-authored-by and generated-with lines that name an AI", section: "Git" },
@@ -169,7 +175,6 @@ export const BROWSER_ROWS = {
   localLinks: { label: "Open local dev URLs in", description: "Where localhost and other local development sites open, such as a running preview", section: "General" },
   data: { label: "Browsing data", description: "Clear the built-in browser's cookies, site data and cache", section: "General" },
   agentTabCleanup: { label: "Clean up agent-opened tabs", description: "Close idle tabs opened by agents after a delay; dragging a tab out keeps it", section: "General" },
-  credentials: { label: "Brigadier Vault", description: "Your saved logins and secrets, filled by reference without showing them to agents", section: "Passwords" },
   profiles: { label: "Profiles", description: "Separate sign-ins for each part of your life, and which profile new sessions start on" },
 } as const;
 
@@ -220,10 +225,10 @@ export const COMPUTER_USE_WORDS = {
   allowed: "Allowed",
   allow: "Allow…",
   openSettings: "Open System Settings",
-  /** Opens Settings › Import Browser Data, beside the browser row's words. */
+  /** Opens Import from another browser over Settings › Browser, beside the browser row's words. */
   importSignIns: "Import your sign-ins",
   /** The phone's, which can't open that page: where it is on the Mac. */
-  importOnMac: "Import your sign-ins on your Mac, in Settings › Import Browser Data.",
+  importOnMac: "Import your sign-ins on your Mac, in Settings › Browser.",
   /** A step asked once: macOS doesn't ask again, so the step says where to turn it on. */
   asked: "In System Settings, turn on Brigadier Computer Use, then come back here.",
   test: {
@@ -240,15 +245,15 @@ export const COMPUTER_USE_WORDS = {
 /** The Brigadier Vault page's rows, for the page and for Settings search. */
 export const VAULT_ROWS = {
   use: { label: "Use Brigadier Vault", description: "Let your agent sign in and get work done, without ever seeing your passwords", section: "Vault" },
-  open: { label: "Open Brigadier Vault", description: "Search, add, edit and copy your saved logins, secrets and one-time codes", section: "Vault" },
-  apple: { label: "Apple Passwords", description: "Tasks pause at a login until you unlock Apple Passwords", section: "Password managers" },
-  autoLock: { label: "Auto lock", description: "Ask for Touch ID again after this long", section: "General" },
-  agentAccess: { label: "Agent access", description: "What agents may fill for you", section: "General" },
-  import: { label: "Import", description: "Bring passwords in from another service", section: "Data management" },
-  export: { label: "Export", description: "Download your credentials as CSV or JSON", section: "Data management" },
-  autofill: { label: "Autofill passwords", description: "Offer your saved logins on websites in Brigadier's browser", section: "Autofill" },
-  autoSubmit: { label: "Auto-submit after Autofill", description: "Submit login forms after filling saved credentials", section: "Autofill" },
-  insecure: { label: "Allow on insecure sites", description: "Offer Autofill on pages without HTTPS", section: "Autofill" },
+  open: { label: "Saved logins & secrets", description: "Search, add, edit or copy 2FA codes", section: "Vault", formerly: ["Open Brigadier Vault"] },
+  agentAccess: { label: "Agent sign-in", description: "When agents may fill your saved logins for you", section: "Agent sign-in", formerly: ["Agent access"] },
+  grants: { label: "Active site grants & fill history", description: "Revoke a site's approval, and see what agents filled lately", section: "Agent sign-in" },
+  import: { label: "Import passwords", description: "Apple Passwords, 1Password, Bitwarden, Proton Pass, NordPass, Dashlane, LastPass or CSV", section: "Vault" },
+  export: { label: "Export", description: "Download your credentials as CSV or JSON", section: "Vault" },
+  autoLock: { label: "Auto lock", description: "Ask for Touch ID again after this long", section: "Security & Autofill" },
+  autofill: { label: "Autofill passwords", description: "Offer your saved logins on websites in Brigadier's browser", section: "Security & Autofill" },
+  autoSubmit: { label: "Auto-submit after Autofill", description: "Submit login forms after filling saved credentials", section: "Security & Autofill" },
+  insecure: { label: "Allow on insecure sites", description: "Offer Autofill on pages without HTTPS", section: "Security & Autofill" },
 } as const;
 
 export const VAULT_AUTO_LOCK: readonly { value: Settings["vault_auto_lock"]; label: string }[] = [
@@ -263,7 +268,7 @@ export const VAULT_AUTO_LOCK: readonly { value: Settings["vault_auto_lock"]; lab
 export const VAULT_LOCK_MS: Record<Settings["vault_auto_lock"], number> = { "15m": 900_000, "1h": 3_600_000, "1d": 86_400_000, "1w": 604_800_000, never: Infinity };
 
 export const VAULT_AGENT_ACCESS: readonly { value: Settings["vault_agent_access"]; label: string; hint: string }[] = [
-  { value: "grants", label: "Allow 30-day site grants", hint: "Approve a login once for a site; agents fill it there for 30 days unused" },
-  { value: "always-ask", label: "Always ask before filling", hint: "Every fill waits for your approval" },
-  { value: "off", label: "Off", hint: "Agents can't list or fill anything in your vault" },
+  { value: "grants", label: "Sign in automatically", hint: "Uses saved logins automatically in Full access, or after one 30-day approval per site. Payment cards always ask." },
+  { value: "always-ask", label: "Ask every time", hint: "Shows an approval card before filling any saved login." },
+  { value: "off", label: "Pause for me", hint: "Always stops at login pages so you sign in yourself (for example, with Apple Passwords or passkeys)." },
 ];

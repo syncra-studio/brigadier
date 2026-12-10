@@ -63,13 +63,14 @@ const VAULT_OFF: &str = "Brigadier Vault is off for agents in Settings › Briga
 pub(super) fn handle(
     data: &Path,
     me: &str,
+    level: &str,
     w: &Words<'_>,
     here: &dyn Fn() -> bool,
 ) -> Option<Value> {
     match w.action {
         "credentials" => Some(list_credentials(data, w)),
         "ask-secret" => Some(ask_secret(data, me, w, here)),
-        "fill" => Some(fill_credential(data, me, w, here)),
+        "fill" => Some(fill_credential(data, me, level, w, here)),
         "subprofile" => Some(subprofile(w)),
         _ => None,
     }
@@ -224,7 +225,13 @@ fn ask_secret(data: &Path, me: &str, w: &Words<'_>, here: &dyn Fn() -> bool) -> 
     )
 }
 
-fn fill_credential(data: &Path, me: &str, w: &Words<'_>, here: &dyn Fn() -> bool) -> Value {
+fn fill_credential(
+    data: &Path,
+    me: &str,
+    level: &str,
+    w: &Words<'_>,
+    here: &dyn Fn() -> bool,
+) -> Value {
     let Some(cred_id) = w.values.get("--credential").copied() else {
         return refuse(
             "`brigadier browser fill` requires `--credential <id>` (from `brigadier browser credentials` or `ask-secret`).",
@@ -249,10 +256,10 @@ fn fill_credential(data: &Path, me: &str, w: &Words<'_>, here: &dyn Fn() -> bool
     if policy == "off" {
         return refuse(VAULT_OFF);
     }
-    // Logins respect a 30-day site grant unless the user wants to be asked each time; cards and
-    // standalone secrets ALWAYS ask.
+    // Logins fill automatically in Full access or with a 30-day site grant (unless the user chose
+    // "always ask"); cards and standalone secrets ALWAYS ask.
     let grants = policy == "grants" && item.kind == "login";
-    let allowed = grants && vault::has_site_grant(data, &item.id, &site);
+    let allowed = grants && (level == "full" || vault::has_site_grant(data, &item.id, &site));
     if !allowed {
         let question = if site.is_empty() {
             format!("Fill {}?", item.label)

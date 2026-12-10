@@ -211,6 +211,7 @@ impl Thread {
                 self.withdraw(&str_of("id"), item["decision"].as_str(), &item["by"], ts);
                 self.end_wait(ts);
             }
+            "browser_handoff" | "browser_handoff_done" => self.handoff(item),
             "delivered" if !self.acking.contains(&str_of("cid")) => self.delivered(&str_of("cid")),
             // An input the agent acks is applied by its reply, not by being written [D222].
             "reply" if self.acking.remove(&str_of("id")) && item["error"].is_null() => {
@@ -250,8 +251,7 @@ impl Thread {
                     self.user_stopped(ts);
                 }
             }
-            // A limit (or a refused resume) is no error of the turn: one row that a switch turns into
-            // the switched line in place, as compaction's row changes, never a second row [D51, D132].
+            // A limit (or a refused resume) is no error of the turn: one row that a switch turns into the switched line in place, as compaction's row changes, never a second row [D51, D132].
             "limited" | "unresumable" => {
                 if self.limit_again(item, &turn) {
                     return;

@@ -29,6 +29,7 @@ import { BrowserPickBar, BrowserPickButton, BrowserShotButton } from "./pick-bar
 import { PickLayer } from "./pick-layer";
 import { BrowserDeviceBar } from "./device-sizes";
 import { AddressSuggestions, stepSuggestion, type Suggestion, useAddressSuggestions } from "./suggestions";
+import { BrowserAutofillButton } from "./autofill";
 
 /**
  * A Browser tab: one page, such as the app a worker is running on localhost. The page is a <webview> in the layer
@@ -364,6 +365,7 @@ export function BrowserTab({ owner, tab, active, children, onNavigate }: { owner
                 focused ? "text-start" : "text-center",
               )}
             />
+            {made && <BrowserAutofillButton id={id} url={url} />}
             {outside && (url || typed !== null) && (
               <TooltipIconButton
                 tooltip="Open in external browser"

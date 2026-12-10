@@ -4,7 +4,7 @@ import { openTab } from "../shell/tab-store";
 import { allProfiles, type BrowserProfile, createProfile, loadProfiles, nextHue, switchProfile } from "./profiles";
 
 /*
- * Browser Data Import (Settings › Import Browser Data & Onboarding): cookies, site storage,
+ * Browser Data Import (Settings › Browser & Onboarding): cookies, site storage,
  * browsing history, bookmarks and saved passwords (decrypted directly into Brigadier's Keychain
  * store in Rust so secrets never enter the renderer).
  */

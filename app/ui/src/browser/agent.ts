@@ -11,7 +11,7 @@ import { agentDoing } from "./overlay";
 import { browserPage, closeBrowserPage, loadStarts, openPage, pageReady } from "./pages";
 import { askedOf, devToolsOpen, driverOf, handBack, isPaused, onPauseChanged, pausedFor, type SignInStop } from "./pause";
 import { onProfileChanged } from "./profiles";
-import { signInCleared, signInStopOf, stopAgent, stoppedWords } from "./sign-in";
+import { canVaultSignIn, signInCleared, signInStopOf, stopAgent, stoppedWords } from "./sign-in";
 import { screenCall } from "./screen";
 import { isWindow, tabOf, windowOf, windowsOf } from "./windows";
 
@@ -445,7 +445,7 @@ const unapproved = (tab: string, op: Op, sensitive: string, url = browserPage(ta
 
 /** The tab's page, read for the agent. */
 async function page(tab: string, owner: string, driver: string): Promise<Result> {
-  const stopped = await stoppedAt(tab, driver);
+  const { stopped, vaultSite } = await stoppedAt(tab, driver);
   if (stopped) return stopped;
   const answer = await agentRun(tab, { kind: "read", max: READ_MOST });
   if (devToolsOpen(tabOf(tab))) return failed(PAUSED_DEVTOOLS);
@@ -455,7 +455,8 @@ async function page(tab: string, owner: string, driver: string): Promise<Result>
   // A tab no one has on screen follows its page here, so it opens there again after a restart (8192: tabs.rs's URL_MAX).
   if (/^https?:/i.test(read.url) && read.url.length <= 8192 && browserTabs(owner).some((each) => each.id === tab && each.target !== read.url)) setTabUrl(owner, tab, read.url);
   const shown = shownPage(tab);
-  return { result: "page", tab, page: { ...(await agentShown(tab, read.url, read.title)), generation: agentPage(tab).generation, loading: shown?.loading ?? false, text: read.text }, user: false };
+  const note = vaultSite ? `Brigadier Vault has a saved login for ${vaultSite}. Run \`brigadier browser credentials ${vaultSite}\` and \`brigadier browser fill --credential <id> --field both --submit\` to sign in without seeing the password.` : undefined;
+  return { result: "page", tab, ...(note ? { note } : {}), page: { ...(await agentShown(tab, read.url, read.title)), generation: agentPage(tab).generation, loading: shown?.loading ?? false, text: read.text }, user: false };
 }
 
 /**
@@ -463,21 +464,23 @@ async function page(tab: string, owner: string, driver: string): Promise<Result>
  * which the daemon would run again after Continue. Its next call on the tab waits. Only the tab's own agent, `driver`,
  * stops there: another's read of it leaves the tab as it is.
  */
-async function stoppedAt(id: string, driver: string): Promise<Result | null> {
+async function stoppedAt(id: string, driver: string): Promise<{ stopped: Result | null; vaultSite?: string }> {
   const tab = tabOf(id);
-  if (driverOf(tab)?.driver !== driver) return null;
+  if (driverOf(tab)?.driver !== driver) return { stopped: null };
   let stop: SignInStop | undefined = askedOf(tab);
   if (!stop && !isPaused(tab)) {
     const found = await signInStopOf(id);
     if (!found) {
       if (!isWindow(id)) signInCleared(tab);
+    } else if (!isWindow(id) && (await canVaultSignIn(found))) {
+      return { stopped: null, vaultSite: found.site };
     } else if (stopAgent(tab, { ...found, window: isWindow(id) })) stop = found;
   }
-  if (!stop) return null;
+  if (!stop) return { stopped: null };
   // A window that closed meanwhile leaves its tab.
   const at = isWindow(id) && !windowOf(id) ? tab : id;
   const shown = shownPage(at);
   const { generation } = agentPage(at);
   const read = { ...(await agentShown(at, shown?.url ?? "", shown?.title)), generation, loading: shown?.loading ?? false, text: stoppedWords(stop, tab) };
-  return { result: "page", tab: at, page: read, user: false, stopped: true };
+  return { stopped: { result: "page", tab: at, page: read, user: false, stopped: true } };
 }

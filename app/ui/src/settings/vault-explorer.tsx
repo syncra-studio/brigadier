@@ -5,18 +5,21 @@ import { type ReactNode, useEffect, useState } from "react";
 
 import { Button } from "../components/button";
 import { CopyButton } from "../components/copy-button";
-import { DialogFooter, DialogTitle } from "../components/dialog";
+import { ConfirmDialog } from "../components/confirm-dialog";
+import { Dialog, DialogContent, DialogFooter, DialogTitle } from "../components/dialog";
+import { EmptyState } from "../components/empty-state";
+import { ErrorLine } from "../components/error-line";
 import { Input } from "../components/input";
 import { Segmented } from "../components/segmented";
 import { Select } from "../components/select";
-import { RowText } from "../components/settings-card";
+import { RowText, SettingsCard } from "../components/settings-card";
 import { Textarea } from "../components/textarea";
 import { showToast } from "../components/toast";
 import { cx } from "../components/cx";
 import { Eye, EyeOff, Pencil, Plus, Search, Trash } from "../icons";
 import { Lock } from "../icons/browser";
 import { errorText, run } from "../onboarding/api";
-import { loadVault, unlockVault, useLoadedVault, VaultDialog, type VaultItem } from "./vault-modals";
+import { loadVault, unlockVault, useLoadedVault, type VaultItem } from "./vault-modals";
 
 type Tab = "all" | "login" | "secret" | "card";
 const TABS = [
@@ -72,6 +75,7 @@ function Detail({ item, onEdit }: { item: VaultItem; onEdit: () => void }) {
   const [shown, setShown] = useState<Revealed | null>(null);
   const [unlocked, setUnlocked] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [removing, setRemoving] = useState(false);
   const code = useTotp(item.id, item.hasTotp && unlocked);
   useEffect(() => {
     setShown(null);
@@ -91,11 +95,19 @@ function Detail({ item, onEdit }: { item: VaultItem; onEdit: () => void }) {
     const got = shown ?? (await reveal());
     if (got) void navigator.clipboard.writeText(got.secret).then(() => showToast(`Copied ${item.kind === "login" ? "password" : "secret"}`, { id: "copied" }));
   };
-  const remove = () =>
-    void run(["browser", "-", "credentials", "delete", item.id]).then(
-      () => void loadVault().then(() => showToast(`Deleted ${item.label}`)),
-      (cause: unknown) => showToast(errorText(cause), { tone: "error" }),
-    );
+  const remove = async () => {
+    setRemoving(true);
+    try {
+      await run(["browser", "-", "credentials", "delete", item.id]);
+      await loadVault();
+      showToast(`Deleted ${item.label}`);
+    } catch (cause: unknown) {
+      showToast(errorText(cause), { tone: "error" });
+    } finally {
+      setRemoving(false);
+      setDeleting(false);
+    }
+  };
   return (
     <div className="flex min-w-0 flex-1 flex-col gap-4">
       <div className="flex items-start gap-3">
@@ -105,7 +117,7 @@ function Detail({ item, onEdit }: { item: VaultItem; onEdit: () => void }) {
           Edit
         </Button>
       </div>
-      <div className="settings-rows flex flex-col overflow-hidden rounded-settings border border-divider bg-card">
+      <SettingsCard>
         {item.origin && (
           <Field label="Website">
             <span className="truncate">{item.origin}</span>
@@ -146,24 +158,23 @@ function Detail({ item, onEdit }: { item: VaultItem; onEdit: () => void }) {
             <span className="whitespace-pre-wrap">{shown.notes}</span>
           </Field>
         )}
+      </SettingsCard>
+      <div className="mt-auto flex justify-end">
+        <Button variant="ghost" size="sm" className="text-destructive" onClick={() => setDeleting(true)}>
+          <Trash className="size-icon-sm" />
+          Delete
+        </Button>
       </div>
-      <div className="mt-auto flex justify-end gap-2">
-        {deleting ? (
-          <>
-            <Button variant="ghost" size="sm" onClick={() => setDeleting(false)}>
-              Keep it
-            </Button>
-            <Button variant="destructive" size="sm" onClick={remove}>
-              Delete {item.label}
-            </Button>
-          </>
-        ) : (
-          <Button variant="ghost" size="sm" className="text-destructive" onClick={() => setDeleting(true)}>
-            <Trash className="size-icon-sm" />
-            Delete
-          </Button>
-        )}
-      </div>
+      <ConfirmDialog
+        open={deleting}
+        onOpenChange={setDeleting}
+        title={`Delete ${item.label}?`}
+        description="It's removed from Brigadier Vault, and agents can no longer fill it. This can't be undone."
+        confirm="Delete"
+        destructive
+        busy={removing}
+        onConfirm={() => void remove()}
+      />
     </div>
   );
 }
@@ -235,68 +246,74 @@ function Form({ item, onDone }: { item: VaultItem | null; onDone: (id: string | 
 
 /** The whole vault: search, kinds, the list, and the picked item's page or its form. */
 export function VaultExplorerDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const { items, loaded } = useLoadedVault();
+  const { items, loaded, error } = useLoadedVault();
   const [query, setQuery] = useState("");
   const [tab, setTab] = useState<Tab>("all");
   const [picked, setPicked] = useState<string | null>(null);
   const [editing, setEditing] = useState<"new" | "edit" | null>(null);
+  useEffect(() => {
+    if (open) void loadVault();
+  }, [open]);
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   const shown = items.filter((i) => (tab === "all" || i.kind === tab) && words.every((w) => `${i.label} ${i.site} ${i.username}`.toLowerCase().includes(w)));
   const item = items.find((i) => i.id === picked) ?? (editing ? null : shown[0]) ?? null;
   return (
-    <VaultDialog open={open} onClose={onClose} frame="max-w-wide-dialog gap-4 p-6">
-      <div className="flex items-center gap-3">
-        <DialogTitle className="me-auto text-lg">Brigadier Vault</DialogTitle>
-        <Button variant="soft" size="sm" onClick={() => setEditing("new")}>
-          <Plus className="size-icon-sm" />
-          Add
-        </Button>
-        <Button variant="ghost" size="sm" onClick={onClose}>
-          Done
-        </Button>
-      </div>
-      <div className="flex items-center gap-3">
-        <div className="relative flex-1">
-          <Search aria-hidden className="pointer-events-none absolute start-2.5 top-1/2 size-icon-sm -translate-y-1/2 text-quiet-foreground" />
-          <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search" aria-label="Search the vault" className="ps-8" />
+    <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
+      <DialogContent frame="max-w-wide-dialog gap-4 p-6" showCloseButton={false}>
+        <div className="flex items-center gap-3">
+          <DialogTitle className="me-auto text-lg">Brigadier Vault</DialogTitle>
+          <Button variant="soft" size="sm" onClick={() => setEditing("new")}>
+            <Plus className="size-icon-sm" />
+            Add
+          </Button>
+          <Button variant="ghost" size="sm" onClick={onClose}>
+            Done
+          </Button>
         </div>
-        <Segmented<Tab> label="Kind" value={tab} options={TABS} onChange={setTab} fill className="w-auto" />
-      </div>
-      <div className="flex h-96 gap-4">
-        <div className="flex w-64 shrink-0 flex-col overflow-y-auto rounded-settings border border-divider bg-card">
-          {loaded && shown.length === 0 && <p className="p-4 text-xs text-quiet-foreground">{items.length === 0 ? "Nothing saved yet. Add a login, or import one." : "Nothing matches."}</p>}
-          {shown.map((each) => (
-            <button
-              key={each.id}
-              type="button"
-              onClick={() => {
-                setPicked(each.id);
+        <div className="flex items-center gap-3">
+          <div className="relative flex-1">
+            <Search aria-hidden className="pointer-events-none absolute start-2.5 top-1/2 size-icon-sm -translate-y-1/2 text-quiet-foreground" />
+            <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search" aria-label="Search the vault" className="ps-8" />
+          </div>
+          <Segmented<Tab> label="Kind" value={tab} options={TABS} onChange={setTab} className="shrink-0" />
+        </div>
+        <ErrorLine error={error} />
+        <div className="flex h-96 gap-4">
+          <SettingsCard split={false} className="w-64 shrink-0 overflow-y-auto">
+            {loaded && shown.length === 0 && <EmptyState variant="card" title={items.length === 0 ? "Nothing saved yet" : "Nothing matches"} />}
+            {shown.map((each) => (
+              <button
+                key={each.id}
+                type="button"
+                onClick={() => {
+                  setPicked(each.id);
+                  setEditing(null);
+                }}
+                className={cx("flex cursor-pointer items-center gap-3 px-3 py-2.5 text-start not-last:border-b not-last:border-divider", each.id === item?.id && !editing ? "bg-fill-active" : "hover:bg-fill-hover")}
+              >
+                <span aria-hidden className="flex size-8 shrink-0 items-center justify-center rounded-control bg-fill-subtle text-quiet-foreground">
+                  <Lock className="size-icon-sm" />
+                </span>
+                <RowText title={each.label} line={each.username || each.site || each.kind} truncate />
+              </button>
+            ))}
+          </SettingsCard>
+          {editing ? (
+            <Form
+              key={editing === "edit" ? item?.id : "new"}
+              item={editing === "edit" ? item : null}
+              onDone={(id) => {
                 setEditing(null);
+                if (id) setPicked(id);
               }}
-              className={cx("flex cursor-pointer items-center gap-3 px-3 py-2.5 text-start not-last:border-b not-last:border-divider", each.id === item?.id && !editing ? "bg-fill-active" : "hover:bg-fill-hover")}
-            >
-              <span aria-hidden className="flex size-8 shrink-0 items-center justify-center rounded-control bg-fill-subtle text-quiet-foreground">
-                <Lock className="size-icon-sm" />
-              </span>
-              <RowText title={each.label} line={each.username || each.site || each.kind} truncate />
-            </button>
-          ))}
+            />
+          ) : item ? (
+            <Detail item={item} onEdit={() => setEditing("edit")} />
+          ) : (
+            <EmptyState variant="centered" icon={Lock} title="Nothing picked" detail={items.length === 0 ? "Import a browser or a password manager, or add a login." : "Choose an item, or add one."} className="flex-1" />
+          )}
         </div>
-        {editing ? (
-          <Form
-            key={editing === "edit" ? item?.id : "new"}
-            item={editing === "edit" ? item : null}
-            onDone={(id) => {
-              setEditing(null);
-              if (id) setPicked(id);
-            }}
-          />
-        ) : item ? (
-          <Detail item={item} onEdit={() => setEditing("edit")} />
-        ) : (
-          <div className="flex flex-1 items-center justify-center text-xs text-quiet-foreground">Choose an item, or add one.</div>
-        )}
-      </div>
-    </VaultDialog>
+      </DialogContent>
+    </Dialog>
   );
 }

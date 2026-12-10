@@ -69,7 +69,8 @@ const KEYS: [(&str, &[&str]); 34] = [
     ("global_rules", SWITCH),
     ("project_rules", SWITCH),
     ("commit_rules", SWITCH),
-    ("memory", SWITCH),
+    // Each CLI's own memory is off until the user turns it on; workers never use it.
+    ("memory", SWITCH_OFF),
     ("user_hooks", SWITCH),
     // Where a web link and a local dev URL open: Brigadier's browser or the default one [D507].
     ("web_links_in", &["brigadier", "system"]),

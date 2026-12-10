@@ -43,7 +43,7 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
         if let [_, session, _, tab, paused, ..] = args {
             crate::relay::mockup::taken(data, session, tab, paused == "true");
         }
-        return hub::run(args);
+        return hub::run(data, args);
     }
     for flag in ["--profile", "--tab", "--hue"] {
         if args
