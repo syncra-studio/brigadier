@@ -71,6 +71,9 @@ pub fn mark(run: &mut crate::Spec, origin: &str) {
 /// Whether this session's renewals write a summary first: its agent vetoes, and a child running
 /// now was launched with the veto, not one from before an upgrade gave it [D92].
 pub fn applies(spec: &crate::Spec, f: &crate::fold::Fold) -> bool {
+    if crate::handoff::skeleton::on() {
+        return false;
+    }
     let live = f.child.as_ref().is_some_and(|c| !c.exited);
     let given = f.given.as_ref().is_some_and(|g| g["veto"] == true);
     vetoes(spec, crate::rebirth::backend(spec, f)) && (!live || given)

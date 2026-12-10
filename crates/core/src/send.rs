@@ -251,6 +251,10 @@ fn sent(
                     true => seed,
                     false => format!("{seed}\n\n{after}"),
                 };
+                if crate::handoff::skeleton::on() {
+                    let at = spec.dir.join(format!("renewal-{}.md", f.generation + 1));
+                    let _ = std::fs::write(at, &sent);
+                }
                 let mut change = crate::rebirth::record(spec, f, why, &sent);
                 change["quiet"] = (!cut && (after.is_empty() || ahead)).into(); // its reply kept out, as a summary's (proposed) [D76]
                 (Some(change), sent)

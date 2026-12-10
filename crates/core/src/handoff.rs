@@ -21,6 +21,7 @@ mod repos;
 mod room;
 pub use open::{Standing, settled, workers};
 pub use room::remember;
+pub mod skeleton;
 mod skills;
 mod state;
 mod text;
@@ -263,6 +264,10 @@ const FOLLOWS: &str = "The new message follows: take it from here.";
 /// after it [session-design-research D101]: state, workers, you now, the summary, your own
 /// replies, the work and next.
 pub fn recall(spec: &Spec, f: &Fold) -> io::Result<String> {
+    if skeleton::on() {
+        let p = past(spec, false)?;
+        return Ok(skeleton::recovery(spec, f, &p));
+    }
     let last = f.last.clone().unwrap_or_default();
     let to = crate::rebirth::backend(spec, f);
     // No step of a renewal's: a compaction may come mid-turn, the turn going on after it.
@@ -311,6 +316,9 @@ pub fn build(
     let id = spec.id.as_str();
     // An output's end goes only to the same agent's fresh conversation [D485].
     let p = past(spec, matches!(why, "rebirth" | "cut" | "lost"))?;
+    if skeleton::on() && matches!(why, "rebirth" | "cut" | "lost") {
+        return Ok(skeleton::packet(spec, f, &p, pending));
+    }
     let said = |e: &&Entry| matches!(e.from, "user" | "worker" | "peer");
     let reason = match why {
         "rebirth" | "cut" => "its context was getting full; this is a fresh one".to_string(),
@@ -400,27 +408,7 @@ pub fn build(
         out += &format!("\n## The work\n{}{others}", tail(&work, WORK));
     }
 
-    // The agent's own last to-do list, as it wrote it [D104].
-    if let Some(steps) = f
-        .plan
-        .written
-        .as_ref()
-        .and_then(Value::as_array)
-        .filter(|s| !s.is_empty())
-    {
-        let plan = steps.iter().map(|s| {
-            format!(
-                "- [{}] {}\n",
-                s["status"].as_str().unwrap_or(""),
-                s["text"].as_str().unwrap_or("")
-            )
-        });
-        let when = pointers::written(&p);
-        out += &format!(
-            "\n## Your own last to-do list, as you wrote it{when}\n{}",
-            fill(plan, PLAN, "they're in the archive")
-        );
-    }
+    out += &todo(f, &p);
 
     // The last exchange, after the last message (the conversation has it), cut from its start.
     let exchange: String = p.entries[at..]
@@ -486,4 +474,24 @@ pub fn build(
     let room = room::room(spec, f, to, model, pending);
     let words = |max| note::words(spec, &p, max);
     Ok(note::fit(out, (summary_at, words_at), room, words, summary))
+}
+
+/// The agent's own last to-do list, as it wrote it, or nothing.
+fn todo(f: &Fold, p: &Past) -> String {
+    let Some(steps) = (f.plan.written.as_ref().and_then(Value::as_array)).filter(|s| !s.is_empty())
+    else {
+        return String::new();
+    };
+    let plan = steps.iter().map(|s| {
+        format!(
+            "- [{}] {}\n",
+            s["status"].as_str().unwrap_or(""),
+            s["text"].as_str().unwrap_or("")
+        )
+    });
+    let when = pointers::written(p);
+    format!(
+        "\n## Your own last to-do list, as you wrote it{when}\n{}",
+        fill(plan, PLAN, "they're in the archive")
+    )
 }

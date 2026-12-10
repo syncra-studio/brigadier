@@ -258,3 +258,9 @@ impl Agent {
         true
     }
 }
+
+/// Skeleton packets carry prose history before `=== CURRENT INPUT ===`; only the input acts.
+pub(super) fn input(text: &str) -> Option<String> {
+    text.split_once("=== CURRENT INPUT ===\n\n")
+        .map(|(_, input)| input.into())
+}
