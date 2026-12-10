@@ -270,5 +270,5 @@ export const VAULT_LOCK_MS: Record<Settings["vault_auto_lock"], number> = { "15m
 export const VAULT_AGENT_ACCESS: readonly { value: Settings["vault_agent_access"]; label: string; hint: string }[] = [
   { value: "grants", label: "Sign in automatically", hint: "Uses saved logins automatically in Full access, or after one 30-day approval per site. Payment cards always ask." },
   { value: "always-ask", label: "Ask every time", hint: "Shows an approval card before filling any saved login." },
-  { value: "off", label: "Pause for me", hint: "Always stops at login pages so you sign in yourself (for example, with Apple Passwords or passkeys)." },
+  { value: "off", label: "Pause for me", hint: "Always stops at login pages so you sign in yourself (for example, with another password manager or passkeys)." },
 ];

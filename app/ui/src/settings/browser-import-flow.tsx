@@ -35,6 +35,7 @@ import { ProfileImportResults } from "./browser-import-results";
 import { enterPressesPrimary, loadVault, Primary } from "./vault-modals";
 
 const MAC = window.brigadier?.platform === "darwin";
+const WIN = window.brigadier?.platform === "win32";
 
 export type ImportFlowStep =
   | { step: "confirm"; source: ListedSource }
@@ -262,7 +263,9 @@ export function BrowserImportFlowDialog({
               ) : (
                 flow.source.profiles.length > 1 && (
                   <div className="flex items-center justify-between gap-4 ps-1 text-xs text-quiet-foreground">
-                    <span className="min-w-0">{flow.source.name} can stay open while importing.</span>
+                    <span className="min-w-0">
+                      {WIN ? `Quit ${flow.source.name} first if it's open.` : `${flow.source.name} can stay open while importing.`}
+                    </span>
                     <Button variant="ghost" size="sm" className="shrink-0" onClick={() => setFlow({ step: "choose", source: flow.source })}>
                       Choose profiles…
                     </Button>

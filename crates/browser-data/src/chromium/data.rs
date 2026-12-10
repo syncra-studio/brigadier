@@ -26,7 +26,11 @@ pub(crate) fn read_history(dir: &Path, limit: usize) -> Result<Vec<HistoryEntry>
     if !cols.contains("url") {
         return Err(Error::Format("no Chromium urls table".to_owned()));
     }
-    let title_col = if cols.contains("title") { "title" } else { "''" };
+    let title_col = if cols.contains("title") {
+        "title"
+    } else {
+        "''"
+    };
     let visits_col = if cols.contains("visit_count") {
         "visit_count"
     } else {

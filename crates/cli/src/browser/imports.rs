@@ -112,7 +112,11 @@ fn listed(source: Source, saved: &Saved) -> Value {
     let mut state = if running(&source) {
         "running"
     } else if source.profiles.iter().any(|p| !p.readable) {
-        "needsFullDiskAccess"
+        if cfg!(target_os = "macos") {
+            "needsFullDiskAccess"
+        } else {
+            "unavailable"
+        }
     } else {
         key_state(&source).unwrap_or(if browser.is_some_and(|b| b.denied) {
             "needsKeychainAccess"

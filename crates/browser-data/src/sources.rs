@@ -94,7 +94,11 @@ pub fn sources_layout(layout: &Layout) -> Vec<Source> {
     for source in &mut sources {
         source.last_used_ms = source.profiles.iter().filter_map(|p| p.last_used_ms).max();
         source.profiles.sort_by(|a, b| {
-            (!a.is_default, std::cmp::Reverse(a.last_used_ms.unwrap_or(0)), a.name.to_lowercase())
+            (
+                !a.is_default,
+                std::cmp::Reverse(a.last_used_ms.unwrap_or(0)),
+                a.name.to_lowercase(),
+            )
                 .cmp(&(
                     !b.is_default,
                     std::cmp::Reverse(b.last_used_ms.unwrap_or(0)),

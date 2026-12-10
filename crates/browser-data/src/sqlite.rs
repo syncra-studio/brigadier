@@ -28,10 +28,8 @@ struct TempDir(PathBuf);
 impl TempDir {
     fn create() -> Result<Self, Error> {
         let seq = TEMP_SEQ.fetch_add(1, Ordering::Relaxed);
-        let dir = std::env::temp_dir().join(format!(
-            "brigadier-browser-db-{}-{seq}",
-            std::process::id()
-        ));
+        let dir =
+            std::env::temp_dir().join(format!("brigadier-browser-db-{}-{seq}", std::process::id()));
         std::fs::create_dir_all(&dir).map_err(|err| io_error(&dir, err))?;
         #[cfg(unix)]
         {
@@ -60,7 +58,16 @@ pub(crate) fn open_copy(path: &Path) -> Result<Connection, Error> {
     let stage = TempDir::create()?;
     let target = stage.0.join("db.sqlite");
     std::fs::copy(path, &target).map_err(|err| io_error(path, err))?;
-    let mut journaled = false;
+    let clear_ro = |p: &Path| {
+        if let Ok(mut perms) = std::fs::metadata(p).map(|m| m.permissions())
+            && perms.readonly()
+        {
+            #[allow(clippy::permissions_set_readonly_false)]
+            perms.set_readonly(false);
+            let _ = std::fs::set_permissions(p, perms);
+        }
+    };
+    clear_ro(&target);
     for suffix in ["-wal", "-shm", "-journal"] {
         let mut sidecar = path.as_os_str().to_owned();
         sidecar.push(suffix);
@@ -68,28 +75,28 @@ pub(crate) fn open_copy(path: &Path) -> Result<Connection, Error> {
         if sidecar.is_file() {
             let mut dest = target.as_os_str().to_owned();
             dest.push(suffix);
+            let dest = PathBuf::from(dest);
             // A sidecar can disappear between check and copy if the browser checkpoints it.
-            match std::fs::copy(&sidecar, Path::new(&dest)) {
-                Ok(_) if suffix != "-shm" => journaled = true,
-                Ok(_) => {}
+            match std::fs::copy(&sidecar, &dest) {
+                Ok(_) => clear_ro(&dest),
                 Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
                 Err(err) => return Err(io_error(&sidecar, err)),
             }
         }
     }
-    let uri = format!(
-        "file:{}?{}",
-        uri_path(&target),
-        if journaled {
-            "mode=ro"
-        } else {
-            "mode=ro&immutable=1"
-        }
-    );
-    let flags = OpenFlags::SQLITE_OPEN_READ_ONLY
-        | OpenFlags::SQLITE_OPEN_NO_MUTEX
-        | OpenFlags::SQLITE_OPEN_URI;
-    let source = Connection::open_with_flags(&uri, flags).map_err(|err| sqlite_error(path, err))?;
+    // Open the private temp copy directly by OS path (works identically on Windows, macOS and
+    // Linux without `file:` URI encoding quirks, and lets SQLite replay any copied `-wal` cleanly).
+    let source = Connection::open_with_flags(
+        &target,
+        OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    )
+    .or_else(|_| {
+        Connection::open_with_flags(
+            &target,
+            OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+        )
+    })
+    .map_err(|err| sqlite_error(path, err))?;
     let mut copy = Connection::open_in_memory()?;
     {
         let backup = Backup::new(&source, &mut copy).map_err(|err| sqlite_error(path, err))?;
@@ -145,18 +152,4 @@ pub(crate) fn sqlite_error(path: &Path, err: rusqlite::Error) -> Error {
         Some(ErrorCode::PermissionDenied) => Error::PermissionDenied(path.to_owned()),
         _ => Error::Sqlite(err),
     }
-}
-
-/// Percent-encodes a path for a `file:` URI, leaving `/` and unreserved characters alone.
-fn uri_path(path: &Path) -> String {
-    let mut out = String::new();
-    for byte in path.as_os_str().as_encoded_bytes() {
-        match byte {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' | b'/' => {
-                out.push(char::from(*byte));
-            }
-            _ => out.push_str(&format!("%{byte:02X}")),
-        }
-    }
-    out
 }

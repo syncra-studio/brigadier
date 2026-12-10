@@ -8,13 +8,13 @@ use crate::{
     existing_app, probe,
 };
 
-/// Discovers Firefox profiles on macOS, Windows and Linux.
+/// Discovers Firefox profiles on macOS, Windows and Linux (including Ubuntu Snap and Flatpak).
 pub(crate) fn discover(layout: &Layout) -> Vec<Profile> {
-    let (root, app) = match layout {
+    let (roots, app) = match layout {
         Layout::Macos { home, app_dirs } => {
             let dirs: Vec<&Path> = app_dirs.iter().map(PathBuf::as_path).collect();
             (
-                home.join("Library/Application Support/Firefox"),
+                vec![home.join("Library/Application Support/Firefox")],
                 existing_app(&dirs, "Firefox.app"),
             )
         }
@@ -25,7 +25,7 @@ pub(crate) fn discover(layout: &Layout) -> Vec<Profile> {
         } => {
             let dirs: Vec<&Path> = app_dirs.iter().map(PathBuf::as_path).collect();
             (
-                roaming_app_data.join("Mozilla/Firefox"),
+                vec![roaming_app_data.join("Mozilla/Firefox")],
                 crate::app_path(&dirs, &["Mozilla Firefox/firefox.exe"]),
             )
         }
@@ -34,60 +34,71 @@ pub(crate) fn discover(layout: &Layout) -> Vec<Profile> {
         } => {
             let dirs: Vec<&Path> = path_dirs.iter().map(PathBuf::as_path).collect();
             (
-                home.join(".mozilla/firefox"),
-                crate::app_path(&dirs, &["firefox"]),
+                vec![
+                    home.join(".mozilla/firefox"),
+                    home.join("snap/firefox/common/.mozilla/firefox"),
+                    home.join(".var/app/org.mozilla.firefox/.mozilla/firefox"),
+                ],
+                crate::app_path(&dirs, &["firefox", "firefox-esr"]),
             )
         }
     };
-    let ini_path = root.join("profiles.ini");
-    let Ok(text) = std::fs::read_to_string(&ini_path) else {
-        return Vec::new();
-    };
-    let parsed = parse_profiles_ini(&text);
+    let mut seen_dirs = std::collections::HashSet::new();
     let mut profiles = Vec::new();
-    for entry in parsed {
-        let dir = if entry.is_relative {
-            root.join(&entry.path)
-        } else {
-            PathBuf::from(&entry.path)
+    for root in roots {
+        let ini_path = root.join("profiles.ini");
+        let Ok(text) = std::fs::read_to_string(&ini_path) else {
+            continue;
         };
-        if !dir.is_dir() {
-            continue;
+        let parsed = parse_profiles_ini(&text);
+        for entry in parsed {
+            let dir = if entry.is_relative {
+                root.join(&entry.path)
+            } else {
+                PathBuf::from(&entry.path)
+            };
+            if !dir.is_dir() {
+                continue;
+            }
+            let canon = std::fs::canonicalize(&dir).unwrap_or_else(|_| dir.clone());
+            if !seen_dirs.insert(canon) {
+                continue;
+            }
+            let (has_cookies, cookies_ok) = probe(&dir.join("cookies.sqlite"));
+            let (has_places, places_ok) = probe(&dir.join("places.sqlite"));
+            if !has_cookies && !has_places {
+                continue;
+            }
+            let last_used_ms = [dir.join("places.sqlite"), dir.join("cookies.sqlite")]
+                .iter()
+                .filter_map(|p| std::fs::metadata(p).ok()?.modified().ok())
+                .filter_map(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                .map(|d| i64::try_from(d.as_millis()).unwrap_or(0))
+                .max();
+            let dir_key = dir
+                .file_name()
+                .and_then(|s| s.to_str())
+                .unwrap_or(&entry.name);
+            profiles.push(Profile {
+                id: format!("firefox/{dir_key}"),
+                browser: "Firefox".to_owned(),
+                name: entry.name,
+                family: Family::Firefox,
+                dir,
+                app_path: app.clone(),
+                keychain_service: None,
+                keychain_account: None,
+                local_state: None,
+                linux_secret_application: None,
+                has_cookies,
+                has_history: has_places,
+                has_bookmarks: has_places,
+                has_passwords: false,
+                readable: (!has_cookies || cookies_ok) && (!has_places || places_ok),
+                is_default: entry.is_default,
+                last_used_ms,
+            });
         }
-        let (has_cookies, cookies_ok) = probe(&dir.join("cookies.sqlite"));
-        let (has_places, places_ok) = probe(&dir.join("places.sqlite"));
-        if !has_cookies && !has_places {
-            continue;
-        }
-        let last_used_ms = [dir.join("places.sqlite"), dir.join("cookies.sqlite")]
-            .iter()
-            .filter_map(|p| std::fs::metadata(p).ok()?.modified().ok())
-            .filter_map(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-            .map(|d| i64::try_from(d.as_millis()).unwrap_or(0))
-            .max();
-        let dir_key = dir
-            .file_name()
-            .and_then(|s| s.to_str())
-            .unwrap_or(&entry.name);
-        profiles.push(Profile {
-            id: format!("firefox/{dir_key}"),
-            browser: "Firefox".to_owned(),
-            name: entry.name,
-            family: Family::Firefox,
-            dir,
-            app_path: app.clone(),
-            keychain_service: None,
-            keychain_account: None,
-            local_state: None,
-            linux_secret_application: None,
-            has_cookies,
-            has_history: has_places,
-            has_bookmarks: has_places,
-            has_passwords: false,
-            readable: (!has_cookies || cookies_ok) && (!has_places || places_ok),
-            is_default: entry.is_default,
-            last_used_ms,
-        });
     }
     profiles
 }

@@ -21,7 +21,10 @@ import { AgentAccessDialog, unlockVault, useLoadedVault } from "./vault-modals";
 
 export { VAULT_ROWS };
 
-const DESCRIPTION = "Saved logins, browser passwords and secrets, encrypted with your Mac's Keychain. Agents fill them by reference and never see the values.";
+const PLATFORM = window.brigadier?.platform;
+const MAC = PLATFORM === "darwin";
+const STORE_NAME = MAC ? "your Mac's Keychain" : PLATFORM === "win32" ? "Windows Credential Manager" : "your system keyring";
+const DESCRIPTION = `Saved logins, browser passwords and secrets, encrypted with ${STORE_NAME}. Agents fill them by reference and never see the values.`;
 
 function SwitchRow({ setting, row, disabled }: { setting: "vault_autofill" | "vault_auto_submit" | "vault_allow_insecure"; row: { label: string; description: string }; disabled?: boolean }) {
   const value = useSettings().value?.[setting];
@@ -111,16 +114,18 @@ export function VaultPage() {
 
       <SettingsSection title="Security & Autofill">
         <SettingsCard>
-          <SettingsRow label={VAULT_ROWS.autoLock.label} description={VAULT_ROWS.autoLock.description}>
-            {settings && (
-              <Select<Settings["vault_auto_lock"]>
-                label={VAULT_ROWS.autoLock.label}
-                value={settings.vault_auto_lock}
-                options={VAULT_AUTO_LOCK}
-                onChange={(next) => save.run(() => setSetting("vault_auto_lock", next))}
-              />
-            )}
-          </SettingsRow>
+          {MAC && (
+            <SettingsRow label={VAULT_ROWS.autoLock.label} description={VAULT_ROWS.autoLock.description}>
+              {settings && (
+                <Select<Settings["vault_auto_lock"]>
+                  label={VAULT_ROWS.autoLock.label}
+                  value={settings.vault_auto_lock}
+                  options={VAULT_AUTO_LOCK}
+                  onChange={(next) => save.run(() => setSetting("vault_auto_lock", next))}
+                />
+              )}
+            </SettingsRow>
+          )}
           <SwitchRow setting="vault_autofill" row={VAULT_ROWS.autofill} />
           <SwitchRow setting="vault_auto_submit" row={VAULT_ROWS.autoSubmit} disabled={settings?.vault_autofill === false} />
           <SwitchRow setting="vault_allow_insecure" row={VAULT_ROWS.insecure} disabled={settings?.vault_autofill === false} />

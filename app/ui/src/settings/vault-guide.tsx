@@ -87,7 +87,7 @@ export function ImportCredentialsDialog({ open, onClose, onImported }: { open: b
   const [picked, setPicked] = useState<string>(MAC ? "apple" : "csv");
   const [busy, setBusy] = useState(false);
   const detected = MANAGERS.filter((m) => m.id === "apple" && MAC);
-  const others = MANAGERS.filter((m) => !detected.includes(m));
+  const others = MAC ? MANAGERS.filter((m) => !detected.includes(m)) : [...MANAGERS.filter((m) => m.id !== "apple"), ...MANAGERS.filter((m) => m.id === "apple")];
   useEffect(() => {
     if (open) setFlow({ step: "choose" });
   }, [open]);

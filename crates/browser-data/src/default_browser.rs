@@ -6,20 +6,18 @@ use std::path::Path;
 /// from LaunchServices preferences, without spawning a subprocess.
 #[cfg(target_os = "macos")]
 pub fn default_browser_bundle_id(home: &Path) -> Option<String> {
-    let path = home.join(
-        "Library/Preferences/com.apple.LaunchServices/com.apple.launchservices.secure.plist",
-    );
+    let path = home
+        .join("Library/Preferences/com.apple.LaunchServices/com.apple.launchservices.secure.plist");
     let plist = plist::Value::from_file(&path).ok()?;
-    let handlers = plist
-        .as_dictionary()?
-        .get("LSHandlers")?
-        .as_array()?;
+    let handlers = plist.as_dictionary()?.get("LSHandlers")?.as_array()?;
     let mut http_fallback = None;
     for entry in handlers {
         let Some(dict) = entry.as_dictionary() else {
             continue;
         };
-        let scheme = dict.get("LSHandlerURLScheme").and_then(plist::Value::as_string);
+        let scheme = dict
+            .get("LSHandlerURLScheme")
+            .and_then(plist::Value::as_string);
         let bundle = dict
             .get("LSHandlerRoleAll")
             .and_then(plist::Value::as_string)
