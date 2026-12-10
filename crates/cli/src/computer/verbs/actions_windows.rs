@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 pub(crate) const HELP: &str = "brigadier computer <command> [--json]: use Windows apps in the background.
 
 Use it when files, the shell or the app's CLI can't do the job. For web pages prefer `brigadier browser`
-(the user's sign-ins come over in Settings › Import Browser Data); computer use can act in other browsers too.
+(the user's sign-ins come over in Settings › Browser); computer use can act in other browsers too.
 
   apps                          lists the apps and marks the one in front
   open <app> [<url>|<path>]      opens an app in the background and reads its window
@@ -184,7 +184,7 @@ fn execute(
             return Err(refuse(&format!("{line}: {note}")));
         }
         if reply["effect"] == "unrouted"
-            && let Some((tool, args)) = uia.take().filter(|_| !window::chromium(data, s.pid, here))
+            && let Some((tool, args)) = uia.take()
         {
             break driven(data, me, s, start, &line, tool, args, here)?;
         }

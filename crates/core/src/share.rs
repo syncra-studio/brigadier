@@ -107,9 +107,19 @@ pub fn title(spec: &Spec) -> String {
         .ok()
         .filter(|t| !t.trim().is_empty())
         .or_else(|| {
-            let all = crate::archive::read(&spec.dir).ok()?;
-            let first = all.into_iter().find(|e| e.from == "user")?;
-            Some(crate::title::from(&first.text)).filter(|t| !t.is_empty())
+            let sent = [crate::message::sent(&spec.dir)];
+            let mut found = String::new();
+            let _ = crate::read(&spec.dir, |item| {
+                if found.is_empty()
+                    && item["kind"] == "input"
+                    && item["origin"] == "user"
+                    && !item["control"].is_object()
+                {
+                    let text = item["text"].as_str().unwrap_or("");
+                    found = crate::title::of(text, &item["parts"], &sent);
+                }
+            });
+            (!found.is_empty()).then_some(found)
         })
         .unwrap_or_else(|| "Another session".into())
 }

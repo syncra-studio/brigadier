@@ -53,6 +53,7 @@ impl Fold {
         }
         self.stop_from = item["from"].as_str().map(Into::into);
         self.agents.clear();
+        self.pending = Default::default();
         self.halt();
         self.close_all("stopped", item["by"].clone(), ts)
     }
