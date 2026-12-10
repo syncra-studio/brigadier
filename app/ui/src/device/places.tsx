@@ -293,10 +293,13 @@ function FloatingDevice({ active, device, bubble, corner, width, most, onRatio, 
     const room = area.current?.getBoundingClientRect();
     const phone = box.current?.querySelector(".device-box")?.getBoundingClientRect();
     if (!own || !room || !phone || event.button !== 0) return;
-    // The bar and the bezel move it; its screen is the device's, a button stays a click, and a press in a menu
-    // portaled from it isn't in it at all.
+    // A bubble drags anywhere on it; an open PiP drags only from its dock handle, leaving its bezel and screen normal.
     const target = event.target as HTMLElement;
-    if (!handle && (!box.current?.contains(target) || target.closest("button, [data-screen]"))) return;
+    if (!handle) {
+      if (!box.current?.contains(target)) return;
+      if (!bubble && !target.closest("[data-pip-drag]")) return;
+      if (bubble && target.closest("button")) return;
+    }
     event.preventDefault();
     event.stopPropagation();
     // Held by what was pressed, so its cursor stays while the pointer runs ahead of it.
@@ -371,7 +374,7 @@ function FloatingDevice({ active, device, bubble, corner, width, most, onRatio, 
       {...place}
       data-ratio={ratio}
       onPointerDown={(event) => start(event)}
-      className={cx("device-pip app-no-drag pointer-events-auto flex flex-col", free ? "fixed" : "absolute", moving && !moving.handle ? "cursor-grabbing" : "cursor-grab")}
+      className={cx("device-pip app-no-drag pointer-events-auto flex flex-col", free ? "fixed" : "absolute", moving && !moving.handle ? "cursor-grabbing" : bubble && "cursor-grab")}
     >
       {/* No line or colour: only the cursor says it resizes. Under the device, drawn after: a body button standing past
           its edge takes the press there, the rest of the edge still resizes. */}
