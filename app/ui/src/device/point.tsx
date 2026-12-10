@@ -204,7 +204,8 @@ export function useDevicePoint(
     const id = `point-${crypto.randomUUID()}`;
     const attach = (file?: File) => {
       if (!file || !attachDevicePoint(owner, id, file)) return void showToast("Couldn’t attach the device pick", { tone: "error" });
-      setPins((all) => [...all.filter((pin) => picks.includes(pin.id)), { id, device, turn, rect: r }]);
+      // Appended, not pruned: a screenshot answers late, after other picks, and only picks still attached show anyway.
+      setPins((all) => [...all, { id, device, turn, rect: r }]);
     };
     if (!native) return attach(crop(picture, turn, r, name));
     const { w, h } = sizeOf(picture);
