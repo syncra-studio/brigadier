@@ -14,6 +14,12 @@ const ONE: [&str; 6] = [
     "mockup",
 ];
 
+/// Workers and subagents share one Agents tab: its kind says which its target is.
+pub(super) fn same_kind(a: &str, b: &str) -> bool {
+    let team = |k: &str| k == "workers" || k == "subagents";
+    a == b || (team(a) && team(b))
+}
+
 impl super::Tabs {
     pub(super) fn at(&self, id: &str) -> Option<usize> {
         self.tabs.iter().position(|tab| tab.id == id)
@@ -39,7 +45,7 @@ impl super::Tabs {
             _ => t.clone(),
         };
         let tab = (self.tabs.iter())
-            .find(|t| t.kind == kind && (one || key(&t.target) == key(target)))?;
+            .find(|t| same_kind(&t.kind, kind) && (one || key(&t.target) == key(target)))?;
         Some(tab.id.clone())
     }
 

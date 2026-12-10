@@ -18,7 +18,7 @@ import { useNoteTitle } from "./note-tab";
 import { SLIDE, TabGroupItems } from "./tab-group";
 import { justOpened, keepTab, selectTab, type Tab, type TabGroup, TAB_KINDS } from "./tab-store";
 
-/** A file tab is named by its file, a PR tab by its number; a Review, Workers or Subagents tab keeps its kind's name, whatever it shows. */
+/** A file tab is named by its file, a PR tab by its number; a Review or Agents tab keeps its kind's name, whatever it shows. */
 const pathName = (tab: Tab) => (tab.target === undefined || ["review", "workers", "subagents"].includes(tab.kind) ? TAB_KINDS[tab.kind].name : tab.kind === "pr" ? (tab.target === "list" ? "Pull requests" : tab.target.includes("#") ? tab.target.slice(tab.target.indexOf("/") + 1).replace("#", " #") : `#${tab.target}`) : baseName(tab.target));
 const nameOf = (tab: Tab) => (tab.kind === "attachment" ? (tab.target?.split("/")[1] ?? TAB_KINDS.attachment.name) : pathName(tab));
 

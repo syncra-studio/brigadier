@@ -19,8 +19,7 @@ import { Plan, type Step } from "../panel/plan";
 import { openPr, openReview } from "../panel/open";
 import { useSource } from "../panel/source/view";
 import { useSettings } from "../settings/api";
-import { WorkersCard } from "../workers/live";
-import { SubagentsCard } from "../workers/subagents";
+import { AgentsCard } from "../workers/live";
 import { useHasPanel } from "./right-panel";
 import { CHAT, HOME, openAttachment, tabsOf, useTabs } from "./tab-store";
 
@@ -412,8 +411,7 @@ export function SummarySlot({ owner, children }: { owner: string; children: Reac
         <ChangesCard data={shown} project={project} ops={ops} nowMs={Date.now()} onReview={() => openReview(owner)} owner={owner} prs={prs} onViewPr={(pr) => openPr(owner, pr)} />
       )}
       <PrsCard owner={owner} prs={prs} kept={kept} nowMs={Date.now()} offline={shown.offline} />
-      <WorkersCard owner={owner} />
-      <SubagentsCard owner={owner} />
+      <AgentsCard owner={owner} />
       <BackgroundCard owner={owner} />
       <SourcesCard key={`sources-${owner}`} owner={owner} />
       <AttachmentsCard key={owner} files={files} onOpen={(file, label) => openAttachment(owner, file.id, label)} />
