@@ -4,9 +4,10 @@ import { COMMAND_PRIORITY_HIGH } from "lexical";
 import { type ComponentProps, type ReactNode, type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
-import { Paperclip } from "../../icons";
+import { Paperclip, Plus } from "../../icons";
+import { openCapabilities } from "../../settings/plugins-nav";
 import { cx } from "../cx";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger, itemClasses, MenuRow } from "../menu";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger, itemClasses, MenuRow } from "../menu";
 import type { ComposerFieldHandle } from "./field";
 import { CommandKindIcon, MentionKindIcon } from "./kind-icons";
 import { $putWithSpace, ChipNode } from "./chip";
@@ -193,6 +194,20 @@ function ComposerMenuOption({ selected, disabled, className, ...props }: Compone
   );
 }
 
+/** The last row of the + and / menus: Capabilities, on Add [D138]. */
+const BROWSE = <MenuRow icon={<Plus />} title="Browse and add" hint="Services, skills, MCP servers and extensions" />;
+function BrowseOption() {
+  const [over, setOver] = useState(false);
+  return (
+    <>
+      <div role="separator" className="mx-1 my-1 h-px bg-border" />
+      <ComposerMenuOption selected={over} onMouseEnter={() => setOver(true)} onMouseLeave={() => setOver(false)} onClick={() => openCapabilities("catalog")}>
+        {BROWSE}
+      </ComposerMenuOption>
+    </>
+  );
+}
+
 /** Where the pointer last moved over a menu row. */
 const pointer = { x: -1, y: -1 };
 
@@ -355,6 +370,7 @@ export function SlashPlugin({ commands, onRun, onMenu }: Commands) {
               );
             })}
             {props.options.length === 0 && <MenuNote>{commands ? MENU_NOTES.noCommands : MENU_NOTES.loading}</MenuNote>}
+            <BrowseOption />
           </Panel>
         )
       }
@@ -430,6 +446,8 @@ export function PlusMenu({
               <MentionRow item={chat} query="" />
             </DropdownMenuItem>
           ))}
+          <DropdownMenuSeparator />
+          <DropdownMenuItem onClick={() => openCapabilities("catalog")}>{BROWSE}</DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
       <input

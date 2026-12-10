@@ -9,7 +9,7 @@ import { ScrollFade } from "../components/scroll-fade";
 import { SidebarPanel } from "../components/sidebar";
 import { Skeleton } from "../components/skeleton";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../components/tooltip";
-import { ComposeEditSquare, MagnifyingGlassSearch, Plus, PullRequestOpen } from "../icons";
+import { ComposeEditSquare, MagnifyingGlassSearch, Plugin, Plus, PullRequestOpen } from "../icons";
 import { openSearch } from "../palette/palette";
 import { clickRow, useArchiveKeys, useArchiveSplit, usePicked } from "../sessions/archive";
 import { ArchivedSection, DeleteAsk } from "../sessions/archived";
@@ -298,6 +298,12 @@ export function AppSidebar({
                 <NavRow aria-current={pulls ? "page" : undefined} onClick={() => (window.location.hash = "#pull-requests")}>
                   <PullRequestOpen />
                   Pull Requests
+                </NavRow>
+              </li>
+              <li>
+                <NavRow onClick={() => (window.location.hash = "#settings/plugins")}>
+                  <Plugin />
+                  Capabilities
                 </NavRow>
               </li>
             </NavList>

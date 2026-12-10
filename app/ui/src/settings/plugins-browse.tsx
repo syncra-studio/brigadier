@@ -9,9 +9,9 @@ import { Skeleton } from "../components/skeleton";
 import { ChevronRight, Plus } from "../icons";
 import { errorText } from "../onboarding/api";
 import type { ModItem, ModsPageData } from "../../../shared/mods";
-import { type Entry, inCategory, type Kind, markOf, type Plugins } from "./plugins";
+import { type Entry, type Kind, markOf, type Plugins } from "./plugins";
 import type { AddFirst } from "./plugins-dialogs";
-import { IntegrationsBrowseSection, ModMark } from "./plugins-integrations";
+import { ModMark } from "./plugins-integrations";
 import { PluginMark } from "./plugins-marks";
 
 /** One search result, as Rust's `plugins browse` says it [D434]: `mark` the address or package its maker's mark may come from, `form` what Add is filled in with, null with `why` where Brigadier can't add it. */
@@ -68,21 +68,6 @@ export function Pick({ mark, name, line, end, onOpen, dim = false }: { mark: Rea
   );
 }
 
-/** A catalog entry's row, never an installed one's (Browse hides those [D323]): + installs it. */
-export const entryRow = (entry: Entry, { onOpen, onInstall }: EntryActions) => (
-  <Pick
-    key={entry.id}
-    mark={<PluginMark item={markOf(entry)} />}
-    name={entry.name}
-    line={entry.line}
-    onOpen={() => onOpen(entry)}
-    end={
-      <Button variant="ghost" size="icon-md" aria-label={`Install ${entry.name}`} onClick={() => onInstall(entry)}>
-        <Plus aria-hidden />
-      </Button>
-    }
-  />
-);
 export type EntryActions = { onOpen: (entry: Entry) => void; onInstall: (entry: Entry) => void };
 
 export const PickGrid = ({ children }: { children: ReactNode }) => <div className="grid grid-cols-1 gap-x-6 gap-y-2 @reading:grid-cols-2">{children}</div>;
@@ -101,42 +86,6 @@ export function Category({ title, onOpen, children }: { title: string; onOpen?: 
       )}
       {children}
     </section>
-  );
-}
-
-/**
- * Capabilities › Browse [D566, D569]: optional integrations at the top, then catalog servers & skills by category.
- */
-export function BrowseTab({
-  value,
-  mods,
-  onEntry,
-  onCategory,
-  onOpenMod,
-  onInstallMod,
-}: {
-  value: Plugins;
-  mods: ModsPageData | null;
-  onEntry: EntryActions;
-  onCategory: (name: string) => void;
-  onOpenMod: (id: string) => void;
-  onInstallMod: (mod: ModItem) => void;
-}) {
-  const catalog = value.catalog ?? { categories: [], entries: [] };
-  return (
-    <>
-      <IntegrationsBrowseSection mods={mods} onOpen={onOpenMod} onInstall={onInstallMod} />
-      {catalog.categories.map((name) => {
-        const entries = catalog.entries.filter((each) => !each.installed && inCategory(each, name));
-        return (
-          entries.length > 0 && (
-            <Category key={name} title={name} onOpen={() => onCategory(name)}>
-              <PickGrid>{entries.slice(0, 6).map((each) => entryRow(each, onEntry))}</PickGrid>
-            </Category>
-          )
-        );
-      })}
-    </>
   );
 }
 
@@ -265,7 +214,7 @@ export function SearchResults({
   return (
     <div className="flex flex-col gap-9.5">
       {modHits.length > 0 && (
-        <Category title="Integrations">
+        <Category title="Brigadier extensions">
           <PickGrid>
             {modHits.map((mod) => (
               <Pick

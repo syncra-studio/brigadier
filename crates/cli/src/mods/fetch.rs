@@ -102,7 +102,7 @@ pub(super) fn from_github(data: &Path, source: &str) -> io::Result<PathBuf> {
         })
         .collect();
     let size: u64 = files.iter().filter_map(|e| e["size"].as_u64()).sum();
-    let big = || refuse("That integration is larger than Brigadier allows (10 MB, 200 files).");
+    let big = || refuse("That extension is larger than Brigadier allows (10 MB, 200 files).");
     if files.len() > MAX_FILES || size > MAX_BYTES {
         return Err(big());
     }
@@ -118,7 +118,7 @@ pub(super) fn from_github(data: &Path, source: &str) -> io::Result<PathBuf> {
         if e["type"] != "blob" || e["mode"] == "120000" || !safe {
             let _ = fs::remove_dir_all(&to);
             return Err(refuse(
-                "Integrations can't contain symbolic links or unsafe paths.",
+                "Extensions can't contain symbolic links or unsafe paths.",
             ));
         }
         let encoded = rel.split('/').map(enc).collect::<Vec<_>>().join("/");

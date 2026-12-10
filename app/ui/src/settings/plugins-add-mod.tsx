@@ -52,12 +52,12 @@ export function AddIntegrationDialog({
       <DialogContent data-dialog="add-integration" showCloseButton={false} frame="project-dialog max-w-project-dialog gap-6 overflow-y-auto p-6">
         <div className="flex flex-col gap-3">
           <div className="flex items-center gap-3">
-            <DialogTitle className="min-w-0 flex-1">Add integration</DialogTitle>
+            <DialogTitle className="min-w-0 flex-1">Add an extension</DialogTitle>
             <DialogClose render={<Button variant="ghost" size="icon-sm" className="text-muted-foreground" aria-label="Close" />}>
               <X />
             </DialogClose>
           </div>
-          <DialogDescription>Integrations live in Brigadier's own mods folder and can add a command, skills or an MCP server. Install only integrations you trust.</DialogDescription>
+          <DialogDescription>Extensions live in Brigadier's own mods folder and can add a command, skills or an MCP server. Install only extensions you trust.</DialogDescription>
         </div>
         <div className="flex flex-col gap-4">
           <Segmented
@@ -99,7 +99,7 @@ export function AddIntegrationDialog({
                 ))}
             </SettingsCard>
           </RadioGroup>
-          <p className="text-xs text-quiet-foreground">External integration commands always follow each session's permission level (Ask, Auto or Full).</p>
+          <p className="text-xs text-quiet-foreground">External extension commands always follow each session's permission level (Ask, Auto or Full).</p>
           <ErrorLine error={error} />
         </div>
         <div className="flex justify-end gap-2">

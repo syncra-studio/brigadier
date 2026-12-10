@@ -2,19 +2,18 @@ import { useEffect, useRef, useState } from "react";
 
 import { Button } from "../components/button";
 import { cx } from "../components/cx";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "../components/menu";
 import { ErrorLine } from "../components/error-line";
-import { Segmented } from "../components/segmented";
 import { useDaemon } from "../daemon";
 import { errorText, run, useAgents } from "../onboarding/api";
-import { ChevronDown, Mcp, Plugin, Reload, ToolsSkills } from "../icons";
+import { Plus } from "../icons";
 import { SearchField } from "./archived-toolbar";
 import { SettingsPage } from "./parts";
 import { type AddFirst, AddDialog, type Draft, InstallDialog, RemoveDialog, StartDialog } from "./plugins-dialogs";
-import { BrowseTab, entryRow, type Found, PickGrid, SearchResults } from "./plugins-browse";
-import { MyTab } from "./plugins-mine";
+import type { Found } from "./plugins-browse";
+import { AddCatalog, CapsList } from "./plugins-list";
+import { setCapsView, useCapsView } from "./plugins-nav";
 import { DetailsPage, type Device } from "./plugins-details";
-import { AddIntegrationDialog, IntegrationDetailsPage, IntegrationsTab, type ModActions } from "./plugins-integrations";
+import { AddIntegrationDialog, IntegrationDetailsPage, type ModActions } from "./plugins-integrations";
 import { PluginMark } from "./plugins-marks";
 import { type Shown, ViewDialog } from "./plugins-view";
 import type { App } from "./plugins-app";
@@ -61,20 +60,16 @@ export type PluginActions = {
   browse: (kind: Kind, query: string) => Promise<Found[]>;
 };
 
-/** Capabilities tabs: Browse · Integrations · Skills · MCPs. */
-export type Tab = "browse" | "integration" | "skill" | "server";
-export const TAB_LABEL: Record<Tab, string> = { browse: "Browse", integration: "Integrations", skill: "Skills", server: "MCPs" };
-const TABS: Tab[] = ["browse", "integration", "skill", "server"];
 export { PLUGINS_ROWS, STATUS, chipOf } from "../../../shared/plugins";
 
 export const matches = (query: string, ...texts: string[]) => texts.join(" ").toLowerCase().includes(query.trim().toLowerCase());
 
 type Open =
   | { type: "add"; remote: boolean; first?: AddFirst; added?: () => void }
-  | { type: "add-mod" }
   | { type: "remove"; key: string }
   | { type: "start"; key: string }
   | { type: "catalog"; entry: Entry; own?: boolean }
+  | { type: "sign-in"; key: string }
   | { type: "view"; key: string; title: string; kind: Kind; at?: string };
 
 export const markOf = (entry: Entry) => ({ kind: entry.kind, name: entry.name, detail: entry.url ?? "", logo: entry.id });
@@ -92,7 +87,6 @@ function CapabilitiesPage({
   detail,
   onDetail,
   remote,
-  tab: firstTab = "browse",
 }: {
   value: Plugins | null;
   mods: ModsPageData | null;
@@ -105,13 +99,10 @@ function CapabilitiesPage({
   detail: string | null;
   onDetail: (key: string | null) => void;
   remote: boolean;
-  tab?: Tab;
 }) {
-  const [tab, setTab] = useState<Tab>(() => (detail?.startsWith("mod:") ? "integration" : value?.items.find((item) => item.key === detail)?.kind ?? firstTab));
+  const { show, add } = useCapsView();
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState<Open | null>(null);
-  const [checking, setChecking] = useState(false);
-  const [said, setSaid] = useState<string | null>(null);
   const [mine, setMine] = useState<{ base: Plugins; shown: Plugins } | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
   const ops = useRef(0);
@@ -150,20 +141,6 @@ function CapabilitiesPage({
       return done;
     });
   };
-  const refresh = () => {
-    if (!shown || checking) return;
-    const before = new Set(shown.items.map((item) => item.key));
-    setChecking(true);
-    void change(shown, async () => {
-      const back = await actions.refresh();
-      const found = back.items.filter((item) => !before.has(item.key));
-      const connections = (page: Plugins) => page.items.map((item) => item.connections);
-      const changed = JSON.stringify(connections(shown)) !== JSON.stringify(connections(back));
-      setSaid(found.length ? `Found on this machine and installed: ${found.map((item) => item.name).join(", ")}.` : changed ? "Updated connections." : "Nothing changed. There are no new skills or MCP servers on this machine.");
-      return back;
-    }).finally(() => setChecking(false));
-  };
-
   const onInstallMod = (mod: ModItem) => {
     setFailed(null);
     void modActions
@@ -186,47 +163,27 @@ function CapabilitiesPage({
   const asked = detail?.startsWith("catalog:") ? entries.find((each) => `catalog:${each.id}` === detail) : undefined;
   const item = shown?.items.find((each) => each.key === (asked ? asked.installed : detail));
   const entry = asked ?? entries.find((each) => each.id === item?.catalog && each.kind === item.kind);
-  const category = detail?.startsWith("category:") ? detail.slice(9) : null;
   const installed = (back: Plugins & { added?: string }) => {
     setMine((confirmed.current = { base: value!, shown: back }));
     const added = back.items.find((each) => each.key === back.added);
     return added?.sign_in === "brigadier" && !added.signed_in ? added.key : null;
   };
   const close = () => setOpen(null);
-  const toAdd = (kind: Kind) => setOpen({ type: "add", remote, first: { form: { kind, remote } } });
+  const toAdd = () => setCapsView({ add: "catalog" });
+  const unadd = () => setCapsView({ add: null });
   let page;
   const controls = (
     <>
       <div className="flex w-64 min-w-28">
         <SearchField label="Search capabilities" value={query} onChange={setQuery} />
       </div>
-      <Button variant="ghost" size="icon" aria-label="Refresh" disabled={!shown || checking} aria-busy={checking} onClick={refresh}>
-        <Reload aria-hidden className={cx(checking && "animate-spin motion-reduce:animate-none")} />
+      <Button size="sm" disabled={!shown} onClick={toAdd}>
+        <Plus aria-hidden />
+        Add
       </Button>
-      <DropdownMenu>
-        <DropdownMenuTrigger render={<Button size="sm" disabled={!shown} />}>
-          Add
-          <ChevronDown aria-hidden />
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end">
-          <DropdownMenuItem onClick={() => setOpen({ type: "add-mod" })}>
-            <Plugin aria-hidden />
-            Integration
-          </DropdownMenuItem>
-          <DropdownMenuItem onClick={() => toAdd("skill")}>
-            <ToolsSkills aria-hidden />
-            Skill from a folder
-          </DropdownMenuItem>
-          <DropdownMenuItem onClick={() => toAdd("server")}>
-            <Mcp aria-hidden />
-            MCP server
-          </DropdownMenuItem>
-        </DropdownMenuContent>
-      </DropdownMenu>
     </>
   );
-  const toCategory = (name: string) => () => onDetail(`category:${name}`);
-  const onEntry = { onOpen: (entry: Entry) => onDetail(`catalog:${entry.id}`), onInstall: (entry: Entry) => setOpen({ type: "catalog", entry }) };
+  const onEntry = { onOpen: (entry: Entry) => (unadd(), onDetail(`catalog:${entry.id}`)), onInstall: (entry: Entry) => (unadd(), setOpen({ type: "catalog", entry })) };
   if (modDetail) {
     page = <IntegrationDetailsPage mod={modDetail} projects={mods?.projects ?? shown?.projects ?? []} actions={modActions} onBack={() => onDetail(null)} onChange={onMods} />;
   } else if (shown && (item || asked)) {
@@ -244,70 +201,39 @@ function CapabilitiesPage({
         onView={(key, kind, at) => setOpen({ type: "view", key, kind, at, title: entry?.name ?? item?.name ?? key })}
       />
     );
-  } else if (shown && category) {
-    const listed = entries.filter((each) => !each.installed && inCategory(each, category) && matches(query, each.name, each.line, each.maker));
-    page = (
-      <SettingsPage title={category} description={category === "Popular" ? "Services most people connect first." : undefined} actions={controls}>
-        {listed.length ? (
-          <PickGrid>{listed.map((each) => entryRow(each, onEntry))}</PickGrid>
-        ) : (
-          <p className="py-6 text-center text-label text-quiet-foreground">{query.trim() ? `Nothing matches “${query.trim()}”.` : "Everything here is installed."}</p>
-        )}
-      </SettingsPage>
-    );
   } else {
-    const count = (which: Exclude<Tab, "browse">) => {
-      if (which === "integration") return mods?.installed.length ?? 0;
-      return new Set(shown?.items.filter((each) => each.kind === which).map((each) => each.with ?? each.set ?? each.key)).size;
-    };
     page = (
       <SettingsPage title="Capabilities" description={PLUGINS_LINE} actions={controls}>
-        <div className="-mt-4 flex flex-col gap-9.5">
-          {!query.trim() && (
-            <Segmented
-              label="Capabilities"
-              value={tab}
-              options={TABS.map((each) => ({
-                value: each,
-                label:
-                  each === "browse" ? (
-                    TAB_LABEL[each]
-                  ) : (
-                    <>
-                      {TAB_LABEL[each]} <span className="text-faint-foreground">{count(each)}</span>
-                    </>
-                  ),
-              }))}
-              onChange={(next) => setTab((lastTab = next))}
-            />
-          )}
-          {said && (
-            <p role="status" className="text-label text-quiet-foreground">
-              {said}
-            </p>
-          )}
-          {!shown ? (
-            error ? (
-              <ErrorLine error={error} className="py-6 text-center" />
-            ) : (
-              <p role="status" className="py-6 text-center text-label text-quiet-foreground">
-                Loading capabilities…
-              </p>
-            )
-          ) : query.trim() ? (
-            <SearchResults value={shown} mods={mods} asked={query.trim()} browse={actions.browse} onEntry={onEntry} onOpen={onDetail} onAdd={(first, added) => setOpen({ type: "add", remote, first, added })} onOpenMod={(id) => onDetail(`mod:${id}`)} onInstallMod={onInstallMod} />
-          ) : tab === "browse" ? (
-            <BrowseTab value={shown} mods={mods} onEntry={onEntry} onCategory={(name) => toCategory(name)()} onOpenMod={(id) => onDetail(`mod:${id}`)} onInstallMod={onInstallMod} />
-          ) : tab === "integration" ? (
-            <IntegrationsTab mods={mods} onOpen={(id) => onDetail(`mod:${id}`)} onSwitch={onSwitchMod} onBrowse={() => setTab((lastTab = "browse"))} onAdd={() => setOpen({ type: "add-mod" })} />
+        {!shown ? (
+          error ? (
+            <ErrorLine error={error} className="py-6 text-center" />
           ) : (
-            <MyTab value={shown} kind={tab} onOpen={onDetail} onSwitch={onSwitch} onBrowse={() => setTab((lastTab = "browse"))} onAdd={() => toAdd(tab)} />
-          )}
-        </div>
+            <p role="status" className="py-6 text-center text-label text-quiet-foreground">
+              Loading capabilities…
+            </p>
+          )
+        ) : (
+          <CapsList
+            value={shown}
+            mods={mods}
+            show={show}
+            query={query}
+            actions={{
+              onOpen: onDetail,
+              onSwitch: (keys, on) => (keys.length === 1 ? onSwitch(keys[0]!, on) : keys.forEach((key) => set(key, { on }))),
+              onSignIn: (key) => setOpen({ type: "sign-in", key }),
+              onOpenMod: (id) => onDetail(`mod:${id}`),
+              onSwitchMod,
+              onInstallMod,
+              onAdd: toAdd,
+            }}
+          />
+        )}
       </SettingsPage>
     );
   }
   const target = open?.type === "remove" ? shown?.items.find((each) => each.key === open.key) : undefined;
+  const signing = open?.type === "sign-in" ? shown?.items.find((each) => each.key === open.key) : undefined;
   const start = open?.type === "start" ? shown?.items.find((each) => each.key === open.key) : undefined;
   return (
     <div className="@container relative flex h-full min-w-0 flex-1">
@@ -315,19 +241,44 @@ function CapabilitiesPage({
         {page}
       </div>
       <ErrorLine error={failed} className="absolute inset-x-5 bottom-4 bg-background" />
-      {open?.type === "add-mod" && (
-        <AddIntegrationDialog projects={mods?.projects ?? shown?.projects ?? []} actions={modActions} onAdded={(next) => (onMods(next), setTab((lastTab = "integration")))} onClose={close} />
+      {add === "catalog" && shown && (
+        <AddCatalog
+          value={shown}
+          mods={mods}
+          browse={actions.browse}
+          onEntry={onEntry}
+          onOpen={(key) => (unadd(), onDetail(key))}
+          onAdd={(first, added) => (unadd(), setOpen({ type: "add", remote, first, added }))}
+          onOpenMod={(id) => (unadd(), onDetail(`mod:${id}`))}
+          onInstallMod={(mod) => (unadd(), onInstallMod(mod))}
+          onWay={(way) => setCapsView({ add: way })}
+          onClose={unadd}
+        />
       )}
-      {open?.type === "add" && shown && (
+      {add === "extension" && <AddIntegrationDialog projects={mods?.projects ?? shown?.projects ?? []} actions={modActions} onAdded={(next) => (onMods(next), setCapsView({ show: "extension" }))} onClose={unadd} />}
+      {signing && shown && (
+        <InstallDialog
+          name={signing.name}
+          mark={<PluginMark item={{ ...signing, logo: signing.catalog, icon: signing.icon }} large />}
+          line=""
+          projects={shown.projects}
+          install={null}
+          signKey={signing.key}
+          actions={actions}
+          onClose={close}
+        />
+      )}
+      {((open?.type === "add" && shown) || ((add === "folder" || add === "server") && shown)) && (
         <AddDialog
-          remote={open.remote}
-          first={open.first}
+          key={open?.type === "add" ? "found" : add!}
+          remote={remote}
+          first={open?.type === "add" ? open.first : { form: { kind: add === "folder" ? "skill" : "server", remote } }}
           projects={shown.projects}
           pickFolder={actions.pickFolder}
           onAdd={(draft) =>
             actions.add(draft).then(
               (back) => {
-                open.added?.();
+                if (open?.type === "add") open.added?.();
                 return installed(back);
               },
               (cause: unknown) => {
@@ -337,7 +288,7 @@ function CapabilitiesPage({
             )
           }
           actions={actions}
-          onClose={close}
+          onClose={() => (close(), unadd())}
         />
       )}
       {open?.type === "catalog" && shown && (
@@ -371,7 +322,6 @@ function CapabilitiesPage({
 
 let last: Plugins | null = null;
 let lastMods: ModsPageData | null = null;
-let lastTab: Tab = "browse";
 let chain: Promise<unknown> = Promise.resolve();
 const send = (...args: string[]) => {
   const sent = chain.then(() => run(["plugins", ...args]) as Promise<Plugins>).then((page) => (last = page));
@@ -387,14 +337,13 @@ const sendMods = (...args: string[]) =>
     return lastMods;
   });
 
-/** Settings › Capabilities: Integrations, Skills and MCPs. */
+/** Settings › Capabilities: services, skills, MCP servers and Brigadier extensions, with its own sidebar (plugins-nav). */
 export function PluginsSettings({ detail }: { detail?: string }) {
   const online = Boolean(useDaemon().daemon);
   const agents = useAgents().list;
   const [value, setValue] = useState<Plugins | null>(last);
   const [mods, setMods] = useState<ModsPageData | null>(lastMods);
   const [error, setError] = useState<string | null>(null);
-  lastTab = detail?.startsWith("mod:") ? "integration" : (detail && value?.items.find((item) => item.key === detail)?.kind) || lastTab;
   useEffect(() => {
     if (!online) return;
     setError(null);
@@ -462,7 +411,6 @@ export function PluginsSettings({ detail }: { detail?: string }) {
       detail={detail ?? null}
       onDetail={(key) => (location.hash = key ? `#settings/plugins/${encodeURIComponent(key)}` : "#settings/plugins")}
       remote
-      tab={lastTab}
     />
   );
 }
