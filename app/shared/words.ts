@@ -198,14 +198,14 @@ export const actionWords = (name: string) =>
     .toLowerCase()
     .trim();
 
-/** A `brigadier skill run` or `brigadier mcp` command that failed with its fix last ("… [Install]"): its plain line,
- * the one button, and the agent `--on` named [D60]. */
-export type ToolFix = { line: string; fix: "Accounts" | "Install" | "Retry"; agent: string | null };
+/** A `brigadier skill run`, `mcp`, `sim` or `computer` command that failed with its fix last ("… [Install]"): its plain line,
+ * the one button, the agent `--on` named [D60], and the extension (`sim`, `computer`) whose page in Capabilities fixes it. */
+export type ToolFix = { line: string; fix: "Accounts" | "Install" | "Turn on" | "Retry"; agent: string | null; extension: "sim" | "computer" | null };
 export function toolFix(command: string, output: string): ToolFix | null {
-  if (!/\bbrigadier\s+(skill\s+run|mcp)\b/.test(command)) return null;
-  const found = /^(.*) \[(Accounts|Install|Retry)\]$/.exec(output.trimEnd().split("\n").pop() ?? "");
+  if (!/\bbrigadier\s+(skill\s+run|mcp|sim|computer)\b/.test(command)) return null;
+  const found = /^(.*) \[(Accounts|Install|Turn on|Retry)\]$/.exec(output.trimEnd().split("\n").pop() ?? "");
   if (!found) return null;
-  return { line: found[1]!.trim(), fix: found[2] as ToolFix["fix"], agent: /--on\s+(\w+)/.exec(command)?.[1] ?? null };
+  return { line: found[1]!.trim(), fix: found[2] as ToolFix["fix"], agent: /--on\s+(\w+)/.exec(command)?.[1] ?? null, extension: (/\bbrigadier\s+(sim|computer)\b/.exec(command)?.[1] as ToolFix["extension"]) ?? null };
 }
 
 /** How a command's Shell box says it ended; null while it runs. */

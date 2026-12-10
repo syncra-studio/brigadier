@@ -456,9 +456,14 @@ fn run(
         // GitHub stays the Mac's (`sign-in` opens its code flow there).
         "feedback" => match (a(1)?, n) {
             ("account", 2) => {}
+            ("context", 2) => *need = fresh::signed(&args),
+            ("context", 3) => {
+                cx.visible(a(2)?)?;
+                *need = fresh::signed(&args);
+            }
             ("sign-in", 2) => *need = fresh::signed(&args),
             ("sign-in", 3) if matches!(a(2)?, "wait" | "cancel") => {}
-            ("write" | "file", 3) => {
+            ("write" | "file" | "prepare" | "post", 3) => {
                 words(a(2)?)?;
                 *need = fresh::signed(&args);
             }

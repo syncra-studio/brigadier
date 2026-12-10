@@ -170,7 +170,7 @@ fn install_from_dir(
         .map_err(|e| refuse(&format!("mod.json isn't valid JSON: {e}")))?;
     if !mods::valid_id(&manifest.id) {
         return Err(refuse(&format!(
-            "{:?} can't be an integration id: use lowercase letters, digits and dashes, not a built-in command.",
+            "{:?} can't be an extension id: use lowercase letters, digits and dashes, not a built-in command.",
             manifest.id
         )));
     }
@@ -228,7 +228,7 @@ fn copy_safe(from: &Path, to: &Path) -> io::Result<()> {
             let dp = dst.join(&name);
             let meta = fs::symlink_metadata(&sp)?;
             if meta.is_symlink() {
-                return Err(refuse("Integrations can't contain symbolic links."));
+                return Err(refuse("Extensions can't contain symbolic links."));
             }
             if meta.is_dir() {
                 fs::create_dir_all(&dp)?;
@@ -238,7 +238,7 @@ fn copy_safe(from: &Path, to: &Path) -> io::Result<()> {
                 bytes = bytes.saturating_add(meta.len());
                 if files > MAX_FILES || bytes > MAX_BYTES {
                     return Err(refuse(
-                        "That integration is larger than Brigadier allows (10 MB, 200 files).",
+                        "That extension is larger than Brigadier allows (10 MB, 200 files).",
                     ));
                 }
                 fs::copy(&sp, &dp)?;
@@ -259,7 +259,7 @@ fn set(data: &Path, id: &str, v: Value) -> io::Result<()> {
         return Ok(());
     }
     let Some(mut m) = mods::load(data, id) else {
-        return Err(refuse("That integration is no longer installed."));
+        return Err(refuse("That extension is no longer installed."));
     };
     if let Some(on) = v["on"].as_bool() {
         m.state.on = on;
@@ -275,7 +275,7 @@ fn remove(data: &Path, id: &str) -> io::Result<()> {
         return Ok(());
     }
     if !mods::valid_builtin_id(id) {
-        return Err(refuse("Invalid integration id."));
+        return Err(refuse("Invalid extension id."));
     }
     let root = mods::mod_dir(data, id);
     match fs::remove_dir_all(&root) {
@@ -290,7 +290,7 @@ fn remove(data: &Path, id: &str) -> io::Result<()> {
 
 fn reveal(data: &Path, id: &str) -> io::Result<Value> {
     if !mods::valid_builtin_id(id) {
-        return Err(refuse("Invalid integration id."));
+        return Err(refuse("Invalid extension id."));
     }
     let dir: PathBuf = match id {
         "computer-use" if data.join("computer").is_dir() => data.join("computer"),
@@ -299,7 +299,7 @@ fn reveal(data: &Path, id: &str) -> io::Result<Value> {
         _ => mods::mod_dir(data, id),
     };
     if !dir.is_dir() {
-        return Err(refuse("That integration isn't installed."));
+        return Err(refuse("That extension isn't installed."));
     }
     if !crate::reveal(&dir)?.success() {
         return Err(refuse(&format!("Couldn't reveal {}.", dir.display())));

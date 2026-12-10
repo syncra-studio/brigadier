@@ -31,16 +31,33 @@ function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-async function run(guest: WebContents, script: string): Promise<{ text: string } | { error: string }> {
+type Seen = { x: number; y: number };
+
+async function run(guest: WebContents, script: string): Promise<{ text: string; seen?: Seen } | { error: string }> {
   const body = bodyOf(script);
   if (body === null) return { error: "That isn't JavaScript this can run: it didn't parse as an expression or as statements. Nothing ran." };
-  const code = `(async () => { const __answer = await (async () => {${body}})(); return (${agentScriptBody})({ kind: "evalAnswer", value: __answer }); })()`;
+  // The cursor shows the last control the script clicked, focused or filled, from where it was then: the script may remove it.
+  const code = `(async () => {
+    let __seen;
+    const __note = ({ target }) => {
+      const rect = target instanceof Element && target !== document.body ? target.getBoundingClientRect() : null;
+      if (rect && (rect.width || rect.height)) __seen = { x: Math.min(Math.max(rect.left + rect.width / 2, 8), innerWidth - 8), y: Math.min(Math.max(rect.top + rect.height / 2, 8), innerHeight - 8) };
+    };
+    const __kinds = ["click", "focusin", "input", "change", "submit"];
+    for (const kind of __kinds) addEventListener(kind, __note, true);
+    try {
+      const __answer = await (async () => {${body}})();
+      return { ...(${agentScriptBody})({ kind: "evalAnswer", value: __answer }), seen: __seen };
+    } finally {
+      for (const kind of __kinds) removeEventListener(kind, __note, true);
+    }
+  })()`;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const late = new Promise<{ error: string }>((resolve) => {
     timer = setTimeout(() => resolve({ error: `The script hadn't finished after ${SCRIPT_WAIT_MS / 1000} seconds. It may still be running in the page.` }), SCRIPT_WAIT_MS);
   });
   try {
-    return await Promise.race([guest.executeJavaScript(code) as Promise<{ text: string }>, late]);
+    return await Promise.race([guest.executeJavaScript(code) as Promise<{ text: string; seen?: Seen }>, late]);
   } catch (error) {
     return { error: `The script threw: ${messageOf(error)}` };
   } finally {
@@ -48,7 +65,7 @@ async function run(guest: WebContents, script: string): Promise<{ text: string }
   }
 }
 
-export function evalOnPage(guest: WebContents, script: string): Promise<{ text: string; url: string } | { error: string }> {
+export function evalOnPage(guest: WebContents, script: string): Promise<{ text: string; url: string; seen?: Seen } | { error: string }> {
   return sweptAndScrubbed(guest, async () => {
     const answer = await run(guest, script);
     const url = guest.isDestroyed() ? "" : guest.getURL();
@@ -56,7 +73,7 @@ export function evalOnPage(guest: WebContents, script: string): Promise<{ text: 
       if ("error" in answer) return answer;
       const whole = answer.text;
       const text = whole.length > ANSWER_MOST ? `${whole.slice(0, ANSWER_MOST)}\n(Cut: the answer was ${whole.length} characters.)` : whole;
-      return { text, url };
+      return { text, url, seen: answer.seen };
     });
   });
 }

@@ -8,7 +8,7 @@ import { ErrorLine } from "../components/error-line";
 import { TooltipIconButton } from "../components/icon-button";
 import { Input } from "../components/input";
 import { RowText, SettingsCard } from "../components/settings-card";
-import { Bolt, ChevronRight, Code, Globe, type IconProps, ImageSquare, MagnifyingGlassSearch, Nodes, Pencil, Plus, ShieldExclamation, Sparkle } from "../icons";
+import { Bolt, ChevronRight, Code, Globe, type IconProps, ImageSquare, MagnifyingGlassSearch, Pencil, Plus, ShieldExclamation, Sparkle } from "../icons";
 import { FIXED_JOBS, IMAGES_JOB, REVIEW_JOB } from "../../../shared/routing";
 import { SettingsSection } from "./parts";
 import { type Job, type Now, ROUTING_ROWS } from "./routing";
@@ -19,7 +19,6 @@ const ICONS: Readonly<Record<string, ComponentType<IconProps>>> = {
   "Write code": Code,
   "Look into the codebase": MagnifyingGlassSearch,
   "Research the web": Globe,
-  "Plan and orchestrate": Nodes,
   "Quick actions": Bolt,
   [REVIEW_JOB]: ShieldExclamation,
   [IMAGES_JOB]: ImageSquare,

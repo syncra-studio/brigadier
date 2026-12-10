@@ -36,9 +36,7 @@ use kept::*;
 pub(crate) use kept::{pass, state};
 pub(crate) use offer::answered;
 use offer::*;
-pub(crate) use review::{
-    asked, asking, brief_line, drove, fixtures, mirror, taken, triage_line, unswitched,
-};
+pub(crate) use review::{asked, asking, brief_line, close_tabs, fixtures, mirror, unswitched};
 pub(crate) use subtab::{dismiss_offered, end, phone_holds};
 pub(crate) use tab::{deleted, halted, run as app};
 use words::*;

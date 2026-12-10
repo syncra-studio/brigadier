@@ -78,7 +78,7 @@ export const SETTINGS_PAGES: readonly SettingsPageEntry[] = [
     component: PluginsSettings,
     rows: [
       ...Object.values(PLUGINS_ROWS),
-      { label: "Voice", description: "Dictate prompts with on-device speech recognition.", section: "Integrations", detail: "mod:voice" },
+      { label: "Voice", description: "Dictate prompts with on-device speech recognition.", section: "Extensions", detail: "mod:voice" },
       ...(window.brigadier?.platform === "darwin" || window.brigadier?.platform === "win32"
         ? Object.values(computerUseRows).map((row) => ({ ...row, section: "Computer Use", detail: "mod:computer-use" }))
         : []),

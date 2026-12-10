@@ -132,6 +132,11 @@ fn set_paused(tab: &str, paused: bool) -> Vec<String> {
     waiting
 }
 
+/// Whether the user took `tab` over and hasn't pressed Continue.
+pub fn paused(tab: &str) -> bool {
+    lock(&HUB.paused).contains_key(tab)
+}
+
 /// Waits until `tab` isn't paused, `until` at the latest, or agent `me` went; false if it still is.
 fn unpaused(tab: &str, me: &str, until: Instant, here: &dyn Fn() -> bool) -> bool {
     let mut set = lock(&HUB.paused);
@@ -240,8 +245,8 @@ pub fn agent(data: &Path, me: &str, args: &[String], here: &dyn Fn() -> bool) ->
             Err(e) => return e,
         }
     }
-    // A mockup worker's pages get no tab (agent.ts). Its reviewer's do: they are its mockup's
-    // Review sub-tab, kept out of the strip [mockup-rebuild D23, D41].
+    // A mockup worker's pages get no tab (agent.ts). Its reviewer's do, in the strip as any
+    // agent's [mockup-rebuild D23].
     if w.action == "open" && crate::relay::mockup::state(data, me).is_some() {
         op["hidden"] = true.into();
     }

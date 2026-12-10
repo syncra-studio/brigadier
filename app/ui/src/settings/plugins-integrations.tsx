@@ -11,7 +11,7 @@ import { ProgressLine } from "../components/progress-line";
 import { Radio, RadioGroup } from "../components/radio";
 import { RowText, SettingsCard } from "../components/settings-card";
 import { Switch } from "../components/switch";
-import { Copy, Cursor, DotsHorizontal, Folder, Phone, Plug, Plugin, Plus, Trash } from "../icons";
+import { Copy, Cursor, DotsHorizontal, Folder, Phone, Plug, Plugin, Trash } from "../icons";
 import { Mic } from "../icons/browser";
 import { errorText } from "../onboarding/api";
 import { type ModItem, type ModsPageData, modSizeText } from "../../../shared/mods";
@@ -19,7 +19,6 @@ import type { Scope } from "../../../shared/plugins";
 import { ComputerUsePage } from "./computer-use";
 import { ConnectionsPage } from "./connections";
 import { SettingsPage, SettingsSection } from "./parts";
-import { Category, Pick, PickGrid } from "./plugins-browse";
 import { Information } from "./plugins-details";
 import { SimulatorsPage } from "./simulators";
 
@@ -73,133 +72,12 @@ function statusBadge(mod: ModItem): ReactNode {
   return null;
 }
 
-function scopeChip(projects: { id: string; name: string }[], mod: ModItem): string | null {
-  if (mod.global) return null;
-  if ("all" in mod.scope) return "All projects";
-  const names = mod.scope.projects.map((id) => projects.find((project) => project.id === id)?.name ?? id);
-  if (names.length === 0) return null;
-  return names.length === 1 ? names[0]! : `${names.length} projects`;
-}
-
-/** Uninstalled curated integrations at the top of Capabilities › Browse. */
-export function IntegrationsBrowseSection({
-  mods,
-  onOpen,
-  onInstall,
-}: {
-  mods: ModsPageData | null;
-  onOpen: (id: string) => void;
-  onInstall: (mod: ModItem) => void;
-}) {
-  const available = (mods?.catalog ?? []).filter((each) => !each.installed);
-  if (available.length === 0) return null;
-  return (
-    <Category title="Integrations">
-      <PickGrid>
-        {available.map((mod) => (
-          <Pick
-            key={mod.id}
-            mark={<ModMark mod={mod} />}
-            name={mod.name}
-            line={mod.line}
-            onOpen={() => onOpen(mod.id)}
-            end={
-              <Button variant="ghost" size="icon-md" aria-label={`Install ${mod.name}`} onClick={() => onInstall(mod)}>
-                <Plus aria-hidden />
-              </Button>
-            }
-          />
-        ))}
-      </PickGrid>
-    </Category>
-  );
-}
-
-/** Capabilities › Integrations: installed first-party and external mods. */
-export function IntegrationsTab({
-  mods,
-  onOpen,
-  onSwitch,
-  onBrowse,
-  onAdd,
-}: {
-  mods: ModsPageData | null;
-  onOpen: (id: string) => void;
-  onSwitch: (id: string, on: boolean) => void;
-  onBrowse: () => void;
-  onAdd: () => void;
-}) {
-  const items = mods?.installed ?? [];
-  const projects = mods?.projects ?? [];
-  if (items.length === 0) {
-    return (
-      <SettingsCard data-slot="plugins-empty" split={false} className="items-center gap-2 px-6 py-12 text-center">
-        <span className="flex size-11 items-center justify-center rounded-nav bg-fill-subtle">
-          <Plugin aria-hidden className="size-5 text-quiet-foreground" />
-        </span>
-        <span className="pt-2 text-sm font-medium">No integrations installed</span>
-        <span className="text-label text-quiet-foreground">Install optional Brigadier capabilities like Voice, Computer Use or Simulators, or add an integration from a folder or GitHub repo.</span>
-        <span className="flex items-center gap-3 pt-3">
-          <Button size="sm" onClick={onBrowse}>
-            Browse
-          </Button>
-          <Button variant="ghost" size="sm" onClick={onAdd}>
-            Add integration
-          </Button>
-        </span>
-      </SettingsCard>
-    );
-  }
-  const firstParty = items.filter((each) => each.tier === "first_party");
-  const external = items.filter((each) => each.tier !== "first_party");
-  const renderRow = (mod: ModItem) => {
-    const chip = scopeChip(projects, mod);
-    const size = modSizeText(mod.disk_bytes);
-    const line = [chip, mod.line, size].filter(Boolean).join(" · ");
-    const badge = statusBadge(mod);
-    return (
-      <Pick
-        key={mod.id}
-        dim={!mod.on}
-        mark={<ModMark mod={mod} />}
-        name={
-          badge ? (
-            <span className="flex min-w-0 items-center gap-1.5">
-              <span className="truncate">{mod.name}</span>
-              {badge}
-            </span>
-          ) : (
-            mod.name
-          )
-        }
-        line={line}
-        onOpen={() => onOpen(mod.id)}
-        end={<Switch aria-label={mod.name} checked={mod.on} onCheckedChange={(on) => onSwitch(mod.id, on)} />}
-      />
-    );
-  };
-  return (
-    <div className="flex flex-col gap-9.5">
-      {firstParty.length > 0 && (
-        <Category title="Brigadier">
-          <PickGrid>{firstParty.map(renderRow)}</PickGrid>
-        </Category>
-      )}
-      {external.length > 0 && (
-        <Category title="Installed from source">
-          <PickGrid>{external.map(renderRow)}</PickGrid>
-        </Category>
-      )}
-    </div>
-  );
-}
-
 function removeCopy(mod: ModItem): string {
-  if (mod.id === "voice") return "Removes the Voice integration and its 549 MB speech model from this computer. You can install it again any time.";
+  if (mod.id === "voice") return "Removes the Voice extension and its 549 MB speech model from this computer. You can install it again any time.";
   if (mod.id === "computer-use") return "Turns Computer Use off and removes Brigadier's Computer Use helper from this computer. You can install it again any time.";
   if (mod.id === "simulators") return "Stops booted devices and removes Brigadier's simulator helper, Android CLI and JDK. Your Xcode runtimes and Android SDK stay.";
   if (mod.id === "connections") return "Turns Phone Connections off and removes paired phones and relay settings from this computer. You can install and pair again any time.";
-  return `Removes ${mod.name} and all files inside its integration folder. Sessions already running keep it until they end.`;
+  return `Removes ${mod.name} and all files inside its extension folder. Sessions already running keep it until they end.`;
 }
 
 /** Detail page for one integration (`mod:<id>`): status, download progress, native setup sections, scope, remove. */

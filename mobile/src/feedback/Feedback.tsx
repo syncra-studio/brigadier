@@ -1,84 +1,368 @@
-// The desktop's Feedback flow, sent by the paired computer with its own GitHub sign-in.
-import { useSyncExternalStore } from "react";
-import { Linking, Text, View } from "react-native";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import * as Clipboard from "expo-clipboard";
+import { Image, Linking, Platform, Text, View } from "react-native";
+import type Svg from "react-native-svg";
 import type { Frame } from "../../../app/shared/client";
+import {
+  diagnostics,
+  browserNotice,
+  handoffMessage,
+  evidenceNames,
+  publish,
+  prepare,
+  publicSections,
+  redact,
+  type Evidence,
+  type EvidenceName,
+  type Mark,
+  type Posted,
+  type PublicDraft,
+  type Snapshot,
+} from "../../../app/shared/feedback";
 import { store } from "../../../app/shared/store";
+import Link from "../../modules/link";
 import { signed } from "../act/act";
 import { CopyButton, DialogButton } from "../Button";
 import { haptic } from "../haptics";
 import { forMac } from "../compose/state";
-import { Input } from "../kit";
+import { Input, Switch } from "../kit";
 import { linkOf, macNow } from "../link";
 import { refusal } from "../powers/powers";
 import { Sheet } from "../sheets/Sheet";
 import { color, space } from "../theme";
+import { Markup } from "./Markup";
 
-type Report = Record<string, unknown>;
-type Result = {title: string; outcome: string; reason?: string; url?: string; report?: Report};
-type State = {open: boolean; mac: string; text: string; busy: boolean; step: string; error?: string; code?: string; url?: string; results?: Result[]};
-const state = store<State>({open: false, mac: "", text: "", busy: false, step: ""});
-const put = (value: Partial<State>) => state.set({...state.get(), ...value});
-export const openFeedback = () => put({open: true, ...(state.get().busy ? {} : {mac: macNow()})});
+type Capture = { mac: string; session?: string; where: string; actions: string; shot: Snapshot | null; notice: string };
+const capture = store<Capture | null>(null);
+const recent: { mac: string; name: string; at: number }[] = [];
+export function recordFeedbackScreen(name: string) {
+  const mac = macNow(),
+    prev = recent.at(-1);
+  if (prev?.mac === mac && prev.name === name) return;
+  recent.push({ mac, name, at: Date.now() });
+  if (recent.length > 12) recent.shift();
+}
+let capturing = false;
+export async function openFeedback(where = "Computers", session?: string) {
+  if (capturing || capture.get()) return;
+  capturing = true;
+  try {
+    const mac = macNow();
+    const actions = recent
+      .filter((a) => a.mac === mac && Date.now() - a.at < 600_000)
+      .map((a) => new Date(a.at).toLocaleTimeString() + "  " + a.name)
+      .join("\n");
+    let shot: Snapshot | null = null,
+      notice = "";
+    try {
+      shot = (await Link.feedbackScreenshot?.()) ?? null;
+    } catch {}
+    if (!shot) notice = "The phone screenshot is unavailable.";
+    if (mac === macNow()) capture.set({ mac, where, session, actions, shot, notice });
+  } finally {
+    capturing = false;
+  }
+}
 
-async function send() {
-  const start = state.get();
-  if (start.busy || !start.text.trim()) return;
-  const {run} = forMac(start.mac);
-  const act = async (args: string[], ms?: number) => {
-    if (macNow() !== start.mac) throw new Error("Return to this computer to finish sending.");
-    const reply = await signed(args, ms);
+function runner(mac: string) {
+  return async (args: string[]) => {
+    if (mac !== macNow()) throw new Error("Return to this computer to finish sending.");
+    let reply: Frame;
+    if (args[1] === "account" || (args[1] === "sign-in" && args[2] === "cancel")) reply = await forMac(mac).run(args);
+    else if (args[1] === "sign-in" && args[2] === "wait")
+      reply = await new Promise<Frame>((done) => linkOf(mac).request({ op: "run", args }, done, 16 * 60_000));
+    else reply = await signed(args, args[1] === "prepare" ? 16 * 60_000 : 120_000);
     if (!reply.ok) throw new Error(refusal(reply));
     return reply;
   };
-  put({busy: true, error: undefined, step: "Checking GitHub…"});
-  try {
-    const account = await run(["feedback", "account"]);
-    if (!account.ok) throw new Error(refusal(account));
-    if (!account.signed_in) {
-      const signing = await act(["feedback", "sign-in"]);
-      if (signing.state === "no-gh") throw new Error("Install the GitHub CLI on this computer, then try again.");
-      if (signing.state === "code") {
-        put({step: "Enter this code on GitHub, then return here.", code: signing.code, url: signing.url});
-        // The computer allows fifteen minutes for GitHub sign-in.
-        const done = await new Promise<Frame>((resolve) => linkOf(start.mac).request({op: "run", args: ["feedback", "sign-in", "wait"]}, resolve, 16 * 60_000));
-        if (!done.ok) throw new Error(refusal(done));
-      }
-    }
-    put({code: undefined, url: undefined, step: "Writing up your feedback and checking for repeats…"});
-    const failed = start.results?.filter((r) => r.outcome === "failed");
-    let reports = failed?.map((r) => r.report!);
-    if (!reports?.length) {
-      const written = await act(["feedback", "write", start.text], 16 * 60_000);
-      if (written.opened) { put({results: [{...written.opened, outcome: "opened"}], step: "Ready to post on GitHub"}); return; }
-      reports = written.reports;
-    }
-    put({step: "Sending to GitHub…"});
-    // Filing may retry once without a label: two sixty-second attempts per report.
-    const reply = await act(["feedback", "file", JSON.stringify(reports)], (2 * reports!.length + 1) * 60_000);
-    const fresh = (reply.results as Result[]).map((r, i) => ({...r, report: reports![i]}));
-    let at = 0;
-    const results = failed?.length ? start.results!.map((r) => r.outcome === "failed" ? fresh[at++]! : r) : fresh;
-    (results.some((r) => r.outcome === "failed") ? haptic.warning : haptic.success)();
-    put({results, step: results.some((r) => r.outcome === "failed") ? "Some feedback couldn't be sent" : "Thanks, it’s sent"});
-  } catch (e) { haptic.error(); put({error: e instanceof Error ? e.message : String(e)}); }
-  finally { put({busy: false}); }
 }
 
 export function Feedback() {
-  const now = useSyncExternalStore(state.subscribe, state.get);
-  if (!now.open) return null;
-  return <Sheet title="Send feedback" description="Say what’s wrong or what you’d like. Brigadier writes it up for its developers." onClose={() => {
-    put({open: false});
-    if (now.code) { void forMac(now.mac).run(["feedback", "sign-in", "cancel"]); }
-  }}>
-    <View style={{gap: space(3)}}>
-      <Input label="Feedback" placeholder="What’s wrong, or what would you like? Several things at once is fine." multiline editable={!now.busy} value={now.text} onChange={(text) => put({text, results: undefined})} />
-      {now.step ? <Text style={{color: color.mutedForeground}}>{now.step}</Text> : null}
-      {now.error ? <Text accessibilityRole="alert" style={{color: color.destructive}}>{now.error}</Text> : null}
-      {now.code ? <><Text selectable style={{color: color.foreground}}>{now.code}</Text><CopyButton text={now.code} copied="Code copied" size="code" /><DialogButton title="Open GitHub" onPress={() => void Linking.openURL(now.url!)} /></> : null}
-      {now.results?.map((r, at) => <View key={at}><Text style={{color: color.foreground}}>{r.title}</Text>{r.reason ? <Text style={{color: color.destructive}}>{r.reason}</Text> : null}{r.url ? <DialogButton title={r.outcome === "opened" ? "Post on GitHub" : "Open report"} variant="soft" onPress={() => void Linking.openURL(r.url!)} /> : null}</View>)}
-      <DialogButton title={now.results?.some((r) => r.outcome === "failed") || now.error ? "Try again" : "Send"} busy={now.busy} disabled={now.busy || !now.text.trim() || !!now.results?.every((r) => r.outcome !== "failed")} onPress={() => void send()} />
-      <DialogButton title="Write it on GitHub yourself" variant="soft" onPress={() => void Linking.openURL("https://github.com/syncra-studio/brigadier/issues/new")} />
-    </View>
-  </Sheet>;
+  const current = useSyncExternalStore(capture.subscribe, capture.get);
+  return current ? <Desk current={current} /> : null;
+}
+function Desk({ current }: { current: Capture }) {
+  const { shot, mac, session } = current;
+  const [imageReady, setImageReady] = useState(false);
+  const [title, setTitle] = useState(""),
+    [body, setBody] = useState("");
+  const [marks, setMarks] = useState<Mark[]>([]),
+    svg = useRef<Svg | null>(null);
+  const [extras, setExtras] = useState<Evidence>({}),
+    [ready, setReady] = useState(false),
+    [notice, setNotice] = useState(current.notice);
+  const [browserAttachment, setBrowserAttachment] = useState(false);
+  const [copied, setCopied] = useState("");
+  const [screenshotNotice, setScreenshotNotice] = useState("");
+  const [drafts, setDrafts] = useState<PublicDraft[]>([]),
+    [results, setResults] = useState<Posted[]>([]),
+    [png, setPng] = useState<string | null>(null);
+  const [included, include] = useState<EvidenceName[]>([...evidenceNames]),
+    [error, fail] = useState(""),
+    [busy, working] = useState(""),
+    lock = useRef(false);
+  const attachmentWarning = included.includes("Screenshot") ? screenshotNotice : "";
+  const [code, signIn] = useState<{ code: string; url: string } | null>(null);
+  const run = runner(mac);
+  useEffect(() => {
+    let live = true;
+    void runner(mac)(["feedback", "context", ...(session ? [session] : [])])
+      .then(
+        (r) => {
+          if (live) setExtras(diagnostics(r));
+        },
+        () => {
+          if (live) setNotice([current.notice, "Computer diagnostics are unavailable."].filter(Boolean).join(" "));
+        },
+      )
+      .finally(() => {
+        if (live) setReady(true);
+      });
+    return () => {
+      live = false;
+    };
+  }, [mac, session, current.notice]);
+  const where = [current.where, marks.filter((m) => m.tool === "Point").at(-1)?.label].filter(Boolean).join(" › ");
+  const evidence: Evidence = {
+    ...extras,
+    "System details": [`iOS ${Platform.Version}`, extras["System details"]].filter(Boolean).join(" · "),
+    Location: where,
+    "Recent actions": current.actions,
+  };
+  const work = async (label: string, fn: () => Promise<void>) => {
+    if (lock.current) return;
+    lock.current = true;
+    working(label);
+    fail("");
+    try {
+      await fn();
+    } catch (e) {
+      haptic.error();
+      fail(redact(e instanceof Error ? e.message : String(e)));
+    } finally {
+      lock.current = false;
+      working("");
+    }
+  };
+  const review = () =>
+    work("Preparing public preview…", async () => {
+      let flattened: string | null = null;
+      if (shot) {
+        const view = svg.current;
+        if (!view) throw new Error("The screenshot is still loading.");
+        flattened = await new Promise<string>((resolve, reject) => {
+          const timer = setTimeout(() => reject(new Error("Couldn’t prepare the screenshot. Try again.")), 10_000);
+          view.toDataURL(
+            (data) => {
+              clearTimeout(timer);
+              data ? resolve(data.replace(/\s/g, "")) : reject(new Error("Couldn’t prepare the screenshot."));
+            },
+            { width: shot.width, height: shot.height },
+          );
+        });
+      }
+      const next = await prepare(run, title, body, !!shot);
+      setScreenshotNotice(next.screenshotNotice);
+      setBrowserAttachment(next.browserAttachment);
+      setPng(flattened);
+      setDrafts(next.drafts);
+    });
+  const handoff = results.at(-1);
+  const copy = async (text?: string | null) => {
+    if (text) {
+      if (!(await Clipboard.setStringAsync(text))) throw new Error("Couldn’t copy the report text.");
+    } else {
+      if (!png) throw new Error("The reviewed picture is unavailable.");
+      await Clipboard.setImageAsync(png);
+    }
+  };
+  const copyAgain = (text?: string | null) =>
+    work("Copying…", async () => {
+      await copy(text);
+      setCopied(text ? "Text copied." : "Picture copied.");
+    });
+  const post = () =>
+    work("Posting to GitHub…", async () => {
+      await publish(run, {
+        drafts,
+        evidence,
+        included,
+        png,
+        posted: results,
+        onPosted: setResults,
+        onCode: signIn,
+        onBrowser: async (r) => {
+          await copy(r.text);
+          // GitHub’s www redirect keeps the query and opens in the system browser even with GitHub Mobile installed.
+          await Linking.openURL(r.url.replace("https://github.com/", "https://www.github.com/"));
+          setCopied("");
+        },
+      });
+      haptic.success();
+    });
+  const done = drafts.length > 0 && results.length === drafts.length;
+  const ink = { color: color.foreground },
+    muted = { color: color.mutedForeground };
+  return (
+    <Sheet
+      title="Send feedback"
+      onClose={() => {
+        if (!lock.current) capture.set(null);
+      }}
+    >
+      <View style={{ gap: space(3) }}>
+        {(notice && <Text style={muted}>{notice}</Text>) || null}
+        {!drafts.length ? (
+          <>
+            <View pointerEvents={busy ? "none" : "auto"}>
+              {shot && (
+                <Markup
+                  shot={shot}
+                  marks={marks}
+                  svg={svg}
+                  onImageLoad={() => setImageReady(true)}
+                  add={(m) => setMarks((old) => [...old, m])}
+                  undo={() => setMarks((old) => old.slice(0, -1))}
+                />
+              )}
+            </View>
+            <Input label="Issue title" placeholder="A short title" value={title} editable={!busy} onChange={setTitle} maxLength={200} />
+            <Input label="What happened?" multiline value={body} editable={!busy} onChange={setBody} maxLength={8000} />
+            <Text style={muted}>Selected location</Text>
+            <Text style={ink}>{where}</Text>
+            {!!current.actions && (
+              <>
+                <Text style={muted}>Recent actions</Text>
+                <Text style={ink}>{current.actions}</Text>
+              </>
+            )}
+            <DialogButton
+              title="Review public issue"
+              disabled={!title.trim() || !body.trim() || !ready || (!!shot && !imageReady) || !!busy}
+              onPress={() => void review()}
+            />
+          </>
+        ) : handoff?.browser ? (
+          <>
+            <Text accessibilityRole="header" style={ink}>
+              Finish on GitHub
+            </Text>
+            <Text style={ink}>{handoffMessage(handoff, drafts[results.length - 1].duplicate)}</Text>
+            {handoff.text && <DialogButton variant="soft" title="Copy text again" disabled={!!busy} onPress={() => void copyAgain(handoff.text)} />}
+            <DialogButton variant="soft" title={handoff.text ? "Copy picture" : "Copy again"} disabled={!!busy} onPress={() => void copyAgain()} />
+            {!!copied && (
+              <Text accessibilityLiveRegion="polite" style={muted}>
+                {copied}
+              </Text>
+            )}
+            {done ? (
+              <DialogButton title="Done" onPress={() => capture.set(null)} />
+            ) : (
+              <DialogButton title="Open next report" disabled={!!busy} onPress={() => void post()} />
+            )}
+          </>
+        ) : done ? (
+          <>
+            <Text style={ink}>Feedback posted</Text>
+            {results.map(
+              (r, i) =>
+                !r.browser && (
+                  <View key={r.url}>
+                    <DialogButton title={drafts[i].title} variant="soft" onPress={() => void Linking.openURL(r.url)} />
+                    {!!r.warning && <Text style={muted}>{redact(r.warning)}</Text>}
+                  </View>
+                ),
+            )}
+            <DialogButton title="Done" onPress={() => capture.set(null)} />
+          </>
+        ) : (
+          <>
+            <Text style={muted}>syncra-studio / brigadier · Public</Text>
+            {drafts.map((d, i) => (
+              <View key={i} style={{ gap: space(2) }}>
+                <Text accessibilityRole="header" style={ink}>
+                  {d.title}
+                </Text>
+                {!!d.duplicate && <Text style={muted}>Comment on issue #{d.duplicate}</Text>}
+                <Text selectable style={ink}>
+                  {d.body}
+                </Text>
+              </View>
+            ))}
+            {png && shot && included.includes("Screenshot") ? (
+              <Image
+                accessibilityLabel="Annotated screenshot"
+                source={{ uri: "data:image/png;base64," + png }}
+                style={{ width: "100%", aspectRatio: shot.width / shot.height }}
+              />
+            ) : null}
+            {publicSections(evidence, included).map(({ name, text }) => (
+              <View key={name}>
+                <Text style={muted}>{name}</Text>
+                <Text selectable style={ink}>
+                  {text}
+                </Text>
+              </View>
+            ))}
+            <Text style={ink}>Include in public issue</Text>
+            {evidenceNames
+              .filter((k) => k !== "Error shown" || evidence[k])
+              .map((k) => (
+                <View key={k} style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", minHeight: 44 }}>
+                  <Text style={ink}>{k}</Text>
+                  <Switch
+                    label={k}
+                    on={included.includes(k)}
+                    disabled={!!busy || !!results.length || (k === "Screenshot" ? !png : !evidence[k])}
+                    onChange={(on) => include((old) => (on ? [...old, k] : old.filter((n) => n !== k)))}
+                  />
+                </View>
+              ))}
+            {browserAttachment && included.includes("Screenshot") && <Text style={muted}>{browserNotice(drafts)}</Text>}
+            {!!attachmentWarning && (
+              <Text accessibilityRole="alert" style={muted}>
+                {attachmentWarning}
+              </Text>
+            )}
+            {!!results.length && (
+              <Text style={muted}>
+                {results.length} of {drafts.length} posted.
+              </Text>
+            )}
+            <DialogButton
+              title={drafts.length > 1 ? "Post public reports" : "Post public issue"}
+              disabled={!!busy || !!attachmentWarning}
+              onPress={() => void post()}
+            />
+            <DialogButton
+              title="Edit report"
+              variant="soft"
+              disabled={!!busy || !!results.length}
+              onPress={() => {
+                setImageReady(false);
+                setDrafts([]);
+                fail("");
+              }}
+            />
+          </>
+        )}
+        {busy ? <Text style={muted}>{busy}</Text> : !ready ? <Text style={muted}>Loading diagnostics…</Text> : null}
+        {code && (
+          <>
+            <Text selectable style={ink}>
+              {code.code}
+            </Text>
+            <CopyButton text={code.code} copied="Code copied" size="code" />
+            <DialogButton title="Open GitHub" onPress={() => void Linking.openURL(code.url)} />
+            <DialogButton title="Cancel sign-in" variant="soft" onPress={() => void run(["feedback", "sign-in", "cancel"]).catch((e) => fail(String(e)))} />
+          </>
+        )}
+        {!!error && (
+          <Text accessibilityRole="alert" style={{ color: color.destructive }}>
+            {error}
+          </Text>
+        )}
+      </View>
+    </Sheet>
+  );
 }

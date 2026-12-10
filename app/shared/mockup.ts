@@ -102,7 +102,7 @@ export type Mockup = {
   pick?: { round: number; letter: string; at: number; built?: boolean } | null;
   /** The real screen it was wired into, once it is [D2069]. */
   real?: string | null;
-  /** The wired-in pick's review, Rust's mirror of its worker's (M6): its state, reviewer, why not, findings as triaged, and the reviewer's tab. */
+  /** The wired-in pick's review, Rust's mirror of its worker's (M6): its state, reviewer, why not and findings. */
   review?: Review | null;
   server?: { url: string | null; alive: boolean } | null;
   /** When it last had news for the user (ms): a round drawn or the pick built [D560]. */
@@ -119,14 +119,12 @@ export type Review = {
   state: "deciding" | "reviewing" | "fixing" | "done" | "skipped" | "off" | "unfinished";
   /** The reviewer's model, as its chip names it. */
   reviewer: string | null;
-  /** The reviewer's session: its browser tab is the Review sub-tab's. */
+  /** The reviewer's session. */
   by: string | null;
   why: string | null;
-  page: { url: string | null; id: string | null; driver: "agent" | "user" } | null;
   findings: number;
   fixed: number;
   rejected: number;
-  items: { text: string; fixed: boolean; why: string | null }[];
   /** While its reviewer waits on the user's answer in the chat, Rust's line saying so. */
   waits?: string | null;
 };
@@ -264,7 +262,7 @@ export const shown = (v: Variant) => !v.closed && (v.state !== "dropped" || Bool
 const findings = (n: number) => (n === 1 ? "1 finding" : `${n} findings`);
 
 /** The review's one line: Reviewing · ‹model›, its result, or why there was none. */
-export function reviewWords(review: Review): string {
+function reviewWords(review: Review): string {
   const who = review.reviewer ?? "another company’s agent";
   switch (review.state) {
     case "deciding":

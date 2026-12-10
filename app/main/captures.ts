@@ -2,7 +2,8 @@ import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 
-import { app, ipcMain, nativeImage, shell } from "electron";
+import { handleFromApp } from "./browser/appPage";
+import { app, clipboard, ClipboardItem, ipcMain, nativeImage, shell } from "electron";
 
 /*
  * A device's screenshots and recordings, as its capture thumbnail uses them (app/ui/src/device/capture.tsx, D131).
@@ -28,6 +29,20 @@ export function captureFile(pathname: string): string | null {
 }
 
 export function serveCaptures(): void {
+  handleFromApp("feedback-copy", async (_event, item: { text: string } | { png: string }, url?: string) => {
+    if (url && !/^https:\/\/github\.com\/syncra-studio\/brigadier\/issues\//.test(url)) throw new Error("Invalid feedback link.");
+    if ("text" in item) clipboard.writeText(item.text);
+    else {
+      const bytes = Uint8Array.from(Buffer.from(item.png, "base64"));
+      await clipboard.write([new ClipboardItem({ "image/png": new Blob([bytes], { type: "image/png" }) })]);
+    }
+    if (url) await shell.openExternal(url);
+  });
+  handleFromApp("feedback-screenshot", async (event) => {
+    const image = await event.sender.capturePage();
+    if (image.isEmpty()) throw new Error("The window screenshot was empty.");
+    return image.toDataURL();
+  });
   ipcMain.handle("capture", async (event, what: "drag" | "reveal" | "open" | "trash", at: string) => {
     const file = captureFile(at);
     if (!file) throw new Error("This file is no longer here");
