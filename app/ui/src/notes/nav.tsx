@@ -1,26 +1,34 @@
 import { cloneElement, type ReactElement, type ReactNode, useCallback, useEffect, useState, useSyncExternalStore } from "react";
 
 import { Button } from "../components/button";
+import { ConfirmDialog } from "../components/confirm-dialog";
+import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from "../components/context-menu";
+import { cx } from "../components/cx";
 import { EmptyState } from "../components/empty-state";
 import { TooltipIconButton } from "../components/icon-button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger } from "../components/menu";
+import { Input } from "../components/input";
 import { NavHeader, NavList, NavRow, NavSection } from "../components/nav";
+import { RowAction, RowActionsSlot } from "../components/row-action";
 import { Select } from "../components/select";
 import { Skeleton } from "../components/skeleton";
-import { Folder, MagnifyingGlassSearch, Plus, XCircleFilled } from "../icons";
+import { showToast } from "../components/toast";
+import { DotsHorizontal, Folder, MagnifyingGlassSearch, Plus, XCircleFilled } from "../icons";
 import { StickyNote } from "../icons/tab";
 import { useDaemon } from "../daemon";
-import { useNoteChanges } from "../note/run";
+import { runNote, useNoteChanges } from "../note/run";
+import { copyNote, DeletedLine, downloadNote, NoteFileItems } from "../note/top-bar";
 import { useProjects, type Shown } from "../projects/projects";
 import { daemonRun, failure } from "../session/composer";
 import { newId } from "../session/store";
 import { BackToApp } from "../settings/shell";
+import { setNoteTitle } from "../shell/note-tab";
 import { HOME } from "../shell/tab-store";
-import { ProjectBadge } from "../sidebar/row";
+import { HIDE_ON_HOVER, ProjectBadge } from "../sidebar/row";
 import { useStored } from "../sidebar/sidebar";
 import { Starters } from "./starters";
 import { type Listed, NOTE_WORDS, splitHead, UNTITLED_NOTE } from "../../../shared/notes";
-import { type OpenNote, openNote } from "./route";
+import { deletedNotes, type OpenNote, openNote } from "./route";
 
 /*
  * The Notes page's sidebar, as Pull Requests' (mockup A): Notes and New note, a project picker over one list, the
@@ -34,23 +42,92 @@ const SEARCH_AFTER_MS = 120;
 
 export type NoteRow = Listed & { project: string };
 
-/** A note's row: its emoji or a note glyph, its title, and at its end what's given (its project's badge). */
+// Hovered or focused, a row's badge gives way to its ⋯ over its end, the title making room for it.
+const ROOM_FOR_ONE = "group-hover/row:pe-8 group-has-focus-visible/row:pe-8 group-has-data-popup-open/row:pe-8";
+
+/** A note's row: its emoji or a note glyph, its title, and at its end what's given (its project's badge). Its ⋯ and a
+ *  right-click open its tab's File actions, with Pin; Rename takes the name where it is. */
 export function NoteNavRow({ note, current, end, onOpen }: { note: NoteRow; current: boolean; end?: ReactNode; onOpen: () => void }) {
   const { emoji } = splitHead(note.head);
+  const [renaming, setRenaming] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const title = note.title || UNTITLED_NOTE;
+  const run = (args: string[]) => runNote(HOME, note.project, args, NoteNavRow).then((reply) => (reply.ok || showToast(failure(reply), { tone: "error" }), reply));
+  // Copy and Download read the note whole: the list holds only its first lines.
+  const whole = (then: (content: { emoji: string | null; title: string; body: string }) => void) =>
+    void run(["read", note.id]).then((reply) => reply.ok && then({ ...splitHead(reply.head), body: reply.body }));
+  const rename = (name: string) => {
+    setRenaming(false);
+    if (name.trim() === note.name) return;
+    void run(["rename", note.id, name.trim()]).then((reply) => reply.ok && setNoteTitle(note.id, reply.title));
+  };
+  // The open note leaves the page first, its edit kept, so nothing writes it back after.
+  const remove = async () => {
+    if (current) await openNote();
+    const reply = await run(["delete", note.id]);
+    if (reply.ok) deletedNotes.add(note.id);
+  };
+  const items = (
+    <NoteFileItems
+      pinned={note.pinned}
+      onRename={() => requestAnimationFrame(() => setRenaming(true))}
+      onPin={() => void run(["pin", note.id, note.pinned ? "off" : "on"])}
+      onCopy={() => whole((content) => void copyNote(content).then((said) => showToast(said)))}
+      onDownload={() => whole((content) => downloadNote(content, title))}
+      onDelete={() => setDeleting(true)}
+    />
+  );
+  if (renaming)
+    return (
+      <li>
+        <Input
+          aria-label="Note name"
+          autoFocus
+          defaultValue={note.name}
+          className="h-nav-row"
+          onFocus={(event) => event.currentTarget.select()}
+          onBlur={(event) => rename(event.currentTarget.value)}
+          onKeyDown={(event) => {
+            if (event.key === "Enter") rename(event.currentTarget.value);
+            if (event.key === "Escape") (event.preventDefault(), setRenaming(false));
+          }}
+        />
+      </li>
+    );
   return (
-    <li>
-      <NavRow aria-current={current ? "page" : undefined} onClick={onOpen}>
-        {emoji ? (
-          <span aria-hidden className="w-icon-md shrink-0 text-center leading-none">
-            {emoji}
-          </span>
-        ) : (
-          <StickyNote aria-hidden className="text-quiet-foreground" />
-        )}
-        <span className="min-w-0 flex-1 truncate">{note.title || UNTITLED_NOTE}</span>
-        {end}
-      </NavRow>
-    </li>
+    <ContextMenu>
+      <ContextMenuTrigger render={<li className="group/row relative" />}>
+        <NavRow aria-current={current ? "page" : undefined} className={ROOM_FOR_ONE} onClick={onOpen} onDoubleClick={() => setRenaming(true)}>
+          {emoji ? (
+            <span aria-hidden className="w-icon-md shrink-0 text-center leading-none">
+              {emoji}
+            </span>
+          ) : (
+            <StickyNote aria-hidden className="text-quiet-foreground" />
+          )}
+          <span className="min-w-0 flex-1 truncate">{title}</span>
+          {end && <span className={cx("flex shrink-0", HIDE_ON_HOVER)}>{end}</span>}
+        </NavRow>
+        <RowActionsSlot>
+          <DropdownMenu modal={false}>
+            <DropdownMenuTrigger render={<RowAction aria-label={`Actions for ${title}`} />}>
+              <DotsHorizontal />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start" finalFocus={false}>{items}</DropdownMenuContent>
+          </DropdownMenu>
+        </RowActionsSlot>
+      </ContextMenuTrigger>
+      <ContextMenuContent finalFocus={false}>{items}</ContextMenuContent>
+      <ConfirmDialog
+        open={deleting}
+        onOpenChange={setDeleting}
+        title={NOTE_WORDS.deleteTitle}
+        description={<DeletedLine name={title} />}
+        confirm="Delete"
+        destructive
+        onConfirm={() => (setDeleting(false), void remove())}
+      />
+    </ContextMenu>
   );
 }
 
