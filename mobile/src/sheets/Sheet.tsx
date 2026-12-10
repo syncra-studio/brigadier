@@ -210,7 +210,8 @@ export function Sheet({ title, description, hero, footer, fit, pin, shut, follow
   // A page of a flow draws in the flow's sheet, which closes as this page says.
   const flow = useContext(Flow);
   const inFlow = fit ? null : flow;
-  const back = onBack ?? useContext(SheetBack);
+  const flowBack = useContext(SheetBack);
+  const back = onBack ?? (inFlow ? flowBack : undefined);
   const afterClose = useRef<(() => void) | null>(null);
   const handleBack = back
     ? inFlow
@@ -333,13 +334,8 @@ export const useGlassy = () => !useReduceTransparency() && isLiquidGlassAvailabl
 
 /** The flow a page's Sheet is in: the page in front's close, and the slide down. */
 const Flow = createContext<{ page: { current: () => void }; shut: () => void } | null>(null);
-/** Inherited Back action for a sheet opened from another (e.g. Tabs), used when the sheet has no inner onBack of its own. */
+/** Inherited Back action for a page in a SheetFlow (e.g. from Tabs), used when it has no inner onBack of its own. */
 const SheetBack = createContext<(() => void) | undefined>(undefined);
-
-/** Provides an inherited Back action to any standalone Sheet (including fit sheets like Rewind) inside it. */
-export function WithBack({ onBack, children }: { onBack?: () => void; children: ReactNode }) {
-  return <SheetBack.Provider value={onBack}>{children}</SheetBack.Provider>;
-}
 
 /**
  * One sheet for pages moved between (a list and what it opens): each page's own Sheet draws inside it, so a move
