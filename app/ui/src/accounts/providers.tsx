@@ -9,7 +9,6 @@ import { RowText, SettingsCard } from "../components/settings-card";
 import { SettingsRow } from "../components/settings-row";
 import { Skeleton } from "../components/skeleton";
 import { StateDot } from "../components/state-dot";
-import { Select } from "../components/select";
 import { Switch } from "../components/switch";
 import { useDaemon } from "../daemon";
 import { ChevronRight } from "../icons";
@@ -175,22 +174,36 @@ function Overview({
   const settingUp = (agent: Agent) => Boolean(setup.starting[agent.name]) || Boolean(agent.setup?.running);
   return (
     <div className={cx("flex flex-col gap-10", !online && "opacity-disabled")}>
-      <SettingsSection title="Fallback" setting="Fallback">
+      <SettingsSection title="Fallback" setting="Fallback" aside="Wait for reset when both are off">
         <SettingsCard>
-          <SettingsRow label={AT_LIMIT.label} description={AT_LIMIT.description} error={failed.agents}>
-            <Select
-              label={AT_LIMIT.label}
-              value={value}
+          <SettingsRow
+            label="Switch accounts at limit"
+            description="When an account hits its limit, continue on another signed-in account for the same agent."
+            error={failed.agents}
+          >
+            <Switch
+              checked={value !== "wait"}
               disabled={!online}
-              options={(["wait", "accounts", "switch"] as const).map((option) => ({ value: option, ...AT_LIMIT.options[option] }))}
-              onChange={onAtLimit}
+              aria-label="Switch accounts at limit"
+              onCheckedChange={(on) => onAtLimit(on ? "accounts" : "wait")}
+            />
+          </SettingsRow>
+          <SettingsRow
+            label="Fall back to next agent"
+            description="Once every account for an agent is at its limit, continue with the next agent in Routing."
+          >
+            <Switch
+              checked={value === "switch"}
+              disabled={!online}
+              aria-label="Fall back to next agent"
+              onCheckedChange={(on) => onAtLimit(on ? "switch" : "accounts")}
             />
           </SettingsRow>
         </SettingsCard>
       </SettingsSection>
 
       <SettingsSection title="Agents" setting="Agents">
-        <SettingsCard>
+        <SettingsCard className="settings-rows-flush">
           {list === undefined ? (
             [0, 1, 2].map((n) => (
               <div key={n} className="flex items-center gap-3.5 px-4 py-3">

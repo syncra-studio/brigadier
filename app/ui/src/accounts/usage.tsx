@@ -7,12 +7,14 @@ import {
   primaryLimit,
   resetsCompact,
   resetsWords,
+  secondaryLabel,
+  secondaryWindow,
   shortAgo,
   tightest,
   tightestScoped,
 } from "../../../shared/accounts";
 
-export { activeLimits, countdown, primaryLimit, resetsCompact, resetsWords, shortAgo, tightest, tightestScoped };
+export { activeLimits, countdown, primaryLimit, resetsCompact, resetsWords, secondaryLabel, secondaryWindow, shortAgo, tightest, tightestScoped };
 
 /** Usage's text and bar colours, the old app's: normal below 80% used, warning from 80%, danger from 90%; the model picker's too. */
 export function tone(used: number) {
@@ -88,7 +90,7 @@ export function UsageMeter({
 }) {
   const { text, fill } = tone(limit.used);
   const reset = limit.resets !== null ? resetsWords(limit.resets, now) : null;
-  const other = limits.find((each) => each.name !== limit.name && !each.scoped) ?? limits.find((each) => each.name !== limit.name);
+  const other = secondaryWindow(limit, limits);
   const label = [limit.name, account].filter(Boolean).join(" · ");
   const tip = [`${limit.name}: ${limit.used}% used`, reset, other && `${other.name}: ${other.used}%`].filter(Boolean).join(" · ");
   return (
@@ -101,7 +103,7 @@ export function UsageMeter({
       {(reset || other) && (
         <span className="flex items-baseline justify-between gap-2 text-2xs whitespace-nowrap text-quiet-foreground tabular-nums">
           <span className="truncate">{reset ?? ""}</span>
-          {other && <span className="shrink-0">{shortWindow(other)}</span>}
+          {other && <span className="shrink-0">{secondaryLabel(other, limit)}</span>}
         </span>
       )}
     </div>

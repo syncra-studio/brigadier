@@ -67,9 +67,10 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
             match args.get(2).map(String::as_str) {
                 Some("close") => {
                     close(data, &id)?;
+                    let cancelled = args.iter().any(|a| a == "--cancel");
                     // Settled whichever screen closed it [D218, D221].
                     let note = match &account {
-                        Some(acc) => crate::accounts::settle(data, a, acc)?,
+                        Some(acc) => crate::accounts::settle(data, a, acc, cancelled)?,
                         None => None,
                     };
                     // Gone: the screen keeps it gone over any reply asked before.

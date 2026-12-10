@@ -71,6 +71,10 @@ export function AccountRow({
       <Badge variant="success" title={inUse} className="shrink-0">
         {IN_USE.badge}
       </Badge>
+    ) : oneHomeLogin && signedIn ? (
+      <Badge variant="success" className="shrink-0">
+        Connected
+      </Badge>
     ) : picked ? (
       <Badge variant="outline" title={full ?? "Your picked account"} className="shrink-0">
         {PICK_FULL.badge}
@@ -128,10 +132,11 @@ export function AccountRow({
     line.push(`${resetsWords(account.limited_until, now)}${atLimit === "wait" ? " · waiting" : ""}`);
   }
   if (signedIn && !opens && !limited && !usesQuota(account)) line.push("No usage limits");
+  if (oneHomeLogin && signedIn && line.length === 0) line.push(c.plan ? `${planName(c.plan)} subscription` : "Connected login");
 
   const menu = !oneHomeLogin && (Boolean(onRename) || !own);
   const limitsId = useId();
-  const usage = !c.installed || !signedIn
+  const usage = !c.installed || !signedIn || oneHomeLogin
     ? null
     : !primary
       ? !usesQuota(account)

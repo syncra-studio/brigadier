@@ -22,7 +22,7 @@ import { keysOf } from "../shortcuts";
 import { UpdatesRow } from "./updates";
 import { readAccounts, refreshProviders, useAccounts, useNow } from "../accounts/api";
 import { agentHref } from "../accounts/providers";
-import { Share, resetsCompact, shortAgo, shortWindow, tightestScoped, tone } from "../accounts/usage";
+import { Share, resetsCompact, secondaryLabel, secondaryWindow, shortAgo, shortWindow, tightestScoped, tone } from "../accounts/usage";
 import { usageEntries } from "../../../shared/accounts";
 import { Button } from "../components/button";
 import { ProviderMark } from "../components/composer/model-picker";
@@ -248,7 +248,7 @@ function UsageMenu() {
               }
               const secondary = limits.filter((each) => each.name !== limit.name && !each.scoped);
               const scoped = tightestScoped(limits, now);
-              const extraScoped = limits.filter((each) => each.name !== limit.name && each.scoped && each !== scoped);
+              const peer = !secondary.length && !scoped ? secondaryWindow(limit, limits) : null;
               const age = shortAgo(limit, now);
               return (
                 <button key={name} type="button" onClick={() => go(name)} className={cx(USAGE_ROW, "cursor-pointer text-start outline-none hover:bg-fill focus-visible:focus-ring")}>
@@ -280,13 +280,12 @@ function UsageMenu() {
                           <span className={cx(scoped.used >= 80 && tone(scoped.used).text)}>{shortWindow(scoped)}</span>
                         </span>
                       )}
-                      {!scoped &&
-                        extraScoped.slice(0, 1).map((each) => (
-                          <span key={each.name} className="flex items-baseline gap-1.5">
-                            <span aria-hidden>·</span>
-                            <span>{shortWindow(each)}</span>
-                          </span>
-                        ))}
+                      {peer && (
+                        <span className="flex items-baseline gap-1.5">
+                          <span aria-hidden>·</span>
+                          <span>{secondaryLabel(peer, limit)}</span>
+                        </span>
+                      )}
                     </span>
                     {age && <span className="shrink-0 text-2xs text-quiet-foreground">{age}</span>}
                   </span>

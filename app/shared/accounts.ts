@@ -37,7 +37,20 @@ export type Agent = {
   plan?: string | null;
   /** Each login of an agent that keeps several in one home. */
   logins?: string[];
-  models?: { id: string; name?: string; local: boolean; legacy?: boolean }[];
+  models?: {
+    id: string;
+    name?: string;
+    local: boolean;
+    legacy?: boolean;
+    default?: boolean;
+    efforts?: string[];
+    default_effort?: string | null;
+    images?: boolean | null;
+    draws?: boolean | null;
+    fast?: string | null;
+    window?: number | null;
+    retiring?: { at?: number | null; to?: string | null } | null;
+  }[];
   error?: string;
 };
 
@@ -171,7 +184,33 @@ export function primaryLimit(limits: readonly Limit[] | null | undefined, now = 
   return tightest(general.length ? general : live, now);
 }
 
-/** The highest model-scoped limit when general windows also exist, so one model bucket doesn't hijack the provider bar. */
+/**
+ * Best secondary window to pair beside `primary` in compact views (Providers overview & Sidebar Usage):
+ * prefers another window of the same model group (e.g. Weekly beside 5-hour for Gemini), and only
+ * surfaces a different model group (like Antigravity's Claude & GPT) when its usage is > 0%.
+ */
+export function secondaryWindow(primary: Limit, limits: readonly Limit[]): Limit | null {
+  const groupOf = (name: string) => (name.includes(" · ") ? name.split(" · ").slice(1).join(" · ") : "");
+  const g = groupOf(primary.name);
+  const others = limits.filter((each) => each.name !== primary.name);
+  const sameGroup = others.find((each) => groupOf(each.name) === g);
+  if (sameGroup) return sameGroup;
+  const general = others.find((each) => !each.scoped);
+  if (general) return general;
+  return others.find((each) => each.used > 0) ?? null;
+}
+
+/** Compact label for a secondary window shown beside `primary` ("Weekly 14%" when same group, else "Opus 92%"). */
+export function secondaryLabel(limit: Limit, primary?: Limit | null): string {
+  const parts = limit.name.split(" · ");
+  if (parts.length > 1 && primary?.name.includes(" · ")) {
+    const g1 = parts.slice(1).join(" · ");
+    const g2 = primary.name.split(" · ").slice(1).join(" · ");
+    if (g1 === g2) return `${parts[0]} ${limit.used}%`;
+  }
+  const tail = parts.length > 1 ? parts.at(-1)! : limit.name;
+  return `${tail} ${limit.used}%`;
+}
 export function tightestScoped(limits: readonly Limit[] | null | undefined, now = Date.now()): Limit | null {
   const live = activeLimits(limits, now);
   if (!live.some((limit) => !limit.scoped)) return null;

@@ -243,8 +243,8 @@ const without = (id: string) => (seen: Seen) => ({
  * Ends an account's sign-in; Rust takes the account away if it never signed in or is one already added, and says so.
  * One taken away stays gone over any reply asked before, as Remove's does.
  */
-export async function closeSignIn(agent: string, id: string): Promise<void> {
-  const reply = await run(["setup", agent, "close", "--account", id]);
+export async function closeSignIn(agent: string, id: string, cancel = false): Promise<void> {
+  const reply = await run(["setup", agent, "close", "--account", id, ...(cancel ? ["--cancel"] : [])]);
   if (typeof reply.note === "string") showToast(reply.note);
   await (reply.removed === true ? changing(without(id), async () => {}) : readAccounts());
 }

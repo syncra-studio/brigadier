@@ -73,7 +73,7 @@ pub fn pass(data: &Path, rows: &BTreeMap<String, Value>) {
                             Job::Settle(id) if ended_well(data, a, id) => {
                                 if crate::setup::close(data, &accounts::sign_in_id(agent_name, id))
                                     .is_ok()
-                                    && let Err(e) = accounts::settle(data, a, id)
+                                    && let Err(e) = accounts::settle(data, a, id, false)
                                 {
                                     let _ = accounts::noted(
                                         data,

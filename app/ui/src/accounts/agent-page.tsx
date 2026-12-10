@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 
+import { Badge } from "../components/badge";
 import { cx } from "../components/cx";
 import { Button } from "../components/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "../components/collapsible";
@@ -94,7 +95,7 @@ export function AgentPage({
     >
       <div className={cx("flex flex-col gap-10", !online && "opacity-disabled")}>
         <SettingsSection title="Accounts" setting="Accounts" aside={accountsAside}>
-          <SettingsCard>
+          <SettingsCard className="settings-rows-flush">
             <AccountRows agent={agent} accounts={accounts} atLimit={atLimit} online={online} setup={setup} onRemove={(account) => accounts && onRemove(accounts, account)} />
           </SettingsCard>
           <ErrorLine error={failed[`${agent.name}:remove`]} className="px-1" />
@@ -153,7 +154,7 @@ function Installation({
   const version = state === "checking" ? "Checking…" : missing ? "Not installed" : [versionText(agent) ?? "Version unknown", agent.version && news].filter(Boolean).join(" · ");
   const action =
     state === "checking" ? null : missing ? (
-      <Button variant="soft" size="sm" disabled={busy || !agent.install} onClick={() => void setup.begin(agent, "install")}>
+      <Button variant="default" size="sm" disabled={busy || !agent.install} onClick={() => void setup.begin(agent, "install")}>
         Install
       </Button>
     ) : updatingNow ? (
@@ -168,7 +169,7 @@ function Installation({
       </span>
     ) : (
       <Button
-        variant="soft"
+        variant={agent.outdated ? "default" : "soft"}
         size="sm"
         disabled={busy || !agent.update || !agent.outdated}
         title={agent.outdated ? (agent.update ?? undefined) : agent.latest ? `${agent.label} is up to date` : "Update check unavailable"}
@@ -221,6 +222,12 @@ function Installation({
   );
 }
 
+function formatWindow(tokens: number | null | undefined): string | null {
+  if (!tokens || tokens <= 0) return null;
+  if (tokens >= 1_000_000) return `${Math.round(tokens / 100_000) / 10}M context`;
+  return `${Math.round(tokens / 1000)}k context`;
+}
+
 /**
  * The Models section: a row each, with its switch; one off is left out of new sessions' pickers [D2082]. Older models
  * fold under Older models, as the old app's.
@@ -228,19 +235,30 @@ function Installation({
 function Models({ agent, online, failed, act }: { agent: Agent; online: boolean; failed: Record<string, string>; act: Act }) {
   const state = stateOf(agent);
   const models = agent.models ?? [];
-  const current = models.filter((model) => !model.legacy);
+  const current = models.filter((model) => !model.legacy).toSorted((a, b) => Number(Boolean(b.default)) - Number(Boolean(a.default)));
   const older = models.filter((model) => model.legacy);
   const onCount = models.filter((model) => !agent.models_off.includes(model.id)).length;
   const aside = models.length > 0 ? [`${onCount} of ${models.length} on`, older.length > 0 && `${older.length} older`].filter(Boolean).join(" · ") : undefined;
   const row = (model: (typeof models)[number]) => {
     const key = `${agent.name}:model:${model.id}`;
+    const details = [
+      formatWindow(model.window),
+      model.images ? "Vision" : null,
+      model.draws ? "Image gen" : null,
+      model.efforts?.length ? `Efforts: ${model.efforts.join(", ")}` : null,
+    ].filter(Boolean);
     return (
       <div key={model.id} className="flex items-center gap-6 px-4 py-3">
-        <div className="flex min-w-0 flex-1 flex-col gap-1.25">
-          <span className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">
+        <div className="flex min-w-0 flex-1 flex-col gap-1">
+          <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
             <span className={ROW_TITLE}>{model.name ?? model.id}</span>
             {model.name && model.name !== model.id && <span className="font-mono text-xs whitespace-pre text-quiet-foreground">{model.id}</span>}
+            {model.default && <Badge variant="success" className="text-2xs">Default</Badge>}
+            {model.local && <Badge variant="outline" className="text-2xs font-normal text-muted-foreground">Local</Badge>}
+            {model.fast && <Badge variant="outline" className="text-2xs font-normal text-muted-foreground" title={model.fast}>Fast</Badge>}
+            {model.retiring && <Badge variant="warning" className="text-2xs">Retiring</Badge>}
           </span>
+          {details.length > 0 && <span className={ROW_LINE}>{details.join(" · ")}</span>}
           <ErrorLine error={failed[key]} />
         </div>
         <Switch
