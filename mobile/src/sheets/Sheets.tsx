@@ -27,7 +27,7 @@ import { Notes } from "./Notes";
 import { Plan } from "./Plan";
 import { openTerminal, Tabs } from "./Tabs";
 import { AttachPr, CreatePr, Prs, PrView } from "./Prs";
-import { MenuItem, MenuLabel, MenuSheet, SheetFlow, WithBack } from "./Sheet";
+import { MenuItem, MenuLabel, MenuSheet, SheetFlow } from "./Sheet";
 import { ShellOutput } from "./Shell";
 import { Servers } from "./Servers";
 import { Sources } from "./Sources";
@@ -180,11 +180,7 @@ export function Sheets({ id, onOpen }: { id: string; onOpen: (id: string, title:
     case "shell":
       return <ShellOutput key={open.cmd} id={id} cmd={open.cmd} command={open.command} onClose={close} />;
     case "rewind":
-      return (
-        <WithBack onBack={open.fromTabs ? backToTabs : undefined}>
-          <Rewind key={open.lost?.op ?? open.cid} id={id} cid={open.cid} text={open.text} draft={open.draft} lost={open.lost} onClose={close} />
-        </WithBack>
-      );
+      return <Rewind key={open.lost?.op ?? open.cid} id={id} cid={open.cid} text={open.text} draft={open.draft} lost={open.lost} onBack={open.fromTabs ? backToTabs : undefined} onClose={close} />;
     case "fork":
       return <Fork id={id} at={open.at} onForked={onOpen} onClose={close} />;
     case "prs":
