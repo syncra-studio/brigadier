@@ -157,7 +157,8 @@ pub fn run(data: &Path, id: &str) -> io::Result<Value> {
         let flag = core::summary::flag(&spec.dir);
         std::fs::write(&flag, b"")?;
         let msg = Message::plain(core::summary::PROMPT);
-        let reply = core::send(&spec, &f, child, &call, &cid, "summary", &msg, None, None);
+        let told = crate::routing::told(data, &spec);
+        let reply = core::send(&told, &f, child, &call, &cid, "summary", &msg, None, None);
         if reply["ok"] != true {
             let _ = std::fs::remove_file(flag);
         }

@@ -30,17 +30,22 @@ pub(crate) fn session_label(
     }
 }
 
-/// An account as a row names it [D129, D133]: the name it was given, else the one given to the same
-/// login under another home, as Providers' one row for both, else the email its last check read,
-/// which each app half hides; none for a login with neither.
-pub(crate) fn named(data: &Path, v: &Value, agent: &str, id: &str) -> Option<String> {
-    let (u, names) = (usage::load(data), accounts_of(v, agent));
+/// `named` on an already-loaded `accounts.json` and `usage.json`.
+pub(crate) fn named_in(v: &Value, u: &Value, agent: &str, id: &str) -> Option<String> {
+    let names = accounts_of(v, agent);
     let given = |same: &dyn Fn(&str) -> bool| {
         (names.iter()).find_map(|(x, n)| (same(x) && !n.is_empty()).then(|| n.clone()))
     };
     given(&|x| x == id)
-        .or_else(|| given(&|x| usage::same_login(&u, agent, x, id)))
-        .or_else(|| usage::email(&u, agent, id).map(String::from))
+        .or_else(|| given(&|x| usage::same_login(u, agent, x, id)))
+        .or_else(|| usage::email(u, agent, id).map(String::from))
+}
+
+/// An account as a row names it [D129, D133]: the name it was given, else the one given to the same
+/// login under another home, as Providers' one row for both, else the email its last check read,
+/// which each app half hides; none for a login with neither.
+pub(crate) fn named(data: &Path, v: &Value, agent: &str, id: &str) -> Option<String> {
+    named_in(v, &usage::load(data), agent, id)
 }
 
 /// What `session_label` reads, loaded once for a pass over many sessions.
@@ -94,10 +99,10 @@ pub(crate) fn picked(data: &Path, spec: Spec) -> (Spec, Option<Value>) {
 
 /// The base placement starts from, by the last word kept: the Use pick while it's added and not
 /// known unusable, else the computer's login, "" [D2082]. As `picked`, no CLI run.
-pub(crate) fn base(data: &Path, v: &Value, agent: &str) -> String {
+pub(crate) fn base_in(v: &Value, u: &Value, agent: &str) -> String {
     let id = v["use"][agent].as_str().unwrap_or("");
     let added = accounts_of(v, agent).iter().any(|(x, _)| x == id);
-    match added && usage::usable(data, agent, id) != Some(false) {
+    match added && usage::usable_in(u, agent, id) != Some(false) {
         true => id.into(),
         false => String::new(),
     }

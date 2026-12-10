@@ -40,13 +40,10 @@ pub(super) fn unasked(
         .chain(jobs::startable(all).filter(|_| !images));
     match found.find(holds) {
         Some(j) => Ok(Some(str_of(j, "name").into())),
-        None => {
-            let names: Vec<&str> = jobs::startable(all).map(|j| str_of(j, "name")).collect();
-            Err(workers::refuse(&format!(
-                "The user didn't ask for {model} in this session and none of their jobs holds it: name a job with --job \"<job>\". Your jobs: {}.",
-                names.join(", ")
-            )))
-        }
+        None => Err(workers::refuse(&format!(
+            "The user didn't ask for {model} in this session and none of their jobs holds it: name a job with --job \"<job>\". Your jobs:\n{}",
+            jobs::listed(all)
+        ))),
     }
 }
 

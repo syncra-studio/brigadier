@@ -179,18 +179,95 @@ pub(super) fn named<'a>(jobs: &'a [Value], name: &str) -> Option<&'a Value> {
     (jobs.iter()).find(|j| str_of(j, "name").to_lowercase() == name.trim().to_lowercase())
 }
 
+/// Whether `name` is one of the default seeded jobs.
+pub(super) fn is_seeded(name: &str) -> bool {
+    SEEDED.iter().any(|(s, _)| s.eq_ignore_ascii_case(name))
+}
+
 /// The jobs an agent names with `--job`: all but Review and Images.
 pub(super) fn startable(jobs: &[Value]) -> impl Iterator<Item = &Value> {
     jobs.iter()
         .filter(|j| j["name"] != REVIEW && j["name"] != IMAGES)
 }
 
+/// Startable jobs with user-created custom jobs before seeded defaults, so custom jobs aren't
+/// shadowed by seeded lines like "Quick actions".
+pub(super) fn custom_first(jobs: &[Value]) -> Vec<&Value> {
+    let (custom, seeded): (Vec<&Value>, Vec<&Value>) =
+        startable(jobs).partition(|j| !is_seeded(str_of(j, "name")));
+    custom.into_iter().chain(seeded).collect()
+}
+
+/// Startable jobs with their "Use this for" descriptions, one per line.
+pub(super) fn listed(jobs: &[Value]) -> String {
+    startable(jobs)
+        .map(|j| {
+            let name = str_of(j, "name");
+            let line = str_of(j, "for");
+            if line.is_empty() {
+                format!("  {name}")
+            } else {
+                format!("  {name}: {line}")
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// Startable `(name, for)` pairs, for a lead's standing prompt and mid-session change detection.
+pub(super) fn pairs(jobs: &[Value]) -> Vec<(String, String)> {
+    startable(jobs)
+        .map(|j| (str_of(j, "name").to_string(), str_of(j, "for").to_string()))
+        .collect()
+}
+
+/// Records the startable jobs a lead session started with if not yet recorded (e.g. on warm or
+/// first launch), inside `sessions/<id>/` so session delete removes it automatically.
+pub(super) fn seed_told(data: &Path, sid: &str, list: &[(String, String)]) {
+    let dir = core::session_dir(data, sid);
+    let path = dir.join("jobs-told.json");
+    if dir.is_dir() && !path.exists() {
+        let _ = fs::write(&path, json!(list).to_string());
+    }
+}
+
+/// One quiet note appended to a running lead's next turn when the user added, edited, or removed
+/// startable jobs in Settings › Routing since the lead last saw them. Empty when unchanged, for
+/// workers, or on a brand-new session whose standing prompt already carries the current list.
+pub(crate) fn updated(data: &Path, sid: &str) -> String {
+    let Ok(spec) = core::load(data, sid) else {
+        return String::new();
+    };
+    if spec.naked {
+        return String::new();
+    }
+    let dir = core::session_dir(data, sid);
+    let path = dir.join("jobs-told.json");
+    let t = super::current(data);
+    let all = t["jobs"].as_array().map_or(&[][..], Vec::as_slice);
+    let now = json!(pairs(all));
+    let Ok(bytes) = fs::read(&path) else {
+        if dir.is_dir() {
+            let _ = fs::write(&path, now.to_string());
+        }
+        return String::new();
+    };
+    let was: Value = serde_json::from_slice(&bytes).unwrap_or_default();
+    if was == now {
+        return String::new();
+    }
+    let _ = fs::write(&path, now.to_string());
+    format!(
+        "\n\nThe user updated their jobs in Settings › Routing (`brigadier start --job \"<name>\"`):\n{}",
+        listed(all)
+    )
+}
+
 /// A start with neither `--job` nor `--model`, or an unknown job [D387].
 pub(super) fn refusal(jobs: &[Value]) -> String {
-    let names: Vec<&str> = startable(jobs).map(|j| str_of(j, "name")).collect();
     format!(
-        "Name a job with --job \"<job>\". Your jobs: {}. Or --model, for a model the user asked for.",
-        names.join(", ")
+        "Name a job with --job \"<job>\". Your jobs:\n{}\nOr --model, for a model the user asked for.",
+        listed(jobs)
     )
 }
 
@@ -213,6 +290,11 @@ pub(super) fn limits(jobs: &[Value], now: &[Value]) -> Result<Vec<Value>, String
                 "A job's name is at most {NAME} characters: {name:?} is longer."
             ));
         }
+        if !is_seeded(name) && name != IMAGES && line.is_empty() {
+            return Err(format!(
+                "Say what {name:?} is for so agents know when to pick it."
+            ));
+        }
         if line.chars().count() > LINE {
             return Err(format!(
                 "A job's \"use this for\" is at most {LINE} characters: {name}'s is longer."
@@ -225,6 +307,11 @@ pub(super) fn limits(jobs: &[Value], now: &[Value]) -> Result<Vec<Value>, String
         }
         seen.push(name.to_lowercase());
         let entries = j["entries"].as_array().cloned().unwrap_or_default();
+        let was_empty =
+            named(now, name).is_some_and(|old| old["entries"].as_array().is_none_or(Vec::is_empty));
+        if name != IMAGES && entries.is_empty() && !was_empty {
+            return Err(format!("Add at least one model to {name:?}."));
+        }
         out.push(json!({"name": name, "for": line, "entries": entries}));
     }
     if !out.iter().any(|j| j["name"] == REVIEW) {
@@ -331,28 +418,7 @@ pub(super) fn notes(groups: &[Value]) -> Value {
             and(&others)
         );
     }
-    let mut rules = "They hold everywhere Brigadier starts a model: your pickers, sessions, workers, side chats, forks and the commit writer.".to_string();
-    // What each CLI really lets the rules make of its own subagents [D376, D392 P1].
-    let barred = names(&|a| a.subagents() == adapters::Subagents::Barred, true);
-    let defaults = names(&|a| a.subagents() == adapters::Subagents::Defaults, true);
-    let mut said = vec![];
-    if !barred.is_empty() {
-        said.push(format!(
-            "{} can't run a model your rules bar.",
-            and(&barred)
-        ));
-    }
-    if !defaults.is_empty() {
-        let their = if defaults.len() == 1 { "its" } else { "their" };
-        said.push(format!(
-            "{} start on the session's model and effort, but {their} agent can still pick another.",
-            and(&defaults)
-        ));
-    }
-    if !said.is_empty() {
-        rules += &format!(" Your agents' own subagents: {}", said.join(" "));
-    }
-    json!({"review": review, "rules": rules})
+    json!({"review": review, "rules": ""})
 }
 
 /// The jobs and rules in words, for the agent's `brigadier models` [C5].
@@ -394,22 +460,6 @@ pub(crate) fn said(t: &Value) -> String {
             entries(r),
             now(r)
         );
-    }
-    for rule in t["rules"].as_array().into_iter().flatten() {
-        text += &match str_of(rule, "never") {
-            "model" => format!(
-                "  Never use {} · {}\n",
-                str_of(rule, "agent"),
-                str_of(rule, "model")
-            ),
-            _ => format!(
-                "  Never above {}{}\n",
-                str_of(rule, "effort"),
-                rule["agent"]
-                    .as_str()
-                    .map_or(String::new(), |a| format!(" on {a}"))
-            ),
-        };
     }
     text
 }

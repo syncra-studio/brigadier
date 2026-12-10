@@ -22,7 +22,23 @@ const keyOf = (entry: Entry) => `${entry.agent}/${entry.model}`;
 const asEntry = (choice: ModelChoice): Entry => ({ agent: choice.provider, model: choice.model, effort: choice.effort });
 
 /** My order: each model dragged by its grip (or ↑ ↓), its model and effort in the shared picker [D19], its quota or why it can't run, Remove; then Add model. */
-export function OrderList({ title, order, states, groups, onSave }: { title: string; order: Entry[]; states?: Now[string]["entries"]; groups: ModelGroup[]; onSave: (order: Entry[]) => void }) {
+export function OrderList({
+  title,
+  order,
+  minEntries = 0,
+  emptyHint,
+  states,
+  groups,
+  onSave,
+}: {
+  title: string;
+  order: Entry[];
+  minEntries?: number;
+  emptyHint?: string;
+  states?: Now[string]["entries"];
+  groups: ModelGroup[];
+  onSave: (order: Entry[]) => void;
+}) {
   // What Add model has added while it is open: another pick there changes it, not adds one more.
   const [added, setAdded] = useState<string | null>(null);
   const addedEntry = order.find((entry) => keyOf(entry) === added) ?? null;
@@ -69,11 +85,12 @@ export function OrderList({ title, order, states, groups, onSave }: { title: str
                   setPlaceOf((places) => ({ ...places, [keyOf(next)]: ids[index]! }));
                   onSave(order.map((other) => (other === entry ? next : other)));
                 }}
-                onRemove={() => onSave(order.filter((other) => other !== entry))}
+                onRemove={order.length > minEntries ? () => onSave(order.filter((other) => other !== entry)) : undefined}
               />
             ))}
           </ol>
         </DragDropProvider>
+        {order.length === 0 && emptyHint && <p className="ps-6.5 pt-1 text-xs text-quiet-foreground">{emptyHint}</p>}
         <ModelPicker
           groups={groups}
           value={addedEntry ? { provider: addedEntry.agent, model: addedEntry.model, effort: addedEntry.effort } : NOTHING}
@@ -112,7 +129,7 @@ function OrderPlace({
   groups: ModelGroup[];
   onMove: (to: number) => void;
   onChange: (next: Entry) => void;
-  onRemove: () => void;
+  onRemove?: () => void;
 }) {
   const { ref, handleRef, isDragging } = useSortable({ id, index, disabled: count < 2 });
   const name = named(groups, entry.agent, entry.model);
@@ -154,7 +171,13 @@ function OrderPlace({
         />
       </span>
       {state?.text && <span className="shrink-0 text-xs text-muted-foreground">{maskEmails(state.text)}</span>}
-      <TooltipIconButton tooltip="Remove" aria-label={`Remove ${name}`} onClick={onRemove} className="shrink-0 text-muted-foreground">
+      <TooltipIconButton
+        tooltip={onRemove ? "Remove" : "A job needs at least one model"}
+        aria-label={`Remove ${name}`}
+        disabled={!onRemove}
+        onClick={onRemove}
+        className="shrink-0 text-muted-foreground"
+      >
         <X />
       </TooltipIconButton>
     </li>
