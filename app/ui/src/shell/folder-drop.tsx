@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useSyncExternalStore } from "react";
 
 import { FolderPlus } from "../icons";
 import { daemonSource, openFolders } from "../projects/store";
@@ -9,37 +9,55 @@ const OWN_DROP = "[data-slot=composer], [data-drop=attach], [data-drop=device]";
 const carriesFiles = (event: DragEvent) => event.dataTransfer?.types.includes("Files") === true;
 const elsewhere = (event: DragEvent) => !(event.target instanceof Element && event.target.closest(OWN_DROP));
 
+/*
+ * What a drag of files is over now, null once it's off the window or done. Read in the capture phase, so a drop zone's
+ * stopPropagation can't hide it, and cleared on every way a drag ends, some of which Chromium never reports as a leave:
+ * each drop veil follows it and none is left stuck.
+ */
+let under: Element | null = null;
+const watchers = new Set<() => void>();
+const put = (next: Element | null) => {
+  if (next === under) return;
+  under = next;
+  watchers.forEach((watcher) => watcher());
+};
+const watch = (watcher: () => void) => {
+  watchers.add(watcher);
+  return () => void watchers.delete(watcher);
+};
+const done = () => put(null);
+window.addEventListener("dragover", (event) => put(carriesFiles(event) && event.target instanceof Element ? event.target : null), true);
+window.addEventListener("dragleave", (event) => event.relatedTarget === null && done(), true);
+for (const end of ["drop", "dragend", "blur", "mousemove", "mousedown", "keydown"]) window.addEventListener(end, done, true);
+
+/** Whether files are dragged over `zone` now (a selector, or the element its ref holds). */
+export function useFilesOver(zone: string | { current: Element | null }): boolean {
+  return useSyncExternalStore(watch, () => under !== null && (typeof zone === "string" ? under.closest(zone) !== null : zone.current?.contains(under) === true));
+}
+
 /**
  * Folders dropped anywhere on the window but the composer become projects, through the path ⌘O takes: a repository is
  * added, a known project opens, and any other folder opens Add project [D165, D2018, D2022]. While something is dragged
  * over the window, the old app's veil says so.
  */
 export function FolderDrop() {
-  const [over, setOver] = useState(false);
+  const over = useSyncExternalStore(watch, () => under !== null && under.closest(OWN_DROP) === null);
   useEffect(() => {
     const hover = (event: DragEvent) => {
-      if (!carriesFiles(event)) return;
-      const ours = elsewhere(event);
-      setOver(ours);
-      if (!ours) return;
+      if (!carriesFiles(event) || !elsewhere(event)) return;
       event.preventDefault();
       event.dataTransfer!.dropEffect = "copy";
     };
-    // Off the window's edge, nothing is under the drag any more.
-    const leave = (event: DragEvent) => event.relatedTarget === null && setOver(false);
     const drop = (event: DragEvent) => {
-      setOver(false);
       if (!carriesFiles(event) || !elsewhere(event)) return;
       event.preventDefault();
       const paths = [...event.dataTransfer!.files].map((file) => window.brigadier?.pathForFile(file) ?? "").filter(Boolean);
       if (paths.length > 0) void openFolders(daemonSource, paths);
     };
     window.addEventListener("dragover", hover);
-    window.addEventListener("dragleave", leave);
     window.addEventListener("drop", drop);
     return () => {
       window.removeEventListener("dragover", hover);
-      window.removeEventListener("dragleave", leave);
       window.removeEventListener("drop", drop);
     };
   }, []);
