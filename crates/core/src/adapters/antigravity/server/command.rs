@@ -69,10 +69,10 @@ pub(super) fn command(state: &Shared, c: &Value) -> Result<(), String> {
         let mut st = state.lock().unwrap();
         if is_steer && st.in_turn {
             flush_buffers(&mut st);
-            reply(&cid, None, None);
-            if !question::held(&mut st, &payload["prompt"]) {
-                question::send(&mut st, prompt, String::new());
-            }
+            let sent = question::held(&mut st, &payload["prompt"])
+                || question::send(&mut st, prompt, String::new());
+            let err = (!sent).then(|| "Antigravity stopped taking requests".to_string());
+            reply(&cid, err, None);
             return Ok(());
         }
     }
@@ -133,13 +133,18 @@ fn answer(state: &Shared, c: &Value, cid: &str) {
     if c["grant"].is_object() {
         st.grants.push(c["grant"].clone());
     }
-    if st.elicit.as_ref().is_some_and(|(r, _)| *r == rid) {
+    let form = st.elicit.as_ref().is_some_and(|(r, _)| *r == rid);
+    if form {
         st.elicit = None;
     }
     let sent = write_rpc(
         &mut st,
         json!({"jsonrpc": "2.0", "id": rid, "result": result}),
     );
+    // What the form held (its answer's images) follows the answer.
+    if form && sent.is_ok() && !st.held.is_empty() {
+        question::send(&mut st, vec![], String::new());
+    }
     reply(cid, sent.err(), None);
     if let Some(after) = c["after"].as_str() {
         let sid = st.session_id.clone();

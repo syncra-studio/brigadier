@@ -28,8 +28,8 @@ pub(super) fn asked(st: &mut State, id: &str, u: &Value) -> bool {
 }
 
 /// A turn's prompt to agy. With a question waiting, its words go first as the answer, and the rest
-/// after them, along with any held for it.
-pub(super) fn send(st: &mut State, blocks: Vec<Value>, cid: String) {
+/// after them, along with any held for it. False when agy couldn't be written to.
+pub(super) fn send(st: &mut State, blocks: Vec<Value>, cid: String) -> bool {
     let sid = st.session_id.clone();
     let mut prompts = vec![blocks];
     st.ask_card = None;
@@ -50,13 +50,13 @@ pub(super) fn send(st: &mut State, blocks: Vec<Value>, cid: String) {
         };
         prompts = vec![words, std::mem::take(&mut st.held)];
     }
-    let mut cid = Some(cid);
+    let (mut cid, mut sent) = (Some(cid), true);
     for prompt in prompts.into_iter().filter(|p| !p.is_empty()) {
         st.prompts += 1;
         let cid = cid.take().unwrap_or_default();
         let params = json!({"sessionId": sid, "prompt": prompt});
         let turn = st.turn;
-        ask(
+        let id = ask(
             st,
             "session/prompt",
             params,
@@ -66,14 +66,19 @@ pub(super) fn send(st: &mut State, blocks: Vec<Value>, cid: String) {
                 turn,
             },
         );
+        // A failed write is answered at once, so its waiter is already gone.
+        sent &= st.pending.contains_key(&id);
     }
+    sent
 }
 
-/// A steer while a question waits holds till the answer: agy would take it for the answer.
+/// A steer while a question or form waits holds till the answer: agy would take it for the
+/// answer, or refuse its media.
 pub(super) fn held(st: &mut State, blocks: &Value) -> bool {
-    if st.asked {
+    let hold = st.asked || st.elicit.is_some();
+    if hold {
         st.held
             .extend(blocks.as_array().into_iter().flatten().cloned());
     }
-    st.asked
+    hold
 }

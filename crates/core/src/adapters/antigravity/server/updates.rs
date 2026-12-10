@@ -30,8 +30,13 @@ pub(super) fn handle_notification(st: &mut State, v: Value) {
         "current_mode_update" => return mode(st, s(u, &["currentModeId"])),
         _ => {}
     }
-    // Stale usage and replay while compacting are the old conversation's.
+    // Stale usage and replay while compacting are the old conversation's; a failure notice isn't.
     if st.compacting {
+        if kind == "agent_message_chunk"
+            && let Some(Notice::Failure(n)) = notices::read(s(u, &["content", "text"]))
+        {
+            st.notice = Some(n);
+        }
         return;
     }
     // A background call, subagent or schedule agy picks up after the turn settled (a wakeup).
@@ -165,10 +170,17 @@ fn handle_tool(st: &mut State, u: &Value) {
     if matches!(status, "completed" | "failed" | "cancelled") {
         st.open_bg.remove(&id);
         st.running.remove(&id);
-        st.out_len.remove(&id);
+        // A status-only end keeps the output streamed before it.
+        let mut raw = u["rawOutput"].clone();
+        if let Some(last) = st.out.remove(&id).filter(|_| text_of(u).is_none()) {
+            match raw.is_object() {
+                true => raw["output"] = last.into(),
+                false => raw = json!({"output": last}),
+            }
+        }
         emit(
             "brigadier.tool_end",
-            json!({"id": id, "status": status, "rawOutput": u["rawOutput"], "content": u["content"]}),
+            json!({"id": id, "status": status, "rawOutput": raw, "content": u["content"]}),
         );
         return;
     }
@@ -182,7 +194,16 @@ fn handle_tool(st: &mut State, u: &Value) {
 
 /// A running call's output so far, sent on as only what's new since its last update.
 fn output(st: &mut State, id: &str, u: &Value) {
-    let text = u["rawOutput"]["output"]
+    let Some(text) = text_of(u) else { return };
+    let sent = st.out.get(id).map_or(0, String::len);
+    if let Some(delta) = text.get(sent..).filter(|d| !d.is_empty()) {
+        emit("brigadier.tool_delta", json!({"id": id, "delta": delta}));
+        st.out.insert(id.into(), text);
+    }
+}
+
+fn text_of(u: &Value) -> Option<String> {
+    u["rawOutput"]["output"]
         .as_str()
         .or_else(|| u["rawOutput"].as_str())
         .map(String::from)
@@ -191,11 +212,5 @@ fn output(st: &mut State, id: &str, u: &Value) {
                 .filter_map(|c| c["content"]["text"].as_str())
                 .collect();
             (!parts.is_empty()).then(|| parts.join("\n"))
-        });
-    let Some(text) = text else { return };
-    let sent = st.out_len.get(id).copied().unwrap_or(0);
-    if let Some(delta) = text.get(sent..).filter(|d| !d.is_empty()) {
-        emit("brigadier.tool_delta", json!({"id": id, "delta": delta}));
-        st.out_len.insert(id.into(), text.len());
-    }
+        })
 }
