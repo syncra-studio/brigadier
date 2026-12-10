@@ -47,7 +47,7 @@ pub fn parse(line: &str) -> Vec<Event> {
                 vec![Event::Reasoning(t.into())]
             }
         }
-        "brigadier.tool_start" => vec![Event::ToolStart(tool(d))],
+        "brigadier.tool_start" => tool_start(d),
         "brigadier.tool_delta" => vec![Event::OutputDelta(
             s(d, &["id"]).into(),
             s(d, &["delta"]).into(),
@@ -134,6 +134,41 @@ fn classify_error(msg: &str, code: Option<i64>) -> Event {
     classify(msg).unwrap_or_else(|| Event::Failed("", msg.into()))
 }
 
+fn tool_start(d: &Value) -> Vec<Event> {
+    let t = tool(d);
+    let mut out = vec![];
+    if is_schedule(d) && !t.id.is_empty() {
+        let label = schedule_label(&d["rawInput"], s(d, &["title"]));
+        out.push(Event::Background(t.id.clone(), label));
+    }
+    out.push(Event::ToolStart(t));
+    out
+}
+
+fn is_schedule(d: &Value) -> bool {
+    s(d, &["name"]) == "schedule"
+        || matches!(s(d, &["title"]), "Run schedule" | "Running schedule")
+}
+
+fn schedule_label(raw: &Value, title: &str) -> String {
+    if let Some(p) = first_str(raw, &["Prompt", "prompt"])
+        .and_then(|s| s.lines().find(|l| !l.trim().is_empty()))
+    {
+        return p.trim().into();
+    }
+    if let Some(c) = first_str(raw, &["CronExpression", "cron"]) {
+        return format!("Schedule {c}");
+    }
+    if let Some(secs) = raw["DurationSeconds"].as_u64() {
+        return format!("Timer ({secs}s)");
+    }
+    if !title.is_empty() {
+        title.into()
+    } else {
+        "Scheduled watch".into()
+    }
+}
+
 fn tool(d: &Value) -> Tool {
     let name = s(d, &["name"]);
     let kind = s(d, &["kind"]);
@@ -197,6 +232,7 @@ fn tool(d: &Value) -> Tool {
                 .unwrap_or(title)
                 .into(),
         ),
+        ("schedule", _) => ("other", schedule_label(raw, title)),
         ("update_steps", _) => ("", String::new()),
         _ => (
             "other",

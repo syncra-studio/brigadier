@@ -166,6 +166,7 @@ fn handle_tool(st: &mut State, u: &Value) {
     }
     let status = s(u, &["status"]);
     let is_bg = (u["kind"] == "execute" && u["rawInput"]["IsDaemon"] != true)
+        || name == "schedule"
         || matches!(s(u, &["title"]), "Run schedule" | "Running schedule");
     if matches!(status, "completed" | "failed" | "cancelled") {
         st.open_bg.remove(&id);
