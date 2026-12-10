@@ -8,7 +8,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSepara
 import { Popover, PopoverContent, PopoverTrigger } from "../components/popover";
 import { ChevronDown, Copy } from "../icons";
 import { SimpleSmile, SquarePlus } from "../icons/note";
-import { Download } from "../icons/sidebar";
+import { Download, Pin, Unpin } from "../icons/sidebar";
 import { StickyNote } from "../icons/tab";
 import { EditPencil, Trash } from "../icons/thread";
 import { EMOJI, headOf, NOTE_WORDS } from "../../../shared/notes";
@@ -57,6 +57,54 @@ export const DeletedLine = ({ name }: { name: string }) => (
   </>
 );
 
+/** Copies the note as Markdown; what happened, to show. */
+export const copyNote = (content: Content) => navigator.clipboard.writeText(asMarkdown(content)).then(() => "Copied as Markdown", (error: unknown) => `Could not copy: ${String(error)}`);
+
+/** Downloads the note as a Markdown file named `name`, the note's as shown: the window asks where, as a file from the web does. */
+export function downloadNote(content: Content, name: string) {
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(new Blob([asMarkdown(content)], { type: "text/markdown" }));
+  // The name as shown, so a note titled by its first line isn't saved as "Untitled note".
+  const file = name.replace(/[\\/:*?"<>|\n]+/g, " ").trim();
+  // Cut at 120, before a drawn character (an emoji of several) that crosses it.
+  link.download = `${file.slice(0, new Intl.Segmenter().segment(file).containing(120)?.index).trim() || "Untitled note"}.md`;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 0);
+}
+
+/** A note's File actions: in its tab's File menu, and its sidebar row's ⋯ and right-click menus alike. `item` is each row's look. */
+export function NoteFileItems({ item, pinned, onRename, onPin, onCopy, onDownload, onDelete }: { item?: string; pinned?: boolean; onRename?: () => void; onPin?: () => void; onCopy: () => void; onDownload: () => void; onDelete: () => void }) {
+  return (
+    <>
+      {onRename && (
+        <DropdownMenuItem className={item} onClick={onRename}>
+          <EditPencil aria-hidden />
+          Rename
+        </DropdownMenuItem>
+      )}
+      {onPin && (
+        <DropdownMenuItem className={item} onClick={onPin}>
+          {pinned ? <Unpin aria-hidden /> : <Pin aria-hidden />}
+          {pinned ? "Unpin" : "Pin"}
+        </DropdownMenuItem>
+      )}
+      <DropdownMenuItem className={item} onClick={onCopy}>
+        <Copy aria-hidden />
+        Copy as Markdown
+      </DropdownMenuItem>
+      <DropdownMenuItem className={item} onClick={onDownload}>
+        <Download aria-hidden />
+        Download
+      </DropdownMenuItem>
+      <DropdownMenuSeparator />
+      <DropdownMenuItem className={item} variant="destructive" onClick={onDelete}>
+        <Trash aria-hidden />
+        Delete
+      </DropdownMenuItem>
+    </>
+  );
+}
+
 /** The note's bar, the old app's page bar: the File menu and Insert. `name` is the note's as shown. */
 export function NoteTopBar({ content, name, listing, editor, onList, onRename, onDelete }: { content: Content; name: string; listing: boolean; editor: () => LexicalEditor | null; onList?: () => void; onRename?: () => void; onDelete: () => Promise<string | null> }) {
   const [deleting, setDeleting] = useState(false);
@@ -67,18 +115,6 @@ export function NoteTopBar({ content, name, listing, editor, onList, onRename, o
     const timer = setTimeout(() => setNotice(null), 2000);
     return () => clearTimeout(timer);
   }, [notice]);
-  const copy = () => navigator.clipboard.writeText(asMarkdown(content)).then(() => setNotice("Copied as Markdown"), (error: unknown) => setNotice(`Could not copy: ${String(error)}`));
-  // The window's own download asks where, as a file from the web does.
-  const download = () => {
-    const link = document.createElement("a");
-    link.href = URL.createObjectURL(new Blob([asMarkdown(content)], { type: "text/markdown" }));
-    // The name as shown, so a note titled by its first line isn't saved as "Untitled note".
-    const file = name.replace(/[\\/:*?"<>|\n]+/g, " ").trim();
-    // Cut at 120, before a drawn character (an emoji of several) that crosses it.
-    link.download = `${file.slice(0, new Intl.Segmenter().segment(file).containing(120)?.index).trim() || "Untitled note"}.md`;
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(link.href), 0);
-  };
   const item = "note-menu-item";
   return (
     <div data-slot="note-top-bar" className="note-top-bar">
@@ -102,25 +138,13 @@ export function NoteTopBar({ content, name, listing, editor, onList, onRename, o
               <DropdownMenuSeparator />
             </>
           )}
-          {onRename && (
-            <DropdownMenuItem className={item} onClick={() => (renaming.current = true)}>
-              <EditPencil aria-hidden />
-              Rename
-            </DropdownMenuItem>
-          )}
-          <DropdownMenuItem className={item} onClick={copy}>
-            <Copy aria-hidden />
-            Copy as Markdown
-          </DropdownMenuItem>
-          <DropdownMenuItem className={item} onClick={download}>
-            <Download aria-hidden />
-            Download
-          </DropdownMenuItem>
-          <DropdownMenuSeparator />
-          <DropdownMenuItem className={item} variant="destructive" onClick={() => setDeleting(true)}>
-            <Trash aria-hidden />
-            Delete
-          </DropdownMenuItem>
+          <NoteFileItems
+            item={item}
+            onRename={onRename && (() => (renaming.current = true))}
+            onCopy={() => void copyNote(content).then(setNotice)}
+            onDownload={() => downloadNote(content, name)}
+            onDelete={() => setDeleting(true)}
+          />
         </DropdownMenuContent>
       </DropdownMenu>
       <div className="note-capsule">

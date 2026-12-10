@@ -22,8 +22,9 @@ export function splitHead(head: string): { emoji: string | null; title: string }
 }
 export const headOf = (content: { emoji: string | null; title: string }) => [content.emoji, content.title].filter(Boolean).join(" ");
 
-/** An image in a note's Markdown, `![alt](<note>.images/<path>)`: `path` as written, in `<>` where it holds spaces, `title` with its space and quotes. */
-export type Picture = { note: string; path: string; alt: string; title: string };
+/** An image in a note's Markdown, `![alt](<note>.images/<path>)`: `path` as written, in `<>` where it holds spaces, `title` with its space and quotes.
+ *  `width`, in CSS pixels, is kept after its alt as `![alt|320](…)` (Obsidian's form): plain Markdown still shows the image. */
+export type Picture = { note: string; path: string; alt: string; title: string; width?: number };
 
 export const decoded = (path: string) => {
   try {
@@ -32,9 +33,9 @@ export const decoded = (path: string) => {
     return path;
   }
 };
-export const written = ({ note, path, alt, title }: Picture) => {
+export const written = ({ note, path, alt, title, width }: Picture) => {
   const to = `${note}.images/${path}`;
-  return `![${alt.replace(/[\\[\]]/g, "\\$&")}](${/[\s()]/.test(path) ? `<${to}>` : to}${title})`;
+  return `![${alt.replace(/[\\[\]]/g, "\\$&")}${width ? `|${width}` : ""}](${/[\s()]/.test(path) ? `<${to}>` : to}${title})`;
 };
 
 const NOTE = /(?:\.\/)?([A-Za-z0-9_][A-Za-z0-9_-]{0,127})\.images\//.source;
@@ -42,7 +43,10 @@ const KIND = /\.(?:png|jpe?g|gif|webp)/.source;
 /** A note's image in its Markdown: [, alt, plain note, plain path, angled note, angled path, title]. */
 export const NOTE_IMAGE = new RegExp(`(?<!\\\\)!\\[((?:\\\\.|[^[\\]\\\\])*)\\]\\((?:${NOTE}([^()<>.\\s/\\\\][^()\\s/\\\\]*${KIND})|<${NOTE}([^.<>/\\\\][^<>/\\\\]*${KIND})>)(\\s+"[^"()]*")?\\)`, "i");
 /** A match of NOTE_IMAGE as the picture it names. */
-export const pictureOf = ([, alt = "", plain, plainPath, angled = "", angledPath = "", title = ""]: string[]): Picture => ({ note: plain ?? angled, path: plainPath ?? angledPath, title, alt: alt.replace(/\\([^\w\s])/g, "$1") });
+export function pictureOf([, raw = "", plain, plainPath, angled = "", angledPath = "", title = ""]: string[]): Picture {
+  const [, alt = raw, width] = /^(.*)\|(\d{1,5})$/s.exec(raw) ?? [];
+  return { note: plain ?? angled, path: plainPath ?? angledPath, title, alt: alt.replace(/\\([^\w\s])/g, "$1"), ...(Number(width) > 0 && { width: Number(width) }) };
+}
 
 /** The image kinds a note takes, by type, as their extension. */
 export const NOTE_KINDS: Record<string, string> = { "image/png": "png", "image/jpeg": "jpg", "image/gif": "gif", "image/webp": "webp" };

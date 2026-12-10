@@ -18,7 +18,7 @@ import {
   type SerializedLexicalNode,
   type Spread,
 } from "lexical";
-import { createContext, type DragEvent, type ReactNode, type RefObject, useContext, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { createContext, type DragEvent, type PointerEvent, type ReactNode, type RefObject, useContext, useEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import { Button } from "../components/button";
 import { ErrorLine } from "../components/error-line";
@@ -51,8 +51,8 @@ export class ImageNode extends DecoratorNode<ReactNode> {
   static clone(node: ImageNode): ImageNode {
     return new ImageNode(node.__picture, node.__pasted, node.__key);
   }
-  static importJSON({ note, path, alt, title }: SerializedImageNode): ImageNode {
-    return new ImageNode({ note, path, alt, title }, true);
+  static importJSON({ note, path, alt, title, width }: SerializedImageNode): ImageNode {
+    return new ImageNode({ note, path, alt, title, width }, true);
   }
   constructor(picture: Picture, pasted = false, key?: NodeKey) {
     super(key);
@@ -237,6 +237,14 @@ export function noteDrop(editor: RefObject<LexicalEditor | null>) {
   };
 }
 
+/** The narrowest an image is dragged to, and its preset widths, in CSS pixels; Full keeps none: its line's width. */
+const SMALLEST = 64;
+const SIZES: [string, number | undefined][] = [
+  ["Small", 240],
+  ["Medium", 480],
+  ["Full", undefined],
+];
+
 function NoteImage({ picture, nodeKey }: { picture: Picture; nodeKey: NodeKey }) {
   const [editor] = useLexicalComposerContext();
   const note = useContext(NoteOfEditor)?.note;
@@ -245,19 +253,22 @@ function NoteImage({ picture, nodeKey }: { picture: Picture; nodeKey: NodeKey })
   // The address that didn't load, so the next one is tried.
   const [lost, setLost] = useState<string | null>(null);
   const button = useRef<HTMLButtonElement | null>(null);
+  const frame = useRef<HTMLSpanElement | null>(null);
+  // Its width while its handle is dragged; kept in its Markdown once let go.
+  const [dragged, setDragged] = useState<number | null>(null);
   // Saved, or tried again: what didn't load before may now.
   useEffect(() => setLost(null), [state]);
   const saving = state && (!state.preview || lost === url);
   const broken = picture.note !== note || lost === url;
   const shown = !state?.error && !saving && !broken;
-  // Its own keys, before the editor takes them as typing: Enter and Space open it, Backspace and Delete take it out.
+  // Its own keys, before the editor takes them as typing: Enter and Space open it or pick a size, Backspace and Delete take it out.
   useEffect(() => {
-    const element = button.current;
+    const element = frame.current;
     const keys = (event: KeyboardEvent) => {
       const out = event.key === "Backspace" || event.key === "Delete";
       if (!out && event.key !== "Enter" && event.key !== " ") return;
       event.stopPropagation();
-      if (!out) return;
+      if (!out || event.target !== button.current) return;
       event.preventDefault();
       editor.update(() => {
         const node = $getNodeByKey(nodeKey);
@@ -281,14 +292,51 @@ function NoteImage({ picture, nodeKey }: { picture: Picture; nodeKey: NodeKey })
   // Another note's and the web's are never read; one of this note's may be gone.
   if (broken) return <span className="note-image-line">{picture.alt ? `“${picture.alt}” isn't in this note.` : "This image isn't in this note."}</span>;
   const name = picture.alt || "Image";
+  const size = (width: number | undefined) =>
+    editor.update(() => {
+      const node = $getNodeByKey(nodeKey);
+      if (node instanceof ImageNode) node.setPicture({ ...node.getPicture(), width });
+    });
+  // Its end dragged to a width, from the smallest that reads up to its line's whole width; there, one as wide keeps none.
+  const drag = (event: PointerEvent<HTMLSpanElement>) => {
+    const start = button.current?.getBoundingClientRect().width;
+    const room = frame.current?.parentElement?.clientWidth;
+    if (event.button !== 0 || !start || !room) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const handle = event.currentTarget;
+    const from = event.clientX;
+    let width = start;
+    handle.setPointerCapture(event.pointerId);
+    const move = (moved: globalThis.PointerEvent) => setDragged((width = Math.round(Math.min(room, Math.max(SMALLEST, start + moved.clientX - from)))));
+    const done = () => {
+      handle.removeEventListener("pointermove", move);
+      setDragged(null);
+      const own = button.current?.querySelector("img")?.naturalWidth ?? 0;
+      if (width !== start) size(width >= room && own >= room ? undefined : width);
+    };
+    handle.addEventListener("pointermove", move);
+    handle.addEventListener("lostpointercapture", done, { once: true });
+  };
+  const width = dragged ?? picture.width;
   return (
-    <ImagePreview url={url} name={name}>
-      <ImageContextMenu image={{ name, url }}>
-        <button ref={button} type="button" aria-label={`Open ${name}`} aria-busy={state !== undefined} className="note-image-button">
-          <img src={url} alt={picture.alt} draggable={false} className="note-image-picture" onError={() => setLost(url)} />
-          {state && <Spinner aria-label="Saving" className="note-image-saving" />}
-        </button>
-      </ImageContextMenu>
-    </ImagePreview>
+    <span ref={frame} className="note-image-frame" data-resizing={dragged !== null || undefined}>
+      <ImagePreview url={url} name={name}>
+        <ImageContextMenu image={{ name, url }}>
+          <button ref={button} type="button" aria-label={`Open ${name}`} aria-busy={state !== undefined} className="note-image-button">
+            <img src={url} alt={picture.alt} width={width} draggable={false} className="note-image-picture" onError={() => setLost(url)} />
+            {state && <Spinner aria-label="Saving" className="note-image-saving" />}
+          </button>
+        </ImageContextMenu>
+      </ImagePreview>
+      <span role="group" aria-label={`Size of ${name}`} className="note-image-sizes">
+        {SIZES.map(([label, to]) => (
+          <button key={label} type="button" aria-pressed={picture.width === to} className="note-image-size" onClick={() => size(to)}>
+            {label}
+          </button>
+        ))}
+      </span>
+      <span aria-hidden className="note-image-handle" onPointerDown={drag} />
+    </span>
   );
 }
