@@ -33,6 +33,9 @@ pub struct Live {
     pub left: Vec<Job>,
     /// Every process proven the session's.
     pub mine: Vec<procs::Proc>,
+    /// What the live CLI runs in the background with no process of its own (a timer, a watch), by
+    /// id, with what the agent said it does and when it said so (ms).
+    pub watches: Vec<(String, String, u64)>,
     pub orphans: usize,
     pub disk_full: bool,
     pub now: u64,
@@ -58,8 +61,9 @@ pub struct Job {
     /// Under the live agent, which its CLI tells of its end.
     #[serde(skip)]
     pub under: bool,
-    /// The id its CLI gave it, under the live agent.
-    #[serde(skip)]
+    /// The id its CLI gave it, under the live agent: a command or watch it sent to the background,
+    /// which the card lists whatever it listens on.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub task: Option<String>,
     /// A Brigadier test copy's data folder: its app, daemon and hosts are one job, whatever started
     /// each, its Stop's [D145].
@@ -414,6 +418,14 @@ pub fn live(fold: &Fold, owner: Owner, dir: &Path, all: &[procs::Proc]) -> Live 
     let jobs = members.saturating_sub(child.is_some() as usize + running_below)
         + left.iter().filter(|j| j.under).count();
     let orphans = if owner == Owner::Dead { members } else { 0 };
+    let has = |id: &String| left.iter().any(|j| j.task.as_ref() == Some(id));
+    let watches = (fold.pending.ids.iter())
+        .filter(|id| child.is_some() && !has(id))
+        .filter_map(|id| {
+            let said = fold.tasks.iter().find(|(_, t)| t == id).map_or(0, |t| t.0);
+            Some((id.clone(), fold.typed.get(id)?.clone(), said))
+        })
+        .collect();
     Live {
         owner,
         child,
@@ -421,6 +433,7 @@ pub fn live(fold: &Fold, owner: Owner, dir: &Path, all: &[procs::Proc]) -> Live 
         jobs,
         left,
         mine,
+        watches,
         orphans,
         disk_full: crate::os::free_bytes(dir).unwrap_or(u64::MAX) < (2 << 20),
         now: log::now_ms(),
@@ -459,4 +472,7 @@ pub fn background_row(row: &mut serde_json::Value, dir: &Path, live: &Live) {
         job
     };
     row["background"] = live.left.iter().map(job).collect();
+    row["watches"] = (live.watches.iter())
+        .map(|(task, label, started)| serde_json::json!({"task": task, "label": label, "started": started}))
+        .collect();
 }
