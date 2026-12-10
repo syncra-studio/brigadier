@@ -11,8 +11,8 @@ use std::collections::HashSet;
 use std::path::Path;
 use std::sync::{LazyLock, Mutex};
 
-/// Notes the chat of `me` once, the first time it acts in a browser app: one by its name, or whose
-/// window has an address bar. Never waits: the action goes on.
+/// Notes the chat of `me` the first time computer use acts in a browser app, one by its name or
+/// whose window has an address bar, once ever and only before any sign-in import. Never waits.
 pub(super) fn browser_note(data: &Path, me: &str, app: &str, address: bool) {
     // shortcut: browsers by name; an address bar also tells one, once a read has seen it.
     const BROWSERS: [&str; 12] = [
@@ -22,6 +22,16 @@ pub(super) fn browser_note(data: &Path, me: &str, app: &str, address: bool) {
     let named =
         (app.to_lowercase().split(|c: char| !c.is_alphanumeric())).any(|w| BROWSERS.contains(&w));
     if !(named || address) {
+        return;
+    }
+    // Told once on this computer, or the user imported sign-ins already: no note.
+    let told = data.join("computer").join("browser-hint");
+    let imports = std::fs::read(data.join("browser").join("browser-imports.json"));
+    let imports: serde_json::Value = (imports.ok())
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .unwrap_or_default();
+    let full = |k: &str| imports[k].as_object().is_some_and(|m| !m.is_empty());
+    if told.exists() || imports["noticed"] == true || full("sources") || full("browsers") {
         return;
     }
     let (chat, _) = crate::workers::place(data, me);
@@ -34,8 +44,9 @@ pub(super) fn browser_note(data: &Path, me: &str, app: &str, address: bool) {
     let data = data.to_path_buf();
     std::thread::spawn(move || {
         // Unwritten, the next action tries again.
-        if !crate::owner::call(&data, &chat, note).is_ok_and(|r| r["ok"] == true) {
-            lock(&TOLD).remove(&chat);
+        match crate::owner::call(&data, &chat, note).is_ok_and(|r| r["ok"] == true) {
+            true => drop(std::fs::write(told, "")),
+            false => drop(lock(&TOLD).remove(&chat)),
         }
     });
 }
