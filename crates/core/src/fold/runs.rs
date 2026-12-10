@@ -22,6 +22,12 @@ pub struct Run {
 impl Run {
     /// What it ran, how it exited, how long before `end` (ms) and what was edited after it.
     pub fn said(&self, end: u64) -> String {
+        self.said_with(end, None)
+    }
+
+    /// Same as `said`, plus an optional count of files modified on disk in the git worktree after
+    /// the check ended (catching shell/formatter edits not emitted as structured edit steps).
+    pub fn said_with(&self, end: u64, disk_after: Option<usize>) -> String {
         // The part it was taken for (a script's body may hold it); the exit is the whole command's.
         let whole = self.command.trim();
         let parts = crate::adapters::programs(whole);
@@ -59,20 +65,25 @@ impl Run {
             0 => "under a minute".into(),
             m => format!("{m} min"),
         };
-        // Only edit steps are seen: a shell command may change files unseen, as Review says too.
-        let after = match self.after.len() {
-            0 => "no edit recorded after it".into(),
-            1 => "1 file edited after it".into(),
-            n => format!("{n} files edited after it"),
+        let disk = disk_after.unwrap_or(0);
+        let clean = self.after.is_empty() && disk == 0;
+        let after = match (self.after.len(), disk_after) {
+            (0, Some(0)) => "no file edits recorded or detected on disk after it".into(),
+            (0, Some(1)) => "1 file modified on disk after it".into(),
+            (0, Some(n)) => format!("{n} files modified on disk after it"),
+            (0, None) => "no edit recorded after it".into(),
+            (1, _) => "1 file edited after it".into(),
+            (n, _) => format!("{n} files edited after it"),
         };
-        let status = match (self.exit, self.after.is_empty(), longer) {
-            (Some(0), true, false) => "PASSED",
-            (Some(0), true, true) => "NOT VERIFIED SEPARATELY",
-            (Some(0), false, _) => "STALE (invalidated by later edits)",
-            (Some(_), _, _) => "FAILED",
-            (None, _, _) => "UNVERIFIED",
+        let status = match (self.exit, clean, longer, disk_after) {
+            (Some(0), true, false, Some(0)) => "VERIFIED",
+            (Some(0), true, false, None) => "PASSED",
+            (Some(0), true, true, _) => "NOT VERIFIED SEPARATELY",
+            (Some(0), false, _, _) => "STALE (invalidated by later edits)",
+            (Some(_), _, _, _) => "FAILED",
+            (None, _, _, _) => "UNVERIFIED",
         };
-        let suffix = match (self.exit, self.after.is_empty(), longer) {
+        let suffix = match (self.exit, clean, longer) {
             (Some(0), false, _) => "; no check covers the final code",
             (Some(0), true, true) => " (exit is the whole command's)",
             _ => "",

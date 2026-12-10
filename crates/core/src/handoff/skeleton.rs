@@ -250,97 +250,42 @@ fn fact_bank(spec: &Spec, p: &Past, spilled: &[TurnBlock], cap: usize) -> String
     out + &kept.into_iter().rev().collect::<String>()
 }
 
-/// Continuation instruction for `## Next`, shared with the legacy note so cut/switched/stopped
-/// renewals always tell the fresh conversation what to resume and what not to redo.
-pub(super) fn next_step(
-    id: &str,
-    p: &Past,
-    why: &str,
-    last: &serde_json::Value,
-    branch: &str,
-    pending: &str,
-    ahead: bool,
-) -> String {
-    let newest = p
-        .entries
-        .iter()
-        .rev()
-        .find(|e| matches!(e.from, "user" | "worker" | "peer"));
+/// Metadata describing why a renewal/switch/fork hand-off is being built.
+pub(super) struct Context<'a> {
+    pub why: &'a str,
+    pub from: &'a str,
+    pub last: &'a serde_json::Value,
+    pub pending: &'a str,
+    pub ahead: bool,
+    pub was: Option<&'a str>,
+}
+
+/// Opening explanation sentence tailored to renewal, cut, switch, limit, lost, or fork handoffs.
+fn reason(why: &str, from: &str) -> String {
     match why {
-        "cut" | "switched" if why == "cut" || last["outcome"] != "done" => {
-            let tool = p
-                .entries
-                .iter()
-                .rev()
-                .find(|e| e.from == "tool" && !e.who.is_empty());
-            let at = tool.map_or(String::new(), |t| {
-                format!(", its last step {} ({id}#{})", t.who, t.at)
-            });
-            let asked = newest.map_or(String::new(), |n| {
-                format!(" of the newest message ({id}#{})", n.at)
-            });
-            let check = if branch.is_empty() {
-                "Carry on"
-            } else {
-                "Check `git status` first, then carry on"
-            };
-            let cause = match why {
-                _ if last["outcome"] == "failed" && last["why"] == "context" => format!(
-                    "The model's window refused your last turn{at}: the old conversation was too full to go on"
-                ),
-                _ => format!(
-                    "Brigadier stopped your last turn mid-way{at} to renew its full context"
-                ),
-            };
-            let cut = p
-                .entries
-                .iter()
-                .rev()
-                .take_while(|e| !matches!(e.from, "user" | "worker" | "peer"))
-                .any(|e| e.from == "cut");
-            let cut = if cut {
-                " A step it stopped while starting is listed as stopped: redo it if still needed."
-            } else {
-                ""
-            };
-            format!(
-                "{cause}; nobody refused anything.{cut} Any other that failed is listed as failed, the rest went through. {check} with the next step{asked}; don't redo what's done, nor what an older message asked. A step above that returned output gives its size and reference: take what you need from it, or for a file read only the lines you need, rather than running it again."
-            )
+        "rebirth" | "cut" => "its context was renewed".into(),
+        "unresumable" => {
+            format!("{from} couldn't resume it on this account; this is a fresh conversation")
         }
-        "lost" | "picked" | "forked" if ahead => {
-            "The user's command comes next, as its own message: say only that you're ready for it, and start nothing before it.".into()
+        "lost" => format!(
+            "{from}'s own record of it is gone, so it couldn't be resumed; this is a fresh conversation"
+        ),
+        "picked" | "switched" => format!("the user picked you to carry on from {from}"),
+        "forked" => {
+            "the user forked it at one of the agent's answers to try another way from there".into()
         }
-        "rebirth" | "lost" | "picked" | "forked" | "limited" if !pending.is_empty() => {
-            super::FOLLOWS.into()
-        }
-        _ if last["outcome"] == "done" => {
-            "Your last turn was done. Look at the live state above, then say only that you're ready for the next message.".into()
-        }
-        _ if last["began"] == true => {
-            "The last turn stopped early. Check the files, carry on from where it stopped, and don't redo anything already done.".into()
-        }
-        _ => "The last message wasn't worked on yet. Do it now.".into(),
+        _ => format!("{from} reached its usage limit"),
     }
 }
 
 /// Section 4: authoritative live ground truth & workboard, always placed last for recency.
 /// Reserves full room for `## Next` (and any `## Stopped` notice) before trimming supporting detail.
-#[allow(clippy::too_many_arguments)]
-fn live(
-    spec: &Spec,
-    f: &Fold,
-    p: &Past,
-    why: &str,
-    last: &serde_json::Value,
-    pending: &str,
-    ahead: bool,
-    cap: usize,
-) -> String {
+fn live(spec: &Spec, f: &Fold, p: &Past, ctx: &Context<'_>, cap: usize) -> String {
     let mut body = state::section(spec, f, p);
     body += &note::workers(spec, f, p).0;
     body += &board::section(spec, f, p);
     body += &super::todo(f, p);
-    let (work, others, branch) = state::work(spec, p, None);
+    let (work, others, branch) = state::work(spec, p, ctx.was);
     if !work.is_empty() || !others.is_empty() {
         body += &format!("\n## The work\n{work}{others}");
     }
@@ -354,12 +299,20 @@ fn live(
     } else if p.led {
         tail_block += "\n## Stopped\nYour lead stopped a turn of yours since the user's last message. A stop isn't a refusal: a step it cut may read as refused or failed above, but it was stopped while it ran, after any approval it had, and may have run in part or in full.\n";
     }
-    let step = if why.is_empty() {
+    let step = if ctx.why.is_empty() {
         String::new()
     } else {
         format!(
             "{}\n",
-            next_step(&spec.id, p, why, last, &branch, pending, ahead)
+            super::step::next(
+                &spec.id,
+                p,
+                ctx.why,
+                ctx.last,
+                &branch,
+                ctx.pending,
+                ctx.ahead
+            )
         )
     };
     tail_block += &format!("\n## Next\n{}{step}", state::next(spec, f, p));
@@ -397,23 +350,26 @@ fn split_history(all: &[TurnBlock], cap: usize) -> (&[TurnBlock], String) {
 }
 
 /// Renders the full skeleton packet with explicit per-section character budgets.
-#[allow(clippy::too_many_arguments)]
 fn render(
     spec: &Spec,
     f: &Fold,
     p: &Past,
     all: &[TurnBlock],
-    why: &str,
-    last: &serde_json::Value,
-    pending: &str,
-    ahead: bool,
+    ctx: &Context<'_>,
     caps: (usize, usize, usize, usize),
 ) -> String {
     let id = spec.id.as_str();
     let (rules_cap, bank_cap, hist_cap, live_cap) = caps;
     let mut out = format!(
-        "[This conversation carries on session {id}: its context was renewed. Below are the user's words, the conversation so far with each step on one line and its output left out, then the state now. Any record whole: `brigadier read {id}#<n>`.]\n"
+        "[This conversation carries on session {id}: {}. Below are the user's words, the conversation so far with each step on one line and its output left out, then the state now. Any record whole: `brigadier read {id}#<n>`.]\n",
+        reason(ctx.why, ctx.from)
     );
+    if let Some(w) = ctx.was {
+        out += &format!(
+            "\nThe session worked in {w}; you're in {}: paths under the first are now under this one.\n",
+            spec.cwd
+        );
+    }
     let (spilled, recent) = split_history(all, hist_cap);
     out += &rules(spec, p, rules_cap);
     out += &fact_bank(spec, p, spilled, bank_cap);
@@ -425,28 +381,18 @@ fn render(
         );
     }
     out += &recent;
-    out += &live(spec, f, p, why, last, pending, ahead, live_cap);
-    if !pending.is_empty() && !ahead {
+    out += &live(spec, f, p, ctx, live_cap);
+    if !ctx.pending.is_empty() && !ctx.ahead {
         out += "\n\n=== CURRENT INPUT ===";
     }
     out
 }
 
-/// The full renewal packet for a fresh conversation, fitted to `room` estimated tokens.
-#[allow(clippy::too_many_arguments)]
-pub(super) fn packet(
-    spec: &Spec,
-    f: &Fold,
-    p: &Past,
-    why: &str,
-    last: &serde_json::Value,
-    pending: &str,
-    ahead: bool,
-    room: usize,
-) -> String {
+/// The full renewal/switch/fork packet for a fresh conversation, fitted to `room` estimated tokens.
+pub(super) fn packet(spec: &Spec, f: &Fold, p: &Past, ctx: &Context<'_>, room: usize) -> String {
     let all = blocks(&spec.id, p);
     let mut caps = (RULES, FACT_BANK, HISTORY, LIVE);
-    let mut out = render(spec, f, p, &all, why, last, pending, ahead, caps);
+    let mut out = render(spec, f, p, &all, ctx, caps);
     // Fit to the destination model's token room: trim history -> fact bank -> rules -> live body.
     for _ in 0..10 {
         let used = super::estimate::tokens(&out);
@@ -465,7 +411,7 @@ pub(super) fn packet(
         } else {
             break;
         }
-        out = render(spec, f, p, &all, why, last, pending, ahead, caps);
+        out = render(spec, f, p, &all, ctx, caps);
     }
     out
 }
@@ -478,10 +424,18 @@ pub(super) fn recovery(spec: &Spec, f: &Fold, p: &Past) -> String {
     let mut out = format!(
         "[Brigadier, after this compaction: session {id}'s rules, fact bank, recent conversation skeleton and live state; `brigadier read {id} --note` shows all of it.]\n"
     );
+    let ctx = Context {
+        why: "",
+        from: "",
+        last: &serde_json::Value::Null,
+        pending: "",
+        ahead: false,
+        was: None,
+    };
     out += &rules(spec, p, RULES);
     out += &fact_bank(spec, p, spilled, FACT_BANK);
     out += "\n=== 3. RECENT CONVERSATION SKELETON ===\n";
     out += &recent;
-    out += &live(spec, f, p, "", &serde_json::Value::Null, "", false, LIVE);
+    out += &live(spec, f, p, &ctx, LIVE);
     out
 }

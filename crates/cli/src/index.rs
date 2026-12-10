@@ -396,6 +396,7 @@ impl Index {
                 going
                     || f.fold.turn.as_ref().is_some_and(|t| cut == Some(&t.id)
                         || (!t.began
+                            && t.switch["silent"] != true
                             && matches!(t.switch["why"].as_str(), Some("rebirth" | "cut"))))
                     || row["compacting"] == true
             );

@@ -450,7 +450,9 @@ pub fn record(spec: &Spec, f: &Fold, why: &str, sent: &str) -> Value {
         ),
     };
     let empty = (why == "cut").then_some(empty);
-    json!({"why": why, "fresh": true, "auto": true, "empty": empty,
+    // Routine skeleton renewals run invisibly on the next input; only cuts/legacy show a divider.
+    let silent = why == "rebirth" && crate::handoff::skeleton::on();
+    json!({"why": why, "fresh": true, "auto": true, "silent": silent, "empty": empty,
         "sent": crate::handoff::estimate::tokens(sent), "redo": redo,
         "to": {"backend": b, "account": f.accounts.get(b).map_or("", String::as_str),
                "model": run.model, "effort": run.effort, "fast": run.fast}})

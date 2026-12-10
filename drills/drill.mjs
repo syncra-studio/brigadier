@@ -1447,6 +1447,7 @@ async function skeletonDrill() {
   const heads = ['=== 1. USER RULES', '=== 2. IMMUTABLE FACT BANK', '=== 3. HISTORICAL CONVERSATION SKELETON', '=== 4. LIVE STATE', '=== CURRENT INPUT ===']
   const at = heads.map((h) => packet.indexOf(h))
   const seam = rebirths(id)
+  const k1_dividers = dividers(id).length
   // Emergency CLI compaction recovery hook carries skeleton rules + live state mid-turn,
   // and the next real input renews cleanly into a fresh conversation.
   await turn(id, 'panic ctx:10 compact recall say:1')
@@ -1454,10 +1455,11 @@ async function skeletonDrill() {
   await turn(id, 'after_panic ctx:5')
   const recovery = ['after this compaction', '=== 1. USER RULES', '## State now', '## Next'].every((w) => remembered.includes(w))
     && rebirths(id).length === 2
-  // Default 115k ceiling + 85k lull + idle cache-expiry renewal.
+  // Default 115k ceiling + 85k lull + idle cache-expiry renewal, all invisible in the UI.
   stopDaemon(); stopAll()
   delete process.env.BRIGADIER_REBIRTH_AT
   process.env.BRIGADIER_IDLE_RENEW_MS = '1500'
+  process.env.BRIGADIER_FAKE_ACCOUNTS = '1'
   freshData('skeleton-lines')
   startDaemon()
   startFake('l1')
@@ -1467,11 +1469,28 @@ async function skeletonDrill() {
   await turn('l1', 'lull ctx:90 say:1')
   await turn('l1', 'after_lull ctx:5 say:1')
   const lull_renewed = rebirths('l1').length
+  const l1_dividers = dividers('l1').length
   startFake('i1')
   await turn('i1', 'warm ctx:65 say:1')
   await sleep(2000)
   await turn('i1', 'wake ctx:5 say:1')
   const idle_renewed = rebirths('i1').length
+  const i1_dividers = dividers('i1').length
+  // Disk-level check staleness catches shell edits after a passing test while clean tests verify.
+  const repo = gitRepo('skeleton-checks')
+  const proj = (await cliAsync(['projects', 'add', repo])).project?.id ?? ''
+  await cliAsync(['projects', 'set', proj, '--trusted', 'true'])
+  cli(['start', 'chk', '--backend', 'fake', '--project', proj, '--level', 'full', ...fakeOpts()])
+  await turn('chk', 'init ctx:5')
+  cli(['models', '--session', 'chk', '--fresh'], {}, 180000)
+  await turn('chk', "run brigadier:start+--agent+fake+--model+fake+--title+Stale+'go+test:0+shell:dirty.txt' brigadier:start+--agent+fake+--model+fake+--title+Clean+'go+shell:clean.txt+test:0'")
+  await waitFor(() => cli(['read', 'chk']).all.filter((i) => i.kind === 'input' && i.origin?.startsWith('result:')).length >= 2, 60000, 200)
+  const wres = cli(['read', 'chk']).all.filter((i) => i.kind === 'input' && i.origin?.startsWith('result:')).map((i) => i.text ?? '')
+  const chk_texts = cli(['read', 'chk']).all.filter((i) => i.kind === 'text').map((i) => i.text ?? '')
+  const stale_check = wres.find((t) => t.startsWith('Worker Stale ')) ?? ''
+  const clean_check = wres.find((t) => t.startsWith('Worker Clean ')) ?? ''
+  const shell_stale_ok = stale_check.includes('Checks: STALE (invalidated by later edits)') && stale_check.includes('modified on disk after it')
+  const clean_verified_ok = clean_check.includes('Checks: VERIFIED')
   Object.assign(r, {
     packets: files.length, bytes: packet.length, reply,
     kept_word_for_word: !!reply && packet.includes(`[Turn 1 | Assistant]\n${reply}\n`),
@@ -1484,10 +1503,14 @@ async function skeletonDrill() {
     compactions: items.filter((i) => i.kind === 'compaction').length,
     acted_on: items.filter((i) => i.kind === 'text').at(-1)?.text ?? null,
     recovery, below_floor, lull_renewed, idle_renewed,
+    silent_dividers: { k1: k1_dividers, l1: l1_dividers, i1: i1_dividers },
+    shell_stale_ok, clean_verified_ok, stale_check: stale_check.slice(0, 300), clean_check: clean_check.slice(0, 300), chk_texts: chk_texts.slice(-4),
   })
   r.leftovers = cleanup()
+  drop(repo)
   delete process.env.BRIGADIER_IDLE_RENEW_MS
   delete process.env.BRIGADIER_DUMP_RENEWAL
+  delete process.env.BRIGADIER_FAKE_ACCOUNTS
   log({ drill: 'skeleton', ...r, packet: packet.slice(0, 4000) })
   verdict('skeleton', {
     nothing_at_turn_end: r.renewed_at_turn_end === 0,
@@ -1497,8 +1520,10 @@ async function skeletonDrill() {
     sections_in_order: r.order && r.ends_with_input,
     no_summary_no_compaction: r.summary_inputs === 0 && r.compactions === 0,
     input_alone_acts: !!r.acted_on?.startsWith('ok after'),
+    silent_no_ui_dividers: k1_dividers === 0 && l1_dividers === 0 && i1_dividers === 0,
     post_compact_recovery: r.recovery,
     lull_and_idle: r.below_floor === 0 && r.lull_renewed === 1 && r.idle_renewed === 1,
+    disk_check_staleness: shell_stale_ok && clean_verified_ok,
     no_leftovers: r.leftovers.length === 0,
   })
 }

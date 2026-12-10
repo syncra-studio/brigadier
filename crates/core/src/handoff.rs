@@ -24,6 +24,7 @@ pub use room::remember;
 pub mod skeleton;
 mod skills;
 mod state;
+mod step;
 mod text;
 use text::{fill, head, tail};
 
@@ -316,11 +317,20 @@ pub fn build(
     let id = spec.id.as_str();
     // An output's end goes only to the same agent's fresh conversation [D485].
     let p = past(spec, matches!(why, "rebirth" | "cut" | "lost"))?;
-    if skeleton::on() && matches!(why, "rebirth" | "cut" | "lost") {
+    let was =
+        crate::fork::record(&spec.dir).and_then(|r| r["cwd"].as_str().map(brigadier_frames::plain));
+    let was = was.filter(|w| *w != spec.cwd);
+    if skeleton::on() {
         let room = room::room(spec, f, to, model, pending);
-        return Ok(skeleton::packet(
-            spec, f, &p, why, last, pending, ahead, room,
-        ));
+        let ctx = skeleton::Context {
+            why,
+            from,
+            last,
+            pending,
+            ahead,
+            was: was.as_deref(),
+        };
+        return Ok(skeleton::packet(spec, f, &p, &ctx, room));
     }
     let said = |e: &&Entry| matches!(e.from, "user" | "worker" | "peer");
     let reason = match why {
@@ -350,9 +360,6 @@ pub fn build(
     out.insert_str(out.len() - 2, &stale);
 
     // A fork in a folder of its own: the record's paths are the source's (O50).
-    let was =
-        crate::fork::record(&spec.dir).and_then(|r| r["cwd"].as_str().map(brigadier_frames::plain));
-    let was = was.filter(|w| *w != spec.cwd);
     if let Some(w) = &was {
         out += &format!(
             "\nThe session worked in {w}; you're in {}: paths under the first are now under this one.\n",
@@ -430,7 +437,7 @@ pub fn build(
     }
 
     // The next step, by a fixed rule.
-    let step = skeleton::next_step(id, &p, why, last, &branch, pending, ahead);
+    let step = step::next(id, &p, why, last, &branch, pending, ahead);
     // A step the user's Stop cut reads as refused in its CLI's words; it wasn't [D170].
     if p.stopped {
         out += "\n## Stopped\nThe user pressed Stop on a turn since their last message. A Stop isn't a refusal: a step it cut may read as refused or failed above, but it was stopped while it ran, after any approval it had, and may have run in part or in full.\n";
