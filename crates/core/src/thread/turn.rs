@@ -197,20 +197,20 @@ impl Thread {
         }
         // A turn no one sent, or a worker's result, while a turn is held for its helpers, or right
         // after they ended: the agent woke for them, and carries that block on [D106, D118, D151].
-        // So does the input that carries on a turn Brigadier cut [D108, D124]. While its helpers
-        // still run the block is running: any turn that starts then is part of it, the user's
-        // message a steer in it, never a second block beside it [D521]. Any other ends what waits.
+        // So does the input that carries on a turn Brigadier cut [D108, D124]. Only a wake
+        // rejoins a held turn; any new user or peer turn settles held turns first.
         let last = (self.held.values().map(|(o, _)| o.at).max())
             .filter(|&at| self.turns[at + 1..].iter().all(|t| t["summary"] == true))
             .and_then(|at| self.turns[at]["id"].as_str().map(String::from));
         let cut = (last.as_ref())
             .and_then(|id| self.held.get(id))
             .is_some_and(|(o, _)| o.cut());
+        // Only wakes (subagent/worker/system wake or a Brigadier cut carry-on) rejoin a held turn.
+        // A new idle user or peer message settles any held turn first and opens its own clean
+        // workblock so at most one workblock is ever live and earlier replies stay visible.
         let wakes = (matches!(t.origin.as_str(), "agent" | "system")
             || t.origin.starts_with("result:"))
             && (t.switch.is_null() || (cut && t.origin == "system"));
-        let holds =
-            !cut && (last.as_ref()).is_some_and(|id| self.helpers(id) > 0 || self.working());
         // Resume after the user's Stop is a block of its own under the stopped one, which stays as it
         // ended, as the next message after a stop is in any CLI [D693]. The agent waking on its own,
         // for a command it left running that ended after its block folded, carries that block on: no
@@ -245,10 +245,8 @@ impl Thread {
             });
         let resuming = resumed.is_some();
         let held = last
-            .filter(|_| (wakes || holds) && !resuming)
+            .filter(|_| wakes && !resuming)
             .and_then(|id| self.held.remove(&id));
-        // The user's or another session's words into a block only its helpers held: a steer's bubble.
-        let steers = held.is_some() && !wakes;
         match resumed.or(held.map(|(o, _)| o)) {
             // Carried on by another agent, the turn is that agent's now [D124].
             Some(mut o) => {
@@ -261,10 +259,10 @@ impl Thread {
                 // Its reply may go on in the row its cut left mid-way [D124].
                 let joins = self.open.as_ref().and_then(|o| o.joins.as_ref());
                 let from = joins.map_or(self.items.len(), |j| j.0 as usize - 1);
-                self.starts.push((t.id.clone(), block, from, !steers));
+                self.starts.push((t.id.clone(), block, from, true));
             }
             None => {
-                self.settle_held(true);
+                self.settle_held_all();
                 self.new_turn(t, ts);
                 let start = (t.id.clone(), t.id.clone(), self.items.len(), false);
                 self.starts.push(start);
@@ -376,11 +374,15 @@ impl Thread {
         if replaced && (t.origin == "user" || t.parts["brief"] == true) {
             self.add(json!({"kind": "line", "reason": "retried"}));
         }
-        // A worker's result is its wake's input: the agent's work on it folds under it [D151]. A tab
-        // handed back wakes its agent with words its handoff row already shows: no bubble.
+        // A worker's result is the first step of the wake turn's work, so it folds with that
+        // turn's workblock instead of sitting outside it [D151]. A tab handed back wakes its agent
+        // with words its handoff row already shows: no bubble.
         if let Some(rest) = t.origin.strip_prefix("result:") {
+            if let Some(o) = self.open.as_mut() {
+                o.input = true;
+            }
             self.result_row(rest, &t.id, ts);
-        } else if t.cid.is_some() && !carried && t.parts["handoff"] != true {
+        } else if t.cid.is_some() && !carried && !t.quiet && t.parts["handoff"] != true {
             let origin = if t.origin == "user" { "user" } else { "system" };
             let peer = t.origin.strip_prefix("peer:");
             let mut row = match peer {
@@ -397,12 +399,7 @@ impl Thread {
                     row["origin"] = "system".into();
                 }
             }
-            if steers {
-                row["steer"] = true.into();
-                self.steered(row);
-            } else {
-                self.add(row);
-            }
+            self.add(row);
         }
         // A turn its agent woke for on its own folds its work too, from its first row.
         if let Some(o) = self.open.as_mut() {

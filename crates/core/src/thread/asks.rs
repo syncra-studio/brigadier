@@ -36,6 +36,9 @@ impl Thread {
         }
         self.changed_items.insert(at);
         let question = self.items[at]["kind"] == "question";
+        if question {
+            self.retain_reply(true, at);
+        }
         let turn = self.items[at]["turnId"].as_str().unwrap_or("").to_string();
         // Or the turn held for the subagent that asks: it waits on the user as a running one [D128].
         let held = self.held.get_mut(&turn).map(|(o, _)| o);

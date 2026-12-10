@@ -38,7 +38,7 @@ const opens = (item: Item | undefined) => item?.kind === "message" && item.role 
 const ends = (item: Item) => (item.kind === "notice" && "reason" in item && item.reason === "failed") || (item.kind === "line" && item.reason === "stopped");
 
 /** A step or a reply: where the work of a turn with no input starts. */
-const works = (item: Item) => ["reasoning", "group", "tool", "fileChange", "childAgent", "approval", "question"].includes(item.kind) || (item.kind === "message" && item.role === "assistant");
+const works = (item: Item) => ["reasoning", "group", "tool", "fileChange", "childAgent", "approval", "question", "team", "team_step", "team_still"].includes(item.kind) || (item.kind === "message" && item.role === "assistant");
 
 const within = (n: number | undefined, [first, last]: [number, number]) => n !== undefined && n >= first && n <= last;
 
@@ -155,7 +155,7 @@ function lines({ items, out, starts, counts }: Walk, from: number, turns: Readon
       const again = seenWork.has(key);
       const id = again ? `${key}:${item.id}` : key;
       seenWork.add(id);
-      push({ type: "work", id, gap: "turn", turn, work: foldable ? done : undefined, open: opened });
+      push({ type: "work", id, gap: out.length === 0 ? "first" : wakes ? "input" : "turn", turn, work: foldable ? done : undefined, open: opened });
       // Shut while it runs: all it has done so far and does next, till the turn ends [D93].
       fold = foldable && !opened ? done.folded : live && !opened ? [item.n ?? 0, Number.MAX_SAFE_INTEGER] : null;
       kept = (live ? turn.kept : done?.kept) ?? [];

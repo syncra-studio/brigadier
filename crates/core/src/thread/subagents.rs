@@ -7,13 +7,16 @@ use serde_json::{Value, json};
 use std::collections::BTreeSet;
 
 impl Thread {
-    /// A turn's end: its work folds now, or, while subagents it started run on, it stays one open
-    /// block, its answer an update in it, counting on and saying how many run [D67, D114, D118].
-    pub(super) fn end_work(&mut self, o: Open, work: Value, ts: u64) {
+    /// A turn's end: its work folds now, or, while in-process CLI subagents it started run on, it
+    /// stays one open block. Independent background workers live in their own sessions and strip so
+    /// the lead's workblock settles cleanly; rows for still-running workers/subagents stay out of
+    /// the fold so live work remains visible in place.
+    pub(super) fn end_work(&mut self, mut o: Open, mut work: Value, ts: u64) {
         self.ended = Some(o.clone());
         let helpers = self.helpers(&o.id);
-        // A summary turn is never held: a worker's result rejoins the block that started it [rev 3 §2.2].
-        if (helpers > 0 || self.working()) && self.turns[o.at]["summary"] != true {
+        self.keep_outliving(&mut o, &mut work);
+        // A summary turn is never held.
+        if helpers > 0 && self.turns[o.at]["summary"] != true {
             self.turns[o.at]["helpers"] = helpers.into();
             self.turns[o.at]["held"] = true.into();
             self.final_answer(&o, false);
@@ -23,16 +26,37 @@ impl Thread {
         }
     }
 
+    /// Live in-process CLI subagents (`childAgent`, which have no composer strip) stay out of a
+    /// settled turn's fold while still running, then fold back in once they finish. Independent
+    /// workers live in the composer's strip, so their `team` rows fold cleanly with the workblock.
+    fn keep_outliving(&self, o: &mut Open, work: &mut Value) {
+        let mut added = false;
+        for at in o.from..self.items.len() {
+            let live_child =
+                self.items[at]["kind"] == "childAgent" && self.children.values().any(|&c| c == at);
+            let n = at as u64 + 1;
+            if live_child && !o.kept.contains(&n) {
+                o.kept.push(n);
+                added = true;
+            }
+        }
+        if added
+            && let (Some(first), Some(answer)) = (o.first, o.answer)
+            && !work.is_null()
+        {
+            let kept = o.kept_till(answer);
+            if first + (kept.len() as u64) < answer {
+                work["kept"] = kept.into();
+            } else {
+                *work = Value::Null;
+            }
+        }
+    }
+
     pub(super) fn helpers(&self, turn: &str) -> usize {
         (self.children.values())
             .filter(|&&c| self.items[c]["turnId"] == turn)
             .count()
-    }
-
-    /// A worker a turn started still runs: it holds the newest block as a subagent does, its
-    /// result the wake that carries the block on [D106, D151]. The status fold keeps which.
-    pub(super) fn working(&self) -> bool {
-        !self.fold.workers.is_empty()
     }
 
     /// A worker ended, by its result or an End: a block held meanwhile counts its time up to now,
@@ -89,6 +113,20 @@ impl Thread {
     /// now, as another turn runs, folds it at once.
     pub(super) fn helper_ended(&mut self, row: usize, ts: u64) {
         let turn = self.items[row]["turnId"].as_str().unwrap_or("").to_string();
+        let n = row as u64 + 1;
+        if let Some((i, w)) = self
+            .work
+            .iter_mut()
+            .enumerate()
+            .find(|(_, w)| w["turnId"] == turn)
+            && let Some(kept) = w["kept"].as_array_mut()
+        {
+            let before = kept.len();
+            kept.retain(|v| v.as_u64() != Some(n));
+            if kept.len() != before {
+                self.sent_work = self.sent_work.min(i);
+            }
+        }
         self.count_helpers(&turn);
         self.held_left(&turn, ts);
     }
@@ -109,7 +147,7 @@ impl Thread {
         self.turns[at]["helpers"] = left.into();
         self.turns[at]["endedAt"] = ts.into();
         self.changed_turns.insert(at);
-        if left == 0 && !self.working() && self.open.is_some() {
+        if left == 0 && self.open.is_some() {
             self.settle_held(false);
         }
     }
@@ -119,33 +157,46 @@ impl Thread {
     /// past its process's end, until `cuts` says another turn came instead [D108, D124].
     pub(super) fn settle_held(&mut self, cuts: bool) {
         let done: Vec<String> = (self.held.iter())
-            .filter(|(_, (o, _))| {
-                (cuts || !o.cut()) && self.turns[o.at]["helpers"] == 0 && !self.working()
-            })
+            .filter(|(_, (o, _))| (cuts || !o.cut()) && self.turns[o.at]["helpers"] == 0)
             .map(|(id, _)| id.clone())
             .collect();
         for id in done {
-            let (mut o, work) = self.held.remove(&id).unwrap();
-            let ended = self.turns[o.at]["endedAt"].as_u64().unwrap_or(o.started);
-            self.turns[o.at]["held"] = Value::Null;
-            // Its subagent's ask still waited: the wait ends with it.
-            if let Some(since) = o.wait.take() {
-                o.waited += ended.saturating_sub(since);
-                self.turns[o.at]["waitingSince"] = Value::Null;
-                self.turns[o.at]["waitedMs"] = o.waited.into();
-            }
-            // A cut whose carry-on never came ended where it was stopped.
-            if o.cut() {
-                self.turns[o.at]["status"] = "cancelled".into();
-            }
-            self.changed_turns.insert(o.at);
-            self.final_answer(&o, true);
-            if !work.is_null() {
-                self.push_work(
-                    work,
-                    ended.saturating_sub(o.started).saturating_sub(o.waited),
-                );
-            }
+            self.settle_one(&id);
+        }
+    }
+
+    /// Settles every held turn unconditionally before opening a new user/peer workblock so only
+    /// one workblock is ever live at a time.
+    pub(super) fn settle_held_all(&mut self) {
+        for id in self.held.keys().cloned().collect::<Vec<_>>() {
+            self.settle_one(&id);
+        }
+    }
+
+    fn settle_one(&mut self, id: &str) {
+        let Some((mut o, mut work)) = self.held.remove(id) else {
+            return;
+        };
+        self.keep_outliving(&mut o, &mut work);
+        let ended = self.turns[o.at]["endedAt"].as_u64().unwrap_or(o.started);
+        self.turns[o.at]["held"] = Value::Null;
+        // Its subagent's ask still waited: the wait ends with it.
+        if let Some(since) = o.wait.take() {
+            o.waited += ended.saturating_sub(since);
+            self.turns[o.at]["waitingSince"] = Value::Null;
+            self.turns[o.at]["waitedMs"] = o.waited.into();
+        }
+        // A cut whose carry-on never came ended where it was stopped.
+        if o.cut() {
+            self.turns[o.at]["status"] = "cancelled".into();
+        }
+        self.changed_turns.insert(o.at);
+        self.final_answer(&o, true);
+        if !work.is_null() {
+            self.push_work(
+                work,
+                ended.saturating_sub(o.started).saturating_sub(o.waited),
+            );
         }
     }
 
