@@ -215,7 +215,11 @@ fn checked(
     }
     if !super::on(data) {
         // Its fix for the chat's row (words.ts toolFix): Install until its helper was ever fetched.
-        let fix = if data.join("computer").exists() { "Turn on" } else { "Install" };
+        let fix = if data.join("computer").exists() {
+            "Turn on"
+        } else {
+            "Install"
+        };
         return Err(refuse(&format!("{OFF} [{fix}]")));
     }
     super::fetch::need(data, here).map_err(|e| refuse(&e))?; // first: a failed call never holds it
