@@ -60,21 +60,6 @@ pub fn row(dir: &Path, state: &str, f: &Fold) -> Value {
             Some(_) => ("done", "Finished".into()),
             None if state == "failed" || state == "interrupted" => ("failed", "Failed".into()),
             None if state == "new" => ("working", "Starting".into()),
-            // A mockup worker between rounds waits on the user's pick once the round is all in, else
-            // on their notes [D560]; once picked it builds, and a turn it ends then waits on its lead,
-            // not the user.
-            None if let Some(m) = (dir.file_name().and_then(|w| w.to_str()))
-                .and_then(|w| core::mockup::of_worker(&dir.with_file_name(&l.parent), w))
-                .filter(|m| m.pick.is_none()) =>
-            {
-                match m.status {
-                    core::mockup::Status::Ready { .. } => (
-                        "needsYou",
-                        "Ready · pick one with Use, or leave a note".into(),
-                    ),
-                    _ => ("needsYou", "Waiting for your notes".into()),
-                }
-            }
             // Its turn ended, its outcome not yet written: still finishing, never back to Starting.
             None => ("working", "Working".into()),
         },

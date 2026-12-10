@@ -72,26 +72,6 @@ impl Thread {
         })
     }
 
-    /// A mockup's worker leaves its batch's start row: "Started a mockup" says it, and the batch
-    /// row's words would change as it works [mockup-rebuild D46]. Alone in it, the row goes.
-    fn unbatch(&mut self, wid: &Value) {
-        let Some(at) = (self.items.iter()).rposition(|r| {
-            r["kind"] == "team"
-                && r["word"] == "started"
-                && r["workers"].as_array().is_some_and(|w| w.contains(wid))
-        }) else {
-            return;
-        };
-        let row = &mut self.items[at];
-        if let Some(w) = row["workers"].as_array_mut() {
-            w.retain(|x| x != wid);
-            if w.is_empty() {
-                row["hidden"] = true.into();
-            }
-        }
-        self.changed_items.insert(at);
-    }
-
     pub(super) fn kept_row(&mut self, row: Value) -> usize {
         self.kept_as(row, None)
     }
@@ -195,13 +175,7 @@ impl Thread {
                 self.worker_ended(ts);
                 // An ended worker's result wakes no one, so a block it alone held folds now [D314, D330].
                 self.settle_held(false);
-                // A mockup's worker ended is its "Mockup ended" or "Mockup stopped" row, not a second one.
-                let mockup = |id: &Value| {
-                    (self.items.iter()).any(|r| r["kind"] == "mockup" && r["worker"] == *id)
-                };
-                if ended.is_empty() || !ended.iter().all(mockup) {
-                    self.team_row(json!({"kind": "team_step", "type": "stopped", "byUser": item["by"] == "user", "rewound": item["by"] == "rewind", "workers": ids}));
-                }
+                self.team_row(json!({"kind": "team_step", "type": "stopped", "byUser": item["by"] == "user", "rewound": item["by"] == "rewind", "workers": ids}));
             }
             // The user's Stop ended the block: the workers that run on hold it no longer.
             Some("still") => {

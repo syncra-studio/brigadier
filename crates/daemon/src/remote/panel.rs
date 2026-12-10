@@ -87,32 +87,11 @@ pub(super) fn row(cx: &Ctx, args: &[String]) -> Result<Option<Need>, Fail> {
     }
     match (a(0)?, a(2).unwrap_or(""), n) {
         ("mockup", "", 2) => Ok(None),
-        // The phone's Mockup sheet, as the desktop's tab (`mockup/live.tsx`) [phone-polish D66, D73, D142]:
-        // its draft kept as the Mac's autosave, the hold while it's open and a one-file page read;
-        // what asks its worker for work or stops it, signed.
-        ("mockup", "draft", 4) if !page => words(a(3)?).map(|_| None),
-        ("mockup", "hold", 3) if !page => Ok(None),
         ("mockup", "page", 5) if !page => {
-            number(a(3)?)?;
+            plain(a(3)?)?;
             plain(a(4)?)?;
             Ok(None)
         }
-        ("mockup", "send", 4) if !page => {
-            words(a(3)?)?;
-            Ok(fresh::signed(args))
-        }
-        ("mockup", "use", 5) if !page => {
-            plain(a(3)?)?;
-            words(a(4)?)?;
-            Ok(fresh::signed(args))
-        }
-        // A recheck may tell its idle worker its page stopped loading, which starts a turn.
-        ("mockup", "again" | "dismiss" | "recheck", 5) if !page => {
-            number(a(3)?)?;
-            plain(a(4)?)?;
-            Ok(fresh::signed(args))
-        }
-        ("mockup", "end", 3) if !page => Ok(fresh::signed(args)),
         ("host", "base", 3) if !page => Ok(None),
         ("host", "search", _) if !page => review(args).map(|_| None),
         ("host", "compare", 5) if !page => {

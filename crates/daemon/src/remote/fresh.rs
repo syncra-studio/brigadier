@@ -88,9 +88,9 @@ pub(super) fn row(cx: &Ctx, args: &[String]) -> Result<Option<Need>, Fail> {
         "answer" => {
             let request = a(2)?;
             brigadier_core::check_id(request).map_err(|_| REFUSED)?;
-            // Brigadier's own questions (a routing hold, a mockup offer) answer by `--answers`
+            // Brigadier's own questions (a routing hold) answer by `--answers`
             // and are checked by `answer` against their own record (`control.rs`).
-            let own = request.starts_with("hold-") || request.starts_with("mockup-");
+            let own = request.starts_with("hold-");
             let asked = match own {
                 true if a(3)? == "--answers" => Value::Null,
                 true => return Err(REFUSED),

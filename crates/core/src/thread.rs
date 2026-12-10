@@ -171,8 +171,6 @@ pub struct Thread {
     /// The thought still being written, by index, until its whole text comes [D6].
     #[serde(default)]
     thinking: Option<usize>,
-    /// "You picked C", made between turns: drawn in the turn the pick wakes [mockup-rebuild D46].
-    picked: Option<Value>,
 }
 
 impl Thread {

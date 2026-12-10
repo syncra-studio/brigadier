@@ -22,7 +22,7 @@ export type Open =
   | { kind: "prs" | "pr-attach" | "pr-create" | "sources" | "servers" }
   | { kind: "pr"; pr: Pr; fromTabs?: boolean }
   | { kind: "pr-sign" | "pr-force"; power: Power }
-  | { kind: "mockup"; worker: string; fromTabs?: boolean }
+  | { kind: "mockup"; target: string; fromTabs?: boolean }
   | { kind: "workers"; agent?: string; worker?: string; fromTabs?: boolean }
   | { kind: "menu" | "rewinds" };
 /** The sheet open over session `id`'s thread. */

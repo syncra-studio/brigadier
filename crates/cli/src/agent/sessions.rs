@@ -173,7 +173,7 @@ fn you(data: &Path, me: &str, row: Option<&Value>) -> Value {
     let f = f.unwrap_or_default();
     let asks =
         (f.turn.as_ref()).map_or(0, |t| t.asks.values().filter(|a| a["to"].is_null()).count());
-    let cards = asks + f.kept.len() + f.mockups.cards.len();
+    let cards = asks + f.kept.len();
     let level = match str_of(r, "level") {
         "ask" => "Ask",
         "auto" => "Auto",

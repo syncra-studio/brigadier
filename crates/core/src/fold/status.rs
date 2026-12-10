@@ -146,11 +146,9 @@ pub fn mark(
         .unwrap_or(0);
     match state {
         "waiting_answer" | "sign_in" => Some("needs"),
-        // A mockup or approval card its ended turn left up: between turns still, so its queue and
+        // An approval card its ended turn left up: between turns still, so its queue and
         // results go in.
-        "idle" | "idle_jobs" if !fold.mockups.cards.is_empty() || !fold.kept.is_empty() => {
-            Some("needs")
-        }
+        "idle" | "idle_jobs" if !fold.kept.is_empty() => Some("needs"),
         // A start past its clock still has its agent alive: calm, never amber [D148].
         "logged" | "starting" | "no_turn_started" | "working" | "silent" | "retrying"
         | "checking" | "asking" | "reconnecting" => Some("working"),
@@ -195,7 +193,6 @@ pub fn quiet(fold: &Fold, state: &str) -> bool {
 /// says nothing.
 pub fn notice(fold: &Fold, state: &str) -> Option<Value> {
     let turn = fold.turn.as_ref();
-    let pick = fold.mockups.cards.iter().rev().find(|(_, t)| t.is_empty());
     let (kind, id, text) = match state {
         "waiting_answer" if turn.is_none() => {
             let id = fold.hold.as_ref()?["id"].as_str()?;
@@ -210,16 +207,11 @@ pub fn notice(fold: &Fold, state: &str) -> Option<Value> {
                     turn.question.clone().or_else(|| first_question(ask)),
                 ),
                 Some((id, ask)) => ("approval", format!("ask:{id}"), ask_text(ask)),
-                // Its mockup offer is a question of its own: a later one in the turn is told too.
-                // PROPOSED [C78]: a daemon upgraded under an open app tells an offer up then once more.
-                None => match fold.mockups.cards.iter().find(|(_, t)| *t == turn.id) {
-                    Some((id, _)) => ("question", format!("offer:{id}"), None),
-                    None => (
-                        "question",
-                        format!("question:{}", turn.ts),
-                        turn.question.clone(),
-                    ),
-                },
+                None => (
+                    "question",
+                    format!("question:{}", turn.ts),
+                    turn.question.clone(),
+                ),
             }
         }
         "sign_in" => (
@@ -232,17 +224,11 @@ pub fn notice(fold: &Fold, state: &str) -> Option<Value> {
         // A summary turn's isn't the user's news: the new host ends it, its renewal goes ahead.
         "interrupted" if summarizing(fold) => return None,
         "interrupted" if turn.is_some() => ("failed", format!("end:{}", turn?.id), None),
-        // A round ready to pick, its lead idle: told as a pick, the newest first [C78, D2067].
-        "idle" | "idle_jobs" if turn.is_none() && pick.is_some() => {
-            ("pick", format!("offer:{}", pick?.0), None)
-        }
         // An approval card its ended turn left up: told once, as it was asked.
         "idle" | "idle_jobs" if turn.is_none() && !fold.kept.is_empty() => {
             let (id, ask) = fold.kept.iter().next()?;
             ("approval", format!("ask:{id}"), ask_text(ask))
         }
-        // The turn's end a pick answered since came before is no news.
-        "idle" | "idle_jobs" if fold.mockups.picked > fold.finished => return None,
         // A rewind drops the last end (`last` None): no turn ended, so nothing is told again.
         _ if turn.is_some() || fold.finished == 0 || fold.last.is_none() => return None,
         // A quiet turn's end is no news [D119]; a summary's tells the done turn it served, once [D92].
@@ -440,11 +426,6 @@ fn state(fold: &Fold, live: &Live) -> (&'static str, Value) {
             .clone()
             .map_or(json!({"approval": id}), Value::from);
         return ("waiting_answer", why);
-    }
-    // Its own mockup card, the call that asked it waiting on the pick; one left up from an earlier
-    // turn doesn't hide this one's work.
-    if let Some((id, _)) = fold.mockups.cards.iter().find(|(_, t)| *t == turn.id) {
-        return ("waiting_answer", json!({"offer": id}));
     }
     // Brigadier answers an exact repeat of a command allowed for the session: it works on [D389].
     if let Some((id, _)) = turn.asks.iter().find(|(_, r)| r["to"] == "brigadier") {

@@ -481,7 +481,6 @@ impl Fold {
                     self.resets = item["resets"].as_u64()
                 }
                 Some("hold") => self.hold = (item["phase"] != "answered").then(|| item.clone()),
-                Some("mockup") => self.offered(item),
                 Some("owner_started") => self.owner_started(ts),
                 Some("signal") => {
                     self.signal = json!({"signal": item["signal"], "from": item["from"], "command": item["command"]})

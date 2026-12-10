@@ -315,8 +315,8 @@ export type Item = Base &
     | { kind: "team_step"; type: "paused" | "resumed"; workers: string[] }
     | { kind: "team_step"; type: "messaged"; byUser: boolean; workers: string[]; text?: string }
     | { kind: "team_still"; workers: string[] }
-    /** One moment of a mockup in its lead's chat, Rust's few words, never changed: "You picked C" [mockup-rebuild D46]. */
-    | { kind: "mockup"; worker: string | null; text: string }
+    /** Inline visual mockup card (1–6 HTML/image options); `text` kept for legacy pre-rethink rows. */
+    | { kind: "mockup"; mockup?: Mockup; text?: string }
     /** A message this session's agent sent another, from Rust's notes [D2034, D3014]; `waited` once a `--wait` ended. */
     | {
         kind: "peer";

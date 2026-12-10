@@ -96,13 +96,13 @@ pub(super) fn section(spec: &Spec, f: &Fold, p: &Past) -> String {
         out += &format!("- {older} older: `brigadier sessions`\n");
     }
 
-    // What waits on the user now: the turn's cards and approvals, kept cards, mockup picks.
+    // What waits on the user now: the turn's cards and approvals, and kept cards.
     // Only the user's: a request routed to a parent, a reviewer or Brigadier isn't theirs to answer.
     let asks =
         (f.turn.as_ref()).map_or(0, |t| t.asks.values().filter(|r| r["to"].is_null()).count());
     let q = (f.turn.as_ref().and_then(|t| t.question.as_deref()))
         .map_or(String::new(), |q| format!(" (\"{}\")", one(q, 120)));
-    let open = asks + f.kept.len() + f.mockups.cards.len();
+    let open = asks + f.kept.len();
     out += &format!(
         "\n## You now\n- Cards and approvals of yours waiting on the user: {}\n",
         match open {

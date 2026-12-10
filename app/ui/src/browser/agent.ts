@@ -40,8 +40,8 @@ export function installBrowserAgent(): void {
     }
     const before = ending.get(call.driver) ?? Promise.resolve();
     if (call.op.op === "gone") return unseenOf(call.driver).forEach(closeUnseen);
-    // Brigadier's own check of a mockup variant: main's, no tab and no hold.
-    if (call.op.op === "check") return void window.brigadierShell.checkMockup(String(call.op.url)).catch((error) => ({ ok: false, errors: [messageOf(error)], png: null })).then((result) => run(["browser", "answer", call.id, JSON.stringify(result)])).catch(holdChangeFailed);
+    // Offscreen thumbnail capture of an HTML mockup: main's, no tab and no hold.
+    if (call.op.op === "check") return void window.brigadierShell.checkMockup(String(call.op.url), call.op.viewport === "mobile" ? "mobile" : "desktop").catch((error) => ({ ok: false, blank: true, errors: [messageOf(error)], png: null })).then((result) => run(["browser", "answer", call.id, JSON.stringify(result)])).catch(holdChangeFailed);
     if (call.op.op === "end") return void ending.set(call.driver, before.then(() => Promise.race([endTurn(call, begun), wait(2000)])).catch(holdChangeFailed));
     const ran = before.then(() => (begun.set(call.driver, (begun.get(call.driver) ?? 0) + 1), runCall(call)));
     // Its next calls wait for the page an open goes to, so two opens at once go on in its tab one after the other.

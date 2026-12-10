@@ -114,7 +114,6 @@ pub(crate) fn after(data: &Path, id: &str, cid: &str) -> Vec<String> {
     let all = started(&dir);
     let at = all.iter().position(|(_, c)| c == cid).unwrap_or(all.len());
     let mut ids: Vec<String> = all.into_iter().skip(at).filter_map(|(w, _)| w).collect();
-    ids.retain(|w: &String| core::mockup::of_worker(&dir, w).is_none());
     let all = ids.clone();
     let cut = |w: &str| all.iter().any(|a| a == w);
     ids.retain(|w| {

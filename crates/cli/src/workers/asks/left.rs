@@ -6,7 +6,6 @@
 //! output goes at once. A picked mockup's worktree stays whole till the mockup ends.
 
 use crate::owner;
-use crate::relay::mockup;
 use crate::sessions;
 use crate::tabs::terminal;
 use crate::workers::{Link, Record, busy, link, read_json, result, write_json};
@@ -62,7 +61,7 @@ pub(super) fn pass(data: &Path, wid: &str, row: &Value) {
         d.flatten()
             .any(|e| e.path().extension().is_some_and(|x| x == "json"))
     };
-    let held = link(data, wid).is_some() && holds(data, wid);
+    let held = false;
     if finished && !held && fs::read_dir(&previews).is_ok_and(started) {
         let dir = core::session_dir(data, wid);
         std::thread::spawn(move || crate::preview::end_all(&dir));
@@ -147,7 +146,6 @@ fn unbuild(data: &Path, wid: &str, items: &Value, young: bool) {
 pub fn ready(data: &Path, wid: &str) -> bool {
     let dir = core::session_dir(data, wid);
     matches!(core::session::lifecycle(&dir), (None, Value::Null))
-        && !keeps(data, wid)
         && link(data, wid).is_some_and(|l| l.last["how"] == "finished" && is_over(data, wid, &l))
 }
 
@@ -297,7 +295,7 @@ fn close(data: &Path, wid: &str) -> io::Result<()> {
     // A tab opens under the lock held here; its terminal starts after, bringing the folder back.
     let unused =
         crate::workers::records(data, wid).is_empty() && terminal::terminals(data, wid).is_empty();
-    if unused && !keeps(data, wid) {
+    if unused {
         core::session::free_finished(data, &core::load(data, wid)?)?;
     }
     Ok(())
@@ -319,7 +317,7 @@ fn is_over(data: &Path, wid: &str, l: &Link) -> bool {
     if l.paused {
         return false;
     }
-    if holds(data, wid) || !result::told(data, &l.parent, wid, l) {
+    if !result::told(data, &l.parent, wid, l) {
         return false;
     }
     // Written isn't in: a parent at work or waiting on the user takes it after. A held one is.
@@ -327,26 +325,6 @@ fn is_over(data: &Path, wid: &str, l: &Link) -> bool {
         r.wid == wid && r.how != "asks" && matches!(r.state.as_str(), "written" | "sent")
     };
     !(result::all(data, &l.parent).iter()).any(|(_, r)| coming(r))
-}
-
-/// Whether Brigadier holds mockup worker `wid`'s server: till the pick the user compares its
-/// variants, and after it, while its tab is open in a session's strip, its Mockup / Real screen.
-/// Ended, stopped or failed, nothing more is drawn or built on it: it goes [mockup-rebuild D8].
-fn holds(data: &Path, wid: &str) -> bool {
-    use brigadier_core::mockup::Status;
-    mockup::state(data, wid).is_some_and(|m| {
-        !matches!(
-            m.status,
-            Status::Ended | Status::Stopped { .. } | Status::Failed { .. }
-        ) && (m.pick.is_none() || crate::tabs::mockup_open(data, wid))
-    })
-}
-
-/// Whether mockup worker `wid`'s worktree is kept: once picked, built or not, till the mockup ends,
-/// so B, Try and a note work in a tab reopened any time later [mockup-rebuild D64].
-fn keeps(data: &Path, wid: &str) -> bool {
-    use brigadier_core::mockup::Status;
-    mockup::state(data, wid).is_some_and(|m| m.pick.is_some() && !matches!(m.status, Status::Ended))
 }
 
 /// Ends what a worker that's over left running.

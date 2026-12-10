@@ -14,7 +14,7 @@ pub(crate) mod terminal;
 use home::is_home;
 pub use home::{back, carry};
 pub use read::phone;
-pub(crate) use read::{browser, mockup_open, profile};
+pub(crate) use read::{browser, profile};
 
 use crate::{HOME_DRAFT, USAGE, arg};
 use brigadier_core::{self as core, projects, session, worktrees};
@@ -449,25 +449,4 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
         terminal::closed(data, &was, &now);
     }
     Ok(state(&now))
-}
-
-/// The tab of `kind` on `target` in `owner`'s strip goes for good, not kept for ⇧⌘T: what it
-/// showed was deleted.
-pub(crate) fn gone(data: &Path, owner: &str, kind: &str, target: &str) -> io::Result<()> {
-    let _one = lock(data, owner)?;
-    let path = file(data, owner);
-    let mut now = read(&path);
-    let on = |t: &Tab| t.kind == kind && t.target.as_deref() == Some(target);
-    let was = now.tabs.len() + now.closed.len();
-    now.tabs.retain(|t| !on(t));
-    now.closed.retain(|c| !on(&c.tab));
-    if now.tabs.len() + now.closed.len() == was {
-        return Ok(());
-    }
-    if !now.exists(&now.active) {
-        now.active = CHAT.into();
-    }
-    now.regroup(owner);
-    now.rev += 1;
-    write(&path, &now)
 }

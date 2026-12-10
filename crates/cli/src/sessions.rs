@@ -282,11 +282,7 @@ fn delete_one(data: &Path, id: &str, drop: &Chosen, by: &str) -> io::Result<Valu
         Err(e) => return session::unbegin_delete(&spec.dir).and(Err(e)),
     };
     crate::attach::sweep_home(data);
-    let lead = crate::workers::link(data, id).map(|l| l.parent);
     let reply = session::delete(&spec, &f.fold, drop);
-    if let Some(lead) = lead.filter(|_| reply["ok"] == true) {
-        crate::relay::mockup::deleted(data, &lead, id);
-    }
     if reply["ok"] == true {
         crate::workers::prune_reviews(data);
         // Standalone CLI delete (daemon not running): clean sim-records synchronously too.
