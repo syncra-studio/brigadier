@@ -52,6 +52,180 @@ impl<'a> Surface<'a> {
             .then_some(nodes)
     }
 
+    /// Strict validation with actionable fix hints for newly authored widgets.
+    pub fn validate(&self) -> io::Result<()> {
+        let mut reached = Vec::new();
+        self.check_visit("root", &mut Vec::new(), &mut reached)?;
+        for node in &reached {
+            let id = node["id"].as_str().unwrap_or("");
+            let kind = node["component"].as_str().unwrap_or("");
+            let disabled = self.value(&node["disabled"]) == true;
+            match kind {
+                "TextField" | "TextArea" | "CheckBox" | "Switch" | "Select" | "RadioGroup"
+                | "SegmentedControl" | "Slider"
+                    if !disabled =>
+                {
+                    if binding(&node["value"]).is_none_or(|p| p.len() <= 1) {
+                        return Err(io::Error::other(format!(
+                            "{kind} \"{id}\" needs value: {{\"@path\":\"/{id}\"}} to be editable (literal values render locked)."
+                        )));
+                    }
+                    if matches!(kind, "Select" | "RadioGroup" | "SegmentedControl") {
+                        let has_opt = entries(self.value(&node["options"]))
+                            .any(|o| o["value"].as_str().is_some_and(|s| !s.is_empty()));
+                        if !has_opt {
+                            return Err(io::Error::other(format!(
+                                "{kind} \"{id}\" needs at least one option with a non-empty \"value\"."
+                            )));
+                        }
+                    }
+                }
+                "Button" => {
+                    let act = node
+                        .get("onClick")
+                        .filter(|v| !v.is_null())
+                        .unwrap_or(&node["action"]);
+                    if act["event"]["name"]
+                        .as_str()
+                        .is_none_or(|s| s.trim().is_empty())
+                    {
+                        return Err(io::Error::other(format!(
+                            "Button \"{id}\" needs onClick: {{\"event\":{{\"name\":\"...\",\"context\":{{}}}}}}."
+                        )));
+                    }
+                }
+                "Form" => {
+                    let ev = &node["onSubmit"]["event"];
+                    if ev["name"].as_str().is_none_or(|s| s.trim().is_empty()) {
+                        return Err(io::Error::other(format!(
+                            "Form \"{id}\" needs onSubmit: {{\"event\":{{\"name\":\"...\",\"context\":{{...}}}}}}."
+                        )));
+                    }
+                    if let Some(req) = node["required"].as_object() {
+                        for key in req.keys() {
+                            if ev["context"].get(key).is_none() {
+                                return Err(io::Error::other(format!(
+                                    "Form \"{id}\" lists required field \"{key}\" that is missing from onSubmit.event.context."
+                                )));
+                            }
+                        }
+                    }
+                }
+                "Callout" => {
+                    let has_label = self
+                        .value(&node["actionLabel"])
+                        .as_str()
+                        .is_some_and(|s| !s.is_empty());
+                    if has_label
+                        && node["onAction"]["event"]["name"]
+                            .as_str()
+                            .is_none_or(|s| s.trim().is_empty())
+                    {
+                        return Err(io::Error::other(format!(
+                            "Callout \"{id}\" has actionLabel but is missing onAction.event.name."
+                        )));
+                    }
+                }
+                "Table" => {
+                    let has_col = entries(self.value(&node["columns"])).any(|c| {
+                        c["key"].as_str().is_some_and(|s| !s.is_empty())
+                            && c["label"].as_str().is_some_and(|s| !s.is_empty())
+                    });
+                    if !has_col {
+                        return Err(io::Error::other(format!(
+                            "Table \"{id}\" needs at least one column with \"key\" and \"label\"."
+                        )));
+                    }
+                }
+                "BarChart" | "LineChart" => {
+                    let has_pt = entries(self.value(&node["data"])).any(|pt| {
+                        let x_ok = pt["x"].is_string() || pt["x"].is_number();
+                        let y_ok = pt["y"].as_f64().is_some_and(f64::is_finite);
+                        x_ok && y_ok
+                    });
+                    if !has_pt {
+                        return Err(io::Error::other(format!(
+                            "{kind} \"{id}\" needs at least one {{\"x\":...,\"y\":number}} data point."
+                        )));
+                    }
+                }
+                "Sparkline" => {
+                    let has_val = entries(self.value(&node["values"]))
+                        .any(|v| v.as_f64().is_some_and(f64::is_finite));
+                    if !has_val {
+                        return Err(io::Error::other(format!(
+                            "Sparkline \"{id}\" needs at least one numeric value in \"values\"."
+                        )));
+                    }
+                }
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+
+    fn check_visit(
+        &self,
+        id: &str,
+        parents: &mut Vec<&'a str>,
+        reached: &mut Vec<&'a Value>,
+    ) -> io::Result<()> {
+        let Some((&id, &node)) = self.nodes.get_key_value(id) else {
+            return Err(io::Error::other(if parents.is_empty() {
+                "Missing a root component with id \"root\".".to_string()
+            } else {
+                format!(
+                    "Component \"{}\" references missing child \"{id}\".",
+                    parents.last().unwrap()
+                )
+            }));
+        };
+        if parents.contains(&id) {
+            return Err(io::Error::other(format!(
+                "Component cycle detected at \"{id}\"."
+            )));
+        }
+        if parents.len() >= 24 {
+            return Err(io::Error::other("Widget tree is deeper than 24 levels."));
+        }
+        if reached.len() >= 256 {
+            return Err(io::Error::other(
+                "Widget tree has more than 256 rendered nodes.",
+            ));
+        }
+        if node["component"] == "Form"
+            && parents
+                .iter()
+                .any(|parent| self.nodes[parent]["component"] == "Form")
+        {
+            return Err(io::Error::other(format!(
+                "Form \"{id}\" cannot be nested inside another Form."
+            )));
+        }
+        reached.push(node);
+        parents.push(id);
+        match node["component"].as_str() {
+            Some("Column" | "Row" | "Grid" | "Card" | "Section" | "Form") => {
+                for child in entries(self.value(&node["children"])).filter_map(Value::as_str) {
+                    self.check_visit(child, parents, reached)?;
+                }
+            }
+            Some(kind @ ("Accordion" | "Tabs")) => {
+                let key = if kind == "Accordion" { "items" } else { "tabs" };
+                for child in entries(self.value(&node[key]))
+                    .take(128)
+                    .filter_map(|entry| entry["child"].as_str())
+                    .filter(|child| !child.is_empty())
+                {
+                    self.check_visit(child, parents, reached)?;
+                }
+            }
+            _ => {}
+        }
+        parents.pop();
+        Ok(())
+    }
+
     fn visit(&self, id: &str, parents: &mut Vec<&'a str>, reached: &mut Vec<&'a Value>) -> bool {
         let Some((&id, &node)) = self.nodes.get_key_value(id) else {
             return false;

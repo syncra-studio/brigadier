@@ -1,7 +1,28 @@
-brigadier a2ui catalog [Component]  Read the desktop and iPhone catalog or one component's properties.
-brigadier a2ui list                 List the interactive replies in this session.
-brigadier a2ui images               List sent raster attachments and their IDs for Image.
-brigadier a2ui show JSON [--fallback TEXT]
-  Give an A2UI 1.0 message or a batch for one surface. Create it with a unique surfaceId and the catalogId from catalog. Send components as a flat list with a component named "root" by id. Children are component IDs. Send further component or model updates to the original surfaceId, including after a user submits it. If new widgets are off, reply in text or update an existing widget.
+brigadier a2ui — inline interactive widgets rendered natively on desktop and iPhone.
+Pass compact single-line JSON in single quotes (or `-` to read stdin, or `--file PATH`).
 
-Bind a field with {"@path":"/field"}. A Button can submit {"onClick":{"event":{"name":"save","context":{"field":{"@path":"/field"}}}}}. Edits stay on the device until submitted. Include only the fields the button needs. Give a short fallback when the reply needs to make sense without a widget.
+Quick builders (preferred — auto-wire bindings, IDs, and fallbacks):
+  brigadier a2ui form '{"title":"Deploy","submit":"Run","action":"deploy","fields":[{"name":"env","type":"select","label":"Environment","value":"staging","options":["staging","prod"]},{"name":"replicas","type":"slider","label":"Replicas","value":2,"min":1,"max":10},{"name":"dryRun","type":"switch","label":"Dry run","value":true},{"name":"note","type":"text","label":"Note","placeholder":"Optional"}]}'
+  Field types: text, textarea, select, radio, segmented, checkbox, switch, slider.
+  Options: ["a","b"] or [{"label":"A","value":"a"}]. Optional: id, description, required (true or msg), fallback.
+
+  brigadier a2ui table '{"title":"Packages","searchable":true,"sortable":["Size (KB)"],"columns":["Package","Size (KB)","Status"],"rows":[["app",412,"ok"],["core",128,"ok"]]}'
+  Rows: arrays or objects. Cells: string, number, bool, null, or {"text":"...","href":"https://..."}.
+
+  brigadier a2ui chart '{"kind":"bar","title":"p95 latency (ms)","subtitle":"Before vs after","stats":[{"label":"Median","value":"18 ms","delta":"-57%"}],"data":[{"x":"read","y":42,"series":"before"},{"x":"read","y":18,"series":"after"}]}'
+  Kinds: bar, line (up to 24 x-points, 4 series), sparkline (uses "label","value","values":[...]).
+
+Custom layouts & in-place updates:
+  brigadier a2ui show '{"id":"status","data":{"ok":true},"root":{"component":"Card","title":"Summary","children":[{"component":"Grid","children":[{"component":"Stat","label":"Tests","value":"42/42"},{"component":"Stat","label":"Errors","value":0}]},{"component":"Alert","tone":"success","title":"Ready","message":"All checks passed."}]}}' [--fallback TEXT]
+  Also accepts raw A2UI 1.0 wire JSON. Nested child objects auto-flatten; editable inputs need {"@path":"/field"} and matching keys in "data".
+
+  brigadier a2ui update <surfaceId> '{"data":{"status":"done"}}'
+  brigadier a2ui update <surfaceId> '{"root":{...}}'   (or '{"delete":true}' to remove)
+  brigadier a2ui list | images | catalog [Component]
+
+Components (for show/update):
+  Layout: Column, Row, Grid, Card(title), Section(title), Tabs(tabs:[{title,child}]), Accordion(items:[{title,text?,child?}]), Divider
+  Display: Title(text), Text(text,variant:body|caption|h1|h2|h3), Badge(text,tone:secondary|success|warning|destructive), Kbd(text), Link(text,href), Stat(label,value,delta?), KeyValueList(title?,items:[{label,value}]), Progress(label?,value:0-100), Timeline(items:[{title,time?,description?,status:done|current|upcoming}]), Alert(title?,message,tone:info|success|warning|error), Callout(title?,text,tone,actionLabel?,onAction?), EmptyState(title,description?), Skeleton(rows,label?), Image(attachmentId,description?)
+  Data: Table(title?,searchable?,columns:[{key,label,sortable?}],rows), BarChart/LineChart(title?,subtitle?,data:[{x,y,series?}]), Sparkline(label?,value?,values:[...])
+  Inputs & Actions: Form(label?,submitLabel?,onSubmit,required?,children), Button(label,variant?:primary|secondary,onClick), TextField, TextArea, CheckBox, Switch, Select, RadioGroup, SegmentedControl, Slider(min,max,step?,unit?)
+  Action shape: {"event":{"name":"save","context":{"k":{"@path":"/k"}}}} (or shorthand {"name":"save","context":{...}}).

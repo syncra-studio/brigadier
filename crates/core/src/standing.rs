@@ -60,9 +60,13 @@ pub fn standing(spec: &Spec, rules: &str) -> String {
         String::new()
     };
     // Existing widgets can still be used when creation is disabled. The command checks the live setting.
+    let widgets = if !spec.naked {
+        format!("\n\n{}", A2UI.trim_end())
+    } else {
+        String::new()
+    };
     format!(
-        "{head} {}\n\n{repos}The `brigadier` commands:\n{list}{rules}{offer}{jobs}\n\n{own}",
-        A2UI.trim_end()
+        "{head}\n\n{repos}The `brigadier` commands:\n{list}{rules}{offer}{jobs}{widgets}\n\n{own}"
     )
 }
 

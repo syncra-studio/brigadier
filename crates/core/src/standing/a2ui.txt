@@ -1,1 +1,1 @@
-Widgets: `brigadier a2ui help`.
+Widgets (`brigadier a2ui`): render inline when UI beats text: multi-field forms/sliders/toggles, searchable/sortable tables (5+ rows), numeric charts, or dashboards. Skip for short answers, prose, diffs, or simple questions (use your question tool). Run `brigadier a2ui help` first.
