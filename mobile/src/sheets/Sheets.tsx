@@ -227,7 +227,7 @@ export function Sheets({ id, onOpen }: { id: string; onOpen: (id: string, title:
     case "workers":
       return <SheetFlow key={open.fromTabs ? "tabs" : "workers"} onBack={open.fromTabs ? backToTabs : undefined}><Workers id={id} agent={open.agent} worker={open.worker} onClose={close} /></SheetFlow>;
     case "mockup":
-      return <Mockup worker={open.worker} onBack={open.fromTabs ? backToTabs : undefined} onClose={close} />;
+      return <Mockup target={open.target} onBack={open.fromTabs ? backToTabs : undefined} onClose={close} />;
     case "menu":
     case "rewinds":
       return <SessionMenu key={open.kind} id={id} rewinds={open.kind === "rewinds"} />;

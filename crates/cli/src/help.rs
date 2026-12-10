@@ -29,7 +29,7 @@ pub const USAGE: &str = concat!("usage: brigadier start <id> [--backend B] (B: f
        brigadier fork <id> --check <cid> | fork <id> --latest | fork <id> <new-id> --at <cid> [--where worktree|chat] [--fingerprint F] [--to B --model M [--effort E] [--fast]]
        brigadier stop <id> | recover <id> | archive <id>... [--check] | restore <id> | delete <id>... --check | delete <id> [--branch keep|delete] [--delete-in <repo>]... | owner <id> | up <id>... | quit
        brigadier jobs <id> history | servers | stop <pid> <start_us> [--copy <data>]
-       brigadier workers <id> [stop [<wid>...] | pause|resume <wid>] | peers <id> send <mid> | mockup <wid> [draft '<notes>' | send '<notes>' | use <letter> '<notes>']
+       brigadier workers <id> [stop [<wid>...] | pause|resume <wid>] | peers <id> send <mid> | mockup <id> [page <mid> <key>]
        brigadier level <id> [ask|auto|full] [--op OP] | overnight <id> on|start|off [--op OP] | queue <id> add <text> --qid Q [--at N] [--retry-of C] [--from F] [--origin O] [--parts JSON] [--to W | --shell] [--edited] [--draft JSON [--draft-rev R] [--chips <id,…>]] | move <qid> <to> | remove|edit <qid> | steer <qid> [--stops N] | restore | resume | background <command id>
        brigadier read <id> [--follow] [--hash] [--tail N] | audit <id> [--recall] [--json] [--handoff]
        brigadier git <id>|--project P [--watch]

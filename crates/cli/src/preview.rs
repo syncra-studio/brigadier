@@ -350,12 +350,6 @@ fn stop(p: &Preview) -> io::Result<()> {
     Ok(())
 }
 
-/// Whether session folder `dir`'s `name` runs now.
-pub(crate) fn running(dir: &Path, name: &str) -> bool {
-    let path = core::background::temp(dir).join(format!("previews/{name}.json"));
-    read(&path).is_some_and(|p| !group(&p).is_empty())
-}
-
 /// Ends the session's previews as its task ends, each one not being started or stopped now.
 pub(crate) fn end_all(dir: &Path) {
     let at = core::background::tmp(dir).join("previews");
@@ -486,15 +480,4 @@ pub(crate) fn serves(data: &Path, wid: &str, url: &str) -> bool {
         let on = p.port == port || printed.iter().any(|u| port_of(servers::origin(u)) == port);
         on && listens(p, port)
     })
-}
-
-/// What a mockup worker hears of a variant page none of its own previews serves: only those
-/// servers are held while its tab is open.
-pub(crate) fn unheld(data: &Path, wid: &str, url: Option<&str>) -> &'static str {
-    match url.is_some_and(|u| !serves(data, wid, u)) {
-        true => {
-            " Its page isn't on a server you started with `brigadier preview`, so Brigadier doesn't keep it up while the user looks: serve it with `brigadier preview <name> -- <cmd>` and report it again."
-        }
-        false => "",
-    }
 }

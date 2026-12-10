@@ -173,17 +173,9 @@ pub(super) fn needs(
     }
 }
 
-/// One span's commits as rule A and the quick look read them; None where git can't. A mockup's
-/// rounds drew fixture pages: only the real code wired in counts [mockup-rebuild D16 flow 34].
-pub(super) fn read(data: &Path, wid: &str, s: &Span) -> Option<core::git::needs::Span> {
-    let mut read = core::git::needs::span(&s.repo, &s.at, &s.base, &s.head)?;
-    let fixture = crate::relay::mockup::fixtures(data, wid);
-    let real = |p: &str| !fixture(p);
-    read.files
-        .retain(|f| real(f["path"].as_str().unwrap_or("")));
-    (read.commits.iter_mut()).for_each(|c| c.retain(|p| real(p)));
-    read.commits.retain(|c| !c.is_empty());
-    Some(read)
+/// One span's commits as rule A and the quick look read them; None where git can't.
+pub(super) fn read(_data: &Path, _wid: &str, s: &Span) -> Option<core::git::needs::Span> {
+    core::git::needs::span(&s.repo, &s.at, &s.base, &s.head)
 }
 
 /// Where each of its worktrees is now, for `spans` after the next ask, and when (ms).
@@ -419,11 +411,10 @@ pub(crate) fn plan(
         true => asked_since(data, of, &l, l.review["asked"].as_u64()),
     };
     let facts = format!(
-        "It is of {} ({of}). Its task, as it was given:\n{}{since}\n\n{}{given}{}{}{}",
+        "It is of {} ({of}). Its task, as it was given:\n{}{since}\n\n{}{given}{}{}",
         l.title,
         l.brief.trim_end(),
         work.trim_end(),
-        crate::relay::mockup::brief_line(data, of),
         line::rejected(&l.review["rejected"]),
         checked(
             &(spans.iter())

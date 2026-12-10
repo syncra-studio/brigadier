@@ -205,9 +205,9 @@ pub(crate) fn who(data: &Path, session: &str) -> String {
         .unwrap_or_else(|| "Brigadier".into())
 }
 
-/// A mockup variant's check in the app's main, no tab (`mockupCheck.ts`): `{ok, errors, png}`.
-pub(crate) fn check(url: &str) -> Value {
-    let op = json!({"op": "check", "url": url});
+/// Offscreen thumbnail capture of an HTML mockup (`mockupCheck.ts`): `{ok, blank, errors, png}`.
+pub(crate) fn check(url: &str, viewport: &str) -> Value {
+    let op = json!({"op": "check", "url": url, "viewport": viewport});
     call("", "", "mockup", &op, &|| true)
 }
 
@@ -244,11 +244,6 @@ pub fn agent(data: &Path, me: &str, args: &[String], here: &dyn Fn() -> bool) ->
             Ok(partition) => op["subprofile"] = partition.into(),
             Err(e) => return e,
         }
-    }
-    // A mockup worker's pages get no tab (agent.ts). Its reviewer's do, in the strip as any
-    // agent's [mockup-rebuild D23].
-    if w.action == "open" && crate::relay::mockup::state(data, me).is_some() {
-        op["hidden"] = true.into();
     }
     // `$BROWSER`'s open (core::agent's shim): a local page, and only while local links open here.
     if w.action == "open" && w.flags.contains("--dev-url") {

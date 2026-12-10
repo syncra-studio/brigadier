@@ -10,7 +10,6 @@ import { answering, begin, forget, send, settle } from "../cards/answers";
 import { haptic } from "../haptics";
 import { ask } from "../link";
 import { lists } from "../mac/mac";
-import { sheet } from "../sheets/open";
 import { color, fontWeight, radius, space, touch } from "../theme";
 import { CardHeader, CardInput, CloseButton, Marker, Problem, StepCounter } from "./CardParts";
 import { ThreadImage } from "./Image";
@@ -301,10 +300,9 @@ function QuestionCard({ question, session, error, onDismiss }: { question: Pendi
   const last = items.every((_, i) => i === at || state.answers[i] !== undefined);
   const pickable = item.options.length > 0;
   const hasField = !question.held || Boolean(other);
-  const trailing = items.length > 1 || question.mockup || !question.held ? (
+  const trailing = items.length > 1 || !question.held ? (
     <>
       {items.length > 1 ? <StepCounter noun="question" at={at} count={items.length} canBack={reachable(at - 1)} canForward={reachable(at + 1)} onStep={(by) => page(at + by)} /> : null}
-      {question.mockup ? <DialogButton title="Open" variant="secondary" size="sm" onPress={() => sheet.set({ id: session, kind: "mockup", worker: question.mockup!.worker })} /> : null}
       {!question.held ? <CloseButton label={QUESTION_WORDS.skip} onPress={() => go(items.map((_, i) => state.answers[i] ?? null))} /> : null}
     </>
   ) : null;

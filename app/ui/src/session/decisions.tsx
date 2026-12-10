@@ -1,15 +1,10 @@
 import { type ReactNode, useEffect, useState, useSyncExternalStore } from "react";
 
-import { Button } from "../components/button";
 import { type ApprovalDecision, ApprovalSlot, forgetReasons, MoreWaiting, type PendingApproval } from "../components/composer/approval";
 import { StepCounter } from "../components/composer/decision-parts";
 import { type Footer, forgetQuestions, type Given, type PendingQuestion, QuestionCard, standing } from "../components/composer/question";
 import { RailItem, WaitingRow } from "../components/composer/rail";
 import { ask, threadSource, useDaemon } from "../daemon";
-import { useMockup } from "../mockup/live";
-import { forgetOffers, MockupOffer } from "../mockup/offer";
-import { pictureOf } from "../../../shared/mockup";
-import { openTab } from "../shell/tab-store";
 import type { Item, Session } from "../thread/item";
 import type { Source } from "../thread/thread";
 import { useWorkers } from "../workers/live";
@@ -220,7 +215,6 @@ function useWaiting(id: string, source: Source) {
     const keep = new Set([...(raw.approvals ?? []), ...(raw.questions ?? []), ...workers].map((each) => each.id).concat([...(mine?.keys() ?? [])]));
     forgetReasons(id, keep);
     forgetQuestions(id, keep);
-    forgetOffers(id, keep);
   });
   const listed = (list: { id: string }[] | undefined, each: Answer) => list?.some((one) => one.id === each.request.id) === true;
   // Refused, and nothing waits on it any more (the turn ended, it was answered elsewhere): stale.
@@ -288,13 +282,8 @@ function Questions({ id, run, source, night, ...takes }: QuestionsProps) {
   const at = found >= 0 ? found : Math.min(shown.index, questions.length - 1);
   const question = questions[at];
   if (shown.id !== (question?.id ?? null)) setShown({ id: question?.id ?? null, index: Math.max(at, 0) });
-  const mockup = question?.mockup;
-  const drawn = useMockup(mockup?.worker ?? "")?.rounds[(mockup?.round ?? 0) - 1]?.variants;
   if (!question) return null;
   if (aside) return <WaitingRow count={questions.length} onShow={() => setAside(false)} />;
-  const pictured = !drawn
-    ? question
-    : { ...question, items: question.items.map((item) => ({ ...item, options: item.options.map((option) => { const variant = drawn.find((each) => each.letter === option.letter); return { ...option, shot: variant ? pictureOf(variant) : option.shot }; }) })) };
   // Start night sends every card's answers: one nothing waits on, or with no Skip, has nothing to send.
   const open = (each: (typeof questions)[number]) => !each.held && !dismiss(each.id);
   const others = async () => {
@@ -320,24 +309,6 @@ function Questions({ id, run, source, night, ...takes }: QuestionsProps) {
       />
     </div>
   );
-  // The mockup's offer is its own card [new flow].
-  if (question.offer)
-    return (
-      <RailItem variant="decision" label={WAITING_FOR_YOU}>
-        <MockupOffer
-          key={question.id}
-          session={id}
-          run={run}
-          {...takes}
-          question={{ ...question, offer: question.offer }}
-          error={error(question.id)}
-          dismiss={dismiss(question.id)}
-          onAnswer={(answers) => send(run, id, { request: question, answers, state: "sending" })}
-          onDismiss={() => setAside(true)}
-          footer={steps}
-        />
-      </RailItem>
-    );
   return (
     <RailItem variant="decision" label={night ? "Before you go" : WAITING_FOR_YOU}>
       <QuestionCard
@@ -345,18 +316,11 @@ function Questions({ id, run, source, night, ...takes }: QuestionsProps) {
         session={id}
         run={run}
         {...takes}
-        question={pictured}
+        question={question}
         error={error(question.id)}
         dismiss={dismiss(question.id)}
         onAnswer={(answers) => send(run, id, { request: question, answers, state: "sending" })}
         onDismiss={() => setAside(true)}
-        actions={
-          mockup && (
-            <Button size="xs" variant="outline" aria-label={`Open ${mockup.title}`} onClick={() => openTab(id, "mockup", mockup.worker)}>
-              Open
-            </Button>
-          )
-        }
         footer={(round) => (
           <>
             {night?.({ ...round, finish: async () => (open(question) ? await round.finish() : true) && (await others()) })}

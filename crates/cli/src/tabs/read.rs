@@ -39,19 +39,3 @@ pub(crate) fn profile(data: &Path, session: &str, tab: &str) -> Option<String> {
         .find(|t| t.id == tab && t.kind == "browser")?
         .profile
 }
-
-/// Whether any session's strip has mockup worker `wid`'s tab open: its lead's, or one that reused it;
-/// or a paired phone's Mockup sheet is.
-pub(crate) fn mockup_open(data: &Path, wid: &str) -> bool {
-    if crate::relay::mockup::phone_holds(data, wid) {
-        return true;
-    }
-    let all = std::fs::read_dir(data.join("sessions"));
-    (all.into_iter().flatten().flatten()).any(|s| {
-        let path = s.path().join("tabs.json");
-        // Most sessions never showed it: only one naming it is read whole.
-        std::fs::read_to_string(&path).is_ok_and(|t| t.contains(wid))
-            && (read(&path).tabs.iter())
-                .any(|t| t.kind == "mockup" && t.target.as_deref() == Some(wid))
-    })
-}

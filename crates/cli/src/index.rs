@@ -226,8 +226,8 @@ impl Index {
             });
             let holds = crate::workers::holds(&self.data, id, &f.fold, live.child.is_some());
             let worker = crate::workers::row(&dir, state.as_str().unwrap_or(""), &f.fold);
-            // A worker's mark says working as its row does; a mockup's at work too.
-            let held = holds || worker["kind"] == "working" || e.marks.busy;
+            // A worker's mark says working as its row does.
+            let held = holds || worker["kind"] == "working";
             let shell_bg = crate::tabs::terminal::shell::backgrounded(
                 &self.data,
                 id,
@@ -237,7 +237,7 @@ impl Index {
             let mark = own_mark(
                 fold::mark(&f.fold, &live, e.marks.seen, auto, held),
                 e.error.is_some(),
-                e.marks.news,
+                0,
                 !shell_bg.is_empty(),
             );
             e.own_mark = mark;
@@ -320,8 +320,6 @@ impl Index {
             // Waiting till its record moves on, or its sender is deleted: the thread's waiting bubbles.
             let waits = |m: &&Value| crate::peers::held::kept(&self.data, m);
             row["arriving"] = json!(e.held.1.iter().filter(waits).collect::<Vec<_>>());
-            row["news"] = e.marks.news.into(); // its mockup's news its tab hasn't shown yet [D560]
-            row["mockupBusy"] = e.marks.busy.into(); // a mockup it shows at work, its lead idle or not [mockup-rebuild D7]
             row["labels"] = e.marks.labels.clone(); // its labels [D3101, D3103]
             row["archiveFailed"] = e.marks.archive_failed.clone(); // its archive's failure, for a toast [D32]
             row["plan"] = f.fold.plan.shown(); // its agent's to-do list and what it finished, the summary card's Plan [D144]

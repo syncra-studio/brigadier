@@ -18,6 +18,7 @@ import { lists, thread } from "../mac/mac";
 import { refusal, terminalArgs, terminalStart } from "../powers/powers";
 import { openFeedback } from "../feedback/Feedback";
 import { lostRewinds } from "../rewind/Rewind";
+import { parseMockupTarget } from "../../../app/shared/mockup";
 import { color, fontWeight, radius, space, touch } from "../theme";
 import { finding } from "../thread/Find";
 import { chevron, Card, group, icon } from "./group";
@@ -50,7 +51,10 @@ function title(tab: SessionTab, all: SessionTab[]): [string, string?] {
   }
   if (tab.kind === "file" || tab.kind === "attachment") return [base(target), target.includes("/") ? target.slice(0, target.lastIndexOf("/")) : undefined];
   if (tab.kind === "pr") return [target === "list" || !target ? "Pull requests" : target.includes("#") ? target.slice(target.indexOf("/") + 1).replace("#", " #") : `#${target}`];
-  if (tab.kind === "mockup") return [thread.get()?.session?.mockups?.find((each) => each.worker === target)?.title || NAMES.mockup];
+  if (tab.kind === "mockup") {
+    const { id: mid } = parseMockupTarget(target);
+    return [thread.get()?.session?.mockups?.find((each) => each.id === mid)?.title || NAMES.mockup];
+  }
   if (tab.kind === "device") return [target || NAMES.device, "Live simulator"];
   return [NAMES[tab.kind] ?? tab.kind];
 }
@@ -66,7 +70,7 @@ function destination(id: string, tab: SessionTab): Open | "live" | "terminal" | 
     case "note": return { kind: "notes", note: target, fromTabs: true };
     case "review": return { kind: "changes", fromTabs: true };
     case "background": return { kind: "background", fromTabs: true };
-    case "mockup": return target ? { kind: "mockup", worker: target, fromTabs: true } : null;
+    case "mockup": return target ? { kind: "mockup", target, fromTabs: true } : null;
     case "workers": return { kind: "workers", worker: target, fromTabs: true };
     case "subagents": return { kind: "workers", agent: target, fromTabs: true };
     case "pr": {

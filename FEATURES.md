@@ -203,15 +203,19 @@ then carries on. [Simulators](https://brigadier.sh/docs/simulators)
 
 ## Mockups
 
-Mockups before the big change. Before a new screen or a redesign, the lead offers a mockup first,
-never for a small fix. You get variants, A, B
-and C, as live pages built from your project's own components, each one you can click through.
+Quick visual options when you want them—no ceremony for everyday UI work. Ask for mockups or type
+`/mockup` (or answer a one-line question on big greenfield redesigns) to compare 1 to 6 fast,
+self-contained HTML pages or static image stills right inside your chat thread.
 [Mockups](https://brigadier.sh/docs/mockups)
 
-- Pin notes on a variant and only that one is drawn again; ask for More like B.
-- Use the one you like and it's built into the app, then reviewed, each finding shown as Fixed or
-  Rejected.
-- Drive it from the phone too.
+- Click any thumbnail in the thread to open a live, interactive Mockup tab, or click **Build** right under
+  an option to send it straight to your agent.
+- Use **Annotate** on any mockup to drop numbered pins with comments (sent together with live crops to your
+  agent), and use **Pick** on your live running app in Brigadier’s Browser tab (with React, Vue, and
+  Svelte component & `file:line` detection) when refining the built UI.
+- Everyday UI changes skip mockups completely: build on a branch, preview live in the Browser tab or
+  Simulator, and let standard Adversarial Review verify the diff.
+- Compare, view live HTML or stills, and build from iPhone too.
 
 ## Overnight
 
@@ -277,7 +281,7 @@ library of **Skills** and **MCPs** grouped under All projects and per project. [
 - **Fork and rewind.** Fork from any answer into a new worktree with the files as they were then, where
   Brigadier recorded them, or onto another agent. Edit an earlier message to rewind, and keep your
   files or undo the agent's changes Brigadier recorded, with Redo to put them back. A rewind also stops
-  the workers its dropped turns started and cleans up cut mockups, browser and computer-use state.
+  the workers its dropped turns started and cleans up browser and computer-use state.
 - **Switch agents.** Move a chat to another agent or account mid-way; it applies cleanly on your next
   message from a deterministic hand-off.
 - **Dictate.** Press the mic and talk. The optional **Voice** integration runs an offline Parakeet speech
@@ -291,7 +295,7 @@ library of **Skills** and **MCPs** grouped under All projects and per project. [
   too.
 - **Background sessions.** Start a task in the background with ⌘⌥Enter (Ctrl+Alt+Enter) and stay where
   you are.
-- **Notifications.** A question, an approval, a mockup to pick, done, an error or a usage limit, with a
+- **Notifications.** A question, an approval, done, an error or a usage limit, with a
   badge for the sessions that need you. [Notifications](https://brigadier.sh/docs/notifications)
 - **Feedback.** Send Feedback in the sidebar files a GitHub issue under your own account, or comments
   on a matching one.

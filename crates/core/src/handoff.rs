@@ -55,8 +55,6 @@ struct Past {
     summary: Option<(String, Value, usize)>,
     /// The paths its steps named, oldest first: where the other repos it worked in are found.
     named: Vec<String>,
-    /// The user's newest pick of each mockup worker's: worker → letter.
-    picks: std::collections::HashMap<String, String>,
     /// The last to-do list's reference and time, from the log: a cached fold may predate both.
     plan: Option<(String, u64)>,
     /// The newest record's time.
@@ -116,10 +114,6 @@ fn past(spec: &Spec, tails: bool) -> io::Result<Past> {
             || item["kind"] == "note" && item["event"] == "summary" && item["failed"].is_null()
         {
             p.summary = Some((at.clone(), item.clone(), p.starts.len()));
-        }
-        if item["kind"] == "note" && item["event"] == "mockup" && item["phase"] == "picked" {
-            let s = |k: &str| item[k].as_str().unwrap_or("").to_string();
-            p.picks.insert(s("id"), s("letter"));
         }
         // A summary turn, the conversation's own before its renewal, is no record but its Stop.
         if item["kind"] == "input" && c.is_null() {

@@ -237,9 +237,6 @@ fn answer(data: &Path, id: &str) -> io::Result<()> {
     let Some(turn) = f.turn.as_ref() else {
         return Ok(());
     };
-    for (card, _) in f.mockups.cards.iter().filter(|(_, t)| **t == turn.id) {
-        choose(card, crate::relay::mockup::SKIP)?;
-    }
     for (request, r) in turn.asks.iter().filter(|(_, r)| r["to"].is_null()) {
         if r["items"].is_array() {
             control::reply(data, id, AWAY, &Value::Null, None, Some("overnight"))?;

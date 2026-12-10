@@ -161,15 +161,6 @@ pub(crate) fn picked(data: &Path, agent: &str) -> Vec<String> {
     ids
 }
 
-/// The job a mockup worker starts on: the user's own named "Mockups", else "Write code" [D555].
-pub(crate) fn mockup_job(data: &Path) -> String {
-    let t = current(data);
-    let all = t["jobs"].as_array().map_or(&[][..], Vec::as_slice);
-    (named(all, "Mockups"))
-        .map_or("Write code", |j| str_of(j, "name"))
-        .to_string()
-}
-
 /// A job by name, ignoring case.
 pub(super) fn named<'a>(jobs: &'a [Value], name: &str) -> Option<&'a Value> {
     (jobs.iter()).find(|j| str_of(j, "name").to_lowercase() == name.trim().to_lowercase())

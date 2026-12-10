@@ -756,11 +756,26 @@
       parts.unshift(piece(node));
       if (parts[0].startsWith("#")) break;
     }
+    const shortFile = (file) => String(file).replace(/^[a-z]+:\/\/[^/]*\//, "").replace(/[?#].*$/, "").split(/[\\/]/).slice(-3).join("/");
     const fiberKey = Object.keys(element).find((key) => key.startsWith("__reactFiber$"));
+    const host = fiberKey ? element[fiberKey] : null;
     let component = null;
-    for (let fiber = fiberKey ? element[fiberKey] : null; fiber && !component; fiber = fiber.return) {
-      if (typeof fiber.type === "function") component = fiber.type.displayName || fiber.type.name || null;
+    for (let fiber = host; fiber && !component; fiber = fiber.return) {
+      const t = fiber.type;
+      component = (t && typeof t !== "string" && (t.displayName || t.name || t.render?.displayName || t.render?.name)) || null;
     }
+    let source = null;
+    if (host?._debugSource) source = `${shortFile(host._debugSource.fileName)}:${host._debugSource.lineNumber}`;
+    else if (host?._debugStack?.stack) {
+      const frames = String(host._debugStack.stack).split("\n").slice(1).filter((l) => !/node_modules|\.vite\/deps|react-dom|jsx-dev-runtime|react-stack/.test(l));
+      const at = frames.map((l) => /\(?((?:https?|file):\/\/[^\s()]+?):(\d+):\d+\)?\s*$/.exec(l)).find(Boolean);
+      if (at) source = `${shortFile(at[1])}:${at[2]}`;
+    }
+    const vue = element.__vueParentComponent?.type;
+    if (!component && vue) component = vue.name || vue.__name || null;
+    if (!source && vue?.__file) source = shortFile(vue.__file);
+    const svelte = element.__svelte_meta?.loc;
+    if (!source && svelte) source = `${shortFile(svelte.file)}:${svelte.line}`;
     const rect = element.getBoundingClientRect();
     const style = getComputedStyle(element);
     const styles = {};
@@ -773,6 +788,7 @@
       text: field ? "" : cut(clean(element.innerText || element.textContent), 400),
       password,
       component,
+      source,
       rect: { x: rect.x, y: rect.y, width: rect.width, height: rect.height },
       styles,
     };

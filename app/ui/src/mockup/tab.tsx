@@ -1,0 +1,353 @@
+// Clean Preview tab for lightweight visual mockups (HTML or static images).
+// One quiet header bar (title, All | A | B | C, Annotate, Build), full-bleed live preview
+// respecting the mockup's own viewport, and numbered pin annotations sent straight to chat.
+import { useEffect, useState } from "react";
+
+import {
+  buildOptionMessage,
+  type Mockup,
+  type MockupOption,
+  mockupTarget,
+  optionPicture,
+  parseMockupTarget,
+} from "../../../shared/mockup";
+import { Button } from "../components/button";
+import { cx } from "../components/cx";
+import { EmptyState } from "../components/empty-state";
+import { TooltipIconButton } from "../components/icon-button";
+import { Kbd } from "../components/kbd";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "../components/menu";
+import { Check, ChevronDown, ImageSquare, Pencil, Warning, X } from "../icons";
+import { Grid } from "../icons/tab";
+import { daemonRun } from "../session/composer";
+import { base64 } from "../session/files";
+import { sendMessage } from "../session/sent";
+import { CHAT, openTab, selectTab, type Tab } from "../shell/tab-store";
+import { clearMockupPins, formatNotesMessage, type MockupPin, updateMockupPins, useMockupPins } from "./notes";
+import { PinLayer } from "./pins";
+import { useMockupById, useSessionMockups } from "./store";
+
+function listed(letters: readonly string[]): string {
+  if (letters.length <= 1) return letters[0] ?? "";
+  return `${letters.slice(0, -1).join(", ")} and ${letters.at(-1)}`;
+}
+
+async function sendNotesToChat(owner: string, mockup: Mockup, pins: readonly MockupPin[]): Promise<void> {
+  const attachmentIds: string[] = [];
+  for (let i = 0; i < pins.length; i++) {
+    const pin = pins[i]!;
+    if (!pin.crop) continue;
+    const aid = crypto.randomUUID();
+    const name = `Note ${i + 1} (${pin.variant}).png`;
+    try {
+      const b64 = base64(await pin.crop.arrayBuffer());
+      const reply = await daemonRun(["attach", owner, "add", aid, name, "--data", b64]);
+      if (reply?.ok) attachmentIds.push(aid);
+    } catch {
+      // Keep going: the text note still lands even if one crop fails to attach.
+    }
+  }
+  const text = formatNotesMessage(mockup, pins);
+  await sendMessage(
+    daemonRun,
+    owner,
+    text,
+    undefined,
+    attachmentIds.length > 0 ? { parts: [text], attachmentIds } : undefined,
+  );
+  clearMockupPins(mockup.id);
+  selectTab(owner, CHAT);
+}
+
+export function MockupTab({ owner, tab, active }: { owner: string; tab: Tab; active: boolean }) {
+  const parsed = parseMockupTarget(tab.target);
+  const all = useSessionMockups(owner);
+  const mockup = useMockupById(owner, parsed.id);
+  const pins = useMockupPins(mockup?.id ?? "");
+
+  const [annotating, setAnnotating] = useState(false);
+  const [sending, setSending] = useState(false);
+
+  useEffect(() => {
+    if (!active) setAnnotating(false);
+  }, [active]);
+
+  // Escape leaves Annotate mode; ⌘↩ sends waiting notes from anywhere in the active tab.
+  useEffect(() => {
+    if (!active || !mockup) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && annotating && !document.querySelector("[data-slot=mockup-note]")) {
+        setAnnotating(false);
+      }
+      if (
+        event.key === "Enter" &&
+        (event.metaKey || event.ctrlKey) &&
+        pins.length > 0 &&
+        !sending &&
+        !document.querySelector("[data-slot=mockup-note]")
+      ) {
+        event.preventDefault();
+        setSending(true);
+        void sendNotesToChat(owner, mockup, pins).finally(() => setSending(false));
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [active, annotating, mockup, owner, pins, sending]);
+
+  if (!mockup) {
+    return (
+      <EmptyState
+        variant="centered"
+        icon={ImageSquare}
+        title="Mockup not found"
+        detail="This mockup was removed or hasn’t been saved yet."
+        className="flex-1 bg-mockup-stage p-6"
+      />
+    );
+  }
+
+  const singleOnly = mockup.items.length === 1;
+  const effective = singleOnly ? mockup.items[0]!.key : (parsed.key ?? "compare");
+  const activeOption = effective === "compare" ? null : (mockup.items.find((o) => o.key === effective) ?? mockup.items[0] ?? null);
+  const isMobile = mockup.viewport === "mobile";
+
+  const goTo = (id: string, key?: string) => {
+    openTab(owner, "mockup", mockupTarget(id, key));
+  };
+
+  const build = (option: MockupOption) => {
+    void sendMessage(daemonRun, owner, buildOptionMessage(mockup, option));
+    selectTab(owner, CHAT);
+  };
+
+  const onPins = (change: (current: MockupPin[]) => MockupPin[]) => updateMockupPins(mockup.id, change);
+
+  const sendAll = () => {
+    if (pins.length === 0 || sending) return;
+    setSending(true);
+    setAnnotating(false);
+    void sendNotesToChat(owner, mockup, pins).finally(() => setSending(false));
+  };
+
+  const letters = [...new Set(pins.map((pin) => pin.variant))];
+
+  return (
+    <section data-slot="mockup-tab" aria-label={`Mockup: ${mockup.title}`} className="relative flex min-h-0 flex-1 flex-col bg-mockup-stage">
+      <header className="flex h-12 shrink-0 items-center gap-3 border-b border-border bg-background px-4">
+        {all.length > 1 ? (
+          <DropdownMenu>
+            <DropdownMenuTrigger render={<Button variant="ghost" size="xs" className="min-w-0 shrink" />}>
+              <Grid className="size-icon-xs shrink-0 text-muted-foreground" />
+              <span className="max-w-52 truncate font-medium">{mockup.title}</span>
+              <ChevronDown className="size-icon-xs shrink-0 text-muted-foreground" />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start">
+              {all.map((each) => (
+                <DropdownMenuItem
+                  key={each.id}
+                  onClick={() => goTo(each.id, each.items.length === 1 ? each.items[0]!.key : undefined)}
+                >
+                  <span className="flex-1 truncate">{each.title}</span>
+                  {each.id === mockup.id && <Check className="size-icon-xs" />}
+                </DropdownMenuItem>
+              ))}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        ) : (
+          <span className="flex min-w-0 items-center gap-1.5 text-sm font-medium text-foreground">
+            <Grid className="size-icon-xs shrink-0 text-muted-foreground" />
+            <span className="max-w-52 truncate">{mockup.title}</span>
+          </span>
+        )}
+
+        {!singleOnly && (
+          <div role="tablist" aria-label="Mockup options" className="flex shrink-0 items-center gap-0.5 rounded-capsule bg-fill-subtle p-0.5">
+            <Button
+              size="xs"
+              variant={effective === "compare" ? "soft" : "ghost"}
+              onClick={() => goTo(mockup.id)}
+            >
+              All
+            </Button>
+            {mockup.items.map((option) => (
+              <Button
+                key={option.key}
+                size="xs"
+                title={option.name}
+                variant={effective === option.key ? "soft" : "ghost"}
+                onClick={() => goTo(mockup.id, option.key)}
+              >
+                {option.key}
+              </Button>
+            ))}
+          </div>
+        )}
+
+        <span className="flex-1" />
+
+        {activeOption?.warnings && activeOption.warnings.length > 0 && (
+          <span
+            className="flex shrink-0 items-center gap-1 text-xs text-warning-foreground"
+            title={activeOption.warnings.join("\n")}
+          >
+            <Warning className="size-icon-xs" />
+            {activeOption.warnings.length}
+          </span>
+        )}
+
+        <Button
+          size="xs"
+          variant={annotating ? "soft" : "outline"}
+          aria-pressed={annotating}
+          className="shrink-0"
+          onClick={() => setAnnotating((on) => !on)}
+        >
+          <Pencil className="size-icon-xs" />
+          Annotate
+        </Button>
+
+        {activeOption && (
+          <Button size="xs" className="shrink-0" onClick={() => build(activeOption)}>
+            <Check className="size-icon-xs" />
+            {singleOnly ? "Build this" : `Build ${activeOption.key}`}
+          </Button>
+        )}
+      </header>
+
+      {!activeOption ? (
+        <div className="@container min-h-0 flex-1 overflow-y-auto p-6 pb-20">
+          <div
+            className={cx(
+              "mx-auto grid max-w-7xl gap-4",
+              mockup.items.length === 2 ? "grid-cols-1 @reading:grid-cols-2" : "grid-cols-1 @reading:grid-cols-2 @settings:grid-cols-3",
+            )}
+          >
+            {mockup.items.map((option) => {
+              const picture = optionPicture(option);
+              return (
+                <article
+                  key={option.key}
+                  className="flex min-w-0 flex-col gap-3 rounded-surface border border-border bg-background p-3"
+                >
+                  <div
+                    className={cx(
+                      "relative block w-full overflow-hidden rounded-control border border-border",
+                      isMobile ? "aspect-9/16 max-h-96 bg-fill-subtle" : "aspect-16/10 bg-mockup-shot",
+                    )}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => !annotating && goTo(mockup.id, option.key)}
+                      className="block size-full cursor-pointer focus-visible:focus-ring"
+                    >
+                      {picture ? (
+                        <img
+                          src={picture}
+                          alt={`${option.key} · ${option.name}`}
+                          draggable={false}
+                          className={cx("size-full select-none", isMobile ? "object-contain" : "object-cover object-top")}
+                        />
+                      ) : (
+                        <span className="flex size-full flex-col items-center justify-center gap-1.5 text-xs text-muted-foreground">
+                          <ImageSquare className="size-icon-md" />
+                          <span>Click to open live preview</span>
+                        </span>
+                      )}
+                    </button>
+                    <span className="pointer-events-none absolute start-2 top-2 flex items-center gap-1 rounded-capsule bg-popover px-2 py-0.5 text-xs font-medium text-foreground shadow-mockup-control">
+                      <span>{option.key}</span>
+                      {option.recommended && <span className="text-muted-foreground">· Recommended</span>}
+                    </span>
+                    <PinLayer
+                      variant={option.key}
+                      picture={picture}
+                      pins={pins}
+                      annotating={annotating}
+                      onPins={onPins}
+                    />
+                  </div>
+                  <div className="flex min-w-0 flex-col gap-1">
+                    <h3 className="truncate text-sm font-medium text-foreground">{option.name}</h3>
+                    {option.why && <p className="text-xs text-muted-foreground">{option.why}</p>}
+                  </div>
+                  <div className="mt-auto flex items-center gap-2 pt-1">
+                    <Button size="xs" variant="outline" onClick={() => goTo(mockup.id, option.key)}>
+                      Open
+                    </Button>
+                    <Button size="xs" onClick={() => build(option)}>
+                      <Check className="size-icon-xs" />
+                      Build {option.key}
+                    </Button>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        </div>
+      ) : (
+        <div className="relative flex min-h-0 flex-1 items-center justify-center overflow-auto p-4 pb-20">
+          <div
+            className={cx(
+              "relative flex min-h-0 overflow-hidden rounded-surface border border-border bg-background shadow-mockup-control",
+              activeOption.kind === "html"
+                ? isMobile
+                  ? "h-full w-full max-w-100"
+                  : "size-full"
+                : "max-h-full max-w-full",
+            )}
+          >
+            {activeOption.kind === "html" ? (
+              <iframe
+                key={activeOption.url}
+                src={activeOption.url}
+                title={`${activeOption.key} · ${activeOption.name}`}
+                sandbox="allow-scripts allow-forms"
+                className="size-full border-0 bg-background"
+              />
+            ) : (
+              <img
+                src={activeOption.url}
+                alt={`${activeOption.key} · ${activeOption.name}`}
+                draggable={false}
+                className="max-h-full max-w-full object-contain select-none"
+              />
+            )}
+            <PinLayer
+              variant={activeOption.key}
+              picture={optionPicture(activeOption)}
+              pins={pins}
+              annotating={annotating}
+              onPins={onPins}
+            />
+          </div>
+        </div>
+      )}
+
+      {pins.length > 0 && (
+        <div className="pointer-events-none absolute inset-x-0 bottom-4 z-20 flex justify-center">
+          <div
+            data-slot="mockup-bar"
+            className="pointer-events-auto flex items-center gap-1 rounded-capsule bg-popover p-1 ps-3 text-sm shadow-mockup-control"
+          >
+            <span className="pe-1.5 text-xs text-muted-foreground">
+              {pins.length} {pins.length === 1 ? "note" : "notes"} on {listed(letters)}
+            </span>
+            <Button size="xs" disabled={sending} onClick={sendAll}>
+              {sending ? "Sending…" : "Send notes"}
+              {!sending && <Kbd variant="chip">⌘↩</Kbd>}
+            </Button>
+            <TooltipIconButton
+              tooltip="Discard notes"
+              size="icon-round"
+              disabled={sending}
+              onClick={() => clearMockupPins(mockup.id)}
+            >
+              <X />
+            </TooltipIconButton>
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}

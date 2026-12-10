@@ -407,10 +407,6 @@ impl Thread {
         if let Some(o) = self.open.as_mut() {
             o.input = true;
         }
-        // A pick made between turns is the first row of the turn it woke [mockup-rebuild D46].
-        if let Some(row) = self.picked.take() {
-            self.team_row(row);
-        }
     }
 }
 

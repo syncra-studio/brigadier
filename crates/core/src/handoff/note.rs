@@ -113,9 +113,8 @@ pub(super) fn workers(spec: &Spec, f: &Fold, p: &Past) -> (String, Vec<String>) 
             false => format!("; it reported \"{}\"", short(&r.said, SAID)),
         };
         let wid = &r.wid;
-        let picked = (p.picks.get(wid)).map_or(String::new(), |l| format!("; the user picked {l}"));
         format!(
-            "- {wid} ({}): {}{branch}{picked}{said}; `brigadier read {wid}`\n",
+            "- {wid} ({}): {}{branch}{said}; `brigadier read {wid}`\n",
             short(&r.title, 30),
             r.words
         )

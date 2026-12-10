@@ -12,7 +12,7 @@ import { baseName } from "../files/tree";
 import { Pin, X } from "../icons";
 import { DeviceTabIcon, useDeviceTitle } from "../device/places";
 import { FileIcon } from "../icons/file-types";
-import { EndMockupItem, LiveMockupTabIcon, useMockup } from "../mockup/live";
+import { useMockup } from "../mockup/live";
 import { BUTTON, BUTTON_CLOSABLE, CLOSE, Keycap, LOOK, noAutoscroll, TAB, TabMenuItems, TITLE, TITLE_CLOSABLE } from "./chat-tab";
 import { useNoteTitle } from "./note-tab";
 import { SLIDE, TabGroupItems } from "./tab-group";
@@ -25,7 +25,6 @@ const nameOf = (tab: Tab) => (tab.kind === "attachment" ? (tab.target?.split("/"
 function TabIcon({ owner, tab }: { owner: string; tab: Tab }) {
   if (tab.kind === "browser") return <span className="relative flex shrink-0"><BrowserTabIcon tabId={tab.id} /><TabProfileDot owner={owner} tab={tab} /></span>;
   if (tab.kind === "device") return <DeviceTabIcon owner={owner} device={tab.target} />;
-  if (tab.kind === "mockup") return <LiveMockupTabIcon owner={owner} worker={tab.target ?? ""} />;
   if ((tab.kind === "file" || tab.kind === "attachment") && tab.target !== undefined) return <FileIcon name={nameOf(tab)} />;
   const Icon = TAB_KINDS[tab.kind].icon;
   return <Icon className="size-icon-md shrink-0" />;
@@ -104,7 +103,7 @@ export function OtherTab({ owner, tab, index, onStep, selected, separator, closi
   // A page is named by its title, else its site, as a browser's tab.
   const page = useBrowserPage(tab.kind === "browser" ? tab.id : "");
   // A mockup by its title, its kind's name till it's read.
-  const mockup = useMockup(tab.kind === "mockup" ? (tab.target ?? "") : "");
+  const mockup = useMockup(owner, tab.kind === "mockup" ? (tab.target ?? "") : "");
   const device = useDeviceTitle(tab.kind === "device" ? tab.target : undefined).title;
   const name = tab.kind === "device" ? (device ?? TAB_KINDS.device.name) : tab.kind === "note" ? note : tab.kind === "mockup" ? (mockup?.title ? `${TAB_KINDS.mockup.name} · ${mockup.title}` : TAB_KINDS.mockup.name) : tab.kind === "browser" ? page?.title || shownAddress(tab.target ?? "", false) || TAB_KINDS.browser.name : nameOf(tab);
   return (
@@ -143,7 +142,6 @@ export function OtherTab({ owner, tab, index, onStep, selected, separator, closi
               <DropdownMenuSeparator />
             </>
           )}
-          {tab.kind === "mockup" && <EndMockupItem tab={tab} />}
           <TabGroupItems owner={owner} tab={tab} />
           <TabMenuItems owner={owner} id={tab.id} order={order} onClose={onClose} />
         </>

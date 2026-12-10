@@ -26,10 +26,6 @@ export type SessionRow = {
   updated?: number;
   /** When a turn last ended (ms); later than the user last saw it, the row is unread. */
   finished: number;
-  /** Its newest mockup news not yet seen in that mockup's tab (ms), else 0: unread as a turn's end is [D560]. */
-  news?: number;
-  /** A mockup it shows is at work: its mark spins though its own turn ended [mockup-rebuild D7]. */
-  mockupBusy?: boolean;
   /** Its project's id; null for a session from before projects. */
   project: string | null;
   /** Its labels' names, in the order given [D3101, D3103]. */

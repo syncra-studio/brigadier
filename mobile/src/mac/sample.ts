@@ -143,7 +143,7 @@ export function loadSheets(screen: string) {
     const now = thread.get()!;
     const tab = (id: string, kind: string, target?: string, driver?: string, at?: number) => ({ id, kind, target, driver, at });
     const tabs = {
-      open: [tab("b1", "browser", "http://localhost:5173/login", "s1"), tab("m1", "mockup", "w9"), tab("t1", "terminal"), tab("t2", "terminal"), tab("p1", "pr", "12"), tab("f1", "file", "src/auth/login.test.ts"), tab("d1", "device")],
+      open: [tab("b1", "browser", "http://localhost:5173/login", "s1"), tab("m1", "mockup", "m-1"), tab("t1", "terminal"), tab("t2", "terminal"), tab("p1", "pr", "12"), tab("f1", "file", "src/auth/login.test.ts"), tab("d1", "device")],
       closed: [tab("b2", "browser", "http://localhost:5173/signup-with-a-much-longer-path?next=/settings", undefined, Date.now() - 2 * 60_000)],
     };
     if (now.session) thread.set({ ...now, session: { ...now.session, approvals: [], questions: [], tabs } });
