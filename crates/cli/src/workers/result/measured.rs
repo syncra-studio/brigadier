@@ -86,7 +86,7 @@ pub(super) fn measured(
         .filter(|r| (began..=to).contains(&r.at))
     {
         Some(r) => format!("{}.\n", r.said(to)),
-        None => "Checks: no test or build command recorded in this turn.\n".into(),
+        None => "Checks: NONE — no test or build command recorded in this turn.\n".into(),
     };
     (said + ".\n", checks)
 }

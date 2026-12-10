@@ -65,7 +65,19 @@ impl Run {
             1 => "1 file edited after it".into(),
             n => format!("{n} files edited after it"),
         };
-        format!("Checks: its last test or build, {what}{exit}, {ago} before its end; {after}")
+        let status = match (self.exit, self.after.is_empty(), longer) {
+            (Some(0), true, false) => "VERIFIED",
+            (Some(0), true, true) => "NOT VERIFIED SEPARATELY",
+            (Some(0), false, _) => "STALE (invalidated by later edits)",
+            (Some(_), _, _) => "FAILED",
+            (None, _, _) => "UNVERIFIED",
+        };
+        let suffix = match (self.exit, self.after.is_empty(), longer) {
+            (Some(0), false, _) => "; no check covers the final code",
+            (Some(0), true, true) => " (exit is the whole command's)",
+            _ => "",
+        };
+        format!("Checks: {status} — {what}{exit}, {ago} before its end; {after}{suffix}")
     }
 }
 

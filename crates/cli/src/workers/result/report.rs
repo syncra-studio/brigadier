@@ -56,25 +56,14 @@ pub(in crate::workers) fn own(dir: &str, start: &str) -> Option<Vec<String>> {
     Some(kept.map(String::from).collect())
 }
 
-/// Its own commits in `range`, newest first, with up to 20 as `log --oneline` lines: what it merged
-/// or rebased onto of others' isn't counted [O18 N2, D65 Q3]. All of `range` where its reflog
-/// doesn't reach `start`.
-fn mine(dir: &str, start: Option<&str>, range: &str) -> (usize, Vec<String>) {
+/// Count of the worker's own commits in `range`: what it merged or rebased onto of others' isn't
+/// counted. All of `range` where its reflog doesn't reach `start`.
+fn mine(dir: &str, start: Option<&str>, range: &str) -> usize {
     let own = start.and_then(|s| own(dir, s));
-    let all = git(dir, &["log", "--format=%H %h %s", range]).unwrap_or_default();
-    let mut lines: Vec<String> = (all.lines().filter_map(|l| l.split_once(' ')))
-        .filter(|(c, _)| own.as_ref().is_none_or(|o| o.iter().any(|m| m == c)))
-        .map(|(_, l)| l.into())
-        .collect();
-    let (n, others) = (lines.len(), all.lines().count() - lines.len());
-    if n > 20 {
-        lines.truncate(20);
-        lines.push(format!("… {} more", n - 20));
-    }
-    if others > 0 {
-        lines.push(format!("and {others} more of others', not counted"));
-    }
-    (n, lines)
+    let all = git(dir, &["log", "--format=%H", range]).unwrap_or_default();
+    all.lines()
+        .filter(|c| own.as_ref().is_none_or(|o| o.iter().any(|m| m == c)))
+        .count()
 }
 
 /// Writes one result: the sender's record, first, in the parent's folder [D54]. Then the worker's
@@ -168,7 +157,7 @@ pub(in crate::workers) fn write_as(
     let landed = core::worktrees::merged(&dir).unwrap_or(true);
     // Its own commits since it began; merged once they're all in the parent's branch [D97].
     let start = (core::worktrees::lands(&dir).ok().flatten()).map(|l| l.base_commit);
-    let made = (start.as_deref()).map_or(0, |c| mine(&cwd, Some(c), &format!("{c}..HEAD")).0);
+    let made = (start.as_deref()).map_or(0, |c| mine(&cwd, Some(c), &format!("{c}..HEAD")));
     let merged = landed && made > 0;
     let mut merge = String::new();
     // Whether it merged, and its review's line, go up under its Checks lines: no commit list of
@@ -177,16 +166,17 @@ pub(in crate::workers) fn write_as(
     if let (Some(branch), Some(base)) = (&branch, &base) {
         // Merged, its own commits are what it did; `base..HEAD` would be none.
         let from = start.as_deref().filter(|_| merged).unwrap_or(base);
-        let (ahead, log) = mine(&cwd, start.as_deref(), &format!("{from}..HEAD"));
+        let ahead = mine(&cwd, start.as_deref(), &format!("{from}..HEAD"));
         commits = if merged { made } else { ahead };
         let n = match merged {
             true => format!("{made} commits of its own"),
             false => format!("{ahead} commits of its own not in {base}"),
         };
-        text += &format!("Its branch {branch}, from {base}: {n}\n");
-        for line in &log {
-            text += &format!("  {line}\n");
-        }
+        let extra = match commits {
+            0 => String::new(),
+            _ => format!(" (commit subjects omitted; git log: `brigadier read {wid}`)"),
+        };
+        text += &format!("Its branch {branch}, from {base}: {n}{extra}\n");
         // Its own changes: from where it forked, the base's upstream when it rebased onto that [D456].
         // With no commits of its own, none: a merge's diff is others' work [O18 N2].
         let own = match (merged, commits) {
@@ -243,12 +233,14 @@ pub(in crate::workers) fn write_as(
         };
         let from = fork(&at, &base);
         let start = (core::worktrees::lands(&rec).ok().flatten()).map(|l| l.base_commit);
-        let (made, log) = mine(&at, start.as_deref(), &format!("{from}..HEAD"));
-        text +=
-            &format!("In {name}, its branch {branch}, from {base}: {made} commits of its own\n");
-        for line in log {
-            text += &format!("  {line}\n");
-        }
+        let made = mine(&at, start.as_deref(), &format!("{from}..HEAD"));
+        let extra = match made {
+            0 => String::new(),
+            _ => format!(" (commit subjects omitted; git log: `brigadier read {wid}`)"),
+        };
+        text += &format!(
+            "In {name}, its branch {branch}, from {base}: {made} commits of its own{extra}\n"
+        );
         let dirty = git_lines(&at, &["status", "--porcelain"], 20);
         if !dirty.is_empty() {
             text += &format!("Uncommitted in {name}:\n  {}\n", dirty.join("\n  "));
