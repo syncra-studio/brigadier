@@ -2,7 +2,7 @@
 // requests, sources, tabs), a message's Edit (rewind to it) or an answer's Fork [D66], a `!` command's row (its output), a reply's file
 // (it, read only) or a mockup's row (its tab, read only). A held message selects its
 // text, so nothing hangs on that.
-import { useState, useSyncExternalStore } from "react";
+import { type ReactNode, useState, useSyncExternalStore } from "react";
 import { Alert } from "react-native";
 import type { Frame } from "../../../app/shared/client";
 import type { Draft } from "../../../app/shared/draft";
@@ -27,7 +27,7 @@ import { Notes } from "./Notes";
 import { Plan } from "./Plan";
 import { openTerminal, Tabs } from "./Tabs";
 import { AttachPr, CreatePr, Prs, PrView } from "./Prs";
-import { MenuItem, MenuLabel, MenuSheet, SheetFlow } from "./Sheet";
+import { MenuItem, MenuLabel, MenuSheet, SheetFlow, WithBack } from "./Sheet";
 import { ShellOutput } from "./Shell";
 import { Servers } from "./Servers";
 import { Sources } from "./Sources";
@@ -115,14 +115,17 @@ export function Sheets({ id, onOpen }: { id: string; onOpen: (id: string, title:
   const open = useSyncExternalStore(sheet.subscribe, sheet.get);
   if (open?.id !== id) return null;
   const close = () => sheet.set(null);
+  const backToTabs = () => sheet.set({ id, kind: "tabs" });
+  const inTabs = (fromTabs: boolean | undefined, child: ReactNode) => (fromTabs ? <SheetFlow key="tabs" onBack={backToTabs}>{child}</SheetFlow> : child);
   switch (open.kind) {
     case "changes":
-      return <Changes id={id} file={open.file} scope={open.scope} onClose={close} />;
+      return inTabs(open.fromTabs, <Changes id={id} file={open.file} scope={open.scope} onClose={close} />);
     case "file":
-      return <FileSheet key={open.path} id={id} path={open.path} shut={open.shut} onClose={close} />;
+      return inTabs(open.fromTabs, <FileSheet key={open.path} id={id} path={open.path} shut={open.shut} onClose={close} />);
     case "notes":
       // A note's chat it has opens at once; a new one starts an agent, signed with no prompt.
-      return (
+      return inTabs(
+        open.fromTabs,
         <Notes
           id={id}
           note={open.note}
@@ -136,18 +139,18 @@ export function Sheets({ id, onOpen }: { id: string; onOpen: (id: string, title:
                   onOpen(String(reply.chat), name);
                 })
           }
-        />
+        />,
       );
     case "files":
-      return <Files id={id} file={open.file} at={open.at} mac={open.mac} onClose={close} />;
+      return inTabs(open.fromTabs, <Files id={id} file={open.file} at={open.at} mac={open.mac} onClose={close} />);
     // A flow's pages share one sheet: moving between them doesn't drop it [D86 D114].
     case "terminals":
       return (
-        <SheetFlow key="terminals">
+        <SheetFlow key={open.fromTabs ? "tabs" : "terminals"} onBack={open.fromTabs ? backToTabs : undefined}>
           <Terminals
             id={id}
             onClose={close}
-            onOpen={(tab) => openTerminal(id, tab)}
+            onOpen={(tab) => openTerminal(id, { ...tab, fromTabs: open.fromTabs })}
           />
         </SheetFlow>
       );
@@ -159,35 +162,51 @@ export function Sheets({ id, onOpen }: { id: string; onOpen: (id: string, title:
           tab={open.tab}
           name={open.name}
           start={open.start}
-          onBack={open.fromTabs ? () => sheet.set({ id, kind: "tabs" }) : () => sheet.set({ id, kind: "terminals" })}
+          onBack={open.fromTabs ? backToTabs : () => sheet.set({ id, kind: "terminals" })}
           onClose={close}
           onClosed={() => sheet.set({ id, kind: open.fromTabs ? "tabs" : "terminals" })}
         />
       );
     case "background":
-      return <Background id={id} onClose={close} />;
+      return inTabs(open.fromTabs, <Background id={id} onClose={close} />);
     case "plan":
-      return <Plan id={id} onClose={close} />;
+      return inTabs(open.fromTabs, <Plan id={id} onClose={close} />);
     case "tabs":
-      return <Tabs id={id} onClose={close} />;
+      return <SheetFlow key="tabs"><Tabs id={id} onClose={close} /></SheetFlow>;
     case "screen":
-      return <Live key={open.tab} id={id} tab={open.tab} onBack={() => sheet.set({ id, kind: "tabs" })} onClose={close} />;
+      return <Live key={open.tab} id={id} tab={open.tab} onBack={backToTabs} onClose={close} />;
     case "device":
-      return <DeviceScreen id={id} initialDevice={open.device} onBack={open.fromTabs ? () => sheet.set({ id, kind: "tabs" }) : undefined} onClose={close} />;
+      return <DeviceScreen id={id} initialDevice={open.device} onBack={open.fromTabs ? backToTabs : undefined} onClose={close} />;
     case "shell":
       return <ShellOutput key={open.cmd} id={id} cmd={open.cmd} command={open.command} onClose={close} />;
     case "rewind":
-      return <Rewind key={open.lost?.op ?? open.cid} id={id} cid={open.cid} text={open.text} draft={open.draft} lost={open.lost} onClose={close} />;
+      return (
+        <WithBack onBack={open.fromTabs ? backToTabs : undefined}>
+          <Rewind key={open.lost?.op ?? open.cid} id={id} cid={open.cid} text={open.text} draft={open.draft} lost={open.lost} onClose={close} />
+        </WithBack>
+      );
     case "fork":
       return <Fork id={id} at={open.at} onForked={onOpen} onClose={close} />;
     case "prs":
-      return <SheetFlow key="prs"><Prs id={id} onClose={close} onOpen={(pr) => sheet.set({ id, kind: "pr", pr })} onAttach={() => sheet.set({ id, kind: "pr-attach" })} onCreate={() => sheet.set({ id, kind: "pr-create" })} /></SheetFlow>;
-    case "pr":
-      return <SheetFlow key="prs"><PrView id={id} pr={open.pr} onClose={() => sheet.set({ id, kind: "prs" })} /></SheetFlow>;
+      return (
+        <SheetFlow key={open.fromTabs ? "tabs" : "prs"} onBack={open.fromTabs ? backToTabs : undefined}>
+          <Prs
+            id={id}
+            onClose={close}
+            onOpen={(pr) => sheet.set({ id, kind: "pr", pr, fromTabs: open.fromTabs, fromPrs: true })}
+            onAttach={() => sheet.set({ id, kind: "pr-attach", fromTabs: open.fromTabs })}
+            onCreate={() => sheet.set({ id, kind: "pr-create", fromTabs: open.fromTabs })}
+          />
+        </SheetFlow>
+      );
+    case "pr": {
+      const backPr = open.fromPrs ? () => sheet.set({ id, kind: "prs", fromTabs: open.fromTabs }) : open.fromTabs ? backToTabs : () => sheet.set({ id, kind: "prs" });
+      return <SheetFlow key={open.fromTabs ? "tabs" : "prs"} onBack={backPr}><PrView id={id} pr={open.pr} onClose={open.fromTabs ? close : () => sheet.set({ id, kind: "prs" })} /></SheetFlow>;
+    }
     case "pr-attach":
-      return <SheetFlow key="prs"><AttachPr id={id} onClose={() => sheet.set({ id, kind: "prs" })} /></SheetFlow>;
+      return <SheetFlow key={open.fromTabs ? "tabs" : "prs"} onBack={() => sheet.set({ id, kind: "prs", fromTabs: open.fromTabs })}><AttachPr id={id} onClose={() => sheet.set({ id, kind: "prs", fromTabs: open.fromTabs })} /></SheetFlow>;
     case "pr-create":
-      return <SheetFlow key="prs"><CreatePr id={id} onClose={() => sheet.set({ id, kind: "prs" })} onAsk={(power) => sheet.set({ id, kind: "pr-sign", power })} /></SheetFlow>;
+      return <SheetFlow key={open.fromTabs ? "tabs" : "prs"} onBack={() => sheet.set({ id, kind: "prs", fromTabs: open.fromTabs })}><CreatePr id={id} onClose={() => sheet.set({ id, kind: "prs", fromTabs: open.fromTabs })} onAsk={(power) => sheet.set({ id, kind: "pr-sign", power, fromTabs: open.fromTabs })} /></SheetFlow>;
     case "pr-sign":
     case "pr-force":
       return (
@@ -195,24 +214,24 @@ export function Sheets({ id, onOpen }: { id: string; onOpen: (id: string, title:
           key={open.kind}
           {...open.power}
           onDone={(reply) => {
-            const back = () => sheet.set({ id, kind: "prs" });
-            if (!reply) return open.kind === "pr-sign" ? sheet.set({ id, kind: "pr-create" }) : back();
+            const back = () => sheet.set({ id, kind: "prs", fromTabs: open.fromTabs });
+            if (!reply) return open.kind === "pr-sign" ? sheet.set({ id, kind: "pr-create", fromTabs: open.fromTabs }) : back();
             if (!reply.ok) return Alert.alert("Couldn't create the pull request", refusal(reply), [{ text: "OK", onPress: back }]);
             // Refused as after a rebase: Force push with lease, pinned to the branch and remote named, behind its own confirm [D13].
-            if (reply.rebased) return sheet.set({ id, kind: "pr-force", power: forcePower(open.power, reply) });
+            if (reply.rebased) return sheet.set({ id, kind: "pr-force", power: forcePower(open.power, reply), fromTabs: open.fromTabs });
             if (reply.existing) return Alert.alert("A pull request already exists for this branch", String(reply.url ?? ""), [{ text: "OK", onPress: back }]);
             Alert.alert(`Created PR #${reply.number}`, String(reply.url ?? ""), [{ text: "OK", onPress: back }]);
           }}
         />
       );
     case "sources":
-      return <Sources id={id} onClose={close} />;
+      return inTabs(open.fromTabs, <Sources id={id} onClose={close} />);
     case "servers":
       return <Servers id={id} onClose={close} />;
     case "workers":
-      return <SheetFlow key="workers"><Workers id={id} agent={open.agent} worker={open.worker} onClose={close} /></SheetFlow>;
+      return <SheetFlow key={open.fromTabs ? "tabs" : "workers"} onBack={open.fromTabs ? backToTabs : undefined}><Workers id={id} agent={open.agent} worker={open.worker} onClose={close} /></SheetFlow>;
     case "mockup":
-      return <Mockup worker={open.worker} onBack={open.fromTabs ? () => sheet.set({ id, kind: "tabs" }) : undefined} onClose={close} />;
+      return <Mockup worker={open.worker} onBack={open.fromTabs ? backToTabs : undefined} onClose={close} />;
     case "menu":
     case "rewinds":
       return <SessionMenu key={open.kind} id={id} rewinds={open.kind === "rewinds"} />;
