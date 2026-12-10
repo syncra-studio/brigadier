@@ -171,6 +171,36 @@ export function AccountRows({
         </p>
       ) : (
         <>
+          {freeModels.length > 0 && (
+            <div className="flex items-center gap-4 px-4 py-3">
+              <span className="flex shrink-0 items-center gap-2">
+                <span aria-hidden className="size-3.5" />
+                <span aria-hidden className="flex size-8 items-center justify-center rounded-capsule bg-fill-hover text-label font-medium text-foreground">F</span>
+              </span>
+              <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                <span className="flex items-center gap-1.5">
+                  <span className={ROW_TITLE}>Built-in free models</span>
+                  <Badge variant="outline" className="text-2xs font-normal text-muted-foreground">Built-in</Badge>
+                </span>
+                <span className={ROW_LINE}>{freeModels.length} free {freeModels.length === 1 ? "model" : "models"} · No sign-in required</span>
+              </div>
+            </div>
+          )}
+          {localModels.length > 0 && (
+            <div className="flex items-center gap-4 px-4 py-3">
+              <span className="flex shrink-0 items-center gap-2">
+                <span aria-hidden className="size-3.5" />
+                <span aria-hidden className="flex size-8 items-center justify-center rounded-capsule bg-fill-hover text-label font-medium text-foreground">L</span>
+              </span>
+              <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                <span className="flex items-center gap-1.5">
+                  <span className={ROW_TITLE}>Local models</span>
+                  <Badge variant="outline" className="text-2xs font-normal text-muted-foreground">Local</Badge>
+                </span>
+                <span className={ROW_LINE}>{localModels.length} {localModels.length === 1 ? "model" : "models"} · Runs on this computer · No sign-in required</span>
+              </div>
+            </div>
+          )}
           {rows.map((each) => {
             const rowKey = each.id || each.name;
             const isOneHomeLogin = oneHome && each.id.startsWith("login:");
@@ -218,36 +248,6 @@ export function AccountRows({
               />
             );
           })}
-          {localModels.length > 0 && (
-            <div className="flex items-center gap-4 px-4 py-3">
-              <span className="flex shrink-0 items-center gap-2">
-                <span aria-hidden className="size-3.5" />
-                <span aria-hidden className="flex size-8 items-center justify-center rounded-capsule bg-fill-hover text-label font-medium text-foreground">L</span>
-              </span>
-              <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                <span className="flex items-center gap-1.5">
-                  <span className={ROW_TITLE}>Local models</span>
-                  <Badge variant="outline" className="text-2xs font-normal text-muted-foreground">Local</Badge>
-                </span>
-                <span className={ROW_LINE}>{localModels.length} {localModels.length === 1 ? "model" : "models"} · Runs on this computer · No sign-in required</span>
-              </div>
-            </div>
-          )}
-          {freeModels.length > 0 && (
-            <div className="flex items-center gap-4 px-4 py-3">
-              <span className="flex shrink-0 items-center gap-2">
-                <span aria-hidden className="size-3.5" />
-                <span aria-hidden className="flex size-8 items-center justify-center rounded-capsule bg-fill-hover text-label font-medium text-foreground">F</span>
-              </span>
-              <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                <span className="flex items-center gap-1.5">
-                  <span className={ROW_TITLE}>Built-in free models</span>
-                  <Badge variant="outline" className="text-2xs font-normal text-muted-foreground">Built-in</Badge>
-                </span>
-                <span className={ROW_LINE}>{freeModels.length} free {freeModels.length === 1 ? "model" : "models"} · No sign-in required</span>
-              </div>
-            </div>
-          )}
         </>
       )}
       {accounts?.accounts?.note && <p className="px-4 py-2 text-sm text-quiet-foreground">{accounts.accounts.note}</p>}

@@ -222,12 +222,6 @@ function Installation({
   );
 }
 
-function formatWindow(tokens: number | null | undefined): string | null {
-  if (!tokens || tokens <= 0) return null;
-  if (tokens >= 1_000_000) return `${Math.round(tokens / 100_000) / 10}M context`;
-  return `${Math.round(tokens / 1000)}k context`;
-}
-
 /**
  * The Models section: a row each, with its switch; one off is left out of new sessions' pickers [D2082]. Older models
  * fold under Older models, as the old app's.
@@ -241,12 +235,6 @@ function Models({ agent, online, failed, act }: { agent: Agent; online: boolean;
   const aside = models.length > 0 ? [`${onCount} of ${models.length} on`, older.length > 0 && `${older.length} older`].filter(Boolean).join(" · ") : undefined;
   const row = (model: (typeof models)[number]) => {
     const key = `${agent.name}:model:${model.id}`;
-    const details = [
-      formatWindow(model.window),
-      model.images ? "Vision" : null,
-      model.draws ? "Image gen" : null,
-      model.efforts?.length ? `Efforts: ${model.efforts.join(", ")}` : null,
-    ].filter(Boolean);
     return (
       <div key={model.id} className="flex items-center gap-6 px-4 py-3">
         <div className="flex min-w-0 flex-1 flex-col gap-1">
@@ -258,7 +246,6 @@ function Models({ agent, online, failed, act }: { agent: Agent; online: boolean;
             {model.fast && <Badge variant="outline" className="text-2xs font-normal text-muted-foreground" title={model.fast}>Fast</Badge>}
             {model.retiring && <Badge variant="warning" className="text-2xs">Retiring</Badge>}
           </span>
-          {details.length > 0 && <span className={ROW_LINE}>{details.join(" · ")}</span>}
           <ErrorLine error={failed[key]} />
         </div>
         <Switch

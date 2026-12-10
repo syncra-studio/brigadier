@@ -7,6 +7,7 @@ import { cx } from "../components/cx";
 import { ErrorLine } from "../components/error-line";
 import { RowText, SettingsCard } from "../components/settings-card";
 import { SettingsRow } from "../components/settings-row";
+import { Segmented } from "../components/segmented";
 import { Skeleton } from "../components/skeleton";
 import { StateDot } from "../components/state-dot";
 import { Switch } from "../components/switch";
@@ -174,31 +175,43 @@ function Overview({
   const settingUp = (agent: Agent) => Boolean(setup.starting[agent.name]) || Boolean(agent.setup?.running);
   return (
     <div className={cx("flex flex-col gap-10", !online && "opacity-disabled")}>
-      <SettingsSection title="Fallback" setting="Fallback" aside="Wait for reset when both are off">
+      <SettingsSection title="Fallback" setting="Fallback">
         <SettingsCard>
           <SettingsRow
-            label="Switch accounts at limit"
-            description="When an account hits its limit, continue on another signed-in account for the same agent."
+            label="Auto-continue at limit"
+            description={value === "wait" ? "Pause and wait for the limit to reset." : "Keep working automatically when an account runs out."}
             error={failed.agents}
           >
             <Switch
               checked={value !== "wait"}
               disabled={!online}
-              aria-label="Switch accounts at limit"
+              aria-label="Auto-continue at limit"
               onCheckedChange={(on) => onAtLimit(on ? "accounts" : "wait")}
             />
           </SettingsRow>
-          <SettingsRow
-            label="Fall back to next agent"
-            description="Once every account for an agent is at its limit, continue with the next agent in Routing."
-          >
-            <Switch
-              checked={value === "switch"}
-              disabled={!online}
-              aria-label="Fall back to next agent"
-              onCheckedChange={(on) => onAtLimit(on ? "switch" : "accounts")}
-            />
-          </SettingsRow>
+          {value !== "wait" && (
+            <SettingsRow
+              label="Continue using"
+              description={
+                value === "switch"
+                  ? "Try other accounts first, then move to the next agent in Routing."
+                  : "Use another signed-in account for the same agent."
+              }
+            >
+              <Segmented
+                label="Continue using"
+                value={value === "switch" ? "switch" : "accounts"}
+                disabled={!online}
+                fill
+                className="w-auto"
+                options={[
+                  { value: "accounts", label: "Same agent" },
+                  { value: "switch", label: "Any agent" },
+                ]}
+                onChange={(next) => onAtLimit(next)}
+              />
+            </SettingsRow>
+          )}
         </SettingsCard>
       </SettingsSection>
 
@@ -277,7 +290,6 @@ function AgentRow({
   const on = agent.enabled !== false;
   const inUse = inUseOf(accounts);
   const plan = activePlan(agent, accounts);
-  const multi = visibleAccounts(accounts).length > 1;
   const rawUsage = inUse?.check.signed_in ? inUse.check.usage : accounts?.usage;
   const live = activeLimits(rawUsage, now);
   const main = primaryLimit(live, now);
@@ -304,7 +316,7 @@ function AgentRow({
       </div>
       <div className="flex w-52 shrink-0 items-center justify-end">
         {main ? (
-          <UsageMeter limit={main} limits={live} account={multi && inUse ? accountName(inUse) : null} now={now} dim={!on} />
+          <UsageMeter limit={main} limits={live} now={now} dim={!on} />
         ) : limited ? (
           <Badge variant="warning" className={cx(!on && "opacity-disabled")}>At limit</Badge>
         ) : null}

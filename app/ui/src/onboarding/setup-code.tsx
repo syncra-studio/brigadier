@@ -1,4 +1,4 @@
-import { type FormEvent, useState } from "react";
+import { type FormEvent, useEffect, useState } from "react";
 
 import { Button } from "../components/button";
 import { CopyButton } from "../components/copy-button";
@@ -7,6 +7,8 @@ import { Input } from "../components/input";
 import { ArrowUpRight, Warning } from "../icons";
 import { type Agent, errorText, run } from "./api";
 import type { Run } from "../../../shared/accounts";
+
+const autoOpened = new Set<string>();
 
 /** An agent whose test prompt failed [D617]: its CLI's own words, and its sign-in as typed in a terminal. */
 export type TestFailure = { label: string; reason: string; login: string | null };
@@ -44,7 +46,11 @@ export function TestFailed({ failures }: { failures: TestFailure[] }) {
  */
 export function SetupCode({ agent, run, account }: { agent: Agent; run: Run | null | undefined; account?: string }) {
   if (!run?.running || !run.code_page) return null;
-  return run.device_code ? <DeviceCode page={run.code_page} code={run.device_code} /> : <ConnectCode agent={agent} page={run.code_page} account={account} />;
+  return run.device_code ? (
+    <DeviceCode page={run.code_page} code={run.device_code} />
+  ) : (
+    <ConnectCode agent={agent} runId={run.id} page={run.code_page} account={account} />
+  );
 }
 
 /** A device code sign-in: its one-time code in a mono chip with Copy, and the page to enter it on, as the old app's GitHub sign-in. */
@@ -64,10 +70,20 @@ export function DeviceCode({ page, code }: { page: string; code: string }) {
 }
 
 /** For when the browser can't hand the sign-in back: a link to the page that shows a code, and a field to paste it into. */
-function ConnectCode({ agent, page, account }: { agent: Agent; page: string; account?: string }) {
+function ConnectCode({ agent, runId, page, account }: { agent: Agent; runId: string; page: string; account?: string }) {
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Isolated Antigravity sign-in runs in headless code-paste mode so it never touches the OS keychain; open the URL for the user automatically once.
+  const autoOpen = agent.name === "antigravity" && Boolean(account);
+
+  useEffect(() => {
+    if (!autoOpen || !page) return;
+    const key = `${runId}:${page}`;
+    if (autoOpened.has(key)) return;
+    autoOpened.add(key);
+    window.brigadier?.openLink(page);
+  }, [autoOpen, runId, page]);
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
@@ -87,11 +103,23 @@ function ConnectCode({ agent, page, account }: { agent: Agent; page: string; acc
   return (
     <form data-own-enter onSubmit={(event) => void submit(event)} className="flex min-w-0 flex-col gap-1.5">
       <p className="text-xs text-muted-foreground">
-        Browser didn't finish?{" "}
-        <a href={page} target="_blank" rel="noreferrer" className="text-link hover:underline">
-          Open the code page
-        </a>
-        , then paste the code it shows.
+        {autoOpen ? (
+          <>
+            Sign-in opened in your browser — paste the code it shows below, or{" "}
+            <a href={page} target="_blank" rel="noreferrer" className="text-link hover:underline">
+              open the page again
+            </a>
+            .
+          </>
+        ) : (
+          <>
+            Browser didn't finish?{" "}
+            <a href={page} target="_blank" rel="noreferrer" className="text-link hover:underline">
+              Open the code page
+            </a>
+            , then paste the code it shows.
+          </>
+        )}
       </p>
       <div className="flex min-w-0 items-center gap-2">
         <Input
