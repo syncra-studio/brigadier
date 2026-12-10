@@ -13,7 +13,12 @@ pub use steps::{Startup, begin, begin_build, cut_build, finish, finish_build};
 /// In a session's folder: held while its build output copies in beside its agent [D56].
 pub const COPY_LOCK: &str = "copy.lock";
 /// In a session's folder: where each build folder is cloned before it moves into place whole.
-pub const COPY_STAGE: &str = "copying";
+/// Uses `.noindex` on macOS so Spotlight never indexes build artifacts during staging.
+pub const COPY_STAGE: &str = if cfg!(target_os = "macos") {
+    "copying.noindex"
+} else {
+    "copying"
+};
 /// What a build that waits for the copy says.
 pub const COPYING: &str =
     "Brigadier: this worktree's build output is still copying in; this waits for it to finish.";
@@ -102,7 +107,8 @@ pub fn wrap(data: &Path, spec: &Spec, argv: Vec<String>) -> Vec<String> {
         return argv;
     };
     let dir = &holder.dir;
-    let worktree = crate::worktrees::folder(dir).unwrap_or(dir.join("worktree"));
+    let worktree =
+        crate::worktrees::folder(dir).unwrap_or_else(|| crate::worktrees::default_in(dir));
     let started = dir.join("setup.started");
     if started.exists() && !dir.join("setup.exit").exists() {
         let _ = write_atomic(&dir.join("setup.exit"), b"interrupted");

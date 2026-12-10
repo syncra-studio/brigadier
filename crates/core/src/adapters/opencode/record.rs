@@ -11,9 +11,13 @@ use std::time::Duration;
 /// OpenCode snapshot dirs for this session's worktree and any folder-chat claimed worktrees.
 pub(super) fn snapshot_dirs(spec: &Spec) -> Vec<PathBuf> {
     let made = (spec.dir.join("worktree.json").exists()).then(|| {
-        brigadier_frames::canonical(&spec.dir)
-            .unwrap_or(spec.dir.clone())
-            .join("worktree")
+        let dir = brigadier_frames::canonical(&spec.dir).unwrap_or(spec.dir.clone());
+        let legacy = dir.join("worktree");
+        if legacy.exists() {
+            legacy
+        } else {
+            crate::worktrees::default_in(&dir)
+        }
     });
     let snap_root = std::env::var_os("XDG_DATA_HOME")
         .filter(|v| !v.is_empty())

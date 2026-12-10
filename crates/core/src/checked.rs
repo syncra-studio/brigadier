@@ -73,10 +73,23 @@ pub fn kept(data: &Path, agent: &str, cwd: &Path) -> Option<Value> {
         .or_else(|| (key(&home) != key(cwd)).then(|| from(saved(data, agent, &home), "home"))?)
 }
 
-/// The project folder a session's worktree (`<data>/sessions/<id>/worktree`) was made from.
+/// The project folder a session's worktree (`<data>/sessions/<id>/[work.noindex/]worktree`) was made from.
 fn source(data: &Path, cwd: &Path) -> Option<PathBuf> {
-    let id = cwd.parent()?.file_name()?.to_str()?;
-    if cwd.file_name()? != "worktree" || key(&worktrees::path(data, id)) != key(cwd) {
+    if cwd.file_name()? != "worktree" {
+        return None;
+    }
+    let up = cwd.parent()?;
+    let session = match up.file_name().and_then(|n| n.to_str()) {
+        Some(worktrees::WORK_ROOT) => up.parent()?,
+        _ => up,
+    };
+    let id = session.file_name()?.to_str()?;
+    let dir = crate::session_dir(data, id);
+    let cwd_key = key(cwd);
+    if key(&worktrees::path(data, id)) != cwd_key
+        && key(&dir.join("worktree")) != cwd_key
+        && key(&worktrees::default_in(&dir)) != cwd_key
+    {
         return None;
     }
     let project = crate::load(data, id).ok()?.project?;
