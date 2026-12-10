@@ -80,7 +80,7 @@ pub(super) struct State {
     /// Tool calls started and not ended.
     running: HashSet<String>,
     /// How much of each running call's output went out already.
-    out_len: HashMap<String, usize>,
+    out: HashMap<String, String>,
     /// A form waiting on the user: its request id and its card's.
     elicit: Option<(Value, String)>,
 }
@@ -132,7 +132,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
         notice: None,
         wake: false,
         running: HashSet::new(),
-        out_len: HashMap::new(),
+        out: HashMap::new(),
         elicit: None,
     }));
     let st = state.clone();

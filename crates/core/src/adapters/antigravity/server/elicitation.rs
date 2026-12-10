@@ -193,13 +193,30 @@ pub(in super::super) fn content(cli: &Value, msg: &Value) -> Value {
                 (None, None) => drop(out.insert(id, a.into())),
             },
             "multi" => {
-                let parts: Vec<&str> = match value(&a) {
-                    Some(_) => vec![a.as_str()],
-                    None => a.split(", ").collect(),
-                };
-                let (picked, extra): (Vec<&str>, Vec<&str>) =
-                    parts.into_iter().partition(|p| value(p).is_some());
-                let picked: Vec<Value> = picked.iter().filter_map(|p| value(p)).collect();
+                // The card joins labels with ", ", which a label may hold too: the longest label
+                // that starts what's left is the next pick, else up to the next ", " is a write-in.
+                let labels: Vec<&str> = (f["labels"].as_array().into_iter().flatten())
+                    .filter_map(Value::as_str)
+                    .filter(|l| !l.is_empty())
+                    .collect();
+                let (mut picked, mut extra, mut rest) = (vec![], vec![], a.trim());
+                while !rest.is_empty() {
+                    let label = (labels.iter().copied())
+                        .filter(|l| {
+                            rest.strip_prefix(l)
+                                .is_some_and(|t| t.is_empty() || t.starts_with(", "))
+                        })
+                        .max_by_key(|l| l.len());
+                    let (part, tail) = match label {
+                        Some(l) => (l, &rest[l.len()..]),
+                        None => rest.split_once(", ").unwrap_or((rest, "")),
+                    };
+                    match label.and_then(value) {
+                        Some(v) => picked.push(v),
+                        None => extra.push(part),
+                    }
+                    rest = tail.strip_prefix(", ").unwrap_or(tail);
+                }
                 if !picked.is_empty() {
                     out.insert(id.clone(), picked.into());
                 }
