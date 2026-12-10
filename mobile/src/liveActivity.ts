@@ -4,9 +4,65 @@ import type { Row } from "../../app/shared/rows";
 import { store } from "../../app/shared/store";
 import Notify, { type LiveActivityPhase } from "../modules/notify";
 import { computers, shown, thread } from "./mac/mac";
-import { clearActivitySent, forgetPush, registerActivity, unregisterActivity } from "./push";
+import { activityCanPush, clearActivitySent, forgetPush, registerActivity, unregisterActivity } from "./push";
 
 const ENABLED_KEY = "live-activities";
+const STARTED_KEY = "live-activities-started";
+const DISMISSED_KEY = "live-activities-dismissed";
+const MAX_KEPT = 32;
+
+function readSet(key: string): Set<string> {
+  try {
+    const raw = localStorage.getItem(key);
+    const parsed = raw ? JSON.parse(raw) : null;
+    return Array.isArray(parsed) ? new Set(parsed.filter((v): v is string => typeof v === "string")) : new Set();
+  } catch {
+    return new Set();
+  }
+}
+
+function saveSet(key: string, set: Set<string>) {
+  try {
+    while (set.size > MAX_KEPT) {
+      const first = set.values().next().value;
+      if (first === undefined) break;
+      set.delete(first);
+    }
+    if (set.size === 0) localStorage.removeItem(key);
+    else localStorage.setItem(key, JSON.stringify([...set]));
+  } catch {}
+}
+
+const started = readSet(STARTED_KEY);
+const dismissed = readSet(DISMISSED_KEY);
+
+function addStarted(key: string) {
+  if (started.has(key)) return;
+  started.add(key);
+  saveSet(STARTED_KEY, started);
+}
+
+function removeStarted(key: string) {
+  if (!started.delete(key)) return;
+  saveSet(STARTED_KEY, started);
+}
+
+function addDismissed(key: string) {
+  removeStarted(key);
+  if (dismissed.has(key)) return;
+  dismissed.add(key);
+  saveSet(DISMISSED_KEY, dismissed);
+}
+
+function removeDismissed(key: string) {
+  if (!dismissed.delete(key)) return;
+  saveSet(DISMISSED_KEY, dismissed);
+}
+
+function splitKey(key: string): [string, string] | null {
+  const i = key.indexOf("\n");
+  return i > 0 && i < key.length - 1 ? [key.slice(0, i), key.slice(i + 1)] : null;
+}
 
 function readEnabled(): boolean {
   try {
@@ -68,6 +124,8 @@ export function setLiveActivitiesEnabled(on: boolean) {
       const prev = current;
       current = null;
       startedAtMap.clear();
+      started.clear();
+      saveSet(STARTED_KEY, started);
       await Notify.liveActivityEnd?.("*", null, "immediate");
       if (prev) void unregisterActivity(prev.mac, prev.session);
       for (const pk of Object.keys(computers.get())) void unregisterActivity(pk, "*");
@@ -113,21 +171,33 @@ function errorDetail(row: Row): string {
   return "Failed";
 }
 
+function isActiveRow(row: Row | undefined): boolean {
+  return !!row && shown(row) && (row.mark === "working" || row.mark === "needs");
+}
+
 function pickActive(): { winner: Active | null; pendingCount: number } {
   const all = computers.get();
   const openId = thread.get()?.id;
   const active: Active[] = [];
   for (const [mac, list] of Object.entries(all)) {
     if (!list.ready) continue;
+    const liveKeys = new Set<string>();
     for (const row of list.rows) {
-      if (!shown(row) || (row.mark !== "working" && row.mark !== "needs")) {
-        startedAtMap.delete(keyOf(mac, row.id));
+      const key = keyOf(mac, row.id);
+      if (!isActiveRow(row)) {
+        startedAtMap.delete(key);
         continue;
       }
+      liveKeys.add(key);
+      if (dismissed.has(key)) continue;
       const open = openId === row.id;
       const priority = row.mark === "needs" ? (open ? 0 : 1) : open ? 2 : 3;
       const project = list.projects.find((p) => p.id === row.project)?.name ?? "";
       active.push({ mac, row, project, priority });
+    }
+    // Once a dismissed session leaves working/needs, allow it to show again next time it works.
+    for (const key of [...dismissed]) {
+      if (key.startsWith(`${mac}\n`) && !liveKeys.has(key)) removeDismissed(key);
     }
   }
   active.sort((a, b) => a.priority - b.priority || b.row.updated - a.row.updated || a.row.id.localeCompare(b.row.id));
@@ -149,7 +219,9 @@ async function endCurrent(reason: "done" | "error" | "immediate", detail: string
   if (!current) return;
   const prev = current;
   current = null;
-  startedAtMap.delete(keyOf(prev.mac, prev.session));
+  const key = keyOf(prev.mac, prev.session);
+  startedAtMap.delete(key);
+  removeStarted(key);
   if (policy === "immediate") {
     await Notify.liveActivityEnd?.(prev.session, null, "immediate");
   } else {
@@ -161,6 +233,23 @@ async function endCurrent(reason: "done" | "error" | "immediate", detail: string
     );
   }
   void unregisterActivity(prev.mac, prev.session);
+}
+
+async function endOnBackground() {
+  if (Platform.OS !== "ios" || AppState.currentState !== "background") return;
+  if (current && !activityCanPush(current.mac, current.session)) {
+    await endCurrent("immediate", "Done", "immediate");
+  }
+  for (const act of Notify.liveActivityList?.() ?? []) {
+    if (act.activityState === "ended" || act.activityState === "dismissed") continue;
+    if (activityCanPush(act.mac, act.session)) continue;
+    const key = keyOf(act.mac, act.session);
+    removeStarted(key);
+    startedAtMap.delete(key);
+    if (current && current.mac === act.mac && current.session === act.session) current = null;
+    await Notify.liveActivityEnd?.(act.session, null, "immediate");
+    void unregisterActivity(act.mac, act.session);
+  }
 }
 
 async function sync() {
@@ -204,11 +293,13 @@ async function sync() {
   }
 
   if (!current) {
+    if (AppState.currentState === "background") return;
     const res = await Notify.liveActivityStart?.(
       { mac, session: row.id, project, title },
       { state, detail, startedAt, pendingCount },
     );
     if (!res) return;
+    addStarted(keyOf(mac, row.id));
     current = { mac, session: row.id, title, project, sig, startedAt, token: res.token };
     if (res.token) void registerActivity(mac, row.id, res.token, startedAt);
     return;
@@ -217,11 +308,13 @@ async function sync() {
   if (current.sig === sig) return;
   const attrsChanged = current.title !== title || current.project !== project;
   if (attrsChanged) {
+    if (AppState.currentState === "background") return;
     const res = await Notify.liveActivityStart?.(
       { mac, session: row.id, project, title },
       { state, detail, startedAt, pendingCount },
     );
     if (res) {
+      addStarted(keyOf(mac, row.id));
       current = { mac, session: row.id, title, project, sig, startedAt, token: res.token || current.token };
       if (current.token) void registerActivity(mac, row.id, current.token, startedAt);
     }
@@ -232,7 +325,10 @@ async function sync() {
   if (ok) {
     current.sig = sig;
   } else {
+    const prev = current;
     current = null;
+    addDismissed(keyOf(prev.mac, prev.session));
+    void unregisterActivity(prev.mac, prev.session);
     await sync();
   }
 }
@@ -240,24 +336,54 @@ async function sync() {
 async function cleanupStale() {
   if (Platform.OS !== "ios") return;
   const list = Notify.liveActivityList?.() ?? [];
-  if (!list.length) return;
   if (!liveActivitiesEnabled.get()) {
-    await Notify.liveActivityEnd?.("*", null, "immediate");
+    started.clear();
+    saveSet(STARTED_KEY, started);
+    if (list.length) await Notify.liveActivityEnd?.("*", null, "immediate");
     return;
   }
   const all = computers.get();
+  const alive = new Set<string>();
+  const ended = new Set<string>();
+  const dismissedNow = new Set<string>();
+  for (const act of list) {
+    const key = keyOf(act.mac, act.session);
+    if (act.activityState === "ended") ended.add(key);
+    else if (act.activityState === "dismissed") dismissedNow.add(key);
+    else alive.add(key);
+  }
+  // Any activity we started that disappeared or was dismissed without our ending it was removed by the user.
+  for (const key of new Set([...started, ...dismissedNow])) {
+    if (alive.has(key)) continue;
+    if (ended.has(key)) {
+      removeStarted(key);
+      continue;
+    }
+    const pair = splitKey(key);
+    const comp = pair ? all[pair[0]] : undefined;
+    const row = pair && comp?.ready ? comp.rows.find((r) => r.id === pair[1]) : undefined;
+    if (comp?.ready && !isActiveRow(row)) removeStarted(key);
+    else addDismissed(key);
+    if (pair) void unregisterActivity(pair[0], pair[1]);
+  }
+  if (current && !alive.has(keyOf(current.mac, current.session))) current = null;
+
   for (const act of list) {
     if (act.activityState === "ended" || act.activityState === "dismissed") continue;
+    const key = keyOf(act.mac, act.session);
     const comp = all[act.mac];
     if (comp?.ready) {
       const row = comp.rows.find((r) => r.id === act.session);
-      if (!row || !shown(row) || (row.mark !== "working" && row.mark !== "needs")) {
+      if (!isActiveRow(row)) {
+        removeStarted(key);
+        if (current && current.mac === act.mac && current.session === act.session) current = null;
         await Notify.liveActivityEnd?.(act.session, null, "immediate");
         void unregisterActivity(act.mac, act.session);
         continue;
       }
     }
-    startedAtMap.set(keyOf(act.mac, act.session), act.startedAt);
+    addStarted(key);
+    startedAtMap.set(key, act.startedAt);
     if (!current) {
       current = {
         mac: act.mac,
@@ -269,7 +395,7 @@ async function cleanupStale() {
         token: act.token,
       };
     }
-    if (act.token) void registerActivity(act.mac, act.session, act.token, act.startedAt);
+    if (act.token) void registerActivity(act.mac, act.session, act.token, act.startedAt, true);
   }
 }
 
@@ -293,6 +419,12 @@ export function forgetLiveActivity(pk: string) {
   for (const k of [...startedAtMap.keys()]) {
     if (k.startsWith(`${pk}\n`)) startedAtMap.delete(k);
   }
+  for (const k of [...started]) {
+    if (k.startsWith(`${pk}\n`)) removeStarted(k);
+  }
+  for (const k of [...dismissed]) {
+    if (k.startsWith(`${pk}\n`)) removeDismissed(k);
+  }
   enqueue(async () => {
     if (current?.mac === pk) {
       const prev = current;
@@ -308,22 +440,33 @@ export function initLiveActivity(): () => void {
   const unsubComputers = computers.subscribe(scheduleSync);
   const unsubThread = thread.subscribe(scheduleSync);
   const tokenSub = Notify.addListener("liveActivityToken", (e) => {
+    const key = keyOf(e.mac, e.session);
     if (current && current.mac === e.mac && current.session === e.session) {
       current.token = e.token;
     }
-    if (liveActivitiesEnabled.get()) {
-      const started = startedAtMap.get(keyOf(e.mac, e.session)) ?? current?.startedAt;
-      void registerActivity(e.mac, e.session, e.token, started);
+    if (liveActivitiesEnabled.get() && started.has(key)) {
+      const startedAt = startedAtMap.get(key) ?? current?.startedAt;
+      void registerActivity(e.mac, e.session, e.token, startedAt);
     }
   });
   const stateSub = Notify.addListener("liveActivityState", (e) => {
-    if (e.state === "ended" || e.state === "dismissed") {
-      if (current && current.mac === e.mac && current.session === e.session) current = null;
-      void unregisterActivity(e.mac, e.session);
+    if (e.state !== "ended" && e.state !== "dismissed") return;
+    const key = keyOf(e.mac, e.session);
+    if (current && current.mac === e.mac && current.session === e.session) current = null;
+    if (e.state === "dismissed") {
+      const comp = computers.get()[e.mac];
+      const row = comp?.ready ? comp.rows.find((r) => r.id === e.session) : undefined;
+      if (comp?.ready && !isActiveRow(row)) removeStarted(key);
+      else addDismissed(key);
+    } else {
+      removeStarted(key);
     }
+    void unregisterActivity(e.mac, e.session);
+    scheduleSync();
   });
   const appSub = AppState.addEventListener("change", (state) => {
     if (state === "active") enqueue(async () => { await cleanupStale(); await sync(); });
+    else if (state === "background") enqueue(endOnBackground);
   });
   enqueue(async () => { await cleanupStale(); await sync(); });
   return () => {
