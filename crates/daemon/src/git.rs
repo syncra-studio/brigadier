@@ -210,6 +210,25 @@ pub(super) fn leave(conn: u64) {
     drop(left);
 }
 
+/// Immediately tears down any git watcher rooted at or under `prefix` (e.g. a session directory
+/// being deleted or archived). Releases Windows `ReadDirectoryChangesW` directory handles BEFORE
+/// `set_aside` rename / `remove_tree` so deletion never fails with `ERROR_ACCESS_DENIED`.
+pub(super) fn drop_under(prefix: &Path) {
+    let canon = brigadier_frames::canonical(prefix).unwrap_or_else(|_| prefix.to_path_buf());
+    let mut all = WATCHED.lock().unwrap();
+    let doomed: Vec<PathBuf> = all
+        .keys()
+        .filter(|root| {
+            brigadier_core::os::path_starts_with(root, prefix)
+                || brigadier_core::os::path_starts_with(root, &canon)
+        })
+        .cloned()
+        .collect();
+    let dropped: Vec<Watched> = doomed.iter().filter_map(|k| all.remove(k)).collect();
+    drop(all);
+    drop(dropped);
+}
+
 /// Proposed: auto-fetch's least gap, however often the window takes focus.
 const FETCH_GAP: std::time::Duration = std::time::Duration::from_secs(30);
 const FETCH_EVERY: std::time::Duration = std::time::Duration::from_secs(5 * 60);

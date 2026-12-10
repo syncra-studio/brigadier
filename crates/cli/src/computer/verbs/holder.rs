@@ -152,6 +152,14 @@ pub fn turn_ended(id: &str, finished: u64) {
     nudge(id);
 }
 
+/// Evicts all computer-use state for a deleted session.
+pub fn gone(id: &str) {
+    turn_ended(id, u64::MAX);
+    let mut l = lock(&LINE);
+    l.acted.retain(|(s, _), _| s != id);
+    l.seen.retain(|(s, _), _| s != id);
+}
+
 /// The user's Pause or Resume of `id`'s calls, from its Live work strip row: only while its turn
 /// uses the computer.
 pub fn pause(id: &str, on: bool) {

@@ -31,7 +31,7 @@ pub(super) fn hand_on(spec: &Spec, intent: &mut Value) -> io::Result<()> {
             continue;
         }
         let _one = worktrees::lock(&rec)?;
-        let _held = crate::rewind::checkout_lock(&data, true)?;
+        let _held = crate::rewind::checkout_lock_for(&data, &folder, true)?;
         let others = share::in_folder(&data, &folder, Some(&spec.id));
         hand(spec, &rec, Some(&name), &others, intent)?;
     }

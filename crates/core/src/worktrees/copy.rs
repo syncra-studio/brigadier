@@ -1,10 +1,10 @@
 //! The files a new worktree copies from its repository, and what Project settings offers to copy.
 
-use super::{err, git};
-use std::collections::HashSet;
+use super::{command, err, git};
 use std::fs;
-use std::io;
+use std::io::{self, Write};
 use std::path::Path;
+use std::process::Stdio;
 
 /// Copies the untracked files that `.worktreeinclude` or the project's picks name and git also
 /// ignores [D178, D211]. Links stay links; neither the source nor destination may traverse a
@@ -38,6 +38,8 @@ pub(super) fn include(repo: &Path, to: &Path, picks: &[String]) -> io::Result<()
 }
 
 /// The paths `include` copies from `repo`: named by its rules, and ignored by git.
+/// Pipes ONLY the few matched paths into `git check-ignore -z --stdin` instead of enumerating
+/// every ignored file in `node_modules/` and `target/`.
 pub(super) fn selected(repo: &Path, picks: &[String]) -> io::Result<Vec<String>> {
     let mut args = names(repo, picks);
     if args.is_empty() {
@@ -51,19 +53,25 @@ pub(super) fn selected(repo: &Path, picks: &[String]) -> io::Result<Vec<String>>
     if named.is_empty() {
         return Ok(vec![]);
     }
-    let ignored = git(
-        repo,
-        &[
-            "ls-files",
-            "-z",
-            "--others",
-            "--ignored",
-            "--exclude-standard",
-        ],
-    )?;
-    let ignored: HashSet<&str> = ignored.split('\0').filter(|p| !p.is_empty()).collect();
-    Ok((named.split('\0'))
-        .filter(|p| ignored.contains(p))
+    let mut child = command(repo)
+        .args(["check-ignore", "-z", "--stdin"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()?;
+    if let Some(mut stdin) = child.stdin.take() {
+        let _ = stdin.write_all(named.as_bytes());
+    }
+    let out = child.wait_with_output()?;
+    // `git check-ignore` exits 0 when at least one path is ignored, 1 when none are.
+    if !matches!(out.status.code(), Some(0 | 1)) {
+        let why = String::from_utf8_lossy(&out.stderr).trim().to_string();
+        return err(format!("git check-ignore: {why}"));
+    }
+    let ignored = String::from_utf8(out.stdout).map_err(io::Error::other)?;
+    Ok(ignored
+        .split('\0')
+        .filter(|p| !p.is_empty())
         .map(String::from)
         .collect())
 }
@@ -106,7 +114,9 @@ pub(super) fn share_built(
     later: bool,
 ) -> io::Result<()> {
     crate::worktree_setup::finish(dir, None)?;
-    if !later {
+    // Only spawn detached background cloning inside the long-lived daemon; a standalone CLI exits
+    // immediately and would abort the thread mid-clone.
+    if !later || !crate::os::is_daemon_mode() {
         return shared(dir, repo, base, to, picks, None);
     }
     let lock = brigadier_frames::take_lock(&dir.join(crate::worktree_setup::COPY_LOCK))?;
@@ -116,10 +126,16 @@ pub(super) fn share_built(
     // shortcut: a start run in a CLI with no daemon ends its copy as it exits, as a cut-short one.
     std::thread::spawn(move || {
         let _lock = lock;
+        if !dir.join("session.json").exists() || crate::session::retired(&dir).is_some() {
+            return;
+        }
         // An archive or delete meanwhile, under the same lock, leaves nothing made again.
         let place = |into: &mut dyn FnMut() -> io::Result<()>| {
             let _held = super::lock(&dir)?;
-            match to.join(".git").exists() {
+            match dir.join("session.json").exists()
+                && crate::session::retired(&dir).is_none()
+                && to.join(".git").exists()
+            {
                 true => into(),
                 false => Err(io::Error::other("Its worktree is gone.")),
             }

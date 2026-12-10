@@ -73,6 +73,24 @@ pub(super) fn op(data: &Path, wid: &str, args: &[String]) -> io::Result<Value> {
     Ok(json!({"ok": true}))
 }
 
+/// Marks any `Status::Offered` mockup records whose offer card was dropped by a rewind as ended so
+/// future `brigadier mockup` offers in the session are never wedged.
+pub(crate) fn dismiss_offered(data: &Path, id: &str, active_cards: &[String]) {
+    let lead = core::session_dir(data, id);
+    let _one = WRITING.lock().unwrap();
+    for mut m in record::all(&lead) {
+        if m.status != Status::Offered {
+            continue;
+        }
+        let req = format!("{OFFER}{}", m.id);
+        if !active_cards.iter().any(|c| c == &req) {
+            m.status = Status::Ended;
+            settle_cards(&mut m, 0, "Rewound");
+            let _ = save(data, &mut m);
+        }
+    }
+}
+
 /// End mockup: it reads ended everywhere, its cards stop asking and its worker stops; its pictures
 /// stay, so it can be looked back at. `user`: the user's End, which its lead hears; a rewind's
 /// isn't, as the thread it would speak of is gone.

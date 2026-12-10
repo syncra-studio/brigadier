@@ -21,7 +21,7 @@ pub fn update(
     let none = || io::Error::other("This session has no branch of its own.");
     let holder = share::holder(data, &spec).ok_or_else(none)?;
     let _one = super::lock(&holder.dir)?;
-    let Some(_fence) = super::names::turn_fence(data)? else {
+    let Some(_fence) = super::names::turn_fence(data, Path::new(&spec.cwd))? else {
         return err("A source action is running, so nothing was updated.".into());
     };
     let owned = read(&holder.dir)?.filter(|o| !o.failed).ok_or_else(none)?;

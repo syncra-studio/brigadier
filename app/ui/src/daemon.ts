@@ -6,7 +6,9 @@ import type { Session } from "./thread/item";
 import { applyThreadFrame, mergePage } from "../../shared/thread";
 import { setMockups, showMockups } from "./mockup/store";
 import { pruneUncertain } from "./session/uncertain";
-import { store } from "./thread/left";
+import { pruneDeleting } from "./sessions/archive";
+import { pruneTabs } from "./shell/tab-store";
+import { pruneLeft, store } from "./thread/left";
 import { asStopped, markStop } from "./thread/stopping";
 import type { Source } from "./thread/thread";
 
@@ -325,7 +327,15 @@ function onFrame(frame: Record<string, any>): void {
 function listed(frame: Record<string, any>, prune: boolean): void {
   const [all, known] = [[...rows.values()], [...projects.values()]];
   if (frame.indexing) return set({ indexing: all, projects: known, lid: frame.lid, usage: frame.usage });
-  if (prune) pruneUncertain(new Set(rows.keys()));
+  if (prune) {
+    const live = new Set(rows.keys());
+    pruneUncertain(live); pruneDeleting(live); pruneLeft(live); pruneTabs(live);
+    for (const k of [...peeked.keys()]) if (!live.has(k)) peeked.delete(k);
+    for (const k of [...left.keys()]) if (!live.has(k)) left.delete(k);
+    let dirtyR = false;
+    for (const k of Object.keys(reached)) if (!live.has(k)) { delete reached[k]; dirtyR = true; }
+    if (dirtyR) store(REACH, reached);
+  }
   set({ rows: all, indexing: undefined, projects: known, lid: frame.lid, usage: frame.usage });
   for (const [id, { listed }] of unmadeRuns) if (listed && rows.has(id)) releaseRuns(id);
 }

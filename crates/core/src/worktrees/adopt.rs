@@ -51,7 +51,7 @@ fn held(
     let none = || io::Error::other("This session has no branch of its own.");
     let holder = share::holder(data, &spec).ok_or_else(none)?;
     let _one = super::lock(&holder.dir)?;
-    let Some(_fence) = super::names::turn_fence(data)? else {
+    let Some(_fence) = super::names::turn_fence(data, Path::new(&spec.cwd))? else {
         return err("A source action is running, so the branch stays as it is.".into());
     };
     // Every session working in this checkout, in a subfolder of it too [D1021].

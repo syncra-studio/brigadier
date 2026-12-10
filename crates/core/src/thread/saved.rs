@@ -274,7 +274,7 @@ impl Saved {
 
     /// Removes what was saved, for a thread folded again from the log.
     pub fn fresh(dir: &Path) -> Saved {
-        let _ = fs::remove_dir_all(dir.join(DIR));
+        let _ = crate::os::remove_tree(&dir.join(DIR));
         Saved::default()
     }
 

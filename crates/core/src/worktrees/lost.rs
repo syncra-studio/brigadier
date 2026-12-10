@@ -2,11 +2,13 @@
 //! takes its ignored files, and restore copies back only what the include rules select.
 
 pub use super::inner::repo_inside;
+mod cow;
 mod seed;
 mod snapshot;
 use super::{copy, git, inner, live, read};
 use crate::{Spec, load, session, share};
 pub(super) use seed::kept;
+use seed::{BUILT, REBUILT};
 pub(crate) use seed::{Place, seed};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -15,65 +17,6 @@ use std::collections::BTreeSet;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
-
-// shortcut: a fixed list of common build output (proposed); widen it when a tool's output is named as lost.
-const BUILT: &[&str] = &[
-    "node_modules",
-    "target",
-    "dist",
-    "build",
-    "out",
-    ".next",
-    ".nuxt",
-    ".svelte-kit",
-    ".react-router",
-    ".vite",
-    ".output",
-    ".astro",
-    ".tanstack",
-    ".nitro",
-    ".wrangler",
-    ".turbo",
-    ".parcel-cache",
-    ".cache",
-    ".eslintcache",
-    ".tsbuildinfo",
-    "coverage",
-    "tmp",
-    "__pycache__",
-    ".pytest_cache",
-    ".mypy_cache",
-    ".ruff_cache",
-    ".venv",
-    "venv",
-    ".gradle",
-    ".DS_Store",
-    "__MACOSX",
-];
-
-/// Those a build or an install makes again by itself, which a finished worker's worktree loses. The
-/// rest may hold something made or put there by hand: a release in `dist`, a package in `.venv`.
-const REBUILT: &[&str] = &[
-    "node_modules",
-    "target",
-    ".next",
-    ".nuxt",
-    ".svelte-kit",
-    ".react-router",
-    ".vite",
-    ".output",
-    ".astro",
-    ".tanstack",
-    ".nitro",
-    ".turbo",
-    ".parcel-cache",
-    ".eslintcache",
-    "__pycache__",
-    ".pytest_cache",
-    ".mypy_cache",
-    ".ruff_cache",
-    ".gradle",
-];
 
 /// The rebuildable build output in `dir`'s worktree: folders git ignores and tracks nothing in, none
 /// holding a repository, none behind a link, and none the include rules copied in, which nothing
@@ -94,7 +37,19 @@ fn outputs(dir: &Path, picks: &[String], names: &[&str]) -> io::Result<Vec<PathB
 }
 
 /// The folders with one of `names` in `path`, a worktree of `repo` or `repo` itself.
+/// When `skip_in` is `Some(dst)`, folders that already exist in `dst` are skipped BEFORE walking
+/// `repo_inside` across huge trees like `node_modules/` and `target/`.
 fn found(path: &Path, repo: &Path, picks: &[String], names: &[&str]) -> io::Result<Vec<PathBuf>> {
+    found_missing(path, repo, picks, names, None)
+}
+
+fn found_missing(
+    path: &Path,
+    repo: &Path,
+    picks: &[String],
+    names: &[&str],
+    skip_in: Option<&Path>,
+) -> io::Result<Vec<PathBuf>> {
     let ignored = git(
         path,
         &[
@@ -110,8 +65,9 @@ fn found(path: &Path, repo: &Path, picks: &[String], names: &[&str]) -> io::Resu
         // A link has no slash of its own at its end.
         .filter_map(|rel| rel.strip_suffix('/'))
         .filter(|rel| rel.rsplit('/').next().is_some_and(|n| names.contains(&n)))
-        .filter(|rel| !repo_inside(&path.join(rel), &[]))
+        .filter(|rel| skip_in.is_none_or(|dst| dst.join(rel).symlink_metadata().is_err()))
         .filter(|rel| seed::made_by_tool(&path.join(rel)))
+        .filter(|rel| !repo_inside(&path.join(rel), &[]))
         .collect();
     if !found.is_empty() {
         let copied = copy::selected(repo, picks)?;
@@ -120,7 +76,9 @@ fn found(path: &Path, repo: &Path, picks: &[String], names: &[&str]) -> io::Resu
     let top = brigadier_frames::canonical(path)?;
     Ok((found.into_iter().map(|rel| path.join(rel)))
         .filter(|p| {
-            !p.is_symlink() && brigadier_frames::canonical(p).is_ok_and(|p| p.starts_with(&top))
+            !p.is_symlink()
+                && brigadier_frames::canonical(p)
+                    .is_ok_and(|c| crate::os::path_starts_with(&c, &top))
         })
         .collect())
 }
@@ -132,14 +90,13 @@ fn found(path: &Path, repo: &Path, picks: &[String], names: &[&str]) -> io::Resu
 /// (APFS, btrfs), so each writes only its own copy; its sources take `from`'s times, so cargo's
 /// checks keep what was built from them. How many it copied.
 pub fn reuse_built(from: &Path, to: &Path, picks: &[String]) -> io::Result<usize> {
-    // shortcut: no clone on Windows; a reviewer there builds its own.
     let (Some(a), Some(b)) = (read(from)?, read(to)?) else {
         return Ok(0);
     };
     let (Some(src), Some(dst)) = (live(&a), live(&b)) else {
         return Ok(0);
     };
-    if cfg!(windows) || !exact(src, dst)? {
+    if !cow::supports_cow(src, dst) || !exact(src, dst)? {
         return Ok(0);
     }
     let names: Vec<&str> = (BUILT.iter().copied())
@@ -147,7 +104,7 @@ pub fn reuse_built(from: &Path, to: &Path, picks: &[String]) -> io::Result<usize
         .collect();
     let top = brigadier_frames::canonical(src)?;
     let mut copied = 0;
-    for dir in outputs(from, picks, &names)? {
+    for dir in found_missing(src, Path::new(&a.repo), picks, &names, Some(dst))? {
         let Ok(rel) = dir.strip_prefix(src) else {
             continue;
         };
@@ -158,36 +115,21 @@ pub fn reuse_built(from: &Path, to: &Path, picks: &[String]) -> io::Result<usize
         if let Some(up) = at.parent() {
             fs::create_dir_all(up)?;
         }
-        match seed::clone(&dir, &at).is_ok() {
+        let cloned = match rel.file_name().and_then(|n| n.to_str()) {
+            Some("target") => seed::clone_target(&dir, &at, 0, true),
+            _ => cow::clone_tree(&dir, &at, true),
+        };
+        match cloned.is_ok() {
             true => copied += 1,
             // A part copy would pass for a whole one.
-            false => fs::remove_dir_all(&at).or_else(|e| match e.kind() {
+            false => crate::os::remove_tree(&at).or_else(|e| match e.kind() {
                 io::ErrorKind::NotFound => Ok(()),
                 _ => Err(e),
             })?,
         }
     }
     if copied > 0 {
-        let files = git(src, &["ls-files", "-z"])?;
-        let files: BTreeSet<&Path> = files.split('\0').map(Path::new).collect();
-        // Their folders too, which a build script may watch.
-        let dirs: BTreeSet<&Path> = (files.iter()).flat_map(|f| f.ancestors().skip(1)).collect();
-        for rel in files
-            .iter()
-            .chain(&dirs)
-            .filter(|r| !r.as_os_str().is_empty())
-        {
-            let (from, to) = (src.join(rel), dst.join(rel));
-            let meta = fs::symlink_metadata(&from).ok().filter(|m| !m.is_symlink());
-            // One it can't set is only built again.
-            if let Some(time) = meta.and_then(|m| m.modified().ok()) {
-                let file = match to.is_dir() {
-                    true => fs::File::open(&to),
-                    false => fs::File::options().write(true).open(&to),
-                };
-                let _ = file.and_then(|f| f.set_modified(time));
-            }
-        }
+        seed::sync_source_mtimes(src, dst)?;
     }
     Ok(copied)
 }

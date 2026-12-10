@@ -99,3 +99,12 @@ export function keepHeights(key: string, now: Heights | (() => Heights | undefin
     store(SIZES, Object.fromEntries([...heights].map(([id, { by, estimate }]) => [id, { by: [...by], estimate }])));
   }, WRITE_MS);
 }
+
+export function pruneLeft(live: ReadonlySet<string>): void {
+  let dirtyL = false;
+  for (const k of [...left.keys()]) if (!live.has(k)) { left.delete(k); dirtyL = true; }
+  if (dirtyL) store(KEPT, Object.fromEntries(left));
+  let dirtyH = false;
+  for (const k of [...heights.keys()]) if (!live.has(k)) { heights.delete(k); dirtyH = true; }
+  if (dirtyH) store(SIZES, Object.fromEntries([...heights].map(([id, { by, estimate }]) => [id, { by: [...by], estimate }])));
+}

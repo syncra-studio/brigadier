@@ -12,7 +12,7 @@ pub fn restore_missing(data: &Path, id: &str, busy: &dyn Fn(&Spec) -> bool) -> i
     let holder = share::holder(data, &spec)
         .ok_or_else(|| io::Error::other("This session has no worktree to restore."))?;
     let _one = worktrees::lock(&holder.dir)?;
-    let _fence = crate::rewind::checkout_lock(data, true)?;
+    let _fence = crate::rewind::checkout_lock_for(data, Path::new(&spec.cwd), true)?;
     if let Some(why) = crate::session::closed(&spec.dir) {
         return err(why.into());
     }
@@ -39,7 +39,7 @@ pub fn restore_missing(data: &Path, id: &str, busy: &dyn Fn(&Spec) -> bool) -> i
         .as_deref()
         .filter(|a| ours && Path::new(a).exists())
     {
-        fs::remove_dir_all(admin)?;
+        crate::os::remove_tree(Path::new(admin))?;
     }
     let project = spec
         .project
@@ -67,21 +67,7 @@ pub fn restore_missing(data: &Path, id: &str, busy: &dyn Fn(&Spec) -> bool) -> i
 /// checkout is refused while ours is still there, and is someone else's once ours is gone: git
 /// reuses a freed registration's name for the next worktree.
 pub(super) fn registration(owned: &Owned) -> io::Result<bool> {
-    if let Some(admin) = owned.admin.as_deref().filter(|a| Path::new(a).exists()) {
-        // One missing its `gitdir` is no checkout's, as `git worktree prune` takes it.
-        let gitdir = match fs::read_to_string(Path::new(admin).join("gitdir")) {
-            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(true),
-            read => read?,
-        };
-        let expected = owned.path.as_deref().map(|p| Path::new(p).join(".git"));
-        if expected.as_deref() != Some(Path::new(gitdir.trim_end_matches('\n'))) {
-            if owned.path.as_deref().is_some_and(|p| Path::new(p).exists()) {
-                return err("The worktree's registration now belongs to another checkout.".into());
-            }
-            return Ok(false);
-        }
-    }
-    Ok(true)
+    super::prune::check_registration(owned)
 }
 
 /// The worktree's folder while git can still use it. One whose `.git` points at a git folder
@@ -113,16 +99,32 @@ pub(super) fn set_aside(dir: &Path, owned: &Owned, path: &Path) -> io::Result<()
             .and_then(|_| err(format!("{} is in the way; move it first.", a.display())))
     })?;
     fs::write(dir.join(FREEING), "")?;
-    aside(owned, |a| fs::rename(path, a)).inspect_err(|_| {
+    aside(owned, |a| crate::os::trash::rename_with_retry(path, a)).inspect_err(|_| {
         let _ = fs::remove_file(dir.join(FREEING));
     })
 }
 
-/// Removes what a free set aside, if it did.
+/// Derives Brigadier's data root from a session dir (`<data>/sessions/<id>`) or a folder-chat
+/// claim record dir (`<data>/sessions/<id>/repos/<name>`).
+fn data_for_record(dir: &Path) -> Option<&Path> {
+    dir.ancestors()
+        .find(|d| d.file_name().is_some_and(|n| n == "sessions"))
+        .and_then(Path::parent)
+}
+
+/// Removes what a free set aside, if it did: O(1) rename into `<data>/.trash/` + background purge
+/// in the daemon (or resilient parallel removal in standalone CLI calls).
 pub(super) fn drop_aside(dir: &Path, owned: &Owned) -> io::Result<()> {
     if dir.join(FREEING).exists() {
-        aside(owned, |a| fs::remove_dir_all(a))?;
-        fs::remove_file(dir.join(FREEING))?;
+        let data = data_for_record(dir);
+        aside(owned, |a| match data {
+            Some(data) => crate::os::trash_aside(data, a),
+            None => crate::os::remove_tree(a),
+        })?;
+        match fs::remove_file(dir.join(FREEING)) {
+            Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
+            _ => {}
+        }
     }
     Ok(())
 }

@@ -98,14 +98,14 @@ pub fn retired(dir: &Path) -> Option<&'static str> {
 /// The second lock keeps a turn from starting in a folder while a restore, or one of our own
 /// changes to a shared folder, writes there; any folder, as an "Existing worktree" session shares
 /// even a worktree [D1089].
-pub fn fence(data: &Path, spec: &Spec) -> io::Result<(File, Option<File>)> {
+pub fn fence(data: &Path, spec: &Spec) -> io::Result<(File, Option<crate::rewind::CheckoutLocks>)> {
     let lock = worktrees::lock(&spec.dir)?;
     let removing = projects::removing(data, spec).then_some("This project is being removed.");
     let leaving = crate::account::leaving(&spec.dir).then_some("This account is being removed.");
     if let Some(why) = closed(&spec.dir).or(removing).or(leaving) {
         return Err(io::Error::other(why));
     }
-    let shared = crate::rewind::checkout_lock(data, false)?;
+    let shared = crate::rewind::checkout_locks(data, spec, false)?;
     Ok((lock, Some(shared)))
 }
 
@@ -174,7 +174,7 @@ fn sharers(spec: &Spec) -> io::Result<(Vec<Spec>, Option<File>)> {
     let data = data_of(spec);
     let others = share::others(&data, spec);
     let held = (!others.is_empty())
-        .then(|| crate::rewind::checkout_lock(&data, true))
+        .then(|| crate::rewind::checkout_lock_for(&data, Path::new(&spec.cwd), true))
         .transpose()?;
     Ok((others, held))
 }
@@ -360,6 +360,15 @@ pub fn delete(spec: &Spec, f: &Fold, chosen: &Chosen) -> Value {
         }
     }
     left.extend(crate::writer::forget(spec, f));
+    // Wait for any background build copy (`copy.lock`) or rewind repack (`repack.lock`) to finish
+    // so neither holds Windows handles open nor resurrects directories during removal.
+    drain_lock(&dir.join(crate::worktree_setup::COPY_LOCK));
+    drain_lock(&dir.join("repack.lock"));
+    for (_, rec) in crate::folder::claims(dir) {
+        drain_lock(&rec.join("repack.lock"));
+    }
+    // Unregister any agent-created git worktrees inside `tmp/` before deleting `tmp/`.
+    worktrees::prune::unregister_under(&crate::background::tmp(dir));
     // After the CLIs' own deletes, which run with it.
     if let Err(e) = crate::background::drop_temp(dir) {
         left.push(format!("{}: {e}", crate::background::tmp(dir).display()));
@@ -372,12 +381,26 @@ pub fn delete(spec: &Spec, f: &Fold, chosen: &Chosen) -> Value {
         reply["kept_branches"] = kept_branches.into();
         return reply;
     }
-    match remove(spec) {
-        Ok(()) => removed.push(dir.display().to_string()),
+    match remove(spec, _one) {
+        Ok(()) => {
+            crate::kept::evict(dir);
+            crate::fold::evict_history(dir);
+            removed.push(dir.display().to_string());
+        }
         Err(e) => left.push(format!("{}: {e}", dir.display())),
     }
     json!({"ok": left.is_empty(), "swept": swept, "removed": removed, "left": left,
         "kept_branches": kept_branches})
+}
+
+/// Acquires and immediately releases an existing auxiliary lock file (if present) so an in-flight
+/// background task (`share_built`, `rewind` repack) finishes before `dir` is removed.
+fn drain_lock(path: &Path) {
+    if path.exists()
+        && let Ok(file) = fs::OpenOptions::new().write(true).open(path)
+    {
+        let _ = file.lock();
+    }
 }
 
 /// A delete of a session already deleted, one with no `session.json`: what a removal cut short
@@ -398,18 +421,20 @@ pub fn gone(dir: &Path) -> Value {
 
 /// The session's folder goes, its record and intent last, so a file that won't go leaves a session
 /// that deletes again; one still holding a worktree another uses keeps only that [D35, D1080].
-fn remove(spec: &Spec) -> io::Result<()> {
+/// Takes ownership of `one` (`worktree.lock`) so it is closed BEFORE removing `dir` on Windows.
+fn remove(spec: &Spec, one: File) -> io::Result<()> {
     let dir = &spec.dir;
+    let data = data_of(spec);
     // The worktrees in there others work in.
     let others = match dir.join(worktrees::RETAINED).exists() {
-        true => share::within(&data_of(spec), &dir.join("worktree"), &spec.id),
+        true => share::within(&data, &dir.join("worktree"), &spec.id),
         false => vec![],
     };
     let retained = !others.is_empty();
     if retained {
         share::prune(&share::key(&dir.join("worktree")), &others)?;
     }
-    // Its lock stays held to the end: a second delete waits on it, then finds the session gone.
+    // Its lock stays held while cleaning siblings: a second delete waits on it, then finds it gone.
     let keep = [
         "session.json",
         INTENT,
@@ -423,13 +448,15 @@ fn remove(spec: &Spec) -> io::Result<()> {
             continue;
         }
         match entry.file_type()?.is_dir() {
-            true => crate::os::remove_tree(&entry.path())?,
+            true => crate::os::trash_aside(&data, &entry.path())?,
             false => fs::remove_file(entry.path())?,
         }
     }
     fs::remove_file(dir.join("session.json"))?;
+    // Release `worktree.lock` BEFORE moving/deleting `dir`, or Windows fails with ERROR_DIR_NOT_EMPTY.
+    drop(one);
     match retained {
         true => clear(dir, INTENT),
-        false => crate::os::remove_tree(dir),
+        false => crate::os::trash_aside(&data, dir),
     }
 }

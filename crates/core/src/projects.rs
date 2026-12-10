@@ -421,7 +421,7 @@ pub fn remove(data: &Path, id: &str) -> io::Result<()> {
         Ok(())
     })?;
     // Its folder goes with it: what its tabs read before a session there started [D279].
-    match fs::remove_dir_all(dir(data, id)) {
+    match crate::os::remove_tree(&dir(data, id)) {
         Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
         _ => Ok(()),
     }

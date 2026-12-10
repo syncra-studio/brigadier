@@ -47,14 +47,26 @@ fn temp_roots(spec: &Spec) -> BTreeSet<(PathBuf, PathBuf)> {
     roots
 }
 
-/// Its per-folder scratch folders under `claude-<uid>`.
+/// Its per-folder scratch folders under `claude-<uid>` (Unix) or `%TEMP%\claude-*` (Windows).
 pub fn scratch(spec: &Spec) -> Vec<PathBuf> {
-    // shortcut: its scratch folder on Windows isn't known, so none is cleaned there; upgrade once
-    // seen on a Windows machine.
     #[cfg(not(unix))]
     {
-        let _ = spec;
-        vec![]
+        let user = std::env::var("USERNAME").unwrap_or_default();
+        let prefix = if user.is_empty() {
+            "claude".to_string()
+        } else {
+            format!("claude-{user}")
+        };
+        temp_roots(spec)
+            .into_iter()
+            .flat_map(|(temp, cwd)| {
+                let slug = project_slug(&cwd);
+                [
+                    temp.join(&prefix).join(&slug),
+                    temp.join("claude").join(&slug),
+                ]
+            })
+            .collect()
     }
     #[cfg(unix)]
     {
@@ -215,13 +227,29 @@ fn project_slug(cwd: &Path) -> String {
         .collect()
 }
 
-/// Whether the record of `conv` still holds `entry`, in any folder: `--resume` finds it from any.
+/// Whether the record of `conv` still holds `entry`, in any folder: checks the session's own
+/// project slug first (fast path), then falls back to scanning other project dirs.
 pub(super) fn holds(spec: &Spec, conv: &str, entry: &str) -> bool {
-    let dirs = std::fs::read_dir(cli_home(spec, ".claude", "projects"));
-    (dirs.into_iter().flatten().flatten()).any(|d| {
-        std::fs::read_to_string(d.path().join(format!("{conv}.jsonl")))
-            .is_ok_and(|text| text.contains(entry))
-    })
+    let file_has = |path: &Path| {
+        use std::io::BufRead;
+        let Ok(file) = std::fs::File::open(path) else {
+            return false;
+        };
+        std::io::BufReader::new(file)
+            .lines()
+            .map_while(Result::ok)
+            .any(|line| line.contains(entry))
+    };
+    let projects = cli_home(spec, ".claude", "projects");
+    let name = format!("{conv}.jsonl");
+    let own = projects
+        .join(project_slug(Path::new(&spec.cwd)))
+        .join(&name);
+    if own.is_file() {
+        return file_has(&own);
+    }
+    let dirs = std::fs::read_dir(projects);
+    (dirs.into_iter().flatten().flatten()).any(|d| file_has(&d.path().join(&name)))
 }
 
 /// Its CLI makes a fork only on the fork's first launch, `--resume <conv>

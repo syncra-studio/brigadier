@@ -36,6 +36,7 @@ use push::{gone, passing};
 pub use step::{later, settle, step};
 pub use stop::{stop, stopping};
 pub use to::held as give_held;
+pub use wake::{drop_rewound, running};
 
 #[derive(Serialize, Deserialize, Default, PartialEq)]
 struct Queue {

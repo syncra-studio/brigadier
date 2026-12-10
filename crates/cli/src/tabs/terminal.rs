@@ -180,7 +180,9 @@ fn held(data: &Path) -> (HashSet<String>, HashSet<String>) {
             .flatten()
             .flatten();
         let commands = commands.map(|c| c.file_name().to_string_lossy().to_string());
-        if session::retired(&dir).is_none() {
+        // Keep terminals alive during the 5s archive Undo grace window (`session::archiving`);
+        // `freed::finish` stops and sweeps them once grace expires.
+        if session::retired(&dir).is_none() || session::archiving(&dir) {
             owners.push(id);
             held.extend(commands);
         } else {
@@ -262,7 +264,7 @@ pub fn sweep(data: &Path) {
         let _ = owner::call(data, &id, json!({"op": "stop", "by": "user"}));
         // A host that won't exit keeps its folder, for the next sweep.
         if owner::release(data, &id).is_ok() && !retired.contains(&name) {
-            let _ = fs::remove_dir_all(entry.path());
+            let _ = core::os::remove_tree(&entry.path());
         }
     }
 }

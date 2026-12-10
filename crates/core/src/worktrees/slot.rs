@@ -51,11 +51,9 @@ fn taken(
     branch: &str,
     picks: &[String],
 ) -> io::Result<bool> {
-    // Windows can't tell what runs in a folder (`busy::in_use`), so whether one does isn't known.
-    if cfg!(windows) {
-        return Ok(false);
-    }
-    let Some(owned) = read(old)?.filter(|o| !o.failed && Path::new(&o.repo) == repo) else {
+    let Some(owned) =
+        read(old)?.filter(|o| !o.failed && crate::os::same_path(Path::new(&o.repo), repo))
+    else {
         return Ok(false);
     };
     let (Some(from), Some(admin)) = (live(&owned), &owned.admin) else {
@@ -101,7 +99,7 @@ fn taken(
     // The new worker's now: what it can't use goes, else it goes whole and a fresh one is made.
     let cleared = git(path, &["checkout", "-q", branch]).and_then(|_| clear(spec, path, &kept));
     if let Err(e) = cleared {
-        git(repo, &["worktree", "remove", "--force", &to])?;
+        git(repo, &["worktree", "remove", "-f", "-f", &to])?;
         return Err(e);
     }
     Ok(true)

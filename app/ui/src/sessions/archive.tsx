@@ -176,6 +176,18 @@ export const hideDeleting = (id: string, on: boolean) => {
   deleting.set(next);
 };
 
+export const pruneDeleting = (live: ReadonlySet<string>) => {
+  const cur = deleting.get();
+  if (cur.size === 0) return;
+  let changed = false;
+  const next = new Set<string>();
+  for (const id of cur) {
+    if (live.has(id)) next.add(id);
+    else changed = true;
+  }
+  if (changed) deleting.set(next);
+};
+
 /**
  * The live rows and the archived ones. A delete under way is hidden; one that left something comes back
  * among the archived with what stayed (Rust's `lifecycle.left`) [D35].

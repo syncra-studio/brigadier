@@ -487,12 +487,8 @@ export function carryHome(to: string, start: () => void): void {
 
 /** A session Rust gave back is gone, its tabs with it: they're Home's again, read there [D30]. */
 export const dropTabs = (owner: string): void => void (slots.delete(owner), listeners.forEach((listener) => listener()));
-
-/** A refused start may have moved nothing: Rust's word on draft `key` counts again, even at the rev it had. */
-export function rereadTabs(key: string): void {
-  slotOf(key).rev = null;
-  read(key);
-}
+export const pruneTabs = (live: ReadonlySet<string>): void => { for (const k of [...slots.keys()]) if (!k.startsWith("@") && !live.has(k)) slots.delete(k); };
+export function rereadTabs(key: string): void { slotOf(key).rev = null; read(key); }
 
 /** A file that isn't an image opens in a tab, never the default app: `label` names it there [D2104]. */
 export const openAttachment = (owner: string, id: string, label: string) => openTab(owner, "attachment", `${id}/${label.replaceAll("/", " ")}`);

@@ -21,10 +21,12 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
     cut_left(data, &spec)?;
     let live =
         |s: &Spec, f: &fold::Fold| fold::live(f, owner::state(data, &s.id), &s.dir, &procs::all());
-    // The workers the dropped turns started are cut off with them, and what they merged goes back
-    // with the files [D384].
-    let cut = workers::rewound::after(data, id, cid);
     if has(args, "--preview") {
+        if queue::running(&spec.dir)? {
+            return Ok(json!({"ok": false, "error": "shell",
+                "message": "A shell command is still running. Stop it or let it finish first."}));
+        }
+        let cut = workers::rewound::after(data, id, cid);
         let f = core::fold(&spec.dir, true)?.fold;
         let landed = workers::rewound::merged(data, id, &cut);
         let mut reply = core::rewind::preview(data, &spec, &f, cid, &live, &landed.paths);
@@ -40,6 +42,10 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
     check_id(op)?;
     owner::ensure(data, &spec)?;
     let (_queue, waiting) = queue::hold(&spec.dir)?;
+    if queue::running(&spec.dir)? {
+        return Ok(json!({"ok": false, "error": "shell",
+            "message": "A shell command is still running. Stop it or let it finish first."}));
+    }
     if waiting && !queue::held_still(&spec.dir)? {
         return Ok(json!({"ok": false, "error": "queued",
             "message": "Messages are waiting to send. Send or remove them first."}));
@@ -48,32 +54,50 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
     if has(args, "--undo") {
         return core::rewind::undo_restore(data, &spec, op, &live);
     }
+    // Compute cut workers, merges, mockups, and messages under `queue.lock` to avoid TOCTOU races.
+    let cut = workers::rewound::after(data, id, cid);
     let call = |req| owner::call(data, id, req);
     let merged = (has(args, "--restore")).then(|| workers::rewound::merged(data, id, &cut).paths);
     let before = mockups(&spec.dir);
     let sent = workers::rewound::sent(data, id, cid, &cut);
     workers::rewound::begin(data, id, op, &cut)?;
     let done = core::rewind::apply(data, &spec, op, cid, merged.as_ref(), &call, &live)?;
+    let landed = done["ok"] == true;
     // Workers from before the point keep on, told once to drop what the dropped turns sent [D57].
-    if done["ok"] == true && done["already"] != true {
+    if landed && done["already"] != true {
         workers::rewound::tell(data, id, op, sent);
+    }
+    if landed {
+        let _ = queue::drop_rewound(&spec.dir, &cut);
+        // Journal dropped mockups under `queue.lock` so a crash before `mockup::end` still cleans up.
+        let after = mockups(&spec.dir);
+        let dropped_mockups: Vec<String> = before
+            .into_iter()
+            .filter(|w| !after.contains(w) && core::mockup::of_worker(&spec.dir, w).is_some())
+            .collect();
+        let _ = journal_mockups(&spec.dir, op, &dropped_mockups);
     }
     // Taken under the queue's lock, so no other rewind of this session comes between; done
     // outside it, as a worker's stop takes its family's lock, which Archive takes before this.
     let due = workers::rewound::due(data, id, Some(op));
     drop(_queue);
     workers::rewound::finish(data, id, due);
-    // A mockup started after the point ends as End mockup ends it; its built code stays
-    // [mockup-rebuild D107].
-    let after = mockups(&spec.dir);
-    let own = |w: &&String| core::mockup::of_worker(&spec.dir, w).is_some();
-    for wid in before.iter().filter(|w| !after.contains(w)).filter(own) {
-        let ended = crate::relay::mockup::end(data, wid, false)
-            .and_then(|_| crate::tabs::gone(data, id, "mockup", wid));
-        if let Err(e) = ended {
-            eprintln!("brigadierd: rewind {id}: ending mockup {wid}: {e}");
+    if landed {
+        // Evict stale computer-use focus/seen state and browser read-diffs/approval cards.
+        crate::computer::gone(id);
+        crate::browser::rewound(id);
+        for w in &cut {
+            crate::computer::gone(w);
+            crate::browser::rewound(w);
+        }
+        // Dismiss any unstarted `Status::Offered` mockups whose offer card was dropped by rewind.
+        if let Ok(f) = core::fold(&spec.dir, true) {
+            let active_cards: Vec<String> =
+                f.fold.mockups.cards.into_iter().map(|(c, _)| c).collect();
+            crate::relay::mockup::dismiss_offered(data, id, &active_cards);
         }
     }
+    finish_mockups(data, id, &spec.dir);
     Ok(done)
 }
 
@@ -111,6 +135,60 @@ pub fn settle_held(data: &Path, spec: &Spec) -> io::Result<()> {
     Ok(())
 }
 
+/// Journals mockups dropped by a landed rewind so a crash before `mockup::end` still finishes.
+const MOCKUP_CUT: &str = "rewind-mockups";
+
+fn journal_mockups(dir: &Path, op: &str, wids: &[String]) -> io::Result<()> {
+    if wids.is_empty() {
+        return Ok(());
+    }
+    let root = dir.join(MOCKUP_CUT);
+    std::fs::create_dir_all(&root)?;
+    core::write_atomic(&root.join(op), json!(wids).to_string().as_bytes())
+}
+
+fn finish_mockups(data: &Path, id: &str, dir: &Path) {
+    let root = dir.join(MOCKUP_CUT);
+    let Ok(entries) = std::fs::read_dir(&root) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if entry
+            .file_name()
+            .to_str()
+            .is_none_or(|n| n.starts_with('.'))
+        {
+            continue;
+        }
+        let Ok(bytes) = std::fs::read(&path) else {
+            continue;
+        };
+        let Ok(wids) = serde_json::from_slice::<Vec<String>>(&bytes) else {
+            let _ = std::fs::remove_file(&path);
+            continue;
+        };
+        let mut left = vec![];
+        for wid in wids {
+            if core::mockup::of_worker(dir, &wid).is_none() {
+                continue;
+            }
+            let ended = crate::relay::mockup::end(data, &wid, false)
+                .and_then(|_| crate::tabs::gone(data, id, "mockup", &wid));
+            if let Err(e) = ended {
+                eprintln!("brigadierd: rewind {id}: ending mockup {wid}: {e}");
+                left.push(wid);
+            }
+        }
+        if left.is_empty() {
+            let _ = std::fs::remove_file(&path);
+        } else {
+            let _ = core::write_atomic(&path, json!(left).to_string().as_bytes());
+        }
+    }
+    let _ = std::fs::remove_dir(&root);
+}
+
 /// The workers a rewind cut off whose cut a crash or a failed stop left unfinished: found under
 /// the queue's lock, cut off outside it. At the daemon's start, and before the next rewind.
 fn cut_left(data: &Path, spec: &Spec) -> io::Result<()> {
@@ -120,6 +198,9 @@ fn cut_left(data: &Path, spec: &Spec) -> io::Result<()> {
             workers::rewound::due(data, &spec.id, None)
         };
         workers::rewound::finish(data, &spec.id, due);
+    }
+    if spec.dir.join(MOCKUP_CUT).exists() {
+        finish_mockups(data, &spec.id, &spec.dir);
     }
     Ok(())
 }
@@ -131,10 +212,9 @@ pub fn sweep(data: &Path) {
             eprintln!("brigadierd: rewind {id}: {e}");
         }
     }
-    for id in core::ids(data)
-        .into_iter()
-        .filter(|id| workers::rewound::pending(data, id))
-    {
+    for id in core::ids(data).into_iter().filter(|id| {
+        workers::rewound::pending(data, id) || core::session_dir(data, id).join(MOCKUP_CUT).exists()
+    }) {
         if let Err(e) = core::load(data, &id).and_then(|s| cut_left(data, &s)) {
             eprintln!("brigadierd: rewind {id}: {e}");
         }

@@ -34,6 +34,14 @@ fn poke() {
     WAKE.notify_one();
 }
 
+/// Evicts a deleted session from pending PR watch queues.
+pub(super) fn evict(id: &str) {
+    let prefix = format!("{id}@");
+    let drop = |s: &String| s == id || s.starts_with(&prefix);
+    DUE.lock().unwrap().retain(|s| !drop(s));
+    SHOWN.lock().unwrap().retain(|s| !drop(s));
+}
+
 /// These sessions' PRs are read now: a turn began or ended.
 pub(super) fn turned(ids: &[&str]) {
     if ids.is_empty() {
@@ -79,8 +87,10 @@ pub(super) fn watch(data: PathBuf, state: Shared) {
         let next: Arc<Mutex<HashMap<String, Next>>> = Arc::default();
         let busy: Arc<Mutex<HashSet<String>>> = Arc::default();
         loop {
-            // A folder chat's claimed repos are read each as its own, `<id>@<repo>` [D494].
+            // Skip archived sessions upfront (fixing both the 10s `moved_on` git-spawn storm
+            // and the `<id>@<repo>` folder-chat archived check).
             let mut ids: Vec<String> = (ids(&data).into_iter())
+                .filter(|id| !session_dir(&data, id).join("archived").exists())
                 .flat_map(|id| {
                     let claims = brigadier_core::folder::claims(&session_dir(&data, &id));
                     let repos = claims.into_iter().map(|(name, _)| format!("{id}@{name}"));
@@ -123,7 +133,8 @@ pub(super) fn watch(data: PathBuf, state: Shared) {
                 thread::spawn(move || {
                     // A window is open while the app is subscribed.
                     let window = !state.lock().unwrap().subs.is_empty();
-                    let dir = session_dir(&data, &id);
+                    let owner_id = id.split_once('@').map_or(id.as_str(), |(s, _)| s);
+                    let dir = session_dir(&data, owner_id);
                     let kept = match dir.join("archived").exists() {
                         true => None,
                         false => match host::pr(&data, &id) {

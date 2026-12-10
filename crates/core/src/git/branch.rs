@@ -74,8 +74,8 @@ pub fn sharing(data: &Path, checkout: &Checkout) -> Vec<String> {
 }
 
 /// The fence a switch holds: no turn starts in a shared folder meanwhile [D172, D1082].
-pub fn fence(data: &Path) -> io::Result<fs::File> {
-    crate::rewind::checkout_lock(data, true)
+pub fn fence(data: &Path, folder: &Path) -> io::Result<fs::File> {
+    crate::rewind::checkout_lock_for(data, folder, true)
 }
 
 fn folder_only(checkout: &Checkout) -> io::Result<()> {

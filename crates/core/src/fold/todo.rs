@@ -4,8 +4,6 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
-use std::io;
-use std::path::Path;
 
 #[derive(Default, Serialize, Deserialize, Clone)]
 pub struct Todo {
@@ -28,24 +26,6 @@ fn completed(step: &Value) -> bool {
 }
 
 impl Todo {
-    /// The plan up to the log's frame `seq`, without what rewinds dropped: a fork's goes on from its
-    /// source's [D1063].
-    pub fn replay(dir: &Path, seq: u64) -> io::Result<Todo> {
-        let mut plan = Todo::default();
-        let mut push = |item: &Value| {
-            if item["kind"] == "plan" {
-                plan.wrote(&item["steps"]);
-            }
-        };
-        crate::fork::inherited(dir).iter().for_each(&mut push);
-        crate::rewind::read_active(dir, |item| {
-            if item["f"].as_u64().is_some_and(|f| f <= seq) {
-                push(item);
-            }
-        })?;
-        Ok(plan)
-    }
-
     /// A list wholly finished, or one that shares no step with the new one, is another plan's.
     pub fn wrote(&mut self, list: &Value) {
         let (was, new) = (steps(self.written.as_ref()), steps(Some(list)));

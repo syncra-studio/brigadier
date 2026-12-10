@@ -376,7 +376,8 @@ fn create(data: &Path, id: &str, args: &[String]) -> io::Result<Value> {
     }
     let fence = match changes {
         true => {
-            let fence = core::git::branch::fence(data)?;
+            let checkout = core::git::checkout(data, &core::git::Target::session(id))?;
+            let fence = core::git::branch::fence(data, &checkout.root)?;
             busy()?;
             // A shared folder may have moved while the message was written: what's committed is
             // what it describes [D1029].

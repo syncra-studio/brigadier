@@ -1,11 +1,45 @@
 //! OpenCode's own record of a session: whether it's still there, and what it holds.
 
-use super::OpenCode;
+use super::{OpenCode, sha1};
 use crate::Spec;
 use crate::adapters::{home_path, s};
 use rusqlite::{Connection, Error, OpenFlags};
 use serde_json::Value;
+use std::path::PathBuf;
 use std::time::Duration;
+
+/// OpenCode snapshot dirs for this session's worktree and any folder-chat claimed worktrees.
+pub(super) fn snapshot_dirs(spec: &Spec) -> Vec<PathBuf> {
+    let made = (spec.dir.join("worktree.json").exists()).then(|| {
+        brigadier_frames::canonical(&spec.dir)
+            .unwrap_or(spec.dir.clone())
+            .join("worktree")
+    });
+    let snap_root = std::env::var_os("XDG_DATA_HOME")
+        .filter(|v| !v.is_empty())
+        .map(|d| PathBuf::from(d).join("opencode/snapshot"))
+        .unwrap_or_else(|| home_path(".local/share/opencode/snapshot"));
+    let wts = crate::worktrees::folder(&spec.dir)
+        .or(made)
+        .into_iter()
+        .chain(
+            crate::folder::claims(&spec.dir)
+                .into_iter()
+                .filter_map(|(_, r)| crate::worktrees::folder(&r)),
+        );
+    let mut out = vec![];
+    for worktree in wts {
+        let name = sha1(worktree.to_string_lossy().as_bytes());
+        out.extend(
+            std::fs::read_dir(&snap_root)
+                .into_iter()
+                .flatten()
+                .flatten()
+                .map(|p| p.path().join(&name)),
+        );
+    }
+    out
+}
 
 /// Asked for an id it doesn't have, its server makes an empty session of it, so its store is read
 /// first; a store it can't read proves nothing.

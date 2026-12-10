@@ -213,7 +213,19 @@ fn rename_into(from: &Path, to: &Path) -> io::Result<()> {
     }
 }
 
-#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+#[cfg(windows)]
+fn rename_into(from: &Path, to: &Path) -> io::Result<()> {
+    use brigadier_frames::win::wide;
+    use windows_sys::Win32::Storage::FileSystem::MoveFileExW;
+    let (from, to) = (wide(from), wide(to));
+    // Without MOVEFILE_REPLACE_EXISTING, MoveFileExW atomically fails if `to` exists.
+    match unsafe { MoveFileExW(from.as_ptr(), to.as_ptr(), 0) } {
+        0 => Err(io::Error::last_os_error()),
+        _ => Ok(()),
+    }
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
 fn rename_into(_: &Path, _: &Path) -> io::Result<()> {
     // Without an exclusive rename, the probe fails before an original moves.
     Err(io::ErrorKind::Unsupported.into())

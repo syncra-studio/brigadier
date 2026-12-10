@@ -2,18 +2,21 @@
 //! the toast's Redo file changes puts back what it changed, only where each path is still exactly as
 //! the restore left it [D1192].
 
-use super::modes::made;
+use super::modes::{Modes, made, plain, same};
 use super::repos::{Part, named};
 use super::shared::{Lives, sharer};
-use super::snap::{Shot, Store};
-use super::{Op, checkout_lock, folded, refused};
+use super::snap::{CHUNK, Shot, Store, split};
+use super::{Op, checkout_locks, folded, refused};
 use crate::{Spec, session, write_atomic};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::fs;
-use std::io;
+use std::io::{self, BufRead, BufReader, Read, Write};
+#[cfg(unix)]
+use std::os::unix::fs::MetadataExt;
 use std::path::Path;
+use std::process::Stdio;
 
 const FILE: &str = "restored.json";
 
@@ -79,22 +82,176 @@ pub(super) fn put_back(
     paths: &BTreeSet<String>,
     cut: bool,
 ) -> io::Result<Vec<String>> {
+    if paths.is_empty() {
+        return Ok(vec![]);
+    }
     let modes = store.modes(target)?;
     let made = match cut {
         true => Some(made(&store.git.join("index"))?),
         false => None,
     };
+    let mut held = holds_many(store, &target.tree, modes.as_ref(), paths, made);
     // A rollback cut short too has put some back, all but their permissions.
-    let before = store.modes(pre)?;
-    let is = |p: &str, made| store.holds(&pre.tree, before.as_ref(), p, made);
-    let half = |p: &str| made.is_some() && is(p, made) && !is(p, None);
-    let held: BTreeSet<String> = (paths.iter())
-        .filter(|p| store.holds(&target.tree, modes.as_ref(), p, made) || half(p))
-        .cloned()
-        .collect();
+    if made.is_some() {
+        let rest: BTreeSet<String> = paths.difference(&held).cloned().collect();
+        if !rest.is_empty() {
+            let before = store.modes(pre)?;
+            let with_cut = holds_many(store, &pre.tree, before.as_ref(), &rest, made);
+            let exact = holds_many(store, &pre.tree, before.as_ref(), &with_cut, None);
+            held.extend(with_cut.difference(&exact).cloned());
+        }
+    }
     let (back, _) = store.open(&held);
     store.write_back(pre, &back)?;
     Ok(paths.difference(&back).cloned().collect())
+}
+
+/// Batched check of which `paths` on disk still match `tree` (type, mode, and bytes) using
+/// chunked `git ls-tree -z` + a single `git cat-file --batch` instead of 2N subprocesses.
+fn holds_many(
+    store: &Store,
+    tree: &str,
+    modes: Option<&Modes>,
+    paths: &BTreeSet<String>,
+    cut: Option<u32>,
+) -> BTreeSet<String> {
+    if paths.is_empty() {
+        return BTreeSet::new();
+    }
+    let index = store.git.join("index");
+    let mut entries: HashMap<String, (String, String, String)> = HashMap::new();
+    let list: Vec<&str> = paths.iter().map(String::as_str).collect();
+    for chunk in list.chunks(CHUNK) {
+        // `-r -t` emits both nested blobs and tree entries even when `chunk` names both `b` and `b/c.txt`.
+        let mut args = vec!["ls-tree", "-r", "-t", "-z", tree, "--"];
+        args.extend_from_slice(chunk);
+        let Ok(raw) = store.run(&index, &args) else {
+            return BTreeSet::new();
+        };
+        let Ok(lines) = split(raw) else {
+            return BTreeSet::new();
+        };
+        for line in lines {
+            if let Some((meta, path)) = line.split_once('\t') {
+                let mut parts = meta.split(' ');
+                if let (Some(mode), Some(kind), Some(oid)) =
+                    (parts.next(), parts.next(), parts.next())
+                {
+                    entries.insert(path.into(), (mode.into(), kind.into(), oid.into()));
+                }
+            }
+        }
+    }
+    let gone = |e: io::Error| {
+        matches!(
+            e.kind(),
+            io::ErrorKind::NotFound | io::ErrorKind::NotADirectory
+        )
+    };
+    let mut ok = BTreeSet::new();
+    let mut check_blobs: Vec<(String, String, Vec<u8>)> = vec![];
+    for path in paths {
+        // Under another letter case it's some other path's file.
+        let disk = match store.spelled(path).is_some_and(|there| there != *path) {
+            true => Err(io::ErrorKind::NotFound.into()),
+            false => fs::symlink_metadata(store.cwd().join(path)),
+        };
+        let Some((mode, kind, oid)) = entries.get(path) else {
+            if disk.is_err_and(gone) {
+                ok.insert(path.clone());
+            }
+            continue;
+        };
+        if kind == "tree" {
+            if disk.map_or_else(gone, |m| m.is_dir()) {
+                ok.insert(path.clone());
+            }
+            continue;
+        }
+        let Ok(disk) = disk else {
+            continue;
+        };
+        if kind != "blob" {
+            continue;
+        }
+        let bytes = match mode.as_str() {
+            "120000" if disk.is_symlink() => fs::read_link(store.cwd().join(path))
+                .map(|l| l.into_os_string().into_encoded_bytes()),
+            // Git on Windows with no symlinks checks a link out as a file of its text.
+            "120000" if cfg!(windows) && disk.is_file() => fs::read(store.cwd().join(path)),
+            "100644" | "100755" if disk.is_file() => {
+                #[cfg(unix)]
+                let now = disk.mode() & 0o777;
+                #[cfg(windows)]
+                let now = plain(mode).unwrap_or(0o644);
+                if !plain(mode).is_some_and(|p| same(modes, path, p, now, cut)) {
+                    continue;
+                }
+                fs::read(store.cwd().join(path))
+            }
+            _ => continue,
+        };
+        if let Ok(bytes) = bytes {
+            check_blobs.push((path.clone(), oid.clone(), bytes));
+        }
+    }
+    if check_blobs.is_empty() {
+        return ok;
+    }
+    let unique: BTreeSet<&str> = check_blobs.iter().map(|(_, oid, _)| oid.as_str()).collect();
+    let blobs = read_blobs(store, &index, &unique);
+    for (path, oid, bytes) in check_blobs {
+        if blobs.get(&oid).is_some_and(|stored| *stored == bytes) {
+            ok.insert(path);
+        }
+    }
+    ok
+}
+
+/// Reads all requested `oids` from `store` in a single `git cat-file --batch` invocation.
+fn read_blobs(store: &Store, index: &Path, oids: &BTreeSet<&str>) -> HashMap<String, Vec<u8>> {
+    let mut out = HashMap::new();
+    let mut cmd = store.store(index, &["cat-file", "--batch"]);
+    cmd.stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    let Ok(mut child) = cmd.spawn() else {
+        return out;
+    };
+    let req: String = oids.iter().map(|oid| format!("{oid}\n")).collect();
+    let stdin = child.stdin.take();
+    let writer = std::thread::spawn(move || {
+        if let Some(mut s) = stdin {
+            let _ = s.write_all(req.as_bytes());
+        }
+    });
+    if let Some(stdout) = child.stdout.take() {
+        let mut reader = BufReader::new(stdout);
+        let mut header = String::new();
+        for oid in oids {
+            header.clear();
+            if reader.read_line(&mut header).unwrap_or(0) == 0 {
+                break;
+            }
+            let parts: Vec<&str> = header.trim_end().split(' ').collect();
+            if parts.len() == 3
+                && let Ok(size) = parts[2].parse::<usize>()
+            {
+                let mut buf = vec![0u8; size];
+                if reader.read_exact(&mut buf).is_err() {
+                    break;
+                }
+                let mut nl = [0u8; 1];
+                let _ = reader.read_exact(&mut nl);
+                if parts[1] == "blob" {
+                    out.insert((*oid).to_string(), buf);
+                }
+            }
+        }
+    }
+    let _ = writer.join();
+    let _ = child.wait();
+    out
 }
 
 /// Undoes the restore that rewind `op` made, under the fence a turn start takes and the exclusive
@@ -105,7 +262,7 @@ pub fn undo_restore(data: &Path, spec: &Spec, op: &str, live: Lives) -> io::Resu
     let _fence = fence;
     // Exchanged, as `apply` does: the exclusive lock would wait on this process's shared one.
     checkout.take();
-    let _exclusive = checkout_lock(data, true)?;
+    let _exclusive = checkout_locks(data, spec, true)?;
     Ok(run(data, spec, op, live).unwrap_or_else(|e| e))
 }
 

@@ -440,6 +440,27 @@ pub fn kept(data: &Path, args: &[String], device: Option<&str>) -> io::Result<Va
 /// Home's files none of its saved drafts names, once a day old, as the old app's cleanup of files nothing refers to,
 /// run as it did when a session is deleted; the day leaves undo and a send still on its way alone [D2098].
 pub fn sweep_home(data: &Path) {
+    // Remove home-draft-<project> files belonging to projects that no longer exist.
+    let live_projects: std::collections::HashSet<String> = core::projects::list(data)
+        .unwrap_or_default()
+        .into_iter()
+        .map(|p| p.id)
+        .collect();
+    for entry in fs::read_dir(data).into_iter().flatten().flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if let Some(pid) = name.strip_prefix("home-draft-")
+            && pid != "attachments"
+            && !live_projects.contains(pid)
+        {
+            let _ = fs::remove_file(entry.path());
+        } else if let Some(pid) = name
+            .strip_prefix("home-tabs-")
+            .and_then(|n| n.strip_suffix(".json"))
+            && !live_projects.contains(pid)
+        {
+            let _ = fs::remove_file(entry.path());
+        }
+    }
     let draft = |e: &fs::DirEntry| e.file_name().to_string_lossy().starts_with("home-draft");
     let drafts = fs::read_dir(data)
         .into_iter()
@@ -467,7 +488,7 @@ pub fn sweep_home(data: &Path) {
     for entry in fs::read_dir(home).into_iter().flatten().flatten() {
         let old = (entry.metadata().and_then(|m| m.modified())).is_ok_and(|at| at < day);
         if old && !named.iter().any(|n| entry.file_name() == n.as_str()) {
-            let _ = fs::remove_dir_all(entry.path());
+            let _ = core::os::remove_tree(&entry.path());
         }
     }
     slot::sweep(data);

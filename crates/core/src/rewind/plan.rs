@@ -189,6 +189,18 @@ pub fn preview(
     if !f.points().iter().any(|p| p == cid) {
         return super::refused("gone", "This message can't be rewound to any more.");
     }
+    if live(spec, f).jobs > 0 {
+        return super::refused(
+            "jobs",
+            "Background work from this session is still running. Stop it first.",
+        );
+    }
+    if !f.agents.is_empty() {
+        return super::refused(
+            "agents",
+            "A subagent is still running. Stop or let it finish first.",
+        );
+    }
     match plan_for(data, spec, f, cid, live, merged) {
         Ok(p) => {
             let paths = (p.paths.iter().cloned()).chain(repos::named(&p.repos));
@@ -216,7 +228,7 @@ pub(super) fn plan_for(
     let (_, turns) = f.range(cid).ok_or(("missing", None))?;
     // A folder chat's own folder isn't a repo: its claimed ones go back, each by itself [D3105].
     if crate::folder::chat(spec) {
-        return repos::plan_all(data, spec, &turns, live);
+        return repos::plan_all(data, spec, &turns, live, merged);
     }
     let store = Store::of(spec).ok_or((none, None))?;
     let files = plan(&store, &turns, merged).map_err(|why| (why, None))?;

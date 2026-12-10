@@ -398,7 +398,7 @@ fn attempt(
     Ok(reply)
 }
 
-type Fence = (File, Option<File>);
+type Fence = (File, Option<core::rewind::CheckoutLocks>);
 
 /// The session's fence and its host's answer under it, taken only once the checks are done, so a
 /// send never waits on them; a log moved since `ping` is a new look (`Err`, the reply).

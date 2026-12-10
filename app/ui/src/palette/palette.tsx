@@ -141,14 +141,18 @@ export function useTextSearch(query: string, search: TextSearch, offline: boolea
   useEffect(() => {
     if (!query || offline) return;
     let current = true;
-    const timer = setTimeout(() => current && setSlowFor(query), SLOW_MS);
-    search(query).then(
-      (hits) => current && setAnswer({ q: query, hits }),
-      (error: unknown) => current && setAnswer({ q: query, error: String(error) }),
-    );
+    const slow = setTimeout(() => current && setSlowFor(query), SLOW_MS);
+    const debounce = setTimeout(() => {
+      if (!current) return;
+      search(query).then(
+        (hits) => current && setAnswer({ q: query, hits }),
+        (error: unknown) => current && setAnswer({ q: query, error: String(error) }),
+      );
+    }, 100);
     return () => {
       current = false;
-      clearTimeout(timer);
+      clearTimeout(slow);
+      clearTimeout(debounce);
     };
   }, [query, search, offline]);
   const answered = answer.q === query;

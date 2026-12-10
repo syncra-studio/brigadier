@@ -14,6 +14,11 @@ pub const HISTORY: &str = "background";
 static NOTED: std::sync::Mutex<std::collections::BTreeMap<std::path::PathBuf, Vec<Job>>> =
     std::sync::Mutex::new(std::collections::BTreeMap::new());
 
+/// Evicts a deleted session from the background job history cache.
+pub fn evict(dir: &Path) {
+    NOTED.lock().unwrap_or_else(|e| e.into_inner()).remove(dir);
+}
+
 /// Keeps what changed since the last look at a session's jobs: those new started, those gone ended.
 /// Says whether anything has run in its background, so its card keeps the history's button.
 pub(super) fn note_jobs(dir: &Path, now: &[Job]) -> bool {

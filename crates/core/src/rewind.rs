@@ -29,10 +29,12 @@ use repos::Part;
 pub use repos::claimed;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+pub use shared::CheckoutLocks;
+pub(crate) use shared::{checkout_lock_for, checkout_lock_path, checkout_locks};
 use snap::Record;
 pub use snap::{Shot, Store};
 use std::collections::BTreeSet;
-use std::fs::{self, File, OpenOptions};
+use std::fs;
 use std::io;
 use std::path::Path;
 use std::thread;
@@ -114,21 +116,6 @@ pub fn warm(spec: &Spec, f: &Fold) {
     }
 }
 
-/// Serialises a restore against turns starting in a folder other sessions may use.
-pub(crate) fn checkout_lock(data: &Path, exclusive: bool) -> io::Result<File> {
-    let file = OpenOptions::new()
-        .create(true)
-        .truncate(false)
-        .write(true)
-        .open(data.join("checkout.lock"))?;
-    if exclusive {
-        file.lock()?
-    } else {
-        file.lock_shared()?
-    }
-    Ok(file)
-}
-
 fn gate(f: &Fold, live: &Live, ping: &Value, cid: &str) -> Result<(), Value> {
     if !(ping["caps"].as_array()).is_some_and(|c| c.iter().any(|c| c == "rewind")) {
         return Err(refused(
@@ -149,6 +136,12 @@ fn gate(f: &Fold, live: &Live, ping: &Value, cid: &str) -> Result<(), Value> {
         return Err(refused(
             "jobs",
             "Background work from this session is still running. Stop it first.",
+        ));
+    }
+    if !f.agents.is_empty() {
+        return Err(refused(
+            "agents",
+            "A subagent is still running. Stop or let it finish first.",
         ));
     }
     if !f.points().iter().any(|p| p == cid) {
@@ -313,7 +306,7 @@ pub fn apply(
     // Every restore takes it: another session may share even a worktree [D1089].
     let _exclusive = if restore.is_some() {
         checkout.take();
-        Some(checkout_lock(data, true)?)
+        Some(checkout_locks(data, spec, true)?)
     } else {
         None
     };
@@ -455,7 +448,7 @@ pub fn settle(spec: &Spec, call: Call, call_in: CallIn) -> io::Result<()> {
     let unsettled = |v: Value| io::Error::other(v["message"].as_str().unwrap_or("").to_string());
     // An undo writes into a folder other sessions may use: none starts a turn meanwhile [D1089].
     let undo = |op: &Op| {
-        checkout_lock(&crate::data_of(spec), true)
+        checkout_locks(&crate::data_of(spec), spec, true)
             .and_then(|_checkout| undo(spec, op))
             .and_then(|()| clear(spec))
     };

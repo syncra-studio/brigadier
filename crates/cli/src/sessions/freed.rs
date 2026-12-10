@@ -145,17 +145,37 @@ pub(super) fn restore(data: &Path, spec: &core::Spec) -> io::Result<Vec<String>>
     Ok(failed)
 }
 
+static PASS_TRIED: Mutex<Option<HashMap<String, Value>>> = Mutex::new(None);
+static ARCHIVE_TRIED: Mutex<Option<HashSet<(String, u64)>>> = Mutex::new(None);
+
+/// Evicts a deleted session from archive retry tracking maps.
+pub fn evict(id: &str) {
+    if let Some(m) = PASS_TRIED
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_mut()
+    {
+        m.remove(id);
+    }
+    if let Some(s) = ARCHIVE_TRIED
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_mut()
+    {
+        s.retain(|(sid, _)| sid != id);
+    }
+}
+
 /// The daemon's pass: a worker that finished under a chat archived meanwhile goes too. Tried once
 /// as its log stands; the daemon's next start tries again.
 pub(crate) fn pass(data: &Path, wid: &str, row: &Value) {
-    static TRIED: Mutex<Option<HashMap<String, Value>>> = Mutex::new(None);
     if row["running"] == true || !unarchived(&core::session_dir(data, wid)) {
         return;
     }
     let Some((_, root)) = lead(data, wid) else {
         return;
     };
-    let seen = (TRIED.lock().unwrap())
+    let seen = (PASS_TRIED.lock().unwrap())
         .get_or_insert_with(HashMap::new)
         .insert(wid.into(), row["items"].clone());
     if seen.as_ref() == Some(&row["items"]) {
@@ -322,14 +342,13 @@ fn since() -> u64 {
 /// the loop, one at a time, as its begin left it [D32]. Each is tried once; one that fails tells
 /// why on its row and is tried again at the next start, or when it's archived again.
 pub fn archives(data: &Path, rows: &BTreeMap<String, Value>) {
-    static TRIED: Mutex<Option<HashSet<(String, u64)>>> = Mutex::new(None);
     static BUSY: AtomicBool = AtomicBool::new(false);
     let at = |row: &Value| {
         (row["lifecycle"]["op"] == "archive")
             .then(|| row["lifecycle"]["at"].as_u64())
             .flatten()
     };
-    let mut tried = TRIED.lock().unwrap();
+    let mut tried = ARCHIVE_TRIED.lock().unwrap();
     let tried = tried.get_or_insert_with(HashSet::new);
     let mut due: Vec<(String, u64)> = (rows.iter())
         .filter_map(|(id, row)| {
@@ -352,12 +371,39 @@ pub fn archives(data: &Path, rows: &BTreeMap<String, Value>) {
     tried.extend(due.iter().cloned());
     let data = data.to_path_buf();
     thread::spawn(move || {
-        for (id, at) in due {
-            let left = (at + GRACE_MS).saturating_sub(brigadier_frames::log::now_ms());
-            thread::sleep(Duration::from_millis(left));
-            finish(&data, &id, at);
+        // RAII guard ensures a panic never wedges `BUSY` permanently.
+        struct Reset;
+        impl Drop for Reset {
+            fn drop(&mut self) {
+                BUSY.store(false, Ordering::SeqCst);
+            }
         }
-        BUSY.store(false, Ordering::SeqCst);
+        let _reset = Reset;
+        // Group by root family so independent sessions finish in parallel (up to 4 at a time),
+        // while keeping parents before their workers within each family.
+        let mut by_root: BTreeMap<String, Vec<(String, u64)>> = BTreeMap::new();
+        for (id, at) in due {
+            let root = workers::place(&data, &id).0;
+            by_root.entry(root).or_default().push((id, at));
+        }
+        let groups: Vec<Vec<(String, u64)>> = by_root.into_values().collect();
+        for batch in groups.chunks(4) {
+            thread::scope(|s| {
+                for group in batch {
+                    let data = &data;
+                    s.spawn(move || {
+                        for (id, at) in group {
+                            let left =
+                                (at + GRACE_MS).saturating_sub(brigadier_frames::log::now_ms());
+                            thread::sleep(Duration::from_millis(left));
+                            finish(data, id, *at);
+                        }
+                    });
+                }
+            });
+        }
+        // Sweep terminals once grace has elapsed and archived hosts/workers have stopped.
+        crate::tabs::terminal::sweep(&data);
     });
 }
 

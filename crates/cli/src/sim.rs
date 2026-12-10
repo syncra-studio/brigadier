@@ -178,6 +178,11 @@ pub fn archived(data: &Path, id: &str) {
     std::thread::spawn(move || {
         let dir = brigadier_core::session_dir(&data, &id);
         loop {
+            if !dir.join("session.json").exists()
+                || dir.join(brigadier_core::session::FAILED).exists()
+            {
+                return;
+            }
             match brigadier_core::session::lifecycle(&dir) {
                 (Some(_), Value::Null) => {
                     let devices = records::let_go(&data, &id);

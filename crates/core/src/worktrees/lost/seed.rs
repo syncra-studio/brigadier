@@ -1,10 +1,76 @@
 //! A worktree starts from a build of its project, not from nothing: made or restored, it takes the
 //! build output of the checkout on its base (a worker's lead), then of the repository's own.
 
-use super::{REBUILT, exact, found, git, links_into};
+use super::{cow, exact, found, found_missing, git, links_into};
+use std::collections::BTreeSet;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+
+// shortcut: a fixed list of common build output (proposed); widen it when a tool's output is named as lost.
+pub(super) const BUILT: &[&str] = &[
+    "node_modules",
+    "target",
+    "dist",
+    "build",
+    "out",
+    ".next",
+    ".nuxt",
+    ".svelte-kit",
+    ".react-router",
+    ".vite",
+    ".output",
+    ".astro",
+    ".tanstack",
+    ".nitro",
+    ".wrangler",
+    ".turbo",
+    ".parcel-cache",
+    ".cache",
+    ".eslintcache",
+    ".tsbuildinfo",
+    "coverage",
+    "tmp",
+    "__pycache__",
+    ".pytest_cache",
+    ".mypy_cache",
+    ".ruff_cache",
+    ".venv",
+    "venv",
+    ".gradle",
+    ".DS_Store",
+    "__MACOSX",
+];
+
+/// Those a build or an install makes again by itself, which a finished worker's worktree or a
+/// lossless archive can free (`made_by_tool` requires a build manifest beside generic names like
+/// `dist`, `build`, `out`, and `coverage`).
+pub(super) const REBUILT: &[&str] = &[
+    "node_modules",
+    "target",
+    "dist",
+    "build",
+    "out",
+    "coverage",
+    ".cache",
+    ".vite",
+    ".next",
+    ".nuxt",
+    ".svelte-kit",
+    ".react-router",
+    ".output",
+    ".astro",
+    ".tanstack",
+    ".nitro",
+    ".turbo",
+    ".parcel-cache",
+    ".eslintcache",
+    "__pycache__",
+    ".pytest_cache",
+    ".mypy_cache",
+    ".ruff_cache",
+    ".gradle",
+];
 
 /// Their tools check each file against its sources, so any commit's do: cargo builds the project's
 /// own crates again, as their sources are newer, and takes the rest as built.
@@ -28,14 +94,46 @@ const LOCKS: &[&str] = &[
     "bun.lockb",
 ];
 
-/// A `target` or `node_modules` is the tool's only beside its manifest, else maybe anyone's folder.
+/// Build manifests that identify a sibling `dist`/`build`/`out`/`coverage` dir as build output.
+const BUILD_MANIFESTS: &[&str] = &[
+    "package.json",
+    "tsconfig.json",
+    "vite.config.ts",
+    "vite.config.mts",
+    "vite.config.js",
+    "vite.config.mjs",
+    "next.config.js",
+    "next.config.mjs",
+    "next.config.ts",
+    "Cargo.toml",
+    "pyproject.toml",
+    "setup.py",
+    "Makefile",
+    "CMakeLists.txt",
+    "build.gradle",
+    "build.gradle.kts",
+    "pom.xml",
+    "go.mod",
+    "composer.json",
+    "Gemfile",
+    "mix.exs",
+    "pubspec.yaml",
+];
+
+/// A `target`, `node_modules`, `dist`, `build`, `out`, or `coverage` folder is the tool's only
+/// beside its manifest, else maybe anyone's folder.
 pub(super) fn made_by_tool(dir: &Path) -> bool {
-    let manifest = match dir.file_name().and_then(|n| n.to_str()) {
-        Some("target") => "Cargo.toml",
-        Some("node_modules") => "package.json",
-        _ => return true,
+    let Some(up) = dir.parent() else {
+        return false;
     };
-    dir.parent().is_some_and(|up| up.join(manifest).is_file())
+    match dir.file_name().and_then(|n| n.to_str()) {
+        Some("target") => up.join("Cargo.toml").is_file(),
+        Some("node_modules") => up.join("package.json").is_file(),
+        Some("dist" | "build" | "out" | "coverage") => {
+            BUILD_MANIFESTS.iter().any(|m| up.join(m).is_file())
+        }
+        _ => true,
+    }
 }
 
 /// Clones each rebuildable build folder `to` lacks, from the checkout on `base`, then from `repo`'s:
@@ -54,9 +152,6 @@ pub fn seed(
     beside: Option<&Place<'_>>,
     first: &mut dyn FnMut(),
 ) -> usize {
-    if cfg!(windows) {
-        return 0;
-    }
     let mut from: Vec<PathBuf> = on(repo, base).into_iter().collect();
     from.extend(Some(repo.to_path_buf()).filter(|r| !from.contains(r)));
     let mut first = Some(first);
@@ -65,7 +160,7 @@ pub fn seed(
             f()
         }
     };
-    (from.iter().filter(|s| s.as_path() != to))
+    (from.iter().filter(|s| !crate::os::same_path(s, to)))
         .map(|src| {
             clone_built(repo, src, to, picks, stage, beside, &mut once).unwrap_or_else(|e| {
                 eprintln!("seed: {} not shared: {e}", src.display());
@@ -99,14 +194,24 @@ fn clone_built(
     beside: Option<&Place<'_>>,
     first: &mut dyn FnMut(),
 ) -> io::Result<usize> {
-    // Built from what both hold, sources and config (`.env.local`) alike, or not taken.
-    let exact = exact(src, to)?;
+    // Bail in <0.2 ms on ext4, standard NTFS, HFS+, or cross-volume before any git/fs walk!
+    if !cow::supports_cow(src, to) {
+        return Ok(0);
+    }
     let (top, inside) = (
         brigadier_frames::canonical(src)?,
         brigadier_frames::canonical(to)?,
     );
+    let session_dir = stage.parent();
+    let mut exact_cache: Option<bool> = None;
     let mut cloned = 0;
-    for dir in found(src, repo, picks, REBUILT)? {
+    let mut cloned_target = false;
+    for dir in found_missing(src, repo, picks, REBUILT, Some(to))? {
+        if session_dir.is_some_and(|d| {
+            !d.join("session.json").exists() || crate::session::retired(d).is_some()
+        }) {
+            break;
+        }
         let Ok(rel) = dir.strip_prefix(src) else {
             continue;
         };
@@ -114,7 +219,15 @@ fn clone_built(
         let fits = match name {
             "target" => !building(&dir),
             "node_modules" => same_locks(src, to, rel.parent().unwrap_or(Path::new(""))),
-            _ => exact || CHECKED.contains(&name),
+            _ if CHECKED.contains(&name) => true,
+            _ => match exact_cache {
+                Some(v) => v,
+                None => {
+                    let v = exact(src, to)?;
+                    exact_cache = Some(v);
+                    v
+                }
+            },
         };
         let at = to.join(rel);
         if !fits || at.symlink_metadata().is_ok() || links_into(&dir, &[&top, src]) {
@@ -124,7 +237,7 @@ fn clone_built(
         let up = at.parent().unwrap_or(to);
         let existing = up.ancestors().find(|p| p.symlink_metadata().is_ok());
         let canon = brigadier_frames::canonical(existing.unwrap_or(to));
-        if !canon.is_ok_and(|c| c.starts_with(&inside)) {
+        if !canon.is_ok_and(|c| crate::os::path_starts_with(&c, &inside)) {
             eprintln!(
                 "seed: {} not cloned: a link takes it outside the worktree",
                 rel.display()
@@ -141,32 +254,49 @@ fn clone_built(
         let tmp = stage.join(cloned.to_string());
         let done = match name {
             "target" => clone_target(&dir, &tmp, 0, beside.is_some()),
-            _ => clone_split(&dir, &tmp, beside.is_some()),
+            _ => cow::clone_tree(&dir, &tmp, beside.is_some()),
         };
         // One the agent made itself meanwhile stays its own.
         let into = &mut || {
             fs::create_dir_all(at.parent().unwrap_or(to))?;
-            fs::rename(&tmp, &at)
+            crate::os::trash::rename_with_retry(&tmp, &at)
         };
         let moved = done.and_then(|()| match beside {
             Some(place) => place(into),
             None => into(),
         });
         match moved {
-            Ok(()) => cloned += 1,
+            Ok(()) => {
+                cloned += 1;
+                if name == "target" {
+                    cloned_target = true;
+                }
+            }
             // A part clone would pass for a whole one.
-            Err(_) => fs::remove_dir_all(&tmp).or_else(|e| match e.kind() {
+            Err(_) => crate::os::remove_tree(&tmp).or_else(|e| match e.kind() {
                 io::ErrorKind::NotFound => Ok(()),
                 _ => Err(e),
             })?,
         }
+    }
+    // When `target` was cloned from a clean checkout on the same HEAD, copy source mtimes so
+    // Cargo reuses the CoW-cloned workspace crates instead of recompiling them into private blocks.
+    if cloned_target
+        && let (Ok(h1), Ok(h2)) = (
+            git(src, &["rev-parse", "HEAD"]),
+            git(to, &["rev-parse", "HEAD"]),
+        )
+        && h1 == h2
+        && git(src, &["status", "--porcelain"]).is_ok_and(|s| s.is_empty())
+    {
+        let _ = sync_source_mtimes(src, to);
     }
     Ok(cloned)
 }
 
 /// `target` without its `incremental` caches, a profile's or a cross target's profile's: rebuilt
 /// anyway, as the project's own crates are, and most of its files, so most of the clone's time.
-fn clone_target(from: &Path, to: &Path, depth: u8, split: bool) -> io::Result<()> {
+pub(super) fn clone_target(from: &Path, to: &Path, depth: u8, split: bool) -> io::Result<()> {
     fs::create_dir(to)?;
     let profile = |d: &Path| d.join("incremental").is_dir();
     for entry in fs::read_dir(from)? {
@@ -181,7 +311,7 @@ fn clone_target(from: &Path, to: &Path, depth: u8, split: bool) -> io::Result<()
                 || (depth == 0 && fs::read_dir(&src)?.flatten().any(|e| profile(&e.path()))));
         match holds {
             true => clone_target(&src, &dst, depth + 1, split)?,
-            false => clone_split(&src, &dst, split)?,
+            false => cow::clone_tree(&src, &dst, split)?,
         }
     }
     Ok(())
@@ -190,41 +320,6 @@ fn clone_target(from: &Path, to: &Path, depth: u8, split: bool) -> io::Result<()
 /// One move of a whole clone into the worktree, for a copy beside its agent: under its lock, while
 /// it's still there [D56].
 pub type Place<'a> = dyn Fn(&mut dyn FnMut() -> io::Result<()>) -> io::Result<()> + 'a;
-
-/// Folders holding more entries are cloned an entry at a time when `split`.
-const SPLIT: usize = 2000;
-
-/// `from` cloned to `to`; with `split`, a folder holding over `SPLIT` entries all told one entry at
-/// a time: on APFS one clone holds every rename on the disk till it ends, its agent's too [D56].
-fn clone_split(from: &Path, to: &Path, split: bool) -> io::Result<()> {
-    // Counts down `left` by the entries under `dir`, stopping at none left.
-    fn count(dir: &Path, left: &mut usize) -> io::Result<()> {
-        for entry in fs::read_dir(dir)? {
-            let entry = entry?;
-            if *left == 0 {
-                break;
-            }
-            *left -= 1;
-            if entry.file_type()?.is_dir() {
-                count(&entry.path(), left)?;
-            }
-        }
-        Ok(())
-    }
-    let mut left = SPLIT + 1;
-    if split && cfg!(target_os = "macos") && from.symlink_metadata()?.is_dir() {
-        count(from, &mut left)?;
-    }
-    if left > 0 {
-        return clone(from, to);
-    }
-    fs::create_dir(to)?;
-    for entry in fs::read_dir(from)? {
-        let entry = entry?;
-        clone_split(&entry.path(), &to.join(entry.file_name()), split)?;
-    }
-    Ok(())
-}
 
 /// A profile's locks, by cargo's version: one, then a build's and an artifacts' (1.9x).
 const CARGO_LOCKS: [&str; 3] = [".cargo-lock", ".cargo-build-lock", ".cargo-artifact-lock"];
@@ -312,35 +407,28 @@ fn locks_stay(from: &Path, to: &str, rel: &Path) -> bool {
     all.iter().any(|l| from.join(l).is_file()) && git(from, &args).is_ok()
 }
 
-/// One call clones the whole tree, times and all; it fails, not copies, off APFS or across disks.
-#[cfg(target_os = "macos")]
-pub(super) fn clone(from: &Path, to: &Path) -> io::Result<()> {
-    use std::ffi::CString;
-    use std::os::unix::ffi::OsStrExt;
-    // <sys/clonefile.h>: a link at `from` is cloned as a link.
-    const CLONE_NOFOLLOW: u32 = 0x0001;
-    let from = CString::new(from.as_os_str().as_bytes()).map_err(io::Error::other)?;
-    let to = CString::new(to.as_os_str().as_bytes()).map_err(io::Error::other)?;
-    // SAFETY: both paths are NUL-terminated and live for the whole call.
-    match unsafe { libc::clonefile(from.as_ptr(), to.as_ptr(), CLONE_NOFOLLOW) } {
-        0 => Ok(()),
-        _ => Err(io::Error::last_os_error()),
+/// Copies tracked source file and parent directory mtimes from `src` to `dst` so Cargo/build
+/// tools reuse CoW-cloned `target/` artifacts instead of recompiling workspace crates.
+pub(super) fn sync_source_mtimes(src: &Path, dst: &Path) -> io::Result<()> {
+    let files = git(src, &["ls-files", "-z"])?;
+    let files: BTreeSet<&Path> = files.split('\0').map(Path::new).collect();
+    let dirs: BTreeSet<&Path> = (files.iter()).flat_map(|f| f.ancestors().skip(1)).collect();
+    for rel in files
+        .iter()
+        .chain(&dirs)
+        .filter(|r| !r.as_os_str().is_empty())
+    {
+        let (from, to) = (src.join(rel), dst.join(rel));
+        let meta = fs::symlink_metadata(&from).ok().filter(|m| !m.is_symlink());
+        if let Some(time) = meta.and_then(|m| m.modified().ok()) {
+            let file = match to.is_dir() {
+                true => fs::File::open(&to),
+                false => fs::File::options().write(true).open(&to),
+            };
+            let _ = file.and_then(|f| f.set_modified(time));
+        }
     }
-}
-
-/// `always` fails where the disk can't share blocks (btrfs, XFS do); times kept, or cargo would
-/// take a dependency copied after its dependent for a rebuilt one.
-#[cfg(not(target_os = "macos"))]
-pub(super) fn clone(from: &Path, to: &Path) -> io::Result<()> {
-    let done = std::process::Command::new("cp")
-        .args(["-R", "--reflink=always", "--preserve=timestamps"])
-        .arg(from)
-        .arg(to)
-        .status()?;
-    match done.success() {
-        true => Ok(()),
-        false => Err(io::Error::other("cp could not clone")),
-    }
+    Ok(())
 }
 
 #[cfg(test)]

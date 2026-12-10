@@ -1,9 +1,61 @@
 //! The file facts core reads that each system gives its own way: a file's identity, positional
 //! reads and writes, a write stamp, and on Windows a directory junction and the registry's environment.
 
+pub mod trash;
+pub use trash::{is_daemon_mode, purge_trash, set_daemon_mode, trash_aside, trash_dir};
+
 use std::fs::{File, Metadata};
 use std::io;
 use std::path::Path;
+
+/// Normalizes a path string for cross-platform identity checks (strips Windows `\\?\`,
+/// unifies separators, and folds ASCII case on case-insensitive macOS/Windows).
+fn norm_key(path: &Path) -> String {
+    let raw = path.to_string_lossy();
+    let stripped = raw.strip_prefix(r"\\?\").unwrap_or(&raw);
+    let mut s = if cfg!(windows) {
+        stripped.replace('/', "\\")
+    } else {
+        stripped.to_string()
+    };
+    while s.len() > 1 && (s.ends_with('/') || (cfg!(windows) && s.ends_with('\\'))) {
+        // Keep Windows drive root `C:\`.
+        if cfg!(windows) && s.len() == 3 && s.as_bytes()[1] == b':' {
+            break;
+        }
+        s.pop();
+    }
+    if cfg!(any(target_os = "macos", windows)) {
+        s.to_ascii_lowercase()
+    } else {
+        s
+    }
+}
+
+/// Whether `a` and `b` denote the same path (case-insensitive on macOS/Windows, strips `\\?\`).
+pub fn same_path(a: &Path, b: &Path) -> bool {
+    if a == b {
+        return true;
+    }
+    norm_key(a) == norm_key(b)
+}
+
+/// Whether `path` sits at or under `prefix`, respecting macOS/Windows case-insensitivity and `\\?\`.
+pub fn path_starts_with(path: &Path, prefix: &Path) -> bool {
+    if path.starts_with(prefix) {
+        return true;
+    }
+    let (p, pre) = (norm_key(path), norm_key(prefix));
+    if p == pre {
+        return true;
+    }
+    let sep = if cfg!(windows) { '\\' } else { '/' };
+    if pre.ends_with(sep) {
+        p.starts_with(&pre)
+    } else {
+        p.starts_with(&pre) && p.as_bytes().get(pre.len()) == Some(&(sep as u8))
+    }
+}
 
 /// The file at `path` itself (a link, not what it points to), as its disk and the disk's number
 /// for it: the same pair for one file under any name.
@@ -233,24 +285,11 @@ pub fn write_all_at(file: &File, mut buf: &[u8], mut at: u64) -> io::Result<()> 
     Ok(())
 }
 
-/// Removes the folder at `path` and all it holds. On Windows a tool an agent ran may leave a folder
-/// whose ACL shuts out even its owner (VS Code's askpass folder, made without USERNAME), which
-/// Access denied would keep for good: its owner may still rewrite its ACL, so the tree takes its
-/// parent's back and goes again.
+/// Removes the folder at `path` and all it holds reliably across macOS, Linux, and Windows:
+/// parallelizes large trees, strips read-only bits, retries transient sharing/not-empty locks,
+/// and resets restrictive Windows ACLs when needed.
 pub fn remove_tree(path: &Path) -> io::Result<()> {
-    let gone = std::fs::remove_dir_all(path);
-    #[cfg(windows)]
-    if gone
-        .as_ref()
-        .is_err_and(|e| e.kind() == io::ErrorKind::PermissionDenied)
-    {
-        let _ = std::process::Command::new("icacls")
-            .arg(path)
-            .args(["/reset", "/T", "/C", "/Q"])
-            .output();
-        return std::fs::remove_dir_all(path);
-    }
-    gone
+    trash::remove_tree_resilient(path)
 }
 
 /// Makes `link` a directory junction to `target`, which needs no privilege, as a symlink does

@@ -135,7 +135,10 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
             return done;
         }
     }
-    crate::tabs::terminal::sweep(data);
+    // Never sweep terminals during `archive`'s 5s Undo grace window; `freed::finish` sweeps after.
+    if args[0] != "archive" {
+        crate::tabs::terminal::sweep(data);
+    }
     Ok(json!({"ok": true, "at": index::touched(&core::session_dir(data, id))}))
 }
 
@@ -223,12 +226,22 @@ fn archive(
 /// reached leaves all as it was. A Stop that left something running is answered too: its host
 /// exits only once nothing of its own runs, else the release fails, its terminals untouched.
 fn stop(data: &Path, id: &str, by: &str) -> io::Result<()> {
+    let dir = core::session_dir(data, id);
+    // Fast path for already-archived/idle sessions whose host is dead: prove unowned via
+    // `owner.lock` directly without redundant socket connection attempts or release waits.
+    let dead = owner::state(data, id) == fold::Owner::Dead;
+    if dead && let Ok(Some(unowned)) = brigadier_frames::take_lock(&dir.join("owner.lock")) {
+        core::background::end_left(&dir)?;
+        drop(unowned);
+        crate::tabs::terminal::stop_all(data, id);
+        return Ok(());
+    }
     let unowned = match owner::call(data, id, json!({"op": "stop", "by": by})) {
         Ok(_) => None,
         Err(e) => Some(owner::unowned(data, id, &e)?),
     };
     // First: the host waits for whoever still holds its agent's output.
-    core::background::end_left(&core::session_dir(data, id))?;
+    core::background::end_left(&dir)?;
     drop(unowned);
     owner::release(data, id)?;
     // Its terminals before its folder is checkpointed or removed: none writes into it then.
@@ -276,6 +289,10 @@ fn delete_one(data: &Path, id: &str, drop: &Chosen, by: &str) -> io::Result<Valu
     }
     if reply["ok"] == true {
         crate::workers::prune_reviews(data);
+        // Standalone CLI delete (daemon not running): clean sim-records synchronously too.
+        if !core::os::is_daemon_mode() {
+            crate::sim::removed(data, id);
+        }
     }
     Ok(reply)
 }

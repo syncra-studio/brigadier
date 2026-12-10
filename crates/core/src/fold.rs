@@ -18,8 +18,8 @@ pub use cycle::Cycle;
 pub use input::Picked;
 pub use live::own::beside;
 pub use live::{
-    Child, HISTORY, Job, Live, SETTLE_MS, background_row, brigadier, end, history, in_copy, live,
-    live_groups, note_stop,
+    Child, HISTORY, Job, Live, SETTLE_MS, background_row, brigadier, end, evict_history, history,
+    in_copy, live, live_groups, note_stop,
 };
 pub use rewind::Boundary;
 use serde::{Deserialize, Serialize};

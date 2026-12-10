@@ -68,29 +68,58 @@ impl Store {
         Saved::fresh(&session_dir(data, id));
     }
 
-    /// Runs `delete` holding the session's thread, which it then forgets.
-    pub(super) fn deleting<T>(&self, id: &str, delete: impl FnOnce() -> T) -> T {
-        let entry = self.entry(id);
-        let mut held = entry.lock().unwrap();
+    /// Runs `delete` while holding & dropping cached `thread/rows` handles for ALL `ids`
+    /// (e.g. a parent session plus its worker family, or a multi-ID batch).
+    /// Releases open `thread/rows` handles BEFORE `delete` runs (required on Windows so
+    /// `remove_tree` never hits `ERROR_DIR_NOT_EMPTY`), then evicts all entries from RAM.
+    pub(super) fn deleting_many<T>(&self, ids: &[String], delete: impl FnOnce() -> T) -> T {
+        // Lock in sorted order to avoid lock-ordering deadlocks across concurrent deletes.
+        let mut sorted: Vec<String> = ids.iter().filter(|s| !s.is_empty()).cloned().collect();
+        sorted.sort();
+        sorted.dedup();
+        let entries: Vec<(String, Entry)> = sorted
+            .iter()
+            .map(|id| (id.clone(), self.entry(id)))
+            .collect();
+        let mut guards: Vec<_> = entries.iter().map(|(_, e)| e.lock().unwrap()).collect();
+        for held in &mut guards {
+            **held = None;
+        }
         let out = delete();
-        *held = None;
+        drop(guards);
+        for id in &sorted {
+            self.evict(id);
+        }
         out
     }
 
-    /// Runs `archive` holding the session's thread: archived, its saved copy goes, and the first
-    /// open after a restore folds it again from the log [D513]. Only once it went through, so an
-    /// id the archive refused never names a folder here.
+    /// Removes `id` from both `entries` and `recent` once deleted (zero RAM leak).
+    pub(super) fn evict(&self, id: &str) {
+        self.recent.lock().unwrap().retain(|r| r != id);
+        let mut entries = self.entries.lock().unwrap();
+        // Only remove from the map if no other thread holds a strong reference to the mutex.
+        if entries.get(id).is_some_and(|e| Arc::strong_count(e) == 1) {
+            entries.remove(id);
+        }
+    }
+
+    /// Runs `archive` holding the session's thread: releases open `thread/rows` handles first,
+    /// and deletes `thread/` once archived [D513].
     pub(super) fn archiving(
         &self,
         data: &Path,
-        id: &str,
+        ids: &[String],
         archive: impl FnOnce() -> Value,
     ) -> Value {
-        self.deleting(id, || {
+        self.deleting_many(ids, || {
             let out = archive();
-            let dir = session_dir(data, id);
-            if out["ok"] == true && archived(&dir) {
-                Saved::fresh(&dir);
+            if out["ok"] == true {
+                for id in ids {
+                    let dir = session_dir(data, id);
+                    if archived(&dir) {
+                        Saved::fresh(&dir);
+                    }
+                }
             }
             out
         })

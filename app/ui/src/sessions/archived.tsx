@@ -19,7 +19,7 @@ import { ArchivedActions } from "../sidebar/flyout";
 import { SessionRowItem } from "../sidebar/row";
 import { useStored } from "../sidebar/sidebar";
 import type { SessionRow } from "../sidebar/words";
-import { hideDeleting, leaveIfOpen } from "./archive";
+import { hideDeleting, leaveIfOpen, usePicked } from "./archive";
 
 /*
  * The docked Archived section, below the list [D191, D198]: folded at first, shown once something is
@@ -98,13 +98,16 @@ export function ClosedMenuItems({ row }: { row: SessionRow }) {
 }
 
 const deleting = store<Deleted[] | null>(null);
-const askDelete = (row: Deleted) => deleting.set([row]);
+const askDelete = (rows: Deleted[]) => deleting.set(rows);
 
 export function DeleteMenuItem({ row }: { row: SessionRow }) {
+  const pick = usePicked();
+  const several = pick.length > 1 && pick.some((each) => each.id === row.id);
+  const targets = several ? pick : [row];
   return (
-    <DropdownMenuItem variant="destructive" onClick={() => askDelete(row)}>
+    <DropdownMenuItem variant="destructive" onClick={() => askDelete(targets)}>
       <Trash />
-      Delete
+      {several ? `Delete (${pick.length})` : "Delete"}
     </DropdownMenuItem>
   );
 }
@@ -157,25 +160,41 @@ export function DeleteForm({ rows, onClose }: { rows: Deleted[]; onClose: () => 
 }
 
 /**
- * Each row leaves at once and Rust deletes it behind, its intent recorded first [D35]. One that fails comes back,
- * with one toast that says why and offers Retry.
+ * Each row leaves at once and Rust deletes them with bounded parallelism (up to 4 at once),
+ * its intent recorded first [D35]. Failures come back with one collapsed toast offering Retry.
  */
 function deleteRows(rows: Deleted[]) {
+  if (rows.length === 0) return;
   leaveIfOpen(rows.map((row) => row.id));
   for (const row of rows) hideDeleting(row.id, true);
-  // One after another: a chat's delete takes its workers, so one also in the list deleted alongside would race it for its host's lock.
-  const next = (at: number) => {
-    const row = rows[at];
+  const failed: { row: Deleted; reply: Record<string, any> }[] = [];
+  let cursor = 0;
+  let remaining = rows.length;
+  const finish = () => {
+    if (failed.length === 0) return;
+    if (failed.length === 1) {
+      const { row, reply } = failed[0]!;
+      showToast(deleteFailed(row, reply), { tone: "error", actions: [{ label: "Retry", run: () => deleteRows([row]) }] });
+      return;
+    }
+    const retryRows = failed.map((f) => f.row);
+    showToast(`Couldn't delete ${failed.length} sessions`, { tone: "error", actions: [{ label: "Retry", run: () => deleteRows(retryRows) }] });
+  };
+  const pump = () => {
+    const row = rows[cursor++];
     if (!row) return;
     ask({ op: "run", args: ["delete", row.id, "--branch", "keep"] }, (reply) => {
       if (!reply.ok) {
         hideDeleting(row.id, false);
-        showToast(deleteFailed(row, reply), { tone: "error", actions: [{ label: "Retry", run: () => deleteRows([row]) }] });
+        failed.push({ row, reply });
       }
-      next(at + 1);
+      remaining -= 1;
+      if (remaining === 0) finish();
+      else pump();
     });
   };
-  next(0);
+  const workers = Math.min(4, rows.length);
+  for (let i = 0; i < workers; i++) pump();
 }
 
 /**

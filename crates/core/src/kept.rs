@@ -22,6 +22,11 @@ struct Kept {
 // if a daemon's memory shows it.
 static KEPT: Mutex<BTreeMap<PathBuf, Kept>> = Mutex::new(BTreeMap::new());
 
+/// Evicts a deleted session's cached fold from RAM.
+pub fn evict(dir: &Path) {
+    KEPT.lock().unwrap_or_else(|e| e.into_inner()).remove(dir);
+}
+
 /// Keeps a clean fold made elsewhere (the index's), shared with it, unless one further is kept.
 pub fn keep(dir: &Path, fold: &Arc<Folded>) {
     let Some((_, log)) = crate::os::file_id(&dir.join("log")) else {

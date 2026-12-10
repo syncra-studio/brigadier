@@ -2,7 +2,7 @@
 //! folder over its copy, taken at the same turn edges as a session's; a restore and its Redo go
 //! through each one, its paths named `<repo>/<path>` wherever they're shown.
 
-use super::plan::{Files, Why, plan};
+use super::plan::{Files, Merged, Why, plan};
 use super::shared::{Lives, sharer};
 use super::snap::{Record, Shot, Store};
 use crate::fold::Boundary;
@@ -68,6 +68,7 @@ pub(super) fn plan_all(
     spec: &Spec,
     turns: &[Boundary],
     live: Lives,
+    merged: &Merged,
 ) -> Result<Files, Why> {
     let mut all = Files::default();
     for (name, rec) in folder::claims(&spec.dir) {
@@ -75,7 +76,12 @@ pub(super) fn plan_all(
             all.stale.push(name);
             continue;
         };
-        let Ok(p) = plan(&store, own(&rec, turns), &Default::default()) else {
+        let prefix = format!("{name}/");
+        let own_merged: Merged = merged
+            .iter()
+            .filter_map(|(k, v)| k.strip_prefix(&prefix).map(|r| (r.into(), v.clone())))
+            .collect();
+        let Ok(p) = plan(&store, own(&rec, turns), &own_merged) else {
             all.stale.push(name);
             continue;
         };

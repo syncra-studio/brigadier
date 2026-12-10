@@ -43,7 +43,7 @@ pub fn prune(dir: &Path, keep: &[PathBuf]) -> io::Result<()> {
         let path = entry.path();
         match entry.file_type()?.is_dir() {
             true if keep.iter().any(|k| k.starts_with(&path)) => prune(&path, keep)?,
-            true => fs::remove_dir_all(path)?,
+            true => crate::os::remove_tree(&path)?,
             false => fs::remove_file(path)?,
         }
     }

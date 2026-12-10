@@ -224,6 +224,7 @@ export function useGitWatch(owner: string | null): void {
     }
     // New sessions open before Rust has made their checkout.
     if (daemon && target && !starting) watch(git.target!);
+    else if (daemon && !target) ask({ op: "git_unwatch" }, () => {});
   }, [key, daemon, starting]);
   const row = owner !== null && owner !== HOME ? rows?.find((each) => each.id === owner) : undefined;
   // The 8 most recent open sessions in a project are read ahead [D1307].

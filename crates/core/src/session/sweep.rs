@@ -55,7 +55,8 @@ pub fn finish(
     }
 }
 
-/// At the daemon's start, after `worktrees::sweep`'s own: a delete cut short runs again with the choice it was given.
+/// At the daemon's start, after `worktrees::sweep`'s own: a delete cut short runs again with the
+/// choice it was given, and any orphan folder in `sessions/` missing `session.json` is swept.
 pub fn sweep(data: &Path) {
     for id in ids(data) {
         let dir = session_dir(data, &id);
@@ -67,6 +68,45 @@ pub fn sweep(data: &Path) {
         {
             delete(&spec, &f.fold, &super::Chosen::of(&cut["drop_branch"]));
         }
+    }
+    sweep_orphans(data);
+}
+
+/// Removes leftover `sessions/<id>/` directories that have no `session.json` and no `retained`
+/// marker (e.g. interrupted after `session.json` was unlinked or resurrected by a racing writer).
+fn sweep_orphans(data: &Path) {
+    let sessions = data.join("sessions");
+    let cutoff = std::time::SystemTime::now() - std::time::Duration::from_secs(30);
+    for entry in fs::read_dir(&sessions).into_iter().flatten().flatten() {
+        let path = entry.path();
+        if !entry.file_type().is_ok_and(|t| t.is_dir()) {
+            continue;
+        }
+        if path.join("session.json").exists() || path.join(worktrees::RETAINED).exists() {
+            continue;
+        }
+        // Only sweep if no live create/delete holds `worktree.lock`, and either it carries a
+        // cut-short delete/archive marker or has sat without `session.json` past the grace window.
+        let cut = [INTENT, ARCHIVED, crate::worktree_setup::COPY_STAGE]
+            .iter()
+            .any(|f| path.join(f).exists());
+        let old = entry
+            .metadata()
+            .and_then(|m| m.modified())
+            .is_ok_and(|at| at < cutoff);
+        if !cut && !old {
+            continue;
+        }
+        let lock_path = path.join("worktree.lock");
+        if lock_path.exists() {
+            match brigadier_frames::take_lock(&lock_path) {
+                Ok(Some(lock)) => drop(lock),
+                _ => continue,
+            }
+        }
+        worktrees::prune::unregister_under(&path);
+        let _ = crate::background::drop_temp(&path);
+        let _ = crate::os::trash_aside(data, &path);
     }
 }
 

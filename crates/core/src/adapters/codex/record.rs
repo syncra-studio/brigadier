@@ -205,9 +205,8 @@ pub(super) fn forget_thread(codex: &Codex, spec: &Spec, id: &str) -> Result<(), 
         drop_lines(&cli_home(spec, ".codex", file), key, id).map_err(|e| e.to_string())?;
     }
     let lock = cli_home(spec, ".codex", "thread-writer-locks").join(format!("{id}.lock"));
-    if let Ok(f) = std::fs::File::open(&lock)
-        && f.try_lock().is_ok()
-    {
+    // Drop the open handle before removing the file, or Windows fails with sharing violation.
+    if std::fs::File::open(&lock).is_ok_and(|f| f.try_lock().is_ok()) {
         let _ = std::fs::remove_file(&lock);
     }
     Ok(())

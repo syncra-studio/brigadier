@@ -13,12 +13,12 @@ pub fn has_remotes(repo: &Path) -> io::Result<bool> {
 
 /// A title rename must not wait while holding a session lock: another action can hold this
 /// fence while waiting for that session. Failure to acquire simply keeps the branch name.
-pub fn turn_fence(data: &Path) -> io::Result<Option<File>> {
+pub fn turn_fence(data: &Path, folder: &Path) -> io::Result<Option<File>> {
     let file = std::fs::OpenOptions::new()
         .create(true)
         .truncate(false)
         .write(true)
-        .open(data.join("checkout.lock"))?;
+        .open(crate::rewind::checkout_lock_path(data, folder)?)?;
     match file.try_lock() {
         Ok(()) => Ok(Some(file)),
         Err(std::fs::TryLockError::WouldBlock) => Ok(None),

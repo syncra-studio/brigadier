@@ -405,11 +405,26 @@ pub fn turn_ended(me: &str, finished: u64) {
     let _ = out.send(push.to_string());
 }
 
+/// Session `me` was rewound: drop stale approval cards, read diffs, paused waits, and coaching
+/// state from dropped turns without closing the user's open browser tabs.
+pub fn rewound(me: &str) {
+    cards::gone(me);
+    lock(&HUB.reads).retain(|_, (_, _, by, _)| by != me);
+    lock(&HUB.last_action).remove(me);
+    let mut paused = lock(&HUB.paused);
+    paused.retain(|_, waiting| {
+        waiting.retain(|w| w != me);
+        !waiting.is_empty()
+    });
+    HUB.pause_changed.notify_all();
+}
+
 /// Session `me` was deleted: its pages with no tab close (agent.ts), so an id made again finds none.
 pub fn gone(me: &str) {
     cards::gone(me);
     lock(&HUB.tabs).remove(me);
     lock(&HUB.owners).remove(me);
+    lock(&HUB.reads).retain(|_, (_, _, by, _)| by != me);
     let Some((_, out)) = lock(&HUB.pages).last().cloned() else {
         return;
     };

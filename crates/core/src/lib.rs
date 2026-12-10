@@ -18,7 +18,7 @@ pub mod handoff;
 pub mod host;
 pub mod images;
 pub mod keeps;
-mod kept;
+pub mod kept;
 pub mod library;
 #[cfg(any(target_os = "macos", windows))]
 pub mod lid;
@@ -424,7 +424,7 @@ pub fn fold_from(dir: &Path, mut f: Folded, mut each: impl FnMut(&Value)) -> io:
             }
         }
         if replan {
-            f.fold.plan = fold::todo::Todo::replay(dir, seq)?;
+            f.fold.replay_active(dir, seq)?;
         }
     }
     account::drop_gone(dir, &mut f.fold);
