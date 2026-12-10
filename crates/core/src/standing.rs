@@ -44,9 +44,24 @@ pub fn standing(spec: &Spec, rules: &str) -> String {
         .then(|| crate::offer::line(&spec.dir))
         .flatten();
     let offer = offer.unwrap_or_default();
+    // Startable routing jobs so leads discover custom and default jobs without running `models`.
+    let jobs = if !spec.naked && !spec.jobs.is_empty() {
+        let lines: Vec<String> = (spec.jobs.iter())
+            .map(|(name, desc)| match desc.is_empty() {
+                true => format!("  {name}"),
+                false => format!("  {name}: {desc}"),
+            })
+            .collect();
+        format!(
+            "\n\nJobs (`brigadier start --job \"<name>\"`):\n{}",
+            lines.join("\n")
+        )
+    } else {
+        String::new()
+    };
     // Existing widgets can still be used when creation is disabled. The command checks the live setting.
     format!(
-        "{head} {}\n\n{repos}The `brigadier` commands:\n{list}{rules}{offer}\n\n{own}",
+        "{head} {}\n\n{repos}The `brigadier` commands:\n{list}{rules}{offer}{jobs}\n\n{own}",
         A2UI.trim_end()
     )
 }

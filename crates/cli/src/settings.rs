@@ -163,16 +163,18 @@ pub fn read(data: &Path) -> Value {
     Value::Object(all)
 }
 
-/// The ids of an agent's models hidden from new sessions' pickers, kept as `<agent>/<id>` [D2082].
-pub fn models_off(data: &Path, agent: &str) -> Vec<String> {
-    let all = read(data)["models_off"]
-        .as_array()
-        .cloned()
-        .unwrap_or_default();
+/// `models_off` on an already-loaded `settings.json`.
+pub fn models_off_in(saved: &Value, agent: &str) -> Vec<String> {
+    let all = saved["models_off"].as_array().cloned().unwrap_or_default();
     let mine = all
         .iter()
         .filter_map(|m| m.as_str()?.strip_prefix(agent)?.strip_prefix('/'));
     mine.map(String::from).collect()
+}
+
+/// The ids of an agent's models hidden from new sessions' pickers, kept as `<agent>/<id>` [D2082].
+pub fn models_off(data: &Path, agent: &str) -> Vec<String> {
+    models_off_in(&read(data), agent)
 }
 
 /// Whether `path` is agent `a`'s CLI: a program whose `--version` answers and names it, in the

@@ -66,13 +66,9 @@ fn windows(entry: &Value) -> Vec<Window> {
     serde_json::from_value(entry["windows"].clone()).unwrap_or_default()
 }
 
-/// The last sample of each window of one account; `account` "" = the computer's login. A window
-/// whose reset has passed, or with no reset said and a sample older than `STALE_MS`, is unknown
-/// until a fresh report: never kept as exhausted past its reset, never assumed full. A sample
-/// whose reset is ahead holds until a newer one.
-pub(crate) fn of(data: &Path, agent: &str, account: &str) -> Vec<Window> {
-    let now = now_ms();
-    let mut found = windows(&load(data)[key(agent, account)]);
+/// `of` on an already-loaded `usage.json` map at timestamp `now`.
+pub(crate) fn of_in(u: &Value, agent: &str, account: &str, now: u64) -> Vec<Window> {
+    let mut found = windows(&u[key(agent, account)]);
     for w in &mut found {
         if w.resets
             .map_or(now.saturating_sub(w.at) > STALE_MS, |r| r <= now)
@@ -81,6 +77,14 @@ pub(crate) fn of(data: &Path, agent: &str, account: &str) -> Vec<Window> {
         }
     }
     found
+}
+
+/// The last sample of each window of one account; `account` "" = the computer's login. A window
+/// whose reset has passed, or with no reset said and a sample older than `STALE_MS`, is unknown
+/// until a fresh report: never kept as exhausted past its reset, never assumed full. A sample
+/// whose reset is ahead holds until a newer one.
+pub(crate) fn of(data: &Path, agent: &str, account: &str) -> Vec<Window> {
+    of_in(&load(data), agent, account, now_ms())
 }
 
 /// When an account at its limit frees for `model`, by its kept samples: the latest reset after
@@ -116,9 +120,14 @@ pub(crate) fn renewed(data: &Path, agent: &str, account: &str, model: &str, sinc
     !windows.is_empty() && windows.iter().all(room) && windows.iter().any(begun)
 }
 
+/// `usable` on an already-loaded `usage.json` map.
+pub(crate) fn usable_in(u: &Value, agent: &str, account: &str) -> Option<bool> {
+    u[key(agent, account)]["usable"].as_bool()
+}
+
 /// Whether an account's last check found work can run on it (`accounts::usable`); None before.
 pub(crate) fn usable(data: &Path, agent: &str, account: &str) -> Option<bool> {
-    load(data)[key(agent, account)]["usable"].as_bool()
+    usable_in(&load(data), agent, account)
 }
 
 /// The same word only when read within `STALE_MS`; older, or with no time kept, None [C97].
@@ -474,12 +483,9 @@ pub fn pass(data: &Path, rows: &BTreeMap<String, Value>) {
     kept.retain(|id, _| rows.contains_key(id));
     for (id, row) in rows {
         let l = &row["limits"];
-        let Some(at) = l["at"].as_u64() else {
+        let Some(at) = l["at"].as_u64().filter(|at| kept.get(id) != Some(at)) else {
             continue;
         };
-        if kept.get(id) == Some(&at) {
-            continue;
-        }
         let found: Vec<Limit> = serde_json::from_value(l["limits"].clone()).unwrap_or_default();
         let (agent, account) = (
             l["backend"].as_str().unwrap_or(""),

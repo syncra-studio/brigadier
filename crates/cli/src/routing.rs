@@ -25,7 +25,7 @@ mod retry;
 mod rules;
 
 pub(crate) use hold::{ask, due, held, real, refuses, set_ran, stopped, stops, unbriefed};
-pub(crate) use jobs::{REVIEW, mockup_job, picked, said};
+pub(crate) use jobs::{REVIEW, mockup_job, picked, said, updated as jobs_updated};
 pub(crate) use now::current_now;
 pub(crate) use pick::{next, resolve};
 pub(crate) use place::{account_for, room, starts_on};
@@ -46,12 +46,11 @@ fn read(path: &Path) -> Value {
         .unwrap_or_default()
 }
 
-/// The job whose line names the first of `words` that one names, else a list of the real jobs to
-/// pick from; None when the user has none.
+/// The job whose line names the first of `words` that one names (custom jobs checked before
+/// seeded defaults), else a list of the real jobs to pick from; None when the user has none.
 pub(crate) fn job_for(data: &Path, words: &[&str]) -> Option<String> {
     let t = current(data);
-    let all: Vec<&Value> =
-        jobs::startable(t["jobs"].as_array().map_or(&[], Vec::as_slice)).collect();
+    let all = jobs::custom_first(t["jobs"].as_array().map_or(&[], Vec::as_slice));
     let line = |j: &Value| str_of(j, "for").to_lowercase();
     let found = (words.iter()).find_map(|w| all.iter().find(|j| line(j).contains(w)));
     match found {
@@ -69,13 +68,14 @@ pub(crate) fn job_for(data: &Path, words: &[&str]) -> Option<String> {
 }
 
 /// By agent, the model a lead's own look-up subagents run on: its entry on the job whose line
-/// names look-ups ("Quick actions"), found as `job_for` finds computer use's, else its cheapest.
+/// names look-ups (custom jobs checked before seeded defaults), else its cheapest.
 fn lookups(data: &Path, all: &[Value]) -> std::collections::BTreeMap<String, String> {
-    let names = |j: &&Value| {
+    let names = |j: &&&Value| {
         let line = str_of(j, "for").to_lowercase();
         line.contains("lookup") || line.contains("look-up")
     };
-    let entries = jobs::startable(all)
+    let entries = jobs::custom_first(all)
+        .iter()
         .find(names)
         .and_then(|j| j["entries"].as_array());
     (adapters::all().into_iter())
@@ -236,8 +236,7 @@ pub(crate) fn current(data: &Path) -> Value {
     table(data, &groups(data, None))
 }
 
-/// A lead's look-up model from the jobs at launch; `brigadier models` tells an agent the jobs
-/// themselves [D58]. Every launch carries the rules' check [D376].
+/// A lead's look-up model and startable jobs at launch. Every launch carries the rules' check [D376].
 pub(crate) fn told(data: &Path, spec: &Spec) -> Spec {
     let mut spec = spec.clone();
     spec.rules = Some(launch);
@@ -245,6 +244,8 @@ pub(crate) fn told(data: &Path, spec: &Spec) -> Spec {
         let t = current(data);
         let all: &[Value] = t["jobs"].as_array().map_or(&[], Vec::as_slice);
         spec.lookups = lookups(data, all);
+        spec.jobs = jobs::pairs(all);
+        jobs::seed_told(data, &spec.id, &spec.jobs);
     }
     // A reviewer's own plans aren't reviewed: one review, never a chain [§6].
     // A night's plans are reviewed whatever the switch says.
@@ -281,13 +282,6 @@ fn drawing_error(groups: &[Value], e: &Value) -> Option<String> {
     })
 }
 
-/// An entry a "never use" rule bars, refused when added as an invalid one is [D341, D363].
-fn barred_error(groups: &[Value], rules: &[Value], e: &Value) -> Option<String> {
-    let (agent, id) = (str_of(e, "agent"), str_of(e, "model"));
-    let name = model_of(groups, agent, id).map_or(id, |m| m["name"].as_str().unwrap_or(id));
-    barred(rules, agent, id).then(|| format!("{name} is barred by your rule \"Never use {name}\"."))
-}
-
 /// A whole new value checked against the table as it stands: what's already in it isn't checked
 /// again, only what the user just added is refused. The first save writes the whole list and
 /// drops the carried rows [D388 Q4]; no `jobs` keeps the list as it stands.
@@ -295,10 +289,8 @@ fn checked(groups: &[Value], v: &Value, now: &Value, saved: &Value) -> Result<Va
     let kept = |x: &Value| {
         (now["jobs"].as_array().into_iter().flatten())
             .map(|j| &j["entries"])
-            .chain([&now["rules"]])
             .any(|l| l.as_array().is_some_and(|l| l.contains(x)))
     };
-    let rules = v["rules"].as_array().cloned().unwrap_or_default();
     let mut out = match saved {
         Value::Object(_) => saved.clone(),
         _ => json!({}),
@@ -308,7 +300,7 @@ fn checked(groups: &[Value], v: &Value, now: &Value, saved: &Value) -> Result<Va
         if let Some(why) = (list.iter())
             .flat_map(|j| j["entries"].as_array().cloned().unwrap_or_default())
             .filter(|e| !kept(e))
-            .find_map(|e| entry_error(groups, &e).or_else(|| barred_error(groups, &rules, &e)))
+            .find_map(|e| entry_error(groups, &e))
         {
             return Err(why);
         }
@@ -330,33 +322,9 @@ fn checked(groups: &[Value], v: &Value, now: &Value, saved: &Value) -> Result<Va
             o.remove("images"); // the old Images pick, now Images' first [D298]
         }
     }
-    for rule in rules.iter().filter(|r| !kept(r)) {
-        match str_of(rule, "never") {
-            "model" => {
-                let e = json!({"agent": rule["agent"], "model": rule["model"]});
-                if let Some(why) = entry_error(groups, &e) {
-                    return Err(why);
-                }
-            }
-            "above" => {
-                let effort = str_of(rule, "effort");
-                let agent = rule["agent"].as_str();
-                let listed = (groups.iter())
-                    .filter(|g| agent.is_none_or(|a| g["provider"] == a))
-                    .flat_map(|g| g["models"].as_array().cloned().unwrap_or_default())
-                    .any(|m| (m["efforts"].as_array().into_iter().flatten()).any(|x| x == effort));
-                if !listed {
-                    return Err(format!("No model you may use has the effort {effort:?}."));
-                }
-            }
-            _ => {
-                return Err("A rule is \"never use a model\" or \"never above an effort\".".into());
-            }
-        }
-    }
     // Left out, the switch stays as it is.
     let review = v.get("review").unwrap_or(&now["review"]) == true;
-    (out["rules"], out["reviews"]) = (rules.into(), review.into());
+    (out["rules"], out["reviews"]) = (json!([]), review.into());
     if let Some(o) = out.as_object_mut() {
         o.remove("review"); // the old key, no longer read [beat-competitors D49]
     }
@@ -415,8 +383,9 @@ fn shown(data: &Path, groups: &[Value], why: Option<String>) -> Value {
     t
 }
 
-fn rules_of(saved: &Value) -> Vec<Value> {
-    saved["rules"].as_array().cloned().unwrap_or_default()
+/// Rules were removed from Settings › Routing; always empty so no invisible saved rule traps work.
+fn rules_of(_saved: &Value) -> Vec<Value> {
+    vec![]
 }
 
 /// Why a start ran on what it did, in a line, for its reply and start outcome [D2037]: the

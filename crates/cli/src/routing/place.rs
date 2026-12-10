@@ -3,6 +3,8 @@
 
 use super::receipt::label;
 use super::*;
+use std::collections::HashMap;
+use std::path::PathBuf;
 
 /// The account work on `agent` takes by D2040: the parent's own on the parent's agent, else that
 /// agent's starting account; "" is the computer's login.
@@ -92,24 +94,103 @@ pub(crate) fn recheck(data: &Path, cwd: &str) {
 }
 
 /// Reservations go when their worker ends, a newer sample of their account arrives, or after
-/// C1's hour, whichever is first.
-fn prune(data: &Path, held: &mut Value) {
-    let now = log::now_ms();
+/// C1's hour, whichever is first. `u` is `usage.json`, `ended` caches `worker.json` reads per wid.
+fn prune_in(data: &Path, u: &Value, held: &mut Value, now: u64) {
+    let mut ended: HashMap<String, bool> = HashMap::new();
     for (key, list) in held.as_object_mut().into_iter().flatten() {
         let (agent, account) = key.split_once('/').unwrap_or((key, ""));
-        let newest = (usage::of(data, agent, account).iter())
+        let newest = (usage::of_in(u, agent, account, now).iter())
             .map(|w| w.at)
             .max()
             .unwrap_or(0);
         if let Some(l) = list.as_array_mut() {
             l.retain(|r| {
                 let at = r["at"].as_u64().unwrap_or(0);
-                let ended =
-                    workers::link(data, str_of(r, "wid")).is_some_and(|l| !l.last.is_null());
-                now.saturating_sub(at) < usage::STALE_MS && newest <= at && !ended
+                let wid = str_of(r, "wid");
+                let done = *ended
+                    .entry(wid.into())
+                    .or_insert_with(|| workers::link(data, wid).is_some_and(|l| !l.last.is_null()));
+                now.saturating_sub(at) < usage::STALE_MS && newest <= at && !done
             });
         }
     }
+}
+
+/// One disk read of accounts, usage, settings and pruned reservations for a read-only preview pass.
+pub(super) struct Snapshot {
+    pub data: PathBuf,
+    pub accounts: Value,
+    pub usage: Value,
+    pub reservations: Value,
+    pub settings: Value,
+    pub now: u64,
+}
+
+impl Snapshot {
+    pub(super) fn load(data: &Path) -> Self {
+        let now = log::now_ms();
+        let accounts = accounts::load(data);
+        let usage = usage::load(data);
+        let settings = settings::read(data);
+        let mut reservations = read(&data.join(RESERVED));
+        prune_in(data, &usage, &mut reservations, now);
+        Self {
+            data: data.to_path_buf(),
+            accounts,
+            usage,
+            reservations,
+            settings,
+            now,
+        }
+    }
+}
+
+/// Read-only `place` over a `Snapshot`, doing zero disk I/O per job entry.
+pub(super) fn place_in(
+    snap: &Snapshot,
+    a: &dyn adapters::Adapter,
+    model: &str,
+    base: &str,
+) -> Result<String, Option<u64>> {
+    let name = a.name();
+    let auto = a.accounts().is_some();
+    let ids: Vec<String> = match auto {
+        true => (accounts_of(&snap.accounts, name)
+            .into_iter()
+            .map(|(id, _)| id))
+        .filter(|id| usage::usable_in(&snap.usage, name, id).unwrap_or(true))
+        .collect(),
+        false => vec![base.to_string()],
+    };
+    let mut soonest: Option<u64> = None;
+    let mut with_room = vec![];
+    for id in ids {
+        let key = format!("{name}/{id}");
+        let n = if auto {
+            snap.reservations[&key].as_array().map_or(0, Vec::len) as u32
+        } else {
+            0
+        };
+        match room_in(
+            &snap.data,
+            &snap.accounts,
+            &snap.usage,
+            name,
+            &id,
+            model,
+            n,
+            snap.now,
+        ) {
+            Ok((_, rank)) => with_room.push((id, rank)),
+            Err(at) => soonest = at.map_or(soonest, |at| Some(soonest.map_or(at, |s| s.min(at)))),
+        }
+    }
+    with_room.sort_by_key(|r| r.1);
+    let first = with_room.first().ok_or(soonest)?;
+    let kept = with_room
+        .iter()
+        .find(|r| r.0 == base && r.1.1 <= first.1.1 + 5);
+    Ok(kept.unwrap_or(first).0.clone())
 }
 
 /// Where `model` of `agent` runs [D2040, D51], under the caller's lock: with automatic switching
@@ -135,15 +216,17 @@ pub(super) fn place(
 ) -> Result<(String, Value), Option<u64>> {
     let name = a.name();
     let v = accounts::load(data);
+    let u = usage::load(data);
+    let now = log::now_ms();
     let auto = a.accounts().is_some();
     let mut held = read(&data.join(RESERVED));
-    prune(data, &mut held);
+    prune_in(data, &u, &mut held, now);
     let ids: Vec<String> = match auto {
         true => (accounts_of(&v, name).into_iter().map(|(id, _)| id))
             .filter(|id| !skip.contains(&id.as_str()))
             // Its last check's word, so a pick makes no sample newer than the reservations.
             .filter(|id| {
-                usage::usable(data, name, id)
+                usage::usable_in(&u, name, id)
                     .unwrap_or_else(|| !ask || accounts::usable(&accounts::check(a, data, id, cwd)))
             })
             .collect(),
@@ -152,7 +235,6 @@ pub(super) fn place(
             .into_iter()
             .collect(),
     };
-    let now = log::now_ms();
     let mut soonest: Option<u64> = None;
     let mut with_room = vec![];
     for id in ids {
@@ -165,7 +247,7 @@ pub(super) fn place(
         } else {
             0
         } as u32;
-        match room(data, &v, name, &id, model, n) {
+        match room_in(data, &v, &u, name, &id, model, n, now) {
             Ok((quota, rank)) => with_room.push((id, rank, quota)),
             Err(at) => soonest = at.map_or(soonest, |at| Some(soonest.map_or(at, |s| s.min(at)))),
         }
@@ -236,8 +318,31 @@ pub(crate) fn room(
     model: &str,
     n: u32,
 ) -> Result<(Value, (u64, u32)), Option<u64>> {
-    let (key, now) = (format!("{name}/{id}"), log::now_ms());
-    let ws: Vec<usage::Window> = (usage::of(data, name, id).into_iter())
+    room_in(
+        data,
+        v,
+        &usage::load(data),
+        name,
+        id,
+        model,
+        n,
+        log::now_ms(),
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn room_in(
+    data: &Path,
+    v: &Value,
+    u: &Value,
+    name: &str,
+    id: &str,
+    model: &str,
+    n: u32,
+    now: u64,
+) -> Result<(Value, (u64, u32)), Option<u64>> {
+    let key = format!("{name}/{id}");
+    let ws: Vec<usage::Window> = (usage::of_in(u, name, id, now).into_iter())
         .filter(|w| {
             w.models
                 .as_ref()
@@ -247,9 +352,8 @@ pub(crate) fn room(
     // A limit lately keeps it out until its time unless a sample newer than the mark says
     // otherwise: one model's window at its limit leaves another with room on the account. So does
     // one of the same login under another home, while each is still that login.
-    let u = usage::load(data);
     let same = (accounts_of(v, name).into_iter())
-        .filter(|(x, _)| x != id && usage::same_login(data, &u, name, x, id))
+        .filter(|(x, _)| x != id && usage::same_login(data, u, name, x, id))
         .map(|(x, _)| format!("{name}/{x}"));
     for key in std::iter::once(key.clone()).chain(same) {
         let marked = v["limited_at"][&key].as_u64().unwrap_or(0);
