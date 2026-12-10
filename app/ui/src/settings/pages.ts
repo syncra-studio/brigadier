@@ -1,9 +1,9 @@
 import type { ComponentType } from "react";
 
 import { PROVIDERS_ROWS, ProvidersPage } from "../accounts/providers";
-import { Archive, Bell, Branch, Download, Globe, type IconProps, KeyboardShortcut, Plugin, RobotHead, SettingsCog, ShieldTerminal, Shuffle, Storage } from "../icons";
+import { Archive, Bell, Branch, Globe, type IconProps, Key, KeyboardShortcut, Plugin, RobotHead, SettingsCog, ShieldTerminal, Shuffle, Storage } from "../icons";
 import { BROWSER_ROWS, BrowserPage } from "./browser";
-import { BROWSER_IMPORT_ROWS, BrowserImportPage } from "./browser-import";
+import { BROWSER_IMPORT_ROWS } from "./browser-import";
 import { ARCHIVED_ROWS, ArchivedPage } from "./archived";
 import { computerUseRows } from "./computer-use";
 import { CONFIGURATION_ROWS, ConfigurationPage } from "./configuration";
@@ -16,6 +16,7 @@ import { ROUTING_ROWS, RoutingSettings } from "./routing";
 import { SHORTCUTS_ROWS, ShortcutsPage } from "./shortcuts";
 import { SIMULATOR_WORDS } from "../../../shared/device";
 import { STORAGE_ROWS, StoragePage } from "./storage";
+import { VAULT_ROWS, VaultPage } from "./vault";
 
 /**
  * The pages of Settings [D2004, D2022], in the order the nav lists them. A page's rows
@@ -41,7 +42,7 @@ export type SettingsPageId =
   | "computerUse"
   | "simulators"
   | "browser"
-  | "browserImport"
+  | "vault"
   | "storage"
   | "archived";
 
@@ -92,14 +93,15 @@ export const SETTINGS_PAGES: readonly SettingsPageEntry[] = [
   { id: "routing", label: "Routing", formerly: ["Who does what"], icon: Shuffle, tone: "bg-group-teal", group: "Agents", component: RoutingSettings, rows: Object.values(ROUTING_ROWS) },
   { id: "configuration", label: "Permissions", formerly: ["Configuration", "Rules", "Hooks", "Memory"], icon: ShieldTerminal, tone: "bg-group-green", group: "Agents", component: ConfigurationPage, rows: Object.values(CONFIGURATION_ROWS) },
   { id: "git", label: "Git", formerly: ["Commits", "Pull requests", "Branches"], icon: Branch, tone: "bg-group-pink", group: "Agents", component: GitPage, rows: Object.values(GIT_ROWS) },
-  { id: "browser", label: "Browser", icon: Globe, tone: "bg-group-blue", group: "Browser", component: BrowserPage, rows: Object.values(BROWSER_ROWS) },
-  // Importing reads other browsers' profiles, each system's own way (crates/browser-data).
-  { id: "browserImport", label: "Import Browser Data", icon: Download, tone: "bg-group-cyan", group: "Browser", component: BrowserImportPage, rows: Object.values(BROWSER_IMPORT_ROWS) },
+  // Importing, a dialog over the page, reads other browsers' profiles, each system's own way (crates/browser-data).
+  { id: "browser", label: "Browser", formerly: ["Import Browser Data"], icon: Globe, tone: "bg-group-blue", group: "Browser", component: BrowserPage, rows: [...Object.values(BROWSER_ROWS), ...Object.values(BROWSER_IMPORT_ROWS)] },
+  // Logins and secrets agents fill by reference, never seeing them (crates/cli/src/browser/vault).
+  { id: "vault", label: "Brigadier Vault", formerly: ["Passwords", "Credentials", "Apple Passwords", "Autofill"], icon: Key, tone: "bg-group-grey", group: "Browser", component: VaultPage, rows: Object.values(VAULT_ROWS) },
   { id: "storage", label: "Storage", icon: Storage, tone: "bg-group-brown", group: "Data", component: StoragePage, rows: Object.values(STORAGE_ROWS) },
   { id: "archived", label: "Archived", icon: Archive, tone: "bg-group-grey", group: "Data", component: ArchivedPage, rows: Object.values(ARCHIVED_ROWS) },
 ];
 
-/** The page a route names (`providers/<agent>` is Providers; legacy `computerUse` and `simulators` live under Capabilities). */
+/** The page a route names (`providers/<agent>` is Providers; legacy `computerUse` and `simulators` live under Capabilities, `browserImport` under Browser). */
 export function settingsPage(route: string): SettingsPageEntry {
   const raw = route.split("/")[0];
   const id =
@@ -107,7 +109,9 @@ export function settingsPage(route: string): SettingsPageEntry {
       ? "plugins"
       : raw === "permissions"
         ? "configuration"
-        : raw;
+        : raw === "browserImport"
+          ? "browser"
+          : raw;
   return SETTINGS_PAGES.find((page) => page.id === id) ?? SETTINGS_PAGES[0]!;
 }
 

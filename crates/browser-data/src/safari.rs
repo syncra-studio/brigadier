@@ -56,7 +56,15 @@ pub(crate) fn discover(home: &Path, app_dirs: &[&Path]) -> Vec<Profile> {
         .into_iter()
         .find(|path| exists(path));
     let (has_cookies, cookies_readable) = cookie_file.as_deref().map_or((false, true), probe);
-    let (has_history, history_readable) = probe(&safari_dir.join("History.db"));
+    let history_path = safari_dir.join("History.db");
+    let (has_history, history_readable) = probe(&history_path);
+    let last_used_ms = [cookie_file.as_deref(), Some(history_path.as_path())]
+        .into_iter()
+        .flatten()
+        .filter_map(|p| std::fs::metadata(p).ok()?.modified().ok())
+        .filter_map(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|d| i64::try_from(d.as_millis()).unwrap_or(0))
+        .max();
     profiles.push(Profile {
         id: DEFAULT_ID.to_owned(),
         browser: "Safari".to_owned(),
@@ -70,8 +78,11 @@ pub(crate) fn discover(home: &Path, app_dirs: &[&Path]) -> Vec<Profile> {
         linux_secret_application: None,
         has_cookies,
         has_history,
+        has_bookmarks: true,
+        has_passwords: true,
         readable: (!has_cookies || cookies_readable) && (!has_history || history_readable),
         is_default: true,
+        last_used_ms,
     });
 
     let Ok(entries) = std::fs::read_dir(container.join("Safari/Profiles")) else {
@@ -86,8 +97,16 @@ pub(crate) fn discover(home: &Path, app_dirs: &[&Path]) -> Vec<Profile> {
     let names = profile_names(&container);
     for (index, uuid) in uuids.into_iter().enumerate() {
         let dir = container.join("Safari/Profiles").join(&uuid);
-        let (has_cookies, cookies_readable) = probe(&profile_cookie_file(&dir));
-        let (has_history, history_readable) = probe(&dir.join("History.db"));
+        let p_cookie = profile_cookie_file(&dir);
+        let p_history = dir.join("History.db");
+        let (has_cookies, cookies_readable) = probe(&p_cookie);
+        let (has_history, history_readable) = probe(&p_history);
+        let last_used_ms = [p_cookie.as_path(), p_history.as_path()]
+            .into_iter()
+            .filter_map(|p| std::fs::metadata(p).ok()?.modified().ok())
+            .filter_map(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|d| i64::try_from(d.as_millis()).unwrap_or(0))
+            .max();
         profiles.push(Profile {
             id: format!("safari/{uuid}"),
             browser: "Safari".to_owned(),
@@ -103,8 +122,11 @@ pub(crate) fn discover(home: &Path, app_dirs: &[&Path]) -> Vec<Profile> {
             linux_secret_application: None,
             has_cookies,
             has_history,
+            has_bookmarks: false,
+            has_passwords: false,
             readable: (!has_cookies || cookies_readable) && (!has_history || history_readable),
             is_default: false,
+            last_used_ms,
             dir,
         });
     }

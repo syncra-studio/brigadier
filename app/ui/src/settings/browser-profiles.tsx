@@ -16,9 +16,9 @@ import { ChevronRight, DotsHorizontal, Plus } from "../icons";
 import { DragDots } from "../icons/note";
 import { plural } from "../panel/words";
 import { ClearBrowsingDataDialog } from "./browser-clear";
+import { setImportingBrowserData } from "./browser-parts";
 import { ProfileDeleteDialog, ProfileDialog, useSessionIds } from "./browser-profile-dialogs";
 import { SettingsSection } from "./parts";
-import { openSettings } from "./shell";
 
 /** How a profile started and how many sessions are on it. */
 export const profileLine = (sessions: number, importedFrom?: string): string =>
@@ -42,8 +42,8 @@ export function ProfilesSection() {
       description="Each profile keeps its own sign-ins."
       actions={
         <>
-          <Button variant="ghost" size="sm" onClick={() => openSettings("browserImport")}>
-            Import…
+          <Button variant="ghost" size="sm" onClick={() => setImportingBrowserData(true)}>
+            Import from browser…
           </Button>
           <Button variant="soft" size="sm" onClick={() => setCreating(true)}>
             <Plus className="size-icon-sm" />

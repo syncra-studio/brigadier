@@ -25,7 +25,7 @@ const SWITCH: &[&str] = &["true", "false"];
 const SWITCH_OFF: &[&str] = &["false", "true"];
 
 /// Each setting: its key, its choices and its default, the first.
-const KEYS: [(&str, &[&str]); 25] = [
+const KEYS: [(&str, &[&str]); 34] = [
     // The level a new session starts on where its project is trusted [D187].
     ("default_level", &["auto", "ask", "full"]),
     // When a finished session sends a notice [D200, D2022].
@@ -69,11 +69,14 @@ const KEYS: [(&str, &[&str]); 25] = [
     ("global_rules", SWITCH),
     ("project_rules", SWITCH),
     ("commit_rules", SWITCH),
-    ("memory", SWITCH),
+    // Each CLI's own memory is off until the user turns it on; workers never use it.
+    ("memory", SWITCH_OFF),
     ("user_hooks", SWITCH),
     // Where a web link and a local dev URL open: Brigadier's browser or the default one [D507].
     ("web_links_in", &["brigadier", "system"]),
     ("local_links_in", &["brigadier", "system"]),
+    // Minutes before idle agent-opened browser tabs auto-close ("0" = never).
+    ("agent_tab_cleanup_mins", &["0", "5", "15", "30", "60"]),
     // Agents may use the apps on this Mac; off until the user turns it on [D911, D912].
     ("computer_use", SWITCH_OFF),
     // An agent cursor shows where computer use acts; on unless turned off [D956].
@@ -90,6 +93,17 @@ const KEYS: [(&str, &[&str]); 25] = [
     ("commit_style", STYLES),
     ("pr_style", STYLES),
     ("omit_ai_coauthors", SWITCH),
+    // Settings › Brigadier Vault: on, set up once, how long a reveal stays unlocked, what agents may
+    // fill (30-day site grants, ask each time, nothing), the user's own autofill, and whether
+    // Apple Passwords was connected (tasks pause until the user unlocks it) (owner, 2026-12-10).
+    ("vault_enabled", SWITCH),
+    ("vault_setup_done", SWITCH_OFF),
+    ("vault_auto_lock", &["1w", "15m", "1h", "1d", "never"]),
+    ("vault_agent_access", &["grants", "always-ask", "off"]),
+    ("vault_autofill", SWITCH),
+    ("vault_auto_submit", SWITCH_OFF),
+    ("vault_allow_insecure", SWITCH_OFF),
+    ("apple_passwords_mode", &["off", "pause-to-unlock"]),
 ];
 
 const STYLES: &[&str] = &["repository", "conventional", "custom"];

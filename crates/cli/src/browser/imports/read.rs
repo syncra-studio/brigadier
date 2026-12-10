@@ -16,7 +16,7 @@ const KEY_KEPT: Duration = Duration::from_secs(120);
 /// A browser's key for its other profiles, by browser key. Gone when it's next looked at, late.
 static KEYS: Mutex<Option<HashMap<String, (ChromiumKeys, Instant)>>> = Mutex::new(None);
 
-fn keys_of(browser: &str, profile: &Profile) -> Result<ChromiumKeys, Error> {
+pub(super) fn keys_of(browser: &str, profile: &Profile) -> Result<ChromiumKeys, Error> {
     let mut kept = KEYS.lock().unwrap_or_else(|e| e.into_inner());
     let kept = kept.get_or_insert_default();
     kept.retain(|_, (_, at)| at.elapsed() < KEY_KEPT);
@@ -77,8 +77,9 @@ fn cookie_failure(error: &Error, browser: &str) -> Value {
     failed(reason, message)
 }
 
-/// Reads the cookies of profile `id` of browser `key`, with the record `place` keeps. Refused while that browser
-/// is open: its files may be half written.
+/// Reads the cookies of profile `id` of browser `key`, with the record `place` keeps. On Windows
+/// a running browser holds its files locked; on macOS and Linux databases are copied to a temp
+/// folder so the browser can stay open.
 pub(super) fn read(data: &Path, home: &Path, key: &str, id: &str) -> io::Result<Value> {
     let gone = || failed("gone", "That browser or profile is no longer here.".into());
     let Some(source) = reader::sources(home).into_iter().find(|s| s.key == key) else {
@@ -88,7 +89,7 @@ pub(super) fn read(data: &Path, home: &Path, key: &str, id: &str) -> io::Result<
         return Ok(gone());
     };
     let browser = &source.name;
-    if running(&source) {
+    if cfg!(windows) && running(&source) {
         return Ok(failed(
             "running",
             format!("Quit {browser} first, then import again."),

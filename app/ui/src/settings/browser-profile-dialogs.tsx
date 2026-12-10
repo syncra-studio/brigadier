@@ -9,7 +9,7 @@ import { showToast } from "../components/toast";
 import { useDaemon } from "../daemon";
 import { errorText } from "../onboarding/api";
 import { plural } from "../panel/words";
-import { openSettings } from "./shell";
+import { openBrowserSettings } from "./browser-parts";
 
 /** New profile, or (with `editing`) Rename: a name and a colour. */
 export function ProfileDialog({
@@ -75,7 +75,7 @@ function Form({ editing, onClose, onCreated }: { editing: BrowserProfile | undef
             size="inline"
             onClick={() => {
               onClose();
-              openSettings("browserImport");
+              openBrowserSettings("import");
             }}
           >
             Import from a browser instead…
