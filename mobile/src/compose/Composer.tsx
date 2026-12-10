@@ -336,7 +336,7 @@ export function Composer({ id, onHeight }: { id: string; onHeight?: (height: num
   // Held, Send steers, into the running turn or a To: worker's; always set, so the release after a long press isn't
   // also a tap (a steer turns the button into Stop meanwhile).
   const steers = state === "send" && !shell && (toWorker !== null || (running && canSteer));
-  const hold = () => (steers ? (tap(), submit(true)) : press());
+  const hold = () => (steers ? (void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium), submit(true)) : press());
   const verb = running && !blank ? W.queue : W.send;
   // Why Send waits, in the desktop's words: offline it says so, as it does, but for a message to this session, which is
   // kept and delivered in turn once its computer is back [D98].
@@ -478,7 +478,7 @@ export function Composer({ id, onHeight }: { id: string; onHeight?: (height: num
               )}
               {/* The end's parts wrap under the tools as one, short of room. */}
               <View style={st.end}>
-                {row?.optimizing ? <Shimmer style={st.status}>{COMPACTION.running}</Shimmer> : shownError ? <Text style={[st.status, { color: color.destructive }]} numberOfLines={2}>{shownError}</Text> : null}
+                {row?.optimizing ? <Shimmer style={st.status}>{COMPACTION.running}</Shimmer> : shownError ? <Text style={[st.status, { color: color.destructive }]} numberOfLines={2}>{shownError}</Text> : steers && !blank ? <Text style={st.status} numberOfLines={1}>Hold to steer</Text> : !worker && level.value === "full" ? <Text style={[st.status, { color: color.fullAccess }]} numberOfLines={1}>Full access</Text> : null}
                 {mic}
                 {send}
               </View>

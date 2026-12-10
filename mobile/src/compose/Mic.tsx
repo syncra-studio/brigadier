@@ -9,7 +9,7 @@ import { Mic } from "../../../app/ui/src/icons/browser";
 import { VOICE_LIMIT_MS, VOICE_WORDS as W } from "../../../app/shared/session/voice";
 import { color, opacity, radius, touch } from "../theme";
 import type { Runner } from "../../../app/shared/session/run";
-import { loudness, useVoice, VOICE_BARS } from "./voice";
+import { canDictateLocally, loudness, useVoice, VOICE_BARS } from "./voice";
 
 type Voice = ReturnType<typeof useVoice>;
 /** `text` into `now` at `at`, a space where it would touch a word on either side [D163]: the words, and the caret after it. */
@@ -32,9 +32,10 @@ export function useMic({ run, onText, empty, connected, onSend, style }: { run: 
   return { up, mic: <MicButton voice={voice} connected={connected} />, row: up ? <VoiceRow voice={voice} onSend={onSend && (() => sendNow.current?.())} /> : null, notice: <VoiceNotice voice={voice} style={style} /> };
 }
 
-/** A plain outline mic; dimmed while the computer is away, where a tap says why. */
+/** A plain outline mic; dimmed only when offline without on-device dictation. */
 export function MicButton({ voice, connected }: { voice: Voice; connected: boolean }) {
   const busy = voice.mode === "getting";
+  const ready = connected || canDictateLocally();
   return (
     <Pressable
       accessibilityRole="button"
@@ -43,15 +44,15 @@ export function MicButton({ voice, connected }: { voice: Voice; connected: boole
       disabled={busy}
       onPress={() => void voice.start()}
       hitSlop={(touch - 36) / 2}
-      style={({ pressed }) => [st.mic, (!connected || busy) && { opacity: opacity.disabled }, pressed && { opacity: 0.6 }]}
+      style={({ pressed }) => [st.mic, (!ready || busy) && { opacity: opacity.disabled }, pressed && { opacity: 0.6 }]}
     >
       <Mic width={20} height={20} color={color.foreground} />
     </Pressable>
   );
 }
 
-/** Isolated waveform meter: only mounts while recording so Composer never polls or re-renders at 12.5 Hz. */
-function VoiceWave({ recorder, active, onLimit }: { recorder: AudioRecorder; active: boolean; onLimit: () => void }) {
+/** Isolated waveform meter for fallback Mac-transcribed recording (zero polling when idle). */
+function RecorderWave({ recorder, active, onLimit }: { recorder: AudioRecorder; active: boolean; onLimit: () => void }) {
   const [levels, setLevels] = useState<number[]>(() => Array(VOICE_BARS).fill(0));
   const limitRef = useRef(onLimit);
   limitRef.current = onLimit;
@@ -70,7 +71,30 @@ function VoiceWave({ recorder, active, onLimit }: { recorder: AudioRecorder; act
   );
 }
 
-/** ✕ · waveform · ■ · ↑ over the composer's bottom row; a failed clip shows why, with Retry. */
+/** On-device live speech readout + reactive level bars (zero JS polling). */
+function NativeSpeechView({ text, level }: { text: string; level: number | null }) {
+  const [levels, setLevels] = useState<number[]>(() => Array(24).fill(0));
+  useEffect(() => {
+    if (level === null) return;
+    setLevels((was) => [...was.slice(1), level]);
+  }, [level]);
+  if (text.trim()) {
+    return (
+      <View style={st.liveWrap}>
+        <Text style={st.liveText} numberOfLines={1} ellipsizeMode="head">{text}</Text>
+      </View>
+    );
+  }
+  return (
+    <View style={st.wave} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+      {levels.map((lv, i) => (
+        <View key={i} style={[st.bar, { height: 2 + Math.round(lv * 18), opacity: Math.min(1, 0.3 + (i / levels.length) * 2) }]} />
+      ))}
+    </View>
+  );
+}
+
+/** ✕ · waveform (or live interim words) · ■ · ↑ over the composer's bottom row; a failed clip shows why, with Retry. */
 export function VoiceRow({ voice, onSend }: { voice: Voice; onSend?: () => void }) {
   const fade = useRef(new Animated.Value(0)).current;
   useEffect(() => void Animated.timing(fade, { toValue: 1, duration: 200, useNativeDriver: true }).start(), [fade]);
@@ -91,7 +115,11 @@ export function VoiceRow({ voice, onSend }: { voice: Voice; onSend?: () => void 
         </>
       ) : (
         <>
-          <VoiceWave recorder={voice.recorder} active={voice.mode === "recording"} onLimit={() => void voice.finish()} />
+          {voice.onDevice ? (
+            <NativeSpeechView text={voice.liveText} level={voice.liveLevel} />
+          ) : (
+            <RecorderWave recorder={voice.recorder} active={voice.mode === "recording"} onLimit={() => void voice.finish()} />
+          )}
           <Animated.View style={{ opacity: fade }}>
             <Pressable accessibilityRole="button" accessibilityLabel={W.stop} accessibilityState={{ busy: turning }} disabled={turning} onPress={() => void voice.finish()} hitSlop={(touch - 36) / 2} style={st.dark}>
               {turning ? <ActivityIndicator size="small" color={color.foreground} /> : <View style={st.square} />}
@@ -120,11 +148,13 @@ export function VoiceNotice({ voice, style }: { voice: Voice; style: object }) {
 
 const st = StyleSheet.create({
   mic: { width: 36, height: 36, alignItems: "center", justifyContent: "center" },
-  row: { ...StyleSheet.absoluteFill, flexDirection: "row", alignItems: "center", gap: 6, backgroundColor: color.composer, borderRadius: radius.card },
+  row: { ...StyleSheet.absoluteFill, flexDirection: "row", alignItems: "center", gap: 6, backgroundColor: color.composer, borderRadius: radius.composer },
   dark: { width: 36, height: 36, borderRadius: 18, backgroundColor: color.fill, alignItems: "center", justifyContent: "center" },
   square: { width: 12, height: 12, borderRadius: 2, backgroundColor: color.foreground },
   send: { width: 36, height: 36, borderRadius: 18, backgroundColor: color.primary, alignItems: "center", justifyContent: "center" },
   wave: { flex: 1, height: 24, flexDirection: "row", alignItems: "center", justifyContent: "flex-end", gap: 2, overflow: "hidden" },
+  liveWrap: { flex: 1, paddingHorizontal: 8, justifyContent: "center" },
+  liveText: { color: color.foreground, fontSize: 15 },
   bar: { width: 2, borderRadius: 1, backgroundColor: color.mutedForeground },
   failed: { flex: 1, color: color.destructive, fontSize: 13 },
   retry: { paddingHorizontal: 12, height: 36, borderRadius: 18, backgroundColor: color.fill, alignItems: "center", justifyContent: "center" },

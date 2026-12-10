@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { Alert } from "react-native";
 import { failure } from "../../../app/shared/session/run";
 import { signed } from "../act/act";
+import { confirm } from "../ask";
 import { forMac } from "../compose/state";
 import { lists } from "../mac/mac";
 import { sessionId } from "../../../app/shared/session/side";
@@ -25,6 +26,12 @@ export function Fork({ id, at, onForked, onClose }: { id: string; at?: string; o
         return onClose();
       }
       const offer = { ...(reply as unknown as Offer), ...(at ? { at } : {}) };
+      const ok = await confirm({
+        title: "Fork this session?",
+        body: offer.worktree ? "Starts a new session in its own worktree from this answer." : "Starts a new chat from this answer.",
+        confirm: "Fork",
+      });
+      if (!ok) return onClose();
       const title = `Fork of ${lists.get().rows.find((row) => row.id === id)?.title ?? ""}`;
       const forked = await signed(["fork", id, made, "--at", offer.at, "--where", offer.worktree ? "worktree" : "chat", "--fingerprint", offer.fingerprint]);
       onClose();

@@ -9,7 +9,7 @@ import { failure } from "../../../app/shared/session/run";
 import type { Item } from "../../../app/shared/thread";
 import { duration } from "../../../app/shared/words";
 import { finished, onHand, reviewer, subagentOf } from "../../../app/shared/workers";
-import { ChevronLeft, PauseCircle, PlayCircle, X } from "../../../app/ui/src/icons";
+import { PauseCircle, PlayCircle, X } from "../../../app/ui/src/icons";
 import { WorkerGlyph } from "../../../app/ui/src/icons/worker-glyphs";
 import { lineMaker } from "../../../app/shared/lines";
 import { DialogButton } from "../Button";
@@ -167,11 +167,7 @@ function WorkerPage({ lead, worker, busy, error, onAct, onBack, onClose }: { lea
   const lines = session ? make(session.items, turns, work, opened) : [];
   const toggle = (id: string) => setOpened((was) => (was.has(id) ? new Set([...was].filter((each) => each !== id)) : new Set(was).add(id)));
   return (
-    <Sheet title={worker.name} follow onClose={onClose}>
-      <Pressable accessibilityRole="button" onPress={onBack} style={group.back}>
-        <ChevronLeft width={17} height={17} color={color.link} />
-        <Text style={group.backText}>Workers</Text>
-      </Pressable>
+    <Sheet title={worker.name} follow onBack={onBack} onClose={onClose}>
       <Card><WorkerLine worker={worker} busy={busy} onAct={onAct} /></Card>
       {worker.review && <Text style={st.muted}>{worker.review}</Text>}
       <ErrorLine error={error} />
@@ -189,11 +185,7 @@ function Subagent({ item, onBack, onClose }: { item: Agent; onBack: () => void; 
   const toggle = (id: string) => setOpened((was) => (was.has(id) ? new Set([...was].filter((each) => each !== id)) : new Set(was).add(id)));
   const { name, word } = subagentOf(item);
   return (
-    <Sheet title={name} description={word} onClose={onClose}>
-      <Pressable accessibilityRole="button" onPress={onBack} style={group.back}>
-        <ChevronLeft width={17} height={17} color={color.link} />
-        <Text style={group.backText}>Workers</Text>
-      </Pressable>
+    <Sheet title={name} description={word} onBack={onBack} onClose={onClose}>
       {lines.length === 0 ? <Text style={st.muted}>Nothing yet</Text> : <View>{lines.map((line) => <Row key={line.id} line={line} onToggle={toggle} />)}</View>}
     </Sheet>
   );

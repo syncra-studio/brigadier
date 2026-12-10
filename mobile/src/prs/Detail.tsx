@@ -2,17 +2,19 @@
 // about it, and what was said; edits, reviewers, files and the rest are the desktop's [D16].
 import { Skeleton } from "../Loader";
 import { useEffect, useRef, useState } from "react";
-import { Text, View } from "react-native";
+import { AppState, Text, View } from "react-native";
 import { confirm } from "../ask";
 import type { PrStatus, PullRequest } from "../../../app/shared/pull-requests";
 import { failure } from "../../../app/shared/session/run";
 import { signed } from "../act/act";
 import { DialogButton } from "../Button";
 import { forMac } from "../compose/state";
+import { Segmented } from "../kit";
 import { Card, group, ListRow } from "../sheets/group";
 import { st } from "../sheets/Sheet";
 import { color, colorOf } from "../theme";
 import { Markdown } from "../thread/Markdown";
+import { PrFiles } from "./Files";
 import { Action, calm, Writer } from "./parts";
 
 /** Where it stands, in a few words, as Rust ranks it [D1017]. */
@@ -34,6 +36,7 @@ export function PrDetail({ id, target, onUrl, onAsk, onDetached }: { id: string;
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [fresh, setFresh] = useState(false);
+  const [tab, setTab] = useState<"conversation" | "files">("conversation");
   const reads = useRef(0);
   const read = async () => {
     const at = ++reads.current;
@@ -48,7 +51,9 @@ export function PrDetail({ id, target, onUrl, onAsk, onDetached }: { id: string;
     let live = true;
     void run(["host", id, "view", target, "kept"]).then((r) => live && r.ok && r.pr && setPr((was) => was ?? r.pr));
     void read();
-    const timer = setInterval(() => void read(), 30_000);
+    const timer = setInterval(() => {
+      if (AppState.currentState === "active") void read();
+    }, 30_000);
     return () => { live = false; reads.current++; clearInterval(timer); };
   }, [id, target]);
   const act = async (verb: string, ...rest: string[]) => {
@@ -86,16 +91,31 @@ export function PrDetail({ id, target, onUrl, onAsk, onDetached }: { id: string;
       <Action title="Ask in chat" onPress={() => onAsk(pr)} />
       {id !== "@" ? <Action title="Detach from this chat" disabled={off} onPress={() => void act("detach").then((ok) => ok && onDetached?.())} /> : null}
     </View>
-    {unfinished.length ? <>
-      <Text style={group.heading}>Checks</Text>
-      <Card>{unfinished.map((c) => <ListRow key={c.id} title={c.name} line={c.state === "failed" ? "Failed" : "Running"} tone={c.state === "failed" ? color.destructive : undefined} onPress={c.url ? () => onUrl(c.url!) : undefined} />)}</Card>
-    </> : null}
-    {pr.body?.trim() ? <Markdown text={pr.body} keep={`${target}:body`} /> : <Text style={group.detail}>No description.</Text>}
-    {pr.comments.filter((c) => !c.minimized && !c.bot && !c.pending).map((c) => <Card key={c.id}><View style={{ padding: 12, gap: 6 }}>
-      <Text style={st.heading}>{c.author}</Text>
-      {c.path ? <Text style={st.note}>{c.path}{c.line ? `:${c.line}` : ""}</Text> : null}
-      <Markdown text={c.body} keep={`${target}:${c.id}`} />
-    </View></Card>)}
-    {pr.state === "open" || pr.state === "draft" ? <Writer label="Comment" busy={off} onSend={(text) => act("comment", "--text", text)} /> : null}
+    <Segmented
+      label="Pull request view"
+      value={tab}
+      options={[
+        { value: "conversation", label: "Conversation" },
+        { value: "files", label: "Files" },
+      ]}
+      onChange={setTab}
+    />
+    {tab === "files" ? (
+      <PrFiles id={id} target={target} head={pr.head} onChanged={() => void read()} />
+    ) : (
+      <>
+        {unfinished.length ? <>
+          <Text style={group.heading}>Checks</Text>
+          <Card>{unfinished.map((c) => <ListRow key={c.id} title={c.name} line={c.state === "failed" ? "Failed" : "Running"} tone={c.state === "failed" ? color.destructive : undefined} onPress={c.url ? () => onUrl(c.url!) : undefined} />)}</Card>
+        </> : null}
+        {pr.body?.trim() ? <Markdown text={pr.body} keep={`${target}:body`} /> : <Text style={group.detail}>No description.</Text>}
+        {pr.comments.filter((c) => !c.minimized && !c.bot && !c.pending).map((c) => <Card key={c.id}><View style={{ padding: 12, gap: 6 }}>
+          <Text style={st.heading}>{c.author}</Text>
+          {c.path ? <Text style={st.note}>{c.path}{c.line ? `:${c.line}` : ""}</Text> : null}
+          <Markdown text={c.body} keep={`${target}:${c.id}`} />
+        </View></Card>)}
+        {pr.state === "open" || pr.state === "draft" ? <Writer label="Comment" busy={off} onSend={(text) => act("comment", "--text", text)} /> : null}
+      </>
+    )}
   </View>;
 }

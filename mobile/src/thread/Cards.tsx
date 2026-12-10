@@ -1,6 +1,7 @@
 // The cards waiting on the user, after the desktop's composer approval.tsx, question.tsx and decision-parts.tsx, answered from
 // here: one-time answers straight through, lasting ones signed with no prompt.
 import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import * as Haptics from "expo-haptics";
 import { GlassView } from "expo-glass-effect";
 import { Pressable, ScrollView, type StyleProp, StyleSheet, Text, useWindowDimensions, View, type ViewStyle } from "react-native";
 import { APPROVAL_WORDS, type Given, moreWaiting, optionLook, type PendingApproval, type PendingQuestion, QUESTION_WORDS, WAITING_FOR_YOU } from "../../../app/shared/cards";
@@ -25,9 +26,8 @@ import { type IconType, RowIcon } from "./rows/parts";
  */
 export function CardSurface({ style, children }: { style?: StyleProp<ViewStyle>; children: ReactNode }) {
   const flat = useReduceTransparency() || !glass;
-  const inside = <ScrollView alwaysBounceVertical={false} keyboardShouldPersistTaps="handled">{children}</ScrollView>;
-  if (flat) return <View style={[style, st.surface, { backgroundColor: color.composer }]}>{inside}</View>;
-  return <GlassView style={[style, st.surface]} glassEffectStyle="regular">{inside}</GlassView>;
+  if (flat) return <View style={[style, st.surface, { backgroundColor: color.composer }]}>{children}</View>;
+  return <GlassView style={[style, st.surface]} glassEffectStyle="regular">{children}</GlassView>;
 }
 
 /** A worker's approval on its parent's card: the worker answers it. */
@@ -48,7 +48,7 @@ export function useWaiting(id: string, approvals: readonly PendingApproval[] = [
   useEffect(() => {
     for (const [owner, answers] of all)
       for (const [id, answer] of answers) if (!answer.error && !listed.has(id) && (owner === session || seen.has(owner))) forget(owner, id);
-  });
+  }, [all, approvals, questions, workers, session, seen]);
   const shows = (owner: string, id: string) => mine(owner).get(id)?.error !== undefined || !mine(owner).has(id);
   // Its own refused cards and its workers', those of a worker since gone included.
   const stale = [...all].flatMap(([owner, answers]) => [...answers.values()].filter((answer) => answer.error !== undefined && !listed.has(answer.card.id) && (owner === session || (answer.card as Approval).parent === session)).map((answer) => answer.card));
@@ -174,39 +174,43 @@ function ApprovalCard({ approval, owner, error, onDismiss, step }: { approval: A
   };
   const deny = () => {
     if (reason.startsWith("--")) return setLocal(FLAG);
+    void Haptics.selectionAsync();
     once(reason ? ["deny", "--reason", reason] : ["deny"]);
   };
   // Computer use lasts for the chat, a permission request or a simulator for the turn: all are signed, as a session grant is.
   const lastingAllow = ["computer", "permission", "simulator"].includes(approval.action);
   const sign = (args: string[]) => {
     setLocal(null);
+    void Haptics.selectionAsync();
     // Pending at once, as a one-time answer is: a second tap meanwhile isn't a second answer.
     begin(owner, approval);
     void signed(args).then((reply) => settle(owner, approval, reply));
   };
-  const allow = () => (lastingAllow ? sign([...base, "allow"]) : once(["allow"]));
+  const allow = () => (lastingAllow ? sign([...base, "allow"]) : (void Haptics.selectionAsync(), once(["allow"])));
   const icon = ICONS[approval.action] ?? Key;
   const field = useField();
   return (
     <View style={st.card} accessibilityLabel="Approval">
-      <View style={st.head}>
-        <View style={st.kindRow}>
-          <RowIcon icon={icon} size={13} tint={color.cardKind} />
-          <Text style={st.kind}>{shown.kind}</Text>
-          {approval.agent ? <Text style={[st.kind, st.shrink]} numberOfLines={1}>· {approval.agent}</Text> : null}
-          {step && step.total > 1 && (
-            <View style={st.end}>
-              <StepCounter noun="request" at={step.index} count={step.total} canBack={step.index > 0} canForward={step.index < step.total - 1} onStep={(by) => step.onStep(step.index + by)} />
-            </View>
-          )}
+      <ScrollView style={st.scroll} alwaysBounceVertical={false} keyboardShouldPersistTaps="handled">
+        <View style={st.head}>
+          <View style={st.kindRow}>
+            <RowIcon icon={icon} size={13} tint={color.cardKind} />
+            <Text style={st.kind}>{shown.kind}</Text>
+            {approval.agent ? <Text style={[st.kind, st.shrink]} numberOfLines={1}>· {approval.agent}</Text> : null}
+            {step && step.total > 1 && (
+              <View style={st.end}>
+                <StepCounter noun="request" at={step.index} count={step.total} canBack={step.index > 0} canForward={step.index < step.total - 1} onStep={(by) => step.onStep(step.index + by)} />
+              </View>
+            )}
+          </View>
+          <Title detail={shown.detail}>
+            <CodeSpans text={shown.title} />
+            {approval.review?.waits && !approval.revising ? " · waiting for you" : ""}
+          </Title>
         </View>
-        <Title detail={shown.detail}>
-          <CodeSpans text={shown.title} />
-          {approval.review?.waits && !approval.revising ? " · waiting for you" : ""}
-        </Title>
-      </View>
-      {shown.body || null}
-      <Problem error={local ?? error} onDismiss={onDismiss} style={{ paddingTop: space(2) }} />
+        {shown.body || null}
+        <Problem error={local ?? error} onDismiss={onDismiss} style={{ paddingTop: space(2) }} />
+      </ScrollView>
       {waits ? null : (
         <View style={st.actions}>
           <FreeText style={st.reason}>
@@ -284,6 +288,7 @@ function QuestionCard({ question, session, error, onDismiss }: { question: Pendi
   const page = (to: number) => !timer.current && reachable(to) && keep({ ...state, at: to, ...restored(items[to]!, state.answers[to] ?? null) });
   const pick = (n: number) => {
     if (timer.current) return;
+    void Haptics.selectionAsync();
     if (item.multiSelect) return keep({ ...state, marked: state.marked.includes(n) ? state.marked.filter((m) => m !== n) : [...state.marked, n].sort((a, b) => a - b) });
     if (item.options[n]!.field) return setOther(item.options[n]!.field!);
     setChosen(n);
@@ -317,6 +322,7 @@ function QuestionCard({ question, session, error, onDismiss }: { question: Pendi
           </Pressable>
         )}
       </View>
+      <ScrollView style={st.scroll} alwaysBounceVertical={false} keyboardShouldPersistTaps="handled">
       <View style={st.options}>
         {item.options.map((option, n) => {
           const marked = n === chosen || (item.multiSelect && state.marked.includes(n));
@@ -355,6 +361,7 @@ function QuestionCard({ question, session, error, onDismiss }: { question: Pendi
         )}
       </View>
       <Problem error={error} onDismiss={onDismiss} style={{ paddingBottom: space(2) }} />
+      </ScrollView>
     </View>
   );
 }
@@ -436,26 +443,19 @@ function Problem({ error, onDismiss, style }: { error?: string | null; onDismiss
   return (
     <View style={[st.problem, style]}>
       <Text style={[text.xs, { color: color.destructive, flexShrink: 1 }]} accessibilityRole="alert">{error}</Text>
-      {onDismiss && (
-        <DialogButton title="Dismiss" variant="link-blue" size="inline" onPress={onDismiss} />
-      )}
+      {onDismiss && <DialogButton title="Dismiss" variant="link-blue" size="inline" onPress={onDismiss} />}
     </View>
   );
 }
 
 /** A button on a card, an iOS capsule: the main one white, the others grey; `wide` shares its row's width with the others. */
-function Action({ title, onPress, primary = false, wide = false }: { title: string; onPress: () => void; primary?: boolean; wide?: boolean }) {
-  return (
-    <View style={wide && st.wide}>
-      <DialogButton title={title} variant={primary ? "default" : "secondary"} onPress={onPress} />
-    </View>
-  );
-}
-
+const Action = ({ title, onPress, primary = false, wide = false }: { title: string; onPress: () => void; primary?: boolean; wide?: boolean }) => (
+  <View style={wide && st.wide}><DialogButton title={title} variant={primary ? "default" : "secondary"} onPress={onPress} /></View>
+);
 
 const st = StyleSheet.create({
-  // The desktop's SampleCards: gap-4 pt-8.
-  card: { flexDirection: "column" },
+  card: { flexDirection: "column", flexShrink: 1 },
+  scroll: { flexShrink: 1 },
   surface: { flexShrink: 1, overflow: "hidden" },
   head: { gap: space(2), paddingHorizontal: space(4), paddingTop: space(3.5), paddingBottom: space(2.5) },
   kindRow: { flexDirection: "row", alignItems: "center", gap: space(2) },
@@ -482,7 +482,7 @@ const st = StyleSheet.create({
   pencil: { width: space(5), height: space(5), alignItems: "center", justifyContent: "center" },
   // The field takes the row's rest; short of a fair width (Larger Text), its button wraps under it.
   field: { flexGrow: 1, flexBasis: space(40), maxHeight: space(30) },
-  actions: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: space(2), paddingHorizontal: space(4), paddingTop: space(2), paddingBottom: space(4) },
+  actions: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: space(2), paddingHorizontal: space(4), paddingTop: space(2), paddingBottom: space(4), borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: color.border },
   // The desktop's narrow card: the field on its own row above the buttons.
   reason: { marginLeft: -space(2), flexBasis: "100%" },
   buttons: { flexBasis: "100%", flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: space(2) },

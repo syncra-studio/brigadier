@@ -301,10 +301,10 @@ const st = StyleSheet.create({
   image: { width: spacing.attachmentSent, height: spacing.attachmentSent, overflow: "hidden", borderRadius: radius.surface, backgroundColor: color.muted },
   ring: { position: "absolute", top: 0, left: 0, right: 0, bottom: 0, borderRadius: radius.surface, borderWidth: 1, borderColor: color.border },
   more: { flexDirection: "row", alignItems: "center", alignSelf: "flex-start", gap: space(0.5), paddingTop: space(1) },
-  actions: { flexDirection: "row", alignItems: "center", marginBottom: space(1) },
+  actions: { flexDirection: "row", alignItems: "center", gap: space(3), marginBottom: space(1) },
   time: { fontSize: 13, color: color.mutedForeground, fontVariant: ["tabular-nums"] },
   stamp: { paddingRight: space(1.5) },
-  marks: { flexDirection: "row", alignItems: "center", marginLeft: -space(1), paddingLeft: space(1.5) },
+  marks: { flexDirection: "row", alignItems: "center", gap: space(3), marginLeft: -space(1), paddingLeft: space(1.5) },
   caption: { flexDirection: "row", alignItems: "center", gap: space(1), maxWidth: "100%" },
   captionText: { flexShrink: 1, color: color.mutedForeground },
 });

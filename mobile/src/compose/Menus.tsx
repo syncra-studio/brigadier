@@ -137,14 +137,19 @@ export function Mentions({ id, query, onPick, onDirect }: { id: string; query: s
   const asked = useRef(query);
   useEffect(() => {
     asked.current = query;
-    try {
-      request({ op: "mention", owner: id, q: query }, (reply) => {
-        if (reply.ok && reply.query === asked.current) setFound({ query: reply.query, groups: reply.groups });
-      });
-    } catch {
-      // Not connected: the menu stays as it was.
-    }
-  }, [query]);
+    const go = () => {
+      try {
+        request({ op: "mention", owner: id, q: query }, (reply) => {
+          if (reply.ok && reply.query === asked.current) setFound({ query: reply.query, groups: reply.groups });
+        });
+      } catch {
+        // Not connected: the menu stays as it was.
+      }
+    };
+    if (!query) return void go();
+    const timer = setTimeout(go, 150);
+    return () => clearTimeout(timer);
+  }, [id, query]);
   const answered = found?.query === query;
   // Files and folders are the session's checkout's, as git lists them (the Mac keeps out any other); Message directly only where it goes.
   const groups = (found?.groups ?? []).map((group) => ({ ...group, items: group.items.filter((item) => item.type !== "direct" || onDirect) }));
