@@ -307,8 +307,8 @@ pub(super) fn limits(jobs: &[Value], now: &[Value]) -> Result<Vec<Value>, String
         }
         seen.push(name.to_lowercase());
         let entries = j["entries"].as_array().cloned().unwrap_or_default();
-        let was_empty = named(now, name)
-            .is_some_and(|old| old["entries"].as_array().is_none_or(Vec::is_empty));
+        let was_empty =
+            named(now, name).is_some_and(|old| old["entries"].as_array().is_none_or(Vec::is_empty));
         if name != IMAGES && entries.is_empty() && !was_empty {
             return Err(format!("Add at least one model to {name:?}."));
         }

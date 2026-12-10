@@ -5,11 +5,20 @@ use super::place::{Snapshot, place_in};
 use super::*;
 
 /// Why an entry can't run, using an already-loaded `settings.json` snapshot.
-fn why_off(snap: &Snapshot, groups: &[Value], rules: &[Value], agent: &str, id: &str) -> Option<&'static str> {
+fn why_off(
+    snap: &Snapshot,
+    groups: &[Value],
+    rules: &[Value],
+    agent: &str,
+    id: &str,
+) -> Option<&'static str> {
     if !groups.iter().any(|g| g["provider"] == agent) {
         return Some("its agent is off or not set up");
     }
-    if settings::models_off_in(&snap.settings, agent).iter().any(|m| m == id) {
+    if settings::models_off_in(&snap.settings, agent)
+        .iter()
+        .any(|m| m == id)
+    {
         return Some("hidden in Settings");
     }
     if model_of(groups, agent, id).is_none() {

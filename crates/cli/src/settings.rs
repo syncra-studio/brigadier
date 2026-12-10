@@ -151,10 +151,7 @@ pub fn read(data: &Path) -> Value {
 
 /// `models_off` on an already-loaded `settings.json`.
 pub fn models_off_in(saved: &Value, agent: &str) -> Vec<String> {
-    let all = saved["models_off"]
-        .as_array()
-        .cloned()
-        .unwrap_or_default();
+    let all = saved["models_off"].as_array().cloned().unwrap_or_default();
     let mine = all
         .iter()
         .filter_map(|m| m.as_str()?.strip_prefix(agent)?.strip_prefix('/'));

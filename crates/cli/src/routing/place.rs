@@ -106,9 +106,9 @@ fn prune_in(data: &Path, u: &Value, held: &mut Value, now: u64) {
             l.retain(|r| {
                 let at = r["at"].as_u64().unwrap_or(0);
                 let wid = str_of(r, "wid");
-                let done = *ended.entry(wid.into()).or_insert_with(|| {
-                    workers::link(data, wid).is_some_and(|l| !l.last.is_null())
-                });
+                let done = *ended
+                    .entry(wid.into())
+                    .or_insert_with(|| workers::link(data, wid).is_some_and(|l| !l.last.is_null()));
                 now.saturating_sub(at) < usage::STALE_MS && newest <= at && !done
             });
         }
@@ -152,9 +152,11 @@ pub(super) fn place_in(
     let name = a.name();
     let auto = a.accounts().is_some();
     let ids: Vec<String> = match auto {
-        true => (accounts_of(&snap.accounts, name).into_iter().map(|(id, _)| id))
-            .filter(|id| usage::usable_in(&snap.usage, name, id).unwrap_or(true))
-            .collect(),
+        true => (accounts_of(&snap.accounts, name)
+            .into_iter()
+            .map(|(id, _)| id))
+        .filter(|id| usage::usable_in(&snap.usage, name, id).unwrap_or(true))
+        .collect(),
         false => vec![base.to_string()],
     };
     let mut soonest: Option<u64> = None;
@@ -162,9 +164,7 @@ pub(super) fn place_in(
     for id in ids {
         let key = format!("{name}/{id}");
         let n = if auto {
-            snap.reservations[&key]
-                .as_array()
-                .map_or(0, Vec::len) as u32
+            snap.reservations[&key].as_array().map_or(0, Vec::len) as u32
         } else {
             0
         };

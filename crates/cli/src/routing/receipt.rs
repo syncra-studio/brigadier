@@ -65,7 +65,10 @@ pub(crate) fn label_in(v: &Value, u: &Value, agent: &str, id: &str) -> String {
     if adapters::get(agent).is_none_or(|a| a.accounts().is_none()) {
         return String::new();
     }
-    match (crate::accounts::start::named_in(v, u, agent, id), id.is_empty()) {
+    match (
+        crate::accounts::start::named_in(v, u, agent, id),
+        id.is_empty(),
+    ) {
         (Some(name), _) => name,
         (None, true) => "This computer's login".into(),
         (None, false) => "Another account".into(),
