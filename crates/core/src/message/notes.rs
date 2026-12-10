@@ -99,14 +99,14 @@ fn image(line: &str, from: usize) -> Option<(usize, String, String, String)> {
     loop {
         let c = chars.next()?;
         i += c.len_utf8();
-        pipes[0] = Some(alt.len()).filter(|_| c == '|').or(pipes[0]);
+        pipes[0] = (c == '|').then_some(alt.len()).or(pipes[0]);
         match c {
             ']' => break,
             '[' => return None,
             '\\' => {
                 let next = chars.next()?;
                 i += next.len_utf8();
-                pipes[1] = Some(alt.len()).filter(|_| next == '|').or(pipes[1]);
+                pipes[1] = (next == '|').then_some(alt.len()).or(pipes[1]);
                 if !next.is_ascii_punctuation() {
                     alt.push('\\');
                 }
