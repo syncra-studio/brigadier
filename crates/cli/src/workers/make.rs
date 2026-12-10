@@ -78,7 +78,7 @@ pub(crate) fn ours(
     let named = flags("--title").filter(|t| !t.trim().is_empty());
     if named.is_none() && retry.is_none() && review.is_none() {
         return refuse(
-            "`brigadier start` needs --title \"<two to four words>\": what this worker does that its siblings don't (\"Send invoice to Telegram\"), never the tool it uses. The user tells your workers apart by it.",
+            "`brigadier start` needs --title \"<up to three words>\": what this worker does that its siblings don't (\"Fix account labels\"), never the tool it uses. The user tells your workers apart by it.",
         );
     }
     let Ok(parent) = core::load(data, me) else {
@@ -113,7 +113,7 @@ pub(crate) fn ours(
     // `--title` names it; a retry or a review keeps its own [D3029].
     let title = (named.or(retry.as_ref().map(|r| r.title.clone())))
         .or(review.as_ref().map(|r| r.title.clone()))
-        .unwrap_or_default();
+        .map_or_else(String::new, |t| core::title::worker(&t));
     let mut asked = json!({"job": flags("--job"), "agent": flags("--agent"), "model": flags("--model"),
         "effort": flags("--effort")});
     // A mockup worker's variant count, from its offer's Yes [D2067]; agents can't pass --mockup.
