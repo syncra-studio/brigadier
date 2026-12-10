@@ -41,7 +41,8 @@ export function useAgentSetup(list: Agent[] | undefined, online: boolean) {
     for (const name of names) {
       const held = pollRefs.get(name);
       if (held) held.refs++;
-      else pollRefs.set(name, { refs: 1, timer: window.setInterval(() => void checkOne(name), RECHECK_MS) });
+      // Poll cached setup state while running so we don't live-probe the CLI binary while it's being overwritten.
+      else pollRefs.set(name, { refs: 1, timer: window.setInterval(() => void checkOne(name, true), RECHECK_MS) });
     }
     return () => {
       for (const name of names) {
@@ -82,7 +83,7 @@ export function useAgentSetup(list: Agent[] | undefined, online: boolean) {
       // Wide, so a link it prints stays on one line; fewer rows than its pane, as a picker drawn taller and then
       // shrunk to the pane shows its top lines twice, while one grown redraws clean.
       await run(["setup", agent.name, action, "--cols", "500", "--rows", "10"]);
-      await checkOne(agent.name);
+      await checkOne(agent.name, true);
       return true;
     } catch (cause) {
       setFailed((all) => ({ ...all, [agent.name]: errorText(cause) }));

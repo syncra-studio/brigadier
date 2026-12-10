@@ -50,6 +50,8 @@ export function useSave() {
 export function GeneralPage() {
   const { value: settings, error } = useSettings();
   const { daemon, rows } = useDaemon();
+  const update = useUpdateStatus();
+  const appVersion = update?.appVersion ?? daemon?.version;
   const discover = useDiscoverPref();
   const freshHome = (rows?.filter((row) => !row.archived).length ?? 0) < 3;
   const discoverShown = discover === "on" || (discover === "auto" && freshHome);
@@ -104,14 +106,14 @@ export function GeneralPage() {
       <SettingsSection title="About">
         <SettingsCard>
           <SettingsRow label={GENERAL_ROWS.version.label} description={GENERAL_ROWS.version.description}>
-            <span className="text-label text-muted-foreground tabular-nums">{daemon ? `Brigadier ${daemon.version}` : "Brigadier"}</span>
+            <span className="text-label text-muted-foreground tabular-nums">{appVersion ? `Brigadier ${appVersion}` : "Brigadier"}</span>
           </SettingsRow>
           {Boolean(daemon?.build) && (
             <SettingsRow label={GENERAL_ROWS.build.label} description={GENERAL_ROWS.build.description}>
               <span className="text-label text-muted-foreground tabular-nums">{daemon?.build}</span>
             </SettingsRow>
           )}
-          <UpdatesRow />
+          <UpdatesRow update={update} />
         </SettingsCard>
       </SettingsSection>
     </SettingsPage>
@@ -191,11 +193,19 @@ function useUpdateStatus() {
   return update;
 }
 
+const fmtBytes = (bytes: number) => (bytes >= 1e9 ? `${(bytes / 1e9).toFixed(1)} GB` : bytes >= 1e6 ? `${(bytes / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1e3))} KB`);
+
 /** Updates, the old app's row: the channel, then what Check now found, Download for a newer one [D1], and Restart once it's downloaded. */
-function UpdatesRow() {
-  const update = useUpdateStatus();
+function UpdatesRow({ update }: { update: UpdateStatus | null }) {
   if (!update) return null;
   const { status, channel, waiting } = update;
+  const downloadLine = () => {
+    if (status.state !== "downloading") return "";
+    const parts = [`${Math.round(status.percent)}%`];
+    if (status.total) parts.push(`${fmtBytes(status.transferred ?? 0)} / ${fmtBytes(status.total)}`);
+    if (status.speed && status.speed > 0) parts.push(`${fmtBytes(status.speed)}/s`);
+    return `Downloading Brigadier ${status.version}… ${parts.join(" · ")}`;
+  };
   const line =
     status.state === "off"
       ? status.why
@@ -204,19 +214,23 @@ function UpdatesRow() {
         : status.state === "latest"
           ? "Up to date."
           : status.state === "available"
-            ? `Brigadier ${status.version} is available.`
+            ? `Brigadier ${status.version} is available${status.size ? ` (${fmtBytes(status.size)})` : ""}.`
             : status.state === "downloading"
-            ? `Downloading Brigadier ${status.version}… ${Math.round(status.percent)}%`
-            : status.state === "ready"
-              ? waiting
-                ? `Brigadier ${status.version} is ready; Restart works once no agent uses the computer.`
-                : `Brigadier ${status.version} is ready to restart.`
-              : `${channel} channel`;
+              ? downloadLine()
+              : status.state === "ready"
+                ? waiting
+                  ? `Brigadier ${status.version} is ready; Restart works once no agent uses the computer.`
+                  : `Brigadier ${status.version} is ready to restart.`
+                : `${channel} channel`;
   return (
     <SettingsRow label={GENERAL_ROWS.updates.label} description={line} error={status.state === "error" ? `Couldn't check for updates: ${status.message}` : (status.state === "ready" || status.state === "available") && status.error ? `Couldn't update: ${status.error}` : null}>
       {status.state === "ready" ? (
         <Button variant="soft" size="sm" disabled={waiting} onClick={() => window.brigadier?.restartToUpdate()}>
           Restart
+        </Button>
+      ) : status.state === "downloading" ? (
+        <Button variant="soft" size="sm" onClick={() => window.brigadier?.cancelUpdateDownload()}>
+          Cancel
         </Button>
       ) : status.state === "available" ? (
         <Button variant="soft" size="sm" onClick={() => window.brigadier?.downloadUpdate()}>
@@ -226,7 +240,7 @@ function UpdatesRow() {
         <Button
           variant="soft"
           size="sm"
-          disabled={status.state === "off" || status.state === "checking" || status.state === "downloading"}
+          disabled={status.state === "off" || status.state === "checking"}
           onClick={() => window.brigadier?.checkForUpdates()}
         >
           Check now

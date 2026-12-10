@@ -385,6 +385,32 @@ pub(super) fn before_2(version: &str) -> bool {
     matches!(number.split('.').next(), Some("0" | "1"))
 }
 
+/// `opencode upgrade` args; None on Windows npm installs so setup runs `npm install -g @opencode/cli`.
+pub(super) fn update_args(exe: Option<&std::path::Path>) -> Option<&'static [&'static str]> {
+    if cfg!(windows)
+        && exe.is_some_and(|e| {
+            let s = e.to_string_lossy().to_ascii_lowercase();
+            s.contains("\\npm\\") || s.ends_with(".cmd")
+        })
+    {
+        return None;
+    }
+    let cwd = std::env::temp_dir();
+    let offers = |e: &std::path::Path| {
+        crate::adapters::probe(e, &cwd, &[], &["upgrade", "--help"], 10).is_ok_and(|o| {
+            String::from_utf8_lossy(&[o.stdout, o.stderr].concat()).contains("--major")
+        })
+    };
+    let old = exe.is_some_and(|e| {
+        crate::adapters::version(e, &cwd).is_ok_and(|v| before_2(&v)) && offers(e)
+    });
+    Some(if old {
+        &["upgrade", "--major"]
+    } else {
+        &["upgrade"]
+    })
+}
+
 /// The servers the session's proxy couldn't connect OpenCode to, to connect again ahead of the
 /// message: it never dials a failed one again itself.
 /// A summary turn's veto goes first too [D92].

@@ -105,6 +105,7 @@ contextBridge.exposeInMainWorld("brigadier", {
     return () => void ipcRenderer.off("app-update", heard);
   },
   downloadUpdate: () => ipcRenderer.send("download-update"),
+  cancelUpdateDownload: () => ipcRenderer.send("cancel-update-download"),
   restartToUpdate: () => ipcRenderer.send("restart-to-update"),
   /** Settings › Updates: the last check's progress, and Check now (update.ts). */
   updateStatus: () => ipcRenderer.invoke("update-status"),

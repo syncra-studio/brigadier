@@ -14,9 +14,12 @@ pub(super) fn latest() -> Option<String> {
         let bytes = std::fs::read(path).unwrap_or_default();
         serde_json::from_slice(&bytes).unwrap_or_default()
     };
-    let managed = match cfg!(target_os = "linux") {
-        true => "/etc/claude-code/managed-settings.json",
-        false => "/Library/Application Support/ClaudeCode/managed-settings.json",
+    let managed = if cfg!(target_os = "linux") {
+        "/etc/claude-code/managed-settings.json"
+    } else if cfg!(target_os = "windows") {
+        r"C:\Program Files\ClaudeCode\managed-settings.json"
+    } else {
+        "/Library/Application Support/ClaudeCode/managed-settings.json"
     };
     let managed = read(managed.into());
     let both = [managed, read(home_path(".claude/settings.json"))];

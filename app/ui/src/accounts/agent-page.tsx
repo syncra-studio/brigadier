@@ -171,8 +171,8 @@ function Installation({
       <Button
         variant={agent.outdated ? "default" : "soft"}
         size="sm"
-        disabled={busy || !agent.update || !agent.outdated}
-        title={agent.outdated ? (agent.update ?? undefined) : agent.latest ? `${agent.label} is up to date` : "Update check unavailable"}
+        disabled={busy || !agent.update || (Boolean(agent.latest) && !agent.outdated)}
+        title={agent.outdated || !agent.latest ? (agent.update ?? undefined) : `${agent.label} is up to date`}
         onClick={() => void setup.begin(agent, "update")}
       >
         Update

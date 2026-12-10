@@ -5,12 +5,48 @@ use std::collections::{BTreeMap, HashMap};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, Instant};
 
 /// The most an agent's `--version` may take: a send or switch asks it before a renewal.
 const VERSION_SECS: u64 = 10;
+const NPM_OK_TTL: Duration = Duration::from_secs(15 * 60);
+const NPM_MISS_TTL: Duration = Duration::from_secs(60);
 
 type Stamp = (PathBuf, u64, std::time::SystemTime);
+type NpmCache = HashMap<(String, String), (Instant, Option<String>)>;
 static MEMORY: OnceLock<Mutex<HashMap<Stamp, String>>> = OnceLock::new();
+static NPM_LATEST: OnceLock<Mutex<NpmCache>> = OnceLock::new();
+
+/// Cached npm dist-tag lookup: avoids spawning `curl` to `registry.npmjs.org` on every agent check.
+pub fn npm_latest(package: &str, tag: &str) -> Option<String> {
+    let key = (package.to_string(), tag.to_string());
+    let cache = NPM_LATEST.get_or_init(Default::default);
+    if let Some((at, ver)) = cache.lock().unwrap().get(&key) {
+        let ttl = if ver.is_some() {
+            NPM_OK_TTL
+        } else {
+            NPM_MISS_TTL
+        };
+        if at.elapsed() < ttl {
+            return ver.clone();
+        }
+    }
+    let url = format!("https://registry.npmjs.org/-/package/{package}/dist-tags");
+    let found = adapters::setup::find("curl", &[]).and_then(|curl| {
+        let mut command = std::process::Command::new(curl);
+        command.args(["-sSfL", "--max-time", "5", &url]);
+        let out = adapters::setup::run(&mut command, 8)
+            .ok()
+            .filter(|o| o.status.success())?;
+        let tags: serde_json::Value = serde_json::from_slice(&out.stdout).ok()?;
+        tags[tag].as_str().map(String::from)
+    });
+    cache
+        .lock()
+        .unwrap()
+        .insert(key, (Instant::now(), found.clone()));
+    found
+}
 
 fn stamp(exe: &Path) -> Option<Stamp> {
     let real = fs::canonicalize(exe).unwrap_or_else(|_| exe.to_path_buf());
