@@ -3,7 +3,7 @@
 //! folded into the model it runs, and older models of a family marked legacy; and its usage limits
 //! as it answers `get_usage` in the same run, the old app's way [D28].
 
-use super::super::{Check, Event, Limit, ModelInfo, Who, home_path, iso_ms, mark_superseded, s};
+use super::super::{Check, Event, Limit, ModelInfo, Who, cli_home, iso_ms, mark_superseded, s};
 use super::commands;
 use crate::Spec;
 use serde_json::{Value, json};
@@ -181,7 +181,7 @@ fn listed(spec: &Spec, exe: &Path, cwd: &Path) -> Result<Check, String> {
     }
     commands::keep(&answer["commands"]);
     let listed = answer["models"].as_array();
-    let settings: Value = std::fs::read(home_path(".claude/settings.json"))
+    let settings: Value = std::fs::read(cli_home(spec, ".claude", "settings.json"))
         .ok()
         .and_then(|b| serde_json::from_slice(&b).ok())
         .unwrap_or_default();
@@ -304,18 +304,19 @@ fn usage(answer: &Value, list: &[(ModelInfo, String)]) -> Option<Vec<Limit>> {
 /// else its one `rateLimitType`. A window that meters one family is left to the next check, which
 /// has the model list to say which ids it meters (shortcut: until a run's event carries that list).
 fn reported(info: &Value) -> Vec<Limit> {
-    let one = |w: &Value| Some((w["utilization"].as_f64()? * 100.0, w["resetsAt"].as_u64()?));
-    let mut found: Vec<(String, f64, u64)> = (info["unifiedWindows"].as_object().into_iter())
-        .flatten()
-        .filter_map(|(id, w)| one(w).map(|(u, r)| (id.clone(), u, r)))
-        .collect();
+    let one = |w: &Value| Some((w["utilization"].as_f64()? * 100.0, w["resetsAt"].as_u64()));
+    let mut found: Vec<(String, f64, Option<u64>)> =
+        (info["unifiedWindows"].as_object().into_iter())
+            .flatten()
+            .filter_map(|(id, w)| one(w).map(|(u, r)| (id.clone(), u, r)))
+            .collect();
     if found.is_empty()
         && let (Some(id), Some((u, r))) = (info["rateLimitType"].as_str(), one(info))
     {
         found.push((id.into(), u, r));
     }
     let found = (found.into_iter())
-        .filter_map(|(id, used, resets)| window(&id, used, Some(resets * 1000), None))
+        .filter_map(|(id, used, resets)| window(&id, used, resets.map(|r| r * 1000), None))
         .collect();
     Limit::ordered(found)
 }

@@ -89,8 +89,8 @@ export function StepHeader({ title, description }: { title: string; description:
   );
 }
 
-/** Where Enter belongs to what's open or a field that sends, not to the step. */
-const OWN_ENTER = "[role=menu], [role=listbox], [role=combobox], [data-own-enter], .xterm";
+/** Where Enter belongs to the focused interactive control, open menu or terminal, not to Continue. */
+const OWN_ENTER = "button, a[href], summary, [role=menu], [role=listbox], [role=combobox], [data-own-enter], .xterm";
 
 /** Continue: the steps' main button, larger on the intro. */
 export function ContinueButton({ ready, busy = false, intro = false, onClick, form, label = "Continue" }: {

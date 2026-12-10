@@ -145,9 +145,9 @@ s#[t]3code##
   echo "$found"
 }
 
-# Dependabot's own co-author trailer is already in main's history, and the owner's, which GitHub adds
-# when a PR they pushed to is squashed (#912); no one else's is let through.
-found="$(git log --format='%h %B' | grep -ivE '^co-authored-by: (dependabot\[bot\] <[0-9]+\+dependabot\[bot\]@users\.noreply\.github\.com>|stephen golban <[^>]+>)$' | grep -iE '(co-authored-by|generated[- ]with)')" && {
+# Dependabot's own co-author trailer is already in main's history, and the owner's/org's, which GitHub adds
+# when a PR they pushed to is squashed (#912, #999); no one else's is let through.
+found="$(git log --format='%h %B' | grep -ivE '^co-authored-by: (dependabot\[bot\] <[0-9]+\+dependabot\[bot\]@users\.noreply\.github\.com>|stephen golban <[^>]+>|syncra studio <admin@syncra\.studio>)$' | grep -iE '(co-authored-by|generated[- ]with)')" && {
   fail "commit with an attribution line"
   echo "$found"
 }

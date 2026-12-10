@@ -15,10 +15,11 @@ pub(super) fn tell_limits(st: &State) {
 pub(super) fn read(st: &mut State, result: Result<Value, String>) {
     if let Ok(r) = result {
         let by_id = r["rateLimitsByLimitId"].as_object().cloned();
+        let main = r["rateLimits"].is_object().then(|| r["rateLimits"].clone());
         for snap in (by_id
             .into_iter()
             .flat_map(|m| m.into_iter().map(|(_, s)| s)))
-        .chain([r["rateLimits"].clone()])
+        .chain(main)
         {
             st.limits.insert(limit_id(&snap), snap);
         }

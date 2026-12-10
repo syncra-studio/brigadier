@@ -1,17 +1,16 @@
-import { type FormEvent, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { Button } from "../components/button";
-import { CopyButton } from "../components/copy-button";
 import { cx } from "../components/cx";
 import { ErrorLine } from "../components/error-line";
-import { Input } from "../components/input";
 import { useDaemon } from "../daemon";
 import { ArrowUpRight, Plug, Spinner, Terminal, Warning } from "../icons";
 import { type Agent, checkAll, checkOne, errorText, run, store, useAgents } from "./api";
 import { HERE, PILL, RAISED_BUTTON, StepFooter, StepHeader } from "./parts";
+import { DeviceCode, SetupCode, TestFailed, type TestFailure } from "./setup-code";
 import { listNames, type Run, type State, runFailure, stateOf } from "../../../shared/accounts";
 
-export { type Run, runFailure, stateOf };
+export { DeviceCode, SetupCode, type Run, runFailure, stateOf };
 
 /** How often an agent is checked again while its install or sign-in runs. */
 const RECHECK_MS = 2000;
@@ -22,6 +21,9 @@ const RANK: Record<State, number> = { ready: 0, noModel: 1, signIn: 1, running: 
 type SetupAction = "install" | "sign-in" | "update";
 /** Each agent whose run was asked for and hasn't answered yet, with which: one window-wide, so a view drawn again (the sidebar collapsed) or another of the same agent still knows. */
 const startingRuns = store<Readonly<Record<string, SetupAction>>>({});
+// Window-wide poll & close dedup so dual-mounted `UpdatesRow` + Settings/Onboarding never fire duplicate 2s polls or closes.
+const pollRefs = new Map<string, { refs: number; timer: number }>();
+const closingRuns = new Set<string>();
 
 /**
  * What drives an agent's card: its install or sign-in run, checked again while it goes and closed once it ends well,
@@ -31,27 +33,47 @@ export function useAgentSetup(list: Agent[] | undefined, online: boolean) {
   const starting = startingRuns.use();
   const [failed, setFailed] = useState<Record<string, string>>({});
 
-  // While a run goes its agent is checked again; one that ended well goes by itself.
+  // While a run goes its agent is checked again (deduped window-wide); one that ended well goes by itself.
   const runningNames = list?.filter((agent) => agent.setup?.running).map((agent) => agent.name).join(" ") ?? "";
   useEffect(() => {
     const names = runningNames.split(" ").filter(Boolean);
     if (!names.length || !online) return;
-    const timer = window.setInterval(() => names.forEach((name) => void checkOne(name)), RECHECK_MS);
-    return () => clearInterval(timer);
+    for (const name of names) {
+      const held = pollRefs.get(name);
+      if (held) held.refs++;
+      else pollRefs.set(name, { refs: 1, timer: window.setInterval(() => void checkOne(name), RECHECK_MS) });
+    }
+    return () => {
+      for (const name of names) {
+        const held = pollRefs.get(name);
+        if (!held) continue;
+        if (--held.refs === 0) {
+          clearInterval(held.timer);
+          pollRefs.delete(name);
+        }
+      }
+    };
   }, [runningNames, online]);
-  const endedWell = list?.filter((agent) => agent.setup && !agent.setup.running && (agent.setup.code === 0 || (agent.setup.action === "install" && agent.path)));
+  const endedWell = list?.filter((agent) => agent.setup && !agent.setup.running && agent.setup.code === 0);
   const endedKey = endedWell?.map((agent) => `${agent.name}:${agent.setup!.action}`).join(" ");
   useEffect(() => {
-    for (const agent of endedWell ?? []) close(agent.name);
+    for (const agent of endedWell ?? []) void close(agent.name);
     // endedKey names exactly what endedWell holds.
   }, [endedKey]);
 
   // Closed, its line goes at once (the run as it is now, read with no probe), then the agent is checked again.
-  const close = (name: string) =>
-    run(["setup", name, "close"]).then(
-      () => Promise.all([checkOne(name, true), checkOne(name)]),
-      (cause) => setFailed((all) => ({ ...all, [name]: errorText(cause) })),
-    );
+  const close = (name: string) => {
+    if (closingRuns.has(name)) return Promise.resolve();
+    closingRuns.add(name);
+    return run(["setup", name, "close"])
+      .then(
+        () => Promise.all([checkOne(name, true), checkOne(name)]),
+        (cause) => setFailed((all) => ({ ...all, [name]: errorText(cause) })),
+      )
+      .finally(() => {
+        closingRuns.delete(name);
+      });
+  };
 
   const begin = async (agent: Agent, action: SetupAction) => {
     setFailed(({ [agent.name]: _, ...rest }) => rest);
@@ -87,49 +109,63 @@ export function useAgentSetup(list: Agent[] | undefined, online: boolean) {
  */
 type Answer = { passed: boolean; reason?: unknown; login?: unknown };
 const asked = new Map<string, { standing: string; answer: Promise<Answer> }>();
-const standing = (agent: Agent) => JSON.stringify([agent.path, agent.version, agent.signed_in, agent.how, agent.plan, agent.logins]);
+const standing = (agent: Agent) => JSON.stringify([agent.path, agent.version, agent.signed_in, agent.how, agent.plan, agent.logins, agent.models?.map((m) => m.id)]);
 
 export function AgentsStep({ onBack, onContinue }: { onBack: () => void; onContinue: () => void }) {
   const { daemon } = useDaemon();
   const { list, checking, error } = useAgents();
-  // Set once every agent has been checked, so cards don't jump as they connect.
+  // Set once every agent has finished its live check, so cards don't freeze on stale cache or jump.
   const [order, setOrder] = useState<string[] | null>(null);
   const online = Boolean(daemon);
   const { starting, failed, begin, close } = useAgentSetup(list, online);
-  // The test prompt [D617]: out now, Continue waiting on it, and each that didn't answer, which stays until it's
-  // signed in again or retried.
   const [testing, setTesting] = useState<ReadonlySet<string>>(new Set());
+  const [retried, setRetried] = useState<ReadonlySet<string>>(new Set());
   const [waiting, setWaiting] = useState(false);
   const [untested, setUntested] = useState<Record<string, TestFailure>>({});
-  // An install started here goes on to its sign-in by itself once it has ended and closed [D616].
   const [thenSignIn, setThenSignIn] = useState<ReadonlySet<string>>(new Set());
+  const lastFocusCheck = useRef(0);
 
   useEffect(() => {
     if (online) void checkAll(true);
   }, [online]);
 
-  // Installed some other way meanwhile (a terminal): it shows when the window comes back.
+  // Installed some other way meanwhile (a terminal): recheck on focus, throttled and never during an active setup run.
   const missing = list?.some((agent) => stateOf(agent) === "install");
+  const anyRunning = Boolean(list?.some((agent) => starting[agent.name] || agent.setup?.running));
   useEffect(() => {
-    if (!missing) return;
-    const onFocus = () => void checkAll();
+    if (!missing || anyRunning) return;
+    const onFocus = () => {
+      if (Date.now() - lastFocusCheck.current < 10_000) return;
+      lastFocusCheck.current = Date.now();
+      void checkAll();
+    };
     window.addEventListener("focus", onFocus);
     return () => window.removeEventListener("focus", onFocus);
-  }, [missing]);
+  }, [missing, anyRunning]);
 
   // An agent turned off in Settings › Providers isn't offered here [D2079].
   const agents = (list ?? []).filter((agent) => agent.enabled);
-  const allChecked = list !== undefined && agents.every((agent) => stateOf(agent) !== "checking");
-  if (allChecked && order === null) setOrder(agents.toSorted((a, b) => RANK[stateOf(a)] - RANK[stateOf(b)]).map((agent) => agent.name));
-  const sorted = order ? agents.toSorted((a, b) => order.indexOf(a.name) - order.indexOf(b.name)) : agents;
+  const allChecked = list !== undefined && !checking.has("*") && agents.every((agent) => stateOf(agent) !== "checking");
+  useEffect(() => {
+    if (allChecked && order === null) {
+      setOrder(agents.toSorted((a, b) => RANK[stateOf(a)] - RANK[stateOf(b)]).map((agent) => agent.name));
+    }
+  }, [allChecked, order, agents]);
+  const rankOf = (name: string) => {
+    const idx = order?.indexOf(name) ?? -1;
+    return idx === -1 ? 999 : idx;
+  };
+  const sorted = order ? agents.toSorted((a, b) => rankOf(a.name) - rankOf(b.name)) : agents;
   // Counted as its card reads: one signing in, installing or failed isn't Connected.
   const running = agents.filter((agent) => starting[agent.name] || agent.setup?.running);
   // A run still going when the step is left (Back) is cancelled, never left behind on a step not shown.
   const left = useRef<string[]>([]);
   left.current = running.map((agent) => agent.name);
-  // One still starting is closed once its start has answered, as a close before then finds nothing.
-  const closeOnce = (name: string) => (startingRuns.get()[name] ? setTimeout(closeOnce, 200, name) : void close(name));
-  useEffect(() => () => left.current.forEach(closeOnce), []);
+  const closeOnce = (name: string, tries = 0) => {
+    if (startingRuns.get()[name] && tries < 20) setTimeout(closeOnce, 200, name, tries + 1);
+    else void close(name);
+  };
+  useEffect(() => () => left.current.forEach((name) => closeOnce(name)), []);
   const ready = agents.filter((agent) => agent.models?.length && !untested[agent.name] && !failed[agent.name] && !running.includes(agent));
 
   useEffect(() => {
@@ -141,8 +177,9 @@ export function AgentsStep({ onBack, onContinue }: { onBack: () => void; onConti
     }
   }, [list, thenSignIn]);
 
-  const forget = (agent: Agent) => {
+  const forget = (agent: Agent, showTesting = false) => {
     setUntested(({ [agent.name]: _, ...rest }) => rest);
+    if (showTesting) setRetried((names) => new Set(names).add(agent.name));
     // Its answer goes, but a test still out is waited on by the next: both use its one test folder.
     const was = asked.get(agent.name);
     if (was) asked.set(agent.name, { standing: "", answer: was.answer.then(() => ({ passed: true })) });
@@ -163,25 +200,26 @@ export function AgentsStep({ onBack, onContinue }: { onBack: () => void; onConti
       const answer: Promise<Answer> = (was?.answer ?? Promise.resolve())
         .then(() => run(["agents", "test", agent.name]))
         .then(
-        (reply) => reply as Answer,
-        (cause) => ({ passed: false, reason: errorText(cause), login: null }),
-      );
+          (reply) => reply as Answer,
+          (cause) => ({ passed: false, reason: errorText(cause), login: null }),
+        );
       asked.set(agent.name, { standing: now, answer });
     }
     const { answer } = asked.get(agent.name)!;
     setTesting((names) => new Set(names).add(agent.name));
     void answer.then((reply) => {
       setTesting((names) => new Set([...names].filter((name) => name !== agent.name)));
+      setRetried((names) => new Set([...names].filter((name) => name !== agent.name)));
       if (!reply.passed && asked.get(agent.name)?.answer === answer)
         setUntested((all) => ({ ...all, [agent.name]: { label: agent.label, reason: String(reply.reason ?? ""), login: (reply.login as string | null) ?? null } }));
     });
     return answer;
   };
 
-  // Each agent is asked as soon as it reads Connected, so Continue seldom waits on it; never during its sign-in.
-  const readyKey = ready.map((agent) => `${agent.name}:${standing(agent)}`).join(" ");
+  // Each agent is asked as soon as its live check settles and it reads Connected, so Continue seldom waits on it.
+  const readyKey = checking.has("*") ? "" : ready.map((agent) => `${agent.name}:${standing(agent)}`).join(" ");
   useEffect(() => {
-    if (online) for (const agent of ready) void ask(agent);
+    if (online && readyKey) for (const agent of ready) void ask(agent);
     // readyKey names exactly what ready holds.
   }, [readyKey, online]);
 
@@ -226,11 +264,11 @@ export function AgentsStep({ onBack, onContinue }: { onBack: () => void; onConti
                   starting={Boolean(agent && starting[agent.name])}
                   retrying={Boolean(agent && checking.has(agent.name))}
                   failed={failed[agent.name] ?? (untested[agent.name] && "Didn't answer its test prompt")}
-                  testing={waiting && testing.has(agent.name)}
+                  testing={(waiting || retried.has(agent.name)) && testing.has(agent.name)}
                   onAction={(action) => act(agent, action)}
                   onCancel={() => agent && void close(agent.name)}
                   onRetry={() => agent && void checkOne(agent.name)}
-                  onRetest={untested[agent.name] && !untested[agent.name].login ? () => forget(agent) : undefined}
+                  onRetest={untested[agent.name] && !untested[agent.name].login ? () => forget(agent, true) : undefined}
                 />
               ))}
             </ul>
@@ -275,6 +313,7 @@ export function AgentCard({ agent, online, starting, retrying, failed, testing =
   const waiting = starting || state === "running";
   const problem = failed ?? (state === "error" ? agent?.error : null) ?? runFailure(setup, label);
   const installing = (starting && state === "install") || setup?.action === "install";
+  const updating = setup?.action === "update";
   const connected = state === "ready" && !waiting && !problem;
   const brand = agent?.brand && state !== "install" && state !== "checking" && !installing ? agent.brand : null;
 
@@ -286,14 +325,14 @@ export function AgentCard({ agent, online, starting, retrying, failed, testing =
   ) : testing ? (
     <>
       <Spinner className="size-icon-sm shrink-0 animate-spin" />
-      <span className="truncate">Sending a test prompt…</span>
+      <span className="truncate">Testing connection…</span>
     </>
   ) : connected ? (
     <>
       <Plug className="size-icon-md shrink-0" />
       <span className="truncate font-medium">Connected</span>
       {(agent?.plan || agent?.how) && (
-        <span className="truncate opacity-70">· {agent.plan ? `${agent.plan.charAt(0).toUpperCase()}${agent.plan.slice(1)} plan` : agent.how}</span>
+        <span className="truncate opacity-70">· {agent.plan ? `${agent.plan.charAt(0).toUpperCase()}${agent.plan.slice(1)}` : agent.how}</span>
       )}
     </>
   ) : (
@@ -301,7 +340,9 @@ export function AgentCard({ agent, online, starting, retrying, failed, testing =
       {waiting
         ? installing
           ? `Installing ${label}…`
-          : "Complete sign-in in your browser"
+          : updating
+            ? `Updating ${label}…`
+            : "Complete sign-in in your browser"
         : state === "checking"
           ? "Checking…"
           : state === "install"
@@ -362,7 +403,7 @@ export function AgentCard({ agent, online, starting, retrying, failed, testing =
             <span className="grid">
               <span className="col-start-1 row-start-1 inline-flex items-center justify-center gap-1.75 group-enabled:group-hover:invisible">
                 <Spinner className="size-3.25 animate-spin" />
-                {installing ? "Installing…" : "Signing in…"}
+                {installing ? "Installing…" : updating ? "Updating…" : "Signing in…"}
               </span>
               <span aria-hidden className="invisible col-start-1 row-start-1 group-enabled:group-hover:visible">
                 Cancel
@@ -386,111 +427,5 @@ export function AgentCard({ agent, online, starting, retrying, failed, testing =
       {/* A device code to enter on its page; or, when the browser couldn't hand the sign-in back, the code its page shows goes in here. */}
       {state === "running" && agent && <SetupCode agent={agent} run={setup} />}
     </li>
-  );
-}
-
-/** An agent whose test prompt failed [D617]: its CLI's own words, and its sign-in as typed in a terminal. */
-type TestFailure = { label: string; reason: string; login: string | null };
-
-/** Under the cards: what to do about each agent that didn't answer its test prompt. */
-function TestFailed({ failures }: { failures: TestFailure[] }) {
-  if (!failures.length) return null;
-  return (
-    <div role="alert" className="flex flex-col gap-4 rounded-settings border border-border bg-card p-4 text-sm">
-      {failures.map((failure) => (
-        <div key={failure.label} className="flex min-w-0 gap-2.5">
-          <Warning className="mt-0.5 size-icon-md shrink-0 text-destructive" />
-          <div className="flex min-w-0 flex-col gap-2">
-            <p className="font-medium">{failure.label} didn't answer its test prompt</p>
-            <p className="text-xs break-words text-muted-foreground">{failure.reason}</p>
-            {failure.login && (
-              <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                Sign in again on its card, or run this in a terminal:
-                <span className="flex h-control-sm items-center gap-1 rounded-control border border-fill-hover bg-fill-subtle ps-2.5 pe-0.5">
-                  <span className="font-mono text-foreground">{failure.login}</span>
-                  <CopyButton text={failure.login} tooltip="Copy command" size="icon-xs" className="text-muted-foreground" />
-                </span>
-              </div>
-            )}
-          </div>
-        </div>
-      ))}
-    </div>
-  );
-}
-
-/**
- * While a sign-in runs: the device code to enter on its page, or, for when the browser can't hand the sign-in back, a
- * field for the code its page shows. `account`: an added account's sign-in. Nothing otherwise.
- */
-export function SetupCode({ agent, run, account }: { agent: Agent; run: Run | null | undefined; account?: string }) {
-  if (!run?.running || !run.code_page) return null;
-  return run.device_code ? <DeviceCode page={run.code_page} code={run.device_code} /> : <ConnectCode agent={agent} page={run.code_page} account={account} />;
-}
-
-/** A device code sign-in: its one-time code in a mono chip with Copy, and the page to enter it on, as the old app's GitHub sign-in. */
-export function DeviceCode({ page, code }: { page: string; code: string }) {
-  return (
-    <div className="flex min-w-0 flex-wrap items-center gap-2">
-      <span className="flex h-control-md items-center gap-1.5 rounded-control border border-fill-hover bg-fill-subtle ps-3 pe-1">
-        <span className="font-mono text-base font-medium tracking-widest">{code}</span>
-        <CopyButton text={code} tooltip="Copy code" size="icon-xs" className="text-muted-foreground" />
-      </span>
-      <Button variant="ghost" size="sm" nativeButton={false} render={<a href={page} target="_blank" rel="noreferrer" />}>
-        Open the sign-in page
-        <ArrowUpRight className="size-icon-sm text-muted-foreground" />
-      </Button>
-    </div>
-  );
-}
-
-/** For when the browser can't hand the sign-in back: a link to the page that shows a code, and a field to paste it into. */
-function ConnectCode({ agent, page, account }: { agent: Agent; page: string; account?: string }) {
-  const [code, setCode] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  const submit = async (event: FormEvent) => {
-    event.preventDefault();
-    if (!code.trim() || busy) return;
-    setBusy(true);
-    setError(null);
-    try {
-      await run(["setup", agent.name, "code", code, ...(account ? ["--account", account] : [])]);
-      setCode("");
-    } catch (cause) {
-      setError(errorText(cause));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  return (
-    <form data-own-enter onSubmit={(event) => void submit(event)} className="flex min-w-0 flex-col gap-1.5">
-      <p className="text-xs text-muted-foreground">
-        Browser didn't finish?{" "}
-        <a href={page} target="_blank" rel="noreferrer" className="text-link hover:underline">
-          Open the code page
-        </a>
-        , then paste the code it shows.
-      </p>
-      <div className="flex min-w-0 items-center gap-2">
-        <Input
-          aria-label={`Code for ${agent.label}`}
-          placeholder="Paste the code from the page"
-          autoComplete="off"
-          autoCorrect="off"
-          spellCheck={false}
-          value={code}
-          disabled={busy}
-          aria-invalid={error !== null || undefined}
-          onChange={(event) => setCode(event.target.value)}
-        />
-        <Button type="submit" size="sm" variant="outline" disabled={busy || !code.trim()}>
-          Send
-        </Button>
-      </div>
-      <ErrorLine error={error} />
-    </form>
   );
 }

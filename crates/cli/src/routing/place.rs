@@ -4,6 +4,7 @@
 use super::receipt::label;
 use super::*;
 use std::collections::HashMap;
+use std::path::PathBuf;
 
 /// The account work on `agent` takes by D2040: the parent's own on the parent's agent, else that
 /// agent's starting account; "" is the computer's login.
@@ -117,6 +118,7 @@ fn prune_in(data: &Path, u: &Value, held: &mut Value, now: u64) {
 
 /// One disk read of accounts, usage, settings and pruned reservations for a read-only preview pass.
 pub(super) struct Snapshot {
+    pub data: PathBuf,
     pub accounts: Value,
     pub usage: Value,
     pub reservations: Value,
@@ -133,6 +135,7 @@ impl Snapshot {
         let mut reservations = read(&data.join(RESERVED));
         prune_in(data, &usage, &mut reservations, now);
         Self {
+            data: data.to_path_buf(),
             accounts,
             usage,
             reservations,
@@ -168,7 +171,16 @@ pub(super) fn place_in(
         } else {
             0
         };
-        match room_in(&snap.accounts, &snap.usage, name, &id, model, n, snap.now) {
+        match room_in(
+            &snap.data,
+            &snap.accounts,
+            &snap.usage,
+            name,
+            &id,
+            model,
+            n,
+            snap.now,
+        ) {
             Ok((_, rank)) => with_room.push((id, rank)),
             Err(at) => soonest = at.map_or(soonest, |at| Some(soonest.map_or(at, |s| s.min(at)))),
         }
@@ -235,7 +247,7 @@ pub(super) fn place(
         } else {
             0
         } as u32;
-        match room_in(&v, &u, name, &id, model, n, now) {
+        match room_in(data, &v, &u, name, &id, model, n, now) {
             Ok((quota, rank)) => with_room.push((id, rank, quota)),
             Err(at) => soonest = at.map_or(soonest, |at| Some(soonest.map_or(at, |s| s.min(at)))),
         }
@@ -306,10 +318,21 @@ pub(crate) fn room(
     model: &str,
     n: u32,
 ) -> Result<(Value, (u64, u32)), Option<u64>> {
-    room_in(v, &usage::load(data), name, id, model, n, log::now_ms())
+    room_in(
+        data,
+        v,
+        &usage::load(data),
+        name,
+        id,
+        model,
+        n,
+        log::now_ms(),
+    )
 }
 
+#[allow(clippy::too_many_arguments)]
 fn room_in(
+    data: &Path,
     v: &Value,
     u: &Value,
     name: &str,
@@ -330,7 +353,7 @@ fn room_in(
     // otherwise: one model's window at its limit leaves another with room on the account. So does
     // one of the same login under another home, while each is still that login.
     let same = (accounts_of(v, name).into_iter())
-        .filter(|(x, _)| x != id && usage::same_login(u, name, x, id))
+        .filter(|(x, _)| x != id && usage::same_login(data, u, name, x, id))
         .map(|(x, _)| format!("{name}/{x}"));
     for key in std::iter::once(key.clone()).chain(same) {
         let marked = v["limited_at"][&key].as_u64().unwrap_or(0);

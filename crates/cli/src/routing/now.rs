@@ -57,6 +57,7 @@ fn state(snap: &Snapshot, groups: &[Value], rules: &[Value], e: &Value) -> (Valu
             });
             // On the account it would take, as Providers and Usage name the one in use [D182].
             let on = Some(super::receipt::label_in(
+                &snap.data,
                 &snap.accounts,
                 &snap.usage,
                 agent,

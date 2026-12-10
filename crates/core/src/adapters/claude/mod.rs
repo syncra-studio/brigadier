@@ -37,7 +37,7 @@ impl Adapter for Claude {
 
     /// The tag's off switch, read from the login shell.
     fn keys(&self) -> Vec<String> {
-        vec![control::SWITCH.into()]
+        vec![control::SWITCH.into(), "CLAUDE_CONFIG_DIR".into()]
     }
 
     fn short_label(&self) -> &'static str {

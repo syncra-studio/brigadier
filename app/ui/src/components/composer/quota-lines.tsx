@@ -1,7 +1,7 @@
 import type { ReactElement } from "react";
 
 import { countdown, tightest, tone } from "../../accounts/usage";
-import type { Limit } from "../../accounts/api";
+import { type Limit, useNow } from "../../accounts/api";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../tooltip";
 import { cx } from "../cx";
 import { UsageBar } from "../usage-bar";
@@ -28,9 +28,9 @@ const Tip = ({ words, children }: { words: string; children: ReactElement }) => 
 export function QuotaUsed({ account: { name: label, limits } }: { account: Quota }) {
   // Rust names an unnamed account by its email: half hidden [D133].
   const name = maskEmails(label);
-  const now = Date.now();
+  const now = useNow();
   const over = (limit: Quota["limits"][number]) => limit.resets !== null && limit.resets <= now;
-  const top = tightest(limits.filter((limit): limit is Limit => limit.used !== null && !over(limit)));
+  const top = tightest(limits.filter((limit): limit is Limit => limit.used !== null && !over(limit)), now);
   if (!top) return <Tip words={`${name}: ${limits.find(over)?.name ?? "No recent reading"}`}><span className={cx(PIECE, "text-placeholder")}>{name} · –</span></Tip>;
   const { text, fill } = tone(top.used);
   const resets = top.resets === null ? null : countdown(top.resets, now);

@@ -164,14 +164,17 @@ const inFlight = new Map<string, number>();
 let seq = 0;
 // The last quiet read shown: an older one landing after it doesn't.
 let quietShown = 0;
+// In-flight live full check shared across boot + onboarding + updates so two callers never double-probe.
+let liveAll: Promise<void> | null = null;
 
 function check(args: string[], name = "*", quiet = false): Promise<void> {
+  const cached = args.includes("--cached");
   const mine = ++seq;
   // A quiet read shows no "checking" while it goes.
   const count = quiet ? 0 : 1;
   const live = () => [...inFlight.values()].some((each) => each > 0);
   // One begun while a live check went may hold the card from before it.
-  const late = quiet && live();
+  const late = (quiet || cached) && live();
   inFlight.set(name, (inFlight.get(name) ?? 0) + count);
   const checking = () => new Set([...inFlight].filter(([, count]) => count > 0).map(([each]) => each));
   agents.set({ ...agents.get(), checking: checking() });
@@ -181,15 +184,15 @@ function check(args: string[], name = "*", quiet = false): Promise<void> {
   };
   return run(args).then(
     (reply) => {
-      // A quiet read never lands over a live check still going, nor holds back one that lands after it.
+      // A quiet or cached read never lands over a live check still going, nor overwrites newer live results.
       if (quiet && (late || live() || mine < quietShown)) return done({});
       if (quiet) quietShown = mine;
       const before = profile.get().value;
       if (before && !before.git_writer && reply.git_writer) {
         profile.set({ value: { ...before, git_writer: reply.git_writer } });
       }
-      const fresh = (reply.agents as Agent[]).filter((agent) => mine > (shown.get(agent.name) ?? 0));
-      if (!quiet) for (const agent of fresh) shown.set(agent.name, mine);
+      const fresh = (reply.agents as Agent[]).filter((agent) => (cached ? (shown.get(agent.name) ?? 0) === 0 : mine > (shown.get(agent.name) ?? 0)));
+      if (!quiet && !cached) for (const agent of fresh) shown.set(agent.name, mine);
       const list = agents.get().list;
       if (name === "*") {
         // A full check keeps Rust's order; a newer reply keeps its last card.
@@ -205,14 +208,16 @@ function check(args: string[], name = "*", quiet = false): Promise<void> {
 
 /**
  * Checks every agent, reading the login shell again first (an install may have changed it). With
- * `cached`, the last checks Rust kept land first, at once [D30].
+ * `cached`, the last checks Rust kept land first, at once [D30]. Coalesces concurrent live checks.
  */
-export const checkAll = (cached = false) =>
-  cached ? Promise.all([check(["agents", "--cached"]), check(["agents"])]).then(() => {}) : check(["agents"]);
+export function checkAll(cached = false): Promise<void> {
+  const live = liveAll ?? (liveAll = check(["agents"]).finally(() => { liveAll = null; }));
+  return cached ? Promise.all([check(["agents", "--cached"], "*", true), live]).then(() => {}) : live;
+}
 /** Every agent's card as Rust last kept it, which its keeper checks in the background: no probe, nothing shown checking [D213]. */
 export const readAgents = () => check(["agents", "--cached"], "*", true);
 /** Checks one agent again: after its setup run moves, or Retry. `cached`: its last check, and its setup run as it is now, at once. */
-export const checkOne = (name: string, cached = false) => check(["agents", name, ...(cached ? ["--cached"] : [])], name);
+export const checkOne = (name: string, cached = false) => check(["agents", name, ...(cached ? ["--cached"] : [])], name, cached);
 
 /**
  * Turns an agent on or off [D2079]: shown at once, then Rust's saved word; on failure it goes back and the error
@@ -285,7 +290,8 @@ export const useProfile = profile.use;
 export function loadProfile(): void {
   run(["profile"]).then(
     (reply) => {
-      agents.set({ ...agents.get(), list: reply.agents as Agent[] });
+      // Only seed cached agents from profile before any live check has landed.
+      if (!agents.get().list) agents.set({ ...agents.get(), list: reply.agents as Agent[] });
       profile.set({ value: reply as Profile });
       void checkAll();
     },

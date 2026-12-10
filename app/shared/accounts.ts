@@ -37,7 +37,20 @@ export type Agent = {
   plan?: string | null;
   /** Each login of an agent that keeps several in one home. */
   logins?: string[];
-  models?: { id: string; name?: string; local: boolean; legacy?: boolean }[];
+  models?: {
+    id: string;
+    name?: string;
+    local: boolean;
+    legacy?: boolean;
+    default?: boolean;
+    efforts?: string[];
+    default_effort?: string | null;
+    images?: boolean | null;
+    draws?: boolean | null;
+    fast?: string | null;
+    window?: number | null;
+    retiring?: { at?: number | null; to?: string | null } | null;
+  }[];
   error?: string;
 };
 
@@ -49,11 +62,23 @@ export function accountName(account: Account): string {
   return account.id === "" ? OWN_LOGIN : "Added account";
 }
 
+/** Where an account's credentials live: Default CLI (~/.claude), Managed, or Linked folder. */
+export function accountSource(account: Account, home?: string | null): string {
+  if (account.external) return "Linked folder";
+  if (account.id === "") return home ? `Default CLI (~/${home})` : "Default CLI";
+  return "Managed";
+}
+
+/** Whether an account uses subscription quota windows rather than pay-as-you-go API keys. */
+export const usesQuota = (account: Account): boolean => account.check.how !== "API key";
+
 export function accountChoices(agent: SwitchAgent) {
-  return (agent.accounts?.list ?? []).map((account) => {
-    const disabled = account.check.signed_in !== true || account.check.kept_apart === false;
-    return { value: account.id, label: accountName(account), disabled, hint: disabled ? "Unavailable" : undefined };
-  });
+  return (agent.accounts?.list ?? [])
+    .filter((account) => account.id !== "" || account.check.signed_in === true)
+    .map((account) => {
+      const disabled = account.check.signed_in !== true || account.check.kept_apart === false;
+      return { value: account.id, label: accountName(account), disabled, hint: disabled ? "Unavailable" : undefined };
+    });
 }
 
 /** An install, update or sign-in run, as the setup keeps it. */
@@ -80,6 +105,8 @@ export type Account = {
     usage?: Limit[] | null;
     error?: string;
   };
+  /** All windows including recently-reset unknown ones (`used: null`), in Rust's order. */
+  usage?: { name: string; used: number | null; resets: number | null; at?: number; scoped?: boolean }[];
   /** An added account the computer's own login is signed in to as well: one row, saying so. */
   own_login?: boolean;
   /** Until when an automatic switch skips it: its limit's reset as its CLI said, or 5 hours on [D74]. */
@@ -89,11 +116,14 @@ export type Account = {
 };
 
 /** One usage limit: its name ("5-hour", "Weekly · Opus"), the whole percent used, and when it resets (ms). */
-/** `at`: when it was read; an old read says so, as the CLI couldn't be asked since [D213]. */
-export type Limit = { name: string; used: number; resets: number | null; at?: number };
+/** `at`: when it was read; `scoped`: meters a subset of models rather than the whole account. */
+export type Limit = { name: string; used: number; resets: number | null; at?: number; scoped?: boolean };
 
 /** How long ago an old limit was read ("read 25m ago"); null for one read in the last 10 minutes. */
 export const readAgo = (limit: Limit, now: number) => (limit.at !== undefined && now - limit.at > 10 * 60_000 ? `read ${countdown(now + (now - limit.at), now)} ago` : null);
+
+/** Compact age ("14m ago") for a reading older than 10 minutes; null while fresh. */
+export const shortAgo = (limit: Limit, now: number) => (limit.at !== undefined && now - limit.at > 10 * 60_000 ? `${countdown(now + (now - limit.at), now)} ago` : null);
 
 /**
  * An agent with its accounts; `accounts` is null for one that keeps one login. `use`: the account picked with Use, the
@@ -105,7 +135,9 @@ export type SwitchAgent = {
   label: string;
   installed: boolean;
   /** `note`: what Rust's last settle of a sign-in said, for 10 min (an account already added) [D221]. */
-  accounts: { vendor: string; use: string; now?: string; now_for?: Record<string, string>; list: Account[]; note?: string | null } | null;
+  accounts: { vendor: string; home?: string; use: string; now?: string; now_for?: Record<string, string>; list: Account[]; note?: string | null } | null;
+  /** Single-login agent usage limits, when its adapter reports them. */
+  usage?: Limit[] | null;
 };
 
 /** The account new work starts on, with `model` where it's known, the one every screen names as in use; an older Mac's word, its pick. */
@@ -125,13 +157,15 @@ export const IN_USE = {
 };
 
 /**
- * Whether `account`'s kept usage leaves it room, by Rust's rule as far as a screen can tell: signed in, no limit lately,
- * its shortest window under 90% and each other under 98% (D343).
+ * Whether `account`'s kept usage leaves it room, by Rust's rule as far as a screen can tell: signed in, usable, no limit
+ * lately, and general (non-scoped) active windows under 90% (shortest) / 98% (longer) [D343].
  */
-export const hasRoom = (account: Account | undefined, now: number) =>
-  account?.check.signed_in === true &&
-  !(account.limited_until !== null && now < account.limited_until) &&
-  (account.check.usage ?? []).every((limit, index) => limit.used < (index === 0 ? 90 : 98));
+export const hasRoom = (account: Account | undefined, now: number) => {
+  if (!account || account.check.signed_in !== true || account.check.kept_apart === false || account.check.profile_unavailable) return false;
+  if (account.limited_until !== null && now < account.limited_until) return false;
+  const general = activeLimits(account.check.usage, now).filter((limit) => !limit.scoped);
+  return general.every((limit, index) => limit.used < (index === 0 ? 90 : 98));
+};
 
 /** `accounts` with `id` picked with Use, as shown at once: in use too where its kept usage has room; Rust's answer settles it. */
 export function picking<T extends NonNullable<SwitchAgent["accounts"]>>(accounts: T, id: string, now: number): T {
@@ -139,24 +173,107 @@ export function picking<T extends NonNullable<SwitchAgent["accounts"]>>(accounts
   return { ...accounts, use: id, ...(room ? { now: id, now_for: {} } : {}) };
 }
 
-/** One agent in Usage: its account in use's tightest limit, or none while it needs signing in; `account`, that account's masked name where it has added ones. */
-export type UsageEntry = { name: string; label: string; mark: string | null; limit: Limit | null; account?: string | null };
+/** Active (non-expired) usage limits for display. */
+export const activeLimits = (limits: readonly Limit[] | null | undefined, now = Date.now()): Limit[] =>
+  (limits ?? []).filter((limit) => limit.resets === null || limit.resets > now);
+
+/** The primary provider-wide limit: tightest general window, falling back to tightest scoped only when all windows are scoped. */
+export function primaryLimit(limits: readonly Limit[] | null | undefined, now = Date.now()): Limit | null {
+  const live = activeLimits(limits, now);
+  const general = live.filter((limit) => !limit.scoped);
+  return tightest(general.length ? general : live, now);
+}
 
 /**
- * Usage's rows, both apps' [D41]: the agents on and set up that report usage or need signing in, each by the account in
+ * Best secondary window to pair beside `primary` in compact views (Providers overview & Sidebar Usage):
+ * prefers another window of the same model group (e.g. Weekly beside 5-hour for Gemini), and only
+ * surfaces a different model group (like Antigravity's Claude & GPT) when its usage is > 0%.
+ */
+export function secondaryWindow(primary: Limit, limits: readonly Limit[]): Limit | null {
+  const groupOf = (name: string) => (name.includes(" · ") ? name.split(" · ").slice(1).join(" · ") : "");
+  const g = groupOf(primary.name);
+  const others = limits.filter((each) => each.name !== primary.name);
+  const sameGroup = others.find((each) => groupOf(each.name) === g);
+  if (sameGroup) return sameGroup;
+  const general = others.find((each) => !each.scoped);
+  if (general) return general;
+  return others.find((each) => each.used > 0) ?? null;
+}
+
+/** Compact label for a secondary window shown beside `primary` ("Weekly 14%" when same group, else "Opus 92%"). */
+export function secondaryLabel(limit: Limit, primary?: Limit | null): string {
+  const parts = limit.name.split(" · ");
+  if (parts.length > 1 && primary?.name.includes(" · ")) {
+    const g1 = parts.slice(1).join(" · ");
+    const g2 = primary.name.split(" · ").slice(1).join(" · ");
+    if (g1 === g2) return `${parts[0]} ${limit.used}%`;
+  }
+  const tail = parts.length > 1 ? parts.at(-1)! : limit.name;
+  return `${tail} ${limit.used}%`;
+}
+export function tightestScoped(limits: readonly Limit[] | null | undefined, now = Date.now()): Limit | null {
+  const live = activeLimits(limits, now);
+  if (!live.some((limit) => !limit.scoped)) return null;
+  return tightest(live.filter((limit) => limit.scoped), now);
+}
+
+/** The active plan: the in-use account's plan when available, falling back to the agent card's plan. */
+export const activePlan = (agent: Agent | undefined, accounts: SwitchAgent | undefined): string | null =>
+  inUseOf(accounts)?.check.plan ?? agent?.plan ?? null;
+
+/** Visible accounts for an agent (hiding an unsigned-out default CLI login). */
+export const visibleAccounts = (accounts: SwitchAgent | undefined): Account[] =>
+  (accounts?.accounts?.list ?? []).filter((each) => each.id !== "" || each.check.signed_in === true);
+
+/** One agent in Usage: its account in use's primary limit + all active limits, or its actionable status. */
+export type UsageEntry = {
+  name: string;
+  label: string;
+  mark: string | null;
+  limit: Limit | null;
+  limits?: Limit[];
+  account?: string | null;
+  status?: "ok" | "signIn" | "limited" | "unavailable" | "error";
+  limitedUntil?: number | null;
+  error?: string;
+  byModel?: boolean;
+};
+
+/**
+ * Usage's rows, both apps' [D41]: the agents on and set up that report usage or need attention, each by the account in
  * use (`nowOn`), those needing the user first, then the most used.
  */
-export function usageEntries(accounts: readonly SwitchAgent[], agents: readonly Agent[]): UsageEntry[] {
+export function usageEntries(accounts: readonly SwitchAgent[], agents: readonly Agent[], now = Date.now()): UsageEntry[] {
   const entries = accounts.flatMap((each): UsageEntry[] => {
     const agent = agents.find((card) => card.name === each.name);
     if (!each.installed || agent?.enabled === false) return [];
     const inUse = inUseOf(each);
-    const base = { name: each.name, label: each.label, mark: agent?.mark ?? null, account: each.accounts && inUse ? accountName(inUse) : null };
-    if (inUse?.check.signed_in === false || stateOf(agent) === "signIn") return [{ ...base, limit: null }];
-    const limit = inUse?.check.signed_in ? tightest(inUse.check.usage ?? []) : null;
-    return limit ? [{ ...base, limit }] : [];
+    const visible = visibleAccounts(each);
+    const multi = visible.length > 1;
+    const base = {
+      name: each.name,
+      label: each.label,
+      mark: agent?.mark ?? null,
+      account: multi && inUse ? accountName(inUse) : null,
+      byModel: byModel(each),
+    };
+    if (inUse?.check.profile_unavailable) return [{ ...base, limit: null, status: "unavailable", error: PROFILE_UNAVAILABLE }];
+    const signedIn = inUse ? inUse.check.signed_in === true : agent?.signed_in === true;
+    const signedOut = inUse ? inUse.check.signed_in === false : stateOf(agent) === "signIn";
+    if (signedOut && !signedIn) return [{ ...base, limit: null, status: "signIn" }];
+    const raw = inUse ? inUse.check.usage : each.usage;
+    const live = activeLimits(raw, now);
+    const limit = primaryLimit(live, now);
+    if (limit) return [{ ...base, limit, limits: live, status: "ok" }];
+    if (inUse?.limited_until && now < inUse.limited_until) return [{ ...base, limit: null, status: "limited", limitedUntil: inUse.limited_until }];
+    return [];
   });
-  return entries.sort((a, b) => (b.limit?.used ?? Infinity) - (a.limit?.used ?? Infinity));
+  const rank = (entry: UsageEntry) => {
+    if (entry.status === "signIn" || entry.status === "unavailable") return 10_000;
+    if (entry.status === "limited") return 1000;
+    return entry.limit?.used ?? 0;
+  };
+  return entries.sort((a, b) => rank(b) - rank(a));
 }
 
 /** The words for a pick new work doesn't start on now: routing puts it on `to`, which has more room, till the pick has again. */
@@ -229,7 +346,7 @@ export const SWITCH_ASKS = {
 const OFF_NOTE = "Off: its models are hidden from the model picker, and it gets no work";
 
 /** The computer's own login, as an account row names it. */
-export const OWN_LOGIN = "This computer's login";
+export const OWN_LOGIN = "Default CLI login";
 
 export const PROFILE_UNAVAILABLE = "Linked profile folder unavailable";
 
@@ -239,17 +356,24 @@ export const PROFILE_UNAVAILABLE = "Linked profile folder unavailable";
  */
 export function standing(agent: Agent, accounts: SwitchAgent | undefined, page = false): { tone: "ready" | "needs" | "off"; line: string } {
   const state = stateOf(agent);
-  const signedIn = accounts?.accounts ? accounts.accounts.list.filter((account) => account.check.signed_in === true).length : agent.signed_in ? 1 : 0;
-  // An agent with no account signed in (free or local models) has none to count.
-  const count = signedIn > 0 && `${signedIn} ${signedIn === 1 ? "account" : "accounts"}`;
-  if (agent.enabled === false) return { tone: "off", line: page ? OFF_NOTE : ["Off", count].filter(Boolean).join(" · ") };
+  const usableAccounts = accounts?.accounts
+    ? accounts.accounts.list.filter((account) => account.check.signed_in === true && account.check.kept_apart !== false)
+    : [];
+  const multiLogins = !accounts?.accounts && (agent.logins?.length ?? 0) > 0 ? agent.logins!.length : 0;
+  const signedIn = accounts?.accounts ? usableAccounts.length : multiLogins || (agent.signed_in ? 1 : 0);
+  const count = multiLogins > 0
+    ? `${multiLogins} ${multiLogins === 1 ? "login" : "logins"}`
+    : signedIn > 0 && `${signedIn} ${signedIn === 1 ? "account" : "accounts"}`;
+  const active = usableAccounts.length > 1 ? inUseOf(accounts) : undefined;
+  const activeTag = active ? `${accountName(active)} in use` : null;
+  if (agent.enabled === false) return { tone: "off", line: page ? OFF_NOTE : ["Off", count, versionText(agent)].filter(Boolean).join(" · ") };
   if (state === "checking") return { tone: "off", line: "Checking…" };
   if (state === "running") return { tone: "off", line: { install: "Installing…", update: "Updating…", "sign-in": "Signing in…" }[agent.setup!.action] };
   if (state === "error") return { tone: "needs", line: agent.error ?? "Couldn't be checked" };
   if (state === "install") return { tone: "needs", line: "Not installed" };
-  if (state === "signIn") return { tone: "needs", line: "Not signed in" };
-  if (state === "noModel") return { tone: "ready", line: page ? "No model available" : ["No model available", count, versionText(agent)].filter(Boolean).join(" · ") };
-  return { tone: "ready", line: page ? ["Ready", accounts?.accounts?.vendor].filter(Boolean).join(" · ") : ["Ready", count, versionText(agent)].filter(Boolean).join(" · ") };
+  if (state === "signIn" && usableAccounts.length === 0) return { tone: "needs", line: "Not signed in" };
+  if (state === "noModel" && usableAccounts.length === 0) return { tone: "ready", line: page ? "No model available" : ["No model available", count, versionText(agent)].filter(Boolean).join(" · ") };
+  return { tone: "ready", line: page ? ["Ready", accounts?.accounts?.vendor].filter(Boolean).join(" · ") : ["Ready", count, activeTag, versionText(agent)].filter(Boolean).join(" · ") };
 }
 
 /** An agent's version number, whatever words its CLI puts around it ("codex-cli 0.9", "opencode v2.2"). */
@@ -286,8 +410,9 @@ export function maskEmails(text: string): string {
   });
 }
 
-/** The limit nearest its end. */
-export const tightest = (limits: readonly Limit[]) => limits.reduce<Limit | null>((top, each) => (top && top.used >= each.used ? top : each), null);
+/** The limit nearest its end, skipping windows whose reset has already passed. */
+export const tightest = (limits: readonly Limit[], now = Date.now()) =>
+  activeLimits(limits, now).reduce<Limit | null>((top, each) => (top && top.used >= each.used ? top : each), null);
 
 /** Usage's tone, the old app's: normal below 80% used, warning from 80%, danger from 90%. */
 export const usageTone = (used: number) => (used >= 90 ? "destructive" : used >= 80 ? "warning" : "normal");
@@ -296,10 +421,18 @@ const DAY_MS = 86_400_000;
 const WEEKDAY = new Intl.DateTimeFormat(undefined, { weekday: "short" });
 const TIME = new Intl.DateTimeFormat(undefined, { timeStyle: "short" });
 
-/** When a limit resets: "Resets in 2h 14m" within a day, else its day and time ("Resets Tue 9:00 AM"). */
+/** When a limit resets: "Resets in 2h 14m" within a day, "Resets Tue 9:00 AM" beyond, "Resetting…" once past. */
 export function resetsWords(resets: number, now: number): string {
+  if (resets <= now) return "Resetting…";
   if (resets - now < DAY_MS) return `Resets in ${countdown(resets, now)}`;
   return `Resets ${WEEKDAY.format(resets)} ${TIME.format(resets)}`;
+}
+
+/** Compact reset text for tight rows ("resets in 2h 14m" or "resets Tue 9:00 AM"). */
+export function resetsCompact(resets: number, now: number): string {
+  if (resets <= now) return "resetting…";
+  if (resets - now < DAY_MS) return `resets in ${countdown(resets, now)}`;
+  return `resets ${WEEKDAY.format(resets)} ${TIME.format(resets)}`;
 }
 
 /** "now", "42m", "2h 5m", "3d 4h": the time left until `ms`. */

@@ -1,33 +1,32 @@
-import { type MouseEvent, useState } from "react";
+import { type MouseEvent, useEffect, useState } from "react";
 
+import { Badge } from "../components/badge";
 import { Button } from "../components/button";
 import { ConfirmDialog } from "../components/confirm-dialog";
 import { cx } from "../components/cx";
 import { ErrorLine } from "../components/error-line";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "../components/menu";
 import { RowText, SettingsCard } from "../components/settings-card";
 import { SettingsRow } from "../components/settings-row";
+import { Segmented } from "../components/segmented";
 import { Skeleton } from "../components/skeleton";
 import { StateDot } from "../components/state-dot";
-import { Select } from "../components/select";
 import { Switch } from "../components/switch";
 import { useDaemon } from "../daemon";
-import { ChevronRight, Plus } from "../icons";
+import { ChevronRight } from "../icons";
 import { stateOf, useAgentSetup } from "../onboarding/agents";
-import { type Agent, checkAll, setEnabled, useAgents } from "../onboarding/api";
+import { type Agent, setEnabled, useAgents } from "../onboarding/api";
 import { SettingsPage, SettingsSection } from "../settings/parts";
 import { AgentPage } from "./agent-page";
-import { type Account, type SwitchAgent, accountChats, loadAccounts, removeAccount, setAtLimit, useAccounts } from "./api";
+import { type Account, type SwitchAgent, accountChats, readAccounts, refreshProviders, removeAccount, setAtLimit, useAccounts, useNow } from "./api";
 import { AgentMark, CheckAgainButton, OVERVIEW_ROWS, PlanChip, ROW_TITLE, SetupLine, standing, useFailed } from "./parts";
-import { UsageMeter, tightest } from "./usage";
-import { AT_LIMIT, type AtLimit, atLimit, SWITCH_ASKS, accountName, inUseOf } from "../../../shared/accounts";
+import { UsageMeter, activeLimits, primaryLimit } from "./usage";
+import { AT_LIMIT, type AtLimit, atLimit, SWITCH_ASKS, accountName, activePlan, inUseOf, visibleAccounts } from "../../../shared/accounts";
 
 /** The page's rows, for Settings search: only those drawn on it, not on an agent's own page. */
 export const PROVIDERS_ROWS = {
   atLimit: AT_LIMIT,
   agents: { label: "Agents", description: "The coding agents Brigadier runs: how each stands, and its switch" },
   notSetUp: { label: "Not set up", description: `${OVERVIEW_ROWS.notSetUp}, with Set up` },
-  addAgent: { label: "Add another agent", description: "Set up another agent Brigadier can run" },
 } as const;
 
 /** What turning a switch on, or removing an account, asks first [D51]. */
@@ -38,8 +37,7 @@ export const agentHref = (name: string) => `#settings/providers/${encodeURICompo
 
 /**
  * Settings › Providers, the old app's [D2053, D2054]: the agents at a glance (Fallback, Agents, Not set up), and a
- * page for each (its installation, accounts and models) that a row opens and Providers goes back from. `detail`
- * is the open agent's name. Install and sign-in are onboarding's, through Rust [D45]; switching is D51's.
+ * page for each (its accounts, installation and models) that a row opens and Providers goes back from.
  */
 export function ProvidersPage({ detail }: { detail?: string }) {
   const { daemon } = useDaemon();
@@ -52,10 +50,15 @@ export function ProvidersPage({ detail }: { detail?: string }) {
   const [busy, setBusy] = useState(false);
   const [rechecking, setRechecking] = useState(false);
 
-  // Opening shows what Rust keeps current in the background; only Check again checks now [D213].
+  // Recover cleanly if initial launch accounts read missed or failed transiently.
+  useEffect(() => {
+    if (online && accounts.agents === undefined && !accounts.loading) void readAccounts();
+  }, [online, accounts.agents, accounts.loading]);
+
+  // Unified refresh: refreshes cards + active accounts once, probing extra accounts only when >1 exist.
   const checkAgain = async () => {
     setRechecking(true);
-    await act("check", () => Promise.all([checkAll(), loadAccounts()]));
+    await act("check", () => refreshProviders());
     setRechecking(false);
   };
   // Moving on to another agent asks first [D182].
@@ -67,17 +70,21 @@ export function ProvidersPage({ detail }: { detail?: string }) {
     const key = ask.kind === "remove" ? `${ask.agent.name}:remove` : "agents";
     await act(key, async () => {
       if (ask.kind === "agents") await setAtLimit("switch");
-      else {
-        // A note (a sign-in kind it couldn't sign out) is no failure: the confirm already said so [AC-3].
-        await removeAccount(ask.account.id);
-      }
+      else await removeAccount(ask.account.id);
     });
     setBusy(false);
     setAsk(null);
   };
 
   const agent = detail ? list?.find((each) => each.name === detail) : undefined;
-  const targets = (list ?? []).filter((each) => each.path).map((each) => each.label);
+  const fallbackMode = atLimit(accounts.switchAgents, accounts.switchAccounts);
+  const targets = (list ?? [])
+    .filter((each) => {
+      if (!each.path || each.enabled === false) return false;
+      const acc = accounts.agents?.find((item) => item.name === each.name);
+      return each.signed_in === true || visibleAccounts(acc).some((row) => row.check.signed_in === true && row.check.kept_apart !== false);
+    })
+    .map((each) => each.label);
 
   return (
     <>
@@ -86,14 +93,14 @@ export function ProvidersPage({ detail }: { detail?: string }) {
           <AgentPage
             agent={agent}
             accounts={accounts.agents?.find((each) => each.name === agent.name)}
+            atLimit={fallbackMode}
             online={online}
-            checking={checking.has(agent.name) || checking.has("*")}
+            checking={checking.has(agent.name) || checking.has("*") || accounts.loading}
             setup={setup}
             failed={failed}
             act={act}
             onRemove={(owner, account) => {
               setAsk({ kind: "remove", agent: owner, account });
-              // null: the count couldn't be read, so the confirm says what happens without one.
               const told = (chats: number | null) => setAsk((now) => (now?.kind === "remove" && now.account.id === account.id ? { ...now, chats } : now));
               accountChats(account.id).then(told, () => told(null));
             }}
@@ -107,11 +114,11 @@ export function ProvidersPage({ detail }: { detail?: string }) {
         <SettingsPage
           title="Providers"
           description="The coding agents Brigadier runs, the accounts you use with them, and which models do what."
-          actions={<CheckAgainButton busy={checking.has("*") || rechecking} label="Check the agents and accounts again" onClick={() => void checkAgain()} />}
+          actions={<CheckAgainButton busy={checking.has("*") || accounts.loading || rechecking} label="Check the agents and accounts again" onClick={() => void checkAgain()} />}
         >
           {!online && <p className="text-sm text-muted-foreground">Daemon not reachable · reconnecting…</p>}
           <ErrorLine error={failed.check ?? checkError ?? accounts.error} />
-          <Overview list={list} online={online} atLimit={atLimit(accounts.switchAgents, accounts.switchAccounts)} failed={failed} act={act} onAtLimit={atLimitTo} setup={setup} />
+          <Overview list={list} online={online} atLimit={fallbackMode} failed={failed} act={act} onAtLimit={atLimitTo} setup={setup} />
         </SettingsPage>
       )}
       <ConfirmDialog
@@ -139,7 +146,7 @@ export function ProvidersPage({ detail }: { detail?: string }) {
 
 type Setup = ReturnType<typeof useAgentSetup>;
 
-/** The first page: the fallback switch, the agents set up (a row opens each), then those not set up with Set up. */
+/** The first page: the fallback switch, installed agents (a row opens each), and Not set up only while uninstalled agents exist. */
 function Overview({
   list,
   online,
@@ -158,27 +165,58 @@ function Overview({
   setup: Setup;
 }) {
   const accounts = useAccounts().agents;
-  const installed = (list ?? []).filter((agent) => stateOf(agent) !== "install");
-  const missing = (list ?? []).filter((agent) => stateOf(agent) === "install");
+  // Keep an agent without a binary in "Not set up" even while installing so its inline SetupLine never disappears mid-install.
+  const isMissing = (agent: Agent) => {
+    const st = stateOf(agent);
+    return st === "install" || (st === "running" && !agent.path);
+  };
+  const installed = (list ?? []).filter((agent) => !isMissing(agent));
+  const missing = (list ?? []).filter(isMissing);
   const settingUp = (agent: Agent) => Boolean(setup.starting[agent.name]) || Boolean(agent.setup?.running);
   return (
     <div className={cx("flex flex-col gap-10", !online && "opacity-disabled")}>
       <SettingsSection title="Fallback" setting="Fallback">
         <SettingsCard>
-          <SettingsRow label={AT_LIMIT.label} description={AT_LIMIT.description} error={failed.agents}>
-            <Select
-              label={AT_LIMIT.label}
-              value={value}
+          <SettingsRow
+            label="Auto-continue at limit"
+            description={value === "wait" ? "Pause and wait for the limit to reset." : "Keep working automatically when an account runs out."}
+            error={failed.agents}
+          >
+            <Switch
+              checked={value !== "wait"}
               disabled={!online}
-              options={(["wait", "accounts", "switch"] as const).map((value) => ({ value, ...AT_LIMIT.options[value] }))}
-              onChange={onAtLimit}
+              aria-label="Auto-continue at limit"
+              onCheckedChange={(on) => onAtLimit(on ? "accounts" : "wait")}
             />
           </SettingsRow>
+          {value !== "wait" && (
+            <SettingsRow
+              label="Continue using"
+              description={
+                value === "switch"
+                  ? "Try other accounts first, then move to the next agent in Routing."
+                  : "Use another signed-in account for the same agent."
+              }
+            >
+              <Segmented
+                label="Continue using"
+                value={value === "switch" ? "switch" : "accounts"}
+                disabled={!online}
+                fill
+                className="w-auto"
+                options={[
+                  { value: "accounts", label: "Same agent" },
+                  { value: "switch", label: "Any agent" },
+                ]}
+                onChange={(next) => onAtLimit(next)}
+              />
+            </SettingsRow>
+          )}
         </SettingsCard>
       </SettingsSection>
 
       <SettingsSection title="Agents" setting="Agents">
-        <SettingsCard>
+        <SettingsCard className="settings-rows-flush">
           {list === undefined ? (
             [0, 1, 2].map((n) => (
               <div key={n} className="flex items-center gap-3.5 px-4 py-3">
@@ -203,55 +241,37 @@ function Overview({
         </SettingsCard>
       </SettingsSection>
 
-      <SettingsSection title="Not set up" setting="Not set up" aside={OVERVIEW_ROWS.notSetUp}>
-        <SettingsCard>
-          {missing.map((agent) => (
-            <div key={agent.name} className="flex flex-col">
-              <div className="flex items-center gap-3.5 px-4 py-3">
-                <AgentMark agent={agent} idle />
-                <RowText title={agent.label} line="Not installed" />
-                <Button size="sm" aria-label={`Set up ${agent.label}`} disabled={!online || !agent.install || settingUp(agent)} onClick={() => void setup.begin(agent, "install")}>
-                  Set up
-                </Button>
+      {missing.length > 0 && (
+        <SettingsSection title="Not set up" setting="Not set up" aside={OVERVIEW_ROWS.notSetUp}>
+          <SettingsCard>
+            {missing.map((agent) => (
+              <div key={agent.name} className="flex flex-col">
+                <div className="flex items-center gap-3.5 px-4 py-3">
+                  <AgentMark agent={agent} idle />
+                  <RowText title={agent.label} line={settingUp(agent) ? "Installing…" : "Not installed"} />
+                  {!settingUp(agent) && (
+                    <Button size="sm" aria-label={`Set up ${agent.label}`} disabled={!online || !agent.install} onClick={() => void setup.begin(agent, "install")}>
+                      Set up
+                    </Button>
+                  )}
+                </div>
+                <SetupLine
+                  agent={agent}
+                  failed={setup.failed[agent.name]}
+                  onRetry={() => void setup.begin(agent, "install")}
+                  onCancel={() => void setup.close(agent.name)}
+                  className="px-4 pb-3"
+                />
               </div>
-              <SetupLine
-                agent={agent}
-                failed={setup.failed[agent.name]}
-                onRetry={() => void setup.begin(agent, "install")}
-                onCancel={() => void setup.close(agent.name)}
-                className="px-4 pb-3"
-              />
-            </div>
-          ))}
-          <DropdownMenu modal={false}>
-            <DropdownMenuTrigger
-              data-setting={PROVIDERS_ROWS.addAgent.label}
-              disabled={list === undefined}
-              className="flex w-full cursor-pointer items-center gap-2 px-4 py-3 text-label font-medium text-link hover:underline focus-visible:focus-ring"
-            >
-              <Plus aria-hidden className="size-icon-sm" />
-              Add another agent
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="start">
-              {(list ?? []).map((agent) => {
-                const added = installed.includes(agent);
-                return (
-                  <DropdownMenuItem key={agent.name} disabled={added || !agent.install || settingUp(agent)} onClick={() => void setup.begin(agent, "install")}>
-                    <AgentMark agent={agent} idle />
-                    <span className="flex-1">{agent.label}</span>
-                    {added && <span className="text-xs text-muted-foreground">Added</span>}
-                  </DropdownMenuItem>
-                );
-              })}
-            </DropdownMenuContent>
-          </DropdownMenu>
-        </SettingsCard>
-      </SettingsSection>
+            ))}
+          </SettingsCard>
+        </SettingsSection>
+      )}
     </div>
   );
 }
 
-/** One agent: its mark and name, how it stands, its switch and ›. A press opens its page. */
+/** One agent: its mark and name, active account's plan & usage meter, how it stands, its switch and ›. A press opens its page. */
 function AgentRow({
   agent,
   accounts,
@@ -265,25 +285,28 @@ function AgentRow({
   error: string | undefined;
   onEnable: (on: boolean) => void;
 }) {
+  const now = useNow();
   const { tone, line } = standing(agent, accounts);
   const on = agent.enabled !== false;
   const inUse = inUseOf(accounts);
-  const busiest = inUse?.check.signed_in ? tightest(inUse.check.usage ?? []) : null;
+  const plan = activePlan(agent, accounts);
+  const rawUsage = inUse?.check.signed_in ? inUse.check.usage : accounts?.usage;
+  const live = activeLimits(rawUsage, now);
+  const main = primaryLimit(live, now);
+  const limited = Boolean(inUse?.limited_until && now < inUse.limited_until && !main);
   const open = (event: MouseEvent) => {
-    // The row's switch toggles the agent; it doesn't open its page.
     if (event.target instanceof Element && event.target.closest('[data-slot="switch"]')) return;
     window.location.hash = agentHref(agent.name);
   };
   return (
     // oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- the button over it is the keyboard's and a screen reader's
     <div data-setting={agent.label} onClick={open} className="relative flex cursor-pointer items-center gap-3.5 px-4 py-3 transition-colors hover:bg-fill-subtle">
-      {/* What opens the page for the keyboard and a screen reader; the pointer goes through it to the row. */}
       <a href={agentHref(agent.name)} aria-label={`${agent.label}: open its accounts and models`} className="pointer-events-none absolute inset-0 focus-visible:focus-ring" />
       <AgentMark agent={agent} dim={!on} />
       <div className="flex min-w-0 flex-1 flex-col gap-1">
         <span className="flex min-w-0 items-center gap-2">
           <span className={cx(ROW_TITLE, !on && "text-quiet-foreground")}>{agent.label}</span>
-          {agent.plan && <PlanChip plan={agent.plan} />}
+          {plan && <PlanChip plan={plan} />}
         </span>
         <span className="flex min-w-0 items-center gap-1.75">
           <StateDot tone={tone} />
@@ -291,8 +314,13 @@ function AgentRow({
         </span>
         <ErrorLine error={error} />
       </div>
-      {/* The in-use account's busiest limit, the old row's. */}
-      <div className="flex w-45 shrink-0 items-center justify-end">{busiest && <UsageMeter limit={busiest} now={Date.now()} />}</div>
+      <div className="flex w-52 shrink-0 items-center justify-end">
+        {main ? (
+          <UsageMeter limit={main} limits={live} now={now} dim={!on} />
+        ) : limited ? (
+          <Badge variant="warning" className={cx(!on && "opacity-disabled")}>At limit</Badge>
+        ) : null}
+      </div>
       <span aria-hidden className="w-2 shrink-0" />
       <Switch checked={on} disabled={!online} aria-label={`Use ${agent.label}`} onCheckedChange={onEnable} />
       <ChevronRight aria-hidden className="size-icon-md shrink-0 text-muted-foreground" />

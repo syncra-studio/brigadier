@@ -152,7 +152,7 @@ impl Adapter for Codex {
             "signed in"
         };
         let listed = match signed_in {
-            true => models::list(spec, exe, cwd, 15).unwrap_or_default(),
+            true => models::list(spec, exe, cwd, 15).ok_or("Codex didn't answer in time.")?,
             false => Check::default(),
         };
         Ok(Check {

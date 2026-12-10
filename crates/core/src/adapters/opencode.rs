@@ -210,10 +210,16 @@ impl Adapter for OpenCode {
             })
             .map(|p| s(p, &["name"]))
             .collect();
+        let plan = (models.iter().any(|m| m.id.starts_with("opencode-go/"))).then(|| "Go".into());
+        let who = super::Who {
+            plan,
+            ..Default::default()
+        };
         Ok(Check {
             version,
             signed_in: Some(!saved.is_empty()),
             how: saved.join(", "),
+            who,
             logins: saved.iter().map(|n| n.to_string()).collect(),
             models,
             ..Default::default()

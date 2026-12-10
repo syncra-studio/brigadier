@@ -31,13 +31,13 @@ pub(crate) fn session_label(
 }
 
 /// `named` on an already-loaded `accounts.json` and `usage.json`.
-pub(crate) fn named_in(v: &Value, u: &Value, agent: &str, id: &str) -> Option<String> {
+pub(crate) fn named_in(data: &Path, v: &Value, u: &Value, agent: &str, id: &str) -> Option<String> {
     let names = accounts_of(v, agent);
     let given = |same: &dyn Fn(&str) -> bool| {
         (names.iter()).find_map(|(x, n)| (same(x) && !n.is_empty()).then(|| n.clone()))
     };
     given(&|x| x == id)
-        .or_else(|| given(&|x| usage::same_login(u, agent, x, id)))
+        .or_else(|| given(&|x| usage::same_login(data, u, agent, x, id)))
         .or_else(|| usage::email(u, agent, id).map(String::from))
 }
 
@@ -45,7 +45,7 @@ pub(crate) fn named_in(v: &Value, u: &Value, agent: &str, id: &str) -> Option<St
 /// login under another home, as Providers' one row for both, else the email its last check read,
 /// which each app half hides; none for a login with neither.
 pub(crate) fn named(data: &Path, v: &Value, agent: &str, id: &str) -> Option<String> {
-    named_in(v, &usage::load(data), agent, id)
+    named_in(data, v, &usage::load(data), agent, id)
 }
 
 /// What `session_label` reads, loaded once for a pass over many sessions.
@@ -106,6 +106,10 @@ pub(crate) fn base_in(v: &Value, u: &Value, agent: &str) -> String {
         true => id.into(),
         false => String::new(),
     }
+}
+
+pub(crate) fn base(data: &Path, v: &Value, agent: &str) -> String {
+    base_in(v, &usage::load(data), agent)
 }
 
 /// A new chat's or writer's spec on the account it starts on, and its thread note: its Use pick, or
@@ -251,18 +255,20 @@ pub(crate) fn told(data: &Path, id: &str, why: Option<&str>, key: &str) -> std::
     crate::owner::call(data, id, json!({"op": "note", "data": note})).map(drop)
 }
 
-/// What Home's agent check runs as: the account new sessions start on [D2082], so the models offered
-/// are the ones a session there gets; the computer's login ("") otherwise.
-pub(crate) fn check_as(data: &Path, a: &dyn Adapter, cwd: &Path) -> (String, Spec) {
-    let spec = Spec {
-        backend: a.name().into(),
-        ..Default::default()
-    };
-    match starting(data, spec).starts_on {
-        Some(id) => (
-            id.clone(),
-            on_account(a, data, &id, &cwd.display().to_string()),
-        ),
-        None => (String::new(), Spec::default()),
+/// What Home's agent check and test prompt run as: the account new sessions start on [D2082],
+/// using kept account state with no redundant pre-check CLI spawn.
+pub(crate) fn check_as_cached(data: &Path, a: &dyn Adapter, cwd: &Path) -> (String, Spec) {
+    let v = load(data);
+    let id = base(data, &v, a.name());
+    let cwd_str = cwd.display().to_string();
+    if !id.is_empty() && super::link::unavailable(data, a.name(), &id).is_none() {
+        return (id.clone(), on_account(a, data, &id, &cwd_str));
     }
+    (
+        String::new(),
+        Spec {
+            cwd: cwd_str,
+            ..Default::default()
+        },
+    )
 }

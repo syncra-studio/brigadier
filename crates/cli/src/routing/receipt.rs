@@ -61,12 +61,12 @@ pub(crate) fn no_email(receipt: &str) -> String {
 }
 
 /// `label` on an already-loaded `accounts.json` and `usage.json`.
-pub(crate) fn label_in(v: &Value, u: &Value, agent: &str, id: &str) -> String {
+pub(crate) fn label_in(data: &Path, v: &Value, u: &Value, agent: &str, id: &str) -> String {
     if adapters::get(agent).is_none_or(|a| a.accounts().is_none()) {
         return String::new();
     }
     match (
-        crate::accounts::start::named_in(v, u, agent, id),
+        crate::accounts::start::named_in(data, v, u, agent, id),
         id.is_empty(),
     ) {
         (Some(name), _) => name,
@@ -77,7 +77,7 @@ pub(crate) fn label_in(v: &Value, u: &Value, agent: &str, id: &str) -> String {
 
 /// An account as Providers names it, for the receipt [D24]: its name, else which login it is.
 pub(crate) fn label(data: &Path, v: &Value, agent: &str, id: &str) -> String {
-    label_in(v, &usage::load(data), agent, id)
+    label_in(data, v, &usage::load(data), agent, id)
 }
 
 const SAME_BRIEF: &str = "You are of the same company as its author, so you may share its blind spots: trust none of its reasoning, and check each claim against the code yourself.";

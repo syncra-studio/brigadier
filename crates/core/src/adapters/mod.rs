@@ -186,6 +186,14 @@ pub trait Adapter: Sync {
     fn sign_in_code(&self, code: &str) -> Result<String, String> {
         Ok(code.trim().into())
     }
+    /// Extra CLI arguments appended to `sign_in` for an account's `spec`.
+    fn sign_in_args(&self, _spec: &Spec) -> Vec<String> {
+        vec![]
+    }
+    /// Environment for `sign_in` on `spec`; defaults to `base_env` with `self.keys()`.
+    fn sign_in_env(&self, spec: &Spec, exe: &Path) -> Vec<(String, String)> {
+        base_env(spec, exe, &self.keys())
+    }
     /// Credential variables it reads, passed on from the login shell, never stored or logged.
     fn keys(&self) -> Vec<String> {
         vec![]

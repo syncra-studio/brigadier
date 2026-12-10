@@ -7,9 +7,15 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 /// Environment for `agy acp`: disables background self-update, and keeps extra Brigadier accounts
-/// strictly in file-backed storage under `GEMINI_HOME` so they don't collide with the OS keyring.
+/// strictly in file-backed storage under `GEMINI_HOME` so they don't collide with the OS keyring
+/// or inherit the host shell's `GEMINI_API_KEY`.
 pub fn env(spec: &Spec, exe: &Path) -> Vec<(String, String)> {
-    let mut env = base_env(spec, exe, &["GEMINI_HOME".into(), "GEMINI_API_KEY".into()]);
+    let keys: Vec<String> = if spec.account.is_some() {
+        vec!["GEMINI_HOME".into()]
+    } else {
+        vec!["GEMINI_HOME".into(), "GEMINI_API_KEY".into()]
+    };
+    let mut env = base_env(spec, exe, &keys);
     set_env(&mut env, "AGY_CLI_DISABLE_AUTO_UPDATE", "true");
     #[cfg(target_os = "linux")]
     if !has_env(&env, "SSL_CERT_FILE") && !has_env(&env, "SSL_CERT_DIR") {
@@ -27,23 +33,31 @@ pub fn env(spec: &Spec, exe: &Path) -> Vec<(String, String)> {
 }
 
 /// Full environment for `agy usage --json` and `agy conversations clean`.
+/// Isolated accounts ALWAYS point `HOME` at their own `usage-home` so an unsigned-in or linked
+/// account never silently reads the default computer login's quota.
 pub fn usage_env(spec: &Spec, exe: &Path) -> Vec<(String, String)> {
     let mut env = env(spec, exe);
     if let Some((_, home)) = &spec.account {
-        let token = home.join("antigravity-acp/antigravity-oauth-token");
-        if token.is_file() {
-            let mirror_home = home.join("usage-home");
-            let dst = mirror_home.join(".gemini/antigravity-cli/antigravity-oauth-token");
-            if let Some(parent) = dst.parent() {
-                let _ = std::fs::create_dir_all(parent);
-            }
-            if std::fs::copy(&token, &dst).is_ok() {
-                let h = mirror_home.display().to_string();
-                set_env(&mut env, "HOME", &h);
-                #[cfg(windows)]
-                set_env(&mut env, "USERPROFILE", &h);
-            }
+        let mirror_home = home.join("usage-home");
+        let dst = mirror_home.join(".gemini/antigravity-cli/antigravity-oauth-token");
+        let token = [
+            home.join("antigravity-acp/antigravity-oauth-token"),
+            home.join("antigravity-cli/antigravity-oauth-token"),
+        ]
+        .into_iter()
+        .find(|p| p.is_file());
+        if let Some(parent) = dst.parent() {
+            let _ = std::fs::create_dir_all(parent);
         }
+        if let Some(src) = token {
+            let _ = std::fs::copy(&src, &dst);
+        } else {
+            let _ = std::fs::remove_file(&dst);
+        }
+        let h = mirror_home.display().to_string();
+        set_env(&mut env, "HOME", &h);
+        #[cfg(windows)]
+        set_env(&mut env, "USERPROFILE", &h);
     }
     env
 }

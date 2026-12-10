@@ -17,8 +17,8 @@ mod settle;
 pub(crate) mod start;
 pub(crate) use settle::{noted, settle};
 pub(crate) use start::{
-    check_as, fell_back, for_account, login_ok, named, picked, placed, session_label, starting,
-    tell, told,
+    base, check_as_cached, fell_back, for_account, login_ok, named, picked, placed, session_label,
+    starting, tell, told,
 };
 
 pub(crate) static STORE: Mutex<()> = Mutex::new(());
@@ -103,6 +103,15 @@ pub(crate) fn on_account(a: &dyn Adapter, data: &Path, id: &str, cwd: &str) -> S
     }
 }
 
+/// Serialized check entry saved in `usage.json["<agent>/<id>"]["check"]` for both `accounts::check`
+/// and `setup::check`.
+pub(crate) fn check_json(a: &dyn Adapter, id: &str, c: &adapters::Check) -> Value {
+    json!({"installed": true, "signed_in": c.signed_in, "how": c.how,
+        "email": c.who.email, "plan": c.who.plan, "org": c.who.org,
+        "kept_apart": kept_apart(a, id, &c.how),
+        "models": c.models.iter().map(|m| m.id.clone()).collect::<Vec<_>>()})
+}
+
 /// The agent's own check on one account, in `cwd`: signed in, how, whether that sign-in kind is
 /// kept apart, the models usable there, and the limits known of it, kept for every reader [D2039].
 pub(crate) fn check(a: &dyn Adapter, data: &Path, id: &str, cwd: &str) -> Value {
@@ -115,17 +124,18 @@ pub(crate) fn check(a: &dyn Adapter, data: &Path, id: &str, cwd: &str) -> Value 
     let spec = on_account(a, data, id, cwd);
     let checked = match a.check(&spec, &exe, Path::new(cwd)) {
         Ok(c) => {
-            usage::checked(data, a.name(), id, &c);
-            json!({"installed": true, "signed_in": c.signed_in, "how": c.how,
-                "email": c.who.email, "plan": c.who.plan, "org": c.who.org,
-                "kept_apart": kept_apart(a, id, &c.how),
-                "models": c.models.iter().map(|m| m.id.clone()).collect::<Vec<_>>()})
+            let entry = check_json(a, id, &c);
+            usage::record_check(data, a.name(), id, &c, Some(&entry));
+            entry
         }
-        Err(e) => json!({"installed": true, "error": e.trim()}),
+        Err(e) => {
+            let entry = json!({"installed": true, "error": e.trim()});
+            if let Err(err) = usage::keep_check(data, a.name(), id, &entry) {
+                eprintln!("brigadier: check of {}/{id} not kept: {err}", a.name());
+            }
+            entry
+        }
     };
-    if let Err(e) = usage::keep_check(data, a.name(), id, &checked) {
-        eprintln!("brigadier: check of {}/{id} not kept: {e}", a.name());
-    }
     usage::with_known(data, a.name(), id, checked)
 }
 
@@ -284,6 +294,17 @@ fn add(
 /// signed out by the CLI itself first; any other is left alone, since signing it out could reach
 /// a login outside the home.
 fn remove(data: &Path, id: &str, check_only: bool) -> io::Result<Value> {
+    remove_with(data, id, check_only, false)
+}
+
+/// Removes an account, skipping the pre-signout CLI probe when `skip_check` is true (e.g. a
+/// freshly cancelled or already-checked unsigned-in account from `settle`).
+pub(super) fn remove_with(
+    data: &Path,
+    id: &str,
+    check_only: bool,
+    skip_check: bool,
+) -> io::Result<Value> {
     let (a, id) = find(data, id)?;
     // On it, or picked for its next turn [D226].
     let on = |s: &String| {
@@ -305,7 +326,7 @@ fn remove(data: &Path, id: &str, check_only: bool) -> io::Result<Value> {
     }
     // Marked first: no turn starts on it, nor a switch to it [D172]. Any failure takes it off.
     mark(data, &id, true)?;
-    let done = take_away(data, a, &id, &run, on);
+    let done = take_away(data, a, &id, &run, skip_check, on);
     if !done.as_ref().is_ok_and(|v| v["ok"] == true) {
         mark(data, &id, false)?;
     }
@@ -318,6 +339,7 @@ fn take_away(
     a: &dyn Adapter,
     id: &str,
     run: &str,
+    skip_check: bool,
     on: impl Fn(&String) -> bool,
 ) -> io::Result<Value> {
     // Each turn start that passed its fence before the mark is waited out, so the fold shows it.
@@ -356,13 +378,13 @@ fn take_away(
     }
     let (mut note, home) = (Value::Null, account_slot(data, id));
     let linked = link::unlinking(data, a, id, &ids)?;
-    let c = match &linked {
-        Some(_) => Value::Null,
-        None => check(a, data, id, &adapters::home_path("").display().to_string()),
+    let c = match (&linked, skip_check) {
+        (Some(_), _) | (_, true) => Value::Null,
+        (None, false) => check(a, data, id, &adapters::home_path("").display().to_string()),
     };
     if c["signed_in"] == true {
         match (c["kept_apart"] == true, a.accounts(), a.exe()) {
-            (true, Some(acc), Some(exe)) => {
+            (true, Some(acc), Some(exe)) if !acc.sign_out.is_empty() => {
                 let spec = on_account(a, data, id, "");
                 let out = probe_as(&spec, &exe, &home, &a.keys(), acc.sign_out, 30)
                     .map_err(io::Error::other)?;
@@ -373,6 +395,7 @@ fn take_away(
                     );
                 }
             }
+            (true, Some(_), _) => {}
             _ => {
                 note =
                     "Its sign-in kind isn't kept in its own folder, so it wasn't signed out.".into()
