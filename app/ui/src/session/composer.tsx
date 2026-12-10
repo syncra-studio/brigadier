@@ -109,7 +109,8 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
       // Put back or sent from another client while this was closed: the field's copy is let go, as it is open.
       .then(() => ((draftIn.current = true), settle(), takeOver()));
   }, []);
-  const { running, busy, waits, resumable, stopping } = useTurn(id, row, source, useOnItsWay(id));
+  const sending = useOnItsWay(id);
+  const { running, turning, busy, waits, resumable, stopping } = useTurn(id, row, source, sending);
   const canSteer = row?.steer === true;
   const onItsWay = useGoingOf(id).filter((each) => each.kind === "queue" && !each.removing); // Queue adds Rust may not hold, or holds unsettled (uncertain.ts).
   // Subscribe only to whether any queued/pending id has landed in the thread, so streaming tokens never re-render the composer.
@@ -203,7 +204,8 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
   const runCommand = (line: string, parts: Draft["parts"]) => {
     const pulled = take();
     const qid = pulled?.qid ?? `c-${newId()}`;
-    const waits = running || commands || items.length > 0;
+    // As Rust's `at_once`: a block only held open runs it now, and a paused queue holds back only the commands in it.
+    const waits = turning || commands || items.some((each) => each.shell && each.state !== "delivered") || (!paused && items.length > 0);
     const back = () => {
       const since = field.current?.parts() ?? [];
       field.current?.set(blank(since) ? parts : [...since, "\n\n", ...parts]);
@@ -348,7 +350,7 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
     }
     // The chips go after the words, and leave once it's sent or queued; a failed send keeps them in its message.
     const message = withChips(plainText(parts), chips);
-    const mode = worker && row?.worker?.kind === "paused" ? "queue" : sendMode(running || commands, other, canSteer && running && !picksCommand(parts)); // Held till Resume [D3041].
+    const mode = worker && row?.worker?.kind === "paused" ? "queue" : sendMode(turning || commands, other, canSteer && turning && !picksCommand(parts)); // Held till Resume [D3041]; a block only held open takes it now [D521].
     if (mode === "now" && paused && items.length > 0) {
       askingChips.current = chips;
       return setAsking(message);
@@ -439,7 +441,7 @@ export function SessionComposer({ id, row, offline, blocked, onSent, run = daemo
       status={row?.optimizing && <span className="min-w-0 truncate text-xs text-muted-foreground shimmer">Optimizing context…</span>}
       model={model}
       voice={<VoiceInput empty={empty && chips.length === 0 && files.tileIds.length === 0} onText={(text) => field.current?.type(text)} onSend={sendWaits === undefined ? () => submit(false) : undefined} />}
-      send={<SendButton shell={shell && !toWorker} empty={empty && chips.length === 0 && files.tileIds.length === 0} running={busy || (commands && !empty)} canStop={(busy || waits) && !offline && !worker} canResume={resumable && !worker} to={toWorker?.name} blocked={sendWaits} onSend={() => submit(false)} onSendNew={inProject && !toWorker ? submitNew : undefined} onStop={stop} onResume={resuming || stopping ? undefined : resume} />}
+      send={<SendButton shell={shell && !toWorker} empty={empty && chips.length === 0 && files.tileIds.length === 0} running={turning || sending || (commands && !empty)} canStop={(busy || waits) && !offline && !worker} canResume={resumable && !worker} to={toWorker?.name} blocked={sendWaits} onSend={() => submit(false)} onSendNew={inProject && !toWorker ? submitNew : undefined} onStop={stop} onResume={resuming || stopping ? undefined : resume} />}
       after={
         <PausedSendDialog
           waiting={asking === null ? null : items.length}

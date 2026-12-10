@@ -3,8 +3,8 @@ import type { Turn } from "../thread";
 /**
  * The session's turn as its thread shows it, so Send changes in the same frame as the thread's Thinking: `turn` is the
  * thread's newest when the thread holds it, else Rust's row decides. A message on its way runs already. Answered, its
- * block still open on its subagents or workers, it runs on: Stop stays, and a message queues or steers as mid-turn
- * [D118, D151, D521].
+ * block still open on its subagents or workers, it runs on: Stop stays, but no turn runs (`turning`), so a message goes
+ * at once as its next turn [D118, D151, D521].
  */
 export function turnState(turn: Turn | undefined, row: { running?: boolean; holding?: boolean; resumable?: boolean; reset?: { due?: number | null; held?: string } | null } | undefined, sending: boolean) {
   // Held only by paused workers, Rust's row holds nothing: Send, the block still open [D553]; a row a beat behind still runs.
@@ -14,8 +14,11 @@ export function turnState(turn: Turn | undefined, row: { running?: boolean; hold
   const resumable = !sending && (turn ? turn.status === "cancelled" && (row?.resumable === true || row?.running === true) : row?.resumable === true);
   // Waiting to carry on at its usage limit's reset, or for its usage to give one: Stop ends the wait [D182].
   const waits = !running && !sending && (row?.reset?.due != null || row?.reset?.held === "unknown");
+  // A turn of the agent's runs now, not only a block held open: held, Rust takes a message at once as the block's next
+  // turn [D521], so Enter sends rather than queues.
+  const turning = turn ? turn.status === "running" : row?.running === true;
   // Stopped in the view while Rust's Stop is on its way: Resume waits for it [D693].
-  return { running, busy: running || sending, waits, resumable, stopping: turn?.stopping === true };
+  return { running, turning, busy: running || sending, waits, resumable, stopping: turn?.stopping === true };
 }
 
 /**
