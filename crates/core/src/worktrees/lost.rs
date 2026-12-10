@@ -36,13 +36,15 @@ fn outputs(dir: &Path, picks: &[String], names: &[&str]) -> io::Result<Vec<PathB
     found(path, Path::new(&owned.repo), picks, names)
 }
 
-/// The folders with one of `names` in `path`, a worktree of `repo` or `repo` itself.
-/// When `skip_in` is `Some(dst)`, folders that already exist in `dst` are skipped BEFORE walking
-/// `repo_inside` across huge trees like `node_modules/` and `target/`.
+/// The folders with one of `names` in `path`, a worktree of `repo` or `repo` itself, none holding
+/// a repository.
 fn found(path: &Path, repo: &Path, picks: &[String], names: &[&str]) -> io::Result<Vec<PathBuf>> {
-    found_missing(path, repo, picks, names, None)
+    let all = found_missing(path, repo, picks, names, None)?;
+    Ok(all.into_iter().filter(|p| !repo_inside(p, &[])).collect())
 }
 
+/// `found`'s folders but those already in `skip_in`, unwalked: each caller walks them once, with
+/// `foreign`, as a walk of a big `target` takes a second.
 fn found_missing(
     path: &Path,
     repo: &Path,
@@ -67,7 +69,6 @@ fn found_missing(
         .filter(|rel| rel.rsplit('/').next().is_some_and(|n| names.contains(&n)))
         .filter(|rel| skip_in.is_none_or(|dst| dst.join(rel).symlink_metadata().is_err()))
         .filter(|rel| seed::made_by_tool(&path.join(rel)))
-        .filter(|rel| !repo_inside(&path.join(rel), &[]))
         .collect();
     if !found.is_empty() {
         let copied = copy::selected(repo, picks)?;
@@ -109,7 +110,7 @@ pub fn reuse_built(from: &Path, to: &Path, picks: &[String]) -> io::Result<usize
             continue;
         };
         let at = dst.join(rel);
-        if at.symlink_metadata().is_ok() || links_into(&dir, &[&top, src]) {
+        if at.symlink_metadata().is_ok() || foreign(&dir, &[&top, src]) {
             continue;
         }
         if let Some(up) = at.parent() {
@@ -169,16 +170,23 @@ fn configs(path: &Path) -> io::Result<BTreeSet<String>> {
     Ok(all)
 }
 
-/// Whether a link in `dir` names a place in `tops` by its full path, which a copy would still name.
-fn links_into(dir: &Path, tops: &[&Path]) -> bool {
+/// Whether `dir` holds a repository, whose work a copy loses track of, or a link naming a place in
+/// `tops` by its full path, which a copy would still name; one that can't be read counts. One walk.
+fn foreign(dir: &Path, tops: &[&Path]) -> bool {
     let mut left = vec![dir.to_path_buf()];
     while let Some(at) = left.pop() {
         let Ok(entries) = fs::read_dir(&at) else {
             return true;
         };
-        for entry in entries.flatten() {
-            let path = entry.path();
+        // A bare one has no `.git`.
+        let (mut head, mut objects) = (false, false);
+        for entry in entries {
+            let Ok(entry) = entry else {
+                return true;
+            };
+            let (path, name) = (entry.path(), entry.file_name());
             match entry.file_type() {
+                _ if name == ".git" => return true,
                 Ok(t) if t.is_symlink() => {
                     // A relative one names the copy's own.
                     let to = fs::read_link(&path).unwrap_or_default();
@@ -191,9 +199,16 @@ fn links_into(dir: &Path, tops: &[&Path]) -> bool {
                         return true;
                     }
                 }
-                Ok(t) if t.is_dir() => left.push(path),
-                _ => {}
+                Ok(t) if t.is_dir() => {
+                    objects |= name == "objects";
+                    left.push(path);
+                }
+                Ok(t) => head |= t.is_file() && name == "HEAD",
+                Err(_) => return true,
             }
+        }
+        if head && objects {
+            return true;
         }
     }
     false
