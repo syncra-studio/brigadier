@@ -1,0 +1,220 @@
+//! Google Antigravity CLI (`agy`): chat runs `agy acp` through Brigadier's helper, one ACP
+//! session per chat, reusing `~/.gemini` by default and isolating added accounts via `GEMINI_HOME`.
+
+mod control;
+mod events;
+mod models;
+mod server;
+
+use super::{
+    Accounts, Adapter, Can, Check, Delivery, Event, Launch, ModelInfo, Retune, Seed, Timing,
+    setup::run as bounded,
+};
+use crate::Spec;
+use serde_json::{Value, json};
+use std::path::Path;
+
+pub struct Antigravity;
+
+impl Adapter for Antigravity {
+    fn name(&self) -> &'static str {
+        "antigravity"
+    }
+
+    fn label(&self) -> &'static str {
+        "Antigravity"
+    }
+
+    fn short_label(&self) -> &'static str {
+        "Antigravity"
+    }
+
+    fn maker(&self, model: &str) -> Option<&'static str> {
+        models::maker(model)
+    }
+
+    fn seeds(&self) -> &'static [Seed] {
+        models::SEEDS
+    }
+
+    fn cheap(&self, _current: Option<&str>, models: &[ModelInfo]) -> Option<String> {
+        models::cheap(models)
+    }
+
+    fn glance(&self, models: &[ModelInfo]) -> Option<String> {
+        models::cheap(models)
+    }
+
+    fn plans(&self) -> bool {
+        true
+    }
+
+    fn subagents(&self) -> super::Subagents {
+        super::Subagents::Untold
+    }
+
+    fn bin(&self) -> (&'static str, &'static [&'static str]) {
+        #[cfg(windows)]
+        return ("agy", &["AppData/Local/agy/bin", ".local/bin", ".agy/bin"]);
+        #[cfg(not(windows))]
+        ("agy", &[".local/bin", ".agy/bin"])
+    }
+
+    fn install(&self) -> Option<&'static str> {
+        #[cfg(windows)]
+        return Some("irm https://antigravity.google/cli/install.ps1 | iex");
+        #[cfg(unix)]
+        Some("curl -fsSL https://antigravity.google/cli/install.sh | bash")
+    }
+
+    fn update(&self, _: Option<&Path>) -> Option<&'static [&'static str]> {
+        Some(&["update"])
+    }
+
+    fn mark(&self) -> Option<&'static str> {
+        Some(include_str!("antigravity.svg"))
+    }
+
+    fn sign_in(&self) -> Option<(&'static str, &'static [&'static str])> {
+        Some(("Sign in", &["acp", "--login"]))
+    }
+
+    fn code_page(&self) -> bool {
+        true
+    }
+
+    fn keys(&self) -> Vec<String> {
+        vec!["GEMINI_HOME".into(), "GEMINI_API_KEY".into()]
+    }
+
+    fn check(&self, spec: &Spec, exe: &Path, cwd: &Path) -> Result<Check, String> {
+        models::check(spec, exe, cwd)
+    }
+
+    fn accounts(&self) -> Option<Accounts> {
+        Some(Accounts {
+            var: "GEMINI_HOME",
+            home: ".gemini",
+            links: &["AGENTS.md", "GEMINI.md", "config"],
+            vendor: "Google",
+            sign_in: &["acp", "--login"],
+            sign_out: &[],
+            kinds: &["Google account", "API key"],
+            trust: None,
+        })
+    }
+
+    fn per_turn(&self) -> bool {
+        false
+    }
+
+    fn warms(&self) -> bool {
+        true
+    }
+
+    fn acks(&self) -> bool {
+        true
+    }
+
+    fn helper(&self, args: &[String]) -> Result<(), String> {
+        server::run(args)
+    }
+
+    fn can(&self) -> Can {
+        Can {
+            steer: true,
+            stop: true,
+            resume: true,
+            levels: &["ask", "auto", "full"],
+        }
+    }
+
+    fn retune(&self, _last: &Spec, _next: &Spec) -> Retune {
+        Retune::InMessage
+    }
+
+    fn control(&self, spec: &Spec, msg: &Value) -> Result<Delivery, String> {
+        control::control(spec, msg)
+    }
+
+    fn command(&self, spec: &Spec, name: &str) -> Result<Delivery, String> {
+        control::command(spec, name)
+    }
+
+    fn mcp_servers(&self, folder: &Path) -> Vec<Value> {
+        control::mcp_servers(&Spec::default(), Some(folder))
+    }
+
+    fn mcp_profile(&self, spec: &Spec, folder: Option<&Path>) -> Vec<Value> {
+        control::mcp_servers(spec, folder)
+    }
+
+    fn launched_servers(&self, spec: &Spec) -> Vec<Value> {
+        control::mcp_servers(spec, Some(Path::new(&spec.cwd)))
+    }
+
+    fn fixed_commands(&self, cwd: Option<&Path>, run: Option<&Spec>) -> Vec<Value> {
+        control::fixed_commands(cwd, run)
+    }
+
+    fn launch(&self, spec: &Spec, resume: Option<&str>, text: Option<&str>) -> Launch {
+        let exe = self.exe().unwrap_or_default();
+        let helper = brigadier_frames::beside("brigadier");
+        let open =
+            json!({"open": control::open(spec, resume), "grants": spec.grants, "id": spec.cid});
+        let lines = [Some(open), text.map(|t| control::turn(spec, t))];
+        let mut argv = vec![
+            helper.display().to_string(),
+            "helper".into(),
+            "antigravity".into(),
+            exe.display().to_string(),
+        ];
+        argv.extend(control::account_flags(spec));
+        Launch {
+            argv,
+            env: control::env(spec, &exe),
+            keep_stdin: true,
+            input: Some(lines.iter().flatten().map(|l| format!("{l}\n")).collect()),
+        }
+    }
+
+    fn encode(&self, spec: &Spec, text: &str) -> String {
+        format!("{}\n", control::turn(spec, text))
+    }
+
+    fn parse(&self, line: &str) -> Vec<Event> {
+        events::parse(line)
+    }
+
+    fn timing(&self) -> Timing {
+        Timing {
+            silent_ms: 20_000,
+            stall_ms: 120_000,
+            no_start_ms: 30_000,
+        }
+    }
+
+    fn api_host(&self) -> Option<String> {
+        Some("daily-cloudcode-pa.googleapis.com:443".into())
+    }
+
+    fn forget(&self, spec: &Spec, resume: &str) -> Result<(), String> {
+        let Some(exe) = self.exe() else {
+            return Ok(());
+        };
+        let cwd = Path::new(&spec.cwd);
+        let fallback = std::env::temp_dir();
+        let dir = if cwd.is_dir() {
+            cwd
+        } else {
+            fallback.as_path()
+        };
+        let mut cmd = brigadier_frames::spawn::windowless(&exe);
+        cmd.args(["conversations", "clean", "-y", resume])
+            .env_clear()
+            .envs(control::usage_env(spec, &exe))
+            .current_dir(dir);
+        let _ = bounded(&mut cmd, 15);
+        Ok(())
+    }
+}

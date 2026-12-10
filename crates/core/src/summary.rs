@@ -49,6 +49,7 @@ pub fn vetoes(spec: &crate::Spec, backend: &str) -> bool {
         // Its hook's trust key is the session-flags layer's path as macOS and Linux write it.
         "codex" => !cfg!(windows) && proved(spec, backend, "0.173.0"),
         "opencode" => proved(spec, backend, "2.4.4"),
+        "antigravity" => proved(spec, backend, "1.5.1"),
         _ => false,
     }
 }

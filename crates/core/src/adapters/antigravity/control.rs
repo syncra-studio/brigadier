@@ -1,0 +1,365 @@
+//! Antigravity CLI launch config, stdin commands for its ACP helper, MCP discovery, and skills.
+
+use super::super::{Delivery, base_env, cli_home, denied, files, home_path, s, stopped};
+use crate::Spec;
+use serde_json::{Value, json};
+use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
+
+/// Environment for `agy acp`: disables background self-update, and keeps extra Brigadier accounts
+/// strictly in file-backed storage under `GEMINI_HOME` so they don't collide with the OS keyring.
+pub fn env(spec: &Spec, exe: &Path) -> Vec<(String, String)> {
+    let mut env = base_env(spec, exe, &["GEMINI_HOME".into(), "GEMINI_API_KEY".into()]);
+    set_env(&mut env, "AGY_CLI_DISABLE_AUTO_UPDATE", "true");
+    #[cfg(target_os = "linux")]
+    if !has_env(&env, "SSL_CERT_FILE") && !has_env(&env, "SSL_CERT_DIR") {
+        if let Some(ca) = linux_ca_bundle() {
+            set_env(&mut env, "SSL_CERT_FILE", ca);
+        }
+    }
+    if spec.account.is_some() {
+        set_env(&mut env, "AGY_ACP_FORCE_FILE_STORAGE", "1");
+        if !has_env(&env, "SSH_CONNECTION") {
+            set_env(&mut env, "SSH_CONNECTION", "127.0.0.1 0 127.0.0.1 0");
+        }
+    }
+    env
+}
+
+/// Full environment for `agy usage --json` and `agy conversations clean`.
+pub fn usage_env(spec: &Spec, exe: &Path) -> Vec<(String, String)> {
+    let mut env = env(spec, exe);
+    if let Some((_, home)) = &spec.account {
+        let token = home.join("antigravity-acp/antigravity-oauth-token");
+        if token.is_file() {
+            let mirror_home = home.join("usage-home");
+            let dst = mirror_home.join(".gemini/antigravity-cli/antigravity-oauth-token");
+            if let Some(parent) = dst.parent() {
+                let _ = std::fs::create_dir_all(parent);
+            }
+            if std::fs::copy(&token, &dst).is_ok() {
+                let h = mirror_home.display().to_string();
+                set_env(&mut env, "HOME", &h);
+                #[cfg(windows)]
+                set_env(&mut env, "USERPROFILE", &h);
+            }
+        }
+    }
+    env
+}
+
+fn has_env(env: &[(String, String)], key: &str) -> bool {
+    env.iter().any(|(k, _)| k.eq_ignore_ascii_case(key))
+}
+
+fn set_env(env: &mut Vec<(String, String)>, key: &str, val: &str) {
+    if let Some((_, v)) = env.iter_mut().find(|(k, _)| k.eq_ignore_ascii_case(key)) {
+        *v = val.into();
+    } else {
+        env.push((key.into(), val.into()));
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn linux_ca_bundle() -> Option<&'static str> {
+    [
+        "/etc/ssl/certs/ca-certificates.crt",
+        "/etc/ssl/certs/ca-bundle.crt",
+        "/etc/pki/tls/certs/ca-bundle.crt",
+        "/etc/ssl/cert.pem",
+    ]
+    .into_iter()
+    .find(|p| Path::new(p).is_file())
+}
+
+/// Extra `agy acp` CLI flags when an isolated Brigadier account is active.
+pub fn account_flags(spec: &Spec) -> Vec<String> {
+    let Some((_, home)) = &spec.account else {
+        return vec![];
+    };
+    vec![
+        "--gemini-dir".into(),
+        home.display().to_string(),
+        "--app-data-dir".into(),
+        "antigravity-acp".into(),
+    ]
+}
+
+/// First stdin message to `brigadier helper antigravity`: opens or resumes the ACP session.
+pub fn open(spec: &Spec, resume: Option<&str>) -> Value {
+    let tools = !spec.opts.contains_key("no_tools") && !spec.opts.contains_key("sealed");
+    let standing = if tools {
+        let extra = rule_files(spec);
+        let text = crate::agent::standing(spec, &extra);
+        (!text.trim().is_empty()).then_some(text)
+    } else {
+        None
+    };
+    let mcp = library_mcp(spec);
+    let mut open = json!({
+        "cwd": spec.cwd,
+        "dir": spec.dir.display().to_string(),
+        "level": spec.level.as_deref().unwrap_or("ask"),
+        "sealed": spec.opts.contains_key("sealed"),
+        "summary": spec.opts.contains_key("summary"),
+        "mcpServers": mcp,
+    });
+    if let Some(id) = resume {
+        open["resume"] = id.into();
+    }
+    if let Some(model) = &spec.model {
+        open["model"] = model.as_str().into();
+    }
+    if let Some(effort) = &spec.effort {
+        open["effort"] = effort.as_str().into();
+    }
+    if let Some(append) = standing {
+        open["systemAppend"] = append.into();
+    }
+    open
+}
+
+/// Rule files Antigravity doesn't load itself (e.g. `@` links or `CLAUDE.md` when only it exists).
+fn rule_files(spec: &Spec) -> String {
+    use crate::standing::rules;
+    let on = crate::writer::switch;
+    let cwd = Path::new(&spec.cwd);
+    let mut picks: Vec<(PathBuf, bool)> = vec![];
+    if on("global_rules") {
+        let home = cli_home(spec, ".gemini", "");
+        for name in ["AGENTS.md", "GEMINI.md"] {
+            let p = home.join(name);
+            if p.is_file() {
+                picks.push((p, true));
+            }
+        }
+    }
+    if on("project_rules") {
+        // Antigravity reads AGENTS.md / GEMINI.md; add CLAUDE.md when present without AGENTS.md.
+        let own = rules::project(cwd, &["AGENTS.md", "GEMINI.md", "CLAUDE.md"]);
+        picks.extend(own.into_iter().map(|p| {
+            let loaded = p
+                .file_name()
+                .is_some_and(|n| n == "AGENTS.md" || n == "GEMINI.md");
+            (p, loaded)
+        }));
+    }
+    rules::text(&rules::gather(&picks, &|_| false))
+}
+
+/// One stdin line for the helper to run a turn (carries live model, effort, and level).
+pub fn turn(spec: &Spec, text: &str) -> Value {
+    let mut t = json!({
+        "prompt": prompt_blocks(spec, text),
+        "level": spec.level.as_deref().unwrap_or("ask"),
+        "summary": spec.opts.contains_key("summary"),
+        "sealed": spec.opts.contains_key("sealed"),
+    });
+    if let Some(model) = &spec.model {
+        t["model"] = model.as_str().into();
+    }
+    if let Some(effort) = &spec.effort {
+        t["effort"] = effort.as_str().into();
+    }
+    json!({"id": spec.cid, "turn": t})
+}
+
+/// Builds ACP `ContentBlock[]` from text and attached images.
+pub fn prompt_blocks(spec: &Spec, text: &str) -> Vec<Value> {
+    let mut blocks = vec![json!({"type": "text", "text": text})];
+    for path in &spec.images {
+        let Ok(bytes) = std::fs::read(path) else {
+            continue;
+        };
+        blocks.push(json!({
+            "type": "image",
+            "data": brigadier_frames::base64(&bytes),
+            "mimeType": crate::message::mime(path),
+        }));
+    }
+    blocks
+}
+
+/// Translates a Brigadier control message into a helper stdin line.
+pub fn control(spec: &Spec, msg: &Value) -> Result<Delivery, String> {
+    let line = match msg["kind"].as_str() {
+        Some("answer") => answer(spec, msg)?,
+        Some("steer") => {
+            let mut t = json!({
+                "prompt": prompt_blocks(spec, s(msg, &["text"])),
+                "level": spec.level.as_deref().unwrap_or("ask"),
+            });
+            if let Some(model) = &spec.model {
+                t["model"] = model.as_str().into();
+            }
+            if let Some(effort) = &spec.effort {
+                t["effort"] = effort.as_str().into();
+            }
+            json!({"id": spec.cid, "steer": t})
+        }
+        Some("interrupt") => json!({"id": spec.cid, "interrupt": true}),
+        Some("stop_task") => {
+            let mut line = turn(spec, &stopped(msg));
+            line["steer"] = line["turn"].clone();
+            line
+        }
+        _ => return Err("Antigravity takes no such control message.".into()),
+    };
+    Ok(Delivery::Stdin(format!("{line}\n")))
+}
+
+/// Instant slash commands routed through the helper.
+pub fn command(spec: &Spec, name: &str) -> Result<Delivery, String> {
+    match name {
+        "compact" => Ok(Delivery::Stdin(format!(
+            "{}\n",
+            json!({"id": spec.cid, "compact": true})
+        ))),
+        _ => Err("This agent has no command by that name".into()),
+    }
+}
+
+/// Formats an approval or question answer for the ACP helper.
+fn answer(spec: &Spec, msg: &Value) -> Result<Value, String> {
+    let r = &msg["request"];
+    let cli = &r["cli"];
+    let decision = msg["decision"].as_str().unwrap_or("");
+    let allowed = decision != "deny";
+    let result = if r["items"].is_array() {
+        question_result(cli, msg)
+    } else {
+        let option_id = if allowed {
+            cli["allow_id"].as_str().unwrap_or("allow")
+        } else {
+            cli["deny_id"].as_str().unwrap_or("deny")
+        };
+        json!({"outcome": {"outcome": "selected", "optionId": option_id}})
+    };
+    let mut line = json!({"id": spec.cid, "answer": {"rid": cli["rid"], "result": result}});
+    if decision == "allowSession" {
+        line["grant"] = r.clone();
+    }
+    let why = msg["reason"].as_str().map_or("", str::trim);
+    if !allowed && !why.is_empty() {
+        line["after"] = denied(msg).into();
+    }
+    Ok(line)
+}
+
+/// Maps Brigadier question answers to ACP `session/request_permission` option selection.
+fn question_result(cli: &Value, msg: &Value) -> Value {
+    let options = cli["options"].as_array().cloned().unwrap_or_default();
+    let chosen = msg["reply"]
+        .as_str()
+        .map(String::from)
+        .or_else(|| {
+            msg["answers"]
+                .as_array()
+                .and_then(|a| a.first())
+                .and_then(|v| v.as_str())
+                .map(String::from)
+        })
+        .unwrap_or_default();
+    if let Some(opt) = options
+        .iter()
+        .find(|o| o["name"].as_str() == Some(chosen.as_str()))
+    {
+        return json!({"outcome": {"outcome": "selected", "optionId": opt["optionId"]}});
+    }
+    if let Some(opt) = options.first() {
+        return json!({"outcome": {"outcome": "selected", "optionId": opt["optionId"]}});
+    }
+    json!({"outcome": {"outcome": "cancelled"}})
+}
+
+/// Reads user & workspace MCP server configs from `~/.gemini/config/mcp_config.json` and
+/// `<folder>/.agents/mcp_config.json`.
+pub fn mcp_servers(spec: &Spec, folder: Option<&Path>) -> Vec<Value> {
+    let home = cli_home(spec, ".gemini", "config/mcp_config.json");
+    let mut paths = vec![];
+    if let Some(dir) = folder {
+        paths.push(dir.join(".agents/mcp_config.json"));
+    }
+    paths.push(home);
+    let mut found = vec![];
+    for path in paths {
+        let raw: Value = std::fs::read(&path)
+            .ok()
+            .and_then(|b| serde_json::from_slice(&b).ok())
+            .unwrap_or_default();
+        let src = path.display().to_string();
+        for (name, def) in raw["mcpServers"].as_object().into_iter().flatten() {
+            if def["disabled"] == true {
+                continue;
+            }
+            let mut d = def.clone();
+            d["name"] = name.as_str().into();
+            d["source"] = src.as_str().into();
+            found.push(d);
+        }
+    }
+    found
+}
+
+/// Formats Brigadier's library MCP servers for ACP `session/new.mcpServers`, skipping any name
+/// already loaded by the user's profile config so `agy` doesn't duplicate them as `<name>_<hash>`.
+fn library_mcp(spec: &Spec) -> Vec<Value> {
+    let Some(kit) = crate::library::kit(spec, &[], true) else {
+        return vec![];
+    };
+    let own = mcp_servers(spec, Some(Path::new(&spec.cwd)));
+    let existing: BTreeSet<String> = own
+        .iter()
+        .filter_map(|s| s["name"].as_str().map(String::from))
+        .collect();
+    let mut out = vec![];
+    for s in &kit.servers {
+        let name = crate::library::named(s["name"].as_str().unwrap_or(""));
+        if name.is_empty() || existing.contains(&name) {
+            continue;
+        }
+        if let Some(url) = s["to"].as_str().or_else(|| s["url"].as_str()) {
+            let headers: Vec<Value> = s["headers"]
+                .as_object()
+                .into_iter()
+                .flatten()
+                .filter_map(|(k, v)| Some(json!({"name": k, "value": v.as_str()? })))
+                .collect();
+            out.push(json!({"type": "http", "name": name, "url": url, "headers": headers}));
+        } else if let Some(cmd) = s["command"].as_str() {
+            let args = s["args"].as_array().cloned().unwrap_or_default();
+            let env: Vec<Value> = s["env"]
+                .as_object()
+                .into_iter()
+                .flatten()
+                .filter_map(|(k, v)| Some(json!({"name": k, "value": v.as_str()? })))
+                .collect();
+            out.push(json!({"name": name, "command": cmd, "args": args, "env": env}));
+        }
+    }
+    out
+}
+
+/// Built-in commands + discovered skills from project and global Antigravity folders.
+pub fn fixed_commands(cwd: Option<&Path>, run: Option<&Spec>) -> Vec<Value> {
+    let mut list = vec![json!({
+        "name": "compact",
+        "description": "Summarize the conversation to free up context",
+        "kind": "command",
+        "path": null,
+        "instant": true
+    })];
+    let mut folders: Vec<(PathBuf, String)> = vec![];
+    if let Some(dir) = cwd {
+        for anc in files::up_to_repo(dir) {
+            folders.push((anc.join(".gemini/skills"), String::new()));
+            folders.push((anc.join(".agents/skills"), String::new()));
+            folders.push((anc.join(".agent/skills"), String::new()));
+        }
+    }
+    let home = run.map_or_else(|| home_path(".gemini"), |sp| cli_home(sp, ".gemini", ""));
+    folders.push((home.join("config/skills"), String::new()));
+    folders.push((home.join("antigravity-cli/skills"), String::new()));
+    list.extend(files::skills_in(folders));
+    list
+}
