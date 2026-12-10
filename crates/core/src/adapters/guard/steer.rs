@@ -18,9 +18,14 @@ pub fn kills(command: &str) -> Option<String> {
 
 const PREVIEW: &str = "Brigadier: a dev server or test app runs as `brigadier preview <name> -- '<cmd>'`: one per worktree, reused, its URL and log shown, ended with `--stop`.";
 const CHECK: &str = "Brigadier: run final tests and builds as `brigadier check \"<cmd>\"`, so the result is recorded and reused, not run again.";
-const SIM: &str = "Brigadier: `brigadier sim` boots, installs and launches on simulators and emulators where the user sees it; `brigadier help sim` says how.";
+const SIM: &str = "Brigadier: prefer `brigadier sim` to boot, install and launch inside Brigadier's Devices panel unless the user asked for an outside simulator or emulator; `brigadier help sim` says how.";
 const READ: &str = "Brigadier: a session's words, results and state come from `brigadier read <id>` and `brigadier sessions`, not from its files.";
 const WAIT: &str = "Brigadier: `brigadier wait [<id>]` waits until a session or worker stops working, with no sleep loop.";
+
+/// Whether `hint` is the external simulator/emulator steering hint.
+pub fn is_sim(hint: &str) -> bool {
+    hint == SIM
+}
 
 /// The hint for a raw command a `brigadier` command covers; the command still runs.
 pub fn hint(command: &str) -> Option<String> {
@@ -56,8 +61,15 @@ pub fn builds(command: &str) -> bool {
     hint(command).is_some_and(|h| h == CHECK || h == PREVIEW)
 }
 
-fn program(file: &str, words: std::vec::IntoIter<String>) -> Option<String> {
-    let mut words: Vec<String> = words.filter(|w| !w.starts_with('-')).collect();
+fn program(file: &str, args: std::vec::IntoIter<String>) -> Option<String> {
+    let raw: Vec<String> = args.collect();
+    if file == "open" && opens_simulator(&raw) {
+        return Some(SIM.into());
+    }
+    if matches!(file, "emulator" | "emulator.exe") && boots_emulator(&raw) {
+        return Some(SIM.into());
+    }
+    let mut words: Vec<String> = raw.into_iter().filter(|w| !w.starts_with('-')).collect();
     let w = |i: usize| words.get(i).map_or("", String::as_str);
     // `npm run dev`, `pnpm dev`, `pnpm --filter app build`: the script past `run`, else the first
     // word naming one, past an option's value; never an install's or an exec's words.
@@ -105,4 +117,29 @@ fn program(file: &str, words: std::vec::IntoIter<String>) -> Option<String> {
         _ => return None,
     };
     Some(hint.into())
+}
+
+fn opens_simulator(args: &[String]) -> bool {
+    let app = |v: &str| {
+        let name = v.trim_end_matches('/').rsplit('/').next().unwrap_or(v);
+        name.eq_ignore_ascii_case("Simulator") || name.eq_ignore_ascii_case("Simulator.app")
+    };
+    args.windows(2).any(|pair| pair[0] == "-a" && app(&pair[1]))
+        || args.iter().any(|a| {
+            a.trim_end_matches('/')
+                .rsplit('/')
+                .next()
+                .is_some_and(|n| n.eq_ignore_ascii_case("Simulator.app"))
+        })
+}
+
+fn boots_emulator(args: &[String]) -> bool {
+    if args
+        .iter()
+        .any(|a| matches!(a.as_str(), "-list-avds" | "-help" | "-h" | "-version"))
+    {
+        return false;
+    }
+    args.iter()
+        .any(|a| a == "-avd" || a.starts_with("-avd=") || a.starts_with('@'))
 }

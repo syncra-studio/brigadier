@@ -285,6 +285,7 @@ fn verb(
             records::booted(data, &d.udid);
         }
         let _booting = super::create::Booting::start(&d.udid);
+        place::on_boot(data, me, &project, &d.udid, rows);
         match d.android() {
             true if !d.booted => drop(emulator::boot(data, &d.udid)?),
             true => {}

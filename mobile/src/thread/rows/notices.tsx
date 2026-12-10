@@ -14,6 +14,7 @@ import { store } from "../../../../app/shared/store";
 import { refusal } from "../../powers/powers";
 import type { Item, Progress } from "../../../../app/shared/thread";
 import { COMPUTER_USE_ROWS, COMPUTER_USE_WORDS } from "../../../../app/shared/settings";
+import { SIMULATOR_WORDS } from "../../../../app/shared/device";
 import { COMPACTION, type Connections, FAILED_CAUSE, gainsLoses, lineWords, movedConnections, NOTICE_WORDS, switchWords, TURN_FAILED } from "../../../../app/shared/words";
 import { lists, thread } from "../../mac/mac";
 import { color, space } from "../../theme";
@@ -48,6 +49,8 @@ export function NoticeItem({ item }: { item: Extract<Item, { kind: "notice" }> }
     case "other-browser":
       // Importing sign-ins is the Mac's.
       return <NoticeRow level="info" text={`${COMPUTER_USE_ROWS.browser.label} ${COMPUTER_USE_WORDS.importOnMac}`} />;
+    case "other-sim":
+      return <NoticeRow level="info" text={`${SIMULATOR_WORDS.outsideHint} ${SIMULATOR_WORDS.installOnMac}`} />;
     case "sign-in":
       // A library server's is a quiet line; an agent's is an error.
       return item.plugin ? <Divider icon={Plug}>{item.text}</Divider> : <NoticeRow level="error" text={item.text} />;
