@@ -118,13 +118,13 @@ const SURFACE = "pointer-events-auto flex w-75 max-w-full min-w-0 flex-col round
  * The summary card and, with a plan, the plan's own card under it: short of room, the summary
  * scrolls above the plan, down to its one title row, then the plan's list gives way too.
  */
-function Cards({ owner, plan, children }: { owner: string; plan?: readonly Step[] | null; children: ReactNode }) {
+function Cards({ owner, plan, working, children }: { owner: string; plan?: readonly Step[] | null; working: boolean; children: ReactNode }) {
   return (
     <>
       <div className={cx(SURFACE, "min-h-13 shrink-9999 overflow-y-auto hide-scrollbar empty:hidden")}>{children}</div>
       {plan && plan.length > 0 && (
         <section aria-label="Plan" className={cx(SURFACE, "min-h-13")}>
-          <Plan owner={owner} plan={plan} />
+          <Plan owner={owner} plan={plan} working={working} />
         </section>
       )}
     </>
@@ -398,7 +398,7 @@ export function SummarySlot({ owner, children }: { owner: string; children: Reac
   }, [folderChat, source, prs, owner, project]);
   // Not drawn until its data is in: no skeleton first. In this order [D128].
   const card = has && (folderChat ? touched !== null : summaryReady(shown)) ? (
-    <Cards owner={owner} plan={row?.plan}>
+    <Cards owner={owner} plan={row?.plan} working={isWorking(row)}>
       {folderChat ? (
         <FolderChanges
           repos={touched ?? []}

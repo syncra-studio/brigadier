@@ -8,15 +8,16 @@ import { PLAN_DONE, PLAN_TITLE, PLAN_ENDED as ENDED, PLAN_FINISHED as FINISHED, 
 
 export type Step = { text: string; status: string };
 
-/** A step's mark by its status, as the CLIs write it: done, under way, given up, or still to do. */
-const MARK: Record<string, ReactNode> = {
-  completed: <CheckCircle />,
-  in_progress: <Spinner className="animate-spin motion-reduce:animate-none" />,
-  cancelled: <X />,
-};
+/** A step's mark by its status, as Rust gives it: done, under way, given up, or still to do; under way spins only while its agent works. */
+const mark = (status: string, working: boolean): ReactNode =>
+  ({
+    completed: <CheckCircle />,
+    in_progress: <Spinner className={cx(working && "animate-spin motion-reduce:animate-none")} />,
+    cancelled: <X />,
+  })[status] ?? <Dot />;
 
 /** A step whole, however long: its mark on the first line, its words wrapping under themselves. */
-function StepRow({ step }: { step: Step }) {
+function StepRow({ step, working }: { step: Step; working: boolean }) {
   return (
     <li
       className={cx(
@@ -25,7 +26,7 @@ function StepRow({ step }: { step: Step }) {
         step.status === "in_progress" && "font-medium",
       )}
     >
-      <span aria-hidden className="flex h-4.5 min-w-5 shrink-0 items-center justify-center svg:size-4">{MARK[step.status] ?? <Dot />}</span>
+      <span aria-hidden className="flex h-4.5 min-w-5 shrink-0 items-center justify-center svg:size-4">{mark(step.status, working)}</span>
       <span className="min-w-0 flex-1 wrap-anywhere">
         <span className="sr-only">{planSaid(step.status)}</span>
         {step.text}
@@ -42,7 +43,7 @@ const planFolds = new Map<string, { open: boolean; earlier: boolean; shown: numb
  * update_plan), with the finished steps it has since left out: one line, the step under way (else the next one) and the
  * count, a cancelled step in neither number; it opens to the list, what's ended gathered in one row.
  */
-export function Plan({ owner, plan }: { owner: string; plan: readonly Step[] }) {
+export function Plan({ owner, plan, working }: { owner: string; plan: readonly Step[]; working: boolean }) {
   const [fold, setFold] = useState(() => planFolds.get(owner) ?? { open: false, earlier: false, shown: FINISHED });
   const { open, earlier } = fold;
   const change = (next: Partial<typeof fold>) => {
@@ -66,7 +67,7 @@ export function Plan({ owner, plan }: { owner: string; plan: readonly Step[] }) 
     <Collapsible open={open} onOpenChange={(next) => change({ open: next })} className="flex min-h-0 flex-col">
       <CollapsibleTrigger className={cx(ROW, "shrink-0 cursor-pointer text-muted-foreground transition-colors hover:text-foreground focus-visible:focus-ring")}>
         <span aria-hidden className="flex min-w-5 shrink-0 items-center justify-center svg:size-4">
-          {over ? <CheckCircle className="text-success" /> : open ? <Tasks /> : (MARK[current?.status ?? ""] ?? <Dot />)}
+          {over ? <CheckCircle className="text-success" /> : open ? <Tasks /> : mark(current?.status ?? "", working)}
         </span>
         <span className="min-w-0 flex-1 truncate">{over ? PLAN_DONE : open ? PLAN_TITLE : current?.text}</span>
         <span className="shrink-0 tabular-nums">{planCount(done, total, left.length, over)}</span>
@@ -82,12 +83,12 @@ export function Plan({ owner, plan }: { owner: string; plan: readonly Step[] }) 
             </button>
           )}
           <div id={past} hidden={!over && !earlier}>
-            <ul>{ended.slice(-shown).map((step, at) => <StepRow key={at} step={step} />)}</ul>
+            <ul>{ended.slice(-shown).map((step, at) => <StepRow key={at} step={step} working={working} />)}</ul>
             {ended.length > shown && (
               <Line onClick={() => change({ shown: shown + FINISHED, of })} className="text-muted-foreground">Show {ended.length - shown} more</Line>
             )}
           </div>
-          <ul>{left.map((step, at) => <StepRow key={at} step={step} />)}</ul>
+          <ul>{left.map((step, at) => <StepRow key={at} step={step} working={working} />)}</ul>
         </div>
       </CollapsibleContent>
     </Collapsible>

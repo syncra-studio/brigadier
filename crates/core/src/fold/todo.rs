@@ -25,6 +25,19 @@ fn completed(step: &Value) -> bool {
     step["status"] == "completed"
 }
 
+/// A step in the card's words: done, under way, given up or still to do, however its CLI spells
+/// them; a skipped or failed step is given up.
+fn said(mut step: Value) -> Value {
+    let status = match step["status"].as_str().unwrap_or("") {
+        "completed" | "done" => "completed",
+        "in_progress" | "inProgress" => "in_progress",
+        "cancelled" | "canceled" | "skipped" | "failed" => "cancelled",
+        _ => "pending",
+    };
+    step["status"] = status.into();
+    step
+}
+
 impl Todo {
     /// A list wholly finished, or one that shares no step with the new one, is another plan's.
     pub fn wrote(&mut self, list: &Value) {
@@ -65,7 +78,9 @@ impl Todo {
         let at: HashMap<&str, usize> = (self.done.iter().enumerate())
             .map(|(n, d)| (d.as_str(), n))
             .collect();
-        let mut all: Vec<Value> = kept.chain(steps(Some(list)).iter().cloned()).collect();
+        let mut all: Vec<Value> = kept
+            .chain(steps(Some(list)).iter().cloned().map(said))
+            .collect();
         all.sort_by_key(|s| match completed(s) {
             true => at.get(text(s)).copied().unwrap_or(usize::MAX),
             false => usize::MAX,
