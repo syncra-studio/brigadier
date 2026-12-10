@@ -202,12 +202,17 @@ fn short(text: &str) -> String {
     title
 }
 
-/// A worker's or subagent's name: its first `WORKER_WORDS` words, so a team list stays short.
+/// A worker's or subagent's name: its first `WORKER_WORDS` words, so a team list stays short,
+/// and its " · retry N" kept.
 pub fn worker(name: &str) -> String {
-    name.split_whitespace()
-        .take(WORKER_WORDS)
-        .collect::<Vec<_>>()
-        .join(" ")
+    let (name, retry) = name.split_once(" · ").unwrap_or((name, ""));
+    let short = name.split_whitespace().take(WORKER_WORDS);
+    let short = short.collect::<Vec<_>>().join(" ");
+    if retry.is_empty() {
+        short
+    } else {
+        format!("{short} · {retry}")
+    }
 }
 
 /// `text` with its whitespace collapsed, cut to `max` characters (with an ellipsis): after a word,
