@@ -356,6 +356,9 @@ fn approval(d: &Value) -> Event {
 }
 
 fn question(d: &Value) -> Event {
+    if let Some(asked) = d["questions"].as_array() {
+        return ask_question(&d["id"], asked);
+    }
     let tc = &d["toolCall"];
     let options: Vec<Value> = d["options"]
         .as_array()
@@ -373,6 +376,30 @@ fn question(d: &Value) -> Event {
         "items": [{"text": text, "options": options, "recommended": null, "multiSelect": false}],
         "cli": d["cli"],
     }))
+}
+
+/// Its own `ask_question` round: plain-string options, a "(Recommended)" one marked by its index.
+fn ask_question(id: &Value, asked: &[Value]) -> Event {
+    let items: Vec<Value> = (asked.iter())
+        .map(|q| {
+            let mut recommended = Value::Null;
+            let options: Vec<Value> = (q["options"].as_array().into_iter().flatten().enumerate())
+                .map(|(i, o)| {
+                    let label = o.as_str().or_else(|| o["label"].as_str()).unwrap_or("");
+                    let bare = (label.get(..13))
+                        .filter(|p| p.eq_ignore_ascii_case("(recommended)"))
+                        .map(|_| label[13..].trim_start());
+                    if bare.is_some() {
+                        recommended = i.into();
+                    }
+                    json!({"label": bare.unwrap_or(label), "description": s(o, &["description"])})
+                })
+                .collect();
+            let multi = q["is_multi_select"] == true || q["multiSelect"] == true;
+            json!({"text": q["question"], "options": options, "recommended": recommended, "multiSelect": multi})
+        })
+        .collect();
+    Event::Question(json!({"id": id, "title": null, "items": items, "cli": {"ask": true}}))
 }
 
 fn first_str<'a>(v: &'a Value, keys: &[&str]) -> Option<&'a str> {

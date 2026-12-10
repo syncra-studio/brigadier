@@ -237,6 +237,9 @@ pub fn command(spec: &Spec, name: &str) -> Result<Delivery, String> {
 fn answer(spec: &Spec, msg: &Value) -> Result<Value, String> {
     let r = &msg["request"];
     let cli = &r["cli"];
+    if cli["ask"] == true {
+        return Ok(json!({"id": spec.cid, "answer": {"text": asked(r, msg)}}));
+    }
     let decision = msg["decision"].as_str().unwrap_or("");
     let allowed = decision != "deny";
     let result = if r["items"].is_array() {
@@ -258,6 +261,23 @@ fn answer(spec: &Spec, msg: &Value) -> Result<Value, String> {
         line["after"] = denied(msg).into();
     }
     Ok(line)
+}
+
+/// The answers to its `ask_question` as its next prompt: each question with its answer, or the
+/// user's own words.
+fn asked(r: &Value, msg: &Value) -> String {
+    if let Some(reply) = msg["reply"].as_str() {
+        return reply.into();
+    }
+    let given = msg["answers"].as_array().cloned().unwrap_or_default();
+    (r["items"].as_array().into_iter().flatten().enumerate())
+        .map(|(i, q)| {
+            let a = given.get(i).and_then(Value::as_str);
+            let a = a.unwrap_or("Skipped: use your own judgment.");
+            format!("{}\n{a}", s(q, &["text"]))
+        })
+        .collect::<Vec<_>>()
+        .join("\n\n")
 }
 
 /// Maps Brigadier question answers to ACP `session/request_permission` option selection.

@@ -1,0 +1,70 @@
+//! Antigravity's own `ask_question` tool: a question card in place of its tool row and the list it
+//! prints, its turn held open till the answer, which goes back as a text-only prompt; agy refuses
+//! media while a question waits, so an answer's images follow it.
+
+use super::{Pending, State, ask, emit, updates::flush_buffers};
+use serde_json::{Value, json};
+
+/// An `ask_question` tool call shown as its card, once; true when the update was one.
+pub(super) fn asked(st: &mut State, id: &str, u: &Value) -> bool {
+    if u["name"] != "ask_question" && !st.asks.contains(id) {
+        return false;
+    }
+    if let Some(questions) = u["rawInput"]["questions"].as_array()
+        && st.asks.insert(id.into())
+    {
+        flush_buffers(st);
+        st.asked = true;
+        let id = format!("{}-{id}", st.nonce);
+        emit(
+            "brigadier.question",
+            json!({"id": id, "questions": questions}),
+        );
+    }
+    true
+}
+
+/// A turn's prompt to agy. With a question waiting, its words go first as the answer, and the rest
+/// after them, along with any held for it.
+pub(super) fn send(st: &mut State, blocks: Vec<Value>, cid: String) {
+    let sid = st.session_id.clone();
+    let mut prompts = vec![blocks];
+    if std::mem::take(&mut st.asked) {
+        let (words, rest): (Vec<Value>, Vec<Value>) = prompts
+            .remove(0)
+            .into_iter()
+            .partition(|b| b["type"] == "text");
+        st.held.extend(rest);
+        let words = match words.is_empty() {
+            true => {
+                vec![json!({"type": "text", "text": "My answer is in the images I send next."})]
+            }
+            false => words,
+        };
+        prompts = vec![words, std::mem::take(&mut st.held)];
+    }
+    let mut cid = Some(cid);
+    for prompt in prompts.into_iter().filter(|p| !p.is_empty()) {
+        st.prompts += 1;
+        let cid = cid.take().unwrap_or_default();
+        let params = json!({"sessionId": sid, "prompt": prompt});
+        ask(
+            st,
+            "session/prompt",
+            params,
+            Pending::Prompt {
+                cid,
+                compact: false,
+            },
+        );
+    }
+}
+
+/// A steer while a question waits holds till the answer: agy would take it for the answer.
+pub(super) fn held(st: &mut State, blocks: &Value) -> bool {
+    if st.asked {
+        st.held
+            .extend(blocks.as_array().into_iter().flatten().cloned());
+    }
+    st.asked
+}
