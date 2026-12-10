@@ -33,6 +33,15 @@ impl Thread {
         a2ui::change(previous, messages, allow_new)
     }
 
+    pub fn a2ui_verify(&self, messages: &[Value]) -> io::Result<()> {
+        let surface = a2ui::messages(messages)?;
+        let previous = self
+            .a2ui_row(surface)
+            .and_then(|row| row["messages"].as_array())
+            .map_or(&[][..], Vec::as_slice);
+        a2ui::verify(previous, messages)
+    }
+
     pub fn a2ui_action(&self, surface: &str, submitted: &Value) -> io::Result<Vec<Value>> {
         a2ui::check_action(surface, submitted)?;
         let messages = self

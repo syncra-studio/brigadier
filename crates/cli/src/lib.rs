@@ -191,6 +191,7 @@ fn status_of(data: &Path, id: &str, all: &[procs::Proc]) -> io::Result<Value> {
     Ok(s)
 }
 
+pub use a2ui::resolve_input as a2ui_input;
 pub use attach::book::kept_op;
 pub use attach::note::own as own_notes;
 pub use attach::slot::forget_device;

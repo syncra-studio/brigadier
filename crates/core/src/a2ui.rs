@@ -1,5 +1,7 @@
 //! A2UI v1.0 wire validation before widget data crosses into a session or its renderer.
 
+pub mod compile;
+mod data;
 pub(crate) mod surface;
 
 use serde_json::Value;
@@ -75,20 +77,103 @@ fn fields(value: &Value, allowed: &[&str]) -> bool {
         .is_some_and(|fields| fields.keys().all(|key| allowed.contains(&key.as_str())))
 }
 
-fn components(value: &Value) -> bool {
-    value.as_array().is_some_and(|items| {
-        let mut ids = std::collections::HashSet::new();
-        items.len() <= MAX_COMPONENTS
-            && items.iter().all(|component| {
-                let name = component["component"].as_str().unwrap_or("");
-                id(&component["id"])
-                    && ids.insert(component["id"].as_str().unwrap_or(""))
-                    && CATALOG["components"].get(name).is_some()
-                    && component
-                        .get("@catalogId")
-                        .is_none_or(|catalog| catalog == &CATALOG["catalogId"])
-            })
-    })
+fn suggest_component(name: &str) -> Option<&'static str> {
+    let lower = name.to_ascii_lowercase();
+    let alias = match lower.as_str() {
+        "input" | "textinput" | "field" => Some("TextField"),
+        "multiline" => Some("TextArea"),
+        "checkbox" | "check" => Some("CheckBox"),
+        "toggle" => Some("Switch"),
+        "dropdown" | "picker" | "combobox" => Some("Select"),
+        "radio" => Some("RadioGroup"),
+        "segmented" | "segment" => Some("SegmentedControl"),
+        "range" => Some("Slider"),
+        "heading" | "header" => Some("Title"),
+        "vstack" | "stack" => Some("Column"),
+        "hstack" => Some("Row"),
+        "chart" | "bar" => Some("BarChart"),
+        "line" => Some("LineChart"),
+        "spark" => Some("Sparkline"),
+        "kv" | "keyvalue" | "list" => Some("KeyValueList"),
+        "metric" | "kpi" => Some("Stat"),
+        "banner" | "notice" => Some("Callout"),
+        "hr" | "separator" => Some("Divider"),
+        _ => None,
+    };
+    if alias.is_some() {
+        return alias;
+    }
+    let map = CATALOG["components"].as_object()?;
+    for key in map.keys() {
+        if key.eq_ignore_ascii_case(name) {
+            return Some(key.as_str());
+        }
+    }
+    None
+}
+
+fn check_fields(kind: &str, idx: usize, value: &Value, allowed: &[&str]) -> io::Result<()> {
+    let obj = value.as_object().ok_or_else(|| {
+        io::Error::other(format!(
+            "Invalid A2UI: message {idx} ({kind}) must be an object."
+        ))
+    })?;
+    for key in obj.keys() {
+        if !allowed.contains(&key.as_str()) {
+            return Err(io::Error::other(format!(
+                "Invalid A2UI: message {idx} ({kind}) has unexpected field \"{key}\". Allowed: {}.",
+                allowed.join(", ")
+            )));
+        }
+    }
+    Ok(())
+}
+
+fn check_components(idx: usize, value: &Value) -> io::Result<()> {
+    let items = value.as_array().ok_or_else(|| {
+        io::Error::other(format!(
+            "Invalid A2UI: message {idx} \"components\" must be an array."
+        ))
+    })?;
+    if items.len() > MAX_COMPONENTS {
+        return Err(io::Error::other(format!(
+            "Invalid A2UI: message {idx} has too many components ({} > {MAX_COMPONENTS}).",
+            items.len()
+        )));
+    }
+    let mut ids = std::collections::HashSet::new();
+    for (ci, component) in items.iter().enumerate() {
+        if !id(&component["id"]) {
+            return Err(io::Error::other(format!(
+                "Invalid A2UI: message {idx}, component #{ci} needs a non-empty string \"id\"."
+            )));
+        }
+        let cid = component["id"].as_str().unwrap_or("");
+        if !ids.insert(cid) {
+            return Err(io::Error::other(format!(
+                "Invalid A2UI: message {idx} has duplicate component id \"{cid}\"."
+            )));
+        }
+        let name = component["component"].as_str().unwrap_or("");
+        if CATALOG["components"].get(name).is_none() {
+            let hint = suggest_component(name)
+                .map(|s| format!(" Did you mean \"{s}\"?"))
+                .unwrap_or_else(|| " Run `brigadier a2ui help` for valid components.".into());
+            return Err(io::Error::other(format!(
+                "Invalid A2UI: component \"{cid}\" has unknown type \"{name}\".{hint}"
+            )));
+        }
+        if component
+            .get("@catalogId")
+            .is_some_and(|catalog| catalog != &CATALOG["catalogId"])
+        {
+            return Err(io::Error::other(format!(
+                "Invalid A2UI: component \"{cid}\" @catalogId must be {}.",
+                CATALOG["catalogId"]
+            )));
+        }
+    }
+    Ok(())
 }
 
 /// The four surface operations retained in the thread's durable history.
@@ -126,46 +211,110 @@ pub(crate) fn messages(batch: &[Value]) -> io::Result<&str> {
         .map(|(_, body)| &body["surfaceId"])
         .filter(|surface| id(surface))
         .ok_or_else(|| io::Error::other("A2UI messages need a surfaceId."))?;
-    for message in batch {
-        let valid = operation(message).is_some_and(|(kind, body)| {
-            if &body["surfaceId"] != surface || !safe(body, 0) {
-                return false;
+    for (idx, message) in batch.iter().enumerate() {
+        let Some((kind, body)) = operation(message) else {
+            return Err(io::Error::other(format!(
+                "Invalid A2UI: message {idx} needs {{\"version\":\"1.0\", \"<op>\": {{...}}}} with one operation."
+            )));
+        };
+        if &body["surfaceId"] != surface {
+            return Err(io::Error::other(format!(
+                "Invalid A2UI: message {idx} ({kind}) must share surfaceId {surface}."
+            )));
+        }
+        if !safe(body, 0) {
+            return Err(io::Error::other(format!(
+                "Invalid A2UI: message {idx} ({kind}) has too-deep nesting or a disallowed key."
+            )));
+        }
+        match kind {
+            "createSurface" => {
+                check_fields(
+                    kind,
+                    idx,
+                    body,
+                    &[
+                        "surfaceId",
+                        "catalogId",
+                        "components",
+                        "dataModel",
+                        "sendDataModel",
+                        "metadata",
+                    ],
+                )?;
+                if body["catalogId"] != CATALOG["catalogId"] {
+                    return Err(io::Error::other(format!(
+                        "Invalid A2UI: message {idx} (createSurface) catalogId must be {}.",
+                        CATALOG["catalogId"]
+                    )));
+                }
+                if let Some(c) = body.get("components") {
+                    check_components(idx, c)?;
+                }
+                require(
+                    body.get("dataModel").is_none_or(Value::is_object),
+                    "Invalid A2UI: createSurface dataModel must be an object.",
+                )?;
+                require(
+                    body.get("sendDataModel").is_none_or(Value::is_boolean),
+                    "Invalid A2UI: createSurface sendDataModel must be a boolean.",
+                )?;
+                require(
+                    body.get("metadata").is_none_or(Value::is_object),
+                    "Invalid A2UI: createSurface metadata must be an object.",
+                )?;
             }
-            match kind {
-                "createSurface" => {
-                    fields(
-                        body,
-                        &[
-                            "surfaceId",
-                            "catalogId",
-                            "components",
-                            "dataModel",
-                            "sendDataModel",
-                            "metadata",
-                        ],
-                    ) && body["catalogId"] == CATALOG["catalogId"]
-                        && body.get("components").is_none_or(components)
-                        && body.get("dataModel").is_none_or(Value::is_object)
-                        && body.get("sendDataModel").is_none_or(Value::is_boolean)
-                        && body.get("metadata").is_none_or(Value::is_object)
-                }
-                "updateComponents" => {
-                    fields(body, &["surfaceId", "components"]) && components(&body["components"])
-                }
-                "updateDataModel" => {
-                    fields(body, &["surfaceId", "path", "value"])
-                        && body
-                            .get("path")
-                            .is_none_or(|path| path.as_str().is_some_and(self::path))
-                        && body.get("value").is_some()
-                }
-                "deleteSurface" => fields(body, &["surfaceId"]),
-                _ => false,
+            "updateComponents" => {
+                check_fields(kind, idx, body, &["surfaceId", "components"])?;
+                check_components(idx, &body["components"])?;
             }
-        });
-        require(valid, "Invalid A2UI 1.0 operation or Brigadier component.")?;
+            "updateDataModel" => {
+                check_fields(kind, idx, body, &["surfaceId", "path", "value"])?;
+                require(
+                    body.get("path")
+                        .is_none_or(|path| path.as_str().is_some_and(self::path)),
+                    "Invalid A2UI: updateDataModel path must start with '/'.",
+                )?;
+                require(
+                    body.get("value").is_some(),
+                    "Invalid A2UI: updateDataModel requires \"value\".",
+                )?;
+            }
+            "deleteSurface" => {
+                check_fields(kind, idx, body, &["surfaceId"])?;
+            }
+            _ => {
+                return Err(io::Error::other(format!(
+                    "Invalid A2UI: message {idx} has unknown operation \"{kind}\". Use createSurface, updateComponents, updateDataModel, or deleteSurface."
+                )));
+            }
+        }
     }
     Ok(surface.as_str().unwrap())
+}
+
+/// Strict post-fold validation for agent writes so broken trees or unbound controls fail fast.
+pub fn verify(previous: &[Value], batch: &[Value]) -> io::Result<()> {
+    if batch
+        .last()
+        .is_some_and(|last| last.get("deleteSurface").is_some())
+    {
+        return Ok(());
+    }
+    let has_components = previous
+        .iter()
+        .chain(batch)
+        .any(|m| operation(m).is_some_and(|(_, body)| body.get("components").is_some()));
+    if !has_components {
+        return Ok(());
+    }
+    let all: Vec<Value> = previous.iter().chain(batch).cloned().collect();
+    let Some(surface) = surface::Surface::read(&all) else {
+        return Err(io::Error::other(
+            "Invalid A2UI: widget surface could not be read.",
+        ));
+    };
+    surface.validate()
 }
 
 pub(crate) fn change<'a>(

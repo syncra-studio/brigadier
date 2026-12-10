@@ -162,7 +162,7 @@ fn main() {
         }
         return;
     }
-    let args = sim_paths(typed(args));
+    let args = brigadier::a2ui_input(sim_paths(typed(args)));
     let mut out = match agent_call(&data, &args) {
         None => {
             brigadier::ALONE.store(true, std::sync::atomic::Ordering::Relaxed);
