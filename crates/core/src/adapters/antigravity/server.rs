@@ -50,8 +50,10 @@ pub(super) struct State {
     asked: bool,
     /// Its `ask_question` calls, shown as cards and never as steps.
     asks: HashSet<String>,
-    /// What goes to agy once its question is answered.
+    /// What goes to agy once its question is answered, kept across a Stop for the next prompt.
     held: Vec<Value>,
+    /// Stop was asked this turn: a question no longer holds it open.
+    stopped: bool,
 }
 
 type Shared = Arc<Mutex<State>>;
@@ -94,6 +96,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
         asked: false,
         asks: HashSet::new(),
         held: vec![],
+        stopped: false,
     }));
     let st = state.clone();
     thread::spawn(move || {
@@ -189,10 +192,10 @@ fn command(state: &Shared, c: &Value) -> Result<(), String> {
         if !sid.is_empty() {
             notify(&mut st, "session/cancel", json!({"sessionId": sid}));
         }
+        st.stopped = true;
         // Waiting on its question, agy runs no prompt to cancel: the turn ends here.
         if st.asked && st.prompts == 0 && st.in_turn {
             st.in_turn = false;
-            st.held.clear();
             emit("brigadier.turn_end", json!({"ok": false}));
         }
         reply(&cid, None, None);
@@ -267,7 +270,7 @@ fn command(state: &Shared, c: &Value) -> Result<(), String> {
     }
     st.in_turn = true;
     st.seen_tools.clear();
-    st.held.clear();
+    st.stopped = false;
     emit("brigadier.turn_start", json!({}));
     reply(&cid, None, Some(&st.level.clone()));
     question::send(&mut st, prompt, String::new());
@@ -453,6 +456,7 @@ fn from_server(state: &Shared, v: Value) {
             reply(&cid, result.as_ref().err().map(|(_, m)| m.clone()), None);
             // A later prompt carries the turn on; a question holds it for its answer.
             let asking = st.asked
+                && !st.stopped
                 && result
                     .as_ref()
                     .is_ok_and(|r| r["stopReason"] != "cancelled");
