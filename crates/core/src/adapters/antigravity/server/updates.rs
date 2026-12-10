@@ -36,7 +36,8 @@ pub(super) fn handle_notification(st: &mut State, v: Value) {
                 let t = std::mem::take(&mut st.thinking);
                 emit("brigadier.reasoning", json!({"text": t}));
             }
-            if let Some(t) = u["content"]["text"].as_str() {
+            // What agy prints of its question waiting is the card's already.
+            if let Some(t) = u["content"]["text"].as_str().filter(|_| !st.asked) {
                 st.writing.push_str(t);
                 emit("brigadier.text_delta", json!({"text": t}));
             }
@@ -60,6 +61,9 @@ pub(super) fn handle_notification(st: &mut State, v: Value) {
 fn handle_tool(st: &mut State, u: &Value) {
     let id = s(u, &["toolCallId"]).to_string();
     if id.is_empty() {
+        return;
+    }
+    if super::question::asked(st, &id, u) {
         return;
     }
     let name = s(u, &["name"]);

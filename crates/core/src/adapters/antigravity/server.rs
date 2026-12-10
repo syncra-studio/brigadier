@@ -2,6 +2,7 @@
 //! JSON-RPC 2.0 over stdio, and emits Brigadier helper lines on stdout.
 
 mod perm;
+mod question;
 mod updates;
 use updates::flush_buffers;
 
@@ -43,6 +44,14 @@ pub(super) struct State {
     pub(super) open_bg: HashSet<String>,
     pub(super) grants: Vec<Value>,
     supports_system_append: bool,
+    /// Turn prompts agy hasn't answered: a steer's ends the one before it, not the turn.
+    prompts: u32,
+    /// agy waits on its `ask_question`: its next prompt is the answer.
+    asked: bool,
+    /// Its `ask_question` calls, shown as cards and never as steps.
+    asks: HashSet<String>,
+    /// What goes to agy once its question is answered.
+    held: Vec<Value>,
 }
 
 type Shared = Arc<Mutex<State>>;
@@ -81,6 +90,10 @@ pub fn run(args: &[String]) -> Result<(), String> {
         open_bg: HashSet::new(),
         grants: vec![],
         supports_system_append: false,
+        prompts: 0,
+        asked: false,
+        asks: HashSet::new(),
+        held: vec![],
     }));
     let st = state.clone();
     thread::spawn(move || {
@@ -176,6 +189,12 @@ fn command(state: &Shared, c: &Value) -> Result<(), String> {
         if !sid.is_empty() {
             notify(&mut st, "session/cancel", json!({"sessionId": sid}));
         }
+        // Waiting on its question, agy runs no prompt to cancel: the turn ends here.
+        if st.asked && st.prompts == 0 && st.in_turn {
+            st.in_turn = false;
+            st.held.clear();
+            emit("brigadier.turn_end", json!({"ok": false}));
+        }
         reply(&cid, None, None);
         return Ok(());
     }
@@ -190,6 +209,16 @@ fn command(state: &Shared, c: &Value) -> Result<(), String> {
             "session/prompt",
             json!({"sessionId": sid, "prompt": [{"type": "text", "text": "/compact"}]}),
             Pending::Prompt { cid, compact: true },
+        );
+        return Ok(());
+    }
+    if let Some(text) = c["answer"]["text"].as_str() {
+        let mut st = state.lock().unwrap();
+        reply(&cid, None, None);
+        question::send(
+            &mut st,
+            vec![json!({"type": "text", "text": text})],
+            String::new(),
         );
         return Ok(());
     }
@@ -226,31 +255,22 @@ fn command(state: &Shared, c: &Value) -> Result<(), String> {
     let mut st = state.lock().unwrap();
     st.summary = payload["summary"] == true;
     st.sealed = payload["sealed"] == true;
-    let sid = st.session_id.clone();
-    let prompt = payload["prompt"].clone();
+    let prompt = payload["prompt"].as_array().cloned().unwrap_or_default();
     if is_steer && st.in_turn {
         flush_buffers(&mut st);
-        ask(
-            &mut st,
-            "session/prompt",
-            json!({"sessionId": sid, "prompt": prompt}),
-            Pending::Reply(cid),
-        );
+        if question::held(&mut st, &payload["prompt"]) {
+            reply(&cid, None, None);
+        } else {
+            question::send(&mut st, prompt, cid);
+        }
         return Ok(());
     }
     st.in_turn = true;
     st.seen_tools.clear();
+    st.held.clear();
     emit("brigadier.turn_start", json!({}));
     reply(&cid, None, Some(&st.level.clone()));
-    ask(
-        &mut st,
-        "session/prompt",
-        json!({"sessionId": sid, "prompt": prompt}),
-        Pending::Prompt {
-            cid: String::new(),
-            compact: false,
-        },
-    );
+    question::send(&mut st, prompt, String::new());
     Ok(())
 }
 
@@ -422,13 +442,24 @@ fn from_server(state: &Shared, v: Value) {
         Pending::Reply(cid) => reply(&cid, result.err().map(|(_, m)| m), None),
         Pending::Prompt { cid, compact } => {
             flush_buffers(&mut st);
-            st.in_turn = false;
             if compact {
+                st.in_turn = false;
                 st.compacting = false;
                 emit("brigadier.compaction", json!({"state": "done"}));
                 reply(&cid, result.err().map(|(_, m)| m), None);
                 return;
             }
+            st.prompts = st.prompts.saturating_sub(1);
+            reply(&cid, result.as_ref().err().map(|(_, m)| m.clone()), None);
+            // A later prompt carries the turn on; a question holds it for its answer.
+            let asking = st.asked
+                && result
+                    .as_ref()
+                    .is_ok_and(|r| r["stopReason"] != "cancelled");
+            if st.prompts > 0 || asking {
+                return;
+            }
+            st.in_turn = false;
             match result {
                 Ok(r) => {
                     let stop = s(&r, &["stopReason"]);
