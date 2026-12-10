@@ -52,7 +52,7 @@ export function NoteNavRow({ note, current, end, onOpen }: { note: NoteRow; curr
   const [renaming, setRenaming] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const title = note.title || UNTITLED_NOTE;
-  const run = (args: string[]) => runNote(HOME, note.project, args).then((reply) => (reply.ok || showToast(failure(reply), { tone: "error" }), reply));
+  const run = (args: string[]) => runNote(HOME, note.project, args, NoteNavRow).then((reply) => (reply.ok || showToast(failure(reply), { tone: "error" }), reply));
   // Copy and Download read the note whole: the list holds only its first lines.
   const whole = (then: (content: { emoji: string | null; title: string; body: string }) => void) =>
     void run(["read", note.id]).then((reply) => reply.ok && then({ ...splitHead(reply.head), body: reply.body }));
