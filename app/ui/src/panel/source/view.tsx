@@ -10,7 +10,10 @@ import type { BranchOps, SourceData, SourceOps } from "./data";
 export function branchOps(target: Target, branch: string, moved?: () => void): BranchOps {
   return {
     read: (done) => readBranches(target, done),
-    switchTo: (to, remote) => name(target, ["switch", to, ...(remote ? ["--remote"] : [])], remote ? to.slice(to.indexOf("/") + 1) : to, moved),
+    switchTo: (to, remote) => {
+      const localName = remote && to.includes("/") ? to.slice(to.indexOf("/") + 1) : to;
+      name(target, ["switch", to, ...(remote ? ["--remote"] : [])], localName, moved);
+    },
     create: (to, from) => name(target, ["create", to, ...(from ? ["--from", from] : [])], to, moved),
   };
 }
@@ -28,7 +31,7 @@ export function useSource(owner: string): { data: SourceData; ops: SourceOps } {
   // The folder's quick pick opens on a list read as the card shows, once connected: offline it would only say so [D462].
   const folder = git.source?.checkout === "folder";
   useEffect(() => {
-    if (git.target && folder && !offline) readBranches(git.target, () => {});
+    if (git.target && folder && !offline) readBranches(git.target, () => {}, true);
   }, [git.target, folder, offline]);
   useEffect(() => {
     if (git.target && op.naming && op.naming === branch) named(git.target);

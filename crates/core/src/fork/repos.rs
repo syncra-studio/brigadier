@@ -2,7 +2,9 @@
 //! claimed by the answer, on a branch of its own, with that repo's files as they were at the answer
 //! where a snapshot has them, else today's, said per repo, as a worktree fork does [D1068].
 
-use crate::rewind::{Shot, Store, write_into};
+use crate::adapters::{self, Failed, Forked};
+use crate::fold::Fold;
+use crate::rewind::{Shot, Store, fork as rf, write_into};
 use crate::{Spec, folder, projects, worktrees};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
@@ -113,4 +115,35 @@ pub fn make(src: &Spec, new: &Spec, repos: Vec<Repo>, title: &str) -> io::Result
         left.extend(kept.into_iter().map(|p| format!("{}/{p}", r.name)));
     }
     Ok(left)
+}
+
+/// The adapter's own fork where it can; None: the fork begins from the hand-off [D43, D90]. An
+/// uncertain one is cleared up before any other conversation starts [D54].
+pub(super) fn conversation(
+    src: &Spec,
+    f: &Fold,
+    op: &mut rf::Op,
+    run: &Spec,
+    cwd: &Path,
+) -> io::Result<Option<Forked>> {
+    let (Some(at), Some(a)) = (
+        op.at.clone(),
+        adapters::get(&op.backend).and_then(|a| a.forking()),
+    ) else {
+        return Ok(None);
+    };
+    let Some(before) = a.forks(run, &at.conv) else {
+        return Ok(None);
+    };
+    op.before = before;
+    rf::write(src, op, "conversation")?;
+    let next = f.boundaries.iter().skip_while(|b| b.cid != at.cid).nth(1);
+    match a.fork(run, &at, next, cwd) {
+        Ok(forked) => Ok(Some(forked)),
+        Err(Failed::Refused(_)) => Ok(None),
+        Err(Failed::Uncertain(why)) => {
+            rf::unfork(src, op).map_err(|e| io::Error::other(format!("{why}; {e}")))?;
+            Ok(None)
+        }
+    }
 }

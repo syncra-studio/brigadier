@@ -79,7 +79,11 @@ pub fn run(data: &Path, rows: &BTreeMap<String, Value>, req: &Value) -> Value {
         .collect();
     // The project's notes, which a message can hand to its agent whole [D913].
     // A phone's: none while a link is in the folder, as its own notes column (`own_notes`) [D118].
-    let notes = (req["phone"] != true || crate::own_notes(data, owner, &[]).is_some())
+    let project_args: Vec<String> = req["project"]
+        .as_str()
+        .map(|p| vec!["--project".into(), p.into()])
+        .unwrap_or_default();
+    let notes = (req["phone"] != true || crate::own_notes(data, owner, &project_args).is_some())
         .then(|| crate::attach::note::listed(data, owner, req["project"].as_str()).ok())
         .flatten()
         .unwrap_or_default();

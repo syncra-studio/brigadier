@@ -186,7 +186,7 @@ export function ChangesCard({
   const added = listed.reduce((sum, file) => sum + file.added, 0);
   const removed = listed.reduce((sum, file) => sum + file.removed, 0);
   const detached = data.truth?.detached;
-  const branch = data.naming ?? source.branch ?? source.rebasing?.branch ?? (detached ? `Detached at ${detached}` : "…");
+  const branch = data.naming ?? source.branch ?? source.rebasing?.branch ?? (detached ? `Detached at ${detached}` : data.truth ? "Unborn" : "…");
   const note = noteOf(data, updating);
   // Update, while the base is behind its upstream: fast-forward it, then rebase the session's branch onto it [D6, D7].
   const fresh = data.freshness;
@@ -350,7 +350,7 @@ function RepoLine({ repo, project, agentWorking, offline, onReview, onMoved }: {
   const { folder, open, pickers } = useBranchPicker({ data: { source, agentWorking, offline }, ops, nowMs: Date.now(), anchor: row, trigger: row });
   useEffect(() => {
     if (op.naming && op.naming === repo.branch) named(target);
-  });
+  }, [op.naming, repo.branch, project, repo.name]);
   return (
     <div ref={row}>
       <Line
@@ -367,7 +367,7 @@ function RepoLine({ repo, project, agentWorking, offline, onReview, onMoved }: {
           </RowMenu>
         }
       >
-        {repo.name} · {branch ?? "…"}
+        {repo.name} · {branch ?? "Unborn"}
       </Line>
       {pickers}
     </div>

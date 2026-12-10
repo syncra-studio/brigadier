@@ -43,7 +43,7 @@ function start(project: string, head: string, body: string) {
   if (writing) return;
   writing = true;
   const from = window.location.hash;
-  void runNote(HOME, project, ["write", note, head, body], STARTERS).then((reply) => {
+  void runNote(HOME, project || null, ["write", note, head, body], STARTERS).then((reply) => {
     writing = false;
     if (!reply.ok) showToast(failure(reply), { tone: "error" });
     else if (window.location.hash === from) openNote({ project, note });

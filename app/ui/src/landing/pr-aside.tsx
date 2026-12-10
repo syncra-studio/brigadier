@@ -10,7 +10,7 @@ import { TooltipIconButton } from "../components/icon-button";
 import { Input } from "../components/input";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "../components/menu";
 import { showToast } from "../components/toast";
-import { ask, useDaemon } from "../daemon";
+import { ask } from "../daemon";
 import { CheckCircle, ChevronDown, ChevronRight, DotsHorizontal, Minus, Spinner } from "../icons";
 import { Comment } from "../icons/sidebar";
 import { Line } from "../panel/source/rows";
@@ -135,14 +135,32 @@ function RequestReviewers({ pr, open, onOpenChange, onDone }: { pr: PullRequest;
   );
 }
 
-/** The PRs stacked under and over this one, as Rust reads them; none, no row. */
-function useStack(pr: PullRequest): { ref: string; number: number; title: string; state: string }[] {
-  const { daemon } = useDaemon();
-  const [stack, setStack] = useState<{ ref: string; number: number; title: string; state: string }[]>([]);
+type StackItem = { ref: string; number: number; title: string; state: string };
+const STACK_CACHE_MAX = 100;
+const stackCache = new Map<string, StackItem[]>();
+
+/** The PRs stacked under and over this one, as Rust reads them (cached per ref + head); none, no row. */
+function useStack(pr: PullRequest, online: boolean): StackItem[] {
+  const key = pr.ref ? `${pr.ref}\n${pr.head}` : null;
+  const [stack, setStack] = useState<StackItem[]>(() => (key ? (stackCache.get(key) ?? []) : []));
   useEffect(() => {
-    if (!daemon || !pr.ref) return;
-    ask({ op: "run", args: prArgs("stack", pr) }, (reply) => reply.ok && setStack([...reply.stack.below, ...reply.stack.above]));
-  }, [daemon, pr.ref, pr.head]);
+    if (!key) return setStack([]);
+    const cached = stackCache.get(key);
+    if (cached) return setStack(cached);
+    if (!online) return;
+    let live = true;
+    ask({ op: "run", args: prArgs("stack", pr) }, (reply) => {
+      if (!reply.ok) return;
+      const items: StackItem[] = [...reply.stack.below, ...reply.stack.above];
+      stackCache.delete(key);
+      stackCache.set(key, items);
+      if (stackCache.size > STACK_CACHE_MAX) stackCache.delete(stackCache.keys().next().value!);
+      if (live) setStack(items);
+    });
+    return () => {
+      live = false;
+    };
+  }, [online, key]);
   return stack;
 }
 
@@ -154,7 +172,7 @@ function useStack(pr: PullRequest): { ref: string; number: number; title: string
 export function PrAside({ pr, sends, onFix }: { pr: PullRequest; sends: Sends; onFix: Fix }) {
   const [requesting, setRequesting] = useState(false);
   const [resolvedShown, setResolvedShown] = useState(false);
-  const stack = useStack(pr);
+  const stack = useStack(pr, !sends.offline);
   const reviewers = (verb: "remove" | "rerequest", login: string) =>
     prAct("reviewers", pr, verb, login)
       .catch((cause: Error) => showToast(cause.message, { tone: "error" }))

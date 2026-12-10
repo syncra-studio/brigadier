@@ -8,9 +8,10 @@
 //! one) [D256, D426], and those its own commands looked at in detail, in any repository on its
 //! server [D213]; open ones first, then by recency. A folder chat's own are only those it looked at (`chat`).
 
+pub(super) use super::row::checks_of;
+use super::row::row;
 use super::touched::touched;
 use super::{Gh, Kind, Pr, Repo, gh};
-use crate::adapters::iso_ms;
 use crate::{git, worktrees};
 use brigadier_frames::log::now_ms;
 use serde_json::{Value, json};
@@ -34,23 +35,15 @@ type Read = Result<(Vec<Value>, Option<String>), String>;
 pub(super) const FIELDS: &str = "number url title state isDraft mergeable reviewDecision createdAt author { login } commented: comments { totalCount } headRefName headRefOid baseRefName mergedAt updatedAt headRepository { nameWithOwner url } mergeCommit { oid } commits(last: 1) { nodes { commit { statusCheckRollup { contexts(first: 100) { nodes { __typename ... on CheckRun { name status conclusion startedAt completedAt detailsUrl checkSuite { workflowRun { event workflow { name } } } } ... on StatusContext { context state targetUrl createdAt } } } } } } }";
 
 impl Pr {
-    /// The session's PRs, read now and kept; None when the host couldn't list them.
-    pub(super) fn prs(&self, gh: &Gh) -> Option<Value> {
-        let one = self.one();
-        let _held = one.lock().unwrap_or_else(|e| e.into_inner());
-        let read = self.read(gh, self.touched());
-        let listed = read.is_ok();
-        let kept = self.keep(read);
-        listed.then(|| kept["prs"].clone())
-    }
-
     /// The watch's read of a published branch [D1009, D1192]: what `prs.json` now holds, or None
     /// when the branch isn't published or its host isn't one Brigadier reads.
     pub fn watch(&self) -> Option<Value> {
         let one = self.one();
         let _held = one.lock().unwrap_or_else(|e| e.into_inner());
-        // Only GitHub's PRs are read (through gh) until GitLab's (2.32) [D1030].
-        let repo = self.repo.as_ref().filter(|r| r.kind == Kind::GitHub)?;
+        let repo = self.repo.as_ref().filter(|r| r.supports_prs())?;
+        if super::cache::rate_limited(&repo.host) {
+            return None;
+        }
         let git =
             |args: &[&str]| git::read(&self.checkout.root, args, &AtomicBool::new(false)).is_ok();
         let upstream = format!("branch.{}.remote", self.branch);
@@ -62,10 +55,19 @@ impl Pr {
         {
             return None;
         }
-        Some(match gh(repo, self.account.as_deref()) {
-            Some(gh) => self.keep(self.read(&gh, self.touched())),
-            None => self.keep(Err(super::no_gh(repo, self.account.as_deref()))),
-        })
+        Some(self.keep(self.read_for(repo, self.touched())))
+    }
+
+    pub(super) fn read_for(&self, repo: &Repo, found: Vec<Key>) -> Read {
+        match repo.kind {
+            Kind::GitHub => match gh(repo, self.account.as_deref()) {
+                Some(gh) => self.read(&gh, found),
+                None => Err(super::no_gh(repo, self.account.as_deref())),
+            },
+            Kind::GitLab => super::gitlab::read_branch_and_touched(self, repo, found),
+            Kind::Bitbucket => super::bitbucket::read_branch_and_touched(self, repo, found),
+            _ => Err("This remote's host isn't supported yet.".into()),
+        }
     }
 
     /// Whether the branch's own PR is kept as open.
@@ -163,13 +165,26 @@ impl Pr {
                     .unwrap_or_else(|| "The host didn't list this branch's PRs.".into())
             })?,
         };
+        let local_head = (!self.chat()).then(|| self.local_head()).flatten();
         let mine: Vec<&Value> = (list.iter())
-            .filter(|p| belongs(p, repo, &self.branch))
+            .filter(|p| belongs(p, repo, &self.branch, local_head.as_deref()))
             .collect();
-        // The open one into the base, else any open one: the card's step reads it [D1287].
+        // The open one into the base, else any open one (preferring same-repo/same-commit over forks) [D1287].
         let open = |p: &&&Value| p["state"] == "OPEN";
-        let into = (mine.iter().filter(open)).find(|p| p["baseRefName"] == self.base);
-        let open = into.or_else(|| mine.iter().find(open));
+        let exact = |p: &&&Value| {
+            p["headRepository"]["nameWithOwner"]
+                .as_str()
+                .is_some_and(|h| h.eq_ignore_ascii_case(&repo.path))
+                || local_head
+                    .as_deref()
+                    .is_some_and(|oid| p["headRefOid"].as_str() == Some(oid))
+        };
+        let into = (mine.iter().filter(open).filter(exact))
+            .find(|p| p["baseRefName"] == self.base)
+            .or_else(|| (mine.iter().filter(open)).find(|p| p["baseRefName"] == self.base));
+        let open = into
+            .or_else(|| mine.iter().filter(open).find(exact))
+            .or_else(|| mine.iter().find(open));
         if !self.chat() {
             super::note_open(
                 &self.id,
@@ -235,44 +250,61 @@ impl Pr {
         Ok((rows, missed))
     }
 
+    pub(super) fn local_head(&self) -> Option<String> {
+        git::read(
+            &self.checkout.root,
+            &["rev-parse", "HEAD"],
+            &AtomicBool::new(false),
+        )
+        .ok()
+        .map(|out| String::from_utf8_lossy(&out).trim().to_string())
+    }
+
     /// One PR's row, from a read of the PR alone (its tab's), kept in `prs.json` beside the others,
     /// so the card and the list never show older facts than its tab. Only the branch's own is added:
     /// another the tab lists opens without joining the card [D283].
     pub(super) fn keep_row(&self, pr: &Value, mine: bool) {
+        self.keep_row_value(row(pr), pr["headRefOid"].clone(), mine);
+    }
+
+    pub(super) fn keep_row_value(&self, raw_row: Value, head: Value, mine: bool) {
         // A PR named whole has no repository to tell this folder's rows by.
         let Some(repo) = &self.repo else { return };
         let one = self.one();
         let _held = one.lock().unwrap_or_else(|e| e.into_inner());
         let mut next = kept(&self.dir);
+        if next.is_null() {
+            if !mine {
+                return;
+            }
+            next = json!({"okAt": now_ms(), "error": null, "branch": self.branch, "head": head, "prs": []});
+        }
         let Some(rows) = next["prs"].as_array_mut() else {
             return;
         };
-        let mut fresh = mark(row(pr), repo);
+        let mut fresh = mark(raw_row, repo);
         fresh["viewedAtMs"] = now_ms().into();
         match rows.iter_mut().find(|p| key(p) == key(&fresh)) {
             Some(was) => {
                 fresh["live"] = was["live"].clone();
                 *was = fresh;
             }
-            None if mine && fresh["state"] == "open" => rows.push(fresh),
+            None if mine && fresh["state"] == "open" => {
+                fresh["live"] = true.into();
+                rows.push(fresh);
+            }
             None => return,
         }
         self.save(&next);
     }
 
-    /// Keeps a read in `prs.json` [D1009]: a PR whose checks couldn't be read keeps its last facts
-    /// at the same head, a failed read keeps every PR with why, and `okAt` moves only on a whole
-    /// read. Written only when something in it changed.
+    /// Keeps a read in `prs.json` [D1009]: written only when error/branch/head/prs changed or
+    /// `okAt` is missing / older than 10 minutes, avoiding idle rewrite broadcasts.
     pub(super) fn keep(&self, read: Read) -> Value {
+        const OK_AT_REFRESH_MS: u64 = 10 * 60 * 1000;
         let old = kept(&self.dir);
         // The branch's local head, read even when the host can't be: new commits clear Merged.
-        let head = (!self.chat())
-            .then(|| {
-                let root = &self.checkout.root;
-                git::read(root, &["rev-parse", "HEAD"], &AtomicBool::new(false)).ok()
-            })
-            .flatten()
-            .map(|out| String::from_utf8_lossy(&out).trim().to_string());
+        let head = (!self.chat()).then(|| self.local_head()).flatten();
         let next = match read {
             Ok((rows, error)) => {
                 let last = |row: &Value| {
@@ -296,7 +328,6 @@ impl Pr {
                 };
                 json!({"okAt": ok_at, "error": error, "branch": self.branch, "head": head, "prs": rows})
             }
-            // Nothing read before: no PRs yet, but why it couldn't check shows [D30].
             Err(error) if old.is_null() => {
                 json!({"okAt": null, "error": error, "branch": self.branch, "head": head, "prs": []})
             }
@@ -306,33 +337,45 @@ impl Pr {
                 next
             }
         };
-        if next != old {
+        let changed = old.is_null()
+            || next["error"] != old["error"]
+            || next["branch"] != old["branch"]
+            || next["head"] != old["head"]
+            || next["prs"] != old["prs"];
+        let stale_ok = match (old["okAt"].as_u64(), next["okAt"].as_u64()) {
+            (None, Some(_)) => true,
+            (Some(was), Some(now)) => now.saturating_sub(was) >= OK_AT_REFRESH_MS,
+            _ => false,
+        };
+        if changed || stale_ok {
             self.save(&next);
         }
         next
     }
 
     pub fn list(&self) -> Option<Value> {
-        let repo = self.repo.as_ref()?;
-        match gh(repo, self.account.as_deref()) {
-            Some(gh) => self.prs(&gh),
-            // Kept as a failed read's is, so the reply says this and not an older read's why.
-            None => {
-                let one = self.one();
-                let _held = one.lock().unwrap_or_else(|e| e.into_inner());
-                self.keep(Err(super::no_gh(repo, self.account.as_deref())));
-                None
-            }
-        }
+        let repo = self.repo.as_ref().filter(|r| r.supports_prs())?;
+        let one = self.one();
+        let _held = one.lock().unwrap_or_else(|e| e.into_inner());
+        let read = self.read_for(repo, self.touched());
+        let listed = read.is_ok();
+        let kept = self.keep(read);
+        listed.then(|| kept["prs"].clone())
     }
 
     fn record_merge(&self, pr: &Value) {
-        let (Some(head), Some(commit)) =
-            (pr["headRefOid"].as_str(), pr["mergeCommit"]["oid"].as_str())
-        else {
+        let (Some(head), Some(commit), Some(base)) = (
+            pr["headRefOid"].as_str(),
+            pr["mergeCommit"]["oid"].as_str(),
+            pr["baseRefName"].as_str(),
+        ) else {
             return;
         };
-        if pr["baseRefName"] != self.base {
+        self.record_merge_oid(head, commit, base);
+    }
+
+    pub(super) fn record_merge_oid(&self, head: &str, commit: &str, base: &str) {
+        if base != self.base {
             return;
         }
         let Some(dir) = self.record.as_deref() else {
@@ -369,18 +412,9 @@ fn key(row: &Value) -> Key {
     )
 }
 
-/// A row from a repository other than the session's names it, `owner/name` from its URL [D213].
+/// A row from a repository other than the session's names it from its PR/MR URL [D213].
 pub(super) fn mark(mut row: Value, repo: &Repo) -> Value {
-    let at = (row["url"].as_str())
-        .and_then(|u| u.split_once("://"))
-        .and_then(|(_, rest)| {
-            let mut parts = rest.split('/');
-            Some((
-                parts.next()?,
-                format!("{}/{}", parts.next()?, parts.next()?),
-            ))
-        });
-    if let Some((host, path)) = at {
+    if let Some((host, path, _)) = row["url"].as_str().and_then(super::split_pr_url) {
         if !host.eq_ignore_ascii_case(&repo.host) {
             row["repo"] = format!("{host}/{path}").into();
         } else if !path.eq_ignore_ascii_case(&repo.path) {
@@ -390,100 +424,19 @@ pub(super) fn mark(mut row: Value, repo: &Repo) -> Value {
     row
 }
 
-pub(super) fn belongs(pr: &Value, repo: &Repo, branch: &str) -> bool {
-    pr["headRefName"] == branch
-        && pr["headRepository"]["nameWithOwner"]
-            .as_str()
-            .is_some_and(|h| h.eq_ignore_ascii_case(&repo.path))
-}
-
-/// A PR's checks from its head commit's rollup, bucketed and deduplicated as `gh pr checks` does:
-/// only the newest run of each name, workflow and event, a status context by its name.
-pub(super) fn checks_of(pr: &Value) -> Vec<Value> {
-    let nodes = &pr["commits"]["nodes"][0]["commit"]["statusCheckRollup"]["contexts"]["nodes"];
-    let mut all: Vec<Value> = (nodes.as_array().into_iter().flatten())
-        .map(|c| match c["__typename"].as_str() {
-            Some("CheckRun") => {
-                let state = match c["status"].as_str() {
-                    Some("COMPLETED") => &c["conclusion"],
-                    _ => &c["status"],
-                };
-                let run = &c["checkSuite"]["workflowRun"];
-                json!({"name": c["name"], "bucket": bucket(state), "workflow": run["workflow"]["name"],
-                    "event": run["event"], "startedAt": c["startedAt"], "completedAt": c["completedAt"],
-                    "link": c["detailsUrl"]})
-            }
-            _ => json!({"name": c["context"], "bucket": bucket(&c["state"]), "workflow": "", "event": "",
-                "startedAt": c["createdAt"], "completedAt": c["createdAt"], "link": c["targetUrl"]}),
-        })
-        .collect();
-    all.sort_by(|a, b| b["startedAt"].as_str().cmp(&a["startedAt"].as_str()));
-    let mut seen = BTreeSet::new();
-    all.retain(|c| seen.insert(format!("{}\0{}\0{}", c["name"], c["workflow"], c["event"])));
-    all
-}
-
-/// gh's bucket for a check's state or conclusion.
-fn bucket(state: &Value) -> &'static str {
-    match state.as_str().unwrap_or("") {
-        "SUCCESS" => "pass",
-        "SKIPPED" | "NEUTRAL" => "skipping",
-        "ERROR" | "FAILURE" | "TIMED_OUT" | "ACTION_REQUIRED" | "STARTUP_FAILURE" => "fail",
-        "CANCELLED" => "cancel",
-        _ => "pending",
+pub(super) fn belongs(pr: &Value, repo: &Repo, branch: &str, head_oid: Option<&str>) -> bool {
+    if pr["headRefName"] != branch {
+        return false;
     }
-}
-
-/// A PR's row as `prs.json` keeps it; an open one's checks counted, a closed one's not asked.
-fn row(pr: &Value) -> Value {
-    let checks = (pr["state"] == "OPEN").then(|| checks_of(pr));
-    let checks = checks.as_deref();
-    let count =
-        |bucket: &str| checks.map(|checks| checks.iter().filter(|c| c["bucket"] == bucket).count());
-    let (failed, running) = (count("fail"), count("pending"));
-    let health = if failed.is_some_and(|n| n > 0) {
-        "failed"
-    } else if pr["mergeable"] == "CONFLICTING" {
-        "conflicts"
-    } else if pr["reviewDecision"] == "CHANGES_REQUESTED" {
-        "changes"
-    } else if running.is_some_and(|n| n > 0) {
-        "running"
-    } else if count("cancel").is_some_and(|n| n > 0) {
-        "cancelled"
-    } else if checks.is_none() {
-        "unknown"
-    } else {
-        "ready"
-    };
-    json!({"number": pr["number"], "title": pr["title"], "url": pr["url"],
-        "state": pr["state"].as_str().map(str::to_lowercase), "health": health,
-        "head": pr["headRefOid"], "branch": pr["headRefName"], "mergeCommit": pr["mergeCommit"]["oid"], "base": pr["baseRefName"],
-        "failed": failed, "running": running, "mergedAt": pr["mergedAt"], "draft": pr["isDraft"],
-        "updatedAtMs": pr["updatedAt"].as_str().and_then(iso_ms),
-        "failedChecks": checks.map(|c| c.iter().filter(|c| c["bucket"] == "fail").map(|c| c["name"].clone()).collect::<Vec<_>>()), "passed": count("pass"),
-        "cancelled": count("cancel"), "skipped": count("skipping"),
-        "author": pr["author"]["login"], "createdAtMs": pr["createdAt"].as_str().and_then(iso_ms),
-        "comments": pr["commented"]["totalCount"], "review": pr["reviewDecision"].as_str().map(str::to_lowercase),
-        "checks": checks.map(|c| {
-            let not = |of: &[&str]| c.iter().filter(|c| of.contains(&c["bucket"].as_str().unwrap_or(""))).count();
-            tally(c.len(), c.len() - not(&["pass", "skipping"]), not(&["fail", "cancel"]))
-        }),
-        "approved": match pr["reviewDecision"].as_str() {
-            Some("APPROVED") => Some(true), Some("REVIEW_REQUIRED" | "CHANGES_REQUESTED") => Some(false), _ => None },
-        "mergeable": match pr["mergeable"].as_str() {
-            Some("MERGEABLE") => Some(true), Some("CONFLICTING") => Some(false), _ => None }})
-}
-
-/// A PR's checks as GitHub's list counts them [D258]: done well (passed or skipped) of all, and
-/// the mark, failed over pending over passed.
-pub(super) fn tally(all: usize, not_ok: usize, failed: usize) -> Value {
-    let mark = match (failed, not_ok) {
-        (0, 0) => "pass",
-        (0, _) => "pending",
-        _ => "fail",
-    };
-    json!({"ok": all - not_ok, "all": all, "mark": mark})
+    if pr["headRepository"]["nameWithOwner"]
+        .as_str()
+        .is_some_and(|h| h.eq_ignore_ascii_case(&repo.path))
+        || head_oid.is_some_and(|oid| pr["headRefOid"].as_str() == Some(oid))
+    {
+        return true;
+    }
+    // Fork PR (headRepository differs or was deleted): match on non-default branches.
+    !matches!(branch, "" | "main" | "master")
 }
 
 /// A session's kept PRs (`prs.json`), or null before any read.

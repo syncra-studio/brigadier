@@ -15,7 +15,7 @@ use std::io;
 #[cfg(unix)]
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Command;
 use std::sync::OnceLock;
 use std::sync::atomic::AtomicBool;
 
@@ -26,11 +26,20 @@ const GIT_SECS: u64 = 60;
 /// From this many new or changed paths a capture writes one pack, not a file per object: 30k
 /// loose objects took 11 of a capture's 12 s on a Mac, and Windows scans each new file (proposed).
 const MANY: usize = 200;
-/// Past this many packs a capture has the store's rolled together: each lookup goes through every
-/// one, and 40 made a 30k-file capture 31 s, not 8, on Windows (proposed).
-const PACKS: usize = 4;
 /// Paths per git call, well under the system's limit on arguments.
 pub(super) const CHUNK: usize = 200;
+
+/// Inherited git environment variables stripped from every store subprocess so an outer git hook
+/// or environment never redirects operations out of `rewind.git`.
+pub(super) const STRIP_GIT_ENV: [&str; 7] = [
+    "GIT_COMMON_DIR",
+    "GIT_OBJECT_DIRECTORY",
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+    "GIT_NAMESPACE",
+    "GIT_PREFIX",
+    "GIT_CEILING_DIRECTORIES",
+    "GIT_DISCOVERY_ACROSS_FILESYSTEM",
+];
 
 /// The folder at one moment. `out` holds what the tree can't: each big untracked file's size and
 /// time, each nested repository's commit, none yet as "", by path. `at`: when its capture started (ms), so a
@@ -67,9 +76,10 @@ pub struct Record {
 }
 
 pub struct Store {
-    dir: PathBuf,
+    pub(super) dir: PathBuf,
     pub(super) git: PathBuf,
     cwd: PathBuf,
+    extra_exclude: Option<PathBuf>,
     pub(super) folds_cache: OnceLock<bool>,
 }
 
@@ -105,6 +115,7 @@ impl Store {
             dir,
             git,
             cwd,
+            extra_exclude: None,
             folds_cache: OnceLock::new(),
         }
     }
@@ -148,6 +159,18 @@ impl Store {
         Ok(file)
     }
 
+    /// Shared lock on `rewind.lock` so concurrent readers (`read`, `diff`, `modes`, `holds_many`)
+    /// can run in parallel while blocking background `tidy()` (`repack -d`) from unlinking packs.
+    pub(super) fn lock_shared(&self) -> io::Result<File> {
+        let file = OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(self.dir.join("rewind.lock"))?;
+        file.lock_shared()?;
+        Ok(file)
+    }
+
     /// Git on the project's own repository, read only (sanitized env, no hooks/fsmonitor).
     pub(super) fn source(&self, args: &[&str]) -> io::Result<Vec<u8>> {
         let mut command = crate::worktrees::command(&self.cwd);
@@ -157,7 +180,10 @@ impl Store {
 
     /// Git on the store, over the working folder. Literal paths, and bytes as they are on disk.
     pub(super) fn store(&self, index: &Path, args: &[&str]) -> Command {
-        let mut command = Command::new("git");
+        let mut command = brigadier_frames::spawn::windowless("git");
+        for key in STRIP_GIT_ENV {
+            command.env_remove(key);
+        }
         let cfg = [
             "-c",
             "core.autocrlf=false",
@@ -169,8 +195,13 @@ impl Store {
         command
             .args(cfg)
             // The working folder's disk may handle case differently from the store's.
-            .args(["-c", &format!("core.ignorecase={}", self.folds())])
+            .args(["-c", &format!("core.ignorecase={}", self.folds())]);
+        if let Some(exclude) = &self.extra_exclude {
+            command.args(["-c", &format!("core.excludesFile={}", exclude.display())]);
+        }
+        command
             .args(args)
+            .env("GIT_TERMINAL_PROMPT", "0")
             .env("GIT_DIR", &self.git)
             .env("GIT_WORK_TREE", &self.cwd)
             .env("GIT_INDEX_FILE", index)
@@ -180,8 +211,14 @@ impl Store {
     }
 
     /// Git on the store, to compare two captures it holds: Review's Last turn [D1000, D1192]. It
-    /// writes nothing; Last turn's capture of the folder now goes through `capture`.
+    /// writes nothing and takes a shared `rewind.lock` so `tidy()` never unlinks packs under it.
     pub fn read(&self, args: &[&str]) -> io::Result<Vec<u8>> {
+        let _shared = self.lock_shared()?;
+        self.read_unlocked(args)
+    }
+
+    /// `read` when the caller already holds `lock` or `lock_shared`.
+    pub(super) fn read_unlocked(&self, args: &[&str]) -> io::Result<Vec<u8>> {
         self.run(&self.git.join("index"), args)
     }
 
@@ -209,12 +246,10 @@ impl Store {
             return Ok(());
         }
         let mut command = brigadier_frames::spawn::windowless("git");
-        for key in [
-            "GIT_DIR",
-            "GIT_WORK_TREE",
-            "GIT_COMMON_DIR",
-            "GIT_INDEX_FILE",
-        ] {
+        for key in ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE"]
+            .into_iter()
+            .chain(STRIP_GIT_ENV)
+        {
             command.env_remove(key);
         }
         command
@@ -233,11 +268,39 @@ impl Store {
 
     /// The folder now. Fails where the folder isn't a git repository: that range offers keep only.
     pub fn capture(&self) -> io::Result<Shot> {
+        self.capture_in(false)
+    }
+
+    /// Like `capture`, but uses a temporary index and exclude file inside `rewind.git` (cleaned up
+    /// on return) so forking into another worktree never mutates the source's `index` or `info/exclude`.
+    pub(super) fn capture_ephemeral(&self) -> io::Result<Shot> {
+        self.capture_in(true)
+    }
+
+    fn capture_in(&self, ephemeral: bool) -> io::Result<Shot> {
+        struct TempFiles(Vec<PathBuf>);
+        impl Drop for TempFiles {
+            fn drop(&mut self) {
+                for p in &self.0 {
+                    let _ = fs::remove_file(p);
+                }
+            }
+        }
         let at = Some(now_ms());
         let _one = self.lock()?;
         self.init()?;
-        let index = self.git.join("index");
-        let _ = fs::remove_file(self.git.join("index.lock"));
+        let mut temps = TempFiles(vec![]);
+        let (index, tmp_exclude) = if ephemeral {
+            let uid = crate::adapters::uuid();
+            let idx = self.git.join(format!("fork-{uid}.index"));
+            let idx_lock = self.git.join(format!("fork-{uid}.index.lock"));
+            let exc = self.git.join(format!("fork-{uid}.exclude"));
+            temps.0.extend([idx.clone(), idx_lock, exc.clone()]);
+            (idx, Some(exc))
+        } else {
+            let _ = fs::remove_file(self.git.join("index.lock"));
+            (self.git.join("index"), None)
+        };
         let [untracked, own, tracked, head] = self.probe_source();
         let mut out = BTreeMap::new();
         for path in split(untracked?)? {
@@ -264,23 +327,36 @@ impl Store {
         for path in out.keys() {
             exclude += &format!("\n{}", rule(path));
         }
-        let exclude_path = self.git.join("info/exclude");
-        if fs::read(&exclude_path).ok().as_deref() != Some(exclude.as_bytes()) {
-            write_atomic(&exclude_path, exclude.as_bytes())?;
-        }
-        self.each(
+        let view = if let Some(exc) = tmp_exclude {
+            write_atomic(&exc, exclude.as_bytes())?;
+            Some(Store {
+                dir: self.dir.clone(),
+                git: self.git.clone(),
+                cwd: self.cwd.clone(),
+                extra_exclude: Some(exc),
+                folds_cache: OnceLock::new(),
+            })
+        } else {
+            let exclude_path = self.git.join("info/exclude");
+            if fs::read(&exclude_path).ok().as_deref() != Some(exclude.as_bytes()) {
+                write_atomic(&exclude_path, exclude.as_bytes())?;
+            }
+            None
+        };
+        let s = view.as_ref().unwrap_or(self);
+        s.each(
             &index,
             &["update-index", "--force-remove"],
             &out.keys().collect::<Vec<_>>(),
         )?;
         let query = ["ls-files", "-m", "-d", "-o", "--exclude-standard", "-z"];
-        let dirty = split(self.run(&index, &query)?)?;
+        let dirty = split(s.run(&index, &query)?)?;
         if !index.exists() || !dirty.is_empty() {
             let add: &[&str] = match dirty.len() >= MANY {
                 true => &["-c", "core.bigFileThreshold=1", "add", "-A"],
                 false => &["add", "-A"],
             };
-            done(self.store(&index, add), "add")?;
+            done(s.store(&index, add), "add")?;
         }
         // Only re-add tracked-and-ignored files that still exist on disk; deleted ones would
         // otherwise make `git add -f` fail and break all subsequent snapshots.
@@ -288,8 +364,8 @@ impl Store {
             .into_iter()
             .filter(|p| self.cwd.join(p).symlink_metadata().is_ok())
             .collect();
-        self.each(&index, &["add", "-f"], &tracked.iter().collect::<Vec<_>>())?;
-        let (entries, tree_bytes, empty_dirs) = self.finalize_capture(&index)?;
+        s.each(&index, &["add", "-f"], &tracked.iter().collect::<Vec<_>>())?;
+        let (entries, tree_bytes, empty_dirs) = s.finalize_capture(&index)?;
         for line in &entries {
             if let (Some(rest), Some((meta, path))) =
                 (line.strip_prefix("160000 "), line.split_once('\t'))
@@ -298,8 +374,8 @@ impl Store {
             }
         }
         let modes = Some(match empty_dirs {
-            Some(dirs) => self.keep_modes_with(&entries, dirs)?,
-            None => self.keep_modes(&entries)?,
+            Some(dirs) => s.keep_modes_with(&entries, dirs)?,
+            None => s.keep_modes_at(&index, &entries)?,
         });
         let tree = String::from_utf8_lossy(&tree_bytes).trim().to_string();
         let head = head
@@ -314,72 +390,11 @@ impl Store {
         })
     }
 
-    /// Rolls the packs and loose objects into a few, each at least twice the next, in the
-    /// background: no capture waits on it. By pack alone, as no ref holds what the records name;
-    /// git writes the new pack before it drops those it replaces, so a capture beside it loses none.
-    /// Only from a process that outlives it, which holds the lock till git is done.
-    pub(super) fn tidy(&self) {
-        let packs = fs::read_dir(self.git.join("objects/pack"))
-            .into_iter()
-            .flatten();
-        let pack = |e: &fs::DirEntry| e.path().extension().is_some_and(|x| x == "pack");
-        if packs.flatten().filter(pack).count() <= PACKS {
-            return;
-        }
-        // One at a time, never truncating the lock file. Hold `rewind.lock` while repacking so
-        // Windows `repack -d` never unlinks packfiles while another capture/write_back reads them.
-        let open = |name| {
-            OpenOptions::new()
-                .create(true)
-                .truncate(false)
-                .write(true)
-                .open(self.dir.join(name))
-        };
-        let Some(one) = open("repack.lock").ok().filter(|f| f.try_lock().is_ok()) else {
-            return;
-        };
-        let (git_dir, dir) = (self.git.clone(), self.dir.clone());
-        std::thread::spawn(move || {
-            let _one = one;
-            let Ok(rw) = OpenOptions::new()
-                .create(true)
-                .truncate(false)
-                .write(true)
-                .open(dir.join("rewind.lock"))
-            else {
-                return;
-            };
-            if rw.try_lock().is_err() {
-                return;
-            }
-            let args = [
-                "-c",
-                "core.bigFileThreshold=1",
-                "repack",
-                "--geometric=2",
-                "-d",
-                "-q",
-            ];
-            let mut cmd = brigadier_frames::spawn::windowless("git");
-            cmd.args(args)
-                .env("GIT_DIR", &git_dir)
-                .env("GIT_TERMINAL_PROMPT", "0")
-                .stdin(Stdio::null())
-                .stdout(Stdio::null())
-                .stderr(Stdio::null());
-            if let Ok(mut child) = cmd.spawn() {
-                let _ = child.wait();
-            }
-            drop(rw);
-        });
-    }
-
     /// The paths that differ between two moments, as git has them.
     pub fn diff(&self, a: &Shot, b: &Shot) -> io::Result<BTreeSet<String>> {
-        let index = self.git.join("index");
         let args = ["diff-tree", "-r", "-z", "--name-only", "--no-renames"];
         let args = [&args[..], &[&a.tree, &b.tree]].concat();
-        Ok(split(self.run(&index, &args)?)?.into_iter().collect())
+        Ok(split(self.read(&args)?)?.into_iter().collect())
     }
 
     /// Whether the folder is a git repository: snapshots are taken only of one.
@@ -411,17 +426,18 @@ impl Store {
                 .replace('\\', "/")
         };
         let folds = self.folds();
+        let mine = |d: &Path| !back.home(d) && !back.kept(&rel(d), &there, folds);
         for path in paths.iter().filter(|p| !there.contains_key(p.as_str())) {
             let file = self.cwd.join(path);
             if fs::symlink_metadata(&file).is_ok_and(|m| m.is_dir()) {
-                crate::os::remove_tree(&file)?;
+                // Preserve any user-created empty subdirectories marked kept by `back`.
+                prune_unkept_empty(&file, &mine);
             } else {
                 crate::os::trash::remove_file_resilient(&file)?;
             }
             let mut up = file.parent();
             // A folder a file goes back in stays, with its permissions, and so does one that was
             // there at `to`, empty [C37].
-            let mine = |d: &Path| !back.home(d) && !back.kept(&rel(d), &there, folds);
             while let Some(dir) =
                 up.filter(|d| *d != self.cwd && mine(d) && fs::remove_dir(d).is_ok())
             {
@@ -441,5 +457,19 @@ impl Store {
             (files.iter()).try_for_each(|(path, _)| self.spell(path, paths))?;
         }
         fs::remove_file(index)
+    }
+}
+
+/// Recursively removes empty subdirectories under `dir` only when `mine(d)` allows it, preserving
+/// user-created empty directories that `back.kept` wants left on disk.
+fn prune_unkept_empty(dir: &Path, mine: &dyn Fn(&Path) -> bool) {
+    for entry in fs::read_dir(dir).into_iter().flatten().flatten() {
+        let p = entry.path();
+        if entry.file_type().is_ok_and(|t| t.is_dir()) {
+            prune_unkept_empty(&p, mine);
+        }
+    }
+    if mine(dir) {
+        let _ = fs::remove_dir(dir);
     }
 }

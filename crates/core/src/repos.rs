@@ -326,7 +326,13 @@ pub fn clone(
         }
         return Err(e);
     }
-    let project = projects::add(data, &dir.display().to_string(), Some(id), None)?;
+    let project = match projects::add(data, &dir.display().to_string(), Some(id), None) {
+        Ok(project) => project,
+        Err(e) => {
+            let _ = fs::remove_dir_all(&dir);
+            return Err(e);
+        }
+    };
     // The account it was cloned as is its pick, so its PRs and sessions act as it too [D631].
     match account {
         Some(login) => {
@@ -431,7 +437,15 @@ pub fn identity(
     name: Option<&str>,
     email: Option<&str>,
 ) -> io::Result<Value> {
-    let at = dest.map(expand).unwrap_or_else(std::env::temp_dir);
+    let own_tmp = dest.is_none();
+    let at = match dest {
+        Some(d) => expand(d),
+        None => {
+            static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+            let n = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            std::env::temp_dir().join(format!("brigadier-id-{}-{n}", std::process::id()))
+        }
+    };
     if !at.is_absolute() {
         return err("Type the full path of the folder to create.");
     }
@@ -442,11 +456,8 @@ pub fn identity(
         if name.is_empty() || email.is_empty() {
             return err("Enter a name and an email.");
         }
-        for (key, value) in [("user.name", name), ("user.email", email)] {
-            ran(
-                tool("git").args(["config", "--global", key, value]),
-                INIT_SECS,
-            )?;
+        for (k, v) in [("user.name", name), ("user.email", email)] {
+            ran(tool("git").args(["config", "--global", k, v]), INIT_SECS)?;
         }
     }
     // Branch-scoped includes need HEAD; leave no repository or empty folders from this check.
@@ -455,30 +466,32 @@ pub fn identity(
         .join(".git")
         .symlink_metadata()
         .is_err_and(|e| e.kind() == io::ErrorKind::NotFound);
-    let created = fs::create_dir_all(&at).and_then(|()| {
-        if temporary {
-            ran(
-                tool("git").arg("-C").arg(&at).args(["init", "--quiet"]),
-                INIT_SECS,
-            )
-        } else {
-            Ok(())
-        }
+    let created = fs::create_dir_all(&at).and_then(|()| match temporary {
+        true => ran(
+            tool("git").arg("-C").arg(&at).args(["init", "--quiet"]),
+            INIT_SECS,
+        ),
+        false => Ok(()),
     });
     let set = created.is_ok() && configured(&at);
     let (mut name, mut email) = (config(&at, "user.name"), config(&at, "user.email"));
-    if temporary {
-        let _ = fs::remove_dir_all(at.join(".git"));
-    }
-    for dir in missing {
-        let _ = fs::remove_dir(dir);
+    if own_tmp {
+        let _ = fs::remove_dir_all(&at);
+    } else {
+        if temporary {
+            let _ = fs::remove_dir_all(at.join(".git"));
+        }
+        for dir in missing {
+            let _ = fs::remove_dir(dir);
+        }
     }
     created?;
     if !set && name.is_empty() {
-        let profile = fs::read(data.join("profile.json")).ok();
-        let profile: Value =
-            (profile.and_then(|b| serde_json::from_slice(&b).ok())).unwrap_or_default();
-        name = profile["name"].as_str().unwrap_or("").into();
+        let p: Value = fs::read(data.join("profile.json"))
+            .ok()
+            .and_then(|b| serde_json::from_slice(&b).ok())
+            .unwrap_or_default();
+        name = p["name"].as_str().unwrap_or("").into();
     }
     if !set && email.is_empty() {
         email = crate::host::noreply().unwrap_or_default();

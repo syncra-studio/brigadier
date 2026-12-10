@@ -1,4 +1,4 @@
-import { memo, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { memo, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 
 import { Button } from "../components/button";
@@ -9,21 +9,21 @@ import { TooltipIconButton } from "../components/icon-button";
 import { NavRow } from "../components/nav";
 import { Skeleton } from "../components/skeleton";
 import { showToast } from "../components/toast";
-import { ask, useDaemon } from "../daemon";
+import { ask } from "../daemon";
 import { CheckCircle, ChevronDown, ChevronRight, Folder } from "../icons";
+import { FileIcon } from "../icons/file-types";
 import { Eye } from "../icons/settings";
 import { Comment } from "../icons/sidebar";
-import { FileIcon } from "../icons/file-types";
 import type { Sides } from "../review/diff-view";
-import { FileSection } from "../review/file-section";
+import { type FileProps, FileSection } from "../review/file-section";
 import type { DiffComment } from "../review/types";
 import { SearchField } from "../settings/archived-toolbar";
 import { useHost } from "./host";
 import { prAct, prArgs, said } from "./pr-act";
 import type { Sends } from "./pr-parts";
 import { ThreadCard } from "./pr-thread";
-import type { PrComment, PrFiles as Files, PrThread, PullRequest } from "./pull-requests";
 import { FRESH_MS } from "./pr-words";
+import type { PrComment, PrFiles as Files, PrThread, PullRequest } from "./pull-requests";
 
 const NONE = () => {};
 const LOOK = { numbered: true, split: false, wrap: true, words: true, columns: true };
@@ -39,18 +39,23 @@ const globTest = (glob: string) => {
 };
 
 type File = Files["files"][number];
+type FileNote = { side: "additions" | "deletions"; line: number; key: string; node: ReactNode };
 
 const NO_COMMENTS: readonly DiffComment[] = [];
+const EMPTY_NOTES: readonly FileNote[] = [];
 // Files drawn at first and on each Load more, a page at a time [D657]: 524 diffs at once took 4 s to draw.
 const PAGE = 25;
+// Bounded cache of `.gitattributes` generated-file patterns per PR ref + head so tab switches don't re-query the host.
+const GENERATED_CACHE_MAX = 100;
+const generatedCache = new Map<string, RegExp[]>();
 
 /**
- * A PR's Files changed, any PR's, as GitHub's page [D231, D262]: its file tree with a filter on the left, each file's
- * diff in a card, a page at a time with Load more at the end [D657]. Read from its
- * host through Rust: when the tab is first opened, its last read kept beside the page's and painted at once on the
- * next, read again when the head moved, when it's older than the watch's pace, on Check again (`tick`) and on Refresh.
- * A file's folded lines open from both its sides, read when first opened; a list the host cut says so, with the rest
- * on the host. Reviewing is on the host or through the agent [D673].
+ * A PR's Files changed, any PR's [D231, D262]: its file tree with a filter on the left, each file's diff in a card, a
+ * page at a time with Load more at the end [D657]. Read from its host through Rust: when the tab is first opened, its
+ * last read kept beside the page's and painted at once on the next, read again when the head moved, when it's older
+ * than the watch's pace, on Check again (`tick`) and on Refresh. A file's folded lines open from both its sides, read
+ * when first opened; a list the host cut says so, with the rest on the host. Reviewing is on the host or through the
+ * agent [D673].
  */
 export function PrFiles({
   owner,
@@ -71,7 +76,7 @@ export function PrFiles({
   onOpen: () => void;
   onAddToChat: (comment: PrComment) => void;
 }) {
-  const { daemon } = useDaemon();
+  const online = !sends.offline;
   const host = useHost(owner);
   const [files, setFiles] = useState<Files | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -79,6 +84,10 @@ export function PrFiles({
   const seen = useRef(tick);
   const at = useRef(0);
   const list = useRef<HTMLDivElement>(null);
+  const prRef = useRef(pr);
+  prRef.current = pr;
+  const sendsRef = useRef(sends);
+  sendsRef.current = sends;
   // Every file starts folded [D250]: these are the ones opened.
   const [opened, setOpened] = useState<ReadonlySet<string>>(new Set());
   const [current, setCurrent] = useState<string | null>(null);
@@ -102,7 +111,7 @@ export function PrFiles({
   };
   const fresh = (got: Files | null) => got && got.head === pr.head && Date.now() - got.checkedAtMs < FRESH_MS;
   useEffect(() => {
-    if (!daemon) return;
+    if (!online) return;
     const forced = seen.current !== tick;
     seen.current = tick;
     if (shown.current) return void ((forced || !fresh(shown.current)) && read());
@@ -111,9 +120,21 @@ export function PrFiles({
       if (kept && !shown.current) land(kept);
       if (!fresh(shown.current)) read();
     });
-  }, [daemon, host, target, pr.head, tick]);
+  }, [online, host, target, pr.head, tick]);
 
-  // The same for every card, so a toggle draws only the card it changed.
+  // Viewed as pressed, until the next read says what the host kept.
+  const [viewed, setViewed] = useState<Record<string, boolean>>({});
+  useEffect(() => setViewed({}), [files]);
+  const markViewed = useCallback((path: string, on: boolean) => {
+    setViewed((now) => ({ ...now, [path]: on }));
+    if (on) setOpened((now) => new Set([...now].filter((each) => each !== path)));
+    prAct(on ? "viewed" : "unviewed", prRef.current, path).catch((cause: Error) => {
+      setViewed((now) => ({ ...now, [path]: !on }));
+      showToast(cause.message, { tone: "error" });
+    });
+  }, []);
+
+  // The same for every card, so a toggle or viewed click draws only the card it changed.
   const acts = useMemo<Acts>(
     () => ({
       toggle: (path) => setOpened((now) => (now.has(path) ? new Set([...now].filter((each) => each !== path)) : new Set(now).add(path))),
@@ -125,14 +146,46 @@ export function PrFiles({
             reject(new Error(String(reply.error)));
           }),
         ),
+      markViewed,
     }),
-    [host, target],
+    [host, target, markViewed],
   );
+
+  // Generated files, as the repository's .gitattributes marks them: hidden unless the options show them.
+  const genKey = pr.ref ? `${pr.ref}\n${pr.head}` : null;
+  const [generated, setGenerated] = useState<RegExp[]>(() => (genKey ? (generatedCache.get(genKey) ?? []) : []));
+  useEffect(() => {
+    if (!genKey) return setGenerated([]);
+    const cached = generatedCache.get(genKey);
+    if (cached) return setGenerated(cached);
+    if (!online) return;
+    let live = true;
+    ask({ op: "run", args: prArgs("generated", prRef.current) }, (reply) => {
+      if (!reply.ok) return;
+      const compiled = (reply.paths as string[]).map(globTest);
+      generatedCache.delete(genKey);
+      generatedCache.set(genKey, compiled);
+      if (generatedCache.size > GENERATED_CACHE_MAX) generatedCache.delete(generatedCache.keys().next().value!);
+      if (live) setGenerated(compiled);
+    });
+    return () => {
+      live = false;
+    };
+  }, [online, genKey]);
+
+  const shownFiles = useMemo(
+    () => (files?.files ?? []).filter((file) => look.generated || !generated.some((test) => test.test(file.path))),
+    [files, look.generated, generated],
+  );
+
   // A tree pick opens its file and brings the pages up to it, if it's past those drawn so far.
-  const go = (path: string) => {
-    const all = files?.files ?? [];
-    const at = all.findIndex((file) => file.path === path);
-    const to = at >= limit ? Math.ceil((at + 1) / PAGE) * PAGE : limit;
+  const shownFilesRef = useRef(shownFiles);
+  shownFilesRef.current = shownFiles;
+  const limitRef = useRef(limit);
+  limitRef.current = limit;
+  const go = useCallback((path: string) => {
+    const at = shownFilesRef.current.findIndex((file) => file.path === path);
+    const to = at >= limitRef.current ? Math.ceil((at + 1) / PAGE) * PAGE : limitRef.current;
     flushSync(() => {
       setCurrent(path);
       setOpened((now) => new Set(now).add(path));
@@ -142,40 +195,56 @@ export function PrFiles({
     card();
     // Again once the cards it passed have drawn, which moves it.
     requestAnimationFrame(() => requestAnimationFrame(card));
-  };
+  }, []);
+
   const cut = files && files.total > files.files.length;
-  // GitHub's generated files, as the repository's .gitattributes marks them: hidden unless the options show them.
-  const [generated, setGenerated] = useState<RegExp[]>([]);
-  useEffect(() => {
-    if (!daemon || !pr.ref) return;
-    ask({ op: "run", args: prArgs("generated", pr) }, (reply) => reply.ok && setGenerated((reply.paths as string[]).map(globTest)));
-  }, [daemon, pr.ref, pr.head]);
-  const shownFiles = (files?.files ?? []).filter((file) => look.generated || !generated.some((test) => test.test(file.path)));
-  // Viewed as pressed, until the next read says what GitHub kept.
-  const [viewed, setViewed] = useState<Record<string, boolean>>({});
-  useEffect(() => setViewed({}), [files]);
-  const markViewed = (path: string, on: boolean) => {
-    setViewed((now) => ({ ...now, [path]: on }));
-    if (on) setOpened((now) => new Set([...now].filter((each) => each !== path)));
-    prAct(on ? "viewed" : "unviewed", pr, path).catch((cause: Error) => {
-      setViewed((now) => ({ ...now, [path]: !on }));
-      showToast(cause.message, { tone: "error" });
-    });
-  };
-  // Each file's review threads, by the line their first comment is on; outdated ones (no line) over its diff.
+  // Each file's review threads, grouped once per PR read so memo(PrFile) keeps stable references across toggles.
   const comments = useMemo(() => new Map(pr.comments.map((comment) => [comment.id, comment])), [pr.comments]);
-  const threads = useMemo(() => {
-    const by = new Map<string, { thread: PrThread; line: number | null }[]>();
+  const fileThreads = useMemo(() => {
+    const grouped = new Map<string, { thread: PrThread; line: number | null }[]>();
     // The sent reviews' threads, then the viewer's unsent review's, which the Conversation leaves out.
     const all = [...(pr.timeline ?? []).flatMap((item) => (item.kind === "review" ? item.threads : [])), ...(pr.drafts ?? [])];
     for (const thread of all) {
       const first = comments.get(thread.comments[0] ?? "");
       if (!thread.path || !first) continue;
-      by.set(thread.path, [...(by.get(thread.path) ?? []), { thread, line: first.line }]);
+      let bucket = grouped.get(thread.path);
+      if (!bucket) grouped.set(thread.path, (bucket = []));
+      bucket.push({ thread, line: first.line });
+    }
+    const by = new Map<string, { notes: readonly FileNote[]; above: ReactNode; count: number }>();
+    const card = (thread: PrThread) => <ThreadCard key={thread.id} pr={pr} thread={thread} comments={comments} sends={sends} onAddToChat={onAddToChat} bare />;
+    for (const [path, mine] of grouped) {
+      const notes: FileNote[] = [];
+      const outdated: PrThread[] = [];
+      for (const { thread, line } of mine) {
+        if (line === null) outdated.push(thread);
+        else notes.push({ side: thread.left ? "deletions" : "additions", line, key: thread.id, node: card(thread) });
+      }
+      const above = outdated.length > 0 ? <div className="flex flex-col gap-2 border-b border-border p-2">{outdated.map(card)}</div> : undefined;
+      by.set(path, { notes: notes.length > 0 ? notes : EMPTY_NOTES, above, count: mine.length });
     }
     return by;
-  }, [pr.timeline, pr.drafts, comments]);
-  const card = (thread: PrThread) => <ThreadCard key={thread.id} pr={pr} thread={thread} comments={comments} sends={sends} onAddToChat={onAddToChat} bare />;
+  }, [pr, comments, sends, onAddToChat]);
+
+  const canView = Boolean(pr.ref);
+  const canComment = Boolean(pr.ref && pr.state !== "merged" && pr.state !== "closed");
+  const postComment = useCallback(
+    (c: DiffComment) =>
+      prAct(
+        "pending",
+        prRef.current,
+        c.path,
+        String(c.end),
+        c.side === "additions" ? "RIGHT" : "LEFT",
+        ...(c.start !== c.end ? [String(c.start)] : []),
+        ...said(c.text),
+      ).then(sendsRef.current.onChanged, (cause: Error) => {
+        showToast(cause.message || `${prRef.current.host || "The host"} could not post this comment`, { tone: "error" });
+        return Promise.reject(cause);
+      }),
+    [],
+  );
+  const onComment = canComment ? postComment : undefined;
 
   return (
     <div data-slot="pr-files" className="flex min-h-0 flex-1">
@@ -192,40 +261,27 @@ export function PrFiles({
             <EmptyState variant="centered" title="No changed files" className="h-full" />
           ) : (
             shownFiles.slice(0, limit).map((file) => {
-              const mine = threads.get(file.path) ?? [];
+              const info = fileThreads.get(file.path);
               const isViewed = viewed[file.path] ?? file.viewed === "viewed";
-              const threadWords = `${mine.length} comment thread${mine.length === 1 ? "" : "s"} in this file`;
               return (
                 <PrFile
                   key={file.path}
                   file={file}
                   collapsed={!opened.has(file.path)}
-                  connected={Boolean(daemon)}
+                  connected={online}
                   acts={acts}
                   split={look.split}
-                  notes={mine.flatMap(({ thread, line }) => (line === null ? [] : [{ side: thread.left ? ("deletions" as const) : ("additions" as const), line, key: thread.id, node: card(thread) }]))}
-                  above={mine.some(({ line }) => line === null) && <div className="flex flex-col gap-2 border-b border-border p-2">{mine.filter(({ line }) => line === null).map(({ thread }) => card(thread))}</div>}
-                  end={
-                    <span className="ms-auto flex shrink-0 items-center gap-2">
-                      {mine.length > 0 && (
-                        <span role="img" aria-label={threadWords} title={threadWords} className="inline-flex shrink-0 items-center gap-1 text-xs font-medium text-faint-foreground tabular-nums svg:size-icon-xs">
-                          <Comment />
-                          {mine.length}
-                        </span>
-                      )}
-                      {pr.ref && (
-                        <TooltipIconButton tooltip={isViewed ? "Mark as unviewed" : "Mark as viewed"} look="round" aria-label={`Mark ${file.path} as ${isViewed ? "unviewed" : "viewed"}`} aria-pressed={isViewed} onClick={() => markViewed(file.path, !isViewed)} className="text-faint-foreground hover:text-foreground">
-                          {isViewed ? <CheckCircle className="text-success" /> : <Eye />}
-                        </TooltipIconButton>
-                      )}
-                    </span>
-                  }
-                  onComment={pr.ref && pr.state !== "merged" && pr.state !== "closed" ? (c) => prAct("pending", pr, c.path, String(c.end), c.side === "additions" ? "RIGHT" : "LEFT", ...(c.start !== c.end ? [String(c.start)] : []), ...said(c.text)).then(sends.onChanged, (cause: Error) => (showToast(cause.message || "GitHub could not post this comment", { tone: "error" }), Promise.reject(cause))) : undefined}
+                  notes={info?.notes ?? EMPTY_NOTES}
+                  above={info?.above}
+                  threadCount={info?.count ?? 0}
+                  canView={canView}
+                  isViewed={isViewed}
+                  onComment={onComment}
                 />
               );
             })
           )}
-          {files && limit < files.files.length && (
+          {files && limit < shownFiles.length && (
             <Button variant="soft" size="sm" className="m-4 self-start" onClick={() => setLimit((now) => now + PAGE)}>
               Load more
             </Button>
@@ -234,7 +290,7 @@ export function PrFiles({
             <p className="px-4 text-sm text-muted-foreground">
               Showing {files.files.length} of {files.total} files ·{" "}
               <button type="button" className="cursor-pointer underline-offset-2 hover:underline" onClick={onOpen}>
-                See the rest on {pr.host}
+                See the rest on {pr.host || "the host"}
               </button>
             </p>
           )}
@@ -245,30 +301,77 @@ export function PrFiles({
   );
 }
 
-type Acts = { toggle: (path: string) => void; sides: (path: string) => Promise<Sides> };
+type Acts = { toggle: (path: string) => void; sides: (path: string) => Promise<Sides>; markViewed: (path: string, on: boolean) => void };
 
-type Extra = Pick<Parameters<typeof FileSection>[0], "notes" | "above" | "end" | "onComment">;
-
-/** One file's card, drawn again only when its own fold, connection, threads or look change. */
-const PrFile = memo(function PrFile({ file, collapsed, connected, acts, split, notes, above, end, onComment }: { file: File; collapsed: boolean; connected: boolean; acts: Acts; split: boolean; above?: ReactNode } & Extra) {
+/** One file's card, drawn again only when its own fold, connection, viewed state, threads or look change. */
+const PrFile = memo(function PrFile({
+  file,
+  collapsed,
+  connected,
+  acts,
+  split,
+  notes,
+  above,
+  threadCount,
+  canView,
+  isViewed,
+  onComment,
+}: {
+  file: File;
+  collapsed: boolean;
+  connected: boolean;
+  acts: Acts;
+  split: boolean;
+  notes: readonly FileNote[];
+  above?: ReactNode;
+  threadCount: number;
+  canView: boolean;
+  isViewed: boolean;
+  onComment?: FileProps["onComment"];
+}) {
+  const onToggle = useCallback(() => acts.toggle(file.path), [acts, file.path]);
+  const onSides = useCallback(() => acts.sides(file.path), [acts, file.path]);
+  const threadWords = `${threadCount} comment thread${threadCount === 1 ? "" : "s"} in this file`;
+  const end = (
+    <span className="ms-auto flex shrink-0 items-center gap-2">
+      {threadCount > 0 && (
+        <span role="img" aria-label={threadWords} title={threadWords} className="inline-flex shrink-0 items-center gap-1 text-xs font-medium text-faint-foreground tabular-nums svg:size-icon-xs">
+          <Comment />
+          {threadCount}
+        </span>
+      )}
+      {canView && (
+        <TooltipIconButton
+          tooltip={isViewed ? "Mark as unviewed" : "Mark as viewed"}
+          look="round"
+          aria-label={`Mark ${file.path} as ${isViewed ? "unviewed" : "viewed"}`}
+          aria-pressed={isViewed}
+          onClick={() => acts.markViewed(file.path, !isViewed)}
+          className="text-faint-foreground hover:text-foreground"
+        >
+          {isViewed ? <CheckCircle className="text-success" /> : <Eye />}
+        </TooltipIconButton>
+      )}
+    </span>
+  );
   return (
     <div className={cx("border-t border-border first:border-t-0", !collapsed && "drawn-when-seen")}>
-    <FileSection
-      file={file}
-      contents={file}
-      look={split ? SPLIT : LOOK}
-      notes={notes}
-      above={above}
-      end={end}
-      onComment={onComment}
-      collapsed={collapsed}
-      onToggle={() => acts.toggle(file.path)}
-      connected={connected}
-      onRetry={NONE}
-      onSides={() => acts.sides(file.path)}
-      comments={NO_COMMENTS}
-      onRemoveComment={NONE}
-    />
+      <FileSection
+        file={file}
+        contents={file}
+        look={split ? SPLIT : LOOK}
+        notes={notes}
+        above={above}
+        end={end}
+        onComment={onComment}
+        collapsed={collapsed}
+        onToggle={onToggle}
+        connected={connected}
+        onRetry={NONE}
+        onSides={onSides}
+        comments={NO_COMMENTS}
+        onRemoveComment={NONE}
+      />
     </div>
   );
 });
@@ -285,7 +388,7 @@ function FilesLoading() {
 
 type Node = { name: string; path: string; file?: File; children: Node[] };
 
-/** The files as GitHub's tree: folders first, a folder holding one folder alone shown as one row (`a/b`). */
+/** The files as a folder tree: folders first, a folder holding one folder alone shown as one row (`a/b`). */
 function treeOf(files: readonly File[]): Node[] {
   const root: Node = { name: "", path: "", children: [] };
   for (const file of files) {
@@ -308,7 +411,7 @@ function treeOf(files: readonly File[]): Node[] {
 }
 
 /** The changed files as a tree, folders folding, the filter narrowing it to the paths that hold its words; a file's row brings its diff into view. */
-function FileTree({ files, current, onPick }: { files: readonly File[]; current: string | null; onPick: (path: string) => void }) {
+const FileTree = memo(function FileTree({ files, current, onPick }: { files: readonly File[]; current: string | null; onPick: (path: string) => void }) {
   const [filter, setFilter] = useState("");
   const [closed, setClosed] = useState<ReadonlySet<string>>(new Set());
   const words = filter.trim().toLowerCase();
@@ -346,4 +449,4 @@ function FileTree({ files, current, onPick }: { files: readonly File[]; current:
       </div>
     </nav>
   );
-}
+});

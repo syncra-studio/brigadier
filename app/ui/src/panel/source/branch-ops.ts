@@ -70,15 +70,19 @@ export const named = (target: Target) => put(target, { naming: null });
 
 // Each checkout's last list (the last 8): the quick pick opens on it at once, the new read replacing it quietly [D462].
 const kept = new Map<string, BranchRead>();
+const readGens = new Map<string, number>();
 
 /** The quick pick's list: the kept one at once, then Rust's new read; null when Rust couldn't read it and none is kept. */
-export function readBranches(target: Target, done: (read: BranchRead | null) => void): void {
+export function readBranches(target: Target, done: (read: BranchRead | null) => void, quiet = false): void {
   const key = keyOf(target);
+  const gen = (readGens.get(key) ?? 0) + 1;
+  readGens.set(key, gen);
   const last = kept.get(key);
   if (last) done(last);
   run(target, ["branches"], (reply) => {
+    if (readGens.get(key) !== gen) return;
     if (reply.ok) keep(kept, key, reply.branches);
-    else failed(target, reply);
+    else if (!quiet) failed(target, reply);
     if (reply.ok || !last) done(reply.ok ? reply.branches : null);
   });
 }

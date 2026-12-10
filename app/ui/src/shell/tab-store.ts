@@ -45,7 +45,7 @@ export type Tab = { id: string; kind: TabKind; opener: string; target?: string; 
 /** The tab group a browser tab is in: its agent's own [D793]. */
 export const groupOf = (tab: Tab | undefined): string | undefined => (tab?.kind === "browser" ? tab.driver : undefined);
 /** A PR named in full, the same from any project. */
-export const isRef = (target?: string) => /^[^/#]+\/[^/#]+\/[^/#]+#\d+$/.test(target ?? "");
+export const isRef = (target?: string) => /^[^/#]+(?:\/[^/#]+){2,}#\d+$/.test(target ?? "");
 /** An agent's tab group, by its session's id: its colour's name and whether it's folded to its chip (tabs/group.rs). */
 export type TabGroup = { color: string; folded?: boolean };
 export type Tabs = { tabs: Tab[]; active: string; groups: Record<string, TabGroup> };

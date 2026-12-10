@@ -27,6 +27,7 @@ pub fn free_anyway(dir: &Path) -> io::Result<()> {
 }
 
 fn free_as(dir: &Path, checked: bool) -> io::Result<()> {
+    super::copy::drain_copy(dir);
     let Some(mut owned) = read(dir)? else {
         return Ok(());
     };
@@ -56,6 +57,61 @@ fn free_as(dir: &Path, checked: bool) -> io::Result<()> {
     }
     unregister(&owned)?;
     drop_aside(dir, &owned)
+}
+
+/// Discards a doomed (never-started) worktree and its branch without running `checkpoint::keep`
+/// (used by failed fork rollback). The caller holds `lock`.
+pub(crate) fn discard(dir: &Path) -> io::Result<()> {
+    super::copy::drain_copy(dir);
+    let Some(owned) = read(dir)? else {
+        return Ok(());
+    };
+    drop_aside(dir, &owned)?;
+    unregister(&owned)?;
+    if let Some(path) = owned.path.as_deref()
+        && Path::new(path).symlink_metadata().is_ok()
+    {
+        crate::os::remove_tree(Path::new(path))?;
+    }
+    let repo = Path::new(&owned.repo);
+    checkpoint::forget_all(dir, repo, owned.checkpoint.as_ref())?;
+    if let Some(freed) = &owned.freed {
+        freed.forget(repo)?;
+    }
+    if let Some(branch) = &owned.branch
+        && has_branch(repo, branch)
+        && super::made::ours(repo, branch, owned.made.as_deref())?
+    {
+        super::prune::git_ref(repo, &["branch", "-D", branch])?;
+    }
+    Ok(())
+}
+
+/// Rolls back a failed `restore()`: unregisters any partial worktree, removes any leftover dir,
+/// and re-sheds the branch if `bring_back` had just recreated it.
+pub(super) fn rollback_restore(
+    dir: &Path,
+    owned: &mut Owned,
+    brought: Option<Freed>,
+) -> io::Result<()> {
+    let repo = std::path::PathBuf::from(&owned.repo);
+    unregister(owned)?;
+    if let Some(path) = owned.path.as_deref()
+        && Path::new(path).symlink_metadata().is_ok()
+    {
+        crate::os::remove_tree(Path::new(path))?;
+    }
+    if let Some(freed) = brought {
+        let _repo_lock = super::names::repo_lock(&repo)?;
+        let _ = super::prune::git_ref(&repo, &["update-ref", &freed.name(), &freed.commit]);
+        if has_branch(&repo, &freed.branch) {
+            let _ = super::prune::git_ref(&repo, &["branch", "-D", &freed.branch]);
+        }
+        owned.freed = Some(freed);
+        owned.branch = None;
+        let _ = write(dir, owned);
+    }
+    Ok(())
 }
 
 #[derive(Serialize, Deserialize, Clone)]
@@ -117,6 +173,7 @@ pub fn shed(dir: &Path) -> io::Result<()> {
         return Ok(());
     };
     let repo = Path::new(&owned.repo).to_path_buf();
+    let _repo_lock = super::names::repo_lock(&repo)?;
     let name = format!("refs/heads/{branch}");
     if has_branch(&repo, &branch) {
         if kept::keeps(dir, &owned, &branch).is_some()
@@ -136,7 +193,13 @@ pub fn shed(dir: &Path) -> io::Result<()> {
             commit,
             upstream,
         };
-        super::prune::git_ref(&repo, &["update-ref", &freed.name(), &freed.commit])?;
+        // Require empty old-oid when first creating the ref so another session's freed ref can't
+        // be overwritten; a crash retry of the same session (`owned.freed.is_some()`) overwrites its own.
+        if owned.freed.is_none() {
+            super::prune::git_ref(&repo, &["update-ref", &freed.name(), &freed.commit, ""])?;
+        } else {
+            super::prune::git_ref(&repo, &["update-ref", &freed.name(), &freed.commit])?;
+        }
         owned.freed = Some(freed.clone());
         write(dir, &owned)?;
         // Not one checked out anywhere, which git refuses.
@@ -162,7 +225,7 @@ pub(super) fn settle(dir: &Path, owned: &mut Owned, drop: bool) -> io::Result<()
         return Ok(());
     };
     if !drop && freed.unmerged(owned).is_some() {
-        bring_back(dir, owned)?;
+        let _ = bring_back(dir, owned)?;
     }
     // A ref restore left for later goes now, or delete fails and runs again.
     owned
@@ -171,14 +234,17 @@ pub(super) fn settle(dir: &Path, owned: &mut Owned, drop: bool) -> io::Result<()
         .map_or(Ok(()), |f| f.forget(Path::new(&owned.repo)))
 }
 
-/// Makes the branch `shed` dropped again, at the same commit, for restore.
-pub(super) fn bring_back(dir: &Path, owned: &mut Owned) -> io::Result<()> {
+/// Makes the branch `shed` dropped again, at the same commit, for restore. Returns `Some(freed)`
+/// if this call newly created the branch so `restore` can roll it back on failure.
+pub(super) fn bring_back(dir: &Path, owned: &mut Owned) -> io::Result<Option<Freed>> {
     let Some(freed) = owned.freed.clone() else {
-        return Ok(());
+        return Ok(None);
     };
     let repo = Path::new(&owned.repo).to_path_buf();
+    let _repo_lock = super::names::repo_lock(&repo)?;
     // Back already, but for the ref.
     let back = (owned.branch.as_ref()).is_some_and(|b| has_branch(&repo, b));
+    let mut created = false;
     match has_branch(&repo, &freed.branch) {
         _ if back => {}
         true if tip(&repo, &freed.branch)? != freed.commit => {
@@ -188,10 +254,13 @@ pub(super) fn bring_back(dir: &Path, owned: &mut Owned) -> io::Result<()> {
             ));
         }
         true => {}
-        false => drop(git(
-            &repo,
-            &["branch", "--no-track", &freed.branch, &freed.commit],
-        )?),
+        false => {
+            super::prune::git_ref(
+                &repo,
+                &["branch", "--no-track", &freed.branch, &freed.commit],
+            )?;
+            created = true;
+        }
     }
     if !back && !freed.upstream.is_empty() {
         let to = format!("--set-upstream-to={}", freed.upstream);
@@ -207,5 +276,5 @@ pub(super) fn bring_back(dir: &Path, owned: &mut Owned) -> io::Result<()> {
         owned.freed = None;
         write(dir, owned)?;
     }
-    Ok(())
+    Ok(created.then_some(freed))
 }

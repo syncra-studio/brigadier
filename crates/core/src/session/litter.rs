@@ -2,7 +2,7 @@
 //! holds. One routine and one set of guards for the archive, the daemon's start and Free up space.
 //! Best effort: what won't go waits for the daemon's next start, or delete.
 
-use super::{ARCHIVED, SETUP, clear, holder, lifecycle, shared_claim, sharers};
+use super::{ARCHIVED, SETUP, clear, hand, lifecycle, shared_claim};
 use crate::worktrees::{
     self,
     lost::{self, Guard},
@@ -150,12 +150,12 @@ pub(super) fn drop(spec: &Spec, freed: Option<&Path>) {
 /// The same for one archived before: its branch may have gone in since, or what worked from it gone;
 /// and the worktree a guard kept, once nothing in it is lost.
 pub fn tidy(spec: &Spec) -> io::Result<()> {
-    let _one = worktrees::lock(&spec.dir)?;
+    let (_locks, others, holder_dir, _held) =
+        hand::lock_with_holder(spec, worktrees::lock(&spec.dir)?)?;
     if !matches!(lifecycle(&spec.dir), (Some(_), Value::Null)) {
         return Ok(());
     }
     let data = data_of(spec);
-    let (others, _held) = sharers(spec)?;
     if may_take(&data, spec) {
         for rec in own(&data, spec) {
             // The session's own is locked already.
@@ -166,7 +166,7 @@ pub fn tidy(spec: &Spec) -> io::Result<()> {
         }
     }
     let gone = others.iter().all(|o| lifecycle(&o.dir).0.is_some());
-    drop(spec, gone.then(|| holder(spec, &others)).as_deref());
+    drop(spec, gone.then_some(holder_dir).as_deref());
     Ok(())
 }
 
@@ -176,14 +176,16 @@ pub fn built(data: &Path, spec: &Spec) -> io::Result<Vec<PathBuf>> {
 }
 
 /// A reviewer's worktree starts with its author's build output on one source snapshot
-/// (`lost::reuse_built`), under the author's lock, so its unbuild waits for the copy; and the
-/// reviewer's, so a delete of it waits too and the copy goes into none it took [D30].
+/// (`lost::reuse_built`), locking both sessions in deterministic canonical order so concurrent
+/// calls cannot AB/BA or self-deadlock [D30].
 pub fn reuse_built(data: &Path, from: &Spec, to: &Spec) -> io::Result<usize> {
-    let _mine = worktrees::lock(&to.dir)?;
+    if crate::os::same_path(&from.dir, &to.dir) {
+        return Ok(0);
+    }
+    let _locks = hand::lock_pair(&from.dir, &to.dir)?;
     if !to.dir.join("session.json").exists() {
         return Ok(0);
     }
-    let _held = worktrees::lock(&from.dir)?;
     lost::reuse_built(&from.dir, &to.dir, &picks(data, to))
 }
 

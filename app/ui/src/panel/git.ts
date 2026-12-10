@@ -26,6 +26,8 @@ type Head = {
   /** Rust's: a session's own worktree or a folder of the user's, and the remote it syncs or would publish to [D1020, D1021]. */
   checkout: "worktree" | "folder";
   remote: string | null;
+  merging?: SourceState["merging"];
+  rebasing?: SourceState["rebasing"];
 };
 type Counts = Map<string, { insertions: number; deletions: number }>;
 /** The base against its own upstream, from Rust [D1187, D1193]: `behind` null where it can't count; `fetchedAtMs` null when unknown. */
@@ -43,6 +45,8 @@ type Git = {
   head: Head | null;
   files: Map<string, Entry>;
   counts: Counts;
+  stagedCounts: Counts;
+  unstagedCounts: Counts;
   error: string | null;
   /** Bumped by every read that changed something: Review reads again on it. */
   version: number;
@@ -54,9 +58,10 @@ type Git = {
   restoreError: string | null;
 };
 
-let git: Git = { key: null, target: null, head: null, files: new Map(), counts: new Map(), error: null, version: 0, readAtMs: null, truth: null, restoring: false, restoreError: null };
+let git: Git = { key: null, target: null, head: null, files: new Map(), counts: new Map(), stagedCounts: new Map(), unstagedCounts: new Map(), error: null, version: 0, readAtMs: null, truth: null, restoring: false, restoreError: null };
 let re = 0;
 let n = 0;
+let truthGen = 0;
 let counting = false;
 let recount = false;
 const listeners = new Set<() => void>();
@@ -84,10 +89,14 @@ const subscribe = (listener: () => void) => {
 /** Rust's command line for `target`. */
 export const sourceArgs = (target: Target, ...rest: string[]) => ["source", ...("session" in target ? [target.session] : ["--project", target.project]), ...rest];
 
+function countsMap(review: Record<string, any>): Counts {
+  const files: any[] = review.files;
+  return new Map(files.map((file) => [file.path, { insertions: file.insertions, deletions: file.deletions }]));
+}
+
 /** Rust's uncommitted review as the card keeps it: each file's lines. */
 function countsOf(review: Record<string, any>): Pick<Git, "counts"> {
-  const files: any[] = review.files;
-  return { counts: new Map(files.map((file) => [file.path, { insertions: file.insertions, deletions: file.deletions }])) };
+  return { counts: countsMap(review) };
 }
 
 /** Each file's lines added and removed, read after the status: a file's row shows them. */
@@ -96,14 +105,38 @@ function count(): void {
   if (!target) return;
   if (counting) return void (recount = true);
   counting = true;
-  ask({ op: "run", args: sourceArgs(target, "review", "uncommitted") }, (reply) => {
+  const finish = () => {
     counting = false;
-    // Another checkout's answer is dropped, but a count asked for meanwhile still runs.
-    if (reply.ok && git.target === target) set(countsOf(reply.review));
     if (recount) {
       recount = false;
       count();
     }
+  };
+  const partial = [...git.files.values()].some((entry) => entry.staged && entry.changes);
+  ask({ op: "run", args: sourceArgs(target, "review", "uncommitted") }, (reply) => {
+    if (reply.ok && git.target === target) {
+      if (!partial) set({ counts: countsMap(reply.review), stagedCounts: new Map(), unstagedCounts: new Map() });
+      else {
+        const baseCounts = countsMap(reply.review);
+        let stagedRes: Counts | null = null;
+        let unstagedRes: Counts | null = null;
+        const done = () => {
+          if (!stagedRes || !unstagedRes) return;
+          if (git.target === target) set({ counts: baseCounts, stagedCounts: stagedRes, unstagedCounts: unstagedRes });
+          finish();
+        };
+        ask({ op: "run", args: sourceArgs(target, "review", "staged") }, (r) => {
+          stagedRes = r.ok ? countsMap(r.review) : new Map();
+          done();
+        });
+        ask({ op: "run", args: sourceArgs(target, "review", "unstaged") }, (r) => {
+          unstagedRes = r.ok ? countsMap(r.review) : new Map();
+          done();
+        });
+        return;
+      }
+    }
+    finish();
   });
 }
 
@@ -117,8 +150,9 @@ function landed(): void {
 function readTruth(): void {
   const target = git.target;
   if (!target) return;
+  const mine = ++truthGen;
   ask({ op: "run", args: sourceArgs(target, "truth") }, (reply) => {
-    if (git.target === target && reply.ok) set({ truth: reply.truth });
+    if (truthGen === mine && git.target === target && reply.ok) set({ truth: reply.truth });
   });
 }
 
@@ -169,10 +203,11 @@ function watch(target: Target, tries = 0): void {
     if (git.target !== target) return;
     if (!reply.ok) {
       readTruth();
-      // A checkout never read may still be in the making (a fork's worktree): it's asked again for a few seconds before
-      // that's an error, so its first read needs no Try again. A gone one shows its row from its truth meanwhile.
-      if (reply.error !== "disconnected" && !git.head && tries < 10) return void setTimeout(() => re === mine && git.target === target && watch(target, tries + 1), 1000);
-      return set({ error: reply.error === "disconnected" ? git.error : String(reply.error) });
+      const err = String(reply.error);
+      // Only retry briefly when the checkout folder isn't there yet (e.g. a fork's worktree still being created).
+      const transient = err === "not_found" || /isn't there|not found/i.test(err);
+      if (err !== "disconnected" && transient && !git.head && tries < 10) return void setTimeout(() => re === mine && git.target === target && watch(target, tries + 1), 1000);
+      return set({ error: err === "disconnected" ? git.error : err });
     }
     n = reply.n;
     set({ head: reply.git.head, files: new Map(reply.git.files.map((each: Entry) => [each.path, each])), readAtMs: Date.now() });
@@ -217,10 +252,11 @@ export function useGitWatch(owner: string | null): void {
   useLayoutEffect(() => {
     if (key !== git.key) {
       re = 0;
+      truthGen += 1;
       // A Local start works in its project's folder: that folder's last read draws until its own, so its card is whole from the first frame [D85].
       const local = start?.project && start.args.includes("--local") ? kept.get(JSON.stringify({ project: start.project })) : undefined;
       const last = key ? (kept.get(key) ?? local) : undefined;
-      set({ key, target, head: last?.head ?? null, files: last?.files ?? new Map(), counts: last?.counts ?? new Map(), error: null, readAtMs: last?.readAtMs ?? null, truth: last?.truth ?? null, restoring: false, restoreError: null });
+      set({ key, target, head: last?.head ?? null, files: last?.files ?? new Map(), counts: last?.counts ?? new Map(), stagedCounts: last?.stagedCounts ?? new Map(), unstagedCounts: last?.unstagedCounts ?? new Map(), error: null, readAtMs: last?.readAtMs ?? null, truth: last?.truth ?? null, restoring: false, restoreError: null });
     }
     // New sessions open before Rust has made their checkout.
     if (daemon && target && !starting) watch(git.target!);
@@ -273,7 +309,7 @@ function warm(ids: string[]): void {
     if (replies.some((reply) => reply.error === "disconnected")) return;
     if (!read.ok) tried.add(id);
     else if (!kept.has(key) && git.key !== key && kept.size < 8) {
-      const entry: Git = { key, target, head: read.git.head, files: new Map(read.git.files.map((each: Entry) => [each.path, each])), counts: new Map(), ...(review.ok && countsOf(review.review)), error: null, version: 0, readAtMs: Date.now(), truth: truth.ok ? truth.truth : null, restoring: false, restoreError: null };
+      const entry: Git = { key, target, head: read.git.head, files: new Map(read.git.files.map((each: Entry) => [each.path, each])), counts: new Map(), stagedCounts: new Map(), unstagedCounts: new Map(), ...(review.ok && countsOf(review.review)), error: null, version: 0, readAtMs: Date.now(), truth: truth.ok ? truth.truth : null, restoring: false, restoreError: null };
       const seen = [...kept];
       kept.clear();
       kept.set(key, entry);
@@ -284,10 +320,9 @@ function warm(ids: string[]): void {
   next();
 }
 
-const file = (entry: Entry, status: FileStatus, counts: Counts, whole: boolean): SourceFile => {
+const file = (entry: Entry, status: FileStatus, counts: Counts): SourceFile => {
   const lines = counts.get(entry.path);
-  // A partly staged file's lines count once, on its staged side.
-  return { path: entry.path, status, oldPath: entry.old, added: whole ? (lines?.insertions ?? 0) : 0, removed: whole ? (lines?.deletions ?? 0) : 0 };
+  return { path: entry.path, status, oldPath: entry.old, added: lines?.insertions ?? 0, removed: lines?.deletions ?? 0 };
 };
 
 /** The checkout as the card draws it; null until the first read. */
@@ -296,8 +331,9 @@ function sourceOf(now: Git): SourceState | null {
   const staged: SourceFile[] = [];
   const changes: SourceFile[] = [];
   for (const entry of now.files.values()) {
-    if (entry.staged) staged.push(file(entry, entry.staged, now.counts, true));
-    if (entry.changes) changes.push(file(entry, entry.changes, now.counts, !entry.staged));
+    const partial = Boolean(entry.staged && entry.changes);
+    if (entry.staged) staged.push(file(entry, entry.staged, partial ? now.stagedCounts : now.counts));
+    if (entry.changes) changes.push(file(entry, entry.changes, partial ? now.unstagedCounts : now.counts));
   }
   return {
     checkout: now.head.checkout,
@@ -308,8 +344,8 @@ function sourceOf(now: Git): SourceState | null {
     behind: now.head.behind,
     staged,
     changes,
-    merging: null,
-    rebasing: null,
+    merging: now.head.merging ?? null,
+    rebasing: now.head.rebasing ?? null,
     sinceBase: [],
   };
 }
@@ -340,15 +376,14 @@ export function useFileRead(owner: string, path: string, active = true): FileRea
   const [read, setRead] = useState<FileRead>(() => (key && files.get(key)) || { state: "loading" });
   // Another file in the same view: its own last read, not the one before's [D1310].
   const [shownKey, setShownKey] = useState(key);
+  // Kept once seen for the current file, reset when switching files so a tracked file doesn't poll forever.
+  const [ignored, setIgnored] = useState(false);
   if (shownKey !== key) {
     setShownKey(key);
+    setIgnored(false);
     setRead((key && files.get(key)) || { state: "loading" });
   }
   const [tick, setTick] = useState(0);
-  // shortcut: the watch leaves ignored files out, so an ignored file's tab reads it again every few seconds while the
-  // window shows; a watch of the file itself would be instant.
-  // Kept once seen, so a file a build deletes and writes again is still followed.
-  const [ignored, setIgnored] = useState(false);
   // A folder chat's watch follows one repo, or none (it fails): its tabs look again themselves too [D776].
   // shortcut: a chat with no project (and its workers) has no watch (no panel, D1039), so its file tabs read again every
   // few seconds too; watch the folder itself if many such tabs stay open.

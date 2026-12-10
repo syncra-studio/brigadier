@@ -8,7 +8,7 @@
 // over its path as the Mac resolved it (crates/daemon/src/remote/paths.rs).
 import { Button as UIButton, foregroundStyle, Host, Image, Menu, RNHostView } from "../menu";
 import { useNavigation } from "@react-navigation/native";
-import { type ReactNode, useEffect, useState, useSyncExternalStore } from "react";
+import { type ReactNode, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { Alert, Pressable, StyleSheet, Text, View } from "react-native";
 import { baseName, buildTree, dirName, type FileList, FILES_WORDS, folderIn } from "../../../app/shared/files";
 import { newProjectId } from "../../../app/shared/rows";
@@ -105,8 +105,8 @@ function ProjectFiles({ id, at, onAt, onOpen, onMac }: { id: string; at: string;
     const timer = setTimeout(() => void run(["source", id, "find", q]).then((reply) => live && (setFound(reply.ok ? reply.found : []), setSearching(false))), SEARCH_AFTER_MS);
     return () => ((live = false), clearTimeout(timer));
   }, [id, query]);
+  const tree = useMemo(() => (list && !("error" in list) ? buildTree(list, NO_MARKS, {}) : null), [list]);
   if (list && "error" in list) return <Text accessibilityRole="alert" style={sheet.error}>{FILES_WORDS.couldntList(list.error)}</Text>;
-  const tree = list ? buildTree(list, NO_MARKS, {}) : null;
   const folder = tree ? (at ? folderIn(tree.root, at) : tree.root) : null;
   const under = (name: string) => (at ? `${at}/${name}` : name);
   const names = folder ? [...folder.folders.keys()] : [];

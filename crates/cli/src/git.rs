@@ -213,11 +213,11 @@ fn source_of(data: &Path, args: &[String]) -> io::Result<Value> {
         }
         // The Files tree, an ignored folder opened in it, and the filename search [D1002].
         "files" => {
-            let mut list = files::list(&checkout, &stop)?;
-            // A phone's: git's listing alone, what it ignores left out [beat-competitors D115].
-            if word(1).is_ok_and(|w| w == "--listed") {
-                list["ignored"] = json!([]);
-            }
+            // A phone's: git's listing alone, skipping the ignored scan [beat-competitors D115].
+            let list = match word(1).is_ok_and(|w| w == "--listed") {
+                true => files::list_listed(&checkout, &stop)?,
+                false => files::list(&checkout, &stop)?,
+            };
             json!({"ok": true, "list": list})
         }
         // One read of the status, as the watch's first: a session read ahead [D1307].

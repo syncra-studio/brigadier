@@ -4,12 +4,21 @@ use super::{Owned, err, git, read, write};
 use std::io;
 use std::path::{Path, PathBuf};
 
-/// A rename cut short is settled by which name git has: the new one once it's there.
+/// A rename cut short is settled by which name git has: only move to `new` when `old` is actually
+/// gone (and, if the worktree is live, checked out on `new`) so a collision never hijacks another
+/// session's branch.
 pub(super) fn settled(mut owned: Owned) -> Owned {
-    if let Some(new) = owned.renaming.take()
-        && has_branch(Path::new(&owned.repo), &new)
-    {
-        owned.branch = Some(new);
+    if let Some(new) = owned.renaming.take() {
+        let repo = Path::new(&owned.repo);
+        let old_gone = owned
+            .branch
+            .as_deref()
+            .is_none_or(|old| old == new || !has_branch(repo, old));
+        let head_ok =
+            super::live(&owned).is_none_or(|path| at(path).ok().as_deref() == Some(new.as_str()));
+        if old_gone && head_ok && has_branch(repo, &new) {
+            owned.branch = Some(new);
+        }
     }
     owned
 }

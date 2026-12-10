@@ -41,41 +41,45 @@ impl Store {
         theirs: &BTreeMap<&String, &Shot>,
     ) -> io::Result<(Shot, BTreeSet<String>)> {
         let (mut put, mut lines) = (BTreeSet::new(), String::new());
-        let mut modes = self.modes(target)?;
-        // Group paths by source shot tree so `ls-tree` and `modes` run once per shot, not per path.
-        let mut by_shot: BTreeMap<&str, (&Shot, Vec<&str>)> = BTreeMap::new();
-        for (path, shot) in theirs {
-            by_shot
-                .entry(shot.tree.as_str())
-                .or_insert_with(|| (*shot, vec![]))
-                .1
-                .push(path.as_str());
-        }
-        for (tree, (shot, paths)) in by_shot {
-            let own = self.modes(shot)?.unwrap_or_default();
-            for chunk in paths.chunks(super::snap::CHUNK) {
-                let mut args = vec!["ls-tree", "-r", "-z", tree, "--"];
-                args.extend_from_slice(chunk);
-                for entry in split(self.read(&args)?)? {
-                    let Some((meta, path)) = entry.split_once('\t') else {
-                        continue;
-                    };
-                    if !meta.contains(" blob ") {
-                        continue;
-                    }
-                    lines += &format!("{entry}\0");
-                    put.insert(path.to_string());
-                    match &mut modes {
-                        Some(modes) => theirs_on(modes, &own, path),
-                        // The target's own are unknown, and only those that are would be put back.
-                        None if own.contains_key(path) => {
-                            return Err(io::Error::other("its permissions would be lost"));
+        let modes = {
+            let _shared = self.lock_shared()?;
+            let mut modes = self.modes_unlocked(target)?;
+            // Group paths by source shot tree so `ls-tree` and `modes` run once per shot, not per path.
+            let mut by_shot: BTreeMap<&str, (&Shot, Vec<&str>)> = BTreeMap::new();
+            for (path, shot) in theirs {
+                by_shot
+                    .entry(shot.tree.as_str())
+                    .or_insert_with(|| (*shot, vec![]))
+                    .1
+                    .push(path.as_str());
+            }
+            for (tree, (shot, paths)) in by_shot {
+                let own = self.modes_unlocked(shot)?.unwrap_or_default();
+                for chunk in paths.chunks(super::snap::CHUNK) {
+                    let mut args = vec!["ls-tree", "-r", "-z", tree, "--"];
+                    args.extend_from_slice(chunk);
+                    for entry in split(self.read_unlocked(&args)?)? {
+                        let Some((meta, path)) = entry.split_once('\t') else {
+                            continue;
+                        };
+                        if !meta.contains(" blob ") {
+                            continue;
                         }
-                        None => {}
+                        lines += &format!("{entry}\0");
+                        put.insert(path.to_string());
+                        match &mut modes {
+                            Some(modes) => theirs_on(modes, &own, path),
+                            // The target's own are unknown, and only those that are would be put back.
+                            None if own.contains_key(path) => {
+                                return Err(io::Error::other("its permissions would be lost"));
+                            }
+                            None => {}
+                        }
                     }
                 }
             }
-        }
+            modes
+        };
         if put.is_empty() {
             return Ok((target.clone(), put));
         }
@@ -83,6 +87,7 @@ impl Store {
         let index = self.git.join("edits.index");
         // Only one cut short leaves these, and the lock says none is running.
         let _ = fs::remove_file(self.git.join("edits.index.lock"));
+        let _ = fs::remove_file(&index);
         self.run(&index, &["read-tree", &target.tree])?;
         let add = ["update-index", "--add", "--replace", "-z", "--index-info"];
         fed(self.store(&index, &add), "update-index", Some(&lines))?;
@@ -90,7 +95,7 @@ impl Store {
             .trim()
             .to_string();
         fs::remove_file(index)?;
-        let modes = modes.map(|m| self.save_modes(&m)).transpose()?;
+        let modes = modes.map(|m| self.save_modes_unlocked(&m)).transpose()?;
         let target = target.clone();
         Ok((
             Shot {

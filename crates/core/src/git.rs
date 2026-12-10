@@ -8,6 +8,8 @@ use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::fs::{self, File, TryLockError};
 use std::io;
+#[cfg(unix)]
+use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
@@ -25,6 +27,7 @@ pub mod risk;
 pub mod sync;
 pub mod truth;
 pub mod watch;
+mod watch_fs;
 
 /// Proposed: a read gives up after this, so a hung git never holds its watch.
 const READ_SECS: u64 = 30;
@@ -309,21 +312,24 @@ pub fn status(checkout: &Checkout, stop: &AtomicBool) -> io::Result<Status> {
         (_, Some(upstream)) => upstream.split('/').next().into(),
         _ => Value::Null,
     };
+    let (merging, rebasing) = truth::op_state(&checkout.git_dir);
+    head["merging"] = merging;
+    head["rebasing"] = rebasing;
     Ok(status)
 }
 
 /// `git status --porcelain=v2 -z --branch`, taken from the old app's `source_changes`: the index
 /// code (X) is the staged side, the files code (Y) the other; an unmerged entry is conflicted.
 fn parse(root: &Path, bytes: &[u8]) -> io::Result<Status> {
-    let text = std::str::from_utf8(bytes).map_err(|_| io::Error::other("non-UTF-8 git output"))?;
     let bad = |record: &str| io::Error::other(format!("unexpected git status line {record:?}"));
     let (mut head, mut files) = (
         json!({"branch": null, "head": null, "upstream": null,
         "ahead": 0, "behind": 0}),
         BTreeMap::new(),
     );
-    let mut records = text.split('\0').filter(|r| !r.is_empty());
-    while let Some(record) = records.next() {
+    let mut records = bytes.split(|&b| b == 0).filter(|r| !r.is_empty());
+    while let Some(raw) = records.next() {
+        let record = String::from_utf8_lossy(raw);
         if let Some(header) = record.strip_prefix("# ") {
             let (key, value) = header.split_once(' ').unwrap_or((header, ""));
             match key {
@@ -334,16 +340,23 @@ fn parse(root: &Path, bytes: &[u8]) -> io::Result<Status> {
                     let mut counts = value
                         .split(' ')
                         .map(|c| c.get(1..).and_then(|n| n.parse::<u64>().ok()));
-                    head["ahead"] = counts.next().flatten().ok_or_else(|| bad(record))?.into();
-                    head["behind"] = counts.next().flatten().ok_or_else(|| bad(record))?.into();
+                    head["ahead"] = counts.next().flatten().ok_or_else(|| bad(&record))?.into();
+                    head["behind"] = counts.next().flatten().ok_or_else(|| bad(&record))?.into();
                 }
                 _ => {}
             }
             continue;
         }
-        let (path, old, staged, changes, index) = match record.as_bytes()[0] {
+        let (path, raw_path, old, staged, changes, index) = match raw[0] {
             b'!' => continue,
-            b'?' => (&record[2..], None, None, Some("untracked"), String::new()),
+            b'?' if raw.len() >= 2 && raw[1] == b' ' => (
+                String::from_utf8_lossy(&raw[2..]).into_owned(),
+                &raw[2..],
+                None,
+                None,
+                Some("untracked"),
+                String::new(),
+            ),
             kind @ (b'1' | b'2' | b'u') => {
                 let count = match kind {
                     b'1' => 9,
@@ -352,10 +365,14 @@ fn parse(root: &Path, bytes: &[u8]) -> io::Result<Status> {
                 };
                 let parts: Vec<&str> = record.splitn(count, ' ').collect();
                 if parts.len() != count || parts[1].len() != 2 {
-                    return Err(bad(record));
+                    return Err(bad(&record));
                 }
+                let raw_path = raw.splitn(count, |&b| b == b' ').last().unwrap_or(&[]);
                 let old = match kind {
-                    b'2' => Some(records.next().ok_or_else(|| bad(record))?),
+                    b'2' => Some(
+                        String::from_utf8_lossy(records.next().ok_or_else(|| bad(&record))?)
+                            .into_owned(),
+                    ),
                     _ => None,
                 };
                 let side = |code: u8| match code {
@@ -366,12 +383,13 @@ fn parse(root: &Path, bytes: &[u8]) -> io::Result<Status> {
                     b'R' => Ok(Some("renamed")),
                     b'C' => Ok(Some("copied")),
                     b'T' => Ok(Some("typeChanged")),
-                    _ => Err(bad(record)),
+                    _ => Err(bad(&record)),
                 };
                 let codes = parts[1].as_bytes();
                 match kind {
                     b'u' => (
-                        parts[count - 1],
+                        parts[count - 1].to_string(),
+                        raw_path,
                         None,
                         None,
                         Some("conflicted"),
@@ -381,7 +399,8 @@ fn parse(root: &Path, bytes: &[u8]) -> io::Result<Status> {
                     _ => {
                         let index = format!("{} {}", parts[4], parts[7]);
                         (
-                            parts[count - 1],
+                            parts[count - 1].to_string(),
+                            raw_path,
                             old,
                             side(codes[0])?,
                             side(codes[1])?,
@@ -390,12 +409,19 @@ fn parse(root: &Path, bytes: &[u8]) -> io::Result<Status> {
                     }
                 }
             }
-            _ => return Err(bad(record)),
+            _ => return Err(bad(&record)),
+        };
+        #[cfg(unix)]
+        let full = root.join(std::ffi::OsStr::from_bytes(raw_path));
+        #[cfg(not(unix))]
+        let full = {
+            let _ = raw_path;
+            root.join(&path)
         };
         files.insert(
-            path.to_string(),
+            path.clone(),
             json!({"path": path, "old": old, "staged": staged,
-            "changes": changes, "stamp": stamp(&root.join(path), &index)}),
+            "changes": changes, "stamp": stamp(&full, &index)}),
         );
     }
     head["count"] = files.len().into();

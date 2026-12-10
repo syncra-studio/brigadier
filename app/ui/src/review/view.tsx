@@ -49,13 +49,19 @@ export function ReviewView({ owner, target, tab, kept: keptScope, active = true 
   const kept = useCommentDraft(owner, "review");
   const pendingFiles = useRef<Map<string, FileContents | PatchContents | { error: string }>>(new Map());
   const flushFilesFrame = useRef(0);
+  // Expanded file paths tracked from ReviewTab so refreshes only reload open diffs.
+  const expandedRef = useRef<ReadonlySet<string>>(new Set(target ? [target] : []));
+  // Generation each file was last requested for, preventing duplicate review-file bursts.
+  const inFlight = useRef<Map<string, number>>(new Map());
   useEffect(() => () => cancelAnimationFrame(flushFilesFrame.current), []);
 
-  const load = (file: ReviewFile, at: number, turn = review?.turn) => {
-    if (!checkout) return;
+  const load = (file: ReviewFile, at: number, turn = review?.turn, force = false) => {
+    if (!checkout || pr || file.binary) return;
+    if (!force && inFlight.current.get(file.path) === at) return;
     // Last turn's and a night's files are read between the two captures its list was read from, not a fresh one each (D1192).
     const where = captured(scope) ? (turn ? [turn.before, turn.after] : []) : [];
     if (captured(scope) && !turn) return;
+    inFlight.current.set(file.path, at);
     ask({ op: "run", args: sourceArgs(checkout, "review-file", scope, ...where, file.path, ...(file.from ? [file.from] : [])) }, (reply) => {
       if (read.current !== at) return;
       const got = reply.ok ? (reply.contents.error ? { error: String(reply.contents.error) } : reply.contents) : { error: String(reply.error) };
@@ -78,6 +84,8 @@ export function ReviewView({ owner, target, tab, kept: keptScope, active = true 
 
   // Another repo's diff isn't shown, or opened, under this one's loading: its paths aren't this checkout's [D776].
   useEffect(() => {
+    inFlight.current.clear();
+    pendingFiles.current.clear();
     setReview(null);
     setContents(new Map());
   }, [key]);
@@ -85,6 +93,8 @@ export function ReviewView({ owner, target, tab, kept: keptScope, active = true 
   useEffect(() => {
     if (!checkout || !daemon) return;
     const at = ++read.current;
+    inFlight.current.clear();
+    pendingFiles.current.clear();
     setLoading(true);
     if (pr)
       // Read as the Pull Requests page reads any PR: the repository's open PRs aren't all the session's own.
@@ -105,32 +115,32 @@ export function ReviewView({ owner, target, tab, kept: keptScope, active = true 
       const next: Review = reply.review;
       setError(null);
       setReview(next);
-      // What was drawn stays until its new read lands, so a watch read doesn't blank the diff.
-      setContents((now) => new Map([...now].filter(([path]) => next.files.some((file) => file.path === path && !file.large))));
-      for (const file of next.files) if (!file.large) load(file, at, next.turn);
+      // Keep only currently open non-large diffs until their fresh read lands; drop collapsed ones so expanding reloads them fresh.
+      const open = expandedRef.current;
+      setContents((now) => new Map([...now].filter(([path]) => open.has(path) && next.files.some((file) => file.path === path && !file.large))));
+      for (const file of next.files) if (open.has(file.path) && !file.binary) load(file, at, next.turn);
     });
   }, [key, daemon, scope, pr, git.version, tick, row?.sent, row?.finished]);
 
-  // shortcut: Branch since base asks every few seconds, while the window shows, whether the base moved; a watch of
-  // the base's ref would be instant.
-  const since = scope === "branch" ? review?.since : undefined;
+  // Session checkouts already watch baseAt/baseUpstreamAt via watch.rs; only Home's project checkout needs a calm fallback poll.
+  const since = scope === "branch" && owner === HOME ? review?.since : undefined;
   useEffect(() => {
     if (!checkout || !daemon || !since || !active) return;
     const timer = setInterval(() => {
       if (document.visibilityState !== "visible") return;
       ask({ op: "run", args: sourceArgs(checkout, "since") }, (reply) => reply.ok && reply.since !== since && setTick((n) => n + 1));
-    }, 5000);
+    }, 30000);
     return () => clearInterval(timer);
   }, [key, daemon, since, active]);
 
-  // Once the opened-on file is drawn (a large one folded, with no contents), it comes into view.
+  // Once the opened-on file is drawn (a large or binary one with no contents), it comes into view.
   useEffect(() => {
     const file = review?.files.find((each) => each.path === target);
     if (target && !file && review && captured(review.scope) && scrolled.current !== target && sought.current !== target) {
       sought.current = target;
       return show("uncommitted");
     }
-    if (!target || scrolled.current === target || !file || (!file.large && !contents.has(target))) return;
+    if (!target || scrolled.current === target || !file || (!file.large && !file.binary && !contents.has(target))) return;
     scrolled.current = target;
     panel.current?.querySelector(`[data-slot="review-file"][data-path="${CSS.escape(target)}"]`)?.scrollIntoView({ block: "start" });
   }, [review, contents, target]);
@@ -165,9 +175,12 @@ export function ReviewView({ owner, target, tab, kept: keptScope, active = true 
       loading={loading}
       connected={Boolean(daemon)}
       onRefresh={() => setTick(tick + 1)}
-      onLoad={(path) => {
+      onLoad={(path, force) => {
         const file = review?.files.find((each) => each.path === path);
-        if (file) load(file, read.current);
+        if (file) load(file, read.current, review?.turn, force);
+      }}
+      onExpanded={(paths) => {
+        expandedRef.current = paths;
       }}
       onOpenIn={(path, where) => {
         // A folder chat's files are its repos', `<repo>/<path>`, as its file tab and Files name them [D776].

@@ -1,4 +1,4 @@
-import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { commentPick, newComment } from "../../../shared/chips";
 import { couldntReadDiff, REVIEW_WORDS } from "../../../shared/words";
@@ -119,20 +119,32 @@ type Note = { kind: "comment"; comment: DiffComment } | { kind: "box"; range: Li
 
 function FileBody({ file, contents, look, connected, onRetry, comments, onComment, onRemoveComment, draft: kept, onDraft, onSides, notes: extra }: FileProps) {
   const [draft, setRange] = useState<LineRange | null>(kept?.range ?? null);
-  const setDraft = (range: LineRange | null) => {
+  const onDraftRef = useRef(onDraft);
+  onDraftRef.current = onDraft;
+  const onSidesRef = useRef(onSides);
+  onSidesRef.current = onSides;
+  const setDraft = useCallback((range: LineRange | null) => {
     setRange(range);
-    onDraft?.(range && { range, text: "" });
-  };
+    onDraftRef.current?.(range && { range, text: "" });
+  }, []);
   // Kept from before a restart, it opens again once it arrives.
   useEffect(() => {
     if (kept && !draft) setRange(kept.range);
   }, [kept?.range.start, kept?.range.end]);
   // A pick across both sides keeps its end's line: a comment's numbers are one side's.
-  const pick = useCallback((range: LineRange) => setDraft(commentPick(range)), [onDraft]);
+  const pick = useCallback((range: LineRange) => setDraft(commentPick(range)), [setDraft]);
   const sides = contents && "hunks" in contents ? contents : null;
   const patch = contents && "patch" in contents ? contents.patch : null;
   // Kept while its patch is: the engine reads it once, when a fold is first opened.
-  const whole = useMemo(() => onSides && (() => onSides()), [patch]);
+  const hasSides = Boolean(onSides);
+  const whole = useMemo(() => (hasSides ? () => onSidesRef.current!() : undefined), [patch, hasSides]);
+  const source = useMemo(
+    () =>
+      sides
+        ? ({ kind: "sides", path: file.path, before: sides.before, after: sides.after } as const)
+        : ({ kind: "patch", patch: patch ?? "", sides: whole } as const),
+    [file.path, sides?.before, sides?.after, patch, whole],
+  );
   const notes = useMemo(() => {
     if (!sides && !patch) return [];
     const all: DiffNote<Note>[] = [];
@@ -189,7 +201,7 @@ function FileBody({ file, contents, look, connected, onRetry, comments, onCommen
     );
   return (
     <DiffView<Note>
-      source={sides ? { kind: "sides", path: file.path, before: sides.before, after: sides.after } : { kind: "patch", patch: patch ?? "", sides: whole }}
+      source={source}
       look={look}
       annotations={notes}
       renderAnnotation={render}

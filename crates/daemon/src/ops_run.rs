@@ -8,6 +8,33 @@ use super::store::Store;
 use brigadier_core::{check_id, session_dir};
 use serde_json::{Value, json};
 use std::path::Path;
+use std::sync::{Arc, Mutex, OnceLock, mpsc};
+use std::thread;
+
+/// Bounded worker pool for `"run"`, `"git"`, `"mention"`, `"paths"`, and `"search"` so bursts
+/// never spawn hundreds of OS threads.
+pub(super) fn run_op(job: impl FnOnce() + Send + 'static) {
+    type Job = Box<dyn FnOnce() + Send>;
+    static POOL: OnceLock<mpsc::Sender<Job>> = OnceLock::new();
+    let tx = POOL.get_or_init(|| {
+        let (tx, rx) = mpsc::channel::<Job>();
+        let rx = Arc::new(Mutex::new(rx));
+        for _ in 0..24 {
+            let rx = rx.clone();
+            thread::spawn(move || {
+                loop {
+                    let job = rx.lock().unwrap().recv();
+                    match job {
+                        Ok(job) => job(),
+                        Err(_) => break,
+                    }
+                }
+            });
+        }
+        tx
+    });
+    let _ = tx.send(Box::new(job));
+}
 
 /// Collects every non-flag session id argument plus its worker family so `Store` releases all
 /// `thread/rows` handles and `git::drop_under` closes all directory watchers before delete/archive.

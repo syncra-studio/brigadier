@@ -5,7 +5,7 @@
 
 use super::prs::{FIELDS, checks_of};
 use super::timeline::{bot, hidden, nodes, started_by, state_of, timeline};
-use super::{GH_SECS, Gh, Pr, Repo, err, failed, gh, setup};
+use super::{GH_SECS, Gh, Kind, Pr, Repo, err, failed, gh, setup};
 use serde_json::{Value, json};
 use std::fs;
 use std::io;
@@ -18,7 +18,7 @@ const PAGE: &str = "id viewerCanUpdate viewerDidAuthor reactionGroups { content 
 
 /// `other`: another repository's `owner/name`, checked to be one (`slug`) [D213]. `what`: `json`
 /// for the page, `files.json` for its Files changed [D231].
-fn kept_path(dir: &Path, other: Option<&str>, number: u64, what: &str) -> PathBuf {
+pub(super) fn kept_path(dir: &Path, other: Option<&str>, number: u64, what: &str) -> PathBuf {
     other
         .map_or(dir.join("pr"), |r| dir.join("pr").join(r))
         .join(format!("{number}.{what}"))
@@ -31,10 +31,8 @@ pub(super) fn read_kept(path: PathBuf) -> Value {
 }
 
 pub(super) fn keep(path: &Path, value: &Value) {
-    let tmp = path.with_extension(format!("{}.tmp", std::process::id()));
     let wrote = fs::create_dir_all(path.parent().unwrap_or(path))
-        .and_then(|()| fs::write(&tmp, value.to_string()))
-        .and_then(|()| fs::rename(&tmp, path));
+        .and_then(|()| crate::write_atomic(path, value.to_string().as_bytes()));
     if let Err(e) = wrote {
         eprintln!("brigadier: keeping {}: {e}", path.display());
     }
@@ -51,7 +49,6 @@ pub fn kept_files(dir: &Path, other: Option<&str>, number: u64) -> Value {
 }
 
 /// The open PRs whose tab the session has open (`tabs.json`): the watch reads their pages too [D207].
-/// Not one named whole, which its tab reads itself.
 pub fn tabbed(dir: &Path) -> Vec<(Option<String>, u64)> {
     let tabs: Value = (fs::read(dir.join("tabs.json")).ok())
         .and_then(|bytes| serde_json::from_slice(&bytes).ok())
@@ -59,7 +56,6 @@ pub fn tabbed(dir: &Path) -> Vec<(Option<String>, u64)> {
     (tabs["tabs"].as_array().into_iter().flatten())
         .filter(|t| t["kind"] == "pr")
         .filter_map(|t| super::pr_ref(t["target"].as_str()?))
-        .filter(|(other, _)| !other.as_deref().is_some_and(super::hosted_slug))
         .filter(|(other, n)| {
             !matches!(
                 kept_view(dir, other.as_deref(), *n)["state"].as_str(),
@@ -70,16 +66,19 @@ pub fn tabbed(dir: &Path) -> Vec<(Option<String>, u64)> {
 }
 
 impl Pr {
-    /// The session's repository, or `other` (optionally host-qualified), and its reading account.
-    pub(super) fn gh_repo(&self, other: Option<&str>) -> io::Result<(Repo, Gh)> {
+    /// The session's repository, or `other` (optionally host-qualified).
+    pub(super) fn resolve_repo(&self, other: Option<&str>) -> io::Result<Repo> {
         let repo = (self.repo.as_ref()).map(|r| other.map_or_else(|| r.clone(), |o| r.at(o)));
         let repo = match other.filter(|o| super::hosted_slug(o)) {
             Some(other) => super::repo(&format!("https://{other}")),
             None => repo,
         };
-        let Some(repo) = repo else {
-            return err(super::NO_GH);
-        };
+        repo.ok_or_else(|| io::Error::other(super::NO_GH))
+    }
+
+    /// The session's repository, or `other` (optionally host-qualified), and its reading account.
+    pub(super) fn gh_repo(&self, other: Option<&str>) -> io::Result<(Repo, Gh)> {
+        let repo = self.resolve_repo(other)?;
         match gh(&repo, self.pick(&repo)) {
             Some(gh) => Ok((repo, gh)),
             None => err(super::no_gh(&repo, self.pick(&repo))),
@@ -90,6 +89,13 @@ impl Pr {
     /// kept for its tab's next paint and its row in `prs.json` with it. `head` is the commit it was
     /// read at, which a merge is pinned to [D1077].
     pub fn view(&self, other: Option<&str>, number: u64) -> io::Result<Value> {
+        let resolved = self.resolve_repo(other)?;
+        match resolved.kind {
+            Kind::GitLab => return super::gitlab_view::view(self, &resolved, other, number),
+            Kind::Bitbucket => return super::bitbucket_view::view(self, &resolved, other, number),
+            Kind::GitHub => {}
+            _ => return err("Pull requests aren't supported on this host yet."),
+        }
         let (repo, gh) = self.gh_repo(other)?;
         let repo = &repo;
         let query = format!(
@@ -103,7 +109,9 @@ impl Pr {
             return err(partial.unwrap_or_else(|| format!("#{number} couldn't be read.")));
         }
         // Any PR the tab lists opens; only the card keeps to the session's [D283, D175].
-        let mine = other.is_none() && super::prs::belongs(pr, repo, &self.branch);
+        let local_head = other.is_none().then(|| self.local_head()).flatten();
+        let mine =
+            other.is_none() && super::prs::belongs(pr, repo, &self.branch, local_head.as_deref());
         let checks: Vec<Value> = checks_of(pr).iter().map(check).collect();
         let login = |a: &Value| a["login"].clone();
         // A sent review's own words, apart from its line comments; one with none says nothing here.
@@ -243,63 +251,19 @@ impl Pr {
         self.keep_row(pr, mine);
         Ok(view)
     }
-
-    /// PR `number`'s changed files with GitHub's patch of each, as the Review tab draws them, in one
-    /// paged read and kept [D231]. Only a PR whose page was read (and so found the session's) is read.
-    /// GitHub lists up to 3000 files and leaves out a large file's patch: `total` says how many changed.
-    pub fn files(&self, other: Option<&str>, number: u64) -> io::Result<Value> {
-        let page = kept_view(&self.dir, other, number);
-        if page.is_null() {
-            return err(format!("#{number} isn't one of this session's PRs."));
-        }
-        let (repo, gh) = self.gh_repo(other)?;
-        let mut command = gh.command();
-        command.args([
-            "api",
-            "--hostname",
-            &repo.host,
-            "--paginate",
-            &format!("repos/{}/pulls/{number}/files?per_page=100", repo.path),
-        ]);
-        let out = setup::run(&mut command, GH_SECS).map_err(io::Error::other)?;
-        if !out.status.success() {
-            return err(failed(&out));
-        }
-        // --paginate prints each page's array after the last.
-        let pages = serde_json::Deserializer::from_slice(&out.stdout).into_iter::<Vec<Value>>();
-        let mut files = Vec::new();
-        for page in pages {
-            files.extend(page?.iter().map(file));
-        }
-        // Each file's Viewed mark, the viewer's own [D166]; none when it can't be read.
-        // shortcut: the first 100 files' marks, until a PR's review needs more.
-        let query = format!(
-            "query($owner: String!, $name: String!) {{ repository(owner: $owner, name: $name) {{ pullRequest(number: {number}) {{ files(first: 100) {{ nodes {{ path viewerViewedState }} }} }} }} }}"
-        );
-        if let Ok((data, _)) = super::graphql(&gh, &repo, &query, &[]) {
-            let marks = nodes(&data["repository"]["pullRequest"]["files"]);
-            for f in files.iter_mut() {
-                let mark = marks.iter().find(|m| m["path"] == f["path"]);
-                f["viewed"] = mark
-                    .and_then(|m| m["viewerViewedState"].as_str())
-                    .map(str::to_lowercase)
-                    .into();
-            }
-        }
-        let sum = |key: &str| files.iter().filter_map(|f| f[key].as_u64()).sum::<u64>();
-        let view = json!({"scope": "branch", "base": page["base"], "head": page["head"],
-            "insertions": sum("insertions"), "deletions": sum("deletions"),
-            "total": page["files"].as_u64().unwrap_or(files.len() as u64),
-            "checkedAtMs": now_ms(), "files": files});
-        keep(&kept_path(&self.dir, other, number, "files.json"), &view);
-        Ok(view)
-    }
 }
 
 impl Pr {
     /// People and teams `text` finds who can review PR `at`'s repository, for Request reviewers and
     /// @mentions [D165]. Teams only where the owner is an organization.
     pub fn users(&self, at: &str, text: &str) -> io::Result<Value> {
+        let resolved = self.resolve_repo(Some(at))?;
+        match resolved.kind {
+            Kind::GitLab => return super::gitlab_search::users(&resolved, text),
+            Kind::Bitbucket => return super::bitbucket_search::users(self, &resolved, text),
+            Kind::GitHub => {}
+            _ => return Ok(json!([])),
+        }
         let (repo, gh) = self.gh_repo(Some(at))?;
         let query = "query($owner: String!, $name: String!, $q: String!) { repository(owner: $owner, name: $name) { assignableUsers(query: $q, first: 20) { nodes { login name avatarUrl } } } organization(login: $owner) { teams(query: $q, first: 10) { nodes { slug name } } } }";
         let (data, _) =
@@ -317,23 +281,55 @@ impl Pr {
     }
 
     /// PR `at#number`'s stack [D165]: the open PR its base is the head of, and the open ones built
-    /// on its head.
+    /// on its head. Reuses `branch`/`base` from `kept_view` when available.
     pub fn stack(&self, at: &str, number: u64) -> io::Result<Value> {
+        let resolved = self.resolve_repo(Some(at))?;
+        match resolved.kind {
+            Kind::GitLab => return super::gitlab_search::stack(self, &resolved, at, number),
+            Kind::Bitbucket => return super::bitbucket_search::stack(self, &resolved, at, number),
+            Kind::GitHub => {}
+            _ => return Ok(json!({"below": [], "above": []})),
+        }
         let (repo, gh) = self.gh_repo(Some(at))?;
-        let query = format!(
-            "query($owner: String!, $name: String!) {{ repository(owner: $owner, name: $name) {{ pullRequest(number: {number}) {{ headRefName baseRefName }} }} }}"
-        );
-        let (data, partial) = super::graphql(&gh, &repo, &query, &[]).map_err(io::Error::other)?;
-        let pr = &data["repository"]["pullRequest"];
-        let (Some(head), Some(base)) = (pr["headRefName"].as_str(), pr["baseRefName"].as_str())
-        else {
-            return err(partial.unwrap_or_else(|| format!("#{number} couldn't be read.")));
+        let cached = [Some(at), None].into_iter().find_map(|other| {
+            if other.is_none()
+                && !self
+                    .repo
+                    .as_ref()
+                    .is_some_and(|r| r.key().eq_ignore_ascii_case(at))
+            {
+                return None;
+            }
+            let kept = kept_view(&self.dir, other, number);
+            Some((
+                kept["branch"]
+                    .as_str()
+                    .filter(|s| !s.is_empty())?
+                    .to_string(),
+                kept["base"].as_str().filter(|s| !s.is_empty())?.to_string(),
+            ))
+        });
+        let (head, base) = match cached {
+            Some(pair) => pair,
+            None => {
+                let query = format!(
+                    "query($owner: String!, $name: String!) {{ repository(owner: $owner, name: $name) {{ pullRequest(number: {number}) {{ headRefName baseRefName }} }} }}"
+                );
+                let (data, partial) =
+                    super::graphql(&gh, &repo, &query, &[]).map_err(io::Error::other)?;
+                let pr = &data["repository"]["pullRequest"];
+                let (Some(h), Some(b)) = (pr["headRefName"].as_str(), pr["baseRefName"].as_str())
+                else {
+                    return err(partial.unwrap_or_else(|| format!("#{number} couldn't be read.")));
+                };
+                (h.to_string(), b.to_string())
+            }
         };
         const ROW: &str = "nodes { number title url state isDraft headRefName baseRefName }";
         let query = format!(
             "query($owner: String!, $name: String!, $head: String!, $base: String!) {{ repository(owner: $owner, name: $name) {{ below: pullRequests(headRefName: $base, states: OPEN, first: 5) {{ {ROW} }} above: pullRequests(baseRefName: $head, states: OPEN, first: 20) {{ {ROW} }} }} }}"
         );
-        let (data, _) = super::graphql(&gh, &repo, &query, &[("head", head), ("base", base)])
+        let (data, _) = super::graphql(&gh, &repo, &query, &[("head", &head), ("base", &base)])
             .map_err(io::Error::other)?;
         let row = |p: Value| {
             json!({"ref": format!("{at}#{}", p["number"]), "number": p["number"],
@@ -352,6 +348,13 @@ impl Pr {
     /// The paths PR `at#number`'s head marks `linguist-generated` in its `.gitattributes`, for
     /// Changes' "filter generated" [D166]; none without one.
     pub fn generated(&self, at: &str, number: u64) -> io::Result<Value> {
+        let resolved = self.resolve_repo(Some(at))?;
+        match resolved.kind {
+            Kind::GitLab => return super::gitlab_search::generated(&resolved, number),
+            Kind::Bitbucket => return super::bitbucket_search::generated(self, &resolved, number),
+            Kind::GitHub => {}
+            _ => return Ok(json!([])),
+        }
         let (repo, gh) = self.gh_repo(Some(at))?;
         let mut command = gh.command();
         command.args([
@@ -373,14 +376,19 @@ impl Pr {
                 why => err(why),
             };
         }
-        let marked = (text.lines()).filter_map(|l| {
+        Ok(json!(parse_gitattributes(&text)))
+    }
+}
+
+pub(super) fn parse_gitattributes(text: &str) -> Vec<String> {
+    text.lines()
+        .filter_map(|l| {
             let mut words = l.split_whitespace();
             let path = words.next().filter(|p| !p.starts_with('#'))?;
             let on = words.any(|w| w == "linguist-generated" || w == "linguist-generated=true");
             on.then(|| path.to_string())
-        });
-        Ok(json!(marked.collect::<Vec<_>>()))
-    }
+        })
+        .collect()
 }
 
 /// A PR's, comment's or review's reactions that anyone gave, and whether the viewer did [D165].
@@ -420,35 +428,6 @@ fn check(c: &Value) -> Value {
         "logTail": null, "url": c["link"], "atMs": ms(&c["completedAt"]).or(ms(&c["startedAt"]))})
 }
 
-/// One of GitHub's PR files as a Review file, its patch under the file headers the diff draws by;
-/// null where GitHub sent none (a binary or too large file).
-fn file(f: &Value) -> Value {
-    let path = f["filename"].as_str().unwrap_or("");
-    let from = f["previous_filename"].as_str();
-    let status = match f["status"].as_str() {
-        Some("added") => "added",
-        Some("removed") => "deleted",
-        Some("renamed") => "renamed",
-        Some("copied") => "copied",
-        _ => "modified",
-    };
-    let (old, new) = match status {
-        "added" => ("/dev/null".to_string(), format!("b/{path}")),
-        "deleted" => (format!("a/{path}"), "/dev/null".to_string()),
-        _ => (format!("a/{}", from.unwrap_or(path)), format!("b/{path}")),
-    };
-    let patch = f["patch"]
-        .as_str()
-        .map(|p| format!("--- {old}\n+++ {new}\n{p}\n"));
-    let (insertions, deletions) = (
-        f["additions"].as_u64().unwrap_or(0),
-        f["deletions"].as_u64().unwrap_or(0),
-    );
-    json!({"path": path, "from": from, "status": status, "insertions": insertions,
-        "deletions": deletions, "binary": patch.is_none() && insertions + deletions == 0,
-        "staged": false, "large": false, "patch": patch})
-}
-
 /// A timeline item the tab names; the rest (labels, references…) are left out.
 fn event(e: &Value) -> Option<Value> {
     let kind = match e["__typename"].as_str()? {
@@ -474,7 +453,7 @@ pub(super) fn ms(at: &Value) -> Option<u64> {
     crate::adapters::iso_ms(at.as_str()?)
 }
 
-fn now_ms() -> u64 {
+pub(super) fn now_ms() -> u64 {
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
     now.map_or(0, |d| d.as_millis() as u64)
 }

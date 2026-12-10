@@ -2,7 +2,7 @@
 // desktop's (projects/add-project.tsx, onboarding/sources.tsx): a folder added as it is, or a repository cloned into one,
 // each with the commands the desktop runs; then on to a chat in it, or another.
 import { Skeleton, Spinning } from "../Loader";
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Modal, Pressable, View } from "react-native";
 import type { Frame } from "../../../app/shared/client";
 import { baseName, dirName, FILES_WORDS } from "../../../app/shared/files";
@@ -45,6 +45,8 @@ export function Folders({ onClose, onPick, onStart, files = false, title = "Add 
   const [busy, setBusy] = useState<string | null>(null);
   const [failed, setFailed] = useState<{ at: string; error: string } | null>(null);
   const [done, setDone] = useState<Made | null>(null);
+  const liveRef = useRef(true);
+  useEffect(() => () => { liveRef.current = false; }, []);
   useEffect(() => {
     let live = true;
     setReading(true);
@@ -66,9 +68,11 @@ export function Folders({ onClose, onPick, onStart, files = false, title = "Add 
   const from = repo.trim();
   const github = SHORTHAND.test(from) && logins.length > 0;
   const folder = (named ?? folderFromUrl(from)).trim();
-  const dest = here ? `${here.path.replace(/\/$/, "")}/${folder}` : "";
+  const sep = here?.path.includes("\\") ? "\\" : "/";
+  const dest = here ? `${here.path.replace(/[\\/]+$/, "")}${sep}${folder}` : "";
 
   const took = (at: string, made: Made) => (reply: Frame) => {
+    if (!liveRef.current) return;
     setBusy(null);
     if (reply.ok) setDone({ ...made, name: reply.project?.name ?? made.name });
     else setFailed({ at, error: refusal(reply) });

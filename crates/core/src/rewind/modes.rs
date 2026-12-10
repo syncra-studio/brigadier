@@ -176,12 +176,12 @@ impl Back {
 }
 
 impl Store {
-    /// The folder's permissions now, for the index's `entries`, as a blob; empty where none stands out.
+    /// The folder's permissions now, for `index`'s `entries`, as a blob; empty where none stands out.
     /// The folders that hold nothing tracked go in too, as git keeps none, so a restore leaves
-    /// them [C37]: on the store's index, all else being in it.
-    pub(super) fn keep_modes(&self, entries: &[String]) -> io::Result<String> {
+    /// them [C37]: on `index`, all else being in it. Caller holds `lock`.
+    pub(super) fn keep_modes_at(&self, index: &Path, entries: &[String]) -> io::Result<String> {
         let args = ["ls-files", "-z", "-o", "--directory", "--exclude-standard"];
-        let dirs = split(self.run(&self.git.join("index"), &args)?)?;
+        let dirs = split(self.run(index, &args)?)?;
         self.keep_modes_with(entries, dirs)
     }
 
@@ -204,27 +204,32 @@ impl Store {
                 all.entry(dir).or_insert(mode);
             }
         }
-        self.save_modes(&all)
+        self.save_modes_unlocked(&all)
     }
 
     /// The folders that came between `end` and `next`, the user's: there at `next` and not at
-    /// `end` [C37].
+    /// `end` [C37]. Batched into `CHUNK`-sized `ls-tree` calls under a shared `rewind.lock`.
     pub(super) fn dirs_made(&self, end: &Shot, next: &Shot) -> io::Result<Modes> {
         if end.modes == next.modes {
             return Ok(Modes::new());
         }
-        let (Some(a), Some(mut b)) = (self.modes(end)?, self.modes(next)?) else {
+        let _shared = self.lock_shared()?;
+        let (Some(a), Some(mut b)) = (self.modes_unlocked(end)?, self.modes_unlocked(next)?) else {
             return Ok(Modes::new());
         };
-        let index = self.git.join("index");
         b.retain(|k, _| k.ends_with('/') && !a.contains_key(k));
-        for dir in b.keys().cloned().collect::<Vec<_>>() {
-            let tree = self.run(
-                &index,
-                &["ls-tree", &end.tree, "--", dir.trim_end_matches('/')],
-            )?;
-            if !tree.is_empty() {
-                b.remove(&dir);
+        if b.is_empty() {
+            return Ok(b);
+        }
+        let dirs: Vec<String> = b.keys().cloned().collect();
+        let trimmed: Vec<&str> = dirs.iter().map(|d| d.trim_end_matches('/')).collect();
+        for chunk in trimmed.chunks(CHUNK) {
+            let mut args = vec!["ls-tree", "-z", &end.tree, "--"];
+            args.extend_from_slice(chunk);
+            for entry in split(self.read_unlocked(&args)?)? {
+                if let Some((_, path)) = entry.split_once('\t') {
+                    b.remove(&format!("{path}/"));
+                }
             }
         }
         Ok(b)
@@ -237,20 +242,20 @@ impl Store {
         modes: Option<String>,
         made: &Modes,
     ) -> io::Result<Option<String>> {
-        let all = match made.is_empty() {
-            true => None,
-            false => self.modes(&Shot::at("", &modes))?,
-        };
-        let Some(mut all) = all else {
+        if made.is_empty() {
+            return Ok(modes);
+        }
+        let _shared = self.lock_shared()?;
+        let Some(mut all) = self.modes_unlocked(&Shot::at("", &modes))? else {
             return Ok(modes);
         };
         for (dir, mode) in made {
             all.entry(dir.clone()).or_insert(*mode);
         }
-        Ok(Some(self.save_modes(&all)?))
+        Ok(Some(self.save_modes_unlocked(&all)?))
     }
 
-    pub(super) fn save_modes(&self, all: &Modes) -> io::Result<String> {
+    pub(super) fn save_modes_unlocked(&self, all: &Modes) -> io::Result<String> {
         if all.is_empty() {
             return Ok(String::new());
         }
@@ -261,11 +266,17 @@ impl Store {
 
     /// The permissions kept with `shot`; None for one taken before they were.
     pub(super) fn modes(&self, shot: &Shot) -> io::Result<Option<Modes>> {
+        let _shared = self.lock_shared()?;
+        self.modes_unlocked(shot)
+    }
+
+    /// `modes` when the caller already holds `lock` or `lock_shared`.
+    pub(super) fn modes_unlocked(&self, shot: &Shot) -> io::Result<Option<Modes>> {
         match shot.modes.as_deref() {
             None => Ok(None),
             Some("") => Ok(Some(Modes::new())),
             Some(id) => Ok(serde_json::from_slice(
-                &self.read(&["cat-file", "blob", id])?,
+                &self.read_unlocked(&["cat-file", "blob", id])?,
             )?),
         }
     }
@@ -275,7 +286,8 @@ impl Store {
         if a.modes == b.modes {
             return Ok(BTreeSet::new());
         }
-        let (Some(a), Some(b)) = (self.modes(a)?, self.modes(b)?) else {
+        let _shared = self.lock_shared()?;
+        let (Some(a), Some(b)) = (self.modes_unlocked(a)?, self.modes_unlocked(b)?) else {
             return Ok(BTreeSet::new());
         };
         let mut paths: BTreeSet<&String> = a.keys().chain(b.keys()).collect();
@@ -290,32 +302,42 @@ impl Store {
         paths: impl Iterator<Item = &'a String>,
     ) -> io::Result<Option<String>> {
         let paths: BTreeSet<&str> = paths.map(String::as_str).collect();
-        let Some(mut all) = self.modes(to)?.filter(|_| !paths.is_empty()) else {
+        if paths.is_empty() {
+            return Ok(to.modes.clone());
+        }
+        let _shared = self.lock_shared()?;
+        let Some(mut all) = self.modes_unlocked(to)? else {
             return Ok(to.modes.clone());
         };
-        for entry in split(self.read(&["ls-tree", "-r", "-z", &to.tree])?)? {
-            let Some((meta, path)) = entry.split_once('\t').filter(|e| paths.contains(e.1)) else {
-                continue;
-            };
-            let plain = plain(meta.split(' ').next().unwrap_or(""));
-            if let Some((plain, now)) = plain.zip(of(&self.cwd().join(path), false)) {
-                let mode = all.get(path).unwrap_or(&plain) & run(now, plain);
-                all.insert(path.into(), mode);
+        let list: Vec<&str> = paths.iter().copied().collect();
+        for chunk in list.chunks(CHUNK) {
+            let mut args = vec!["ls-tree", "-r", "-z", &to.tree, "--"];
+            args.extend_from_slice(chunk);
+            for entry in split(self.read_unlocked(&args)?)? {
+                let Some((meta, path)) = entry.split_once('\t').filter(|e| paths.contains(e.1))
+                else {
+                    continue;
+                };
+                let plain = plain(meta.split(' ').next().unwrap_or(""));
+                if let Some((plain, now)) = plain.zip(of(&self.cwd().join(path), false)) {
+                    let mode = all.get(path).unwrap_or(&plain) & run(now, plain);
+                    all.insert(path.into(), mode);
+                }
             }
         }
-        Ok(Some(self.save_modes(&all)?))
+        Ok(Some(self.save_modes_unlocked(&all)?))
     }
 
     /// Takes how `files`, each with its entry's own permissions, are put back as `to` has them.
     /// Where that isn't known, as on a capture from before permissions were kept, each keeps what
-    /// its file has now where that's stricter.
+    /// its file has now where that's stricter. Caller holds `lock`.
     pub(super) fn back(
         &self,
         to: &Shot,
         index: &Path,
         files: &[(&String, Option<u32>)],
     ) -> io::Result<Back> {
-        let modes = self.modes(to)?;
+        let modes = self.modes_unlocked(to)?;
         let made = made(index)?;
         let dirs = (modes.iter().flatten()).filter(|(k, _)| k.ends_with('/'));
         let dirs = dirs.map(|(k, _)| k.clone()).collect();

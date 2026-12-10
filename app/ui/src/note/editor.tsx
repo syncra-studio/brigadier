@@ -55,10 +55,26 @@ export function safeLink(url: string): boolean {
 }
 
 /**
- * A note's body, the old app's page editor: Markdown in, Markdown out on every change. Remount it (a new `key`) to
- * load content that changed outside it [D281].
+ * A note's body, the old app's page editor: Markdown in, lazy Markdown out via `onDirty` + `exportNote`
+ * (or `onChange` for legacy callers). Remount it (a new `key`) to load content that changed outside it [D281].
  */
-export function NoteEditor({ body, label, active, editorRef, onChange, onSend }: { body: string; label: string; active: boolean; editorRef: RefObject<LexicalEditor | null>; onChange: (markdown: string) => void; onSend?: (text: string, to: SendTo) => void }) {
+export function NoteEditor({
+  body,
+  label,
+  active,
+  editorRef,
+  onChange,
+  onDirty,
+  onSend,
+}: {
+  body: string;
+  label: string;
+  active: boolean;
+  editorRef: RefObject<LexicalEditor | null>;
+  onChange?: (markdown: string) => void;
+  onDirty?: () => void;
+  onSend?: (text: string, to: SendTo) => void;
+}) {
   const [anchor, setAnchor] = useState<HTMLDivElement | null>(null);
   return (
     <LexicalComposer
@@ -92,7 +108,13 @@ export function NoteEditor({ body, label, active, editorRef, onChange, onSend }:
       <HorizontalRulePlugin />
       <TabIndentationPlugin />
       <MarkdownShortcutPlugin transformers={PAGE_TRANSFORMERS} />
-      <OnChangePlugin ignoreSelectionChange onChange={(state) => onChange(state.read(() => $exportPage()))} />
+      <OnChangePlugin
+        ignoreSelectionChange
+        onChange={(state) => {
+          if (onDirty) onDirty();
+          else if (onChange) onChange(state.read(() => $exportPage()));
+        }}
+      />
       <EditorRefPlugin editorRef={editorRef} />
       <ImagePlugin />
       {/* Unmounted behind its tab: an Insert menu left open there would stay over a browser tab's page and lock it. */}
@@ -101,6 +123,11 @@ export function NoteEditor({ body, label, active, editorRef, onChange, onSend }:
       <DragHandles anchor={anchor} />
     </LexicalComposer>
   );
+}
+
+/** Reads the editor's current content as Markdown lazily (on debounce/flush rather than every keystroke). */
+export function exportNote(editor: LexicalEditor | null): string | null {
+  return editor ? editor.getEditorState().read(() => $exportPage()) : null;
 }
 
 /** Puts the caret at the start of the note's first block. */

@@ -189,7 +189,7 @@ pub(super) fn has_files(raw: &str) -> Result<bool, Fail> {
 /// `browse {path}`: a Mac folder's entries for the phone's file browser, power (e) on: `~`, `~/…`
 /// or an absolute path, listed as resolved. Hidden ones left out, as Finder's; each entry's `path`
 /// its own resolved form (a link's, where it leads), so a pick is signed as it is.
-// shortcut: read under the remote's lock, as `attachment`'s pieces; move to a thread if a slow disk holds it up.
+/// Runs on a background thread off `STATE.lock()`.
 pub(super) fn browse(cx: &Ctx, req: &Value) -> Value {
     let allowed = ["id", "op", "path"];
     let fields = req.as_object().into_iter().flat_map(|m| m.keys());

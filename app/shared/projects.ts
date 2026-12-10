@@ -33,18 +33,23 @@ export function githubWords(github: Project["github"], checking: boolean) {
 }
 
 // Clone, as both apps' Add project takes a repository.
-/** `owner/name` is a GitHub repository; anything else is taken as typed (the old app's). */
-export const SHORTHAND = /^[\w.-]+\/[\w.-]+$/;
+/** `owner/name` is a GitHub repository (never `.` or `..` segments); anything else is taken as typed. */
+export const SHORTHAND = /^(?!\.{1,2}\/)[\w.-]+\/(?!\.{1,2}(?:\.git)?$)[\w.-]+$/;
 export const cloneUrl = (typed: string) => {
   const url = typed.trim();
   return SHORTHAND.test(url) ? `https://github.com/${url.replace(/\.git$/, "")}.git` : url;
 };
-/** The folder a clone of `url` goes in: its last path part, without `.git`. */
-export const folderFromUrl = (url: string) => (url.trim().replace(/\/+$/, "").split(/[/:]/).pop() ?? "").replace(/\.git$/, "");
+/** The folder a clone of `url` goes in: its last path part, without query/fragment or `.git`. */
+export const folderFromUrl = (url: string) =>
+  (url.trim().replace(/[?#].*$/, "").replace(/\/+$/, "").split(/[/:]/).pop() ?? "").replace(/\.git$/, "");
 
 /** Why a new repository's name can't be its folder's, or null. */
 export const folderProblem = (folder: string) =>
-  !folder || folder === "." || folder === ".." || folder.includes("/") ? (folder ? `"${folder}" can't be a folder name.` : "Name the repository.") : null;
+  !folder || folder === "." || folder === ".." || folder.includes("/") || folder.includes("\\")
+    ? folder
+      ? `"${folder}" can't be a folder name.`
+      : "Name the repository."
+    : null;
 
 /** A project's icon picks, `tag:<n>` the nth colour's and `emoji:<it>`, as the desktop's picker (projects/icon-picker.tsx) lays them out. */
 export const PROJECT_ICONS = {

@@ -4,7 +4,7 @@
 use super::github::{HOST, hosted, picked};
 use super::prs::{kept, mark, sort};
 use super::touched::{ran_in, touched};
-use super::{Kind, Pr, Repo, gh, slug};
+use super::{Kind, Pr, Repo, slug};
 use crate::{folder, git, load};
 use serde_json::{Value, json};
 use std::cmp::Reverse;
@@ -22,15 +22,28 @@ pub fn chat(data: &Path, id: &str) -> Option<Value> {
     let spec = load(data, id).ok()?;
     let project = folder::of(&spec)?;
     let home = Path::new(&project.folder);
-    // One at a time, only as far as needed: a folder may hold hundreds.
-    let repos = || {
-        (folder::repos(home).into_iter())
-            .filter_map(|r| Some(hosted(git::at(data, &home.join(r)).ok()?)?.1))
-            .filter(|r| r.kind == Kind::GitHub && slug(&r.path))
+    // Walk the folder's repositories at most once lazily, caching visited repos across lookups.
+    let mut iter = (folder::repos(home).into_iter())
+        .filter_map(|r| Some(hosted(git::at(data, &home.join(r)).ok()?)?.1))
+        .filter(|r| r.supports_prs() && slug(&r.path));
+    let mut seen_repos: Vec<Repo> = Vec::new();
+    let mut find_repo = |pred: &dyn Fn(&Repo) -> bool| -> Option<Repo> {
+        if let Some(r) = seen_repos.iter().find(|r| pred(r)) {
+            return Some(r.clone());
+        }
+        for r in &mut iter {
+            let hit = pred(&r);
+            seen_repos.push(r);
+            if hit {
+                return seen_repos.last().cloned();
+            }
+        }
+        None
     };
-    let server = repos()
-        .find(|r| r.host == HOST)
-        .or_else(|| repos().next())?;
+    let server = find_repo(&|r| r.host == HOST).or_else(|| find_repo(&|_| true))?;
+    if super::cache::rate_limited(&server.host) {
+        return None;
+    }
     // A bare number's: the repository its command says it ran in, the folder's or the chat's copy.
     let own = |input: &str| {
         let at = brigadier_frames::canonical(ran_in(input)?).ok()?;
@@ -63,7 +76,7 @@ pub fn chat(data: &Path, id: &str) -> Option<Value> {
         let mut all = found.iter().filter_map(|(f, _)| f.as_deref());
         r.host == server.host && all.any(|f| f.eq_ignore_ascii_case(&r.path))
     };
-    let repo = repos().find(named).unwrap_or(server);
+    let repo = find_repo(&named).unwrap_or(server);
     let pr = Pr {
         id: id.into(),
         dir: spec.dir.clone(),
@@ -72,16 +85,11 @@ pub fn chat(data: &Path, id: &str) -> Option<Value> {
     };
     let one = pr.one();
     let _held = one.lock().unwrap_or_else(|e| e.into_inner());
-    let pick = pr.account.as_deref();
-    let gh = gh(&repo, pick).ok_or_else(|| super::no_gh(&repo, pick));
     let pr = Pr {
-        repo: Some(repo),
+        repo: Some(repo.clone()),
         ..pr
     };
-    Some(pr.keep(match gh {
-        Ok(gh) => pr.read(&gh, found),
-        Err(why) => Err(why),
-    }))
+    Some(pr.keep(pr.read_for(&repo, found)))
 }
 
 /// Every PR a session's card lists: its kept ones (`prs.json`) and, in a folder chat, those of each
@@ -129,12 +137,12 @@ pub(super) fn refused(why: &str) -> Option<String> {
 }
 
 impl Pr {
-    /// Writes `prs.json`. A claim's shows on its chat's row, read again as the chat's own folder changes.
+    /// Writes `prs.json` atomically. A claim's shows on its chat's row, read again as the chat's own folder changes.
     pub(super) fn save(&self, prs: &Value) {
         let path = self.dir.join("prs.json");
-        // Its own temp file: a `brigadier host` run from a shell may keep it at the same time.
-        let tmp = path.with_extension(format!("{}.tmp", std::process::id()));
-        if let Err(e) = fs::write(&tmp, prs.to_string()).and_then(|()| fs::rename(&tmp, &path)) {
+        if let Err(e) = fs::create_dir_all(&self.dir)
+            .and_then(|()| crate::write_atomic(&path, prs.to_string().as_bytes()))
+        {
             eprintln!("brigadier: keeping {}: {e}", path.display());
             return;
         }

@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { ask, useDaemon } from "../daemon";
 import type { PrRow } from "./route";
 
-/* GitHub's searches behind the Pull Requests page's sections [D159 D262]. */
+/* The searches behind the Pull Requests page's sections [D159 D262]. */
 
 /** The page's sections, the state's qualifier put before the first three; Recently merged is merged already. */
 export const SECTIONS = [
@@ -15,20 +15,23 @@ export const SECTIONS = [
 export type View = "compact" | "detailed";
 
 type Found = { query: string; okAt: number | null; error: string | null; prs: PrRow[]; next?: string | null } | null;
-/** One read of every shown section: GitHub's rows by query, or why it failed. */
+/** One read of every shown section: the host's rows by query, or why it failed. */
 type Read = { found: Record<string, Found>; error?: string };
 
-// A read younger than this isn't asked again when the window comes back.
+// A read younger than this isn't asked again on remount or when the window comes back.
 const FRESH_MS = 60_000;
 // Each view's last read this run, by its queries and flags: a view seen before paints at once on a revisit [D262].
 const last = new Map<string, Read>();
+// When each view's live read last landed whole, so remounts and filter switches skip redundant fetches while fresh.
+const cachedAt = new Map<string, number>();
 // Reads asked so far, and each view's newest to have landed whole: an older one that lands after it is dropped.
 let asks = 0;
 const landed = new Map<string, number>();
 
 /**
- * The sections' rows: the kept read at once, then GitHub's; again on focus once stale, and on `again`. `flags` go with each
- * read (`--as <login>`); a reply to queries or flags since changed is dropped. `reading`: this view's is on its way.
+ * The sections' rows: the kept read at once when not yet in memory, then live if missing or stale; again on focus once
+ * stale, and unconditionally on `again`. `flags` go with each read (`--as <login>`); a reply to queries or flags since
+ * changed is dropped. `reading`: this view's is on its way.
  */
 export function useSections(queries: string[], flags: string[] = []): { read: Read | null; reading: boolean; again: () => void } {
   const { daemon } = useDaemon();
@@ -46,15 +49,18 @@ export function useSections(queries: string[], flags: string[] = []): { read: Re
     setRead(last.get(key) ?? null);
   }
   // A reply for a view since left is still remembered for it, but only the view asked for is shown.
-  const land = (asked: string, reply: Record<string, any>, turn?: number) => {
+  const land = (asked: string, askedQueries: string[], reply: Record<string, any>, turn?: number) => {
     const keptOnly = turn === undefined;
     if (!keptOnly && turn < (landed.get(asked) ?? 0)) return;
-    if (!keptOnly && reply.ok && (reply.found as Found[]).every((each) => !each?.error)) landed.set(asked, turn);
+    if (!keptOnly && reply.ok && (reply.found as Found[]).every((each) => !each?.error)) {
+      landed.set(asked, turn);
+      cachedAt.set(asked, Date.now());
+    }
     const now = last.get(asked);
     if (!reply.ok) return !keptOnly && asked === asking.current && setRead({ found: now?.found ?? {}, error: String(reply.error) });
     const found = { ...(now?.found ?? {}) };
     // A kept read only fills what isn't shown yet: it's never newer than this run's.
-    (reply.found as Found[]).forEach((each, i) => (keptOnly ? each && !found[queries[i]!] : true) && (found[queries[i]!] = each));
+    (reply.found as Found[]).forEach((each, i) => (keptOnly ? each && !found[askedQueries[i]!] : true) && (found[askedQueries[i]!] = each));
     last.set(asked, { found });
     if (asked === asking.current) setRead({ found });
   };
@@ -62,18 +68,24 @@ export function useSections(queries: string[], flags: string[] = []): { read: Re
     if (!queries.length) return;
     at.current = Date.now();
     const turn = ++asks;
+    const snapshot = queries;
     const count = (by: number) => setReads((all) => ({ ...all, [key]: (all[key] ?? 0) + by }));
     count(1);
-    ask({ op: "run", args: ["host", "@", "search", ...queries, ...flags] }, (reply) => {
+    ask({ op: "run", args: ["host", "@", "search", ...snapshot, ...flags] }, (reply) => {
       count(-1);
-      if (reply.error !== "disconnected") land(key, reply, turn);
+      if (reply.error !== "disconnected") land(key, snapshot, reply, turn);
     });
   };
   useEffect(() => {
     if (!daemon || !queries.length) return;
-    ask({ op: "run", args: ["host", "@", "search", ...queries, ...flags, "--kept"] }, (reply) => land(key, reply));
-    again();
-    const focus = () => Date.now() - at.current > FRESH_MS && again();
+    const snapshot = queries;
+    const hasMemory = last.has(key);
+    if (!hasMemory) {
+      ask({ op: "run", args: ["host", "@", "search", ...snapshot, ...flags, "--kept"] }, (reply) => land(key, snapshot, reply));
+    }
+    const freshAt = cachedAt.get(key) ?? 0;
+    if (!hasMemory || Date.now() - freshAt >= FRESH_MS) again();
+    const focus = () => Date.now() - Math.max(at.current, cachedAt.get(key) ?? 0) > FRESH_MS && again();
     addEventListener("focus", focus);
     return () => removeEventListener("focus", focus);
   }, [daemon, key]);

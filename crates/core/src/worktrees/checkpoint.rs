@@ -34,18 +34,40 @@ pub fn index_settled(dir: &Path) -> io::Result<()> {
     };
     // As `procs::cwd` resolves a process's folder.
     let path = brigadier_frames::canonical(&path).unwrap_or(path.into());
+    let resolve_target = |pid: i32, argv: &[String]| -> Option<PathBuf> {
+        let mut cur: Option<PathBuf> = None;
+        let mut i = 0;
+        while i < argv.len() {
+            let dir_arg = if argv[i] == "-C" && i + 1 < argv.len() {
+                i += 1;
+                Some(Path::new(&argv[i]))
+            } else {
+                argv[i]
+                    .strip_prefix("-C")
+                    .filter(|s| !s.is_empty())
+                    .map(Path::new)
+            };
+            if let Some(p) = dir_arg {
+                cur = Some(if p.is_absolute() {
+                    p.to_path_buf()
+                } else {
+                    cur.or_else(|| procs::cwd(pid))?.join(p)
+                });
+            }
+            i += 1;
+        }
+        let target = cur.or_else(|| procs::cwd(pid))?;
+        Some(brigadier_frames::canonical(&target).unwrap_or(target))
+    };
     let inside = |pid: i32, argv: Vec<String>| -> (bool, bool) {
-        let mut to = (argv.windows(2).filter(|w| w[0] == "-C")).map(|w| PathBuf::from(&w[1]));
-        match (to.next_back(), procs::cwd(pid)) {
-            // Its own watcher never writes the index, and lives as long as the worktree.
-            _ if argv.iter().any(|a| a == "fsmonitor--daemon") => (false, false),
-            (Some(to), _) if to.is_absolute() => (crate::os::path_starts_with(&to, &path), true),
-            (to, Some(cwd)) => (
-                crate::os::path_starts_with(&cwd.join(to.unwrap_or_default()), &path),
-                true,
-            ),
+        // Its own watcher never writes the index, and lives as long as the worktree.
+        if argv.iter().any(|a| a == "fsmonitor--daemon") {
+            return (false, false);
+        }
+        match resolve_target(pid, &argv) {
+            Some(to) => (crate::os::path_starts_with(&to, &path), true),
             // A folder that can't be read (another user's git) is treated conservatively briefly.
-            (_, None) => (true, false),
+            None => (true, false),
         }
     };
     let holds = |p: &procs::Proc, age: Duration, waited: u64| {
@@ -63,11 +85,13 @@ pub fn index_settled(dir: &Path) -> io::Result<()> {
     };
     // One check more than seconds waited: a git that ended in the last one lets its lock go.
     for waited in 0..=ADD_SECS {
-        let Some(age) = (fs::metadata(&lock).and_then(|m| m.modified()).ok())
-            .and_then(|m| SystemTime::now().duration_since(m).ok())
-        else {
+        let Ok(mtime) = fs::metadata(&lock).and_then(|m| m.modified()) else {
             return Ok(());
         };
+        // Clock skew (mtime slightly ahead of now) means a brand-new lock, NOT a missing one.
+        let age = SystemTime::now()
+            .duration_since(mtime)
+            .unwrap_or(Duration::ZERO);
         if !procs::all().iter().any(|p| holds(p, age, waited)) {
             let _ = fs::remove_file(&lock);
             return Ok(());
@@ -256,9 +280,35 @@ pub(super) fn keep(dir: &Path, owned: &mut Owned) -> io::Result<()> {
         }
         return Ok(());
     }
+    // Refuse to commit over an active merge/rebase/cherry-pick/revert or unresolved conflicts.
+    let admin = owned.admin.as_deref().map(PathBuf::from).or_else(|| {
+        git(path, &["rev-parse", "--path-format=absolute", "--git-dir"])
+            .ok()
+            .map(PathBuf::from)
+    });
+    if let Some(admin) = admin {
+        let active = [
+            ("MERGE_HEAD", "merge"),
+            ("rebase-merge", "rebase"),
+            ("rebase-apply", "rebase"),
+            ("CHERRY_PICK_HEAD", "cherry-pick"),
+            ("REVERT_HEAD", "revert"),
+        ]
+        .into_iter()
+        .find(|(f, _)| admin.join(f).exists());
+        if let Some((_, op)) = active {
+            return err(format!(
+                "A git {op} is in progress in this worktree; finish or abort it first."
+            ));
+        }
+    }
+    if !git(path, &["ls-files", "--unmerged", "-z"])?.is_empty() {
+        return err("This worktree has unresolved merge conflicts; resolve them first.".into());
+    }
     // Where the branch was and the index as the user left it, staged and not, recorded before all
     // of it is added; one already recorded (a try cut short, a restore that didn't get to undo its
     // own) is gone on with, its commits undone together.
+    let created = owned.checkpoint.is_none();
     let mut kept = match owned.checkpoint.take() {
         Some(kept) => kept,
         None => {
@@ -276,16 +326,47 @@ pub(super) fn keep(dir: &Path, owned: &mut Owned) -> io::Result<()> {
             kept
         }
     };
+    let rollback = |owned: &mut Owned, kept: &Kept| {
+        if created && git(path, &["rev-parse", "HEAD"]).ok().as_deref() == Some(kept.base.as_str())
+        {
+            if let Some(tree) = &kept.index
+                && git(path, &["read-tree", tree]).is_ok()
+            {
+                let _ = git(path, &["update-index", "-q", "--refresh"]);
+            }
+            let _ = kept.forget(path);
+            owned.checkpoint = None;
+            let _ = super::write(dir, owned);
+        }
+    };
     let add = ["add", "-A", "--"].into_iter();
-    git(
-        path,
-        &add.chain(held.iter().map(String::as_str))
-            .collect::<Vec<_>>(),
-    )?;
-    let head = if git(path, &["diff", "--cached", "--name-only", "-z"])?.is_empty() {
+    let add_args: Vec<&str> = add.chain(held.iter().map(String::as_str)).collect();
+    if let Err(e) = git(path, &add_args) {
+        rollback(owned, &kept);
+        return Err(e);
+    }
+    let staged = match git(path, &["diff", "--cached", "--name-only", "-z"]) {
+        Ok(s) => s,
+        Err(e) => {
+            rollback(owned, &kept);
+            return Err(e);
+        }
+    };
+    let head = if staged.is_empty() {
         git(path, &["rev-parse", "HEAD"])?
     } else {
-        git(path, &["commit", "--quiet", "--no-verify", "-m", SUBJECT])?;
+        let mut commit_args = vec![];
+        if git(path, &["config", "--get", "user.name"]).map_or(true, |s| s.trim().is_empty()) {
+            commit_args.extend(["-c", "user.name=Brigadier"]);
+        }
+        if git(path, &["config", "--get", "user.email"]).map_or(true, |s| s.trim().is_empty()) {
+            commit_args.extend(["-c", "user.email=brigadier@local"]);
+        }
+        commit_args.extend(["commit", "--quiet", "--no-verify", "-m", SUBJECT]);
+        if let Err(e) = git(path, &commit_args) {
+            rollback(owned, &kept);
+            return Err(e);
+        }
         git(path, &["rev-parse", "HEAD"])?
     };
     // A try cut short after its commit left the branch past where it was.

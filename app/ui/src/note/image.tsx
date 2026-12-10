@@ -26,11 +26,9 @@ import {
 } from "lexical";
 import { createContext, type DragEvent, type MouseEvent, type PointerEvent, type ReactNode, type RefObject, useContext, useEffect, useRef, useState, useSyncExternalStore } from "react";
 
-import { Button } from "../components/button";
 import { heldUrl, TileRemove } from "../components/composer/attachments";
 import { ContextMenuItem } from "../components/context-menu";
 import { cx } from "../components/cx";
-import { ErrorLine } from "../components/error-line";
 import { ImageContextMenu, ImagePreview } from "../components/image-viewer";
 import { showToast } from "../components/toast";
 import { FileImage, Spinner } from "../icons";
@@ -112,8 +110,8 @@ export const IMAGE: TextMatchTransformer = {
   type: "text-match",
 };
 
-/** Images on their way into a note's folder, or that didn't get there; `preview` shows one meanwhile. */
-type Adding = { preview?: string; error?: string; again?: () => void };
+/** Images currently on their way into a note's folder; `preview` shows one meanwhile. */
+type Adding = { preview?: string };
 const adding = new Map<string, Adding>();
 const listeners = new Set<() => void>();
 const subscribe = (listener: () => void) => (listeners.add(listener), () => void listeners.delete(listener));
@@ -124,15 +122,26 @@ function setAdding(key: string, to: Adding | null): void {
   for (const listener of listeners) listener();
 }
 
-async function add(run: Run, note: string, path: string, from: () => Promise<string[]>, preview?: string): Promise<void> {
+async function add(editor: LexicalEditor, nodeKey: NodeKey, run: Run, note: string, path: string, alt: string, from: () => Promise<string[]>, preview?: string, tracked?: Set<string>): Promise<void> {
   const key = keyOf(note, path);
+  if (preview) tracked?.add(preview);
   setAdding(key, { preview });
-  const error = await from()
-    .then((args) => run(["image", note, path, ...args]))
-    .then((reply) => (reply.ok ? null : failure(reply)), String);
-  if (error !== null) return setAdding(key, { preview, error, again: () => void add(run, note, path, from, preview) });
-  setAdding(key, null);
-  if (preview) URL.revokeObjectURL(preview);
+  try {
+    const error = await from()
+      .then((args) => run(["image", note, path, ...args]))
+      .then((reply) => (reply.ok ? null : failure(reply)), String);
+    if (error !== null) {
+      // Remove the broken node so autosave never persists a dangling `<note>.images/` link.
+      editor.update(() => $getNodeByKey(nodeKey)?.remove());
+      showToast(`“${alt || "Image"}” isn't saved: ${error}`, { tone: "error" });
+    }
+  } finally {
+    setAdding(key, null);
+    if (preview) {
+      tracked?.delete(preview);
+      URL.revokeObjectURL(preview);
+    }
+  }
 }
 
 /** Each image's 1-based number in the note and whether it shares its line with inline text or another chip. */
@@ -179,7 +188,7 @@ function syncLayout(editor: LexicalEditor): void {
 }
 
 /** Puts `files`' images where the caret is, each kept in the note's folder behind it. Call inside an update. */
-function $addImages(run: Run, note: string, files: File[]): void {
+function $addImages(editor: LexicalEditor, run: Run, note: string, files: File[], tracked: Set<string>): void {
   const images = files.filter((file) => file.type in KINDS);
   if (images.length < files.length) showToast(NOTE_WORDS.kinds, { tone: "error" });
   if (images.length === 0) return;
@@ -208,9 +217,13 @@ function $addImages(run: Run, note: string, files: File[]): void {
     const path = nameFor(stem, KINDS[file.type]!);
     const onDisk = window.brigadier?.pathForFile(file) ?? "";
     const from = async () => (onDisk ? ["--path", onDisk] : ["--data", base64(await file.arrayBuffer())]);
+    const node = new ImageNode({ note, path, alt: stem, title: "", ...(inline && { chip: true }) });
+    const nodeKey = node.getKey();
+    const preview = URL.createObjectURL(file);
+    tracked.add(preview);
     // Out of the editor's update: what shows it changes there.
-    queueMicrotask(() => void add(run, note, path, from, URL.createObjectURL(file)));
-    return new ImageNode({ note, path, alt: stem, title: "", ...(inline && { chip: true }) });
+    queueMicrotask(() => void add(editor, nodeKey, run, note, path, stem, from, preview, tracked));
+    return node;
   });
   if (!inline) {
     $insertNodes(nodes);
@@ -239,11 +252,12 @@ export function ImagePlugin() {
     if (!own) return;
     const { note, run } = own;
     syncLayout(editor);
-    return mergeRegister(
+    const tracked = new Set<string>();
+    const unregister = mergeRegister(
       editor.registerUpdateListener(({ dirtyElements, dirtyLeaves }) => {
         if (dirtyElements.size > 0 || dirtyLeaves.size > 0) syncLayout(editor);
       }),
-      editor.registerCommand(DRAG_DROP_PASTE, (files) => ($addImages(run, note, files), true), COMMAND_PRIORITY_LOW),
+      editor.registerCommand(DRAG_DROP_PASTE, (files) => ($addImages(editor, run, note, files, tracked), true), COMMAND_PRIORITY_LOW),
       // A picture copied in a browser has HTML with it, a file copied in Finder its name; words with a picture of them stay words.
       editor.registerCommand(
         PASTE_COMMAND,
@@ -253,7 +267,7 @@ export function ImagePlugin() {
           if (!data || files.length === 0 || data.types.includes("application/x-lexical-editor")) return false;
           if (data.getData("text/plain") && !files.some((file) => window.brigadier?.pathForFile(file))) return false;
           event.preventDefault();
-          $addImages(run, note, files);
+          $addImages(editor, run, note, files, tracked);
           return true;
         },
         COMMAND_PRIORITY_LOW,
@@ -264,10 +278,16 @@ export function ImagePlugin() {
         if (!node.getLatest().__pasted || was.note === note) return;
         const at = was.path.lastIndexOf(".");
         const path = nameFor(decoded(was.path.slice(0, at)).replace(/-[0-9a-f]{8}$/, ""), was.path.slice(at + 1));
+        const nodeKey = node.getKey();
         node.setPicture({ ...was, note, path });
-        queueMicrotask(() => void add(run, note, path, async () => ["--from", `${was.note}/${decoded(was.path)}`]));
+        queueMicrotask(() => void add(editor, nodeKey, run, note, path, was.alt, async () => ["--from", `${was.note}/${decoded(was.path)}`]));
       }),
     );
+    return () => {
+      unregister();
+      for (const url of tracked) URL.revokeObjectURL(url);
+      tracked.clear();
+    };
   }, [editor, own]);
   return (
     <input
@@ -343,7 +363,7 @@ function NoteImage({ picture, nodeKey }: { picture: Picture; nodeKey: NodeKey })
   useEffect(() => setLost(null), [state]);
   const saving = state && (!state.preview || lost === url);
   const broken = picture.note !== note || lost === url;
-  const shown = !state?.error && !saving && !broken;
+  const shown = !saving && !broken;
   const asChip = picture.chip === true || (picture.chip === undefined && picture.width === undefined && layout?.inline === true);
   const remove = (event?: MouseEvent) => {
     event?.stopPropagation();
@@ -400,13 +420,12 @@ function NoteImage({ picture, nodeKey }: { picture: Picture; nodeKey: NodeKey })
       }
     });
   if (asChip) {
-    const failed = Boolean(state?.error || broken);
-    const tip = state?.error ? `“${name}” isn't saved: ${state.error}. Click to retry.` : broken ? (picture.alt ? `“${picture.alt}” isn't in this note.` : "This image isn't in this note.") : chipLabel;
+    const tip = broken ? (picture.alt ? `“${picture.alt}” isn't in this note.` : "This image isn't in this note.") : chipLabel;
     const face = (
       <>
         <span aria-hidden className={cx("inline-flex min-w-0 items-center gap-1 rounded-sm pe-0.5", state && "opacity-disabled")}>
           {saving ? <Spinner className="size-icon-sm shrink-0 motion-safe:animate-spin" />
-            : !broken && (!state?.error || state.preview) ? <img src={heldUrl(url)} alt="" draggable={false} className="size-icon-md shrink-0 rounded-xs object-cover" onError={() => setLost(url)} />
+            : !broken ? <img src={heldUrl(url)} alt="" draggable={false} className="size-icon-md shrink-0 rounded-xs object-cover" onError={() => setLost(url)} />
               : <FileImage className="size-icon-sm shrink-0" />}
           <span>{chipLabel}</span>
         </span>
@@ -415,10 +434,8 @@ function NoteImage({ picture, nodeKey }: { picture: Picture; nodeKey: NodeKey })
     );
     const chipButton = "inline-flex min-w-0 cursor-pointer items-center rounded-sm focus-visible:focus-ring";
     return (
-      <span ref={frame} data-slot="inline-image" title={tip} className={cx("inline-flex max-w-full cursor-pointer items-center gap-0.5 rounded-control border bg-muted p-0.5 align-middle text-label text-foreground", failed ? "border-destructive" : "border-border")}>
-        {state?.error ? (
-          <button ref={button} type="button" aria-label={`Retry ${chipLabel}`} onClick={state.again} className={chipButton}>{face}</button>
-        ) : shown ? (
+      <span ref={frame} data-slot="inline-image" title={tip} className={cx("inline-flex max-w-full cursor-pointer items-center gap-0.5 rounded-control border bg-muted p-0.5 align-middle text-label text-foreground", broken ? "border-destructive" : "border-border")}>
+        {shown ? (
           <ImagePreview url={url} name={name}>
             <ImageContextMenu image={{ name, url }} extra={<ContextMenuItem onClick={expand}>Show as image</ContextMenuItem>}>
               <button ref={button} type="button" aria-label={`Open ${chipLabel}`} aria-busy={state !== undefined} className={chipButton}>{face}</button>
@@ -426,13 +443,6 @@ function NoteImage({ picture, nodeKey }: { picture: Picture; nodeKey: NodeKey })
           </ImagePreview>
         ) : face}
         <TileRemove small label={`Remove ${chipLabel}`} onClick={remove} />
-      </span>
-    );
-  }
-  if (state?.error) {
-    return (
-      <span className="note-image-line">
-        <ErrorLine error={`“${name}” isn't saved: ${state.error}`} actions={<Button size="sm" variant="ghost" onClick={state.again}>Try again</Button>} />
       </span>
     );
   }

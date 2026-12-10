@@ -38,7 +38,7 @@ export function useRepo(project: string | undefined, on: boolean): RepoState {
   }, [project, on, asked]);
   const mine = got?.project === project ? got : null;
   const last = project === undefined ? undefined : known.get(project);
-  return { info: mine?.info ?? (mine ? undefined : last), error: mine?.error, loading: !mine && !last, refresh: () => setAsked((now) => now + 1) };
+  return { info: mine?.info ?? last, error: mine?.error, loading: !mine && !last, refresh: () => setAsked((now) => now + 1) };
 }
 
 const folderName = (path: string) => path.split(/[\\/]/).filter(Boolean).at(-1) ?? path;

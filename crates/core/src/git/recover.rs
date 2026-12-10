@@ -2,8 +2,8 @@
 
 use super::{Checkout, lock};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use std::fs;
-use std::hash::{DefaultHasher, Hasher};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
@@ -31,13 +31,15 @@ pub fn sweep(data: &Path) {
         .map(|id| crate::session_dir(data, &id).join(RECORD))
         .chain(projects.map(|dir| dir.path().join(RECORD)));
     for path in records {
-        locked(&path);
+        if let Err(e) = locked(&path) {
+            eprintln!("brigadier: replace sweep {}: {e}", path.display());
+        }
     }
 }
 
 /// Before a session's archive or delete takes its folder and the record in it [D35].
 pub fn settled(data: &Path, id: &str) -> io::Result<()> {
-    match locked(&crate::session_dir(data, id).join(RECORD)) {
+    match locked(&crate::session_dir(data, id).join(RECORD))? {
         true => Ok(()),
         false => Err(io::Error::other(LEFT)),
     }
@@ -48,9 +50,9 @@ const LEFT: &str =
 
 /// `settle` under the checkout's lock: a run still going holds it, and settles its record itself.
 /// A checkout gone has nothing left to put back.
-fn locked(path: &Path) -> bool {
+fn locked(path: &Path) -> io::Result<bool> {
     let Some(run) = read(path) else {
-        return true;
+        return Ok(true);
     };
     let checkout = Checkout {
         root: run.root,
@@ -58,8 +60,12 @@ fn locked(path: &Path) -> bool {
         // Only its lock is taken here, which doesn't read this.
         worktree: false,
     };
-    let _exclusive = lock(&checkout, true, &AtomicBool::new(false));
-    settle(path)
+    let _exclusive = match lock(&checkout, true, &AtomicBool::new(false)) {
+        Ok(held) => Some(held),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => None,
+        Err(e) => return Err(e),
+    };
+    Ok(settle(path))
 }
 
 fn read(path: &Path) -> Option<Record> {
@@ -301,9 +307,9 @@ fn keep_copy(copy: &Path, of: &Path, keep: Option<&Path>) -> PathBuf {
     }
 }
 
-/// Tells one version of a file from another, within this build.
+/// Tells one version of a file from another deterministically across builds.
 fn hash(bytes: &[u8]) -> String {
-    let mut hasher = DefaultHasher::new();
-    hasher.write(bytes);
-    format!("{:016x}-{}", hasher.finish(), bytes.len())
+    let digest = Sha256::digest(bytes);
+    let prefix: String = digest[..8].iter().map(|b| format!("{b:02x}")).collect();
+    format!("{prefix}-{}", bytes.len())
 }

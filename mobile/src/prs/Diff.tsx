@@ -7,14 +7,14 @@ import { plural } from "../../../app/shared/words";
 import { forMac } from "../compose/state";
 import { CommentBox, CommentNote } from "../sheets/Comments";
 import { color, mono, space } from "../theme";
-type Hunk = { id: string; header: string };
+type Hunk = { id: string; header: string; lines?: string[] };
 
 type Line = { mark: " " | "-" | "+"; number: number; line: string } | { gap: number };
 type Side = "additions" | "deletions";
 
 /** The engine's unified look: numbered lines, a changed one tinted with a bar at its start, and the unchanged lines
  * between hunks as "N unmodified lines", as its line-info separators. Under a line, its comments and the box. */
-export function Diff({ id, path, before, after, hunks, onComment }: { id: string; path: string; before: string; after: string; hunks: Hunk[]; onComment?: (range: CommentRange, text: string) => Promise<string | null> }) {
+export function Diff({ id, path, before, after, hunks, patch, onComment }: { id: string; path: string; before: string; after: string; hunks: Hunk[]; patch?: string; onComment?: (range: CommentRange, text: string) => Promise<string | null> }) {
   const { chips } = forMac();
   const waiting = useSyncExternalStore(chips.chips.subscribe, () => chips.of(id));
   const comments = (onComment ? [] : waiting).flatMap((chip) => (chip.kind === "comment" && chip.on === "review" && chip.comment.path === path ? [chip.comment] : []));
@@ -49,26 +49,63 @@ export function Diff({ id, path, before, after, hunks, onComment }: { id: string
   const { lines, digits } = useMemo(() => {
     const old = before.split("\n");
     const now = after.split("\n");
-    const out: Line[] = [];
+    const built: Line[] = [];
     let shown = 0; // the new side's last line drawn
-    for (const hunk of hunks) {
-      const [, a = "1", b = "1", c = "1", d = "1"] = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/.exec(hunk.header) ?? [];
-      // A hunk with no new lines sits after its start line, not on it.
-      const start = +d === 0 ? +c : +c - 1;
-      if (start > shown) out.push({ gap: start - shown });
-      let [o, n] = [+a, +c];
-      for (const [mark, line] of lineDiff(old.slice(+a - 1, +a - 1 + +b), now.slice(+c - 1, +c - 1 + +d))) {
-        // Unified shows one number: a removed line's old one, any other's new one.
-        out.push({ mark, line, number: mark === "-" ? o : n });
-        if (mark !== "+") o++;
-        if (mark !== "-") n++;
+    // Render patch lines directly when available instead of running O(N*M) LCS DP.
+    if (patch) {
+      let [o, n] = [0, 0];
+      let inHunk = false;
+      for (const raw of patch.split("\n")) {
+        const hdr = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/.exec(raw);
+        if (hdr) {
+          const [, a = "1", , c = "1", d = "1"] = hdr;
+          const start = +d === 0 ? +c : +c - 1;
+          if (start > shown) built.push({ gap: start - shown });
+          [o, n] = [+a, +c];
+          shown = start + +d;
+          inHunk = true;
+          continue;
+        }
+        if (!inHunk || raw.startsWith("\\")) continue;
+        const ch = raw[0];
+        if (ch === "+" || ch === "-" || ch === " ") {
+          built.push({ mark: ch, line: raw.slice(1), number: ch === "-" ? o : n });
+          if (ch !== "+") o++;
+          if (ch !== "-") n++;
+        }
       }
-      shown = start + +d;
+    } else {
+      for (const hunk of hunks) {
+        const [, a = "1", b = "1", c = "1", d = "1"] = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/.exec(hunk.header) ?? [];
+        // A hunk with no new lines sits after its start line, not on it.
+        const start = +d === 0 ? +c : +c - 1;
+        if (start > shown) built.push({ gap: start - shown });
+        let [o, n] = [+a, +c];
+        if (hunk.lines) {
+          for (const raw of hunk.lines) {
+            if (raw.startsWith("\\")) continue;
+            const ch = raw[0];
+            if (ch === "+" || ch === "-" || ch === " ") {
+              built.push({ mark: ch, line: raw.slice(1), number: ch === "-" ? o : n });
+              if (ch !== "+") o++;
+              if (ch !== "-") n++;
+            }
+          }
+        } else {
+          for (const [mark, line] of lineDiff(old.slice(+a - 1, +a - 1 + +b), now.slice(+c - 1, +c - 1 + +d))) {
+            // Unified shows one number: a removed line's old one, any other's new one.
+            built.push({ mark, line, number: mark === "-" ? o : n });
+            if (mark !== "+") o++;
+            if (mark !== "-") n++;
+          }
+        }
+        shown = start + +d;
+      }
     }
     const total = after === "" ? 0 : after.endsWith("\n") ? now.length - 1 : now.length;
-    if (total > shown) out.push({ gap: total - shown });
-    return { lines: out, digits: String(Math.max(old.length, now.length)).length };
-  }, [before, after, hunks]);
+    if (total > shown) built.push({ gap: total - shown });
+    return { lines: built, digits: String(Math.max(old.length, now.length)).length };
+  }, [before, after, hunks, patch]);
   return (
     <ScrollView horizontal style={st.surface} contentContainerStyle={st.diffScroll} keyboardShouldPersistTaps="handled">
       <View style={st.diff}>

@@ -22,22 +22,29 @@ pub(super) fn supports_cow(src_root: &Path, dst_root: &Path) -> bool {
 }
 
 fn find_sample_file(root: &Path) -> Option<std::path::PathBuf> {
-    let entries = fs::read_dir(root).ok()?;
-    for entry in entries.flatten() {
-        if let Ok(ft) = entry.file_type()
-            && ft.is_file()
-        {
-            let p = entry.path();
-            if fs::metadata(&p).is_ok_and(|m| m.len() > 0) {
-                return Some(p);
-            }
+    let mut subdirs = vec![];
+    for entry in fs::read_dir(root).ok()?.flatten() {
+        let Ok(ft) = entry.file_type() else {
+            continue;
+        };
+        let p = entry.path();
+        if ft.is_file() && fs::metadata(&p).is_ok_and(|m| m.len() > 0) {
+            return Some(p);
+        }
+        if ft.is_dir() && subdirs.len() < 16 {
+            subdirs.push(p);
         }
     }
-    // Fall back to any non-empty regular file 1 level deep (e.g. `.git` or `Cargo.toml`).
-    let entries = fs::read_dir(root).ok()?;
-    for entry in entries.flatten() {
-        if entry.file_type().is_ok_and(|t| t.is_file()) {
-            return Some(entry.path());
+    // Never pick a 0-byte file (which skips FICLONE / FSCTL_DUPLICATE_EXTENTS_TO_FILE and causes
+    // false positives on ext4/NTFS): look 1 level deep for any non-empty regular file.
+    for dir in subdirs {
+        for entry in fs::read_dir(dir).into_iter().flatten().flatten() {
+            if entry.file_type().is_ok_and(|t| t.is_file()) {
+                let p = entry.path();
+                if fs::metadata(&p).is_ok_and(|m| m.len() > 0) {
+                    return Some(p);
+                }
+            }
         }
     }
     None
@@ -71,7 +78,7 @@ pub(super) fn clone_tree(from: &Path, to: &Path, split: bool) -> io::Result<()> 
 
 /// Clones a single file or directory atomically on macOS APFS.
 #[cfg(target_os = "macos")]
-pub(super) fn clone_file(from: &Path, to: &Path) -> io::Result<()> {
+pub(in crate::worktrees) fn clone_file(from: &Path, to: &Path) -> io::Result<()> {
     use std::ffi::CString;
     use std::os::unix::ffi::OsStrExt;
     const CLONE_NOFOLLOW: u32 = 0x0001;
@@ -128,7 +135,7 @@ fn clone_macos(from: &Path, to: &Path, split: bool, depth: u8) -> io::Result<()>
 
 /// Native Linux reflink (`FICLONE` ioctl) — zero `cp` subprocess overhead, instant fail on ext4.
 #[cfg(target_os = "linux")]
-pub(super) fn clone_file(from: &Path, to: &Path) -> io::Result<()> {
+pub(in crate::worktrees) fn clone_file(from: &Path, to: &Path) -> io::Result<()> {
     use std::os::unix::io::AsRawFd;
     const FICLONE: libc::c_ulong = 0x4004_9409;
     let src = fs::File::open(from)?;
@@ -183,7 +190,7 @@ fn clone_linux_tree(from: &Path, to: &Path) -> io::Result<()> {
 
 /// Native Windows ReFS / Dev Drive block cloning via `FSCTL_DUPLICATE_EXTENTS_TO_FILE`.
 #[cfg(windows)]
-pub(super) fn clone_file(from: &Path, to: &Path) -> io::Result<()> {
+pub(in crate::worktrees) fn clone_file(from: &Path, to: &Path) -> io::Result<()> {
     use std::os::windows::io::AsRawHandle;
     use windows_sys::Win32::Foundation::HANDLE;
     use windows_sys::Win32::System::IO::DeviceIoControl;
@@ -270,6 +277,60 @@ fn clone_windows_tree(from: &Path, to: &Path) -> io::Result<()> {
     for entry in fs::read_dir(from)? {
         let entry = entry?;
         clone_windows_tree(&entry.path(), &to.join(entry.file_name()))?;
+    }
+    Ok(())
+}
+
+/// Copies tracked source file and parent directory mtimes from `src` to `dst` so Cargo/build
+/// tools reuse CoW-cloned `target/` artifacts instead of recompiling workspace crates. When
+/// `max_dst_mtime` is set (background seeding beside a live agent), skips any file whose size
+/// changed or whose mtime is newer than `max_dst_mtime` so live edits are never clobbered.
+pub(super) fn sync_source_mtimes(
+    src: &Path,
+    dst: &Path,
+    max_dst_mtime: Option<std::time::SystemTime>,
+) -> io::Result<()> {
+    use std::collections::BTreeSet;
+    let files = super::git(src, &["ls-files", "-z"])?;
+    let files: BTreeSet<&Path> = files.split('\0').map(Path::new).collect();
+    let dirs: BTreeSet<&Path> = (files.iter()).flat_map(|f| f.ancestors().skip(1)).collect();
+    for rel in files
+        .iter()
+        .chain(&dirs)
+        .filter(|r| !r.as_os_str().is_empty())
+    {
+        let (from, to) = (src.join(rel), dst.join(rel));
+        let Ok(src_meta) = fs::symlink_metadata(&from) else {
+            continue;
+        };
+        if src_meta.is_symlink() {
+            continue;
+        }
+        let Ok(dst_meta) = fs::symlink_metadata(&to) else {
+            continue;
+        };
+        if dst_meta.is_symlink() || (src_meta.is_file() && dst_meta.len() != src_meta.len()) {
+            continue;
+        }
+        let Ok(time) = src_meta.modified() else {
+            continue;
+        };
+        if let Ok(dst_time) = dst_meta.modified() {
+            if dst_time == time {
+                continue;
+            }
+            if max_dst_mtime.is_some_and(|cut| dst_time > cut) {
+                continue;
+            }
+        }
+        #[cfg(unix)]
+        let file = fs::File::open(&to);
+        #[cfg(windows)]
+        let file = match dst_meta.is_dir() {
+            true => fs::File::open(&to),
+            false => fs::File::options().write(true).open(&to),
+        };
+        let _ = file.and_then(|f| f.set_modified(time));
     }
     Ok(())
 }

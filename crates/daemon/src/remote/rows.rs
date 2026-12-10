@@ -323,6 +323,9 @@ pub(super) fn row(
                         args.push("--listed".into());
                     }
                 }
+                ("file", 4) if target == session && !folder_chat(cx, session) => {
+                    inside(a(3)?)?;
+                }
                 ("use-branch" | "switch-back" | "restore-checkout", 3) if target == session => {
                     *need = fresh::signed(args);
                 }
@@ -344,7 +347,7 @@ pub(super) fn row(
                 ("review-file", 5 | 6) if !captured(a(3)?) => {
                     reference(a(3)?)?;
                     inside(a(4)?)?;
-                    args.get(5).map(|r| reference(r)).transpose()?;
+                    args.get(5).map(|r| inside(r)).transpose()?;
                 }
                 // Last turn's or a night's, read between its two captures.
                 ("review-file", 7 | 8) if captured(a(3)?) => {
@@ -352,7 +355,7 @@ pub(super) fn row(
                     reference(a(4)?)?;
                     reference(a(5)?)?;
                     inside(a(6)?)?;
-                    args.get(7).map(|r| reference(r)).transpose()?;
+                    args.get(7).map(|r| inside(r)).transpose()?;
                 }
                 _ => return Err(REFUSED),
             }

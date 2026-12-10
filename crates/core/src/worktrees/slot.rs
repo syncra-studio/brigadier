@@ -18,10 +18,15 @@ thread_local! {
 /// Runs `make` with the worktree of the session in `old` on offer to the one it makes. The caller
 /// holds what keeps that session still: its queue's lock and `super::lock`, its agent stopped.
 pub fn offered<T>(old: &Path, make: impl FnOnce() -> T) -> T {
+    struct Reset;
+    impl Drop for Reset {
+        fn drop(&mut self) {
+            OFFERED.set(None);
+        }
+    }
     OFFERED.set(Some(old.to_path_buf()));
-    let made = make();
-    OFFERED.set(None);
-    made
+    let _reset = Reset;
+    make()
 }
 
 /// Puts a worktree at `path` on `branch`: the one on offer when it may be taken, else a new one.
@@ -51,6 +56,7 @@ fn taken(
     branch: &str,
     picks: &[String],
 ) -> io::Result<bool> {
+    super::copy::drain_copy(old);
     let Some(owned) =
         read(old)?.filter(|o| !o.failed && crate::os::same_path(Path::new(&o.repo), repo))
     else {
@@ -67,13 +73,17 @@ fn taken(
         return Ok(false);
     }
     // Brigadier's own git reads in it end in moments: what's still there 300 ms on is someone's.
-    for _ in 0..3 {
-        if busy::in_use(old, &[old]).is_ok() {
+    let mut in_use = Ok(());
+    for attempt in 0..4 {
+        if attempt > 0 {
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+        in_use = busy::in_use(old, &[old]);
+        if in_use.is_ok() {
             break;
         }
-        std::thread::sleep(std::time::Duration::from_millis(100));
     }
-    busy::in_use(old, &[old])?;
+    in_use?;
     // Clean, and no file git is told to skip (`assume-unchanged`, `skip-worktree`): a new worker's
     // edits there would go unseen.
     let flagged = |l: &str| l.starts_with(|c: char| c.is_ascii_lowercase() || c == 'S');

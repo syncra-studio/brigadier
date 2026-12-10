@@ -57,7 +57,9 @@ fn rest(gh: &Gh, repo: &Repo, path: &str, etag: Option<&str>) -> Read {
     if let Some(etag) = etag {
         command.args(["-H", &format!("If-None-Match: {etag}")]);
     }
-    let out = setup::run(&mut command, GH_SECS)?;
+    let out = setup::run(&mut command, GH_SECS).inspect_err(|_| {
+        super::invalidate_cli_if_missing("gh", &gh.path);
+    })?;
     // gh prints the status line and headers, a blank line, then the body; a 304 exits non-zero.
     let text = String::from_utf8_lossy(&out.stdout);
     let (mut status, mut tag, mut at) = (0, None, 0);
@@ -84,10 +86,12 @@ fn rest(gh: &Gh, repo: &Repo, path: &str, etag: Option<&str>) -> Read {
         304 => Ok(None),
         200..=299 => Ok(Some((body, tag))),
         _ => {
-            super::forget(repo);
-            Err(body["message"]
+            let msg = body["message"]
                 .as_str()
-                .map_or_else(|| failed(&out), String::from))
+                .map_or_else(|| failed(&out), String::from);
+            let combined = format!("{msg}\n{}", String::from_utf8_lossy(&out.stderr));
+            super::cache::handle_error(repo, gh, &combined, status);
+            Err(msg)
         }
     }
 }

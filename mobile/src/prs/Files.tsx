@@ -1,4 +1,4 @@
-// Hosted files use the same unified diff as Changes, with GitHub's pending review and Viewed marks.
+// Hosted files use the same unified diff as Changes, with the host's pending review and Viewed marks.
 import { Skeleton, Spinning } from "../Loader";
 import { useEffect, useState } from "react";
 import { Text, View } from "react-native";
@@ -26,23 +26,36 @@ export function PrFiles({ id, target, head, tick = 0, onChanged, toAgent = false
   useEffect(() => {
     let live = true;
     setError(null);
-    // files needs the PR's kept head; Changes can pick a PR whose detail has never been opened.
-    void run(["host", id, "view", target]).then(async (r) => {
-      if (!r.ok) return live && setError(failure(r));
-      const got = await run(["host", id, "files", target]);
+    // Run view and files in parallel; if files needs the kept head from a first-ever view, retry files once.
+    void Promise.all([run(["host", id, "view", target]), run(["host", id, "files", target])]).then(async ([viewedRes, filesRes]) => {
       if (!live) return;
+      let got = filesRes;
+      if (!got.ok && viewedRes.ok) {
+        got = await run(["host", id, "files", target]);
+        if (!live) return;
+      }
       if (!got.ok) return setError(failure(got));
       setFiles(got.files);
-      setFile((now) => now ? got.files.files.find((f: File) => f.path === now.path) ?? null : null);
+      setFile((now) => (now ? got.files.files.find((f: File) => f.path === now.path) ?? null : null));
     });
     return () => void (live = false);
   }, [id, target, head, tick, version]);
   const viewed = async (f: File) => {
+    const was = f.viewed;
+    const next: File["viewed"] = was === "viewed" ? "unviewed" : "viewed";
+    const patch = (state: File["viewed"]) => {
+      setFiles((cur) => (cur ? { ...cur, files: cur.files.map((each) => (each.path === f.path ? { ...each, viewed: state } : each)) } : cur));
+      setFile((cur) => (cur && cur.path === f.path ? { ...cur, viewed: state } : cur));
+    };
+    patch(next);
     setBusy(true);
-    const r = await signed(["host", id, f.viewed === "viewed" ? "unviewed" : "viewed", target, f.path]);
+    setError(null);
+    const r = await signed(["host", id, next === "viewed" ? "viewed" : "unviewed", target, f.path]);
     setBusy(false);
-    if (!r.ok) setError(failure(r));
-    else setVersion((n) => n + 1);
+    if (!r.ok) {
+      patch(was);
+      setError(failure(r));
+    }
   };
   return <View style={{ gap: 12 }}>
     <ErrorLine error={error} xs />

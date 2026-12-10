@@ -1,11 +1,21 @@
 //! Title-based branch names, with git's own validation and collisions [D1214, D1217].
 
 use super::{git, read};
-use std::fs::File;
+use std::collections::HashSet;
+use std::fs::{File, TryLockError};
 use std::io;
 use std::path::Path;
 
 pub const PREFIX: &str = "brigadier/";
+const MAX_SUFFIX_ATTEMPTS: usize = 200;
+
+fn fold_ref(name: &str) -> String {
+    if cfg!(any(target_os = "macos", windows)) {
+        name.to_ascii_lowercase()
+    } else {
+        name.to_string()
+    }
+}
 
 pub fn has_remotes(repo: &Path) -> io::Result<bool> {
     Ok(!git(repo, &["remote"])?.is_empty())
@@ -28,7 +38,7 @@ pub fn turn_fence(data: &Path, folder: &Path) -> io::Result<Option<File>> {
 
 /// A prefix is literal, so appending a plain slug must still make a valid branch.
 pub fn check_prefix(prefix: &str) -> io::Result<()> {
-    let mut command = std::process::Command::new("git");
+    let mut command = brigadier_frames::spawn::windowless("git");
     command.args(["check-ref-format", "--branch", &format!("{prefix}session")]);
     let out = crate::adapters::setup::run(&mut command, 5).map_err(io::Error::other)?;
     if out.status.success() && !prefix.starts_with('-') {
@@ -91,34 +101,70 @@ pub fn choose(
     let prefix = prefix.or(global.as_deref()).unwrap_or(PREFIX);
     check_prefix(prefix)?;
     let stem = format!("{prefix}{}", slug(title));
-    let branches = branches(repo)?;
-    if branches
-        .iter()
-        .filter(|b| Some(b.as_str()) != old)
-        .any(|b| stem.starts_with(&format!("{b}/")))
+    let old_norm = old.map(fold_ref);
+    let mut occupied = HashSet::new();
+    let mut parents = HashSet::new();
+    for b in branches(repo)? {
+        let nb = fold_ref(&b);
+        if old_norm.as_deref() == Some(nb.as_str()) {
+            continue;
+        }
+        for (i, _) in nb.match_indices('/') {
+            parents.insert(nb[..i].to_string());
+        }
+        occupied.insert(nb);
+    }
+    let stem_norm = fold_ref(&stem);
+    if stem_norm
+        .match_indices('/')
+        .any(|(i, _)| occupied.contains(&stem_norm[..i]))
     {
         return Err(io::Error::other(
             "A branch occupies this prefix. Change the project's branch prefix first.",
         ));
     }
-    for suffix in 1.. {
+    for suffix in 1..=MAX_SUFFIX_ATTEMPTS {
         let name = if suffix == 1 {
             stem.clone()
         } else {
             format!("{stem}-{suffix}")
         };
-        if git(repo, &["check-ref-format", "--branch", &name]).is_err() {
+        let norm = fold_ref(&name);
+        if occupied.contains(&norm) || parents.contains(&norm) {
             continue;
         }
-        if !branches
-            .iter()
-            .filter(|b| Some(b.as_str()) != old)
-            .any(|b| b == &name || b.starts_with(&format!("{name}/")))
-        {
+        if git(repo, &["check-ref-format", "--branch", &name]).is_ok() {
             return Ok(name);
         }
     }
-    unreachable!()
+    Err(io::Error::other(
+        "Couldn't find a valid unused branch name for this session.",
+    ))
+}
+
+/// Acquires the repository-wide `--git-common-dir` lock (blocking), matching `reserve`.
+pub(super) fn repo_lock(repo: &Path) -> io::Result<File> {
+    let common = git(
+        repo,
+        &["rev-parse", "--path-format=absolute", "--git-common-dir"],
+    )?;
+    let lock = crate::git::folder_lock(Path::new(&common))?;
+    lock.lock()?;
+    Ok(lock)
+}
+
+/// Non-blocking repository-wide `--git-common-dir` lock, for renames holding a session lock.
+pub fn try_repo_lock(repo: &Path) -> io::Result<Option<File>> {
+    let common = git(
+        repo,
+        &["rev-parse", "--path-format=absolute", "--git-common-dir"],
+    )?;
+    let lock = crate::git::folder_lock(Path::new(&common))?;
+    match lock.try_lock() {
+        Ok(()) => Ok(Some(lock)),
+        Err(TryLockError::WouldBlock) => Ok(None),
+        Err(TryLockError::Error(e)) => Err(e),
+    }
 }
 
 /// Serialises naming and creation across sessions using the repository's existing folder lock.
@@ -128,12 +174,7 @@ pub fn reserve(
     title: &str,
     old: Option<&str>,
 ) -> io::Result<(File, String)> {
-    let common = git(
-        repo,
-        &["rev-parse", "--path-format=absolute", "--git-common-dir"],
-    )?;
-    let lock = crate::git::folder_lock(Path::new(&common))?;
-    lock.lock()?;
+    let lock = repo_lock(repo)?;
     Ok((lock, choose(repo, prefix, title, old)?))
 }
 

@@ -1,5 +1,6 @@
 import { type ReactNode, useState } from "react";
 
+import { pastedRef } from "../../../shared/prs";
 import { Button } from "../components/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "../components/collapsible";
 import { copyWithToast } from "../components/copy-button";
@@ -67,7 +68,7 @@ function StatePill({ pr, sends }: { pr: PullRequest; sends: Sends }) {
     const verb = to === "draft" ? "draft" : to === "closed" ? "close" : pr.state === "draft" ? "ready" : "reopen";
     setBusy(true);
     prAct(verb, pr)
-      .catch((cause: Error) => showToast(cause.message || "GitHub could not update this pull request", { tone: "error" }))
+      .catch((cause: Error) => showToast(cause.message || `${pr.host || "The host"} could not update this pull request`, { tone: "error" }))
       .finally(() => (setBusy(false), sends.onChanged()));
   };
   return (
@@ -153,7 +154,8 @@ function Title({ pr, sends }: { pr: PullRequest; sends: Sends }) {
 
 /** The heading [D238]: the state pill, repo and #n; the title; who opened it, when, and head → base. */
 function Heading({ pr, sends }: { pr: PullRequest; sends: Sends }) {
-  const repo = pr.repo ?? pr.url.split("/").slice(-4, -2).join("/");
+  const parsed = pastedRef(pr.url) ?? pr.ref ?? null;
+  const repo = pr.repo ?? (parsed ? parsed.slice(0, parsed.lastIndexOf("#")).split("/").slice(1).join("/") : pr.url.split("/").slice(-4, -2).join("/"));
   return (
     <section aria-label="Pull request summary" className="flex min-w-0 flex-col gap-2">
       <div className="flex min-w-0 items-baseline gap-2 text-sm select-none">

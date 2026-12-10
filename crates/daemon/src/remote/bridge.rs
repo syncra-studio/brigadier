@@ -164,13 +164,6 @@ pub(super) fn request(
         return link::reply(s, id, &answer).map_err(|e| e.to_string());
     }
     let signed = super::terminal::signed_in(s, s.streams.get(&id));
-    let cx = allow::Ctx {
-        device,
-        host,
-        data: &data,
-        resolved: Default::default(),
-        term: (s.streams.get(&id)).and_then(|st| super::terminal::granted(st, signed)),
-    };
     if req["op"] == "push" {
         let answer = super::push::register(&data, device, req);
         return link::reply(s, id, &answer).map_err(|e| e.to_string());
@@ -187,17 +180,37 @@ pub(super) fn request(
             return link::reply(s, id, &busy).map_err(|e| e.to_string());
         }
         stream.pieces.push(std::time::Instant::now());
-        let mut answer = super::files::attachment(&cx, req);
-        // Each file once in the device's Activity, at its first piece.
-        if answer["ok"] == true && req["offset"].as_u64().unwrap_or(0) == 0 {
-            let names = [
-                req["owner"].as_str().unwrap_or(""),
-                req["attachment"].as_str().unwrap_or(""),
-            ];
-            super::powers::log(&data, device, "attachment", &names.map(String::from));
-        }
-        answer["re"] = req["id"].as_u64().into();
-        return link::reply(s, id, &answer).map_err(|e| e.to_string());
+        let bridge_n = stream.bridge_n();
+        let term = super::terminal::granted(stream, signed);
+        let (device, req) = (device.to_string(), req.clone());
+        // Run attachment disk I/O off `STATE.lock()` so other streams never stall.
+        thread::spawn(move || {
+            let cx = allow::Ctx {
+                device: &device,
+                host,
+                data: &data,
+                resolved: Default::default(),
+                term,
+            };
+            let mut answer = super::files::attachment(&cx, &req);
+            // Each file once in the device's Activity, at its first piece.
+            if answer["ok"] == true && req["offset"].as_u64().unwrap_or(0) == 0 {
+                let names = [
+                    req["owner"].as_str().unwrap_or(""),
+                    req["attachment"].as_str().unwrap_or(""),
+                ];
+                super::powers::log(&data, &device, "attachment", &names.map(String::from));
+            }
+            answer["re"] = req["id"].as_u64().into();
+            let mut s = STATE.lock().unwrap();
+            if s.streams
+                .get(&id)
+                .is_some_and(|st| st.bridge_n() == bridge_n)
+            {
+                let _ = link::reply(&mut s, id, &answer);
+            }
+        });
+        return Ok(());
     }
     let op = req["op"].as_str().unwrap_or("");
     if op == "direct" {
@@ -219,6 +232,13 @@ pub(super) fn request(
     }
     // A site preview's grant [D16]: answered here, never sent on (the CLI's own `preview` is another).
     if op == "run" && req["args"][0] == "site" {
+        let cx = allow::Ctx {
+            device,
+            host,
+            data: &data,
+            resolved: Default::default(),
+            term: (s.streams.get(&id)).and_then(|st| super::terminal::granted(st, signed)),
+        };
         let args: Vec<String> = (req["args"].as_array().into_iter().flatten())
             .map(|a| a.as_str().map(String::from).ok_or(allow::REFUSED))
             .collect::<Result<_, _>>()
@@ -227,6 +247,7 @@ pub(super) fn request(
         let answer = match args.get(2).map(String::as_str) {
             Some("open") => match (super::site::open(&cx, &args), signed) {
                 (Ok(argv), Some(signed)) => {
+                    drop(cx);
                     let (device, re) = (device.to_string(), req["id"].clone());
                     let at = super::site::Behind {
                         data,
@@ -262,16 +283,83 @@ pub(super) fn request(
         return super::screen::ack(s, id, req);
     }
     if req["op"] == "browse" {
-        let mut answer = super::paths::browse(&cx, req);
-        answer["re"] = req["id"].as_u64().into();
-        return link::reply(s, id, &answer).map_err(|e| e.to_string());
+        let stream = s.streams.get(&id).ok_or("gone")?;
+        let bridge_n = stream.bridge_n();
+        let term = super::terminal::granted(stream, signed);
+        let (device, req) = (device.to_string(), req.clone());
+        // Run directory listing off `STATE.lock()` so slow disks never block other streams.
+        thread::spawn(move || {
+            let cx = allow::Ctx {
+                device: &device,
+                host,
+                data: &data,
+                resolved: Default::default(),
+                term,
+            };
+            let mut answer = super::paths::browse(&cx, &req);
+            answer["re"] = req["id"].as_u64().into();
+            let mut s = STATE.lock().unwrap();
+            if s.streams
+                .get(&id)
+                .is_some_and(|st| st.bridge_n() == bridge_n)
+            {
+                let _ = link::reply(&mut s, id, &answer);
+            }
+        });
+        return Ok(());
     }
-    let checked = match allow::check(&cx, req) {
+    // `attach <owner> view <path>` runs `git::files_of` (`git rev-parse`); run its check off-lock.
+    if op == "run" && req["args"][0] == "attach" && req["args"][2] == "view" {
+        let stream = s.streams.get(&id).ok_or("gone")?;
+        let bridge_n = stream.bridge_n();
+        let term = super::terminal::granted(stream, signed);
+        let (device, req) = (device.to_string(), req.clone());
+        thread::spawn(move || {
+            let cx = allow::Ctx {
+                device: &device,
+                host,
+                data: &data,
+                resolved: Default::default(),
+                term,
+            };
+            let checked = allow::check(&cx, &req);
+            let resolved = cx.resolved.take();
+            let mut s = STATE.lock().unwrap();
+            if s.streams
+                .get(&id)
+                .is_some_and(|st| st.bridge_n() == bridge_n)
+            {
+                let _ = deliver_checked(&mut s, id, &data, &req, checked, resolved);
+            }
+        });
+        return Ok(());
+    }
+    let cx = allow::Ctx {
+        device,
+        host,
+        data: &data,
+        resolved: Default::default(),
+        term: (s.streams.get(&id)).and_then(|st| super::terminal::granted(st, signed)),
+    };
+    let checked = allow::check(&cx, req);
+    let resolved = cx.resolved.take();
+    deliver_checked(s, id, &data, req, checked, resolved)
+}
+
+fn deliver_checked(
+    s: &mut super::State,
+    id: u32,
+    data: &std::path::Path,
+    req: &Value,
+    checked: Result<Checked, allow::Fail>,
+    resolved: Option<String>,
+) -> Result<(), String> {
+    let checked = match checked {
         Ok(checked) => checked,
         Err(why) => {
             let mut refused = serde_json::json!({"re": req["id"], "ok": false, "error": why});
             if why == super::paths::NOT_CANONICAL {
-                refused["path"] = cx.resolved.take().into();
+                refused["path"] = resolved.into();
             }
             return link::reply(s, id, &refused).map_err(|e| e.to_string());
         }
@@ -286,6 +374,7 @@ pub(super) fn request(
             return link::reply(s, id, &none).map_err(|e| e.to_string());
         }
     }
+    let signed = super::terminal::signed_in(s, s.streams.get(&id));
     let stream = s.streams.get_mut(&id).ok_or("gone")?;
     // An `@` menu or `paths` answer awaited under this same id would take its redaction marker;
     // past `MARKS` awaited, the stream asks no more till one is answered.
@@ -297,7 +386,7 @@ pub(super) fn request(
     }
     // Checked against its fresh signature, if it needs one; nothing reaches the agent otherwise.
     if let Some(need) = checked.need()
-        && let Err(why) = fresh::verify(&data, stream, need, &req["act"])
+        && let Err(why) = fresh::verify(data, stream, need, &req["act"])
     {
         let refused = serde_json::json!({"re": req["id"], "ok": false, "error": why});
         return link::reply(s, id, &refused).map_err(|e| e.to_string());
