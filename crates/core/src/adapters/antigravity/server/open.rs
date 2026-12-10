@@ -1,0 +1,157 @@
+//! The session's open, resumed or new, and its live model, thinking level and mode. A resume
+//! agy refuses never quietly becomes a new conversation, and a setting shows only once agy took it.
+
+use super::super::models::{auth_needed, placeholder};
+use super::{Shared, WAIT, call, emit, notices, reply};
+use crate::adapters::s;
+use serde_json::{Value, json};
+use std::path::PathBuf;
+
+/// How long the session's open may take: agy starts its MCP servers first.
+pub(super) const OPEN: u64 = 120;
+
+pub(super) fn open_session(state: &Shared, c: &Value) -> Result<(), String> {
+    let o = &c["open"];
+    let cid = c["id"].as_str().unwrap_or("");
+    let cwd = s(o, &["cwd"]);
+    let mcp = o["mcpServers"].clone();
+    let supports_append = state.lock().unwrap().supports_system_append;
+    let mut params = json!({"cwd": cwd, "mcpServers": mcp});
+    if supports_append && let Some(append) = o["systemAppend"].as_str() {
+        params["_meta"] = json!({"antigravity": {"systemPrompt": {"append": append}}});
+    }
+    let resume = o["resume"].as_str().filter(|r| !r.is_empty());
+    let opened = match resume {
+        Some(id) => {
+            params["sessionId"] = id.into();
+            call(state, "session/resume", params, OPEN)
+        }
+        None => call(state, "session/new", params, OPEN),
+    };
+    let opened = opened.map_err(|(code, msg)| {
+        // Signed out, or a conversation agy lost: each says so; anything else just fails the open.
+        if auth_needed(code, &msg) {
+            emit("brigadier.sign_in", json!({"message": msg}));
+        } else if resume.is_some() && (code == -32002 || notices::lost(&msg)) {
+            emit("brigadier.unresumable", json!({"message": msg}));
+        }
+        reply(cid, Some(msg.clone()), None);
+        msg
+    })?;
+
+    let sid = opened["sessionId"]
+        .as_str()
+        .or(resume)
+        .unwrap_or("")
+        .to_string();
+    let auto_avail = opened["modes"]["availableModes"]
+        .as_array()
+        .is_some_and(|a| a.iter().any(|m| m["id"] == "auto"));
+    let cur_mode = opened["modes"]["currentModeId"]
+        .as_str()
+        .unwrap_or("default")
+        .to_string();
+    let cur_model = config_val(&opened, "model")
+        .or_else(|| {
+            opened["models"]["currentModelId"]
+                .as_str()
+                .map(String::from)
+        })
+        .filter(|m| !placeholder(m))
+        .unwrap_or_default();
+    let cur_effort = config_val(&opened, "thought_level").unwrap_or_default();
+    {
+        let mut st = state.lock().unwrap();
+        st.session_id = sid.clone();
+        st.session_dir = PathBuf::from(s(o, &["dir"]));
+        st.auto_available = auto_avail;
+        st.current_mode = cur_mode;
+        st.model = cur_model;
+        st.effort = cur_effort;
+        st.summary = o["summary"] == true;
+        st.sealed = o["sealed"] == true;
+        if let Some(grants) = c["grants"].as_array() {
+            st.grants = grants.clone();
+        }
+    }
+    if let Err(e) = apply_settings(state, o) {
+        reply(cid, Some(e.clone()), None);
+        return Err(e);
+    }
+    let (level, model) = {
+        let st = state.lock().unwrap();
+        (st.level.clone(), st.model.clone())
+    };
+    emit(
+        "brigadier.session",
+        json!({"id": sid, "model": model, "level": level}),
+    );
+    reply(cid, None, Some(&level));
+    Ok(())
+}
+
+pub(super) fn config_val(opened: &Value, id: &str) -> Option<String> {
+    opened["configOptions"]
+        .as_array()?
+        .iter()
+        .find(|o| o["id"] == id || o["category"] == id)
+        .and_then(|o| o["currentValue"].as_str())
+        .map(String::from)
+}
+
+/// Applies live model, thinking level, and permission mode changes via ACP without restarting;
+/// each is kept only once agy confirms it, and a refusal is the error.
+pub(super) fn apply_settings(state: &Shared, cfg: &Value) -> Result<(), String> {
+    let (sid, cur_model, cur_effort, cur_mode, auto_avail, prev_level) = {
+        let st = state.lock().unwrap();
+        (
+            st.session_id.clone(),
+            st.model.clone(),
+            st.effort.clone(),
+            st.current_mode.clone(),
+            st.auto_available,
+            st.level.clone(),
+        )
+    };
+    if sid.is_empty() {
+        return Ok(());
+    }
+    let set = |id: &str, value: &str| {
+        let params = json!({"sessionId": sid, "configId": id, "value": value});
+        call(state, "session/set_config_option", params, WAIT).map_err(|(_, m)| m)
+    };
+    if let Some(model) = cfg["model"]
+        .as_str()
+        .filter(|m| !m.is_empty() && *m != cur_model && !placeholder(m))
+    {
+        set("model", model).map_err(|e| format!("Antigravity didn't switch to {model}: {e}"))?;
+        state.lock().unwrap().model = model.into();
+    }
+    if let Some(effort) = cfg["effort"]
+        .as_str()
+        .filter(|e| !e.is_empty() && *e != cur_effort)
+    {
+        set("thought_level", effort)
+            .map_err(|e| format!("Antigravity didn't set thinking to {effort}: {e}"))?;
+        state.lock().unwrap().effort = effort.into();
+    }
+    let next_level = cfg["level"].as_str().unwrap_or(&prev_level).to_string();
+    let effective = if next_level == "auto" && !auto_avail {
+        "ask"
+    } else {
+        next_level.as_str()
+    };
+    let want_mode = if effective == "auto" && cfg["summary"] != true && cfg["sealed"] != true {
+        "auto"
+    } else {
+        "default"
+    };
+    if want_mode != cur_mode {
+        let params = json!({"sessionId": sid, "modeId": want_mode});
+        call(state, "session/set_mode", params, WAIT)
+            .map_err(|(_, m)| format!("Antigravity didn't switch to {want_mode} mode: {m}"))?;
+        state.lock().unwrap().current_mode = want_mode.into();
+    }
+    state.lock().unwrap().level = effective.into();
+    Ok(())
+}

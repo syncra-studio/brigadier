@@ -10,8 +10,10 @@ pub(super) fn asked(st: &mut State, id: &str, u: &Value) -> bool {
     if u["name"] != "ask_question" && !st.asks.contains(id) {
         return false;
     }
+    // Its form asks the same round natively: only one card shows.
     if let Some(questions) = u["rawInput"]["questions"].as_array()
         && st.asks.insert(id.into())
+        && st.elicit.is_none()
     {
         flush_buffers(st);
         st.asked = true;
@@ -20,6 +22,7 @@ pub(super) fn asked(st: &mut State, id: &str, u: &Value) -> bool {
             "brigadier.question",
             json!({"id": id, "questions": questions}),
         );
+        st.ask_card = Some(id);
     }
     true
 }
@@ -29,7 +32,11 @@ pub(super) fn asked(st: &mut State, id: &str, u: &Value) -> bool {
 pub(super) fn send(st: &mut State, blocks: Vec<Value>, cid: String) {
     let sid = st.session_id.clone();
     let mut prompts = vec![blocks];
-    if std::mem::take(&mut st.asked) {
+    st.ask_card = None;
+    if !std::mem::take(&mut st.asked) {
+        // What a question held past a Stop goes with the next prompt.
+        prompts[0].append(&mut st.held);
+    } else {
         let (words, rest): (Vec<Value>, Vec<Value>) = prompts
             .remove(0)
             .into_iter()
@@ -48,6 +55,7 @@ pub(super) fn send(st: &mut State, blocks: Vec<Value>, cid: String) {
         st.prompts += 1;
         let cid = cid.take().unwrap_or_default();
         let params = json!({"sessionId": sid, "prompt": prompt});
+        let turn = st.turn;
         ask(
             st,
             "session/prompt",
@@ -55,6 +63,7 @@ pub(super) fn send(st: &mut State, blocks: Vec<Value>, cid: String) {
             Pending::Prompt {
                 cid,
                 compact: false,
+                turn,
             },
         );
     }

@@ -1,12 +1,16 @@
 //! Antigravity's ACP helper: holds `agy acp` for one session in the session's host, speaks ACP
 //! JSON-RPC 2.0 over stdio, and emits Brigadier helper lines on stdout.
 
+mod command;
+pub(super) mod elicitation;
+mod notices;
+mod open;
 mod perm;
 mod question;
+mod settle;
 mod updates;
-use updates::flush_buffers;
+use open::config_val;
 
-use crate::adapters::{s, uuid};
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
 use std::io::{self, BufRead, BufReader, Write};
@@ -15,11 +19,20 @@ use std::process::{self, ChildStdin, Stdio};
 use std::sync::mpsc::{Sender, channel};
 use std::sync::{Arc, Mutex};
 use std::thread;
+use std::time::Duration;
+
+/// How long a control request waits on agy before it fails.
+const WAIT: u64 = 30;
 
 enum Pending {
     Wait(Sender<Result<Value, (i64, String)>>),
     Reply(String),
-    Prompt { cid: String, compact: bool },
+    /// A turn's prompt, by the turn it belongs to: one from a turn already ended settles nothing.
+    Prompt {
+        cid: String,
+        compact: bool,
+        turn: u64,
+    },
 }
 
 pub(super) struct State {
@@ -50,10 +63,26 @@ pub(super) struct State {
     asked: bool,
     /// Its `ask_question` calls, shown as cards and never as steps.
     asks: HashSet<String>,
+    /// The `ask_question` card up now, closed if its form arrives or Stop drops it.
+    ask_card: Option<String>,
     /// What goes to agy once its question is answered, kept across a Stop for the next prompt.
     held: Vec<Value>,
     /// Stop was asked this turn: a question no longer holds it open.
     stopped: bool,
+    /// The turn's count, moved on as each ends.
+    turn: u64,
+    /// The first error among a turn's overlapping prompts, kept till the turn settles.
+    turn_err: Option<Value>,
+    /// agy's failure notice this turn, though it ends the prompt with `end_turn`.
+    notice: Option<String>,
+    /// The turn open now is agy's own wakeup, not a prompt's.
+    wake: bool,
+    /// Tool calls started and not ended.
+    running: HashSet<String>,
+    /// How much of each running call's output went out already.
+    out_len: HashMap<String, usize>,
+    /// A form waiting on the user: its request id and its card's.
+    elicit: Option<(Value, String)>,
 }
 
 type Shared = Arc<Mutex<State>>;
@@ -74,7 +103,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
         server: child.stdin.take().ok_or("no stdin")?,
         next: 0,
         pending: HashMap::new(),
-        nonce: uuid()[..8].into(),
+        nonce: crate::adapters::uuid()[..8].into(),
         session_id: String::new(),
         session_dir: PathBuf::new(),
         level: "ask".into(),
@@ -95,8 +124,16 @@ pub fn run(args: &[String]) -> Result<(), String> {
         prompts: 0,
         asked: false,
         asks: HashSet::new(),
+        ask_card: None,
         held: vec![],
         stopped: false,
+        turn: 0,
+        turn_err: None,
+        notice: None,
+        wake: false,
+        running: HashSet::new(),
+        out_len: HashMap::new(),
+        elicit: None,
     }));
     let st = state.clone();
     thread::spawn(move || {
@@ -114,8 +151,13 @@ pub fn run(args: &[String]) -> Result<(), String> {
         json!({
             "protocolVersion": 1,
             "clientInfo": {"name": "brigadier", "title": "Brigadier", "version": env!("CARGO_PKG_VERSION")},
-            "clientCapabilities": {"fs": {"readTextFile": false, "writeTextFile": false}, "terminal": false}
+            "clientCapabilities": {
+                "fs": {"readTextFile": false, "writeTextFile": false},
+                "terminal": false,
+                "elicitation": {"form": {}}
+            }
         }),
+        open::OPEN,
     )
     .map_err(|(_, m)| m)?;
     let append = init["agentCapabilities"]["_meta"]["antigravity"]["systemPrompt"]["append"]
@@ -126,7 +168,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
     for line in io::stdin().lock().lines() {
         let line = line.map_err(|e| e.to_string())?;
         if let Ok(c) = serde_json::from_str::<Value>(&line) {
-            command(&state, &c)?;
+            command::command(&state, &c)?;
         }
     }
     Ok(())
@@ -146,278 +188,53 @@ fn reply(id: &str, error: Option<String>, level: Option<&str>) {
     }
 }
 
-pub(super) fn write_rpc(st: &mut State, v: Value) {
-    if let Err(e) = writeln!(st.server, "{v}").and_then(|_| st.server.flush()) {
-        eprintln!("Antigravity server: {e}");
-    }
+pub(super) fn write_rpc(st: &mut State, v: Value) -> Result<(), String> {
+    writeln!(st.server, "{v}")
+        .and_then(|_| st.server.flush())
+        .map_err(|e| {
+            eprintln!("Antigravity server: {e}");
+            format!("Antigravity stopped taking requests: {e}")
+        })
 }
 
-fn ask(st: &mut State, method: &str, params: Value, then: Pending) {
+/// Sends a request; one agy can't be sent is answered at once with the failure.
+fn ask(st: &mut State, method: &str, params: Value, then: Pending) -> u64 {
     st.next += 1;
     let id = st.next;
     st.pending.insert(id, then);
-    write_rpc(
+    let sent = write_rpc(
         st,
         json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params}),
     );
+    if let Err(e) = sent
+        && let Some(then) = st.pending.remove(&id)
+    {
+        settle::resolve(st, then, Err((-1, e)));
+    }
+    id
 }
 
 fn notify(st: &mut State, method: &str, params: Value) {
-    write_rpc(
+    let _ = write_rpc(
         st,
         json!({"jsonrpc": "2.0", "method": method, "params": params}),
     );
 }
 
-fn call(state: &Shared, method: &str, params: Value) -> Result<Value, (i64, String)> {
+/// A request waited on for at most `secs`: past that its waiter goes and the call fails.
+fn call(state: &Shared, method: &str, params: Value, secs: u64) -> Result<Value, (i64, String)> {
     let (tx, rx) = channel();
-    ask(
+    let id = ask(
         &mut state.lock().unwrap(),
         method,
         params,
         Pending::Wait(tx),
     );
-    rx.recv()
-        .map_err(|_| (-1, format!("Antigravity didn't answer {method}")))?
-}
-
-fn command(state: &Shared, c: &Value) -> Result<(), String> {
-    if c["open"].is_object() {
-        return open_session(state, c);
-    }
-    let cid = c["id"].as_str().unwrap_or("").to_string();
-    if c["interrupt"] == true {
-        let mut st = state.lock().unwrap();
-        let sid = st.session_id.clone();
-        if !sid.is_empty() {
-            notify(&mut st, "session/cancel", json!({"sessionId": sid}));
-        }
-        st.stopped = true;
-        // Waiting on its question, agy runs no prompt to cancel: the turn ends here.
-        if st.asked && st.prompts == 0 && st.in_turn {
-            st.in_turn = false;
-            emit("brigadier.turn_end", json!({"ok": false}));
-        }
-        reply(&cid, None, None);
-        return Ok(());
-    }
-    if c["compact"] == true {
-        let mut st = state.lock().unwrap();
-        let sid = st.session_id.clone();
-        st.compacting = true;
-        st.in_turn = true;
-        emit("brigadier.compaction", json!({"state": "running"}));
-        ask(
-            &mut st,
-            "session/prompt",
-            json!({"sessionId": sid, "prompt": [{"type": "text", "text": "/compact"}]}),
-            Pending::Prompt { cid, compact: true },
-        );
-        return Ok(());
-    }
-    if let Some(text) = c["answer"]["text"].as_str() {
-        let mut st = state.lock().unwrap();
-        reply(&cid, None, None);
-        question::send(
-            &mut st,
-            vec![json!({"type": "text", "text": text})],
-            String::new(),
-        );
-        return Ok(());
-    }
-    if c["answer"].is_object() {
-        let (rid, result) = (c["answer"]["rid"].clone(), c["answer"]["result"].clone());
-        let mut st = state.lock().unwrap();
-        if c["grant"].is_object() {
-            st.grants.push(c["grant"].clone());
-        }
-        write_rpc(
-            &mut st,
-            json!({"jsonrpc": "2.0", "id": rid, "result": result}),
-        );
-        reply(&cid, None, None);
-        if let Some(after) = c["after"].as_str() {
-            let sid = st.session_id.clone();
-            ask(
-                &mut st,
-                "session/prompt",
-                json!({"sessionId": sid, "prompt": [{"type": "text", "text": after}]}),
-                Pending::Reply(String::new()),
-            );
-        }
-        return Ok(());
-    }
-    let (payload, is_steer) = if c["steer"].is_object() {
-        (&c["steer"], true)
-    } else if c["turn"].is_object() {
-        (&c["turn"], false)
-    } else {
-        return Ok(());
-    };
-    apply_settings(state, payload)?;
-    let mut st = state.lock().unwrap();
-    st.summary = payload["summary"] == true;
-    st.sealed = payload["sealed"] == true;
-    let prompt = payload["prompt"].as_array().cloned().unwrap_or_default();
-    if is_steer && st.in_turn {
-        flush_buffers(&mut st);
-        if question::held(&mut st, &payload["prompt"]) {
-            reply(&cid, None, None);
-        } else {
-            question::send(&mut st, prompt, cid);
-        }
-        return Ok(());
-    }
-    st.in_turn = true;
-    st.seen_tools.clear();
-    st.stopped = false;
-    emit("brigadier.turn_start", json!({}));
-    reply(&cid, None, Some(&st.level.clone()));
-    question::send(&mut st, prompt, String::new());
-    Ok(())
-}
-
-fn open_session(state: &Shared, c: &Value) -> Result<(), String> {
-    let o = &c["open"];
-    let cid = c["id"].as_str().unwrap_or("");
-    let cwd = s(o, &["cwd"]);
-    let mcp = o["mcpServers"].clone();
-    let supports_append = state.lock().unwrap().supports_system_append;
-    let mut params = json!({"cwd": cwd, "mcpServers": mcp});
-    if supports_append && let Some(append) = o["systemAppend"].as_str() {
-        params["_meta"] = json!({"antigravity": {"systemPrompt": {"append": append}}});
-    }
-    let opened = if let Some(resume) = o["resume"].as_str().filter(|r| !r.is_empty()) {
-        let mut rparams = params.clone();
-        rparams["sessionId"] = resume.into();
-        call(state, "session/resume", rparams).or_else(|_| call(state, "session/new", params))
-    } else {
-        call(state, "session/new", params)
-    }
-    .map_err(|(_, m)| {
-        reply(cid, Some(m.clone()), None);
-        m
-    })?;
-
-    let sid = opened["sessionId"]
-        .as_str()
-        .or_else(|| o["resume"].as_str())
-        .unwrap_or("")
-        .to_string();
-    let auto_avail = opened["modes"]["availableModes"]
-        .as_array()
-        .is_some_and(|a| a.iter().any(|m| m["id"] == "auto"));
-    let cur_mode = opened["modes"]["currentModeId"]
-        .as_str()
-        .unwrap_or("default")
-        .to_string();
-    let cur_model = config_val(&opened, "model")
-        .or_else(|| {
-            opened["models"]["currentModelId"]
-                .as_str()
-                .map(String::from)
+    rx.recv_timeout(Duration::from_secs(secs))
+        .unwrap_or_else(|_| {
+            state.lock().unwrap().pending.remove(&id);
+            Err((-1, format!("Antigravity didn't answer {method} in {secs}s")))
         })
-        .unwrap_or_default();
-    let cur_effort = config_val(&opened, "thought_level").unwrap_or_default();
-    {
-        let mut st = state.lock().unwrap();
-        st.session_id = sid.clone();
-        st.session_dir = PathBuf::from(s(o, &["dir"]));
-        st.auto_available = auto_avail;
-        st.current_mode = cur_mode;
-        st.model = cur_model;
-        st.effort = cur_effort;
-        st.summary = o["summary"] == true;
-        st.sealed = o["sealed"] == true;
-        if let Some(grants) = c["grants"].as_array() {
-            st.grants = grants.clone();
-        }
-    }
-    apply_settings(state, o)?;
-    let (level, model) = {
-        let st = state.lock().unwrap();
-        (st.level.clone(), st.model.clone())
-    };
-    emit(
-        "brigadier.session",
-        json!({"id": sid, "model": model, "level": level}),
-    );
-    reply(cid, None, Some(&level));
-    Ok(())
-}
-
-fn config_val(opened: &Value, id: &str) -> Option<String> {
-    opened["configOptions"]
-        .as_array()?
-        .iter()
-        .find(|o| o["id"] == id || o["category"] == id)
-        .and_then(|o| o["currentValue"].as_str())
-        .map(String::from)
-}
-
-/// Applies live model, thinking level, and permission mode changes via ACP without restarting.
-fn apply_settings(state: &Shared, cfg: &Value) -> Result<(), String> {
-    let (sid, cur_model, cur_effort, cur_mode, auto_avail, prev_level) = {
-        let st = state.lock().unwrap();
-        (
-            st.session_id.clone(),
-            st.model.clone(),
-            st.effort.clone(),
-            st.current_mode.clone(),
-            st.auto_available,
-            st.level.clone(),
-        )
-    };
-    if sid.is_empty() {
-        return Ok(());
-    }
-    if let Some(model) = cfg["model"]
-        .as_str()
-        .filter(|m| !m.is_empty() && *m != cur_model)
-    {
-        let res = call(
-            state,
-            "session/set_config_option",
-            json!({"sessionId": sid, "configId": "model", "value": model}),
-        );
-        if res.is_ok() {
-            state.lock().unwrap().model = model.into();
-        }
-    }
-    if let Some(effort) = cfg["effort"]
-        .as_str()
-        .filter(|e| !e.is_empty() && *e != cur_effort)
-    {
-        let res = call(
-            state,
-            "session/set_config_option",
-            json!({"sessionId": sid, "configId": "thought_level", "value": effort}),
-        );
-        if res.is_ok() {
-            state.lock().unwrap().effort = effort.into();
-        }
-    }
-    let next_level = cfg["level"].as_str().unwrap_or(&prev_level).to_string();
-    let effective = if next_level == "auto" && !auto_avail {
-        "ask"
-    } else {
-        next_level.as_str()
-    };
-    let want_mode = if effective == "auto" && cfg["summary"] != true && cfg["sealed"] != true {
-        "auto"
-    } else {
-        "default"
-    };
-    if want_mode != cur_mode {
-        let _ = call(
-            state,
-            "session/set_mode",
-            json!({"sessionId": sid, "modeId": want_mode}),
-        );
-        state.lock().unwrap().current_mode = want_mode.into();
-    }
-    state.lock().unwrap().level = effective.into();
-    Ok(())
 }
 
 fn from_server(state: &Shared, v: Value) {
@@ -435,56 +252,16 @@ fn from_server(state: &Shared, v: Value) {
     };
     let result = if let Some(err) = v.get("error") {
         let code = err["code"].as_i64().unwrap_or(-1);
-        let msg = err["message"].as_str().unwrap_or("request failed").into();
+        let msg = err["message"].as_str().unwrap_or("request failed");
+        let data = err["data"]
+            .as_str()
+            .or_else(|| err["data"]["message"].as_str());
+        let msg = data
+            .filter(|d| *d != msg)
+            .map_or(msg.into(), |d| format!("{msg}: {d}"));
         Err((code, msg))
     } else {
         Ok(v["result"].clone())
     };
-    match then {
-        Pending::Wait(tx) => drop(tx.send(result)),
-        Pending::Reply(cid) => reply(&cid, result.err().map(|(_, m)| m), None),
-        Pending::Prompt { cid, compact } => {
-            flush_buffers(&mut st);
-            if compact {
-                st.in_turn = false;
-                st.compacting = false;
-                emit("brigadier.compaction", json!({"state": "done"}));
-                reply(&cid, result.err().map(|(_, m)| m), None);
-                return;
-            }
-            st.prompts = st.prompts.saturating_sub(1);
-            reply(&cid, result.as_ref().err().map(|(_, m)| m.clone()), None);
-            // A later prompt carries the turn on; a question holds it for its answer.
-            let asking = st.asked
-                && !st.stopped
-                && result
-                    .as_ref()
-                    .is_ok_and(|r| r["stopReason"] != "cancelled");
-            if st.prompts > 0 || asking {
-                return;
-            }
-            st.in_turn = false;
-            match result {
-                Ok(r) => {
-                    let stop = s(&r, &["stopReason"]);
-                    let ok = matches!(stop, "" | "end_turn" | "max_tokens");
-                    let err = (!ok && stop != "cancelled").then(|| format!("Stopped: {stop}"));
-                    emit(
-                        "brigadier.turn_end",
-                        json!({"ok": ok, "usage": r["usage"], "error": err}),
-                    );
-                }
-                Err((code, msg)) => {
-                    emit(
-                        "brigadier.turn_end",
-                        json!({"ok": false, "code": code, "error": msg}),
-                    );
-                }
-            }
-            if !st.open_bg.is_empty() {
-                let ids: Vec<&str> = st.open_bg.iter().map(String::as_str).collect();
-                emit("brigadier.pending", json!(ids));
-            }
-        }
-    }
+    settle::resolve(&mut st, then, result);
 }

@@ -1,7 +1,10 @@
 //! Handles incoming ACP `session/update` notifications (streaming text/thoughts, tool calls,
-//! context usage, plans, and slash commands) and flushes buffered chunks at boundaries.
+//! context usage, plans, slash commands, config and mode changes) and flushes buffered chunks at
+//! boundaries. Work agy starts by itself after a turn settled opens a turn of its own.
 
-use super::{State, emit};
+use super::super::models::placeholder;
+use super::notices::{self, Notice};
+use super::{State, emit, settle};
 use crate::adapters::s;
 use serde_json::{Value, json};
 
@@ -21,27 +24,38 @@ pub(super) fn handle_notification(st: &mut State, v: Value) {
         return;
     }
     let u = &v["params"]["update"];
+    let kind = s(u, &["sessionUpdate"]);
+    match kind {
+        "config_option_update" => return config(st, u),
+        "current_mode_update" => return mode(st, s(u, &["currentModeId"])),
+        _ => {}
+    }
+    // Stale usage and replay while compacting are the old conversation's.
     if st.compacting {
         return;
     }
-    match s(u, &["sessionUpdate"]) {
+    // A background call, subagent or schedule agy picks up after the turn settled (a wakeup).
+    if !st.in_turn
+        && !st.stopped
+        && !st.session_id.is_empty()
+        && matches!(
+            kind,
+            "agent_message_chunk" | "agent_thought_chunk" | "tool_call"
+        )
+    {
+        st.in_turn = true;
+        st.wake = true;
+        st.seen_tools.clear();
+        emit("brigadier.turn_start", json!({}));
+    }
+    match kind {
         "agent_thought_chunk" => {
             if let Some(t) = u["content"]["text"].as_str() {
                 st.thinking.push_str(t);
                 emit("brigadier.reasoning_delta", json!({"text": t}));
             }
         }
-        "agent_message_chunk" => {
-            if !st.thinking.is_empty() {
-                let t = std::mem::take(&mut st.thinking);
-                emit("brigadier.reasoning", json!({"text": t}));
-            }
-            // What agy prints of its question waiting is the card's already.
-            if let Some(t) = u["content"]["text"].as_str().filter(|_| !st.asked) {
-                st.writing.push_str(t);
-                emit("brigadier.text_delta", json!({"text": t}));
-            }
-        }
+        "agent_message_chunk" => message(st, u["content"]["text"].as_str().unwrap_or("")),
         "tool_call" | "tool_call_update" => handle_tool(st, u),
         "usage_update" => {
             flush_buffers(st);
@@ -49,6 +63,13 @@ pub(super) fn handle_notification(st: &mut State, v: Value) {
                 "brigadier.context",
                 json!({"used": u["used"], "size": u["size"]}),
             );
+            // agy reports usage once per model step: a wakeup's last one ends its turn.
+            let busy = st.running.iter().any(|id| !st.open_bg.contains(id));
+            if st.wake && st.prompts == 0 && !busy {
+                st.wake = false;
+                let end = (st.notice.take()).map_or(json!({"ok": true}), |n| notices::ending(&n));
+                settle::end_turn(st, end);
+            }
         }
         "plan" => emit("brigadier.plan", u.clone()),
         "available_commands_update" => {
@@ -56,6 +77,60 @@ pub(super) fn handle_notification(st: &mut State, v: Value) {
         }
         _ => {}
     }
+}
+
+fn message(st: &mut State, t: &str) {
+    if !st.thinking.is_empty() {
+        let t = std::mem::take(&mut st.thinking);
+        emit("brigadier.reasoning", json!({"text": t}));
+    }
+    // agy's own notices aren't the reply: a retry shows as one, a failure ends the turn.
+    match notices::read(t) {
+        Some(Notice::Retry) => return emit("brigadier.retrying", json!({})),
+        Some(Notice::Failure(n)) => {
+            st.notice = Some(n);
+            return;
+        }
+        None => {}
+    }
+    // What agy prints of its question waiting is the card's already.
+    if !t.is_empty() && !st.asked {
+        st.writing.push_str(t);
+        emit("brigadier.text_delta", json!({"text": t}));
+    }
+}
+
+/// The model and thinking level agy says it runs now.
+fn config(st: &mut State, u: &Value) {
+    let opened = json!({"configOptions": u["configOptions"]});
+    if let Some(m) = super::config_val(&opened, "model").filter(|m| !placeholder(m)) {
+        st.model = m;
+    }
+    if let Some(e) = super::config_val(&opened, "thought_level") {
+        st.effort = e;
+    }
+    emit(
+        "brigadier.session",
+        json!({"id": "", "model": st.model, "level": st.level}),
+    );
+}
+
+/// The mode agy says it runs in: out of Auto, the level is Ask again.
+fn mode(st: &mut State, id: &str) {
+    // A summary or sealed turn runs in default mode on purpose.
+    if id.is_empty() || st.summary || st.sealed {
+        return;
+    }
+    st.current_mode = id.into();
+    st.level = match (id, st.level.as_str()) {
+        ("auto", _) => "auto".into(),
+        (_, "auto") => "ask".into(),
+        (_, level) => level.into(),
+    };
+    emit(
+        "brigadier.session",
+        json!({"id": "", "model": st.model, "level": st.level}),
+    );
 }
 
 fn handle_tool(st: &mut State, u: &Value) {
@@ -74,11 +149,13 @@ fn handle_tool(st: &mut State, u: &Value) {
     if !st.seen_tools.contains(&id) {
         flush_buffers(st);
         st.seen_tools.insert(id.clone());
+        st.running.insert(id.clone());
         emit(
             "brigadier.tool_start",
             json!({
                 "id": id, "name": name, "kind": u["kind"], "title": u["title"],
-                "rawInput": u["rawInput"], "server": u["_meta"]["mcpServerName"]
+                "rawInput": u["rawInput"], "server": u["_meta"]["mcpServerName"],
+                "locations": u["locations"]
             }),
         );
     }
@@ -87,11 +164,38 @@ fn handle_tool(st: &mut State, u: &Value) {
         || matches!(s(u, &["title"]), "Run schedule" | "Running schedule");
     if matches!(status, "completed" | "failed" | "cancelled") {
         st.open_bg.remove(&id);
+        st.running.remove(&id);
+        st.out_len.remove(&id);
         emit(
             "brigadier.tool_end",
             json!({"id": id, "status": status, "rawOutput": u["rawOutput"], "content": u["content"]}),
         );
-    } else if is_bg {
+        return;
+    }
+    if u["sessionUpdate"] == "tool_call_update" {
+        output(st, &id, u);
+    }
+    if is_bg {
         st.open_bg.insert(id);
+    }
+}
+
+/// A running call's output so far, sent on as only what's new since its last update.
+fn output(st: &mut State, id: &str, u: &Value) {
+    let text = u["rawOutput"]["output"]
+        .as_str()
+        .or_else(|| u["rawOutput"].as_str())
+        .map(String::from)
+        .or_else(|| {
+            let parts: Vec<&str> = (u["content"].as_array().into_iter().flatten())
+                .filter_map(|c| c["content"]["text"].as_str())
+                .collect();
+            (!parts.is_empty()).then(|| parts.join("\n"))
+        });
+    let Some(text) = text else { return };
+    let sent = st.out_len.get(id).copied().unwrap_or(0);
+    if let Some(delta) = text.get(sent..).filter(|d| !d.is_empty()) {
+        emit("brigadier.tool_delta", json!({"id": id, "delta": delta}));
+        st.out_len.insert(id.into(), text.len());
     }
 }
