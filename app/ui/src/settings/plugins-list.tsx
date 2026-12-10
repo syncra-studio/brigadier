@@ -175,7 +175,8 @@ export function CapsList({ value, mods, show, query, actions }: { value: Plugins
   const hit = (...texts: (string | null | undefined)[]) => matches(query, ...texts.filter((each): each is string => Boolean(each)));
   const needItems = value.items.filter((item) => problem(item) && kindOk(rows.find((row) => row.items.includes(item))!.kind) && hit(named(item), item.description));
   const needMods = installed.filter((mod) => mod.status === "failed" && kindOk("extension") && hit(mod.name, mod.line));
-  const listed = rows.filter((row) => kindOk(row.kind) && !row.items.some(problem) && hit(row.name, typeof row.line === "string" ? row.line : "", ...row.items.map((each) => each.name)));
+  // What needs the user shows only in Needs you; the rest of its row (a service's skills) stays listed.
+  const listed = rowsOf({ ...value, items: value.items.filter((item) => !problem(item)) }).filter((row) => kindOk(row.kind) && hit(row.name, typeof row.line === "string" ? row.line : "", ...row.items.map((each) => each.name)));
   const ours = installed.filter((mod) => mod.status !== "failed" && kindOk("extension") && hit(mod.name, mod.line, mod.about));
   const toInstall = offered.filter((mod) => kindOk("extension") && hit(mod.name, mod.line, mod.about));
   const nothing = rows.length === 0 && installed.length === 0;

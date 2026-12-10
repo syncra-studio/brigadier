@@ -249,13 +249,13 @@ export function RemoveDialog({ item, onRemove, onClose }: { item: Item; onRemove
 }
 
 /** Switching on a server a project's own file names: its command or address, shown first, as Add shows one [D418]. */
-export function StartDialog({ item, onStart, onClose }: { item: Item; onStart: () => void; onClose: () => void }) {
+export function StartDialog({ items, onStart, onClose }: { items: Item[]; onStart: () => void; onClose: () => void }) {
   return (
     <ConfirmDialog
       open
       onOpenChange={(next) => !next && onClose()}
-      title={`Switch on ${item.name}?`}
-      description={`It comes from a project's own files, not from you. Your agents reach ${item.detail} from this computer, with your permissions.`}
+      title={`Switch on ${items.map((each) => each.name).join(" and ")}?`}
+      description={`It comes from a project's own files, not from you. Your agents reach ${items.map((each) => each.detail).join(" and ")} from this computer, with your permissions.`}
       confirm="Switch on"
       onConfirm={onStart}
     />

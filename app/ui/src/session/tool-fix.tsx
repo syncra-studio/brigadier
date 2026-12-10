@@ -9,8 +9,9 @@ import { daemonRun } from "./composer";
 import { sendMessage } from "./sent";
 
 /**
- * A failed `brigadier skill run` or `brigadier mcp` under its row: its plain line and one button [D60]. Accounts opens
- * Settings › Providers, Install the agent's own page there, Retry asks the agent to run the command again.
+ * A failed `brigadier skill run`, `mcp` or `sim` under its row: its plain line and one button [D60]. Accounts opens
+ * Settings › Providers, Install the agent's own page there or, for `sim`, Simulators' page in Capabilities, where its
+ * emulators install; Retry asks the agent to run the command again.
  */
 export function ToolFixLine({ fix, command }: { fix: ToolFix; command: string }) {
   const at = useContext(SessionOfThread);
@@ -18,7 +19,9 @@ export function ToolFixLine({ fix, command }: { fix: ToolFix; command: string })
     fix.fix === "Accounts"
       ? () => openSettings("providers")
       : fix.fix === "Install"
-        ? () => (fix.agent ? void (window.location.hash = agentHref(fix.agent)) : openSettings("providers"))
+        ? /\bbrigadier\s+sim\b/.test(command)
+          ? () => openSettings("simulators")
+          : () => (fix.agent ? void (window.location.hash = agentHref(fix.agent)) : openSettings("providers"))
         : at && !at.offline
           ? () => void sendMessage(daemonRun, at.id, `Run \`${command}\` again.`)
           : null;

@@ -67,7 +67,7 @@ export const matches = (query: string, ...texts: string[]) => texts.join(" ").to
 type Open =
   | { type: "add"; remote: boolean; first?: AddFirst; added?: () => void }
   | { type: "remove"; key: string }
-  | { type: "start"; key: string }
+  | { type: "start"; keys: string[] }
   | { type: "catalog"; entry: Entry; own?: boolean }
   | { type: "sign-in"; key: string }
   | { type: "view"; key: string; title: string; kind: Kind; at?: string };
@@ -133,7 +133,8 @@ function CapabilitiesPage({
   const withItem = (key: string, patch: Partial<Item>) =>
     shown && { ...shown, items: shown.items.map((item) => (item.key === key || (item.kind === "skill" && key === `skillset:${item.with ?? item.set}`) ? { ...item, ...patch } : item)) };
   const set = (key: string, patch: { on?: boolean; scope?: Scope }) => void change(withItem(key, patch)!, () => actions.set(key, patch));
-  const onSwitch = (key: string, on: boolean) => (on && shown?.items.find((each) => each.key === key)?.repo ? setOpen({ type: "start", key }) : set(key, { on }));
+  // Any server a project's own file names waits for the user's yes before any of its row is switched on [D418].
+  const onSwitch = (keys: string[], on: boolean) => (on && shown?.items.some((each) => keys.includes(each.key) && each.repo) ? setOpen({ type: "start", keys }) : keys.forEach((key) => set(key, { on })));
   const remove = (key: string) => {
     if (!shown) return Promise.resolve(false);
     return change({ ...shown, items: shown.items.filter((item) => item.key !== key) }, () => actions.remove(key)).then((done) => {
@@ -196,7 +197,7 @@ function CapabilitiesPage({
         actions={actions}
         onInstall={(own) => entry && setOpen({ type: "catalog", entry, own })}
         onScope={(scope) => item && set(item.key, { scope })}
-        onSwitch={(on) => item && onSwitch(item.key, on)}
+        onSwitch={(on) => item && onSwitch([item.key], on)}
         onRemove={() => item && setOpen({ type: "remove", key: item.key })}
         onView={(key, kind, at) => setOpen({ type: "view", key, kind, at, title: entry?.name ?? item?.name ?? key })}
       />
@@ -220,7 +221,7 @@ function CapabilitiesPage({
             query={query}
             actions={{
               onOpen: onDetail,
-              onSwitch: (keys, on) => (keys.length === 1 ? onSwitch(keys[0]!, on) : keys.forEach((key) => set(key, { on }))),
+              onSwitch,
               onSignIn: (key) => setOpen({ type: "sign-in", key }),
               onOpenMod: (id) => onDetail(`mod:${id}`),
               onSwitchMod,
@@ -234,7 +235,7 @@ function CapabilitiesPage({
   }
   const target = open?.type === "remove" ? shown?.items.find((each) => each.key === open.key) : undefined;
   const signing = open?.type === "sign-in" ? shown?.items.find((each) => each.key === open.key) : undefined;
-  const start = open?.type === "start" ? shown?.items.find((each) => each.key === open.key) : undefined;
+  const start = open?.type === "start" ? shown?.items.filter((each) => open.keys.includes(each.key)) : undefined;
   return (
     <div className="@container relative flex h-full min-w-0 flex-1">
       <div inert={offline} className={cx("flex min-w-0 flex-1", offline && "opacity-disabled")}>
@@ -305,7 +306,7 @@ function CapabilitiesPage({
         />
       )}
       {open?.type === "view" && <ViewDialog title={open.title} kind={open.kind} at={open.at} read={() => actions.show(open.key)} reveal={(name) => actions.reveal(`skill:${name}`)} onClose={close} />}
-      {start && <StartDialog item={start} onStart={() => (set(start.key, { on: true }), close())} onClose={close} />}
+      {start?.length ? <StartDialog items={start} onStart={() => (start.forEach((each) => set(each.key, { on: true })), close())} onClose={close} /> : null}
       {target && (
         <RemoveDialog
           item={target}
