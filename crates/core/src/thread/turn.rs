@@ -376,10 +376,11 @@ impl Thread {
         if replaced && (t.origin == "user" || t.parts["brief"] == true) {
             self.add(json!({"kind": "line", "reason": "retried"}));
         }
-        // A worker's result is its wake's input: the agent's work on it folds under it [D151].
+        // A worker's result is its wake's input: the agent's work on it folds under it [D151]. A tab
+        // handed back wakes its agent with words its handoff row already shows: no bubble.
         if let Some(rest) = t.origin.strip_prefix("result:") {
             self.result_row(rest, &t.id, ts);
-        } else if t.cid.is_some() && !carried {
+        } else if t.cid.is_some() && !carried && t.parts["handoff"] != true {
             let origin = if t.origin == "user" { "user" } else { "system" };
             let peer = t.origin.strip_prefix("peer:");
             let mut row = match peer {

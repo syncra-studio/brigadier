@@ -18,6 +18,7 @@ import { openAttachment } from "../../shell/tab-store";
 import { STEPS } from "./activity-row";
 import { ApprovalRow, CompactionDivider, NoticeRow, QuestionRow, UnknownRow } from "./cards";
 import { FileChangeRow } from "./file-change";
+import { HandoffRow } from "./handoff";
 import { ArrowRotateCw, Plug, ShieldExclamation } from "../../icons";
 import { ChangeLine, InlineStatus, ThreadLine } from "./line";
 import { AssistantMessage, LiveLine, ThinkingLine, UserBubble } from "./message";
@@ -227,7 +228,7 @@ export function Body({ item, turn, step, dated = false, actions = true, older, u
             level="info"
             text={COMPUTER_USE_ROWS.browser.label}
             link={
-              <a href="#settings/browserImport" className="ms-1.5 whitespace-nowrap text-link hover:underline">
+              <a href="#settings/browser/import" className="ms-1.5 whitespace-nowrap text-link hover:underline">
                 {COMPUTER_USE_WORDS.importSignIns}
               </a>
             }
@@ -257,6 +258,8 @@ export function Body({ item, turn, step, dated = false, actions = true, older, u
       );
     case "line":
       return <ChangeLine item={item} action={again} />;
+    case "browser_handoff":
+      return <HandoffRow item={item} />;
     case "unknown":
       return <UnknownRow keep={item.id} raw={item.raw} />;
     // The app draws it (its switch needs the session); see thread/rows.tsx.

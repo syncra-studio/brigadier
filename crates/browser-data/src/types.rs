@@ -9,6 +9,8 @@ pub enum Family {
     Chromium,
     /// Safari.
     Safari,
+    /// Firefox and Gecko-based profiles.
+    Firefox,
 }
 
 /// One browser profile found on disk.
@@ -40,11 +42,81 @@ pub struct Profile {
     pub has_cookies: bool,
     /// Whether the profile has a history database.
     pub has_history: bool,
+    /// Whether the profile has a bookmarks store.
+    #[serde(default)]
+    pub has_bookmarks: bool,
+    /// Whether the profile has a saved passwords store.
+    #[serde(default)]
+    pub has_passwords: bool,
     /// False when the cookie or history files exist but can't be opened, which for Safari means
     /// Brigadier lacks Full Disk Access.
     pub readable: bool,
     /// The profile the browser itself opens by default, so the app can preselect it.
     pub is_default: bool,
+    /// When the profile was last active (Unix milliseconds), if known.
+    #[serde(default)]
+    pub last_used_ms: Option<i64>,
+}
+
+/// One browsing history entry read from a browser profile or Safari export.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HistoryEntry {
+    pub url: String,
+    pub title: String,
+    pub visit_count: u32,
+    pub last_visit_ms: i64,
+}
+
+/// One bookmark read from a browser profile or Safari export.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Bookmark {
+    pub title: String,
+    pub url: String,
+    pub folder: String,
+    pub added_ms: Option<i64>,
+}
+
+/// One saved website login decrypted from a browser or parsed from an export.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SavedLogin {
+    pub origin: String,
+    pub action_url: String,
+    pub username: String,
+    pub password: String,
+    /// Free-text notes from a password manager export; empty when none.
+    #[serde(default)]
+    pub notes: String,
+    /// A TOTP secret: an `otpauth://totp/...` URI or a bare base32 key; empty when none.
+    #[serde(default)]
+    pub otpauth: String,
+}
+
+impl std::fmt::Debug for SavedLogin {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SavedLogin")
+            .field("origin", &self.origin)
+            .field("username", &self.username)
+            .field("password", &"<redacted>")
+            .finish()
+    }
+}
+
+/// Passwords read from one profile, plus the count of unreadable rows.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Passwords {
+    pub logins: Vec<SavedLogin>,
+    pub unreadable: usize,
+}
+
+/// Browsing data parsed from a Safari `Export Browsing Data to File…` ZIP archive.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SafariArchive {
+    pub history: Vec<HistoryEntry>,
+    pub bookmarks: Vec<Bookmark>,
+    pub logins: Vec<SavedLogin>,
 }
 
 /// A cookie as a browser stored it, in the shape WebKit needs to set it again.

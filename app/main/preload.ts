@@ -33,6 +33,8 @@ contextBridge.exposeInMainWorld("brigadier", {
   pickFolder: () => ipcRenderer.invoke("pick-folder"),
   pickFolders: (options?: { at?: string; multi?: boolean }) => ipcRenderer.invoke("pick-folders", options),
   pickFile: (title: string, at?: string) => ipcRenderer.invoke("pick-file", { title, at }),
+  /** Touch ID for `reason` ("export your Brigadier Vault credentials"); `unavailable` where there's none, which passes. */
+  verifyIdentity: (reason: string): Promise<{ ok: boolean; cancelled?: boolean; unavailable?: boolean }> => ipcRenderer.invoke("verify-identity", reason),
   onMenu: (listener: (command: string, paths?: string[]) => void) => {
     const heard = (_event: unknown, command: string, paths?: string[]) => listener(command, paths);
     ipcRenderer.on("menu", heard);

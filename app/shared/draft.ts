@@ -28,6 +28,8 @@ export type Draft = {
   shell?: string;
   /** The action sent by a submitted widget, as received by the agent. */
   a2ui?: A2uiActionMessage;
+  /** The words that wake an agent whose browser tab the user handed back: its handoff row shows them, no bubble. */
+  handoff?: true;
 };
 
 export const EMPTY_DRAFT: Draft = { parts: [], attachmentIds: [] };

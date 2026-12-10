@@ -109,8 +109,8 @@ export function originOf(url: string): string | null {
   }
 }
 
-/** Opens `url` in the Browser tab `id` of `owner`'s tabs, over `bounds`. */
-export async function openPage(owner: string, id: string, url: string, bounds: BrowserBounds, canvas = false): Promise<void> {
+/** Opens `url` in the Browser tab `id` of `owner`'s tabs, over `bounds`. Optional `partition` overrides the profile (e.g. an ephemeral sub-profile). */
+export async function openPage(owner: string, id: string, url: string, bounds: BrowserBounds, canvas = false, partition?: string): Promise<void> {
   owners.set(id, owner);
   const page = pages.get(id);
   set(id, {
@@ -130,7 +130,7 @@ export async function openPage(owner: string, id: string, url: string, bounds: B
       navigatePage(id, url, bounds);
       return;
     }
-    await openInLayer(id, url, await pinTab(owner, id), bounds, (event) => {
+    await openInLayer(id, url, partition ?? (await pinTab(owner, id)), bounds, (event) => {
       if (event.type === "load") {
         const shown = pages.get(id);
         if (!event.loading) syncZoom(id);

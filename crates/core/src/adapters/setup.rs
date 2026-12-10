@@ -156,10 +156,9 @@ pub fn chosen(name: &str) -> Option<PathBuf> {
     is_exe(&path).then_some(path)
 }
 
-/// Whether its CLI's own memory is on: the Configuration switch (`memory` in the settings), read
-/// at each launch, on unless turned off; never a worker's [D2049, D89, D33].
+/// Whether its CLI's own memory is on: the `memory` setting, off unless turned on; never a worker's [D2049, D89, D33].
 pub fn memory(spec: &crate::Spec) -> bool {
-    !spec.naked && crate::writer::switch("memory")
+    !spec.naked && crate::writer::git_setting("memory").as_deref() == Some("true")
 }
 
 /// `rest` in the CLI's home for this spec: the account's home when it runs on one, else its own.

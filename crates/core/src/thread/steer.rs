@@ -18,7 +18,7 @@ impl Thread {
             return;
         }
         let peer = origin.strip_prefix("peer:");
-        if origin != "user" && peer.is_none() {
+        if (origin != "user" && peer.is_none()) || parts["handoff"] == true {
             return;
         }
         let mut row = json!({"kind": "message", "role": "user", "text": text,

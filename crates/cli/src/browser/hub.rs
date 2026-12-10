@@ -7,13 +7,17 @@ mod screen;
 pub use screen::screen;
 mod asks;
 mod cards;
+mod handoff;
 mod keys;
+mod parse;
+mod secrets;
 mod text;
 
 use crate::agent::refuse;
 use brigadier_core as core;
+use parse::{Words, words};
 use serde_json::{Value, json};
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, Sender};
@@ -54,6 +58,8 @@ pub(super) struct Hub {
     /// The session whose tabs each agent worked in this turn, so its turn's end lets go of them all,
     /// a tab the user gave it too, and when its last call began (ms).
     owners: Mutex<HashMap<String, (String, u64)>>,
+    /// The last browser action each agent ran, for lightweight inline coaching hints.
+    last_action: Mutex<HashMap<String, String>>,
 }
 
 pub(super) static HUB: LazyLock<Hub> = LazyLock::new(Hub::default);
@@ -78,12 +84,13 @@ pub fn leave(conn: u64) {
     if pages.is_empty() {
         lock(&HUB.paused).clear();
         HUB.pause_changed.notify_all();
+        handoff::ended();
     }
 }
 
 /// The app's side: `browser answer <call> <json>`, the page's answer to a call, and
-/// `browser <session> paused <tab> true|false`, the user's takeover and Continue (pause.ts).
-pub(super) fn run(args: &[String]) -> std::io::Result<Value> {
+/// `browser <session> paused <tab> true|false [driver] [meta]`, the user's takeover and Continue (pause.ts).
+pub(super) fn run(data: &Path, args: &[String]) -> std::io::Result<Value> {
     let arg = |i: usize| args.get(i).map_or("", String::as_str);
     match (arg(1), arg(2)) {
         ("answer", id) => {
@@ -97,6 +104,7 @@ pub(super) fn run(args: &[String]) -> std::io::Result<Value> {
             // How many of the tab's agent's (arg 5) calls the hand-back lets go on: with none, the
             // app tells it (pause.ts).
             let waiting = set_paused(arg(3), arg(4) == "true");
+            handoff::noted(data, session, arg(3), arg(4) == "true", arg(6));
             let mine = waiting.iter().filter(|w| arg(5).is_empty() || *w == arg(5));
             return Ok(json!({"ok": true, "waiting": mine.count()}));
         }
@@ -184,62 +192,12 @@ fn owner(data: &Path, me: &str) -> String {
     crate::workers::link(data, me).map_or(me.to_string(), |l| l.parent)
 }
 
-/// The checked words of an agent's call: its action, the words after it, and its flags.
-struct Words<'a> {
-    action: &'a str,
-    rest: Vec<&'a str>,
-    values: HashMap<&'a str, &'a str>,
-    flags: HashSet<&'a str>,
-}
-
-const VALUES: [&str; 9] = [
-    "--tab", "--go", "--since", "--kinds", "--asks", "--ref", "--text", "--gone", "--ms",
-];
-// Every tab stays after the turn now; --keep is still taken, as briefs and scripts pass it [D901].
-const FLAGS: [&str; 8] = [
-    "--keep",
-    "--new",
-    "--dev-url",
-    "--submit",
-    "--json",
-    "--help",
-    "--confirm",
-    "--full",
-];
-
 /// Who the user sees drive a tab [D778]: the worker's name, or Brigadier for the session's own agent.
 pub(crate) fn who(data: &Path, session: &str) -> String {
     crate::workers::link(data, session)
         .map(|l| l.title)
         .filter(|t| !t.trim().is_empty())
         .unwrap_or_else(|| "Brigadier".into())
-}
-
-fn words(args: &[String]) -> Result<Words<'_>, Value> {
-    let mut w = Words {
-        action: args.get(1).map_or("help", String::as_str),
-        rest: vec![],
-        values: HashMap::new(),
-        flags: HashSet::new(),
-    };
-    let mut it = args.iter().skip(2).map(String::as_str);
-    while let Some(a) = it.next() {
-        if VALUES.contains(&a) {
-            let v = it
-                .next()
-                .ok_or_else(|| refuse(&format!("{a} needs a value.")))?;
-            w.values.insert(a, v);
-        } else if FLAGS.contains(&a) {
-            w.flags.insert(a);
-        } else if a.starts_with("--") && w.rest.is_empty() {
-            return Err(refuse(&format!(
-                "`{a}` isn't an option of `brigadier browser`. `brigadier browser --help` shows them."
-            )));
-        } else {
-            w.rest.push(a);
-        }
-    }
-    Ok(w)
 }
 
 /// A mockup variant's check in the app's main, no tab (`mockupCheck.ts`): `{ok, errors, png}`.
@@ -266,10 +224,22 @@ pub fn agent(data: &Path, me: &str, args: &[String], here: &dyn Fn() -> bool) ->
     };
     let owner = owner(data, me);
     let level = spec.level.as_deref().unwrap_or("ask");
+    if let Some(reply) = secrets::handle(data, me, level, &w, here) {
+        lock(&HUB.last_action).insert(me.to_string(), w.action.to_string());
+        return reply;
+    }
     let mut op = match asks::op(&w, me, &owner, level) {
         Ok(op) => op,
         Err(e) => return e,
     };
+    if w.action == "open"
+        && let Some(sp) = w.values.get("--subprofile").copied()
+    {
+        match secrets::subprofile_partition(sp) {
+            Ok(partition) => op["subprofile"] = partition.into(),
+            Err(e) => return e,
+        }
+    }
     // A mockup worker's pages get no tab (agent.ts). Its reviewer's do: they are its mockup's
     // Review sub-tab, kept out of the strip [mockup-rebuild D23, D41].
     if w.action == "open" && crate::relay::mockup::state(data, me).is_some() {
@@ -318,6 +288,7 @@ pub fn agent(data: &Path, me: &str, args: &[String], here: &dyn Fn() -> bool) ->
             _ => {}
         }
         let mut reply = text::reply(data, me, &w, &op, result);
+        lock(&HUB.last_action).insert(me.to_string(), w.action.to_string());
         match reply["text"].as_str().filter(|_| asked) {
             Some(t) => {
                 reply["text"] =

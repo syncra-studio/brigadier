@@ -9,7 +9,7 @@ import { Switch } from "../components/switch";
 import { errorText, run } from "../onboarding/api";
 import { setSetting, useSettings } from "./api";
 import { useSave } from "./general";
-import { openSettings } from "./shell";
+import { openBrowserSettings } from "./browser-parts";
 import { SettingsPage, SettingsSection } from "./parts";
 import { COMPUTER_USE_ROWS, COMPUTER_USE_WORDS, WINDOWS_COMPUTER_USE_ROWS } from "../../../shared/settings";
 
@@ -201,7 +201,7 @@ export function ComputerUsePage({ embedded = false, on }: { embedded?: boolean; 
               <Switch aria-label={cursor.label} checked={settings.computer_cursor} onCheckedChange={(next) => cursorSave.run(() => setSetting("computer_cursor", next))} />
             </SettingsRow>
             <SettingsRow label={COMPUTER_USE_ROWS.browser.label}>
-              <Button variant="soft" size="sm" onClick={() => openSettings("browserImport")}>
+              <Button variant="soft" size="sm" onClick={() => openBrowserSettings("import")}>
                 {WORDS.importSignIns}
               </Button>
             </SettingsRow>

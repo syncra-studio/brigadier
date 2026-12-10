@@ -8,7 +8,7 @@ use crate::{Os, Profile};
 
 /// Executable names that identify a browser regardless of where or under which bundle it is
 /// installed.
-const PROCESS_NAMES: &[(&str, &[&str])] = &[("Safari", &["Safari"])];
+const PROCESS_NAMES: &[(&str, &[&str])] = &[("Safari", &["Safari"]), ("Firefox", &["firefox"])];
 
 /// On Linux the launcher on `$PATH` is often a script or a symlink, so a Chromium browser's
 /// process is recognised by its executable's name. Channels share a name, which at worst asks the
@@ -26,12 +26,16 @@ const LINUX_PROCESS_NAMES: &[(&str, &[&str])] = &[
     ("Brave Nightly", &["brave"]),
     ("Vivaldi", &["vivaldi-bin", "vivaldi"]),
     ("Opera", &["opera"]),
+    ("Firefox", &["firefox", "firefox-bin"]),
 ];
 
 /// On Windows, Opera's launcher is not the process that runs: that lives in a folder per version.
 /// A running Chromium browser also holds its files shut, which reads as [`crate::Error::Locked`].
-const WINDOWS_PROCESS_NAMES: &[(&str, &[&str])] =
-    &[("Opera", &["opera"]), ("Opera GX", &["opera"])];
+const WINDOWS_PROCESS_NAMES: &[(&str, &[&str])] = &[
+    ("Opera", &["opera"]),
+    ("Opera GX", &["opera"]),
+    ("Firefox", &["firefox"]),
+];
 
 /// Whether the browser that owns `profile` is running: any process inside its app bundle
 /// (wherever that bundle was moved), running its executable, or with one of its known executable

@@ -17,11 +17,14 @@
 //! because a running browser holds its databases open and may not have flushed them.
 
 mod chromium;
+mod default_browser;
+mod firefox;
 mod icons;
 mod keys;
 mod layout;
 mod running;
 mod safari;
+mod safari_zip;
 mod site_storage;
 mod sources;
 mod sqlite;
@@ -31,10 +34,14 @@ use std::path::{Path, PathBuf};
 mod types;
 pub use types::*;
 
+pub use default_browser::default_browser_bundle_id;
 pub use icons::app_icon_file;
 pub use keys::{ChromiumKeys, chromium_keys};
 pub use layout::{Layout, Os};
 pub use running::running;
+pub use safari_zip::{
+    parse_credential_exchange_json, parse_passwords_csv, parse_safari_zip_bytes, read_safari_zip,
+};
 pub use site_storage::{SITE_STORAGE_FOLDERS, copy_site_storage};
 pub use sources::{Source, browser_rank, sources, sources_in, sources_layout};
 
@@ -78,9 +85,11 @@ pub fn discover_layout(layout: &Layout) -> Vec<Profile> {
             let app_dirs: Vec<&Path> = app_dirs.iter().map(PathBuf::as_path).collect();
             profiles.extend(chromium::discover(home, &app_dirs));
             profiles.extend(safari::discover(home, &app_dirs));
+            profiles.extend(firefox::discover(layout));
         }
         Layout::Windows { .. } | Layout::Linux { .. } => {
             profiles.extend(chromium::discover_other(layout));
+            profiles.extend(firefox::discover(layout));
         }
     }
     profiles.sort_by(|a, b| {
@@ -110,6 +119,7 @@ pub fn read_cookies(
             chromium::read_cookies(&profile.dir, &keys, now_unix)
         }
         Family::Safari => safari::read_cookies(profile, now_unix),
+        Family::Firefox => firefox::read_cookies(&profile.dir, now_unix),
     }
 }
 
@@ -124,6 +134,36 @@ pub fn read_cookies_with_keys(
     match profile.family {
         Family::Chromium => chromium::read_cookies(&profile.dir, keys, now_unix),
         Family::Safari => read_cookies(profile, None, now_unix),
+        Family::Firefox => firefox::read_cookies(&profile.dir, now_unix),
+    }
+}
+
+/// Reads a profile's recent browsing history (up to `limit` entries).
+pub fn read_history(profile: &Profile, limit: usize) -> Result<Vec<HistoryEntry>, Error> {
+    match profile.family {
+        Family::Chromium => chromium::read_history(&profile.dir, limit),
+        Family::Firefox => firefox::read_history(&profile.dir, limit),
+        Family::Safari => Ok(Vec::new()),
+    }
+}
+
+/// Reads a profile's bookmarks.
+pub fn read_bookmarks(profile: &Profile) -> Result<Vec<Bookmark>, Error> {
+    match profile.family {
+        Family::Chromium => chromium::read_bookmarks(&profile.dir),
+        Family::Firefox => firefox::read_bookmarks(&profile.dir),
+        Family::Safari => Ok(Vec::new()),
+    }
+}
+
+/// Reads and decrypts saved logins from a Chromium profile using `keys`.
+pub fn read_passwords_with_keys(
+    profile: &Profile,
+    keys: &ChromiumKeys,
+) -> Result<Passwords, Error> {
+    match profile.family {
+        Family::Chromium => chromium::read_passwords(&profile.dir, keys),
+        Family::Safari | Family::Firefox => Ok(Passwords::default()),
     }
 }
 
@@ -133,6 +173,7 @@ pub fn count_cookies(profile: &Profile) -> Result<usize, Error> {
     match profile.family {
         Family::Chromium => chromium::count_cookies(&profile.dir),
         Family::Safari => safari::count_cookies(profile),
+        Family::Firefox => firefox::count_cookies(&profile.dir),
     }
 }
 

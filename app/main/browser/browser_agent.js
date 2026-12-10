@@ -902,6 +902,55 @@
         watchEffect();
         return { done: true, sentAt };
       }
+      case "secretFill": {
+        // Privileged main-process fill by reference: allowed into password fields, never returns the value.
+        const shows = (e) => {
+          const r = e.getBoundingClientRect();
+          const s = getComputedStyle(e);
+          return r.width >= 6 && r.height >= 6 && s.visibility !== "hidden" && s.display !== "none" && Number(s.opacity) > 0;
+        };
+        const findInput = (want) => {
+          if (op.target && want !== "username") {
+            const found = target();
+            if (!found.error) return found.element;
+          }
+          const inputs = [...each(document)].filter((e) => e.localName === "input" && !e.disabled && !e.readOnly && shows(e));
+          if (want === "password") return inputs.find((e) => isPassword(e)) ?? null;
+          if (want === "username") {
+            const passIdx = inputs.findIndex((e) => isPassword(e));
+            const before = passIdx > 0 ? inputs.slice(0, passIdx).reverse() : inputs;
+            return before.find((e) => ["email", "text", "tel", ""].includes(e.type) && !isPassword(e)) ?? null;
+          }
+          return null;
+        };
+        const fillOne = (el, text) => {
+          el.scrollIntoView({ block: "center", inline: "center", behavior: "instant" });
+          el.focus();
+          if (el.isContentEditable) document.getSelection()?.selectAllChildren(el);
+          else el.select?.();
+          if (!document.execCommand("insertText", false, text)) {
+            setValue(el, text);
+            el.dispatchEvent(new InputEvent("input", { bubbles: true, composed: true, inputType: "insertText", data: text }));
+            el.dispatchEvent(new Event("change", { bubbles: true }));
+          }
+        };
+        const sentAt = Date.now();
+        let filled = false;
+        if ((op.field === "username" || op.field === "both") && op.username) {
+          const userEl = op.field === "username" && op.target ? (() => { const f = target(); return f.error ? null : f.element; })() : findInput("username");
+          if (userEl) { fillOne(userEl, op.username); filled = true; }
+          else if (op.field === "username") return { error: "Could not find a username field on this page." };
+        }
+        if ((op.field === "password" || op.field === "both") && op.value) {
+          const passEl = findInput("password");
+          if (!passEl) return { error: "Could not find a password or secret field on this page." };
+          fillOne(passEl, op.value);
+          filled = true;
+        }
+        if (!filled) return { error: "Nothing to fill on this page." };
+        watchEffect();
+        return { done: true, sentAt };
+      }
       case "place": {
         const found = target();
         if (found.error) return found;

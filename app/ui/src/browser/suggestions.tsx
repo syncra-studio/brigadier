@@ -1,44 +1,70 @@
-import type { RefObject } from "react";
+import { type RefObject, useEffect, useRef, useState } from "react";
 
 import { cx } from "../components/cx";
 import { Popover, PopoverContent } from "../components/popover";
-import { Globe, Search } from "../icons";
+import { Globe, Link, Search } from "../icons";
+import { run } from "../onboarding/api";
 import { useTabs } from "../shell/tab-store";
 import { browserAddress, webAddress } from "./address";
 import { useBrowserPages } from "./pages";
 
 /**
  * What the Browser tab's address field suggests while it is typed in: going to the address or
- * searching the web for the words first, then the session's other Browser tabs that match (to
- * switch to).
+ * searching the web first, then matching open Browser tabs, imported/saved bookmarks, and
+ * browsing history from this profile's `browser.sqlite`.
  */
 export type Suggestion =
   | { kind: "go"; url: string; search: boolean; text: string }
-  | { kind: "tab"; id: string; url: string; title: string };
+  | { kind: "tab"; id: string; url: string; title: string }
+  | { kind: "bookmark"; url: string; title: string; folder?: string }
+  | { kind: "history"; url: string; title: string };
 
 /** A Browser tab of the session, as the address field may switch to it. */
 type OpenTab = { id: string; url: string; title: string };
+type StoredEntry = { url: string; title: string; folder?: string };
+type StoredSuggestions = { bookmarks: StoredEntry[]; history: StoredEntry[] };
 
-/** At most so many open tabs. */
 const TABS = 3;
+const BOOKMARKS = 3;
+const HISTORY = 4;
+const DEBOUNCE_MS = 80;
 
 const web = (url: string) => /^https?:\/\//i.test(url);
 
 /**
- * The suggestions for `typed`, from the session's Browser tabs `tabs` (the one typed in,
- * `self`, left out): none for nothing typed.
+ * The suggestions for `typed`, from open tabs plus stored bookmarks and history.
  */
-function addressSuggestions(typed: string, tabs: readonly OpenTab[], self: string): Suggestion[] {
+function addressSuggestions(typed: string, tabs: readonly OpenTab[], self: string, stored: StoredSuggestions): Suggestion[] {
   const text = typed.trim();
   const to = browserAddress(text);
   if (!to) return [];
   const words = text.toLowerCase();
   const matches = (url: string, title: string) => url.toLowerCase().includes(words) || title.toLowerCase().includes(words);
   const found: Suggestion[] = [{ kind: "go", url: to, search: webAddress(text) === null, text }];
+  const seenUrls = new Set<string>();
+  let tabCount = 0;
   for (const tab of tabs) {
-    if (found.length > TABS) break;
+    if (tabCount >= TABS) break;
     if (tab.id === self || !web(tab.url) || !matches(tab.url, tab.title)) continue;
     found.push({ kind: "tab", id: tab.id, url: tab.url, title: tab.title });
+    seenUrls.add(tab.url);
+    tabCount += 1;
+  }
+  let bookmarkCount = 0;
+  for (const b of stored.bookmarks) {
+    if (bookmarkCount >= BOOKMARKS) break;
+    if (!web(b.url) || seenUrls.has(b.url)) continue;
+    found.push({ kind: "bookmark", url: b.url, title: b.title, folder: b.folder });
+    seenUrls.add(b.url);
+    bookmarkCount += 1;
+  }
+  let historyCount = 0;
+  for (const h of stored.history) {
+    if (historyCount >= HISTORY) break;
+    if (!web(h.url) || seenUrls.has(h.url)) continue;
+    found.push({ kind: "history", url: h.url, title: h.title });
+    seenUrls.add(h.url);
+    historyCount += 1;
   }
   return found;
 }
@@ -52,15 +78,49 @@ export function stepSuggestion(at: number, step: 1 | -1, count: number): number 
   return next;
 }
 
-/** What the address field of tab `self` in `owner`'s tabs suggests for `typed` (null: not typing): see `addressSuggestions`. */
+const EMPTY_STORED: StoredSuggestions = { bookmarks: [], history: [] };
+
+/** What the address field of tab `self` in `owner`'s tabs suggests for `typed` (null: not typing). */
 export function useAddressSuggestions(owner: string, self: string, typed: string | null) {
   const { tabs: all } = useTabs(owner);
   const pages = useBrowserPages();
+  const [stored, setStored] = useState<StoredSuggestions>(EMPTY_STORED);
+  const seq = useRef(0);
+  const query = typed?.trim() ?? "";
+
+  useEffect(() => {
+    if (query.length < 1) {
+      setStored(EMPTY_STORED);
+      return;
+    }
+    const mine = ++seq.current;
+    const timer = setTimeout(() => {
+      void run(["browser", owner, "history", "suggest", query, "--tab", self]).then(
+        (reply) => {
+          if (seq.current !== mine || !reply?.ok) return;
+          setStored({
+            bookmarks: Array.isArray(reply.bookmarks) ? (reply.bookmarks as StoredEntry[]) : [],
+            history: Array.isArray(reply.history) ? (reply.history as StoredEntry[]) : [],
+          });
+        },
+        () => {},
+      );
+    }, DEBOUNCE_MS);
+    return () => clearTimeout(timer);
+  }, [owner, self, query]);
+
   const tabs = all.flatMap((tab) => (tab.kind === "browser" ? [{ id: tab.id, url: pages.get(tab.id)?.url || tab.target || "", title: pages.get(tab.id)?.title ?? "" }] : []));
-  return addressSuggestions(typed?.trim() ?? "", tabs, self);
+  return addressSuggestions(query, tabs, self, query.length >= 1 ? stored : EMPTY_STORED);
 }
 
 const label = (row: Suggestion) => (row.kind === "go" ? (row.search ? `Search the web for “${row.text}”` : row.url) : row.title || row.url);
+
+const badgeText = (row: Suggestion) => {
+  if (row.kind === "tab") return "Switch to tab";
+  if (row.kind === "bookmark") return row.folder || "Bookmark";
+  if (row.kind === "history") return "History";
+  return null;
+};
 
 /**
  * The address field's suggestions, under the field while it is typed in. The keyboard stays in
@@ -94,10 +154,11 @@ export function AddressSuggestions({
       <PopoverContent anchor={anchor} align="start" data-slot="browser-suggestions" initialFocus={false} finalFocus={false} className="w-anchor">
         <div id="browser-suggestions" role="listbox" aria-label="Suggestions">
           {rows.map((row, index) => {
-            const Icon = row.kind === "go" && row.search ? Search : Globe;
+            const Icon = row.kind === "go" && row.search ? Search : row.kind === "bookmark" ? Link : Globe;
+            const hint = badgeText(row);
             return (
               <div
-                key={row.kind === "tab" ? `tab-${row.id}` : "go"}
+                key={row.kind === "tab" ? `tab-${row.id}` : row.kind === "go" ? "go" : `${row.kind}-${row.url}`}
                 id={`browser-suggestion-${index}`}
                 role="option"
                 tabIndex={-1}
@@ -115,7 +176,7 @@ export function AddressSuggestions({
                   {label(row)}
                   {row.kind !== "go" && row.title && <span className="text-muted-foreground"> · {row.url.replace(/^https?:\/\/(www\.)?/, "")}</span>}
                 </span>
-                {row.kind === "tab" && <span className="shrink-0 text-xs text-muted-foreground">Switch to tab</span>}
+                {hint && <span className="shrink-0 text-xs text-muted-foreground">{hint}</span>}
               </div>
             );
           })}

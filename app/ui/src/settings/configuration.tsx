@@ -12,7 +12,6 @@ export const CONFIGURATION_ROWS = {
   ...Object.fromEntries(LEVELS.map(({ level, label, detail }) => [level, { label, description: detail, section: "Default permission level" }])),
   global_rules: CONFIGURATION_WORDS.global_rules,
   project_rules: CONFIGURATION_WORDS.project_rules,
-  commit_rules: CONFIGURATION_WORDS.commit_rules,
   memory: CONFIGURATION_WORDS.memory,
   user_hooks: CONFIGURATION_WORDS.user_hooks,
 } as const;
@@ -24,7 +23,7 @@ export const CONFIGURATION_ROWS = {
 export function ConfigurationPage() {
   const { value: settings, error } = useSettings();
   const save = useSave();
-  const saves = { global_rules: useSave(), project_rules: useSave(), commit_rules: useSave(), memory: useSave(), user_hooks: useSave() };
+  const saves = { global_rules: useSave(), project_rules: useSave(), memory: useSave(), user_hooks: useSave() };
   const pick = (level: Settings["default_level"]) => save.run(() => setSetting("default_level", level));
   return (
     <SettingsPage title="Permissions" description={CONFIGURATION_LINE}>
