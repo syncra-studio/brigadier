@@ -21,7 +21,7 @@ type Process = Job & { session: string; owner: Worker | null };
 
 const keyOf = (job: Job) => `${job.pid}.${job.start_us}.${job.task ?? ""}`;
 /** What a CLI runs in the background with no process of its own, as a row: no pid, so no Stop. */
-const watchesOf = (row: Row | undefined): Job[] => (row?.watches ?? []).map((watch) => ({ ...watch, pid: 0, start_us: watch.started * 1000, ports: [], apps: [] }));
+const watchesOf = (row: Row | undefined): Job[] => (row?.watches ?? []).map(({ started, ...watch }) => ({ ...watch, ...(started === null ? {} : { started }), pid: 0, start_us: 0, ports: [], apps: [] }));
 /** Outlived the worker that started it. */
 const left = (job: Process) => job.owner !== null && !onHand(job.owner);
 /**
@@ -32,7 +32,8 @@ const rowsOf = (job: Process): Process[] =>
   left(job) || job.apps.length < 2
     ? [job]
     : [...job.apps.map((app) => ({ ...job, ...app, apps: [app] })), { ...job, apps: [], ports: job.ports.filter((port) => !job.apps.some((app) => app.ports.includes(port))) }];
-const ranFor = (job: Job, now: number) => duration(now - startedAt(job));
+/** How long it has run; a watch whose start isn't known, nothing. */
+const ranFor = (job: Job, now: number) => (job.pid || job.started ? duration(now - startedAt(job)) : "");
 
 /**
  * The card's Background processes [D145, D73, D105]: the servers, each with the ports

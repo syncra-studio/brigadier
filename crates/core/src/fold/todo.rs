@@ -26,12 +26,13 @@ fn completed(step: &Value) -> bool {
 }
 
 /// A step in the card's words: done, under way, given up or still to do, however its CLI spells
-/// them; a skipped or failed step is given up.
+/// them; a skipped step is given up, a failed one stays failed.
 fn said(mut step: Value) -> Value {
     let status = match step["status"].as_str().unwrap_or("") {
         "completed" | "done" => "completed",
         "in_progress" | "inProgress" => "in_progress",
-        "cancelled" | "canceled" | "skipped" | "failed" => "cancelled",
+        "cancelled" | "canceled" | "skipped" => "cancelled",
+        "failed" => "failed",
         _ => "pending",
     };
     step["status"] = status.into();

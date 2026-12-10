@@ -2,7 +2,7 @@ import { type ReactNode, useId, useState } from "react";
 
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "../components/collapsible";
 import { cx } from "../components/cx";
-import { CheckCircle, ChevronDown, Dot, Spinner, Tasks, X } from "../icons";
+import { CheckCircle, ChevronDown, Dot, Spinner, Tasks, Warning, X } from "../icons";
 import { Line, ROW } from "./source/rows";
 import { PLAN_DONE, PLAN_TITLE, PLAN_ENDED as ENDED, PLAN_FINISHED as FINISHED, planCount, planEnded, planSaid } from "../../../shared/rows";
 
@@ -14,7 +14,10 @@ const mark = (status: string, working: boolean): ReactNode =>
     completed: <CheckCircle />,
     in_progress: <Spinner className={cx(working && "animate-spin motion-reduce:animate-none")} />,
     cancelled: <X />,
+    failed: <Warning className="text-warning" />,
   })[status] ?? <Dot />;
+/** Ended: done, given up or failed. */
+const isEnded = (status: string) => ENDED.has(status) || status === "failed";
 
 /** A step whole, however long: its mark on the first line, its words wrapping under themselves. */
 function StepRow({ step, working }: { step: Step; working: boolean }) {
@@ -22,7 +25,7 @@ function StepRow({ step, working }: { step: Step; working: boolean }) {
     <li
       className={cx(
         "relative flex min-w-0 items-start gap-2 rounded-sm px-2 py-1 text-label",
-        ENDED.has(step.status) && "text-muted-foreground",
+        isEnded(step.status) && "text-muted-foreground",
         step.status === "in_progress" && "font-medium",
       )}
     >
@@ -53,12 +56,13 @@ export function Plan({ owner, plan, working }: { owner: string; plan: readonly S
   };
   const past = useId();
   const finished = plan.filter((step) => step.status === "completed");
-  // The cancelled first, so the newest ten are the finished ones.
-  const ended = [...plan.filter((step) => step.status === "cancelled"), ...finished];
+  const failed = plan.filter((step) => step.status === "failed");
+  // The cancelled and failed first, so the newest ten are the finished ones.
+  const ended = [...plan.filter((step) => step.status === "cancelled"), ...failed, ...finished];
   // What Show more showed is that plan's, known by its oldest finished step: another starts over.
   const of = finished[0]?.text;
   const shown = fold.of === of ? fold.shown : FINISHED;
-  const left = plan.filter((step) => !ENDED.has(step.status));
+  const left = plan.filter((step) => !isEnded(step.status));
   const done = finished.length;
   const total = plan.filter((step) => step.status !== "cancelled").length;
   const over = left.length === 0;
@@ -67,9 +71,9 @@ export function Plan({ owner, plan, working }: { owner: string; plan: readonly S
     <Collapsible open={open} onOpenChange={(next) => change({ open: next })} className="flex min-h-0 flex-col">
       <CollapsibleTrigger className={cx(ROW, "shrink-0 cursor-pointer text-muted-foreground transition-colors hover:text-foreground focus-visible:focus-ring")}>
         <span aria-hidden className="flex min-w-5 shrink-0 items-center justify-center svg:size-4">
-          {over ? <CheckCircle className="text-success" /> : open ? <Tasks /> : mark(current?.status ?? "", working)}
+          {over ? failed.length ? <Warning className="text-warning" /> : <CheckCircle className="text-success" /> : open ? <Tasks /> : mark(current?.status ?? "", working)}
         </span>
-        <span className="min-w-0 flex-1 truncate">{over ? PLAN_DONE : open ? PLAN_TITLE : current?.text}</span>
+        <span className="min-w-0 flex-1 truncate">{over ? (failed.length ? "Plan ended" : PLAN_DONE) : open ? PLAN_TITLE : current?.text}</span>
         <span className="shrink-0 tabular-nums">{planCount(done, total, left.length, over)}</span>
         <ChevronDown aria-hidden className={cx("size-icon-xs shrink-0 transition motion-reduce:transition-none", open && "rotate-180")} />
       </CollapsibleTrigger>
@@ -78,7 +82,7 @@ export function Plan({ owner, plan, working }: { owner: string; plan: readonly S
           {ended.length > 0 && !over && (
             <button type="button" aria-expanded={earlier} aria-controls={past} onClick={() => change({ earlier: !earlier })} className="flex h-7 shrink-0 cursor-pointer items-center gap-2 rounded-sm px-2 text-label text-muted-foreground transition-colors hover:text-foreground focus-visible:focus-ring">
               <span aria-hidden className="flex min-w-5 justify-center svg:size-4"><CheckCircle /></span>
-              {planEnded(done, ended.length)}
+              {[planEnded(done, ended.length - failed.length), failed.length && `${failed.length} failed`].filter(Boolean).join(", ")}
               <ChevronDown aria-hidden className={cx("size-icon-xs transition motion-reduce:transition-none", !earlier && "-rotate-90")} />
             </button>
           )}

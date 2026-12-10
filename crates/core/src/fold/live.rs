@@ -34,8 +34,8 @@ pub struct Live {
     /// Every process proven the session's.
     pub mine: Vec<procs::Proc>,
     /// What the live CLI runs in the background with no process of its own (a timer, a watch), by
-    /// id, with what the agent said it does and when it said so (ms).
-    pub watches: Vec<(String, String, u64)>,
+    /// id, with what the agent said it does and when it said so or called it (ms), where known.
+    pub watches: Vec<(String, String, Option<u64>)>,
     pub orphans: usize,
     pub disk_full: bool,
     pub now: u64,
@@ -422,7 +422,9 @@ pub fn live(fold: &Fold, owner: Owner, dir: &Path, all: &[procs::Proc]) -> Live 
     let watches = (fold.pending.ids.iter())
         .filter(|id| child.is_some() && !has(id))
         .filter_map(|id| {
-            let said = fold.tasks.iter().find(|(_, t)| t == id).map_or(0, |t| t.0);
+            let call = || fold.calls.iter().find(|c| c["id"] == id.as_str());
+            let said = (fold.tasks.iter().find(|(_, t)| t == id).map(|t| t.0))
+                .or_else(|| call().and_then(|c| c["at"].as_u64()));
             Some((id.clone(), fold.typed.get(id)?.clone(), said))
         })
         .collect();
