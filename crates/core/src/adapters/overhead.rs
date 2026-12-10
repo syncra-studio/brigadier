@@ -9,6 +9,7 @@ pub fn floor(backend: &str) -> u64 {
         "claude" => 22_759,
         "codex" => 18_862,
         "opencode" => 6_700,
+        "antigravity" => 10_016,
         _ => 20_000,
     }
 }

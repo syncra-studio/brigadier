@@ -6,6 +6,7 @@ pub fn docs(agent: &str) -> Option<&'static str> {
         "claude" => Some("https://code.claude.com/docs/en/quickstart"),
         "codex" => Some("https://developers.openai.com/codex/cli"),
         "opencode" => Some("https://opencode.ai/docs"),
+        "antigravity" => Some("https://antigravity.google/docs/cli/reference"),
         _ => None,
     }
 }
@@ -15,6 +16,7 @@ pub fn changelog(agent: &str) -> Option<&'static str> {
         "claude" => Some("https://github.com/anthropics/claude-code/blob/main/CHANGELOG.md"),
         "codex" => Some("https://github.com/openai/codex/releases"),
         "opencode" => Some("https://github.com/sst/opencode/releases"),
+        "antigravity" => Some("https://antigravity.google/docs/changelog"),
         _ => None,
     }
 }

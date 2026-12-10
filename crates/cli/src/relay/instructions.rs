@@ -47,6 +47,8 @@ fn global() -> Vec<PathBuf> {
         home_path(".claude/CLAUDE.md"),
         home("CODEX_HOME", ".codex").join("AGENTS.md"),
         home_path(".config/opencode/AGENTS.md"),
+        home("GEMINI_HOME", ".gemini").join("AGENTS.md"),
+        home("GEMINI_HOME", ".gemini").join("GEMINI.md"),
     ]
 }
 
@@ -61,7 +63,7 @@ fn project(cwd: &Path) -> Vec<PathBuf> {
         .collect();
     dirs.reverse();
     (dirs.iter())
-        .flat_map(|d| ["CLAUDE.md", "AGENTS.md"].map(|n| d.join(n)))
+        .flat_map(|d| ["CLAUDE.md", "AGENTS.md", "GEMINI.md"].map(|n| d.join(n)))
         .collect()
 }
 

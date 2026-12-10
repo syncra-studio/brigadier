@@ -1,5 +1,6 @@
 //! One small adapter per backend. Nothing outside this folder names a provider.
 
+mod antigravity;
 mod classify;
 pub mod claude;
 mod codex;
@@ -422,12 +423,13 @@ pub trait Adapter: Sync {
 /// A default job's entry: (job, model id, effort).
 pub type Seed = (&'static str, &'static str, Option<&'static str>);
 
-pub fn all() -> [&'static dyn Adapter; 4] {
+pub fn all() -> [&'static dyn Adapter; 5] {
     [
         &fake::Fake,
         &claude::Claude,
         &codex::Codex,
         &opencode::OpenCode,
+        &antigravity::Antigravity,
     ]
 }
 

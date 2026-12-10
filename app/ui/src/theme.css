@@ -2806,6 +2806,10 @@
   --agent-card: linear-gradient(in oklab to bottom, #000 10%, #1e1e1e 88%);
   --agent-card-ink: #fff;
 }
+[data-brand="antigravity"] {
+  --agent-card: linear-gradient(in oklab to bottom, #3186ff 10%, #1d4ed8 88%);
+  --agent-card-ink: #fff;
+}
 
 /* The intro's mark, centred in the window: in over the first 0.14 s of --intro-mark-glide-for, held
    to 6.09 s, then it glides up to the title's centre, shrinking, by 7 s, and fades out by 7.35 s. */
