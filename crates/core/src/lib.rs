@@ -110,10 +110,7 @@ pub struct Spec {
     /// A chosen initial login is checked again before the first delivery, with "" for the computer's login.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub start_account: Option<String>,
-    /// Not a lead: a worker, or a run of Brigadier's own. Its text is the worker prompt, not the
-    /// lead's, with no memory and its asks to its parent [D59, D2049, D131]. Every launch is naked,
-    /// a lead's too: the one list of servers and skills loaded natively, `brigadier` covering
-    /// everything else [D58, D62].
+    /// Not a lead: a worker or Brigadier helper [D59, D2049, D131]. Every launch is naked [D58, D62].
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub naked: bool,
     #[serde(skip)]
@@ -152,10 +149,12 @@ pub struct Spec {
     /// What that check made of this launch, for its CLI's own subagents [D376].
     #[serde(skip)]
     pub ruled: Ruled,
-    /// Settings › Routing's Adversarial review, as it is when a turn starts: its plans wait on a
-    /// review [D385, §6]. Never kept.
+    /// Settings › Routing's Adversarial review, as it is when a turn starts. Never kept.
     #[serde(skip)]
     pub review: bool,
+    /// Startable jobs `(name, for)` injected into a lead's standing prompt at launch. Never kept.
+    #[serde(skip)]
+    pub jobs: Vec<(String, String)>,
 }
 
 /// The check: `agent`'s `model` (None: its default) at `effort` (None: the model's default), run in

@@ -11,15 +11,13 @@ import { errorText, run } from "../onboarding/api";
 import { asGroups } from "../session/model";
 import { SettingsPage, SettingsSection } from "./parts";
 import { Jobs } from "./routing-jobs";
-import { type Results, YourResults } from "./routing-results";
 import { type Job, ROUTING_LINE, ROUTING_ROWS, type Routing, routingArgs } from "../../../shared/routing";
-import { Rules } from "./routing-rules";
 
-export type { Entry, Job, Now, Rule } from "../../../shared/routing";
+export type { Entry, Job, Now } from "../../../shared/routing";
 export { ROUTING_ROWS } from "../../../shared/routing";
 
-// The last table, models and results read, so the page paints at once and refreshes quietly [D262, D321].
-const kept: { table: Routing | null; groups: ModelGroup[]; results: Results | null } = { table: null, groups: [], results: null };
+// The last table and models read, so the page paints at once and refreshes quietly [D262, D321].
+const kept: { table: Routing | null; groups: ModelGroup[] } = { table: null, groups: [] };
 /** Reads the table and keeps it; the app calls it at launch and after each model-list refresh. */
 export const readRouting = (): Promise<Routing> => run(["routing"]).then((table) => (kept.table = table as Routing));
 const readModels = () => run(["models", "--all"]).then((models) => (kept.groups = asGroups(models.groups)));
@@ -27,8 +25,8 @@ const readModels = () => run(["models", "--all"]).then((models) => (kept.groups 
 export const preloadRouting = () => void Promise.all([readRouting(), readModels()]).catch(() => {});
 
 /**
- * Settings › Routing [D383–D388]: your jobs, each its order always open; the adversarial review switch; the rules;
- * your results per job. Pure props: a change shows at once and settles on the table `onChange` returns, or goes back with Rust's words [D30]. `value` null is loading; `results` null too.
+ * Settings › Routing [D383–D388]: your jobs and the adversarial review switch. Pure props: a change shows at once and
+ * settles on the table `onChange` returns, or goes back with Rust's words [D30]. `value` null is loading.
  */
 function RoutingPage({
   value,
@@ -36,7 +34,6 @@ function RoutingPage({
   onChange,
   error,
   offline = false,
-  results,
 }: {
   value: Routing | null;
   groups: ModelGroup[];
@@ -45,14 +42,13 @@ function RoutingPage({
   error?: string | null;
   /** Brigadier isn't running: the page shows the last table, dimmed. */
   offline?: boolean;
-  results: Results | null;
 }) {
   // A change in flight, or settled, on the table it was made from; a new table from Rust replaces it.
   const [mine, setMine] = useState<{ base: Routing; shown: Routing } | null>(null);
   const [editing, setEditing] = useState<string | null>(null);
   const [draft, setDraft] = useState<Job | null>(null);
-  // The editor open: `true` the new job's, a name that job's, null none. A refusal belongs to the one it came from:
-  // it goes once another opens or that one closes, not when a failed save puts its editor back [D384, D387].
+  // The editor open: `true` the new job's, a name that job's, null none. A refusal belongs to the one it came from
+  // and clears once another opens or that one closes [D384, D387].
   const at = draft !== null || editing;
   const [failed, setFailed] = useState<{ text: string; at: typeof at } | null>(null);
   const [seen, setSeen] = useState(at);
@@ -62,12 +58,12 @@ function RoutingPage({
   }
   const ops = useRef(0);
   const shown = mine && mine.base === value ? mine.shown : value;
-  // True once Rust took it.
-  const change = (next: Routing): Promise<boolean> => {
+  // True once Rust took it. `optimistic: false` keeps a draft new job from showing twice while saving.
+  const change = (next: Routing, optimistic = true): Promise<boolean> => {
     if (!value) return Promise.resolve(false);
     const op = ++ops.current;
     const base = value;
-    setMine({ base, shown: next });
+    if (optimistic) setMine({ base, shown: next });
     setFailed(null);
     return onChange(next).then(
       (back) => {
@@ -76,7 +72,7 @@ function RoutingPage({
       },
       (cause: unknown) => {
         if (op === ops.current) {
-          setMine(null);
+          if (optimistic) setMine(null);
           setFailed({ text: errorText(cause), at });
         }
         return false;
@@ -103,7 +99,7 @@ function RoutingPage({
             draft={draft}
             onEditing={setEditing}
             onDraft={setDraft}
-            onSave={(jobs) => change({ ...shown, jobs })}
+            onSave={(jobs, optimistic = true) => change({ ...shown, jobs }, optimistic)}
           />
           <SettingsSection setting={ROUTING_ROWS.review.label}>
             <SettingsCard>
@@ -111,10 +107,8 @@ function RoutingPage({
                 <Switch aria-label={ROUTING_ROWS.review.label} checked={shown.review} onCheckedChange={(on) => void change({ ...shown, review: on })} />
               </SettingsRow>
             </SettingsCard>
-            <Note>{shown.notes.review}</Note>
+            {shown.notes.review && <Note>{shown.notes.review}</Note>}
           </SettingsSection>
-          <Rules rules={shown.rules} groups={groups} note={shown.notes.rules} onSave={(rules) => void change({ ...shown, rules })} />
-          <YourResults results={results} groups={groups} />
         </div>
       )}
     </SettingsPage>
@@ -133,12 +127,9 @@ export function RoutingSettings() {
   const [value, setValue] = useState<Routing | null>(kept.table);
   const [groups, setGroups] = useState<ModelGroup[]>(kept.groups);
   const [error, setError] = useState<string | null>(null);
-  const [results, setResults] = useState<Results | null>(kept.results);
   useEffect(() => {
     if (!online) return;
     setError(null);
-    // Your results read every worker's log, so the table never waits on them [D2038].
-    run(["routing", "results"]).then((back) => setResults((kept.results = back as Results)), (cause) => setError(errorText(cause)));
     Promise.all([readRouting(), readModels()]).then(
       ([table, models]) => {
         setValue(table);
@@ -176,14 +167,5 @@ export function RoutingSettings() {
     void mine.chain.then(() => n === mine.latest && mine.kept && setValue(mine.kept));
     return sent;
   };
-  return (
-    <RoutingPage
-      value={value}
-      groups={groups}
-      onChange={(next) => send(routingArgs(next, {}))}
-      error={error}
-      offline={!online}
-      results={results}
-    />
-  );
+  return <RoutingPage value={value} groups={groups} onChange={(next) => send(routingArgs(next, {}))} error={error} offline={!online} />;
 }

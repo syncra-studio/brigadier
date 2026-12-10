@@ -1,4 +1,4 @@
-import { type ComponentType, type ReactNode, useState } from "react";
+import { type ComponentType, type ReactNode, useEffect, useRef, useState } from "react";
 
 import { Button } from "../components/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "../components/collapsible";
@@ -9,22 +9,10 @@ import { TooltipIconButton } from "../components/icon-button";
 import { Input } from "../components/input";
 import { RowText, SettingsCard } from "../components/settings-card";
 import { Bolt, ChevronRight, Code, Globe, type IconProps, ImageSquare, MagnifyingGlassSearch, Nodes, Pencil, Plus, ShieldExclamation, Sparkle } from "../icons";
+import { FIXED_JOBS, IMAGES_JOB, REVIEW_JOB } from "../../../shared/routing";
 import { SettingsSection } from "./parts";
 import { type Job, type Now, ROUTING_ROWS } from "./routing";
 import { OrderList } from "./routing-order";
-
-/** The job reviews run on: it can't be renamed or deleted (spec §2). */
-export const REVIEW_JOB = "Review";
-/** The job image work runs on: only models that make images, never renamed or deleted [D298]. */
-const IMAGES_JOB = "Images";
-/** The default jobs besides Review and Images, as Rust seeds them: each keeps its name too. */
-const DEFAULT_JOBS = ["Write code", "Look into the codebase", "Research the web", "Plan and orchestrate", "Quick actions"];
-/** Why a fixed job keeps its name. */
-const FIXED: Readonly<Record<string, string>> = {
-  ...Object.fromEntries(DEFAULT_JOBS.map((name) => [name, "This is one of the default jobs, so it can't be renamed or deleted."])),
-  [REVIEW_JOB]: "Adversarial review runs on this job by its name, so it can't be renamed or deleted.",
-  [IMAGES_JOB]: "Image work runs on this job by its name, so it can't be renamed or deleted. Only models that make images can be added.",
-};
 
 /** A seed job keeps its icon by its name; any other job has the plain one [D392 P2]. */
 const ICONS: Readonly<Record<string, ComponentType<IconProps>>> = {
@@ -62,16 +50,30 @@ export function Jobs({
   draft: Job | null;
   onEditing: (job: string | null) => void;
   onDraft: (job: Job | null) => void;
-  onSave: (jobs: Job[]) => Promise<boolean>;
+  onSave: (jobs: Job[], optimistic?: boolean) => Promise<boolean>;
 }) {
-  // A refused rename's typed job, kept in its editor beside Rust's words while they show [U1].
-  const [refused, setRefused] = useState<{ from: string; typed: Job } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const draftBlock = useRef<HTMLDivElement>(null);
+  const draftOpen = draft !== null;
+  useEffect(() => {
+    if (draftOpen) draftBlock.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }, [draftOpen]);
   // Images picks only from the models that make images.
   const drawing = groups.map((group) => ({ ...group, models: group.models.filter((model) => model.draws) })).filter((group) => group.models.length > 0);
-  const put = (name: string, next: Job) => onSave(jobs.map((job) => (job.name === name ? next : job)));
-  const add = (job: Job) => {
-    onDraft(null);
-    void onSave([...jobs, job]).then((ok) => ok || onDraft(job));
+  const put = (name: string, next: Job, optimistic = true) => onSave(jobs.map((job) => (job.name === name ? next : job)), optimistic);
+  const add = async (job: Job) => {
+    if (busy) return;
+    setBusy(true);
+    const ok = await onSave([...jobs, job], false);
+    setBusy(false);
+    if (ok) onDraft(null);
+  };
+  const saveEdit = async (name: string, next: Job) => {
+    if (busy) return;
+    setBusy(true);
+    const ok = await put(name, next, false);
+    setBusy(false);
+    if (ok) onEditing(null);
   };
   return (
     <SettingsSection
@@ -83,6 +85,7 @@ export function Jobs({
           variant="soft"
           size="sm"
           data-slot="new-job"
+          disabled={busy}
           onClick={() => {
             onEditing(null);
             onDraft(BLANK);
@@ -110,22 +113,18 @@ export function Jobs({
             >
               {open && (
                 <JobEditor
+                  key={job.name}
                   job={job}
-                  typed={failed && refused?.from === job.name ? refused.typed : job}
                   error={failed}
-                  onCommit={(next) => {
-                    if (next.name !== job.name) onEditing(next.name);
-                    void put(job.name, next).then((ok) => {
-                      if (ok) return;
-                      setRefused({ from: job.name, typed: next });
-                      onEditing(job.name);
-                    });
-                  }}
+                  busy={busy}
+                  onCommit={(next) => void saveEdit(job.name, next)}
+                  onCancel={() => onEditing(null)}
                   actions={
-                    !Object.hasOwn(FIXED, job.name) && (
+                    !Object.hasOwn(FIXED_JOBS, job.name) && (
                       <Button
                         variant="soft-destructive"
                         size="sm"
+                        disabled={busy}
                         onClick={() => {
                           onEditing(null);
                           void onSave(jobs.filter((other) => other !== job));
@@ -137,30 +136,48 @@ export function Jobs({
                   }
                 />
               )}
-              <OrderList title={job.name} order={job.entries} states={now?.[job.name]?.entries} groups={job.name === IMAGES_JOB ? drawing : groups} onSave={(entries) => void put(job.name, { ...job, entries })} />
+              <OrderList
+                title={job.name}
+                order={job.entries}
+                minEntries={job.name === IMAGES_JOB ? 0 : 1}
+                states={now?.[job.name]?.entries}
+                groups={job.name === IMAGES_JOB ? drawing : groups}
+                onSave={(entries) => void put(job.name, { ...job, entries })}
+              />
             </JobBlock>
           );
         })}
         {draft && (
-          <div data-slot="job" className="flex flex-col">
+          <div ref={draftBlock} data-slot="job" className="flex flex-col">
             <JobHead job={draft} />
             <JobEditor
               job={draft}
-              error={failed}
+              isNew
+              formId="new-job-form"
+              busy={busy}
               onType={onDraft}
-              onCommit={add}
-              actions={
-                <>
-                  <Button variant="soft" size="sm" type="submit">
-                    Add job
-                  </Button>
-                  <Button variant="ghost" size="sm" onClick={() => onDraft(null)}>
-                    Cancel
-                  </Button>
-                </>
-              }
+              onCommit={(next) => void add(next)}
+              onCancel={() => onDraft(null)}
             />
-            <OrderList title={draft.name} order={draft.entries} groups={groups} onSave={(entries) => onDraft({ ...draft, entries })} />
+            <OrderList
+              title={draft.name || "New job"}
+              order={draft.entries}
+              minEntries={0}
+              emptyHint="Add at least one model so agents can run this job."
+              groups={groups}
+              onSave={(entries) => onDraft({ ...draft, entries })}
+            />
+            <div className="flex flex-col gap-2 ps-7.5 pt-1 pb-4">
+              <ErrorLine error={failed} />
+              <div className="flex items-center gap-2">
+                <Button variant="soft" size="sm" type="submit" form="new-job-form" disabled={busy}>
+                  {busy ? "Adding…" : "Add job"}
+                </Button>
+                <Button variant="ghost" size="sm" disabled={busy} onClick={() => onDraft(null)}>
+                  Cancel
+                </Button>
+              </div>
+            </div>
           </div>
         )}
       </SettingsCard>
@@ -195,7 +212,6 @@ function JobHead({ job, runs, open, children }: { job: Job; runs?: string; open?
 
 /** A job in the card: its header folds its editor and order. An open editor keeps it unfolded; folding closes it [D425]. */
 function JobBlock({ job, setting, runs, editing, onEdit, children }: { job: Job; setting?: string; runs?: string; editing: boolean; onEdit: () => void; children: ReactNode }) {
-  // A rename draws it afresh under its new name, still editing: it stays unfolded.
   const [shown, setShown] = useState(editing);
   const open = shown || editing;
   const fold = (next: boolean) => {
@@ -224,41 +240,52 @@ function JobBlock({ job, setting, runs, editing, onEdit, children }: { job: Job;
 }
 
 /**
- * The editor, in the block over its order: Name and "Use this for", nothing else [D384, D387]. A field saves as it's
- * left or on Enter (`onCommit`); a new job's on Add job or Enter. A default job's name can't change, and says why.
- * `typed` opens it on what was typed, not yet saved.
+ * The editor, in the block over its order: Name and "Use this for", with explicit Save/Add job and Cancel buttons
+ * [D384, D387]. A default job's name can't change, and says why.
  */
 function JobEditor({
   job,
-  typed: first = job,
-  error,
+  isNew = false,
+  formId,
+  error = null,
+  busy = false,
   onType,
   onCommit,
+  onCancel,
   actions,
 }: {
   job: Job;
-  typed?: Job;
-  error: string | null;
+  isNew?: boolean;
+  formId?: string;
+  error?: string | null;
+  busy?: boolean;
   onType?: (job: Job) => void;
   onCommit: (job: Job) => void;
-  actions: ReactNode;
+  onCancel: () => void;
+  actions?: ReactNode;
 }) {
-  const [typed, setTyped] = useState(first);
-  const type = (next: Job) => {
+  const [typed, setTyped] = useState({ name: job.name, for: job.for });
+  const fixed = !isNew && Object.hasOwn(FIXED_JOBS, job.name) ? FIXED_JOBS[job.name] : undefined;
+  const changed = typed.name !== job.name || typed.for !== job.for;
+  const type = (next: { name: string; for: string }) => {
     setTyped(next);
-    onType?.(next);
+    onType?.({ ...job, ...next });
   };
-  // Only the two fields over the job as it is now: its order may have changed since this opened. What it opened on, a
-  // refused rename, isn't sent again as it's left, so the user can still leave it for another editor; typed back to the
-  // job as saved, it is, so the refusal goes.
-  const changed = (from: Job) => typed.name !== from.name || typed.for !== from.for;
-  const commit = () => (onType || changed(first)) && onCommit({ ...job, name: typed.name, for: typed.for });
-  const fixed = !onType && Object.hasOwn(FIXED, job.name) ? FIXED[job.name] : undefined;
-  const leave = onType ? undefined : commit;
+  const commit = () => {
+    if (busy || (!isNew && !changed)) return;
+    onCommit({ ...job, name: typed.name, for: typed.for });
+  };
   return (
     <form
+      id={formId}
       data-slot="job-editor"
       className="flex flex-col gap-2 ps-7.5 pb-3"
+      onKeyDown={(event) => {
+        if (event.key === "Escape") {
+          event.preventDefault();
+          onCancel();
+        }
+      }}
       onSubmit={(event) => {
         event.preventDefault();
         commit();
@@ -266,17 +293,40 @@ function JobEditor({
     >
       <label className="flex flex-col gap-2">
         <span className="text-label text-quiet-foreground">Name</span>
-        <Input value={typed.name} readOnly={Boolean(fixed)} onValueChange={(name) => type({ ...typed, name })} onBlur={leave} />
+        <Input
+          autoFocus={isNew}
+          placeholder={isNew ? "e.g. Security audit" : undefined}
+          value={typed.name}
+          readOnly={Boolean(fixed)}
+          disabled={busy}
+          onValueChange={(name) => type({ ...typed, name })}
+        />
       </label>
       {fixed && <p className="text-xs text-quiet-foreground">{fixed}</p>}
       <label className="flex flex-col gap-2 pt-2">
         <span className="text-label text-quiet-foreground">Use this for · what your agents read to pick it</span>
-        <Input value={typed.for} onValueChange={(line) => type({ ...typed, for: line })} onBlur={leave} />
+        <Input
+          autoFocus={!isNew && Boolean(fixed)}
+          placeholder={isNew ? "e.g. Reviewing auth, permissions, and secrets" : undefined}
+          value={typed.for}
+          disabled={busy}
+          onValueChange={(line) => type({ ...typed, for: line })}
+        />
       </label>
-      <ErrorLine error={error} />
-      {/* A job's own editor saves as it's left, with no Save to draw: Enter needs a submit button to submit a form. */}
-      {!onType && <button type="submit" hidden />}
-      {actions && <div className="flex items-center gap-2 pt-2">{actions}</div>}
+      {!isNew && (
+        <>
+          <ErrorLine error={error} />
+          <div className="flex items-center gap-2 pt-2">
+            <Button variant="soft" size="sm" type="submit" disabled={busy || !changed}>
+              {busy ? "Saving…" : "Save"}
+            </Button>
+            <Button variant="ghost" size="sm" disabled={busy} onClick={onCancel}>
+              Cancel
+            </Button>
+            {actions}
+          </div>
+        </>
+      )}
       <p className="pt-4 text-label text-quiet-foreground">Models, tried in order · the next runs only when one is out of quota or can't run</p>
     </form>
   );
