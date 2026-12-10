@@ -37,6 +37,7 @@ pub(super) fn command(state: &Shared, c: &Value) -> Result<(), String> {
                 cid,
                 compact: true,
                 turn,
+                retry: None,
             },
         );
         return Ok(());
@@ -48,6 +49,7 @@ pub(super) fn command(state: &Shared, c: &Value) -> Result<(), String> {
             &mut st,
             vec![json!({"type": "text", "text": text})],
             String::new(),
+            false,
         );
         return Ok(());
     }
@@ -63,16 +65,17 @@ pub(super) fn command(state: &Shared, c: &Value) -> Result<(), String> {
         return Ok(());
     };
     let prompt = payload["prompt"].as_array().cloned().unwrap_or_default();
-    // Mid-turn agy may not answer a setting till its prompt ends: a steer goes as it is, at once,
-    // and counts as delivered once written.
+    // Mid-turn agy may not answer a setting till its prompt ends: a steer (or a turn racing a
+    // wakeup already open) goes as it is, at once, and counts as delivered once written.
     {
         let mut st = state.lock().unwrap();
-        if is_steer && st.in_turn {
+        if st.in_turn && (is_steer || st.wake) {
             flush_buffers(&mut st);
+            let level = (!is_steer).then(|| st.level.clone());
             let sent = question::held(&mut st, &payload["prompt"])
-                || question::send(&mut st, prompt, String::new());
+                || question::send(&mut st, prompt, String::new(), true);
             let err = (!sent).then(|| "Antigravity stopped taking requests".to_string());
-            reply(&cid, err, None);
+            reply(&cid, err, level.as_deref());
             return Ok(());
         }
     }
@@ -89,7 +92,7 @@ pub(super) fn command(state: &Shared, c: &Value) -> Result<(), String> {
     st.stopped = false;
     emit("brigadier.turn_start", json!({}));
     reply(&cid, None, Some(&st.level.clone()));
-    question::send(&mut st, prompt, String::new());
+    question::send(&mut st, prompt, String::new(), false);
     Ok(())
 }
 
@@ -103,7 +106,7 @@ fn interrupt(state: &Shared) {
     }
     st.stopped = true;
     elicitation::cancel(&mut st);
-    st.awaiting.clear();
+    super::perm::cancel(&mut st);
     st.flush_held = false;
     st.asked = false;
     st.pending_ask = None;

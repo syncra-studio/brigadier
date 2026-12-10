@@ -46,12 +46,15 @@ pub(super) fn asked(st: &mut State, id: &str, u: &Value) -> bool {
 }
 
 /// A turn's prompt to agy. With a question waiting, its words go first as the answer, and the rest
-/// after them, along with any held for it. False when agy couldn't be written to.
-pub(super) fn send(st: &mut State, blocks: Vec<Value>, cid: String) -> bool {
+/// after them, along with any held for it. `retryable` marks steers and flushed held batches so a
+/// transient `-32603` waiter-teardown race can re-hold and resend them instead of failing the turn.
+/// False when agy couldn't be written to.
+pub(super) fn send(st: &mut State, blocks: Vec<Value>, cid: String, retryable: bool) -> bool {
     let sid = st.session_id.clone();
     let mut prompts = vec![blocks];
     st.ask_card = None;
-    if !std::mem::take(&mut st.asked) {
+    let was_asked = std::mem::take(&mut st.asked);
+    if !was_asked {
         // What a question held past a Stop goes with the next prompt.
         prompts[0].append(&mut st.held);
     } else {
@@ -69,9 +72,10 @@ pub(super) fn send(st: &mut State, blocks: Vec<Value>, cid: String) -> bool {
         prompts = vec![words, std::mem::take(&mut st.held)];
     }
     let (mut cid, mut sent) = (Some(cid), true);
-    for prompt in prompts.into_iter().filter(|p| !p.is_empty()) {
+    for (idx, prompt) in prompts.into_iter().filter(|p| !p.is_empty()).enumerate() {
         st.prompts += 1;
         let cid = cid.take().unwrap_or_default();
+        let retry = (retryable || (was_asked && idx > 0)).then(|| prompt.clone());
         let params = json!({"sessionId": sid, "prompt": prompt});
         let turn = st.turn;
         let id = ask(
@@ -82,6 +86,7 @@ pub(super) fn send(st: &mut State, blocks: Vec<Value>, cid: String) -> bool {
                 cid,
                 compact: false,
                 turn,
+                retry,
             },
         );
         // A failed write is answered at once, so its waiter is already gone.
@@ -93,7 +98,11 @@ pub(super) fn send(st: &mut State, blocks: Vec<Value>, cid: String) -> bool {
 /// A steer while a question, permission or answered waiter is clearing holds till agy resumes:
 /// agy would take it for the answer, or reject it with `-32603` while the waiter tears down.
 pub(super) fn held(st: &mut State, blocks: &Value) -> bool {
-    let hold = st.asked || st.elicit.is_some() || !st.awaiting.is_empty() || st.flush_held;
+    let hold = st.asked
+        || st.pending_ask.is_some()
+        || st.elicit.is_some()
+        || !st.awaiting.is_empty()
+        || st.flush_held;
     if hold {
         st.held
             .extend(blocks.as_array().into_iter().flatten().cloned());
@@ -107,6 +116,7 @@ pub(super) fn flush_held(st: &mut State) {
         || st.stopped
         || !st.in_turn
         || st.asked
+        || st.pending_ask.is_some()
         || st.elicit.is_some()
         || !st.awaiting.is_empty()
     {
@@ -114,6 +124,6 @@ pub(super) fn flush_held(st: &mut State) {
     }
     st.flush_held = false;
     if !st.held.is_empty() {
-        send(st, vec![], String::new());
+        send(st, vec![], String::new(), true);
     }
 }

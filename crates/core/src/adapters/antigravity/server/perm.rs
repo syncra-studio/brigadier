@@ -46,8 +46,8 @@ pub(super) fn handle_request(st: &mut State, v: Value) {
     // Native questions share session/request_permission with toolCallId starting with `interaction_`.
     if s(tc, &["toolCallId"]).starts_with("interaction_") {
         let key = rid_str(&rid);
-        st.awaiting.insert(key.clone());
         let id = format!("{}-{}", st.nonce, key);
+        st.awaiting.insert(key, (rid.clone(), id.clone()));
         let cli = json!({"rid": rid, "options": opts});
         emit(
             "brigadier.question",
@@ -64,13 +64,25 @@ pub(super) fn handle_request(st: &mut State, v: Value) {
         return;
     }
     let key = rid_str(&rid);
-    st.awaiting.insert(key.clone());
     let id = format!("{}-{}", st.nonce, key);
+    st.awaiting.insert(key, (rid.clone(), id.clone()));
     let cli = json!({"rid": rid, "allow_id": allow_id, "deny_id": deny_id});
     emit(
         "brigadier.approval",
         json!({"id": id, "toolCall": tc, "options": opts, "cli": cli}),
     );
+}
+
+/// Pending approvals or `interaction_*` questions dropped on Stop: agy hears each cancelled and its
+/// card closes.
+pub(super) fn cancel(st: &mut State) {
+    for (_, (rid, id)) in std::mem::take(&mut st.awaiting) {
+        let _ = write_rpc(
+            st,
+            json!({"jsonrpc": "2.0", "id": rid, "result": {"outcome": {"outcome": "cancelled"}}}),
+        );
+        emit("brigadier.resolved", json!({"id": id}));
+    }
 }
 
 fn pick_option<'a>(opts: &'a [Value], kinds: &[&str]) -> Option<&'a str> {

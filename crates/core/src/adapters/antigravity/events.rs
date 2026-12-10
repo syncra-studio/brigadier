@@ -63,6 +63,7 @@ pub fn parse(line: &str) -> Vec<Event> {
         "brigadier.compaction" => match d["state"].as_str() {
             Some("running") => vec![Event::Compaction("running")],
             Some("done") => vec![Event::Compaction("done")],
+            Some("failed") => vec![Event::Compaction("failed")],
             _ => vec![],
         },
         "brigadier.approval" => vec![approval(d)],

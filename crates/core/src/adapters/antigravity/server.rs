@@ -31,6 +31,8 @@ enum Pending {
         cid: String,
         compact: bool,
         turn: u64,
+        /// Blocks of a steer or flushed batch, re-held if agy rejects them while a waiter clears.
+        retry: Option<Vec<Value>>,
     },
 }
 
@@ -54,6 +56,7 @@ pub(super) struct State {
     pub(super) thinking: String,
     pub(super) seen_tools: HashSet<String>,
     pub(super) open_bg: HashSet<String>,
+    pub(super) schedules: HashSet<String>,
     pub(super) grants: Vec<Value>,
     supports_system_append: bool,
     /// Turn prompts agy hasn't answered: a steer's ends the one before it, not the turn.
@@ -84,10 +87,12 @@ pub(super) struct State {
     out: HashMap<String, String>,
     /// A form waiting on the user: its request id and its card's.
     elicit: Option<(Value, String)>,
-    /// Interactive permission or `interaction_*` requests waiting on the user.
-    pub(super) awaiting: HashSet<String>,
+    /// Interactive permission or `interaction_*` requests waiting on the user: key -> (rid, card).
+    pub(super) awaiting: HashMap<String, (Value, String)>,
     /// Held blocks ready to flush once agy finishes tearing down its answered waiter.
     pub(super) flush_held: bool,
+    /// Retries used for transient `-32603` waiter races in this turn.
+    pub(super) held_retries: u8,
 }
 
 type Shared = Arc<Mutex<State>>;
@@ -124,6 +129,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
         thinking: String::new(),
         seen_tools: HashSet::new(),
         open_bg: HashSet::new(),
+        schedules: HashSet::new(),
         grants: vec![],
         supports_system_append: false,
         prompts: 0,
@@ -140,8 +146,9 @@ pub fn run(args: &[String]) -> Result<(), String> {
         running: HashSet::new(),
         out: HashMap::new(),
         elicit: None,
-        awaiting: HashSet::new(),
+        awaiting: HashMap::new(),
         flush_held: false,
+        held_retries: 0,
     }));
     let st = state.clone();
     thread::spawn(move || {

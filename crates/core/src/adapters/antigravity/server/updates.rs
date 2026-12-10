@@ -73,7 +73,14 @@ pub(super) fn handle_notification(st: &mut State, v: Value) {
                 json!({"used": u["used"], "size": u["size"]}),
             );
             // agy reports usage once per model step: a wakeup's last one ends its turn.
-            let busy = st.running.iter().any(|id| !st.open_bg.contains(id));
+            let busy = st
+                .running
+                .iter()
+                .any(|id| !st.schedules.contains(id) && st.seen_tools.contains(id))
+                || st.asked
+                || st.pending_ask.is_some()
+                || st.elicit.is_some()
+                || !st.awaiting.is_empty();
             if st.wake && st.prompts == 0 && !busy {
                 st.wake = false;
                 let end = (st.notice.take()).map_or(json!({"ok": true}), |n| notices::ending(&n));
@@ -174,6 +181,7 @@ fn handle_tool(st: &mut State, u: &Value) {
     let is_bg = (u["kind"] == "execute" && u["rawInput"]["IsDaemon"] != true) || is_schedule;
     if matches!(status, "completed" | "failed" | "cancelled") {
         let was_bg = st.open_bg.remove(&id);
+        st.schedules.remove(&id);
         st.running.remove(&id);
         // A status-only end keeps the output streamed before it.
         let mut raw = u["rawOutput"].clone();
@@ -191,11 +199,13 @@ fn handle_tool(st: &mut State, u: &Value) {
             let ids: Vec<&str> = st.open_bg.iter().map(String::as_str).collect();
             emit("brigadier.pending", json!(ids));
         }
-        super::question::flush_held(st);
         return;
     }
     if u["sessionUpdate"] == "tool_call_update" {
         output(st, &id, u);
+    }
+    if is_schedule {
+        st.schedules.insert(id.clone());
     }
     if is_bg && st.open_bg.insert(id) && is_schedule {
         let ids: Vec<&str> = st.open_bg.iter().map(String::as_str).collect();

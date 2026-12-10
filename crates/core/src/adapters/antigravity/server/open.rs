@@ -86,7 +86,9 @@ pub(super) fn open_session(state: &Shared, c: &Value) -> Result<(), String> {
         "brigadier.session",
         json!({"id": sid, "model": model, "level": level}),
     );
-    reply(cid, None, Some(&level));
+    if c["warm"] == true {
+        reply(cid, None, Some(&level));
+    }
     Ok(())
 }
 
@@ -102,12 +104,11 @@ pub(super) fn config_val(opened: &Value, id: &str) -> Option<String> {
 /// Applies live model, thinking level, and permission mode changes via ACP without restarting;
 /// each is kept only once agy confirms it, and a refusal is the error.
 pub(super) fn apply_settings(state: &Shared, cfg: &Value) -> Result<(), String> {
-    let (sid, cur_model, cur_effort, cur_mode, auto_avail, prev_level) = {
+    let (sid, cur_model, cur_mode, auto_avail, prev_level) = {
         let st = state.lock().unwrap();
         (
             st.session_id.clone(),
             st.model.clone(),
-            st.effort.clone(),
             st.current_mode.clone(),
             st.auto_available,
             st.level.clone(),
@@ -120,16 +121,25 @@ pub(super) fn apply_settings(state: &Shared, cfg: &Value) -> Result<(), String> 
         let params = json!({"sessionId": sid, "configId": id, "value": value});
         call(state, "session/set_config_option", params, WAIT).map_err(|(_, m)| m)
     };
+    let mut model_res = None;
     if let Some(model) = cfg["model"]
         .as_str()
         .filter(|m| !m.is_empty() && *m != cur_model && !placeholder(m))
     {
-        set("model", model).map_err(|e| format!("Antigravity didn't switch to {model}: {e}"))?;
-        state.lock().unwrap().model = model.into();
+        let res = set("model", model)
+            .map_err(|e| format!("Antigravity didn't switch to {model}: {e}"))?;
+        let mut st = state.lock().unwrap();
+        st.model = model.into();
+        if let Some(e) = config_val(&res, "thought_level") {
+            st.effort = e;
+        }
+        model_res = Some(res);
     }
+    let cur_effort = state.lock().unwrap().effort.clone();
     if let Some(effort) = cfg["effort"]
         .as_str()
         .filter(|e| !e.is_empty() && *e != cur_effort)
+        .filter(|e| model_res.as_ref().is_none_or(|r| supports_effort(r, e)))
     {
         set("thought_level", effort)
             .map_err(|e| format!("Antigravity didn't set thinking to {effort}: {e}"))?;
@@ -154,4 +164,20 @@ pub(super) fn apply_settings(state: &Shared, cfg: &Value) -> Result<(), String> 
     }
     state.lock().unwrap().level = effective.into();
     Ok(())
+}
+
+/// Whether `res`'s `configOptions` offers `effort` under `thought_level` (true when omitted).
+fn supports_effort(res: &Value, effort: &str) -> bool {
+    let Some(opts) = res["configOptions"].as_array() else {
+        return true;
+    };
+    let Some(opt) = opts
+        .iter()
+        .find(|o| o["id"] == "thought_level" || o["category"] == "thought_level")
+    else {
+        return false;
+    };
+    opt["options"]
+        .as_array()
+        .is_none_or(|a| a.iter().any(|o| o["value"].as_str() == Some(effort)))
 }
