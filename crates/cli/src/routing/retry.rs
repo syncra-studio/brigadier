@@ -229,7 +229,7 @@ pub(crate) fn plan(
     );
     // Numbered among all its parent's retries of that title: two chains whose heads share a
     // title never draw the same one.
-    let title = format!("{} · retry ", head.title);
+    let title = format!("{} · retry ", core::title::worker(&head.title));
     let k = (records.iter())
         .filter(|r| r.title.starts_with(&title))
         .count()
