@@ -61,7 +61,8 @@ function Through({ item, name, actions, onOwnApp }: { item: Item; name: string; 
   const live = useRef(true);
   // Each sign-in's own number: Cancel moves it on, so the one it stopped quietly ends.
   const run = useRef(0);
-  const waiting = useRef<string | null>(null);
+  // A Cancel still stopping its CLI: a retry waits for it, so it can't stop the retry's.
+  const stopping = useRef<Promise<unknown>>(Promise.resolve());
   useEffect(() => {
     live.current = true;
     actions.through(item.key).then(
@@ -76,13 +77,11 @@ function Through({ item, name, actions, onOwnApp }: { item: Item; name: string; 
   const signIn = async (agent: string) => {
     const mine = ++run.current;
     const current = () => live.current && run.current === mine;
-    waiting.current = agent;
     setGoing(agent);
     setError(null);
     try {
+      await stopping.current;
       const started = await actions.signInThrough(item.key, agent);
-      // Cancelled while its CLI was still preparing, with no other sign-in since: the terminal it just started is stopped.
-      if (run.current !== mine && waiting.current === null) void actions.cancelThrough(item.key, agent).catch(() => {});
       if (started.open && current()) window.brigadier?.openLink(started.open);
       for (const end = Date.now() + 300_000; current() && Date.now() < end; ) {
         await new Promise((done) => setTimeout(done, 4000));
@@ -97,16 +96,12 @@ function Through({ item, name, actions, onOwnApp }: { item: Item; name: string; 
     } catch (cause) {
       if (current()) setError(errorText(cause));
     }
-    if (current()) {
-      waiting.current = null;
-      setGoing(null);
-    }
+    if (current()) setGoing(null);
   };
   // Stops the wait at once and its CLI with it, so Sign in starts afresh.
   const cancel = () => {
     run.current++;
-    waiting.current = null;
-    if (going) void actions.cancelThrough(item.key, going).catch((cause: unknown) => live.current && setError(errorText(cause)));
+    if (going) stopping.current = actions.cancelThrough(item.key, going).catch((cause: unknown) => live.current && setError(errorText(cause)));
     setGoing(null);
   };
   const line = going
