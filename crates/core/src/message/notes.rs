@@ -114,13 +114,9 @@ fn image(line: &str, from: usize) -> Option<(usize, String, String, String)> {
         }
     }
     // A width kept after it (`alt|320`, the page's resize) isn't part of it.
-    if let Some((words, width)) = alt.rsplit_once('|')
-        && !width.is_empty()
-        && width.len() <= 5
-        && width.bytes().all(|b| b.is_ascii_digit())
-    {
-        alt.truncate(words.len());
-    }
+    let digits = |w: &str| (1..6).contains(&w.len()) && w.bytes().all(|b| b.is_ascii_digit());
+    let sized = alt.rfind('|').filter(|&at| digits(&alt[at + 1..]));
+    alt.truncate(sized.unwrap_or(alt.len()));
     let inside = line[i..].strip_prefix('(')?;
     // Its path, in `<>` where it holds spaces, then a title, which is kept as written.
     let (dest, rest) = match inside.strip_prefix('<') {
