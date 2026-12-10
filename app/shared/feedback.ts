@@ -3,7 +3,7 @@ export const evidenceNames = ["Screenshot", "Location", "Recent actions", "Syste
 export type EvidenceName = (typeof evidenceNames)[number];
 export type Evidence = Partial<Record<EvidenceName, string>>;
 export type PublicDraft = { title: string; body: string; duplicate?: number | null };
-export type Posted = { url: string; warning?: string | null };
+export type Posted = { url: string; warning?: string | null; browser?: boolean; text?: string | null };
 export type Runner = (args: string[]) => Promise<Record<string, any>>;
 export function redact(text: string): string {
   return text
@@ -22,7 +22,7 @@ export function diagnostics(reply: Record<string, any>): Evidence {
 export async function prepare(run: Runner, title: string, body: string, screenshot: boolean) {
   const reply = await run(["feedback", "prepare", JSON.stringify({ title: redact(title), body: redact(body), screenshot })]);
   const drafts: PublicDraft[] = reply.drafts.map((d: PublicDraft) => ({ ...d, title: redact(d.title), body: redact(d.body) }));
-  return { drafts, screenshotNotice: String(reply.screenshot_notice ?? "") };
+  return { drafts, browserAttachment: reply.browser_attachment === true, screenshotNotice: String(reply.screenshot_notice ?? "") };
 }
 export function publicSections(evidence: Evidence, included: readonly EvidenceName[]) {
   return evidenceNames.flatMap((name) => (name !== "Screenshot" && included.includes(name) && evidence[name] ? [{ name, text: redact(evidence[name]!) }] : []));
@@ -33,8 +33,20 @@ function postReport(run: Runner, draft: PublicDraft, evidence: Evidence, include
     return `### ${name}\n\n${fence}\n${text}\n${fence}`;
   });
   const image = included.includes("Screenshot") ? png : null;
-  const body = [draft.body, ...parts].join("\n\n");
-  return run(["feedback", "post", JSON.stringify({ ...draft, body, image })]) as Promise<Posted>;
+  const reviewed = [draft.body, ...parts];
+  return run(["feedback", "post", JSON.stringify({ ...draft, body: reviewed.join("\n\n"), parts: image ? reviewed : undefined, image })]) as Promise<Posted>;
+}
+
+export function browserNotice(drafts: PublicDraft[]) {
+  if (drafts.every((d) => d.duplicate)) return "Post opens the existing issue and copies your comment. Then copy the picture here.";
+  if (drafts.some((d) => d.duplicate)) return "Post opens each report on GitHub and helps you paste its text and picture.";
+  return "Post opens a filled-in issue on GitHub and copies your picture to paste.";
+}
+
+export function handoffMessage(result: Posted, duplicate?: number | null) {
+  if (!result.text) return "Picture copied. Paste it into the issue on GitHub, then submit it.";
+  if (duplicate) return "Comment copied. Paste it on GitHub, then return here to copy the picture. Paste the picture and submit the comment.";
+  return "The report was too long for a link. Its text is copied. Paste it into the issue, then copy and paste the picture before submitting.";
 }
 
 type Code = { code: string; url: string };
@@ -45,9 +57,10 @@ type Publication = {
   png: string | null;
   posted: Posted[];
   onPosted: (posted: Posted[]) => void;
+  onBrowser: (result: Posted) => Promise<void>;
   onCode: (code: Code | null) => void;
 };
-export async function publish(run: Runner, { drafts, evidence, included, png, posted, onPosted, onCode }: Publication) {
+export async function publish(run: Runner, { drafts, evidence, included, png, posted, onPosted, onCode, onBrowser }: Publication) {
   if (!(await run(["feedback", "account"])).signed_in) {
     const auth = await run(["feedback", "sign-in"]);
     if (auth.state === "no-gh") throw new Error("Install the GitHub CLI on your computer, then try again.");
@@ -63,8 +76,14 @@ export async function publish(run: Runner, { drafts, evidence, included, png, po
   let done = posted;
   for (const draft of drafts.slice(posted.length)) {
     const result = await postReport(run, draft, evidence, included, png);
+    if (result.browser) {
+      if (!/^https:\/\/github\.com\/syncra-studio\/brigadier\/issues\/(?:new\?|[1-9]\d*(?:#|$))/.test(result.url))
+        throw new Error("GitHub returned an unexpected issue link.");
+      await onBrowser(result);
+    }
     done = [...done, result];
     onPosted(done);
+    if (result.browser) break; // Finish pasting this report before changing the clipboard for the next one.
   }
 }
 

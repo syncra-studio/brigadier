@@ -440,9 +440,7 @@ fn title(note: &str) -> String {
 fn link(note: &str, details: &str) -> String {
     let title = format!("[Bug]: {}", title(note));
     let body = format!("{note}\n\n{details}");
-    let repo = fb::REPO;
-    let (title, body) = (encode(&title), encode(&body));
-    format!("https://github.com/{repo}/issues/new?title={title}&body={body}")
+    desk::issue_url(&title, &body)
 }
 
 /// This app's version, and what goes with feedback: "Brigadier 0.1.0 (build 2100)", "macOS 27.0

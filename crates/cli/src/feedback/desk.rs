@@ -128,23 +128,19 @@ pub(super) fn prepare(data: &Path, raw: &str) -> io::Result<Value> {
     if drafts.is_empty() {
         drafts.push(json!({"title":title,"body":body}));
     }
-    let screenshot_notice = if note.screenshot {
-        signed_in().and_then(|gh| check_attachment(&gh).err())
-    } else {
-        None
-    };
-    Ok(json!({"ok":true,"drafts":drafts,"screenshot_notice":screenshot_notice}))
+    let access = note
+        .screenshot
+        .then(signed_in)
+        .flatten()
+        .map(|gh| check_attachment(&gh));
+    Ok(
+        json!({"ok":true,"drafts":drafts,"browser_attachment":matches!(access, Some(Ok(false))),
+        "screenshot_notice":access.and_then(Result::err)}),
+    )
 }
 
 // gh can create the issue even when its attachment fails. Check before any public write.
-fn check_attachment(gh: &Path) -> Result<(), &'static str> {
-    let help = gh_run(gh, &["issue", "create", "--help"], READ_SECS)
-        .map_err(|_| "Couldn’t check the GitHub CLI. Try again or uncheck Screenshot.")?;
-    if !help.status.success() || !String::from_utf8_lossy(&help.stdout).contains("--attach") {
-        return Err(
-            "Update GitHub CLI to version 2.99 or later, or uncheck Screenshot to post without it.",
-        );
-    }
+fn check_attachment(gh: &Path) -> Result<bool, &'static str> {
     let repo = format!("repos/{}", fb::REPO);
     let access = gh_run(
         gh,
@@ -164,22 +160,96 @@ fn check_attachment(gh: &Path) -> Result<(), &'static str> {
         .filter(|out| out.status.success())
         .map(|out| out.stdout.trim_ascii())
     {
-        Some(b"true") => Ok(()),
-        Some(b"false") => Err(
-            "GitHub requires write access to attach a screenshot to this repository. Uncheck Screenshot to post without it.",
-        ),
-        _ => Err(
-            "Couldn’t confirm GitHub write access for this screenshot. Try again or uncheck Screenshot.",
-        ),
+        Some(b"false") => return Ok(false),
+        Some(b"true") => {}
+        _ => {
+            return Err(
+                "Couldn’t confirm GitHub write access for this screenshot. Try again or uncheck Screenshot.",
+            );
+        }
     }
+    let help = gh_run(gh, &["issue", "create", "--help"], READ_SECS)
+        .map_err(|_| "Couldn’t check the GitHub CLI. Try again or uncheck Screenshot.")?;
+    if !help.status.success() || !String::from_utf8_lossy(&help.stdout).contains("--attach") {
+        return Err(
+            "Update GitHub CLI to version 2.99 or later, or uncheck Screenshot to post without it.",
+        );
+    }
+    Ok(true)
 }
 
 #[derive(Deserialize)]
 struct Post {
     title: String,
     body: String,
+    #[serde(default)]
+    parts: Vec<String>,
     duplicate: Option<u64>,
     image: Option<String>,
+}
+
+// The first part is the description. Each remaining part is one reviewed, fenced section.
+fn trim_logs(parts: &[String], keep: usize) -> String {
+    let mut body = parts[0].clone();
+    for part in &parts[1..] {
+        let log = part.starts_with("### App log\n")
+            || part.starts_with("### Daemon log\n")
+            || part.starts_with("### Agent log\n");
+        if !log {
+            body.push_str("\n\n");
+            body.push_str(part);
+        } else if keep > 0 {
+            let lines: Vec<_> = part.lines().collect();
+            if lines.len() >= 5 {
+                body.push_str("\n\n");
+                body.push_str(&lines[..3].join("\n"));
+                body.push('\n');
+                body.push_str(&lines[(lines.len() - 1).saturating_sub(keep).max(3)..].join("\n"));
+            }
+        }
+    }
+    body.push_str("\n\nLog excerpts were trimmed to fit the GitHub link.");
+    body
+}
+
+pub(super) fn issue_url(title: &str, body: &str) -> String {
+    let repo = fb::REPO;
+    let (title, body) = (super::encode(title), super::encode(body));
+    format!("https://github.com/{repo}/issues/new?title={title}&body={body}")
+}
+
+impl Post {
+    fn browser(&self) -> Value {
+        let body = self.body.as_str();
+        let handoff = |url: String, text: Option<&str>| json!({"ok":true,"browser":true,"url":url,"text":text});
+        if let Some(issue) = self.duplicate {
+            return handoff(
+                format!(
+                    "https://github.com/{}/issues/{issue}#new_comment_field",
+                    fb::REPO
+                ),
+                Some(body),
+            );
+        }
+        // Windows opens external URLs through ShellExecute, which also limits their length.
+        let limit = if cfg!(windows) { 2000 } else { super::MAX_URL };
+        let url = issue_url(&self.title, body);
+        if url.len() <= limit {
+            return handoff(url, None);
+        }
+        // Keep the latest complete lines from each log. Preserve the report and every other selected section.
+        if !self.parts.is_empty() && self.parts.join("\n\n") == body {
+            // Diagnostics contain at most twelve lines per log.
+            for keep in (0..=12).rev() {
+                let url = issue_url(&self.title, &trim_logs(&self.parts, keep));
+                if url.len() <= limit {
+                    return handoff(url, None);
+                }
+            }
+        }
+        // The description itself is longer than a link. Hand over the complete reviewed text first.
+        handoff(issue_url(&self.title, ""), Some(body))
+    }
 }
 pub(super) fn post(raw: &str) -> io::Result<Value> {
     let post: Post = serde_json::from_str(raw)?;
@@ -216,7 +286,14 @@ pub(super) fn post(raw: &str) -> io::Result<Value> {
         if !bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
             return Err(io::Error::other("Invalid screenshot."));
         }
-        check_attachment(&gh).map_err(io::Error::other)?;
+        if !check_attachment(&gh).map_err(io::Error::other)? {
+            if post.parts.is_empty() {
+                return Err(io::Error::other(
+                    "Update Brigadier to send this screenshot using your browser.",
+                ));
+            }
+            return Ok(post.browser());
+        }
         fs::write(&image, bytes)?;
         attachment = format!(
             "{}#Annotated screenshot",

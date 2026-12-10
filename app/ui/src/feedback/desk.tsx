@@ -1,6 +1,8 @@
 import { useRef, useState } from "react";
 import {
   evidenceNames,
+  browserNotice,
+  handoffMessage,
   prepare,
   publish,
   publicSections,
@@ -39,6 +41,8 @@ export function ScreenshotDesk({
     [body, setBody] = useState(""),
     [marks, setMarks] = useState<Mark[]>([]);
   const [included, include] = useState<EvidenceName[]>([...evidenceNames]);
+  const [browserAttachment, setBrowserAttachment] = useState(false);
+  const [copied, setCopied] = useState("");
   const [screenshotNotice, setScreenshotNotice] = useState("");
   const [drafts, setDrafts] = useState<PublicDraft[]>([]),
     [image, setImage] = useState<string | null>(null);
@@ -74,14 +78,40 @@ export function ScreenshotDesk({
       const png = shot ? await pngOf(shot, marks) : null;
       const next = await prepare(run, title, body, !!shot);
       setScreenshotNotice(next.screenshotNotice);
+      setBrowserAttachment(next.browserAttachment);
       freeze(evidence);
       setImage(png);
       setDrafts(next.drafts);
       go("review");
     });
+  const handoff = posted.at(-1);
+  const png = image?.split(",")[1] ?? null;
+  const copy = async (text?: string | null, url?: string) => {
+    if (!window.brigadier?.copyFeedback) throw new Error("Reopen Send feedback in the updated desktop app.");
+    if (text) await window.brigadier.copyFeedback({ text }, url);
+    else if (png) await window.brigadier.copyFeedback({ png }, url);
+    else throw new Error("The reviewed picture is unavailable.");
+  };
+  const copyAgain = (text?: string | null) =>
+    work("Copying…", async () => {
+      await copy(text);
+      setCopied(text ? "Text copied." : "Picture copied.");
+    });
   const post = () =>
     work("Posting to GitHub…", async () => {
-      await publish(run, { drafts, evidence: frozen, included, png: image?.split(",")[1] ?? null, posted, onPosted: setPosted, onCode: signIn });
+      await publish(run, {
+        drafts,
+        evidence: frozen,
+        included,
+        png,
+        posted,
+        onPosted: setPosted,
+        onCode: signIn,
+        onBrowser: async (r) => {
+          await copy(r.text, r.url);
+          setCopied("");
+        },
+      });
       go("sent");
     });
   const change = (p: Phase) => {
@@ -259,6 +289,7 @@ export function ScreenshotDesk({
           Include in public issue
         </div>
         {selections}
+        {browserAttachment && included.includes("Screenshot") && <p>{browserNotice(drafts)}</p>}
         {attachmentWarning && <p role="alert">{attachmentWarning}</p>}
         <div className="privacy">
           <ShieldTerminal />
@@ -319,16 +350,38 @@ export function ScreenshotDesk({
             preview
           ) : (
             <div className="write-main">
-              <h2>Feedback posted</h2>
-              {posted.map((r, i) => (
-                <div key={r.url}>
-                  <Button variant="link" onClick={() => openUrl(r.url)}>
-                    {drafts[i].title} ↗
+              {handoff?.browser ? (
+                <>
+                  <h2>Finish on GitHub</h2>
+                  <p>{handoffMessage(handoff, drafts[posted.length - 1].duplicate)}</p>
+                  {handoff.text && (
+                    <Button variant="outline" onClick={() => void copyAgain(handoff.text)}>
+                      Copy text again
+                    </Button>
+                  )}
+                  <Button variant="outline" onClick={() => void copyAgain()}>
+                    {handoff.text ? "Copy picture" : "Copy again"}
                   </Button>
-                  {r.warning && <p role="alert">{redact(r.warning)}</p>}
-                </div>
-              ))}
-              <Button onClick={close}>Done</Button>
+                  {copied && <p role="status">{copied}</p>}
+                  {posted.length < drafts.length ? <Button onClick={() => void post()}>Open next report</Button> : <Button onClick={close}>Done</Button>}
+                </>
+              ) : (
+                <>
+                  <h2>Feedback posted</h2>
+                  {posted.map(
+                    (r, i) =>
+                      !r.browser && (
+                        <div key={r.url}>
+                          <Button variant="link" onClick={() => openUrl(r.url)}>
+                            {drafts[i].title} ↗
+                          </Button>
+                          {r.warning && <p role="alert">{redact(r.warning)}</p>}
+                        </div>
+                      ),
+                  )}
+                  <Button onClick={close}>Done</Button>
+                </>
+              )}
             </div>
           )}
         </fieldset>

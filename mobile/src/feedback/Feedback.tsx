@@ -1,9 +1,12 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import * as Clipboard from "expo-clipboard";
 import { Image, Linking, Platform, Text, View } from "react-native";
 import type Svg from "react-native-svg";
 import type { Frame } from "../../../app/shared/client";
 import {
   diagnostics,
+  browserNotice,
+  handoffMessage,
   evidenceNames,
   publish,
   prepare,
@@ -87,6 +90,8 @@ function Desk({ current }: { current: Capture }) {
   const [extras, setExtras] = useState<Evidence>({}),
     [ready, setReady] = useState(false),
     [notice, setNotice] = useState(current.notice);
+  const [browserAttachment, setBrowserAttachment] = useState(false);
+  const [copied, setCopied] = useState("");
   const [screenshotNotice, setScreenshotNotice] = useState("");
   const [drafts, setDrafts] = useState<PublicDraft[]>([]),
     [results, setResults] = useState<Posted[]>([]),
@@ -156,12 +161,41 @@ function Desk({ current }: { current: Capture }) {
       }
       const next = await prepare(run, title, body, !!shot);
       setScreenshotNotice(next.screenshotNotice);
+      setBrowserAttachment(next.browserAttachment);
       setPng(flattened);
       setDrafts(next.drafts);
     });
+  const handoff = results.at(-1);
+  const copy = async (text?: string | null) => {
+    if (text) {
+      if (!(await Clipboard.setStringAsync(text))) throw new Error("Couldn’t copy the report text.");
+    } else {
+      if (!png) throw new Error("The reviewed picture is unavailable.");
+      await Clipboard.setImageAsync(png);
+    }
+  };
+  const copyAgain = (text?: string | null) =>
+    work("Copying…", async () => {
+      await copy(text);
+      setCopied(text ? "Text copied." : "Picture copied.");
+    });
   const post = () =>
     work("Posting to GitHub…", async () => {
-      await publish(run, { drafts, evidence, included, png, posted: results, onPosted: setResults, onCode: signIn });
+      await publish(run, {
+        drafts,
+        evidence,
+        included,
+        png,
+        posted: results,
+        onPosted: setResults,
+        onCode: signIn,
+        onBrowser: async (r) => {
+          await copy(r.text);
+          // GitHub’s www redirect keeps the query and opens in the system browser even with GitHub Mobile installed.
+          await Linking.openURL(r.url.replace("https://github.com/", "https://www.github.com/"));
+          setCopied("");
+        },
+      });
     });
   const done = drafts.length > 0 && results.length === drafts.length;
   const ink = { color: color.foreground },
@@ -205,15 +239,37 @@ function Desk({ current }: { current: Capture }) {
               onPress={() => void review()}
             />
           </>
+        ) : handoff?.browser ? (
+          <>
+            <Text accessibilityRole="header" style={ink}>
+              Finish on GitHub
+            </Text>
+            <Text style={ink}>{handoffMessage(handoff, drafts[results.length - 1].duplicate)}</Text>
+            {handoff.text && <DialogButton variant="soft" title="Copy text again" disabled={!!busy} onPress={() => void copyAgain(handoff.text)} />}
+            <DialogButton variant="soft" title={handoff.text ? "Copy picture" : "Copy again"} disabled={!!busy} onPress={() => void copyAgain()} />
+            {!!copied && (
+              <Text accessibilityLiveRegion="polite" style={muted}>
+                {copied}
+              </Text>
+            )}
+            {done ? (
+              <DialogButton title="Done" onPress={() => capture.set(null)} />
+            ) : (
+              <DialogButton title="Open next report" disabled={!!busy} onPress={() => void post()} />
+            )}
+          </>
         ) : done ? (
           <>
             <Text style={ink}>Feedback posted</Text>
-            {results.map((r, i) => (
-              <View key={r.url}>
-                <DialogButton title={drafts[i].title} variant="soft" onPress={() => void Linking.openURL(r.url)} />
-                {!!r.warning && <Text style={muted}>{redact(r.warning)}</Text>}
-              </View>
-            ))}
+            {results.map(
+              (r, i) =>
+                !r.browser && (
+                  <View key={r.url}>
+                    <DialogButton title={drafts[i].title} variant="soft" onPress={() => void Linking.openURL(r.url)} />
+                    {!!r.warning && <Text style={muted}>{redact(r.warning)}</Text>}
+                  </View>
+                ),
+            )}
             <DialogButton title="Done" onPress={() => capture.set(null)} />
           </>
         ) : (
@@ -259,6 +315,7 @@ function Desk({ current }: { current: Capture }) {
                   />
                 </View>
               ))}
+            {browserAttachment && included.includes("Screenshot") && <Text style={muted}>{browserNotice(drafts)}</Text>}
             {!!attachmentWarning && (
               <Text accessibilityRole="alert" style={muted}>
                 {attachmentWarning}
