@@ -244,7 +244,7 @@ fn run(
                                 .iter()
                                 .filter(|p| p.is_dir() && filter.counts_path(p))
                             {
-                                let _ = watch_linux_tree(w, p);
+                                let _ = watch_root(w, p);
                             }
                         }
                     }
