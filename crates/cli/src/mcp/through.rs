@@ -201,7 +201,9 @@ pub(crate) fn cancel(data: &Path, agent: &str) -> std::io::Result<Value> {
         .find(|a| a.name() == agent)
         .ok_or_else(|| std::io::Error::other(format!("No agent named {agent}.")))?;
     let mut cancelled = CANCELLED.lock().unwrap_or_else(|e| e.into_inner());
-    cancelled.get_or_insert_default().insert(agent.into(), Instant::now());
+    cancelled
+        .get_or_insert_default()
+        .insert(agent.into(), Instant::now());
     crate::setup::close(data, &run_id(a))?;
     Ok(serde_json::json!({"ok": true}))
 }

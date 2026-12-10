@@ -146,13 +146,12 @@ fn tool_start(d: &Value) -> Vec<Event> {
 }
 
 fn is_schedule(d: &Value) -> bool {
-    s(d, &["name"]) == "schedule"
-        || matches!(s(d, &["title"]), "Run schedule" | "Running schedule")
+    s(d, &["name"]) == "schedule" || matches!(s(d, &["title"]), "Run schedule" | "Running schedule")
 }
 
 fn schedule_label(raw: &Value, title: &str) -> String {
-    if let Some(p) = first_str(raw, &["Prompt", "prompt"])
-        .and_then(|s| s.lines().find(|l| !l.trim().is_empty()))
+    if let Some(p) =
+        first_str(raw, &["Prompt", "prompt"]).and_then(|s| s.lines().find(|l| !l.trim().is_empty()))
     {
         return p.trim().into();
     }

@@ -19,7 +19,9 @@ static LAST: Mutex<Option<(Device, Instant)>> = Mutex::new(None);
 
 /// `hit` and `shot` ahead of control.rs's device list, through the device it last named; None for every other control.
 pub(super) fn quick(data: &Path, req: &Value) -> Option<Value> {
-    let what = req["control"].as_str().filter(|c| ["hit", "shot"].contains(c))?;
+    let what = req["control"]
+        .as_str()
+        .filter(|c| ["hit", "shot"].contains(c))?;
     let id = req["device"].as_str().unwrap_or("");
     let kept = (LAST.lock().ok()?.clone())
         .filter(|(d, at)| d.udid == id && at.elapsed() < Duration::from_secs(5));

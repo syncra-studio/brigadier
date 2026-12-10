@@ -116,10 +116,12 @@ fn image(line: &str, from: usize) -> Option<(usize, String, String, String)> {
         }
     }
     // A width or chip mark kept after it (`alt|320`, `alt|chip`) isn't part of it; a table row escapes its `|` once more.
-    let mark = |w: &str| w == "chip" || ((1..6).contains(&w.len()) && w.bytes().all(|b| b.is_ascii_digit()));
-    let table = usize::from(line.trim_start().starts_with('|'));
-    let sized = pipes[table].filter(|&at| mark(&alt[at + 1..]));
-    alt.truncate(sized.unwrap_or(alt.len()));
+    if let Some(at) = pipes[usize::from(line.trim_start().starts_with('|'))] {
+        let w = &alt[at + 1..];
+        if w == "chip" || ((1..6).contains(&w.len()) && w.bytes().all(|b| b.is_ascii_digit())) {
+            alt.truncate(at);
+        }
+    }
     let inside = line[i..].strip_prefix('(')?;
     // Its path, in `<>` where it holds spaces, then a title, which is kept as written.
     let (dest, rest) = match inside.strip_prefix('<') {
@@ -133,10 +135,8 @@ fn image(line: &str, from: usize) -> Option<(usize, String, String, String)> {
         return None;
     }
     let end = line.len() - rest.len() + len + 1;
-    let (note, name) = dest
-        .strip_prefix("./")
-        .unwrap_or(dest)
-        .split_once(".images/")?;
+    let path = dest.strip_prefix("./").unwrap_or(dest);
+    let (note, name) = path.split_once(".images/")?;
     let name = unescaped(name)?;
     (check_id(note).is_ok() && plain_name(&name)).then(|| (end, alt, note.to_string(), name))
 }
