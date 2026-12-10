@@ -1,3 +1,4 @@
+import type { Snapshot } from "../../../app/shared/feedback";
 import { NativeModule, requireNativeModule } from "expo-modules-core";
 import type { Via } from "../../../app/shared/away";
 
@@ -16,6 +17,7 @@ export type { Via };
 declare class Link extends NativeModule<{ data: (e: { b: string; n: number; mac: string }) => void; closed: (e: { n: number; mac: string; paused?: number }) => void; path: () => void; unlockTap: () => void }> {
   /** A screen to open at launch, from the `-screen` launch argument (simulator screenshots only). */
   screen: string | null;
+  feedbackScreenshot?(): Promise<Snapshot>;
   /** This app's build number. */
   build: string;
   /** Where this install came from, so an update is fetched there (undefined on a build from before it). */

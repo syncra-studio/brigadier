@@ -1,5 +1,5 @@
 import { createDrawerNavigator } from "@react-navigation/drawer";
-import { DarkTheme, DrawerActions, NavigationContainer } from "@react-navigation/native";
+import { DarkTheme, DrawerActions, NavigationContainer, useNavigationContainerRef } from "@react-navigation/native";
 import { createNativeStackNavigator, type NativeStackNavigationOptions } from "@react-navigation/native-stack";
 import { useLayoutEffect, useSyncExternalStore } from "react";
 import { Text, useWindowDimensions, View } from "react-native";
@@ -13,6 +13,7 @@ import { Sessions, showing } from "../lists/Sessions";
 import { ProjectBadge } from "../lists/rows";
 import { useNames } from "../macs/Macs";
 import type { Mac } from "../../modules/link";
+import { Feedback, openFeedback, recordFeedbackScreen } from "../feedback/Feedback";
 import { Drawer, drawerWidth, type Paired, Pushed } from "./Drawer";
 import { rewindsOf } from "../sheets/Sheets";
 import { sheet } from "../sheets/open";
@@ -39,11 +40,18 @@ const Stack = createNativeStackNavigator<Screens>();
 const Side = createDrawerNavigator<Screens>();
 const Home = createNativeStackNavigator<Screens>();
 
+const screenNames: Record<keyof Screens, string> = { sessions: "Sessions", thread: "Chat", start: "New chat", settings: "Settings", prs: "Pull requests", main: "Home", page: "Home" };
+
 const theme = { ...DarkTheme, colors: { ...DarkTheme.colors, background: color.background, card: color.background, text: color.foreground, border: color.border, primary: color.primary } };
 
 /** A signed-in Mac: its sessions, a session's thread and a new chat. */
 /** `open`: a screen to start on (simulator screenshots only). */
 export function MacScreens({ name, paired, onConnect, onForget, onAdd, open }: { name: string; paired: Paired; onConnect: (mac: Mac) => void; onForget: (mac: Mac) => void; onAdd: () => void; open?: "thread" | "start" }) {
+  const nav = useNavigationContainerRef<Screens>();
+  const recordScreen = () => {
+    const route = nav.getCurrentRoute();
+    if (route) recordFeedbackScreen(screenNames[route.name]);
+  };
   const { width } = useWindowDimensions();
   // What the list shows, its large heading: one computer's name, or All computers once there are several [phone-polish D30, D31, D55].
   const pc = useSyncExternalStore(showing.subscribe, showing.get);
@@ -51,7 +59,7 @@ export function MacScreens({ name, paired, onConnect, onForget, onAdd, open }: {
   const named = pc !== "all" ? (names[pc] ?? name) : paired.macs.length > 1 ? `All computers` : (names[paired.macs[0]?.pk ?? ""] ?? name);
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
-    <NavigationContainer theme={theme}>
+    <NavigationContainer theme={theme} ref={nav} onReady={recordScreen} onStateChange={recordScreen}>
       <PrNavigation />
       <Stack.Navigator initialRouteName={open ?? "main"} screenOptions={{ headerShadowVisible: false, headerBackButtonDisplayMode: "minimal" }}>
         <Stack.Screen name="main" options={{ headerShown: false }}>
@@ -141,6 +149,7 @@ export function MacScreens({ name, paired, onConnect, onForget, onAdd, open }: {
         </Stack.Screen>
       </Stack.Navigator>
     </NavigationContainer>
+    <Feedback />
     </GestureHandlerRootView>
   );
 }
@@ -226,6 +235,7 @@ function useThreadMenu(id: string, setOptions: (options: NativeStackNavigationOp
           menu: {
             items: [
               ...SHEETS.map(([label, icon, kind]) => ({ type: "action" as const, label, onPress: () => sheet.set({ kind, id }), ...(icon ? { icon: barIcon(icon) } : {}) })),
+              { type: "action", label: "Send feedback", icon: { type: "sfSymbol", name: "bubble.left" }, onPress: () => void openFeedback("Chat", id) },
               { type: "action", label: "Find in chat", icon: barIcon("Search"), onPress: () => finding.set(id) },
               ...(again.length
                 ? [{ type: "submenu" as const, label: "", inline: true, items: again.map((each) => ({ type: "action" as const, label: each.title, icon: barIcon("EditPencil"), onPress: () => sheet.set({ ...each.open, id }) })) }]

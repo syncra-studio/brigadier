@@ -1,0 +1,193 @@
+//! Collect bounded diagnostic excerpts and file the exact draft the reporter reviewed.
+use super::{FILE_SECS, details, gh_run, last_url, signed_in, write};
+use base64::{Engine, engine::general_purpose::STANDARD};
+use brigadier_core::{check_id, feedback as fb, session_dir};
+use brigadier_frames::log;
+use regex::Regex;
+use serde::Deserialize;
+use serde_json::{Value, json};
+use std::collections::VecDeque;
+use std::fs::{self, File};
+use std::io::{self, Read, Seek, SeekFrom};
+use std::path::Path;
+use std::sync::LazyLock;
+
+static PRIVATE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+    r#"(?ix)-----BEGIN\s+[^\r\n]*PRIVATE\sKEY-----[\s\S]*?(?:-----END\s+[^\r\n]*PRIVATE\sKEY-----|\z)|(?:authorization|cookie|set-cookie|api[_-]?key|access[_-]?key|secret|password|passwd|token)["']?\s*[:=]\s*[^\r\n]+|bearer\s+[^\s]+|(?:github_pat_|gh[pousr]_|sk-|xox[baprs]-|AKIA)[A-Za-z0-9_-]+|\beyJ[\w-]+\.[\w-]+\.[\w-]+|[\w.+-]+@[\w.-]+\.[a-z]{2,}|/(?:Users|home)/[^/\s]+|[a-z]:\\Users\\[^\\\s]+"#
+).expect("feedback redactions")
+});
+fn clean(text: &str) -> String {
+    PRIVATE.replace_all(text, "[hidden]").into_owned()
+}
+
+fn recent_file(path: &Path) -> io::Result<String> {
+    let mut file = File::open(path)?;
+    let meta = file.metadata()?;
+    // The app and daemon write on different schedules. Leave a stale log out.
+    if meta
+        .modified()?
+        .elapsed()
+        .is_ok_and(|age| age.as_secs() > 600)
+    {
+        return Ok(String::new());
+    }
+    let size = meta.len();
+    file.seek(SeekFrom::Start(size.saturating_sub(16384)))?;
+    let mut buf = vec![];
+    file.take(16384).read_to_end(&mut buf)?;
+    let text = clean(&String::from_utf8_lossy(&buf));
+    let complete = if size > 16384 {
+        text.split_once('\n').map_or("", |(_, s)| s)
+    } else {
+        &text
+    };
+    Ok(last_lines(complete, 12))
+}
+
+fn last_lines(text: &str, count: usize) -> String {
+    let mut lines: Vec<_> = text.lines().rev().take(count).collect();
+    lines.reverse();
+    lines
+        .into_iter()
+        .map(|l| l.chars().take(400).collect::<String>())
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+fn agent_log(path: &Path) -> io::Result<String> {
+    let mut reader = log::Reader::open(path, 0, 0)?;
+    let bytes = path.metadata()?.len();
+    if bytes > 1024 * 1024 {
+        reader.sync_to(bytes - 1024 * 1024)?;
+    }
+    let mut lines = VecDeque::new();
+    let since = log::now_ms().saturating_sub(600_000);
+    // Skip the content of turns, prompts and tool results. These frames are the runner's diagnostics.
+    while let Some(f) = reader.next_with(|kind| kind == log::ERR)? {
+        if f.ts < since {
+            continue;
+        }
+        let stderr;
+        let what = match f.kind {
+            log::ERR => {
+                stderr = last_lines(&clean(&String::from_utf8_lossy(&f.data)), 3);
+                stderr.trim()
+            }
+            log::SPAWNED => "Agent started",
+            log::EXITED => "Agent exited",
+            log::STOPPED => "Agent stopped",
+            _ => continue,
+        };
+        lines.push_back(format!("{}  {what}", f.ts));
+        if lines.len() > 12 {
+            lines.pop_front();
+        }
+    }
+    Ok(lines.into_iter().collect::<Vec<_>>().join("\n"))
+}
+pub(super) fn context(data: &Path, session: Option<&String>) -> io::Result<Value> {
+    let agent = if let Some(id) = session {
+        check_id(id)?;
+        agent_log(&session_dir(data, id).join("log")).unwrap_or_default()
+    } else {
+        String::new()
+    };
+    let excerpt = |name| recent_file(&data.join(name)).unwrap_or_default();
+    Ok(
+        json!({"ok":true, "system":details(data).1.join(" · "), "app":excerpt("app.log"),"daemon":excerpt("daemon.log"),"agent":agent}),
+    )
+}
+
+#[derive(Deserialize)]
+struct Note {
+    title: String,
+    body: String,
+}
+pub(super) fn prepare(data: &Path, raw: &str) -> io::Result<Value> {
+    let note: Note = serde_json::from_str(raw)?;
+    let title = clean(note.title.trim());
+    let body = clean(note.body.trim());
+    let reply = write(data, &format!("{title}\n\n{body}"))?;
+    let reports: Vec<fb::Report> =
+        serde_json::from_value(reply["reports"].clone()).unwrap_or_default();
+    let mut drafts = vec![];
+    for report in &reports {
+        let (subject, text) = if reports.len() == 1 {
+            (title.clone(), body.clone())
+        } else {
+            (
+                clean(&report.title),
+                clean(&fb::issue_body(report, "", &[])),
+            )
+        };
+        drafts.push(json!({"title":subject,"body":text,"duplicate":report.duplicate.as_ref().map(|d|d.number)}));
+    }
+    if drafts.is_empty() {
+        drafts.push(json!({"title":title,"body":body}));
+    }
+    Ok(json!({"ok":true,"drafts":drafts}))
+}
+
+#[derive(Deserialize)]
+struct Post {
+    title: String,
+    body: String,
+    duplicate: Option<u64>,
+    image: Option<String>,
+}
+pub(super) fn post(raw: &str) -> io::Result<Value> {
+    let post: Post = serde_json::from_str(raw)?;
+    if post.title.trim().is_empty() || post.body.trim().is_empty() || post.body.len() > 64_000 {
+        return Err(io::Error::other(
+            "The issue needs a title and a body of at most 64 KB.",
+        ));
+    }
+    let gh = signed_in().ok_or_else(|| io::Error::other("Sign in to GitHub and try again."))?;
+    let tmp = tempfile::tempdir()?;
+    let body = tmp.path().join("report.md");
+    fs::write(&body, &post.body)?;
+    let number = post.duplicate.unwrap_or_default().to_string();
+    let mut args = if post.duplicate.is_some() {
+        vec!["issue", "comment", &number]
+    } else {
+        vec!["issue", "create", "--title", &post.title]
+    };
+    args.extend([
+        "--repo",
+        fb::REPO,
+        "--body-file",
+        body.to_str()
+            .ok_or_else(|| io::Error::other("Invalid temporary path"))?,
+    ]);
+    let image = tmp.path().join("screenshot.png");
+    if let Some(png) = post.image {
+        if png.len() > 14_000_000 {
+            return Err(io::Error::other("Screenshot exceeds GitHub’s image limit."));
+        }
+        let bytes = STANDARD.decode(png).map_err(io::Error::other)?;
+        if !bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+            return Err(io::Error::other("Invalid screenshot."));
+        }
+        fs::write(&image, bytes)?;
+        args.extend([
+            "--attach",
+            image
+                .to_str()
+                .ok_or_else(|| io::Error::other("Invalid screenshot path"))?,
+        ]);
+    }
+    let output = gh_run(&gh, &args, FILE_SECS).map_err(io::Error::other)?;
+    let url = last_url(&output.stdout);
+    if let Some(url) = url {
+        return Ok(
+            json!({"ok": true,"url":url,"warning":(!output.status.success()).then(||clean(&String::from_utf8_lossy(&output.stderr)))}),
+        );
+    }
+    let reason = clean(&String::from_utf8_lossy(&output.stderr));
+    Err(io::Error::other(if reason.trim().is_empty() {
+        "GitHub did not return an issue link."
+    } else {
+        reason.trim()
+    }))
+}

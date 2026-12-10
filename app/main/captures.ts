@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 
+import { handleFromApp } from "./browser/appPage";
 import { app, ipcMain, nativeImage, shell } from "electron";
 
 /*
@@ -28,6 +29,11 @@ export function captureFile(pathname: string): string | null {
 }
 
 export function serveCaptures(): void {
+  handleFromApp("feedback-screenshot", async (event) => {
+    const image = await event.sender.capturePage();
+    if (image.isEmpty()) throw new Error("The window screenshot was empty.");
+    return image.toDataURL();
+  });
   ipcMain.handle("capture", async (event, what: "drag" | "reveal" | "open" | "trash", at: string) => {
     const file = captureFile(at);
     if (!file) throw new Error("This file is no longer here");

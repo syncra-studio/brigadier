@@ -74,6 +74,7 @@ contextBridge.exposeInMainWorld("brigadier", {
       return () => void ipcRenderer.off("screen-failed", heard);
     },
   },
+  feedbackScreenshot: (): Promise<string> => ipcRenderer.invoke("feedback-screenshot"),
   saveAttachment: (at: string, name: string): Promise<boolean> => ipcRenderer.invoke("save-attachment", at, name),
   /** A device's screenshot or recording, by `/capture/<name>` (captures.ts): dragged out, shown in the file manager, opened or trashed. */
   capture: (what: "drag" | "reveal" | "open" | "trash", at: string): Promise<void> => ipcRenderer.invoke("capture", what, at),

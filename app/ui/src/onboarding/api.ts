@@ -88,6 +88,7 @@ declare global {
       /** Asks where, then saves a copy; false when cancelled. */
       saveAttachment(at: string, name: string): Promise<boolean>;
       /** A device's screenshot or recording, by `/capture/<name>`: dragged out, shown in the file manager, opened or trashed (D131). */
+      feedbackScreenshot(): Promise<string>;
       capture(what: "drag" | "reveal" | "open" | "trash", at: string): Promise<void>;
       /** A macOS notice; what macOS did with it: shown, blocked (notifications are off for Brigadier), or failed. */
       notify(notice: { title: string; body: string; silent: boolean; sound?: string; session?: string }): Promise<"shown" | "blocked" | "failed">;

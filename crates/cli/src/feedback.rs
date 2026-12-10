@@ -1,8 +1,6 @@
-//! `feedback`, the old app's Send feedback [D2100]: the note becomes reports in a writer run on the
-//! first ready agent (core's `feedback` has the prompts and the issue text), checked against
-//! Brigadier's issues, then filed as the user with their own `gh`: a new issue, or a comment on the
-//! issue it repeats. Signed out, `feedback sign-in` signs `gh` in first, in its web flow. No bot and
-//! no token of Brigadier's. With no writer to run, the note goes to a prefilled new-issue page.
+//! Send feedback [D2100]: write up the reporter’s note and check for duplicates.
+//! The screenshot desk previews the selected evidence, then posts through the user’s GitHub CLI.
+//! The original write/file commands also support a prefilled issue when no writer is available.
 
 use crate::{accounts, arg, commit, models};
 use brigadier_core::adapters::{self, setup};
@@ -14,6 +12,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::{fs, io};
 
+mod desk;
 mod sign_in;
 
 /// How long one read of GitHub may take, and one filing.
@@ -30,15 +29,17 @@ const MAX_TITLE: usize = 72;
 /// Why a report wasn't filed when `gh` turned out signed out: Try again signs it in first.
 const NOT_SIGNED_IN: &str = "you’re not signed in to GitHub";
 
-/// `feedback account | sign-in [wait|cancel] | write NOTE | file REPORTS`.
 pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
     match args.get(1).map_or("", String::as_str) {
         "account" => Ok(account()),
+        "context" => desk::context(data, args.get(2)),
+        "prepare" => desk::prepare(data, arg(args, 2)?),
+        "post" => desk::post(arg(args, 2)?),
         "sign-in" => sign_in::run(args.get(2).map_or("", String::as_str)),
         "write" => write(data, arg(args, 2)?),
         "file" => file(data, arg(args, 2)?),
         _ => Err(io::Error::other(
-            "usage: brigadier feedback account | sign-in [wait|cancel] | write NOTE | file REPORTS",
+            "usage: feedback account | context [SESSION] | sign-in [wait|cancel] | prepare DRAFT | post ISSUE | write NOTE | file REPORTS",
         )),
     }
 }
