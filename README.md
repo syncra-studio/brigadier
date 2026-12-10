@@ -7,7 +7,7 @@
 <p align="center"><strong>Command a brigade of coding agents—Claude Code, Codex, OpenCode and Google Antigravity—working in parallel under your own logins.</strong></p>
 
 <p align="center">
-  <a href="https://github.com/syncra-studio/brigadier/releases/latest"><img src="https://img.shields.io/badge/release-v0.2.0-black" alt="Release v0.2.0"></a>
+  <a href="https://github.com/syncra-studio/brigadier/releases/latest"><img src="https://img.shields.io/badge/release-v0.2.1-black" alt="Release v0.2.1"></a>
   <a href="https://github.com/syncra-studio/brigadier/actions/workflows/ci.yml"><img src="https://github.com/syncra-studio/brigadier/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="License: MIT"></a>
 </p>
@@ -16,7 +16,7 @@
   <a href="https://brigadier.sh">Website</a> ·
   <a href="https://brigadier.sh/docs">Docs</a> ·
   <a href="FEATURES.md">Every Feature</a> ·
-  <a href="#install">Download 0.2.0</a> ·
+  <a href="#install">Download 0.2.1</a> ·
   <a href="https://apps.apple.com/app/id6840001253">iPhone App</a> ·
   <a href="#verify-a-download">Verify</a> ·
   <a href="SECURITY.md">Security</a>
@@ -65,7 +65,7 @@ Sign in to multiple Claude Code, Codex, and Google Antigravity accounts with liv
 
 ### 9. Hand it the night—or command it from your iPhone
 - **Overnight:** Answer every clarifying question up front, press *Start night*, and walk away. Brigadier runs at Full access, answers its own workers, waits out usage limits, verifies every result with adversarial review, and leaves a **Good morning** card with proof of what shipped.
-- **Brigadier for iPhone (free):** Not a toy remote—start sessions, watch workers live, drive the agent's browser tab, type in its terminal, interact with A2UI widgets, comment on diff lines, pick a mockup, and merge pull requests from anywhere. End-to-end encrypted over Wi-Fi, Brigadier's free relay, or Tailscale.
+- **Brigadier for iPhone (free):** Not a toy remote—start sessions, watch workers live, stream live iOS simulators and Android emulators with touch input, follow running tasks on Lock Screen and Dynamic Island Live Activities, dictate on-device, drive the agent's browser tab, type in its terminal, interact with A2UI widgets, comment on diff lines, review inline mockups, and merge GitHub, GitLab, or Bitbucket pull requests from anywhere. End-to-end encrypted over Wi-Fi, Brigadier's free relay, or Tailscale.
 
 ---
 
@@ -74,12 +74,12 @@ Sign in to multiple Claude Code, Codex, and Google Antigravity accounts with liv
 | Area | What you get |
 | --- | --- |
 | **Multi-agent brigade** | Parallel workers on Claude Code, Codex, OpenCode & Google Antigravity; fast CoW worktrees; cross-agent messaging; disk-verified checks (`PASSED` / `STALE` / `FAILED`); adversarial cross-company review |
-| **Browser & Vault** | Built-in agent browser with live import (no quitting) from Safari, Firefox & Chromium browsers; encrypted Brigadier Vault with Touch ID, password-manager CSV/JSON import, TOTP & zero-leak agent sign-in; one-click handoffs, Screenshot & Element Pick |
+| **Browser & Vault** | Built-in agent browser with live import (no quitting) from Safari, Firefox & Chromium browsers; encrypted Brigadier Vault with Touch ID, password-manager CSV/JSON import, TOTP & zero-leak agent sign-in; one-click handoffs, Screenshot & Element Pick (with React, Vue & Svelte component + `file:line` detection) |
 | **Devices & desktop** | Agent-driven iOS simulators (Apple silicon) & Android emulators (Mac/Win/Linux) with ~60 fps live views, real device frames & Point mode; background computer use on Mac & Windows |
-| **Rich chat & UI** | Interactive A2UI replies (forms, tables, charts, sliders); live clickable mockups; Mermaid diagrams; offline 25-language voice dictation; queue & steer; fork, rewind & Redo; instant `⌘K` search across archived chats |
-| **Routing & capabilities** | Quota-aware job routing & custom jobs; multi-account usage meters & opt-in limit failover; installable **Capabilities** (Voice, Computer Use, Simulators, Phone Connections) + one shared library of Skills & MCP servers |
-| **Git, PRs & workspace** | Multi-account GitHub PR inbox (review, comment, merge, 1-click *Fix*); turn-by-turn diff comments; integrated agent-readable terminals, project notes & PDF viewer; zero-trace session delete |
-| **Mobile & privacy** | Free end-to-end encrypted iPhone & iPad app (Wi-Fi, free relay, Tailscale); 100% local execution; no account; no telemetry; MIT license; GPG-signed releases |
+| **Rich chat & UI** | Interactive A2UI replies (forms, tables, charts, sliders); inline HTML & image mockups with Annotate pins; Mermaid diagrams; offline 25-language voice dictation; queue & steer; fork, rewind & Redo; instant `⌘K` search across archived chats |
+| **Routing & capabilities** | Quota-aware job routing & custom jobs; multi-account usage meters & opt-in limit failover; sidebar **Capabilities** with installable **Extensions** (Voice, Computer Use, Simulators, Phone Connections) + one shared library of Skills & MCP servers |
+| **Git, PRs & workspace** | Multi-account **GitHub, GitLab & Bitbucket** PR/MR inbox (review, comment, merge, 1-click *Fix*); turn-by-turn diff comments; integrated agent-readable terminals, project notes (with image chips & sidebar menus) & PDF viewer; zero-trace session delete |
+| **Mobile & privacy** | Free end-to-end encrypted iPhone & iPad app with live simulator streaming & Live Activities (Wi-Fi, free relay, Tailscale); 100% local execution; no account; no telemetry; MIT license; GPG-signed releases |
 
 **[Read the full breakdown in FEATURES.md →](FEATURES.md)**
 
@@ -87,7 +87,7 @@ Sign in to multiple Claude Code, Codex, and Google Antigravity accounts with liv
 
 ## Install
 
-Download **0.2.0** from the [latest release](https://github.com/syncra-studio/brigadier/releases/latest):
+Download **0.2.1** from the [latest release](https://github.com/syncra-studio/brigadier/releases/latest):
 
 - **Mac** (macOS 13 Ventura or later, signed and notarized):
   [Apple silicon](https://github.com/syncra-studio/brigadier/releases/latest/download/Brigadier-arm64.dmg) ·
@@ -114,7 +114,7 @@ You need:
 - [rustup](https://rustup.rs), [Node.js](https://nodejs.org) and [pnpm](https://pnpm.io), at the
   versions pinned in `rust-toolchain.toml`, `.node-version` and `package.json`;
 - at least one agent from [Supported agents](#supported-agents) (Brigadier's setup can install it for you);
-- `gh`, GitHub's command-line tool, for pull requests and sending feedback.
+- `gh` (GitHub) and optionally `glab` (GitLab) for pull/merge requests, plus `gh` for sending feedback (Bitbucket Cloud uses scoped API tokens or `bkt`).
 
 ```sh
 git clone https://github.com/syncra-studio/brigadier.git
@@ -161,7 +161,7 @@ Then check your download's checksum is in `SHA256SUMS`:
 ## Community and support
 
 - **Bugs and ideas:** [open an issue](https://github.com/syncra-studio/brigadier/issues/new/choose),
-  or use Send Feedback in the app.
+  or use **Send feedback** in the app (point at the spot, mark up a screenshot, and review included logs before posting).
 - **Security problems:** privately, as [SECURITY.md](SECURITY.md) says.
 - **Conduct:** everyone here follows the [Code of Conduct](CODE_OF_CONDUCT.md).
 

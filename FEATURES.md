@@ -69,14 +69,18 @@ browser tab live and take it over, type in its terminal, comment on diff lines a
 request, end-to-end encrypted. [Mobile](https://brigadier.sh/docs/mobile) ·
 [Connections and relay](https://brigadier.sh/docs/connections)
 
-- Start a session in a new worktree, your checkout or an existing one; type or dictate the task, and
-  follow its workers live.
+- Start a session in a new worktree, your checkout or an existing one; type, paste clipboard images, or
+  dictate on-device with Apple Speech, and follow workers live.
+- Watch and drive live iOS Simulators and Android emulators directly on your phone (~60 fps H.264 with
+  touch and keyboard input), and track running sessions from **Lock Screen** and **Dynamic Island**
+  Live Activities.
 - Queue, steer, fork and rewind; answer questions, approvals and interactive A2UI widgets; move a chat to another agent.
 - Review the last turn's diff file by file and comment on lines. Review, approve, comment on and merge
-  pull requests from the inbox, or open one from a session.
-- Drive the agent's own browser tab, type into its terminal, read files and PDFs, and pick a mockup.
-- Notifications when a session needs you, is done or stopped with an error, sealed so Apple and the
-  relay never read them.
+  **GitHub, GitLab and Bitbucket** pull/merge requests from the inbox, or open one from a session.
+- Tap the single **Stack** header button to switch between the agent's browser tab, Terminal, Background,
+  Plan, Pull requests, Sources, Find in chat, inline Mockups, and Send feedback; read files and PDFs in place.
+- Rich encrypted push notifications with project name and question, approval or reply previews when a
+  session needs you, is done or stopped with an error, sealed so Apple and the relay never read them.
 - Pair with a QR code. On your Wi-Fi it connects directly; away from home, through the free relay or
   your own Tailscale, end-to-end encrypted. The relay holds no session keys.
 - The phone's own key authenticates it and signs every risky command, such as a shell command or Full
@@ -104,9 +108,9 @@ receipts, and a live workboard snapshot stay verbatim across every hand-off.**
 
 ## Routing and usage limits
 
-The right model for every job. Write code, Look into the codebase, Research the web, Plan and
-orchestrate, Quick actions, Review and Images each get their own ordered list of agent, model and
-effort, and you can add custom jobs of your own that both new and already-running leads pick up
+The right model for every job. Write code, Look into the codebase, Research the web, Quick actions,
+Review and Images each get their own ordered list of agent, model and effort (the lead plans on the
+model you picked), and you can add custom jobs of your own that both new and already-running leads pick up
 automatically. **Brigadier picks the model and account by quota**, by what's left on their 5-hour and
 weekly windows: a worker takes the first entry with an account that has room and falls through to the
 next, even on another agent, the moment one runs out. [Routing](https://brigadier.sh/docs/routing) ·
@@ -147,8 +151,11 @@ you browse in, while you watch, stop them, take over, or drive their tabs from y
 - Fast: each action waits for the page's own activity to settle, not a fixed time. A click that loads
   nothing takes about a quarter of a second; one that loads a page or starts requests waits for them.
 - **Screenshot** puts the visible area or the whole page into the chat, or copies it. **Pick** outlines
-  what you hover: click an element or drag a box and add a note. Password fields are painted out of every
-  picture.
+  what you hover—resolving React, Vue, and Svelte component names and `file:line` locations on any live
+  browser tab—so you can click an element or drag a box and add a note. Password fields are painted out of
+  every picture.
+- Live agent cursor animates across scripted clicks, focus, fill, key presses and scrolls without slowing
+  agents down.
 - Optional idle agent-tab cleanup, DevTools, and device sizes from iPhone SE to desktop.
 - Agents start your dev server on a free port and show you the page with `brigadier show`.
 
@@ -213,6 +220,8 @@ self-contained HTML pages or static image stills right inside your chat thread.
 - Use **Annotate** on any mockup to drop numbered pins with comments (sent together with live crops to your
   agent), and use **Pick** on your live running app in Brigadier’s Browser tab (with React, Vue, and
   Svelte component & `file:line` detection) when refining the built UI.
+- Mockup reviews run in a normal agent browser tab with its live cursor and take-over, and close when done
+  unless you take the tab over.
 - Everyday UI changes skip mockups completely: build on a branch, preview live in the Browser tab or
   Simulator, and let standard Adversarial Review verify the diff.
 - Compare, view live HTML or stills, and build from iPhone too.
@@ -232,39 +241,48 @@ can change. [Overnight](https://brigadier.sh/docs/overnight)
 
 ## Pull requests and git
 
-Open a pull request from the Changes card: the branch is pushed for you, and a checkbox commits your
-local changes first. Review and merge GitHub pull requests from one inbox, and press Fix to hand
-comments, failed checks or conflicts to an agent. [Pull requests](https://brigadier.sh/docs/pull-requests) ·
+Open a pull or merge request from the Changes card: the branch is pushed for you, and a checkbox commits
+your local changes first. Review, comment on inline threads, compare and merge **GitHub, GitLab**
+(including self-hosted servers and nested subgroups) and **Bitbucket Cloud** pull/merge requests from one
+inbox with cross-host `@` search, and press **Fix** to hand comments, failed checks or conflicts to an
+agent. [Pull requests](https://brigadier.sh/docs/pull-requests) ·
 [Projects and git](https://brigadier.sh/docs/git)
 
-- Several GitHub accounts through `gh`, one chosen per project. Each project also keeps where new chats
-  work (a new worktree, your checkout or an existing one) and its default model.
-- Attach a pull request to a session. Branches you've published are fetched in the background.
+- Multiple accounts per host through `gh` (GitHub), `glab` (GitLab), and scoped Atlassian API tokens
+  stored in Brigadier's own Keychain item or `bkt` (Bitbucket Cloud), with one chosen per project. Each
+  project also keeps where new chats work (a new worktree, your checkout or an existing one) and its
+  default model.
+- Attach a pull or merge request to a session. Branches you've published are fetched in the background.
 - New worktrees get the env files you pick, and in a trusted project your setup script runs before the
   first turn.
 - Nothing commits on its own: every git step is yours to click or ask for.
 
 ## Capabilities
 
-Add it once, every agent has it. **Settings › Capabilities** brings optional first-party integrations
-(**Voice**, **Computer Use**, **Simulators**, and **Phone Connections**) together with your shared
-library of **Skills** and **MCPs** grouped under All projects and per project. [Capabilities](https://brigadier.sh/docs/plugins)
+Add it once, every agent has it. **Capabilities** has its own row in the sidebar and opens on one unified
+list—issues at the top under **Needs you**, one **Add** button, and **Browse and add** at the bottom of
+the composer's `+` and `/` menus—bringing optional first-party **Extensions** (**Voice**, **Computer Use**,
+**Simulators**, and **Phone Connections**) together with your shared library of **Skills** and **MCPs**
+grouped under All projects and per project. [Capabilities](https://brigadier.sh/docs/plugins)
 
-- First-party optional integrations install on demand into Brigadier's own `mods/` folder and remove cleanly
-  with zero leftover files or CLI config edits.
+- First-party **Extensions** install on demand into Brigadier's own `mods/` folder and remove cleanly with
+  zero leftover files or CLI config edits. If an agent tries Computer Use or Simulators while it's off,
+  the chat row offers **Install** or **Turn on** right in place.
 - Every agent shares one library of skills and MCP servers; workers start lean and pull in a skill or MCP
-  tool only when the job needs it.
+  tool only when the job needs it. Switching on a grouped row asks first for project-defined servers, and
+  a failing server never hides healthy skills in its row.
 - Most servers that need a sign-in sign in once, in Brigadier, and every session uses it; servers like
-  Slack also support per-agent sign-in. Keys stay in your system's secret store.
-- Brings in the skills and MCP servers your agents already have. Browse integrations, the MCP Registry and
+  Slack also support single-click per-agent sign-in. Keys stay in your system's secret store.
+- Brings in the skills and MCP servers your agents already have. Browse extensions, the MCP Registry and
   skills.sh in the app.
 
 ## Terminal, notes and files
 
 - **Terminal.** Terminal tabs in every session that agents can list, read and open, so a dev server's
   output is something they can check. [Terminal](https://brigadier.sh/docs/terminal)
-- **Notes.** Markdown notes per project. @-mention one and the agent reads it, or open a chat beside a
-  note and watch it edit the note live.
+- **Notes.** Markdown notes per project (or projectless notes) with per-row sidebar menus (Rename, Pin,
+  Copy as Markdown, Download, Delete), inline pasted image chips (`|chip`) and resizable block images.
+  @-mention a note and the agent reads it, or open a chat beside a note and watch it edit the note live.
   [Notes](https://brigadier.sh/docs/notes)
 - **Files.** A file tree and viewer; a PDF an agent names opens in place.
 
@@ -284,21 +302,25 @@ library of **Skills** and **MCPs** grouped under All projects and per project. [
   the workers its dropped turns started and cleans up browser and computer-use state.
 - **Switch agents.** Move a chat to another agent or account mid-way; it applies cleanly on your next
   message from a deterministic hand-off.
-- **Dictate.** Press the mic and talk. The optional **Voice** integration runs an offline Parakeet speech
+- **Dictate.** Press the mic and talk. The optional **Voice** extension runs an offline Parakeet speech
   model on your computer, in 25 languages. [Voice](https://brigadier.sh/docs/voice)
 - **@mentions and attachments.** Files, folders, sessions, workers, tabs, notes and plugins; images,
   files and long pastes.
 - **The / menu and !** Commands, skills, MCP prompts and tools; start a message with ! to run it in the
   shell.
 - **Diagrams.** Mermaid blocks draw as diagrams, on the computer and the phone.
-- **Search, pin, archive.** ⌘K (Ctrl+K) searches every session's titles and messages, archived ones
-  too.
+- **Search, pin, archive & status marks.** ⌘K (Ctrl+K) searches every session's titles and messages,
+  archived ones too. Unified status marks on sidebar rows and the Chat tab show a spinner while the
+  session, workers, subagents or mockups are working, a blue dot when something happened or needs
+  attention, and a grey dot when background processes or watches are running. **Settings › Archived**
+  lists only sessions you started (workers and reviews go with their session).
 - **Background sessions.** Start a task in the background with ⌘⌥Enter (Ctrl+Alt+Enter) and stay where
   you are.
 - **Notifications.** A question, an approval, done, an error or a usage limit, with a
   badge for the sessions that need you. [Notifications](https://brigadier.sh/docs/notifications)
-- **Feedback.** Send Feedback in the sidebar files a GitHub issue under your own account, or comments
-  on a matching one.
+- **Feedback.** **Send feedback** (desktop and iPhone) lets you point at the spot, mark up a screenshot,
+  choose which logs (app, daemon, agent) and screenshot to include, and review everything before filing
+  a GitHub issue under your own account or commenting on a matching one.
 
 ## Your agents, your sign-ins
 
