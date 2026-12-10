@@ -107,6 +107,7 @@ pub(crate) fn written(
         }
         let reply = owner::call(data, id, req.clone())?;
         if reply["error"] != "changed" {
+            crate::queue::wake::now();
             return Ok(reply);
         }
         thread::sleep(Duration::from_millis(50));
@@ -490,11 +491,10 @@ pub(crate) fn send(
         }
         .into();
     }
-    if matches!(
-        reply["result"].as_str(),
-        Some("delivered" | "logged" | "sent")
-    ) {
+    let res = reply["result"].as_str();
+    if res.is_some_and(|r| ["delivered", "logged", "sent"].contains(&r)) {
         crate::workers::went_with(data, &spec.id, held);
+        crate::queue::wake::now();
     }
     Ok(reply)
 }

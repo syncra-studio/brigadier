@@ -28,11 +28,8 @@ pub fn list(
     };
     let archived: Vec<Value> = rows
         .values()
-        // A worker that went with its chat comes back with it.
-        .filter(|r| {
-            let dir = core::session_dir(data, r["id"].as_str().unwrap_or(""));
-            r["worker"].is_null() || !core::session::went_with(&dir)
-        })
+        // A worker or review is its chat's: it shows, comes back and goes with that, as in the sidebar.
+        .filter(|r| r["worker"].is_null())
         .filter(|r| r["archived"].as_u64().is_some())
         .map(|r| {
             let id = r["id"].as_str().unwrap_or("");

@@ -2,12 +2,17 @@
 //! (`rewind.git/turns`, `rewind.git/nights`) [D35].
 
 use super::GRACE_MS;
-use super::snap::{Record, Shot, Store};
+use super::snap::{Record, STRIP_GIT_ENV, Shot, Store};
 use crate::fold::Fold;
 use crate::{Spec, check_id, write_atomic};
-use std::fs;
+use std::fs::{self, OpenOptions};
 use std::io;
 use std::path::PathBuf;
+use std::process::Stdio;
+
+/// Past this many packs a capture has the store's rolled together: each lookup goes through every
+/// one, and 40 made a 30k-file capture 31 s, not 8, on Windows (proposed).
+const PACKS: usize = 4;
 
 /// The start of `cid`, the turn a switch carries on with, as a send's `before` takes one: a rewind
 /// across a turn with no record can't put its files back. Under the switch's fence, with the log
@@ -103,5 +108,71 @@ impl Store {
     pub(super) fn save_night(&self, since: u64, record: &Record) -> io::Result<()> {
         fs::create_dir_all(self.git.join("nights"))?;
         write_atomic(&self.night_at(since), &serde_json::to_vec(record)?)
+    }
+
+    /// Rolls the packs and loose objects into a few, each at least twice the next, in the
+    /// background: no capture waits on it. Only runs in daemon mode, taking exclusive `rewind.lock`
+    /// so `repack -d` never unlinks packs while readers hold a shared lock.
+    pub(super) fn tidy(&self) {
+        if !crate::os::is_daemon_mode() {
+            return;
+        }
+        let packs = fs::read_dir(self.git.join("objects/pack"))
+            .into_iter()
+            .flatten();
+        let pack = |e: &fs::DirEntry| e.path().extension().is_some_and(|x| x == "pack");
+        if packs.flatten().filter(pack).count() <= PACKS {
+            return;
+        }
+        let open = |name| {
+            OpenOptions::new()
+                .create(true)
+                .truncate(false)
+                .write(true)
+                .open(self.dir.join(name))
+        };
+        let Some(one) = open("repack.lock").ok().filter(|f| f.try_lock().is_ok()) else {
+            return;
+        };
+        let (git_dir, dir) = (self.git.clone(), self.dir.clone());
+        std::thread::spawn(move || {
+            let _one = one;
+            let Ok(rw) = OpenOptions::new()
+                .create(true)
+                .truncate(false)
+                .write(true)
+                .open(dir.join("rewind.lock"))
+            else {
+                return;
+            };
+            if rw.try_lock().is_err() {
+                return;
+            }
+            let args = [
+                "-c",
+                "core.bigFileThreshold=1",
+                "repack",
+                "--geometric=2",
+                "-d",
+                "-q",
+            ];
+            let mut cmd = brigadier_frames::spawn::windowless("git");
+            for key in ["GIT_WORK_TREE", "GIT_INDEX_FILE"]
+                .into_iter()
+                .chain(STRIP_GIT_ENV)
+            {
+                cmd.env_remove(key);
+            }
+            cmd.args(args)
+                .env("GIT_DIR", &git_dir)
+                .env("GIT_TERMINAL_PROMPT", "0")
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null());
+            if let Ok(mut child) = cmd.spawn() {
+                let _ = child.wait();
+            }
+            drop(rw);
+        });
     }
 }

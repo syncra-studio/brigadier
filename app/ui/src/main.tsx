@@ -1,5 +1,5 @@
 import { PrDialogHost } from "./panel/create-pr";
-import { lazy, type ReactNode, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { lazy, type ReactNode, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { createRoot } from "react-dom/client";
 
@@ -49,6 +49,7 @@ import { FakeCaption, TitlebarNav } from "./shell/titlebar";
 import { loadSettings } from "./settings/api";
 import { useNotices } from "./settings/notices";
 import { preloadRouting } from "./settings/routing";
+import { CapabilitiesNav } from "./settings/plugins-nav";
 import { listenToSettingsKeys, SettingsNav, SettingsView, settingsPageOf } from "./settings/shell";
 import { useShown } from "./sidebar/actions";
 import { useSeen } from "./sidebar/seen";
@@ -217,6 +218,7 @@ function Shell({ hash, launched, active, rows, settings, prs, notes, children }:
       {squares}
     </Strip>
   );
+  const openSession = useCallback((id: string) => { window.location.hash = `#thread/${encodeURIComponent(id)}`; }, []);
   return (
     <div
       className="fixed inset-0"
@@ -233,7 +235,7 @@ function Shell({ hash, launched, active, rows, settings, prs, notes, children }:
           projects={projects ?? []}
           active={active}
           offline={daemon === null}
-          onOpen={(id) => (window.location.hash = `#thread/${encodeURIComponent(id)}`)}
+          onOpen={openSession}
           // Archived, its project's draft, or Chats'; deleted, its project no longer known, the draft last open [D184].
           onNewSession={() => {
             const gone = rows?.find((row) => row.id === active);
@@ -242,8 +244,8 @@ function Shell({ hash, launched, active, rows, settings, prs, notes, children }:
           }}
           onNewChat={newChat}
           rail={rail}
-          // Plugins is a Settings page too, its sidebar row a way there [D138].
-          nav={settings !== undefined ? <SettingsNav current={settings} /> : notes !== undefined ? <NotesNav open={notes} /> : undefined}
+          // Capabilities is a Settings page with its own sidebar, the sidebar's Capabilities row its way there [D138].
+          nav={settings?.startsWith("plugins") ? <CapabilitiesNav /> : settings !== undefined ? <SettingsNav current={settings} /> : notes !== undefined ? <NotesNav open={notes} /> : undefined}
           pulls={pulls}
         />
         {/* Settings' page is the main area too. */}

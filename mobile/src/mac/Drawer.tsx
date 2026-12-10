@@ -12,7 +12,7 @@ import { haptic } from "../haptics";
 import Reanimated, { interpolate, useAnimatedStyle } from "react-native-reanimated";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { type IconProps, Plus, PullRequestOpen, Settings, StickyNote, ThumbMixed } from "../../../app/ui/src/icons";
-import { Feedback, openFeedback } from "../feedback/Feedback";
+import { openFeedback } from "../feedback/Feedback";
 import { ComputerCard, ROW_TEXT } from "./Computer";
 import { Foot } from "./Foot";
 import type { Mac } from "../../modules/link";
@@ -94,7 +94,6 @@ export function Drawer({ navigation, paired, onConnect, onForget, onAdd }: Drawe
         <Dock icon={ThumbMixed} label="Feedback" onPress={() => away(openFeedback)} />
         <Dock icon={Settings} label="Settings" onPress={() => away(() => settingsAsk.set({}))} />
       </View>
-      <Feedback />
     </SafeAreaView>
   );
 }

@@ -41,6 +41,16 @@ export type Row = {
   computerUse?: { state: "running" | "queued" | "paused" | "idle"; app: string; window: string; step: string; path: string; since: number; ahead?: number } | null;
   /** An agent is working in it now: what keeps the computer awake "while agents work". */
   works?: boolean;
+  /** Rust has an open turn running. */
+  running?: boolean;
+  /** Answered, its block open on its live subagents. */
+  holding?: boolean;
+  /** One or more workers in its family are currently working. */
+  workersBusy?: boolean;
+  /** One or more workers in its family wait on the user. */
+  workerNeeds?: boolean;
+  /** One or more workers in its family have background processes or watches running. */
+  workerBg?: boolean;
   /** What its ended turns left running (a dev server, a watcher), each with the TCP ports it listens on and the open app in it, by which the card's Background lists it [D105, D145]. */
   background?: Job[];
   /** Something has run in its background: the card keeps its Background history button [D200]. */ background_ran?: boolean;
@@ -275,8 +285,8 @@ export function statusWords(row: Pick<Row, "mark" | "state" | "resets" | "reset"
   }
   // A pending approval waits as a question does; only its reason says which [D173].
   if (row.state === "waiting_answer" && typeof row.reason === "object" && row.reason !== null && "approval" in row.reason) return "Needs you · approval";
-  // Answered, but its block stays open on its subagents [D118], or its mockup card waits on you.
-  if ((row.mark === "working" || row.mark === "needs") && (row.state === "idle" || row.state === "idle_jobs")) return MARK_WORDS[row.mark];
+  // Answered, with subagents, workers, cards or background jobs active.
+  if ((row.mark === "working" || row.mark === "needs" || row.mark === "background") && (row.state === "idle" || row.state === "idle_jobs" || row.state === "stopped")) return MARK_WORDS[row.mark];
   if (row.state === "retrying") return retryWords(row.reason, true);
   if (Object.hasOwn(STATE_WORDS, row.state)) return STATE_WORDS[row.state];
   return row.mark && MARK_WORDS[row.mark];
@@ -284,6 +294,10 @@ export function statusWords(row: Pick<Row, "mark" | "state" | "resets" | "reset"
 
 /** Its row sits in the sidebar's "Needs you" group: waiting on you, or failed [D79]. */
 export const needsYou = (row: Pick<Row, "mark">) => row.mark === "needs" || row.mark === "amber";
+
+/** Whether a session (or its workers) has live background processes or monitorings. */
+export const hasBackground = (row: Pick<Row, "state" | "background" | "watches" | "workerBg">): boolean =>
+  row.state === "idle_jobs" || (row.background?.length ?? 0) > 0 || (row.watches?.length ?? 0) > 0 || Boolean(row.workerBg);
 
 /**
  * Whether a project row or strip square shows its one blue mark: a session under it needs you, failed, warned or

@@ -11,47 +11,47 @@ use super::allow::{Ctx, Fail, Flags, REFUSED, plain};
 use super::fresh::{self, Need};
 use super::rows::MAX_B64;
 
-/// A note's words: the CLI finds a flag as a whole argument anywhere (`flag`, `has`), so one word
-/// shaped as one (`--base`) is refused; text that only starts with dashes (`---`) is not.
-fn text(s: &str) -> Result<(), Fail> {
-    let flag = s.starts_with("--")
-        && s.as_bytes().get(2).is_some_and(u8::is_ascii_alphabetic)
-        && !s.contains(char::is_whitespace);
-    (!flag).then_some(()).ok_or(REFUSED)
+/// Fixed positional count after `note <owner> <verb>`.
+fn positionals(verb: &str) -> Result<usize, Fail> {
+    match verb {
+        "list" | "chats" => Ok(0),
+        "read" | "delete" => Ok(1),
+        "pin" | "rename" | "image" | "chat" => Ok(2),
+        "write" => Ok(3),
+        _ => Err(REFUSED),
+    }
 }
 
 /// `note <id> …`, `--here` added; what its signature must name, if one is needed.
 pub(super) fn row(cx: &Ctx, args: &mut Vec<String>) -> Result<Option<Need>, Fail> {
     let a = |i: usize| args.get(i).map(String::as_str).ok_or(REFUSED);
     let owner = a(1)?;
-    if owner == "@home" {
-        // Only the selected project's folder; the regular verb checks below still apply.
-        let at = args.iter().position(|a| a == "--project");
-        if let Some(at) = at {
-            if at + 2 != args.len() {
-                return Err(REFUSED);
-            }
-            cx.project(a(at + 1)?)?;
+    let verb = a(2)?;
+    let flag_start = 3 + positionals(verb)?;
+    if args.len() < flag_start {
+        return Err(REFUSED);
+    }
+    let count = if owner == "@home" {
+        // `--project <id>` sits at the end of the flag tail; user positional args are never scanned.
+        if args.len() >= flag_start + 2 && args[args.len() - 2] == "--project" {
+            cx.project(a(args.len() - 1)?)?;
+            args.len() - 2
+        } else {
+            args.len()
         }
     } else {
-        if args.iter().any(|a| a == "--project") {
-            return Err(REFUSED);
-        }
         cx.visible(owner)?;
-    }
+        args.len()
+    };
     brigadier::own_notes(cx.data, owner, args).ok_or(REFUSED)?;
-    let project = args.iter().position(|a| a == "--project");
-    let count = project.unwrap_or(args.len());
     let mut need = None;
-    match (a(2)?, count) {
+    match (verb, count) {
         ("list" | "chats", 3) => {}
-        ("list", 5) if a(3)? == "--q" => text(a(4)?)?,
+        ("list", 5) if a(3)? == "--q" => {}
         ("read" | "delete", 4) => plain(a(3)?)?,
         // Kept on the revision read (`--base`).
         ("write", 6 | 8) => {
             plain(a(3)?)?;
-            text(a(4)?)?;
-            text(a(5)?)?;
             let f = Flags::parse(&args[6..count], &[("--base", true)])?;
             f.get("--base").map(plain).transpose()?;
         }
@@ -59,17 +59,15 @@ pub(super) fn row(cx: &Ctx, args: &mut Vec<String>) -> Result<Option<Need>, Fail
         ("image", 7) if a(5)? == "--data" => {
             plain(a(3)?)?;
             let data = a(6)?;
-            if !brigadier_core::message::notes::plain_name(a(4)?)
-                || data.len() > MAX_B64
-                || data.starts_with("--")
-            {
+            if !brigadier_core::message::notes::plain_name(a(4)?) || data.len() > MAX_B64 {
                 return Err(REFUSED);
             }
         }
         ("pin", 5) if matches!(a(4)?, "on" | "off") => plain(a(3)?)?,
-        ("rename", 5) => {
+        ("rename", 5 | 7) => {
             plain(a(3)?)?;
-            text(a(4)?)?;
+            let f = Flags::parse(&args[5..count], &[("--base", true)])?;
+            f.get("--base").map(plain).transpose()?;
         }
         // The note's chat, made on first use: it starts an agent, under a new id, never an existing
         // session's, which the note's delete would then delete with it.

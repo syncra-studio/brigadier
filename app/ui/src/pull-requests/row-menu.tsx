@@ -15,7 +15,17 @@ export function age(ms: number, now = Date.now()): string {
   return m < 60 ? `${m}m` : m < 1440 ? `${Math.floor(m / 60)}h` : `${Math.floor(m / 1440)}d`;
 }
 
-/** A row's GitHub write: Rust's `host @ <verb> <ref>`; refused, it says why, and the sections read again either way. */
+/** A host's display name from a PR ref (`github.com/...#1` → "GitHub"), or null when unknown. */
+function hostLabel(ref: string): string | null {
+  const host = ref.split("#")[0]?.split("/")[0]?.toLowerCase();
+  if (!host || !/[.:]/.test(host)) return null;
+  if (host === "github.com") return "GitHub";
+  if (host === "gitlab.com") return "GitLab";
+  if (host === "bitbucket.org") return "Bitbucket";
+  return host;
+}
+
+/** A row's host write: Rust's `host @ <verb> <ref>`; refused, it says why, and the sections read again either way. */
 function write(verb: "draft" | "ready" | "close" | "reopen", row: PrRow, done: () => void): void {
   ask({ op: "run", args: ["host", "@", verb, row.ref] }, (reply) => {
     if (!reply.ok) showToast(String(reply.error), { tone: "error" });
@@ -24,12 +34,13 @@ function write(verb: "draft" | "ready" | "close" | "reopen", row: PrRow, done: (
 }
 
 /**
- * A PR row's menu, the same in its "…" and on a right-click [D159 D177]: Open in a tab, Pin, Copy link, Open in GitHub (as the Browser
- * link setting sends it), Review, Convert to draft or Mark ready, Close or Reopen; the last two act on GitHub.
+ * A PR row's menu, the same in its "…" and on a right-click [D159 D177]: Open in a tab, Pin, Copy link, Open on host
+ * (as the Browser link setting sends it), Review, Convert to draft or Mark ready, Close or Reopen.
  */
 export function PrRowItems({ row, onOpen, onChanged }: { row: PrRow; onOpen: () => void; onChanged: () => void }) {
   const isPinned = pinned.use().some((each) => each.ref === row.ref);
   const open = row.state === "open";
+  const host = hostLabel(row.ref);
   return (
     <>
       <DropdownMenuItem onClick={onOpen}>
@@ -47,7 +58,7 @@ export function PrRowItems({ row, onOpen, onChanged }: { row: PrRow; onOpen: () 
       </DropdownMenuItem>
       <DropdownMenuItem onClick={() => openLink(row.url)}>
         <ArrowUpRight />
-        Open in GitHub
+        {host ? `Open on ${host}` : "Open in browser"}
       </DropdownMenuItem>
       <DropdownMenuItem onClick={() => openReview(row)}>
         <Sparkles />

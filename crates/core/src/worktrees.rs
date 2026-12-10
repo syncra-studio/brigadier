@@ -16,10 +16,12 @@ mod branch;
 mod copy;
 use branch::has_branch;
 pub use branch::rename_held;
+pub(crate) use copy::drain_copy;
 mod branches;
 pub(crate) mod checkpoint;
 mod freed;
 pub use branches::{drop_branches, put_branches};
+pub(crate) use freed::discard;
 pub use freed::{free, free_anyway, shed};
 mod hand;
 pub mod inner;
@@ -296,7 +298,7 @@ fn make(
     made::make(repo, branch, &owned.base_commit, &made)?;
     // Branch ref is atomically reserved; release the repo-wide lock before checkout & build sharing.
     drop(names_lock);
-    if path.exists() {
+    if path.symlink_metadata().is_ok() {
         return err(format!("{} already exists", path.display()));
     }
     owned.path = Some(path.display().to_string());
@@ -324,9 +326,15 @@ fn unregister(owned: &Owned) -> io::Result<()> {
     prune::unregister(owned)
 }
 
-/// Undoes a create: the worktree, its registration and the branch it made.
+/// Undoes a create: the worktree, any partial folder left by `worktree add`, its registration,
+/// and the branch it made.
 fn undo(owned: &Owned) -> io::Result<()> {
     unregister(owned)?;
+    if let Some(path) = owned.path.as_deref()
+        && Path::new(path).symlink_metadata().is_ok()
+    {
+        crate::os::remove_tree(Path::new(path))?;
+    }
     let repo = Path::new(&owned.repo);
     if let Some(branch) = &owned.branch
         && has_branch(repo, branch)
@@ -401,7 +409,7 @@ pub fn restore(dir: &Path, picks: &[String]) -> io::Result<Option<String>> {
     if Path::new(&path).exists() {
         return Ok(None);
     }
-    freed::bring_back(dir, &mut owned)?;
+    let brought = freed::bring_back(dir, &mut owned)?;
     let Some(branch) = owned.branch.clone() else {
         return Ok(None);
     };
@@ -416,27 +424,28 @@ pub fn restore(dir: &Path, picks: &[String]) -> io::Result<Option<String>> {
     if let Some(up) = Path::new(&path).parent() {
         fs::create_dir_all(up)?;
     }
-    if let Err(e) = git(&repo, &["worktree", "add", "--quiet", &path, &branch]) {
-        // Clean any partial admin dir git may have created before failing.
-        let _ = prune::unregister_by_path(&repo, Path::new(&path));
-        crate::worktree_setup::finish(dir, Some(e.to_string()))?;
-        return Err(e);
-    }
-    owned.admin = git(
-        Path::new(&path),
-        &["rev-parse", "--path-format=absolute", "--git-dir"],
-    )
-    .ok();
-    let made = write(dir, &owned)
+    let made = git(&repo, &["worktree", "add", "--quiet", &path, &branch])
+        .and_then(|_| {
+            owned.admin = git(
+                Path::new(&path),
+                &["rev-parse", "--path-format=absolute", "--git-dir"],
+            )
+            .ok();
+            if owned.admin.is_none() {
+                return err("Git did not report the worktree's registration.".into());
+            }
+            write(dir, &owned)
+        })
         .and_then(|()| copy::include(&repo, Path::new(&path), picks))
-        .and_then(|()| modes::put(dir, Path::new(&path)));
+        .and_then(|()| modes::put(dir, Path::new(&path)))
+        .and_then(|()| copy::share_built(dir, &repo, &owned.base, Path::new(&path), picks, false));
     if let Err(e) = made {
         let step = crate::worktree_setup::finish(dir, Some(e.to_string()));
-        unregister(&owned).map_err(|r| io::Error::other(format!("{e}; rollback failed: {r}")))?;
+        freed::rollback_restore(dir, &mut owned, brought)
+            .map_err(|r| io::Error::other(format!("{e}; rollback failed: {r}")))?;
         step?;
         return Err(e);
     }
-    copy::share_built(dir, &repo, &owned.base, Path::new(&path), picks, false)?;
     checkpoint::restored(dir, &mut owned, Path::new(&path))
 }
 

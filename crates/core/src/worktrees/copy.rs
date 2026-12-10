@@ -1,22 +1,54 @@
 //! The files a new worktree copies from its repository, and what Project settings offers to copy.
 
 use super::{command, err, git};
-use std::fs;
+use std::fs::{self, File, OpenOptions, TryLockError};
 use std::io::{self, Write};
 use std::path::Path;
 use std::process::Stdio;
+use std::time::Duration;
+
+/// Marker signaling a background `share_built` copy to stop immediately so a caller holding
+/// `worktree.lock` (`delete`, `archive`, `free`, `slot::taken`) can drain `COPY_LOCK` deadlock-free.
+pub(super) const COPY_CANCEL: &str = "copy.cancel";
+
+const SKIP_DIRS: &[&str] = &[
+    "node_modules",
+    "target",
+    ".next",
+    ".nuxt",
+    ".gradle",
+    ".venv",
+    "__pycache__",
+];
 
 /// Copies the untracked files that `.worktreeinclude` or the project's picks name and git also
 /// ignores [D178, D211]. Links stay links; neither the source nor destination may traverse a
 /// linked directory. Build output comes after, as its own step (`share_built`).
 pub(super) fn include(repo: &Path, to: &Path, picks: &[String]) -> io::Result<()> {
-    for rel in &selected(repo, picks)? {
+    let files = selected(repo, picks)?;
+    if files.is_empty() {
+        return Ok(());
+    }
+    let canon_repo = brigadier_frames::canonical(repo)?;
+    let canon_to = brigadier_frames::canonical(to)?;
+    for rel in &files {
         let (src, dst) = (repo.join(rel), to.join(rel));
         let parent = dst.parent().unwrap_or(to);
-        let existing = parent.ancestors().find(|p| p.exists()).unwrap_or(to);
-        if !brigadier_frames::canonical(existing)?.starts_with(brigadier_frames::canonical(to)?)
-            || !brigadier_frames::canonical(src.parent().unwrap_or(repo))?
-                .starts_with(brigadier_frames::canonical(repo)?)
+        // Use `symlink_metadata` so dangling symlinks are checked instead of skipped past.
+        let existing = parent
+            .ancestors()
+            .find(|p| p.symlink_metadata().is_ok())
+            .unwrap_or(to);
+        let src_parent = src.parent().unwrap_or(repo);
+        let src_existing = src_parent
+            .ancestors()
+            .find(|p| p.symlink_metadata().is_ok())
+            .unwrap_or(repo);
+        if !crate::os::path_starts_with(&brigadier_frames::canonical(existing)?, &canon_to)
+            || !crate::os::path_starts_with(
+                &brigadier_frames::canonical(src_existing)?,
+                &canon_repo,
+            )
         {
             return err(format!("{rel} leaves the worktree or repository"));
         }
@@ -29,7 +61,9 @@ pub(super) fn include(repo: &Path, to: &Path, picks: &[String]) -> io::Result<()
             #[cfg(windows)]
             fs::write(&dst, fs::read_link(&src)?.as_os_str().as_encoded_bytes())?;
         } else if kind.is_file() {
-            fs::copy(&src, &dst)?;
+            if super::lost::clone_file(&src, &dst).is_err() {
+                fs::copy(&src, &dst)?;
+            }
         } else {
             return err(format!("{rel} is not a regular file or a symbolic link"));
         }
@@ -38,18 +72,64 @@ pub(super) fn include(repo: &Path, to: &Path, picks: &[String]) -> io::Result<()
 }
 
 /// The paths `include` copies from `repo`: named by its rules, and ignored by git.
-/// Pipes ONLY the few matched paths into `git check-ignore -z --stdin` instead of enumerating
-/// every ignored file in `node_modules/` and `target/`.
+/// Fast-paths plain file picks without walking `repo`, and prunes build/dep trees from `ls-files`
+/// unless an include rule explicitly names them.
 pub(super) fn selected(repo: &Path, picks: &[String]) -> io::Result<Vec<String>> {
-    let mut args = names(repo, picks);
-    if args.is_empty() {
+    let rules = repo.join(".worktreeinclude");
+    // Git follows a link when it reads the rules: only a regular file is taken.
+    let has_rules = fs::symlink_metadata(&rules).is_ok_and(|m| m.is_file());
+    if !has_rules && picks.is_empty() {
         return Ok(vec![]);
     }
-    args.splice(
-        0..0,
-        ["ls-files", "-z", "--others", "--ignored"].map(String::from),
-    );
-    let named = git(repo, &args.iter().map(String::as_str).collect::<Vec<_>>())?;
+    // Fast path: no `.worktreeinclude` and every pick is a literal relative file path.
+    let plain = |p: &str| {
+        !p.is_empty()
+            && !p.ends_with('/')
+            && !p.contains(['*', '?', '[', ']', '!', '\\'])
+            && !p.starts_with('/')
+    };
+    let named = if !has_rules && picks.iter().all(|p| plain(p)) {
+        let mut present = String::new();
+        for p in picks {
+            let full = repo.join(p);
+            if fs::symlink_metadata(&full).is_ok_and(|m| m.is_file() || m.is_symlink()) {
+                present.push_str(p);
+                present.push('\0');
+            }
+        }
+        present
+    } else {
+        let rule_text = if has_rules {
+            fs::read_to_string(&rules).unwrap_or_default()
+        } else {
+            String::new()
+        };
+        let active_rules: Vec<&str> = rule_text
+            .lines()
+            .map(str::trim)
+            .filter(|l| !l.is_empty() && !l.starts_with('#'))
+            .chain(picks.iter().map(String::as_str))
+            .collect();
+        if active_rules.is_empty() {
+            return Ok(vec![]);
+        }
+        let mut args = vec!["ls-files", "-z", "--others", "--ignored"]
+            .into_iter()
+            .map(String::from)
+            .collect::<Vec<_>>();
+        if has_rules {
+            args.push(format!("--exclude-from={}", rules.display()));
+        }
+        args.extend(picks.iter().map(|p| format!("--exclude=/{p}")));
+        args.push("--".into());
+        args.push(":/".into());
+        for dir in SKIP_DIRS {
+            if !active_rules.iter().any(|r| r.contains(dir)) {
+                args.push(format!(":(exclude){dir}"));
+            }
+        }
+        git(repo, &args.iter().map(String::as_str).collect::<Vec<_>>())?
+    };
     if named.is_empty() {
         return Ok(vec![]);
     }
@@ -76,20 +156,9 @@ pub(super) fn selected(repo: &Path, picks: &[String]) -> io::Result<Vec<String>>
         .collect())
 }
 
-/// Git's rules for what's copied: the repo's own `.worktreeinclude`, and each pick anchored at
-/// the repository's top. Empty when nothing is.
-fn names(repo: &Path, picks: &[String]) -> Vec<String> {
-    let rules = repo.join(".worktreeinclude");
-    // Git follows a link when it reads the rules: only a regular file is taken.
-    let own = fs::symlink_metadata(&rules).is_ok_and(|m| m.is_file());
-    let own = own.then(|| format!("--exclude-from={}", rules.display()));
-    own.into_iter()
-        .chain(picks.iter().map(|p| format!("--exclude=/{p}")))
-        .collect()
-}
-
 /// Whether `path`'s build output copies in beside its agent [D56]: a session's own worktree, unless
-/// its project has a setup or background script, which runs before its agent and reads that output.
+/// its project has a setup or background script, which runs before its agent and reads that output,
+/// or it is a fork still writing its snapshot (`FORKING`).
 pub(super) fn later(spec: &crate::Spec, path: &Path) -> bool {
     let projects = crate::projects::list(&crate::data_of(spec)).unwrap_or_default();
     let scripted = (projects
@@ -98,7 +167,54 @@ pub(super) fn later(spec: &crate::Spec, path: &Path) -> bool {
     .is_some_and(|p| {
         p.trusted == Some(true) && !(p.setup.trim().is_empty() && p.background.trim().is_empty())
     });
-    path == super::default_in(&spec.dir) && !scripted
+    path == super::default_in(&spec.dir)
+        && !scripted
+        && !spec.dir.join(crate::fork::FORKING).exists()
+}
+
+/// Signals any in-flight background `share_built` on `dir` to stop and waits for `COPY_LOCK`.
+/// Safe to call while holding `worktree.lock` because the background thread uses `lock_beside`.
+pub(crate) fn drain_copy(dir: &Path) {
+    let lock_path = dir.join(crate::worktree_setup::COPY_LOCK);
+    if !lock_path.exists() {
+        return;
+    }
+    if let Ok(Some(_)) = brigadier_frames::take_lock(&lock_path) {
+        return;
+    }
+    let cancel = dir.join(COPY_CANCEL);
+    let _ = fs::write(&cancel, b"");
+    if let Ok(file) = OpenOptions::new().write(true).open(&lock_path) {
+        let _ = file.lock();
+    }
+    let _ = fs::remove_file(&cancel);
+}
+
+/// Non-deadlocking `worktree.lock` acquisition for the background `share_built` thread (which
+/// holds `COPY_LOCK`): polls `try_lock` and bails immediately if `drain_copy`, archive, or delete
+/// cancelled the copy.
+fn lock_beside(dir: &Path) -> io::Result<File> {
+    let file = OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(dir.join("worktree.lock"))?;
+    for _ in 0..500 {
+        if dir.join(COPY_CANCEL).exists()
+            || !dir.join("session.json").exists()
+            || crate::session::retired(dir).is_some()
+        {
+            return Err(io::Error::other("Its build copy was cancelled."));
+        }
+        match file.try_lock() {
+            Ok(()) => return Ok(file),
+            Err(TryLockError::WouldBlock) => std::thread::sleep(Duration::from_millis(10)),
+            Err(TryLockError::Error(e)) => return Err(e),
+        }
+    }
+    Err(io::Error::other(
+        "Timed out waiting for worktree lock during build copy.",
+    ))
 }
 
 /// The worktree's step done, the base's build output cloned in as its own step, so a big one reads as itself;
@@ -121,19 +237,24 @@ pub(super) fn share_built(
     }
     let lock = brigadier_frames::take_lock(&dir.join(crate::worktree_setup::COPY_LOCK))?;
     let lock = lock.ok_or_else(|| io::Error::other("Its build output is already copying."))?;
+    let _ = fs::remove_file(dir.join(COPY_CANCEL));
     let (dir, repo, base) = (dir.to_path_buf(), repo.to_path_buf(), base.to_string());
     let (to, picks) = (to.to_path_buf(), picks.to_vec());
     // shortcut: a start run in a CLI with no daemon ends its copy as it exits, as a cut-short one.
     std::thread::spawn(move || {
         let _lock = lock;
-        if !dir.join("session.json").exists() || crate::session::retired(&dir).is_some() {
+        if !dir.join("session.json").exists()
+            || crate::session::retired(&dir).is_some()
+            || dir.join(COPY_CANCEL).exists()
+        {
             return;
         }
         // An archive or delete meanwhile, under the same lock, leaves nothing made again.
         let place = |into: &mut dyn FnMut() -> io::Result<()>| {
-            let _held = super::lock(&dir)?;
+            let _held = lock_beside(&dir)?;
             match dir.join("session.json").exists()
                 && crate::session::retired(&dir).is_none()
+                && !dir.join(COPY_CANCEL).exists()
                 && to.join(".git").exists()
             {
                 true => into(),
@@ -156,11 +277,33 @@ fn shared(
     beside: Option<&super::lost::Place<'_>>,
 ) -> io::Result<()> {
     let stage = dir.join(crate::worktree_setup::COPY_STAGE);
+    if stage.symlink_metadata().is_ok() {
+        let _ = crate::os::remove_tree(&stage);
+    }
     let mut began = Ok(());
     let shared = super::lost::seed(repo, base, to, picks, &stage, beside, &mut || {
-        began = crate::worktree_setup::begin_build(dir)
+        began = match beside {
+            Some(_) => lock_beside(dir).and_then(|_held| {
+                if dir.join("session.json").exists() {
+                    crate::worktree_setup::begin_build(dir)
+                } else {
+                    Ok(())
+                }
+            }),
+            None => crate::worktree_setup::begin_build(dir),
+        };
     });
-    let _ = fs::remove_dir(&stage);
+    let _ = crate::os::remove_tree(&stage);
     began?;
-    crate::worktree_setup::finish_build(dir, shared)
+    match beside {
+        Some(_) => {
+            if let Ok(_held) = lock_beside(dir)
+                && dir.join("session.json").exists()
+            {
+                crate::worktree_setup::finish_build(dir, shared)?;
+            }
+            Ok(())
+        }
+        None => crate::worktree_setup::finish_build(dir, shared),
+    }
 }

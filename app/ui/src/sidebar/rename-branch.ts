@@ -14,21 +14,33 @@ export function useBranchPreview(session: string, title: string) {
     let pending: Promise<Preview> | undefined;
     return {
       active: false,
-      load: () => pending ??= connected
-        ? run(["rename", session, title, "--preview"]).then((reply): Preview => ({ state: "ready", branch: reply.branch, reason: reply.reason }))
-          .catch((cause): Preview => errorText(cause) === "disconnected" ? OFFLINE : ({ state: "error", branch: null, reason: errorText(cause) }))
-        : Promise.resolve(OFFLINE),
+      load: () => {
+        if (pending) return pending;
+        if (!connected) return Promise.resolve(OFFLINE);
+        const req = run(["rename", session, title, "--preview"])
+          .then((reply): Preview => ({ state: "ready", branch: reply.branch, reason: reply.reason }))
+          .catch((cause): Preview => {
+            if (pending === req) pending = undefined;
+            return errorText(cause) === "disconnected" ? OFFLINE : { state: "error", branch: null, reason: errorText(cause) };
+          });
+        pending = req;
+        return req;
+      },
     };
   }, [session, title, connected]);
   // The first read goes at once; while typing, the last answer stays until the new one replaces it [D1261].
   const first = preview === null;
   useEffect(() => {
     request.active = true;
-    const timer = connected && title.trim() ? setTimeout(() => {
+    if (!title.trim()) {
+      setPreview(null);
+      return () => { request.active = false; };
+    }
+    const timer = connected ? setTimeout(() => {
       request.load().then((next) => { if (request.active) setPreview(next); });
     }, first ? 0 : 180) : undefined;
     return () => { request.active = false; clearTimeout(timer); };
-  }, [request, connected, title]);
+  }, [request, connected, title, first]);
   return {
     connected,
     preview: connected ? preview : OFFLINE,

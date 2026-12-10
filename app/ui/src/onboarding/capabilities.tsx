@@ -91,13 +91,13 @@ export function CapabilitiesStep({ offline, onBack }: { offline: boolean; onBack
 
   const catalog = mods?.catalog ?? [];
   const enabledCount = catalog.filter((each) => each.installed && each.on).length;
-  const hint = enabledCount > 0 ? `${enabledCount} integration${enabledCount === 1 ? "" : "s"} enabled` : "You can change these any time in Settings › Capabilities";
+  const hint = enabledCount > 0 ? `${enabledCount} extension${enabledCount === 1 ? "" : "s"} enabled` : "You can change these any time in Settings › Capabilities";
 
   return (
     <div className="onboarding-step flex min-h-0 flex-1 flex-col">
       <StepHeader
         title="Supercharge your agents"
-        description="Turn on the optional integrations you want now, or explore everything later in Settings › Capabilities."
+        description="Turn on the Brigadier extensions you want now, or explore everything later in Settings › Capabilities."
       />
       <div className="mt-10 flex min-h-0 flex-1 flex-col overflow-y-auto px-6 pb-6">
         <div className="mx-auto flex w-full max-w-onboarding flex-col gap-6">

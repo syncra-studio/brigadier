@@ -2,7 +2,7 @@ import { PointerActivationConstraints, PointerSensor } from "@dnd-kit/dom";
 import { RestrictToElement } from "@dnd-kit/dom/modifiers";
 import { DragDropProvider } from "@dnd-kit/react";
 import { isSortable, useSortable } from "@dnd-kit/react/sortable";
-import { type KeyboardEvent as ReactKeyboardEvent, type WheelEvent as ReactWheelEvent, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { type KeyboardEvent as ReactKeyboardEvent, type WheelEvent as ReactWheelEvent, type ReactNode, useEffect, useRef, useState } from "react";
 
 import { bringTab, giveTabToChat, takeBackTab, ungroup } from "../browser/give";
 import { useTabGroup } from "../browser/tab-icon";
@@ -15,7 +15,6 @@ import { DropdownMenuItem } from "../components/menu";
 import { Plus, Spinner, X } from "../icons";
 import { keysOf, matches, pressOf } from "../shortcuts";
 import type { SessionRow } from "../sidebar/words";
-import { useInMockup } from "../mockup/store";
 import { BlankChatTab, ChatTab, CloseAllDialog, leave, noAutoscroll } from "./chat-tab";
 import { OtherTab } from "./other-tab";
 import { useCommandHeld, useTabKeys } from "./tab-keys";
@@ -163,11 +162,7 @@ const keysAlong = (ids: string[], active: string, select: (id: string) => void, 
 export function TabBar({ owner, row, offline, title }: { owner: string; row?: SessionRow | undefined; offline: boolean; title?: string }): ReactNode {
   const tabsProject = useTabsProject();
   const project = owner === HOME ? tabsProject : (row?.project ?? null);
-  const kept = useTabs(owner);
-  // A mockup reviewer's tab is its Review sub-tab's, not the strip's [mockup-rebuild D23].
-  // shortcut: ⌘-numbers and drags count Rust's whole list; a hidden tab sits at its group's end, so fix if one lands mid-strip.
-  const inMockup = useInMockup(kept.tabs);
-  const now = useMemo(() => ({ ...kept, tabs: kept.tabs.filter((tab) => !inMockup(tab)) }), [kept, inMockup]);
+  const now = useTabs(owner);
   const { tabs, active } = now;
   useTabsFromRust(owner);
   const archived = Boolean(row?.archived);

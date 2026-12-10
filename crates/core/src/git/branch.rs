@@ -91,18 +91,27 @@ fn git(checkout: &Checkout, args: &[&str], stop: &AtomicBool) -> io::Result<()> 
 
 fn run(
     checkout: &Checkout,
-    mut command: std::process::Command,
+    command: std::process::Command,
     args: &[&str],
     stop: &AtomicBool,
 ) -> io::Result<()> {
     let _held = lock(checkout, true, stop)?;
-    command.args(args);
     // An add stores each changed file, minutes for many on Windows [D32].
     let secs = if args.first() == Some(&"add") {
         900
     } else {
         60
     };
+    run_unlocked(command, args, secs, stop)
+}
+
+fn run_unlocked(
+    mut command: std::process::Command,
+    args: &[&str],
+    secs: u64,
+    stop: &AtomicBool,
+) -> io::Result<()> {
+    command.args(args);
     let out =
         crate::adapters::setup::run_until(&mut command, secs, stop).map_err(io::Error::other)?;
     match out.status.success() {
@@ -157,12 +166,28 @@ pub fn switch(checkout: &Checkout, name: &str, remote: bool, stop: &AtomicBool) 
 
 /// Commits everything changed in the folder as `message` [D168]; false when there was nothing.
 pub fn commit_all(checkout: &Checkout, message: &str, stop: &AtomicBool) -> io::Result<bool> {
+    // Keep status, `add -A`, and `commit` under one exclusive lock so no TOCTOU gap occurs.
+    let _held = lock(checkout, true, stop)?;
     let changed = read(&checkout.root, &["status", "--porcelain"], stop)?;
     if changed.is_empty() {
         return Ok(false);
     }
-    git(checkout, &["add", "-A"], stop)?;
-    git(checkout, &["commit", "--quiet", "-m", message], stop)?;
+    run_unlocked(
+        worktrees::command(&checkout.root),
+        &["add", "-A"],
+        900,
+        stop,
+    )?;
+    // Re-check index after `add -A`: e.g. reverted edits may leave nothing staged to commit.
+    if read(&checkout.root, &["diff", "--cached", "--quiet"], stop).is_ok() {
+        return Ok(false);
+    }
+    run_unlocked(
+        worktrees::command(&checkout.root),
+        &["commit", "--quiet", "-m", message],
+        60,
+        stop,
+    )?;
     Ok(true)
 }
 
@@ -189,11 +214,14 @@ pub fn push(
     stop: &AtomicBool,
 ) -> io::Result<Pushed> {
     check_name(checkout, branch)?;
-    // By its name, not HEAD: the folder may be on another branch by now.
-    let range = format!("{branch}@{{upstream}}..{branch}");
-    let ahead = read(&checkout.root, &["rev-list", "--count", &range], stop);
-    if ahead.is_ok_and(|n| String::from_utf8_lossy(&n).trim() == "0") {
-        return Ok(Pushed::Nothing);
+    // By its name, not HEAD: the folder may be on another branch by now. Allow force-push
+    // (`lease.is_some()`) even when 0 commits ahead (e.g. reset backwards).
+    if lease.is_none() {
+        let range = format!("{branch}@{{upstream}}..{branch}");
+        let ahead = read(&checkout.root, &["rev-list", "--count", &range], stop);
+        if ahead.is_ok_and(|n| String::from_utf8_lossy(&n).trim() == "0") {
+            return Ok(Pushed::Nothing);
+        }
     }
     if remote.starts_with('-') {
         return err(format!("No remote {remote}."));
@@ -223,15 +251,29 @@ pub fn push(
     ];
     args.extend(force.as_deref());
     args.extend([remote, &to]);
-    // git's status words ("[rejected] … (non-fast-forward)") aren't translated.
-    match run(checkout, super::sync::net(checkout, hooks), &args, stop) {
+    // Never hold the exclusive checkout lock across network push I/O; use NET_SECS (120 s).
+    // git's status words ("[rejected] … (non-fast-forward)" / "(fetch first)") aren't translated.
+    match run_unlocked(
+        super::sync::net(checkout, hooks),
+        &args,
+        super::sync::NET_SECS,
+        stop,
+    ) {
         Ok(()) => Ok(Pushed::Done),
         Err(e) if lease.is_some() && e.to_string().contains("(stale info)") => err(format!(
             "{branch} on {remote} changed since you were asked, so nothing was pushed."
         )),
+        Err(e) if lease.is_none() && e.to_string().contains("(fetch first)") => err(format!(
+            "{branch} on {remote} has commits you don't have locally. Fetch or pull before pushing."
+        )),
         Err(e) => match before {
             Ok(sha) if lease.is_none() && e.to_string().contains("(non-fast-forward)") => {
                 Ok(Pushed::Rebased(sha))
+            }
+            Err(_) if lease.is_none() && e.to_string().contains("(non-fast-forward)") => {
+                err(format!(
+                    "{branch} on {remote} has commits you don't have locally. Fetch before pushing."
+                ))
             }
             _ => Err(e),
         },

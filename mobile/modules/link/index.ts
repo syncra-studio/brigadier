@@ -1,3 +1,4 @@
+import type { Snapshot } from "../../../app/shared/feedback";
 import { NativeModule, requireNativeModule, requireNativeViewManager } from "expo-modules-core";
 import type { ComponentType } from "react";
 import type { ViewProps } from "react-native";
@@ -25,6 +26,7 @@ declare class Link extends NativeModule<{
 }> {
   /** A screen to open at launch, from the `-screen` launch argument (simulator screenshots only). */
   screen: string | null;
+  feedbackScreenshot?(): Promise<Snapshot>;
   /** This app's build number. */
   build: string;
   /** Where this install came from, so an update is fetched there (undefined on a build from before it). */

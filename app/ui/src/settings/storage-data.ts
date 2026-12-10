@@ -24,7 +24,7 @@ export const KINDS: { kind: Kind; label: string; what: string; fill: string }[] 
   { kind: "temp", label: "Temp files", what: "Scratch files agents leave while they work.", fill: "bg-tile-sunflower" },
   { kind: "history", label: "Chat history", what: "Every chat's messages. They go only with the chat.", fill: "bg-tile-mint" },
   { kind: "browser", label: "Browser data", what: "Brigadier's browser: sign-ins, cookies and its cache.", fill: "bg-tile-coral" },
-  { kind: "programs", label: "Brigadier's programs", what: "Brigadier's tools and installed integrations.", fill: "bg-tile-periwinkle" },
+  { kind: "programs", label: "Brigadier's programs", what: "Brigadier's tools and installed extensions.", fill: "bg-tile-periwinkle" },
 ];
 const WHOLE: readonly Whole[] = ["browser", "programs"];
 const isWhole = (kind: Kind): kind is Whole => WHOLE.includes(kind as Whole);

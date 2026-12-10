@@ -76,7 +76,13 @@ export function PrInbox({ tab }: { tab?: InboxTab }) {
   // A PR that's in an earlier section isn't listed again (two accounts: authored by one, asked of the other); Pinned first.
   const seen = new Set<string>();
   // Closed with the merged, as Recently merged is; none while words search.
-  const pinnedHere = pinnedRows.filter((row) => !words && (row.state !== "open") === (state === "closed") && (!project || project.repos.includes(row.ref.split("#")[0]!.split("/").slice(1).join("/"))));
+  const pinnedHere = pinnedRows.filter((row) => {
+    if (words || (row.state !== "open") !== (state === "closed")) return false;
+    if (!project) return true;
+    const hostPath = row.ref.split("#")[0]!;
+    const path = hostPath.split("/").slice(1).join("/");
+    return project.repos.includes(hostPath) || project.repos.includes(path);
+  });
   const pins = show === "all" || show === "pinned" ? [{ id: "pinned", title: "Pinned", rows: pinnedHere.filter((row) => seen.add(row.ref)), more: false, error: null }] : [];
   const found = searched.map((each, i) => {
     const got = read?.found[queries[i]!];
@@ -175,13 +181,13 @@ export function PrInbox({ tab }: { tab?: InboxTab }) {
                   value: each.id,
                   label: each.name,
                   shown: `Project: ${each.name}`,
-                  hint: each.repos.length ? each.repos.join(", ") : "No GitHub repository",
+                  hint: each.repos.length ? each.repos.join(", ") : "No connected git host repository",
                 })),
               ]}
             />
-            {/* As the project settings' GitHub account, each its picture and @login. */}
+            {/* Connected host accounts, each with its picture and login. */}
             <Select
-              label="GitHub account"
+              label="Account"
               value={account}
               align="end"
               onChange={(login) => set({ account: login })}
@@ -189,7 +195,7 @@ export function PrInbox({ tab }: { tab?: InboxTab }) {
             />
           </div>
           {!scoped ? (
-            <EmptyState variant="centered" title="No GitHub repository" detail={`${project!.name} isn't on github.com`} className="py-16" />
+            <EmptyState variant="centered" title="No connected git host repository" detail={`${project!.name} isn't on a connected git host`} className="py-16" />
           ) : failed ? (
             <div className="flex flex-col items-center gap-3 py-16 text-center">
               <EmptyState variant="centered" title="Unable to load pull requests" detail={failed} />
@@ -304,19 +310,51 @@ function InboxRow({ row, view, onOpen, onChanged }: { row: PrRow; view: View; on
   );
 }
 
-/** The menus' choices, Rust's `host @ scopes`: gh's github.com logins and each project's repositories there. */
+const SCOPES_TTL_MS = 60_000;
+let scopesCache: { value: Scopes; at: number } | null = null;
+let scopesPending: Promise<Scopes | null> | null = null;
+
+function fetchScopes(): Promise<Scopes | null> {
+  if (scopesCache && Date.now() - scopesCache.at < SCOPES_TTL_MS) return Promise.resolve(scopesCache.value);
+  if (!scopesPending) {
+    scopesPending = new Promise<Scopes | null>((resolve) => {
+      ask({ op: "run", args: ["host", "@", "scopes"] }, (reply) => {
+        scopesPending = null;
+        if (reply.ok) {
+          const next: Scopes = { accounts: reply.accounts, projects: reply.projects };
+          scopesCache = { value: next, at: Date.now() };
+          resolve(next);
+        } else {
+          resolve(null);
+        }
+      });
+    });
+  }
+  return scopesPending;
+}
+
+/** The menus' choices, Rust's `host @ scopes`: signed-in accounts and each project's repositories, cached in memory. */
 function useScopes(): Scopes | null {
   const { daemon } = useDaemon();
   // The last read at once, so a revisit doesn't wait on it to ask for its rows [D262].
   const [scopes, setScopes] = useStored<Scopes | null>("pullRequests.scopes", null);
   useEffect(() => {
     if (!daemon) return;
-    ask({ op: "run", args: ["host", "@", "scopes"] }, (reply) =>
+    if (scopesCache && Date.now() - scopesCache.at < SCOPES_TTL_MS) {
+      if (scopes !== scopesCache.value) setScopes(scopesCache.value);
+      return;
+    }
+    let live = true;
+    void fetchScopes().then((next) => {
+      if (!live) return;
       // Unread, the menus offer All alone and the search still goes.
-      setScopes(reply.ok ? { accounts: reply.accounts, projects: reply.projects } : (scopes ?? { accounts: [], projects: [] })),
-    );
+      setScopes(next ?? scopes ?? { accounts: [], projects: [] });
+    });
+    return () => {
+      live = false;
+    };
   }, [daemon]);
-  return scopes;
+  return scopesCache?.value ?? scopes;
 }
 
 /** `value` once it has held still for 400ms, as the sidebar's search waits. */

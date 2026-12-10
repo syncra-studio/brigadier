@@ -23,7 +23,6 @@ impl Adapter for Fake {
             ("Write code", "fake", Some("high")),
             ("Look into the codebase", "fake", Some("low")),
             ("Research the web", "fake", None),
-            ("Plan and orchestrate", "fake-large", Some("high")),
             ("Quick actions", "fake", Some("low")),
             ("Review", "fake-large", Some("high")),
             ("Review", "fake", Some("high")),

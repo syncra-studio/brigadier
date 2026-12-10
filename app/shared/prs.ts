@@ -1,14 +1,24 @@
 // A session's pull requests, as the desktop's panel and the phone both name them [D143, D160, D168, D202].
 import { macWord } from "./files";
 
-/** A PR's state as GitHub says it, wherever a PR shows [D202]: never Ready for one waiting on review. */
+/** A PR's state as the host says it, wherever a PR shows [D202]: never Ready for one waiting on review. */
 export const STATE_WORDS: Record<"open" | "draft" | "merged" | "closed", string> = { open: "Open", draft: "Draft", merged: "Merged", closed: "Closed" };
 
-/** A PR named by a pasted link or `owner/name#n`, as its ref; null for anything else [D160]. */
+/** A PR or MR named by a pasted link or shorthand (`host/path#n` or `owner/name#n`), as its ref; null for anything else [D160]. */
 export function pastedRef(text: string): string | null {
   const t = text.trim();
-  const url = /^(?:https?:\/\/)?([^/\s]+)\/([^/\s]+)\/([^/\s]+)\/pull\/(\d+)/.exec(t);
-  if (url) return `${url[1]}/${url[2]}/${url[3]}#${url[4]}`;
+  const gl = /^(?:https?:\/\/)?([^/\s]+)\/([^\s#?]+?)(?:\/-\/merge_requests|\/merge_requests)\/(\d+)(?:[/?#].*)?$/.exec(t);
+  if (gl && gl[2]!.includes("/") && !gl[2]!.includes("//")) return `${gl[1]}/${gl[2]}#${gl[3]}`;
+  const bb = /^(?:https?:\/\/)?([^/\s]+)\/([^/\s]+)\/([^/\s]+)\/pull-requests\/(\d+)(?:[/?#].*)?$/.exec(t);
+  if (bb) return `${bb[1]}/${bb[2]}/${bb[3]}#${bb[4]}`;
+  const gh = /^(?:https?:\/\/)?([^/\s]+)\/([^/\s]+)\/([^/\s]+)\/pull\/(\d+)(?:[/?#].*)?$/.exec(t);
+  if (gh) return `${gh[1]}/${gh[2]}/${gh[3]}#${gh[4]}`;
+  if (!/^https?:\/\//i.test(t)) {
+    const full = /^([^\s/#@]+[:.][^\s/#@]+)\/([^\s#]+)#(\d+)$/.exec(t);
+    if (full && full[2]!.includes("/") && !full[2]!.startsWith("/") && !full[2]!.endsWith("/") && !full[2]!.includes("//")) {
+      return `${full[1]}/${full[2]}#${full[3]}`;
+    }
+  }
   const short = /^([\w.-]+)\/([\w.-]+)#(\d+)$/.exec(t);
   return short ? `github.com/${short[1]}/${short[2]}#${short[3]}` : null;
 }
@@ -32,6 +42,6 @@ export const PR_WORDS = {
   onBase: (mac = true) => `This chat is on the branch it would land into. Create it on your ${macWord(mac)}, with a new branch.`,
   merged: "Merged PRs",
   hideMerged: "Hide merged PRs",
-  ask: "Create this pull request on GitHub?",
-  askBody: "It publishes the branch and the pull request to GitHub as shown.",
+  ask: "Create this pull request?",
+  askBody: "It publishes the branch and opens the pull request as shown.",
 };

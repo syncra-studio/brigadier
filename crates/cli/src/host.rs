@@ -62,14 +62,11 @@ fn pr_run(data: &Path, args: &[String]) -> io::Result<Value> {
         }
         return Ok(json!({"ok": true, "found": pr.search(&queries, after)?}));
     }
-    // The Pull Requests page's Project and Account menus [D243]: gh's github.com logins, and each
-    // project's github.com repositories.
+    // The Pull Requests page's Project and Account menus [D243, D1030].
     if id == host::REVIEW && arg(args, 2)? == "scopes" {
-        let projects: Vec<Value> = (core::projects::list(data)?.into_iter())
-            .map(|p| json!({"id": p.id, "name": p.name, "repos": host::project_repos(data, &p.id)}))
-            .collect();
-        let accounts = host::accounts::logins(&host::accounts::GH, "github.com");
-        return Ok(json!({"ok": true, "accounts": accounts, "projects": projects}));
+        let mut done = host::scopes(data)?;
+        done["ok"] = true.into();
+        return Ok(done);
     }
     if arg(args, 2)? == "project" {
         return Ok(json!({"ok": true, "project": host::project_of(data, arg(args, 3)?)}));
@@ -183,15 +180,15 @@ fn writes(data: &Path, id: &str, args: &[String]) -> io::Result<Option<Value>> {
                     return Ok(Some(json!({"ok": true, "paths": pr.generated(&at, n)?})));
                 }
                 "comment" => pr.comment(&at, n, &said(args, true)?)?,
-                "comment-edit" => pr.comment_edit(&at, word(4)?, &said(args, true)?)?,
-                "comment-delete" => pr.comment_delete(&at, word(4)?)?,
+                "comment-edit" => pr.comment_edit(&at, n, word(4)?, &said(args, true)?)?,
+                "comment-delete" => pr.comment_delete(&at, n, word(4)?)?,
                 "react" => {
                     let on = match word(6)? {
                         "on" => true,
                         "off" => false,
                         _ => return Err(io::Error::other(super::USAGE)),
                     };
-                    pr.react(&at, word(4)?, word(5)?, on)?
+                    pr.react(&at, n, word(4)?, word(5)?, on)?
                 }
                 "edit" => match super::flag(args, "--title") {
                     Some(title) => pr.edit(&at, n, Some(title), None)?,
@@ -201,7 +198,7 @@ fn writes(data: &Path, id: &str, args: &[String]) -> io::Result<Option<Value>> {
                     None => return Err(io::Error::other(super::USAGE)),
                 },
                 "reply" => pr.reply(&at, n, word(4)?, &said(args, true)?)?,
-                "resolve" | "unresolve" => pr.resolve(&at, word(4)?, verb == "resolve")?,
+                "resolve" | "unresolve" => pr.resolve(&at, n, word(4)?, verb == "resolve")?,
                 "viewed" | "unviewed" => pr.viewed(&at, n, word(4)?, verb == "viewed")?,
                 "pending" => {
                     let line = |i| {

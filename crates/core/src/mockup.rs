@@ -208,21 +208,15 @@ pub struct Review {
     pub state: String,
     /// The reviewer's model, as its chip names it.
     pub reviewer: Option<String>,
-    /// The reviewer's session: its browser tab is the Review sub-tab's, never the strip's.
+    /// The reviewer's session.
     pub by: Option<String>,
     pub why: Option<String>,
-    /// The reviewer's own page, its Review sub-tab's, which the user can take and give back as
-    /// an agent's browser tab [mockup-rebuild D23].
-    pub page: Option<ReviewPage>,
     #[serde(default)]
     pub findings: usize,
     #[serde(default)]
     pub fixed: usize,
     #[serde(default)]
     pub rejected: usize,
-    /// Each finding as its author triaged it.
-    #[serde(default)]
-    pub items: Vec<Finding>,
     /// While its reviewer waits on the user's answer, Rust's line saying so: its ask is in the
     /// chat, not the tab [mockup-rebuild D41].
     #[serde(default)]
@@ -234,30 +228,6 @@ impl Review {
     pub fn running(&self) -> bool {
         matches!(self.state.as_str(), "deciding" | "reviewing" | "fixing")
     }
-}
-
-/// One finding, fixed or rejected with its reason.
-#[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
-pub struct Finding {
-    pub text: String,
-    pub fixed: bool,
-    pub why: Option<String>,
-}
-
-#[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
-pub struct ReviewPage {
-    pub url: Option<String>,
-    /// The browser page's id, as an agent's tab has.
-    pub id: Option<String>,
-    pub driver: Driver,
-}
-
-/// Who drives a page now: its agent, or the user, who took it.
-#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Debug)]
-#[serde(rename_all = "camelCase")]
-pub enum Driver {
-    Agent,
-    User,
 }
 
 #[derive(Serialize, Deserialize, Clone, Default, PartialEq, Debug)]

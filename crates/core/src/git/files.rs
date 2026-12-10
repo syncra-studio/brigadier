@@ -51,20 +51,33 @@ fn severity(status: &str) -> u8 {
 /// The tree's listing: `{files, truncated, ignored, marks: {files, folders}}`. An ignored folder
 /// ends in `/`. A file's mark is its unstaged change, else its staged one.
 pub fn list(checkout: &Checkout, stop: &AtomicBool) -> io::Result<Value> {
+    list_with(checkout, true, stop)
+}
+
+/// Like `list`, skipping the `ls-files --ignored` scan (for callers that discard ignored entries).
+pub fn list_listed(checkout: &Checkout, stop: &AtomicBool) -> io::Result<Value> {
+    list_with(checkout, false, stop)
+}
+
+fn list_with(checkout: &Checkout, include_ignored: bool, stop: &AtomicBool) -> io::Result<Value> {
     let status = status(checkout, stop)?;
     let _shared = lock(checkout, false, stop)?;
     let mut files = listed(checkout, stop)?;
     let truncated = files.len() > LISTED;
     files.truncate(LISTED);
-    let args = [
-        "ls-files",
-        "--others",
-        "--ignored",
-        "--exclude-standard",
-        "--directory",
-        "-z",
-    ];
-    let ignored = names(&read(&checkout.root, &args, stop)?);
+    let ignored = if include_ignored {
+        let args = [
+            "ls-files",
+            "--others",
+            "--ignored",
+            "--exclude-standard",
+            "--directory",
+            "-z",
+        ];
+        names(&read(&checkout.root, &args, stop)?)
+    } else {
+        vec![]
+    };
     let (mut marks, mut folders) = (BTreeMap::new(), BTreeMap::<String, &str>::new());
     for entry in status.files.values() {
         let (Some(path), Some(mark)) = (

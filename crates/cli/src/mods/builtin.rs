@@ -197,7 +197,7 @@ pub(super) fn install(data: &Path, id: &str) -> io::Result<String> {
             crate::queue::wake::now();
             Ok("connections".into())
         }
-        _ => Err(refuse("Brigadier doesn't offer that integration.")),
+        _ => Err(refuse("Brigadier doesn't offer that extension.")),
     }
 }
 

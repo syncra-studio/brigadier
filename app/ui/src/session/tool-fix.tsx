@@ -9,16 +9,19 @@ import { daemonRun } from "./composer";
 import { sendMessage } from "./sent";
 
 /**
- * A failed `brigadier skill run` or `brigadier mcp` under its row: its plain line and one button [D60]. Accounts opens
- * Settings › Providers, Install the agent's own page there, Retry asks the agent to run the command again.
+ * A failed `brigadier skill run`, `mcp`, `sim` or `computer` under its row: its plain line and one button [D60].
+ * Accounts opens Settings › Providers; Install and Turn on the agent's own page there or, for `sim` and `computer`,
+ * that extension's page in Capabilities; Retry asks the agent to run the command again.
  */
 export function ToolFixLine({ fix, command }: { fix: ToolFix; command: string }) {
   const at = useContext(SessionOfThread);
   const go =
     fix.fix === "Accounts"
       ? () => openSettings("providers")
-      : fix.fix === "Install"
-        ? () => (fix.agent ? void (window.location.hash = agentHref(fix.agent)) : openSettings("providers"))
+      : fix.fix !== "Retry"
+        ? fix.extension
+          ? () => openSettings(fix.extension === "sim" ? "simulators" : "computerUse")
+          : () => (fix.agent ? void (window.location.hash = agentHref(fix.agent)) : openSettings("providers"))
         : at && !at.offline
           ? () => void sendMessage(daemonRun, at.id, `Run \`${command}\` again.`)
           : null;

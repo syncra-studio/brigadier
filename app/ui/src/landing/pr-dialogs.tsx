@@ -44,7 +44,7 @@ export function MergeDialog({ pr, open, onOpenChange, onDone }: { pr: PullReques
           <DialogDescription>Choose a merge method and confirm.</DialogDescription>
         </DialogHeader>
         <Segmented label="Merge method" fill value={method} options={METHODS} onChange={setMethod} disabled={busy} />
-        <p className="text-xs text-muted-foreground">GitHub will merge only if the displayed head commit still matches.</p>
+        <p className="text-xs text-muted-foreground">{pr.host || "The host"} will merge only if the displayed head commit still matches.</p>
         <ErrorLine error={error} />
         <DialogFooter>
           <Button variant="outline" disabled={busy} onClick={() => onOpenChange(false)}>

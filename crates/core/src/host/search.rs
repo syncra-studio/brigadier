@@ -2,10 +2,11 @@
 //! a page of 30 at a time with Load more, each query's last read kept in
 //! `pr/search.json` in the session's folder so the tab paints it at once [D207].
 
+use super::bitbucket_auth::{self, BbAccount, BbAuth};
 use super::prs::mark;
+use super::query::{merge, search_row};
 use super::view::{keep, read_kept};
-use super::{Gh, Kind, NO_GH, Pr, Repo, accounts, err, gh, graphql, setup, token};
-use crate::adapters::iso_ms;
+use super::{Gh, Kind, Pr, Repo, accounts, err, find_cli, gh, graphql, token};
 use brigadier_frames::log::now_ms;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -52,13 +53,15 @@ impl Pr {
             host: String::new(),
             path: String::new(),
         };
-        let (read, home) = match self.repo.as_ref().filter(|r| r.kind == Kind::GitHub) {
+        let (read, home) = match self.repo.as_ref().filter(|r| r.supports_prs()) {
             _ if self.id == super::REVIEW => (self.search_accounts(queries, after), page),
             Some(repo) if self.scope.len() > 1 => {
                 (self.search_hosts(repo, queries, after), repo.at(""))
             }
             Some(repo) => (self.search_hosts(repo, queries, after), repo.clone()),
-            None => return err("Only GitHub's pull requests can be searched."),
+            None => {
+                return err("Only GitHub, GitLab, and Bitbucket pull requests can be searched.");
+            }
         };
         let one = self.one();
         let _held = one.lock().unwrap_or_else(|e| e.into_inner());
@@ -70,9 +73,21 @@ impl Pr {
                 match &read {
                     Ok((data, partial)) => {
                         let list = &data[format!("l{i}")];
+                        if !list.is_object() {
+                            let why = data[format!("e{i}")]
+                                .as_str()
+                                .or(partial.as_deref())
+                                .unwrap_or("The search failed.");
+                            if was.is_null() {
+                                return json!({"query": query, "okAt": null, "error": why, "prs": [], "next": null});
+                            }
+                            let mut next = was;
+                            next["error"] = why.into();
+                            return next;
+                        }
                         let page = (list["nodes"].as_array().into_iter().flatten())
                             .filter(|p| p["number"].is_u64())
-                            .map(|p| mark(row(p), &home));
+                            .map(|p| mark(search_row(p), &home));
                         // A next page joins what's kept; a first page starts it again.
                         let prs: Vec<Value> = match after {
                             Some(_) => (was["prs"].as_array().into_iter().flatten().cloned())
@@ -105,7 +120,7 @@ impl Pr {
         Ok(found)
     }
 
-    /// The existing single-server search, with that server's account [D631, D792].
+    /// Single-server search, dispatched by host kind [D631, D792, D1030].
     fn search_host(
         &self,
         repos: &[&Repo],
@@ -114,10 +129,18 @@ impl Pr {
         many_hosts: bool,
     ) -> Result<(Value, Option<String>), String> {
         let repo = repos[0];
-        let gh = gh(repo, self.pick(repo)).ok_or_else(|| super::no_gh(repo, self.pick(repo)))?;
-        let repos: Vec<String> = repos.iter().map(|r| format!("repo:{}", r.path)).collect();
-        let scope = format!("{} is:pr", repos.join(" "));
-        self.search_as(&gh, repo, &scope, queries, after, many_hosts)
+        match repo.kind {
+            Kind::GitHub => {
+                let gh =
+                    gh(repo, self.pick(repo)).ok_or_else(|| super::no_gh(repo, self.pick(repo)))?;
+                let repos: Vec<String> = repos.iter().map(|r| format!("repo:{}", r.path)).collect();
+                let scope = format!("{} is:pr", repos.join(" "));
+                self.search_as(&gh, repo, &scope, queries, after, many_hosts)
+            }
+            Kind::GitLab => super::gitlab_search::search_repos(repos, queries, after),
+            Kind::Bitbucket => super::bitbucket_search::search_repos(self, repos, queries, after),
+            _ => Err("Pull request search isn't supported on this host.".into()),
+        }
     }
 
     /// Every query as `gh`, each under `scope`: one GraphQL read each, side by side, since GitHub
@@ -136,7 +159,7 @@ impl Pr {
             .unwrap_or_default();
         let cursors = if many_hosts { "edges { cursor }" } else { "" };
         let counts = if many_hosts {
-            "comments { totalCount } reactions { totalCount } reactionGroups { content users { totalCount } }"
+            "comments { totalCount } reactions { totalCount } reactionGroups { content reactors { totalCount } }"
         } else {
             ""
         };
@@ -146,14 +169,23 @@ impl Pr {
         let reads: Vec<_> = std::thread::scope(|threads| {
             let asks: Vec<_> = (queries.iter())
                 .map(|query| {
-                    let sort = if query.contains("sort:") {
-                        ""
-                    } else {
-                        " sort:updated-desc"
-                    };
-                    let words = format!("{scope} {query}{sort}");
+                    let rewritten = super::query::rewrite_for_github(query, &repo.host);
                     let ask = &ask;
-                    threads.spawn(move || graphql(gh, repo, ask, &[("q", &words)]))
+                    threads.spawn(move || {
+                        let Some(q) = rewritten else {
+                            return Ok((
+                                json!({"l": {"nodes": [], "edges": [], "pageInfo": {"hasNextPage": false, "endCursor": null}}}),
+                                None,
+                            ));
+                        };
+                        let sort = if q.contains("sort:") {
+                            ""
+                        } else {
+                            " sort:updated-desc"
+                        };
+                        let words = format!("{scope} {q}{sort}");
+                        graphql(gh, repo, ask, &[("q", &words)])
+                    })
                 })
                 .collect();
             (asks.into_iter())
@@ -163,15 +195,26 @@ impl Pr {
                 })
                 .collect()
         });
-        // Any query unread fails the whole read, as one request did, so the rows kept stay.
-        let (mut data, mut why) = (json!({}), Vec::new());
+        // Preserve successful queries when a subset fails; fail whole only if every query failed.
+        let (mut data, mut why, mut ok_count) = (json!({}), Vec::new(), 0usize);
         for (i, read) in reads.into_iter().enumerate() {
-            let (mut one, partial) = read?;
-            super::avatars::keep(&self.avatars, &one);
-            why.extend(partial);
-            data[format!("l{i}")] = one["l"].take();
+            match read {
+                Ok((mut one, partial)) => {
+                    ok_count += 1;
+                    super::avatars::keep(&self.avatars, &one);
+                    why.extend(partial);
+                    data[format!("l{i}")] = one["l"].take();
+                }
+                Err(e) => {
+                    data[format!("e{i}")] = e.clone().into();
+                    why.push(e);
+                }
+            }
         }
         why.dedup();
+        if ok_count == 0 && !queries.is_empty() {
+            return Err(why.join("\n"));
+        }
         Ok((data, (!why.is_empty()).then(|| why.join("\n"))))
     }
 
@@ -196,210 +239,207 @@ impl Pr {
         each(&keys, read, queries, after)
     }
 
-    /// The Code Review page's search [D159]: github.com with no repository scope, as every
-    /// account gh keeps there (each by its own token, so `@me` is each one), their rows merged; with
-    /// none whose token gh gives, gh as it runs.
+    /// The Code Review page's search [D159, D1030]: searches every signed-in GitHub, GitLab, and
+    /// Bitbucket account in parallel and merges their rows.
     fn search_accounts(
         &self,
         queries: &[&str],
         after: Option<&str>,
     ) -> Result<(Value, Option<String>), String> {
-        const HOST: &str = "github.com";
-        let path = setup::find("gh", &[]).ok_or(NO_GH)?;
-        let path = path.to_string_lossy().into_owned();
-        let mut ghs: BTreeMap<String, Gh> = (accounts::logins(&accounts::GH, HOST).into_iter())
-            // The page's Account menu reads as one of them alone [D243].
-            .filter(|login| self.account.as_ref().is_none_or(|one| one == login))
-            .filter_map(|login| {
-                let token = Some(token(&path, HOST, &login)?);
-                Some((
-                    login,
-                    Gh {
-                        path: path.clone(),
-                        token,
-                    },
-                ))
+        enum Source {
+            GitHub(Gh, Repo),
+            GitLab(String, String),
+            Bitbucket(Box<(BbAuth, Option<BbAccount>, String)>),
+        }
+        let wanted = |forge: &str, login: &str| {
+            self.account.as_deref().is_none_or(|one| {
+                one.eq_ignore_ascii_case(login)
+                    || one.eq_ignore_ascii_case(&format!("{forge}:{login}"))
             })
-            .collect();
-        if let (true, Some(one)) = (ghs.is_empty(), &self.account) {
-            return Err(format!("gh has no token for {one}."));
-        }
-        if ghs.is_empty() {
-            ghs.insert(String::new(), Gh { path, token: None });
-        }
-        let home = Repo {
-            kind: Kind::GitHub,
-            host: HOST.into(),
-            path: String::new(),
         };
-        let keys: Vec<String> = ghs.keys().cloned().collect();
-        let read = |login: &str, cursor: Option<&str>, many: bool| {
-            self.search_as(&ghs[login], &home, "is:pr", queries, cursor, many)
+        let mut sources: BTreeMap<String, Source> = BTreeMap::new();
+        if let Some(path) = find_cli("gh") {
+            let host = "github.com";
+            let home = Repo {
+                kind: Kind::GitHub,
+                host: host.into(),
+                path: String::new(),
+            };
+            for login in accounts::logins(&accounts::GH, host) {
+                if wanted("github", &login)
+                    && let Some(tok) = token(&path, host, &login)
+                {
+                    let key = format!("github:{login}");
+                    let g = Gh::new(path.clone(), host, Some(login), Some(tok));
+                    sources.insert(key, Source::GitHub(g, home.clone()));
+                }
+            }
+        }
+        if find_cli("glab").is_some() {
+            let mut gl_hosts = accounts::hosts(&accounts::GLAB);
+            if !gl_hosts
+                .iter()
+                .any(|h| h.eq_ignore_ascii_case("gitlab.com"))
+            {
+                gl_hosts.push("gitlab.com".into());
+            }
+            for host in gl_hosts {
+                for login in accounts::logins(&accounts::GLAB, &host) {
+                    if wanted("gitlab", &login) {
+                        sources.insert(
+                            format!("gitlab:{host}:{login}"),
+                            Source::GitLab(host.clone(), login),
+                        );
+                    }
+                }
+            }
+        }
+        let bb_accs = bitbucket_auth::accounts(&self.data);
+        if !bb_accs.is_empty() {
+            for acc in bb_accs {
+                if wanted("bitbucket", &acc.login) {
+                    let key = format!("bitbucket:{}", acc.login);
+                    let host = acc.host.clone();
+                    sources.insert(
+                        key,
+                        Source::Bitbucket(Box::new((BbAuth::Token(acc.clone()), Some(acc), host))),
+                    );
+                }
+            }
+        } else if let Some(bkt) = find_cli("bkt") {
+            for login in accounts::logins(&accounts::BKT, bitbucket_auth::HOST) {
+                if wanted("bitbucket", &login) {
+                    let key = format!("bitbucket:{login}");
+                    sources.insert(
+                        key,
+                        Source::Bitbucket(Box::new((
+                            BbAuth::Bkt(bkt.clone(), Some(login)),
+                            None,
+                            bitbucket_auth::HOST.into(),
+                        ))),
+                    );
+                }
+            }
+        }
+        if sources.is_empty() {
+            if let Some(one) = &self.account {
+                return Err(format!("No signed-in forge account found for {one}."));
+            }
+            let has_gh_env = std::env::var_os("GH_TOKEN").is_some()
+                || std::env::var_os("GITHUB_TOKEN").is_some();
+            if has_gh_env && let Some(path) = find_cli("gh") {
+                let home = Repo {
+                    kind: Kind::GitHub,
+                    host: "github.com".into(),
+                    path: String::new(),
+                };
+                sources.insert(
+                    String::new(),
+                    Source::GitHub(Gh::new(path, "github.com", None, None), home),
+                );
+            } else {
+                return Err("Connect GitHub, GitLab, or Bitbucket to load pull requests.".into());
+            }
+        }
+        let keys: Vec<String> = sources.keys().cloned().collect();
+        let read = |key: &str, cursor: Option<&str>, many: bool| match &sources[key] {
+            Source::GitHub(g, home) => self.search_as(g, home, "is:pr", queries, cursor, many),
+            Source::GitLab(host, login) => {
+                super::gitlab_search::search_account(host, login, queries, cursor)
+            }
+            Source::Bitbucket(bb) => {
+                let (auth, acc, host) = bb.as_ref();
+                super::bitbucket_search::search_account(auth, acc.as_ref(), host, queries, cursor)
+            }
         };
         each(&keys, read, queries, after)
     }
 }
 
-/// Reads each source (a server, or an account) and merges their pages, one source's place in
-/// each a cursor of the map `after` names [D792]; one source is read as is.
+/// Reads each source (a server, or an account) concurrently and merges their pages, preserving
+/// successful sources when a subset fails; one source is read as is.
 fn each(
     keys: &[String],
-    read: impl Fn(&str, Option<&str>, bool) -> Result<(Value, Option<String>), String>,
+    read: impl Fn(&str, Option<&str>, bool) -> Result<(Value, Option<String>), String> + Sync,
     queries: &[&str],
     after: Option<&str>,
 ) -> Result<(Value, Option<String>), String> {
-    {
-        if let [one] = keys {
-            return read(one, after, false);
-        }
-        let cursors: Value = after
-            .map(serde_json::from_str)
-            .transpose()
-            .map_err(|_| "Refresh pull requests to search every host.".to_string())?
-            .unwrap_or_else(|| {
-                keys.iter()
-                    .map(|host| (host.clone(), Value::Null))
-                    .collect()
-            });
-        if !cursors.as_object().is_some_and(|map| {
-            !map.is_empty()
-                && map.iter().all(|(host, cursor)| {
-                    keys.contains(host) && (cursor.is_null() || cursor.is_string())
-                })
-        }) {
-            return Err("Refresh pull requests to search every host.".into());
-        }
-        let mut reads = Vec::new();
-        for host in keys {
-            let Some(cursor) = cursors.get(host) else {
-                continue;
-            };
-            reads.push((host.as_str(), read(host, cursor.as_str(), true)));
-        }
-        // Keep the previous complete page on failure; never advance another host past missing rows.
-        let mut data = json!({});
-        let mut errors = Vec::new();
-        for (i, query) in queries.iter().enumerate() {
-            let mut lists = Vec::new();
-            for (host, read) in &reads {
-                let (read, partial) = read.as_ref().map_err(|why| format!("{host}: {why}"))?;
+    if let [one] = keys {
+        return read(one, after, false);
+    }
+    let cursors: Value = after
+        .map(serde_json::from_str)
+        .transpose()
+        .map_err(|_| "Refresh pull requests to search every host.".to_string())?
+        .unwrap_or_else(|| {
+            keys.iter()
+                .map(|host| (host.clone(), Value::Null))
+                .collect()
+        });
+    if !cursors.as_object().is_some_and(|map| {
+        !map.is_empty()
+            && map.iter().all(|(host, cursor)| {
+                keys.contains(host) && (cursor.is_null() || cursor.is_string())
+            })
+    }) {
+        return Err("Refresh pull requests to search every host.".into());
+    }
+    type SourceRead = Result<(Value, Option<String>), String>;
+    let reads: Vec<(&str, SourceRead)> = std::thread::scope(|s| {
+        let tasks: Vec<_> = keys
+            .iter()
+            .filter_map(|host| {
+                let cursor = cursors.get(host)?.as_str();
+                let h = host.as_str();
+                let read = &read;
+                Some((h, s.spawn(move || read(h, cursor, true))))
+            })
+            .collect();
+        tasks
+            .into_iter()
+            .map(|(h, t)| {
+                (
+                    h,
+                    t.join()
+                        .unwrap_or_else(|_| Err("The search stopped.".into())),
+                )
+            })
+            .collect()
+    });
+    let mut data = json!({});
+    let mut errors = Vec::new();
+    let mut any_ok = false;
+    for (host, res) in &reads {
+        match res {
+            Ok((_, partial)) => {
+                any_ok = true;
                 if let Some(why) = partial {
                     errors.push(format!("{host}: {why}"));
                 }
-                lists.push((*host, &read[format!("l{i}")]));
             }
-            data[format!("l{i}")] = merge(&lists, query, &cursors);
+            Err(why) => errors.push(format!("{host}: {why}")),
         }
+    }
+    if !any_ok {
         errors.sort();
         errors.dedup();
-        Ok((data, (!errors.is_empty()).then(|| errors.join("\n"))))
+        return Err(errors.join("\n"));
     }
-}
-
-/// Merge at most one page, remembering only the last consumed cursor on each host.
-fn merge(lists: &[(&str, &Value)], query: &str, cursors: &Value) -> Value {
-    let mut rows: Vec<_> = lists
-        .iter()
-        .flat_map(|(host, list)| {
-            list["nodes"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .enumerate()
-                .filter(|(_, pr)| pr["number"].is_u64())
-                .map(move |(i, pr)| (*host, i, pr, &list["edges"][i]["cursor"]))
-        })
-        .collect();
-    let sort = query
-        .split_whitespace()
-        .find_map(|word| word.strip_prefix("sort:"))
-        .unwrap_or("updated-desc");
-    let ascending = sort.ends_with("-asc");
-    let by = sort
-        .strip_suffix("-asc")
-        .or_else(|| sort.strip_suffix("-desc"))
-        .unwrap_or(sort);
-    rows.sort_by(|a, b| {
-        let order = sort_key(a.2, by, a.1).cmp(&sort_key(b.2, by, b.1));
-        if ascending { order } else { order.reverse() }
-    });
-    let mut next = cursors.clone();
-    let mut used = BTreeMap::new();
-    let mut nodes: Vec<Value> = Vec::new();
-    // A PR two accounts both find is one row; its place still moves on in each.
-    for (host, _, pr, cursor) in rows {
-        if nodes.len() == PAGE as usize {
-            break;
-        }
-        next[host] = cursor.clone();
-        *used.entry(host).or_insert(0) += 1;
-        if nodes.iter().all(|n| n["url"] != pr["url"]) {
-            nodes.push(pr.clone());
-        }
-    }
-    for (host, list) in lists {
-        let count = list["nodes"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter(|pr| pr["number"].is_u64())
-            .count();
-        if used.get(host).copied().unwrap_or(0) == count {
-            if list["pageInfo"]["hasNextPage"] == true {
-                next[*host] = list["pageInfo"]["endCursor"].clone();
-            } else {
-                next.as_object_mut().unwrap().remove(*host);
+    for (i, query) in queries.iter().enumerate() {
+        let mut lists = Vec::new();
+        for (host, res) in &reads {
+            if let Ok((val, _)) = res {
+                let list = &val[format!("l{i}")];
+                if list.is_object() {
+                    lists.push((*host, list));
+                }
             }
         }
-    }
-    let more = next.as_object().is_some_and(|n| !n.is_empty());
-    json!({"nodes": nodes, "pageInfo": {"hasNextPage": more, "endCursor": more.then(|| next.to_string())}})
-}
-
-fn sort_key(pr: &Value, by: &str, rank: usize) -> u64 {
-    let comments = pr["comments"]["totalCount"].as_u64().unwrap_or(0);
-    let reactions = pr["reactions"]["totalCount"].as_u64().unwrap_or(0);
-    match by {
-        "created" => pr["createdAt"].as_str().and_then(iso_ms).unwrap_or(0),
-        "comments" => comments,
-        "reactions" => reactions,
-        "interactions" => comments + reactions,
-        // shortcut: relevance ranks are local to each server, until GitHub exposes comparable scores.
-        "relevance" => u64::MAX - rank as u64,
-        by if by.starts_with("reactions-") => {
-            let content = match by.trim_start_matches("reactions-") {
-                "+1" => "THUMBS_UP",
-                "-1" => "THUMBS_DOWN",
-                "smile" => "LAUGH",
-                "thinking_face" => "CONFUSED",
-                "heart" => "HEART",
-                "tada" => "HOORAY",
-                _ => "",
-            };
-            pr["reactionGroups"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .find(|g| g["content"] == content)
-                .and_then(|g| g["users"]["totalCount"].as_u64())
-                .unwrap_or(0)
+        if !lists.is_empty() {
+            data[format!("l{i}")] = merge(&lists, query, &cursors, PAGE as usize);
         }
-        _ => pr["updatedAt"].as_str().and_then(iso_ms).unwrap_or(0),
     }
-}
-
-/// A found PR's row: its state, title, number, author, size and when it last changed [D613].
-fn row(pr: &Value) -> Value {
-    // `host/owner/name#n`, as the Code Review page and every write name it [D159].
-    let named = (pr["url"].as_str())
-        .and_then(|u| u.strip_prefix("https://"))
-        .and_then(|u| u.split_once("/pull/"))
-        .map(|(repo, n)| format!("{repo}#{n}"));
-    json!({"number": pr["number"], "ref": named, "title": pr["title"], "url": pr["url"],
-        "state": pr["state"].as_str().map(str::to_lowercase), "draft": pr["isDraft"],
-        "head": pr["headRefName"], "base": pr["baseRefName"],
-        "checks": pr["commits"]["nodes"][0]["commit"]["statusCheckRollup"]["state"].as_str().map(str::to_lowercase),
-        "author": pr["author"]["login"], "additions": pr["additions"], "deletions": pr["deletions"],
-        "createdAtMs": pr["createdAt"].as_str().and_then(iso_ms),
-        "updatedAtMs": pr["updatedAt"].as_str().and_then(iso_ms)})
+    errors.sort();
+    errors.dedup();
+    Ok((data, (!errors.is_empty()).then(|| errors.join("\n"))))
 }

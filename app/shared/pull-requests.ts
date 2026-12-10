@@ -40,9 +40,9 @@ export type PullRequest = {
   events: PrEvent[];
   /** Its description, as the author wrote it (markdown). */
   body: string | null;
-  additions: number;
-  deletions: number;
-  files: number;
+  additions: number | null;
+  deletions: number | null;
+  files: number | null;
   commitCount: number;
   /** Its last commits, oldest first. */
   commits: PrCommit[];

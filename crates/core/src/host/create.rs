@@ -5,10 +5,15 @@ use super::prs::{Key, kept};
 use super::view::{keep, read_kept};
 use super::{GH_SECS, Kind, Pr, err, failed, gh, setup};
 use crate::git::branch;
+use brigadier_frames::log::now_ms;
 use serde_json::{Value, json};
 use std::io;
 use std::path::Path;
 use std::sync::atomic::AtomicBool;
+use std::time::Duration;
+
+/// Cached default branches expire after 24 hours so `master` -> `main` renames take effect.
+const DEFAULT_BRANCH_TTL_MS: u64 = 24 * 60 * 60 * 1000;
 
 /// The longest a fingerprint's `git add` may take: on Windows each changed file it stores is a
 /// new object file, some 5 ms each, so 11k changed files take a minute; a repeat finds them stored [D32].
@@ -47,8 +52,8 @@ impl Pr {
     /// A push refused as not a fast-forward, as after a rebase, is answered `rebased`, with the
     /// lease a confirmed force push sends back.
     pub fn create(&self, c: &Create, fence: Option<std::fs::File>) -> io::Result<Value> {
-        let Some(repo) = self.repo.as_ref().filter(|r| r.kind == Kind::GitHub) else {
-            return err("Only GitHub's pull requests can be made here.");
+        let Some(repo) = self.repo.as_ref().filter(|r| r.supports_prs()) else {
+            return err("Pull requests can only be created on GitHub, GitLab, or Bitbucket.");
         };
         let on = c.branch.unwrap_or(&self.branch);
         let head = c.head.unwrap_or(on);
@@ -107,6 +112,18 @@ impl Pr {
             }
             false => false,
         };
+        match repo.kind {
+            Kind::GitLab => {
+                return super::gitlab_write::create(repo, c, head, &base, committed, pushed);
+            }
+            Kind::Bitbucket => {
+                return super::bitbucket_write::create(
+                    self, repo, c, head, &base, committed, pushed,
+                );
+            }
+            Kind::GitHub => {}
+            _ => return err("Pull requests aren't supported on this host."),
+        }
         let pick = self.account.as_deref();
         let gh = gh(repo, pick).ok_or_else(|| io::Error::other(super::no_gh(repo, pick)))?;
         let at = format!("{}/{}", repo.host, repo.path);
@@ -213,62 +230,77 @@ impl Pr {
     /// its project's folder; "" when neither can say. One gh read, up to `GH_SECS` [D168].
     pub fn learn(&self, data: &Path) -> String {
         let known = self.landing();
-        let Some(repo) =
-            (self.repo.as_ref()).filter(|r| known.is_empty() && r.kind == Kind::GitHub)
+        let Some(repo) = (self.repo.as_ref()).filter(|r| known.is_empty() && r.supports_prs())
         else {
             return known;
         };
         let path = (self.project.as_ref())
             .map(|p| crate::projects::dir(data, p).join("default-branches.json"));
         let mut kept = path.clone().map(read_kept).unwrap_or_default();
-        if let Some(name) = kept[repo.key()].as_str() {
-            return name.to_string();
-        }
-        let Some(gh) = gh(repo, self.account.as_deref()) else {
-            return String::new();
+        let now = now_ms();
+        let cached = &kept[repo.key()];
+        let (stale_name, fresh_name) = match cached {
+            Value::Object(map) => {
+                let branch = map.get("branch").and_then(Value::as_str).unwrap_or("");
+                let at = map.get("at").and_then(Value::as_u64).unwrap_or(0);
+                let fresh = !branch.is_empty() && now.saturating_sub(at) < DEFAULT_BRANCH_TTL_MS;
+                (branch.to_string(), fresh.then(|| branch.to_string()))
+            }
+            Value::String(s) if !s.is_empty() => {
+                let fresh = path
+                    .as_ref()
+                    .and_then(|p| std::fs::metadata(p).ok()?.modified().ok())
+                    .and_then(|m| m.elapsed().ok())
+                    .is_some_and(|age| age < Duration::from_millis(DEFAULT_BRANCH_TTL_MS));
+                (s.clone(), fresh.then(|| s.clone()))
+            }
+            _ => (String::new(), None),
         };
-        let mut command = gh.command();
-        let at = format!("repos/{}", repo.path);
-        command.args([
-            "api",
-            "--hostname",
-            &repo.host,
-            &at,
-            "--jq",
-            ".default_branch",
-        ]);
-        let name = (setup::run(&mut command, GH_SECS).ok())
-            .filter(|out| out.status.success())
-            .map(|out| String::from_utf8_lossy(&out.stdout).trim().to_string())
-            .filter(|name| !name.is_empty() && name != "null" && !name.starts_with('-'))
-            .unwrap_or_default();
+        if let Some(name) = fresh_name {
+            return name;
+        }
+        let name = match repo.kind {
+            Kind::GitHub => {
+                let Some(gh) = gh(repo, self.account.as_deref()) else {
+                    return stale_name;
+                };
+                let mut command = gh.command();
+                let at = format!("repos/{}", repo.path);
+                command.args([
+                    "api",
+                    "--hostname",
+                    &repo.host,
+                    &at,
+                    "--jq",
+                    ".default_branch",
+                ]);
+                (setup::run(&mut command, GH_SECS).ok())
+                    .filter(|out| out.status.success())
+                    .map(|out| String::from_utf8_lossy(&out.stdout).trim().to_string())
+                    .filter(|name| !name.is_empty() && name != "null" && !name.starts_with('-'))
+                    .unwrap_or_default()
+            }
+            Kind::GitLab => super::gitlab_search::learn(repo),
+            Kind::Bitbucket => super::bitbucket_search::learn(data, repo, self.account.as_deref()),
+            _ => String::new(),
+        };
         if let Some(path) = path.filter(|_| !name.is_empty()) {
-            kept[repo.key()] = json!(name);
+            kept[repo.key()] = json!({"branch": name, "at": now});
             keep(&path, &kept);
         }
-        name
+        if name.is_empty() { stale_name } else { name }
     }
 
     /// The host's page comparing `head` to `base` [D169].
     pub fn compare(&self, base: &str, head: &str) -> io::Result<String> {
-        let Some(repo) = self.repo.as_ref().filter(|r| r.kind == Kind::GitHub) else {
-            return err("Only GitHub's branches can be compared here.");
+        let Some(repo) = self.repo.as_ref().filter(|r| r.supports_prs()) else {
+            return err("Only supported git hosts' branches can be compared here.");
         };
-        let encode = crate::adapters::encode;
         let base = match base.is_empty() {
             true => self.landing(),
             false => base.to_string(),
         };
-        // No base known: GitHub compares the branch with the repository's default one.
-        Ok(match base.is_empty() {
-            true => format!("{}/compare/{}", repo.url(), encode(head)),
-            false => format!(
-                "{}/compare/{}...{}",
-                repo.url(),
-                encode(&base),
-                encode(head)
-            ),
-        })
+        Ok(repo.compare_url(&base, head))
     }
 
     /// What a commit of everything would take now: HEAD and the tree of every file git doesn't
@@ -375,8 +407,12 @@ impl Pr {
                 );
             }
         }
-        let names = ["pull_request_template.md", "PULL_REQUEST_TEMPLATE.md"];
-        let template = (["", ".github", "docs"].iter())
+        let names = [
+            "pull_request_template.md",
+            "PULL_REQUEST_TEMPLATE.md",
+            "Default.md",
+        ];
+        let template = (["", ".github", "docs", ".gitlab/merge_request_templates"].iter())
             .flat_map(|dir| names.map(|n| self.checkout.root.join(dir).join(n)))
             .find_map(|path| std::fs::read_to_string(path).ok());
         if let Some(t) = template.filter(|_| crate::writer::pr_rules().is_none()) {

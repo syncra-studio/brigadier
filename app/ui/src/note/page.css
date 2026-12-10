@@ -12,7 +12,10 @@
 }
 
 .note-heading {
-  @apply relative mb-2 -ms-2 flex;
+  @apply relative mb-2 -ms-2 flex items-center gap-1;
+}
+.note-title-input {
+  @apply min-w-0 flex-1 bg-transparent text-2xl font-semibold text-foreground outline-none placeholder:text-quiet-foreground;
 }
 .note-emoji-button {
   @apply text-quiet-foreground opacity-80;

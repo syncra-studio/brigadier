@@ -325,7 +325,7 @@ fn main() -> io::Result<()> {
                     seen.remove(id);
                     finished.remove(id);
                     store.evict(id);
-                    git::drop_under(&dir);
+                    git::drop_under_async(&dir);
                     switch::evict(id);
                     prs::evict(id);
                     brigadier_core::kept::evict(&dir);

@@ -190,13 +190,6 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
     if op == "take" {
         return home::take(data, id, arg(args, 3)?, &args[4..]);
     }
-    if op == "drive" {
-        crate::relay::mockup::drove(data, &args[3..]);
-    }
-    // Take back on a mockup reviewer's page: its record says the user holds it [mockup-rebuild D23].
-    if let ("user", Some(tab)) = (op, args.get(3)) {
-        crate::relay::mockup::taken(data, id, tab, true);
-    }
     let _one = lock(data, id)?;
     let home = is_home(id);
     if !home {
@@ -408,8 +401,15 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
                 now.active = tab.into();
             }
         }
+        // With a driver, only while that agent still works it and the user didn't give it: a
+        // review's end closes its reviewer's tabs, never one the user took meanwhile.
         "close" => {
-            if let Some(at) = now.at(arg(args, 3)?) {
+            let driver = args.get(4).map(String::as_str);
+            if let Some(at) = now.at(arg(args, 3)?).filter(|&at| {
+                driver.is_none_or(|d| {
+                    now.tabs[at].driver.as_deref() == Some(d) && !now.tabs[at].given
+                })
+            }) {
                 now.close(at);
             }
         }

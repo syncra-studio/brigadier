@@ -63,21 +63,20 @@ pub enum Need {
 }
 
 fn git(dir: &str, args: &[&str], input: Vec<u8>) -> Option<Vec<u8>> {
-    use std::io::Write;
-    use std::process::Stdio;
-    let mut child = (brigadier_frames::spawn::windowless("git")
-        .arg("-C")
-        .arg(dir)
-        .args(args))
-    .stdin(Stdio::piped())
-    .stdout(Stdio::piped())
-    .spawn()
-    .ok()?;
-    // Written beside the read, so a long list never fills both pipes.
-    let mut stdin = child.stdin.take()?;
-    let writer = std::thread::spawn(move || stdin.write_all(&input));
-    let out = child.wait_with_output().ok()?;
-    let _ = writer.join();
+    let mut cmd = crate::worktrees::command(std::path::Path::new(dir));
+    cmd.env("GIT_OPTIONAL_LOCKS", "0")
+        .args([
+            "-c",
+            "core.quotePath=false",
+            "-c",
+            "diff.noprefix=false",
+            "-c",
+            "diff.mnemonicPrefix=false",
+        ])
+        .args(args);
+    let fed = (!input.is_empty()).then(|| String::from_utf8_lossy(&input).into_owned());
+    let never = std::sync::atomic::AtomicBool::new(false);
+    let out = crate::adapters::setup::run_fed(&mut cmd, 30, &never, fed.as_deref()).ok()?;
     out.status.success().then_some(out.stdout)
 }
 

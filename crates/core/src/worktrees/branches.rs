@@ -29,6 +29,7 @@ fn repo_folder(repo: &Path) -> io::Result<()> {
 /// commit was read, or gone already is in the errors and the rest still go.
 pub fn drop_branches(repo: &Path, names: &[String]) -> io::Result<(Gone, Vec<String>)> {
     repo_folder(repo)?;
+    let _repo_lock = super::names::repo_lock(repo)?;
     let worktrees = git(repo, &["worktree", "list", "--porcelain"])?;
     let (mut gone, mut failed) = (vec![], vec![]);
     for name in names {
@@ -42,7 +43,7 @@ pub fn drop_branches(repo: &Path, names: &[String]) -> io::Result<(Gone, Vec<Str
                 return err(format!("{name} is checked out in a worktree."));
             }
             // Only while it still points there, so Undo puts back the commit it really had.
-            git(repo, &["update-ref", "-d", &full, &commit])
+            super::prune::git_ref(repo, &["update-ref", "-d", &full, &commit])
                 .or_else(|_| err(format!("{name} moved while deleting it; it stays.")))?;
             let _ = git(
                 repo,
@@ -62,6 +63,7 @@ pub fn drop_branches(repo: &Path, names: &[String]) -> io::Result<(Gone, Vec<Str
 /// (made again since) is in the errors and the rest still come back.
 pub fn put_branches(repo: &Path, branches: &[(String, String)]) -> io::Result<Vec<String>> {
     repo_folder(repo)?;
+    let _repo_lock = super::names::repo_lock(repo)?;
     let mut failed = vec![];
     for (name, commit) in branches {
         let hex = matches!(commit.len(), 40 | 64) && commit.bytes().all(|b| b.is_ascii_hexdigit());
@@ -71,7 +73,7 @@ pub fn put_branches(repo: &Path, branches: &[(String, String)]) -> io::Result<Ve
         {
             err(format!("“{name}” at {commit} isn't a branch to put back."))
         } else {
-            git(repo, &["branch", name, commit]).map(drop)
+            super::prune::git_ref(repo, &["branch", name, commit]).map(drop)
         };
         if let Err(e) = put {
             failed.push(e.to_string());

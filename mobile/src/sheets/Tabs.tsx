@@ -7,7 +7,7 @@ import type { Draft } from "../../../app/shared/draft";
 import { ago } from "../../../app/shared/rows";
 import { TERMINAL_WORDS } from "../../../app/shared/terminal";
 import type { SessionTab } from "../../../app/shared/thread";
-import { Compare, Dock, Document, EditPencil, FileDocument, Folder, Globe, ImageSquare, type IconProps, Link, Phone, PlayCircle, Plus, PullRequestOpen, RobotHead, Search, StickyNote, Tasks, X } from "../../../app/ui/src/icons";
+import { Compare, Dock, Document, EditPencil, FileDocument, Folder, Globe, ImageSquare, type IconProps, Link, Phone, PlayCircle, Plus, PullRequestOpen, RobotHead, Search, StickyNote, Tasks, ThumbMixed, X } from "../../../app/ui/src/icons";
 import { Clock } from "../../../app/ui/src/landing/icons";
 import { TeamGlyph } from "../../../app/ui/src/icons/worker-glyphs";
 import { confirm } from "../ask";
@@ -16,6 +16,7 @@ import { forMac, newId } from "../compose/state";
 import { macNow } from "../link";
 import { lists, thread } from "../mac/mac";
 import { refusal, terminalArgs, terminalStart } from "../powers/powers";
+import { openFeedback } from "../feedback/Feedback";
 import { lostRewinds } from "../rewind/Rewind";
 import { color, fontWeight, radius, space, touch } from "../theme";
 import { finding } from "../thread/Find";
@@ -232,6 +233,9 @@ export function Tabs({ id, onClose }: { id: string; onClose: () => void }) {
         </Line>
         <Line icon={icon(Search)} onPress={() => launch(() => (sheet.set(null), finding.set(id)))} label="Find in chat">
           <Text style={st.lineText}>Find in chat</Text>
+        </Line>
+        <Line icon={icon(ThumbMixed)} onPress={() => launch(() => (sheet.set(null), void openFeedback("Chat", id)))} label="Send feedback">
+          <Text style={st.lineText}>Send feedback</Text>
         </Line>
       </Card>
 

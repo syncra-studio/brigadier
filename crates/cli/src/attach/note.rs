@@ -12,20 +12,32 @@
 //! go with the note or the project [D281, D282, D288]. Home's note has one too, on the new chat's
 //! picked agent [D287].
 
+mod chat;
+mod flags;
 mod images;
 mod list;
 mod moved;
 mod names;
 
-use crate::{HOME_DRAFT, arg, flag, has, models, remove};
+use crate::{HOME_DRAFT, arg, remove};
 use brigadier_core::{self as core, check_id, message::MAX_BYTES, projects};
+use chat::{
+    all_chats, bound, chat_of, chats_of, home_pick, resave, session_pick, set_chats, start_args,
+};
+pub(crate) use chat::{chats_in, drop_chat, drop_chats};
+use flags::Flags;
 use serde_json::{Value, json};
-use std::hash::{DefaultHasher, Hash, Hasher};
+use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
 use std::{fs, io};
 
 pub(crate) use names::shown_name;
-use names::{named, plain, short, title};
+use names::{named, plain, short, split_head, title};
+
+/// Per-directory advisory lock around read-modify-write note operations.
+fn lock_dir(dir: &Path) -> io::Result<fs::File> {
+    projects::lock(dir, ".lock")
+}
 
 /// A project's notes folder, removed with it [D920], or the one chats in no project share [D921].
 pub(crate) fn folder(data: &Path, project: Option<&str>) -> PathBuf {
@@ -33,9 +45,9 @@ pub(crate) fn folder(data: &Path, project: Option<&str>) -> PathBuf {
 }
 
 /// The notes folder of a session's project, or Home's picked one (`--project`).
-fn folder_of(data: &Path, owner: &str, args: &[String]) -> io::Result<PathBuf> {
+fn folder_of(data: &Path, owner: &str, flags: &Flags<'_>) -> io::Result<PathBuf> {
     let project = if owner == HOME_DRAFT {
-        flag(args, "--project").map(String::from)
+        flags.get("--project").map(String::from)
     } else {
         let spec = core::load(data, owner)?;
         // A note's side chat: its note's folder, which no project's root holds [D922].
@@ -80,7 +92,8 @@ pub(crate) fn listed(data: &Path, owner: &str, project: Option<&str>) -> io::Res
     let args: Vec<String> = project
         .map(|p| vec!["--project".into(), p.into()])
         .unwrap_or_default();
-    let dir = folder_of(data, owner, &args)?;
+    let parsed = Flags::parse(&args)?;
+    let dir = folder_of(data, owner, &parsed)?;
     Ok(list::run(data, &dir, None, true)["notes"]
         .as_array()
         .cloned()
@@ -93,7 +106,8 @@ pub(crate) fn text_of(
     owner: &str,
     note: &str,
 ) -> io::Result<Option<(PathBuf, String)>> {
-    let path = locate(data, &folder_of(data, owner, &[])?, note)?;
+    let empty = Flags::parse(&[])?;
+    let path = locate(data, &folder_of(data, owner, &empty)?, note)?;
     Ok(fs::read_to_string(&path).ok().map(|text| (path, text)))
 }
 
@@ -103,25 +117,9 @@ pub(crate) fn text_of(
 /// [beat-competitors D51]. Home's with the project its command picks (`--project` in `args`) [phone D42].
 // shortcut: checked, then used; a link an agent swaps in between is followed. Walk by fd if that matters.
 pub fn own(data: &Path, owner: &str, args: &[String]) -> Option<PathBuf> {
-    let dir = folder_of(data, owner, args).ok()?;
-    let link = |p: &Path| fs::symlink_metadata(p).is_ok_and(|m| m.is_symlink());
-    let mut at = data.to_path_buf();
-    let down = dir.strip_prefix(data).ok()?.components();
-    // Its entries, and those of its images folders (a write's `.tmp` beside an image); one it can't
-    // list is refused, as it can't be checked. None yet: nothing to check.
-    let within = |d: &Path| match fs::read_dir(d) {
-        Err(e) if e.kind() == io::ErrorKind::NotFound => Some(vec![]),
-        listed => listed.ok()?.map(|e| e.map(|e| e.path()).ok()).collect(),
-    };
-    if down.into_iter().any(|c| (at.push(c), link(&at)).1) {
-        return None;
-    }
-    for p in within(&dir)? {
-        if link(&p) || p.is_dir() && within(&p)?.iter().any(|q| link(q)) {
-            return None;
-        }
-    }
-    Some(dir)
+    let parsed = Flags::parse(args).ok()?;
+    let dir = folder_of(data, owner, &parsed).ok()?;
+    flags::dir_safe(data, &dir, flags::target_note(args)).then_some(dir)
 }
 
 /// The images a note shows, whole paths in order, each with its alt text.
@@ -139,9 +137,14 @@ pub(crate) use moved::holds;
 /// doesn't start with one is all body.
 fn split(text: &str) -> (&str, &str) {
     let (first, rest) = text.split_once('\n').unwrap_or((text, ""));
+    let first = first.strip_suffix('\r').unwrap_or(first);
     match first.strip_prefix('#') {
         Some(head) if head.is_empty() || head.starts_with(' ') => {
-            (head.trim(), rest.strip_prefix('\n').unwrap_or(rest))
+            let rest = rest
+                .strip_prefix("\r\n")
+                .or_else(|| rest.strip_prefix('\n'))
+                .unwrap_or(rest);
+            (head.trim(), rest)
         }
         _ => ("", text),
     }
@@ -150,6 +153,7 @@ fn split(text: &str) -> (&str, &str) {
 /// The file for a head and body; an untitled body that starts with a heading keeps a bare `#`
 /// above it, so it isn't read back as the title.
 fn join(head: &str, body: &str) -> String {
+    let head = head.replace(['\r', '\n'], " ");
     match head.trim() {
         "" if body.starts_with('#') => format!("#\n\n{body}"),
         "" => body.to_string(),
@@ -158,9 +162,9 @@ fn join(head: &str, body: &str) -> String {
 }
 
 fn revision(text: &str) -> String {
-    let mut hash = DefaultHasher::new();
-    text.hash(&mut hash);
-    format!("{:016x}", hash.finish())
+    let d = Sha256::digest(text.as_bytes());
+    let n = u64::from_be_bytes(d[..8].try_into().unwrap());
+    format!("{n:016x}")
 }
 
 fn read_text(path: &Path) -> io::Result<String> {
@@ -177,13 +181,15 @@ fn shown(text: &str) -> Value {
 
 pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
     let id = arg(args, 1)?;
+    let verb = arg(args, 2)?;
+    let flags = Flags::parse(args)?;
     // `--here` (a paired phone's): only this folder's notes, never one found in another, and no
     // move of notes waiting elsewhere, which `own` didn't check.
-    let here = has(args, "--here");
+    let here = flags.has("--here");
     if !here {
         settle(data);
     }
-    let dir = folder_of(data, id, args)?;
+    let dir = folder_of(data, id, &flags)?;
     // Home's notes have no session yet: their side chat takes the new chat's pick [D287].
     let spec = (id != HOME_DRAFT)
         .then(|| core::load(data, id))
@@ -196,14 +202,14 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
         };
         Ok((path.parent().unwrap_or(&dir).to_path_buf(), path))
     };
-    match arg(args, 2)? {
+    match verb {
         // One not written yet reads empty: a new note's tab.
         "read" => {
             let note = arg(args, 3)?;
             let (home, path) = at(note)?;
             let text = read_text(&path)?;
             // Its first read in a run of the app: no undo holds an image yet.
-            if has(args, "--first") {
+            if flags.has("--first") {
                 images::sweep(&path, &text);
             }
             let mut reply = shown(&text);
@@ -219,16 +225,24 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
             if text.len() as u64 > MAX_BYTES {
                 return Ok(json!({"ok": false, "error": "This note is too long to keep."}));
             }
+            let _lock = if home.exists() || !text.trim().is_empty() {
+                Some(lock_dir(&home)?)
+            } else {
+                None
+            };
             // Changed since the app read it (its side chat, say): refused with what it holds now.
             let now = read_text(&path)?;
-            if flag(args, "--base").is_some_and(|base| base != revision(&now)) {
+            if flags
+                .get("--base")
+                .is_some_and(|base| base != revision(&now))
+            {
                 let mut reply = shown(&now);
                 reply["ok"] = false.into();
                 reply["conflict"] = true.into();
                 return Ok(reply);
             }
             // Kept as a note of its own, with its own copies of its images.
-            if let Some(from) = flag(args, "--from") {
+            if let Some(from) = flags.get("--from") {
                 text = images::copied(&path, &at(from)?.1, &text)?;
             }
             images::dropped(&path, &now, &text);
@@ -238,11 +252,16 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
                 fs::create_dir_all(&home)?;
                 core::write_atomic(&path, text.as_bytes())?;
             }
+            list::invalidate(&path);
             Ok(json!({"ok": true, "title": short(&text), "revision": revision(&text)}))
         }
         "delete" => {
             let note = arg(args, 3)?;
             let (home, path) = at(note)?;
+            if !home.exists() {
+                return Ok(json!({"ok": true}));
+            }
+            let _lock = lock_dir(&home)?;
             // A phone's, which doesn't finish a move (`settle`): not while a chat it records is
             // a session that doesn't name it yet, so the move's record isn't lost.
             let moving = |c: &String| core::load(data, c).is_ok() && !bound(data, &home, note, c);
@@ -254,11 +273,13 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
             drop_chat(data, &home, note)?;
             images::remove(&path)?;
             remove(&path)?;
+            list::pin(&home, note, false)?;
+            list::invalidate(&path);
             Ok(json!({"ok": true}))
         }
         "image" => {
             let (_, path) = at(arg(args, 3)?)?;
-            images::add(data, &dir, &path, arg(args, 4)?, args)
+            images::add(data, &dir, &path, arg(args, 4)?, &flags)
         }
         // The note's side chat, made on first use under the app's id, anew with --new, or one of
         // the project's earlier ones reopened here with --open [D288].
@@ -266,8 +287,9 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
             let (note, chat) = (arg(args, 3)?, arg(args, 4)?);
             let (dir, path) = at(note)?;
             check_id(chat)?;
+            let lock = lock_dir(&dir)?;
             let mut mine = chats_of(&dir, note);
-            if has(args, "--open") {
+            if flags.has("--open") {
                 // Its spec first, then the records: one cut short between is found again here.
                 let here =
                     |was: &str| bound(data, &dir, was, chat) || bound(data, &dir, note, chat);
@@ -294,14 +316,14 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
                 return Ok(json!({"ok": true, "chat": chat}));
             }
             // One whose start was refused, or that was deleted since, is made anew.
-            if !has(args, "--new")
+            if !flags.has("--new")
                 && let Some(kept) = mine.last().filter(|c| bound(data, &dir, note, c))
             {
                 return Ok(json!({"ok": true, "chat": kept}));
             }
             let pick = match &spec {
                 Some(spec) => session_pick(data, spec)?,
-                None => home_pick(data, args)?,
+                None => home_pick(data, &flags)?,
             };
             // A model a rule bars is refused before anything is made, as Send as new's [D388 Q10].
             if let Err(e) = crate::routing::launch(
@@ -317,11 +339,14 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
             fs::create_dir_all(&dir)?;
             mine.push(chat.into());
             set_chats(&dir, note, &mine)?;
+            drop(lock);
             let started = crate::run(data, &start_args(pick, &dir, &path, chat))?;
             // Refused before anything was made: not kept, so the note shows no chat that isn't.
             if started["ok"] == false && core::load(data, chat).is_err() {
-                mine.retain(|c| c != chat);
-                set_chats(&dir, note, &mine)?;
+                let _lock = lock_dir(&dir)?;
+                let mut latest = chats_of(&dir, note);
+                latest.retain(|c| c != chat);
+                set_chats(&dir, note, &latest)?;
                 return Ok(started);
             }
             Ok(json!({"ok": true, "chat": chat}))
@@ -331,170 +356,46 @@ pub fn run(data: &Path, args: &[String]) -> io::Result<Value> {
             Ok(json!({"ok": true, "chats": chats}))
         }
         // The newest first, as the old New tab's Recents.
-        "list" => Ok(list::run(data, &dir, flag(args, "--q"), !here)),
+        "list" => Ok(list::run(data, &dir, flags.get("--q"), !here)),
         "pin" => {
             let note = arg(args, 3)?;
+            let on = arg(args, 4)? == "on";
             let (home, _) = at(note)?;
-            list::pin(&home, note, arg(args, 4)? == "on")
+            if !on && !home.exists() {
+                return Ok(json!({"ok": true}));
+            }
+            let _lock = lock_dir(&home)?;
+            list::pin(&home, note, on)
         }
         // A new name in its `# ` line, its emoji kept; an empty one names it by its text again.
         "rename" => {
-            let (note, name) = (arg(args, 3)?, arg(args, 4)?.replace('\n', " "));
-            let (_, path) = at(note)?;
+            let (note, name) = (arg(args, 3)?, arg(args, 4)?.replace(['\r', '\n'], " "));
+            let (home, path) = at(note)?;
+            let _lock = if home.exists() || !name.trim().is_empty() {
+                Some(lock_dir(&home)?)
+            } else {
+                None
+            };
             let now = read_text(&path)?;
+            if flags
+                .get("--base")
+                .is_some_and(|base| base != revision(&now))
+            {
+                let mut reply = shown(&now);
+                reply["ok"] = false.into();
+                reply["conflict"] = true.into();
+                return Ok(reply);
+            }
             let (head, body) = split(&now);
-            let emoji = head[..head.len() - named(head).len()].trim();
+            let (emoji, _) = split_head(head);
             let text = join(&format!("{emoji} {}", name.trim()), body);
             if text.trim().is_empty() {
                 return Ok(json!({"ok": false, "error": "There's nothing in this note to name."}));
             }
             core::write_atomic(&path, text.as_bytes())?;
+            list::invalidate(&path);
             Ok(json!({"ok": true, "title": short(&text), "revision": revision(&text)}))
         }
         _ => Err(io::Error::other(crate::USAGE)),
     }
-}
-
-/// The note's side chats, oldest first.
-fn chats_of(dir: &Path, note: &str) -> Vec<String> {
-    let kept = fs::read_to_string(dir.join(format!("{note}.chat"))).unwrap_or_default();
-    (kept.lines().map(str::trim))
-        .filter(|c| check_id(c).is_ok())
-        .map(String::from)
-        .collect()
-}
-
-/// The side chat the note shows, if it has one.
-fn chat_of(dir: &Path, note: &str) -> Option<String> {
-    chats_of(dir, note).pop()
-}
-
-fn set_chats(dir: &Path, note: &str, chats: &[String]) -> io::Result<()> {
-    let path = dir.join(format!("{note}.chat"));
-    match chats {
-        [] => remove(&path),
-        _ => core::write_atomic(&path, chats.join("\n").as_bytes()),
-    }
-}
-
-/// Every side chat of a notes folder's notes, by note.
-fn all_chats(dir: &Path) -> Vec<(String, String)> {
-    let mut all = vec![];
-    for entry in fs::read_dir(dir).into_iter().flatten().flatten() {
-        let path = entry.path();
-        if path.extension().is_some_and(|e| e == "chat")
-            && let Some(note) = path.file_stem().and_then(|s| s.to_str())
-        {
-            all.extend(
-                chats_of(dir, note)
-                    .into_iter()
-                    .map(|c| (note.to_string(), c)),
-            );
-        }
-    }
-    all
-}
-
-/// A side chat's spec as changed here: the note it builds, or the folders it works in.
-fn resave(spec: &core::Spec) -> io::Result<()> {
-    core::write_atomic(
-        &spec.dir.join("session.json"),
-        serde_json::to_string_pretty(spec)?.as_bytes(),
-    )
-}
-
-/// Whether session `chat` is a side chat of `note` in `dir`, as its own spec says:
-/// an id in a `.chat` record alone is never trusted to show, reopen or delete a session.
-fn bound(data: &Path, dir: &Path, note: &str, chat: &str) -> bool {
-    let Ok(spec) = core::load(data, chat) else {
-        return false;
-    };
-    let at = spec.opts.get("note").map(PathBuf::from).unwrap_or_default();
-    let real = |p: &Path| fs::canonicalize(p).ok();
-    at.file_stem().is_some_and(|s| s == note)
-        && at
-            .parent()
-            .and_then(real)
-            .is_some_and(|p| Some(p) == real(dir))
-}
-
-/// Deletes the note's side chats, their record last, so a delete cut short is done again.
-pub(crate) fn drop_chat(data: &Path, dir: &Path, note: &str) -> io::Result<()> {
-    for chat in chats_of(dir, note) {
-        if bound(data, dir, note, &chat) {
-            crate::sessions::delete(data, &chat, &core::session::Chosen::All(false), "delete")?;
-        }
-    }
-    remove(&dir.join(format!("{note}.chat")))
-}
-
-/// Every side chat of a notes folder's notes: Remove project checks and deletes them [D922].
-pub(crate) fn chats_in(dir: &Path) -> Vec<String> {
-    all_chats(dir).into_iter().map(|(_, c)| c).collect()
-}
-
-/// Every side chat of a notes folder's notes, for its project's removal.
-pub(crate) fn drop_chats(data: &Path, dir: &Path) -> io::Result<()> {
-    for (note, _) in all_chats(dir) {
-        drop_chat(data, dir, &note)?;
-    }
-    Ok(())
-}
-
-/// What a side chat runs on: an agent, its model and effort, and the checkout it may read.
-type Pick = (String, Option<String>, Option<String>, Option<PathBuf>);
-
-/// A session's: its next agent, model and effort, as Send as new takes them, reading its project's
-/// folder, which outlives the session as the note does [D281, D282, D913].
-fn session_pick(data: &Path, src: &core::Spec) -> io::Result<Pick> {
-    let f = core::fold(&src.dir, true)?.fold;
-    let backend = models::next_agent(src, &f).to_string();
-    let run = core::as_run(src, &f, &backend, None);
-    let (model, effort) = match &f.picked {
-        Some(p) => (Some(p.model.clone()), p.effort.clone()),
-        None => (run.model, run.effort),
-    };
-    let list = projects::list(data)?;
-    let reads = projects::of(src, &list, &mut projects::Roots::default())
-        .and_then(|p| list.into_iter().find(|x| x.id == p))
-        .map(|p| p.folder.into());
-    Ok((backend, model, effort, reads))
-}
-
-/// Home's: what the new chat has picked, and its project's folder, if one is [D287].
-fn home_pick(data: &Path, args: &[String]) -> io::Result<Pick> {
-    let backend = flag(args, "--backend").ok_or_else(|| io::Error::other(crate::USAGE))?;
-    let reads = flag(args, "--project")
-        .and_then(|p| projects::get(data, p).ok())
-        .map(|p| p.folder.into());
-    let opt = |name| flag(args, name).map(String::from);
-    Ok((backend.into(), opt("--model"), opt("--effort"), reads))
-}
-
-/// The side chat's start, at Auto in the notes folder, reading the checkout [D281, D282].
-fn start_args(pick: Pick, dir: &Path, note: &Path, chat: &str) -> Vec<String> {
-    let (backend, model, effort, reads) = pick;
-    let path = |p: &Path| p.display().to_string();
-    let mut args: Vec<String> = vec![
-        "start".into(),
-        chat.into(),
-        "--backend".into(),
-        backend,
-        "--cwd".into(),
-        path(dir),
-        "--level".into(),
-        "auto".into(),
-        "--opt".into(),
-        format!("note={}", path(note)),
-    ];
-    // A projectless chat's scratch folder may not be made yet: nothing to read there then.
-    if let Some(reads) = reads.filter(|r| r.is_dir()) {
-        args.extend(["--opt".into(), format!("reads={}", path(&reads))]);
-    }
-    for (name, value) in [("--model", model), ("--effort", effort)] {
-        if let Some(v) = value {
-            args.extend([name.into(), v]);
-        }
-    }
-    args
 }

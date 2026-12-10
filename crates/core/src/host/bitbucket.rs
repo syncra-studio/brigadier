@@ -1,0 +1,360 @@
+//! Bitbucket Cloud PR discovery, checks, search, stack, users, and default branch [D1030].
+
+use super::bitbucket_auth::{BbAuth, api_json, credential, no_bb};
+use super::prs::{Key, kept, mark, sort};
+use super::row::tally;
+use super::{GH_SECS, Pr, Repo};
+use crate::adapters::{encode, iso_ms};
+use serde_json::{Value, json};
+use std::collections::BTreeSet;
+use std::thread;
+
+const MAX_CONCURRENT: usize = 6;
+
+pub(super) fn bb_login(user: &Value) -> Option<String> {
+    user["username"]
+        .as_str()
+        .filter(|s| !s.is_empty())
+        .or_else(|| user["nickname"].as_str().filter(|s| !s.is_empty()))
+        .or_else(|| user["display_name"].as_str().filter(|s| !s.is_empty()))
+        .map(String::from)
+}
+
+pub(super) fn bb_state(bb: &Value) -> &'static str {
+    match bb["state"].as_str().unwrap_or("") {
+        "MERGED" => "merged",
+        "DECLINED" | "SUPERSEDED" => "closed",
+        _ => "open",
+    }
+}
+
+pub(super) fn bb_view_state(bb: &Value) -> &'static str {
+    match bb_state(bb) {
+        "open" if bb["draft"] == true => "draft",
+        s => s,
+    }
+}
+
+pub(super) fn bb_review_decision(bb: &Value) -> Option<&'static str> {
+    let parts = bb["participants"].as_array()?;
+    let mut approved = false;
+    for p in parts {
+        if p["state"].as_str() == Some("changes_requested") {
+            return Some("changes_requested");
+        }
+        if p["approved"] == true {
+            approved = true;
+        }
+    }
+    if approved {
+        Some("approved")
+    } else if parts.iter().any(|p| p["role"] == "REVIEWER") {
+        Some("review_required")
+    } else {
+        None
+    }
+}
+
+/// Fetches commit build statuses for `sha` on Bitbucket and shapes them into check items.
+pub(super) fn fetch_checks(auth: &BbAuth, repo: &Repo, sha: &str) -> Vec<Value> {
+    if sha.is_empty() {
+        return Vec::new();
+    }
+    let path = format!(
+        "repositories/{}/commit/{sha}/statuses?pagelen=50",
+        repo.path
+    );
+    let Ok(val) = api_json(auth, &repo.host, "GET", &path, None, GH_SECS) else {
+        return Vec::new();
+    };
+    checks_from_statuses(&val)
+}
+
+pub(super) fn checks_from_statuses(val: &Value) -> Vec<Value> {
+    val["values"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|s| {
+            let (bucket, state) = match s["state"].as_str().unwrap_or("") {
+                "SUCCESSFUL" => ("pass", "passed"),
+                "FAILED" | "STOPPED" => ("fail", "failed"),
+                "INPROGRESS" => ("pending", "running"),
+                _ => ("pending", "running"),
+            };
+            let name = s["name"]
+                .as_str()
+                .filter(|x| !x.is_empty())
+                .or_else(|| s["key"].as_str())
+                .unwrap_or("Build");
+            let url = s["url"].as_str().filter(|x| !x.is_empty());
+            let id = url
+                .map(String::from)
+                .unwrap_or_else(|| s["key"].as_str().unwrap_or(name).to_string());
+            let at = s["updated_on"]
+                .as_str()
+                .or_else(|| s["created_on"].as_str())
+                .and_then(iso_ms);
+            json!({
+                "id": id,
+                "name": name,
+                "bucket": bucket,
+                "state": state,
+                "durationMs": null,
+                "logTail": null,
+                "url": url,
+                "atMs": at,
+            })
+        })
+        .collect()
+}
+
+/// Builds a `prs.json` row from a Bitbucket PR object + optional head commit checks.
+pub(super) fn row_from_bb(bb: &Value, checks: Option<&[Value]>) -> Value {
+    let state = bb_state(bb);
+    let draft = bb["draft"] == true;
+    let count = |b: &str| checks.map(|cs| cs.iter().filter(|c| c["bucket"] == b).count());
+    let (failed, running, passed) = (count("fail"), count("pending"), count("pass"));
+    let review = bb_review_decision(bb);
+    let health = if failed.is_some_and(|n| n > 0) {
+        "failed"
+    } else if review == Some("changes_requested") {
+        "changes"
+    } else if running.is_some_and(|n| n > 0) {
+        "running"
+    } else if checks.is_none() {
+        "unknown"
+    } else {
+        "ready"
+    };
+    let head = bb["source"]["commit"]["hash"].as_str().unwrap_or("");
+    let branch = bb["source"]["branch"]["name"].as_str().unwrap_or("");
+    let base = bb["destination"]["branch"]["name"].as_str().unwrap_or("");
+    let merge_commit = bb["merge_commit"]["hash"].as_str();
+    let updated_ms = bb["updated_on"].as_str().and_then(iso_ms);
+    let created_ms = bb["created_on"].as_str().and_then(iso_ms);
+    let merged_at = (state == "merged").then(|| bb["updated_on"].clone());
+    json!({
+        "number": bb["id"],
+        "title": bb["title"],
+        "url": bb["links"]["html"]["href"],
+        "state": state,
+        "health": health,
+        "head": head,
+        "branch": branch,
+        "mergeCommit": merge_commit,
+        "base": base,
+        "failed": failed,
+        "running": running,
+        "mergedAt": merged_at,
+        "draft": draft,
+        "updatedAtMs": updated_ms,
+        "failedChecks": checks.map(|cs| cs.iter().filter(|c| c["bucket"] == "fail").map(|c| c["name"].clone()).collect::<Vec<_>>()),
+        "passed": passed,
+        "cancelled": checks.map(|_| 0usize),
+        "skipped": checks.map(|_| 0usize),
+        "author": bb_login(&bb["author"]),
+        "createdAtMs": created_ms,
+        "comments": bb["comment_count"],
+        "review": review,
+        "checks": checks.map(|cs| {
+            let ok = cs.iter().filter(|c| c["bucket"] == "pass").count();
+            let fail = cs.iter().filter(|c| c["bucket"] == "fail").count();
+            tally(cs.len(), cs.len().saturating_sub(ok), fail)
+        }),
+        "approved": match review {
+            Some("approved") => Some(true),
+            Some("changes_requested" | "review_required") => Some(false),
+            _ => None,
+        },
+        "mergeable": (state == "open").then_some(true),
+    })
+}
+
+/// Reads the branch's PRs and any touched/attached PRs on Bitbucket for `prs.json`.
+pub(super) fn read_branch_and_touched(
+    pr: &Pr,
+    repo: &Repo,
+    found: Vec<Key>,
+) -> Result<(Vec<Value>, Option<String>), String> {
+    let auth = credential(&pr.data, &repo.host, pr.account.as_deref()).ok_or_else(no_bb)?;
+    let old = kept(&pr.dir);
+    let chat = pr.branch.is_empty();
+    let web = format!("https://{}/", repo.host);
+    let old_rows: Vec<&Value> = old["prs"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|p| !chat || p["url"].as_str().is_some_and(|u| u.starts_with(&web)))
+        .collect();
+    let numbers: BTreeSet<Key> = old_rows
+        .iter()
+        .filter(|p| p["live"] == true || p["state"] == "open" || !p["repo"].is_null())
+        .map(|p| {
+            (
+                p["repo"].as_str().map(str::to_ascii_lowercase),
+                p["number"].as_u64().unwrap_or(0),
+            )
+        })
+        .chain(
+            found
+                .into_iter()
+                .map(|(r, n)| (r.map(|s| s.to_ascii_lowercase()), n)),
+        )
+        .chain(super::create::attached(&pr.dir))
+        .filter(|(_, n)| *n > 0)
+        .collect();
+    let merged_was = |k: &Key| {
+        old_rows.iter().find(|p| {
+            (
+                p["repo"].as_str().map(str::to_ascii_lowercase),
+                p["number"].as_u64().unwrap_or(0),
+            ) == *k
+                && p["state"] == "merged"
+        })
+    };
+
+    let branch_prs: Vec<Value> = if chat {
+        Vec::new()
+    } else {
+        let q = format!("source.branch.name=\"{}\"", pr.branch.replace('"', "\\\""));
+        let path = format!(
+            "repositories/{}/pullrequests?q={}&state=OPEN&state=MERGED&state=DECLINED&pagelen=10",
+            repo.path,
+            encode(&q)
+        );
+        let res = api_json(&auth, &repo.host, "GET", &path, None, GH_SECS)?;
+        res["values"].as_array().cloned().unwrap_or_default()
+    };
+
+    let open = branch_prs
+        .iter()
+        .filter(|p| bb_state(p) == "open")
+        .find(|p| p["destination"]["branch"]["name"] == pr.base)
+        .or_else(|| branch_prs.iter().find(|p| bb_state(p) == "open"));
+    if !chat {
+        super::note_open(&pr.id, &pr.branch, open.and_then(|p| p["id"].as_u64()));
+    }
+    for p in branch_prs.iter().filter(|p| bb_state(p) == "merged") {
+        if let (Some(h), Some(c), Some(b)) = (
+            p["source"]["commit"]["hash"].as_str(),
+            p["merge_commit"]["hash"].as_str(),
+            p["destination"]["branch"]["name"].as_str(),
+        ) {
+            pr.record_merge_oid(h, c, b);
+        }
+    }
+
+    let mut to_fetch: Vec<Key> = Vec::new();
+    for k in numbers.iter().rev() {
+        let (r, n) = k;
+        if r.is_none() && open.is_some_and(|p| p["id"].as_u64() == Some(*n)) {
+            continue;
+        }
+        if merged_was(k).is_none() {
+            to_fetch.push(k.clone());
+        }
+    }
+
+    let fetched: Vec<(Key, Result<Value, String>)> = thread::scope(|s| {
+        let mut out = Vec::new();
+        for chunk in to_fetch.chunks(MAX_CONCURRENT) {
+            let handles: Vec<_> = chunk
+                .iter()
+                .map(|k| {
+                    let target = match &k.0 {
+                        Some(other) => repo.at(other),
+                        None => repo.clone(),
+                    };
+                    let n = k.1;
+                    let auth = &auth;
+                    s.spawn(move || {
+                        let path = format!("repositories/{}/pullrequests/{n}", target.path);
+                        let res = api_json(auth, &target.host, "GET", &path, None, GH_SECS);
+                        (k.clone(), res)
+                    })
+                })
+                .collect();
+            for h in handles {
+                if let Ok(item) = h.join() {
+                    out.push(item);
+                }
+            }
+        }
+        out
+    });
+
+    let mut raw_items: Vec<(Repo, Value)> = Vec::new();
+    if let Some(p) = open {
+        raw_items.push((repo.clone(), p.clone()));
+    }
+    let mut rows: Vec<Value> = Vec::new();
+    let mut missed: Option<String> = None;
+    for k in numbers.iter().rev() {
+        if let Some(was) = merged_was(k) {
+            rows.push((*was).clone());
+            continue;
+        }
+        if let Some((_, res)) = fetched.iter().find(|(fk, _)| fk == k) {
+            match res {
+                Ok(val) => {
+                    let target = match &k.0 {
+                        Some(other) => repo.at(other),
+                        None => repo.clone(),
+                    };
+                    raw_items.push((target, val.clone()));
+                }
+                Err(why) => {
+                    let was = old_rows.iter().find(|p| {
+                        (
+                            p["repo"].as_str().map(str::to_ascii_lowercase),
+                            p["number"].as_u64().unwrap_or(0),
+                        ) == *k
+                    });
+                    if let Some(was) = was {
+                        rows.push((*was).clone());
+                        missed.get_or_insert_with(|| why.clone());
+                    }
+                }
+            }
+        }
+    }
+
+    let checked: Vec<Value> = thread::scope(|s| {
+        let handles: Vec<_> = raw_items
+            .iter()
+            .map(|(target, bb)| {
+                let auth = &auth;
+                let home = if chat { repo.at("") } else { repo.clone() };
+                s.spawn(move || {
+                    let checks = if bb_state(bb) == "open" {
+                        let sha = bb["source"]["commit"]["hash"].as_str().unwrap_or("");
+                        Some(fetch_checks(auth, target, sha))
+                    } else {
+                        None
+                    };
+                    mark(row_from_bb(bb, checks.as_deref()), &home)
+                })
+            })
+            .collect();
+        handles.into_iter().filter_map(|h| h.join().ok()).collect()
+    });
+    rows.extend(checked);
+    for p in &mut rows {
+        let pk = (
+            p["repo"].as_str().map(str::to_ascii_lowercase),
+            p["number"].as_u64().unwrap_or(0),
+        );
+        let was = old_rows.iter().find(|o| {
+            (
+                o["repo"].as_str().map(str::to_ascii_lowercase),
+                o["number"].as_u64().unwrap_or(0),
+            ) == pk
+        });
+        if p["state"] == "open" || was.is_some_and(|o| o["live"] == true || o["state"] == "open") {
+            p["live"] = true.into();
+        }
+    }
+    sort(&mut rows);
+    Ok((rows, missed))
+}

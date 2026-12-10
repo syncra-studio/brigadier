@@ -2,7 +2,6 @@
 //! build output of the checkout on its base (a worker's lead), then of the repository's own.
 
 use super::{cow, exact, foreign, found_missing, git};
-use std::collections::BTreeSet;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -160,9 +159,20 @@ pub fn seed(
             f()
         }
     };
+    let mut selected_cache = None;
     (from.iter().filter(|s| !crate::os::same_path(s, to)))
         .map(|src| {
-            clone_built(repo, src, to, picks, stage, beside, &mut once).unwrap_or_else(|e| {
+            clone_built(
+                repo,
+                src,
+                to,
+                picks,
+                stage,
+                beside,
+                &mut once,
+                &mut selected_cache,
+            )
+            .unwrap_or_else(|e| {
                 eprintln!("seed: {} not shared: {e}", src.display());
                 0
             })
@@ -185,6 +195,7 @@ fn on(repo: &Path, base: &str) -> Option<PathBuf> {
         .filter(|p| p.is_dir())
 }
 
+#[allow(clippy::too_many_arguments)]
 fn clone_built(
     repo: &Path,
     src: &Path,
@@ -193,11 +204,13 @@ fn clone_built(
     stage: &Path,
     beside: Option<&Place<'_>>,
     first: &mut dyn FnMut(),
+    selected_cache: &mut Option<Vec<String>>,
 ) -> io::Result<usize> {
     // Bail in <0.2 ms on ext4, standard NTFS, HFS+, or cross-volume before any git/fs walk!
     if !cow::supports_cow(src, to) {
         return Ok(0);
     }
+    let started = std::time::SystemTime::now();
     let (top, inside) = (
         brigadier_frames::canonical(src)?,
         brigadier_frames::canonical(to)?,
@@ -206,9 +219,11 @@ fn clone_built(
     let mut exact_cache: Option<bool> = None;
     let mut cloned = 0;
     let mut cloned_target = false;
-    for dir in found_missing(src, repo, picks, REBUILT, Some(to))? {
+    for dir in found_missing(src, repo, picks, REBUILT, Some(to), selected_cache)? {
         if session_dir.is_some_and(|d| {
-            !d.join("session.json").exists() || crate::session::retired(d).is_some()
+            !d.join("session.json").exists()
+                || crate::session::retired(d).is_some()
+                || d.join(super::super::copy::COPY_CANCEL).exists()
         }) {
             break;
         }
@@ -279,17 +294,18 @@ fn clone_built(
             })?,
         }
     }
-    // When `target` was cloned from a clean checkout on the same HEAD, copy source mtimes so
-    // Cargo reuses the CoW-cloned workspace crates instead of recompiling them into private blocks.
+    // When `target` was cloned from a clean checkout on the same HEAD, copy source mtimes ONLY if
+    // `to` is also clean (and when running beside an agent, never clobber any file touched since).
     if cloned_target
         && let (Ok(h1), Ok(h2)) = (
             git(src, &["rev-parse", "HEAD"]),
             git(to, &["rev-parse", "HEAD"]),
         )
         && h1 == h2
-        && git(src, &["status", "--porcelain"]).is_ok_and(|s| s.is_empty())
+        && git(src, &["status", "--porcelain", "--untracked-files=all"]).is_ok_and(|s| s.is_empty())
+        && git(to, &["status", "--porcelain", "--untracked-files=all"]).is_ok_and(|s| s.is_empty())
     {
-        let _ = sync_source_mtimes(src, to);
+        let _ = cow::sync_source_mtimes(src, to, beside.map(|_| started));
     }
     Ok(cloned)
 }
@@ -381,7 +397,8 @@ pub(in crate::worktrees) fn kept(
     let exact = tree("HEAD")? == tree(to)?;
     let top = brigadier_frames::canonical(from)?;
     let mut kept = vec![];
-    for dir in found_missing(from, repo, picks, REBUILT, None)? {
+    let mut selected_cache = None;
+    for dir in found_missing(from, repo, picks, REBUILT, None, &mut selected_cache)? {
         let Ok(rel) = dir.strip_prefix(from) else {
             continue;
         };
@@ -407,30 +424,6 @@ fn locks_stay(from: &Path, to: &str, rel: &Path) -> bool {
     let mut args = vec!["diff", "--quiet", "HEAD", to, "--"];
     args.extend(all.iter().map(String::as_str));
     all.iter().any(|l| from.join(l).is_file()) && git(from, &args).is_ok()
-}
-
-/// Copies tracked source file and parent directory mtimes from `src` to `dst` so Cargo/build
-/// tools reuse CoW-cloned `target/` artifacts instead of recompiling workspace crates.
-pub(super) fn sync_source_mtimes(src: &Path, dst: &Path) -> io::Result<()> {
-    let files = git(src, &["ls-files", "-z"])?;
-    let files: BTreeSet<&Path> = files.split('\0').map(Path::new).collect();
-    let dirs: BTreeSet<&Path> = (files.iter()).flat_map(|f| f.ancestors().skip(1)).collect();
-    for rel in files
-        .iter()
-        .chain(&dirs)
-        .filter(|r| !r.as_os_str().is_empty())
-    {
-        let (from, to) = (src.join(rel), dst.join(rel));
-        let meta = fs::symlink_metadata(&from).ok().filter(|m| !m.is_symlink());
-        if let Some(time) = meta.and_then(|m| m.modified().ok()) {
-            let file = match to.is_dir() {
-                true => fs::File::open(&to),
-                false => fs::File::options().write(true).open(&to),
-            };
-            let _ = file.and_then(|f| f.set_modified(time));
-        }
-    }
-    Ok(())
 }
 
 #[cfg(test)]

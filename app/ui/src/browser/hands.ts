@@ -136,6 +136,13 @@ const FOLLOWS = 5;
 type Point = { x: number; y: number; depth: number };
 const pointOf = (answer: unknown) => (answer as { point?: Point } | null)?.point;
 
+/** The cursor goes to what a key, a scroll or a script reached, beside the action: nothing waits for it. */
+function show<T>(id: string, op: Answer, answer: T, at = (answer as { seen?: { x: number; y: number } } | null)?.seen): T {
+  const { zoom } = agentPage(id);
+  if (at && !overtaken(id)) void glideTo(id, String(op.label ?? "Brigadier"), { x: at.x * zoom, y: at.y * zoom });
+  return answer;
+}
+
 /** Reads a page, or acts on one of its controls, which it waits for as `wait` has it. */
 export async function agentRun(id: string, op: Answer, wait = waitFrom(id)): Promise<unknown> {
   const answer = await act(id, op, wait);
@@ -150,7 +157,7 @@ async function act(id: string, op: Answer, wait: Wait, refused?: Waiting): Promi
   if (op.kind === "hover" || op.kind === "scroll") {
     const answer = op.kind === "hover" ? await ready(id, op, wait) : await script(guest, op);
     const point = pointOf(answer);
-    if (!point) return answer;
+    if (!point) return show(id, op, answer);
     const at = { x: point.x * zoom, y: point.y * zoom };
     if (op.kind === "hover") await glideTo(id, String(op.label ?? "Brigadier"), at);
     const stop = stopOf(id, wait);
@@ -158,9 +165,10 @@ async function act(id: string, op: Answer, wait: Wait, refused?: Waiting): Promi
     const scrolled = Number((answer as { scroll?: unknown }).scroll ?? 0) * zoom;
     // A scroll is the page's own wheel under its middle, as a person's: it reaches the list there, not only the window.
     if (op.kind === "hover") return await agent({ call: "hover", guest, ...at });
+    show(id, op, null, point);
     return agent({ call: "scroll", guest, ...at, deltaY: scrolled });
   }
-  if (op.kind !== "click" && op.kind !== "type") return script(guest, op);
+  if (op.kind !== "click" && op.kind !== "type") return show(id, op, await script(guest, op));
   const answer = await ready(id, op, wait, refused);
   const point = pointOf(answer);
   if (!point) return answer;
@@ -229,6 +237,7 @@ async function press(id: string, op: Answer, wait: Wait): Promise<unknown> {
   const stop = stopOf(id, wait);
   if (stop) return stop;
   if (userComposing()) return { error: "The user is typing with an input method in Brigadier, so no key was sent, to keep their unfinished text. Try again in a moment." };
+  show(id, op, looked);
   const release = guardFocus(element, () => focusPage(null));
   try {
     return await agent({ call: "key", guest, key: op.key, modifiers: op.modifiers });

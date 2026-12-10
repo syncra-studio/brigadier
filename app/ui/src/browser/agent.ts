@@ -174,7 +174,7 @@ async function perform({ op, owner, driver, label }: Omit<Call, "id">): Promise<
   if (op.op === "open") {
     // A tab an agent works on that page goes on, not another one of it, unless the user took it over; else its own tab,
     // the one it used last, goes there, not one the user gave: one tab per agent, a second only with --new.
-    const there = browserTabs(owner).find((tab) => Boolean(tab.driver) && sameAddress(tab.target, op.url) && !isPaused(tab.id));
+    const there = op.new ? undefined : browserTabs(owner).find((tab) => Boolean(tab.driver) && sameAddress(tab.target, op.url) && !isPaused(tab.id));
     const mine = browserTabs(owner).filter((tab) => tab.driver === driver && !tab.given && !isPaused(tab.id));
     const current = there || op.new ? undefined : mine.find((tab) => tab.id === tabOf(String(op.tab))) ?? (op.named ? { id: op.tab } : mine.at(-1));
     if (current) return perform({ op: { ...op, op: "navigate", tab: current.id }, owner, driver, label });

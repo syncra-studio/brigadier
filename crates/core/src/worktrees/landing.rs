@@ -120,7 +120,7 @@ pub fn own_unlanded(dir: &Path) -> io::Result<Option<String>> {
     // What the checkpoint would take.
     let status = |p: &Path| {
         let held = super::inner::held(p)?;
-        let args = ["status", "--porcelain", "--"].into_iter();
+        let args = ["status", "--porcelain", "--untracked-files=all", "--"].into_iter();
         git(
             p,
             &args

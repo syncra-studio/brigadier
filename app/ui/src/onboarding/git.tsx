@@ -1,7 +1,9 @@
 import { useEffect, useState } from "react";
 
+import { listNames } from "../../../shared/accounts";
 import { Button } from "../components/button";
 import { cx } from "../components/cx";
+import { Input } from "../components/input";
 import { useDaemon } from "../daemon";
 import { ArrowUpRight, Check, CheckCircle, Plus, Spinner, Warning } from "../icons";
 import { BrandMark } from "../settings/plugins-marks";
@@ -13,14 +15,19 @@ import { StepFooter, StepHeader } from "./parts";
 const RECHECK_MS = 2000;
 
 /**
- * GitHub or GitLab as Rust reads them through their own CLIs (gh, glab) [D616]: whether the CLI is here, every login it's
- * signed in as (the active one first, read from its own config) [D624, D625], its docs, and its sign-in run (a device code to enter on its page).
+ * GitHub, GitLab, or Bitbucket as Rust reads them [D616]: whether their CLI or token auth is available, every signed-in
+ * account (active first) [D624, D625], docs, and any active sign-in run.
  */
 type Forge = {
-  name: "github" | "gitlab";
+  name: "github" | "gitlab" | "bitbucket";
   label: string;
   cli: boolean;
+  cli_name?: string;
+  auth?: "cli" | "token";
+  bkt?: boolean;
+  multi_account?: boolean;
   logins: string[];
+  token_logins?: string[];
   docs: string;
   setup: Run | null;
 };
@@ -41,17 +48,46 @@ function LoginMark({ login, pictured }: { login: string; pictured: boolean }) {
   );
 }
 
-/** One forge's card: the agents' card, plain: its mark, its name, how it stands and Connect. */
-function ForgeCard({ forge, starting, failed, online, onConnect, onCancel }: {
+/** One forge's card: its mark, its name, how it stands and Connect. */
+function ForgeCard({ forge, starting, signingOut, failed, online, onConnect, onTokenSignIn, onBktSignIn, onSignOut, onCancel }: {
   forge: Forge;
   starting: boolean;
+  signingOut: string | null;
   failed: string | undefined;
   online: boolean;
   onConnect: () => void;
+  onTokenSignIn: (email: string, token: string) => Promise<boolean>;
+  onBktSignIn: () => void;
+  onSignOut: (login: string) => void;
   onCancel: () => void;
 }) {
+  const [formOpen, setFormOpen] = useState(false);
+  const [email, setEmail] = useState("");
+  const [token, setToken] = useState("");
+  const isToken = forge.auth === "token" || forge.name === "bitbucket";
+  const cliName = forge.cli_name ?? (forge.name === "github" ? "gh" : forge.name === "gitlab" ? "glab" : "bkt");
+  const canConnect = isToken || forge.cli;
+  const canAddMore = canConnect && forge.multi_account !== false;
   const waiting = starting || Boolean(forge.setup?.running);
   const problem = failed ?? runFailure(forge.setup, forge.label);
+  const statusLine = waiting
+    ? isToken && !forge.setup?.running
+      ? "Connecting…"
+      : "Complete sign-in in your browser"
+    : isToken
+      ? forge.bkt
+        ? "Not connected · API token or bkt CLI"
+        : "Not connected"
+      : forge.cli
+        ? "Not connected"
+        : `Needs its CLI (${cliName})`;
+
+  const closeForm = () => {
+    setEmail("");
+    setToken("");
+    setFormOpen(false);
+  };
+
   return (
     <li className={cx("flex min-h-36 min-w-0 flex-col gap-4 rounded-settings border border-border bg-card p-5", !online && "opacity-disabled")}>
       <BrandMark brand={forge.name} className="size-8" />
@@ -59,7 +95,7 @@ function ForgeCard({ forge, starting, failed, online, onConnect, onCancel }: {
         <div className="flex min-w-0 flex-1 flex-col gap-1.5">
           <p className="flex min-w-0 items-center gap-1.5 text-lg font-medium">
             <span className="truncate">{forge.label}</span>
-            <a href={forge.docs} target="_blank" rel="noreferrer" aria-label={`Open ${forge.label}'s CLI docs`} className="shrink-0 opacity-50 hover:opacity-100">
+            <a href={forge.docs} target="_blank" rel="noreferrer" aria-label={`Open ${forge.label} docs`} className="shrink-0 opacity-50 hover:opacity-100">
               <ArrowUpRight className="size-icon-md" />
             </a>
           </p>
@@ -76,14 +112,10 @@ function ForgeCard({ forge, starting, failed, online, onConnect, onCancel }: {
               <span className="truncate">{problem}</span>
             </p>
           ) : (
-            (waiting || !forge.logins.length) && (
-              <p className="truncate text-xs text-muted-foreground">
-                {waiting ? "Complete sign-in in your browser" : forge.cli ? "Not connected" : `Needs its CLI (${forge.name === "github" ? "gh" : "glab"})`}
-              </p>
-            )
+            (waiting || !forge.logins.length) && <p className="truncate text-xs text-muted-foreground">{statusLine}</p>
           )}
         </div>
-        {waiting ? (
+        {waiting && (!isToken || forge.setup?.running) ? (
           <Button variant={null} size={null} aria-label={`Cancel connecting ${forge.label}`} disabled={starting} onClick={onCancel} className={cx(CARD_BUTTON, "group")}>
             <span className="grid">
               <span className="col-start-1 row-start-1 inline-flex items-center justify-center gap-1.75 group-enabled:group-hover:invisible">
@@ -96,9 +128,10 @@ function ForgeCard({ forge, starting, failed, online, onConnect, onCancel }: {
             </span>
           </Button>
         ) : (
-          forge.cli &&
-          forge.logins.length === 0 && (
-            <Button variant={null} size={null} className={CARD_BUTTON} disabled={!online} onClick={onConnect}>
+          canConnect &&
+          forge.logins.length === 0 &&
+          !formOpen && (
+            <Button variant={null} size={null} className={CARD_BUTTON} disabled={!online} onClick={() => (isToken ? setFormOpen(true) : onConnect())}>
               Connect {forge.label}
             </Button>
           )
@@ -110,29 +143,94 @@ function ForgeCard({ forge, starting, failed, online, onConnect, onCancel }: {
           {forge.logins.map((login) => (
             <li key={login} className="flex min-w-0 items-center gap-2">
               <LoginMark login={login} pictured={forge.name === "github"} />
-              <span className="truncate text-xs font-medium">@{login}</span>
+              <span className="truncate text-xs font-medium">{login.includes("@") ? login : `@${login}`}</span>
               <span className="sr-only">connected</span>
+              {isToken && (forge.token_logins ? forge.token_logins.includes(login) : true) && (
+                <Button
+                  variant="ghost"
+                  size="xs"
+                  className="ms-auto text-muted-foreground"
+                  disabled={!online || waiting || signingOut === login}
+                  onClick={() => onSignOut(login)}
+                >
+                  {signingOut === login ? "Signing out…" : "Sign out"}
+                </Button>
+              )}
             </li>
           ))}
         </ul>
       )}
-      {forge.cli && forge.logins.length > 0 && !waiting && (
-        // gh keeps several accounts: another sign-in adds one [D625]. Quiet, so Continue stays the step's one way on.
-        <Button variant="ghost" size="sm" className="-ms-2.5 self-start text-muted-foreground" disabled={!online} onClick={onConnect}>
+      {canAddMore && forge.logins.length > 0 && !waiting && !formOpen && (
+        // Multi-account forges allow another sign-in to add an account [D625]. Quiet, so Continue stays the step's one way on.
+        <Button variant="ghost" size="sm" className="-ms-2.5 self-start text-muted-foreground" disabled={!online} onClick={() => (isToken ? setFormOpen(true) : onConnect())}>
           <Plus className="size-icon-sm" />
           Add another account
         </Button>
+      )}
+      {isToken && formOpen && !forge.setup?.running && (
+        <form
+          data-own-enter
+          className="flex flex-col gap-2"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (!online || starting || !email.trim() || !token.trim()) return;
+            void onTokenSignIn(email.trim(), token.trim()).then((ok) => ok && closeForm());
+          }}
+        >
+          <Input
+            type="email"
+            aria-label="Atlassian email"
+            placeholder="Atlassian email"
+            autoComplete="email"
+            autoFocus
+            value={email}
+            disabled={starting}
+            onChange={(event) => setEmail(event.target.value)}
+          />
+          <Input
+            type="password"
+            aria-label="Bitbucket API token"
+            placeholder="API token"
+            autoComplete="off"
+            value={token}
+            disabled={starting}
+            onChange={(event) => setToken(event.target.value)}
+          />
+          <div className="flex flex-wrap items-center gap-2">
+            <Button type="submit" size="sm" disabled={!online || starting || !email.trim() || !token.trim()}>
+              {starting ? "Connecting…" : "Connect"}
+            </Button>
+            <Button type="button" size="sm" variant="ghost" disabled={starting} onClick={closeForm}>
+              Cancel
+            </Button>
+            {forge.bkt && (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="ms-auto"
+                disabled={!online || starting}
+                onClick={() => {
+                  closeForm();
+                  onBktSignIn();
+                }}
+              >
+                Use bkt CLI
+              </Button>
+            )}
+          </div>
+        </form>
       )}
       {forge.setup?.running && forge.setup.device_code && forge.setup.code_page && <DeviceCode page={forge.setup.code_page} code={forge.setup.device_code} />}
     </li>
   );
 }
 
-/** The step's line: what connecting gives, and that it can wait. Only GitHub gets pull requests; GitLab has no merge requests yet, nor a connect in Settings. */
-const GIT_LINE = "Push changes and open pull requests on GitHub from your sessions. GitLab gets no merge requests yet and connects only here. Skip it if you don't use them.";
+/** The step's line: what connecting gives, and that it can wait. */
+const GIT_LINE = "Push changes and open pull or merge requests on GitHub, GitLab, or Bitbucket from your sessions. Skip it if you don't use them.";
 
 /**
- * Connect GitHub or GitLab (optional) [D616]: each through its own CLI's sign-in, run by Rust;
+ * Connect GitHub, GitLab, or Bitbucket (optional) [D616]: CLI sign-in or Bitbucket API token, run by Rust;
  * Skip for now goes on without.
  */
 export function GitStep({ onBack, onContinue }: { onBack: () => void; onContinue: () => void }) {
@@ -140,6 +238,7 @@ export function GitStep({ onBack, onContinue }: { onBack: () => void; onContinue
   const [forges, setForges] = useState<Forge[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [starting, setStarting] = useState<string | null>(null);
+  const [signingOut, setSigningOut] = useState<string | null>(null);
   const [failed, setFailed] = useState<Record<string, string>>({});
   // A sign-in that ended well goes, as an agent's does; one that failed stays to say why.
   const read = () =>
@@ -162,7 +261,7 @@ export function GitStep({ onBack, onContinue }: { onBack: () => void; onContinue
     return () => clearInterval(timer);
   }, [signingIn, online]);
 
-  const act = async (forge: Forge, what: "sign-in" | "close") => {
+  const act = async (forge: Forge, what: "sign-in" | "bkt-sign-in" | "close") => {
     setFailed(({ [forge.name]: _, ...rest }) => rest);
     setStarting(forge.name);
     await run(["forges", forge.name, what]).catch((cause) => setFailed((all) => ({ ...all, [forge.name]: errorText(cause) })));
@@ -170,10 +269,31 @@ export function GitStep({ onBack, onContinue }: { onBack: () => void; onContinue
     await read();
   };
 
+  const tokenSignIn = async (forge: Forge, email: string, token: string): Promise<boolean> => {
+    setFailed(({ [forge.name]: _, ...rest }) => rest);
+    setStarting(forge.name);
+    let ok = true;
+    await run(["forges", forge.name, "sign-in", "--email", email, "--token", token]).catch((cause) => {
+      ok = false;
+      setFailed((all) => ({ ...all, [forge.name]: errorText(cause) }));
+    });
+    setStarting(null);
+    await read();
+    return ok;
+  };
+
+  const signOut = async (forge: Forge, login: string) => {
+    setFailed(({ [forge.name]: _, ...rest }) => rest);
+    setSigningOut(`${forge.name}:${login}`);
+    await run(["forges", forge.name, "sign-out", "--account", login]).catch((cause) => setFailed((all) => ({ ...all, [forge.name]: errorText(cause) })));
+    setSigningOut(null);
+    await read();
+  };
+
   const connected = forges?.filter((forge) => forge.logins.length > 0) ?? [];
   return (
     <div className="onboarding-step flex min-h-0 flex-1 flex-col">
-      <StepHeader title="Connect GitHub or GitLab" description={GIT_LINE} />
+      <StepHeader title="Connect GitHub, GitLab, or Bitbucket" description={GIT_LINE} />
       <div className="mt-12 min-h-0 flex-1 overflow-y-auto px-6 pb-6">
         <div className="mx-auto flex w-full max-w-onboarding flex-col gap-3">
           {!online && <p className="text-sm text-muted-foreground">Daemon not reachable · reconnecting…</p>}
@@ -185,8 +305,12 @@ export function GitStep({ onBack, onContinue }: { onBack: () => void; onContinue
                 forge={forge}
                 online={online}
                 starting={starting === forge.name}
+                signingOut={signingOut?.startsWith(`${forge.name}:`) ? signingOut.slice(forge.name.length + 1) : null}
                 failed={failed[forge.name]}
                 onConnect={() => void act(forge, "sign-in")}
+                onTokenSignIn={(email, token) => tokenSignIn(forge, email, token)}
+                onBktSignIn={() => void act(forge, "bkt-sign-in")}
+                onSignOut={(login) => void signOut(forge, login)}
                 onCancel={() => void act(forge, "close")}
               />
             ))}
@@ -195,7 +319,7 @@ export function GitStep({ onBack, onContinue }: { onBack: () => void; onContinue
       </div>
       <StepFooter
         onBack={onBack}
-        count={connected.length > 0 ? `${connected.map((forge) => forge.label).join(" and ")} connected` : undefined}
+        count={connected.length > 0 ? `${listNames(connected.map((forge) => forge.label))} connected` : undefined}
         primary={{
           label: connected.length > 0 ? "Continue" : "Skip for now",
           onClick: () => {

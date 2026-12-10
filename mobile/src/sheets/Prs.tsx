@@ -1,7 +1,7 @@
 // A session's pull requests, as the desktop's panel/card-prs.tsx and create-pr.tsx: the card's PRs, open ones first and
 // the merged behind Merged PRs; one opened shows its last read, then a fresh one, with Detach. Attach takes a link,
 // owner/name#n or #n. Create PR asks the base it lands into, then shows the repository, head → base, the title and
-// message whole before it's confirmed: it publishes to GitHub as written, so the Mac's message writer isn't asked. A chat on its
+// message whole before it's confirmed: it publishes to the git host as written, so the Mac's message writer isn't asked. A chat on its
 // base needs a new branch first, whose own remote may be another repository: that one is made on the Mac.
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { Linking, StyleSheet, Text, View } from "react-native";

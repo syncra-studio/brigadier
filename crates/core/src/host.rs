@@ -10,26 +10,52 @@ use crate::repos::{failed, tool};
 pub mod accounts;
 mod actions;
 mod avatars;
+mod bitbucket;
+mod bitbucket_auth;
+mod bitbucket_files;
+mod bitbucket_search;
+mod bitbucket_view;
+mod bitbucket_write;
+mod cache;
 mod chat;
 mod chip;
 mod create;
 mod github;
+mod github_write;
+mod gitlab;
+mod gitlab_files;
+mod gitlab_search;
+mod gitlab_view;
+mod gitlab_write;
 mod prs;
+mod query;
+mod repo;
 mod review;
+mod row;
 mod search;
 mod timeline;
 mod touched;
 mod view;
 mod write;
+mod yaml;
 use accounts::no_gh;
 pub use actions::{kept_run, kept_runs};
 pub use avatars::keep_github_logins;
+pub use bitbucket_auth::{
+    BbAccount, accounts as bitbucket_accounts, has_bkt as bitbucket_has_bkt,
+    logins as bitbucket_logins, repos as bitbucket_repos, sign_in as bitbucket_sign_in,
+    sign_out as bitbucket_sign_out,
+};
+use cache::{find_cli, invalidate_cli_if_missing, invalidate_token, token};
 pub use chat::{chat, listed};
 pub use chip::{chip, moved_on, opened};
 pub use create::Create;
 use github::hosted;
-pub use github::{clone_github, github_repos, noreply, project_repos};
+pub use github::{clone_github, github_repos, noreply, project_repos, scopes};
 pub use prs::kept;
+pub(crate) use repo::Kind;
+pub use repo::{Repo, pr_ref, project_of, repo};
+use repo::{hosted_slug, slug, split_pr_url};
 pub use search::{kept_key, kept_search};
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -56,13 +82,13 @@ static OPEN: Mutex<BTreeMap<(String, String), u64>> = Mutex::new(BTreeMap::new()
 /// The session branch's open PR, as the host was last read in this process; None before any read.
 pub fn open_pr(id: &str, branch: &str) -> Option<u64> {
     OPEN.lock()
-        .unwrap()
+        .unwrap_or_else(|e| e.into_inner())
         .get(&(id.into(), branch.into()))
         .copied()
 }
 
 fn note_open(id: &str, branch: &str, number: Option<u64>) {
-    let mut open = OPEN.lock().unwrap();
+    let mut open = OPEN.lock().unwrap_or_else(|e| e.into_inner());
     let key = (id.to_string(), branch.to_string());
     match number {
         Some(n) => open.insert(key, n),
@@ -70,172 +96,38 @@ fn note_open(id: &str, branch: &str, number: Option<u64>) {
     };
 }
 
-#[derive(Clone, Copy, PartialEq, Debug)]
-enum Kind {
-    GitHub,
-    GitLab,
-    Bitbucket,
-    Gitea,
-    Forgejo,
-}
-
-/// A repository on a known host: its kind, server and `owner/name` path.
-#[derive(Clone, PartialEq, Debug)]
-pub struct Repo {
-    kind: Kind,
-    host: String,
-    path: String,
-}
-
-impl Repo {
-    /// The repository's page on its own server.
-    fn url(&self) -> String {
-        format!("https://{}/{}", self.host, self.path)
-    }
-
-    /// Its key in `READER`, and its name as a create's sheet on the phone shows it.
-    pub fn key(&self) -> String {
-        format!("{}/{}", self.host, self.path)
-    }
-
-    /// The host's own name, for the UI to show.
-    pub fn name(&self) -> &'static str {
-        match self.kind {
-            Kind::GitHub => "GitHub",
-            Kind::GitLab => "GitLab",
-            Kind::Bitbucket => "Bitbucket",
-            Kind::Gitea => "Gitea",
-            Kind::Forgejo => "Forgejo",
-        }
-    }
-
-    /// Another repository on the same server, `owner/name` [D213].
-    fn at(&self, path: &str) -> Repo {
-        Repo {
-            path: path.to_string(),
-            ..self.clone()
-        }
-    }
-}
-
-/// A repository's `owner/name` as GitHub allows it, so it can go into a query or a path as is.
-fn slug(path: &str) -> bool {
-    let ok = |s: &str| {
-        !s.is_empty()
-            && !s.starts_with('.')
-            && s.chars()
-                .all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c))
-    };
-    path.split_once('/').is_some_and(|(o, n)| ok(o) && ok(n))
-}
-
-/// The project whose repository is `owner/name` (its `origin`), for a PR's review chat [D198]; None
-/// when none is.
-pub fn project_of(data: &Path, path: &str) -> Option<String> {
-    let projects = crate::projects::list(data).ok()?;
-    projects.into_iter().find_map(|p| {
-        let checkout = git::checkout(data, &Target::Project(&p.id)).ok()?;
-        let url = push::url(&checkout, "origin").ok()?;
-        repo(&url)
-            .is_some_and(|r| r.path.eq_ignore_ascii_case(path))
-            .then_some(p.id)
-    })
-}
-
-/// A PR tab's target [D213]: `n` for the session's own repository's PR `n`, `owner/name#n` for
-/// another's on the same server, or `host/owner/name#n` across servers [D792].
-pub fn pr_ref(target: &str) -> Option<(Option<String>, u64)> {
-    let (repo, n) = match target.rsplit_once('#') {
-        Some((repo, n)) => (Some(repo), n),
-        None => (None, target),
-    };
-    if repo.is_some_and(|r| !slug(r) && !hosted_slug(r)) {
-        return None;
-    }
-    let number: u64 = n.parse().ok()?;
-    (number.to_string() == n).then(|| (repo.map(String::from), number))
-}
-
-/// A cross-host PR target includes its server, keeping identical owner/name paths distinct.
-fn hosted_slug(path: &str) -> bool {
-    path.split_once('/').is_some_and(|(host, path)| {
-        host.split('.').all(|label| {
-            !label.is_empty() && label.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
-        }) && slug(path)
-    })
-}
-
-/// The host of a remote URL (https, ssh or scp-like), or None for a server it can't name.
-// shortcut: public services and GitHub servers signed in through gh are known; a self-hosted GitLab, Gitea or
-// Forgejo reads as unknown and gets Push branch only, until a setting names its kind.
-pub fn repo(url: &str) -> Option<Repo> {
-    let url = url.trim();
-    let (host, path, ssh) = match url.split_once("://") {
-        Some((scheme, rest)) => {
-            let (authority, path) = rest.split_once('/')?;
-            let host = authority.rsplit('@').next()?;
-            (host.split(':').next()?, path, scheme.contains("ssh"))
-        }
-        // user@host:path, git's scp-like form.
-        None => {
-            let (authority, path) = url.split_once(':')?;
-            (authority.rsplit('@').next()?, path, true)
-        }
-    };
-    let known = |host: &str| match host {
-        "github.com" => Some(Kind::GitHub),
-        "gitlab.com" => Some(Kind::GitLab),
-        "bitbucket.org" => Some(Kind::Bitbucket),
-        "gitea.com" => Some(Kind::Gitea),
-        "codeberg.org" => Some(Kind::Forgejo),
-        // GitHub's own domain, signed in or not.
-        _ if host.ends_with(".ghe.com") => Some(Kind::GitHub),
-        _ if !accounts::logins(&accounts::GH, host).is_empty() => Some(Kind::GitHub),
-        _ => None,
-    };
-    let mut host = host.to_ascii_lowercase();
-    // An ssh host alias (`github.com-work`) is the host its ssh config names, as git's push finds it.
-    if ssh
-        && known(&host).is_none()
-        && let Some(real) = ssh_host(&host)
-    {
-        host = real;
-    }
-    let kind = known(&host)?;
-    let path = path.trim_matches('/');
-    let path = path.strip_suffix(".git").unwrap_or(path);
-    (path.contains('/') && !path.split('/').any(|p| p.is_empty() || p == "..")).then(|| Repo {
-        kind,
-        host,
-        path: path.into(),
-    })
-}
-
-/// The host ssh connects to for `alias`, by its own config (`ssh -G`).
-fn ssh_host(alias: &str) -> Option<String> {
-    let mut command = tool("ssh");
-    command.args(["-G", "--", alias]);
-    let out = setup::run(&mut command, GH_SECS).ok()?;
-    let config = String::from_utf8_lossy(&out.stdout);
-    let real = config.lines().find_map(|l| l.strip_prefix("hostname "))?;
-    out.status
-        .success()
-        .then(|| real.trim().to_ascii_lowercase())
-}
-
 /// gh as one signed-in account: the active one, or another's token in each child's environment only.
-struct Gh {
-    path: String,
-    token: Option<String>,
+pub(super) struct Gh {
+    pub(super) path: String,
+    pub(super) host: String,
+    pub(super) login: Option<String>,
+    pub(super) token: Option<String>,
 }
 
 impl Gh {
+    pub(super) fn new(
+        path: String,
+        host: &str,
+        login: Option<String>,
+        token: Option<String>,
+    ) -> Self {
+        Self {
+            path,
+            host: host.to_ascii_lowercase(),
+            login,
+            token,
+        }
+    }
+
     fn command(&self) -> std::process::Command {
         let mut command = tool(&self.path);
         if let Some(token) = &self.token {
-            command
-                .env("GH_TOKEN", token)
-                .env("GH_ENTERPRISE_TOKEN", token);
+            let key = if self.host == "github.com" {
+                "GH_TOKEN"
+            } else {
+                "GH_ENTERPRISE_TOKEN"
+            };
+            command.env(key, token);
         }
         command
     }
@@ -246,15 +138,18 @@ static READER: Mutex<BTreeMap<String, Option<String>>> = Mutex::new(BTreeMap::ne
 
 /// gh as an account that can read `repo`: the project's pick, held unprobed [D631], the one that last did (unprobed, a gh call saved on
 /// every read [D200]; a read it fails forgets it), the active one, else each other account signed
-/// in for its server [D175]. Only GitHub has a CLI here yet; GitLab's glab is a
-/// later slice [D1030].
+/// in for its server [D175].
 fn gh(repo: &Repo, pick: Option<&str>) -> Option<Gh> {
     if repo.kind != Kind::GitHub {
         return None;
     }
-    let path = setup::find("gh", &[])?.to_str()?.to_string();
+    let path = find_cli("gh")?;
     let key = repo.key();
-    let last = READER.lock().unwrap().get(&key).cloned();
+    let last = READER
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(&key)
+        .cloned();
     let pick = pick.map(|login| Some(login.to_string()));
     let others = std::iter::once_with(|| others(&repo.host)).flatten();
     let mut tried = Vec::new();
@@ -267,24 +162,24 @@ fn gh(repo: &Repo, pick: Option<&str>) -> Option<Gh> {
             continue;
         }
         tried.push(user.clone());
-        let token = match &user {
+        let tok = match &user {
             Some(login) => match token(&path, &repo.host, login) {
-                Some(token) => Some(token),
+                Some(t) => Some(t),
                 // A picked account gh can't give a token for fails, never read as another [D631].
                 None if pick.as_ref() == Some(&user) => return None,
                 None => continue,
             },
             None => None,
         };
-        let gh = Gh {
-            path: path.clone(),
-            token,
-        };
+        let gh = Gh::new(path.clone(), &repo.host, user.clone(), tok);
         if last.as_ref() == Some(&user) || pick.as_ref() == Some(&user) {
             return Some(gh);
         }
         if reads(&gh, repo) == Some(true) {
-            READER.lock().unwrap().insert(key, user);
+            READER
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .insert(key, user);
             return Some(gh);
         }
     }
@@ -292,8 +187,7 @@ fn gh(repo: &Repo, pick: Option<&str>) -> Option<Gh> {
 }
 
 /// One GraphQL read on `repo` through `gh` [D207], `$owner` and `$name` set: its data, and why a part
-/// of it couldn't be read; or why none could, the account that read it forgotten so the next one
-/// finds one that can.
+/// of it couldn't be read; or why none could, forgetting the account only on real auth/access errors.
 fn graphql(
     gh: &Gh,
     repo: &Repo,
@@ -314,7 +208,9 @@ fn graphql(
     for (key, value) in vars {
         command.args(["-f", &format!("{key}={value}")]);
     }
-    let out = setup::run(&mut command, GH_SECS).map_err(|e| e.to_string())?;
+    let out = setup::run(&mut command, GH_SECS).inspect_err(|_| {
+        invalidate_cli_if_missing("gh", &gh.path);
+    })?;
     // gh exits non-zero on any error, printing what was read all the same.
     let body: Value = serde_json::from_slice(&out.stdout).unwrap_or_default();
     let why = (body["errors"].as_array().into_iter().flatten())
@@ -322,30 +218,59 @@ fn graphql(
         .collect::<Vec<_>>()
         .join("\n");
     if body["data"].is_object() {
+        if cache::is_rate_limit(&why) {
+            cache::note_rate_limit(&repo.host);
+        }
         return Ok((body["data"].clone(), (!why.is_empty()).then_some(why)));
     }
-    forget(repo);
-    Err(match why.is_empty() {
+    let err_msg = match why.is_empty() {
         true => failed(&out),
         false => why,
-    })
+    };
+    let combined = format!("{err_msg}\n{}", String::from_utf8_lossy(&out.stderr));
+    cache::handle_error(repo, gh, &combined, 0);
+    Err(err_msg)
 }
 
-/// Whether `gh` can read `repo`; None when GitHub couldn't be asked.
+/// Whether `gh` can read `repo`; None when GitHub couldn't be asked (offline, rate-limited, or SAML SSO).
 fn reads(gh: &Gh, repo: &Repo) -> Option<bool> {
     let mut probe = gh.command();
     let path = format!("repos/{}", repo.path);
     probe.args(["api", "--hostname", &repo.host, "--silent", &path]);
-    let out = setup::run(&mut probe, GH_SECS).ok()?;
+    let out = match setup::run(&mut probe, GH_SECS) {
+        Ok(out) => out,
+        Err(_) => {
+            invalidate_cli_if_missing("gh", &gh.path);
+            return None;
+        }
+    };
+    if out.status.success() {
+        return Some(true);
+    }
     let said = String::from_utf8_lossy(&out.stderr);
+    if cache::is_rate_limit(&said) {
+        cache::note_rate_limit(&repo.host);
+        return None;
+    }
+    if cache::is_saml_error(&said) {
+        return None;
+    }
     let refused = ["(HTTP 401)", "(HTTP 403)", "(HTTP 404)"];
-    let no = refused.iter().any(|c| said.contains(c)) && !said.contains("rate limit");
-    (out.status.success() || no).then_some(out.status.success())
+    if refused.iter().any(|c| said.contains(c)) {
+        if said.contains("(HTTP 401)") {
+            invalidate_token(&gh.host, gh.login.as_deref());
+        }
+        return Some(false);
+    }
+    None
 }
 
-/// `repo`'s reader failed a read: the next one probes again.
+/// `repo`'s reader failed an auth/access read: the next one probes again.
 fn forget(repo: &Repo) {
-    READER.lock().unwrap().remove(&repo.key());
+    READER
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .remove(&repo.key());
 }
 
 /// The accounts gh has signed in for `host` other than its active one, which it lists first.
@@ -354,15 +279,6 @@ fn others(host: &str) -> Vec<String> {
         .into_iter()
         .skip(1)
         .collect()
-}
-
-/// `user`'s token for `host`, kept by gh; never printed, logged or stored here.
-fn token(gh: &str, host: &str, user: &str) -> Option<String> {
-    let mut command = tool(gh);
-    command.args(["auth", "token", "--hostname", host, "--user", user]);
-    let out = setup::run(&mut command, GH_SECS).ok()?;
-    let token = String::from_utf8(out.stdout).ok()?.trim().to_string();
-    (out.status.success() && !token.is_empty()).then_some(token)
 }
 
 /// What a session's Create PR works from: its checkout, branch, push remote, the base it lands
@@ -382,6 +298,8 @@ pub struct Pr {
     record: Option<std::path::PathBuf>,
     /// The session's own folder, where its PRs are kept (`prs.json`).
     dir: std::path::PathBuf,
+    /// Brigadier's data directory (for Keychain secrets and project metadata).
+    data: std::path::PathBuf,
     /// Where the pictures of the people its reads name are kept [D615].
     avatars: std::path::PathBuf,
     /// Its project's GitHub account, read as [D631]; None: whichever can see the repository. On the
@@ -473,7 +391,7 @@ pub fn pr(data: &Path, id: &str) -> io::Result<Pr> {
     };
     let account = (project.as_ref()).and_then(|p| github::picked(data, p, repo.as_ref()));
     let scope = (homes.into_iter().map(|(_, r)| r))
-        .filter(|r| r.kind == Kind::GitHub && slug(&r.path))
+        .filter(|r| r.supports_prs() && slug(&r.path))
         .collect();
     Ok(Pr {
         id: id.to_string(),
@@ -490,6 +408,7 @@ pub fn pr(data: &Path, id: &str) -> io::Result<Pr> {
             Target::Session(id) => crate::share::holder(data, &load(data, id)?).map(|s| s.dir),
         },
         dir: dir(data, id),
+        data: data.to_path_buf(),
         avatars: data.join("avatars"),
         account,
         project,

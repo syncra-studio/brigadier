@@ -106,7 +106,7 @@ export function NoteFileItems({ item, pinned, onRename, onPin, onCopy, onDownloa
 }
 
 /** The note's bar, the old app's page bar: the File menu and Insert. `name` is the note's as shown. */
-export function NoteTopBar({ content, name, listing, editor, onList, onRename, onDelete }: { content: Content; name: string; listing: boolean; editor: () => LexicalEditor | null; onList?: () => void; onRename?: () => void; onDelete: () => Promise<string | null> }) {
+export function NoteTopBar({ content, getContent, name, listing, editor, onList, onRename, onDelete }: { content: Content; getContent?: () => Content; name: string; listing: boolean; editor: () => LexicalEditor | null; onList?: () => void; onRename?: () => void; onDelete: () => Promise<string | null> }) {
   const [deleting, setDeleting] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const renaming = useRef(false);
@@ -141,8 +141,8 @@ export function NoteTopBar({ content, name, listing, editor, onList, onRename, o
           <NoteFileItems
             item={item}
             onRename={onRename && (() => (renaming.current = true))}
-            onCopy={() => void copyNote(content).then(setNotice)}
-            onDownload={() => downloadNote(content, name)}
+            onCopy={() => void copyNote(getContent ? getContent() : content).then(setNotice)}
+            onDownload={() => downloadNote(getContent ? getContent() : content, name)}
             onDelete={() => setDeleting(true)}
           />
         </DropdownMenuContent>

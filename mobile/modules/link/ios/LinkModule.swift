@@ -59,6 +59,10 @@ public class LinkModule: Module {
             return c.biometryType == .touchID ? "Touch ID" : "Face ID"
         }
 
+        AsyncFunction("feedbackScreenshot") { () async throws -> [String: Any] in
+            try await FeedbackScreenshot.take()
+        }
+
         AsyncFunction("unlock") { (reason: String, promise: Promise) in
             LAContext().evaluatePolicy(.deviceOwnerAuthentication, localizedReason: reason) { ok, _ in promise.resolve(ok) }
         }

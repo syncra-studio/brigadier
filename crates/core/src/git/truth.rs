@@ -43,19 +43,35 @@ pub fn state(data: &Path, target: &Target, stop: &AtomicBool) -> io::Result<Valu
         return Ok(truth);
     }
     let checkout = checkout(data, target)?;
-    let now = super::status(&checkout, stop)?;
-    truth["branch"] = now.head["branch"].clone();
-    truth["head"] = now.head["head"].clone();
-    if now.head["branch"].is_null() && !now.head["head"].is_null() {
-        truth["detached"] = String::from_utf8(read(
+    let _shared = super::lock(&checkout, false, stop)?;
+    let branch = read(
+        &checkout.root,
+        &["symbolic-ref", "--quiet", "--short", "HEAD"],
+        stop,
+    )
+    .ok()
+    .map(|out| String::from_utf8_lossy(&out).trim().to_string())
+    .filter(|s| !s.is_empty());
+    let head = read(
+        &checkout.root,
+        &["rev-parse", "-q", "--verify", "HEAD"],
+        stop,
+    )
+    .ok()
+    .map(|out| String::from_utf8_lossy(&out).trim().to_string())
+    .filter(|s| !s.is_empty());
+    truth["branch"] = branch.clone().into();
+    truth["head"] = head.clone().into();
+    if branch.is_none() && head.is_some() {
+        truth["detached"] = String::from_utf8_lossy(&read(
             &checkout.root,
             &["rev-parse", "--short", "HEAD"],
             stop,
         )?)
-        .map_err(io::Error::other)?
         .trim()
         .into();
     }
+    drop(_shared);
     let mut mismatch = truth["branch"].is_string()
         && truth["recordedBranch"].is_string()
         && truth["branch"] != truth["recordedBranch"];
@@ -118,8 +134,56 @@ pub fn base(checkout: &Checkout, name: &str, stop: &AtomicBool) -> io::Result<Va
                 .filter(|r| name.starts_with(&format!("{r}/")))
                 .max_by_key(|r| r.len())
                 .map(String::from);
+            let count = read(
+                &checkout.root,
+                &["rev-list", "--count", &format!("HEAD..refs/remotes/{name}")],
+                stop,
+            )
+            .ok();
+            behind = count.and_then(|out| String::from_utf8_lossy(&out).trim().parse::<u64>().ok());
         }
     }
     let at = remote.and_then(|r| sync::fetched_at(checkout, &r));
     Ok(json!({"name": name, "upstream": upstream, "behind": behind, "fetchedAtMs": at}))
+}
+
+/// Detects in-progress merge, rebase, cherry-pick, or revert state from `git_dir` marker files.
+pub(super) fn op_state(git_dir: &Path) -> (Value, Value) {
+    let first = |p: std::path::PathBuf| {
+        std::fs::read_to_string(p)
+            .ok()
+            .and_then(|s| s.lines().next().map(|l| l.trim().to_string()))
+            .filter(|s| !s.is_empty())
+    };
+    let short = |s: String| s.chars().take(7).collect::<String>();
+    let rebasing = [git_dir.join("rebase-merge"), git_dir.join("rebase-apply")]
+        .into_iter()
+        .find(|d| d.is_dir())
+        .map(|d| {
+            let branch = first(d.join("head-name"))
+                .map(|b| b.strip_prefix("refs/heads/").unwrap_or(&b).to_string())
+                .unwrap_or_default();
+            let onto = first(d.join("onto")).map(short).unwrap_or_default();
+            let step = first(d.join("msgnum")).or_else(|| first(d.join("next")));
+            let end = first(d.join("end")).or_else(|| first(d.join("last")));
+            let message = match (step, end) {
+                (Some(s), Some(e)) => format!("Rebasing ({s}/{e})"),
+                _ => "Rebasing".into(),
+            };
+            json!({"branch": branch, "onto": onto, "message": message})
+        })
+        .unwrap_or(Value::Null);
+    let merging = [
+        ("MERGE_HEAD", "Merging"),
+        ("CHERRY_PICK_HEAD", "Cherry-picking"),
+        ("REVERT_HEAD", "Reverting"),
+    ]
+    .into_iter()
+    .find_map(|(file, label)| {
+        let incoming = short(first(git_dir.join(file))?);
+        let message = first(git_dir.join("MERGE_MSG")).unwrap_or_else(|| label.into());
+        Some(json!({"incoming": incoming, "message": message}))
+    })
+    .unwrap_or(Value::Null);
+    (merging, rebasing)
 }

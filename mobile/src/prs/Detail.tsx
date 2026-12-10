@@ -38,25 +38,44 @@ export function PrDetail({ id, target, onUrl, onAsk, onDetached }: { id: string;
   const [busy, setBusy] = useState(false);
   const [fresh, setFresh] = useState(false);
   const [tab, setTab] = useState<"conversation" | "files">("conversation");
+  const [active, setActive] = useState(AppState.currentState === "active");
   const reads = useRef(0);
+  const inFlightRef = useRef(false);
+  useEffect(() => {
+    const sub = AppState.addEventListener("change", (state) => setActive(state === "active"));
+    return () => sub.remove();
+  }, []);
   const read = async () => {
     const at = ++reads.current;
-    const r = await run(["host", id, "view", target]);
-    if (at !== reads.current) return;
-    setFresh(Boolean(r.ok && r.pr && !r.pr.problem));
-    if (!r.ok || !r.pr) return setError(failure(r));
-    setPr(r.pr);
-    setError(r.pr.problem ?? null);
+    inFlightRef.current = true;
+    try {
+      const r = await run(["host", id, "view", target]);
+      if (at !== reads.current) return;
+      setFresh(Boolean(r.ok && r.pr && !r.pr.problem));
+      if (!r.ok || !r.pr) return setError(failure(r));
+      setPr(r.pr);
+      setError(r.pr.problem ?? null);
+    } finally {
+      if (at === reads.current) inFlightRef.current = false;
+    }
   };
   useEffect(() => {
     let live = true;
+    setPr(null);
+    setError(null);
+    setFresh(false);
     void run(["host", id, "view", target, "kept"]).then((r) => live && r.ok && r.pr && setPr((was) => was ?? r.pr));
     void read();
-    const timer = setInterval(() => {
-      if (AppState.currentState === "active") void read();
-    }, 30_000);
-    return () => { live = false; reads.current++; clearInterval(timer); };
+    return () => { live = false; reads.current++; inFlightRef.current = false; };
   }, [id, target]);
+  const shouldPoll = active && (pr === null || pr.state === "open" || pr.state === "draft");
+  useEffect(() => {
+    if (!shouldPoll) return;
+    const timer = setInterval(() => {
+      if (!inFlightRef.current) void read();
+    }, 30_000);
+    return () => clearInterval(timer);
+  }, [id, target, shouldPoll]);
   const act = async (verb: string, ...rest: string[]) => {
     if (busy || !fresh) return false;
     setBusy(true);
@@ -89,7 +108,7 @@ export function PrDetail({ id, target, onUrl, onAsk, onDetached }: { id: string;
       {approvable ? <DialogButton title="Approve" size="lg" variant={mergeable ? "secondary" : "default"} busy={busy && !mergeable} disabled={off} onPress={() => void act("review", "approve", "--text", "")} /> : null}
     </View> : null}
     <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 12 }}>
-      <Action title={`Open on ${pr.host}`} onPress={() => onUrl(pr.url)} />
+      <Action title={pr.host ? `Open on ${pr.host}` : "Open in browser"} onPress={() => onUrl(pr.url)} />
       <Action title="Ask in chat" onPress={() => onAsk(pr)} />
       {id !== "@" ? <Action title="Detach from this chat" disabled={off} onPress={() => void act("detach").then((ok) => ok && onDetached?.())} /> : null}
     </View>

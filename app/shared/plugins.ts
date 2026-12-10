@@ -54,14 +54,14 @@ export type Item = {
 };
 
 /** The page's line. */
-export const PLUGINS_LINE = "Install optional integrations, skills and MCP servers for every agent.";
+export const PLUGINS_LINE = "What your agents can use, in every project or only some.";
 
-/** The page's rows, for Settings search; the page draws these words. */
+/** The page's groups, for Settings search; the page and its sidebar draw these words. */
 export const PLUGINS_ROWS = {
-  browse: { label: "Browse", description: "Integrations, skills and MCP servers to install" },
-  integration: { label: "Integrations", description: "Optional Brigadier integrations and extensions" },
+  service: { label: "Services", description: "A service's MCP server and the skills that came with it" },
   skill: { label: "Skills", description: "Skills every agent can use, in every project or only some" },
-  server: { label: "MCPs", description: "MCP servers every agent can use, in every project or only some" },
+  server: { label: "MCP servers", description: "MCP servers every agent can use, in every project or only some" },
+  extension: { label: "Extensions", description: "Brigadier extensions: Voice, Computer use, Simulators, Phone Connections and your own" },
 } as const;
 
 export const STATUS: Record<Status, { label: string; variant: "success" | "warning" | "destructive" | "secondary" }> = {

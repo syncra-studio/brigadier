@@ -1,9 +1,13 @@
 import { useCallback, useEffect, useState } from "react";
 
+import { Button } from "../components/button";
 import { ConfirmDialog } from "../components/confirm-dialog";
+import { ErrorLine } from "../components/error-line";
 import { TooltipIconButton } from "../components/icon-button";
 import { Input } from "../components/input";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "../components/menu";
+import { showToast } from "../components/toast";
+import { useDaemon } from "../daemon";
 import { DotsHorizontal, Plus } from "../icons";
 import { Pin, Unpin } from "../icons/sidebar";
 import { StickyNote } from "../icons/tab";
@@ -14,7 +18,7 @@ import { setNoteTitle } from "../shell/note-tab";
 import { type Listed, NOTE_WORDS, splitHead, UNTITLED_NOTE } from "../../../shared/notes";
 import { DeletedLine } from "./top-bar";
 import { useNoteChanges } from "./run";
-import type { daemonRun } from "../session/composer";
+import { type daemonRun, failure } from "../session/composer";
 
 
 /** Waits this long after typing before the search is asked, so each letter doesn't cost a read of every note. */
@@ -45,25 +49,39 @@ export function NotesColumn({
   onDeleteOpen: () => void;
 }) {
   const [notes, setNotes] = useState<Listed[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [at, setAt] = useState(0);
   const [deleting, setDeleting] = useState<Listed | null>(null);
   const [version, setVersion] = useState(0);
+  const { daemon } = useDaemon();
   useNoteChanges(useCallback(() => setVersion((n) => n + 1), []));
   useEffect(() => {
     let live = true;
-    const timer = window.setTimeout(() => void run(["list", ...(query.trim() ? ["--q", query.trim()] : [])]).then((reply) => live && setNotes(reply.ok ? reply.notes : [])), query ? SEARCH_AFTER_MS : 0);
+    const timer = window.setTimeout(
+      () =>
+        void run(["list", ...(query.trim() ? ["--q", query.trim()] : [])]).then((reply) => {
+          if (!live) return;
+          if (reply.ok) {
+            setNotes(reply.notes);
+            setError(null);
+          } else {
+            setError(failure(reply));
+          }
+        }),
+      query ? SEARCH_AFTER_MS : 0,
+    );
     return () => {
       live = false;
       window.clearTimeout(timer);
     };
-  }, [run, query, version]);
+  }, [run, query, version, daemon]);
   const shown = notes ?? [];
   const rename = (row: Listed, name: string) => {
     onRenaming(null);
     if (name.trim() === row.name) return;
     if (row.id === note) return onRenameOpen(name.trim());
-    void run(["rename", row.id, name.trim()]).then((reply) => reply.ok && setNoteTitle(row.id, reply.title));
+    void run(["rename", row.id, name.trim()]).then((reply) => (reply.ok ? setNoteTitle(row.id, reply.title) : showToast(failure(reply), { tone: "error" })));
   };
   return (
     <aside aria-label="Notes" className="note-list-column">
@@ -74,7 +92,7 @@ export function NotesColumn({
           value={query}
           onChange={(event) => (setQuery(event.target.value), setAt(0))}
           onKeyDown={(event) => {
-            if (event.key === "ArrowDown") (event.preventDefault(), setAt((index) => Math.min(index + 1, shown.length - 1)));
+            if (event.key === "ArrowDown") (event.preventDefault(), setAt((index) => (shown.length ? Math.min(index + 1, shown.length - 1) : 0)));
             if (event.key === "ArrowUp") (event.preventDefault(), setAt((index) => Math.max(index - 1, 0)));
             if (event.key === "Enter" && shown[at]) (event.preventDefault(), onOpen(shown[at].id));
           }}
@@ -84,7 +102,12 @@ export function NotesColumn({
         </TooltipIconButton>
       </div>
       <ul aria-label="Notes" className="note-list">
-        {notes && !shown.length && <li className="note-list-empty">{query ? NOTE_WORDS.noMatch : NOTE_WORDS.none}</li>}
+        {error && (
+          <li className="note-list-empty">
+            <ErrorLine size="xs" error={error} wrap actions={<Button size="sm" variant="ghost" onClick={() => setVersion((n) => n + 1)}>Try again</Button>} />
+          </li>
+        )}
+        {!error && notes && !shown.length && <li className="note-list-empty">{query ? NOTE_WORDS.noMatch : NOTE_WORDS.none}</li>}
         {shown.map((row, index) => {
           const { emoji } = splitHead(row.head);
           const title = row.title || UNTITLED_NOTE;
@@ -126,7 +149,10 @@ export function NotesColumn({
                     <EditPencil aria-hidden />
                     Rename
                   </DropdownMenuItem>
-                  <DropdownMenuItem className="note-menu-item" onClick={() => void run(["pin", row.id, row.pinned ? "off" : "on"])}>
+                  <DropdownMenuItem
+                    className="note-menu-item"
+                    onClick={() => void run(["pin", row.id, row.pinned ? "off" : "on"]).then((reply) => !reply.ok && showToast(failure(reply), { tone: "error" }))}
+                  >
                     {row.pinned ? <Unpin aria-hidden /> : <Pin aria-hidden />}
                     {row.pinned ? "Unpin" : "Pin"}
                   </DropdownMenuItem>
@@ -152,7 +178,7 @@ export function NotesColumn({
           const row = deleting;
           setDeleting(null);
           if (row?.id === note) onDeleteOpen();
-          else if (row) void run(["delete", row.id]).then((reply) => reply.ok && deletedNotes.add(row.id));
+          else if (row) void run(["delete", row.id]).then((reply) => (reply.ok ? deletedNotes.add(row.id) : showToast(failure(reply), { tone: "error" })));
         }}
       />
     </aside>

@@ -1,9 +1,10 @@
-import { useEffect, useReducer, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useSyncExternalStore } from "react";
 
 import { laidOver, sessionActions } from "../../../shared/session/actions";
 import { sentRows } from "../../../shared/session/sent-row";
 import { showToast } from "../components/toast";
 import { ask } from "../daemon";
+import { answersVersion, hasAnsweredCards, subscribeAnswers } from "../session/decisions";
 import { goingOf, uncertain } from "../session/uncertain";
 import type { SessionRow } from "./words";
 
@@ -19,14 +20,30 @@ export const askRename = new EventTarget();
 const moving = sentRows(goingOf);
 export const sendDropped = moving.dropped;
 
-/** The rows as they show: Rust's, with each action still going laid over in order, and a send on its way. */
+/** Answering a session's waiting cards moves it out of Needs you at once until Rust catches up. */
+function overlayRow(row: SessionRow): SessionRow {
+  const moved = moving.of(row);
+  if (moved.mark === "needs" && moved.state === "waiting_answer" && !moved.workerNeeds && hasAnsweredCards(moved.id)) {
+    return { ...moved, mark: "working" };
+  }
+  return moved;
+}
+
+/** The rows as they show: Rust's, with each action still going laid over in order, and a send or answer on its way. */
 export function useShown(list: SessionRow[] | undefined): SessionRow[] | undefined {
   const pending = useSyncExternalStore(actions.queues.subscribe, actions.queues.get);
-  const [, sent] = useReducer((count: number) => count + 1, 0);
-  useEffect(() => {
-    const stop = uncertain.subscribe(sent);
-    return () => void stop();
-  }, []);
+  const sentRev = useSyncExternalStore(uncertain.subscribe, uncertain.version);
+  const answerRev = useSyncExternalStore(subscribeAnswers, answersVersion);
   useEffect(() => actions.caught(list), [list]);
-  return laidOver(list, pending)?.map(moving.of);
+  return useMemo(() => {
+    const base = laidOver(list, pending);
+    if (!base) return base;
+    let changed = false;
+    const next = base.map((row) => {
+      const shown = overlayRow(row);
+      if (shown !== row) changed = true;
+      return shown;
+    });
+    return changed ? next : base;
+  }, [list, pending, sentRev, answerRev]);
 }

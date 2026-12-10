@@ -4,16 +4,19 @@
  */
 
 const PREFIX = "#notes";
+/** URL segment for notes in no project (`<data>/notes/`): `-` is outside `check_id` so it never collides with a project id. */
+const NONE_SEGMENT = "-";
 
 export type OpenNote = { project: string; note: string };
 
-/** null off the page; "" on it with no note open; else the open note. */
+/** null off the page; "" on it with no note open; else the open note (`project === ""` for projectless notes). */
 export function notesPageOf(hash: string): OpenNote | "" | null {
   if (hash === PREFIX) return "";
   if (!hash.startsWith(`${PREFIX}/`)) return null;
   try {
-    const [project, note] = hash.slice(PREFIX.length + 1).split("/").map(decodeURIComponent);
-    return project && note ? { project, note } : "";
+    const [rawProject, note] = hash.slice(PREFIX.length + 1).split("/").map(decodeURIComponent);
+    if (!rawProject || !note) return "";
+    return { project: rawProject === NONE_SEGMENT ? "" : rawProject, note };
   } catch {
     // A malformed address (`%`) is the page with none open.
     return "";
@@ -41,7 +44,8 @@ export const openOwn = () => own;
 
 /** Opens `note` of `project` on the page, or the page with none, once the open note's edit is kept. */
 export function openNote(open?: OpenNote): void {
-  const go = () => void (window.location.hash = open ? `${PREFIX}/${encodeURIComponent(open.project)}/${encodeURIComponent(open.note)}` : PREFIX);
+  const segment = open ? (open.project === "" ? NONE_SEGMENT : encodeURIComponent(open.project)) : "";
+  const go = () => void (window.location.hash = open ? `${PREFIX}/${segment}/${encodeURIComponent(open.note)}` : PREFIX);
   if (leaving) leaving(go);
   else go();
 }

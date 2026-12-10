@@ -19,7 +19,6 @@ use std::time::{Duration, Instant};
 pub const SEEDS: &[super::super::Seed] = &[
     ("Write code", "opus", Some("high")),
     ("Look into the codebase", "sonnet", Some("low")),
-    ("Plan and orchestrate", "fable", Some("high")),
     ("Quick actions", "haiku", Some("low")),
     ("Review", "opus", Some("high")),
 ];

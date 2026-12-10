@@ -117,7 +117,7 @@ pub fn agent(
     }
     if !crate::mods::simulators_on(data) {
         return crate::agent::refuse(
-            "Simulators is turned off. Turn it on in Settings › Capabilities › Integrations.",
+            "Simulators is turned off. Turn it on in Capabilities › Extensions. [Turn on]",
         );
     }
     // A lead places views and runs the lifecycle itself; its other verbs go to a worker (verbs/place.rs).

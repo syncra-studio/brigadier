@@ -1,0 +1,82 @@
+import { type ReactNode, useSyncExternalStore } from "react";
+
+import { CommandKindIcon } from "../components/composer/kind-icons";
+import { NavHeader, NavList, NavRow, NavSection } from "../components/nav";
+import { FolderOpen, Grid, Link, MagnifyingGlassSearch, Mcp, Plug, Plugin } from "../icons";
+import { BackToApp } from "./shell";
+
+/*
+ * Capabilities' own sidebar, in place of Settings' while it's open: what to show (each kind, with its count), the
+ * ways to add, and Back to app. The page and the composer's Browse and add read and set the same view.
+ */
+
+export type Show = "all" | "service" | "skill" | "server" | "extension";
+export type Way = "catalog" | "folder" | "server" | "extension";
+type View = { show: Show; add: Way | null; counts: Partial<Record<Show, number>> };
+
+let view: View = { show: "all", add: null, counts: {} };
+const listeners = new Set<() => void>();
+const subscribe = (listener: () => void) => (listeners.add(listener), () => void listeners.delete(listener));
+
+export const useCapsView = () => useSyncExternalStore(subscribe, () => view);
+export function setCapsView(change: Partial<View>): void {
+  view = { ...view, ...change };
+  for (const listener of listeners) listener();
+}
+
+/** Opens Capabilities, on Add's `way` where given. */
+export function openCapabilities(way?: Way): void {
+  if (way) setCapsView({ add: way });
+  window.location.hash = "#settings/plugins";
+}
+
+const KINDS: { value: Show; label: string; icon: ReactNode }[] = [
+  { value: "all", label: "Everything", icon: <Grid /> },
+  { value: "service", label: "Services", icon: <Plug /> },
+  { value: "skill", label: "Skills", icon: <CommandKindIcon kind="skill" /> },
+  { value: "server", label: "MCP servers", icon: <Mcp /> },
+  { value: "extension", label: "Extensions", icon: <Plugin /> },
+];
+const WAYS: { value: Way; label: string; icon: ReactNode }[] = [
+  { value: "catalog", label: "Browse the catalog", icon: <MagnifyingGlassSearch /> },
+  { value: "folder", label: "Skill from a folder", icon: <FolderOpen /> },
+  { value: "server", label: "Paste an MCP server", icon: <Link /> },
+  { value: "extension", label: "Extension from a folder or GitHub", icon: <Plugin /> },
+];
+
+export function CapabilitiesNav() {
+  const { show, counts } = useCapsView();
+  return (
+    <>
+      <NavHeader title="Capabilities" />
+      <div className="scroll-edge-fade edge-fade-settings-nav scroll-gutter flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto ps-2 pt-1 pb-2">
+        <NavSection>
+          <NavList>
+            {KINDS.map((each) => (
+              <li key={each.value}>
+                <NavRow aria-current={show === each.value ? "page" : undefined} onClick={() => (setCapsView({ show: each.value }), openCapabilities())}>
+                  {each.icon}
+                  <span className="min-w-0 flex-1 truncate">{each.label}</span>
+                  {counts[each.value] !== undefined && <span className="text-xs text-faint-foreground">{counts[each.value]}</span>}
+                </NavRow>
+              </li>
+            ))}
+          </NavList>
+        </NavSection>
+        <NavSection title="Add">
+          <NavList>
+            {WAYS.map((each) => (
+              <li key={each.value}>
+                <NavRow onClick={() => openCapabilities(each.value)}>
+                  {each.icon}
+                  <span className="truncate">{each.label}</span>
+                </NavRow>
+              </li>
+            ))}
+          </NavList>
+        </NavSection>
+      </div>
+      <BackToApp />
+    </>
+  );
+}

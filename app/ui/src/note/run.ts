@@ -6,27 +6,31 @@ import { HOME } from "../shell/tab-store";
 import type { ModelChoice } from "../../../shared/session/model";
 
 // What changed a note, so each other view of it reads it again: its tab, the notes column, the New tab [D922].
-const listeners = new Set<(note: string, from: unknown) => void>();
+export type NoteChange = { note: string; project: string | null; owner: string };
+const listeners = new Set<(change: NoteChange, from: unknown) => void>();
 const CHANGES = new Set(["write", "rename", "pin", "delete"]);
 
-/** Calls `onChange` for each change to a note made by anyone but `self`. */
-export function useNoteChanges(onChange: (note: string) => void, self?: unknown): void {
+/** Calls `onChange` for each change to a note made by anyone but `self`, with its affected project/owner scope. */
+export function useNoteChanges(onChange: (note: string, project: string | null, owner: string) => void, self?: unknown): void {
   useEffect(() => {
-    const listener = (note: string, from: unknown) => from !== self && onChange(note);
+    const listener = (change: NoteChange, from: unknown) => {
+      if (from !== self) onChange(change.note, change.project, change.owner);
+    };
     listeners.add(listener);
     return () => void listeners.delete(listener);
   }, [onChange, self]);
 }
 
-/** On the Notes page: the open note's project, whose notes Home's note views read over the one Home shows, and the
- *  model its chat starts on. */
-export const NotesProject = createContext<{ project: string; model: ModelChoice | null } | undefined>(undefined);
+/** On the Notes page: the open note's project ("" for projectless notes), the model its chat starts on, and whether models are still loading. */
+export const NotesProject = createContext<{ project: string; model: ModelChoice | null; modelsLoading?: boolean } | undefined>(undefined);
 
-/** The project a note view of `owner` names with `--project`: Home's only. */
+/** The project a note view of `owner` names with `--project`: Home's only (null for projectless notes). */
 export function useNotesProject(owner: string): string | null {
   const home = useHomeProject();
   const page = useContext(NotesProject);
-  return owner === HOME ? (page?.project ?? home?.id ?? null) : null;
+  if (owner !== HOME) return null;
+  if (page !== undefined) return page.project || null;
+  return home?.id ?? null;
 }
 
 /**
@@ -41,7 +45,10 @@ export function useNoteRun(owner: string, self?: unknown): typeof daemonRun {
 /** `note <owner> … --project <project>`, its change told to the other views but `self`'s. */
 export function runNote(owner: string, project: string | null, args: string[], self?: unknown): ReturnType<typeof daemonRun> {
   return daemonRun(["note", owner, ...args, ...(project ? ["--project", project] : [])]).then((reply) => {
-    if (reply.ok && CHANGES.has(args[0]!)) for (const listener of [...listeners]) listener(args[1]!, self);
+    if (reply.ok && CHANGES.has(args[0]!)) {
+      const change: NoteChange = { note: args[1]!, project, owner };
+      for (const listener of [...listeners]) listener(change, self);
+    }
     return reply;
   });
 }

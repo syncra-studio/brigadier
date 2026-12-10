@@ -45,7 +45,7 @@ export type Tab = { id: string; kind: TabKind; opener: string; target?: string; 
 /** The tab group a browser tab is in: its agent's own [D793]. */
 export const groupOf = (tab: Tab | undefined): string | undefined => (tab?.kind === "browser" ? tab.driver : undefined);
 /** A PR named in full, the same from any project. */
-export const isRef = (target?: string) => /^[^/#]+\/[^/#]+\/[^/#]+#\d+$/.test(target ?? "");
+export const isRef = (target?: string) => /^[^/#]+(?:\/[^/#]+){2,}#\d+$/.test(target ?? "");
 /** An agent's tab group, by its session's id: its colour's name and whether it's folded to its chip (tabs/group.rs). */
 export type TabGroup = { color: string; folded?: boolean };
 export type Tabs = { tabs: Tab[]; active: string; groups: Record<string, TabGroup> };
@@ -165,8 +165,11 @@ const subscribe = (listener: () => void) => {
   return () => listeners.delete(listener);
 };
 
+const NOOP_SUB = () => () => {};
+const NO_TABS = () => NONE;
+
 export function useTabs(owner: string): Tabs {
-  return useSyncExternalStore(subscribe, () => slots.get(own(owner))?.shown ?? NONE);
+  return useSyncExternalStore(owner ? subscribe : NOOP_SUB, owner ? () => slots.get(own(owner))?.shown ?? NONE : NO_TABS);
 }
 
 /** True once Rust has answered for `owner`, or its tabs came from Home's. */

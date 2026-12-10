@@ -62,21 +62,20 @@ pub(crate) fn publish(
     // A turn's start or end reads its session's checkout again [D48]: `running` is whether the fold
     // has a turn open, and `finished` moves at each end, so a turn begun and ended within one pass
     // still counts.
-    let turned: Vec<&str> = (rows.iter())
+    let turned: Vec<String> = (rows.iter())
         .filter(|row| {
             let old = s.rows.get(row["id"].as_str().unwrap_or(""));
             old.is_none_or(|old| {
                 old["running"] != row["running"] || old["finished"] != row["finished"]
             })
         })
-        .filter_map(|row| row["id"].as_str())
+        .filter_map(|row| row["id"].as_str().map(String::from))
         .collect();
-    git::turned(data, &turned);
     // A row first seen now is read as the watch's first anyway: marking it would read it twice.
-    let seen: Vec<&str> = (turned.iter().copied())
-        .filter(|id| s.rows.contains_key(*id))
+    let seen: Vec<String> = (turned.iter())
+        .filter(|id| s.rows.contains_key(id.as_str()))
+        .cloned()
         .collect();
-    prs::turned(&seen);
     // The accounts as kept moved (a check, a run's report, an account added or used): readers read
     // them again, from the cache, at once [D213].
     let usage = brigadier::usage::stamp(data);
@@ -125,6 +124,16 @@ pub(crate) fn publish(
             .is_ok(),
         None => !delta || sub.out.send(update.clone()).is_ok(),
     });
+    // Release `state.lock()` before running git/filesystem lookups in `git::turned` and `prs::turned`.
+    drop(s);
+    if !turned.is_empty() {
+        let turned_refs: Vec<&str> = turned.iter().map(String::as_str).collect();
+        git::turned(data, &turned_refs);
+    }
+    if !seen.is_empty() {
+        let seen_refs: Vec<&str> = seen.iter().map(String::as_str).collect();
+        prs::turned(&seen_refs);
+    }
 }
 
 pub(crate) fn snapshot(

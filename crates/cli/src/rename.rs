@@ -35,6 +35,7 @@ pub(super) fn run(data: &Path, args: &[String]) -> io::Result<Value> {
     let mut next = None;
     let mut reason = "This session has no branch of its own.";
     let mut checkout_lock = None;
+    let mut repo_lock = None;
     if _fence.is_none() {
         reason = "A source action is running, so the branch keeps its name.";
     } else if let (Some(lands), Some(checkout)) = (&current, &checkout)
@@ -56,50 +57,64 @@ pub(super) fn run(data: &Path, args: &[String]) -> io::Result<Value> {
                 Err(std::fs::TryLockError::Error(e)) => return Err(e),
                 Ok(()) => {
                     checkout_lock = Some(file);
-                    if sync::branch(checkout)? != old {
-                        reason = "The checkout is on another branch, so its name stays.";
-                    } else if !worktrees::names::unpublished(&spec.dir)? {
-                        reason =
-                            "The branch was published or a push was attempted, so its name stays.";
-                    } else {
-                        let same = match &observed {
-                            Some(was) => core::host::pr(data, id).is_ok_and(|now| {
-                                now.branch == was.branch
-                                    && now.remote == was.remote
-                                    && now.repo == was.repo
-                            }),
-                            None => !worktrees::names::has_remotes(&checkout.root)?,
-                        };
-                        // The session's other PRs [D175] don't hold this branch's name.
-                        let no_pr = match &observed {
-                            None => same,
-                            Some(was) => {
-                                same && prs.as_ref().and_then(Value::as_array).is_some_and(|prs| {
-                                    prs.iter().all(|p| p["branch"] != was.branch.as_str())
-                                })
-                            }
-                        };
-                        if no_pr {
-                            let prefix = spec
-                                .project
-                                .as_deref()
-                                .map(|p| projects::get(data, p))
-                                .transpose()?
-                                .and_then(|p| p.branch_prefix);
-                            next = Some(worktrees::names::choose(
-                                &lands.repo,
-                                prefix.as_deref(),
-                                &name,
-                                Some(old),
-                            )?);
-                            reason = "";
-                        } else {
-                            reason = match prs.as_ref().and_then(Value::as_array) {
-                                Some(prs) if !prs.is_empty() => {
-                                    "The branch has a pull request, so its name stays."
+                    // Also lock repo-wide `--git-common-dir` (matching `names::reserve`) so
+                    // concurrent branch creates/renames in the same repo cannot collide.
+                    match worktrees::names::try_repo_lock(&lands.repo)? {
+                        None => {
+                            reason = "A source action is running, so the branch keeps its name.";
+                        }
+                        Some(common) => {
+                            repo_lock = Some(common);
+                            if sync::branch(checkout)? != old {
+                                reason = "The checkout is on another branch, so its name stays.";
+                            } else if !worktrees::names::unpublished(&spec.dir)? {
+                                reason = "The branch was published or a push was attempted, so its name stays.";
+                            } else {
+                                let same = match &observed {
+                                    Some(was) => core::host::pr(data, id).is_ok_and(|now| {
+                                        now.branch == was.branch
+                                            && now.remote == was.remote
+                                            && now.repo == was.repo
+                                    }),
+                                    None => !worktrees::names::has_remotes(&checkout.root)?,
+                                };
+                                // The session's other PRs [D175] don't hold this branch's name.
+                                let no_pr = match &observed {
+                                    None => same,
+                                    Some(was) => {
+                                        same && prs.as_ref().and_then(Value::as_array).is_some_and(
+                                            |prs| {
+                                                prs.iter()
+                                                    .all(|p| p["branch"] != was.branch.as_str())
+                                            },
+                                        )
+                                    }
+                                };
+                                if no_pr {
+                                    let prefix = spec
+                                        .project
+                                        .as_deref()
+                                        .map(|p| projects::get(data, p))
+                                        .transpose()?
+                                        .and_then(|p| p.branch_prefix);
+                                    next = Some(worktrees::names::choose(
+                                        &lands.repo,
+                                        prefix.as_deref(),
+                                        &name,
+                                        Some(old),
+                                    )?);
+                                    reason = "";
+                                } else {
+                                    reason = match prs.as_ref().and_then(Value::as_array) {
+                                        Some(prs) if !prs.is_empty() => {
+                                            "The branch has a pull request, so its name stays."
+                                        }
+                                        _ => {
+                                            "Couldn't check pull requests, so the branch keeps its name."
+                                        }
+                                    };
                                 }
-                                _ => "Couldn't check pull requests, so the branch keeps its name.",
-                            };
+                            }
                         }
                     }
                 }
@@ -122,6 +137,7 @@ pub(super) fn run(data: &Path, args: &[String]) -> io::Result<Value> {
         worktrees::rename_held(&spec.dir, next)?;
     }
     core::write_atomic(&spec.dir.join("title"), name.as_bytes())?;
+    drop(repo_lock);
     drop(checkout_lock);
     // Its running agent's own name for the thread too, where it keeps one; one that keeps none, or
     // isn't running, refuses and nothing changes [D54].

@@ -60,20 +60,31 @@ export function Changes({ id, file: opened, scope: first, onClose }: { id: strin
   useEffect(() => chips.load(id), [id]);
   useEffect(() => {
     let live = true;
+    let retryTimer: ReturnType<typeof setTimeout> | undefined;
     setReview(null);
     setError(null);
-    void run(["source", id, "review", scope]).then((reply) => {
-      if (!live) return;
-      if (!reply.ok) return setError(failure(reply));
-      setReview(reply.review);
-      const found = target === null ? undefined : (reply.review as Review).files.find((each) => each.path === target);
-      if (found) (setFile(found), setTarget(null));
-      else if (target !== null && captured(scope)) setScope("uncommitted");
-      else setTarget(null);
-      // After Update, an opened file as the new read has it, or the list if it's gone from it.
-      if (reads > 0) setFile((now) => now && ((reply.review as Review).files.find((each) => each.path === now.path) ?? null));
-    });
-    return () => void (live = false);
+    const load = () => {
+      void run(["source", id, "review", scope]).then((reply) => {
+        if (!live) return;
+        if (reply.busy) {
+          retryTimer = setTimeout(() => live && load(), 1000);
+          return;
+        }
+        if (!reply.ok) return setError(failure(reply));
+        setReview(reply.review);
+        const found = target === null ? undefined : (reply.review as Review).files.find((each) => each.path === target);
+        if (found) (setFile(found), setTarget(null));
+        else if (target !== null && captured(scope)) setScope("uncommitted");
+        else setTarget(null);
+        // After Update, an opened file as the new read has it, or the list if it's gone from it.
+        if (reads > 0) setFile((now) => now && ((reply.review as Review).files.find((each) => each.path === now.path) ?? null));
+      });
+    };
+    load();
+    return () => {
+      live = false;
+      clearTimeout(retryTimer);
+    };
   }, [id, scope, reads]);
   const label = (value: Scope) => (value.startsWith("night:") ? "Overnight" : SCOPE_LABELS[value as keyof typeof SCOPE_LABELS]);
   const open = file && review;
@@ -162,14 +173,20 @@ function FileView({ id, scope, review, file, onBack }: { id: string; scope: Scop
   const [contents, setContents] = useState<{ before: string; after: string; hunks: Hunk[] } | null>(null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
+    if (file.binary) return;
+    let live = true;
+    setContents(null);
+    setError(null);
     const where = captured(scope) ? [scope, review.turn?.before ?? "", review.turn?.after ?? ""] : [scope];
     void run(["source", id, "review-file", ...where, file.path, ...(file.from ? [file.from] : [])]).then((reply) => {
+      if (!live) return;
       if (!reply.ok) return setError(failure(reply));
       // No contents (an odd answer) reads as a failed read, not "Loading…" for good.
       if (!Array.isArray(reply.contents?.hunks) || reply.contents.error) return setError(String(reply.contents?.error ?? "nothing came back"));
       setContents(reply.contents);
     });
-  }, []);
+    return () => void (live = false);
+  }, [id, scope, review.turn?.before, review.turn?.after, file.path, file.from, file.binary]);
   return (
     <>
       <Card>
@@ -208,9 +225,16 @@ export function FileBody({ id, path, shut }: { id: string; path: string; shut?: 
   useEffect(() => {
     if (shut) return;
     let live = true;
+    setGot(null);
     const read = IMAGE_FILE.test(path)
       ? run(["attach", id, "view", path]).then((reply) => (reply.ok ? (forgetImage(id, reply.id), { image: String(reply.id) }) : { error: failure(reply) }))
-      : run(["source", id, "review-file", "uncommitted", path]).then((reply) => (!reply.ok ? { error: failure(reply) } : !reply.contents || reply.contents.error ? { error: String(reply.contents?.error ?? "nothing came back") } : { code: String(reply.contents.after) }));
+      : run(["source", id, "file", path]).then((reply) => {
+          if (!reply.ok) return { error: failure(reply) };
+          if (!reply.file) return { error: "nothing came back" };
+          if (reply.file.gone) return { error: "This file is no longer there." };
+          if (reply.file.text === null || reply.file.text === undefined) return { error: REVIEW_WORDS.binaryFile };
+          return { code: String(reply.file.text) };
+        });
     void read.then((next) => live && setGot(next));
     return () => void (live = false);
   }, [id, path, shut]);

@@ -1,4 +1,4 @@
-import { useContext } from "react";
+import { useContext, useRef } from "react";
 
 import { SessionOfThread } from "../accounts/limit";
 import { TooltipIconButton } from "../components/icon-button";
@@ -17,11 +17,18 @@ export function SaveAsNote({ text }: { text: string }) {
   const session = useContext(SessionOfThread);
   const row = useRow(session?.id);
   const run = useNoteRun(session?.id ?? "");
+  const saving = useRef(false);
   // A note's own chat writes its note itself, and has no tabs to open one in.
   if (!session || row?.noteChat) return null;
   const save = () => {
+    if (saving.current) return;
+    saving.current = true;
     const id = newId();
-    void run(["write", id, "", copiedReply(text)]).then((reply) => (reply.ok ? openTab(session.id, "note", id) : showToast(failure(reply), { tone: "error" })));
+    void run(["write", id, "", copiedReply(text)])
+      .then((reply) => (reply.ok ? openTab(session.id, "note", id) : showToast(failure(reply), { tone: "error" })))
+      .finally(() => {
+        saving.current = false;
+      });
   };
   return (
     <TooltipIconButton tooltip={NOTE_WORDS.save} size="icon-answer" onClick={save}>

@@ -1,6 +1,6 @@
 // The mockups the open thread shows, as Rust pushed them with its snapshot and after each write [mockup-rebuild D7]:
 // the tab, its icon, the chat row and the cards all read these, never a poll.
-import { useMemo, useSyncExternalStore } from "react";
+import { useSyncExternalStore } from "react";
 
 import type { Mockup } from "../../../shared/mockup";
 
@@ -45,35 +45,3 @@ export const useGone = (wid: string): boolean => useSyncExternalStore(subscribe,
 
 /** Every mockup the open thread shows, by worker: the worker chips word theirs as the tab does. */
 export const useMockups = (): ReadonlyMap<string, Mockup> => useSyncExternalStore(subscribe, () => mockups);
-
-type BrowserLike = { id: string; kind: string; driver?: string };
-
-/** The browser tabs of `tabs` that are mockups' Review sub-tabs, never the strip's: the pages Rust kept as theirs, and
- *  every tab of their reviewer or of the agent working their page. Gives the mockup's worker, else null. */
-export function useInMockup(tabs: readonly BrowserLike[]): (tab: BrowserLike) => string | null {
-  const all = useMockups();
-  return useMemo(() => {
-    const of = [...all.values()];
-    const drivers = new Map<string, string>();
-    for (const m of of) {
-      if (!m.worker || !m.review) continue;
-      if (m.review.by) drivers.set(m.review.by, m.worker);
-      const page = m.review.page;
-      const driver = page?.driver === "agent" ? tabs.find((each) => each.id === page.id)?.driver : undefined;
-      if (driver) drivers.set(driver, m.worker);
-    }
-    return (tab) => (tab.kind !== "browser" ? null : (of.find((m) => m.review?.page?.id === tab.id)?.worker ?? (tab.driver && drivers.get(tab.driver))) || null);
-  }, [all, tabs]);
-}
-
-/** The mockup whose Review sub-tab comes to the front next, by worker: its reviewer showed or asked on its page. */
-let review: string | null = null;
-/** The reviewer's tab it last showed or asked on, by worker: its Review sub-tab shows that one. */
-const asked = new Map<string, string>();
-export function showReview(wid: string | null, tab?: string): void {
-  review = wid;
-  if (wid && tab) asked.set(wid, tab);
-  listeners.forEach((l) => l());
-}
-export const useShowReview = (wid: string): boolean => useSyncExternalStore(subscribe, () => review === wid);
-export const useAskedTab = (wid: string): string | undefined => useSyncExternalStore(subscribe, () => asked.get(wid));

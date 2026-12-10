@@ -1,13 +1,14 @@
+import type { Mark } from "../rows";
 import type { Going } from "./uncertain";
 
-/** A send moves its row at the click, until Rust catches up. Queued messages move when delivered. */
+/** A send moves its row and flips it to working at the click, until Rust catches up. Queued messages move when delivered. */
 export function sentRows(goingOf: (id: string) => readonly Going[]) {
   const moved = new Map<string, { at: number; cid?: string; gone?: number }>();
   /** A refused or queued send gives its row back immediately. */
   const dropped = (cid: string) => {
     for (const [id, each] of moved) if (each.cid === cid) moved.delete(id);
   };
-  function of<R extends { id: string; sent: number; updated?: number }>(row: R): R {
+  function of<R extends { id: string; sent: number; updated?: number; mark?: Mark }>(row: R): R {
     const sends = goingOf(row.id).filter((each) => each.kind === "send" && each.at);
     const live = sends.filter((each) => !each.stuck && !each.removing);
     const was = moved.get(row.id);
@@ -22,7 +23,12 @@ export function sentRows(goingOf: (id: string) => readonly Going[]) {
       moved.delete(row.id);
       return row;
     }
-    return { ...row, sent: now.at, ...(row.updated !== undefined && { updated: Math.max(row.updated, now.at) }) };
+    return {
+      ...row,
+      sent: Math.max(row.sent, now.at),
+      ...(row.updated !== undefined && { updated: Math.max(row.updated, now.at) }),
+      ...("mark" in row && { mark: "working" as Mark }),
+    };
   }
   return { dropped, of };
 }

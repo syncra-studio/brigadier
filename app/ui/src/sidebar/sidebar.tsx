@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { type MouseEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { cx } from "../components/cx";
 import { EmptyState } from "../components/empty-state";
@@ -9,7 +9,7 @@ import { ScrollFade } from "../components/scroll-fade";
 import { SidebarPanel } from "../components/sidebar";
 import { Skeleton } from "../components/skeleton";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../components/tooltip";
-import { ComposeEditSquare, MagnifyingGlassSearch, Plus, PullRequestOpen } from "../icons";
+import { ComposeEditSquare, MagnifyingGlassSearch, Plugin, Plus, PullRequestOpen } from "../icons";
 import { openSearch } from "../palette/palette";
 import { clickRow, useArchiveKeys, useArchiveSplit, usePicked } from "../sessions/archive";
 import { ArchivedSection, DeleteAsk } from "../sessions/archived";
@@ -43,22 +43,40 @@ import { SIDEBAR_WORDS } from "../../../shared/words";
 
 
 /** A view choice kept across launches. */
-export function useStored<T>(key: string, initial: T): [T, (next: T) => void] {
+export function useStored<T>(key: string, initial: T): [T, (next: T | ((prev: T) => T)) => void] {
   const [value, setValue] = useState<T>(() => {
     const saved = localStorage.getItem(key);
     return saved === null ? initial : (JSON.parse(saved) as T);
   });
-  return [
-    value,
-    (next) => {
-      localStorage.setItem(key, JSON.stringify(next));
-      setValue(next);
+  const update = useCallback(
+    (next: T | ((prev: T) => T)) => {
+      setValue((prev) => {
+        const resolved = typeof next === "function" ? (next as (prev: T) => T)(prev) : next;
+        localStorage.setItem(key, JSON.stringify(resolved));
+        return resolved;
+      });
     },
-  ];
+    [key],
+  );
+  return [value, update];
 }
 
+const NO_ROWS: SessionRow[] = [];
 const byLastSend = (a: SessionRow, b: SessionRow) => b.sent - a.sent || b.id.localeCompare(a.id);
+const byActivity = (a: SessionRow, b: SessionRow) => (b.updated ?? b.sent) - (a.updated ?? a.sent) || byLastSend(a, b);
 const LIST = "scroll-edge-fade edge-fade-sidebar scroll-gutter flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto ps-2 pb-2";
+
+function groupByProject(rows: SessionRow[] | undefined): Map<string, SessionRow[]> {
+  const map = new Map<string, SessionRow[]>();
+  if (!rows) return map;
+  for (const row of rows) {
+    if (row.project === null) continue;
+    let bucket = map.get(row.project);
+    if (!bucket) map.set(row.project, (bucket = []));
+    bucket.push(row);
+  }
+  return map;
+}
 
 export function AppSidebar({
   rows,
@@ -106,8 +124,13 @@ export function AppSidebar({
     if (active && rows && previousRows.current?.some((row) => row.id === active) && !rows.some((row) => row.id === active)) onNewSession();
     previousRows.current = rows;
   }, [rows, active, onNewSession]);
-  const isOpen = (key: string) => !folded.includes(key);
-  const setOpen = (key: string, open: boolean) => setFolded(open ? folded.filter((each) => each !== key) : [...folded, key]);
+  const foldedSet = useMemo(() => new Set(folded), [folded]);
+  const isOpen = (key: string) => !foldedSet.has(key);
+  const setOpen = useCallback((key: string, open: boolean) => setFolded((prev) => (open ? prev.filter((each) => each !== key) : prev.includes(key) ? prev : [...prev, key])), [setFolded]);
+  const toggleProject = useCallback((id: string) => setFolded((prev) => {
+    const key = `project:${id}`;
+    return prev.includes(key) ? prev.filter((each) => each !== key) : [...prev, key];
+  }), [setFolded]);
   // Archived rows dock below the list; the rest are the live ones [D198].
   // A worker is its parent's, in its Workers tab, not a row of its own [D3012].
   // A project's leaving takes its sessions with it, never into Chats.
@@ -118,74 +141,82 @@ export function AppSidebar({
   );
   const { live: shown, archived } = useArchiveSplit(useShown(sessions));
   const show = useShowFilter(projects);
-  const kept = shown?.filter(show.keeps);
-  const picks = new Set(usePicked().map((each) => each.id));
-  const projectOf = new Map(projects.map((project) => [project.id, project]));
-  // Pinned rows sit in Pinned only, the latest pin first; the rest by last send, or by last activity [D185, D655].
-  const bySort = sort === "activity" ? (a: SessionRow, b: SessionRow) => (b.updated ?? b.sent) - (a.updated ?? a.sent) || byLastSend(a, b) : byLastSend;
+  const pickedList = usePicked();
+  const picks = useMemo(() => new Set(pickedList.map((each) => each.id)), [pickedList]);
+  const projectOf = useMemo(() => new Map(projects.map((project) => [project.id, project])), [projects]);
   // By projects pins projects, not sessions [D808].
   const pinsSessions = grouping === "none";
-  // What needs you sits on top, out of its project or Recents; by sessions, what works sits at the foot, with
-  // no snooze or settling [D79]. Each goes back to its place once its mark does.
-  const needs = kept?.filter(needsYou).toSorted(bySort) ?? [];
-  const working = (pinsSessions && kept?.filter((each) => each.mark === "working").toSorted(bySort)) || [];
-  const pulled = new Set([...needs, ...working].map((each) => each.id));
-  const pinned = (pinsSessions && kept?.filter((each) => each.pinned && !pulled.has(each.id)).toSorted((a, b) => b.pinned! - a.pinned! || bySort(a, b))) || [];
-  // The strip and a project's menu still go by every one.
-  const everyChat = kept?.filter((each) => !(pinsSessions && each.pinned)).toSorted(bySort);
-  const rest = everyChat?.filter((each) => !pulled.has(each.id));
-  const homeless = rest?.filter(show.homeless) ?? [];
-  const byName = projects.filter((project) => !show.hiddenProjects.has(project.id)).toSorted((a, b) => a.name.localeCompare(b.name));
-  const pinnedProjects = byName.filter((project) => project.pinned).toSorted((a, b) => b.pinned! - a.pinned!);
-  const unpinnedProjects = byName.filter((project) => !project.pinned);
-  const chatsIn = (project: string, from = rest) => from?.filter((each) => each.project === project) ?? [];
+  // Single memoized O(R log R + P log P) partition for sections, projects, and ordering.
+  const { needs, working, pinned, rest, homeless, pinnedProjects, unpinnedProjects, restByProject, everyByProject, everyHomeless, sections, order } = useMemo(() => {
+    const kept = shown?.filter(show.keeps);
+    const bySort = sort === "activity" ? byActivity : byLastSend;
+    // What needs you sits on top, out of its project or Recents; by sessions, what works sits at the foot, with
+    // no snooze or settling [D79]. Each goes back to its place once its mark does.
+    const needs = kept?.filter(needsYou).toSorted(bySort) ?? NO_ROWS;
+    const working = pinsSessions && kept ? kept.filter((each) => each.mark === "working").toSorted(bySort) : NO_ROWS;
+    const pulled = new Set([...needs, ...working].map((each) => each.id));
+    const pinned = pinsSessions && kept ? kept.filter((each) => each.pinned && !pulled.has(each.id)).toSorted((a, b) => b.pinned! - a.pinned! || bySort(a, b)) : NO_ROWS;
+    // The strip and a project's menu still go by every one.
+    const everyChat = kept?.filter((each) => !(pinsSessions && each.pinned)).toSorted(bySort);
+    const rest = everyChat?.filter((each) => !pulled.has(each.id));
+    const homeless = rest?.filter(show.homeless) ?? NO_ROWS;
+    const everyHomeless = everyChat?.filter(show.homeless) ?? NO_ROWS;
+    const byName = projects.filter((project) => !show.hiddenProjects.has(project.id)).toSorted((a, b) => a.name.localeCompare(b.name));
+    const pinnedProjects = byName.filter((project) => project.pinned).toSorted((a, b) => b.pinned! - a.pinned!);
+    const unpinnedProjects = byName.filter((project) => !project.pinned);
+    const restByProject = groupByProject(rest);
+    const everyByProject = groupByProject(everyChat);
+    // Each section's rows top to bottom, keyed by what folds them: the order a picked range and ⌥⌘A go by.
+    const sections: [string[], SessionRow[]][] =
+      grouping === "none"
+        ? [
+            [["needs"], needs],
+            [["pinned"], pinned],
+            [["open"], rest ?? NO_ROWS],
+            [["working"], working],
+          ]
+        : [
+            [["needs"], needs],
+            ...pinnedProjects.map((project): [string[], SessionRow[]] => [["pinned", `project:${project.id}`], restByProject.get(project.id) ?? NO_ROWS]),
+            ...unpinnedProjects.map((project): [string[], SessionRow[]] => [["projects", `project:${project.id}`], restByProject.get(project.id) ?? NO_ROWS]),
+            [["none"], homeless],
+          ];
+    return { needs, working, pinned, rest, homeless, pinnedProjects, unpinnedProjects, restByProject, everyByProject, everyHomeless, sections, order: sections.flatMap(([, each]) => each) };
+  }, [shown, show, sort, pinsSessions, grouping, projects]);
   // From every live session in it.
-  const attentionIn = (project: string) => attentionOf(chatsIn(project, everyChat), active);
-  // Each section's rows top to bottom, keyed by what folds them: the order a picked range and ⌥⌘A go by.
-  const sections: [string[], SessionRow[]][] =
-    grouping === "none"
-      ? [
-          [["needs"], needs],
-          [["pinned"], pinned],
-          [["open"], rest ?? []],
-          [["working"], working],
-        ]
-      : [
-          [["needs"], needs],
-          ...pinnedProjects.map((project): [string[], SessionRow[]] => [["pinned", `project:${project.id}`], chatsIn(project.id)]),
-          ...unpinnedProjects.map((project): [string[], SessionRow[]] => [["projects", `project:${project.id}`], chatsIn(project.id)]),
-          [["none"], homeless],
-        ];
-  const order = sections.flatMap(([, each]) => each);
+  const attentionIn = (project: string) => attentionOf(everyByProject.get(project) ?? NO_ROWS, active);
   // The open session's keys work even with its project left out by View.
-  const activeRow = shown?.find((each) => each.id === active);
-  useArchiveKeys(shown ?? [], active, onNewSession);
+  const activeRow = useMemo(() => shown?.find((each) => each.id === active), [shown, active]);
+  useArchiveKeys(shown ?? NO_ROWS, active, onNewSession);
 
   // Unfolds what holds a row, then brings it into view.
-  const reveal = (id: string) => {
-    const keys = sections.find(([, each]) => each.some((row) => row.id === id))?.[0] ?? [];
-    if (keys.some((key) => !isOpen(key))) setFolded(folded.filter((key) => !keys.includes(key)));
+  const reveal = useCallback((id: string) => {
+    const keys = latestRef.current.sections.find(([, each]) => each.some((row) => row.id === id))?.[0] ?? [];
+    if (keys.length > 0) setFolded((prev) => (keys.some((key) => prev.includes(key)) ? prev.filter((key) => !keys.includes(key)) : prev));
     requestAnimationFrame(() => list.current?.querySelector(`[data-row-id="${CSS.escape(id)}"]`)?.scrollIntoView({ block: "nearest" }));
-  };
+  }, [setFolded]);
+  const latestRef = useRef({ sections, order, active, activeRow, pinsSessions, onOpen, show });
+  latestRef.current = { sections, order, active, activeRow, pinsSessions, onOpen, show };
   // Opening a session unfolds what holds its row, as the old app's openConversation did.
   useEffect(() => {
     if (activeRow) reveal(activeRow.id);
-  }, [activeRow?.id]);
+  }, [activeRow?.id, reveal]);
   // ⌥⌘A: the next session waiting on you below the open one, wrapping once [D185].
-  const nextNeedingYou = () => {
-    const at = order.findIndex((each) => each.id === active);
-    const next = [...order.slice(at + 1), ...order.slice(0, Math.max(at, 0))].find((each) => each.mark === "needs");
-    if (!next) return;
-    onOpen(next.id);
-    reveal(next.id);
-  };
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.repeat) return;
+      const cur = latestRef.current;
+      const nextNeedingYou = () => {
+        const at = cur.order.findIndex((each) => each.id === cur.active);
+        const next = [...cur.order.slice(at + 1), ...cur.order.slice(0, Math.max(at, 0))].find((each) => each.mark === "needs");
+        if (!next) return;
+        cur.onOpen(next.id);
+        reveal(next.id);
+      };
       const action = Object.entries({
         "next-waiting": nextNeedingYou,
-        pin: pinsSessions && activeRow && (() => pin(activeRow, !activeRow.pinned)),
-        rename: activeRow && (() => setRenaming(activeRow)),
+        pin: cur.pinsSessions && cur.activeRow && (() => pin(cur.activeRow!, !cur.activeRow!.pinned)),
+        rename: cur.activeRow && (() => setRenaming(cur.activeRow!)),
       }).find(([id]) => matches(event, id))?.[1];
       if (!action) return;
       event.preventDefault();
@@ -193,15 +224,19 @@ export function AppSidebar({
     };
     addEventListener("keydown", onKeyDown);
     return () => removeEventListener("keydown", onKeyDown);
-  });
+  }, [reveal]);
 
   // The open chat's /rename opens its form [D54].
   useEffect(() => {
-    const open = () => activeRow && setRenaming(activeRow);
+    const open = () => latestRef.current.activeRow && setRenaming(latestRef.current.activeRow);
     askRename.addEventListener("ask", open);
     return () => askRename.removeEventListener("ask", open);
-  });
+  }, []);
 
+  const handleRowClick = useCallback((event: MouseEvent, each: SessionRow) => {
+    const cur = latestRef.current;
+    clickRow(event, each, cur.order, cur.active, cur.onOpen);
+  }, []);
   const row = (each: SessionRow, layout?: { badged?: boolean; indent?: boolean }) => (
     <SessionRowItem
       key={each.id}
@@ -212,7 +247,7 @@ export function AppSidebar({
       offline={offline}
       onOpen={onOpen}
       picked={picks.has(each.id)}
-      onClick={(event) => clickRow(event, each, order, active, onOpen)}
+      onClick={handleRowClick}
       onRename={setRenaming}
       {...layout}
     />
@@ -220,9 +255,9 @@ export function AppSidebar({
   const listed = { active, offline, onOpen, onRename: setRenaming };
   const projectRow = (project: Project) => {
     const key = `project:${project.id}`;
-    const chats = chatsIn(project.id);
+    const chats = restByProject.get(project.id) ?? NO_ROWS;
     return (
-      <ProjectRow key={project.id} project={project} open={isOpen(key)} onToggle={() => setOpen(key, !isOpen(key))} attention={attentionIn(project.id)} chats={chatsIn(project.id, everyChat)}>
+      <ProjectRow key={project.id} project={project} open={isOpen(key)} onToggle={toggleProject} attention={attentionIn(project.id)} chats={everyByProject.get(project.id) ?? NO_ROWS}>
         {chats.map((each) => row(each, { indent: true }))}
       </ProjectRow>
     );
@@ -231,11 +266,12 @@ export function AppSidebar({
   useEffect(() => {
     setShowProject((id, group) => {
       if (group) setGrouping("project");
-      show.setHiddenProjects([...show.hiddenProjects].filter((each) => each !== id));
-      setFolded(folded.filter((key) => key !== "projects" && key !== "pinned"));
+      const curShow = latestRef.current.show;
+      curShow.setHiddenProjects([...curShow.hiddenProjects].filter((each) => each !== id));
+      setFolded((prev) => prev.filter((key) => key !== "projects" && key !== "pinned"));
       requestAnimationFrame(() => document.querySelector(`[data-project-id="${CSS.escape(id)}"]`)?.scrollIntoView({ block: "nearest" }));
     });
-  });
+  }, [setGrouping, setFolded]);
 
   return (
     <SidebarPanel
@@ -256,9 +292,9 @@ export function AppSidebar({
                     />
                   ))
                 : [...pinnedProjects, ...unpinnedProjects].map((project) => (
-                    <ProjectSquare key={project.id} project={project} attention={attentionIn(project.id)} chats={chatsIn(project.id, everyChat)} {...listed} />
+                    <ProjectSquare key={project.id} project={project} attention={attentionIn(project.id)} chats={everyByProject.get(project.id) ?? NO_ROWS} {...listed} />
                   ))}
-              {!pinsSessions && !show.hideChats && <ChatsFlyout chats={everyChat?.filter(show.homeless) ?? []} {...listed} />}
+              {!pinsSessions && !show.hideChats && <ChatsFlyout chats={everyHomeless} {...listed} />}
             </>,
           )}
         </FootArchived.Provider>
@@ -298,6 +334,12 @@ export function AppSidebar({
                 <NavRow aria-current={pulls ? "page" : undefined} onClick={() => (window.location.hash = "#pull-requests")}>
                   <PullRequestOpen />
                   Pull Requests
+                </NavRow>
+              </li>
+              <li>
+                <NavRow onClick={() => (window.location.hash = "#settings/plugins")}>
+                  <Plugin />
+                  Capabilities
                 </NavRow>
               </li>
             </NavList>

@@ -3,6 +3,7 @@
 use super::caller;
 use super::git;
 use super::lists::snapshot;
+use super::ops_run::run_op;
 use super::store::Store;
 use super::watch::{self, Shown};
 use super::{PROTOCOL_VERSION, Shared, Sub, WRITE_TIMEOUT, term};
@@ -13,19 +14,16 @@ use serde_json::{Value, json};
 use std::io;
 
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::mpsc;
+use std::sync::{Arc, mpsc};
 use std::{process, thread};
 
 /// The commands the app runs: those that reach a host, and providers and onboarding [D45]. The
 /// rest of the CLI prints to stdout or never returns.
 const ROUTED: [&str; 60] = [
-    // Computer use: the helper's connection lives here [D913].
+    // Computer use [D913], Simulators, Voice [D151], Warm [D202], and routed CLI verbs.
     "computer",
-    // Settings › Simulators: its installs run here, polled for progress.
     "sim",
-    // Voice input: the speech model stays loaded between clips [D151].
     "voice",
     "mods",
     "plugins",
@@ -36,7 +34,6 @@ const ROUTED: [&str; 60] = [
     "command",
     "commands",
     "start",
-    // A new chat opened while its first message is typed [D202].
     "warm",
     "peers",
     "seen",
@@ -347,7 +344,7 @@ pub(super) fn serve(
             "git" => {
                 let mine = gitting.fetch_add(1, Ordering::SeqCst) + 1;
                 let (out, data, gitting) = (out.clone(), PathBuf::from(data), gitting.clone());
-                thread::spawn(move || git::subscribe(&data, conn, &req, &out, mine, &gitting));
+                run_op(move || git::subscribe(&data, conn, &req, &out, mine, &gitting));
             }
             "git_unwatch" => {
                 gitting.fetch_add(1, Ordering::SeqCst);
@@ -409,7 +406,7 @@ pub(super) fn serve(
                 let rows = state.lock().unwrap().rows.clone();
                 let (out, data, req) = (out.clone(), PathBuf::from(data), req.clone());
                 // A big checkout's listing takes a moment: never hold up this connection's reads.
-                thread::spawn(move || {
+                run_op(move || {
                     let mut reply = brigadier::mention::run(&data, &rows, &req);
                     reply["re"] = re;
                     let _ = out.send(reply.to_string());
@@ -423,7 +420,7 @@ pub(super) fn serve(
                     caller::Caller::Remote(device) => Some(device.id()),
                     _ => None,
                 };
-                thread::spawn(move || {
+                run_op(move || {
                     let mut reply = match phone {
                         Some(device) => super::remote::paths(&data, &device, &req),
                         None => brigadier::mention::paths(&data, &req),
@@ -436,7 +433,7 @@ pub(super) fn serve(
                 let q = req["q"].as_str().unwrap_or("").to_string();
                 let (out, data) = (out.clone(), PathBuf::from(data));
                 // Off the connection read loop so rapid Cmd+K typing never stalls other ops.
-                thread::spawn(move || {
+                run_op(move || {
                     let reply = match index::search(&data, &q) {
                         Ok(hits) => json!({"re": re, "ok": true, "hits": hits}),
                         Err(e) => json!({"re": re, "ok": false, "error": e.to_string()}),
@@ -454,7 +451,7 @@ pub(super) fn serve(
                 let (out, data, state) = (out.clone(), PathBuf::from(data), state.clone());
                 let store = store.clone();
                 // A start waits for its host to answer: never hold up this connection's reads.
-                thread::spawn(move || {
+                run_op(move || {
                     let mut reply = super::ops_run::execute(&data, &args, &state, &store, &ROUTED);
                     reply["re"] = re;
                     let _ = out.send(reply.to_string());

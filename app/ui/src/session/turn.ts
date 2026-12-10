@@ -1,12 +1,18 @@
 import { useSyncExternalStore } from "react";
 
-import { threadSource } from "../daemon";
+import { hasBackground } from "../../../shared/rows";
+import { turnState } from "../../../shared/session/turn";
 import { CHAT, useTabs } from "../shell/tab-store";
 import type { Mark, SessionRow } from "../sidebar/words";
 import type { Source } from "../thread/thread";
 import type { ComposerRow } from "./composer";
-import { useOnItsWay } from "./sent";
-import { turnState } from "../../../shared/session/turn";
+import { answeringSource, hasAnsweredCards, hasLiveCard } from "./decisions";
+import { sends } from "../../../shared/session/sent";
+import { goingOf, uncertain } from "./uncertain";
+
+const NOOP_SUBSCRIBE = () => () => {};
+const NO_SNAP = () => undefined;
+const FALSE = () => false;
 
 /** The thread's newest turn when the thread is session `id`'s and holds its newest turns. */
 const newest = (id: string, source: Source) => {
@@ -20,23 +26,54 @@ export function useTurn(id: string, row: ComposerRow | undefined, source: Source
 }
 
 /**
- * The mark a row draws [D173]. The open session's (`active`) follows its thread and its sends, so it spins and stops in the
- * same frame as Send, Stop and the fold; waiting on you there, with the card in view, it keeps spinning, and a new reply
- * there is read once its Chat tab is in front; till then it keeps its dot.
+ * The mark a row or Chat tab draws [D173]. Only the active session subscribes to the live thread, sends and
+ * tabs, so inactive sidebar rows do zero work during streaming. Both the sidebar row and the tabbar Chat tab
+ * share this exact rule:
+ * - working (spinner): open turn, sending, or active subagents / workers / mockup
+ * - needs / amber / unread (blue dot): question/approval/card, failure, or unseen reply/news
+ * - background (grey dot): background processes or monitorings when nothing else is happening
  */
 export function useMark(row: SessionRow, active: boolean): Mark {
-  // A word, not the turn, so a row redraws only when it changes.
-  const turn = useSyncExternalStore(threadSource.subscribe, () => {
-    if (!active) return undefined;
-    const turn = newest(row.id, threadSource);
-    return turn && !turn.quiet ? (turn.status === "running" || turn.held ? "running" : "ended") : undefined;
-  });
-  const sending = useOnItsWay(row.id);
-  const chatInFront = useTabs(row.id).active === CHAT;
+  // Compact primitive snapshot so streaming token deltas never re-render the row or Chat tab.
+  const live = useSyncExternalStore(
+    active ? answeringSource.subscribe : NOOP_SUBSCRIBE,
+    active
+      ? () => {
+          const thread = answeringSource.get();
+          if (!thread || thread.id !== row.id || thread.after !== null) return "";
+          if (hasLiveCard(thread)) return "card";
+          const turn = thread.turns.at(-1);
+          return turn && !turn.quiet ? (turn.status === "running" || turn.held ? "running" : "ended") : "";
+        }
+      : NO_SNAP,
+  );
+  const sending = useSyncExternalStore(
+    active ? uncertain.subscribe : NOOP_SUBSCRIBE,
+    active ? () => sends(goingOf(row.id)).some((each) => each.stuck === undefined) : FALSE,
+  );
+  const chatInFront = useTabs(active ? row.id : "").active === CHAT;
   if (!active) return row.mark;
-  if (sending || turn === "running" || (row.mark === "needs" && row.state === "waiting_answer")) return "working";
-  if ((row.mark === "needs" || row.mark === "unread") && chatInFront) return null;
-  // Ended in the thread before Rust's row says so; an automatic switch at a limit spins on its own [D51].
-  if (turn === "ended" && row.mark === "working" && !row.mockupBusy && !["limited", "out_of_credits", "unresumable"].includes(row.state)) return null;
+  if (sending) return "working";
+  if (live === "card") return "needs";
+  const answered = row.mark === "needs" && row.state === "waiting_answer" && !row.workerNeeds && hasAnsweredCards(row.id);
+  if (row.mark === "needs" && !answered) return "needs";
+  if (live === "running") return "working";
+  if (row.mark === "working") {
+    // Lead's own turn ended in the thread before Rust's row updated; never suppress while subagents, workers, mockups or auto-switch run.
+    const endedOwn =
+      live === "ended" &&
+      row.running === true &&
+      !row.holding &&
+      !row.workersBusy &&
+      !row.mockupBusy &&
+      !["limited", "out_of_credits", "unresumable"].includes(row.state);
+    return endedOwn ? (hasBackground(row) ? "background" : null) : "working";
+  }
+  if (row.mark === "amber") return "amber";
+  if (row.mark === "unread") {
+    if (chatInFront && !(row.news && row.news > 0)) return hasBackground(row) ? "background" : null;
+    return "unread";
+  }
+  if (answered) return hasBackground(row) ? "background" : null;
   return row.mark;
 }

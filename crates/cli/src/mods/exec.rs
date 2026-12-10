@@ -31,7 +31,7 @@ pub fn help_footer(data: &Path, me: &str) -> String {
     if verbs.is_empty() {
         return String::new();
     }
-    let mut out = String::from("\nInstalled integrations:\n");
+    let mut out = String::from("\nInstalled extensions:\n");
     for (verb, line) in verbs {
         out += &format!("  brigadier {verb:<16} {line}\n");
     }
@@ -55,7 +55,7 @@ pub fn run_agent(data: &Path, me: &str, args: &[String], here: &dyn Fn() -> bool
     }
     let Some(exec) = m.exec_path() else {
         return Some(refuse(&format!(
-            "Integration `{}` has no runnable command.",
+            "Extension `{}` has no runnable command.",
             m.manifest.name
         )));
     };
@@ -80,7 +80,7 @@ pub fn run_agent(data: &Path, me: &str, args: &[String], here: &dyn Fn() -> bool
         Ok(c) => c,
         Err(e) => {
             return Some(refuse(&format!(
-                "Couldn't start integration `{}`: {e}",
+                "Couldn't start extension `{}`: {e}",
                 m.manifest.name
             )));
         }

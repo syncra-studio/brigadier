@@ -20,9 +20,6 @@ pub struct Active {
     /// after one of them (`archive::place`), goes too, whatever began its turn.
     #[serde(default)]
     spans: Vec<(u64, u64)>,
-    /// The mockup workers whose start a rewind dropped: what they note later goes too.
-    #[serde(default)]
-    unstarted: Vec<String>,
     last: u64,
     /// Where the scan stopped in the log, and that frame's sequence number.
     scanned: (u64, u64),
@@ -83,19 +80,9 @@ impl Active {
         let gone = turn.is_some_and(|t| self.dropped.iter().any(|d| d == t))
             || self.spans.iter().any(|(a, b)| (*a..*b).contains(&made));
         if history && gone {
-            if item["event"] == "mockup" && item["phase"] == "started" {
-                self.unstarted.extend(item["id"].as_str().map(String::from));
-            }
             return false;
         }
-        // Its End, as the rewind ends it, and anything its worker says after [mockup-rebuild D107].
-        let unstarted = |w: &Value| self.unstarted.iter().any(|u| w == u.as_str());
-        let ids = item["ids"].as_array().filter(|ids| !ids.is_empty());
-        if history && (unstarted(&item["id"]) || ids.is_some_and(|ids| ids.iter().all(unstarted))) {
-            return false;
-        }
-        // Work history and questions go with the rewound span, including between-turn mockup
-        // notes without a turn id. Process and configuration notes still stand [D87, D105].
+        // Work history and questions go with the rewound span. Process and configuration notes still stand [D87, D105].
         seq > self.until
             || !history
                 && matches!(
