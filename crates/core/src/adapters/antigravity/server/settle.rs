@@ -112,6 +112,7 @@ pub(super) fn end_turn(st: &mut State, end: Value) {
     st.turn += 1;
     st.turn_err = None;
     st.notice = None;
+    st.pending_ask = None;
     st.running.retain(|id| st.open_bg.contains(id));
     emit("brigadier.turn_end", end);
     if !st.open_bg.is_empty() {

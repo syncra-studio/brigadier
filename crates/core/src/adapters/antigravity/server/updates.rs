@@ -165,11 +165,11 @@ fn handle_tool(st: &mut State, u: &Value) {
         );
     }
     let status = s(u, &["status"]);
-    let is_bg = (u["kind"] == "execute" && u["rawInput"]["IsDaemon"] != true)
-        || name == "schedule"
-        || matches!(s(u, &["title"]), "Run schedule" | "Running schedule");
+    let is_schedule =
+        name == "schedule" || matches!(s(u, &["title"]), "Run schedule" | "Running schedule");
+    let is_bg = (u["kind"] == "execute" && u["rawInput"]["IsDaemon"] != true) || is_schedule;
     if matches!(status, "completed" | "failed" | "cancelled") {
-        st.open_bg.remove(&id);
+        let was_bg = st.open_bg.remove(&id);
         st.running.remove(&id);
         // A status-only end keeps the output streamed before it.
         let mut raw = u["rawOutput"].clone();
@@ -183,13 +183,18 @@ fn handle_tool(st: &mut State, u: &Value) {
             "brigadier.tool_end",
             json!({"id": id, "status": status, "rawOutput": raw, "content": u["content"]}),
         );
+        if was_bg {
+            let ids: Vec<&str> = st.open_bg.iter().map(String::as_str).collect();
+            emit("brigadier.pending", json!(ids));
+        }
         return;
     }
     if u["sessionUpdate"] == "tool_call_update" {
         output(st, &id, u);
     }
-    if is_bg {
-        st.open_bg.insert(id);
+    if is_bg && st.open_bg.insert(id) && is_schedule {
+        let ids: Vec<&str> = st.open_bg.iter().map(String::as_str).collect();
+        emit("brigadier.pending", json!(ids));
     }
 }
 

@@ -104,6 +104,7 @@ fn interrupt(state: &Shared) {
     st.stopped = true;
     elicitation::cancel(&mut st);
     st.asked = false;
+    st.pending_ask = None;
     if let Some(card) = st.ask_card.take() {
         emit("brigadier.resolved", json!({"id": card}));
     }

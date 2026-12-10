@@ -63,8 +63,10 @@ pub(super) struct State {
     asked: bool,
     /// Its `ask_question` calls, shown as cards and never as steps.
     asks: HashSet<String>,
+    /// The `ask_question` call waiting on its native form; falls back to a card if it ends without one.
+    pub(super) pending_ask: Option<(String, Vec<Value>)>,
     /// The `ask_question` card up now, closed if its form arrives or Stop drops it.
-    ask_card: Option<String>,
+    pub(super) ask_card: Option<String>,
     /// What goes to agy once its question is answered, kept across a Stop for the next prompt.
     held: Vec<Value>,
     /// Stop was asked this turn: a question no longer holds it open.
@@ -124,6 +126,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
         prompts: 0,
         asked: false,
         asks: HashSet::new(),
+        pending_ask: None,
         ask_card: None,
         held: vec![],
         stopped: false,

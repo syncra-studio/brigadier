@@ -16,6 +16,7 @@ pub(super) fn create(st: &mut State, rid: Value, p: &Value) {
         return;
     };
     super::updates::flush_buffers(st);
+    st.pending_ask = None;
     // The same round as its `ask_question` card already up: this card replaces it.
     if let Some(card) = st.ask_card.take() {
         emit("brigadier.resolved", json!({"id": card}));

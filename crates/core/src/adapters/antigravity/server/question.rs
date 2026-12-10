@@ -5,24 +5,38 @@
 use super::{Pending, State, ask, emit, updates::flush_buffers};
 use serde_json::{Value, json};
 
-/// An `ask_question` tool call shown as its card, once; true when the update was one.
+/// An `ask_question` tool call: wait for agy's native form elicitation, falling back to a card only
+/// if the call completes without one (older agy). True when the update was `ask_question`.
 pub(super) fn asked(st: &mut State, id: &str, u: &Value) -> bool {
     if u["name"] != "ask_question" && !st.asks.contains(id) {
         return false;
     }
-    // Its form asks the same round natively: only one card shows.
     if let Some(questions) = u["rawInput"]["questions"].as_array()
         && st.asks.insert(id.into())
         && st.elicit.is_none()
     {
-        flush_buffers(st);
-        st.asked = true;
-        let id = format!("{}-{id}", st.nonce);
-        emit(
-            "brigadier.question",
-            json!({"id": id, "questions": questions}),
-        );
-        st.ask_card = Some(id);
+        st.pending_ask = Some((id.into(), questions.clone()));
+    }
+    match u["status"].as_str().unwrap_or("") {
+        "completed" => {
+            if let Some((call_id, questions)) = st.pending_ask.take()
+                && call_id == id
+                && st.elicit.is_none()
+            {
+                flush_buffers(st);
+                st.asked = true;
+                let card = format!("{}-{id}", st.nonce);
+                emit(
+                    "brigadier.question",
+                    json!({"id": card, "questions": questions}),
+                );
+                st.ask_card = Some(card);
+            }
+        }
+        "failed" | "cancelled" if st.pending_ask.as_ref().is_some_and(|(c, _)| c == id) => {
+            st.pending_ask = None;
+        }
+        _ => {}
     }
     true
 }
