@@ -188,6 +188,9 @@ fn foreign(dir: &Path, tops: &[&Path]) -> bool {
             match entry.file_type() {
                 _ if name == ".git" => return true,
                 Ok(t) if t.is_symlink() => {
+                    // As a repository's own `objects` or `HEAD` may be a link.
+                    objects |= name == "objects" && path.is_dir();
+                    head |= name == "HEAD" && path.is_file();
                     // A relative one names the copy's own.
                     let to = fs::read_link(&path).unwrap_or_default();
                     let full = brigadier_frames::canonical(&to).unwrap_or(to.clone());

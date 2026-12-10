@@ -83,8 +83,9 @@ pub(super) fn clone_file(from: &Path, to: &Path) -> io::Result<()> {
     }
 }
 
-/// A folder of more entries is cloned in one call: a call costs ~0.4 ms, while a whole folder's
-/// clone costs ~0.04 ms an entry (`target/debug/deps`, 218k entries: 7 s whole, 38 s a file at a time).
+/// A folder of more files is cloned in one call: a call costs ~0.4 ms, while a whole folder's
+/// clone costs ~0.04 ms an entry (`target/debug/deps`, 218k files: 7 s whole, 38 s a file at a
+/// time). One of folders (`node_modules/.pnpm`) is still split, as a whole one stalls APFS's renames.
 #[cfg(target_os = "macos")]
 const WIDE: usize = 64;
 
@@ -93,13 +94,15 @@ fn clone_macos(from: &Path, to: &Path, split: bool, depth: u8) -> io::Result<()>
     if !split || depth >= 2 || !from.symlink_metadata()?.is_dir() {
         return clone_file(from, to);
     }
-    let mut entries = vec![];
+    let (mut entries, mut files) = (vec![], 0);
     for entry in fs::read_dir(from)? {
         let entry = entry?;
-        entries.push((entry.path(), entry.file_name(), entry.file_type()?.is_dir()));
-        if entries.len() > WIDE {
+        let is_dir = entry.file_type()?.is_dir();
+        files += usize::from(!is_dir);
+        if files > WIDE {
             return clone_file(from, to);
         }
+        entries.push((entry.path(), entry.file_name(), is_dir));
     }
     if !entries.iter().any(|e| e.2) {
         return clone_file(from, to);
