@@ -2,7 +2,7 @@
 // components/nav.tsx): Pinned projects, Projects by name, each folding its chats under it, then Chats, the sessions in
 // no project; rows by the user's last send, newest first, each with its one trailing mark [D30 D31 D63 D173]; and
 // Archived docked below the list (sessions/archived.tsx) [D198].
-import { useEffect, useLayoutEffect, useReducer, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from "react";
 import { useHeaderHeight } from "@react-navigation/elements";
 import { Pressable, SectionList, Text, useWindowDimensions, View } from "react-native";
 import { StackActions, useIsFocused, useNavigation } from "@react-navigation/native";
@@ -97,6 +97,7 @@ export function Sessions({ onOpen, onFork, onNew, onChat, paired, onConnect }: {
   const all = useSyncExternalStore(computers.subscribe, computers.get);
   // The drawer's names: two of one name get "2" [D166].
   const names = useNames(paired?.macs ?? []);
+  const connectedSet = useMemo(() => new Set(pcs.map((each) => each.pk)), [pcs]);
   const connected = pcs.map((each) => each.pk).join();
   const [, redraw] = useReducer((n: number) => n + 1, 0);
   useEffect(() => {
@@ -165,12 +166,17 @@ export function Sessions({ onOpen, onFork, onNew, onChat, paired, onConnect }: {
   const searching = pc === "all" ? pcs.map((each) => each.pk).join() : pc;
   useEffect(() => {
     if (!needle) return;
+    let live = true;
     const asking = setTimeout(async () => {
       const pks = searching.split(",").filter(Boolean);
       const replies = await Promise.all(pks.map((pk) => linkOf(pk).ask({ op: "search", q: needle }).catch(() => null)));
+      if (!live) return;
       setHits({ q: needle, hits: replies.flatMap((reply, i) => (reply?.ok ? (reply.hits as Hit[]).map((hit) => ({ ...hit, mac: pks[i]! })) : [])) });
     }, 200);
-    return () => clearTimeout(asking);
+    return () => {
+      live = false;
+      clearTimeout(asking);
+    };
   }, [needle, searching]);
 
   const navigation = useNavigation();
@@ -315,7 +321,7 @@ export function Sessions({ onOpen, onFork, onNew, onChat, paired, onConnect }: {
       }
       renderItem={({ item }) =>
         item.kind === "project" ? (
-          <ProjectRow project={item.project} computer={onTwo.has(item.project.name) ? (names[item.project.mac] ?? all[item.project.mac]?.name) : undefined} open={item.open} dot={item.dot} onToggle={() => toggle(`project:${item.project.mac}:${item.project.id}`)} onNew={() => onNew(item.project)} menu={connected.includes(item.project.mac) ? projectChoices(item.project, chatsIn(item.project), item.project.mac, { chat: () => onNew(item.project), settings: () => setSettings({ at: { page: "project", id: item.project.id } }) }) : undefined} />
+          <ProjectRow project={item.project} computer={onTwo.has(item.project.name) ? (names[item.project.mac] ?? all[item.project.mac]?.name) : undefined} open={item.open} dot={item.dot} onToggle={() => toggle(`project:${item.project.mac}:${item.project.id}`)} onNew={() => onNew(item.project)} menu={connectedSet.has(item.project.mac) ? projectChoices(item.project, chatsIn(item.project), item.project.mac, { chat: () => onNew(item.project), settings: () => setSettings({ at: { page: "project", id: item.project.id }, mac: item.project.mac }) }) : undefined} />
         ) : item.kind === "row" ? (
           <View style={item.dim && { opacity: opacity.rowDisabled }}>
           <SessionRow

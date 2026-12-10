@@ -10,7 +10,7 @@ final class Channel {
     /// relay refused this phone's token or invite. `removed`: the Mac said in plain that it doesn't know this phone, or the
     /// relay has no such token (the Mac's own list) [phone-polish D184]. `offline`: the relay has no computer; when it last had one (unix s).
     /// `paused`: the relay carries none of this Mac's streams now, until then (unix s; 0 with no date).
-    enum Failure: Error { case unreachable, refused, removed, closed, offline(Int), paused(Int) }
+    enum Failure: Error { case unreachable, refused, removed, closed, limited, offline(Int), paused(Int) }
     /// What a Mac sends in place of message 2 to a phone it doesn't know; no Noise message 2 is this short.
     static let removed = Array(#"{"removed":1}"#.utf8)
     static let service = "_brigadier._tcp"
@@ -26,6 +26,7 @@ final class Channel {
     var via: String { relayed ? "relay" : direct ? "direct" : address.map(Self.isTailnet) == true ? "tailscale" : "wifi" }
     private let conn: NWConnection
     private let queue: DispatchQueue
+    private let writeLock = NSLock()
     var onData: ((Data) -> Void)?
     /// With the relay's pause, until when (unix s; 0 with no date), when that is why the stream ended.
     var onClosed: ((Int?) -> Void)?
@@ -40,36 +41,97 @@ final class Channel {
         }
     }
 
-    /// Tries each target in order and returns the first whose message 2 opens: "ip:port" or "bonjour:<service name>",
-    /// 3 s each, or the relay's phone socket ("ws(s)://…/v1/phone?key=…&until=…&sig=…"), shown `ticket` (hex) first.
-    /// With a relay in the list the direct ones share 1.5 s, each an even part of what's left, so a Mac away from home
-    /// is soon reached through it and one address that never answers can't use up the next one's turn; a tailnet
-    /// address keeps its own 3 s. A Mac
-    /// that closes the stream or answers with another psk is skipped; one that never answers in time is only unreachable.
+    private enum DialOutcome { case opened(Channel), failed(Failure, Bool), timer }
+
+    /// Races direct targets concurrently (Happy Eyeballs) with a 300 ms head-start before any relay targets,
+    /// or starts the relay immediately if all direct targets fail sooner. Short-circuits on `removed`.
     static func open(_ targets: [String], mac: [UInt8], psk: [UInt8], static key: Curve25519.KeyAgreement.PrivateKey,
                      payload: [UInt8], ticket: String) async throws -> Channel {
-        var reached = false, removed = false
-        var seen: Int?, paused: Int?
-        // A phone with no tailnet address of its own can't reach one: skipped, not waited 3 s for.
-        let targets = onTailnet() ? targets : targets.filter { !isTailnet($0) }
-        let viaRelay = targets.contains(where: isRelay)
-        // The direct targets' shared 1.5 s, spent only by them (a tailnet address's own 3 s doesn't count).
-        var left = 1.5
-        for (at, target) in targets.enumerated() {
-            let relayed = isRelay(target)
-            let shares = viaRelay && !relayed && !isTailnet(target)
-            let sharing = Double(targets[at...].filter { !isRelay($0) && !isTailnet($0) }.count)
-            let wait = relayed ? 8 : shares ? left / sharing : 3
-            guard wait > 0, let conn = connection(target) else { continue }
-            let began = Date()
-            defer { if shares { left += began.timeIntervalSinceNow } }
-            let queue = DispatchQueue(label: "sh.brigadier.link")
-            // Set on `queue` before the cancel whose failure it explains: a stream nobody answered isn't a refusal.
-            let late = Flag()
-            let deadline = DispatchWorkItem { late.set = true; conn.cancel() }
-            queue.asyncAfter(deadline: .now() + wait, execute: deadline)
-            var open = false
+        let filtered = onTailnet() ? targets : targets.filter { !isTailnet($0) }
+        let direct = filtered.filter { !isRelay($0) }
+        let relays = filtered.filter { isRelay($0) }
+        guard !direct.isEmpty || !relays.isEmpty else { throw Failure.unreachable }
+
+        return try await withThrowingTaskGroup(of: DialOutcome.self) { group in
+            var directLeft = direct.count
+            var relaysStarted = relays.isEmpty
+            for target in direct {
+                let wait: Double = (!relays.isEmpty && !isTailnet(target)) ? 2.5 : 3.0
+                group.addTask {
+                    await dial(target, wait: wait, mac: mac, psk: psk, static: key, payload: payload, ticket: ticket, isDirect: true)
+                }
+            }
+            if direct.isEmpty {
+                relaysStarted = true
+                for target in relays {
+                    group.addTask {
+                        await dial(target, wait: 8.0, mac: mac, psk: psk, static: key, payload: payload, ticket: ticket, isDirect: false)
+                    }
+                }
+            } else if !relays.isEmpty {
+                group.addTask {
+                    try? await Task.sleep(nanoseconds: 300_000_000)
+                    return .timer
+                }
+            }
+
+            var reached = false, limited = false
+            var seen: Int?, paused: Int?
+            while let outcome = try await group.next() {
+                switch outcome {
+                case let .opened(channel):
+                    group.cancelAll()
+                    return channel
+                case let .failed(err, isDirect):
+                    if isDirect { directLeft -= 1 }
+                    switch err {
+                    case .removed:
+                        group.cancelAll()
+                        throw Failure.removed
+                    case .refused: reached = true
+                    case .limited: limited = true
+                    case let .offline(at): seen = at
+                    case let .paused(until): paused = until
+                    case .unreachable, .closed: break
+                    }
+                    if !relaysStarted && directLeft == 0 {
+                        relaysStarted = true
+                        for target in relays {
+                            group.addTask {
+                                await dial(target, wait: 8.0, mac: mac, psk: psk, static: key, payload: payload, ticket: ticket, isDirect: false)
+                            }
+                        }
+                    }
+                case .timer:
+                    if !relaysStarted {
+                        relaysStarted = true
+                        for target in relays {
+                            group.addTask {
+                                await dial(target, wait: 8.0, mac: mac, psk: psk, static: key, payload: payload, ticket: ticket, isDirect: false)
+                            }
+                        }
+                    }
+                }
+            }
+            if reached { throw Failure.refused }
+            if limited { throw Failure.limited }
+            throw paused.map(Failure.paused) ?? seen.map(Failure.offline) ?? Failure.unreachable
+        }
+    }
+
+    private static func dial(_ target: String, wait: Double, mac: [UInt8], psk: [UInt8],
+                             static key: Curve25519.KeyAgreement.PrivateKey, payload: [UInt8],
+                             ticket: String, isDirect: Bool) async -> DialOutcome {
+        let relayed = isRelay(target)
+        guard let conn = connection(target) else { return .failed(.unreachable, isDirect) }
+        let queue = DispatchQueue(label: "sh.brigadier.link")
+        let late = Flag()
+        let deadline = DispatchWorkItem { late.set = true; conn.cancel() }
+        queue.asyncAfter(deadline: .now() + wait, execute: deadline)
+        var open = false
+        return await withTaskCancellationHandler {
             do {
+                if Task.isCancelled { throw Failure.unreachable }
                 try await ready(conn, queue)
                 if relayed { try await hello(conn, ticket) }
                 open = true
@@ -79,24 +141,25 @@ final class Channel {
                 if answer == Self.removed { throw Failure.removed }
                 _ = try noise.finish(answer)
                 deadline.cancel()
-                return Channel(conn, queue, noise, mac, relayed: relayed, direct: target.hasPrefix("quic:"))
+                if Task.isCancelled {
+                    conn.cancel()
+                    return .failed(.unreachable, isDirect)
+                }
+                return .opened(Channel(conn, queue, noise, mac, relayed: relayed, direct: target.hasPrefix("quic:")))
             } catch {
                 deadline.cancel()
                 conn.cancel()
                 switch error {
-                case Failure.refused: reached = true
-                case Failure.removed: removed = true
-                case let Failure.offline(at): seen = at
-                case let Failure.paused(until): paused = until
-                case Failure.unreachable: break
-                // The Mac closed it or its message 2 didn't open: another psk, an unknown phone, no open offer.
-                default: if open && !queue.sync(execute: { late.set }) { reached = true }
+                case let f as Failure: return .failed(f, isDirect)
+                default:
+                    let refused = open && !queue.sync(execute: { late.set })
+                    return .failed(refused ? .refused : .unreachable, isDirect)
                 }
             }
+        } onCancel: {
+            deadline.cancel()
+            conn.cancel()
         }
-        if removed { throw Failure.removed }
-        if reached { throw Failure.refused }
-        throw paused.map(Failure.paused) ?? seen.map(Failure.offline) ?? Failure.unreachable
     }
 
     /// The typed code's offer at the first of `relays` (their "ws(s)://host" addresses) that holds it: the computer's Noise
@@ -117,11 +180,18 @@ final class Channel {
         return nil
     }
 
-    /// Seals `plain` into transport messages and sends them, in order.
+    /// Seals `plain` into transport messages and sends them, in order, serialized per channel so concurrent writes
+    /// never race `Noise.CipherState` nonces.
     func write(_ plain: [UInt8]) throws {
-        for at in stride(from: 0, to: plain.count, by: BrigadierNoise.maxPlain) {
-            Self.put(conn, relayed, try noise.seal(Array(plain[at..<min(at + BrigadierNoise.maxPlain, plain.count)])))
+        try writeLock.withLock {
+            for at in stride(from: 0, to: plain.count, by: BrigadierNoise.maxPlain) {
+                Self.put(conn, relayed, try noise.seal(Array(plain[at..<min(at + BrigadierNoise.maxPlain, plain.count)])))
+            }
         }
+    }
+
+    func write(_ plain: Data) throws {
+        try write(Array(plain))
     }
 
     func close() { conn.cancel() }
@@ -202,7 +272,11 @@ final class Channel {
     private static func hello(_ conn: NWConnection, _ ticket: String) async throws {
         put(conn, true, Array(#"{"t":"hello","v":"\#(ticket)"}"#.utf8), text: true)
         let (data, meta) = try await receive(conn)
-        if meta?.opcode == .close { throw meta?.closeCode == .privateCode(4401) ? Failure.removed : Failure.unreachable }
+        if meta?.opcode == .close {
+            if meta?.closeCode == .privateCode(4401) { throw Failure.removed }
+            if meta?.closeCode == .privateCode(4429) { throw Failure.limited }
+            throw Failure.unreachable
+        }
         let said = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
         if said?["t"] as? String == "ok" { return }
         if said?["t"] as? String == "offline" { throw Failure.offline(said?["seen"] as? Int ?? 0) }

@@ -1,7 +1,7 @@
-import { type ReactNode, type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { Dimensions, FlatList, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent, Pressable, type StyleProp, StyleSheet, Text, View, type ViewStyle } from "react-native";
+import { type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { FlatList, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent, Pressable, type StyleProp, StyleSheet, Text, View, type ViewStyle } from "react-native";
 import { KeyboardChatScrollView } from "react-native-keyboard-controller";
-import Reanimated, { LinearTransition, type SharedValue, useAnimatedStyle, useDerivedValue, useSharedValue } from "react-native-reanimated";
+import Reanimated, { type SharedValue, useAnimatedStyle, useDerivedValue, useSharedValue } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ArrowDown } from "../../../app/ui/src/icons";
 import { Skeleton, Spinning } from "../Loader";
@@ -240,20 +240,17 @@ function Rows({ flat, mac, session, onOlder = older, pad, head = 0 }: { flat: bo
   const reveal = useReveal(list, flat, inset, from, follow);
   // Inverted, so it opens at the newest row and stays there as rows come.
   const data = useMemo(() => (flat ? lines : lines.slice().reverse()), [lines, flat]);
-  // At the newest row, what comes makes room smoothly: the rows above slide up on the UI thread and the new ones fade
-  // in, instead of jumping by its height; not while the reader is up the thread, nor under Reduce Motion [D130].
+  // At the newest row, new rows fade in gently; avoid 42-cell layout transitions that thrash during token streaming.
   const smooth = !flat && pinned;
-  const slides = useRef(smooth);
-  slides.current = smooth;
   const target = useRef(back?.anchor);
   const targetOffset = useRef<number | null>(null);
-  const Cell = useMemo(() => cellOf(slides, flat ? (id, y) => {
+  const Cell = useMemo(() => (flat ? cellOf((id, y) => {
     offsets.current.set(id, y);
     if (target.current?.id !== id) return;
     targetOffset.current = Math.max(0, y + target.current.offset);
     list.current?.scrollToOffset({ offset: targetOffset.current, animated: false });
     if (Math.abs(from.current - targetOffset.current) < 1) (target.current = undefined, setPlaced(true));
-  } : undefined), []);
+  }) : undefined), [flat]);
   const hasAnchor = back?.anchor && data.some((line) => line.id === back.anchor?.id);
   const drawn = useRef(lines);
   const fresh = useMemo(() => {
@@ -366,6 +363,9 @@ function Rows({ flat, mac, session, onOlder = older, pad, head = 0 }: { flat: bo
   };
   const gap = space(2);
   const jumpAt = useAnimatedStyle(() => ({ transform: [{ translateY: -pad.value - gap }] }));
+  const keyOf = useCallback((line: Line) => line.id, []);
+  const renderRow = useCallback(({ item }: { item: Line }) => <Row line={item} onToggle={toggle} dated={dated.has(item.id)} fresh={fresh.has(item.id)} session={session.id} mac={mac} />, [toggle, dated, fresh, session.id, mac]);
+  const renderScroll = useCallback((props: any) => <KeyboardChatScrollView {...props} contentOffset={opening} inverted={!flat} offset={lift} extraContentPadding={flat ? pad : undefined} keyboardLiftBehavior="whenAtEnd" freeze={frozen} onContentInsetChange={onInset} />, [opening, flat, lift, pad, frozen, onInset]);
   return (
     <View style={styles.fill}>
       <Reveal value={reveal}><FlatList
@@ -373,17 +373,19 @@ function Rows({ flat, mac, session, onOlder = older, pad, head = 0 }: { flat: bo
         style={[styles.page, !placed && data.length > 0 && { opacity: 0 }]}
         data={data}
         onViewableItemsChanged={viewed.current}
-        initialNumToRender={back ? Math.max(10, back.rows + 2) : undefined}
+        initialNumToRender={back ? Math.max(10, back.rows + 2) : 12}
+        windowSize={9}
+        maxToRenderPerBatch={8}
+        updateCellsBatchingPeriod={30}
+        scrollEventThrottle={16}
         contentOffset={opening}
-        keyExtractor={(line) => line.id}
+        keyExtractor={keyOf}
         // A drag down takes the keyboard away, as Messages does.
         keyboardDismissMode="interactive"
         // Allow or Copy works on the first tap while typing; the drag still takes the keyboard away.
         keyboardShouldPersistTaps="handled"
-        renderItem={({ item }) => <Row line={item} onToggle={toggle} dated={dated.has(item.id)} fresh={fresh.has(item.id)} session={session.id} mac={mac} />}
+        renderItem={renderRow}
         CellRendererComponent={Cell}
-        // Its cells take the slide, or drop it, as the reader comes to the newest row or leaves it.
-        extraData={smooth}
         // Find's row not measured yet: near it by the rows' average, then to it once drawn.
         // Retried once: a row still not measured a moment later is left near, not retried for good.
         onScrollToIndexFailed={({ index, averageItemLength }) => {
@@ -393,7 +395,7 @@ function Rows({ flat, mac, session, onOlder = older, pad, head = 0 }: { flat: bo
           setTimeout(() => list.current?.scrollToIndex({ index, viewPosition: 0.5, animated: true }), 100);
         }}
         // Lift with the composer while following, and hold still through a sheet's keyboard handoff.
-        renderScrollComponent={(props) => <KeyboardChatScrollView {...props} contentOffset={opening} inverted={!flat} offset={lift} extraContentPadding={flat ? pad : undefined} keyboardLiftBehavior="whenAtEnd" freeze={frozen} onContentInsetChange={onInset} />}
+        renderScrollComponent={renderScroll}
         {...shape}
       /></Reveal>
       {away && (
@@ -462,17 +464,9 @@ export function useLift() {
 /** How far from the newest row, in points, the jump back to it shows. */
 const AWAY = 200;
 
-/** The rows above what came slide up into place over this long, as the desktop's thread/slide.ts [D130]. */
-const SLIDE = LinearTransition.duration(180);
-/** A list cell: those within a screen of the newest row slide; the rest are out of sight, so a long thread costs no more. */
-const cellOf = (slides: RefObject<boolean>, measured?: (id: string, y: number) => void) =>
-  function Cell({ item, index, onLayout, style, children }: { item: Line; index: number; onLayout?: (event: LayoutChangeEvent) => void; style?: StyleProp<ViewStyle>; children: ReactNode }) {
-    const near = slides.current && index <= Dimensions.get("window").height / 20;
-    return (
-      <Reanimated.View layout={near ? SLIDE : undefined} onLayout={measured ? (e) => { onLayout?.(e); measured(item.id, e.nativeEvent.layout.y); } : onLayout} style={style}>
-        {children}
-      </Reanimated.View>
-    );
+const cellOf = (measured: (id: string, y: number) => void) =>
+  function Cell({ item, onLayout, style, children }: { item: Line; onLayout?: (event: LayoutChangeEvent) => void; style?: StyleProp<ViewStyle>; children: ReactNode }) {
+    return <View onLayout={(e) => (onLayout?.(e), measured(item.id, e.nativeEvent.layout.y))} style={style}>{children}</View>;
   };
 
 /** The worktree's setup row under its input (app/shared/lines.ts); before its input is in (a start still setting up, or one that failed doing it), the newest row. */

@@ -54,13 +54,14 @@ function make(pk: string) {
   let closes = 0;
   let frames: Frame[] = [];
   let waiting: ((f: Frame | null) => void) | null = null;
+  let waitingTimer: ReturnType<typeof setTimeout> | undefined;
 
   // A candidate stream on a better way while it signs in beside the open one (`upgrade`), -1 with none, and who waits
   // for its next frame.
   let probe = -1;
   let probeWaiting: ((f: Frame | null) => void) | null = null;
   const probeWire = client(
-    (frame) => Link.probeWrite(pk, toBase64(frame)),
+    (frame) => (Link.probeWriteBytes ? Link.probeWriteBytes(pk, frame) : Link.probeWrite(pk, toBase64(frame))),
     (frame) => {
       const w = probeWaiting;
       probeWaiting = null;
@@ -74,6 +75,8 @@ function make(pk: string) {
 
   function endProbe() {
     probe = -1;
+    probeWire.reset();
+    for (const reply of probeWire.drop()) reply({ ok: false, error: "closed" });
     probeWaiting?.(null);
     probeWaiting = null;
   }
@@ -82,10 +85,11 @@ function make(pk: string) {
   let pushes: ((f: Frame) => void) | null = null;
 
   const wire = client(
-    (frame) => Link.write(pk, toBase64(frame)),
+    (frame) => (Link.writeBytes ? Link.writeBytes(pk, frame) : Link.write(pk, toBase64(frame))),
     (frame) => {
       const w = waiting;
       waiting = null;
+      if (waitingTimer) (clearTimeout(waitingTimer), (waitingTimer = undefined));
       w ? w(frame) : pushes ? pushes(frame) : frames.push(frame);
     },
     fault,
@@ -96,6 +100,7 @@ function make(pk: string) {
     wire.reset();
     for (const reply of wire.drop()) reply({ ok: false, error: "closed" });
     frames = [];
+    if (waitingTimer) (clearTimeout(waitingTimer), (waitingTimer = undefined));
     waiting?.(null);
     waiting = null;
   }
@@ -129,17 +134,24 @@ function make(pk: string) {
   }
 
   /**
-   * Sends a request; `onReply` gets its reply, or `{ok: false, error: "closed"}` if the stream ends first or no reply
-   * comes in `ms` (then the stream is taken as dead and closed). Returns its id, which the computer's pushes for it carry (a
-   * thread's `watch`). Throws when not connected.
+   * Sends a request; `onReply` gets its reply, or `{ok: false, error: "closed" | "timeout"}` if the stream ends or times
+   * out in `ms`. When `fatal` is true (liveness pings), a timeout closes the dead stream; normal RPC timeouts leave the
+   * healthy stream alive. Throws when not connected.
    */
-  function request(req: object, onReply: (f: Frame) => void, ms = 30_000): number {
-    const timer = setTimeout(close, ms);
+  function request(req: object, onReply: (f: Frame) => void, ms = 30_000, fatal = false): number {
+    const n = stream;
+    let id = 0;
+    const timer = setTimeout(() => {
+      if (fatal) return close(n);
+      const reply = wire.cancel(id);
+      reply?.({ ok: false, error: "timeout", message: "Your computer took too long to answer" });
+    }, ms);
     try {
-      return wire.ask(req, (reply) => {
+      id = wire.ask(req, (reply) => {
         clearTimeout(timer);
         onReply(reply);
       });
+      return id;
     } catch (e) {
       clearTimeout(timer);
       throw e;
@@ -148,10 +160,11 @@ function make(pk: string) {
 
   return {
     pk,
-    /** The native module's events for this computer. */
-    data(n: number, b: string) {
-      if (n === stream) wire.receive(fromBase64(b));
-      else if (n === probe) probeWire.receive(fromBase64(b));
+    /** The native module's events for this computer (raw Uint8Array over JSI, or legacy base64). */
+    data(n: number, b: Uint8Array | string) {
+      const raw = typeof b === "string" ? fromBase64(b) : b;
+      if (n === stream) wire.receive(raw);
+      else if (n === probe) probeWire.receive(raw);
     },
     ended(n: number, paused?: number) {
       if (n === probe) return endProbe();
@@ -209,7 +222,7 @@ function make(pk: string) {
      * "closed" and its pushes stop, without the closed listeners: the caller says `hello` and subscribes again.
      * Returns the new way, else null [D11].
      */
-    async upgrade(targets: string[]): Promise<Via | null> {
+    async upgrade(targets: string[], verify?: (ask: (req: object) => Promise<Frame>) => Promise<boolean>): Promise<Via | null> {
       if (!live || probe >= 0 || holds > 0 || targets.length === 0) return null;
       const was = stream;
       // 0 while it opens: one upgrade at a time.
@@ -223,8 +236,11 @@ function make(pk: string) {
         if (probe === 0) probe = -1;
         if (r.stream === undefined) return null;
         const n = r.stream;
-        // A connect or close since then has ended the candidate natively.
-        if (stream !== was || !live) return null;
+        // A connect or close since then has ended the candidate natively: still drop to prevent any leak.
+        if (stream !== was || !live) {
+          Link.dropProbe(pk);
+          return null;
+        }
         probe = n;
         probeWire.reset();
         const answer = new Promise<Frame | null>((done) => (probeWaiting = done));
@@ -237,7 +253,32 @@ function make(pk: string) {
           Link.dropProbe(pk);
           return null;
         }
+        if (verify) {
+          const probeAsk = (req: object) =>
+            new Promise<Frame>((done) => {
+              let id = 0;
+              const t = setTimeout(() => {
+                probeWire.cancel(id)?.({ ok: false, error: "timeout" });
+              }, 10_000);
+              try {
+                id = probeWire.ask(req, (reply) => {
+                  clearTimeout(t);
+                  done(reply);
+                });
+              } catch {
+                clearTimeout(t);
+                done({ ok: false, error: "closed" });
+              }
+            });
+          const ok = await verify(probeAsk).catch(() => false);
+          if (!ok || stream !== was || probe !== n || holds > 0) {
+            if (probe === n) endProbe();
+            Link.dropProbe(pk);
+            return null;
+          }
+        }
         probe = -1;
+        probeWire.reset();
         if (!Link.promote(pk)) return null;
         stream = n;
         shown = n;
@@ -273,15 +314,20 @@ function make(pk: string) {
     send: (frame: object) => wire.send(frame),
     request,
     /** A request and its reply, as `request`. */
-    ask: (req: object) => new Promise<Frame>((done) => void request(req, done)),
-    /** The next frame that isn't a reply, or null once the stream is closed; after `ms` the stream is closed. */
+    ask: (req: object, ms?: number, fatal?: boolean) => new Promise<Frame>((done) => void request(req, done, ms, fatal)),
+    /** The next frame that isn't a reply, or null once the stream is closed; after `ms` that stream is closed. */
     next(ms = 30_000): Promise<Frame | null> {
       if (frames.length) return Promise.resolve(frames.shift()!);
       if (!live) return Promise.resolve(null);
+      if (waitingTimer) (clearTimeout(waitingTimer), (waitingTimer = undefined));
+      const n = stream;
       return new Promise((done) => {
-        const timer = setTimeout(close, ms);
+        waitingTimer = setTimeout(() => {
+          waitingTimer = undefined;
+          close(n);
+        }, ms);
         waiting = (f) => {
-          clearTimeout(timer);
+          if (waitingTimer) (clearTimeout(waitingTimer), (waitingTimer = undefined));
           done(f);
         };
       });
@@ -296,8 +342,13 @@ export function linkOf(pk: string): Linked {
   if (!links.has(pk)) links.set(pk, make(pk));
   return links.get(pk)!;
 }
+/** Removes a forgotten computer's link entry. */
+export const dropLink = (pk: string) => void links.delete(pk);
 
-Link.addListener("data", ({ b, n, mac }) => links.get(mac)?.data(n, b));
+Link.addListener("data", ({ b, d, n, mac }) => {
+  const payload = d ?? b;
+  if (payload !== undefined) links.get(mac)?.data(n, payload);
+});
 Link.addListener("closed", ({ n, mac, paused }) => links.get(mac)?.ended(n, paused));
 
 /** The key of the focused computer: what keeps one computer's drafts and sends from another's. */
@@ -320,8 +371,8 @@ export const shownStream = () => on().shownNow();
 export const holdStream = () => on().holdStream();
 export const close = (n?: number) => on().close(n);
 export const send = (frame: object) => on().send(frame);
-export const request = (req: object, onReply: (f: Frame) => void, ms?: number) => on().request(req, onReply, ms);
-export const ask = (req: object) => on().ask(req);
+export const request = (req: object, onReply: (f: Frame) => void, ms?: number, fatal?: boolean) => on().request(req, onReply, ms, fatal);
+export const ask = (req: object, ms?: number, fatal?: boolean) => on().ask(req, ms, fatal);
 
 /** Called when the focused stream moves to a better way (`upgrade`): what lived on the old one is gone; returns the unsubscribe. */
 export function onMoved(f: () => void) {

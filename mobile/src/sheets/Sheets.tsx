@@ -151,7 +151,18 @@ export function Sheets({ id, onOpen }: { id: string; onOpen: (id: string, title:
         </SheetFlow>
       );
     case "terminal":
-      return <SheetFlow key="terminals"><TerminalScreen key={open.tab} id={id} tab={open.tab} name={open.name} start={open.start} onClose={close} onClosed={() => sheet.set({ id, kind: "terminals" })} /></SheetFlow>;
+      return (
+        <TerminalScreen
+          key={open.tab}
+          id={id}
+          tab={open.tab}
+          name={open.name}
+          start={open.start}
+          onBack={open.fromTabs ? () => sheet.set({ id, kind: "tabs" }) : () => sheet.set({ id, kind: "terminals" })}
+          onClose={close}
+          onClosed={() => sheet.set({ id, kind: open.fromTabs ? "tabs" : "terminals" })}
+        />
+      );
     case "background":
       return <Background id={id} onClose={close} />;
     case "plan":
@@ -160,6 +171,8 @@ export function Sheets({ id, onOpen }: { id: string; onOpen: (id: string, title:
       return <Tabs id={id} onClose={close} />;
     case "screen":
       return <Live key={open.tab} id={id} tab={open.tab} onBack={() => sheet.set({ id, kind: "tabs" })} onClose={close} />;
+    case "device":
+      return <Tabs id={id} onClose={close} />;
     case "shell":
       return <ShellOutput key={open.cmd} id={id} cmd={open.cmd} command={open.command} onClose={close} />;
     case "rewind":

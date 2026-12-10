@@ -19,8 +19,13 @@ export function CodeBlock({ code, language, title, keep, live }: { code: string;
   const count = code.split("\n").length;
   const long = count > LONG_LINES;
   const shown = long && !open ? code.split("\n", FOLDED_LINES).join("\n") : code;
-  const html = useHighlight(shown, language);
-  const drawn = useMemo(() => (html === null ? shown : draw(runs(html))), [html, shown]);
+  const { html, prefix } = useHighlight(shown, language);
+  const drawn = useMemo(() => {
+    if (html === null) return shown;
+    if (prefix === shown) return draw(runs(html));
+    if (shown.startsWith(prefix)) return [...draw(runs(html)), shown.slice(prefix.length)];
+    return shown;
+  }, [html, prefix, shown]);
   const body = <Text style={st.code} selectable>{drawn}</Text>;
   const icon = (title && FENCE_ICONS[language]) || Code;
   return (
@@ -52,16 +57,16 @@ export function CodeBlock({ code, language, title, keep, live }: { code: string;
   );
 }
 
-/** The highlighter's escaped HTML for `code`, once it has stopped changing for a moment; null until then. */
-function useHighlight(code: string, language: string): string | null {
-  const [done, setDone] = useState<{ code: string; html: string | null } | null>(null);
+/** The highlighter's escaped HTML for `code`, keeping the highlighted prefix while streaming so colors never flicker. */
+function useHighlight(code: string, language: string): { html: string | null; prefix: string } {
+  const [done, setDone] = useState<{ code: string; language: string; html: string | null } | null>(null);
   useEffect(() => {
     if (!language) return;
     let live = true;
     const timer = setTimeout(() => {
       highlight(code, language).then(
-        (html) => live && setDone({ code, html }),
-        () => live && setDone({ code, html: null }),
+        (html) => live && setDone({ code, language, html }),
+        () => live && setDone({ code, language, html: null }),
       );
     }, 120);
     return () => {
@@ -69,7 +74,9 @@ function useHighlight(code: string, language: string): string | null {
       clearTimeout(timer);
     };
   }, [code, language]);
-  return done?.code === code ? done.html : null;
+  if (!done || done.language !== language || !done.html) return { html: null, prefix: "" };
+  if (done.code === code || code.startsWith(done.code)) return { html: done.html, prefix: done.code };
+  return { html: null, prefix: "" };
 }
 
 /** A piece of the highlighter's HTML: text, or a span in its classes' colour. */

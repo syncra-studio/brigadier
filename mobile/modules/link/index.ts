@@ -13,7 +13,7 @@ export type { Via };
 
 /** Events carry their stream's number and its computer's key, so a superseded stream's are dropped. Each paired computer has its own stream. */
 /** `path`: the network changed (Wi-Fi joined or left). `unlockTap`: the native lock cover's Unlock was tapped. */
-declare class Link extends NativeModule<{ data: (e: { b: string; n: number; mac: string }) => void; closed: (e: { n: number; mac: string; paused?: number }) => void; path: () => void; unlockTap: () => void }> {
+declare class Link extends NativeModule<{ data: (e: { b?: string; d?: Uint8Array; n: number; mac: string }) => void; closed: (e: { n: number; mac: string; paused?: number }) => void; path: () => void; unlockTap: () => void }> {
   /** A screen to open at launch, from the `-screen` launch argument (simulator screenshots only). */
   screen: string | null;
   /** This app's build number. */
@@ -43,19 +43,23 @@ declare class Link extends NativeModule<{ data: (e: { b: string; n: number; mac:
     mac: string,
     targets: string[],
     secret: string | null,
-  ): Promise<{ check?: string; stream?: number; via?: Via; error?: "unreachable" | "refused" | "removed" | "closed"; seen?: number; paused?: number }>;
+  ): Promise<{ check?: string; stream?: number; via?: Via; error?: "unreachable" | "refused" | "removed" | "closed" | "limited"; seen?: number; paused?: number }>;
   /**
    * A candidate stream to the paired Mac `mac` over `targets`, beside its open one, which it doesn't touch; its events
    * carry its own number. `promote` makes it `mac`'s open stream; `dropProbe` ends it.
    */
-  probe(mac: string, targets: string[]): Promise<{ stream?: number; via?: Via; error?: "unreachable" | "refused" | "removed" | "closed" }>;
+  probe(mac: string, targets: string[]): Promise<{ stream?: number; via?: Via; error?: "unreachable" | "refused" | "removed" | "closed" | "limited" }>;
   /** Plain bytes into the candidate stream, base64. */
   probeWrite(mac: string, b64: string): void;
+  /** Plain bytes into the candidate stream directly over JSI. */
+  probeWriteBytes?(mac: string, data: Uint8Array): void;
   /** The candidate becomes the open stream and the one it replaces closes; false with no candidate. */
   promote(mac: string): boolean;
   dropProbe(mac: string): void;
   /** Plain bytes into `mac`'s stream, base64. */
   write(mac: string, b64: string): void;
+  /** Plain bytes into `mac`'s stream directly over JSI. */
+  writeBytes?(mac: string, data: Uint8Array): void;
   close(mac: string): void;
   /** U's public key (SEC1, base64). */
   key(): Promise<string>;

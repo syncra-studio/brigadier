@@ -6,7 +6,7 @@
     "platforms": [
       "ios"
     ],
-    "orientation": "portrait",
+    "orientation": "default",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "dark",
     "backgroundColor": "#181818",
@@ -23,6 +23,7 @@
         "ITSAppUsesNonExemptEncryption": false,
         "NSFaceIDUsageDescription": "Face ID confirms it's you when you pair this iPhone with a computer.",
         "NSLocalNetworkUsageDescription": "Brigadier finds and connects to your computer on this Wi-Fi.",
+        "NSSpeechRecognitionUsageDescription": "Brigadier turns your speech into prompt text right on your iPhone.",
         "NSAppTransportSecurity": { "NSExceptionDomains": { "brig.test": { "NSExceptionAllowsInsecureHTTPLoads": true } } },
         "NSBonjourServices": [
           "_brigadier._tcp"
@@ -52,7 +53,7 @@
         "expo-image-picker",
         {
           "photosPermission": "Brigadier attaches the photos you pick to your message for your computer.",
-          "cameraPermission": false
+          "cameraPermission": "Brigadier takes photos you choose to attach to your message."
         }
       ],
       [

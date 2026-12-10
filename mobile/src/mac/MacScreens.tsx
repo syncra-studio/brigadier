@@ -1,7 +1,7 @@
 import { createDrawerNavigator } from "@react-navigation/drawer";
-import { DarkTheme, DrawerActions, NavigationContainer } from "@react-navigation/native";
+import { createNavigationContainerRef, DarkTheme, DrawerActions, NavigationContainer } from "@react-navigation/native";
 import { createNativeStackNavigator, type NativeStackNavigationOptions } from "@react-navigation/native-stack";
-import { useLayoutEffect, useSyncExternalStore } from "react";
+import { useEffect, useLayoutEffect, useSyncExternalStore } from "react";
 import { Text, useWindowDimensions, View } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { statusWords } from "../../../app/shared/rows";
@@ -25,8 +25,10 @@ import { finding } from "../thread/Find";
 import { type At as SettingsAt, Settings } from "../settings/Settings";
 import { Glass } from "../Glass";
 import { barIcon } from "../desk";
-import { focus } from "../link";
-import { closeThread, lists, openThread } from "./mac";
+import { focus, macNow } from "../link";
+import { closeThread, computers, lists, openThread, thread } from "./mac";
+import { hasCached } from "../cache";
+import { onNotificationOpen } from "../push";
 import { PrInbox } from "../prs/Inbox";
 import { PrNavigation } from "../prs/Navigation";
 import { goPrChat } from "../prs/open";
@@ -38,6 +40,7 @@ export type Screens = { main: undefined; page: undefined; sessions: undefined; t
 const Stack = createNativeStackNavigator<Screens>();
 const Side = createDrawerNavigator<Screens>();
 const Home = createNativeStackNavigator<Screens>();
+const navRef = createNavigationContainerRef<Screens>();
 
 const theme = { ...DarkTheme, colors: { ...DarkTheme.colors, background: color.background, card: color.background, text: color.foreground, border: color.border, primary: color.primary } };
 
@@ -49,11 +52,22 @@ export function MacScreens({ name, paired, onConnect, onForget, onAdd, open }: {
   const pc = useSyncExternalStore(showing.subscribe, showing.get);
   const names = useNames(paired.macs);
   const named = pc !== "all" ? (names[pc] ?? name) : paired.macs.length > 1 ? `All computers` : (names[paired.macs[0]?.pk ?? ""] ?? name);
+  useEffect(() => onNotificationOpen(({ session, title }) => {
+    const all = computers.get();
+    const owner = Object.entries(all).find(([, l]) => l.rows.some((r) => r.id === session))?.[0]
+      ?? paired.macs.find((m) => hasCached(m.pk, `thread:${session}`))?.pk
+      ?? macNow()
+      ?? paired.macs[0]?.pk;
+    if (!owner) return;
+    const row = all[owner]?.rows.find((r) => r.id === session);
+    openThread(session, owner);
+    if (navRef.isReady()) navRef.navigate("thread", { id: session, title: title ?? row?.title ?? "", mac: owner });
+  }), [paired.macs]);
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
-    <NavigationContainer theme={theme}>
+    <NavigationContainer ref={navRef} theme={theme}>
       <PrNavigation />
-      <Stack.Navigator initialRouteName={open ?? "main"} screenOptions={{ headerShadowVisible: false, headerBackButtonDisplayMode: "minimal" }}>
+      <Stack.Navigator initialRouteName={open ?? "main"} screenOptions={{ headerShadowVisible: false, headerBackButtonDisplayMode: "minimal", orientation: "portrait_up" }}>
         <Stack.Screen name="main" options={{ headerShown: false }}>
           {() => (
     // Slides in beside the page, pushing it right, undimmed, as the hand-made one did [D30 D60].
@@ -215,10 +229,20 @@ const SHEETS = [
  */
 function useThreadMenu(id: string, setOptions: (options: NativeStackNavigationOptions) => void) {
   const lost = useSyncExternalStore(lostRewinds.subscribe, () => JSON.stringify(lostOf(id).map((each) => [each.key, each.title])));
+  const tabCount = useSyncExternalStore(thread.subscribe, () => {
+    const open = thread.get();
+    return open?.id === id ? (open.session?.tabs?.open.length ?? 0) : 0;
+  });
   useLayoutEffect(() => {
     const again = lostOf(id);
     setOptions({
       unstable_headerRightItems: () => [
+        {
+          type: "button",
+          label: tabCount > 0 ? `Tabs (${tabCount})` : "Tabs",
+          icon: barIcon("Globe"),
+          onPress: () => sheet.set({ kind: "tabs", id }),
+        },
         {
           type: "menu",
           label: CHAT_TAB_WORDS.actions,
@@ -235,7 +259,7 @@ function useThreadMenu(id: string, setOptions: (options: NativeStackNavigationOp
         },
       ],
     });
-  }, [id, lost]);
+  }, [id, lost, tabCount]);
 }
 
 /** Rewinds of session `id` whose answer was lost, to try again. */

@@ -181,13 +181,7 @@ export function Tile({ owner, file, onOpen, onRemove }: { owner: string; file: A
   if (image) {
     return (
       <View style={st.thumb}>
-        {file.state === "ready" ? (
-          <>
-            <ThreadImage owner={owner} attachment={file.id} mime={file.mime} label={`Preview ${file.name}`} style={StyleSheet.absoluteFill} />
-          </>
-        ) : (
-          <Pulsing />
-        )}
+        <ThreadImage owner={owner} attachment={file.id} mime={file.mime} label={`Preview ${file.name}`} style={[StyleSheet.absoluteFill, file.state === "uploading" && { opacity: 0.6 }]} />
         <View pointerEvents="none" style={st.ring} />
         {file.state === "uploading" ? (
           <View pointerEvents="none" style={[StyleSheet.absoluteFill, st.centred]}>

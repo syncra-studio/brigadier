@@ -1,5 +1,5 @@
 // The sessions list's rows (Sessions.tsx): a project's, a session's, iOS's swipe on one, and the styles both share.
-import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { memo, type ReactNode, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Animated, Image, PanResponder, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import * as Haptics from "expo-haptics";
 import { SvgCss } from "react-native-svg/css";
@@ -12,7 +12,7 @@ import { forMac } from "../compose/state";
 import { Spin } from "../compose/motion";
 import { macNow } from "../link";
 import { computers, type Listed } from "../mac/mac";
-import { cached, keep } from "../cache";
+import { cached, hasCached, keep } from "../cache";
 import { color, fontWeight, radius, space, spacing, text, touch } from "../theme";
 import { archiveRows, type Choice, leftWords, type Opens, rowChoices, rowMenu } from "./actions";
 
@@ -66,16 +66,19 @@ function useLogo(project: Pick<Project, "id" | "icon"> & { mac?: string } | unde
  * A project's badge, the desktop's ProjectBadge: its logo (`useLogo`), else an emoji picked in its settings, else its
  * initials on its tile's hue, picked or from its name; no project, the chat bubble its tab shows [D62 D214].
  */
-export function ProjectBadge({ project }: { project: Pick<Project, "id" | "name" | "icon"> & { mac?: string } | undefined }) {
+export const ProjectBadge = memo(function ProjectBadge({ project }: { project: Pick<Project, "id" | "name" | "icon"> & { mac?: string } | undefined }) {
   const logo = useLogo(project);
-  if (!project) return <Chat className="size-icon-md" />;
-  if (logo?.kind === "svg") {
+  const svg = useMemo(() => {
+    if (logo?.kind !== "svg") return null;
     try {
-      return <View style={st.badge}><SvgCss {...asImage(atob(logo.data))} width={spacing.iconMd} height={spacing.iconMd} /></View>;
+      return asImage(atob(logo.data));
     } catch {
-      // An unreadable logo falls back to the project's badge.
+      return null;
     }
-  } else if (logo) return <Image accessibilityIgnoresInvertColors source={{ uri: `data:image/${MIME[logo.kind] ?? logo.kind};base64,${logo.data}` }} style={st.badge} resizeMode="cover" />;
+  }, [logo?.kind, logo?.data]);
+  if (!project) return <Chat className="size-icon-md" />;
+  if (svg) return <View style={st.badge}><SvgCss {...svg} width={spacing.iconMd} height={spacing.iconMd} /></View>;
+  if (logo && logo.kind !== "svg") return <Image accessibilityIgnoresInvertColors source={{ uri: `data:image/${MIME[logo.kind] ?? logo.kind};base64,${logo.data}` }} style={st.badge} resizeMode="cover" />;
   const at = project.icon?.indexOf(":") ?? -1;
   const [kind, value] = project.icon && at > 0 ? [project.icon.slice(0, at), project.icon.slice(at + 1)] : [];
   if (kind === "emoji") return <View style={[st.badge, { backgroundColor: color.fill }]}><Text style={{ ...text.base, lineHeight: spacing.iconMd }}>{value}</Text></View>;
@@ -85,7 +88,7 @@ export function ProjectBadge({ project }: { project: Pick<Project, "id" | "name"
       <Text style={{ ...text.badge, color: color.tileInk }}>{projectInitials(project.name)}</Text>
     </View>
   );
-}
+});
 
 /** A row's one trailing mark, the desktop's SidebarMark: a spinner while it runs, a small blue dot when it has news or needs you. */
 function SidebarMark({ mark, label }: { mark: Row["mark"]; label: string }) {
@@ -146,7 +149,7 @@ export function SessionRow({ row, badged, project, computer, named, indent, snip
   // Selecting, a tap picks a live row; an archived one isn't picked.
   const pickable = picking && mac !== undefined && !closed(row);
   // A stale list's row still opens on the thread the phone kept, to write into it meanwhile [D98]; its actions wait [D99].
-  const kept = mac !== undefined || cached(row.mac, `thread:${row.id}`) !== null;
+  const kept = mac !== undefined || hasCached(row.mac, `thread:${row.id}`);
   const onPress = picking ? (pickable ? picking.toggle : undefined) : kept ? () => onOpen(row) : undefined;
   // VoiceOver's Actions opens them from the bottom: iOS's context menu is the RN row's host's, out of VoiceOver's reach.
   const onActions = mac === undefined ? undefined : () => rowMenu(row, mac, opens);
@@ -217,7 +220,10 @@ function Swipe({ onArchive, children }: { onArchive?: () => void; children: Reac
   const at = (dx: number) => Math.min(0, dx - (open.current ? ACTION : 0));
   const pan = useRef(
     PanResponder.create({
-      onMoveShouldSetPanResponder: (_, g) => Boolean(latest.current.onArchive) && Math.abs(g.dx) > 12 && Math.abs(g.dx) > Math.abs(g.dy) * 2,
+      onMoveShouldSetPanResponder: (_, g) =>
+        Boolean(latest.current.onArchive) &&
+        (open.current ? Math.abs(g.dx) > 12 : g.dx < -12) &&
+        Math.abs(g.dx) > Math.abs(g.dy) * 2,
       onPanResponderMove: (_, g) => {
         x.setValue(at(g.dx));
         // A tick as the row crosses the point past which letting go archives, either way.

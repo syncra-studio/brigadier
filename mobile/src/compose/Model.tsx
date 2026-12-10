@@ -38,7 +38,7 @@ const strict = (run: Runner) => (args: string[]) => run(args).then((reply) => (r
 /** The cached list is ready before a model picker opens after sign-in. */
 export function warmModels(pk: string) {
   const { run, models } = forMac(pk);
-  const current = readOrder(pk, "models");
+  const current = readOrder(pk, "models", false);
   void run(["models"]).then((reply) => {
     if (!reply.ok || !current()) return;
     const groups = asGroups(reply.groups);

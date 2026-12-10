@@ -22,7 +22,7 @@ import { color, opacity, radius, space, spacing, text, touch } from "../theme";
  * for its slide down before `onClose`, so what opens next isn't run over. `fit`: as tall as what it holds. `open`
  * false slides it down. An owner that keeps it (a confirm busy signing ignores onClose) gets it shown again.
  */
-export function Native({ open = true, onClose, fit, fade, top = 24, fill, rest, children }: { open?: boolean; onClose: () => void; fit?: boolean; fade?: boolean; /** How far down its top fade ends: a bar's bottom, so nothing reads sharp under its title [D177]. */ top?: number; /** The desktop palette's solid fill, not glass [phone-polish D65]; none: iOS's glass [D103]. */ fill?: string; /** Its lower height, what it holds measured, instead of half [D85]. */ rest?: number; children: ReactNode }) {
+export function Native({ open = true, onClose, fit, fade, top = 24, fill, rest, start = "medium", children }: { open?: boolean; onClose: () => void; fit?: boolean; fade?: boolean; /** How far down its top fade ends: a bar's bottom, so nothing reads sharp under its title [D177]. */ top?: number; /** The desktop palette's solid fill, not glass [phone-polish D65]; none: iOS's glass [D103]. */ fill?: string; /** Its lower height, what it holds measured, instead of half [D85]. */ rest?: number; /** Initial detent when not `fit`. */ start?: "medium" | "large"; children: ReactNode }) {
   // iOS hides a half-height sheet that a confirm, picker or menu comes up over; at full height it stays behind. So the
   // sheet under one goes full first, and back once it has gone [D166].
   const under = useContext(Under);
@@ -30,7 +30,7 @@ export function Native({ open = true, onClose, fit, fade, top = 24, fill, rest, 
   const [shown, setShown] = useState(open && !wait.current);
   // Only glass shows what is under it; a solid sheet hides nothing, so nothing waits on its slow close.
   useEffect(() => (shown && !fill ? (sheetsUp.set(sheetsUp.get() + 1), () => sheetsUp.set(sheetsUp.get() - 1)) : undefined), [shown, fill]);
-  const [detent, setDetent] = useState<"medium" | "large">("medium");
+  const [detent, setDetent] = useState<"medium" | "large">(start);
   const [over, setOver] = useState(0);
   const low = rest ? { height: rest } : "medium";
   // A light tap as a drag settles on the other detent; the selection the sheet is given back also reports, silently.
@@ -201,7 +201,7 @@ const Edge = ({ down, height = 24 }: { down: boolean; height?: number }) => (
  * tall as what it holds (a confirm, a prompt); else iOS's half and full heights. `hero`: a confirm's coloured icon over
  * a big centred question instead of the small title. ✕ or a drag down cancels, so no Cancel button.
  */
-export function Sheet({ title, description, hero, footer, fit, pin, shut, follow, onClose, children }: { title: string; description?: ReactNode; hero?: { Icon: ComponentType<IconProps>; tone: string; tint: string }; /** Its one button. */ footer?: ReactNode; fit?: boolean; /** Its button stays in sight under what scrolls, at half height too [D166]. */ pin?: boolean; /** Slides it down, as ✕ does: `onClose` once it has gone. */ shut?: boolean; /** Opens at its end and stays there as rows come, while the reader is there (a live thread). */ follow?: boolean; onClose: () => void; children?: ReactNode }) {
+export function Sheet({ title, description, hero, footer, fit, pin, shut, follow, start = "large", onBack, onClose, children }: { title: string; description?: ReactNode; hero?: { Icon: ComponentType<IconProps>; tone: string; tint: string }; /** Its one button. */ footer?: ReactNode; fit?: boolean; /** Its button stays in sight under what scrolls, at half height too [D166]. */ pin?: boolean; /** Slides it down, as ✕ does: `onClose` once it has gone. */ shut?: boolean; /** Opens at its end and stays there as rows come, while the reader is there (a live thread). */ follow?: boolean; start?: "medium" | "large"; onBack?: () => void; onClose: () => void; children?: ReactNode }) {
   const { height } = useWindowDimensions();
   const top = useSafeAreaInsets().top;
   const glassy = useGlassy();
@@ -253,13 +253,13 @@ export function Sheet({ title, description, hero, footer, fit, pin, shut, follow
         </ScrollView>
       )}
       {pinned && foot ? <SafeAreaView edges={["bottom"]} style={st.pinned}>{foot}</SafeAreaView> : null}
-      <SheetBar title={hero ? "" : title} onClose={() => (inFlow ? inFlow.shut() : setOpen(false))} />
+      <SheetBar title={hero ? "" : title} onBack={onBack} onClose={() => (inFlow ? inFlow.shut() : setOpen(false))} />
       {asks.Host ? <asks.Host /> : null}
     </>
   );
   if (inFlow) return page;
   return (
-    <Native open={open && !shut} fit={fit} fade top={hero ? 24 : BAR} fill={glassy ? undefined : color.background} onClose={() => (setOpen(true), onClose())}>
+    <Native open={open && !shut} fit={fit} fade top={hero ? 24 : BAR} fill={glassy ? undefined : color.background} start={start} onClose={() => (setOpen(true), onClose())}>
       {page}
     </Native>
   );
@@ -275,26 +275,33 @@ const ROUND = [labelStyle("iconOnly"), buttonStyle("glass"), buttonBorderShape("
  * the page, whose rows scroll on under it and fade out [phone-polish D31]. */
 export function SheetBar({ title, onBack, onClose }: { title: string; onBack?: () => void; onClose: () => void }) {
   const slot = useContext(BarSlot);
-  // Handed up every render, so its title and presses stay current; the sheet's own children don't re-render from it.
-  useLayoutEffect(() => slot?.(bar));
-  useLayoutEffect(() => (slot ? () => slot(null) : undefined), [slot]);
-  const bar = (
-    <View style={st.bar}>
-      <View style={st.barSide}>
-        {onBack && (
+  const backRef = useRef(onBack);
+  backRef.current = onBack;
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
+  const hasBack = Boolean(onBack);
+  const bar = useMemo(
+    () => (
+      <View style={st.bar}>
+        <View style={st.barSide}>
+          {hasBack && (
+            <Host matchContents>
+              <UIButton onPress={() => backRef.current?.()} modifiers={ROUND}><DeskLabel title="Back" icon="ChevronLeft" /></UIButton>
+            </Host>
+          )}
+        </View>
+        <Text accessibilityRole="header" style={st.barTitle} numberOfLines={1}>{title}</Text>
+        <View style={[st.barSide, { alignItems: "flex-end" }]}>
           <Host matchContents>
-            <UIButton onPress={onBack} modifiers={ROUND}><DeskLabel title="Back" icon="ChevronLeft" /></UIButton>
+            <UIButton onPress={() => closeRef.current()} modifiers={ROUND}><DeskLabel title="Close" icon="X" /></UIButton>
           </Host>
-        )}
+        </View>
       </View>
-      <Text accessibilityRole="header" style={st.barTitle} numberOfLines={1}>{title}</Text>
-      <View style={[st.barSide, { alignItems: "flex-end" }]}>
-        <Host matchContents>
-          <UIButton onPress={onClose} modifiers={ROUND}><DeskLabel title="Close" icon="X" /></UIButton>
-        </Host>
-      </View>
-    </View>
+    ),
+    [title, hasBack],
   );
+  useLayoutEffect(() => slot?.(bar), [slot, bar]);
+  useLayoutEffect(() => (slot ? () => slot(null) : undefined), [slot]);
   return slot ? null : bar;
 }
 
@@ -314,7 +321,7 @@ export function SheetFlow({ children }: { children: ReactNode }) {
   const page = useRef<() => void>(() => {});
   const flow = useMemo(() => ({ page, shut: () => setOpen(false) }), []);
   return (
-    <Native open={open} fade top={BAR} fill={color.background} onClose={() => (setOpen(true), page.current())}>
+    <Native open={open} fade top={BAR} fill={color.background} start="large" onClose={() => (setOpen(true), page.current())}>
       <Flow.Provider value={flow}>{children}</Flow.Provider>
     </Native>
   );
@@ -343,11 +350,14 @@ export function MenuSheet({ visible = true, onClose, onDismiss, children }: { vi
   );
 }
 
-// The last answer, so a surface opened later starts right; solid until iOS first answers.
-let reduced: boolean | null = null;
+// Warm Reduce Transparency at module load, defaulting to false (standard iOS) so first Thread open never remounts Rows.
+let reduced = false;
+void AccessibilityInfo.isReduceTransparencyEnabled().then((now) => {
+  reduced = now;
+}).catch(() => {});
 /** Whether iOS's Reduce Transparency is on, kept as it changes. */
 export function useReduceTransparency() {
-  const [on, setOn] = useState(reduced ?? true);
+  const [on, setOn] = useState(reduced);
   useEffect(() => {
     let live = true;
     const set = (now: boolean) => ((reduced = now), live && setOn(now));

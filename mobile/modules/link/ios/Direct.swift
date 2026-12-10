@@ -10,10 +10,20 @@ import Network
 enum Direct {
     static let alpn = "brigadier/direct/1"
     private static let queue = DispatchQueue(label: "sh.brigadier.direct")
+    private static let portLock = NSLock()
+    private static var nextPort = UInt16.random(in: 20000...59000)
+
+    private static func pickPort() -> UInt16 {
+        portLock.withLock {
+            let p = nextPort
+            nextPort = nextPort >= 60000 ? 20000 : nextPort + 1
+            return p
+        }
+    }
 
     /// A fresh local port and this phone's public addresses from it, as "ip:port" (IPv6 bracketed): IPv6 first.
     static func gather() async -> (port: UInt16, cands: [String]) {
-        let port = UInt16.random(in: 20000...60000)
+        let port = pickPort()
         async let v6 = stun(port: port, v6: true)
         async let v4 = stun(port: port, v6: false)
         return (port, [await v6, await v4].compactMap { $0 })
@@ -78,22 +88,34 @@ enum Direct {
         let req = Data([0, 1, 0, 0, 0x21, 0x12, 0xa4, 0x42]) + txn
         let answer: Data? = await withCheckedContinuation { k in
             let once = Once<Data?>(k)
+            var retries: [DispatchWorkItem] = []
+            let finish: (Data?) -> Void = { value in
+                retries.forEach { $0.cancel() }
+                retries.removeAll()
+                once.resume(value)
+            }
             c.stateUpdateHandler = { state in
                 switch state {
                 case .ready:
-                    for i in 0..<3 { queue.asyncAfter(deadline: .now() + Double(i) * 0.5) { c.send(content: req, completion: .idempotent) } }
+                    for i in 0..<3 {
+                        let work = DispatchWorkItem { [weak c] in c?.send(content: req, completion: .idempotent) }
+                        retries.append(work)
+                        queue.asyncAfter(deadline: .now() + Double(i) * 0.5, execute: work)
+                    }
                     func next() {
                         c.receiveMessage { d, _, _, e in
-                            if let d, d.count >= 20, d[d.startIndex + 8..<d.startIndex + 20] == txn { once.resume(d) } else if e == nil { next() } else { once.resume(nil) }
+                            if let d, d.count >= 20, d[d.startIndex + 8..<d.startIndex + 20] == txn { finish(d) } else if e == nil { next() } else { finish(nil) }
                         }
                     }
                     next()
-                case .failed, .cancelled: once.resume(nil)
+                case .failed, .cancelled: finish(nil)
                 default: break
                 }
             }
             c.start(queue: queue)
-            queue.asyncAfter(deadline: .now() + 2) { once.resume(nil) }
+            let timeout = DispatchWorkItem { finish(nil) }
+            retries.append(timeout)
+            queue.asyncAfter(deadline: .now() + 2, execute: timeout)
         }
         guard let answer else { return nil }
         let b = [UInt8](answer), mask = [0x21, 0x12, 0xa4, 0x42] + [UInt8](txn)

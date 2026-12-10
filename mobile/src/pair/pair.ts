@@ -66,8 +66,8 @@ export const isMac = (pk = macNow()) => (systems.get(pk) ?? "macos") === "macos"
  * The first request: the version check. A new relay pass replaces the one kept with the Mac; none (its relay socket
  * down for a moment, or turned off) keeps the old one, which then meets an offline relay after the direct paths.
  */
-export async function hello(pk: string): Promise<"ok" | Problem> {
-  const r = await linkOf(pk).ask({ op: "hello", proto: PROTO, build: Link.build });
+export async function hello(pk: string, askOn = (req: object) => linkOf(pk).ask(req)): Promise<"ok" | Problem> {
+  const r = await askOn({ op: "hello", proto: PROTO, build: Link.build });
   systems.set(pk, r.os);
   if (r.ok) {
     // A computer that says "removed" when it doesn't know this phone: any other refusal from it is retried [phone-polish D184].
@@ -207,23 +207,26 @@ let looking: ReturnType<typeof Link.browse> | null = null;
 /** The computers on this Wi-Fi's Bonjour after 1.5 s: one look shared by every sign-in and upgrade asking meanwhile. */
 export const look = () => (looking ??= Link.browse(1500).finally(() => (looking = null)));
 
-async function signingIn(own: Own, mac: Mac, live: () => boolean): Promise<"ok" | Problem | "cancelled" | { seen: number } | { paused: number }> {
+async function signingIn(own: Own, mac: Mac, live: () => boolean): Promise<"ok" | Problem | "cancelled" | "limited" | { seen: number } | { paused: number }> {
   const near = look();
   // The addresses and pass as the last `hello` or `route` left them, which may be newer than the record shown.
   const kept = (await Link.macs()).find((m) => m.pk === mac.pk) ?? mac;
   if (!live()) return "cancelled";
-  // The kept addresses and relay are tried while Bonjour looks, so a computer where it was is reached at once; one
-  // that moved is tried again as Bonjour found it.
+  // Happy Eyeballs races kept addresses + relay; never stall on the 1.5 s Bonjour browse when a stream already opened.
   let r = await opened(own, "device", mac.pk, [...kept.addresses, ...socket(kept.relay)], null);
-  const { found, denied } = await near;
-  const here = found.filter((f) => f.pk === mac.pk).map((f) => `bonjour:${f.name}`);
-  // Removed, said, or refused by a computer too old to say it, as it always was: no other way is tried. Any other refusal may be a stale address.
   const says = localStorage.getItem(`removed:${mac.pk}`) !== null;
   const gone = (e?: string) => e === "removed" || (e === "refused" && !says);
-  if (r.stream === undefined && r.error !== "closed" && !gone(r.error) && here.length && live()) r = await opened(own, "device", mac.pk, here, null);
+  let denied = false;
+  if (r.stream === undefined && r.error !== "closed" && !gone(r.error) && live()) {
+    const res = await near;
+    denied = res.denied;
+    const here = res.found.filter((f) => f.pk === mac.pk).map((f) => `bonjour:${f.name}`);
+    if (here.length && live()) r = await opened(own, "device", mac.pk, here, null);
+  }
   const link = own.link!;
   if (r.paused !== undefined) return { paused: r.paused };
   if (r.seen !== undefined) return { seen: r.seen };
+  if (r.error === "limited") return "limited";
   if (r.error) return r.error === "closed" ? "cancelled" : gone(r.error) ? "notPaired" : denied ? "localNetwork" : "unreachable";
   const u = await Link.key();
   link.send({ resume: true, u });

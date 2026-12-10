@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Linking } from "react-native";
 import * as Haptics from "expo-haptics";
-import { AudioQuality, IOSOutputFormat, type RecordingOptions, requestRecordingPermissionsAsync, setAudioModeAsync, useAudioRecorder, useAudioRecorderState } from "expo-audio";
+import { AudioQuality, IOSOutputFormat, type RecordingOptions, requestRecordingPermissionsAsync, setAudioModeAsync, useAudioRecorder } from "expo-audio";
 import { File } from "expo-file-system";
 import type { Runner } from "../../../app/shared/session/run";
 import { type Recording, VOICE, VOICE_LIMIT_MS, VOICE_WORDS as W } from "../../../app/shared/session/voice";
@@ -22,7 +22,7 @@ const CLIP: RecordingOptions = {
 export const VOICE_BARS = 60;
 const tap = () => void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
 /** The meter's dBFS as 0..1: -50 dB and under is quiet. */
-const loudness = (db: number | undefined) => Math.max(0, Math.min(1, ((db ?? -160) + 50) / 50));
+export const loudness = (db: number | undefined) => Math.max(0, Math.min(1, ((db ?? -160) + 50) / 50));
 
 /**
  * Tap to record; `finish` stops and puts the words in (`andThen`, as ↑, sends them after); `cancel` drops the clip, even
@@ -31,9 +31,7 @@ const loudness = (db: number | undefined) => Math.max(0, Math.min(1, ((db ?? -16
  */
 export function useVoice(run: Runner, onText: (text: string) => void, empty: boolean) {
   const recorder = useAudioRecorder(CLIP);
-  const state = useAudioRecorderState(recorder, 80);
   const [mode, setMode] = useState<Recording>("idle");
-  const [levels, setLevels] = useState<number[]>(() => Array(VOICE_BARS).fill(0));
   const [pct, setPct] = useState(0);
   const [notice, setNotice] = useState<{ text: string; settings?: boolean } | null>(null);
   const clip = useRef<string | null>(null);
@@ -48,12 +46,6 @@ export function useVoice(run: Runner, onText: (text: string) => void, empty: boo
     const uri = recorder.uri;
     if (uri) new File(uri).delete();
   };
-
-  useEffect(() => {
-    if (mode !== "recording") return;
-    setLevels((was) => [...was.slice(1), loudness(state.metering)]);
-    if (state.durationMillis >= VOICE_LIMIT_MS) void finish();
-  }, [state.durationMillis]);
 
   const fail = (reply: Record<string, any>) => setNotice({ text: reply.offline ? W.offline : (reply.error ?? reply.message ?? W.failed) });
   const cancel = () => {
@@ -125,7 +117,6 @@ export function useVoice(run: Runner, onText: (text: string) => void, empty: boo
     opening.current = false;
     recorder.record();
     recording.current = true;
-    setLevels(Array(VOICE_BARS).fill(0));
     setMode("recording");
     tap();
   };
@@ -162,7 +153,7 @@ export function useVoice(run: Runner, onText: (text: string) => void, empty: boo
     void (model.state === "downloading" ? getting() : ask());
   };
 
-  return { mode, levels, pct, notice, start, finish, cancel, retry: send, settings: () => void Linking.openSettings() };
+  return { mode, recorder, pct, notice, start, finish, cancel, retry: send, settings: () => void Linking.openSettings() };
 }
 
 const quiet = () => setAudioModeAsync({ allowsRecording: false });

@@ -1,14 +1,15 @@
 // The composer's mic and, while it records, the row that takes the composer's bottom row's place [D151, D163]:
 // ✕ · a waveform scrolling in from the right · ■ (a spinner while the words are made) · ↑. It lies over that row, so
 // the box keeps its size and the keyboard stays as it was.
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Animated, Pressable, StyleSheet, Text, View } from "react-native";
+import { type AudioRecorder, useAudioRecorderState } from "expo-audio";
 import { ArrowUp, X } from "../../../app/ui/src/icons";
 import { Mic } from "../../../app/ui/src/icons/browser";
-import { VOICE_WORDS as W } from "../../../app/shared/session/voice";
-import { color, opacity, touch } from "../theme";
+import { VOICE_LIMIT_MS, VOICE_WORDS as W } from "../../../app/shared/session/voice";
+import { color, opacity, radius, touch } from "../theme";
 import type { Runner } from "../../../app/shared/session/run";
-import { useVoice } from "./voice";
+import { loudness, useVoice, VOICE_BARS } from "./voice";
 
 type Voice = ReturnType<typeof useVoice>;
 /** `text` into `now` at `at`, a space where it would touch a word on either side [D163]: the words, and the caret after it. */
@@ -49,6 +50,26 @@ export function MicButton({ voice, connected }: { voice: Voice; connected: boole
   );
 }
 
+/** Isolated waveform meter: only mounts while recording so Composer never polls or re-renders at 12.5 Hz. */
+function VoiceWave({ recorder, active, onLimit }: { recorder: AudioRecorder; active: boolean; onLimit: () => void }) {
+  const [levels, setLevels] = useState<number[]>(() => Array(VOICE_BARS).fill(0));
+  const limitRef = useRef(onLimit);
+  limitRef.current = onLimit;
+  const state = useAudioRecorderState(recorder, active ? 80 : 1000);
+  useEffect(() => {
+    if (!active) return;
+    setLevels((was) => [...was.slice(1), loudness(state.metering)]);
+    if (state.durationMillis >= VOICE_LIMIT_MS) limitRef.current();
+  }, [active, state.durationMillis]);
+  return (
+    <View style={st.wave} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+      {levels.map((level, i) => (
+        <View key={i} style={[st.bar, { height: 2 + Math.round(level * 18), opacity: Math.min(1, 0.3 + (i / levels.length) * 2) }]} />
+      ))}
+    </View>
+  );
+}
+
 /** ✕ · waveform · ■ · ↑ over the composer's bottom row; a failed clip shows why, with Retry. */
 export function VoiceRow({ voice, onSend }: { voice: Voice; onSend?: () => void }) {
   const fade = useRef(new Animated.Value(0)).current;
@@ -70,11 +91,7 @@ export function VoiceRow({ voice, onSend }: { voice: Voice; onSend?: () => void 
         </>
       ) : (
         <>
-          <View style={st.wave} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-            {voice.levels.map((level, i) => (
-              <View key={i} style={[st.bar, { height: 2 + Math.round(level * 18), opacity: Math.min(1, 0.3 + (i / voice.levels.length) * 2) }]} />
-            ))}
-          </View>
+          <VoiceWave recorder={voice.recorder} active={voice.mode === "recording"} onLimit={() => void voice.finish()} />
           <Animated.View style={{ opacity: fade }}>
             <Pressable accessibilityRole="button" accessibilityLabel={W.stop} accessibilityState={{ busy: turning }} disabled={turning} onPress={() => void voice.finish()} hitSlop={(touch - 36) / 2} style={st.dark}>
               {turning ? <ActivityIndicator size="small" color={color.foreground} /> : <View style={st.square} />}
@@ -103,7 +120,7 @@ export function VoiceNotice({ voice, style }: { voice: Voice; style: object }) {
 
 const st = StyleSheet.create({
   mic: { width: 36, height: 36, alignItems: "center", justifyContent: "center" },
-  row: { ...StyleSheet.absoluteFill, flexDirection: "row", alignItems: "center", gap: 6, backgroundColor: color.composer },
+  row: { ...StyleSheet.absoluteFill, flexDirection: "row", alignItems: "center", gap: 6, backgroundColor: color.composer, borderRadius: radius.card },
   dark: { width: 36, height: 36, borderRadius: 18, backgroundColor: color.fill, alignItems: "center", justifyContent: "center" },
   square: { width: 12, height: 12, borderRadius: 2, backgroundColor: color.foreground },
   send: { width: 36, height: 36, borderRadius: 18, backgroundColor: color.primary, alignItems: "center", justifyContent: "center" },

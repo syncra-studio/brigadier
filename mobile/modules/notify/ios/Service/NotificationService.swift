@@ -13,6 +13,12 @@ class NotificationService: UNNotificationServiceExtension {
            let note = try? Sealed.open(e, key: kept.key, device: kept.device), Sealed.fresh(note, device: kept.device) {
             (content.title, content.body) = (note.t, words[note.k] ?? note.k)
             content.threadIdentifier = note.s
+            var info = content.userInfo
+            info["session"] = note.s
+            info["title"] = note.t
+            info["kind"] = note.k
+            if let m = note.m, !m.isEmpty { info["mac"] = m }
+            content.userInfo = info
         }
         done(content)
     }

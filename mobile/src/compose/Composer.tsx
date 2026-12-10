@@ -6,9 +6,8 @@
 // again and Discard, nothing sent again by itself; this phone's own draft kept on the Mac; `/`, `@` and +; `!` commands,
 // Run in background, the level, Overnight and /new, each signed with no prompt [D57, phone-polish D20].
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
-import * as DocumentPicker from "expo-document-picker";
-import * as ImagePicker from "expo-image-picker";
 import { type HostInstance, Pressable, Text, View } from "react-native";
+import { pickCamera, pickDocuments, pickPhotos } from "./image-prep";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { type Draft, EMPTY_DRAFT, isEmpty, plainText } from "../../../app/shared/draft";
 import { inThread, liveOps, pushes, queueShown } from "../../../app/shared/session/queued";
@@ -324,12 +323,9 @@ export function Composer({ id, onHeight }: { id: string; onHeight?: (height: num
 
   const waits = waitsFor();
   const add = (picked: Picked[]) => picked.forEach((each) => fileStore.attach(id, each, row?.backend));
-  const photos = () => {
-    void withSheetHold(() => ImagePicker.launchImageLibraryAsync({ mediaTypes: ["images"], allowsMultipleSelection: true, preferredAssetRepresentationMode: ImagePicker.UIImagePickerPreferredAssetRepresentationMode.Compatible })).then((got) => !got.canceled && add(got.assets.map((each) => ({ uri: each.uri, name: each.fileName || `Image.${each.mimeType?.split("/")[1] ?? "jpg"}`, mime: each.mimeType, size: each.fileSize }))), () => setError("Couldn't open your photos"));
-  };
-  const documents = () => {
-    void withSheetHold(() => DocumentPicker.getDocumentAsync({ multiple: true, copyToCacheDirectory: true })).then((got) => !got.canceled && add(got.assets.map((each) => ({ uri: each.uri, name: each.name, mime: each.mimeType, size: each.size }))), () => setError("Couldn't open Files"));
-  };
+  const camera = () => void pickCamera().then((got) => got && add(got), () => setError("Couldn't open the camera"));
+  const photos = () => void pickPhotos().then((got) => got && add(got), () => setError("Couldn't open your photos"));
+  const documents = () => void pickDocuments().then((got) => got && add(got), () => setError("Couldn't open Files"));
 
   // Nothing to send: no words, no files, and nothing waiting above the field but page picks, which only the Mac sends (send.ts).
   const blank = empty && panel.every((chip) => chip.kind === "pick");
@@ -391,6 +387,7 @@ export function Composer({ id, onHeight }: { id: string; onHeight?: (height: num
   const plusSheet = plusOpen ? (
     <PlusSheet
       onClose={() => setPlusOpen(false)}
+      onCamera={camera}
       onPhotos={photos}
       onPhoto={(picked) => add([picked])}
       onFiles={documents}

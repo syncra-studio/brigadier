@@ -48,6 +48,17 @@ fn held(stream: &Stream, signed: Option<Instant>) -> Option<&Grant> {
     stream.term.as_ref().filter(|g| signed == Some(g.signed))
 }
 
+/// Whether `owner`'s tabs hold `tab` (of any kind).
+fn has_tab(cx: &Ctx, owner: &str, tab: &str) -> Result<bool, Fail> {
+    plain(tab)?;
+    let tabs = brigadier::run(cx.data, &["tabs".into(), owner.into()]).map_err(|_| REFUSED)?;
+    Ok(tabs["tabs"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .any(|t| t["id"] == tab))
+}
+
 /// Whether `owner`'s tabs hold `tab`, and as a terminal: as Rust keeps them, never the phone's say.
 fn tab_of(cx: &Ctx, owner: &str, tab: &str) -> Result<bool, Fail> {
     plain(tab)?;
@@ -82,7 +93,7 @@ pub(super) fn row(cx: &Ctx, args: &[String]) -> Result<Option<Need>, Fail> {
                 && !OPENED.lock().unwrap().contains(tab);
             new.then(|| fresh::power("shell", args)).ok_or(REFUSED)
         }
-        ("tabs", Some("close"), 4) => tab_of(cx, owner, a(3)?)?.then_some(None).ok_or(REFUSED),
+        ("tabs", Some("close"), 4) => has_tab(cx, owner, a(3)?)?.then_some(None).ok_or(REFUSED),
         ("terminal", Some("start" | "restart"), 4 | 6) => {
             for size in args.get(4..).unwrap_or(&[]) {
                 let n = size.parse::<u64>().map_err(|_| REFUSED)?;

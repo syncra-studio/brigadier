@@ -1,6 +1,6 @@
 // A reply's markdown through the desktop's own pipeline (thread/markdown.tsx: react-markdown, remark-gfm, remark-breaks,
 // its refs and callouts), each element drawn as thread/markdown.css draws it, each fence as the card it is [D98, D102].
-import { Children, createContext, isValidElement, memo, type ReactElement, type ReactNode, useContext, useState } from "react";
+import { Children, createContext, isValidElement, memo, type ReactElement, type ReactNode, useContext, useMemo, useState } from "react";
 import { ScrollView, StyleSheet, Text, type TextStyle, View } from "react-native";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkBreaks from "remark-breaks";
@@ -368,20 +368,60 @@ const collapse = () => (tree: Node) => {
 };
 // Links keep any target: Link opens only web ones and shows a Mac path's image.
 const keepUrl = (url: string) => url;
+const REMARK_PLUGINS = [remarkGfm, remarkBreaks, remarkRefs];
+const REHYPE_PLUGINS = [callouts, collapse, box];
+
+/** Splits streaming markdown into fence-safe top-level blocks so finished paragraphs skip AST re-parsing on each token. */
+function splitBlocks(source: string): string[] {
+  const lines = source.split("\n");
+  const walk = fenceWalk();
+  const blocks: string[] = [];
+  let start = 0;
+  for (let i = 0; i < lines.length; i++) {
+    const inFence = walk(lines[i]!) !== null;
+    if (!inFence && lines[i] === "" && i > start && i + 1 < lines.length) {
+      const next = lines[i + 1]!;
+      if (next !== "" && !/^[ \t>*+\-|]|^\d+\./.test(next)) {
+        blocks.push(lines.slice(start, i).join("\n"));
+        start = i + 1;
+      }
+    }
+  }
+  blocks.push(lines.slice(start).join("\n"));
+  return blocks;
+}
+
+const MarkdownChunk = memo(function MarkdownChunk({ source }: { source: string }) {
+  return (
+    <ReactMarkdown remarkPlugins={REMARK_PLUGINS} rehypePlugins={REHYPE_PLUGINS} components={components} allowedElements={allowed} unwrapDisallowed urlTransform={keepUrl}>
+      {source}
+    </ReactMarkdown>
+  );
+});
 
 /** Markdown drawn in `style`'s text: an answer's, or (with `bubble`) the user's bubble's; `keep` keys its cards' folds. */
 /** `onLink`: where a web link opens, outside a thread (a PR's description); else Brigadier's browser over the thread. */
 export const Markdown = memo(function Markdown({ text, keep, style, bubble = false, streaming = false, onLink, chips }: { text: string; keep: string; style?: TextStyle; bubble?: boolean; streaming?: boolean; onLink?: (url: string) => void; /** The user's bubble's chips, its `chip:n` links. */ chips?: readonly Named[] }) {
-  const base: TextStyle = StyleSheet.flatten([st.text, style]) ?? st.text;
-  const source = nestUnderItems(text);
-  // As the desktop's openFence, less a quote's next `>`: only a reply still streaming has a fence still open.
-  const codeAt = fenceWalk();
-  const openEnd = streaming && source.trimEnd().split("\n").map(codeAt).at(-1) !== null ? source.replace(/[\s>]+$/, "").length : -1;
+  const base: TextStyle = useMemo(() => StyleSheet.flatten([st.text, style]) ?? st.text, [style]);
+  const source = useMemo(() => nestUnderItems(text), [text]);
+  const openEnd = useMemo(() => {
+    if (!streaming) return -1;
+    const codeAt = fenceWalk();
+    return source.trimEnd().split("\n").map(codeAt).at(-1) !== null ? source.replace(/[\s>]+$/, "").length : -1;
+  }, [streaming, source]);
+  const look = useMemo(() => ({ base, bubble, openEnd, keep, onLink, chips }), [base, bubble, openEnd, keep, onLink, chips]);
+  const blocks = useMemo(() => (streaming ? splitBlocks(source) : null), [streaming, source]);
   return (
-    <Look.Provider value={{ base, bubble, openEnd, keep, onLink, chips }}>
-      <ReactMarkdown remarkPlugins={[remarkGfm, remarkBreaks, remarkRefs]} rehypePlugins={[callouts, collapse, box]} components={components} allowedElements={allowed} unwrapDisallowed urlTransform={keepUrl}>
-        {source}
-      </ReactMarkdown>
+    <Look.Provider value={look}>
+      {blocks && blocks.length > 1 ? (
+        <View style={{ gap: space(3) }}>
+          {blocks.map((block, i) => (
+            <MarkdownChunk key={i} source={block} />
+          ))}
+        </View>
+      ) : (
+        <MarkdownChunk source={source} />
+      )}
     </Look.Provider>
   );
 });

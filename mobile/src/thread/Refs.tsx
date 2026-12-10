@@ -74,18 +74,26 @@ const FileRef = ({ word, open }: { word: ReactNode; open?: () => void }) => (
 /** `label`: a link's words, where it is one. */
 export function RefWord({ word, label, plain }: { word: string; label?: ReactNode; plain: ReactNode }) {
   const owner = useSyncExternalStore(thread.subscribe, () => thread.get()?.id);
-  const { rows, projects } = useSyncExternalStore(lists.subscribe, lists.get);
+  const isPr = /^#\d+$/.test(word);
+  // Narrow selectors so ordinary inline code / file refs never re-render when unrelated sessions update in `lists`.
+  const pr = useSyncExternalStore(lists.subscribe, () => {
+    if (!owner || !isPr) return null;
+    const { rows, projects } = lists.get();
+    const row = rows.find((each) => each.id === owner);
+    if (projects.find((project) => project.id === row?.project)?.kind === "folder") return null;
+    const hits = row?.prs?.prs.filter((each) => each.number === Number(word.slice(1))) ?? [];
+    return hits.length === 1 ? hits[0]! : null;
+  });
+  const row = useSyncExternalStore(lists.subscribe, () => {
+    if (!owner || isPr || word === owner) return null;
+    return lists.get().rows.find((each) => each.id === word) ?? null;
+  });
   const listed = useSyncExternalStore(listedOf.subscribe, () => (owner ? listedOf.get().get(owner) : undefined));
   const found = useContext(Found);
   const view = useContext(ViewImage);
   const navigation = useNavigation<{ push: (screen: "thread", params: { id: string; title: string }) => void }>();
   if (!owner) return plain;
-  if (/^#\d+$/.test(word)) {
-    // A folder chat's bare number names no repository.
-    const row = rows.find((each) => each.id === owner);
-    const folder = projects.find((project) => project.id === row?.project)?.kind === "folder";
-    const hits = folder ? [] : (row?.prs?.prs.filter((pr) => pr.number === Number(word.slice(1))) ?? []);
-    const pr = hits.length === 1 ? hits[0]! : null;
+  if (isPr) {
     if (!pr) return plain;
     const { Icon, tint } = PR_LOOK[pr.state === "open" && pr.draft ? "draft" : pr.state];
     const url = pr.url;
@@ -104,7 +112,6 @@ export function RefWord({ word, label, plain }: { word: string; label?: ReactNod
       </Text>
     );
   }
-  const row = word !== owner ? rows.find((each) => each.id === word) : undefined;
   const hit = row ? undefined : found[word.replace(LINE, "")];
   // A folder: the checkout's in Files at it (the phone gets its path in the checkout), any other in This computer's browser.
   const browse = hit?.folder ? () => sheet.set(hit.outside ? { kind: "files", id: owner, mac: hit.at ?? hit.path } : { kind: "files", id: owner, at: hit.path.replace(/\/+$/, "") }) : undefined;
