@@ -7,7 +7,7 @@ import { daemonRun } from "../session/composer";
 import { NoteTab } from "../shell/note-tab";
 import { HOME } from "../shell/tab-store";
 import { NoNote } from "./nav";
-import { deletedNotes, holdLeave, type OpenNote, openNote } from "./route";
+import { deletedNotes, holdLeave, type OpenNote, openNote, ownNote } from "./route";
 import { latestOf, type ModelChoice, type ModelGroup, startModel } from "../../../shared/session/model";
 
 /** The Notes page's main area: the open note as its tab draws it, on its project's notes, or none open. */
@@ -40,7 +40,7 @@ export function NotesPage({ open: asked }: { open: OpenNote | null }) {
             note={open.note}
             tabId=""
             active
-            page={{ open: (note) => openNote({ project: open.project, note }), gone: () => openNote(), hold: holdLeave }}
+            page={{ open: (note) => openNote({ project: open.project, note }), gone: () => openNote(), hold: holdLeave, own: ownNote }}
           />
         </NotesProject.Provider>
       ) : (

@@ -30,11 +30,18 @@ export function holdLeave(hold: (go: () => void) => void): () => void {
   return () => void (leaving === hold && (leaving = null));
 }
 
-/** Opens `note` of `project` on the page, or the page with none, once the open note's edit is kept; done once it has. */
-export function openNote(open?: OpenNote): Promise<void> {
-  return new Promise((done) => {
-    const go = () => ((window.location.hash = open ? `${PREFIX}/${encodeURIComponent(open.project)}/${encodeURIComponent(open.note)}` : PREFIX), done());
-    if (leaving) leaving(go);
-    else go();
-  });
+/** The open note's own File actions, which its sidebar row's menu takes: its content as edited, kept or not, and its Delete. */
+export type OwnNote = { content: () => { emoji: string | null; title: string; body: string }; remove: () => Promise<string | null> };
+let own: OwnNote | null = null;
+export function ownNote(actions: OwnNote): () => void {
+  own = actions;
+  return () => void (own === actions && (own = null));
+}
+export const openOwn = () => own;
+
+/** Opens `note` of `project` on the page, or the page with none, once the open note's edit is kept. */
+export function openNote(open?: OpenNote): void {
+  const go = () => void (window.location.hash = open ? `${PREFIX}/${encodeURIComponent(open.project)}/${encodeURIComponent(open.note)}` : PREFIX);
+  if (leaving) leaving(go);
+  else go();
 }

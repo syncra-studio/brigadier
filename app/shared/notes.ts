@@ -35,7 +35,7 @@ export const decoded = (path: string) => {
 };
 export const written = ({ note, path, alt, title, width }: Picture) => {
   const to = `${note}.images/${path}`;
-  return `![${alt.replace(/[\\[\]]/g, "\\$&")}${width ? `|${width}` : ""}](${/[\s()]/.test(path) ? `<${to}>` : to}${title})`;
+  return `![${alt.replace(/[\\[\]|]/g, "\\$&")}${width ? `|${width}` : ""}](${/[\s()]/.test(path) ? `<${to}>` : to}${title})`;
 };
 
 const NOTE = /(?:\.\/)?([A-Za-z0-9_][A-Za-z0-9_-]{0,127})\.images\//.source;
@@ -44,7 +44,7 @@ const KIND = /\.(?:png|jpe?g|gif|webp)/.source;
 export const NOTE_IMAGE = new RegExp(`(?<!\\\\)!\\[((?:\\\\.|[^[\\]\\\\])*)\\]\\((?:${NOTE}([^()<>.\\s/\\\\][^()\\s/\\\\]*${KIND})|<${NOTE}([^.<>/\\\\][^<>/\\\\]*${KIND})>)(\\s+"[^"()]*")?\\)`, "i");
 /** A match of NOTE_IMAGE as the picture it names. */
 export function pictureOf([, raw = "", plain, plainPath, angled = "", angledPath = "", title = ""]: string[]): Picture {
-  const [, alt = raw, width] = /^(.*)\|(\d{1,5})$/s.exec(raw) ?? [];
+  const [, alt = raw, width] = /^((?:\\.|[^\\])*)\|(\d{1,5})$/s.exec(raw) ?? [];
   return { note: plain ?? angled, path: plainPath ?? angledPath, title, alt: alt.replace(/\\([^\w\s])/g, "$1"), ...(Number(width) > 0 && { width: Number(width) }) };
 }
 
