@@ -1,34 +1,23 @@
 // The cards waiting on the user, after the desktop's composer approval.tsx, question.tsx and decision-parts.tsx, answered from
 // here: one-time answers straight through, lasting ones signed with no prompt.
 import { type ReactNode, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { GlassView } from "expo-glass-effect";
-import { Pressable, ScrollView, type StyleProp, StyleSheet, Text, useWindowDimensions, View, type ViewStyle } from "react-native";
+import { Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { APPROVAL_WORDS, type Given, moreWaiting, optionLook, type PendingApproval, type PendingQuestion, QUESTION_WORDS, WAITING_FOR_YOU } from "../../../app/shared/cards";
+import { Commit, Cursor, Dock, Globe, Key, PencilSquare, Phone, QuestionMarkCircle, Sparkle } from "../../../app/ui/src/icons";
 import { signed } from "../act/act";
-import { answering, begin, forget, send, settle } from "../cards/answers";
 import { DialogButton } from "../Button";
-import { glass } from "../Glass";
-import { Input } from "../kit";
+import { answering, begin, forget, send, settle } from "../cards/answers";
+import { haptic } from "../haptics";
 import { ask } from "../link";
 import { lists } from "../mac/mac";
-import { useReduceTransparency } from "../sheets/Sheet";
 import { sheet } from "../sheets/open";
-import { color, fontWeight, opacity, radius, space, spacing, text, touch } from "../theme";
+import { color, fontWeight, radius, space, touch } from "../theme";
+import { CardHeader, CardInput, CloseButton, Marker, Problem, StepCounter } from "./CardParts";
 import { ThreadImage } from "./Image";
 import { CodeSpans, describe } from "./rows/asks";
-import { ChevronRight, Commit, Cursor, Dock, Globe, Key, Pencil, PencilSquare, Phone, Sparkle, X } from "../../../app/ui/src/icons";
-import { type IconType, RowIcon } from "./rows/parts";
+import { type IconType } from "./rows/parts";
 
-/**
- * A waiting card's surface in the composer's place: the system's plain liquid glass, no tint, as the + sheet's and
- * the bar's [D103 D141]; opaque in the composer's colour where there's no liquid glass or with Reduce Transparency [D4 D133]. Short of room, its words scroll inside it.
- */
-export function CardSurface({ style, children }: { style?: StyleProp<ViewStyle>; children: ReactNode }) {
-  const flat = useReduceTransparency() || !glass;
-  const inside = <ScrollView alwaysBounceVertical={false} keyboardShouldPersistTaps="handled">{children}</ScrollView>;
-  if (flat) return <View style={[style, st.surface, { backgroundColor: color.composer }]}>{inside}</View>;
-  return <GlassView style={[style, st.surface]} glassEffectStyle="regular">{inside}</GlassView>;
-}
+export { CardSurface } from "./CardParts";
 
 /** A worker's approval on its parent's card: the worker answers it. */
 type Approval = PendingApproval & { session?: string; parent?: string };
@@ -48,7 +37,7 @@ export function useWaiting(id: string, approvals: readonly PendingApproval[] = [
   useEffect(() => {
     for (const [owner, answers] of all)
       for (const [id, answer] of answers) if (!answer.error && !listed.has(id) && (owner === session || seen.has(owner))) forget(owner, id);
-  });
+  }, [all, approvals, questions, workers, session, seen]);
   const shows = (owner: string, id: string) => mine(owner).get(id)?.error !== undefined || !mine(owner).has(id);
   // Its own refused cards and its workers', those of a worker since gone included.
   const stale = [...all].flatMap(([owner, answers]) => [...answers.values()].filter((answer) => answer.error !== undefined && !listed.has(answer.card.id) && (owner === session || (answer.card as Approval).parent === session)).map((answer) => answer.card));
@@ -65,7 +54,7 @@ export function useWaiting(id: string, approvals: readonly PendingApproval[] = [
   const questionError = question.card ? answer(session, question.card.id)?.error : undefined;
   return {
     question: question.card ? (
-      <View accessibilityLabel={WAITING_FOR_YOU}>
+      <View style={st.wrap} accessibilityLabel={WAITING_FOR_YOU}>
         <QuestionCard
           key={question.card.id}
           question={question.card}
@@ -75,7 +64,9 @@ export function useWaiting(id: string, approvals: readonly PendingApproval[] = [
         />
         {shownQuestions.length > 1 && (
           <View style={st.more}>
-            <Text style={st.moreText}>{shownQuestions.length - 1 - question.at > 0 ? moreWaiting(shownQuestions.length - 1 - question.at) : ""}</Text>
+            <Text style={st.moreText} numberOfLines={1}>
+              {shownQuestions.length - 1 - question.at > 0 ? moreWaiting(shownQuestions.length - 1 - question.at) : ""}
+            </Text>
             <StepCounter noun="decision" at={question.at} count={shownQuestions.length} canBack={question.at > 0} canForward={question.at < shownQuestions.length - 1} onStep={(by) => question.show(question.at + by)} />
           </View>
         )}
@@ -148,15 +139,16 @@ const ICONS: Partial<Record<PendingApproval["action"], IconType>> = { command: D
 /** Where a card stands among those waiting: "1 of 3", with ‹ › to step between them. */
 type Step = { index: number; total: number; onStep: (index: number) => void };
 
-/**
- * An approval, as the desktop's ApprovalCard: kind (and the worker asking), the reason as the title, the exact thing
- * asked about; then the field, Deny, Allow for this session, Allow once. Words typed turn it to refusing: Deny and the
- * session grant make way, Allow becomes Send, which denies with them [D182, D192]. Lasting answers are signed.
- */
 // The refusal typed on an approval, by its owner and id, kept outside the card: paging between cards keeps it.
 const reasons = new Map<string, string>();
 
+/**
+ * An approval, as the desktop's ApprovalCard: pinned header, scrollable body, and pinned action bar with a refusal
+ * input that morphs the actions into Send when typed.
+ */
 function ApprovalCard({ approval, owner, error, onDismiss, step }: { approval: Approval; owner: string; error?: string; onDismiss?: () => void; step?: Step }) {
+  const { width, fontScale } = useWindowDimensions();
+  const stack = fontScale >= 1.35 || width < 340;
   const shown = describe(approval);
   const reasonKey = `${owner}\n${approval.id}`;
   const [typed, setReason] = useState(() => reasons.get(reasonKey) ?? "");
@@ -186,45 +178,51 @@ function ApprovalCard({ approval, owner, error, onDismiss, step }: { approval: A
   };
   const allow = () => (lastingAllow ? sign([...base, "allow"]) : once(["allow"]));
   const icon = ICONS[approval.action] ?? Key;
-  const field = useField();
+  const activeError = local ?? error;
+  const hasBody = Boolean(shown.body || activeError);
   return (
     <View style={st.card} accessibilityLabel="Approval">
-      <View style={st.head}>
-        <View style={st.kindRow}>
-          <RowIcon icon={icon} size={13} tint={color.cardKind} />
-          <Text style={st.kind}>{shown.kind}</Text>
-          {approval.agent ? <Text style={[st.kind, st.shrink]} numberOfLines={1}>· {approval.agent}</Text> : null}
-          {step && step.total > 1 && (
-            <View style={st.end}>
-              <StepCounter noun="request" at={step.index} count={step.total} canBack={step.index > 0} canForward={step.index < step.total - 1} onStep={(by) => step.onStep(step.index + by)} />
-            </View>
-          )}
-        </View>
-        <Title detail={shown.detail}>
-          <CodeSpans text={shown.title} />
-          {approval.review?.waits && !approval.revising ? " · waiting for you" : ""}
-        </Title>
-      </View>
-      {shown.body || null}
-      <Problem error={local ?? error} onDismiss={onDismiss} style={{ paddingTop: space(2) }} />
+      <CardHeader
+        icon={icon}
+        kind={shown.kind}
+        agent={approval.agent}
+        trailing={step && step.total > 1 ? <StepCounter noun="request" at={step.index} count={step.total} canBack={step.index > 0} canForward={step.index < step.total - 1} onStep={(by) => step.onStep(step.index + by)} /> : null}
+        title={
+          <>
+            <CodeSpans text={shown.title} />
+            {approval.review?.waits && !approval.revising ? " · waiting for you" : ""}
+          </>
+        }
+        detail={shown.detail}
+      />
+      {hasBody ? (
+        <ScrollView style={st.scroll} contentContainerStyle={st.body} alwaysBounceVertical={false} keyboardShouldPersistTaps="handled">
+          {shown.body || null}
+          <Problem error={activeError} onDismiss={onDismiss} />
+        </ScrollView>
+      ) : null}
       {waits ? null : (
         <View style={st.actions}>
-          <FreeText style={st.reason}>
-            <Input bare label={APPROVAL_WORDS.insteadLabel} placeholder={APPROVAL_WORDS.instead} value={typed} onChange={setTyped} multiline style={field} />
-          </FreeText>
-          <View style={st.buttons}>
-            {reason ? (
-              <Action title={approval.action === "message" ? APPROVAL_WORDS.sendInstead : APPROVAL_WORDS.send} primary wide onPress={deny} />
-            ) : (
-              <>
-                {!shown.noDeny && <Action title={shown.deny ?? APPROVAL_WORDS.deny} wide onPress={deny} />}
-                {approval.grant && (
-                  <Action title={APPROVAL_WORDS.allowSession} wide onPress={() => sign([...base, "allowSession"])} />
-                )}
-                <Action title={shown.allow ?? APPROVAL_WORDS.allowOnce} primary wide onPress={allow} />
-              </>
-            )}
-          </View>
+          <CardInput label={APPROVAL_WORDS.insteadLabel} placeholder={APPROVAL_WORDS.instead} value={typed} onChange={setTyped} />
+          {reason ? (
+            <DialogButton title={approval.action === "message" ? APPROVAL_WORDS.sendInstead : APPROVAL_WORDS.send} variant="default" size="card" onPress={deny} />
+          ) : (
+            <View style={st.buttonStack}>
+              {approval.grant ? (
+                <DialogButton title={APPROVAL_WORDS.allowSession} variant="secondary" size="card" onPress={() => sign([...base, "allowSession"])} />
+              ) : null}
+              <View style={[st.row, stack && st.stackReverse]}>
+                {!shown.noDeny ? (
+                  <View style={!stack && st.grow}>
+                    <DialogButton title={shown.deny ?? APPROVAL_WORDS.deny} variant="secondary" size="card" onPress={deny} />
+                  </View>
+                ) : null}
+                <View style={!stack && st.grow}>
+                  <DialogButton title={shown.allow ?? APPROVAL_WORDS.allowOnce} variant="default" size="card" onPress={allow} />
+                </View>
+              </View>
+            </View>
+          )}
         </View>
       )}
     </View>
@@ -236,20 +234,21 @@ function ApprovalCard({ approval, owner, error, onDismiss, step }: { approval: A
 type Kept = { at: number; answers: (Given | undefined)[]; marked: number[]; typed: string };
 const kept = new Map<string, Kept>();
 const FRESH: Kept = { at: 0, answers: [], marked: [], typed: "" };
-/** How long a picked answer shows its dot before it goes, as the desktop's. */
+/** How long a picked answer shows its checkmark before advancing, as the desktop's. */
 const COMMIT_MS = 300;
 
 /**
- * A question card, as the desktop's: its round one question at a time with "‹ 1 of 3 ›", numbered answers (a pick shows
- * its dot, then goes; several marked with a multi-select), then the field with Skip, which turns to Next, or Submit on the
- * round's last. ✕ skips all still open. A worker's routing hold takes only its own answers: no field, no Skip [D2028].
+ * A question card, as the desktop's: pinned header with round stepper and dismiss, scrollable option cards, and a
+ * pinned footer input with Skip / Next / Submit.
  */
 function QuestionCard({ question, session, error, onDismiss }: { question: PendingQuestion; session: string; error?: string; onDismiss?: () => void }) {
+  const { width, fontScale } = useWindowDimensions();
+  const stackFooter = fontScale >= 1.3 || width < 340;
   const key = `${session}\n${question.id}`;
   const [state, setState] = useState<Kept>(() => kept.get(key) ?? FRESH);
   const [chosen, setChosen] = useState<number | null>(null);
   const [picked, setOther] = useState<string | null>(null);
-  // A pick's dot, before it answers: while it waits, nothing else answers or moves the card.
+  // A pick's mark, before it answers: while it waits, nothing else answers or moves the card.
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const latest = useRef<(given: string) => void>(() => {});
   useEffect(() => () => void (timer.current && clearTimeout(timer.current)), []);
@@ -284,6 +283,7 @@ function QuestionCard({ question, session, error, onDismiss }: { question: Pendi
   const page = (to: number) => !timer.current && reachable(to) && keep({ ...state, at: to, ...restored(items[to]!, state.answers[to] ?? null) });
   const pick = (n: number) => {
     if (timer.current) return;
+    haptic.select();
     if (item.multiSelect) return keep({ ...state, marked: state.marked.includes(n) ? state.marked.filter((m) => m !== n) : [...state.marked, n].sort((a, b) => a - b) });
     if (item.options[n]!.field) return setOther(item.options[n]!.field!);
     setChosen(n);
@@ -300,61 +300,85 @@ function QuestionCard({ question, session, error, onDismiss }: { question: Pendi
   const ready = typed !== "" || state.marked.length > 0;
   const last = items.every((_, i) => i === at || state.answers[i] !== undefined);
   const pickable = item.options.length > 0;
-  const field = useField();
+  const hasField = !question.held || Boolean(other);
+  const trailing = items.length > 1 || question.mockup || !question.held ? (
+    <>
+      {items.length > 1 ? <StepCounter noun="question" at={at} count={items.length} canBack={reachable(at - 1)} canForward={reachable(at + 1)} onStep={(by) => page(at + by)} /> : null}
+      {question.mockup ? <DialogButton title="Open" variant="secondary" size="sm" onPress={() => sheet.set({ id: session, kind: "mockup", worker: question.mockup!.worker })} /> : null}
+      {!question.held ? <CloseButton label={QUESTION_WORDS.skip} onPress={() => go(items.map((_, i) => state.answers[i] ?? null))} /> : null}
+    </>
+  ) : null;
   return (
     <View style={st.card} accessibilityLabel="Question">
-      <View style={st.question}>
-        <View style={[st.shrink, { flex: 1, gap: space(1) }]} accessibilityLiveRegion="polite">
-          {question.title ? <Text style={st.kind}><CodeSpans text={question.title} /></Text> : null}
-          <Title><CodeSpans text={item.text} /></Title>
-        </View>
-        {items.length > 1 && <StepCounter noun="question" at={at} count={items.length} canBack={reachable(at - 1)} canForward={reachable(at + 1)} onStep={(by) => page(at + by)} />}
-        {/* A mockup's question opens its variants, as the desktop's Open brings its tab to the front. */}
-        {question.mockup ? <DialogButton title="Open" variant="secondary" size="sm" onPress={() => sheet.set({ id: session, kind: "mockup", worker: question.mockup!.worker })} /> : null}
-        {!question.held && (
-          <Pressable accessibilityRole="button" accessibilityLabel={QUESTION_WORDS.skip} onPress={() => go(items.map((_, i) => state.answers[i] ?? null))} hitSlop={(touch - spacing.controlXs) / 2} style={st.close}>
-            <RowIcon icon={X} size={15} tint={color.toolbarForeground} />
-          </Pressable>
-        )}
+      <View style={st.live} accessibilityLiveRegion="polite">
+        <CardHeader
+          icon={QuestionMarkCircle}
+          kind={question.title ? <CodeSpans text={question.title} /> : "Question"}
+          trailing={trailing}
+          title={<CodeSpans text={item.text} />}
+          hint={item.multiSelect ? "Select one or more" : undefined}
+        />
       </View>
-      <View style={st.options}>
-        {item.options.map((option, n) => {
-          const marked = n === chosen || (item.multiSelect && state.marked.includes(n));
-          return (
-            <View key={option.label} style={st.optionRow}>
-              <Pressable
-                onPress={() => pick(n)}
-                accessibilityRole={item.multiSelect ? "checkbox" : "radio"}
-                accessibilityLabel={option.label.replaceAll("`", "")}
-                accessibilityState={{ checked: marked }}
-                style={({ pressed }) => [st.option, pressed && { backgroundColor: color.fillSubtle }]}
-              >
-                <Marker chosen={marked}>{n + 1}</Marker>
-                <View style={[st.shrink, { flex: 1, gap: space(0.5) }]}>
-                  <View style={st.labelRow}>
-                    <Text style={st.label}><CodeSpans text={optionLook(item, n).label} /></Text>
-                    {optionLook(item, n).recommended ? <View style={st.badge}><Text style={st.badgeText}>Recommended</Text></View> : null}
+      {pickable || error ? (
+        <ScrollView style={st.scroll} contentContainerStyle={st.options} alwaysBounceVertical={false} keyboardShouldPersistTaps="handled">
+          {item.options.map((option, n) => {
+            const look = optionLook(item, n);
+            const marked = n === chosen || (item.multiSelect && state.marked.includes(n));
+            const longLabel = look.label.length > 24 || look.label.includes("\n");
+            return (
+              <View key={`${n}:${option.label}`} style={st.optionRow}>
+                <Pressable
+                  onPress={() => pick(n)}
+                  accessibilityRole={item.multiSelect ? "checkbox" : "radio"}
+                  accessibilityLabel={option.label.replaceAll("`", "")}
+                  accessibilityState={{ checked: marked }}
+                  style={({ pressed }) => [st.option, marked && st.optionPicked, pressed && !marked && { backgroundColor: color.fillHover }]}
+                >
+                  <Marker chosen={marked} multi={item.multiSelect}>{n + 1}</Marker>
+                  <View style={st.optionBody}>
+                    {look.recommended && longLabel ? (
+                      <>
+                        <View style={st.badge}><Text style={st.badgeText}>Recommended</Text></View>
+                        <Text style={st.label}><CodeSpans text={look.label} /></Text>
+                      </>
+                    ) : (
+                      <View style={st.labelRow}>
+                        <Text style={st.label}><CodeSpans text={look.label} /></Text>
+                        {look.recommended ? <View style={st.badge}><Text style={st.badgeText}>Recommended</Text></View> : null}
+                      </View>
+                    )}
+                    {option.description ? <Text style={st.description}><CodeSpans text={option.description} /></Text> : null}
                   </View>
-                  {option.description ? <Text style={st.description}><CodeSpans text={option.description} /></Text> : null}
-                </View>
-              </Pressable>
-              <Shot shot={option.shot} label={[option.letter, option.name].filter(Boolean).join(" · ") || option.label} />
-            </View>
-          );
-        })}
-        {(!question.held || other) && (
-          <FreeText marker={pickable}>
-            <Input bare label={QUESTION_WORDS.answer} placeholder={other ?? (pickable ? QUESTION_WORDS.differently : QUESTION_WORDS.typeHere)} value={state.typed} onChange={(t) => keep({ ...state, typed: t })} multiline autoFocus={picked !== null} style={field} />
-            <Action
-              title={!ready && !question.held ? QUESTION_WORDS.skip : last ? QUESTION_WORDS.submit : QUESTION_WORDS.next}
-              primary={ready}
-              // A held card's (Rust's own) words go as a draft, never a bare answer: typed "Use A" is words, not Use A.
-              onPress={() => (!question.held || ready) && answer(typed ? (question.held ? { parts: [typed], attachmentIds: [] } : typed) : state.marked.length ? state.marked.map((m) => item.options[m]!.label).join(", ") : null)}
+                </Pressable>
+                <Shot shot={option.shot} label={[option.letter, option.name].filter(Boolean).join(" · ") || option.label} />
+              </View>
+            );
+          })}
+          <Problem error={error} onDismiss={onDismiss} />
+        </ScrollView>
+      ) : null}
+      {hasField || item.multiSelect ? (
+        <View style={[st.footer, (stackFooter || !hasField) && st.footerStack]}>
+          {hasField ? (
+            <CardInput
+              marker={pickable}
+              label={QUESTION_WORDS.answer}
+              placeholder={other ?? (pickable ? QUESTION_WORDS.differently : QUESTION_WORDS.typeHere)}
+              value={state.typed}
+              onChange={(t) => keep({ ...state, typed: t })}
+              autoFocus={picked !== null}
+              style={!stackFooter && st.grow}
             />
-          </FreeText>
-        )}
-      </View>
-      <Problem error={error} onDismiss={onDismiss} style={{ paddingBottom: space(2) }} />
+          ) : null}
+          <DialogButton
+            title={!ready && !question.held ? QUESTION_WORDS.skip : last ? QUESTION_WORDS.submit : QUESTION_WORDS.next}
+            variant={ready ? "default" : "secondary"}
+            size="card"
+            disabled={question.held && !ready}
+            onPress={() => (!question.held || ready) && answer(typed ? (question.held ? { parts: [typed], attachmentIds: [] } : typed) : state.marked.length ? state.marked.map((m) => item.options[m]!.label).join(", ") : null)}
+          />
+        </View>
+      ) : null}
     </View>
   );
 }
@@ -379,118 +403,30 @@ function restored(item: PendingQuestion["items"][number], given: Given): { marke
   return { marked: [], typed: given };
 }
 
-/** The question the card asks, and a muted line under it: the desktop's ActionCardTitle. */
-function Title({ children, detail }: { children: ReactNode; detail?: string }) {
-  return (
-    <View style={{ gap: space(0.5) }}>
-      <Text style={st.title} accessibilityRole="header" selectable>{children}</Text>
-      {detail ? <Text style={st.detail} selectable><CodeSpans text={detail} /></Text> : null}
-    </View>
-  );
-}
-
-/** An answer's 20px square, the desktop's Marker: its number, or a dot once picked or marked. */
-function Marker({ chosen, children }: { chosen: boolean; children: number }) {
-  return (
-    <View accessible={false} style={[st.marker, { borderColor: chosen ? color.foreground : color.marker }]}>
-      {chosen ? <View style={st.dot} /> : <Text style={st.markerText}>{children}</Text>}
-    </View>
-  );
-}
-
-/** A card's field: a few lines tall at most, as many at any text size. */
-function useField() {
-  const { fontScale } = useWindowDimensions();
-  return { ...st.field, maxHeight: space(30) * fontScale };
-}
-
-/** The desktop's ActionFreeText: ✎ (under numbered answers), the field, then its button. */
-function FreeText({ marker = true, style, children }: { marker?: boolean; style?: object; children: ReactNode }) {
-  return (
-    <View style={[st.free, style]}>
-      {marker && <View style={st.pencil}><RowIcon icon={Pencil} tint={color.toolbarForeground} /></View>}
-      {children}
-    </View>
-  );
-}
-
-/** "‹ 1 of 3 ›": bare arrows around "n of m", the desktop's StepCounter. `noun` names the arrows ("Previous request"). */
-function StepCounter({ noun, at, count, canBack, canForward, onStep }: { noun: string; at: number; count: number; canBack: boolean; canForward: boolean; onStep: (step: -1 | 1) => void }) {
-  const arrow = (step: -1 | 1, can: boolean) => (
-    <Pressable accessibilityRole="button" accessibilityLabel={`${step < 0 ? "Previous" : "Next"} ${noun}`} accessibilityState={{ disabled: !can }} disabled={!can} onPress={() => onStep(step)} hitSlop={space(3)} style={[st.arrow, !can && { opacity: opacity.disabled }, step < 0 && { transform: [{ rotate: "180deg" }] }]}>
-      <RowIcon icon={ChevronRight} size={13} />
-    </Pressable>
-  );
-  return (
-    <View style={st.counter}>
-      {arrow(-1, canBack)}
-      <Text style={st.counterText}>{at + 1} of {count}</Text>
-      {arrow(1, canForward)}
-    </View>
-  );
-}
-
-/** A card's error, and Dismiss beside it when nothing waits on it any more. */
-function Problem({ error, onDismiss, style }: { error?: string | null; onDismiss?: () => void; style?: object }) {
-  if (!error) return null;
-  return (
-    <View style={[st.problem, style]}>
-      <Text style={[text.xs, { color: color.destructive, flexShrink: 1 }]} accessibilityRole="alert">{error}</Text>
-      {onDismiss && (
-        <DialogButton title="Dismiss" variant="link-blue" size="inline" onPress={onDismiss} />
-      )}
-    </View>
-  );
-}
-
-/** A button on a card, an iOS capsule: the main one white, the others grey; `wide` shares its row's width with the others. */
-function Action({ title, onPress, primary = false, wide = false }: { title: string; onPress: () => void; primary?: boolean; wide?: boolean }) {
-  return (
-    <View style={wide && st.wide}>
-      <DialogButton title={title} variant={primary ? "default" : "secondary"} onPress={onPress} />
-    </View>
-  );
-}
-
-
 const st = StyleSheet.create({
-  // The desktop's SampleCards: gap-4 pt-8.
-  card: { flexDirection: "column" },
-  surface: { flexShrink: 1, overflow: "hidden" },
-  head: { gap: space(2), paddingHorizontal: space(4), paddingTop: space(3.5), paddingBottom: space(2.5) },
-  kindRow: { flexDirection: "row", alignItems: "center", gap: space(2) },
-  kind: { fontSize: 13, lineHeight: 18, color: color.cardKind },
-  shrink: { flexShrink: 1, minWidth: 0 },
-  end: { marginLeft: "auto" },
-  title: { fontSize: 17, lineHeight: 22, fontWeight: fontWeight.semibold, color: color.foreground },
-  detail: { fontSize: 15, lineHeight: 20, color: color.toolbarForeground },
-  question: { flexDirection: "row", alignItems: "flex-start", justifyContent: "space-between", gap: space(2), paddingLeft: space(4), paddingRight: space(3), paddingTop: space(4), paddingBottom: space(2) },
-  close: { width: spacing.controlXs, height: spacing.controlXs, alignItems: "center", justifyContent: "center", borderRadius: radius.control, marginTop: -space(0.5) },
-  options: { gap: space(1), paddingHorizontal: space(2), paddingTop: space(1), paddingBottom: space(2) },
+  wrap: { flexShrink: 1 },
+  card: { flexDirection: "column", flexShrink: 1 },
+  live: { flexShrink: 0 },
+  scroll: { flexShrink: 1 },
+  body: { paddingHorizontal: space(4), paddingBottom: space(3), gap: space(2.5) },
+  actions: { flexShrink: 0, gap: space(2.5), paddingHorizontal: space(4), paddingTop: space(3), paddingBottom: space(3.5), borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: color.border },
+  buttonStack: { gap: space(2) },
+  row: { flexDirection: "row", alignItems: "center", gap: space(2) },
+  stackReverse: { flexDirection: "column-reverse", alignItems: "stretch" },
+  grow: { flex: 1, minWidth: 0 },
+  options: { gap: space(2), paddingHorizontal: space(4), paddingBottom: space(3) },
   optionRow: { flexDirection: "row", alignItems: "center", gap: space(2) },
-  option: { flex: 1, flexDirection: "row", alignItems: "center", gap: space(2.5), minHeight: touch, borderRadius: 12, paddingHorizontal: space(2), paddingVertical: space(1.5) },
+  option: { flex: 1, flexDirection: "row", alignItems: "flex-start", gap: space(2.5), minHeight: touch, borderRadius: 14, borderWidth: 1, borderColor: color.border, backgroundColor: color.fillSubtle, paddingHorizontal: space(3), paddingVertical: space(2.5) },
+  optionPicked: { borderColor: color.link, backgroundColor: color.pickedRow },
+  optionBody: { flex: 1, minWidth: 0, gap: space(1) },
   labelRow: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: space(1.5) },
-  label: { fontSize: 15, lineHeight: 20, fontWeight: fontWeight.medium, color: color.foreground, flexShrink: 1 },
-  description: { fontSize: 15, lineHeight: 20, color: color.toolbarForeground },
-  badge: { minHeight: space(5), paddingVertical: space(0.5), justifyContent: "center", borderRadius: radius.capsule, backgroundColor: color.muted, paddingHorizontal: space(2) },
-  badgeText: { fontSize: 13, fontWeight: fontWeight.medium, color: color.foreground },
-  shot: { width: space(24), height: space(16), borderRadius: radius.control, borderWidth: 1, borderColor: color.border, backgroundColor: color.muted },
-  marker: { minWidth: space(5), minHeight: space(5), paddingHorizontal: space(1), alignSelf: "flex-start", alignItems: "center", justifyContent: "center", borderRadius: radius.sm, borderWidth: 1 },
-  markerText: { fontSize: 13, fontWeight: fontWeight.medium, color: color.markerForeground },
-  dot: { width: space(1.5), height: space(1.5), borderRadius: radius.capsule, backgroundColor: color.foreground },
-  free: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: space(2), minHeight: touch, borderRadius: radius.sheet, paddingHorizontal: space(2), paddingVertical: space(1.5) },
-  pencil: { width: space(5), height: space(5), alignItems: "center", justifyContent: "center" },
-  // The field takes the row's rest; short of a fair width (Larger Text), its button wraps under it.
-  field: { flexGrow: 1, flexBasis: space(40), maxHeight: space(30) },
-  actions: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: space(2), paddingHorizontal: space(4), paddingTop: space(2), paddingBottom: space(4) },
-  // The desktop's narrow card: the field on its own row above the buttons.
-  reason: { marginLeft: -space(2), flexBasis: "100%" },
-  buttons: { flexBasis: "100%", flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: space(2) },
-  wide: { flexGrow: 1 },
-  counter: { flexDirection: "row", alignItems: "center", gap: space(0.5), minHeight: space(6) },
-  counterText: { fontSize: 13, fontVariant: ["tabular-nums"], color: color.mutedForeground },
-  arrow: { padding: space(0.5), borderRadius: radius.control },
-  more: { flexDirection: "row", alignItems: "flex-start" },
-  moreText: { fontSize: 13, flex: 1, color: color.toolbarForeground, paddingHorizontal: space(4), paddingBottom: space(3) },
-  problem: { flexDirection: "row", alignItems: "center", gap: space(1.5), paddingHorizontal: space(4) },
+  label: { fontSize: 15, lineHeight: 20, fontWeight: fontWeight.medium, color: color.chatTitle, flexShrink: 1 },
+  description: { fontSize: 13.5, lineHeight: 19, color: color.mutedForeground },
+  badge: { alignSelf: "flex-start", borderRadius: radius.capsule, backgroundColor: color.pickedRow, borderWidth: StyleSheet.hairlineWidth, borderColor: color.picked, paddingHorizontal: space(2), paddingVertical: 2 },
+  badgeText: { fontSize: 11, lineHeight: 16, fontWeight: fontWeight.semibold, color: color.link },
+  shot: { width: space(24), height: space(16), borderRadius: 10, borderWidth: 1, borderColor: color.border, backgroundColor: color.muted },
+  footer: { flexShrink: 0, flexDirection: "row", alignItems: "flex-end", gap: space(2), paddingHorizontal: space(4), paddingTop: space(2.5), paddingBottom: space(3.5), borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: color.border },
+  footerStack: { flexDirection: "column", alignItems: "stretch" },
+  more: { flexShrink: 0, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: space(2), paddingHorizontal: space(4), paddingVertical: space(2.5), borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: color.border },
+  moreText: { fontSize: 13, color: color.mutedForeground, flex: 1 },
 });

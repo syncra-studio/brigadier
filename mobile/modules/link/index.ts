@@ -1,4 +1,6 @@
-import { NativeModule, requireNativeModule } from "expo-modules-core";
+import { NativeModule, requireNativeModule, requireNativeViewManager } from "expo-modules-core";
+import type { ComponentType } from "react";
+import type { ViewProps } from "react-native";
 import type { Via } from "../../../app/shared/away";
 
 /** A pass to a Mac's room on its relay (relay-wire "A phone's socket"): `key` and `sig` base64url, `until` unix s. */
@@ -13,7 +15,14 @@ export type { Via };
 
 /** Events carry their stream's number and its computer's key, so a superseded stream's are dropped. Each paired computer has its own stream. */
 /** `path`: the network changed (Wi-Fi joined or left). `unlockTap`: the native lock cover's Unlock was tapped. */
-declare class Link extends NativeModule<{ data: (e: { b: string; n: number; mac: string }) => void; closed: (e: { n: number; mac: string; paused?: number }) => void; path: () => void; unlockTap: () => void }> {
+declare class Link extends NativeModule<{
+  data: (e: { b?: string; d?: Uint8Array; n: number; mac: string }) => void;
+  closed: (e: { n: number; mac: string; paused?: number }) => void;
+  path: () => void;
+  unlockTap: () => void;
+  speech: (e: { text?: string; final?: boolean; level?: number; error?: string }) => void;
+  pastedImage: (e: { uri: string; mime: string; name: string; size: number }) => void;
+}> {
   /** A screen to open at launch, from the `-screen` launch argument (simulator screenshots only). */
   screen: string | null;
   /** This app's build number. */
@@ -43,19 +52,23 @@ declare class Link extends NativeModule<{ data: (e: { b: string; n: number; mac:
     mac: string,
     targets: string[],
     secret: string | null,
-  ): Promise<{ check?: string; stream?: number; via?: Via; error?: "unreachable" | "refused" | "removed" | "closed"; seen?: number; paused?: number }>;
+  ): Promise<{ check?: string; stream?: number; via?: Via; error?: "unreachable" | "refused" | "removed" | "closed" | "limited"; seen?: number; paused?: number }>;
   /**
    * A candidate stream to the paired Mac `mac` over `targets`, beside its open one, which it doesn't touch; its events
    * carry its own number. `promote` makes it `mac`'s open stream; `dropProbe` ends it.
    */
-  probe(mac: string, targets: string[]): Promise<{ stream?: number; via?: Via; error?: "unreachable" | "refused" | "removed" | "closed" }>;
+  probe(mac: string, targets: string[]): Promise<{ stream?: number; via?: Via; error?: "unreachable" | "refused" | "removed" | "closed" | "limited" }>;
   /** Plain bytes into the candidate stream, base64. */
   probeWrite(mac: string, b64: string): void;
+  /** Plain bytes into the candidate stream directly over JSI. */
+  probeWriteBytes?(mac: string, data: Uint8Array): void;
   /** The candidate becomes the open stream and the one it replaces closes; false with no candidate. */
   promote(mac: string): boolean;
   dropProbe(mac: string): void;
   /** Plain bytes into `mac`'s stream, base64. */
   write(mac: string, b64: string): void;
+  /** Plain bytes into `mac`'s stream directly over JSI. */
+  writeBytes?(mac: string, data: Uint8Array): void;
   close(mac: string): void;
   /** U's public key (SEC1, base64). */
   key(): Promise<string>;
@@ -78,6 +91,22 @@ declare class Link extends NativeModule<{ data: (e: { b: string; n: number; mac:
   /** Replaces the addresses kept with its Mac. */
   addresses(pk: string, addresses: string[]): Promise<void>;
   forget(pk: string): Promise<void>;
+  /** Hardware-decoded H.264/PNG frame into native SimView (VideoToolbox AVSampleBufferDisplayLayer). */
+  simFrame?(watch: string, codec: "h264" | "png", b64: string, rot: number, turn: number): void;
+  simReset?(watch: string): void;
+  /** On-device Apple Speech dictation. */
+  speechSupported?(): boolean;
+  speechStart?(): Promise<{ ok: boolean; onDevice?: boolean; error?: string }>;
+  speechStop?(): void;
+  speechCancel?(): void;
+  setImagePasteEnabled?(enabled: boolean): void;
 }
+
+export const SimView = requireNativeViewManager("Link") as ComponentType<
+  ViewProps & {
+    watch: string;
+    onNeedKeyframe?: () => void;
+  }
+>;
 
 export default requireNativeModule<Link>("Link");

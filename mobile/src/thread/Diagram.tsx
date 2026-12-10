@@ -1,13 +1,17 @@
 import { render } from "pele";
+import * as Clipboard from "expo-clipboard";
+import * as Haptics from "expo-haptics";
 import { useMemo, useState } from "react";
 import { Modal, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { Gesture, GestureDetector, GestureHandlerRootView } from "react-native-gesture-handler";
+import Animated, { interpolate, runOnJS, useAnimatedStyle, useSharedValue, withSpring, withTiming } from "react-native-reanimated";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { type JsxAST, parse, SvgAst, type XmlAST } from "react-native-svg";
 import { copyWords, ENLARGE, languageName, sourceWords, undrawnWords } from "../../../app/shared/code";
 import { fixedColors } from "../../../app/shared/markdown";
 import { CopyButton, ToggleIconButton } from "../Button";
 import { color, diagram, fontWeight, mono, space } from "../theme";
-import { Code, Expand, Nodes, X } from "../../../app/ui/src/icons";
+import { Code, Copy, Expand, Nodes, X } from "../../../app/ui/src/icons";
 import { Round } from "./Image";
 import { RowIcon, useKept } from "./rows/parts";
 
@@ -102,30 +106,89 @@ export function Diagram({ code, keep }: { code: string; keep: string }) {
           </View>
         </Pressable>
       )}
-      {big && "ast" in done ? <Enlarged {...done} onClose={() => setBig(false)} /> : null}
+      {big && "ast" in done ? <Enlarged {...done} code={code} onClose={() => setBig(false)} /> : null}
     </View>
   );
 }
 
 /**
- * The diagram whole over the image viewer's backdrop, on its card, as its SVG has no ground of its own and the thread
- * would show between its shapes; pinched or panned as an image is; ✕ closes it.
+ * Full-screen diagram viewer with pinch-to-zoom, double-tap zoom, finger-tracking swipe-down dismiss, and Copy Mermaid.
  */
-function Enlarged({ ast, width, height, onClose }: { ast: JsxAST | null; width: number; height: number; onClose: () => void }) {
+function Enlarged({ ast, width, height, code, onClose }: { ast: JsxAST | null; width: number; height: number; code: string; onClose: () => void }) {
   const screen = useWindowDimensions();
-  // The card's padding and a margin on each side; the ✕'s bar above and below.
   const fit = Math.min((screen.width - 4 * space(4)) / width, (screen.height - 4 * space(4) - 2 * BAR) / height);
+  const scale = useSharedValue(1);
+  const savedScale = useSharedValue(1);
+  const tx = useSharedValue(0);
+  const ty = useSharedValue(0);
+  const savedTx = useSharedValue(0);
+  const savedTy = useSharedValue(0);
+  const dragY = useSharedValue(0);
+
+  const pinch = Gesture.Pinch()
+    .onUpdate((e) => { scale.value = Math.max(1, Math.min(5, savedScale.value * e.scale)); })
+    .onEnd(() => {
+      if (scale.value <= 1.05) {
+        scale.value = withSpring(1);
+        tx.value = withSpring(0);
+        ty.value = withSpring(0);
+        savedScale.value = 1;
+        savedTx.value = 0;
+        savedTy.value = 0;
+      } else savedScale.value = scale.value;
+    });
+  const pan = Gesture.Pan()
+    .onUpdate((e) => {
+      if (savedScale.value > 1.05) {
+        tx.value = savedTx.value + e.translationX;
+        ty.value = savedTy.value + e.translationY;
+      } else if (e.translationY > 0) {
+        ty.value = e.translationY;
+        dragY.value = e.translationY;
+      }
+    })
+    .onEnd((e) => {
+      if (savedScale.value > 1.05) {
+        savedTx.value = tx.value;
+        savedTy.value = ty.value;
+      } else if (ty.value > 110 || e.velocityY > 700) {
+        ty.value = withTiming(screen.height, { duration: 180 });
+        runOnJS(onClose)();
+      } else {
+        ty.value = withSpring(0);
+        dragY.value = withSpring(0);
+      }
+    });
+  const doubleTap = Gesture.Tap()
+    .numberOfTaps(2)
+    .onEnd(() => {
+      const next = savedScale.value > 1.05 ? 1 : 2.2;
+      scale.value = withSpring(next);
+      tx.value = withSpring(0);
+      ty.value = withSpring(0);
+      savedScale.value = next;
+      savedTx.value = 0;
+      savedTy.value = 0;
+    });
+  const bgStyle = useAnimatedStyle(() => ({ opacity: interpolate(Math.max(0, dragY.value), [0, 260], [1, 0.1], "clamp") }));
+  const cardStyle = useAnimatedStyle(() => ({ transform: [{ translateX: tx.value }, { translateY: ty.value }, { scale: scale.value }] }));
+
   return (
     <Modal visible transparent animationType="fade" statusBarTranslucent supportedOrientations={["portrait", "landscape"]} onRequestClose={onClose}>
-      <View style={[StyleSheet.absoluteFill, { backgroundColor: color.imageViewer }]} />
-      <ScrollView minimumZoomScale={1} maximumZoomScale={5} centerContent bouncesZoom contentContainerStyle={st.whole}>
-        <View style={st.sheet}>
-          <SvgAst ast={ast} override={{ width: width * fit, height: height * fit }} />
-        </View>
-      </ScrollView>
-      <SafeAreaView edges={["top", "left", "right"]} style={st.bar} pointerEvents="box-none">
-        <Round icon={X} label="Close" onPress={onClose} />
-      </SafeAreaView>
+      <GestureHandlerRootView style={{ flex: 1 }}>
+        <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: color.imageViewer }, bgStyle]} />
+        <GestureDetector gesture={Gesture.Simultaneous(pinch, pan, doubleTap)}>
+          <View style={st.whole}>
+            <Animated.View style={[st.sheet, cardStyle]}>
+              <SvgAst ast={ast} override={{ width: width * fit, height: height * fit }} />
+            </Animated.View>
+          </View>
+        </GestureDetector>
+        <SafeAreaView edges={["top", "left", "right"]} style={st.bar} pointerEvents="box-none">
+          <Round icon={X} label="Close" onPress={onClose} />
+          <Round icon={Copy} label="Copy diagram source" onPress={() => { void Clipboard.setStringAsync(code); void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success); }} />
+        </SafeAreaView>
+      </GestureHandlerRootView>
     </Modal>
   );
 }
@@ -141,5 +204,5 @@ const st = StyleSheet.create({
   drawing: { alignItems: "center", paddingHorizontal: space(4), paddingBottom: space(4) },
   sheet: { padding: space(4), borderRadius: 14, backgroundColor: color.codeCard },
   whole: { flexGrow: 1, alignItems: "center", justifyContent: "center" },
-  bar: { position: "absolute", top: 0, left: 0, right: 0, flexDirection: "row", paddingHorizontal: space(4), paddingTop: space(2) },
+  bar: { position: "absolute", top: 0, left: 0, right: 0, flexDirection: "row", justifyContent: "space-between", paddingHorizontal: space(4), paddingTop: space(2) },
 });

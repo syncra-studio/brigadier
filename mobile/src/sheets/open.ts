@@ -7,22 +7,23 @@ import type { Lost } from "../rewind/Rewind";
 import type { File, Scope } from "./Changes";
 
 export type Open =
-  | { kind: "changes"; file?: File; scope?: Scope }
-  | { kind: "file"; path: string; shut?: boolean }
-  | { kind: "notes"; note?: string }
-  | { kind: "files"; file?: string; at?: string; mac?: string }
+  | { kind: "changes"; file?: File; scope?: Scope; fromTabs?: boolean }
+  | { kind: "file"; path: string; shut?: boolean; fromTabs?: boolean }
+  | { kind: "notes"; note?: string; fromTabs?: boolean }
+  | { kind: "files"; file?: string; at?: string; mac?: string; fromTabs?: boolean }
   | { kind: "background" | "plan" | "tabs" }
   | { kind: "screen"; tab: string }
+  | { kind: "device"; device?: string; tab?: string; fromTabs?: boolean }
   | { kind: "shell"; cmd: string; command: string }
   | { kind: "terminals" }
-  | { kind: "terminal"; tab: string; name: string; start?: string[] }
+  | { kind: "terminal"; tab: string; name: string; start?: string[]; fromTabs?: boolean }
   | { kind: "rewind"; cid: string; text: string; draft?: Draft | null; lost?: Lost }
   | { kind: "fork"; at?: string }
   | { kind: "prs" | "pr-attach" | "pr-create" | "sources" | "servers" }
-  | { kind: "pr"; pr: Pr }
+  | { kind: "pr"; pr: Pr; fromTabs?: boolean }
   | { kind: "pr-sign" | "pr-force"; power: Power }
-  | { kind: "mockup"; worker: string }
-  | { kind: "workers"; agent?: string; worker?: string }
+  | { kind: "mockup"; worker: string; fromTabs?: boolean }
+  | { kind: "workers"; agent?: string; worker?: string; fromTabs?: boolean }
   | { kind: "menu" | "rewinds" };
 /** The sheet open over session `id`'s thread. */
 export const sheet = store<(Open & { id: string }) | null>(null);

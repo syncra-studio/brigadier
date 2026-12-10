@@ -120,7 +120,7 @@ pub(super) fn pass(s: &mut State, data: &Path, rows: &BTreeMap<String, Value>) {
     if new.is_empty() || s.out.is_none() || !allowed || !on(data) || !away() {
         return;
     }
-    let (Ok(all), Some(sender)) = (devices::list(data), sender()) else {
+    let Ok(all) = devices::list(data) else {
         return;
     };
     // Which computer counted it: a phone paired with several keeps a counter for each.
@@ -129,21 +129,67 @@ pub(super) fn pass(s: &mut State, data: &Path, rows: &BTreeMap<String, Value>) {
     });
     for row in &new {
         let id = row["id"].as_str().unwrap_or("");
-        let kind = match row["notice"]["kind"].as_str() {
-            Some("done") => "done".into(),
-            // A phone shows a kind it has no words for as it is, so every phone shows the limit's words.
-            Some("failed") if row["state"] == "limited" => limited(row, now_ms()),
-            Some("failed") => "failed".into(),
-            _ => "needs".into(),
-        };
-        let title: String = row["title"]
+        let project = row["project"]
             .as_str()
-            .unwrap_or("")
-            .chars()
-            .take(TITLE)
-            .collect();
-        let note =
-            json!({"t": title, "k": kind, "s": id, "n": counter(data), "m": mac}).to_string();
+            .and_then(|p| brigadier_core::projects::get(data, p).ok())
+            .map(|p| p.name);
+        let raw_title = row["title"]
+            .as_str()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .or(project.as_deref())
+            .unwrap_or("Brigadier");
+        let title = clip(raw_title, 140);
+        let (kind, label, fallback) = match row["notice"]["kind"].as_str() {
+            Some("done") => ("done".into(), "Done", "Finished working".into()),
+            // A phone shows a kind it has no words for as it is, so every phone shows the limit's words.
+            Some("failed") if row["state"] == "limited" => {
+                let lim = limited(row, now_ms());
+                (lim.clone(), "Usage limit", lim)
+            }
+            Some("failed") => ("failed".into(), "Error", "Stopped with an error".into()),
+            Some("approval") => (
+                "needs".into(),
+                "Approval needed",
+                "Waiting for your approval".into(),
+            ),
+            Some("question") => ("needs".into(), "Question", "Waiting for your answer".into()),
+            Some("pick") => (
+                "needs".into(),
+                "Mockups ready",
+                "New mockups are ready to pick".into(),
+            ),
+            Some("sign_in") => (
+                "needs".into(),
+                "Sign-in needed",
+                "Sign in to continue".into(),
+            ),
+            _ => (
+                "needs".into(),
+                "Needs you",
+                "Waiting for your attention".into(),
+            ),
+        };
+        let sub_raw = match project
+            .as_deref()
+            .map(str::trim)
+            .filter(|p| !p.is_empty() && *p != title)
+        {
+            Some(p) => format!("{p} · {label}"),
+            None => label.to_string(),
+        };
+        let sub = clip(&sub_raw, 80);
+        let body = if row["state"] == "limited" && fallback != "Usage limit" {
+            clip(&fallback, 240)
+        } else {
+            row["notice"]["text"]
+                .as_str()
+                .map(one_line)
+                .filter(|s| !s.is_empty())
+                .map(|s| clip(&s, 240))
+                .unwrap_or_else(|| clip(&fallback, 240))
+        };
+        let note = json!({"t": title, "sub": sub, "b": body, "k": kind, "s": id, "n": counter(data), "m": mac}).to_string();
         for d in &all {
             let (Some(n), Some(token)) = (d["push"]["n"].as_str(), d["push"]["token"].as_str())
             else {
@@ -152,12 +198,33 @@ pub(super) fn pass(s: &mut State, data: &Path, rows: &BTreeMap<String, Value>) {
             let Some(sealed) = seal(n, d["id"].as_str().unwrap_or(""), note.as_bytes()) else {
                 continue;
             };
-            let text = json!({"t": "push", "token": token, "e": B64.encode(sealed)}).to_string();
-            match relay::push_url(data, &sender, text.as_bytes()) {
-                Ok(url) => gateway::send(s, 0, gateway::PUSH, format!("{url}\n{text}").as_bytes()),
-                Err(e) => eprintln!("brigadierd: push: the relay key: {e}"),
-            }
+            let payload = json!({"t": "push", "token": token, "e": B64.encode(sealed)});
+            send_to_relay(s, data, &payload);
         }
+    }
+}
+
+fn one_line(raw: &str) -> String {
+    raw.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+fn clip(raw: &str, max: usize) -> String {
+    let clean = one_line(raw);
+    if clean.chars().count() <= max {
+        return clean;
+    }
+    let head: String = clean.chars().take(max.saturating_sub(1)).collect();
+    format!("{}…", head.trim_end())
+}
+
+pub(super) fn send_to_relay(s: &State, data: &Path, payload: &Value) {
+    let Some(sender) = sender() else {
+        return;
+    };
+    let text = payload.to_string();
+    match relay::push_url(data, &sender, text.as_bytes()) {
+        Ok(url) => gateway::send(s, 0, gateway::PUSH, format!("{url}\n{text}").as_bytes()),
+        Err(e) => eprintln!("brigadierd: push: the relay key: {e}"),
     }
 }
 

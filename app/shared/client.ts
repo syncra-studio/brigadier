@@ -86,6 +86,12 @@ export function client(post: (frame: Uint8Array) => void, onFrame: (frame: Frame
     reset(): void {
       [bytes, chunks, held] = [EMPTY, [], 0];
     },
+    /** Drops one waiting reply by request id (e.g. a per-request timeout that doesn't close the link). */
+    cancel(id: number): Reply | undefined {
+      const reply = replies.get(id);
+      if (reply) replies.delete(id);
+      return reply;
+    },
     /** The connection is lost: the replies still waiting, taken out for the caller to fail. */
     drop(): Reply[] {
       const waiting = [...replies.values()];

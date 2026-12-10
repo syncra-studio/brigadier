@@ -307,6 +307,7 @@ fn revoke(s: &mut State, data: &Path, device: &str) -> Value {
         return json!({"ok": false, "error": e.to_string()});
     }
     s.sessions.remove(device);
+    super::activity::forget_device(s, device);
     let streams: Vec<u32> = (s.streams.iter())
         .filter(|(_, st)| st.device == device)
         .map(|(id, _)| *id)

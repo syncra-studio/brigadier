@@ -1,12 +1,13 @@
-// The phone's mic [D151, D163]: records an AAC m4a, mono, 16 kHz, 24 kbps, and the computer turns it into text, as the
-// desktop's mic does. Its states and words are app/shared/session/voice.ts; how it looks is the composer's.
+// The phone's mic [D151, D163]: instant on-device iOS Speech dictation when available (live interim words, zero Mac
+// round-trip), falling back to recording an AAC m4a (mono, 16 kHz, 24 kbps) transcribed on the Mac.
 import { useEffect, useRef, useState } from "react";
 import { Linking } from "react-native";
-import * as Haptics from "expo-haptics";
-import { AudioQuality, IOSOutputFormat, type RecordingOptions, requestRecordingPermissionsAsync, setAudioModeAsync, useAudioRecorder, useAudioRecorderState } from "expo-audio";
+import { haptic } from "../haptics";
+import { AudioQuality, IOSOutputFormat, type RecordingOptions, requestRecordingPermissionsAsync, setAudioModeAsync, useAudioRecorder } from "expo-audio";
 import { File } from "expo-file-system";
 import type { Runner } from "../../../app/shared/session/run";
-import { type Recording, VOICE, VOICE_LIMIT_MS, VOICE_WORDS as W } from "../../../app/shared/session/voice";
+import { type Recording, VOICE, VOICE_WORDS as W } from "../../../app/shared/session/voice";
+import Link from "../../modules/link";
 import { confirm } from "../ask";
 
 const CLIP: RecordingOptions = {
@@ -20,9 +21,12 @@ const CLIP: RecordingOptions = {
   web: {},
 };
 export const VOICE_BARS = 60;
-const tap = () => void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+const tap = () => haptic.light();
 /** The meter's dBFS as 0..1: -50 dB and under is quiet. */
-const loudness = (db: number | undefined) => Math.max(0, Math.min(1, ((db ?? -160) + 50) / 50));
+export const loudness = (db: number | undefined) => Math.max(0, Math.min(1, ((db ?? -160) + 50) / 50));
+
+/** Whether instant on-device iOS speech recognition is available on this device. */
+export const canDictateLocally = () => Boolean(Link.speechSupported?.());
 
 /**
  * Tap to record; `finish` stops and puts the words in (`andThen`, as ↑, sends them after); `cancel` drops the clip, even
@@ -31,37 +35,79 @@ const loudness = (db: number | undefined) => Math.max(0, Math.min(1, ((db ?? -16
  */
 export function useVoice(run: Runner, onText: (text: string) => void, empty: boolean) {
   const recorder = useAudioRecorder(CLIP);
-  const state = useAudioRecorderState(recorder, 80);
   const [mode, setMode] = useState<Recording>("idle");
-  const [levels, setLevels] = useState<number[]>(() => Array(VOICE_BARS).fill(0));
   const [pct, setPct] = useState(0);
   const [notice, setNotice] = useState<{ text: string; settings?: boolean } | null>(null);
+  const [liveText, setLiveText] = useState("");
+  const [liveLevel, setLiveLevel] = useState<number | null>(null);
+  const [onDevice, setOnDevice] = useState(false);
   const clip = useRef<string | null>(null);
   const then = useRef<(() => void) | undefined>(undefined);
   const turn = useRef(0);
   const opening = useRef(false);
   const recording = useRef(false);
+  const native = useRef(false);
+  const heardText = useRef("");
+  const finishTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const speechSub = useRef<{ remove: () => void } | null>(null);
   const live = useRef(true);
-  useEffect(() => () => void ((live.current = false), recording.current && void recorder.stop().then(drop)), [recorder]);
+
+  const clearSpeech = () => {
+    if (finishTimer.current) {
+      clearTimeout(finishTimer.current);
+      finishTimer.current = null;
+    }
+    speechSub.current?.remove();
+    speechSub.current = null;
+    native.current = false;
+    setOnDevice(false);
+    setLiveText("");
+    setLiveLevel(null);
+  };
+
+  useEffect(
+    () => () => {
+      live.current = false;
+      if (native.current) {
+        clearSpeech();
+        Link.speechCancel?.();
+      } else if (recording.current) {
+        void recorder.stop().then(drop);
+      }
+    },
+    [recorder],
+  );
   /** A clip let go is deleted, never kept on the phone. */
   const drop = () => {
     const uri = recorder.uri;
     if (uri) new File(uri).delete();
   };
 
-  useEffect(() => {
-    if (mode !== "recording") return;
-    setLevels((was) => [...was.slice(1), loudness(state.metering)]);
-    if (state.durationMillis >= VOICE_LIMIT_MS) void finish();
-  }, [state.durationMillis]);
+  const commitLocal = (text: string) => {
+    const finalWords = text.trim();
+    const next = then.current;
+    then.current = undefined;
+    clearSpeech();
+    recording.current = false;
+    setMode("idle");
+    if (finalWords) onText(finalWords);
+    if (next && (finalWords || !empty)) setTimeout(next);
+  };
 
   const fail = (reply: Record<string, any>) => setNotice({ text: reply.offline ? W.offline : (reply.error ?? reply.message ?? W.failed) });
   const cancel = () => {
+    haptic.soft();
     opening.current = false;
     turn.current++;
     then.current = undefined;
     clip.current = null;
-    if (recording.current) void recorder.stop().then(() => (drop(), quiet()));
+    heardText.current = "";
+    if (native.current) {
+      clearSpeech();
+      Link.speechCancel?.();
+    } else if (recording.current) {
+      void recorder.stop().then(() => (drop(), quiet()));
+    }
     recording.current = false;
     setMode("idle");
   };
@@ -92,8 +138,19 @@ export function useVoice(run: Runner, onText: (text: string) => void, empty: boo
     if (!recording.current) return;
     recording.current = false;
     then.current = andThen;
-    setMode("turning");
     tap();
+    if (native.current) {
+      setMode("turning");
+      Link.speechStop?.();
+      // Give SFSpeechRecognizer a brief moment to deliver its final refined transcript; otherwise commit what we heard.
+      finishTimer.current = setTimeout(() => {
+        if (!live.current || !native.current) return;
+        Link.speechCancel?.();
+        commitLocal(heardText.current);
+      }, 350);
+      return;
+    }
+    setMode("turning");
     const mine = turn.current;
     await recorder.stop();
     await quiet();
@@ -125,7 +182,6 @@ export function useVoice(run: Runner, onText: (text: string) => void, empty: boo
     opening.current = false;
     recorder.record();
     recording.current = true;
-    setLevels(Array(VOICE_BARS).fill(0));
     setMode("recording");
     tap();
   };
@@ -154,6 +210,49 @@ export function useVoice(run: Runner, onText: (text: string) => void, empty: boo
     if (opening.current || mode !== "idle") return;
     opening.current = true;
     setNotice(null);
+    if (Link.speechStart && Link.speechSupported?.()) {
+      heardText.current = "";
+      speechSub.current?.remove();
+      speechSub.current = Link.addListener("speech", (ev) => {
+        if (!live.current || !native.current) return;
+        if (typeof ev.level === "number") setLiveLevel(ev.level);
+        if (typeof ev.text === "string") {
+          heardText.current = ev.text;
+          setLiveText(ev.text);
+        }
+        if (ev.final) {
+          if (ev.error && !heardText.current.trim()) {
+            clearSpeech();
+            recording.current = false;
+            setMode("idle");
+            setNotice({ text: ev.error });
+          } else {
+            commitLocal(ev.text ?? heardText.current);
+          }
+        }
+      });
+      const res = await Link.speechStart();
+      if (!live.current || !opening.current) {
+        clearSpeech();
+        if (res.ok) Link.speechCancel?.();
+        return;
+      }
+      if (res.ok) {
+        opening.current = false;
+        native.current = true;
+        recording.current = true;
+        setOnDevice(true);
+        setMode("recording");
+        tap();
+        return;
+      }
+      clearSpeech();
+      if (res.error === "denied") {
+        opening.current = false;
+        return setNotice({ text: W.denied, settings: true });
+      }
+      // Unavailable (e.g. Simulator or unsupported locale): fall through to Mac Whisper.
+    }
     const model = await run([...VOICE.status]);
     if (!live.current || !opening.current) return;
     if (model.ok && model.state === "ready") return void record();
@@ -162,7 +261,7 @@ export function useVoice(run: Runner, onText: (text: string) => void, empty: boo
     void (model.state === "downloading" ? getting() : ask());
   };
 
-  return { mode, levels, pct, notice, start, finish, cancel, retry: send, settings: () => void Linking.openSettings() };
+  return { mode, recorder, pct, notice, liveText, liveLevel, onDevice, start, finish, cancel, retry: send, settings: () => void Linking.openSettings() };
 }
 
 const quiet = () => setAudioModeAsync({ allowsRecording: false });

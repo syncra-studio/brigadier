@@ -2,6 +2,7 @@
 // capsule that fills only while pressed or open, 28 tall with a reach a finger can hit.
 import type { ReactNode } from "react";
 import { Pressable, type StyleProp, StyleSheet, type ViewStyle } from "react-native";
+import { haptic } from "../haptics";
 import { color, spacing, opacity, touch } from "../theme";
 
 export function Pill({ label, open, disabled, selected, style, onPress, children }: { label: string; open?: boolean; disabled?: boolean; selected?: boolean; style?: StyleProp<ViewStyle>; onPress: () => void; children: ReactNode }) {
@@ -11,7 +12,7 @@ export function Pill({ label, open, disabled, selected, style, onPress, children
       accessibilityLabel={label}
       accessibilityState={{ disabled, selected, expanded: open }}
       disabled={disabled}
-      onPress={onPress}
+      onPress={() => (haptic.soft(), onPress())}
       hitSlop={{ top: (touch - spacing.controlSm) / 2, bottom: (touch - spacing.controlSm) / 2, left: 2, right: 2 }}
       style={({ pressed }) => [st.pill, (pressed || open) && { backgroundColor: color.fill }, style, disabled && { opacity: opacity.disabled }]}
     >

@@ -187,7 +187,7 @@ export function questionWords(answered: boolean, waiting: boolean, count: number
 /** An option as its card shows it: a label the CLI marked "(Recommended)" drops the mark for the card's one badge. */
 export function optionLook(item: QuestionItem, index: number): { label: string; recommended: boolean } {
   const label = item.options[index]?.label ?? "";
-  const bare = label.replace(/\s*\(recommended\)\s*$/i, "");
+  const bare = label.replace(/^\s*\(recommended\)\s*|\s*\(recommended\)\s*$/gi, "");
   return { label: bare || label, recommended: item.recommended === index || (bare !== label && bare !== "") };
 }
 

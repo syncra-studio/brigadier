@@ -5,6 +5,7 @@ import type { Frame } from "../../../app/shared/client";
 import { store } from "../../../app/shared/store";
 import { signed } from "../act/act";
 import { CopyButton, DialogButton } from "../Button";
+import { haptic } from "../haptics";
 import { forMac } from "../compose/state";
 import { Input } from "../kit";
 import { linkOf, macNow } from "../link";
@@ -57,8 +58,9 @@ async function send() {
     const fresh = (reply.results as Result[]).map((r, i) => ({...r, report: reports![i]}));
     let at = 0;
     const results = failed?.length ? start.results!.map((r) => r.outcome === "failed" ? fresh[at++]! : r) : fresh;
+    (results.some((r) => r.outcome === "failed") ? haptic.warning : haptic.success)();
     put({results, step: results.some((r) => r.outcome === "failed") ? "Some feedback couldn't be sent" : "Thanks, it’s sent"});
-  } catch (e) { put({error: e instanceof Error ? e.message : String(e)}); }
+  } catch (e) { haptic.error(); put({error: e instanceof Error ? e.message : String(e)}); }
   finally { put({busy: false}); }
 }
 

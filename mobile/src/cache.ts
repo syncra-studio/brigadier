@@ -16,6 +16,17 @@ const memory = new Map<string, unknown>();
 const dirty = new Map<string, [pk: string, key: string]>();
 let timer: ReturnType<typeof setTimeout> | undefined;
 
+/** Whether computer `pk`'s `key` is kept on device (in memory or on disk) without synchronously parsing JSON. */
+export function hasCached(pk: string, key: string): boolean {
+  const id = idOf(pk, key);
+  if (memory.has(id)) return memory.get(id) !== null;
+  try {
+    return fileOf(pk, key).exists;
+  } catch {
+    return false;
+  }
+}
+
 /** Computer `pk`'s last kept `key`, or null: a sync read, from memory after the first. */
 export function cached<T>(pk: string, key: string): T | null {
   const id = idOf(pk, key);
@@ -32,15 +43,15 @@ export function cached<T>(pk: string, key: string): T | null {
   return memory.get(id) as T | null;
 }
 
-/** Keeps `value` as computer `pk`'s `key`: in memory at once, on file 500 ms after the last change or when the app leaves. */
-export function keep(pk: string, key: string, value: unknown) {
+/** Keeps `value` as computer `pk`'s `key`: in memory at once, on file asynchronously after `delay` ms or sync when leaving. */
+export function keep(pk: string, key: string, value: unknown, delay = 500) {
   if (!pk) return;
   const id = idOf(pk, key);
   memory.set(id, value);
   dirty.set(id, [pk, key]);
   if (key.startsWith(THREAD)) opened(pk, key);
   clearTimeout(timer);
-  timer = setTimeout(flush, 500);
+  timer = setTimeout(() => void flush(false), delay);
 }
 
 /** Computer `pk` forgotten or refusing this phone: nothing of it stays on the device. */
@@ -54,25 +65,42 @@ export function forgetCache(pk: string) {
 }
 
 let cleaned = false;
-function flush() {
+function writeEntry(pk: string, key: string, sync: boolean) {
+  if (!cleaned && top.exists) for (const each of top.list()) each.name !== String(PROTO) && each.delete();
+  cleaned = true;
+  if (!dirOf(pk).exists) dirOf(pk).create({ intermediates: true });
+  const text = JSON.stringify(memory.get(idOf(pk, key)) ?? null);
+  const file = fileOf(pk, key);
+  if (sync) file.writeSync(text);
+  else void Promise.resolve().then(() => file.write(text)).catch((e) => console.warn("cache write:", e));
+  return text.length;
+}
+function flush(sync: boolean) {
   clearTimeout(timer);
   const now = [...dirty.values()];
   dirty.clear();
   for (const [pk, key] of now) {
     try {
-      // Once a run, a cache of another PROTO goes: its shape may not be this build's.
-      if (!cleaned && top.exists) for (const each of top.list()) each.name !== String(PROTO) && each.delete();
-      cleaned = true;
-      if (!dirOf(pk).exists) dirOf(pk).create({ intermediates: true });
-      const text = JSON.stringify(memory.get(idOf(pk, key)) ?? null);
-      fileOf(pk, key).writeSync(text); // sync: a flush as the app leaves must be on disk before iOS suspends it
-      if (key.startsWith(THREAD)) sized(pk, key, text.length);
+      const bytes = writeEntry(pk, key, sync);
+      if (key.startsWith(THREAD)) sized(pk, key, bytes);
     } catch (e) {
       console.warn("cache write:", e);
     }
   }
+  // `sized()` above marks `threads` dirty; persist updated LRU sizes/evictions in the same pass.
+  if (dirty.size > 0) {
+    const indexes = [...dirty.values()];
+    dirty.clear();
+    for (const [pk, key] of indexes) {
+      try {
+        writeEntry(pk, key, sync);
+      } catch (e) {
+        console.warn("cache write:", e);
+      }
+    }
+  }
 }
-AppState.addEventListener("change", (state) => state !== "active" && flush());
+AppState.addEventListener("change", (state) => state !== "active" && flush(true));
 
 // Threads, the newest 10 per computer and 20 MB at most, the least recently kept going first; their index, threads.json.
 const THREAD = "thread:";
@@ -107,11 +135,11 @@ function trim(pk: string, index: Index) {
 let asked = 0;
 const shown = new Map<string, number>();
 /** Stamp when asking; the check, called with the reply, says whether it may be shown and kept. */
-export function readOrder(pk: string, key: string) {
+export function readOrder(pk: string, key: string, focusedOnly = true) {
   const n = ++asked;
   const id = idOf(pk, key);
   return () => {
-    if (macNow() !== pk || n < (shown.get(id) ?? 0)) return false;
+    if ((focusedOnly && macNow() !== pk) || n < (shown.get(id) ?? 0)) return false;
     shown.set(id, n);
     return true;
   };

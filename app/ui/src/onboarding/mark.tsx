@@ -55,8 +55,8 @@ function useDirectSpin(
 
   useEffect(() => {
     spinningRef.current = spinning;
-    if (!enabled) return;
-    if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
+    if (!enabled || typeof document === "undefined") return;
+    if (typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
 
     const apply = (offset: number) => {
       const t = offset / COLUMN_GAP;
@@ -171,7 +171,7 @@ export function BrigadierMark({
   ...props
 }: SVGProps<SVGSVGElement> & { spinOnHover?: boolean; spinning?: boolean; pixels?: number; under2x?: number }) {
   // shortcut: read at render, so a window dragged to a screen of another scale redraws it on its next render.
-  const ratio = window.devicePixelRatio;
+  const ratio = typeof window !== "undefined" && typeof window.devicePixelRatio === "number" ? window.devicePixelRatio : 2;
   const small = pixels ?? (ratio < 2 ? under2x : undefined);
   const grid = small && (ratio < 2 ? Math.max(2, Math.round((small * ratio) / 2) * 2) : small);
   const extent = grid && ratio < 2 ? grid / ratio : undefined;

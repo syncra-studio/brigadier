@@ -1,17 +1,17 @@
 import * as SplashScreen from "expo-splash-screen";
-import * as Haptics from "expo-haptics";
+import { haptic } from "./src/haptics";
 import { StatusBar } from "expo-status-bar";
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { AppState, Keyboard, Linking, Modal, StyleSheet, View } from "react-native";
 import { KeyboardProvider } from "react-native-keyboard-controller";
 import { initialWindowMetrics, SafeAreaProvider } from "react-native-safe-area-context";
 import Link, { type Mac } from "./modules/link";
 import { PROTO } from "../app/shared/proto";
 import { CONNECTION_WORDS } from "../app/shared/words";
-import { focus, hush, linkOf, onEnded, ways } from "./src/link";
+import { dropLink, focus, hush, linkOf, onEnded, ways } from "./src/link";
 import { forgetCache } from "./src/cache";
 import { forgetMac } from "./src/compose/state";
-import { drop, seed, start, stop } from "./src/mac/mac";
+import { drop, seed, start, stop, thread } from "./src/mac/mac";
 import { MacScreens } from "./src/mac/MacScreens";
 import { composerSample, offline, POWER_SHEETS, powers, sample, SAMPLE_MAC, SAMPLE_MACS, sampleAt, SHEETS } from "./src/mac/sample";
 import { Confirm } from "./src/act/Confirm";
@@ -21,15 +21,13 @@ import { warmModels } from "./src/compose/Model";
 import { covering, Loader } from "./src/Loader";
 import { color } from "./src/theme";
 import { Lock, locked } from "./src/Lock";
-import { Notice, PROBLEMS } from "./src/Notice";
 import { Sheeted } from "./src/pair/art";
-import { Code } from "./src/pair/Code";
-import { Connect } from "./src/pair/Connect";
-import { Help } from "./src/pair/Help";
-import { type Card, PairCard } from "./src/pair/PairCard";
-import { showing } from "./src/lists/Sessions";
+import type { Card } from "./src/pair/PairCard";
+import { reconcileShowing, showing } from "./src/lists/Sessions";
 import { cancelPairing, hello, look, pair, readQr, signIn, type Offer, type Problem } from "./src/pair/pair";
-import { Scan } from "./src/pair/Scan";
+import { type PairStep, PairSteps } from "./src/pair/Steps";
+import { forgetLiveActivity, initLiveActivity } from "./src/liveActivity";
+import { openSessionLink } from "./src/push";
 import { DrawBoundary } from "./src/thread/Row";
 
 /** Tailscale's 100.64/10, as "ip:port". */
@@ -55,8 +53,10 @@ type How = "open" | "launch" | "again" | "quiet";
  */
 type Per = { busy: boolean; again: boolean; woke: boolean; reaching: number; retryAt: number; delay: number };
 
+const sameStatus = (a: Status | undefined, b: Status) => a === b || (typeof a === "object" && typeof b === "object" && a !== null && b !== null && (("seen" in a && "seen" in b && a.seen === b.seen) || ("paused" in a && "paused" in b && a.paused === b.paused)));
+
 export type At =
-  | { at: "loading" | "connect" | "scan" | "code" }
+  | { at: "loading" | "welcome" | "connect" | "scan" | "code" }
   | { at: "help"; back: At }
   | { at: "finishing"; check?: string }
   | { at: "connected"; mac: Mac }
@@ -79,10 +79,11 @@ export default function App() {
   atNow.current = at;
   const statusNow = useRef(status);
   statusNow.current = status;
-  // Paired, the list, whatever it has (a connected computer's first); else pairing [phone-polish D39].
+  // Paired, the list, whatever it has (the saved picked computer, a connected computer, or the first); else pairing [phone-polish D39].
   const home = (list = macs): At => {
-    const mac = list?.find((each) => statusNow.current[each.pk] === "connected") ?? list?.[0];
-    return mac ? { at: "mac", mac } : { at: "connect" };
+    const pick = showing.get();
+    const mac = (pick !== "all" ? list?.find((each) => each.pk === pick) : undefined) ?? list?.find((each) => statusNow.current[each.pk] === "connected") ?? list?.[0];
+    return mac ? { at: "mac", mac } : { at: "welcome" };
   };
   // Each pairing attempt's number; Cancel moves it on, so the cancelled attempt's result is dropped.
   const attempt = useRef(0);
@@ -108,41 +109,46 @@ export default function App() {
     setStatus((s) => (s[pk] === "connected" ? { ...s, [pk]: of(pk).busy ? "connecting" : "lost" } : s));
   }
 
-  function retry(pk: string) {
+  const bettering = useRef(false);
+  const betterGate = useRef({ at: 0, delay: BETTER_MS });
+
+  function retry(pk: string, floor = 1000, cap = BETTER_MS) {
     const p = of(pk);
     if (p.busy || p.retryAt) return;
+    p.delay = Math.max(p.delay, floor);
     p.retryAt = Date.now() + p.delay;
-    p.delay = Math.min(p.delay * 2, BETTER_MS);
+    p.delay = Math.min(p.delay * 2, cap);
   }
 
   /** Signs in to computer `mac`, beside the others, which go on as they are. */
   async function reach(mac: Mac, how: How) {
     const p = of(mac.pk);
     const mine = ++p.reaching;
+    if (how === "open") p.delay = 1000;
     Object.assign(p, { busy: true, again: false, retryAt: 0 });
-    if (!held(mac.pk)) setStatus((s) => ({ ...s, [mac.pk]: "connecting" }));
+    const prev = statusNow.current[mac.pk];
+    const silent = (how === "quiet" || how === "again") && prev !== undefined && prev !== "connected" && prev !== "lost" && prev !== "connecting";
+    if (!held(mac.pk) && !silent) setStatus((s) => (s[mac.pk] === "connecting" ? s : { ...s, [mac.pk]: "connecting" }));
     const r = await signIn(mac, () => mine === p.reaching);
     if (mine !== p.reaching) return;
     p.busy = false;
-    // The network changed while this one ran: once more on the network there is now, direct first.
     if (p.again && now.current.shown) return void reach(mac, how);
-    // The app came back while a sign-in it didn't start ran: a failure there gets the one try of its own.
     if (r !== "ok" && r !== "cancelled" && p.woke && now.current.shown) return again(mac, how);
     if (r !== "ok") reveal(mac.pk);
-    setStatus((s) => ({ ...s, [mac.pk]: r === "ok" ? "connected" : r }));
-    // It refuses this phone (revoked): what was kept of it leaves the device.
+    const next: Status = r === "ok" ? "connected" : r === "limited" ? "unreachable" : r;
+    setStatus((s) => (sameStatus(s[mac.pk], next) ? s : { ...s, [mac.pk]: next }));
     if (r === "notPaired") (forgetCache(mac.pk), forgetMac(mac.pk));
-    if (r === "lost" || r === "unreachable" || r === "localNetwork" || typeof r === "object") retry(mac.pk);
-    // Not reached: the list stays, the drawer says so and offers Try again.
+    if (r === "lost") retry(mac.pk, 1000, BETTER_MS);
+    else if (r === "limited") retry(mac.pk, 15_000, 120_000);
+    else if (r === "unreachable" || (typeof r === "object" && "seen" in r)) retry(mac.pk, 30_000, 120_000);
+    else if (typeof r === "object" && "paused" in r) retry(mac.pk, 60_000, 300_000);
     if (r !== "ok") return;
-    p.delay = 1000;
+    p.delay = (how === "open" && haptic.success(), 1000);
     start(mac.pk, mac.name);
     warmModels(mac.pk);
-    // In through the relay: Direct is tried soon after, not at the next 30 s look [D71].
-    if (ways.get()[mac.pk]?.via === "relay") setTimeout(() => AppState.currentState === "active" && void better(), 2000);
-    // On opening, the first computer in shows; one picked in the drawer shows once it is in; never over a pairing.
+    if (ways.get()[mac.pk]?.via === "relay") setTimeout(() => AppState.currentState === "active" && void better(true), 2000);
     const first = !Object.entries(statusNow.current).some(([pk, s]) => pk !== mac.pk && s === "connected");
-    if (atNow.current.at === "mac" && ((how === "open" && chosen.current === mac.pk) || (how === "launch" && first))) {
+    if (atNow.current.at === "mac" && ((how === "open" && chosen.current === mac.pk) || (how === "launch" && (showing.get() === "all" ? first : mac.pk === showing.get()) && !thread.get()))) {
       focus(mac.pk);
       setAt({ at: "mac", mac });
     }
@@ -165,16 +171,17 @@ export default function App() {
    * for all of them) or at the addresses kept, local before tailnet. A way that signs in takes the stream's place, and
    * its computer is said hello and subscribed to again on it; one that doesn't changes nothing [D11].
    */
-  async function better() {
-    // A pairing waiting on Allow keeps its stream where it is.
-    if (atNow.current.at === "finishing") return;
+  async function better(force = false) {
+    if (bettering.current || atNow.current.at === "finishing") return;
+    if (!force && Date.now() < betterGate.current.at) return;
     const off = (mac: Mac) => {
       const via = ways.get()[mac.pk]?.via;
       return of(mac.pk).busy || !via || via === "wifi" ? null : via;
     };
     const want = kept.current.filter(off);
     if (!want.length) return;
-    // A native call that fails changes nothing: the streams stay as they are until the next look.
+    bettering.current = true;
+    let improved = false;
     try {
       const { found } = await look();
       const saved = await Link.macs();
@@ -184,20 +191,20 @@ export default function App() {
         const kept = saved.find((m) => m.pk === mac.pk) ?? mac;
         const local = [...found.filter((f) => f.pk === mac.pk).map((f) => `bonjour:${f.name}`), ...kept.addresses.filter((a) => !tailnet(a))];
         const link = linkOf(mac.pk);
-        // Wi-Fi, then Tailscale, then Direct before the relay: Direct is asked for only from the relay [D71, D82].
-        const moved = (await link.upgrade(via === "relay" ? [...local, ...kept.addresses.filter(tailnet)] : local)) ??
-          (via === "relay" ? await link.upgrade(await link.directTargets()) : null);
+        const verify = (askOn: (req: object) => Promise<Record<string, any>>) => hello(mac.pk, askOn).then((res) => res === "ok");
+        const moved = (await link.upgrade(via === "relay" ? [...local, ...kept.addresses.filter(tailnet)] : local, verify)) ??
+          (via === "relay" ? await link.upgrade(await link.directTargets(), verify) : null);
         if (!moved) return;
-        // Only this stream is ours to close or start on: a sign-in the user starts meanwhile replaces it.
-        const n = link.streamNow();
+        improved = true;
         stop(mac.pk);
-        if ((await hello(mac.pk).catch(() => "lost")) !== "ok") return link.close(n);
-        if (link.streamNow() !== n) return;
         start(mac.pk, mac.name);
         setStatus((s) => ({ ...s, [mac.pk]: "connected" }));
       }));
+      betterGate.current = improved ? { at: 0, delay: BETTER_MS } : { at: Date.now() + betterGate.current.delay, delay: Math.min(betterGate.current.delay * 2, 300_000) };
     } catch (e) {
       console.warn("better way:", e);
+    } finally {
+      bettering.current = false;
     }
   }
 
@@ -211,7 +218,7 @@ export default function App() {
     try {
       if (typeof r === "string") {
         if (r === "updatePhone" || r === "updateMac") setMacs(await Link.macs());
-        void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
+        haptic.error();
         return setAt({ at: "notice", problem: r, retry: r === "unreachable" ? () => run(how) : undefined });
       }
       setMacs(await Link.macs());
@@ -221,10 +228,10 @@ export default function App() {
       start(r.pk, r.name);
       warmModels(r.pk);
       focus(r.pk);
-      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+      haptic.success();
       setAt({ at: "connected", mac: r });
     } catch {
-      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
+      haptic.error();
       setAt({ at: "notice", problem: "lost" });
     }
   }
@@ -237,9 +244,9 @@ export default function App() {
   }
 
   // The pairing step a card is over (the scanner, the code, or the first step), and each scan's own scanner.
-  const behind = useRef<"connect" | "scan" | "code">("connect");
+  const behind = useRef<PairStep>("connect");
   const scans = useRef(0);
-  const step = (next: "connect" | "scan" | "code") => {
+  const step = (next: PairStep) => {
     if (next === "scan") scans.current++;
     behind.current = next;
     setAt({ at: next });
@@ -268,6 +275,7 @@ export default function App() {
     const load = async () => {
       try {
         const list = await Link.macs();
+        reconcileShowing(list);
         setMacs(list);
         // The computer in front's saved list is ready under the loader while it signs in [D108 D20].
         const next = home(list);
@@ -284,19 +292,19 @@ export default function App() {
     // Joining Wi-Fi or leaving it: every computer signs in again, the direct path first, so the relay is used only
     // while it must be.
     const path = Link.addListener("path", () => {
+      betterGate.current = { at: 0, delay: BETTER_MS };
       for (const mac of kept.current) {
+        Object.assign(of(mac.pk), { delay: 1000, retryAt: 0 });
         if (now.current.shown && !of(mac.pk).busy) void reach(mac, "quiet");
         else of(mac.pk).again = true;
       }
     });
-    // Idle sockets can silently stall too, on any route: hello's request timeout ends the dead stream, and a socket iOS
-    // cut fails its write at once. `quiet`: a write that throws leaves the end to the native event already on its way, hushed.
     const ping = (quiet = false) => {
       for (const mac of kept.current) {
         if (of(mac.pk).busy || statusNow.current[mac.pk] !== "connected") continue;
         const link = linkOf(mac.pk), n = link.streamNow();
         try {
-          link.request({ op: "hello", proto: PROTO, build: Link.build }, (r) => r.ok || link.close(n));
+          link.request({ op: "hello", proto: PROTO, build: Link.build }, (r) => r.ok || link.close(n), quiet ? 4_000 : 10_000, true);
         } catch {
           if (!quiet) link.close(n);
         }
@@ -353,7 +361,9 @@ export default function App() {
     const first = (url?: string | null) => setLink((held) => (held === undefined ? (url ?? null) : held));
     Linking.getInitialURL().then(first, () => first(null));
     const links = Linking.addEventListener("url", ({ url }) => setLink(url));
+    const stopLive = initLiveActivity();
     return () => {
+      stopLive();
       path.remove();
       wake.remove();
       clearTimeout(quiet);
@@ -370,7 +380,9 @@ export default function App() {
   useEffect(() => {
     if (!link || !macs) return;
     setLink(null);
-    if (at.at === "finishing" || !link.startsWith("https://brigadier.sh/p")) return;
+    if (at.at === "finishing") return;
+    if (openSessionLink(link)) return void (at.at !== "mac" && home(macs).at === "mac" && setAt(home(macs)));
+    if (!link.startsWith("https://brigadier.sh/p")) return;
     opened.current = true;
     // Its card is over the first step, not over a scanner or code left from an earlier pairing.
     behind.current = "connect";
@@ -390,19 +402,17 @@ export default function App() {
     for (const mac of macs) void reach(mac, "launch");
   }, [macs, link]);
 
-  /** Opens computer `mac`, signing in to it first when it isn't. */
-  function connect(mac: Mac) {
+  const connect = useCallback((mac: Mac) => {
     chosen.current = mac.pk;
-    if (status[mac.pk] !== "connected") return void reach(mac, "open");
+    if (statusNow.current[mac.pk] !== "connected") return void reach(mac, "open");
     focus(mac.pk);
     setAt({ at: "mac", mac });
-  }
+  }, []);
 
-  /** Forgets computer `mac`: the list stays, on another computer; with none left, pairing. */
-  async function forget(mac: Mac) {
-    // A sign-in to it still running stops, and its stream closes.
+  const forget = useCallback(async (mac: Mac) => {
     Object.assign(of(mac.pk), { reaching: of(mac.pk).reaching + 1, busy: false, woke: false });
     linkOf(mac.pk).close();
+    dropLink(mac.pk);
     of(mac.pk).retryAt = 0;
     let list: Mac[];
     try {
@@ -414,60 +424,52 @@ export default function App() {
     drop(mac.pk);
     forgetCache(mac.pk);
     forgetMac(mac.pk);
+    forgetLiveActivity(mac.pk);
     if (!list.length) under.current = null;
     setMacs(list);
+    reconcileShowing(list);
     setStatus(({ [mac.pk]: _, ...rest }) => rest);
-    // The list moves to the computer left in front, connected or not, so none of the forgotten one's rows stay.
     const next = home(list);
     if (next.at === "mac") focus(next.mac.pk);
     setAt(next);
-  }
+  }, []);
+  const onAdd = useCallback(() => setAt({ at: "connect" }), []);
 
   // Pairing: its step, and a card over it once a code was read [D105].
   const card: Card | null = at.at === "finishing" || at.at === "connected" ? at : at.at === "notice" && at.problem !== "keychain" ? { at: "problem", problem: at.problem } : null;
   const base = card ? behind.current : at.at;
   const help = () => setAt({ at: "help", back: at });
   const shownMac = at.at === "mac" ? at.mac : under.current;
+  const paired = useMemo(() => ({ macs: macs ?? (shownMac ? [shownMac] : []), status }), [macs, shownMac, status]);
   const isLocked = useSyncExternalStore(locked.subscribe, locked.get);
   const cover = useSyncExternalStore(covering.subscribe, covering.get);
   const steps = (
-    <>
-      {base === "connect" && (
-        <Connect
-          found={found}
-          paused={!!card}
-          onClose={under.current ? close : undefined}
-          onHelp={help}
-          onScan={() => {
-            // Asks for the local network now, while the camera is being aimed, not when the code is read.
-            if (!sample) void Link.browse(1000);
-            step("scan");
-          }}
-          onCode={() => {
-            if (!sample) void Link.browse(1000);
-            step("code");
-          }}
-        />
-      )}
-      {base === "scan" && <Scan key={scans.current} sample={!!sample} paused={!!card} onClose={close} onCode={() => step("code")} onScanned={scanned} />}
-      {base === "code" && <Code paused={!!card} onBack={() => step("connect")} onCode={(code) => void run({ code })} />}
-      {at.at === "help" && <Help onBack={() => setAt(at.back)} />}
-      {at.at === "notice" && !card && <Notice {...PROBLEMS[at.problem]} action={at.retry ? "Try again" : "Back"} onPress={at.retry ?? (() => setAt(home()))} />}
-      {card && (
-        <PairCard
-          card={card}
-          onClose={card.at === "connected" ? () => (showing.set(card.mac.pk), setAt({ at: "mac", mac: card.mac })) : close}
-          onHelp={help}
-          onFix={(fix) => {
-            const retry = at.at === "notice" ? at.retry : undefined;
-            if (fix === "again" && retry) return retry();
-            if (fix === "scan" || fix === "code") return step(fix);
-            if (fix === "again") return step(behind.current);
-            setAt(home());
-          }}
-        />
-      )}
-    </>
+    <PairSteps
+      at={at}
+      base={base}
+      card={card}
+      scans={scans.current}
+      found={found}
+      sample={!!sample}
+      sheeted={!!under.current}
+      step={step}
+      backFromHelp={() => at.at === "help" && setAt(at.back)}
+      backFromNotice={() => setAt(home())}
+      onClose={close}
+      onHelp={help}
+      // Asks for the local network now, while the camera is being aimed, not when the code is read.
+      onScanBrowse={() => !sample && void Link.browse(1000)}
+      onScanned={scanned}
+      onCode={(code) => void run({ code })}
+      onConnected={(mac) => (showing.set(mac.pk), setAt({ at: "mac", mac }))}
+      onFix={(fix) => {
+        const retry = at.at === "notice" ? at.retry : undefined;
+        if (fix === "again" && retry) return retry();
+        if (fix === "scan" || fix === "code") return step(fix);
+        if (fix === "again") return step(behind.current);
+        setAt(home());
+      }}
+    />
   );
 
   if (!ready) return null;
@@ -479,7 +481,7 @@ export default function App() {
       {/* Opening, until the paired computers are read: the launch screen's black, the mark moving on it. */}
       {at.at === "loading" && <Loader />}
       {/* A screen that throws shows a line, not a blank app [A9 B1]. */}
-      {shownMac && <DrawBoundary summary="This screen couldn’t be shown"><MacScreens name={shownMac.name} paired={{ macs: macs ?? [shownMac], status }} onConnect={connect} onForget={forget} onAdd={() => setAt({ at: "connect" })} open={sample?.startsWith("thread") || sample === "markdown" ? "thread" : sample?.startsWith("start") ? "start" : powers || composerSample || SHEETS.includes(sample!) ? "thread" : undefined} /></DrawBoundary>}
+      {shownMac && <DrawBoundary summary="This screen couldn’t be shown"><MacScreens name={shownMac.name} paired={paired} onConnect={connect} onForget={forget} onAdd={onAdd} open={sample?.startsWith("thread") || sample === "markdown" ? "thread" : sample?.startsWith("start") ? "start" : powers || composerSample || SHEETS.includes(sample!) ? "thread" : undefined} /></DrawBoundary>}
       {cover && at.at === "mac" && <View style={StyleSheet.absoluteFill}><Loader words={CONNECTION_WORDS.connecting} /></View>}
       {under.current && at.at !== "loading" ? (
         <Modal visible={at.at !== "mac" && !isLocked} presentationStyle="pageSheet" animationType="slide" onRequestClose={close}>

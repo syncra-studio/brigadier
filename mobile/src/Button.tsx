@@ -5,6 +5,7 @@ import { copyWords } from "../../app/shared/code";
 import { Check, Copy, type IconProps, Spinner } from "../../app/ui/src/icons";
 import { Spin } from "./compose/motion";
 import { useUnderSheet } from "./Glass";
+import { haptic } from "./haptics";
 import { color, fontWeight, opacity, radius, space, spacing, text, touch } from "./theme";
 
 // The desktop's VARIANTS (components/button.tsx); `pressed` is its hover fill, for a finger.
@@ -26,7 +27,8 @@ const SIZES = {
   sm: { minHeight: spacing.controlSm, paddingHorizontal: space(2.5), paddingVertical: space(1), gap: space(1), borderRadius: radius.capsule },
   // h-auto: one line of its text-xs.
   inline: { minHeight: text.xs.lineHeight ?? text.xs.fontSize, gap: space(1) },
-  // The phone's own: an iOS sheet's capsule, a finger tall, its words 17 semibold.
+  // The phone's own: a card action capsule (42 tall, 15 semibold) and an iOS sheet's capsule (44 tall, 17 semibold).
+  card: { minHeight: 42, paddingHorizontal: space(4), paddingVertical: space(2), gap: space(1.5), borderRadius: radius.capsule },
   lg: { minHeight: touch, paddingHorizontal: space(5), paddingVertical: space(2.5), gap: space(2), borderRadius: radius.capsule },
 };
 
@@ -34,19 +36,24 @@ const SIZES = {
  * The desktop's Button (components/button.tsx) at its md, sm or inline size, its words as its typeClasses set them;
  * a finger's 44 round it. `busy`: the confirm's spinner before its words, and off.
  */
-export function DialogButton({ title, variant = "default", size = "md", disabled = false, busy = false, Icon, onPress }: { title: string; variant?: keyof typeof VARIANTS; size?: keyof typeof SIZES; disabled?: boolean; busy?: boolean; /** Before the words, as the desktop's Check again has its Reload [D87]. */ Icon?: ComponentType<IconProps>; onPress?: () => void }) {
+export function DialogButton({ title, variant = "default", size = "md", disabled = false, busy = false, silent = false, Icon, onPress }: { title: string; variant?: keyof typeof VARIANTS; size?: keyof typeof SIZES; disabled?: boolean; busy?: boolean; silent?: boolean; /** Before the words, as the desktop's Check again has its Reload [D87]. */ Icon?: ComponentType<IconProps>; onPress?: () => void }) {
   const look = VARIANTS[variant];
   const box = SIZES[size];
   const off = disabled || busy;
   const under = useUnderSheet() && look.backgroundColor === color.primary;
-  const type = size === "lg" ? styles.lg : size === "inline" ? styles.xs : variant === "soft" ? styles.soft : styles.sm;
+  const type = size === "lg" ? styles.lg : size === "card" ? styles.card : size === "inline" ? styles.xs : variant === "soft" ? styles.soft : styles.sm;
+  const tap = () => {
+    if (!onPress) return;
+    if (!silent) (variant === "destructive" || variant === "secondary-destructive" ? haptic.rigid : variant === "ghost" || variant === "link-blue" ? haptic.soft : haptic.light)();
+    onPress();
+  };
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityState={{ disabled: off, busy }}
       disabled={off}
-      onPress={onPress}
-      hitSlop={(touch - box.minHeight) / 2}
+      onPress={onPress ? tap : undefined}
+      hitSlop={Math.max(0, (touch - box.minHeight) / 2)}
       style={({ pressed }) => [styles.button, box, { backgroundColor: (pressed && look.pressed) || look.backgroundColor }, off && { opacity: opacity.disabled }, under && { opacity: 0 }]}
     >
       {busy ? <Spin><Spinner className="size-icon-xs" color={look.color} /></Spin> : Icon ? <Icon width={15} height={15} color={look.color} /> : null}
@@ -69,7 +76,7 @@ const ICON_SIZES = {
 export function ToggleIconButton({ label, on, size, onPress, children }: { label: string; on: boolean; size: keyof typeof ICON_SIZES; onPress: () => void; children: ReactNode }) {
   const { box } = ICON_SIZES[size];
   return (
-    <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ selected: on }} onPress={onPress} hitSlop={(touch - box.height) / 2} style={({ pressed }) => [styles.button, box, (on || pressed) && { backgroundColor: on ? color.fillSubtle : color.fill }]}>
+    <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ selected: on }} onPress={() => (haptic.light(), onPress())} hitSlop={(touch - box.height) / 2} style={({ pressed }) => [styles.button, box, (on || pressed) && { backgroundColor: on ? color.fillSubtle : color.fill }]}>
       {children}
     </Pressable>
   );
@@ -83,6 +90,7 @@ export function CopyButton({ text: words, copied: said, size, tint = color.chatF
   const copy = () =>
     Clipboard.setStringAsync(words).then(() => {
       clearTimeout(timer.current);
+      haptic.success();
       setCopied(true);
       AccessibilityInfo.announceForAccessibility(said);
       timer.current = setTimeout(() => setCopied(false), 3000);
@@ -97,6 +105,7 @@ export function CopyButton({ text: words, copied: said, size, tint = color.chatF
 const styles = StyleSheet.create({
   button: { flexDirection: "row", alignItems: "center", justifyContent: "center" },
   sm: { ...text.sm, fontWeight: fontWeight.medium },
+  card: { fontSize: 15, lineHeight: 20, fontWeight: fontWeight.semibold },
   lg: { fontSize: 17, fontWeight: fontWeight.semibold },
   soft: { ...text.label, fontWeight: fontWeight.normal },
   xs: { ...text.xs, fontWeight: fontWeight.medium },

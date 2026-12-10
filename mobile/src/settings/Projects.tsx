@@ -1,20 +1,20 @@
-// Project settings: the phone's few from the desktop's (projects/settings.tsx), in iOS Settings' look: its name and icon,
-// trust, default agent, browser profile and GitHub account, and Remove last, apart. Folder, branch prefix, secret files and scripts stay on the computer.
+// Project settings matching desktop's projects/settings.tsx: name and icon, trust, Default model, Work in,
+// Browser profile, Branch prefix, GitHub account, and Remove last, apart.
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { Pressable, View } from "react-native";
 import { baseName } from "../../../app/shared/files";
-import { AUTOMATIC_AGENT, githubWords, PROJECT_ICONS, projectDefaultValue, PROJECT_WORDS } from "../../../app/shared/projects";
+import { AUTOMATIC_AGENT, githubWords, PROJECT_ICONS, PROJECT_WORDS, savedWorkIn, WORK_IN_WORDS, workInPick, type WorkIn } from "../../../app/shared/projects";
 import { INHERIT_ACCOUNT } from "../../../app/shared/accounts";
+import { asGroups, type ModelGroup } from "../../../app/shared/session/model";
 import { DialogButton } from "../Button";
 import { forMac } from "../compose/state";
 import { Input } from "../kit";
 import { macNow } from "../link";
-import { useProjectAgents } from "../start/agent";
 import { askRemove } from "../lists/actions";
 import { Folders } from "../lists/Folders";
 import { ProjectBadge } from "../lists/rows";
 import { computers, lists, showProject } from "../mac/mac";
-import { Chevron, Choice, Page, Row, Section, shown, st, Toggle, useChanges } from "./parts";
+import { Chevron, Choice, Page, Row, Section, shown, st, TextSetting, Toggle, useChanges } from "./parts";
 import { change } from "./state";
 import type { Go } from "./Settings";
 
@@ -36,12 +36,12 @@ const Pick = ({ label, onPress }: { label: string; onPress: () => void }) => (
 export function Projects({ go }: { go: Go }) {
   const { projects } = useSyncExternalStore(lists.subscribe, lists.get);
   const [adding, setAdding] = useState(false);
-  const shown = projects.filter((each) => !each.removing).sort((a, b) => a.name.localeCompare(b.name));
+  const shownList = projects.filter((each) => !each.removing).sort((a, b) => a.name.localeCompare(b.name));
   return (
     <Page title="Projects">
       <Section>
-        {shown.length === 0 ? <Row label="No projects yet" line="Add a folder on your computer, or clone a repository." /> : null}
-        {shown.map((project) => (
+        {shownList.length === 0 ? <Row label="No projects yet" line="Add a folder on your computer, or clone a repository." /> : null}
+        {shownList.map((project) => (
           <Pressable key={project.id} accessibilityRole="button" onPress={() => go({ page: "project", id: project.id })} style={({ pressed }) => pressed && st.pressed}>
             <Row icon={<ProjectBadge project={project} />} label={project.name} line={project.folder}>
               <Chevron />
@@ -62,17 +62,21 @@ export function Project({ id }: { id: string }) {
   const project = projects.find((each) => each.id === id);
   const { ask, failed, sheet } = useChanges();
   const ready = useSyncExternalStore(lists.subscribe, () => lists.get().ready);
-  const agentOptions = useProjectAgents(run, ready);
+  const [groups, setGroups] = useState<ModelGroup[] | null>(null);
   const [pickIcon, setPickIcon] = useState(false);
-  const [profiles, setProfiles] = useState<{ id: string; name: string }[]>([]);
+  const [profiles, setProfiles] = useState<{ list: { id: string; name: string }[]; defaultId: string }>({ list: [], defaultId: "" });
   const [name, setName] = useState<string | null>(null);
-  useEffect(() => void run(["browser", "-", "profiles", "list"]).then((r) => r.ok && setProfiles(r.profiles ?? [])), []);
+  useEffect(() => {
+    void run(["browser", "-", "profiles", "list"]).then((r) => r.ok && setProfiles({ list: r.profiles ?? [], defaultId: String(r.defaultId ?? r.profiles?.[0]?.id ?? "") }));
+  }, []);
+  useEffect(() => {
+    if (!ready) return;
+    void run(["models", "--project", id]).then((r) => r.ok && setGroups(asGroups(r.groups)));
+  }, [id, ready]);
   // Which of gh's logins can see its repositories, as the desktop's asks on open.
   useEffect(() => void run(["projects", "accounts", id]), [id]);
   if (!project) return <Page title="Project" line="It's no longer on your computer.">{null}</Page>;
-  // Shown at once in the project's own type for it, till Rust's row says [D98].
   const typed = (key: string, value: string) => (key === "trusted" ? value === "true" : value);
-  // Shown at once, as `shown`; the next list push says either way.
   const show = (key: string, value: unknown) => () => {
     const pk = macNow();
     return shown(pk, `project:${id}:${key}`, () => computers.get()[pk]?.projects.find((each) => each.id === id)?.[key as keyof typeof project], (to) => showProject(pk, id, { [key]: to }), value);
@@ -88,20 +92,64 @@ export function Project({ id }: { id: string }) {
   const { sees, line } = githubWords(github ?? null, false);
   const logins = github?.logins ?? [];
   const icon = project.icon ?? "";
-  const defaultAgent = projectDefaultValue(project);
-  const currentDefault = agentOptions.find((each) => each.value === defaultAgent);
-  const defaults = [AUTOMATIC_AGENT,
-    ...(defaultAgent !== INHERIT_ACCOUNT && !currentDefault ? [{ value: defaultAgent, label: "Agent unavailable" }] : []),
-    ...agentOptions.filter((each) => !each.disabled || each === currentDefault),
+
+  // Default model choices: Automatic, plus each usable provider's non-legacy models (matching desktop's DefaultModel).
+  const modelOptions = (groups ?? [])
+    .filter((g) => !g.unavailable)
+    .flatMap((g) =>
+      g.models
+        .filter((m) => !m.legacy)
+        .map((m) => ({
+          value: JSON.stringify([g.provider, g.account ?? null, m.id, m.defaultEffort ?? null]),
+          provider: g.provider,
+          account: g.account ?? null,
+          model: m.id,
+          effort: m.defaultEffort ?? null,
+          label: `${m.name} · ${g.short ?? g.label}`,
+        })),
+    );
+  const savedModelValue = project.default_agent
+    ? modelOptions.find((o) => o.provider === project.default_agent && o.model === (project.default_model ?? ""))?.value ??
+      JSON.stringify([project.default_agent, project.default_account ?? null, project.default_model ?? "", project.default_effort ?? null])
+    : INHERIT_ACCOUNT;
+  const savedLabel = project.default_agent
+    ? [project.default_model || (groups?.find((g) => g.provider === project.default_agent)?.label ?? project.default_agent), project.default_effort].filter(Boolean).join(" · ")
+    : AUTOMATIC_AGENT.label;
+  const defaultModelChoices = [
+    AUTOMATIC_AGENT,
+    ...(project.default_agent && !modelOptions.some((o) => o.value === savedModelValue) ? [{ value: savedModelValue, label: savedLabel }] : []),
+    ...modelOptions,
   ];
-  const saveDefault = (value: string) => {
+  const saveDefaultModel = (value: string) => {
     const pk = macNow();
-    const selection = agentOptions.find((each) => each.value === value && !each.disabled);
-    if (!selection && value !== INHERIT_ACCOUNT) return;
-    ask("default_agent", change(`${project.name}: Default agent`, selection?.label ?? AUTOMATIC_AGENT.label,
-      ["projects", "set", id, "--default-agent", selection?.value ?? "null"]), (reply) =>
-      showProject(pk, id, { default_agent: reply.project.default_agent, default_account: reply.project.default_account }));
+    if (value === INHERIT_ACCOUNT) {
+      ask("default_model", change(`${project.name}: ${W.defaultModel.label}`, AUTOMATIC_AGENT.label, ["projects", "set", id, "--default-agent", "null"]), (reply) =>
+        showProject(pk, id, { default_agent: reply.project.default_agent, default_account: reply.project.default_account, default_model: reply.project.default_model, default_effort: reply.project.default_effort }));
+      return;
+    }
+    const picked = modelOptions.find((o) => o.value === value);
+    if (!picked) return;
+    ask(
+      "default_model",
+      change(`${project.name}: ${W.defaultModel.label}`, picked.label, ["projects", "set", id, "--default-agent", JSON.stringify([picked.provider, picked.account]), "--default-model", JSON.stringify([picked.model, picked.effort])]),
+      (reply) => showProject(pk, id, { default_agent: reply.project.default_agent, default_account: reply.project.default_account, default_model: reply.project.default_model, default_effort: reply.project.default_effort }),
+    );
   };
+
+  const workIn = savedWorkIn(project);
+  const workInOptions: { value: WorkIn; label: string }[] = [
+    { value: "worktree", label: WORK_IN_WORDS.worktree },
+    { value: "local", label: WORK_IN_WORDS.local },
+    ...(workIn.workIn === "existing" && workIn.worktree ? [{ value: "existing" as const, label: `${WORK_IN_WORDS.existing} (${baseName(workIn.worktree)})` }] : []),
+  ];
+  const saveWorkIn = (next: WorkIn) => {
+    const picked = workInPick(project, undefined, next);
+    if (!picked) return;
+    const pk = macNow();
+    ask("work_in", change(`${project.name}: ${W.workIn.label}`, WORK_IN_WORDS[next], ["projects", "set", id, "--work-in", picked.arg]), () => showProject(pk, id, picked.change));
+  };
+
+  const activeProfile = profiles.list.some((p) => p.id === project.browser_profile) ? project.browser_profile! : profiles.defaultId;
   return (
     <Page title={project.name}>
       <Section aside="What the sidebar calls it, and its icon there.">
@@ -117,12 +165,20 @@ export function Project({ id }: { id: string }) {
         <Row label={W.trust.label} line={W.trust.line} error={failed.trusted}>
           <Toggle label={W.trust.label} on={project.trusted === true} onChange={(on) => set("trusted", W.trust.label, "--trusted", String(on), on ? "On" : "Off")} />
         </Row>
-        <Row label="Default agent" line="For new chats in this project" error={failed.default_agent}>
-          <Choice label="Default agent" value={defaultAgent} options={defaults} disabled={!ready || agentOptions.length === 0} onChange={saveDefault} />
+        <Row label={W.defaultModel.label} line={W.defaultModel.line} error={failed.default_model}>
+          <Choice label={W.defaultModel.label} value={savedModelValue} options={defaultModelChoices} disabled={!ready || !groups} onChange={saveDefaultModel} />
         </Row>
-        <Row label={W.browserProfile.label} line={W.browserProfile.line} error={failed.browser_profile}>
-          <Choice label={W.browserProfile.label} value={profiles.some((p) => p.id === project.browser_profile) ? project.browser_profile! : ""} options={[{ value: "", label: "Default" }, ...profiles.map((p) => ({ value: p.id, label: p.name }))]} onChange={(v) => set("browser_profile", W.browserProfile.label, "--browser-profile", v, profiles.find((p) => p.id === v)?.name ?? "Default")} />
-        </Row>
+        {project.kind !== "folder" ? (
+          <Row label={W.workIn.label} line={W.workIn.line} error={failed.work_in}>
+            <Choice label={W.workIn.label} value={workIn.workIn} options={workInOptions} onChange={saveWorkIn} />
+          </Row>
+        ) : null}
+        {profiles.list.length > 0 ? (
+          <Row label={W.browserProfile.label} line={W.browserProfile.line} error={failed.browser_profile}>
+            <Choice label={W.browserProfile.label} value={activeProfile} options={profiles.list.map((p) => ({ value: p.id, label: p.name }))} onChange={(v) => set("browser_profile", W.browserProfile.label, "--browser-profile", v, profiles.list.find((p) => p.id === v)?.name ?? v)} />
+          </Row>
+        ) : null}
+        <TextSetting label={W.branchPrefix.label} line={W.branchPrefix.line} placeholder={W.branchPrefix.none} value={project.branch_prefix ?? ""} error={failed.branch_prefix} onSave={(v) => set("branch_prefix", W.branchPrefix.label, "--branch-prefix", v.trim(), v.trim() || W.branchPrefix.none)} />
         {github?.github || account ? (
           <Row label={W.github.label} line={line} error={failed.github_account}>
             <Choice
@@ -134,7 +190,6 @@ export function Project({ id }: { id: string }) {
           </Row>
         ) : null}
       </Section>
-      {/* Apart, last: nothing above it can lose anything [D782]. */}
       <Section>
         <Row label={W.remove.label} line={W.remove.line(project.kind === "folder")}>
           <DialogButton title="Remove…" variant="destructive" size="sm" onPress={() => void askRemove(project, macNow())} />

@@ -8,6 +8,7 @@ import { DotsHorizontal, type IconProps, Play, QueueGlyph, Terminal } from "../.
 import type { Draft } from "../../../app/shared/draft";
 import { preview, pushOf, type QueuedMessage } from "../../../app/shared/session/queued";
 import { attached, QUEUE_WORDS } from "../../../app/shared/session/composer";
+import { haptic } from "../haptics";
 import { color, radius, opacity, mono, touch } from "../theme";
 import { FadeIn } from "./motion";
 
@@ -142,7 +143,7 @@ function Small({ title, icon: Glyph, accessibilityLabel, disabled, onPress }: { 
   // Accessibility type sizes leave no room beside the row's words: the glyph alone says it.
   const bare = useWindowDimensions().fontScale >= 1.6 && !!Glyph;
   return (
-    <Pressable accessibilityRole="button" accessibilityLabel={accessibilityLabel ?? title} accessibilityState={{ disabled }} disabled={disabled} onPress={onPress} hitSlop={10} style={({ pressed }) => [st.small, pressed && { backgroundColor: color.fill }, disabled && { opacity: opacity.disabled }]}>
+    <Pressable accessibilityRole="button" accessibilityLabel={accessibilityLabel ?? title} accessibilityState={{ disabled }} disabled={disabled} onPress={() => (haptic.soft(), onPress())} hitSlop={10} style={({ pressed }) => [st.small, pressed && { backgroundColor: color.fill }, disabled && { opacity: opacity.disabled }]}>
       {Glyph ? <Glyph width={15} height={15} color={color.mutedForeground} /> : null}
       {bare ? null : <Text style={st.smallText}>{title}</Text>}
     </Pressable>
@@ -152,7 +153,7 @@ function Small({ title, icon: Glyph, accessibilityLabel, disabled, onPress }: { 
 /** A ghost icon button, 34 across with a finger's reach. */
 function Icon({ accessibilityLabel, disabled, onPress, children }: { accessibilityLabel: string; disabled?: boolean; onPress: () => void; children: React.ReactNode }) {
   return (
-    <Pressable accessibilityRole="button" accessibilityLabel={accessibilityLabel} accessibilityState={{ disabled }} disabled={disabled} onPress={onPress} hitSlop={8} style={({ pressed }) => [st.icon, pressed && { backgroundColor: color.fill }, disabled && { opacity: opacity.disabled }]}>
+    <Pressable accessibilityRole="button" accessibilityLabel={accessibilityLabel} accessibilityState={{ disabled }} disabled={disabled} onPress={() => (haptic.soft(), onPress())} hitSlop={8} style={({ pressed }) => [st.icon, pressed && { backgroundColor: color.fill }, disabled && { opacity: opacity.disabled }]}>
       {children}
     </Pressable>
   );

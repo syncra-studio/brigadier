@@ -14,6 +14,7 @@ import { type Going, uncertainState } from "../../../app/shared/session/uncertai
 import { store } from "../../../app/shared/store";
 import { linkOf, macNow, onClosed, streamNow } from "../link";
 import { computers } from "../mac/mac";
+import { prepareImage } from "./image-prep";
 import { keepImage } from "../thread/Image";
 import { NOT_CONNECTED } from "../powers/powers";
 
@@ -183,32 +184,40 @@ function fileState(run: Runner) {
     const name = picked.name.replace(/\//g, "_").replace(/^[.-]+/, "") || "File";
     const mime = picked.mime || "application/octet-stream";
     const fail = (error: string) => set(owner, { id, name, mime, state: "failed", error });
+    const isImg = mime.startsWith("image/") || /\.(heic|heif|jpe?g|png|webp)$/i.test(name);
+    if (isImg) keepImage(owner, id, picked.uri);
     began.set(id, ++tick);
     set(owner, { id, name, mime, state: "uploading" });
     change(owner, (files) => ({ ...files, tiles: [...files.tiles, id] }));
-    const file = new File(picked.uri);
+    const origFile = new File(picked.uri);
     const job = (storing = storing.then(async () => {
+      let uploadFile = origFile;
       try {
         // Taken out before its turn: not stored.
         if (!of(owner).tiles.includes(id)) return;
-        if ((picked.size ?? file.size) > MAX_BYTES) return fail(TOO_LARGE);
-        const data = await file.base64();
+        const prepped = isImg ? await prepareImage(picked, picked.size ?? origFile.size ?? 0) : picked;
+        uploadFile = prepped.uri === picked.uri ? origFile : new File(prepped.uri);
+        const upName = prepped.name.replace(/\//g, "_").replace(/^[.-]+/, "") || name;
+        const upMime = prepped.mime || mime;
+        if (isImg && prepped.uri !== picked.uri) keepImage(owner, id, prepped.uri);
+        if ((prepped.size ?? uploadFile.size) > MAX_BYTES) return fail(TOO_LARGE);
+        const data = await uploadFile.base64();
         // Taken out while it was read.
         if (!of(owner).tiles.includes(id)) return;
         const others = of(owner).tiles.filter((each) => each !== id && of(owner).all.get(each)?.state === "ready");
-        const reply = await run(["attach", owner, "add", id, name, ...(backend ? ["--backend", backend] : []), ...(others.length > 0 ? ["--in", others.join(",")] : []), "--data", data]);
+        const reply = await run(["attach", owner, "add", id, upName, ...(backend ? ["--backend", backend] : []), ...(others.length > 0 ? ["--in", others.join(",")] : []), "--data", data]);
         if (!reply.ok) return fail(String(reply.message ?? reply.error ?? "Couldn't attach this file"));
-        if (mime.startsWith("image/")) keepImage(owner, id, `data:${mime};base64,${data}`);
+        if (upMime.startsWith("image/")) keepImage(owner, id, `data:${upMime};base64,${data}`);
         // A list asked before this add went through can't speak for it.
         began.set(id, ++tick);
-        set(owner, { id, name, mime, state: "ready" });
+        set(owner, { id, name: upName, mime: upMime, state: "ready" });
       } catch {
         fail("Couldn't read this file");
       } finally {
-        try {
-          if (file.uri.startsWith(Paths.cache.uri) && file.exists) file.delete();
-        } catch {
-          // Gone already; the system clears the cache in time.
+        for (const f of uploadFile === origFile ? [origFile] : [origFile, uploadFile]) {
+          try {
+            if (f.uri.startsWith(Paths.cache.uri) && f.exists) f.delete();
+          } catch {}
         }
       }
     }));

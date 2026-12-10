@@ -2,7 +2,7 @@
 // notices, the queue, then Start night once the turn's questions are asked; the question and the approval waiting take
 // the composer card's place, so nothing covers them [D104 D109 D133].
 import type { ReactNode } from "react";
-import { type StyleProp, useWindowDimensions, type ViewStyle } from "react-native";
+import { useWindowDimensions } from "react-native";
 import { useKeyboardState } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { NIGHT_WORDS } from "../../../app/shared/session/composer";
@@ -18,7 +18,7 @@ type Waits = { approvals?: PendingApproval[]; questions?: PendingQuestion[] } | 
  * question and the approval waiting, each on its card, for the composer card's place; `cap`, the column's most height
  * then, so a card never runs under the bar or the keyboard: past the room between them it scrolls inside [D133].
  */
-export function useRail({ id, session, night, connected, asked, queue, style }: { id: string; session: Waits; night: Night; connected: boolean; asked: boolean; queue: ReactNode; style: StyleProp<ViewStyle> }) {
+export function useRail({ id, session, night, connected, asked, queue }: { id: string; session: Waits; night: Night; connected: boolean; asked: boolean; queue: ReactNode }) {
   const { question, approval } = useWaiting(id, session?.approvals, session?.questions);
   const workers = useLiveWork(id);
   const notices = useNotices(id, connected);
@@ -32,8 +32,16 @@ export function useRail({ id, session, night, connected, asked, queue, style }: 
   ].filter(Boolean);
   const { height } = useWindowDimensions();
   const insets = useSafeAreaInsets();
+  const kbVisible = useKeyboardState((now) => now.isVisible);
   // The keyboard lifts the composer by its height less Thread's useLift; the bar is Thread's 52 under the inset.
   const keyboard = useKeyboardState((now) => (now.isVisible ? now.height - Math.max(0, insets.bottom - 8) : 0));
-  const cards = question || approval ? [question, approval].map((card, at) => card && <CardSurface key={at} style={style}>{card}</CardSurface>) : null;
-  return { rail, cards, cap: cards ? { maxHeight: height - insets.top - 52 - keyboard - 8 } : undefined };
+  const available = Math.max(200, height - insets.top - 52 - keyboard - 12);
+  const cardCap = kbVisible ? available : Math.min(available, Math.round(height * 0.72));
+  const entries: [string, ReactNode][] = [
+    ...(question ? [["question", question] as [string, ReactNode]] : []),
+    ...(approval ? [["approval", approval] as [string, ReactNode]] : []),
+  ];
+  const perCard = entries.length > 1 ? Math.max(170, Math.floor((cardCap - 8) / entries.length)) : cardCap;
+  const cards = entries.length > 0 ? entries.map(([key, card]) => <CardSurface key={key} maxHeight={perCard}>{card}</CardSurface>) : null;
+  return { rail, cards, cap: cards ? { maxHeight: available } : undefined };
 }

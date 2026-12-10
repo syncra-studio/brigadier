@@ -1,7 +1,7 @@
 import { createDrawerNavigator } from "@react-navigation/drawer";
-import { DarkTheme, DrawerActions, NavigationContainer } from "@react-navigation/native";
+import { createNavigationContainerRef, DarkTheme, DrawerActions, NavigationContainer } from "@react-navigation/native";
 import { createNativeStackNavigator, type NativeStackNavigationOptions } from "@react-navigation/native-stack";
-import { useLayoutEffect, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useSyncExternalStore } from "react";
 import { Text, useWindowDimensions, View } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { statusWords } from "../../../app/shared/rows";
@@ -24,9 +24,12 @@ import { Thread } from "../thread/Thread";
 import { finding } from "../thread/Find";
 import { type At as SettingsAt, Settings } from "../settings/Settings";
 import { Glass } from "../Glass";
+import { haptic } from "../haptics";
 import { barIcon } from "../desk";
-import { focus } from "../link";
-import { closeThread, lists, openThread } from "./mac";
+import { focus, macNow } from "../link";
+import { closeThread, computers, lists, openThread, thread } from "./mac";
+import { hasCached } from "../cache";
+import { onSessionOpen, type PushTarget } from "../push";
 import { PrInbox } from "../prs/Inbox";
 import { PrNavigation } from "../prs/Navigation";
 import { goPrChat } from "../prs/open";
@@ -38,6 +41,7 @@ export type Screens = { main: undefined; page: undefined; sessions: undefined; t
 const Stack = createNativeStackNavigator<Screens>();
 const Side = createDrawerNavigator<Screens>();
 const Home = createNativeStackNavigator<Screens>();
+const navRef = createNavigationContainerRef<Screens>();
 
 const theme = { ...DarkTheme, colors: { ...DarkTheme.colors, background: color.background, card: color.background, text: color.foreground, border: color.border, primary: color.primary } };
 
@@ -49,11 +53,39 @@ export function MacScreens({ name, paired, onConnect, onForget, onAdd, open }: {
   const pc = useSyncExternalStore(showing.subscribe, showing.get);
   const names = useNames(paired.macs);
   const named = pc !== "all" ? (names[pc] ?? name) : paired.macs.length > 1 ? `All computers` : (names[paired.macs[0]?.pk ?? ""] ?? name);
+  const pendingTarget = useRef<PushTarget | null>(null);
+  const openTarget = useCallback((target: PushTarget) => {
+    const all = computers.get();
+    const matchedMac = target.mac && paired.macs.some((m) => m.pk === target.mac) ? target.mac : undefined;
+    const owner = matchedMac
+      ?? Object.entries(all).find(([, l]) => l.rows.some((r) => r.id === target.session))?.[0]
+      ?? paired.macs.find((m) => hasCached(m.pk, `thread:${target.session}`))?.pk
+      ?? macNow()
+      ?? paired.macs[0]?.pk;
+    if (!owner) return;
+    const row = all[owner]?.rows.find((r) => r.id === target.session);
+    openThread(target.session, owner);
+    navRef.navigate("thread", { id: target.session, title: target.title ?? row?.title ?? "", mac: owner });
+  }, [paired.macs]);
+  const openTargetRef = useRef(openTarget);
+  openTargetRef.current = openTarget;
+  useEffect(() => onSessionOpen((target) => {
+    if (navRef.isReady()) openTargetRef.current(target);
+    else pendingTarget.current = target;
+  }), []);
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
-    <NavigationContainer theme={theme}>
+    <NavigationContainer
+      ref={navRef}
+      theme={theme}
+      onReady={() => {
+        const target = pendingTarget.current;
+        pendingTarget.current = null;
+        if (target) openTargetRef.current(target);
+      }}
+    >
       <PrNavigation />
-      <Stack.Navigator initialRouteName={open ?? "main"} screenOptions={{ headerShadowVisible: false, headerBackButtonDisplayMode: "minimal" }}>
+      <Stack.Navigator initialRouteName={open ?? "main"} screenOptions={{ headerShadowVisible: false, headerBackButtonDisplayMode: "minimal", orientation: "portrait_up" }}>
         <Stack.Screen name="main" options={{ headerShown: false }}>
           {() => (
     // Slides in beside the page, pushing it right, undimmed, as the hand-made one did [D30 D60].
@@ -74,7 +106,7 @@ export function MacScreens({ name, paired, onConnect, onForget, onAdd, open }: {
             headerTransparent: true,
             // The desktop's Sidebar button opens and shuts the drawer (which computers the list shows, and each one's
             // connection) [D134]; the list sets the bar's right (View and Settings).
-            unstable_headerLeftItems: () => [{ type: "button", label: "Your computers", icon: barIcon("Sidebar"), onPress: () => navigation.dispatch(DrawerActions.toggleDrawer()) }],
+            unstable_headerLeftItems: () => [{ type: "button", label: "Your computers", icon: barIcon("Sidebar"), onPress: () => (haptic.soft(), navigation.dispatch(DrawerActions.toggleDrawer())) }],
           })}
         >
           {({ navigation }) => (
@@ -156,8 +188,8 @@ function ListTitle({ named }: { named: string }) {
   const { width } = useWindowDimensions();
   return (
     // As the thread's: a glass capsule between the bar's round buttons, its words on one line [D76].
-    <Glass style={{ maxWidth: width - 2 * (touch + space(6)), borderRadius: 999, paddingHorizontal: 14, height: touch, justifyContent: "center" }}>
-      <Text accessibilityRole="header" style={{ fontSize: 15, fontWeight: "600", color: color.chatTitle }} numberOfLines={1} maxFontSizeMultiplier={BAR_SCALE}>{named}</Text>
+    <Glass style={{ maxWidth: Math.max(0, width - 2 * (touch + space(8))), borderRadius: 999, paddingHorizontal: 14, height: touch, justifyContent: "center" }}>
+      <Text accessibilityRole="header" style={{ fontSize: 15, fontWeight: "600", color: color.chatTitle }} numberOfLines={1} ellipsizeMode="tail" maxFontSizeMultiplier={BAR_SCALE}>{named}</Text>
     </Glass>
   );
 }
@@ -186,9 +218,9 @@ function ChatTitle({ id, title, setOptions }: { id: string; title: string; setOp
   );
   return (
     // A glass capsule between the bar's round buttons: its project's badge (archived or stuck, that instead) and the title on one line [D76].
-    <Glass style={{ maxWidth: width - 2 * (touch + space(6)), borderRadius: 999, paddingHorizontal: 14, height: touch, flexDirection: "row", gap: space(2), alignItems: "center" }}>
+    <Glass style={{ maxWidth: Math.max(0, width - (touch + space(8)) - (2 * touch + space(11))), borderRadius: 999, paddingHorizontal: 14, height: touch, flexDirection: "row", gap: space(2), alignItems: "center" }}>
       {icon}
-      <Text accessibilityRole="header" accessibilityLabel={archived ? `${named} (Archived)` : [named, working ? "Working…" : words].filter(Boolean).join(" · ")} style={{ fontSize: 15, fontWeight: "600", color: color.chatTitle, flexShrink: 1 }} numberOfLines={1} maxFontSizeMultiplier={BAR_SCALE}>
+      <Text accessibilityRole="header" accessibilityLabel={archived ? `${named} (Archived)` : [named, working ? "Working…" : words].filter(Boolean).join(" · ")} style={{ fontSize: 15, fontWeight: "600", color: color.chatTitle, flexShrink: 1 }} numberOfLines={1} ellipsizeMode="tail" maxFontSizeMultiplier={BAR_SCALE}>
         {named}
       </Text>
     </Glass>
@@ -215,10 +247,20 @@ const SHEETS = [
  */
 function useThreadMenu(id: string, setOptions: (options: NativeStackNavigationOptions) => void) {
   const lost = useSyncExternalStore(lostRewinds.subscribe, () => JSON.stringify(lostOf(id).map((each) => [each.key, each.title])));
+  const tabCount = useSyncExternalStore(thread.subscribe, () => {
+    const open = thread.get();
+    return open?.id === id ? (open.session?.tabs?.open.length ?? 0) : 0;
+  });
   useLayoutEffect(() => {
     const again = lostOf(id);
     setOptions({
       unstable_headerRightItems: () => [
+        {
+          type: "button",
+          label: tabCount > 0 ? `Tabs (${tabCount})` : "Tabs",
+          icon: barIcon("Globe"),
+          onPress: () => (haptic.soft(), sheet.set({ kind: "tabs", id })),
+        },
         {
           type: "menu",
           label: CHAT_TAB_WORDS.actions,
@@ -235,7 +277,7 @@ function useThreadMenu(id: string, setOptions: (options: NativeStackNavigationOp
         },
       ],
     });
-  }, [id, lost]);
+  }, [id, lost, tabCount]);
 }
 
 /** Rewinds of session `id` whose answer was lost, to try again. */

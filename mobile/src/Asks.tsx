@@ -74,7 +74,7 @@ function Picker({ title, options, selected, Icon, note, onDone }: Picking & { on
         <SheetScroll.Provider value={scroll}>
           <Card inset={Icon ? 52 : 16}>
             {shown.map(({ label, at }) => {
-              const row = <ListRow key={at} icon={Icon ? icon(Icon) : undefined} title={label} end={at === selected ? <Check width={17} height={17} color={color.foreground} /> : undefined} label={at === selected ? `${label}, chosen` : label} onPress={() => setPicked(at)} />;
+              const row = <ListRow key={at} icon={Icon ? icon(Icon) : undefined} title={label} end={at === selected ? <Check width={17} height={17} color={color.foreground} /> : undefined} label={at === selected ? `${label}, chosen` : label} tap="select" onPress={() => setPicked(at)} />;
               return at === selected ? <InView key={at}>{row}</InView> : row;
             })}
           </Card>

@@ -8,12 +8,13 @@ import { cached, keep } from "../cache";
 import { macNow, request } from "../link";
 import { color, fontWeight, mono, opacity, space, touch } from "../theme";
 import { Glass } from "../Glass";
+import { haptic } from "../haptics";
 import { COMMAND_TONES, CommandSymbol, MentionSymbol } from "./KindIcons";
 import { forMac } from "./state";
 import { commandHeading, MENU_NOTES, NEW_SESSION_WORDS, OVERNIGHT_WORDS, TOOL_LINES } from "../../../app/shared/session/composer";
 import { store } from "../../../app/shared/store";
 import { commandMatches, type CommandKind, fuzzyMatch, type ListedCommand, listedCommand, type Mention, type MentionGroup } from "../../../app/shared/menus";
-import { isMac } from "../pair/pair";
+import { isLinux } from "../pair/pair";
 export { fuzzyMatch };
 export type { Mention };
 
@@ -22,8 +23,8 @@ export type Command = { id: string; kind: CommandKind; label: string; descriptio
 
 /** Brigadier's own tools, as the desktop's tools.tsx. */
 const TOOLS: Command[] = TOOL_LINES.map(([id, line]): Command => ({ id, kind: "tool", label: `/${id}`, description: line, instant: false }));
-/** Those the computer signed in to has: computer use is macOS's alone, as on the desktop [D146]. */
-export const tools = () => TOOLS.filter((tool) => tool.id !== "computer" || isMac());
+/** Those the computer signed in to has: computer use is macOS and Windows only (not Linux). */
+export const tools = () => TOOLS.filter((tool) => tool.id !== "computer" || !isLinux());
 
 /** The desktop's session/side.tsx NEW_SESSION and sessions/overnight.ts OVERNIGHT. */
 export const NEW_SESSION: Command = { id: "new-session", kind: "command", ...NEW_SESSION_WORDS, instant: false };
@@ -69,7 +70,7 @@ export const MenuNote = ({ children }: { children: string }) => (
  */
 export function MenuRow({ icon, title, detail, hint, mono: code = false, disabled, onPress }: { icon?: ReactNode; title: ReactNode; detail?: string; hint?: string; mono?: boolean; disabled?: boolean; onPress: () => void }) {
   return (
-    <Pressable accessibilityRole="button" accessibilityState={{ disabled }} disabled={disabled} onPress={onPress} style={({ pressed }) => [st.row, pressed && { backgroundColor: color.fill }, disabled && { opacity: opacity.disabled }]}>
+    <Pressable accessibilityRole="button" accessibilityState={{ disabled }} disabled={disabled} onPress={() => (haptic.select(), onPress())} style={({ pressed }) => [st.row, pressed && { backgroundColor: color.fill }, disabled && { opacity: opacity.disabled }]}>
       {icon !== undefined ? <View style={st.icon}>{icon}</View> : null}
       <Text style={[st.title, detail ? { flexShrink: 1 } : { flex: 1 }]} numberOfLines={1}>{title}</Text>
       {detail ? <Text style={[st.detail, { flex: 1 }]} numberOfLines={1}>{detail}</Text> : null}
@@ -137,14 +138,19 @@ export function Mentions({ id, query, onPick, onDirect }: { id: string; query: s
   const asked = useRef(query);
   useEffect(() => {
     asked.current = query;
-    try {
-      request({ op: "mention", owner: id, q: query }, (reply) => {
-        if (reply.ok && reply.query === asked.current) setFound({ query: reply.query, groups: reply.groups });
-      });
-    } catch {
-      // Not connected: the menu stays as it was.
-    }
-  }, [query]);
+    const go = () => {
+      try {
+        request({ op: "mention", owner: id, q: query }, (reply) => {
+          if (reply.ok && reply.query === asked.current) setFound({ query: reply.query, groups: reply.groups });
+        });
+      } catch {
+        // Not connected: the menu stays as it was.
+      }
+    };
+    if (!query) return void go();
+    const timer = setTimeout(go, 150);
+    return () => clearTimeout(timer);
+  }, [id, query]);
   const answered = found?.query === query;
   // Files and folders are the session's checkout's, as git lists them (the Mac keeps out any other); Message directly only where it goes.
   const groups = (found?.groups ?? []).map((group) => ({ ...group, items: group.items.filter((item) => item.type !== "direct" || onDirect) }));

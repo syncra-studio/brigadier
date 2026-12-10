@@ -17,6 +17,7 @@ import { signed } from "../act/act";
 import { forMac } from "../compose/state";
 import { refusal } from "../powers/powers";
 import { focus, linkOf, macNow, onClosed } from "../link";
+import { haptic } from "../haptics";
 import { computers, showProject } from "../mac/mac";
 
 /** A change the computer refused, put back, with why: a few seconds over the list, as Archive's Undo [D98]. */
@@ -70,8 +71,8 @@ export function rowChoices(row: Row, mac: string, opens?: Opens): Choice[] {
     if (m) f(m);
   };
   const copy = [
-    { label: "ID", run: () => void Clipboard.setStringAsync(row.id) },
-    ...(row.folder ? [{ label: "Absolute path", run: () => void Clipboard.setStringAsync(row.folder!) }] : []),
+    { label: "ID", run: () => void Clipboard.setStringAsync(row.id).then(() => haptic.success(), () => {}) },
+    ...(row.folder ? [{ label: "Absolute path", run: () => void Clipboard.setStringAsync(row.folder!).then(() => haptic.success(), () => {}) }] : []),
   ];
   const mine = (row as Labeled).labels ?? [];
   const label = [
@@ -203,6 +204,7 @@ export function archiveRows(rows: Row[], mac: string) {
   front(mac);
   const m = onMac(mac);
   if (!m || rows.length === 0) return;
+  haptic.medium();
   for (const row of rows) m.actions.archive(row);
   clearTimeout(undoTimer);
   archived.set({ mac, rows });
@@ -214,6 +216,7 @@ export function undoArchive() {
   const was = archived.get();
   archived.set(null);
   if (!was) return;
+  haptic.soft();
   front(was.mac);
   const m = onMac(was.mac);
   was.rows.forEach((row) => m?.actions.restore(row));

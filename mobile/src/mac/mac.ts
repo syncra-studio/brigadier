@@ -10,6 +10,7 @@ import { applyThreadFrame, mergePage, type Session } from "../../../app/shared/t
 import { cached, keep } from "../cache";
 import { focus, linkOf, macNow, onClosed } from "../link";
 import { keepRoute } from "../pair/pair";
+import { forgetPush } from "../push";
 import { onTcp } from "../site/site";
 
 /** `usage`: when the accounts the computer keeps last changed, so a reader reads them again [D213]. */
@@ -25,11 +26,11 @@ const mirror = () => {
 };
 // The focus moved (or the focused stream ended): the screens read the computer in front now.
 onClosed(mirror);
-const put = (pk: string, l: Partial<Lists>) => {
+const put = (pk: string, l: Partial<Lists>, save = true) => {
   const was = computers.get()[pk] ?? { rows: [], projects: [], ready: false, name: "" };
   const next = { ...was, ...l };
   computers.set({ ...computers.get(), [pk]: next });
-  keep(pk, "lists", { rows: next.rows, projects: next.projects, name: next.name });
+  if (save) keep(pk, "lists", { rows: next.rows, projects: next.projects, name: next.name });
   if (pk === macNow()) mirror();
 };
 
@@ -37,7 +38,7 @@ const put = (pk: string, l: Partial<Lists>) => {
 export function seed(macs: readonly { pk: string; name: string }[]) {
   for (const { pk, name } of macs) {
     const saved = computers.get()[pk] ? null : cached<Omit<Lists, "ready">>(pk, "lists");
-    if (saved) put(pk, { ...saved, name, ready: false });
+    if (saved) put(pk, { ...saved, name, ready: false }, false);
   }
 }
 
@@ -103,7 +104,7 @@ thread.subscribe(() => {
   if (open?.status !== "ready") return;
   const { session } = open;
   const cut = session.items.length - TRIM;
-  keep(threadMac, `thread:${open.id}`, cut <= 0 ? session : { ...session, items: session.items.slice(cut), before: session.items[cut]!.n ?? session.before });
+  keep(threadMac, `thread:${open.id}`, cut <= 0 ? session : { ...session, items: session.items.slice(cut), before: session.items[cut]!.n ?? session.before }, 1500);
 });
 
 // Each computer's list subscription: the last push's number and the rows and projects held.
@@ -111,11 +112,26 @@ type Sub = { n?: number; re: number; rows: Map<string, Row>; projects: Map<strin
 const subs = new Map<string, Sub>();
 const subOf = (pk: string) => subs.get(pk) ?? subs.set(pk, { re: 0, rows: new Map(), projects: new Map() }).get(pk)!;
 
-// The open thread's computer, its watch's id and its last push's number.
+// The open thread's computer, its watch's id, its last push's number, and rAF-batched streaming state.
 let threadMac = "";
 let threadRe = 0;
 let threadN: number | undefined;
 let olderRe = 0;
+let pendingThread: Thread | null = null;
+let threadRaf: number | null = null;
+
+function flushThread() {
+  if (threadRaf !== null) (cancelAnimationFrame(threadRaf), (threadRaf = null));
+  if (!pendingThread) return;
+  const next = pendingThread;
+  pendingThread = null;
+  thread.set(next);
+}
+
+function clearPendingThread() {
+  if (threadRaf !== null) (cancelAnimationFrame(threadRaf), (threadRaf = null));
+  pendingThread = null;
+}
 
 function send(pk: string, req: object, onReply: (f: Frame) => void): number {
   try {
@@ -158,6 +174,8 @@ export function stop(pk: string) {
 export function drop(pk: string) {
   stop(pk);
   subs.delete(pk);
+  forgetPush(pk);
+  for (const key of [...places.keys()]) if (key.startsWith(`${pk}\n`)) places.delete(key);
   const { [pk]: _, ...rest } = computers.get();
   computers.set(rest);
   if (pk === macNow()) mirror();
@@ -167,7 +185,11 @@ function subscribe(pk: string) {
   const sub = subOf(pk);
   sub.n = undefined;
   sub.re = send(pk, { op: "subscribe" }, (reply) => {
-    if (reply.re !== sub.re || reply.ok === false) return;
+    if (reply.re !== sub.re) return;
+    if (reply.ok === false) {
+      if (reply.error !== "closed") setTimeout(() => subOf(pk).re === reply.re && linkOf(pk).streamNow() >= 0 && subscribe(pk), 2000);
+      return;
+    }
     sub.rows = new Map((Array.isArray(reply.rows) ? (reply.rows as Row[]) : []).filter((row) => !isHelper(row)).map((row) => [row.id, row]));
     sub.projects = new Map((Array.isArray(reply.projects) ? (reply.projects as Project[]) : []).map((p) => [p.id, p]));
     sub.n = reply.n;
@@ -178,6 +200,7 @@ function subscribe(pk: string) {
 /** Opens a session's thread, on computer `mac` (by default the focused one, which it becomes); the computer follows one thread per connection, so the last one stops. */
 export function openThread(id: string, mac = macNow()) {
   focus(mac);
+  flushThread();
   const open = thread.get();
   if (open?.id === id && threadMac === mac && open.status !== "error") return;
   const session = cached<Session>(mac, `thread:${id}`);
@@ -186,11 +209,13 @@ export function openThread(id: string, mac = macNow()) {
 }
 
 export function closeThread() {
+  clearPendingThread();
   thread.set(null);
   threadRe = 0;
 }
 
 function watch(id: string, held: Session | null, mac = macNow()) {
+  clearPendingThread();
   threadMac = mac;
   threadN = undefined;
   olderRe = 0;
@@ -209,6 +234,7 @@ function watch(id: string, held: Session | null, mac = macNow()) {
 
 /** The page before the first row held; false when there is none or one is on its way. */
 export function older(): boolean {
+  flushThread();
   const open = thread.get();
   if (open?.status !== "ready" || open.session.before == null || olderRe) return false;
   const { id } = open;
@@ -216,6 +242,7 @@ export function older(): boolean {
   const re = send(mac, { op: "thread_older", session: id, before: open.session.before }, (reply) => {
     if (re !== olderRe || threadMac !== mac) return;
     olderRe = 0;
+    flushThread();
     const now = thread.get();
     if (!reply.ok || now?.id !== id || now.status !== "ready") return;
     // The desktop's page merge (app/shared/thread.ts): the page's copies win, the rows by `n`.
@@ -227,11 +254,14 @@ export function older(): boolean {
 
 /** Who takes a terminal's pushes (`term`), as the desktop's termHandlers: the terminal sheet open. */
 export const termHandlers = new Set<(frame: Frame) => void>();
+/** Who takes a simulator's live pushes (`sim`): the native DeviceScreen open. */
+export const simHandlers = new Set<(frame: Frame) => void>();
 
 function onFrame(pk: string, frame: Frame) {
   if (frame.route !== undefined) return void keepRoute(pk, frame.route).catch(() => {});
-  // A terminal's and a site's live on the focused computer's stream; the thread's on its own computer's.
+  // A terminal's, simulator's and site's live on the focused computer's stream; the thread's on its own computer's.
   if (frame.term !== undefined) return pk === macNow() && termHandlers.forEach((handler) => handler(frame));
+  if (frame.sim !== undefined) return pk === macNow() && simHandlers.forEach((handler) => handler(frame));
   if (frame.tcp !== undefined) return pk === macNow() && onTcp(frame);
   if (frame.thread !== undefined) return pk === threadMac && applyThread(frame);
   const sub = subOf(pk);
@@ -244,11 +274,14 @@ function onFrame(pk: string, frame: Frame) {
 }
 
 function applyThread(frame: Frame) {
-  const open = thread.get();
+  const open = pendingThread ?? thread.get();
   if (!open || frame.watch !== threadRe) return;
   // The session was made again under the same id.
   if (frame.reset) return watch(open.id, null, threadMac);
-  if (frame.error) return thread.set({ id: open.id, status: frame.error === "not_found" ? "missing" : "error", session: open.session, error: frame.error });
+  if (frame.error) {
+    clearPendingThread();
+    return thread.set({ id: open.id, status: frame.error === "not_found" ? "missing" : "error", session: open.session, error: frame.error });
+  }
   if (open.status !== "ready" || threadN === undefined) return;
   if (frame.n !== threadN + 1) return watch(open.id, open.session, threadMac);
   // No island here: the phone holds its newest rows. Applied before its number is taken, as the list's.
@@ -256,7 +289,8 @@ function applyThread(frame: Frame) {
   threadN = frame.n;
   const mockups = frame.mockups ? { mockups: frame.mockups as Session["mockups"] } : {};
   const tabs = frame.tabs ? { tabs: frame.tabs as Session["tabs"] } : {};
-  thread.set({ ...open, session: { ...session, ...mockups, ...tabs } });
+  pendingThread = { ...open, session: { ...session, ...mockups, ...tabs } };
+  if (threadRaf === null) threadRaf = requestAnimationFrame(flushThread);
 }
 
 /** The live rows the lists show: not closed (archived, or a delete under way or left unfinished: the Archived dock's), not a note's side chat, not a worker (those sit in their lead's thread). */
