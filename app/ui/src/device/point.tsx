@@ -22,6 +22,7 @@ const rect = (x: number, y: number, w: number, h: number): Rect => {
 };
 const between = (a: Point, b: Point) => rect(Math.min(a.x, b.x), Math.min(a.y, b.y), Math.abs(b.x - a.x), Math.abs(b.y - a.y));
 const area = (r: Rect) => r.w * r.h;
+const holds = (r: Rect, p: Point) => p.x >= r.x && p.y >= r.y && p.x <= r.x + r.w && p.y <= r.y + r.h;
 const wordsOf = (el: Element) => el.label ? `${el.role} “${el.label}”` : el.role;
 /** The inspector's words for the element under the pointer, read live or from the snapshot: its role and words, id, and frame in the screen's units. */
 const inspected = (el: Element) => [wordsOf(el), el.id, `${el.frame.map(Math.round).slice(0, 2).join(",")} ${Math.round(el.frame[2])}×${Math.round(el.frame[3])}`].filter(Boolean).join(" · ");
@@ -53,6 +54,12 @@ function crop(picture: Picture, turn: number, r: Rect, name: string): File | und
   if (data) return new File([Uint8Array.fromBase64(data)], name, { type: "image/png" });
 }
 
+/** A native screen's view has no pixels (native.ts `sized`): the device's own screenshot stands in, as a bitmap. */
+const shot = (project: string, device: string) => new Promise<ImageBitmap | undefined>((done) =>
+  ask({ op: "sim_control", project, device, control: "shot" }, (reply) => reply.ok
+    ? createImageBitmap(new Blob([Uint8Array.fromBase64(String(reply.png))], { type: "image/png" })).then(done, () => done(undefined))
+    : done(undefined)));
+
 export function useDevicePoint(
   owner: string | undefined,
   project: string,
@@ -60,6 +67,7 @@ export function useDevicePoint(
   live: boolean,
   canvas: RefObject<HTMLCanvasElement | null>,
   shown: RefObject<{ picture?: Picture; turn: number }>,
+  native: boolean,
 ) {
   const available = Boolean(owner && owner !== HOME_DRAFT && device && live);
   const [enabled, setEnabled] = useState(false);
@@ -103,8 +111,11 @@ export function useDevicePoint(
       queue.busy = false;
       const [w, h] = reply.ok ? reply.size ?? [0, 0] : [0, 0];
       const el: Element | undefined = reply.ok && reply.hit && w > 0 && h > 0 ? { role: String(reply.element.role ?? ""), label: String(reply.element.label ?? ""), id: String(reply.element.id ?? ""), frame: reply.element.frame } : undefined;
+      const box = el && rect(el.frame[0] / w, el.frame[1] / h, el.frame[2] / w, el.frame[3] / h);
+      // No size, or most of the screen (the app itself or a backdrop): not what's pointed at, so the snapshot answers.
+      const kept = box && area(box) > 0 && area(box) < 0.9;
       // A failed read falls back to the snapshot rather than keep the last outline.
-      setUnder(!reply.ok ? undefined : el ? { el, box: rect(el.frame[0] / w, el.frame[1] / h, el.frame[2] / w, el.frame[3] / h), at: p, turn } : { at: p, turn });
+      setUnder(!reply.ok ? undefined : kept ? { el, box, at: p, turn } : { at: p, turn });
       const next = queue.next;
       queue.next = undefined;
       if (next) inspect(next);
@@ -148,13 +159,14 @@ export function useDevicePoint(
     const [x, y, w, h] = el.frame;
     return { el, box: rect(x / size[0], y / size[1], w / size[0], h / size[1]) };
   }).filter(({ box }) => area(box) > 0).sort((a, b) => area(a.box) - area(b.box)) : [];
-  const hit = (p: Point) => elements.find(({ box }) => p.x >= box.x && p.y >= box.y && p.x <= box.x + box.w && p.y <= box.y + box.h);
-  // Live where the device answered for this very point as it's turned now (Android, or an upright iPhone), else the snapshot:
-  // a point a hair off may be across an edge.
+  const hit = (p: Point) => elements.find(({ box }) => holds(box, p));
+  // The device's live answer (Android, or an upright iPhone) where it's for this very point, or the pointer is still inside
+  // what it named and the snapshot names nothing smaller there; else the snapshot. Its answer lags the moving pointer.
   const found = (p: Point) => {
-    const live = under && under.turn === shown.current.turn && shown.current.turn % 4 === 0 && under.at.x === p.x && under.at.y === p.y;
-    if (!live) return hit(p);
-    return under.el && under.box ? { el: under.el, box: under.box } : undefined;
+    const snap = hit(p);
+    if (!under?.el || !under.box || under.turn !== shown.current.turn || shown.current.turn % 4 !== 0 || !holds(under.box, p)) return snap;
+    const live = { el: under.el, box: under.box };
+    return (under.at.x === p.x && under.at.y === p.y) || !snap || area(live.box) <= area(snap.box) ? live : snap;
   };
   const hover = cursor && !start.current ? found(cursor) : undefined;
   const above = hover && hover.box.y >= 0.08;
@@ -188,13 +200,21 @@ export function useDevicePoint(
     const turn = shown.current.turn;
     reset();
     setCursor(p);
-    const file = crop(picture, turn, r, `${clean(title, 144)} — ${clean(detail, 90)}.png`);
+    const name = `${clean(title, 144)} — ${clean(detail, 90)}.png`;
     const id = `point-${crypto.randomUUID()}`;
-    if (!file || !attachDevicePoint(owner, id, file)) {
-      showToast("Couldn’t attach the device pick", { tone: "error" });
-      return;
-    }
-    setPins((all) => [...all.filter((pin) => picks.includes(pin.id)), { id, device, turn, rect: r }]);
+    const attach = (file?: File) => {
+      if (!file || !attachDevicePoint(owner, id, file)) return void showToast("Couldn’t attach the device pick", { tone: "error" });
+      setPins((all) => [...all.filter((pin) => picks.includes(pin.id)), { id, device, turn, rect: r }]);
+    };
+    if (!native) return attach(crop(picture, turn, r, name));
+    const { w, h } = sizeOf(picture);
+    void shot(project, device).then((bitmap) => {
+      if (!bitmap) return attach(undefined);
+      // The screenshot may be the framebuffer, as the stand-in is, or already turned as it's shown.
+      const upright = turn % 2 === 1 && bitmap.width > bitmap.height !== w > h;
+      attach(crop(bitmap, upright ? 0 : turn, r, name));
+      bitmap.close();
+    });
   }
 
   const visiblePins = pins.filter((pin) => pin.device === device && pin.turn === shown.current.turn && picks.includes(pin.id));
