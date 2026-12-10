@@ -27,7 +27,7 @@ import { ChatList, CommandList } from "./PlusLists";
 import { Skeleton } from "../Loader";
 import type { Picked } from "./state";
 
-const KINDS = ["tool", "skill", "mcp", "prompt"] as const;
+const KINDS = ["command", "tool", "skill", "mcp", "prompt"] as const;
 type Page = { kind: "main" | "level" | "chats" | (typeof KINDS)[number] } | { kind: "mac"; path: string };
 /** A page in the sheet's stack and where it sits across. */
 type Layer = { page: Page; x: Animated.Value; key: number };

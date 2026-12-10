@@ -26,7 +26,7 @@ Notifications.setNotificationHandler({
 
 // Deduplicate token registration per Mac this run so reconnects/upgrades don't spam Keychain + Mac disk writes.
 const sent = new Map<string, string>();
-const sentActivity = new Map<string, string>();
+const sentActivity = new Map<string, { sig: string; push: boolean }>();
 let lastToken: string | null = null;
 let lastKey: { device: string; n: string } | null = null;
 
@@ -53,16 +53,32 @@ export async function register(pk: string) {
   }
 }
 
-export async function registerActivity(pk: string, session: string, token: string, startedAt?: number) {
-  if (!pk || !session || !token) return;
+export async function registerActivity(pk: string, session: string, token: string, startedAt?: number, force = false): Promise<boolean> {
+  if (!pk || !session || !token) return false;
+  const key = `${pk}\n${session}`;
   try {
     const started = startedAt !== undefined && Number.isFinite(startedAt) ? Math.floor(startedAt) : undefined;
     const sig = `${token}|${started ?? ""}`;
-    const key = `${pk}\n${session}`;
-    if (sentActivity.get(key) === sig) return;
+    const prev = sentActivity.get(key);
+    if (!force && prev?.sig === sig) return prev.push;
+    if (prev?.sig !== sig) sentActivity.delete(key);
     const reply = await linkOf(pk).ask({ op: "activity", session, token, ...(started !== undefined ? { started_at: started } : {}) });
-    if (reply.ok) sentActivity.set(key, sig);
-  } catch {}
+    if (!reply.ok) {
+      sentActivity.delete(key);
+      return false;
+    }
+    const push = reply.push === true;
+    sentActivity.set(key, { sig, push });
+    return push;
+  } catch {
+    sentActivity.delete(key);
+    return false;
+  }
+}
+
+/** Whether the Mac confirmed it can push Live Activity updates for this session right now. */
+export function activityCanPush(pk: string, session: string): boolean {
+  return sentActivity.get(`${pk}\n${session}`)?.push === true;
 }
 
 export async function unregisterActivity(pk: string, session: string) {

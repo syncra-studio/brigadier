@@ -132,7 +132,11 @@ pub(super) fn register(s: &mut State, device: &str, req: &Value) -> Value {
             );
         }
     }
-    json!({"re": re, "ok": true})
+    json!({"re": re, "ok": true, "push": can_push(s, &s.data)})
+}
+
+fn can_push(s: &State, data: &Path) -> bool {
+    s.out.is_some() && data.join("remote/on").exists() && super::push::on(data)
 }
 
 pub(super) fn forget_device(s: &mut State, device: &str) {
@@ -143,11 +147,7 @@ pub(super) fn pass(s: &mut State, data: &Path, rows: &BTreeMap<String, Value>) {
     s.activity
         .watches
         .retain(|_, w| w.registered.elapsed() < MAX_AGE);
-    if s.activity.watches.is_empty()
-        || s.out.is_none()
-        || !data.join("remote/on").exists()
-        || !super::push::on(data)
-    {
+    if s.activity.watches.is_empty() || !can_push(s, data) {
         return;
     }
 

@@ -3,19 +3,24 @@
 import * as Haptics from "expo-haptics";
 import { type ComponentType, useState, useSyncExternalStore } from "react";
 import { Alert, Dimensions, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import type { Draft } from "../../../app/shared/draft";
 import { ago } from "../../../app/shared/rows";
 import { TERMINAL_WORDS } from "../../../app/shared/terminal";
 import type { SessionTab } from "../../../app/shared/thread";
-import { Compare, Dock, Document, FileDocument, Folder, Globe, ImageSquare, type IconProps, Phone, PlayCircle, Plus, PullRequestOpen, RobotHead, StickyNote, X } from "../../../app/ui/src/icons";
+import { Compare, Dock, Document, EditPencil, FileDocument, Folder, Globe, ImageSquare, type IconProps, Link, Phone, PlayCircle, Plus, PullRequestOpen, RobotHead, Search, StickyNote, Tasks, ThumbMixed, X } from "../../../app/ui/src/icons";
 import { Clock } from "../../../app/ui/src/landing/icons";
 import { TeamGlyph } from "../../../app/ui/src/icons/worker-glyphs";
 import { confirm } from "../ask";
 import { signed } from "../act/act";
 import { forMac, newId } from "../compose/state";
+import { macNow } from "../link";
 import { lists, thread } from "../mac/mac";
 import { refusal, terminalArgs, terminalStart } from "../powers/powers";
+import { openFeedback } from "../feedback/Feedback";
+import { lostRewinds } from "../rewind/Rewind";
 import { parseMockupTarget } from "../../../app/shared/mockup";
 import { color, fontWeight, radius, space, touch } from "../theme";
+import { finding } from "../thread/Find";
 import { chevron, Card, group, icon } from "./group";
 import { type Open, sheet } from "./open";
 import { Line, Sheet, st } from "./Sheet";
@@ -64,13 +69,13 @@ function destination(id: string, tab: SessionTab): Open | "live" | "terminal" | 
     case "file": return target ? { kind: "file", path: target, fromTabs: true } : null;
     case "note": return { kind: "notes", note: target, fromTabs: true };
     case "review": return { kind: "changes", fromTabs: true };
-    case "background": return { kind: "background" };
+    case "background": return { kind: "background", fromTabs: true };
     case "mockup": return target ? { kind: "mockup", target, fromTabs: true } : null;
     case "workers": return { kind: "workers", worker: target, fromTabs: true };
     case "subagents": return { kind: "workers", agent: target, fromTabs: true };
     case "pr": {
       const pr = lists.get().rows.find((row) => row.id === id)?.prs?.prs.find((each) => String(each.number) === target?.replace(/^.*#/, ""));
-      return pr ? { kind: "pr", pr, fromTabs: true } : { kind: "prs" };
+      return pr ? { kind: "pr", pr, fromTabs: true } : { kind: "prs", fromTabs: true };
     }
     default: return null;
   }
@@ -89,10 +94,16 @@ export function Tabs({ id, onClose }: { id: string; onClose: () => void }) {
   const open = useSyncExternalStore(thread.subscribe, thread.get);
   const tabs = open?.id === id ? open.session?.tabs : undefined;
   const older = open?.id === id && open.status === "ready" && !open.session.tabs;
+  const allLost = useSyncExternalStore(lostRewinds.subscribe, lostRewinds.get);
+  const lost = allLost.filter((each) => each.mac === macNow() && each.id === id);
   const [then, setThen] = useState<() => void>();
   const [closing, setClosing] = useState<ReadonlySet<string>>(new Set());
   const [busyTerminal, setBusyTerminal] = useState(false);
 
+  const inSheet = (next: Open) => {
+    void Haptics.selectionAsync();
+    sheet.set({ ...next, id });
+  };
   const launch = (next: () => void) => {
     void Haptics.selectionAsync();
     setThen(() => next);
@@ -111,10 +122,9 @@ export function Tabs({ id, onClose }: { id: string; onClose: () => void }) {
       });
       return;
     }
-    launch(() => {
-      if (to === "live") return sheet.set({ id, kind: "screen", tab: tab.id });
-      sheet.set({ ...to, id });
-    });
+    if (to === "live") return launch(() => sheet.set({ id, kind: "screen", tab: tab.id }));
+    if (to.kind === "device" || to.kind === "mockup") return launch(() => sheet.set({ ...to, id }));
+    inSheet(to);
   };
 
   const newTerminal = () => {
@@ -154,10 +164,10 @@ export function Tabs({ id, onClose }: { id: string; onClose: () => void }) {
       <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.quickStrip} contentContainerStyle={styles.quickRow}>
         <QuickChip Icon={Plus} label={busyTerminal ? "Opening…" : "Terminal"} disabled={busyTerminal} onPress={newTerminal} />
         <QuickChip Icon={Phone} label="Simulator" onPress={() => launch(() => sheet.set({ id, kind: "device", fromTabs: true }))} />
-        <QuickChip Icon={Compare} label="Changes" onPress={() => launch(() => sheet.set({ id, kind: "changes", fromTabs: true }))} />
-        <QuickChip Icon={Folder} label="Files" onPress={() => launch(() => sheet.set({ id, kind: "files", fromTabs: true }))} />
-        <QuickChip Icon={StickyNote} label="Notes" onPress={() => launch(() => sheet.set({ id, kind: "notes", fromTabs: true }))} />
-        <QuickChip Icon={TeamGlyph as ComponentType<IconProps>} label="Workers" onPress={() => launch(() => sheet.set({ id, kind: "workers", fromTabs: true }))} />
+        <QuickChip Icon={Compare} label="Changes" onPress={() => inSheet({ kind: "changes", fromTabs: true })} />
+        <QuickChip Icon={Folder} label="Files" onPress={() => inSheet({ kind: "files", fromTabs: true })} />
+        <QuickChip Icon={StickyNote} label="Notes" onPress={() => inSheet({ kind: "notes", fromTabs: true })} />
+        <QuickChip Icon={TeamGlyph as ComponentType<IconProps>} label="Workers" onPress={() => inSheet({ kind: "workers", fromTabs: true })} />
       </ScrollView>
 
       {shown.length === 0 ? (
@@ -208,6 +218,44 @@ export function Tabs({ id, onClose }: { id: string; onClose: () => void }) {
         </View>
       )}
 
+      <Text style={group.heading}>Session</Text>
+      <Card>
+        <Line icon={icon(Dock)} end={chevron} onPress={() => inSheet({ kind: "terminals", fromTabs: true })} label={TERMINAL_WORDS.name}>
+          <Text style={st.lineText}>{TERMINAL_WORDS.name}</Text>
+        </Line>
+        <Line icon={icon(Clock)} end={chevron} onPress={() => inSheet({ kind: "background", fromTabs: true })} label="Background">
+          <Text style={st.lineText}>Background</Text>
+        </Line>
+        <Line icon={icon(Tasks)} end={chevron} onPress={() => inSheet({ kind: "plan", fromTabs: true })} label="Plan">
+          <Text style={st.lineText}>Plan</Text>
+        </Line>
+        <Line icon={icon(PullRequestOpen)} end={chevron} onPress={() => inSheet({ kind: "prs", fromTabs: true })} label="Pull requests">
+          <Text style={st.lineText}>Pull requests</Text>
+        </Line>
+        <Line icon={icon(Link)} end={chevron} onPress={() => inSheet({ kind: "sources", fromTabs: true })} label="Sources">
+          <Text style={st.lineText}>Sources</Text>
+        </Line>
+        <Line icon={icon(Search)} onPress={() => launch(() => (sheet.set(null), finding.set(id)))} label="Find in chat">
+          <Text style={st.lineText}>Find in chat</Text>
+        </Line>
+        <Line icon={icon(ThumbMixed)} onPress={() => launch(() => (sheet.set(null), void openFeedback("Chat", id)))} label="Send feedback">
+          <Text style={st.lineText}>Send feedback</Text>
+        </Line>
+      </Card>
+
+      {lost.length > 0 && (
+        <Card>
+          {lost.map((each) => {
+            const label = `Try again: ${rewindLabel(each.text, each.draft)}`;
+            return (
+              <Line key={each.op} icon={icon(EditPencil)} end={chevron} onPress={() => launch(() => sheet.set({ id, kind: "rewind", cid: each.cid, text: each.text, draft: each.draft, lost: each, fromTabs: true }))} label={label}>
+                <Text style={st.lineText} numberOfLines={1}>{label}</Text>
+              </Line>
+            );
+          })}
+        </Card>
+      )}
+
       {closed.length > 0 && (
         <>
           <Text style={group.heading}>Recently closed</Text>
@@ -241,6 +289,8 @@ export function Tabs({ id, onClose }: { id: string; onClose: () => void }) {
     </Sheet>
   );
 }
+
+const rewindLabel = (text: string, draft?: Draft | null) => (draft?.shell ? `!${draft.shell}` : text).replace(/\s+/g, " ").slice(0, 60) || "Message";
 
 function QuickChip({ Icon, label, disabled, onPress }: { Icon: ComponentType<IconProps>; label: string; disabled?: boolean; onPress: () => void }) {
   return (

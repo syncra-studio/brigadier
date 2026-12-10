@@ -11,17 +11,17 @@ export type Open =
   | { kind: "file"; path: string; shut?: boolean; fromTabs?: boolean }
   | { kind: "notes"; note?: string; fromTabs?: boolean }
   | { kind: "files"; file?: string; at?: string; mac?: string; fromTabs?: boolean }
-  | { kind: "background" | "plan" | "tabs" }
+  | { kind: "background" | "plan" | "terminals" | "prs" | "sources"; fromTabs?: boolean }
+  | { kind: "tabs" | "servers" }
   | { kind: "screen"; tab: string }
   | { kind: "device"; device?: string; tab?: string; fromTabs?: boolean }
   | { kind: "shell"; cmd: string; command: string }
-  | { kind: "terminals" }
   | { kind: "terminal"; tab: string; name: string; start?: string[]; fromTabs?: boolean }
-  | { kind: "rewind"; cid: string; text: string; draft?: Draft | null; lost?: Lost }
+  | { kind: "rewind"; cid: string; text: string; draft?: Draft | null; lost?: Lost; fromTabs?: boolean }
   | { kind: "fork"; at?: string }
-  | { kind: "prs" | "pr-attach" | "pr-create" | "sources" | "servers" }
-  | { kind: "pr"; pr: Pr; fromTabs?: boolean }
-  | { kind: "pr-sign" | "pr-force"; power: Power }
+  | { kind: "pr-attach" | "pr-create"; fromTabs?: boolean }
+  | { kind: "pr"; pr: Pr; fromTabs?: boolean; fromPrs?: boolean }
+  | { kind: "pr-sign" | "pr-force"; power: Power; fromTabs?: boolean }
   | { kind: "mockup"; target: string; fromTabs?: boolean }
   | { kind: "workers"; agent?: string; worker?: string; fromTabs?: boolean }
   | { kind: "menu" | "rewinds" };

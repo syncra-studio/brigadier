@@ -25,7 +25,7 @@ export type Lost = { mac: string; id: string; cid: string; op: string; restore: 
 export const lostRewinds = store<readonly Lost[]>([]);
 const keepLost = (op: string, each: Lost | null) => lostRewinds.set([...lostRewinds.get().filter((one) => one.op !== op), ...(each ? [each] : [])]);
 
-export function Rewind({ id, cid, text, draft, lost: was, onClose }: { id: string; cid: string; text: string; draft?: Draft | null; lost?: Lost; onClose: () => void }) {
+export function Rewind({ id, cid, text, draft, lost: was, onBack, onClose }: { id: string; cid: string; text: string; draft?: Draft | null; lost?: Lost; onBack?: () => void; onClose: () => void }) {
   const { run, drafts } = forMac();
   const [preview, setPreview] = useState<RewindPreview | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -92,7 +92,7 @@ export function Rewind({ id, cid, text, draft, lost: was, onClose }: { id: strin
       setDone({ words: W.puttingBack, redo: false });
       void run(["rewind", id, cid, "--op", op, "--undo"]).then((reply) => setDone({ words: redoneWords(reply), redo: !reply.ok, retry: !reply.ok }));
     };
-    return <Sheet fit title={W.confirm} description={done.words} onClose={onClose} footer={done.redo ? <DialogButton title={done.retry ? "Try again" : W.redo} variant="secondary" size="lg" onPress={redo} /> : undefined} />;
+    return <Sheet fit title={W.confirm} description={done.words} onBack={onBack} onClose={onClose} footer={done.redo ? <DialogButton title={done.retry ? "Try again" : W.redo} variant="secondary" size="lg" onPress={redo} /> : undefined} />;
   }
   const { paths = [], hand = [], leftOut = [], nested = [], stale = [] } = preview ?? {};
   const chosen = lost ?? restore;
@@ -107,6 +107,7 @@ export function Rewind({ id, cid, text, draft, lost: was, onClose }: { id: strin
     <Sheet
       fit
       title={W.confirm}
+      onBack={onBack}
       onClose={onClose}
       footer={
         lost !== null ? <DialogButton title="Try again" size="lg" busy={busy} onPress={() => go(lost)} />
