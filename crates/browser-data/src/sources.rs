@@ -9,6 +9,7 @@ use crate::{Family, Layout, Profile, discover_layout};
 /// the stores found only by their shape ("‹App› (Chromium)") come last.
 const ORDER: &[&str] = &[
     "chrome", "chromium", "helium", "edge", "brave", "vivaldi", "opera", "arc", "dia", "safari",
+    "firefox",
 ];
 
 /// One installed browser and the profiles found for it.
@@ -21,7 +22,11 @@ pub struct Source {
     pub family: Family,
     /// Its app (a bundle on macOS, an executable or launcher elsewhere), which exists.
     pub app_path: PathBuf,
-    /// Its profiles, the browser's default one first.
+    /// Whether this browser is currently the system's default web browser.
+    pub is_default: bool,
+    /// The most recent activity across this browser's profiles (Unix ms), if known.
+    pub last_used_ms: Option<i64>,
+    /// Its profiles, the browser's default one first, then most recently used.
     pub profiles: Vec<Profile>,
 }
 
@@ -41,8 +46,8 @@ pub fn browser_rank(key: &str, name: &str) -> (usize, String) {
     (rank, name.to_lowercase())
 }
 
-/// The installed browsers with profiles for the user whose home is `home`, on this OS, in
-/// Settings' order. A browser whose app isn't installed is left out even when its folders remain.
+/// The installed browsers with profiles for the user whose home is `home`, on this OS, sorted by
+/// default browser first, then most recently used, then rank.
 pub fn sources(home: &Path) -> Vec<Source> {
     sources_layout(&Layout::current(home))
 }
@@ -58,6 +63,10 @@ pub fn sources_in(home: &Path, app_dirs: &[&Path]) -> Vec<Source> {
 
 /// [`sources`] over the folders of `layout`, whichever OS this runs on.
 pub fn sources_layout(layout: &Layout) -> Vec<Source> {
+    let default_bundle = match layout {
+        Layout::Macos { home, .. } => crate::default_browser::default_browser_bundle_id(home),
+        _ => None,
+    };
     let mut sources: Vec<Source> = Vec::new();
     for profile in discover_layout(layout) {
         let Some(app) = profile.app_path.clone().filter(|app| app.exists()) else {
@@ -66,19 +75,43 @@ pub fn sources_layout(layout: &Layout) -> Vec<Source> {
         let key = profile.id.split('/').next().unwrap_or_default().to_owned();
         match sources.iter_mut().find(|source| source.key == key) {
             Some(source) => source.profiles.push(profile),
-            None => sources.push(Source {
-                key,
-                name: profile.browser.clone(),
-                family: profile.family,
-                app_path: app,
-                profiles: vec![profile],
-            }),
+            None => {
+                let is_default = default_bundle.as_deref().is_some_and(|want| {
+                    crate::default_browser::app_bundle_id(&app).as_deref() == Some(want)
+                });
+                sources.push(Source {
+                    key,
+                    name: profile.browser.clone(),
+                    family: profile.family,
+                    app_path: app,
+                    is_default,
+                    last_used_ms: None,
+                    profiles: vec![profile],
+                });
+            }
         }
     }
     for source in &mut sources {
-        // Stable: the rest keep discovery's order by name.
-        source.profiles.sort_by_key(|profile| !profile.is_default);
+        source.last_used_ms = source.profiles.iter().filter_map(|p| p.last_used_ms).max();
+        source.profiles.sort_by(|a, b| {
+            (
+                !a.is_default,
+                std::cmp::Reverse(a.last_used_ms.unwrap_or(0)),
+                a.name.to_lowercase(),
+            )
+                .cmp(&(
+                    !b.is_default,
+                    std::cmp::Reverse(b.last_used_ms.unwrap_or(0)),
+                    b.name.to_lowercase(),
+                ))
+        });
     }
-    sources.sort_by_cached_key(|source| browser_rank(&source.key, &source.name));
+    sources.sort_by_cached_key(|source| {
+        (
+            !source.is_default,
+            std::cmp::Reverse(source.last_used_ms.unwrap_or(0)),
+            browser_rank(&source.key, &source.name),
+        )
+    });
     sources
 }

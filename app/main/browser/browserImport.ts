@@ -1,9 +1,9 @@
-// Settings › Import Browser Data, main's half: Rust (crates/cli/src/browser/imports.rs) reads the other browser's
+// Settings › Browser, main's half: Rust (crates/cli/src/browser/imports.rs) reads the other browser's
 // sign-ins and copies its site storage; main sets the cookies in the profile's session, which only it can reach, and
 // puts staged site storage in place before any session opens [D725].
 import path from "node:path";
 
-import { app, type CookiesSetDetails, nativeImage, session, shell, webContents } from "electron";
+import { app, type CookiesSetDetails, dialog, nativeImage, session, shell, webContents } from "electron";
 
 import { handleFromApp } from "./appPage";
 import { applyStagedStorage } from "./browserImportStaged";
@@ -50,7 +50,7 @@ function cookieDetails(cookie: ReadCookie, nowSeconds: number): CookiesSetDetail
 const openSessions = new Set<string>();
 const icons = new Map<string, string | null>();
 
-type Args = { profile: string; path: string; cookies: ReadCookie[]; storageCopied: boolean; replaced: boolean };
+type Args = { profile: string; path: string; cookies: ReadCookie[]; storageCopied: boolean; replaced: boolean; format?: "csv" | "json" };
 
 const OPS: Record<string, (args: Args) => unknown> = {
   icon: async ({ path: file }) => {
@@ -90,6 +90,32 @@ const OPS: Record<string, (args: Args) => unknown> = {
   },
   access: () => {
     if (process.platform === "darwin") void shell.openExternal("x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles");
+  },
+  pickZip: async () => {
+    const picked = await dialog.showOpenDialog({
+      title: "Choose Safari export ZIP",
+      properties: ["openFile"],
+      filters: [{ name: "Safari Export", extensions: ["zip"] }],
+    });
+    return picked.canceled ? null : (picked.filePaths[0] ?? null);
+  },
+  pickPasswordsFile: async () => {
+    const picked = await dialog.showOpenDialog({
+      title: "Choose passwords export file",
+      properties: ["openFile"],
+      filters: [{ name: "Passwords Export", extensions: ["csv", "json"] }],
+    });
+    return picked.canceled ? null : (picked.filePaths[0] ?? null);
+  },
+  /** Where Brigadier Vault's export goes, as CSV or JSON; Rust writes it, readable by the user alone. */
+  savePasswordsFile: async ({ format }) => {
+    const ext = format === "json" ? "json" : "csv";
+    const picked = await dialog.showSaveDialog({
+      title: "Export Brigadier Vault",
+      defaultPath: path.join(app.getPath("downloads"), `brigadier-vault-export.${ext}`),
+      filters: [{ name: ext.toUpperCase(), extensions: [ext] }],
+    });
+    return picked.canceled ? null : (picked.filePath ?? null);
   },
 };
 

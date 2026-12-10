@@ -12,6 +12,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "../tooltip";
 import { ActionCard, ActionCardActions, ActionCardTitle, ActionFileList, ActionFreeText, actionButton, CodeSpans, cardKey, DismissButton, forgetCards, inField, StepCounter, ToolBox, useCardKeys } from "./decision-parts";
 import { plainText } from "./draft";
 import { ComposerField, type ComposerFieldHandle } from "./field";
+import { parseSecureForm, SecureFormCard } from "./secure-form";
 
 export type { ApprovalDecision, PendingApproval } from "../../../../shared/cards";
 
@@ -168,6 +169,7 @@ export function ApprovalCard({
   /** Whose card it is: a held plan's reviewer chip opens that worker's tab from it. */
   session?: string;
 }) {
+  const secureMeta = parseSecureForm(approval);
   const [typed, setTyped] = useState(reason);
   const answer = (decision: ApprovalDecision) => {
     if (!busy) onAnswer(decision, decision === "deny" ? typed.trim() || undefined : undefined);
@@ -186,13 +188,18 @@ export function ApprovalCard({
   };
   const card = useRef<HTMLElement>(null);
   useEffect(() => {
+    if (secureMeta) return;
     // In the composer's place it takes focus from the composer it hides, which would drop it to the page.
     const active = document.activeElement;
     if (!inField(active) || active?.closest("[data-slot=composer-card]")) card.current?.focus({ preventScroll: true });
-  }, []);
+  }, [secureMeta]);
   const reviewing = approval.revising ? undefined : approval.review;
   const waits = Boolean(approval.review || approval.revising);
-  useCardKeys(!busy && !waits, { enter: primary, escape }, card);
+  useCardKeys(!busy && !waits && !secureMeta, { enter: primary, escape }, card);
+
+  if (secureMeta) {
+    return <SecureFormCard approval={approval} meta={secureMeta} onAnswer={onAnswer} busy={busy} error={error} step={step} />;
+  }
 
   const grant = approval.grant ? grantTip(approval.grant) : null;
   const allow = shown.allow ?? APPROVAL_WORDS.allowOnce;

@@ -198,6 +198,7 @@ fn root_profiles(root: &Root) -> Vec<Profile> {
                 .ok()
         });
     let mut names = BTreeMap::new();
+    let mut active_times = BTreeMap::new();
     let mut last_used = None;
     if let Some(profile) = state.as_ref().and_then(|state| state.get("profile")) {
         if let Some(cache) = profile
@@ -210,6 +211,12 @@ fn root_profiles(root: &Root) -> Vec<Profile> {
                     .and_then(|name| name.as_str())
                     .unwrap_or(dir);
                 names.insert(dir.clone(), name.to_owned());
+                if let Some(secs) = info.get("active_time").and_then(|v| v.as_f64())
+                    && secs.is_finite()
+                    && secs > 0.0
+                {
+                    active_times.insert(dir.clone(), (secs * 1_000.0) as i64);
+                }
             }
         }
         last_used = profile
@@ -247,7 +254,8 @@ fn root_profiles(root: &Root) -> Vec<Profile> {
             .get(dir_name)
             .cloned()
             .unwrap_or_else(|| dir_name.clone());
-        if let Some(profile) = profile(root, dir, dir_name, name, is_default) {
+        let active_ms = active_times.get(dir_name).copied();
+        if let Some(profile) = profile(root, dir, dir_name, name, is_default, active_ms) {
             profiles.push(profile);
         }
     }
@@ -259,6 +267,7 @@ fn root_profiles(root: &Root) -> Vec<Profile> {
             "Default",
             "Default".to_owned(),
             true,
+            None,
         )
     {
         profiles.push(profile);
@@ -272,12 +281,27 @@ fn profile(
     dir_name: &str,
     name: String,
     is_default: bool,
+    active_ms: Option<i64>,
 ) -> Option<Profile> {
-    let (has_cookies, cookies_readable) = probe(&cookies_path(&dir));
-    let (has_history, history_readable) = probe(&dir.join("History"));
+    let cookies = cookies_path(&dir);
+    let history = dir.join("History");
+    let (has_cookies, cookies_readable) = probe(&cookies);
+    let (has_history, history_readable) = probe(&history);
     if !has_cookies && !has_history {
         return None;
     }
+    let has_bookmarks = dir.join("Bookmarks").is_file();
+    let has_passwords = dir.join("Login Data").is_file();
+    let mtime_ms = [&history, &cookies]
+        .iter()
+        .filter_map(|p| std::fs::metadata(p).ok()?.modified().ok())
+        .filter_map(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|d| i64::try_from(d.as_millis()).unwrap_or(0))
+        .max();
+    let last_used_ms = match (active_ms, mtime_ms) {
+        (Some(a), Some(b)) => Some(a.max(b)),
+        (a, b) => a.or(b),
+    };
     Some(Profile {
         id: format!("{}/{dir_name}", root.key),
         browser: root.browser.clone(),
@@ -290,8 +314,11 @@ fn profile(
         linux_secret_application: root.linux_secret_application.clone(),
         has_cookies,
         has_history,
+        has_bookmarks,
+        has_passwords,
         readable: (!has_cookies || cookies_readable) && (!has_history || history_readable),
         is_default,
+        last_used_ms,
         dir,
     })
 }

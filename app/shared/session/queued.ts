@@ -258,7 +258,8 @@ export type Sub = { draft: Draft; rev: number | null; chips: readonly Chip[] };
  */
 export function queueShown(row: ComposerRow | undefined, rows: readonly Row[], delivered: ReadonlySet<string | undefined>, live: readonly Op[], going: readonly Going[]) {
   let paused = row?.queue?.paused === true;
-  const queued = (row?.queue?.items ?? []).filter((each) => (each.shell === "ended" ? paused || each.error : !delivered.has(each.id)));
+  // A handed-back tab's wake is Brigadier's, shown by its handoff row: never a queued message of the user's.
+  const queued = (row?.queue?.items ?? []).filter((each) => !each.parts?.handoff && (each.shell === "ended" ? paused || each.error : !delivered.has(each.id)));
   let items: QueuedMessage[] = queuedOf(queued, rows);
   for (const op of live) {
     if (op.kind === "remove") items = items.filter((each) => each.id !== op.qid);

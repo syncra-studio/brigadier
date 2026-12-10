@@ -209,10 +209,12 @@ dependencies = [
 name = "brigadier"
 version = "0.1.7"
 dependencies = [
+ "aes-gcm",
  "base64 0.23.1",
  "brigadier-browser-data",
  "brigadier-core",
  "brigadier-frames",
+ "getrandom 0.4.3",
  "libc",
  "quick-xml",
  "rusqlite",
@@ -232,6 +234,7 @@ dependencies = [
  "aes-gcm",
  "base64 0.23.1",
  "cbc",
+ "miniz_oxide",
  "pbkdf2",
  "plist",
  "rusqlite",

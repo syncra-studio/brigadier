@@ -6,7 +6,7 @@ import { Button } from "../components/button";
 import { Checkbox } from "../components/checkbox";
 import { DialogFooter } from "../components/dialog";
 import { Select } from "../components/select";
-import { FlowHeader } from "./browser-import";
+import { FlowHeader } from "./browser-import-cards";
 
 const DAY = 86_400_000;
 const PLATFORM = window.brigadier?.platform;
@@ -100,7 +100,8 @@ export function ProfileImportPick({ source, onCancel, onImport }: { source: List
         </p>
       )}
       <p className="text-xs text-quiet-foreground">
-        Close {source.name} first. Your computer may ask you to allow access to its saved data.{" "}
+        {PLATFORM === "win32" ? `Close ${source.name} first. ` : `${source.name} can stay open while importing. `}
+        Your computer may ask you to allow access to its saved data.{" "}
         {MAC ? "Passkeys aren't copied: they stay on your device, and on this Mac they can't be used here yet." : "Passkeys aren't copied: they stay on your device and work here when a site asks."}
       </p>
       <DialogFooter>

@@ -221,7 +221,9 @@ export function SettingsView({ page }: { page: string }) {
         ? "mod:simulators"
         : raw === "connections"
           ? "mod:connections"
-          : page.split("/").slice(1).map(decodeURIComponent).join("/") || undefined;
+          : raw === "browserImport"
+            ? "import"
+            : page.split("/").slice(1).map(decodeURIComponent).join("/") || undefined;
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || event.defaultPrevented) return;

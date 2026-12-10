@@ -156,6 +156,11 @@ export function sweepNow(guest: WebContents): void {
   sweep(guest).catch(() => {});
 }
 
+/** Registers a secret value filled by Brigadier so it is scrubbed from all future reads on this tab. */
+export function rememberSecret(guest: number, value: string): void {
+  if (value) keep(guest, [value]);
+}
+
 export function forgetSecrets(guest: number): void {
   known.delete(guest);
   lastSwept.delete(guest);

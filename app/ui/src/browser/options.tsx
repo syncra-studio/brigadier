@@ -3,8 +3,7 @@ import { useRef } from "react";
 import { TooltipIconButton } from "../components/icon-button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "../components/menu";
 import { DotsHorizontal, Minus, Plus, Reload } from "../icons";
-import { openBrowserSettings } from "../settings/browser-parts";
-import { openSettings } from "../settings/shell";
+import { openBrowserSettings, openVaultSettings } from "../settings/browser-parts";
 import { stepZoom, ZOOM_LEAST, ZOOM_MOST, zoomLabel } from "./keys";
 
 /** The zoom stepper's buttons: faint while they can't act. */
@@ -77,8 +76,11 @@ export function BrowserOptions({
           </button>
         </div>
         <DropdownMenuSeparator className="mx-2" />
-        <DropdownMenuItem className="h-browser-menu-item" onClick={() => openSettings("browserImport")}>
-          Import browser data
+        <DropdownMenuItem className="h-browser-menu-item" onClick={() => openVaultSettings("explorer")}>
+          Brigadier Vault
+        </DropdownMenuItem>
+        <DropdownMenuItem className="h-browser-menu-item" onClick={() => openBrowserSettings("import")}>
+          Import from another browser…
         </DropdownMenuItem>
         <DropdownMenuItem className="h-browser-menu-item" onClick={() => openBrowserSettings("clear")}>
           Clear browsing data

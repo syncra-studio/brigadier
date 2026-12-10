@@ -1,0 +1,385 @@
+//! Brigadier's encrypted browser credential store, sealed by a single 32-byte key held inside
+//! Brigadier's one Keychain item (`brigadier_core::library::secrets`, key `browser_vault_key`).
+//! Secrets stay in Rust and travel only to Electron's main process when filling a page field;
+//! agents see only opaque ids, labels, sites and usernames.
+
+use aes_gcm::aead::Aead;
+use aes_gcm::{Aes256Gcm, KeyInit, Nonce};
+use base64::Engine;
+use brigadier_browser_data::SavedLogin;
+use brigadier_core::{self as core, library::secrets};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use std::collections::HashSet;
+use std::io;
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+
+const KEY_ENTRY: &str = "browser_vault_key";
+const NONCE_LEN: usize = 12;
+const GRANT_TTL_MS: i64 = 30 * 24 * 60 * 60 * 1_000;
+const MAX_ACTIVITY: usize = 200;
+
+mod cli;
+mod grants;
+mod totp;
+
+pub(super) use cli::run;
+pub(crate) use grants::{add_site_grant, has_site_grant, record_activity};
+
+static VAULT_LOCK: Mutex<()> = Mutex::new(());
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct CredentialItem {
+    pub(crate) id: String,
+    /// `login`, `secret`, `card`, or `note`.
+    pub(crate) kind: String,
+    pub(crate) label: String,
+    pub(crate) origin: String,
+    pub(crate) username: String,
+    pub(crate) secret: String,
+    /// Kept encrypted with the secret and never in a summary: notes may hold recovery codes.
+    #[serde(default)]
+    pub(crate) notes: String,
+    /// An `otpauth://totp/...` URI or a bare base32 key; empty when none.
+    #[serde(default)]
+    pub(crate) otpauth: String,
+    pub(crate) source: String,
+    pub(crate) created_at_ms: i64,
+    pub(crate) updated_at_ms: i64,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct CredentialGrant {
+    pub(crate) id: String,
+    pub(crate) item_id: String,
+    pub(crate) label: String,
+    pub(crate) site: String,
+    pub(crate) created_at_ms: i64,
+    pub(crate) last_used_ms: i64,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct CredentialActivity {
+    pub(crate) at_ms: i64,
+    pub(crate) agent: String,
+    pub(crate) item_id: String,
+    pub(crate) label: String,
+    pub(crate) site: String,
+    pub(crate) outcome: String,
+}
+
+#[derive(Default, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+struct VaultData {
+    items: Vec<CredentialItem>,
+    grants: Vec<CredentialGrant>,
+    activity: Vec<CredentialActivity>,
+}
+
+fn vault_file(data: &Path) -> PathBuf {
+    data.join("browser").join("vault.enc")
+}
+
+fn now_ms() -> i64 {
+    brigadier_frames::log::now_ms() as i64
+}
+
+/// Normalizes a URL or host string to its lowercase host for matching.
+pub(crate) fn site_of(origin: &str) -> String {
+    let trimmed = origin.trim();
+    let rest = trimmed
+        .split_once("://")
+        .map_or(trimmed, |(_, after)| after);
+    let host = rest.split(['/', '?', '#']).next().unwrap_or(rest);
+    let host = host.rsplit_once('@').map_or(host, |(_, h)| h);
+    let host = host.split(':').next().unwrap_or(host);
+    host.trim_start_matches("www.").to_ascii_lowercase()
+}
+
+/// Reads the 32-byte vault key from Brigadier's one Keychain item; creates one when `create` is true.
+fn vault_key(data: &Path, create: bool) -> io::Result<Option<[u8; 32]>> {
+    if secrets::walled() {
+        return Ok(None);
+    }
+    let payload = secrets::read(data)?;
+    if let Some(encoded) = payload
+        .get(KEY_ENTRY)
+        .and_then(|v| v.get("key"))
+        .and_then(Value::as_str)
+    {
+        let bytes = base64::engine::general_purpose::STANDARD
+            .decode(encoded)
+            .map_err(|_| io::Error::other("Brigadier's credential vault key is unreadable"))?;
+        let key: [u8; 32] = bytes
+            .try_into()
+            .map_err(|_| io::Error::other("Brigadier's credential vault key has wrong length"))?;
+        return Ok(Some(key));
+    }
+    if !create {
+        return Ok(None);
+    }
+    let mut key = [0u8; 32];
+    getrandom::fill(&mut key).map_err(|e| io::Error::other(format!("random key: {e}")))?;
+    let encoded = base64::engine::general_purpose::STANDARD.encode(key);
+    secrets::update(data, |map| {
+        map.insert(KEY_ENTRY.to_owned(), json!({"key": encoded}));
+    })?;
+    Ok(Some(key))
+}
+
+fn load_unlocked(data: &Path) -> io::Result<VaultData> {
+    let path = vault_file(data);
+    if !path.is_file() {
+        return Ok(VaultData::default());
+    }
+    let Some(key) = vault_key(data, false)? else {
+        return Ok(VaultData::default());
+    };
+    let raw = std::fs::read(&path)?;
+    if raw.len() <= NONCE_LEN {
+        return Ok(VaultData::default());
+    }
+    let (nonce_bytes, ciphertext) = raw.split_at(NONCE_LEN);
+    let nonce = Nonce::try_from(nonce_bytes)
+        .map_err(|_| io::Error::other("Invalid credential store nonce"))?;
+    let plain = Aes256Gcm::new(&key.into())
+        .decrypt(&nonce, ciphertext)
+        .map_err(|_| io::Error::other("Could not decrypt Brigadier's credential store"))?;
+    serde_json::from_slice(&plain)
+        .map_err(|_| io::Error::other("Brigadier's credential store is malformed"))
+}
+
+fn save_unlocked(data: &Path, vault: &VaultData) -> io::Result<()> {
+    let Some(key) = vault_key(data, true)? else {
+        return Err(io::Error::other(
+            "Credentials cannot be saved in an isolated test instance without BRIGADIER_KEYCHAIN.",
+        ));
+    };
+    let plain = serde_json::to_vec(vault)?;
+    let mut nonce_bytes = [0u8; NONCE_LEN];
+    getrandom::fill(&mut nonce_bytes).map_err(|e| io::Error::other(format!("nonce: {e}")))?;
+    let nonce = Nonce::try_from(nonce_bytes.as_slice())
+        .map_err(|_| io::Error::other("Invalid credential store nonce"))?;
+    let cipher = Aes256Gcm::new(&key.into())
+        .encrypt(&nonce, plain.as_slice())
+        .map_err(|_| io::Error::other("Could not encrypt Brigadier's credential store"))?;
+    let mut out = Vec::with_capacity(NONCE_LEN + cipher.len());
+    out.extend_from_slice(&nonce_bytes);
+    out.extend_from_slice(&cipher);
+    let path = vault_file(data);
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    core::write_atomic(&path, &out)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600));
+    }
+    Ok(())
+}
+
+fn mutate<T>(data: &Path, f: impl FnOnce(&mut VaultData) -> T) -> io::Result<T> {
+    let _guard = VAULT_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let mut vault = load_unlocked(data)?;
+    let now = now_ms();
+    vault.grants.retain(|g| now - g.last_used_ms < GRANT_TTL_MS);
+    let result = f(&mut vault);
+    save_unlocked(data, &vault)?;
+    Ok(result)
+}
+
+/// Public summary of a credential item — NEVER contains the secret value.
+pub(crate) fn summary(item: &CredentialItem) -> Value {
+    json!({
+        "id": item.id,
+        "kind": item.kind,
+        "label": item.label,
+        "origin": item.origin,
+        "site": site_of(&item.origin),
+        "username": item.username,
+        "hasTotp": !item.otpauth.is_empty(),
+        "source": item.source,
+        "createdAtMs": item.created_at_ms,
+        "updatedAtMs": item.updated_at_ms,
+    })
+}
+
+/// Lists credential summaries, optionally filtered to a site/origin. Never includes secrets.
+pub(crate) fn list_summaries(data: &Path, origin_filter: Option<&str>) -> io::Result<Vec<Value>> {
+    let _guard = VAULT_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let vault = load_unlocked(data)?;
+    let want = origin_filter.map(site_of).filter(|s| !s.is_empty());
+    Ok(vault
+        .items
+        .iter()
+        .filter(|item| match &want {
+            None => true,
+            Some(site) => item.origin.is_empty() || same_site(&site_of(&item.origin), site),
+        })
+        .map(summary)
+        .collect())
+}
+
+/// Whether two hosts are one site: the same, or one under the other.
+fn same_site(a: &str, b: &str) -> bool {
+    !a.is_empty() && (a == b || a.ends_with(&format!(".{b}")) || b.ends_with(&format!(".{a}")))
+}
+
+/// Logins for a tab's page, for the user's own autofill: never one without a site.
+pub(crate) fn for_origin(data: &Path, origin: &str) -> io::Result<Vec<Value>> {
+    let _guard = VAULT_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let want = site_of(origin);
+    Ok(load_unlocked(data)?
+        .items
+        .iter()
+        .filter(|i| i.kind == "login" && same_site(&site_of(&i.origin), &want))
+        .map(summary)
+        .collect())
+}
+
+/// Every item with its secret, for the user's own export.
+fn all_items(data: &Path) -> io::Result<Vec<CredentialItem>> {
+    let _guard = VAULT_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    Ok(load_unlocked(data)?.items)
+}
+
+/// Imports browser/exported logins, deduplicating by `(site, username)`. Returns `(imported, skipped)`.
+pub(crate) fn import_logins(
+    data: &Path,
+    source_name: &str,
+    logins: &[SavedLogin],
+) -> io::Result<(usize, usize)> {
+    if logins.is_empty() || secrets::walled() {
+        return Ok((0, 0));
+    }
+    mutate(data, |vault| {
+        let mut seen: HashSet<(String, String)> = vault
+            .items
+            .iter()
+            .filter(|i| i.kind == "login")
+            .map(|i| (site_of(&i.origin), i.username.to_ascii_lowercase()))
+            .collect();
+        let now = now_ms();
+        let mut imported = 0usize;
+        let mut skipped = 0usize;
+        for login in logins {
+            let site = site_of(&login.origin);
+            if site.is_empty() || login.password.is_empty() {
+                skipped += 1;
+                continue;
+            }
+            let key = (site.clone(), login.username.to_ascii_lowercase());
+            if !seen.insert(key) {
+                skipped += 1;
+                continue;
+            }
+            let label = if login.username.is_empty() {
+                site.clone()
+            } else {
+                format!("{site} ({})", login.username)
+            };
+            vault.items.push(CredentialItem {
+                id: format!("cred-{}", &core::adapters::uuid()[..12]),
+                kind: "login".to_owned(),
+                label,
+                origin: login.origin.clone(),
+                username: login.username.clone(),
+                secret: login.password.clone(),
+                notes: login.notes.clone(),
+                otpauth: login.otpauth.clone(),
+                source: source_name.to_owned(),
+                created_at_ms: now,
+                updated_at_ms: now,
+            });
+            imported += 1;
+        }
+        (imported, skipped)
+    })
+}
+
+fn str_of<'a>(body: &'a Value, key: &str) -> Option<&'a str> {
+    body.get(key).and_then(Value::as_str)
+}
+
+fn clean_kind(kind: &str) -> &str {
+    match kind {
+        "login" | "secret" | "card" | "note" => kind,
+        _ => "secret",
+    }
+}
+
+/// A label for an item left without one: its site and username, else its site.
+fn label_for(label: &str, origin: &str, username: &str) -> String {
+    let site = site_of(origin);
+    match (label.trim(), site.is_empty(), username.trim()) {
+        ("", false, "") => site,
+        ("", false, user) => format!("{site} ({user})"),
+        ("", true, _) => "Saved secret".to_owned(),
+        (label, _, _) => label.to_owned(),
+    }
+}
+
+/// Saves one new credential (from secure-form or manual entry) and returns its safe summary.
+pub(crate) fn save_item(data: &Path, body: &Value) -> io::Result<Value> {
+    let field = |key| str_of(body, key).unwrap_or("").trim().to_owned();
+    let (origin, username) = (field("origin"), field("username"));
+    let item = mutate(data, |vault| {
+        let now = now_ms();
+        let item = CredentialItem {
+            id: format!("cred-{}", &core::adapters::uuid()[..12]),
+            kind: clean_kind(str_of(body, "kind").unwrap_or("secret")).to_owned(),
+            label: label_for(&field("label"), &origin, &username),
+            origin,
+            username,
+            secret: str_of(body, "secret").unwrap_or("").to_owned(),
+            notes: field("notes"),
+            otpauth: field("otpauth"),
+            source: str_of(body, "source").unwrap_or("Brigadier").to_owned(),
+            created_at_ms: now,
+            updated_at_ms: now,
+        };
+        vault.items.push(item.clone());
+        item
+    })?;
+    Ok(summary(&item))
+}
+
+/// Changes the fields `body` names on item `id`; its summary, or `None` when there's no such item.
+pub(crate) fn edit_item(data: &Path, id: &str, body: &Value) -> io::Result<Option<Value>> {
+    mutate(data, |vault| {
+        let item = vault.items.iter_mut().find(|i| i.id == id)?;
+        if let Some(kind) = str_of(body, "kind") {
+            item.kind = clean_kind(kind).to_owned();
+        }
+        for (key, slot) in [
+            ("origin", &mut item.origin),
+            ("username", &mut item.username),
+            ("notes", &mut item.notes),
+            ("otpauth", &mut item.otpauth),
+        ] {
+            if let Some(value) = str_of(body, key) {
+                *slot = value.trim().to_owned();
+            }
+        }
+        if let Some(secret) = str_of(body, "secret").filter(|s| !s.is_empty()) {
+            item.secret = secret.to_owned();
+        }
+        if let Some(label) = str_of(body, "label") {
+            item.label = label_for(label, &item.origin, &item.username);
+        }
+        item.updated_at_ms = now_ms();
+        Some(summary(item))
+    })
+}
+
+/// Internal lookup returning the item (including secret) ONLY for the trusted fill path in main.
+pub(crate) fn get_item(data: &Path, id: &str) -> io::Result<Option<CredentialItem>> {
+    let _guard = VAULT_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let vault = load_unlocked(data)?;
+    Ok(vault.items.into_iter().find(|i| i.id == id))
+}

@@ -69,6 +69,9 @@ export function Body({ item, turn, step, actions = true, batch, under }: { item:
       return <ForkedLine item={item} />;
     case "image":
       return <ImageRow item={item} />;
+    // The phone has no browser tabs to hand back.
+    case "browser_handoff":
+      return null;
     default:
       // `unknown`, and any kind newer than this app: the event as it came.
       return <UnknownRow keep={item.id} raw={"raw" in item ? item.raw : item} />;

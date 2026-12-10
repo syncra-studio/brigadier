@@ -5,6 +5,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSepara
 import { useDaemon } from "../daemon";
 import { Check } from "../icons";
 import { ProfileDialog } from "../settings/browser-profile-dialogs";
+import { openBrowserSettings } from "../settings/browser-parts";
 import { openSettings } from "../settings/shell";
 import { type Tab } from "../shell/tab-store";
 import { keysOf } from "../shortcuts";
@@ -67,8 +68,8 @@ export function ProfileButton({ owner, tab }: { owner: string; tab: Tab }) {
           <DropdownMenuItem className="h-browser-menu-item" onClick={() => setCreating(true)}>
             New profile…
           </DropdownMenuItem>
-          <DropdownMenuItem className="h-browser-menu-item" onClick={() => openSettings("browserImport")}>
-            Import Browser Data…
+          <DropdownMenuItem className="h-browser-menu-item" onClick={() => openBrowserSettings("import")}>
+            Import from another browser…
           </DropdownMenuItem>
           <DropdownMenuItem className="h-browser-menu-item" onClick={() => openSettings("browser")}>
             Manage profiles

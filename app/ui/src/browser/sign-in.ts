@@ -1,4 +1,5 @@
-import { store } from "../onboarding/api";
+import { run, store } from "../onboarding/api";
+import { getSettings } from "../settings/api";
 import { selectTab } from "../shell/tab-store";
 import { agentPage } from "./layer";
 import { driverOf, isDriven, pausedFor, type SignInStop } from "./pause";
@@ -40,14 +41,27 @@ export const signInCleared = (tab: string) => answered.delete(tab);
 /** What a page asks of the user now, looked into while an agent drives its tab. */
 export const signInStopOf = (tab: string) => window.brigadierShell.agent({ call: "signInStop", guest: agentPage(tab).guest }) as Promise<SignInStop | null>;
 
+/** True when Brigadier Vault is enabled for agents and already holds a login for `stop.site`. */
+export async function canVaultSignIn(stop: SignInStop): Promise<boolean> {
+  if (stop.kind !== "signIn" || stop.window || !stop.site) return false;
+  const settings = getSettings();
+  if (settings?.vault_enabled === false || settings?.vault_agent_access === "off") return false;
+  try {
+    const reply = await run(["browser", "-", "credentials", "for-origin", `https://${stop.site}`]);
+    return Array.isArray(reply?.items) && reply.items.length > 0;
+  } catch {
+    return false;
+  }
+}
+
 export function signInSeen(tab: string, { look, stop, rejected: refused }: SignInSeen): void {
   if (refused === true) rejected.set({ ...rejected.get(), [tab]: true });
   if (refused === false) dismissSignInRejected(tab);
-  if (stop) stopAgent(tab, stop);
+  if (stop) void canVaultSignIn(stop).then((saved) => !saved && stopAgent(tab, stop));
   if (!look || !isDriven(tab)) return;
-  signInStopOf(tab).then((found) => {
-    if (found) stopAgent(tab, found);
-    else signInCleared(tab);
+  signInStopOf(tab).then(async (found) => {
+    if (!found) signInCleared(tab);
+    else if (!(await canVaultSignIn(found))) stopAgent(tab, found);
   }).catch((error: unknown) => console.error("looking for a sign-in page failed", error));
 }
 

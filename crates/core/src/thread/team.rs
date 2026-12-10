@@ -105,6 +105,27 @@ impl Thread {
         at
     }
 
+    /// An agent's browser tab handed to the user (pause.ts): one row, kept out of the work fold,
+    /// that its hand-back settles in place. A new one on the same tab settles one left waiting.
+    pub(super) fn handoff(&mut self, item: &Value) {
+        let waiting = (self.items.iter()).rposition(|r| {
+            r["kind"] == "browser_handoff" && r["tab"] == item["tab"] && r["status"] == "waiting"
+        });
+        let done = item["kind"] == "browser_handoff_done";
+        if let Some(at) = waiting {
+            let row = &mut self.items[at];
+            (row["status"], row["note"]) = match done {
+                true => (item["status"].clone(), item["note"].clone()),
+                false => ("ended".into(), Value::Null),
+            };
+            self.changed_items.insert(at);
+        }
+        if !done {
+            self.kept_row(json!({"kind": "browser_handoff", "tab": item["tab"],
+                "site": item["site"], "reason": item["reason"], "status": "waiting", "note": null}));
+        }
+    }
+
     /// Overnight's moments, each written to the log till it's there: drawn once, by its id.
     pub(super) fn overnight(&mut self, item: &Value) {
         let id = format!("overnight:{}", item["id"].as_str().unwrap_or(""));
