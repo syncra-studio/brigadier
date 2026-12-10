@@ -78,6 +78,7 @@ export function uncertainState(prefix: string) {
   const key = (session: string) => prefix + session;
   const all = new Map<string, readonly Going[]>();
   const listeners = new Set<() => void>();
+  let rev = 0;
   // The chip store's, set by it [D363].
   let chipsBack: (id: string, chips: readonly Chip[], ids?: readonly string[]) => void = () => {};
 
@@ -103,6 +104,7 @@ export function uncertainState(prefix: string) {
     const mine = next.filter((each) => !each.booked || each.removing);
     if (mine.length > 0) localStorage.setItem(key(session), JSON.stringify(mine));
     else localStorage.removeItem(key(session));
+    rev++;
     for (const listener of listeners) listener();
   }
 
@@ -168,7 +170,7 @@ export function uncertainState(prefix: string) {
     };
     return Promise.all(of(id).filter((each) => each.removing).map((each) => telling.get(each.cid) ?? tell(each)));
   }
-  return { keepGoing, keptOf, forget, markGoing, subscribe, goingOf: of, offline, heldChips, fromBook, pruneUncertain, tellDrops, keptChipsBack, onChipsBack: (back: typeof chipsBack) => void (chipsBack = back), giveChips: (id: string, chips: readonly Chip[]) => chipsBack(id, chips) };
+  return { keepGoing, keptOf, forget, markGoing, subscribe, version: () => rev, goingOf: of, offline, heldChips, fromBook, pruneUncertain, tellDrops, keptChipsBack, onChipsBack: (back: typeof chipsBack) => void (chipsBack = back), giveChips: (id: string, chips: readonly Chip[]) => chipsBack(id, chips) };
 }
 
 export type Uncertain = ReturnType<typeof uncertainState>;

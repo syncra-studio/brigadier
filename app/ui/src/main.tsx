@@ -1,5 +1,5 @@
 import { PrDialogHost } from "./panel/create-pr";
-import { lazy, type ReactNode, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { lazy, type ReactNode, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { createRoot } from "react-dom/client";
 
@@ -218,6 +218,7 @@ function Shell({ hash, launched, active, rows, settings, prs, notes, children }:
       {squares}
     </Strip>
   );
+  const openSession = useCallback((id: string) => { window.location.hash = `#thread/${encodeURIComponent(id)}`; }, []);
   return (
     <div
       className="fixed inset-0"
@@ -234,7 +235,7 @@ function Shell({ hash, launched, active, rows, settings, prs, notes, children }:
           projects={projects ?? []}
           active={active}
           offline={daemon === null}
-          onOpen={(id) => (window.location.hash = `#thread/${encodeURIComponent(id)}`)}
+          onOpen={openSession}
           // Archived, its project's draft, or Chats'; deleted, its project no longer known, the draft last open [D184].
           onNewSession={() => {
             const gone = rows?.find((row) => row.id === active);

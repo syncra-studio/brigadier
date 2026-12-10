@@ -79,5 +79,37 @@ pub(super) fn execute(
     if ready && args.first().is_some_and(|c| c == "projects") {
         publish(state, data, vec![], vec![], None, None);
     }
+    // Wake the index loop at once after mutating commands so rows settle without waiting for TICK.
+    if ready
+        && args.first().is_some_and(|c| {
+            matches!(
+                c.as_str(),
+                "send"
+                    | "start"
+                    | "answer"
+                    | "stop"
+                    | "pin"
+                    | "rename"
+                    | "archive"
+                    | "restore"
+                    | "seen"
+                    | "label"
+                    | "delete"
+                    | "workers"
+                    | "fork"
+                    | "rewind"
+                    | "queue"
+                    | "shell"
+                    | "jobs"
+                    | "mockup"
+                    | "overnight"
+                    | "set"
+                    | "level"
+                    | "recover"
+            )
+        })
+    {
+        brigadier::queue::wake::now();
+    }
     reply
 }

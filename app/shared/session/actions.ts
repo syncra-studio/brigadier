@@ -103,8 +103,13 @@ export function sessionActions(run: Runner, tell: (words: string, error: boolean
 
 /** The rows as they show: Rust's, with each action still going laid over in order. */
 export function laidOver<R extends Marked>(list: R[] | undefined, pending: Map<string, Action[]>): R[] | undefined {
-  return list?.map((row) =>
-    (pending.get(row.id) ?? []).reduce<R>(
+  if (!list || pending.size === 0) return list;
+  let changed = false;
+  const next = list.map((row) => {
+    const queue = pending.get(row.id);
+    if (!queue?.length) return row;
+    changed = true;
+    return queue.reduce<R>(
       (shown, { change }) => ({
         ...shown,
         ...(change.pinned !== undefined && { pinned: change.pinned }),
@@ -113,8 +118,9 @@ export function laidOver<R extends Marked>(list: R[] | undefined, pending: Map<s
         ...(change.label && { labels: [...(shown.labels ?? []).filter((name) => name !== change.label!.name), ...(change.label.on ? [change.label.name] : [])] }),
       }),
       row,
-    ),
-  );
+    );
+  });
+  return changed ? next : list;
 }
 
 /** Archived, or a delete that left something: among the archived, not the live rows [D35]. */

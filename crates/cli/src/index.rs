@@ -6,6 +6,7 @@ use crate::owner;
 
 mod find;
 mod marks;
+mod rollup;
 mod search;
 mod store;
 use brigadier_core::fold::{self, Owner};
@@ -13,6 +14,7 @@ use brigadier_core::{self as core, Folded, adapters, projects};
 use brigadier_frames::{log, procs, take_lock};
 pub use find::found;
 use marks::Marks;
+use rollup::{ProjectsCache, Rollup, at_rest, own_mark};
 use rusqlite::{Connection, params};
 pub use search::search;
 use serde_json::{Value, json};
@@ -44,9 +46,11 @@ pub(crate) fn db_err(e: rusqlite::Error) -> io::Error {
 #[derive(Default)]
 struct Entry {
     /// The last clean fold, the one stored and resumed from, shared with core's kept one [O111].
-    done: Arc<Folded>,
+    pub(super) done: Arc<Folded>,
     /// A fold past `done` that ended mid-line: good for status, never stored.
-    ahead: Option<Folded>,
+    pub(super) ahead: Option<Folded>,
+    /// This session's own mark before rolling up its workers' states.
+    pub(super) own_mark: Option<&'static str>,
     title: String,
     seen_len: u64,
     error: Option<String>,
@@ -91,8 +95,9 @@ pub struct Index {
     entries: BTreeMap<String, Entry>,
     /// Each session folder's repository, asked of git once [D165].
     roots: projects::Roots,
-    /// The projects the rows were last worked out with.
-    projects: Vec<projects::Project>,
+    /// The projects the rows were last worked out with, cached by `projects.json`'s stat.
+    projects: ProjectsCache,
+    rollup: Rollup,
     pub rows: BTreeMap<String, Value>,
     /// The sessions the last pass looked at: all of them in a full one, else those not at rest.
     pub looked: BTreeSet<String>,
@@ -112,7 +117,8 @@ impl Index {
             data: data.to_path_buf(),
             entries,
             roots: projects::Roots::default(),
-            projects: vec![],
+            projects: ProjectsCache::default(),
+            rollup: Rollup::default(),
             rows: BTreeMap::new(),
             looked: BTreeSet::new(),
             behind: false,
@@ -128,8 +134,7 @@ impl Index {
     pub fn sync(&mut self, full: bool) -> io::Result<(Vec<Value>, Vec<String>)> {
         let mut all = None;
         let mut ids = core::sessions(&self.data);
-        let projects = projects::list(&self.data).unwrap_or_default();
-        let projects_changed = projects != self.projects;
+        let projects_changed = self.projects.refresh(&self.data);
         let full = full || projects_changed;
         self.looked.clear();
         let gone: Vec<String> = self
@@ -154,8 +159,9 @@ impl Index {
         let catching = fresh && self.behind;
         self.behind = false;
         let mut changed = vec![];
+        let mut pending = BTreeMap::new();
         let poked = crate::computer::poked(); // its place at the computer changed [D907]
-        let known = crate::accounts::start::label_facts(&self.data);
+        let mut known = None;
         for id in ids.iter().filter(|id| core::check_id(id).is_ok()) {
             let dir = core::session_dir(&self.data, id);
             let meta = fs::metadata(dir.join("log")).ok();
@@ -222,14 +228,19 @@ impl Index {
             let worker = crate::workers::row(&dir, state.as_str().unwrap_or(""), &f.fold);
             // A worker's mark says working as its row does; a mockup's at work too.
             let held = holds || worker["kind"] == "working" || e.marks.busy;
-            let mark = fold::mark(&f.fold, &live, e.marks.seen, auto, held);
-            // No mark for a PR's checks [D174].
-            let mark = match mark {
-                _ if e.error.is_some() => Some("amber"),
-                // Its mockup's news unseen in the mockup's tab: the blue dot, as a reply's and the tab's.
-                None | Some("background") if e.marks.news > 0 => Some("unread"),
-                m => m,
-            };
+            let shell_bg = crate::tabs::terminal::shell::backgrounded(
+                &self.data,
+                id,
+                &e.marks.queue["running"],
+                all,
+            );
+            let mark = own_mark(
+                fold::mark(&f.fold, &live, e.marks.seen, auto, held),
+                e.error.is_some(),
+                e.marks.news,
+                !shell_bg.is_empty(),
+            );
+            e.own_mark = mark;
             // A dead host's groups the watchdog didn't stop, checked by start time [D60].
             let now = log::now_ms();
             if live.owner == Owner::Dead && live.orphans > 0 {
@@ -245,19 +256,12 @@ impl Index {
                 e.orphaned_since = None;
             }
             let works = e.error.is_none() && fold::works(&f.fold, &live);
-            let rests = f.fold.turn.is_none()
-                && f.fold.workers.is_empty()
-                && (live.jobs, live.orphans) == (0, 0)
-                && live.left.is_empty()
-                && mark != Some("working")
-                && worker["kind"] != "working";
+            let rests = at_rest(&f.fold, &live, shell_bg.is_empty(), mark, &worker);
             e.rest = rests.then_some(key);
             e.archived_settled = rests && e.marks.archived.is_some() && e.marks.lifecycle.is_null();
             e.spec = e.spec.take().or_else(|| core::load(&self.data, id).ok());
-            let project = e
-                .spec
-                .as_ref()
-                .and_then(|s| projects::of(s, &projects, &mut self.roots));
+            let project = (e.spec.as_ref())
+                .and_then(|s| projects::of(s, &self.projects.list, &mut self.roots));
             let title = e.marks.title.as_ref().unwrap_or(&e.title);
             let backend = match f.fold.backend.as_str() {
                 "" => e.spec.as_ref().map_or("", |s| s.backend.as_str()),
@@ -265,17 +269,20 @@ impl Index {
             };
             let adapter = adapters::get(backend);
             let steer = adapter.is_some_and(|a| a.can().steer);
-            let account = f
-                .fold
-                .accounts
-                .get(backend)
-                .filter(|a| !core::gone(&self.data, a));
-            let login = adapter
-                .and_then(|a| crate::accounts::session_label(&self.data, &known, a, account));
+            let account = (f.fold.accounts.get(backend)).filter(|a| !core::gone(&self.data, a));
+            let known =
+                known.get_or_insert_with(|| crate::accounts::start::label_facts(&self.data));
+            let login =
+                adapter.and_then(|a| crate::accounts::session_label(&self.data, known, a, account));
             // What the next turn runs at, by the same rule send uses [D129, D166, D225].
-            let held = project
-                .as_deref()
-                .is_some_and(|p| crate::models::held_in(&projects, p));
+            let held = (project.as_deref())
+                .is_some_and(|p| crate::models::held_in(&self.projects.list, p));
+            let sent = if f.fold.sent > 0 {
+                f.fold.sent
+            } else {
+                e.spec.as_ref().map_or(0, |s| s.created)
+            };
+            let updated = updated.max(sent);
             let next = e
                 .spec
                 .as_ref()
@@ -290,7 +297,7 @@ impl Index {
                 .map(|s| core::as_run(s, &f.fold, backend, None));
             let mut row = json!({"id": id, "title": title, "pinned": e.marks.pinned, "touched": e.marks.at, "state": state, "reason": reason, "mark": mark,
                              "notice": (e.error.is_none() && worker.is_null()).then(|| fold::notice(&f.fold, state.as_str().unwrap_or(""))).flatten(), // a worker's reach its lead [plan D119]
-                             "resets": f.fold.resets, "sent": f.fold.sent, "finished": f.fold.finished, "backend": backend,
+                             "resets": f.fold.resets, "sent": sent, "finished": f.fold.finished, "backend": backend,
                              "updated": updated, "items": f.fold.items, "error": e.error, "works": works,
                              "switchable": fold::switchable(&f.fold), "account": account,
                              "project": project, "model": run.as_ref().and_then(|s| s.model.as_ref()),
@@ -331,16 +338,14 @@ impl Index {
             row["child"] = live.child.is_some().into(); // its agent's process is up: a finished worker's idle one is closed
             fold::background_row(&mut row, &dir, &live);
             if let Some(jobs) = row["background"].as_array_mut() {
-                jobs.extend(crate::tabs::terminal::shell::backgrounded(
-                    &self.data,
-                    id,
-                    &e.marks.queue["running"],
-                    all,
-                ));
+                jobs.extend(shell_bg);
             }
             crate::overnight::row(&self.data, &mut row, &e.marks.overnight, f.fold.finished);
             // It holds its project's own folder: Local checkout can't start there again [D306].
-            row["local"] = json!(core::share::holds_local(e.spec.as_ref(), &projects));
+            row["local"] = json!(core::share::holds_local(
+                e.spec.as_ref(),
+                &self.projects.list
+            ));
             row["noteChat"] = json!(e.spec.as_ref().is_some_and(|s| s.opts.contains_key("note"))); // in its note's tab, not the sidebar [D281]
             row["limits"] = json!(f.fold.limits); // its CLI's newest usage report, for the store [D2039]
             // A summary turn's end, which `finished` leaves out: the daemon's turn-end work sees it.
@@ -382,23 +387,27 @@ impl Index {
                             && matches!(t.switch["why"].as_str(), Some("rebirth" | "cut"))))
                     || row["compacting"] == true
             );
-            if self.rows.get(id) != Some(&row) {
-                self.rows.insert(id.clone(), row.clone());
-                changed.push(row);
-            }
-            if self.once {
-                *e = Entry::default(); // its row is out and no pass follows
-            }
+            pending.insert(id.clone(), row);
             // The rest have no entry, so the next pass looks at them, at rest or not.
             if started.is_some_and(|t| t.elapsed() >= BUDGET) {
                 self.behind = true;
                 break;
             }
         }
-        self.projects = projects;
         for id in &gone {
             self.entries.remove(id);
             self.rows.remove(id);
+        }
+        self.rollup.apply(
+            &self.data,
+            &self.entries,
+            &mut self.rows,
+            pending,
+            &gone,
+            &mut changed,
+        );
+        if self.once {
+            self.entries.clear();
         }
         if projects_changed || !gone.is_empty() {
             self.roots = projects::Roots::default();
@@ -417,6 +426,7 @@ impl Index {
             Err(e) => return db_err(e),
         }
         self.rows.clear();
+        self.rollup.clear();
         db_err(e)
     }
 

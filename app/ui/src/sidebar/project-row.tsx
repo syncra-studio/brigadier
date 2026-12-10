@@ -1,4 +1,4 @@
-import { type FormEvent, type ReactNode, useState } from "react";
+import { memo, type ReactNode, useState } from "react";
 
 import { Button } from "../components/button";
 import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from "../components/context-menu";
@@ -32,10 +32,10 @@ const asking = store<{ project: Project } | null>(null);
  * at the name's x), five rows tall at most and scrolling past that [D282], "No chats" when it has none. Hovered, "…"
  * (its actions, as a right-click) and New session [D62]. Folded, a dot says a session in it has something new or needs you.
  */
-export function ProjectRow({ project, open, onToggle, attention, chats, children }: {
+export const ProjectRow = memo(function ProjectRow({ project, open, onToggle, attention, chats, children }: {
   project: Project;
   open: boolean;
-  onToggle: () => void;
+  onToggle: (id: string) => void;
   attention: boolean;
   /** Its live sessions, for Archive chats. */
   chats: SessionRow[];
@@ -46,7 +46,7 @@ export function ProjectRow({ project, open, onToggle, attention, chats, children
     <li data-project-id={project.id}>
       <ContextMenu onOpenChange={(next) => next && readRemoval(project.id)}>
         <ContextMenuTrigger render={<div className="group/row relative" />}>
-          <NavRow aria-expanded={open} className={cx("ps-8 pe-1.5", ROOM_FOR_TWO)} onClick={onToggle}>
+          <NavRow aria-expanded={open} className={cx("ps-8 pe-1.5", ROOM_FOR_TWO)} onClick={() => onToggle(project.id)}>
             <span className="min-w-0 flex-1 truncate">{project.name}</span>
             <span className={cx("flex shrink-0 empty:hidden", HIDE_ON_HOVER)}>{!open && attention && <SidebarMark mark="unread" label={SIDEBAR_WORDS.attention} />}</span>
           </NavRow>
@@ -95,7 +95,7 @@ export function ProjectRow({ project, open, onToggle, attention, chats, children
       </NavFold>
     </li>
   );
-}
+});
 
 /** A project's actions, in this order [D29 D30]. */
 export function ProjectMenuItems({ project, chats }: { project: Project; chats: SessionRow[] }) {
@@ -149,7 +149,7 @@ export function ProjectAsk() {
 function RenameForm({ project, onClose }: { project: Project; onClose: () => void }) {
   const [value, setValue] = useState(project.name);
   const [error, setError] = useState<string | null>(null);
-  const submit = (event: FormEvent) => {
+  const submit = (event: React.FormEvent) => {
     event.preventDefault();
     const name = value.trim();
     if (!name) return setError("Name can't be empty.");

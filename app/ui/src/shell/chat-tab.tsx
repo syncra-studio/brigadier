@@ -9,13 +9,13 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSepara
 import { showToast } from "../components/toast";
 import { newChatIn, setHomeDraft } from "../home/start";
 import { store } from "../onboarding/api";
-import { Archive, Chat, ChatCompose, DotsHorizontal, Pencil, SidebarError, X } from "../icons";
+import { Archive, Chat, ChatCompose, DotsHorizontal, Pencil, X } from "../icons";
 import { useProjects } from "../projects/projects";
 import { openProject } from "../projects/store";
 import { useMark } from "../session/turn";
 import { rename } from "../sidebar/actions";
 import { RenameDialog, RowMenuItems } from "../sidebar/menu";
-import { ProjectBadge, RowMark } from "../sidebar/row";
+import { ProjectBadge, SidebarMark } from "../sidebar/row";
 import { type SessionRow, useStatusWords } from "../sidebar/words";
 import { CHAT, closeOthers, closeRight, HOME, selectTab } from "./tab-store";
 import { CHAT_TAB_WORDS } from "../../../shared/words";
@@ -123,14 +123,14 @@ export function ChatTab({ owner, row, active, plain, separator, order, keycap }:
   const archived = Boolean(row.archived);
   // A start Rust hasn't titled yet shows no name, not "Chat", for the moment until its title lands [D102].
   const title = row.title || (row.state === "starting" ? "" : CHAT_TAB_WORDS.untitled);
-  // Its spinner, or its dot while a reply or a question waits behind another tab.
+  // Exact same mark as the sidebar session row: spinner, blue dot, grey dot, or nothing.
   const mark = useMark(row, true);
-  const shown = !archived && (mark === "working" || mark === "unread" || mark === "needs") ? mark : null;
+  const shown = archived ? null : mark;
   const startRename = archived ? undefined : () => setRenaming(true);
   const label = archived ? `${title} (Archived)` : words ? [title, words].filter(Boolean).join(" · ") : title;
-  const icon = archived ? <Archive className="size-icon-md shrink-0" /> : row.mark === "amber" ? <SidebarError className="size-icon-md shrink-0 rotate-180 text-warning" /> : <ProjectIcon project={row.project} />;
+  const icon = archived ? <Archive className="size-icon-md shrink-0" /> : <ProjectIcon project={row.project} />;
   const named = (useProjects() ?? []).find((each) => each.id === row.project);
-  const settingsButton = named && !archived && row.mark !== "amber" ? <ProjectSettingsButton named={named} /> : null;
+  const settingsButton = named && !archived ? <ProjectSettingsButton named={named} /> : null;
   const middleLeaves = (event: ReactMouseEvent) => {
     if (event.button !== 1) return;
     event.preventDefault();
@@ -184,7 +184,7 @@ export function ChatTab({ owner, row, active, plain, separator, order, keycap }:
         {/* Over the "…"'s own square, so the title's width holds as they swap. */}
         {shown && !keycap && (
           <span className={cx("pointer-events-none absolute inset-y-0 flex items-center justify-center", plain ? "end-0 w-7" : "end-1.75 w-5", SWAP_OUT)}>
-            <RowMark mark={shown} label={words ?? ""} />
+            <SidebarMark mark={shown} label={words ?? ""} />
           </span>
         )}
       </ContextMenuTrigger>

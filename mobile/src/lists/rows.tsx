@@ -90,7 +90,7 @@ export const ProjectBadge = memo(function ProjectBadge({ project }: { project: P
   );
 });
 
-/** A row's one trailing mark, the desktop's SidebarMark: a spinner while it runs, a small blue dot when it has news or needs you. */
+/** A row's one trailing mark, the desktop's SidebarMark: a spinner while it runs, a small blue dot when it has news or needs you, a grey dot for background work. */
 function SidebarMark({ mark, label }: { mark: Row["mark"]; label: string }) {
   if (mark === "working")
     return (
@@ -102,6 +102,12 @@ function SidebarMark({ mark, label }: { mark: Row["mark"]; label: string }) {
     return (
       <View style={st.slot}>
         <View accessible accessibilityRole="image" accessibilityLabel={label} style={st.dot} />
+      </View>
+    );
+  if (mark === "background")
+    return (
+      <View style={st.slot}>
+        <View accessible accessibilityRole="image" accessibilityLabel={label} style={[st.dot, { backgroundColor: color.mutedForeground }]} />
       </View>
     );
   return null;
