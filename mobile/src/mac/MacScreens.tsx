@@ -5,7 +5,6 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useSyncExternalStore }
 import { Text, useWindowDimensions, View } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { statusWords } from "../../../app/shared/rows";
-import { TERMINAL_WORDS } from "../../../app/shared/terminal";
 import { CHAT_TAB_WORDS } from "../../../app/shared/words";
 import { Archive, SidebarError } from "../../../app/ui/src/icons";
 import { Spin } from "../compose/motion";
@@ -14,14 +13,11 @@ import { ProjectBadge } from "../lists/rows";
 import { useNames } from "../macs/Macs";
 import type { Mac } from "../../modules/link";
 import { Drawer, drawerWidth, type Paired, Pushed } from "./Drawer";
-import { rewindsOf } from "../sheets/Sheets";
 import { sheet } from "../sheets/open";
-import { lostRewinds } from "../rewind/Rewind";
 import { Start } from "../start/Start";
 import { StateDot } from "../StateDot";
 import { color, radius, space, text, touch } from "../theme";
 import { Thread } from "../thread/Thread";
-import { finding } from "../thread/Find";
 import { type At as SettingsAt, Settings } from "../settings/Settings";
 import { Glass } from "../Glass";
 import { haptic } from "../haptics";
@@ -218,7 +214,7 @@ function ChatTitle({ id, title, setOptions }: { id: string; title: string; setOp
   );
   return (
     // A glass capsule between the bar's round buttons: its project's badge (archived or stuck, that instead) and the title on one line [D76].
-    <Glass style={{ maxWidth: Math.max(0, width - (touch + space(8)) - (2 * touch + space(11))), borderRadius: 999, paddingHorizontal: 14, height: touch, flexDirection: "row", gap: space(2), alignItems: "center" }}>
+    <Glass style={{ maxWidth: Math.max(0, width - 2 * (touch + space(8))), borderRadius: 999, paddingHorizontal: 14, height: touch, flexDirection: "row", gap: space(2), alignItems: "center" }}>
       {icon}
       <Text accessibilityRole="header" accessibilityLabel={archived ? `${named} (Archived)` : [named, working ? "Working…" : words].filter(Boolean).join(" · ")} style={{ fontSize: 15, fontWeight: "600", color: color.chatTitle, flexShrink: 1 }} numberOfLines={1} ellipsizeMode="tail" maxFontSizeMultiplier={BAR_SCALE}>
         {named}
@@ -227,58 +223,25 @@ function ChatTitle({ id, title, setOptions }: { id: string; title: string; setOp
   );
 }
 
-/** What the ⋯ menu's sheets are, in its order, each with its symbol. */
-const SHEETS = [
-  ["Changes", "Compare", "changes"],
-  ["Files", "Folder", "files"],
-  ["Notes", "StickyNote", "notes"],
-  [TERMINAL_WORDS.name, "Dock", "terminals"],
-  ["Background", "Clock", "background"],
-  ["Tabs", "Globe", "tabs"],
-  ["Plan", "Tasks", "plan"],
-  ["Pull requests", "PullRequestOpen", "prs"],
-  ["Sources", "Link", "sources"],
-  ["Workers", "Team", "workers"],
-] as const;
-
 /**
- * The thread's ⋯ as iOS's own menu, what the bottom one (Sheets.tsx SessionMenu) holds: the sheets. Fork and Edit are on
- * their messages, as the desktop's [D66]; a rewind whose answer was lost, its message maybe gone, is tried again here.
+ * The thread's workspace button: Stack opens the Tabs sheet (tabs, quick tools, session sheets, Find in chat, and
+ * lost-rewind retries), keeping the open-tab count on its accessibility label.
  */
 function useThreadMenu(id: string, setOptions: (options: NativeStackNavigationOptions) => void) {
-  const lost = useSyncExternalStore(lostRewinds.subscribe, () => JSON.stringify(lostOf(id).map((each) => [each.key, each.title])));
   const tabCount = useSyncExternalStore(thread.subscribe, () => {
     const open = thread.get();
     return open?.id === id ? (open.session?.tabs?.open.length ?? 0) : 0;
   });
   useLayoutEffect(() => {
-    const again = lostOf(id);
     setOptions({
       unstable_headerRightItems: () => [
         {
           type: "button",
           label: tabCount > 0 ? `Tabs (${tabCount})` : "Tabs",
-          icon: barIcon("Globe"),
+          icon: barIcon("Stack"),
           onPress: () => (haptic.soft(), sheet.set({ kind: "tabs", id })),
-        },
-        {
-          type: "menu",
-          label: CHAT_TAB_WORDS.actions,
-          icon: barIcon("DotsHorizontal"),
-          menu: {
-            items: [
-              ...SHEETS.map(([label, icon, kind]) => ({ type: "action" as const, label, onPress: () => sheet.set({ kind, id }), ...(icon ? { icon: barIcon(icon) } : {}) })),
-              { type: "action", label: "Find in chat", icon: barIcon("Search"), onPress: () => finding.set(id) },
-              ...(again.length
-                ? [{ type: "submenu" as const, label: "", inline: true, items: again.map((each) => ({ type: "action" as const, label: each.title, icon: barIcon("EditPencil"), onPress: () => sheet.set({ ...each.open, id }) })) }]
-                : []),
-            ],
-          },
         },
       ],
     });
-  }, [id, lost, tabCount]);
+  }, [id, tabCount]);
 }
-
-/** Rewinds of session `id` whose answer was lost, to try again. */
-const lostOf = (id: string) => rewindsOf(id).filter((each) => each.open.kind === "rewind" && each.open.lost);

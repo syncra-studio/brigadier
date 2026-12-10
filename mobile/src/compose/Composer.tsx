@@ -240,6 +240,7 @@ export function Composer({ id, onHeight }: { id: string; onHeight?: (height: num
     const parts = partsNow();
     named$.current = parts.filter(named);
     keep(parts);
+    lookAt(Math.max(0, cursor.current - (shell ? 1 : 0)));
   };
   // Left empty while a queued message was pulled back to edit, it goes back to its place; emptied only to type it again,
   // it stays that edit, under its id: put back at once, the agent could take the old words before the new ones [D49].

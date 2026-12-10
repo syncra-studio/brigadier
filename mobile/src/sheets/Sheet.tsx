@@ -210,6 +210,16 @@ export function Sheet({ title, description, hero, footer, fit, pin, shut, follow
   // A page of a flow draws in the flow's sheet, which closes as this page says.
   const flow = useContext(Flow);
   const inFlow = fit ? null : flow;
+  const back = onBack ?? useContext(SheetBack);
+  const afterClose = useRef<(() => void) | null>(null);
+  const handleBack = back
+    ? inFlow
+      ? back
+      : () => {
+          afterClose.current = back;
+          setOpen(false);
+        }
+    : undefined;
   useLayoutEffect(() => {
     if (inFlow) inFlow.page.current = onClose;
   });
@@ -253,13 +263,26 @@ export function Sheet({ title, description, hero, footer, fit, pin, shut, follow
         </ScrollView>
       )}
       {pinned && foot ? <SafeAreaView edges={["bottom"]} style={st.pinned}>{foot}</SafeAreaView> : null}
-      <SheetBar title={hero ? "" : title} onBack={onBack} onClose={() => (inFlow ? inFlow.shut() : setOpen(false))} />
+      <SheetBar title={hero ? "" : title} onBack={handleBack} onClose={() => (inFlow ? inFlow.shut() : setOpen(false))} />
       {asks.Host ? <asks.Host /> : null}
     </>
   );
   if (inFlow) return page;
   return (
-    <Native open={open && !shut} fit={fit} fade top={hero ? 24 : BAR} fill={glassy ? undefined : color.background} start={start} onClose={() => (setOpen(true), onClose())}>
+    <Native
+      open={open && !shut}
+      fit={fit}
+      fade
+      top={hero ? 24 : BAR}
+      fill={glassy ? undefined : color.background}
+      start={start}
+      onClose={() => {
+        setOpen(true);
+        const go = afterClose.current;
+        afterClose.current = null;
+        (go ?? onClose)();
+      }}
+    >
       {page}
     </Native>
   );
@@ -310,19 +333,29 @@ export const useGlassy = () => !useReduceTransparency() && isLiquidGlassAvailabl
 
 /** The flow a page's Sheet is in: the page in front's close, and the slide down. */
 const Flow = createContext<{ page: { current: () => void }; shut: () => void } | null>(null);
+/** Inherited Back action for a sheet opened from another (e.g. Tabs), used when the sheet has no inner onBack of its own. */
+const SheetBack = createContext<(() => void) | undefined>(undefined);
+
+/** Provides an inherited Back action to any standalone Sheet (including fit sheets like Rewind) inside it. */
+export function WithBack({ onBack, children }: { onBack?: () => void; children: ReactNode }) {
+  return <SheetBack.Provider value={onBack}>{children}</SheetBack.Provider>;
+}
 
 /**
  * One sheet for pages moved between (a list and what it opens): each page's own Sheet draws inside it, so a move
  * neither drops the sheet nor brings a new one up at half height [D86 D114]. ✕ or a drag closes as the page in front
  * says; a page that goes back to the list there has the sheet come up again with it, as before.
  */
-export function SheetFlow({ children }: { children: ReactNode }) {
+export function SheetFlow({ onBack, children }: { onBack?: () => void; children: ReactNode }) {
+  const glassy = useGlassy();
   const [open, setOpen] = useState(true);
   const page = useRef<() => void>(() => {});
   const flow = useMemo(() => ({ page, shut: () => setOpen(false) }), []);
   return (
-    <Native open={open} fade top={BAR} fill={color.background} start="large" onClose={() => (setOpen(true), page.current())}>
-      <Flow.Provider value={flow}>{children}</Flow.Provider>
+    <Native open={open} fade top={BAR} fill={glassy ? undefined : color.background} start="large" onClose={() => (setOpen(true), page.current())}>
+      <Flow.Provider value={flow}>
+        <SheetBack.Provider value={onBack}>{children}</SheetBack.Provider>
+      </Flow.Provider>
     </Native>
   );
 }
