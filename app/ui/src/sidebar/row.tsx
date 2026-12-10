@@ -1,5 +1,5 @@
 import { Tooltip as BaseTooltip } from "@base-ui/react/tooltip";
-import { type MouseEvent, type ReactNode, useState } from "react";
+import { memo, type MouseEvent, type ReactNode, useState } from "react";
 
 import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from "../components/context-menu";
 import { cx } from "../components/cx";
@@ -99,8 +99,9 @@ export const CARD_DELAY_MS = 300;
 const CARD_LINE = "flex min-h-6 min-w-0 items-center gap-2 text-label text-strip-foreground";
 
 /**
- * A sidebar row's one trailing mark, and nothing else [D63]: a spinner while it runs, a small dot when it has
- * something new or needs you, blue as the old app's [D173]. `label` names it.
+ * A sidebar row's and Chat tab's one trailing mark [D63]: a spinner while it (or its workers/subagents) runs,
+ * a small blue dot when something happened or needs attention/you, a small grey dot for background processes or
+ * monitorings when nothing else is happening, or nothing. `label` names it.
  */
 export function SidebarMark({ mark, label }: { mark: Mark; label: string }) {
   if (mark === "working")
@@ -113,6 +114,12 @@ export function SidebarMark({ mark, label }: { mark: Mark; label: string }) {
     return (
       <span className={ROW_SLOT}>
         <span role="img" aria-label={label} className="size-1.5 rounded-capsule bg-link" />
+      </span>
+    );
+  if (mark === "background")
+    return (
+      <span className={ROW_SLOT}>
+        <span role="img" aria-label={label} className="size-1.5 rounded-capsule bg-muted-foreground" />
       </span>
     );
   return null;
@@ -132,7 +139,7 @@ const ROOM_FOR_THREAD = "group-hover/row:pe-16 group-has-focus-visible/row:pe-16
  * are looking at (`active`) draws its thread's mark (`useMark`). Hovered, keyboard-focused or with its menu open, "…" (its
  * actions, as a right-click) then Archive show over its end, in place of the mark [D185, D302].
  */
-export function SessionRowItem({
+export const SessionRowItem = memo(function SessionRowItem({
   row,
   project,
   active,
@@ -162,7 +169,7 @@ export function SessionRowItem({
   /** Its menu, in place of the live row's (an archived row's Restore and Delete). */
   menu?: ReactNode;
   /** A click with its keys, in place of opening it. */
-  onClick?: (event: MouseEvent) => void;
+  onClick?: (event: MouseEvent, row: SessionRow) => void;
 }) {
   const mark = useMark(row, active);
   const words = useStatusWords(row);
@@ -182,7 +189,7 @@ export function SessionRowItem({
                 data-picked={picked || undefined}
                 className={cx("pe-1.5 data-picked:bg-picked data-picked:group-hover/row:bg-picked data-picked:group-has-data-popup-open/row:bg-picked data-picked:text-foreground", live && ROOM_FOR_THREAD, indent && "ps-8")}
                 onClick={(event) => {
-                  if (onClick) onClick(event);
+                  if (onClick) onClick(event, row);
                   else onOpen(row.id);
                 }}
               />
@@ -241,4 +248,4 @@ export function SessionRowItem({
       <ContextMenuContent>{items}</ContextMenuContent>
     </ContextMenu>
   );
-}
+});

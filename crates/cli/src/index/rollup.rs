@@ -1,0 +1,178 @@
+//! Rolls up each worker family's live state onto its root session row so a root session shows
+//! working while workers run, needs-you when a worker waits on the user, and background when a
+//! worker left background processes or watches running.
+
+use super::Entry;
+use brigadier_core::projects;
+use serde_json::Value;
+use std::collections::{BTreeMap, BTreeSet};
+use std::fs;
+use std::path::Path;
+use std::time::SystemTime;
+
+/// Caches `projects.json` by its `(len, modified)` stat so idle ticks avoid re-parsing disk.
+#[derive(Default)]
+pub(super) struct ProjectsCache {
+    pub(super) list: Vec<projects::Project>,
+    stat: Option<(u64, Option<SystemTime>)>,
+}
+
+impl ProjectsCache {
+    pub(super) fn refresh(&mut self, data: &Path) -> bool {
+        let stat = fs::metadata(data.join("projects.json"))
+            .ok()
+            .map(|m| (m.len(), m.modified().ok()));
+        if self.stat.is_some() && stat == self.stat {
+            return false;
+        }
+        let next = projects::list(data).unwrap_or_default();
+        self.stat = stat;
+        let diff = next != self.list;
+        self.list = next;
+        diff
+    }
+}
+
+/// Combines a session's fold mark with error, unseen mockup news, and backgrounded `!` commands.
+pub(super) fn own_mark(
+    mark: Option<&'static str>,
+    has_error: bool,
+    news: u64,
+    has_shell_bg: bool,
+) -> Option<&'static str> {
+    match mark {
+        _ if has_error => Some("amber"),
+        None | Some("background") if news > 0 => Some("unread"),
+        None if has_shell_bg => Some("background"),
+        m => m,
+    }
+}
+
+/// Whether a session is completely idle and can be skipped until its log, folder, or inbox changes.
+pub(super) fn at_rest(
+    f: &brigadier_core::fold::Fold,
+    live: &brigadier_core::fold::Live,
+    shell_bg_empty: bool,
+    mark: Option<&'static str>,
+    worker: &Value,
+) -> bool {
+    f.turn.is_none()
+        && f.workers.is_empty()
+        && f.agents.is_empty()
+        && (live.jobs, live.orphans) == (0, 0)
+        && live.left.is_empty()
+        && live.watches.is_empty()
+        && shell_bg_empty
+        && mark != Some("working")
+        && worker["kind"] != "working"
+}
+
+#[derive(Default)]
+pub(super) struct Rollup {
+    /// Every known worker session id mapped to its top-level root session id.
+    worker_roots: BTreeMap<String, String>,
+}
+
+impl Rollup {
+    pub(super) fn clear(&mut self) {
+        self.worker_roots.clear();
+    }
+
+    /// Commits `pending` rows into `rows`, rolls active worker states onto affected root sessions,
+    /// and pushes every actually changed row into `changed`.
+    pub(super) fn apply(
+        &mut self,
+        data: &Path,
+        entries: &BTreeMap<String, Entry>,
+        rows: &mut BTreeMap<String, Value>,
+        pending: BTreeMap<String, Value>,
+        gone: &[String],
+        changed: &mut Vec<Value>,
+    ) {
+        let mut affected = BTreeSet::new();
+        for id in gone {
+            if let Some(root) = self.worker_roots.remove(id) {
+                affected.insert(root);
+            }
+        }
+        let mut pending_roots = BTreeMap::new();
+        for (id, row) in pending {
+            if let Some(root) = row["worker"]["root"].as_str() {
+                if let Some(prev) = self.worker_roots.insert(id.clone(), root.into())
+                    && prev != root
+                {
+                    affected.insert(prev);
+                }
+                affected.insert(root.to_string());
+                if rows.get(&id) != Some(&row) {
+                    rows.insert(id, row.clone());
+                    changed.push(row);
+                }
+            } else {
+                if let Some(prev) = self.worker_roots.remove(&id) {
+                    affected.insert(prev);
+                }
+                affected.insert(id.clone());
+                pending_roots.insert(id, row);
+            }
+        }
+        if affected.is_empty() {
+            return;
+        }
+        // Aggregate worker state per affected root in a single O(workers) scan.
+        let mut flags: BTreeMap<&str, (bool, bool, bool)> = BTreeMap::new();
+        for (wid, root) in &self.worker_roots {
+            if !affected.contains(root) {
+                continue;
+            }
+            let Some(w) = rows.get(wid) else { continue };
+            let archived = !matches!(w["archived"], Value::Null | Value::Bool(false));
+            if archived || w["lifecycle"]["op"] == "delete" {
+                continue;
+            }
+            let entry = flags.entry(root.as_str()).or_default();
+            entry.0 |= matches!(w["state"].as_str(), Some("waiting_answer" | "sign_in"));
+            entry.1 |= w["worker"]["kind"] == "working";
+            entry.2 |= w["background"].as_array().is_some_and(|a| !a.is_empty())
+                || w["watches"].as_array().is_some_and(|a| !a.is_empty());
+        }
+        for root in affected {
+            let Some(mut row) = pending_roots
+                .remove(&root)
+                .or_else(|| rows.get(&root).cloned())
+            else {
+                continue;
+            };
+            let (needs, mut busy, bg) = flags.get(root.as_str()).copied().unwrap_or_default();
+            let entry = entries.get(&root);
+            if !busy && let Some(e) = entry {
+                let f = e.ahead.as_ref().unwrap_or(&e.done);
+                busy = f.fold.workers.iter().any(|wid| {
+                    !rows.contains_key(wid)
+                        && crate::workers::record(data, &root, wid)
+                            .is_some_and(|r| r.state == "starting")
+                });
+            }
+            let own = entry.and_then(|e| e.own_mark);
+            let effective = match own {
+                Some("needs") => Some("needs"),
+                _ if needs => Some("needs"),
+                Some("working") => Some("working"),
+                Some("amber") => Some("amber"),
+                _ if busy => Some("working"),
+                Some("unread") => Some("unread"),
+                Some("background") => Some("background"),
+                None if bg => Some("background"),
+                other => other,
+            };
+            row["mark"] = effective.into();
+            row["workersBusy"] = busy.into();
+            row["workerNeeds"] = needs.into();
+            row["workerBg"] = bg.into();
+            if rows.get(&root) != Some(&row) {
+                rows.insert(root, row.clone());
+                changed.push(row);
+            }
+        }
+    }
+}

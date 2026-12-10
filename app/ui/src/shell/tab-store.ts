@@ -165,8 +165,11 @@ const subscribe = (listener: () => void) => {
   return () => listeners.delete(listener);
 };
 
+const NOOP_SUB = () => () => {};
+const NO_TABS = () => NONE;
+
 export function useTabs(owner: string): Tabs {
-  return useSyncExternalStore(subscribe, () => slots.get(own(owner))?.shown ?? NONE);
+  return useSyncExternalStore(owner ? subscribe : NOOP_SUB, owner ? () => slots.get(own(owner))?.shown ?? NONE : NO_TABS);
 }
 
 /** True once Rust has answered for `owner`, or its tabs came from Home's. */

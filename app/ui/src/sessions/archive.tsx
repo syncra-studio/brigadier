@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useMemo } from "react";
 
 import { ErrorLine } from "../components/error-line";
 import { DropdownMenuItem, DropdownMenuShortcut } from "../components/menu";
@@ -92,8 +92,10 @@ const typing = (target: EventTarget | null) =>
   target instanceof HTMLElement && (target.isContentEditable || target.tagName === "TEXTAREA" || (target.tagName === "INPUT" && (target as HTMLInputElement).type !== "checkbox"));
 
 /** The archive keys and Esc, mounted once by the sidebar: `order` is its rows top to bottom. */
+let archiveOrder: SessionRow[] = [];
 export function useArchiveKeys(order: SessionRow[], active: string | null, onHome: () => void) {
   view = { active, onHome };
+  archiveOrder = order;
   useEffect(() => {
     const onInput = () => { typedSinceArchive = true; };
     const onUndoKey = (event: KeyboardEvent) => {
@@ -114,7 +116,7 @@ export function useArchiveKeys(order: SessionRow[], active: string | null, onHom
       const pick = picked.get();
       if (matches(event, "archive")) {
         event.preventDefault();
-        archiveRows(pick.length > 0 ? pick : order.filter((row) => row.id === active));
+        archiveRows(pick.length > 0 ? pick : archiveOrder.filter((row) => row.id === view.active));
       } else if (matches(event, "archive-picked") && !field && pick.length > 0) {
         event.preventDefault();
         archiveRows(pick);
@@ -128,7 +130,7 @@ export function useArchiveKeys(order: SessionRow[], active: string | null, onHom
       removeEventListener("keydown", onUndoKey, true);
       removeEventListener("keydown", onKeyDown);
     };
-  });
+  }, []);
 }
 
 /** The row menu's Archive: the picked rows when this is one of several picked, else this one. */
@@ -194,6 +196,8 @@ export const pruneDeleting = (live: ReadonlySet<string>) => {
  */
 export function useArchiveSplit(rows: SessionRow[] | undefined): { live: SessionRow[] | undefined; archived: SessionRow[] } {
   const gone = deleting.use();
-  const shown = rows?.filter((row) => !gone.has(row.id) && !underWay(row));
-  return { live: shown?.filter((row) => !closed(row)), archived: archivedOf(shown ?? []) };
+  return useMemo(() => {
+    const shown = rows?.filter((row) => !gone.has(row.id) && !underWay(row));
+    return { live: shown?.filter((row) => !closed(row)), archived: archivedOf(shown ?? []) };
+  }, [rows, gone]);
 }

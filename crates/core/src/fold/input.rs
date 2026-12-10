@@ -157,6 +157,9 @@ impl Fold {
         // An answer starts the agent's silence over: the wait on the user was none of its own [D327].
         if item["control"]["kind"] == "answer" {
             self.last_out = self.last_out.max(ts);
+            if item["control"]["by"].is_null() && item["control"]["reply"].is_string() {
+                self.sent = ts;
+            }
         }
         if self.control(item, &cid) {
             return;
@@ -235,6 +238,9 @@ impl Fold {
             let asked: Vec<String> = asked.map(|(id, _)| id.clone()).collect();
             asked.iter().for_each(|id| self.end_ask(id, "answered"));
             let Some(t) = self.turn.as_mut() else { return };
+            if item["origin"] == "user" {
+                self.sent = ts;
+            }
             t.delivered = None;
             t.cid = Some(cid);
             t.ts = ts;

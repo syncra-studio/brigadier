@@ -1,4 +1,4 @@
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useMemo, useState } from "react";
 
 import { Button } from "../components/button";
 import { Checkbox } from "../components/checkbox";
@@ -34,17 +34,20 @@ export type ShowFilter = {
 export function useShowFilter(projects: Project[]): ShowFilter {
   const [hidden, setHiddenProjects] = useStored<string[]>("sidebar.hiddenProjects", []);
   const [hideChats, setHideChats] = useStored("sidebar.hideChats", false);
-  const hiddenProjects = new Set(hidden.filter((id) => projects.some((project) => project.id === id)));
-  const homeless = (row: SessionRow) => row.project === null || !projects.some((project) => project.id === row.project);
-  return {
-    hiddenProjects,
-    hideChats,
-    all: hiddenProjects.size === 0 && !hideChats,
-    homeless,
-    keeps: (row) => (homeless(row) ? !hideChats : !hiddenProjects.has(row.project!)),
-    setHiddenProjects,
-    setHideChats,
-  };
+  return useMemo(() => {
+    const known = new Set(projects.map((project) => project.id));
+    const hiddenProjects = new Set(hidden.filter((id) => known.has(id)));
+    const homeless = (row: SessionRow) => row.project === null || !known.has(row.project);
+    return {
+      hiddenProjects,
+      hideChats,
+      all: hiddenProjects.size === 0 && !hideChats,
+      homeless,
+      keeps: (row) => (homeless(row) ? !hideChats : !hiddenProjects.has(row.project!)),
+      setHiddenProjects,
+      setHideChats,
+    };
+  }, [projects, hidden, hideChats]);
 }
 
 export type Sort = "sent" | "activity";
@@ -124,7 +127,18 @@ export function ViewMenu({
   show: ShowFilter;
   children: ReactNode;
 }) {
-  const count = (project: string | null) => rows.filter((row) => (project === null ? show.homeless(row) : row.project === project)).length;
+  const [open, setOpen] = useState(false);
+  const counts = useMemo(() => {
+    if (!open) return null;
+    const byProject = new Map<string, number>();
+    let noProject = 0;
+    for (const row of rows) {
+      if (show.homeless(row)) noProject++;
+      else byProject.set(row.project!, (byProject.get(row.project!) ?? 0) + 1);
+    }
+    return { byProject, noProject };
+  }, [open, rows, show]);
+  const count = (project: string | null) => (counts ? (project === null ? counts.noProject : (counts.byProject.get(project) ?? 0)) : 0);
   const tickProject = (id: string, on: boolean) => {
     const others = [...show.hiddenProjects].filter((each) => each !== id);
     show.setHiddenProjects(on ? others : [...others, id]);
@@ -133,7 +147,6 @@ export function ViewMenu({
     show.setHiddenProjects([]);
     show.setHideChats(false);
   };
-  const [open, setOpen] = useState(false);
   return (
     <Popover open={open} onOpenChange={setOpen}>
       {children}

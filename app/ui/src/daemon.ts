@@ -37,7 +37,7 @@ const send = wire.send;
 let listId = 0;
 // The list at N, then each update N+1, N+2… in order [D40]. A gap asks for a fresh list.
 let rows = new Map<string, Row>();
-let projects = new Map<string, Project>();
+let projects = new Map<string, Project>(), projectsList: Project[] = [];
 let n: number | undefined;
 const listeners = new Set<() => void>();
 /** Every open terminal's handler, each taking only its own stream's frames, by its watch id [D315]. */
@@ -323,10 +323,10 @@ function onFrame(frame: Record<string, any>): void {
   }
 }
 
-/** The rows to all, or while the daemon still folds sessions to the sidebar's list alone: the rest take a row missing for one gone. */
 function listed(frame: Record<string, any>, prune: boolean): void {
-  const [all, known] = [[...rows.values()], [...projects.values()]];
-  if (frame.indexing) return set({ indexing: all, projects: known, lid: frame.lid, usage: frame.usage });
+  if (frame.re === listId || frame.projects?.length || frame.projects_gone?.length) projectsList = [...projects.values()];
+  const all = [...rows.values()];
+  if (frame.indexing) return set({ indexing: all, projects: projectsList, lid: frame.lid, usage: frame.usage });
   if (prune) {
     const live = new Set(rows.keys());
     pruneUncertain(live); pruneDeleting(live); pruneLeft(live); pruneTabs(live);
@@ -336,7 +336,7 @@ function listed(frame: Record<string, any>, prune: boolean): void {
     for (const k of Object.keys(reached)) if (!live.has(k)) { delete reached[k]; dirtyR = true; }
     if (dirtyR) store(REACH, reached);
   }
-  set({ rows: all, indexing: undefined, projects: known, lid: frame.lid, usage: frame.usage });
+  set({ rows: all, indexing: undefined, projects: projectsList, lid: frame.lid, usage: frame.usage });
   for (const [id, { listed }] of unmadeRuns) if (listed && rows.has(id)) releaseRuns(id);
 }
 

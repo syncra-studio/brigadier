@@ -429,37 +429,41 @@ export function discard(id: string): void {
   })();
 }
 
-/**
- * Rust's rows with each start Rust has no row for yet [D30]; and, once reconnected, each start whose answer was
- * lost is asked again under the same ids. Also reopens the open session's thread when Rust's row for it arrives.
- */
+const NOOP = () => () => {}, NO_TURN = () => false;
+/** Rust's rows with each start Rust has no row for yet [D30]; reopens the open thread when Rust's row arrives. */
 export function useStartingRows(open: string | null): Row[] | undefined {
   const { daemon, rows, projects } = useDaemon();
   const pending = starting.use();
   const thread = useThread();
-  const session = useSyncExternalStore(threadSource.subscribe, threadSource.get);
-  useEffect(() => {
-    if (daemon) for (const entry of pending.values()) if (entry.unknown && !entry.asking) retry(entry.id);
-  }, [daemon]);
+  const openPending = open ? pending.get(open) : undefined;
+  const watchOpen = openPending?.outcome === "delivered";
+  // Subscribe to the live thread only while the open session is still starting, returning a boolean so streaming never re-renders App.
+  const openHasTurn = useSyncExternalStore(watchOpen ? threadSource.subscribe : NOOP, watchOpen ? () => { const s = threadSource.get(); return Boolean(s?.items.length && s.turns.some((turn) => turn.id === openPending.cid)); } : NO_TURN);
+  useEffect(() => { if (daemon) for (const entry of pending.values()) if (entry.unknown && !entry.asking) retry(entry.id); }, [daemon]);
   // Every Home draft's starts, once read: after a reload, its rows come from Rust's book and the app's copies [C65].
   const keys = [HOME_DRAFT, REVIEW_DRAFT, ...(projects ?? []).map((each) => keyOf(each.id))].join("\n");
-  useEffect(() => {
-    if (daemon) for (const key of keys.split("\n")) void restore(key);
-  }, [daemon, keys]);
+  useEffect(() => { if (daemon) for (const key of keys.split("\n")) void restore(key); }, [daemon, keys]);
   // Delivered, in Rust's rows and, when open, in its thread: nothing left to show from here.
   useEffect(() => {
     for (const entry of pending.values()) {
       const done = entry.outcome === "delivered" && rows?.some((row) => row.id === entry.id);
-      if (done && (entry.id !== open || (session?.items.length && session.turns.some((turn) => turn.id === entry.cid)))) put(entry.id, null);
+      if (done && (entry.id !== open || openHasTurn)) put(entry.id, null);
     }
-  }, [pending, rows, open, session]);
+  }, [pending, rows, open, openHasTurn]);
   const known = Boolean(open && rows?.some((row) => row.id === open));
-  useEffect(() => {
-    if (known && open && thread?.id === open && thread.status === "missing") openThread(open);
-  }, [known, open, thread?.status]);
+  useEffect(() => { if (known && open && thread?.id === open && thread.status === "missing") openThread(open); }, [known, open, thread?.status]);
   if (!rows) return rows;
   for (const entry of pending.values()) if (entry.title) titles.set(entry.id, entry.title);
-  const named = rows.some((row) => !row.title && titles.has(row.id)) ? rows.map((row) => (row.title ? row : { ...row, title: titles.get(row.id) ?? row.title })) : rows;
+  // While Rust finishes creating a new session (before its first message is logged), keep its optimistic title, timestamp and mark.
+  const named = rows.some((row) => (!row.title && titles.has(row.id)) || (pending.has(row.id) && row.items === 0))
+    ? rows.map((row) => {
+        const entry = pending.get(row.id);
+        const title = row.title || entry?.title || titles.get(row.id) || row.title;
+        if (!entry || row.items > 0) return title === row.title ? row : { ...row, title };
+        const at = row.sent || entry.sent || loaded;
+        return { ...row, title, sent: at, updated: Math.max(row.updated, at), mark: entry.error ? ("amber" as const) : (row.mark ?? ("working" as const)) };
+      })
+    : rows;
   const mine = [...pending.values()].filter((entry) => !rows.some((row) => row.id === entry.id));
   if (mine.length === 0) return named;
   return [

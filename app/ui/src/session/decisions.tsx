@@ -36,18 +36,37 @@ type Answer = {
   error?: string;
 };
 let answering = new Map<string, ReadonlyMap<string, Answer>>();
+let answeringRev = 0;
 const listeners = new Set<() => void>();
 function setAnswer(session: string, request: string, answer: Answer | undefined): void {
   const mine = new Map(answering.get(session));
   if (answer) mine.set(request, answer);
   else mine.delete(request);
   answering = new Map(answering).set(session, mine);
+  answeringRev++;
   for (const listener of listeners) listener();
 }
 const subscribe = (listener: () => void) => {
   listeners.add(listener);
   return () => listeners.delete(listener);
 };
+export const subscribeAnswers = subscribe;
+export const answersVersion = () => answeringRev;
+
+/** Whether a live thread snapshot has an approval or question card currently waiting on the user. */
+export const hasLiveCard = (session: Session | null | undefined): boolean =>
+  Boolean(session && ((session.approvals ?? []).some((each) => !each.review && !each.revising) || (session.questions ?? []).some((each) => !each.held)));
+
+/** Whether the user just answered all waiting cards in `session` before Rust's row caught up. */
+export function hasAnsweredCards(session: string): boolean {
+  const mine = answering.get(session);
+  if (!mine || mine.size === 0) return false;
+  let active = false;
+  for (const each of mine.values()) if (each.error === undefined) { active = true; break; }
+  if (!active) return false;
+  const shown = answeringSource.get();
+  return shown?.id === session ? !hasLiveCard(shown) : true;
+}
 
 const requestOf = (item: Item) => (item.kind === "approval" ? item.request.id : item.kind === "question" ? item.request?.id : undefined);
 /** Rust's row shows an answer. */

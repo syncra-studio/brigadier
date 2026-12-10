@@ -155,7 +155,7 @@ pub fn mark(
         "logged" | "starting" | "no_turn_started" | "working" | "silent" | "retrying"
         | "checking" | "asking" | "reconnecting" => Some("working"),
         // Its answer is in, but the block stays open on its subagents or workers: still working [D118, D151].
-        "idle" | "idle_jobs" if holding => Some("working"),
+        "idle" | "idle_jobs" | "stopped" if holding => Some("working"),
         // The agent is done; what it left running is only a calm mark [D68, D105].
         "idle_jobs" if fold.finished > seen => Some("unread"),
         "idle_jobs" => Some("background"),
@@ -366,7 +366,10 @@ fn state(fold: &Fold, live: &Live) -> (&'static str, Value) {
             ),
             // A failed turn says so though a job it left runs: its notice, mark and Try again.
             _ if outcome == "failed" && !summary => ("failed", Value::Null),
-            _ if live.jobs > 0 => ("idle_jobs", live.jobs.into()),
+            _ if live.jobs > 0 || !live.left.is_empty() || !live.watches.is_empty() => (
+                "idle_jobs",
+                (live.jobs.max(live.left.len()) + live.watches.len()).into(),
+            ),
             // Brigadier's own stop of a summary turn, late, at a tool or to archive, isn't the user's [rev 3 §4].
             _ if outcome == "stopped"
                 && !(summary && ["summary", "archive"].contains(&last_reason(fold))) =>
