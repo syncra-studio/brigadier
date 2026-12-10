@@ -111,7 +111,7 @@ struct Sess {
 }
 
 pub(super) const OFF: &str =
-    "Computer use is off: ask the user to turn it on in Settings › Computer use.";
+    "Computer use is off: ask the user to turn it on in Capabilities › Extensions.";
 
 static SESSIONS: LazyLock<Mutex<HashMap<String, Sess>>> = LazyLock::new(Mutex::default);
 
@@ -214,7 +214,9 @@ fn checked(
         )));
     }
     if !super::on(data) {
-        return Err(refuse(OFF));
+        // Its fix for the chat's row (words.ts toolFix): Install until its helper was ever fetched.
+        let fix = if data.join("computer").exists() { "Turn on" } else { "Install" };
+        return Err(refuse(&format!("{OFF} [{fix}]")));
     }
     super::fetch::need(data, here).map_err(|e| refuse(&e))?; // first: a failed call never holds it
     let s = lock(&SESSIONS).get(me).cloned().unwrap_or_default();

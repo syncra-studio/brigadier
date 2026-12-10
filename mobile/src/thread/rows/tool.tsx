@@ -165,7 +165,8 @@ function ToolDetail({ keep, image, name, what, input, output, failed }: { keep: 
 
 /**
  * A failed `brigadier skill run` or `brigadier mcp` under its row, as the desktop's session/tool-fix.tsx [D60]: its plain
- * line and one button. Accounts opens Providers, Install the agent's page, Retry asks the agent to run it again.
+ * line and one button. Accounts opens Providers, Install the agent's page, Retry asks the agent to run it again. An
+ * extension's fix is on the Mac's Capabilities, which the phone has no page for, so its line stands alone.
  */
 export function ToolFixLine({ fix, command }: { fix: ToolFix; command: string }) {
   const go = () => {
@@ -177,7 +178,7 @@ export function ToolFixLine({ fix, command }: { fix: ToolFix; command: string })
   return (
     <View style={[s.wrap, st.under]}>
       <ErrorLine error={fix.line} />
-      <DialogButton title={fix.fix} variant="link-blue" size="inline" onPress={go} />
+      {fix.fix !== "Retry" && fix.extension ? null : <DialogButton title={fix.fix} variant="link-blue" size="inline" onPress={go} />}
     </View>
   );
 }
