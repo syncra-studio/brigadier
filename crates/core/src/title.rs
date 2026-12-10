@@ -8,6 +8,8 @@ use std::path::PathBuf;
 const TITLE_WORDS: usize = 5;
 const TITLE_CHARS: usize = 36;
 const MAX_NAME_CHARS: usize = 200;
+/// The most words a worker's name shows.
+pub const WORKER_WORDS: usize = 3;
 
 /// Words a request opens with that name nothing: "Please start the build" is titled
 /// "Start the build".
@@ -198,6 +200,14 @@ fn short(text: &str) -> String {
         title = first.to_uppercase().chain(title.chars().skip(1)).collect();
     }
     title
+}
+
+/// A worker's or subagent's name: its first `WORKER_WORDS` words, so a team list stays short.
+pub fn worker(name: &str) -> String {
+    name.split_whitespace()
+        .take(WORKER_WORDS)
+        .collect::<Vec<_>>()
+        .join(" ")
 }
 
 /// `text` with its whitespace collapsed, cut to `max` characters (with an ellipsis): after a word,

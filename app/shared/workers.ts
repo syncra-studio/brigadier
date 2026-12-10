@@ -144,5 +144,5 @@ export function subagentOf(item: Extract<Item, { kind: "childAgent" }>) {
   // One at work whose step is held for an approval waits, as its row's step says.
   const held = item.progress === "running" && liveStep(item.log)?.progress === "pending";
   const [kind, word] = SUBAGENT_STATES[held ? "pending" : item.progress];
-  return { id: item.id, name: item.title || "A subagent", kind, word, startedAt: item.startedAt ?? 0, lastAt: item.endedAt ?? undefined, now: lastStep(item.log) };
+  return { id: item.id, name: item.title?.split(/\s+/).filter(Boolean).slice(0, 3).join(" ") || "A subagent", kind, word, startedAt: item.startedAt ?? 0, lastAt: item.endedAt ?? undefined, now: lastStep(item.log) };
 }
