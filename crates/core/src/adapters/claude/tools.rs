@@ -87,7 +87,12 @@ pub fn streamed(v: &Value) -> Vec<Event> {
     match (s(e, &["type"]), s(e, &["delta", "type"])) {
         (_, "text_delta") => vec![Event::TextDelta(s(e, &["delta", "text"]).into())],
         (_, "thinking_delta") => vec![Event::ReasoningDelta(s(e, &["delta", "thinking"]).into())],
-        ("content_block_start", _) if block["type"] == "tool_use" && early(s(block, &["name"])) => {
+        // Any block's start ends what a cut turn left at its index.
+        ("content_block_start", _) => {
+            calls.remove(&at);
+            if block["type"] != "tool_use" || !early(s(block, &["name"])) {
+                return vec![];
+            }
             calls.insert(at, (block.clone(), String::new()));
             tool_start(block, None)
         }
