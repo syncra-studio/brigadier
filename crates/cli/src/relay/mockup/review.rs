@@ -146,7 +146,7 @@ pub(crate) fn brief_line(data: &Path, of: &str) -> String {
     let real = state(data, of).and_then(|m| m.real.or_else(|| m.server.and_then(|s| s.url)));
     match real {
         Some(url) => format!(
-            "\n\nIt wires the mockup the user picked into the app's real screen, at {url}. Try that screen in your browser: `brigadier browser open {url}`. The user watches that tab and may take it over; then wait for them to give it back."
+            "\n\nIt wires the mockup the user picked into the app's real screen, at {url}. Try that screen in your browser: `brigadier browser open {url} --new`. The user watches that tab and may take it over; then wait for them to give it back."
         ),
         None => String::new(),
     }
