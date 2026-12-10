@@ -62,7 +62,7 @@ the question as yours, --user as the user's, once they gave it to you after your
         ),
         "start" => (
             include_str!("agent/start.txt"),
-            &["--job", "--agent", "--model", "--effort", "--title", "--retry", "--reviewing", "--brief"],
+            &["--job", "--agent", "--model", "--effort", "--title", "--retry", "--reviewing", "--brief", "--asked"],
             &["--images", "--again"],
         ),
         "new" => (
